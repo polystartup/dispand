@@ -189,6 +189,9 @@ const LISTED: Record<string, string[]> = {
     "update runs",
   ],
   // A personal action's pause (`pauseIn`): its Job's token, on its run's own row after its `lockRun`.
+  // One run's own row, its path's only lock of these: a Job's as its tool reads or writes, after the tables it holds; a run's own as
+  // its data step runs or its Job is made; and the asking run's after its `lockRun` (`Consulting`).
+  "engine/managers-mark.ts": ["update runs"],
   "engine/personal-grants.ts": ["update runs"],
   // Its trigger never waited on (`skipLocked`), then its own item after its run: a runner's move holds it only after its trigger.
   "engine/poll-retry.ts": ["lock pollItems update", "lock triggers key share skip locked", "update pollItems"],

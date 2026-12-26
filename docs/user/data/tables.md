@@ -9,7 +9,11 @@ A table holds rows of the same shape, such as clients, refunds or leads. People 
 
 Open the account menu, then **Data**: the **Tables** tab lists the tables. Every member of the workspace can create, edit and delete tables, fields and rows. A Read-only person opens the same list, and a table with a "Read-only" badge: they read its rows (**Open row** shows a long value in full) and open its files, and can't add, edit or delete anything. A table that comes from a plugin is the exception: it goes only when you remove its plugin (see [Plugins](../tools/plugins.md)).
 
-A table can be **Managers only**. Then only the workspace's managers and the organization's owner find it, open it and get its files; for everyone else it is as if it weren't there. A link to one of its rows shows them no name. Only a manager can link to it, or change an agent, a trigger or a workflow that uses it: anyone else sees "Only a manager can change this: it uses a table only managers can open." Agents can't use such a table yet, whatever their settings say. A workflow that already writes to it goes on.
+A table can be **Managers only**. Then only the workspace's managers and the organization's owner find it, open it and get its files; for everyone else it is as if it weren't there. A link to one of its rows shows them no name. Only a manager can link to it, or change an agent, a trigger or a workflow that uses it: anyone else sees "Only a manager can change this: it uses a table only managers can open." The same goes for a skill of an agent that uses it.
+
+An agent works on a Managers only table when a manager picked that table on the agent, and only for a manager: in a manager's conversation, on a button a manager pressed, or on a trigger a manager owns. **All tables** never includes it. For anyone else, the agent works on its other tables and doesn't find this one. Stem and connected AI apps never use such a table. A workflow's step on it runs only when the person whose run it is manages the workspace.
+
+Once a Job or a workflow run has used a Managers only table, only managers can read it, and its questions and approvals go to managers. The same goes for the Jobs it starts, by asking another agent or by changing a row that a trigger watches. A conversation stays yours: if you share it, only managers can open it. Such a Job saves nothing in the workspace's or the agent's memory.
 
 ## Create a table
 
@@ -98,7 +102,7 @@ When you turn on a required parent, rows with no parent block the change: fill t
 
 ## Delete a table
 
-In the table's menu, choose **Delete table**. The dialog warns: "Its fields, rows, files and memory are deleted too. This can't be undone." A file that a conversation also lists stays available there. Its [memory](../agents/memory.md) is everything people and agents recorded in its **Memory** tab, with its history.
+In the table's menu, choose **Delete table**. The dialog warns: "Its fields, rows, files and memory are deleted too. This can't be undone." A file that a conversation also lists stays available there. Its [memory](../agents/memory.md) is everything people and agents recorded in its **Memory** tab, with its history. From then on, what still names it (a page, an earlier version of a workflow, a proposal) shows what it held only to managers, and a change that was waiting for a Table change trigger starts a Job only if the trigger's owner is a manager; only managers can read that Job.
 
 You cannot delete a table while a [trigger](../automate/triggers.md) that is on watches it. The error names each trigger and its agent: "“Clients” is watched by the trigger On change (Clerk). Change what it watches or turn it off first." A trigger that is off blocks nothing.
 

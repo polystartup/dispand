@@ -33,6 +33,7 @@ import {
   agents,
   chatQueue,
   eventFires,
+  events,
   harnesses,
   memories,
   messages,
@@ -44,6 +45,7 @@ import {
   schedules,
   spendingLimits,
   stepRuns,
+  tables,
   triggers,
   workflows,
   workflowVersions,
@@ -71,11 +73,14 @@ import { traceName } from "../platform/exposed.ts";
 import { annotate, currentTraceId, emitLog, inJobTrace, markSpan, meter, recordError, spanEvent, tracer, withJob } from "../telemetry/index.ts";
 import { REQUEST_APPROVAL } from "../cloud/builtins.ts";
 import { attachProposal } from "../platform/proposals.ts";
-import { scopeOf } from "../platform/rights.ts";
+import { scopeOf, tableScope } from "../platform/rights.ts";
+import { JOB } from "../triggers/model.ts";
 import { issueJobToken } from "../platform/token.ts";
 import type { SecretBox } from "../secrets.ts";
 import { jobDef, NOTES_PROPOSE_NAME } from "./job-def.ts";
 import { caseOf, currentCaseRun, type KeptInput, startOf } from "./kept-input.ts";
+import { inheritMark, markManagersOnly } from "./managers-mark.ts";
+import { inScope as tableInScope, markOf, mayOpenTable, tableMark } from "../data/table-access.ts";
 import { markSteered } from "./steering.ts";
 import { closeStemJob } from "../plugins/resolve.ts";
 import { closeNotesJob } from "../plugins/readings.ts";
@@ -106,7 +111,7 @@ import { message, plainText, stored } from "../messages/index.ts";
 import { messageView, type Out, questionView, runBound, type RowEvent, type RunEvent, type RunRow, runView, type StepRow, stepView } from "./views.ts";
 import { EngineError, RUN_ENDED, RUNNER_REVOKED, STATE_UNREADABLE, STOPPED, stoppedByHand } from "./errors.ts";
 import { attentionKey } from "../jobs/failures.ts";
-import { runIssues } from "./problems.ts";
+import { runRefusal } from "./problems.ts";
 import { retryPollItem } from "./poll-retry.ts";
 import {
   agentHarnesses,
@@ -244,6 +249,19 @@ function withoutTo(payload: QuestionPayload): QuestionPayload {
 
 /** The key of `Engine.questionChanges` that hears every workspace's changes: no workspace id can equal it. */
 export const ANY_WORKSPACE: unique symbol = Symbol("any workspace");
+
+/** What a Job is made from (`Engine.createJob`); `ownerId`: the person it is started for, null when its trigger's creator was deleted. */
+type JobInput = {
+  ownerId: string | null;
+  agentId: string;
+  triggerId?: string;
+  cause: JobCause;
+  firing: RunTrigger;
+  rootId?: string;
+  chatSelection?: ChatSelection;
+  /** The run that started it, by a consult or a write: the Job is a managers' record if that one is (`inheritMark`). */
+  startedBy?: string;
+};
 
 /**
  * Runs workflows. Runs, step runs, transcripts and questions are rows, so a run
@@ -532,8 +550,8 @@ export class Engine {
       .where(and(eq(workflowVersions.workflowId, workflowId), eq(workflowVersions.version, workflow.currentVersion)));
     const def = version!.def;
     if (chatSelection) await checkChatSelection(tx, workflow.workspaceId, def, chatSelection);
-    const [issue] = await runIssues(tx, workflow.workspaceId, def);
-    if (issue) throw new EngineError("INVALID", message(issue.message.key, issue.message.values));
+    const refusal = await runRefusal(tx, workflow.workspaceId, def);
+    if (refusal) throw new EngineError("INVALID", message(refusal.key, refusal.values));
     const runId = newId("run");
     // Its schedule's run is the schedule's owner's, whoever edited it since (`runners/grants.ts`, `ownershipAfter`).
     const [schedule] =
@@ -656,8 +674,34 @@ export class Engine {
     const start = trigger && startOf(trigger, input, trial, byOther, caseId);
     if (!start) throw new EngineError("NOT_FOUND", message("triggers.notFound"));
     const id = await this.createJob(tx, { ownerId, agentId: trigger.agentId, triggerId, ...start });
+    if (input.kind === "event") await this.checkEventInput(tx, id, input.eventId, trigger.agentId, ownerId);
     if (trial) await markSteered(tx, id, "trial");
     return id;
+  }
+
+  /**
+   * A trial, a run again or a case on a recorded change, as its fire was (`Scheduler`): the row its definition holds
+   * is read only as a fire would read it now, for whom the Job works, and the Job is a managers' record when the
+   * table is managers only or a managers' record wrote the change.
+   */
+  private async checkEventInput(tx: Tx, runId: string, eventId: string, agentId: string, ownerId: string): Promise<void> {
+    const [event] = await tx
+      .select({ tableId: events.tableId, workspaceId: events.workspaceId, actor: events.actor })
+      .from(events)
+      .where(eq(events.id, eventId));
+    if (!event || event.tableId === JOB) return;
+    if (event.actor.type !== "user") await inheritMark(tx, runId, event.actor.runId, { eventId });
+    const [agent] = await tx
+      .select({ dataTables: tableScope, table: tableMark })
+      .from(agents)
+      .leftJoin(tables, eq(tables.id, event.tableId))
+      .where(eq(agents.id, agentId));
+    const table = markOf(event.tableId, agent?.table);
+    if (!table.managersOnly) return;
+    const worksFor = { type: "agent" as const, agentId, personId: ownerId, workspaceId: event.workspaceId };
+    if (!agent || !tableInScope(agent.dataTables, table) || !(await mayOpenTable(tx, worksFor, table)))
+      throw new EngineError("FORBIDDEN", message("engine.fail.scope.tableNow"));
+    await markManagersOnly(tx, runId, { tableId: event.tableId });
   }
 
   /**
@@ -723,11 +767,7 @@ export class Engine {
    * workspace's checkpoint pauses the root and asks a person (`roots.ts`). A paused root still
    * gets the Jobs of a claim already under way; a stopped one gets none.
    */
-  async createJob(
-    tx: Tx,
-    // The person the Job is started for; null when its trigger's creator was deleted.
-    input: { ownerId: string | null; agentId: string; triggerId?: string; cause: JobCause; firing: RunTrigger; rootId?: string; chatSelection?: ChatSelection },
-  ): Promise<string> {
+  async createJob(tx: Tx, input: JobInput): Promise<string> {
     const { ownerId, agentId, triggerId, cause, firing, chatSelection } = input;
     const runId = newId("run");
     // An existing root first, then the agent and the trigger (`roots.ts`); a new one is no one else's yet.
@@ -866,6 +906,8 @@ export class Engine {
         },
       }),
     );
+    if (input.startedBy && (cause.kind === "consult" || cause.kind === "event"))
+      await inheritMark(tx, runId, input.startedBy, cause.kind === "consult" ? { questionId: cause.questionId } : { eventId: cause.eventId });
     // A connector conversation has no step: no session ever starts for it.
     if (firing.type !== "connector")
       await tx.insert(stepRuns).values(
@@ -2413,7 +2455,7 @@ export class Engine {
     // (`firstHop`), or nowhere (null) when its agent may not ask a person. In a chat, the
     // person talking is asked, whatever the mode and whatever `to` names.
     const routed = event.payload.kind === "choice" && !step.start?.interactive ? await firstHop(tx, step.runId, event.payload.to) : undefined;
-    const addressee = routed?.addresseeId ?? (await addresseeOf(tx, step.runId));
+    const addressee = routed?.addresseeId ?? (await addresseeOf(tx, step.runId, { consult: event.payload.kind === "consult" }));
     const [made] = await tx
       .insert(questions)
       .values({

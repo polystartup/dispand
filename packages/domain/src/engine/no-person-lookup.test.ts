@@ -50,6 +50,14 @@ const ALLOWED: [string, string, string, number, Kind][] = [
     1,
     "identity",
   ],
+  // Whether the run's person manages the workspace now, for a table only managers open.
+  [
+    "data/table-access.ts",
+    "openToRun",
+    'const open = await opened(db, { type: "user", userId: run.ownerId ?? "", workspaceId: run.workspaceId }, asMarked(marked));',
+    1,
+    "identity",
+  ],
   // Which run ids a Job is given: those it may read.
   [
     "memory/tools.ts",
@@ -161,10 +169,19 @@ const ALLOWED: [string, string, string, number, Kind][] = [
     1,
     "identity",
   ],
+  ["engine/addressee.ts", "addresseeOf", "if (run.ownerId && (await admits(run.ownerId))) return run.ownerId;", 1, "identity"],
+  // Whether the person the asking Job works for may still be told what a managers' record says.
   [
-    "engine/addressee.ts",
-    "addresseeOf",
-    "if (run.ownerId && (await authorize(db, run.ownerId, run.organizationId, run.workspaceId))) return run.ownerId;",
+    "engine/consults.ts",
+    "deliveryProblem",
+    'if (q.answeredBy?.type === "agent" && (await isManagersOnly(db, q.answeredBy.runId)) && !(await manages(db, run.workspaceId, run.ownerId))) return MANAGERS_ONLY;',
+    1,
+    "identity",
+  ],
+  [
+    "engine/managers-mark.ts",
+    "markManagersOnly",
+    'await recordAudit(tx, { ownerId: run.ownerId, actor: { type: "job", runId }, agentId: run.agentId, jobId: runId, action: "job.managersOnly", resource: { type: "job", id: runId }, details: from, });',
     1,
     "identity",
   ],
@@ -269,7 +286,7 @@ const ALLOWED: [string, string, string, number, Kind][] = [
   [
     "engine/consulting.ts",
     "Consulting.openConsult",
-    'runId = await this.host.createJob(tx, { ownerId: q.ownerId, agentId: consultedId, cause: { kind: "consult", questionId: q.id, jobId: q.runId, depth: (asker!.cause?.depth ?? 0) + 1 }, firing: { type: "consult", questionId: q.id, outputs: consultOutputs({ question: q.payload.question, askingAgent }) }, rootId: asker!.rootId! });',
+    'runId = await this.host.createJob(tx, { ownerId: q.ownerId, agentId: consultedId, cause: { kind: "consult", questionId: q.id, jobId: q.runId, depth: (asker!.cause?.depth ?? 0) + 1 }, firing: { type: "consult", questionId: q.id, outputs: consultOutputs({ question: q.payload.question, askingAgent }) }, rootId: asker!.rootId!, startedBy: q.runId });',
     1,
     "identity",
   ],

@@ -1,13 +1,26 @@
 import { ORPCError } from "@orpc/server";
 import { eq } from "drizzle-orm";
+import type { Db } from "../db/client.ts";
 import { organizations, workspaces } from "../db/schema.ts";
-import { rightsOf } from "../platform/rights.ts";
+import { hiddenTables } from "../data/table-access.ts";
+import type { TableScope } from "../platform/bundles.ts";
+import { type JobIdentity, rightsOf } from "../platform/rights.ts";
 import { managerProcedure, memberProcedure, notJob } from "../rpc/context.ts";
 import { dailyAudit, DailyRange, daysIn, unknownZone } from "./daily.ts";
 import { AuditCursorError, AuditListInput, downloadAudit, listAudit, PersonAuditFilter } from "./list.ts";
 import { calledBy, recordAudit } from "./record.ts";
 import { message } from "../messages/index.ts";
 import { readableRun } from "../workspace/access.ts";
+
+/** The tables whose rows a Job is told of: of its own, those it opens now (one only managers open is a use of it). None for a person, who sees all. */
+async function tablesFor(context: { db: Db; job?: JobIdentity }): Promise<TableScope | undefined> {
+  if (!context.job) return undefined;
+  const { runId, workspaceId } = context.job;
+  const tables = (await rightsOf(context.db, context.job))?.tables ?? [];
+  if (!Array.isArray(tables)) return tables;
+  const hidden = await hiddenTables(context.db, { type: "job", runId, workspaceId }, tables);
+  return tables.filter((id) => !hidden.has(id));
+}
 
 /**
  * The workspace's Audit rows, newest first, a page at a time (`listAudit`), narrowed by any filter.
@@ -16,7 +29,7 @@ import { readableRun } from "../workspace/access.ts";
  */
 const list = managerProcedure.input(AuditListInput.extend(PersonAuditFilter.shape)).handler(async ({ input, context }) => {
   const { cursor, ...filter } = input;
-  const tables = context.job ? ((await rightsOf(context.db, context.job))?.tables ?? []) : undefined;
+  const tables = await tablesFor(context);
   try {
     // A Job leaves out the rows of runs it can't read; a manager reading the Audit as a person sees them, ids only.
     return await listAudit(context.db, { id: context.actorId, job: context.job }, context.access.workspaceId, filter, cursor, tables);
@@ -59,7 +72,7 @@ const daily = managerProcedure.input(DailyRange).handler(async ({ input, context
     .where(eq(workspaces.id, workspaceId));
   const days = daysIn(input);
   if (!org || days < 1 || days > org.days) throw new ORPCError("BAD_REQUEST", message("audit.dailyRange", { days: org?.days ?? 0 }));
-  const tables = context.job ? ((await rightsOf(context.db, context.job))?.tables ?? []) : undefined;
+  const tables = await tablesFor(context);
   try {
     const readable = context.job ? readableRun({ db: context.db, job: context.job, ownerId: context.actorId }) : undefined;
     return { timeZone: input.timeZone, days: await dailyAudit(context.db, workspaceId, input, tables, readable) };

@@ -28,8 +28,8 @@ import { inMessage, returnAttachments } from "./files.ts";
 import { holdPlugin, recordCreated } from "../plugins/created.ts";
 import { refuseOwnDelete } from "../plugins/overrides.ts";
 import { callerReaches, joinCreatedTable } from "../platform/rights.ts";
-import { usesOf } from "./managers-only.ts";
-import { mayOpenTable, openTables, type TableCaller, tableCaller, tableMark } from "./table-access.ts";
+import { refuseNaming, usesOf } from "./managers-only.ts";
+import { mayOpenTable, openTables, type TableCaller, tableCaller, tableMark, tellTables } from "./table-access.ts";
 import { type Cell, Choice, convertCells, FIELD_TYPES, type FieldSchema, type FieldType, MAX_CHOICES } from "./fields.ts";
 import { uniqueConstraint } from "../db/unique.ts";
 import { manages } from "../workspace/authorize.ts";
@@ -93,14 +93,14 @@ async function lockTable(tx: Tx, caller: TableCaller, id: string, mode: "update"
 }
 
 /** The table a field will name, key-shared. Naming one that only managers open is a manager's act. */
-async function lockNamed(tx: Tx, caller: TableCaller, id: string) {
+async function lockNamed(tx: Tx, context: Parameters<typeof refuseNaming>[1], id: string) {
   const [table] = await tx
     .select()
     .from(tablesTable)
-    .where(and(eq(tablesTable.id, id), eq(tablesTable.workspaceId, caller.workspaceId)))
+    .where(and(eq(tablesTable.id, id), eq(tablesTable.workspaceId, context.access.workspaceId)))
     .for("key share");
   if (!table) throw new ORPCError("NOT_FOUND", message("data.table.notFound"));
-  if (!(await mayOpenTable(tx, caller, table))) throw new ORPCError("FORBIDDEN", message("data.field.managersOnlyLink"));
+  await refuseNaming(tx, context, [table.id], "data.field.managersOnlyLink");
   return table;
 }
 
@@ -108,13 +108,14 @@ async function lockNamed(tx: Tx, caller: TableCaller, id: string) {
  * Locks the table for a schema change and key-shares `named`, the table one of its fields will name: kept from
  * being deleted or changed, still open to row writes. By id, as every path holding several tables takes them.
  */
-async function lockNaming(tx: Tx, caller: TableCaller, id: string, named: string) {
+async function lockNaming(tx: Tx, context: Parameters<typeof refuseNaming>[1], id: string, named: string) {
+  const caller = tableCaller(context);
   if (named < id) {
-    const other = await lockNamed(tx, caller, named);
+    const other = await lockNamed(tx, context, named);
     return { table: await lockTable(tx, caller, id), named: other };
   }
   const table = await lockTable(tx, caller, id);
-  return { table, named: await lockNamed(tx, caller, named) };
+  return { table, named: await lockNamed(tx, context, named) };
 }
 
 /** Locks the field's table, then reads the field again (it may have gone meanwhile). */
@@ -239,7 +240,7 @@ const create = memberProcedure.input(z.object({ name: Name })).handler(async ({ 
 });
 
 const list = readerProcedure.handler(async ({ context }) => {
-  return context.db
+  const listed = await context.db
     .select({
       id: tablesTable.id,
       name: tablesTable.name,
@@ -256,6 +257,8 @@ const list = readerProcedure.handler(async ({ context }) => {
     .from(tablesTable)
     .where(and(eq(tablesTable.workspaceId, context.access.workspaceId), await openTables(context.db, tableCaller(context))))
     .orderBy(sql`lower(${tablesTable.name})`, asc(tablesTable.id));
+  await tellTables(context.db, tableCaller(context), listed);
+  return listed;
 });
 
 const get = readerProcedure.input(z.object({ id: z.string() })).handler(async ({ input, context }) => {
@@ -328,8 +331,10 @@ const remove = memberProcedure.input(z.object({ id: z.string() })).handler(async
       .where(and(eq(fieldsTable.referencesTableId, input.id), ne(fieldsTable.tableId, input.id)))
       .limit(1);
     if (referring) {
-      // Named only to a caller who may reach that table: anyone else, a page and a Job included, learns no name of it.
-      if (!(await callerReaches(tx, context, tableCaller(context), referring.mark))) throw new ORPCError("CONFLICT", message("data.table.referredByOther"));
+      // Named only to a caller who may reach that table: anyone else, a page and a Job included, learns no name of it. Nor does a
+      // Job of one only managers open: the refusal undoes its mark with the rest.
+      if ((context.job && referring.mark.managersOnly) || !(await callerReaches(tx, context, tableCaller(context), referring.mark)))
+        throw new ORPCError("CONFLICT", message("data.table.referredByOther"));
       throw new ORPCError("CONFLICT", message("data.table.referredBy", { field: referring.field, table: referring.table }));
     }
     // The agents' rows naming it first, as a plugin's removal takes them (its agents' deletion), before the delete's
@@ -381,7 +386,7 @@ const setPrimitive = memberProcedure
     if (input.parent?.tableId === input.id) throw new ORPCError("BAD_REQUEST", message("data.table.ownParent"));
     const view = await context.db.transaction(async (tx) => {
       const locked = input.parent
-        ? await lockNaming(tx, tableCaller(context), input.id, input.parent.tableId)
+        ? await lockNaming(tx, context, input.id, input.parent.tableId)
         : { table: await lockTable(tx, tableCaller(context), input.id), named: null };
       const table = locked.table;
       if (!input.primitive) await refuseIfTablesWatched(tx, [table.id]);
@@ -487,7 +492,7 @@ const createField = memberProcedure.input(FieldInput).handler(async ({ input, co
       if (context.pluginRecord) await holdPlugin(tx, context.pluginRecord.pluginId);
       // The table it names: the owner's, and kept from being deleted meanwhile.
       if (input.referencesTableId !== undefined && input.referencesTableId !== input.tableId)
-        await lockNaming(tx, tableCaller(context), input.tableId, input.referencesTableId);
+        await lockNaming(tx, context, input.tableId, input.referencesTableId);
       else await lockTable(tx, tableCaller(context), input.tableId);
       const [n] = await tx.select({ n: count() }).from(fieldsTable).where(eq(fieldsTable.tableId, input.tableId));
       if (n!.n >= MAX_FIELDS) throw new ORPCError("BAD_REQUEST", message("data.table.fieldLimit", { max: MAX_FIELDS }));

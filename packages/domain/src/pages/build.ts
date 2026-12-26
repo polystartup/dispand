@@ -64,7 +64,10 @@ export function readPageTool(app: PlatformApp, job: JobIdentity, input: unknown)
       .select()
       .from(l)
       .where(eq(l.id, (input as z.infer<typeof ReadPageInput>).id));
-    return page ? { ok: true, output: page } : { ok: false, error: NO_PAGE };
+    if (!page) return { ok: false, error: NO_PAGE };
+    // Its code may say what a table holds: one the Job may not open isn't there for it.
+    const hidden = await hiddenTables(app.db, { type: "job", runId: job.runId, workspaceId: job.workspaceId }, tableIdsOf(page.powers));
+    return hidden.size > 0 ? { ok: false, error: "Not found" } : { ok: true, output: page };
   });
 }
 

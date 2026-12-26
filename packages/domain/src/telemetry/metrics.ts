@@ -83,6 +83,8 @@ export const METRICS = {
   "dispand.consult.wait": ["dispand.consult.outcome"],
   // A Job that received outside text and asks before every change from then on (`engine/steering.ts`), by what steered it.
   "dispand.jobs.steered": ["dispand.steer.kind"],
+  // A run that used a table only managers open, which only they read from then on (`engine/managers-mark.ts`).
+  "dispand.runs.for_managers": [],
   // A steered Job's runner session not started steered, ended to resume its conversation in a steered start (`Engine.steerSession`).
   "dispand.sessions.steered": [],
   // A search of the skill directory (`plugins/skills-directory.ts`): ok or failed. Never its words.

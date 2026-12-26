@@ -1110,6 +1110,8 @@ export const runs = pgTable(
     contentRemovedAt: timestamp("content_removed_at", { withTimezone: true }),
     // When the Job first received outside text (`engine/steering.ts`): from then on it asks before every change. Written once.
     steeredAt: timestamp("steered_at", { withTimezone: true }),
+    // Whether it used a table only managers open (`engine/managers-mark.ts`): from then on only managers read it. Never cleared.
+    managersOnly: boolean("managers_only").notNull().default(false),
     // The conversation the run is in (`workspace/access.ts`), written once at its creation: a chat's own id, its asker's
     // for a consulted run, null for a run of the workspace's. Deleting the conversation deletes what it consulted.
     conversationId: text("conversation_id").references((): AnyPgColumn => runs.id, { onDelete: "cascade" }),

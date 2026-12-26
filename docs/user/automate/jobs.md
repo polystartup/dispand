@@ -16,7 +16,7 @@ A Job is one piece of an agent's work. Something starts it, the agent works on i
 
 Every Job has a root cause: a start by you, a message in a chat, a schedule, a table change or a poll item. [Checkpoints](checkpoints.md) count Jobs by root cause. Jobs that agents start through each other, such as a consult, count toward the cause that began the chain.
 
-A Job has a person: who wrote in the chat or pressed the button, or, for a schedule, a table change or a poll, the trigger's owner: whoever created it, until someone takes it over, however many people edit it. A chat, with the Jobs it consults, is private to its person until they share it. Every other Job is the workspace's: every member can read it. See [Private and shared conversations](../agents/conversations.md).
+A Job has a person: who wrote in the chat or pressed the button, or, for a schedule, a table change or a poll, the trigger's owner: whoever created it, until someone takes it over, however many people edit it. A chat, with the Jobs it consults, is private to its person until they share it. Every other Job is the workspace's: every member can read it, except one that used a **Managers only** table, which only managers can read (see [Tables](../data/tables.md)). See [Private and shared conversations](../agents/conversations.md).
 
 ## Where to see Jobs
 

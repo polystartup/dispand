@@ -1,6 +1,8 @@
-import { and, count, eq, min, or } from "drizzle-orm";
+import { and, count, eq, min, not, or } from "drizzle-orm";
 import type { Db } from "../db/client.ts";
 import { questions, stepRuns } from "../db/schema.ts";
+import { forManagers } from "../engine/discovery.ts";
+import { isManager } from "../workspace/authorize.ts";
 import { inbox, ofWorkspace } from "./answer.ts";
 import { awaitingPersonalConsent } from "./consent.ts";
 
@@ -10,7 +12,8 @@ import { awaitingPersonalConsent } from "./consent.ts";
  * Another person's answers to the caller's own personal actions, waiting for their consent
  * (`awaitsConsentOf`, the same rule as `Engine.consent`). Read on a query that joins each question's step.
  */
-export const awaitingConsentOf = (db: Db, userId: string, workspaceId: string) => and(awaitingPersonalConsent(userId), ofWorkspace(db, workspaceId));
+export const awaitingConsentOf = (db: Db, userId: string, workspaceId: string) =>
+  and(awaitingPersonalConsent(userId), ofWorkspace(db, workspaceId), or(not(forManagers), isManager(db, userId, workspaceId)));
 
 /**
  * Questions that wait for the owner. Chat questions count too: a chat the owner isn't looking at

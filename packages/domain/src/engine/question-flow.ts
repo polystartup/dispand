@@ -149,7 +149,8 @@ export class QuestionFlow {
   }
 
   /**
-   * A pending question with no chain (no route, or an Approval a person moved) whose addressee is gone or no longer holds
+   * A pending question with no chain (no route, or an Approval a person moved) whose addressee is gone, manages the
+   * workspace no more while its run is a managers' record, or no longer holds
    * it, locked in `tx`: to whom its run's questions go (`addresseeOf`), given back; null when there is no one.
    */
   private async readdress(tx: Tx, q: QuestionRow, actor: AuditActor, out: Out[]): Promise<string | null> {
@@ -236,8 +237,8 @@ export class QuestionFlow {
 
   /** `checkEscalation` on a pending question already locked in `tx`: its addressee now, or null once it no longer waits. */
   private async checkLocked(tx: Tx, q: QuestionRow, actor: AuditActor, out: Out[]): Promise<string | null> {
-    if (!q.route || (await qualifies(tx, q))) return q.addresseeId;
-    if (q.kind === "approval") return this.readdress(tx, q, actor, out);
+    if (await qualifies(tx, q)) return q.addresseeId;
+    if (!q.route || q.kind === "approval") return this.readdress(tx, q, actor, out);
     return this.moveOn(tx, { ...q, route: q.route }, { actor, left: "notAllowed" }, out);
   }
 

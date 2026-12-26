@@ -1,12 +1,14 @@
 import { and, eq } from "drizzle-orm";
 import type { Tx } from "../db/client.ts";
 import { type EventActor, rows as rowsTable, tables as tablesTable } from "../db/schema.ts";
+import { mayOpenTable, tableMark } from "../data/table-access.ts";
 import { type Cell, cellText, parseCellText } from "../data/fields.ts";
 import { stored } from "../messages/index.ts";
 import { FILTER_OPS, type Filter, type FilterOp, filterValue, takesValue } from "../data/query.ts";
 import { orderOf, whereOf, writeRow } from "../data/rows.ts";
 import { loadTableSchemas } from "../data/tables.ts";
 import type { DataStep, Source } from "../workflows/model.ts";
+import { markManagersOnly } from "./managers-mark.ts";
 
 /** The most characters find-rows' `rows` passes on (a prompt holds at most the protocol's `TEXT`). */
 export const MAX_ROWS_TEXT = 200_000;
@@ -18,7 +20,7 @@ export type DataStepResult = { outputs: Record<string, string>; changed?: { tabl
  * literal as is; an upstream output from `values`, by node id, `""` when missing), parsed with
  * its field's rules, then the row is written through `writeRow` (without the fields whose step was
  * skipped) or the rows are found. Nothing is written unless every value fits. Errors are for the
- * owner and name the field and value.
+ * owner and name the field and value. A table only managers open is as gone unless the run's person manages the workspace now; its use marks the run.
  */
 export async function runDataStep(
   tx: Tx,
@@ -33,12 +35,14 @@ export async function runDataStep(
         : "";
   // Shared with other writes, exclusive with a schema change: the fields can't change under the step.
   const [locked] = await tx
-    .select({ id: tablesTable.id })
+    .select(tableMark)
     .from(tablesTable)
     .where(and(eq(tablesTable.id, step.tableId), eq(tablesTable.workspaceId, workspaceId)))
     .for("share");
-  const [table] = locked ? await loadTableSchemas(tx, workspaceId, [locked.id]) : [];
+  const opens = await mayOpenTable(tx, { type: "user", userId: ownerId ?? "", workspaceId }, locked);
+  const [table] = locked && opens ? await loadTableSchemas(tx, workspaceId, [locked.id]) : [];
   if (!table) return { error: stored("engine.fail.tableGone") };
+  if (locked!.managersOnly && input.actor.type !== "user") await markManagersOnly(tx, input.actor.runId, { tableId: table.id });
   const fields = new Map(table.fields.map((f) => [f.id, f]));
 
   if (step.action === "find-rows") {

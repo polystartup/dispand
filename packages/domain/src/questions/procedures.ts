@@ -28,7 +28,7 @@ import { proposalView } from "../platform/proposals.ts";
 import { setupsWaiting } from "../platform/setup-inbox.ts";
 import { acknowledgeNotice, alreadyAnswered, answererOf, closeRelieved, hiddenSource, isNotice, muteNotice, noticeView } from "../spending/items.ts";
 import { itemReads } from "../spending/item-reads.ts";
-import { ACTIVE_RUN, activeRun } from "../engine/discovery.ts";
+import { ACTIVE_RUN, activeRun, forManagers } from "../engine/discovery.ts";
 import { qualifies } from "../engine/routing.ts";
 import { lockRuns } from "../engine/step-rows.ts";
 import { answerable, closeAnswered, itemJobs, reconcileJobLimits } from "../spending/job-items.ts";
@@ -60,7 +60,7 @@ type ListingContext = {
   engine: { checkEscalation: (id: string, actor: { type: "user"; userId: string }) => Promise<string | null>; questionChanged: (workspaceId: string) => void };
 };
 
-/** Pending escalations addressed to this person, optionally limited to a particular set of readable runs. */
+/** What is checked at use of what waits for this person (escalations, and all a managers' record asks), optionally limited to a particular set of readable runs. */
 export function listedEscalations(db: Db, actorId: string, workspaceId: string, subset?: SQL) {
   return db
     .select({
@@ -72,7 +72,7 @@ export function listedEscalations(db: Db, actorId: string, workspaceId: string, 
       payload: questionsTable.payload,
     })
     .from(questionsTable)
-    .where(and(inbox(db, actorId, workspaceId), eq(questionsTable.status, "pending"), isNotNull(questionsTable.route), subset));
+    .where(and(inbox(db, actorId, workspaceId), eq(questionsTable.status, "pending"), or(isNotNull(questionsTable.route), forManagers), subset));
 }
 
 async function checkListed(context: ListingContext) {

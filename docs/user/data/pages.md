@@ -70,7 +70,7 @@ Page menu, **Versions**. Each version was approved by a person, and the list say
 - On a phone, a built page shows its title in a line under the top bar, and its menu sits in the bar beside search.
 - **Rename**, **Pin to sidebar** and **Unpin** are in the page menu. Pins are personal. A page title holds 1 to 100 characters.
 - **Delete** removes the page and its versions for everyone: "The page and its versions are deleted. The rows in your tables stay." Any member can rename or delete a built page (a Read-only person opens built pages and can't rename, pin, restore or delete them; a change a page makes shows "You have read-only access, so you can't change this."), and the [Audit](../workspace/audit.md) records renaming, going back to a version and deletion.
-- If a table the page uses is deleted, the page shows "This page uses a table that was deleted." A page with an error shows "This page has an error and may not work." Both offer **Ask for a fix**, which opens a conversation as **Ask for a change** does, and, from the second version on, **Use the previous version**.
+- If a table the page uses is deleted, the page shows "This page uses a table that was deleted." Its content then shows only to the workspace's managers and the organization's owner, and only an agent working for one of them can read and fix it (not Stem). A page with an error shows "This page has an error and may not work." Both offer **Ask for a fix**, which opens a conversation as **Ask for a change** does, and, from the second version on, **Use the previous version**.
 
 ## Widget pages
 

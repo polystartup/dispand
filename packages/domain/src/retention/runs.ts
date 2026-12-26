@@ -55,6 +55,8 @@ export const RUN_ROWS = [
       "rerunOf",
       // When it became steered: a time, no content.
       "steeredAt",
+      // Whether only managers read it: no content, and kept so its record stays theirs.
+      "managersOnly",
       // Whose conversation it is, and since when it is shared: who reads the record.
       "conversationId",
       "sharedAt",

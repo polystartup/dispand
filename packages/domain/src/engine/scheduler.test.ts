@@ -3,7 +3,7 @@ import { and, asc, eq } from "drizzle-orm";
 import { expect, onTestFinished, test, vi } from "vitest";
 import { audit, runs, scheduleFires, schedules, stepRuns, triggerFires, triggers, user, workflows } from "../db/schema.ts";
 import { router } from "../rpc/router.ts";
-import { runnerWithClis, asCli, ownerContext } from "../runners/test-support.ts";
+import { runnerWithClis, asCli, ownerContext, personContext } from "../runners/test-support.ts";
 import type { WorkflowDef } from "../workflows/model.ts";
 import { message, stored } from "../messages/index.ts";
 import { Engine } from "./engine.ts";
@@ -135,6 +135,36 @@ test("an invalid workflow's fire is refused with its issue", async () => {
   expect(await firesOf()).toMatchObject([
     { status: "refused", runId: null, message: stored("workflows.issue.noStep", { reference: "{{nobody.x}}", step: "nobody" }) },
   ]);
+});
+
+test("managers only › a fire refused for a step on such a table keeps neither its fields' names nor what the step writes", async () => {
+  const { context, ctx, workflow, time, scheduler, firesOf } = await setup();
+  const member = await personContext(context, "mem", "member");
+  const table = await call(router.tables.create, { name: "Salaries" }, { context });
+  const pay = await call(router.fields.create, { tableId: table.id, name: "Monthly pay", type: "text" }, { context });
+  const def: WorkflowDef = {
+    trigger: scheduled("").trigger,
+    steps: [
+      {
+        ...{ id: "n_w", key: "write", type: "data", name: "Write", action: "create-row", tableId: table.id },
+        inputs: [{ fieldId: pay.id, source: { type: "value", value: "Nine" } }],
+      },
+    ],
+    edges: [{ from: "n_s", to: "n_w" }],
+  };
+  await call(router.workflows.update, { id: workflow.id, name: "Report", def }, { context: ctx });
+  await call(router.fields.retype, { id: pay.id, type: "number", dryRun: false }, { context });
+  time.set("2026-11-05T11:00:10+01:00");
+  await scheduler.tick();
+  await call(router.tables.setManagersOnly, { id: table.id, managersOnly: true }, { context });
+  time.set("2026-11-05T12:00:10+01:00");
+  await scheduler.tick();
+  expect(await firesOf()).toMatchObject([
+    { status: "refused", message: stored("data.cell.got.number", { field: "Monthly pay", value: "Nine" }) },
+    { status: "refused", message: stored("data.table.managersOnlyUse") },
+  ]);
+  const [latest] = (await call(router.workflows.get, { id: workflow.id }, { context: member })).fires;
+  expect(latest).toMatchObject({ status: "refused", message: stored("data.table.managersOnlyUse") });
 });
 
 test("a scheduled run's first session starts once the runner says hello", async () => {
