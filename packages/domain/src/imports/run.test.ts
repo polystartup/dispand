@@ -433,6 +433,24 @@ test("a second copy beside the first, which kept working at another address, say
   );
 });
 
+// Two connections at once: PGlite has one.
+test.skipIf(!onPostgres)("a workspace made here as the file is loaded stops it: no account is made on an install that holds another by then", async () => {
+  const at = await setUp();
+  await confirmed(at);
+  await upload(at, await sealed(await fixture()));
+  const put = at.files.put.bind(at.files);
+  vi.spyOn(at.files, "put").mockImplementationOnce(async (...file) => {
+    await secondWorkspace(at);
+    await put(...file);
+  });
+  const files = await filesIn(at);
+  await expect(run({ ...at, gitFileUrls: true } as Owner)).rejects.toMatchObject({ code: "CONFLICT", data: { key: "import.changed" } });
+  expect((await at.db.select().from(db.user)).map((u) => u.id)).toEqual([at.ownerId]);
+  expect(await filesIn(at)).toEqual(files);
+  // Asked again, it goes by what the install is now.
+  expect(people(accepted(await run({ ...at, gitFileUrls: true } as Owner)))).toMatchObject([{ is: "invited" }, { is: "invited" }]);
+});
+
 // A login of PostgreSQL's: PGlite has one.
 test.skipIf(!onPostgres)("a database login without the right to create temporary tables loads one", async () => {
   const at = await setUp();
