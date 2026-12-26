@@ -2,7 +2,16 @@ import { ORPCError } from "@orpc/server";
 import { message } from "../messages/index.ts";
 import { and, eq } from "drizzle-orm";
 import { z } from "zod";
-import { acceptInvitation, invitation, invitations, invite, registerInvitation, registrationPreview, revokeInvitation } from "./invitations.ts";
+import {
+  acceptInvitation,
+  invitation,
+  invitationEmail,
+  invitations,
+  invite,
+  registerInvitation,
+  registrationPreview,
+  revokeInvitation,
+} from "./invitations.ts";
 import { lifecycle } from "./lifecycle.ts";
 import { contacts, managed, mine, people, removePerson } from "./people.ts";
 import { reviewSignals } from "../assistant/review.ts";
@@ -152,6 +161,7 @@ export const workspace = {
   registerInvitation,
   registrationPreview,
   revokeInvitation,
+  invitationEmail,
   mine,
   managed,
   contacts,

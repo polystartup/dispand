@@ -147,6 +147,8 @@ function InviteForm({ scope, names, choices, pending, onCreated }: InviteProps) 
   const [roles, setRoles] = useState<Record<string, Role | undefined>>({ [scope.workspaceId]: "member" });
   const picked = (choices ?? []).flatMap(({ workspaceId }) => (roles[workspaceId] ? [{ workspaceId, role: roles[workspaceId] }] : []));
   // `id`: the invitation this workspace's pending list shows, for an invitation to it alone; one to several stays shown.
+  // Said before the invitation is made: once made, the link goes to whatever address was typed.
+  const mails = useQuery(orpc.workspace.invitationEmail.queryOptions({ retry: false })).data?.offered;
   const [issued, setIssued] = useState<{ id?: string; link: string; email: string; emailed: Emailed }>();
   const [copied, setCopied] = useState<"copied" | "manual">();
   const field = useRef<HTMLInputElement>(null);
@@ -229,7 +231,10 @@ function InviteForm({ scope, names, choices, pending, onCreated }: InviteProps) 
     >
       <DialogTitle>{t("invitations.invite")}</DialogTitle>
       {sent}
-      <DialogDescription className="wrap-anywhere">{t(choices ? "invitations.instructionsSeveral" : "invitations.instructions", names)}</DialogDescription>
+      <DialogDescription className="wrap-anywhere">
+        {t(choices ? "invitations.instructionsSeveral" : "invitations.instructions", names)}
+        {mails && ` ${t("invitations.mailedBefore")}`}
+      </DialogDescription>
       <form
         className="space-y-4"
         onSubmit={(event) => {
@@ -280,7 +285,7 @@ function InviteForm({ scope, names, choices, pending, onCreated }: InviteProps) 
             </Button>
           </DialogClose>
           <SaveButton mutation={invite} errorText={t("invitations.createFailed")} disabled={choices && !picked.length}>
-            {t("invitations.create")}
+            {t(mails ? "invitations.createAndSend" : "invitations.create")}
           </SaveButton>
         </div>
       </form>

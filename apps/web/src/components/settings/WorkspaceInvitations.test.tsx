@@ -286,6 +286,8 @@ test.each([
   ["limited", undefined, "Today's limit on invitation e-mails is reached, so no e-mail went. Give them this link yourself."],
   ["off", undefined, undefined],
 ] as const)("the dialog says how the e-mail went (%s) and always keeps the link", async (emailed, announced, lead) => {
+  const mails = emailed !== "off";
+  workspace.invitationEmail.mockResolvedValue({ offered: mails });
   workspace.invitations.mockResolvedValue([]);
   workspace.invite.mockImplementation(async () => {
     workspace.invitations.mockResolvedValue([pending]);
@@ -299,7 +301,10 @@ test.each([
   const [live] = within(dialog).getAllByRole("status");
   expect(live!.textContent).toBe("");
   await user.type(within(dialog).getByLabelText("Email address"), pending.email);
-  await user.click(within(dialog).getByRole("button", { name: "Create link" }));
+  // Before it is made, an install that e-mails says where the link goes.
+  const before = "Dispand e-mails the link to this address as soon as you create it: check the address first.";
+  expect(document.getElementById(dialog.getAttribute("aria-describedby")!)!.textContent!.endsWith(before)).toBe(mails);
+  await user.click(within(dialog).getByRole("button", { name: mails ? "Create and send link" : "Create link" }));
   expect((await within(dialog).findByLabelText<HTMLInputElement>("Invitation link")).value).toContain("#" + token);
   expect(live!.isConnected).toBe(true);
   expect(live!.textContent).toBe(announced ?? "");
