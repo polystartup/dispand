@@ -20,7 +20,7 @@ Keep both true: a change to the security model updates `SECURITY.md` or `docs/se
 [`docs/security/attackers.md`](docs/security/attackers.md):
 
 - anyone who can reach the app without signing in, and a signed-in person outside the workspace or organization;
-- a member of a workspace, a manager and the organization's owner, each trying to go past their role;
+- a Read-only person, a member of a workspace, a manager and the organization's owner, each trying to go past their role;
 - the authors of what agents read: mail, tool results, table rows, plugin and skill files, memory;
 - the services Dispand calls, and a paired runner trying to reach more than its token and sessions give it.
 
@@ -129,15 +129,39 @@ those under `apps/runner/test/sandbox/` run in the Runner sandbox workflow, on r
   "a running artifact's WebRTC reaches no server in Chromium, the only browser that applies the page's connection list".
   [`show.test.ts`](packages/domain/src/artifacts/show.test.ts): "each person lets an artifact run for themselves, for that version alone, and takes it back".
 - **A Job reads only the files it may, checked at every use**: a file of a table it works on with Work on data, or one of
-  its own Job; any other is answered as one that does not exist, and each model call reads the right again.
+  its own Job, or that a message of it carries; any other is answered as one that does not exist, and each model call reads the right again.
   Losing the table stops new copies only: a CLI run keeps reading the copy it already holds in its session's run folder.
   [`files-read.test.ts`](packages/domain/src/platform/files-read.test.ts): "a file of a table outside the agent's, of another Job, held for a chat, or no file at all: the same words",
   "without Work on data, a table's file is refused as if it weren't there",
+  "a Job reads a file a message of its own carries, even once a table outside its agent's took it",
   "the right is read at every model call: once the agent loses the table, the file is no longer sent" and
   "Stem has no files_read, so neither has a connected AI app";
   [`files-read-cli.test.ts`](packages/domain/src/platform/files-read-cli.test.ts): "a file outside the Job's reach is refused before any runner is asked" and
   "the runner's fetch as a session serves only a file that session's Job may read now",
   "Stem's session, which has no files_read, fetches no file, whatever its tables".
+- **A Job finds only documents it could read with `files_read`, checked at every search**: those a row of a table it works on
+  with Work on data holds now; the text searched leaves with its file (below).
+  [`files-search.test.ts`](packages/domain/src/platform/files-search.test.ts): "a table outside the agent's, or none, is Not found, and its files never appear in a search of every table",
+  "an agent on every table searches them all, or one, and never another workspace's",
+  "a file no row holds any more, or never held, isn't found",
+  "a chat's attachment, a Job's own file and a file held for a chat are never found, even with a text",
+  "names and passages come in a data block, with its rule",
+  "its Audit row holds the table and how many files were found, and telemetry the counts: never a word, a name or a passage" and
+  "an agent holds it with Work on data alone, and Stem doesn't".
+- **A Word or Excel file is opened only in a child process, bounded in time, memory and output, at most two at once, and nothing in it runs**: no
+  macro, no formula, no link followed, no network.
+  [`office.test.ts`](packages/domain/src/data/office.test.ts): "a %s zip bomb (its declared size a lie: %s) ends as %s within the time limit, this process untouched",
+  "at most two files are read at once: a third waits for one of the first two",
+  "a workbook with macros is read as its values, its VBA part left alone" and
+  "a link to another workbook is never fetched: the value saved here is read".
+- **A PDF's text is read only in such a child process**, stopped at 20 seconds or once its memory passes 512 MB, and files are read for search one at a time.
+  [`file-text.test.ts`](packages/domain/src/data/file-text.test.ts): "a hostile PDF that inflates past the child's memory ends unreadable, this process untouched",
+  "a hostile PDF that never ends is stopped at 20 seconds, the server free meanwhile",
+  "a pass reads at most 4 files, oldest first and one at a time: files already stored are caught up with by later passes" and
+  "the scheduler's tick starts a pass beside it: never two at once, and a stop leaves the file under way for the next start".
+- **The text kept of a document never outlives its file, and only a table's files have one**: a chat's attachment or a Job's own file has none until a table keeps it.
+  [`file-text.test.ts`](packages/domain/src/data/file-text.test.ts): "the text goes with its file: deleting the attachment, or the sweep, removes it" and
+  "a chat attachment and a Job's own file aren't read until a table keeps them".
 - **A Job hands over only a file of its own, downloaded by the run's readers alone**: a file of a table it didn't
   make or of another Job is refused as one that does not exist, and a private conversation's file stays its person's until shared.
   [`files-save.test.ts`](packages/domain/src/platform/files-save.test.ts): "a file of the Job's own is handed as it is, a table's taking it since; any other file, or none: the same words",
@@ -154,13 +178,26 @@ those under `apps/runner/test/sandbox/` run in the Runner sandbox workflow, on r
   [`files.test.ts`](apps/web/src/server/files.test.ts): "an SVG or HTML named .png is served as a download, never inline".
 - **First-run setup creates the initial owner** only with the setup code, and only once.
   [`auth.test.ts`](packages/domain/src/auth.test.ts): "a wrong setup code is refused before anything happens: no user, no hash", "setup is refused once an owner exists".
+- **With two-factor on, a password alone makes no session**, no device is trusted, and only the person, the organization's
+  owner (never for themself or for a person of another organization too; never a manager or a Job) and the setup code's reset turn it off.
+  [`two-factor.test.ts`](packages/domain/src/two-factor.test.ts): "with two-factor on, a correct password makes no session: a code or an unused backup code does",
+  "no device is ever trusted: a request that asks for it gets no two-factor cookie that lasts, and the next sign-in asks for a code",
+  "the secret and the codes reach no log, telemetry or Audit row, and the backup codes leave the server only when made";
+  [`organization.test.ts`](packages/domain/src/workspace/organization.test.ts): "the owner turns a member's two-factor off, with an Audit row in each workspace the member can open; no manager, Job or other person does, nor the owner for themself",
+  "the owner doesn't turn off the two-factor of a person who belongs to another organization too".
+- **The Audit says who signed in and out, never from where**, and no agent reads what a person did to their account, or has the Audit's person filter or its download.
+  [`sign-ins.test.ts`](packages/domain/src/audit/sign-ins.test.ts): "signing in, changing the password and signing out each write one row in every workspace the person can open, with ids only";
+  [`calls.test.ts`](packages/domain/src/audit/calls.test.ts): "audit_list leaves out what a person did to their account, whatever it filters by; a manager still sees it";
+  [`download.test.ts`](packages/domain/src/audit/download.test.ts): "the agents' audit_list takes no person: its schema has none, and one given is dropped",
+  "audit.download is a manager's: refused to a member, a Job and anyone signed out, with no row; another person's private memory stays out".
 - **The setup code resets a password.** `auth.resetPassword` sets a new
-  password for an account only with the setup code, counted with setup's wrong codes, ends that account's sessions and
+  password for an account only with the setup code, counted with setup's wrong codes, ends that account's sessions, turns its two-factor off and
   writes an Audit row in each workspace it can open; it answers the same whether or not the address has an account, and is
   refused where the server doesn't make its own accounts (`setup: false`).
   [`auth.test.ts`](packages/domain/src/auth.test.ts): "the setup code resets a password: the new one signs in, the old one doesn't, the sessions end, and each workspace gets an Audit row",
   "a reset gives the same answer whether or not an account uses the address, and hashes either way",
-  "a wrong setup code resets nothing and counts with setup's wrong codes; with setup turned off, a reset is refused".
+  "a wrong setup code resets nothing and counts with setup's wrong codes; with setup turned off, a reset is refused";
+  [`two-factor.test.ts`](packages/domain/src/two-factor.test.ts): "the setup code's reset turns two-factor off with the old password: the new one signs in alone".
 - **The app is reachable only through the reverse proxy.** No test enforces this: it is how the
   install is deployed (`docs/user/self-hosting/reverse-proxy.md`). That setup counts its caller by `X-Real-IP` alone is tested in
   [`rpc.test.ts`](apps/web/src/server/rpc.test.ts): "wrong setup codes are counted by X-Real-IP, whatever X-Forwarded-For says".
@@ -169,6 +206,16 @@ those under `apps/runner/test/sandbox/` run in the Runner sandbox workflow, on r
 
 - **Workspace access to a job is checked against the current membership.**
   [`job-access.test.ts`](packages/domain/src/workspace/job-access.test.ts): "a signed-in person's job reads follow current workspace access, including an open stream".
+- **A Read-only person has no role, but where the code asks for a reader by name**: they read tables, the files in their cells and
+  the pages agents built, and change, start and are asked nothing.
+  [`scopes.test.ts`](packages/domain/src/rpc/scopes.test.ts): "the procedures a reader may call are those of READER_PROCEDURES, no more and no fewer" and
+  "every use of a reader variant and every direct read of workspace_members is one of these", so a new one fails until it is classed;
+  [`reader.test.ts`](packages/domain/src/workspace/reader.test.ts): "a reader is refused what members and managers do, and reads no run, agent, person or setting",
+  "a reader opens no file attached in a chat", "a reader is no one an agent may ask" and
+  "a reader opens the built pages, told nothing of the agent; a page reads for them and changes nothing";
+  [`routing.test.ts`](packages/domain/src/engine/routing.test.ts): "a reader is asked at no hop: neither the pick the Job was given, nor the agent's creator";
+  [`sender.test.ts`](packages/domain/src/push/sender.test.ts): "a member who becomes a reader gets no push for what still waits for them";
+  [`connect.test.ts`](packages/domain/src/connector/connect.test.ts): "a workspace the person only reads is not offered, and a press into it grants nothing".
 - **What spans workspaces reads ids, kinds, statuses, times and hashes, never content.**
   [`system-reads.test.ts`](packages/domain/src/db/system-reads.test.ts): "what runs under SYSTEM names only ids, kinds, statuses, times and hashes, and writes nothing".
   Work SYSTEM hands to a function it doesn't show (a listing, the scheduler's tick) is listed there, so a new one fails until it is;
@@ -264,8 +311,13 @@ those under `apps/runner/test/sandbox/` run in the Runner sandbox workflow, on r
   still waits (the first answer settles it), and that an Approval of a proposal holding an item only a manager may make (each item
   tool marks it, as its procedure's `manager` middleware says) is approved only by someone who manages the workspace then;
   anyone else is refused, told who does, and nothing is recorded or made. A decline makes nothing, so its addressee gives it.
+  Several answered at once are several answers through that path (`answerTogether`): at most 10, of one agent for one action, by a
+  person and never a Job, never remembered; one refused leaves the others as they are.
   [`answer.test.ts`](packages/domain/src/questions/answer.test.ts): "one answer path › an approver who stopped managing since it was asked is refused, naming who can, before anything is made",
   "one answer path › the first answer settles: a second one is a conflict and changes nothing";
+  [`together.test.ts`](packages/domain/src/questions/together.test.ts): "answered together › several Approvals are several answers, each through the one path with its own Audit row and one batch id",
+  "answered together › two actions or two agents are refused whole",
+  "answered together › one not addressed to the caller is refused by itself, and says nothing of what it is";
   [`tools.test.ts`](packages/domain/src/platform/tools.test.ts): "every item tool marks whether its procedure is a manager's, as the procedure's own middleware says".
 - **A member's setup leaves what only a manager may approve to a manager.** A conversation's proposal asked of a member
   holds no manager-only item: those go to a manager's step, made only once a manager approves its Approval.
@@ -306,13 +358,18 @@ those under `apps/runner/test/sandbox/` run in the Runner sandbox workflow, on r
   makes or replaces it, never a Job. The body is outside text in a data block, as a polled item is, and picks no agent, tool or
   setting. An unknown, wrong or disabled URL gets the same 404; the body is capped at 256 KiB before it is read, an address
   at 120 requests a minute, a trigger at 100 deliveries waiting; Jobs follow the trigger's hourly cap and budgets.
-  With a signature check (GitHub, Stripe or HMAC), a delivery is stored only when its HMAC-SHA256 over the raw body matches
+  With a signature check (GitHub, Stripe, Standard Webhooks or HMAC), a delivery is stored only when its HMAC-SHA256 over the raw body matches
   the signing secret a person typed (sealed, never shown again, set or removed by a person only); otherwise the same 404.
+  A trigger's list of events chooses which deliveries start Jobs; it is not what keeps anyone out. An event's name reaches
+  the Job inside the data block and the trigger's settings, never the Audit, telemetry or a log.
   [`signatures.test.ts`](packages/domain/src/triggers/signatures.test.ts): each provider's published example;
-  [`webhooks.test.ts`](packages/domain/src/triggers/webhooks.test.ts): "with a signature check, only a signed delivery is stored; Stripe's are keyed by their event id";
+  [`webhooks.test.ts`](packages/domain/src/triggers/webhooks.test.ts): "with a signature check, only a signed delivery is stored; Stripe's are keyed by their event id",
+  "a Standard Webhooks delivery sent again with its webhook-id starts no second Job, whatever its Idempotency-Key";
   [`webhooks.test.ts`](packages/domain/src/triggers/webhooks.test.ts): "an unknown, malformed, replaced or disabled URL is not found, and stores nothing",
   "a repeated delivery, by its id, starts no second Job, even once its first was started; without an id each one does",
-  "past the waiting limit a delivery is refused; past the hour's cap they wait their turn";
+  "past the waiting limit a delivery is refused; past the hour's cap they wait their turn",
+  "webhook events › an event not on the list, or with no name, is filtered: nothing stored, counted by name",
+  "webhook events › a filtered delivery is in the Audit and telemetry, never its event's name";
   [`apps/web/src/server/webhooks.test.ts`](apps/web/src/server/webhooks.test.ts): "an unknown URL, a body past 256 KiB and one that isn't text are refused, without a word that tells them apart".
 - **Memory steers the agents that work on data, never one that configures until a person accepts it.**
   [`read.test.ts`](packages/domain/src/memory/read.test.ts): "a Job that configures never gets, in its prompt, an entry an agent without configure wrote, until a person accepts it".
@@ -355,11 +412,26 @@ those under `apps/runner/test/sandbox/` run in the Runner sandbox workflow, on r
   [`claude.test.ts`](apps/runner/src/claude.test.ts): "a steered session offers no allow-always and grants nothing for the session: Allow always is answered as Allow";
   [`session.test.ts`](apps/runner/src/codex/session.test.ts): "a steered session offers no allow-always: Allow always is taken as Allow, never acceptForSession, and nothing is offered to remember";
   [`session-parts.test.ts`](apps/runner/src/codex/session-parts.test.ts): "a steered start doesn't start on a Codex whose home holds its own command rules: an allow rule there skips every question".
+- **A case keeps a copy of a Job's input for no longer than the Job's content, and a case run changes nothing outside itself**: it stops
+  at its first change, an outside tool's action or a memory it would write, and a question it asks is routed to nobody.
+  [`cases.test.ts`](packages/domain/src/jobs/cases.test.ts): "a poll item's Job is kept as a case: its input copied, its first line as title, until its Job's content would go";
+  [`case-runs.test.ts`](packages/domain/src/jobs/case-runs.test.ts): "a run stops at its first change, kept as it was called: no row, nobody asked",
+  "a run stops at an outside tool's action, which is never called, and at a memory it would write",
+  "a run that asks a question stops, its text kept, routed to nobody".
 
 ### [Tool servers, model providers and push services](docs/security/services.md)
 
-- **An agent's tool reached by URL is called only after the owner approved that exact call**, or took the action off the asking ones.
-  [`tools-mcp.test.ts`](packages/domain/src/platform/tools-mcp.test.ts): "refuses a call nobody approved, a denied one, and one whose arguments changed".
+- **An agent's tool reached by URL is called only after the owner approved that exact call**, or took the action off the asking ones,
+  or a limit a person set on that action holds for those exact arguments (cloud sessions), and never when a "never when" limit holds.
+  Only a person sets a limit, and one that can't be judged on a call asks.
+  [`tools-mcp.test.ts`](packages/domain/src/platform/tools-mcp.test.ts): "refuses a call nobody approved, a denied one, and one whose arguments changed";
+  [`limits.test.ts`](packages/domain/src/agents/limits.test.ts): "limits › the check is on the arguments that are sent, at the call: ones that passed before let no others through",
+  "limits › 'never when' refuses a cloud call with no Question, on Ask, on Run and with an allow remembered for the run",
+  "limits › a cloud call that doesn't fit a rule asks: missing, extra and wrongly typed arguments, and 'never when' with none to judge on Run",
+  "limits › a value a rule keeps out is the same in capitals, spaced or wide: %j",
+  "limits › on a CLI session, 'never when' refuses at the runner's prompt, asking nobody, and again at the server's call",
+  "limits › on a CLI session, 'run when' isn't applied: its calls ask, and one nobody approved doesn't run" and
+  "limits › only a person sets them: no tool, no Job and no proposal item carries one".
 - **A tool server's confirmation request is answered yes only for the person who approved that exact call, and only a plain yes, once**; any other is declined and the call fails with Dispand's reason.
   [`confirmations.test.ts`](packages/domain/src/tools/confirmations.test.ts): "a person approved the call: Dispand answers ALLOW_ONCE alone, echoing the server's state, and the call goes through",
   "a call that ran without asking is declined: nothing is sent, and the reason is Dispand's, never the server's words",
@@ -402,16 +474,21 @@ those under `apps/runner/test/sandbox/` run in the Runner sandbox workflow, on r
   "in-process servers › a short reason of its own reaches the caller as is, and anything else only as unreachable".
 - **A Web Push carries no content**: a sentence saying the item's kind (a question, a decision, a reached budget or limit per Job, a failed Job, never why it failed, a note, never its words) and,
   when there is one, the agent or workflow it is for, how many items it announces, the newest one's id, and, for the app icon's
-  badge, how many items wait for its recipient in that workspace: a number, no words.
+  badge, how many items wait for its recipient in that workspace: a number, no words. A morning summary's says only
+  "Your morning summary is ready.", with the opaque id of the workspace it opens: no figure, no age, no name.
   [`sender.test.ts`](packages/domain/src/push/sender.test.ts): "a new approval sends one payload of exactly the sentence, the count, the item's id and the number waiting, no question text",
   "a push's badge counts every item waiting in that workspace, those pushed before too, never one answered",
   "a Job of theirs that failed sends one push naming its agent, never its error, and the Inbox item's run",
-  "a note pushes only once its person turned notes on: its agent's name, never its words, and once per device".
+  "a note pushes only once its person turned notes on: its agent's name, never its words, and once per device";
+  [`summary.test.ts`](packages/domain/src/notifications/summary.test.ts): "the push is exactly the kind, the sentence and the workspace's opaque id, in the person's language",
+  "a person removed from the workspace, a reader there, or who turned it off, gets nothing".
 - **A notice e-mail carries no content either**: the push's sentence for the newest item, how many items wait, a link to the Inbox and to
   Your profile to turn it off, only to the person's verified address, at most one an hour per workspace, and only where the install gives a mail sender
-  (`noticeEmail`; none on a self-hosted install).
+  (`noticeEmail`; none on a self-hosted install). A morning summary's is its push's sentence with a link to its page and to Your profile,
+  once a day in each workspace, beside those hourly ones.
   [`sender.test.ts`](packages/domain/src/push/sender.test.ts): "e-mail is off by default, can't be turned on unverified or where the install sends none, and the mail tells no content",
-  "a note is mailed once its person turned notes on, by its agent's name, never its words, and once".
+  "a note is mailed once its person turned notes on, by its agent's name, never its words, and once";
+  [`summary.test.ts`](packages/domain/src/notifications/summary.test.ts): "by e-mail only where the install sends it, the person turned it on and their address is verified; it leaves the hourly limit alone".
 
 ### [Secrets, logs and telemetry](docs/security/secrets-and-telemetry.md)
 
@@ -421,7 +498,8 @@ those under `apps/runner/test/sandbox/` run in the Runner sandbox workflow, on r
   [tool `procedures.test.ts`](packages/domain/src/tools/procedures.test.ts): "header values never in outputs".
 - **Telemetry carries no secret and no content.**
   [`redact.test.ts`](packages/domain/src/telemetry/redact.test.ts): "a value equal to a secret the process opened is dropped, whatever its key";
-  [`zzz-telemetry.spec.ts`](apps/web/e2e/zzz-telemetry.spec.ts) (end to end): "telemetry exported during the whole suite holds no secret and no content".
+  [`zzz-telemetry.spec.ts`](apps/web/e2e/zzz-telemetry.spec.ts) (end to end): "telemetry exported during the whole suite holds no secret and no content";
+  [`file-text.test.ts`](packages/domain/src/data/file-text.test.ts): "a read is traced and counted by kind, state and size: no name, no text there, in the logs or in the Audit".
 - **No error is printed with its words**: a failed query's message, cause and stack hold its parameters (session
   tokens, e-mail addresses, password hashes). Better Auth, a server function or a route that throws is logged through
   `logError`, which keeps only the error's class names, Postgres code and constraint name, each
@@ -448,6 +526,15 @@ those under `apps/runner/test/sandbox/` run in the Runner sandbox workflow, on r
   [`levels.test.ts`](packages/domain/src/rpc/levels.test.ts): "levels › a member reads the workspace's harnesses, whoever made them, and can't create, change or delete one or set its limit".
 - **Commands the runner starts for a session's tools come only from its own config.**
   [`mcp.test.ts`](apps/runner/src/mcp.test.ts): "an unknown runner tool is refused". For a plugin's server, see Plugins and skills below.
+- **A runner removes only its own unused run folders, and only once its machine's config turns it on** (`keepRunsDays`, never set by
+  the server or a pairing): a folder goes when no session uses it and its last use, known for sure, is past the period; a link goes,
+  never what it points to; anything in `runs/` that isn't a run's folder stays.
+  [`cleanup.test.ts`](apps/runner/src/cleanup.test.ts): "no folder goes while live, within the period of a use, or after a refused start, whatever the order of events",
+  "a link in runs/ is removed once unused, never what it points to; a link inside a run folder likewise" and
+  "a file in runs/, a name that is no run key, and a record naming a path are left alone".
+- **A runner's disk report is numbers only** (`runner.disk`): free and total bytes, its run folders' sum and its cleanup setting,
+  never a path, a folder's name or a run key; it decides nothing on the server.
+  [`disk.test.ts`](packages/runner-protocol/src/disk.test.ts): "only whole numbers from 0, and no more free than there is, pass; anything else named never comes through".
 
 ### [Plugins and skills](docs/security/plugins.md)
 
@@ -487,6 +574,15 @@ those under `apps/runner/test/sandbox/` run in the Runner sandbox workflow, on r
 - **Skill files reach a session readable, never editable, and only that session's.** In the container image:
   [`skills.test.ts`](apps/runner/test/sandbox/skills.test.ts): "the packages are read-only in the worker and gone after the session",
   "a conversation can't see another conversation's packages", "a package's hook or settings file doesn't load in a %s session".
+- **An exported setup is a draft and holds nothing private**: only a manager exports (`plugins.exportSetup`), and only a download
+  writes an Audit row, of counts. The file carries no credential, key, row, memory, person, id, budget or webhook secret; what it
+  can't carry is listed by name as staying behind, and a row named by its id never goes out (its trigger arrives off). Of a tool
+  added by URL it holds only the address's origin. Text that looks like a key is flagged in the preview, which shows every text that goes out.
+  [`setup-export.test.ts`](packages/domain/src/plugins/setup-export.test.ts): "nothing private goes out: what a draft doesn't carry is left behind by name",
+  "every field of what is exported goes into the draft or is listed as left behind: a new one is decided here",
+  "a tool by URL goes out with its address's origin only, whatever the rest holds; an unticked one stays behind",
+  "a row named by its id never goes out: its condition stays behind and its trigger arrives off, and a workflow stays whole" and
+  "only a manager exports, which writes one Audit row of counts and changes nothing else".
 
 ### [Sessions on the runner's machine](docs/security/sessions.md)
 
@@ -542,6 +638,11 @@ those under `apps/runner/test/sandbox/` run in the Runner sandbox workflow, on r
   [`proposals.test.ts`](packages/domain/src/platform/proposals.test.ts): "Runs on in a proposal: its owner approves their own subscription; someone else's approval can't set it, nor an agent alone";
   [`rerun.test.ts`](packages/domain/src/jobs/rerun.test.ts): "a manager runs a member's failed Job again as theirs, on the workspace's credential; another member may not";
   [`supervisor.test.ts`](apps/runner/src/subscriptions/supervisor.test.ts): "the subscription logins are never among a worker's mounts".
+- **A personal step whose enrollment ended moves only to its own subscriber's new enrollment of the same CLI on the same runner**,
+  never to another person's, another runner's or the workspace's credential: by itself after a new sign-in, and only on that
+  person's Continue after they stopped using it.
+  [`personal-placement.test.ts`](packages/domain/src/engine/personal-placement.test.ts): "a paused personal chat never moves to another person's enrollment, another runner's, nor the workspace's credential",
+  "after she stops using her subscription, enrolling again moves nothing until she continues it herself".
 - **An agent's model tags only filter the workspace's own harnesses, and a step's choice is made once.** A "Match tags"
   rule picks among the workspace's harnesses that pass what a Fixed choice passes; a subscription is used only for its
   requester's own work (as above), a subscription-only rule never runs on a key, a metered choice never moves onto a
