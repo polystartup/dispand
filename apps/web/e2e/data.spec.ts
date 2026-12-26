@@ -1,4 +1,5 @@
 import { readFileSync } from "node:fs";
+import { strFromU8, unzipSync } from "fflate";
 import { expect, test, type Page } from "@playwright/test";
 import { cellText, xlsx } from "../../../packages/domain/src/cloud/test-office.ts";
 import { axeViolations } from "./axe.ts";
@@ -233,10 +234,42 @@ test("sort, filter, row detail and files", async ({ page }) => {
   await shots(page, "sorted-filtered-grid");
 
   // Download CSV: the rows in the sort shown, files by their name, a byte order mark for Excel.
-  const [download] = await Promise.all([page.waitForEvent("download"), page.getByRole("button", { name: "Download CSV" }).click()]);
+  const [download] = await Promise.all([
+    page.waitForEvent("download"),
+    (async () => {
+      await page.getByRole("button", { name: "Download" }).click();
+      await shots(page, "download-menu");
+      await page.getByRole("menuitem", { name: "CSV (.csv)" }).click();
+    })(),
+  ]);
   expect(download.suggestedFilename()).toBe("Launches.csv");
+  await expect(page.getByRole("button", { name: "Download" })).toBeFocused();
   const csv = readFileSync(await download.path(), "utf8");
   expect(csv).toBe("\uFEFFName,Score,Mission statement,Logo\r\n" + "Other,9,,\r\n" + 'Dispand,5,Let agents do the busywork.,"logo.png, evil.svg"\r\n');
+
+  // Download Excel: a zip workbook, named after the table, with the same rows as typed cells.
+  await page.getByRole("button", { name: "Download" }).click();
+  const [book] = await Promise.all([page.waitForEvent("download"), page.getByRole("menuitem", { name: "Excel (.xlsx)" }).click()]);
+  expect(book.suggestedFilename()).toBe("Launches.xlsx");
+  const sheet = strFromU8(unzipSync(new Uint8Array(readFileSync(await book.path())))["xl/worksheets/sheet1.xml"]!);
+  expect(sheet).not.toContain("<f>");
+  expect(sheet).toContain('state="frozen"');
+  // Focus comes back to the button once the file is built.
+  await expect(page.getByRole("button", { name: "Download" })).toBeFocused();
+
+  // A medium table: 3,000 more rows, imported, still download (no blob: worker under the page policy).
+  await page.getByRole("button", { name: "Import CSV" }).click();
+  const dialog = page.getByRole("dialog");
+  const many = "name,score,mission statement\n" + Array.from({ length: 3000 }, (_, i) => `Launch ${i},${i},Mission ${i}`).join("\n") + "\n";
+  await dialog.getByLabel(/CSV file/).setInputFiles({ name: "many.csv", mimeType: "text/csv", buffer: Buffer.from(many) });
+  await dialog.getByRole("button", { name: "Import 3000 rows" }).click();
+  await expect(dialog).toBeHidden();
+  await expect(page.getByText("3002 rows", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Download" }).click();
+  const [big] = await Promise.all([page.waitForEvent("download"), page.getByRole("menuitem", { name: "Excel (.xlsx)" }).click()]);
+  const bigSheet = strFromU8(unzipSync(new Uint8Array(readFileSync(await big.path())))["xl/worksheets/sheet1.xml"]!);
+  expect(bigSheet.match(/<row /g)).toHaveLength(3003);
+  await expect(page.getByRole("button", { name: "Download" })).toBeEnabled();
 });
 
 test("import a CSV file as a new table: one text field per column, every row", async ({ page }) => {
