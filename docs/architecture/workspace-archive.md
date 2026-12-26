@@ -614,7 +614,9 @@ anyone can encrypt to a public key or choose a passphrase. Each is a problem `re
 
 The file is uploaded, reviewed, then loaded. `organization.importStatus`, `importPart`, `importDiscard`, `importReview` (`imports/start.ts`) and
 `importRun` (`imports/run.ts`) are the organization's owner's alone, never a Job's, and no agent's tool. Only `importRun` writes to the
-workspace, with its Audit row (`workspace.imported`: what the file was for, and counts). There is no screen yet.
+workspace, with its Audit row (`workspace.imported`: what the file was for, and counts). The
+screen is a page of steps (`LoadCopy.tsx`, `/settings/people/load`), which sends the file with `uploadCopy` (`lib/import-file.ts`): the browser keeps the name, the size and the date of the
+file it began to send, and goes on with that one alone.
 
 - **Where it may go.** Into an empty workspace, one with nothing but what every new one is made with (`HELD_IN`), or into one that was moved away:
   exported to move, and held since. Nothing in the file says which workspace it is of, as an id of one is refused, so the review gives the name and the address the
@@ -622,7 +624,7 @@ workspace, with its Audit row (`workspace.imported`: what the file was for, and 
 - **Confirmed again**, as for an export: as an upload begins, for each review, and for the load. The parts in between ask for the owner's session alone, as an upload
   may last longer than a confirmation.
 - **In parts.** Each is at most 8 MiB, held in memory as any upload is, and gives the offset it starts at. It must be where the last one ended (`importStatus`), else it
-  is refused with that place, so a part sent twice is never there twice. The resumable upload protocol's library (tus) isn't used: it has its
+  is refused with that place, so a part sent twice is never there twice. `importStatus` also says why the workspace takes no file (`refused`). The resumable upload protocol's library (tus) isn't used: it has its
   own routes, ids and metadata, where this is one file for each workspace and owner, admitted as any procedure.
 - **In the install's file store, encrypted, always.** Each part is a file of the store attachments are in, as it came (`staged.ts`), so any process takes the next one or
   reads them all. A row of `import_parts` says whose upload it is of, into which workspace, and where it goes. The upload's first bytes must be an age
@@ -650,7 +652,7 @@ It takes 8 bytes for each record and 8 more for each field, outside the heap, so
 10,000,000 records, and nothing in the heap.
 
 A subscription's enrollment has a new id too, and keeps the one its runner knows it by (`subscription_enrollments.enrolled_as`, null for one made here): the grant sent to a
-runner names that one (`issueGrant`), and everything here, the Audit included, the new one. So nobody signs in again on a machine.
+runner names that one (`issueGrant`), the runner reports the plan's limits by it (`RunnerHub.personalLimits`), another export writes it again, and everything here, the Audit included, the new one. So nobody signs in again on a machine.
 
 ### The review
 
@@ -664,7 +666,7 @@ runner names that one (`issueGrant`), and everything here, the Audit included, t
 | `from`, `to` | The name and the address of the file's workspace, and of the one it goes into, for the owner to compare |
 | `stopOldSide` | A backup of a workspace at another address: it may still work there, and both would do the same work |
 | `signInAgain` | At another address than the file's: the tools signed in by OAuth, and the connected apps. The apps too where the install holds another workspace |
-| `runners` | Those not revoked, and whether each reconnects by itself, with the token it has at the same address |
+| `runners` | Those not revoked, and whether each reconnects by itself, with the token it has at the same address, else its command (`withCommands`), of use once the copy is loaded |
 | `accounts` | `alone`: how many complete accounts it makes. `shared`: whom it invites, by address, and how many private conversations, memories and pages wait until their person joins with an address they proved. Either way `here`: who has an account already, which stays as it is |
 | `turnNotificationsOn` | How many browsers must turn notifications on again: the file has no key pair, or this install takes none (`adoptsPushKeys`) |
 
@@ -679,7 +681,7 @@ much there is.
 2. locks the workspace as a hold does, and refuses if it isn't what the review said it was: no longer empty or moved away, or no longer the install's only one;
 3. empties it, as a deletion does (`deleteWorkspaceIn`), and keeps its id;
 4. writes the accounts where it may, the roles, then every record (`Writer`, `imports/write.ts`), and the invitations;
-5. writes the Audit row, and releases it.
+5. writes the Audit row, tells every member of the workspace in their Inbox (`tellImported`), and releases it.
 
 Steps 2 to 5 are one transaction, so a failure leaves the workspace, the accounts and the uploaded file as they were, and the files stored are removed. What the process couldn't
 remove, as when it was killed, goes with the attachment sweep. Where Better Auth's tables are on a login of their own, the accounts commit first and

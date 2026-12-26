@@ -94,9 +94,32 @@ If the copy was already loaded elsewhere, both will run the same triggers and sc
 
 ## Load a copy
 
-There is no screen to load a copy yet: it is coming. This is what loading one does.
+Only the organization's owner loads a copy. It goes into a workspace with nothing in it yet, or into the one it was moved from, while that one is still read-only: the copy then replaces what that one holds.
 
-Only the organization's owner loads a copy, with its passphrase, and enters their password again first. It goes into a workspace with nothing in it yet, or into the one it was moved from, while that one is still read-only. Dispand first shows what is in the file and what loading it changes, with the name and address of the workspace it comes from, to compare with yours. Then it loads everything, or nothing if it fails.
+1. Open the account menu at the bottom of the sidebar, then **People**. Under **Move this workspace**, next to **Load an encrypted copy**, select **Load…**. In a workspace that already has tables or agents, the button is off and the row says why.
+2. **Choose a file**: pick the `.dispand` file, then select **Continue**.
+3. **Passphrase**: enter the passphrase the copy was made with, and your password. Dispand asks for your password again five minutes later.
+4. **Upload**: keep the page open. If the connection drops, the upload goes on by itself once it is back. If you reload or close the page, choose the same file again in the same browser: the upload goes on from where it stopped. What was sent is kept for a day, encrypted.
+5. **Check**: Dispand reads the whole file. Nothing is loaded yet. A large copy takes minutes.
+6. **Review**: read what arrives, what changes as it is loaded, which tools and apps to sign in to again, what each runner needs and who comes. Compare the name and address of the workspace in the copy with yours. For a backup from another address, the review first tells you to stop the workspace it comes from.
+7. Select **Load**, enter your password if it is asked, then **Load** again. Everything is loaded, or nothing is.
+
+Then the page says "Acme has arrived", with your workspace's name, and lists what is left to do. Copy the invitation links before you leave it: they are shown only there. For a new link, invite the person again in **People**.
+
+Everyone in the workspace gets a notice in their [Inbox](../inbox/inbox.md): who loaded the copy, when, and that it has their private conversations. The [Audit](audit.md) keeps it too.
+
+### If a copy is refused
+
+The page says why, and nothing is loaded:
+
+- **That passphrase doesn't open this copy.** Enter it again: the file isn't sent again.
+- **This file isn't an encrypted Dispand copy.** Choose the file the export saved.
+- **Update this install**: a newer version of Dispand made the copy.
+- **This copy is damaged**: download or copy the file again.
+- **Not enough room on this install**: free some space on its disk, then select **Try again**.
+- **This copy is over a limit**: for example, its files take more than the organization may keep.
+
+### Who comes with it
 
 You are the owner of what you load. What happens to everyone else depends on the install:
 
@@ -108,9 +131,11 @@ You are the owner of what you load. What happens to everyone else depends on the
 Giving people their private things back as they join is coming too. Until then, what waits is deleted after the times set for conversations and for deleted people in [retention](retention.md).
 :::
 
-Then Dispand lists what is left to do:
+### What is left to do
 
-- **Runners** reconnect by themselves when the address is the same. At a new address, run the command it gives on each machine. Nobody signs in again to a subscription there.
+The list on the page has what applies to your copy:
+
+- **Runners** reconnect by themselves when the address is the same. At a new address, run the command it gives on each machine, once the copy is loaded. Nobody signs in again to a subscription there.
 - **Tools you signed in to** need a new sign-in at a new address.
 - **Connected apps** and **browser notifications** go on only at the same address, on an install with no other workspace. Anywhere else, connect the apps and turn notifications on again.
 - **A backup loaded at a new address**: stop the workspace it comes from first, or both run the same triggers and schedules.
