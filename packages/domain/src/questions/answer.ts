@@ -1,6 +1,6 @@
 import { ORPCError } from "@orpc/server";
 import { type Answer, type QuestionPayload, storable, TEXT } from "@dispand/runner-protocol";
-import { and, eq, inArray, ne, or } from "drizzle-orm";
+import { and, eq, inArray, ne, or, sql } from "drizzle-orm";
 import type { Db, Tx } from "../db/client.ts";
 import { proposals, questions, runs } from "../db/schema.ts";
 import type { PlatformApp } from "../platform/call.ts";
@@ -158,22 +158,37 @@ export async function answerTogether(app: PlatformApp, answerer: Answerer, quest
   const attributes = { "dispand.batch.id": batch, "dispand.count": ids.length, "dispand.answer.decision": decision };
   return inSpan(traces, "questions.together", attributes, errorKind, async () => {
     const asked = await db
-      .select({ kind: questions.kind, about: questions.about, proposalId: questions.proposalId, rootId: questions.rootId, agentId: runs.agentId })
+      .select({
+        id: questions.id,
+        kind: questions.kind,
+        about: questions.about,
+        proposalId: questions.proposalId,
+        rootId: questions.rootId,
+        agentId: runs.agentId,
+        // A trial's Approval says that what is approved happens for real: it is answered alone.
+        trial: sql<boolean>`(${runs.trigger}->>'trial') is not null`,
+      })
       .from(questions)
       .innerJoin(runs, eq(runs.id, questions.runId))
       .where(and(inArray(questions.id, ids), inbox(db, answerer.userId, answerer.workspaceId)));
     if (!asked.length) throw new ORPCError("NOT_FOUND", message("questions.notFound"));
     // `about.toolId`: only a call of an installed tool has one.
     const of = asked.map((q) =>
-      q.kind === "approval" && q.agentId && q.about?.toolId && !q.proposalId && !q.rootId ? JSON.stringify([q.agentId, q.about.toolId, q.about.action]) : null,
+      q.kind === "approval" && q.agentId && q.about?.toolId && !q.proposalId && !q.rootId && !q.trial
+        ? JSON.stringify([q.agentId, q.about.toolId, q.about.action])
+        : null,
     );
     if (of.includes(null) || new Set(of).size > 1) throw new ORPCError("BAD_REQUEST", message("questions.answer.notTogether"));
+    // Only those checked here as one group are answered: one that became theirs since is `notFound`, whatever it is about.
+    const checked = new Set(asked.map((q) => q.id));
     const results: { questionId: string; result: Together }[] = [];
     for (const questionId of ids) {
-      const result = await answerItem(app, answerer, questionId, { kind: "permission", decision }, batch).then(
-        () => "answered" as const,
-        (err: unknown) => whyNot(db, questionId, err, answerer.userId, decision),
-      );
+      const result = !checked.has(questionId)
+        ? ("notFound" as const)
+        : await answerItem(app, answerer, questionId, { kind: "permission", decision }, batch).then(
+            () => "answered" as const,
+            (err: unknown) => whyNot(db, questionId, err, answerer.userId, decision),
+          );
       counts.counter("dispand.questions.together").add(1, { "dispand.answer.decision": decision, "dispand.result": result });
       results.push({ questionId, result });
     }

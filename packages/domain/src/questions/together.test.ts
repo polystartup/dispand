@@ -1,7 +1,7 @@
 import { call } from "@orpc/server";
-import { and, eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { expect, onTestFinished, test, vi } from "vitest";
-import { audit, events, questions, tools } from "../db/schema.ts";
+import { audit, events, questions, runs, tools } from "../db/schema.ts";
 import { EngineError } from "../engine/errors.ts";
 import { runnerServerName } from "../engine/tooling.ts";
 import { router } from "../rpc/router.ts";
@@ -151,7 +151,7 @@ test("answered together › two actions or two agents are refused whole", async 
   for (const id of [send, draft, other]) expect(await s.status(id)).toBe("pending");
 });
 
-test("answered together › an agent's own request, a proposal and a CLI's own tool are refused, and so are more than 10", async () => {
+test("answered together › an agent's own request, a proposal, a CLI's own tool and a trial's Approval are refused, and so are more than 10", async () => {
   const s = await setup();
   const words = await s.ask(s.clerk, "request_approval", { message: "Go on?" });
   const bash = await s.ask(s.clerk, "Bash", { command: "ls" });
@@ -161,6 +161,16 @@ test("answered together › an agent's own request, a proposal and a CLI's own t
     await expect(s.together([id])).rejects.toMatchObject({ code: "BAD_REQUEST", data: { key: "questions.answer.notTogether" } });
     expect(await s.status(id)).toBe("pending");
   }
+  // A trial's Approval says that what it approves happens for real: it is answered alone, whatever the caller sends.
+  const trial = await s.ask(s.clerk, s.send);
+  const [run] = await s.context.db.select({ runId: questions.runId }).from(questions).where(eq(questions.id, trial));
+  await s.context.db
+    .update(runs)
+    .set({ trigger: sql`${runs.trigger} || '{"trial": true}'::jsonb` })
+    .where(eq(runs.id, run!.runId!));
+  const ordinary = await s.ask(s.clerk, s.send);
+  await expect(s.together([trial, ordinary])).rejects.toMatchObject({ code: "BAD_REQUEST", data: { key: "questions.answer.notTogether" } });
+  for (const id of [trial, ordinary]) expect(await s.status(id)).toBe("pending");
   const send = await s.ask(s.clerk, s.send);
   await expect(s.together([send, ...Array.from({ length: 10 }, (_, i) => `q_${i}`)])).rejects.toMatchObject({ code: "BAD_REQUEST" });
   expect(await s.status(send)).toBe("pending");
