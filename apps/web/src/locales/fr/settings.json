@@ -299,5 +299,165 @@
     "failed": "Il n’a pas été libéré. Réessayez.",
     "late_one": "{{count}} livraison est arrivée après la copie. Elle est gardée ici.",
     "late_other": "{{count}} livraisons sont arrivées après la copie. Elles sont gardées ici."
+  },
+  "transfer": {
+    "row": {
+      "title": "Charger une copie chiffrée",
+      "into": "Uniquement dans un espace de travail vide.",
+      "open": "Charger…",
+      "notEmpty": "Cet espace de travail contient déjà des tables ou des agents. Chargez une copie dans un espace de travail vide."
+    },
+    "ownerOnly": "Seul le propriétaire de l’organisation peut charger une copie.",
+    "back": "Personnes",
+    "step": "Étape {{number}} sur {{total}} : {{name}}",
+    "steps": {
+      "file": "Choisir un fichier",
+      "passphrase": "Phrase secrète",
+      "upload": "Envoi",
+      "check": "Vérification",
+      "review": "Relecture",
+      "load": "Chargement"
+    },
+    "continue": "Continuer",
+    "again": "Réessayer",
+    "another": "Choisir un autre fichier",
+    "file": {
+      "label": "La copie chiffrée, un fichier qui se termine par .dispand",
+      "chosen": "{{name}}, {{size}}",
+      "waiting": "L’envoi de {{name}} s’est arrêté avant la fin. Choisissez le même fichier pour le reprendre à cet endroit."
+    },
+    "passphrase": {
+      "label": "Saisissez la phrase secrète avec laquelle cette copie a été faite.",
+      "show": "Afficher",
+      "hide": "Masquer",
+      "showNamed": "Afficher la phrase secrète",
+      "hideNamed": "Masquer la phrase secrète"
+    },
+    "upload": {
+      "progress": "Envoi de la copie",
+      "sent": "{{sent}} sur {{total}} envoyés",
+      "keep": "Gardez cette page ouverte. Si la connexion est coupée ou si vous rechargez la page, choisissez à nouveau le même fichier : l’envoi reprend là où il s’est arrêté.",
+      "retrying": "La connexion a été coupée. Nouvel essai…"
+    },
+    "check": {
+      "running": "Vérification de la copie. Une grande copie prend plusieurs minutes. Rien n’est encore chargé."
+    },
+    "failure": {
+      "passphrase": "Cette phrase secrète n’ouvre pas cette copie.",
+      "notCopy": "Ce fichier n’est pas une copie chiffrée de Dispand.",
+      "newer": "Mettez à jour cette installation",
+      "damaged": "Cette copie est endommagée",
+      "room": "Pas assez de place sur cette installation",
+      "limit": "Cette copie dépasse une limite",
+      "workspace": "Cet espace de travail ne peut pas recevoir la copie",
+      "confirm": "Confirmez à nouveau que c’est bien vous",
+      "stopped": {
+        "file": "Le fichier n’a pas pu être lu",
+        "upload": "L’envoi s’est arrêté",
+        "check": "La vérification s’est arrêtée",
+        "load": "La connexion a été coupée pendant le chargement"
+      },
+      "how": {
+        "file": "Choisissez-le à nouveau.",
+        "upload": "Ce qui a été envoyé est gardé un jour. Réessayez pour reprendre à cet endroit.",
+        "check": "Rien n’a été chargé. Réessayez.",
+        "load": "Tout a été chargé, ou rien ne l’a été. Rechargez cette page pour voir votre espace de travail, ou réessayez."
+      }
+    },
+    "review": {
+      "backup": "Cette copie a été faite alors que {{workspace}} continuait de fonctionner. Arrêtez-le d’abord sur l’ancienne installation, sinon les deux exécuteront les mêmes déclencheurs et planifications. Des éléments vus là-bas après la copie peuvent revenir.",
+      "compare": "Comparez les deux",
+      "from": "Dans cette copie",
+      "to": "Cet espace de travail",
+      "name": "Nom",
+      "address": "Adresse",
+      "arrives": "Arrive prêt à fonctionner",
+      "tables": "{{tables}}, avec {{rows}} et {{files}}",
+      "count": {
+        "tables_one": "{{n}} table",
+        "tables_other": "{{n}} tables",
+        "rows_one": "{{n}} ligne",
+        "rows_other": "{{n}} lignes",
+        "files_one": "{{n}} fichier",
+        "files_other": "{{n}} fichiers",
+        "agents_one": "{{n}} agent",
+        "agents_other": "{{n}} agents",
+        "triggers_one": "{{n}} déclencheur ou planification, actif ou non comme avant",
+        "triggers_other": "{{n}} déclencheurs et planifications, actifs ou non comme avant",
+        "workflows_one": "{{n}} workflow",
+        "workflows_other": "{{n}} workflows",
+        "pages_one": "{{n}} page",
+        "pages_other": "{{n}} pages",
+        "memories_one": "{{n}} mémoire",
+        "memories_other": "{{n}} mémoires",
+        "jobs_one": "{{n}} conversation ou Job",
+        "jobs_other": "{{n}} conversations et Jobs",
+        "audit_one": "{{n}} ligne de l’Audit",
+        "audit_other": "{{n}} lignes de l’Audit",
+        "calls_one": "{{n}} appel de modèle dans les dépenses",
+        "calls_other": "{{n}} appels de modèle dans les dépenses",
+        "decisions_one": "{{n}} autorisation",
+        "decisions_other": "{{n}} autorisations",
+        "budgets_one": "{{n}} budget ou limite",
+        "budgets_other": "{{n}} budgets et limites"
+      },
+      "signIn": "À reconnecter ici",
+      "runners": "Runners",
+      "sameAddress": "Ils se reconnectent tout seuls :",
+      "newAddress": "Chacun de ceux-ci a besoin de sa commande une fois la copie chargée, pas avant. Elle sera affichée à nouveau à ce moment-là.",
+      "people": "Personnes",
+      "accounts_one": "{{count}} compte complet : la personne se connecte comme avant.",
+      "accounts_other": "{{count}} comptes complets : les personnes se connectent comme avant.",
+      "here": "Déjà ici, avec leur compte tel qu’il est :",
+      "invitations": "À inviter, avec un lien que vous envoyez :",
+      "pending_one": "{{count}} invitation était encore en attente : vous aurez un nouveau lien à envoyer.",
+      "pending_other": "{{count}} invitations étaient encore en attente : vous aurez de nouveaux liens à envoyer.",
+      "held_one": "{{count}} élément privé attend quelqu’un qui n’est pas encore ici.",
+      "held_other": "{{count}} éléments privés attendent des personnes qui ne sont pas encore ici.",
+      "ownerOnly": "Vous seul.",
+      "repairs": "Ce qui change au chargement",
+      "load": "Charger"
+    },
+    "confirm": {
+      "title": "Charger cette copie dans {{workspace}} ?",
+      "whole": "Tout est chargé, ou rien ne l’est. Tous les membres de l’espace de travail sont prévenus.",
+      "replaces": "Ce que {{workspace}} contient maintenant est supprimé, et la copie prend sa place.",
+      "load": "Charger"
+    },
+    "loading": "Chargement de la copie. Gardez cette page ouverte : une grande copie prend plusieurs minutes.",
+    "signIn": {
+      "tool": "{{name}} : connectez-vous à nouveau",
+      "app": "{{name}} : à connecter à nouveau"
+    },
+    "runner": {
+      "command": "Exécutez ceci sur {{runner}} :",
+      "copy": "Copier",
+      "copyNamed": "Copier la commande pour {{runner}}",
+      "noAddress": "{{runner}} : cette installation n’a pas d’adresse https qu’un runner peut joindre. Définissez-en une, puis appairez-le à nouveau."
+    },
+    "copy": {
+      "copied": "Copié.",
+      "failed": "Le navigateur n’a pas pu copier. Sélectionnez le texte et copiez-le vous-même."
+    },
+    "more_one": "et {{count}} de plus",
+    "more_other": "et {{count}} de plus",
+    "done": {
+      "title": "{{workspace}} est arrivé",
+      "lead": "Tout fonctionne ici comme sur l’ancienne installation.",
+      "todo": "Ce qu’il reste à faire",
+      "stopOld": "Arrêtez d’abord l’ancienne installation, sinon les deux exécuteront les mêmes déclencheurs et planifications.",
+      "invitation": {
+        "notEmailed": "{{person}} : invitation non envoyée par e-mail. Envoyez-lui le lien.",
+        "copy": "Copier le lien",
+        "copyNamed": "Copier le lien pour {{person}}"
+      },
+      "links": "Ces liens ne sont affichés qu’ici, et fonctionnent 7 jours. Pour en avoir un nouveau, invitez à nouveau la personne dans Personnes.",
+      "held_one": "{{person}} : {{count}} élément privé en attente",
+      "held_other": "{{person}} : {{count}} éléments privés en attente",
+      "notifications_one": "Réactivez les notifications dans {{count}} navigateur.",
+      "notifications_other": "Réactivez les notifications dans {{count}} navigateurs.",
+      "repairs": "Ce qui a changé au chargement",
+      "everyone": "Chaque personne se connecte une fois. À une nouvelle adresse, elle connecte aussi Claude ou ChatGPT et autorise à nouveau les notifications."
+    }
   }
 }

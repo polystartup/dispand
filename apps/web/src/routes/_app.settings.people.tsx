@@ -1,5 +1,5 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { createFileRoute, useRouter } from "@tanstack/react-router";
+import { createFileRoute, useNavigate, useRouter } from "@tanstack/react-router";
 import { z } from "zod";
 import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -79,12 +79,13 @@ function OwnerSections({
   onTransferred: (name: string, noWorkspace: boolean) => void;
 }) {
   const retention = useQuery(orpc.organization.retention.queryOptions());
+  const navigate = useNavigate();
   return (
     <>
       {retention.data && <OrganizationPeople retentionDays={retention.data.personDays} onTransferred={onTransferred} />}
       <DeletedPeople />
       <DataRetention />
-      <MoveWorkspace key={workspace.workspaceId} workspace={workspace} />
+      <MoveWorkspace key={workspace.workspaceId} workspace={workspace} onLoad={() => void navigate({ to: "/settings/people/load" })} />
       <DeleteWorkspace />
     </>
   );

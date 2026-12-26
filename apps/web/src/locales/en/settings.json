@@ -299,5 +299,165 @@
     "failed": "It wasn't released. Try again.",
     "late_one": "{{count}} delivery arrived after the copy was made. It is kept here.",
     "late_other": "{{count}} deliveries arrived after the copy was made. They are kept here."
+  },
+  "transfer": {
+    "row": {
+      "title": "Load an encrypted copy",
+      "into": "Only into an empty workspace.",
+      "open": "Load…",
+      "notEmpty": "This workspace already has tables or agents. Load a copy into an empty workspace."
+    },
+    "ownerOnly": "Only the organization's owner can load a copy.",
+    "back": "People",
+    "step": "Step {{number}} of {{total}}: {{name}}",
+    "steps": {
+      "file": "Choose a file",
+      "passphrase": "Passphrase",
+      "upload": "Upload",
+      "check": "Check",
+      "review": "Review",
+      "load": "Load"
+    },
+    "continue": "Continue",
+    "again": "Try again",
+    "another": "Choose another file",
+    "file": {
+      "label": "The encrypted copy, a file ending in .dispand",
+      "chosen": "{{name}}, {{size}}",
+      "waiting": "The upload of {{name}} stopped before its end. Choose the same file to go on from there."
+    },
+    "passphrase": {
+      "label": "Enter the passphrase this copy was made with.",
+      "show": "Show",
+      "hide": "Hide",
+      "showNamed": "Show the passphrase",
+      "hideNamed": "Hide the passphrase"
+    },
+    "upload": {
+      "progress": "Upload of the copy",
+      "sent": "{{sent}} of {{total}} sent",
+      "keep": "Keep this page open. If the connection drops or you reload, choose the same file again: it goes on from where it stopped.",
+      "retrying": "The connection dropped. Trying again…"
+    },
+    "check": {
+      "running": "Checking the copy. A large one takes minutes. Nothing is loaded yet."
+    },
+    "failure": {
+      "passphrase": "That passphrase doesn't open this copy.",
+      "notCopy": "This file isn't an encrypted Dispand copy.",
+      "newer": "Update this install",
+      "damaged": "This copy is damaged",
+      "room": "Not enough room on this install",
+      "limit": "This copy is over a limit",
+      "workspace": "This workspace can't take the copy",
+      "confirm": "Confirm it's you again",
+      "stopped": {
+        "file": "The file couldn't be read",
+        "upload": "The upload stopped",
+        "check": "The check stopped",
+        "load": "The connection ended while it was loading"
+      },
+      "how": {
+        "file": "Choose it again.",
+        "upload": "What was sent is kept for a day. Try again to go on from there.",
+        "check": "Nothing was loaded. Try again.",
+        "load": "Either everything was loaded or nothing was. Reload this page to see your workspace, or try again."
+      }
+    },
+    "review": {
+      "backup": "This copy was made while {{workspace}} kept working. Stop it on the old install first, or both will run the same triggers and schedules. Items seen there after the copy may come again.",
+      "compare": "Compare the two",
+      "from": "In this copy",
+      "to": "This workspace",
+      "name": "Name",
+      "address": "Address",
+      "arrives": "Arrives working",
+      "tables": "{{tables}}, with {{rows}} and {{files}}",
+      "count": {
+        "tables_one": "{{n}} table",
+        "tables_other": "{{n}} tables",
+        "rows_one": "{{n}} row",
+        "rows_other": "{{n}} rows",
+        "files_one": "{{n}} file",
+        "files_other": "{{n}} files",
+        "agents_one": "{{n}} agent",
+        "agents_other": "{{n}} agents",
+        "triggers_one": "{{n}} trigger or schedule, on or off as it was",
+        "triggers_other": "{{n}} triggers and schedules, on or off as they were",
+        "workflows_one": "{{n}} workflow",
+        "workflows_other": "{{n}} workflows",
+        "pages_one": "{{n}} page",
+        "pages_other": "{{n}} pages",
+        "memories_one": "{{n}} memory",
+        "memories_other": "{{n}} memories",
+        "jobs_one": "{{n}} conversation or Job",
+        "jobs_other": "{{n}} conversations and Jobs",
+        "audit_one": "{{n}} row of the Audit",
+        "audit_other": "{{n}} rows of the Audit",
+        "calls_one": "{{n}} model call in Spending",
+        "calls_other": "{{n}} model calls in Spending",
+        "decisions_one": "{{n}} permission",
+        "decisions_other": "{{n}} permissions",
+        "budgets_one": "{{n}} budget or limit",
+        "budgets_other": "{{n}} budgets and limits"
+      },
+      "signIn": "Sign in again here",
+      "runners": "Runners",
+      "sameAddress": "They reconnect by themselves:",
+      "newAddress": "Each of these needs its command once the copy is loaded, not before. It is shown again then.",
+      "people": "People",
+      "accounts_one": "{{count}} complete account: they sign in as before.",
+      "accounts_other": "{{count}} complete accounts: they sign in as before.",
+      "here": "Already here, with their account as it is:",
+      "invitations": "To invite, with a link you send:",
+      "pending_one": "{{count}} invitation was still pending: you get a new link to send.",
+      "pending_other": "{{count}} invitations were still pending: you get new links to send.",
+      "held_one": "{{count}} private item waits for someone who isn't here yet.",
+      "held_other": "{{count}} private items wait for people who aren't here yet.",
+      "ownerOnly": "Only you.",
+      "repairs": "What changes as it is loaded",
+      "load": "Load"
+    },
+    "confirm": {
+      "title": "Load this copy into {{workspace}}?",
+      "whole": "Everything is loaded, or nothing is. Everyone in the workspace is told.",
+      "replaces": "What {{workspace}} holds now is deleted, and the copy takes its place.",
+      "load": "Load"
+    },
+    "loading": "Loading the copy. Keep this page open: a large one takes minutes.",
+    "signIn": {
+      "tool": "{{name}}: sign in again",
+      "app": "{{name}}: connect it again"
+    },
+    "runner": {
+      "command": "Run this on {{runner}}:",
+      "copy": "Copy",
+      "copyNamed": "Copy the command for {{runner}}",
+      "noAddress": "{{runner}}: this install has no https address a runner can reach. Set one, then pair it again."
+    },
+    "copy": {
+      "copied": "Copied.",
+      "failed": "The browser couldn't copy it. Select it and copy it yourself."
+    },
+    "more_one": "and {{count}} more",
+    "more_other": "and {{count}} more",
+    "done": {
+      "title": "{{workspace}} has arrived",
+      "lead": "Everything is running here as it was on the old install.",
+      "todo": "What is left to do",
+      "stopOld": "Stop the old install first, or both will run the same triggers and schedules.",
+      "invitation": {
+        "notEmailed": "{{person}}: invitation not e-mailed. Send them the link.",
+        "copy": "Copy link",
+        "copyNamed": "Copy link for {{person}}"
+      },
+      "links": "These links are shown only here, and work for 7 days. For a new one, invite the person again in People.",
+      "held_one": "{{person}}: {{count}} private item waiting",
+      "held_other": "{{person}}: {{count}} private items waiting",
+      "notifications_one": "Turn notifications on again in {{count}} browser.",
+      "notifications_other": "Turn notifications on again in {{count}} browsers.",
+      "repairs": "What changed as it was loaded",
+      "everyone": "Each person signs in once. At a new address, they also connect Claude or ChatGPT and allow notifications again."
+    }
   }
 }

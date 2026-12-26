@@ -24,8 +24,8 @@ type Space = { workspaceId: string; name: string };
 const control = "w-full sm:w-auto";
 const actions = "flex flex-col gap-2 sm:flex-row-reverse sm:justify-start";
 
-/** Taking the tab's workspace elsewhere, or a copy of it: its organization's owner's only. */
-export function MoveWorkspace({ workspace }: { workspace: Space }) {
+/** Taking the tab's workspace elsewhere, a copy of it, or a copy into it (`onLoad` opens its page): its organization's owner's only. */
+export function MoveWorkspace({ workspace, onLoad }: { workspace: Space; onLoad: () => void }) {
   const { t } = useTranslation("settings");
   const [open, setOpen] = useState(false);
   const title = useRef<HTMLHeadingElement>(null);
@@ -61,8 +61,43 @@ export function MoveWorkspace({ workspace }: { workspace: Space }) {
             </DialogContent>
           </Dialog>
         </li>
+        <LoadRow workspaceId={workspace.workspaceId} onLoad={onLoad} />
       </List>
     </section>
+  );
+}
+
+/** Where a copy goes into the workspace: only an empty one, or one moved away, or it says why not. */
+function LoadRow({ workspaceId, onLoad }: { workspaceId: string; onLoad: () => void }) {
+  const { t, i18n } = useTranslation("settings");
+  const id = useId();
+  const status = useQuery(orpc.organization.importStatus.queryOptions({ input: { workspaceId }, gcTime: 0, staleTime: 0 }));
+  const refused = status.data?.refused;
+  return (
+    <li className="flex flex-wrap items-center justify-between gap-x-4 gap-y-3 px-5 py-4">
+      <div className="min-w-0 text-[14px]">
+        <h3 id={`${id}-title`} className="font-medium">
+          {t("transfer.row.title")}
+        </h3>
+        <p id={`${id}-into`} className="text-muted">
+          {t("transfer.row.into")}
+        </p>
+        {refused && (
+          <p id={`${id}-refused`} className="mt-1 text-muted">
+            {refused.key === "import.notEmpty" ? t("transfer.row.notEmpty") : messageText(i18n, refused)}
+          </p>
+        )}
+      </div>
+      <Button
+        variant="outline"
+        className={control}
+        disabled={status.isPending || !!refused}
+        aria-describedby={`${id}-title ${id}-${refused ? "refused" : "into"}`}
+        onClick={onLoad}
+      >
+        {t("transfer.row.open")}
+      </Button>
+    </li>
   );
 }
 

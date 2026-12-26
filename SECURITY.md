@@ -273,7 +273,7 @@ those under `apps/runner/test/sandbox/` run in the Runner sandbox workflow, on r
 - **A file to import is untrusted, and only its owner's to load.** Only the organization's owner uploads, reviews or loads one, confirmed again, into an empty workspace of theirs or
   one that was moved away. It waits encrypted, as it came, within a ceiling and for a day; no plain copy reaches the disk. It chooses no
   organization, workspace, person, id or path, and its review writes nothing. It is loaded whole or not at all. It makes accounts only on an install that holds no other
-  workspace, and never changes one that is there; anywhere else its people are invited, and what is private to one is held where no procedure reads it.
+  workspace, and never changes one that is there; anywhere else its people are invited, and what is private to one is held where no procedure reads it. Everyone in the workspace is told, each in a notice only they read.
   [`import.test.ts`](packages/domain/src/imports/import.test.ts): "only the organization's owner uploads or reviews a file, confirmed again: not a manager, a member or a Job, nor for another's workspace",
   "while a file waits and is reviewed, nothing plain reaches the disk, and only the file stays there",
   "a file is refused with what is wrong and where: a newer format, a cut or a changed one, a value over its limit, an id of nothing, an id of a workspace",
@@ -282,6 +282,7 @@ those under `apps/runner/test/sandbox/` run in the Runner sandbox workflow, on r
   [`ids.test.ts`](packages/domain/src/imports/ids.test.ts): "every id the fixture's records hold is a new one of this install, wherever it is, and none of the archive's is left";
   [`run.test.ts`](packages/domain/src/imports/run.test.ts): "the same file where another workspace is makes no account: its people are invited with their roles, what is private to one is held, and what they made is the owner's",
   "someone who has an account here keeps it as it is, and has their membership and their things from the file, wherever it is loaded",
+  "everyone who is in the workspace once it is loaded is told in their Inbox, each their own, and nobody still to join",
   "a write that fails halfway leaves the workspace, the accounts and the file store as they were, and the file to load again",
   "another organization's owner, a plain member of this one, can do nothing with its imports: each procedure answers as for none, and nothing is read or changed".
 

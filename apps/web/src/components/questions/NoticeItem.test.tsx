@@ -390,3 +390,16 @@ test("an export's notice says who took what and when, links to what an export ho
   show(notice({ ...exported, by: null, purpose: "backup" }), undefined, "fr");
   expect(screen.getByRole("heading").textContent).toMatch(/^Quelqu’un a exporté Engineering le 20 nov\. 2026/);
 });
+
+test("a loaded copy's notice says who loaded it and when, links to the help on it, and closes with an acknowledgement", async () => {
+  fake.questions.acknowledge.mockResolvedValue(undefined);
+  const imported = { kind: "notice", notice: "imported", by: "Ada", workspace: "Acme", at: "2026-11-20T12:00:00.000Z" } as const;
+  show(notice(imported));
+  expect(screen.getByRole("heading").textContent).toBe("Ada loaded Acme from a copy on Nov 20, 2026, including your private conversations.");
+  expect(screen.getByRole("link", { name: "How moving a workspace works" }).getAttribute("href")).toMatch(/docs\/user\/workspace\/export\.md#load-a-copy$/);
+  await userEvent.setup().click(screen.getByRole("button"));
+  expect(fake.questions.acknowledge).toHaveBeenCalled();
+  cleanup();
+  show(notice(imported), undefined, "fr");
+  expect(screen.getByRole("heading").textContent).toBe("Ada a chargé Acme depuis une copie le 20 nov. 2026, y compris vos conversations privées.");
+});

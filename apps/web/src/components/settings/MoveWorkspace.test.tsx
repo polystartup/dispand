@@ -6,6 +6,7 @@ import userEvent from "@testing-library/user-event";
 import { I18nextProvider } from "react-i18next";
 import { afterEach, beforeEach, expect, onTestFinished, test, vi } from "vitest";
 import { createI18n } from "../../lib/i18n.ts";
+import type { Outputs } from "../../test/fake-api.ts";
 
 vi.mock("../../lib/api.ts", async () => (await import("../../test/fake-api.ts")).apiModule());
 const downloadExport = vi.fn<typeof import("../../lib/export-file.ts").downloadExport>();
@@ -32,6 +33,7 @@ beforeEach(() => {
   fake.organization.readyWorkspace.mockResolvedValue({ until: new Date(Date.now() + 600_000), endsAt: endsIn(30), atWork: [] });
   fake.organization.workLeft.mockResolvedValue({ atWork: [], background: [] });
   fake.organization.cancelReadying.mockResolvedValue({ readying: false });
+  fake.organization.importStatus.mockResolvedValue({ received: 0, room: 1, part: 1, refused: null });
   downloadExport.mockResolvedValue();
 });
 afterEach(() => {
@@ -39,16 +41,17 @@ afterEach(() => {
   vi.resetAllMocks();
 });
 
+const onLoad = vi.fn();
 async function open(language: "en" | "fr" = "en") {
   render(
     <I18nextProvider i18n={createI18n(language)}>
       <QueryClientProvider client={createQueryClient({ defaultOptions: { queries: { retry: false } } })}>
-        <MoveWorkspace workspace={{ workspaceId: "w", name: "Engineering" }} />
+        <MoveWorkspace workspace={{ workspaceId: "w", name: "Engineering" }} onLoad={onLoad} />
       </QueryClientProvider>
     </I18nextProvider>,
   );
   const user = userEvent.setup();
-  await user.click(screen.getByRole("button"));
+  await user.click(screen.getByRole("button", { name: language === "en" ? "Download an encrypted copy" : "Télécharger une copie chiffrée" }));
   return { user, dialog: within(screen.getByRole("dialog")) };
 }
 const fill = async ({ user, dialog }: Awaited<ReturnType<typeof open>>, passphrase = "twelve characters", again = passphrase) => {
@@ -357,4 +360,41 @@ test("the dialog speaks French", async () => {
   const { dialog } = await open("fr");
   expect(dialog.getByRole("heading", { name: "Télécharger une copie chiffrée de Engineering" })).toBeTruthy();
   expect(await dialog.findByRole("radio", { name: "Garder une sauvegarde : Engineering continue de fonctionner ici." })).toBeTruthy();
+});
+
+/** The row that loads a copy, once it knows whether the workspace takes one. */
+async function loadRow(refused: Outputs["organization"]["importStatus"]["refused"], language: "en" | "fr" = "en") {
+  fake.organization.importStatus.mockResolvedValue({ received: 0, room: 1, part: 1, refused });
+  render(
+    <I18nextProvider i18n={createI18n(language)}>
+      <QueryClientProvider client={createQueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <MoveWorkspace workspace={{ workspaceId: "w", name: "Engineering" }} onLoad={onLoad} />
+      </QueryClientProvider>
+    </I18nextProvider>,
+  );
+  const button = screen.getByRole<HTMLButtonElement>("button", { name: language === "en" ? "Load…" : "Charger…" });
+  const described = () =>
+    button
+      .getAttribute("aria-describedby")!
+      .split(" ")
+      .map((id) => document.getElementById(id)!.textContent);
+  await waitFor(() => expect(refused ? described().length > 1 && !described()[1]!.startsWith("Only into") : !button.disabled).toBe(true));
+  return { button, described };
+}
+
+test("an empty workspace, or one moved away, takes a copy: Load… opens its page", async () => {
+  const { button, described } = await loadRow(null);
+  expect(described()).toEqual(["Load an encrypted copy", "Only into an empty workspace."]);
+  await userEvent.setup().click(button);
+  expect(onLoad).toHaveBeenCalledOnce();
+});
+
+test("a workspace that holds something takes none: Load… is disabled, and says why", async () => {
+  const { button, described } = await loadRow({ key: "import.notEmpty" });
+  expect(button.disabled).toBe(true);
+  expect(described()).toEqual(["Load an encrypted copy", "This workspace already has tables or agents. Load a copy into an empty workspace."]);
+  cleanup();
+  const held = await loadRow({ key: "workspace.held", values: { workspace: "Engineering" } });
+  expect(held.button.disabled).toBe(true);
+  expect(held.described()[1]).toMatch(/^Engineering is being moved/);
 });

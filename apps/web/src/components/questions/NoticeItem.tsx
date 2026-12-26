@@ -17,8 +17,9 @@ type Reached = Extract<NoticeEntry["notice"], { notice: "reached" }>;
 type Answer = NonNullable<NoticeEntry["answer"]>;
 type Waiting = NonNullable<NoticeEntry["waiting"]>;
 
-/** What an export holds, and who is told. */
+/** What an export holds, who is told, and how a copy is loaded. */
 const EXPORT_DOCS = "https://github.com/polystartup/dispand/blob/main/docs/user/workspace/export.md";
+const LOAD_DOCS = `${EXPORT_DOCS}#load-a-copy`;
 
 /** Each control full width on a phone, stacked. */
 const control = "w-full sm:w-auto";
@@ -301,9 +302,12 @@ function useNoticeWords() {
       case "pluginScan":
         return pluginScanOf(entry, notice);
       case "exported":
+      case "imported":
         return {
-          title: t("notice.exported.title", { owner: notice.by ?? t("notice.exported.someone"), workspace: notice.workspace, date: format.date(notice.at) }),
-          text: [t(`notice.exported.${notice.purpose}`, { workspace: notice.workspace })],
+          title: t(`notice.${notice.notice}.title`, {
+            ...{ owner: notice.by ?? t("notice.exported.someone"), workspace: notice.workspace, date: format.date(notice.at) },
+          }),
+          text: notice.notice === "exported" ? [t(`notice.exported.${notice.purpose}`, { workspace: notice.workspace })] : [],
           lines: [],
           link: null,
           act: t("notice.acknowledge"),
@@ -503,10 +507,10 @@ export function NoticeItem({ notice: askedNotice, onDone }: { notice: NoticeEntr
                 {words.mute}
               </Button>
             )}
-            {n.notice === "exported" && (
+            {(n.notice === "exported" || n.notice === "imported") && (
               <Button variant="outline" asChild className={control}>
-                <a href={EXPORT_DOCS} target="_blank" rel="noreferrer">
-                  {t("notice.exported.docs")}
+                <a href={n.notice === "exported" ? EXPORT_DOCS : LOAD_DOCS} target="_blank" rel="noreferrer">
+                  {t(`notice.${n.notice}.docs`)}
                 </a>
               </Button>
             )}

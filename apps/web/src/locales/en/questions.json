@@ -986,6 +986,10 @@
       "backup": "It was exported as a backup: {{workspace}} keeps working here.",
       "docs": "What an export holds"
     },
+    "imported": {
+      "title": "{{owner}} loaded {{workspace}} from a copy on {{date}}, including your private conversations.",
+      "docs": "How moving a workspace works"
+    },
     "openPlugin": "Open the plugin",
     "malware": {
       "title": "Malware found in {{plugin}}",

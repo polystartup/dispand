@@ -20,7 +20,7 @@ Only the organization owner can:
 - give or take a workspace role in any workspace, remove someone from the organization, delete someone and make someone the owner (the **Organization members** section);
 - restore deleted people (**Deleted people**);
 - set [Data retention](retention.md);
-- download an encrypted copy of the workspace, and release one exported to move ([Export a workspace](export.md));
+- download an encrypted copy of the workspace, load one, and release a workspace exported to move ([Export a workspace](export.md));
 - set the files quota (the account menu, then **Harnesses**, then the **Harnesses** tab, section **Files**: see [Files](../data/files.md#set-the-files-quota)).
 
 :::hosted

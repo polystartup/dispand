@@ -986,6 +986,10 @@
       "backup": "L’export sert de sauvegarde : {{workspace}} continue de fonctionner ici.",
       "docs": "Ce que contient un export"
     },
+    "imported": {
+      "title": "{{owner}} a chargé {{workspace}} depuis une copie le {{date}}, y compris vos conversations privées.",
+      "docs": "Comment se passe un déplacement"
+    },
     "openPlugin": "Ouvrir le plugin",
     "malware": {
       "title": "Logiciel malveillant trouvé dans {{plugin}}",
