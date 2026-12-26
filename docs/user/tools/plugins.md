@@ -117,6 +117,7 @@ Each kind appears under **Stays behind** only when something of it is left. The 
 - **Triggers with a condition on a chosen row**: they go without that condition and arrive off. Choose the row again there, then turn them on.
 - **Triggers with a new name**: triggers of two agents had the same name. Rename them there if you like.
 - **Changes to a table's first field**: rename or change the first field again there.
+- **Tables only managers open**: they arrive open to everyone. Turn on **Managers only** again there, on each table's page, before you add rows.
 - **Consults**: add them again there, on the agent's page.
 - **Installed plugins**: install them again there if you want their updates. What they made here goes as your own.
 - **Agents that ask chosen people**: choose the people again, on the agent's page.

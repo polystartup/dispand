@@ -1,8 +1,9 @@
 import { eq, sql } from "drizzle-orm";
 import type { Db } from "../db/client.ts";
 import { AgentSnapshot } from "../db/jsonb.ts";
-import { agents, runs } from "../db/schema.ts";
+import { agents, runs, tables } from "../db/schema.ts";
 import { jobMemoryPrompt } from "../memory/read.ts";
+import { inScope, tableMark } from "../data/table-access.ts";
 import { tableScope } from "../platform/rights.ts";
 import { stored } from "../messages/index.ts";
 import { pollProblem } from "../tools/pollable.ts";
@@ -55,9 +56,11 @@ export async function lostScope(db: Db, runId: string, runnerId: string | null):
       trigger: runs.trigger,
       bundles: agents.bundles,
       dataTables: tableScope,
+      table: tableMark,
     })
     .from(runs)
     .leftJoin(agents, eq(agents.id, runs.agentId))
+    .leftJoin(tables, eq(tables.id, sql`${runs.trigger}->'outputs'->>'table_id'`))
     .where(eq(runs.id, runId));
   if (row && !row.placed) return RUNNER_REVOKED;
   if (row?.trigger.type === "poll") {
@@ -68,5 +71,7 @@ export async function lostScope(db: Db, runId: string, runnerId: string | null):
   const tableId = row.trigger.outputs.table_id ?? "";
   // Another Job's ids and status: any agent may be told of them, so nothing is lost.
   if (tableId === JOB) return null;
-  return !row.bundles?.includes("data") || (row.dataTables !== "all" && !row.dataTables?.includes(tableId)) ? stored("engine.fail.scope.table") : null;
+  return !row.bundles?.includes("data") || !row.dataTables || !inScope(row.dataTables, row.table ?? { id: tableId, managersOnly: false })
+    ? stored("engine.fail.scope.table")
+    : null;
 }

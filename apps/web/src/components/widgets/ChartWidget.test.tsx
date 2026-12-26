@@ -26,6 +26,7 @@ const table = {
   name: "Invoices",
   primitive: false,
   parent: null,
+  managersOnly: false,
   fields: [
     field("f_name", "Client", "text"),
     field("f_amount", "Amount", "number"),

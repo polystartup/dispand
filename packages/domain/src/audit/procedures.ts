@@ -16,7 +16,7 @@ import { readableRun } from "../workspace/access.ts";
  */
 const list = managerProcedure.input(AuditListInput.extend(PersonAuditFilter.shape)).handler(async ({ input, context }) => {
   const { cursor, ...filter } = input;
-  const tables = context.job ? ((await rightsOf(context.db, context.job))?.tables ?? []) : "all";
+  const tables = context.job ? ((await rightsOf(context.db, context.job))?.tables ?? []) : undefined;
   try {
     // A Job leaves out the rows of runs it can't read; a manager reading the Audit as a person sees them, ids only.
     return await listAudit(context.db, { id: context.actorId, job: context.job }, context.access.workspaceId, filter, cursor, tables);
@@ -59,7 +59,7 @@ const daily = managerProcedure.input(DailyRange).handler(async ({ input, context
     .where(eq(workspaces.id, workspaceId));
   const days = daysIn(input);
   if (!org || days < 1 || days > org.days) throw new ORPCError("BAD_REQUEST", message("audit.dailyRange", { days: org?.days ?? 0 }));
-  const tables = context.job ? ((await rightsOf(context.db, context.job))?.tables ?? []) : "all";
+  const tables = context.job ? ((await rightsOf(context.db, context.job))?.tables ?? []) : undefined;
   try {
     const readable = context.job ? readableRun({ db: context.db, job: context.job, ownerId: context.actorId }) : undefined;
     return { timeZone: input.timeZone, days: await dailyAudit(context.db, workspaceId, input, tables, readable) };

@@ -1,4 +1,5 @@
 import { and, desc, eq, isNull } from "drizzle-orm";
+import type { TableCaller } from "../data/table-access.ts";
 import type { Db, Tx } from "../db/client.ts";
 import { agents, events, type triggers } from "../db/schema.ts";
 import { fieldSchemas, rowLabels } from "../data/rows.ts";
@@ -33,7 +34,7 @@ export async function readsTable(db: Db | Tx, agentId: string, tableId: string):
 }
 
 /** The latest changes of a Table change trigger's table it may be tried on, newest first: when, what, the row's label and the fields changed. */
-export async function recordedChanges(db: Db | Tx, workspaceId: string, trigger: TriggerRow) {
+export async function recordedChanges(db: Db | Tx, caller: TableCaller, workspaceId: string, trigger: TriggerRow) {
   const config = trigger.config;
   if (config.kind !== "primitive" || config.tableId === JOB) return [];
   // Its values only for matching them as a fire and a trial do (`meetsConditions`): none is returned.
@@ -49,7 +50,7 @@ export async function recordedChanges(db: Db | Tx, workspaceId: string, trigger:
     if (fit.length === TRY_CHANGES) break;
     if (await triable(db, trigger, event, { fields })) fit.push(event);
   }
-  const labels = await rowLabels(db, workspaceId, [...new Set(fit.map((e) => e.rowId))], ROW_LABEL);
+  const labels = await rowLabels(db, caller, [...new Set(fit.map((e) => e.rowId))], ROW_LABEL);
   const names = new Map(fields.map((f) => [f.id, f.name]));
   return fit.map((e) => ({
     eventId: e.id,

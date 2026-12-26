@@ -1,5 +1,6 @@
+import { idInScope, openTables } from "../data/table-access.ts";
 import { MEMORY_INDEX, type MemoryFile } from "@dispand/runner-protocol";
-import { asc, eq } from "drizzle-orm";
+import { and, asc, eq } from "drizzle-orm";
 import type { Db, Tx } from "../db/client.ts";
 import { runs, tables } from "../db/schema.ts";
 import { rightsOf } from "../platform/rights.ts";
@@ -60,12 +61,12 @@ export async function memoryForJob(db: Db | Tx, run: RunRow): Promise<JobMemory>
   if (privacy.kind === "private")
     where.push({ where: { scope: "person", personId: privacy.personId, agentId: run.agentId }, label: "This person's private memory with you" });
   if (rights.bundles.includes("data")) {
-    const owned = await db
+    const caller = { type: "job" as const, runId: run.id, workspaceId: run.workspaceId };
+    const within = await db
       .select({ id: tables.id, name: tables.name })
       .from(tables)
-      .where(eq(tables.workspaceId, run.workspaceId))
+      .where(and(eq(tables.workspaceId, run.workspaceId), idInScope(rights.tables, tables.id), await openTables(db, caller)))
       .orderBy(asc(tables.name), asc(tables.id));
-    const within = rights.tables === "all" ? owned : owned.filter((t) => (rights.tables as string[]).includes(t.id));
     const first = run.trigger.type === "event" ? run.trigger.outputs.table_id : undefined;
     within.sort((a, b) => Number(b.id === first) - Number(a.id === first));
     for (const t of within) where.push({ where: { scope: "table", tableId: t.id }, label: `Table ${t.name} (${t.id})` });

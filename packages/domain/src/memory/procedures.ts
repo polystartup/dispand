@@ -2,6 +2,7 @@ import { ORPCError } from "@orpc/server";
 import { and, asc, eq, inArray } from "drizzle-orm";
 import { z } from "zod";
 import type { Db } from "../db/client.ts";
+import { hiddenTables, tableCaller } from "../data/table-access.ts";
 import { agents, memories } from "../db/schema.ts";
 import { ID as MAX_ID } from "@dispand/runner-protocol";
 import { type InitialContext, memberProcedure, notJob } from "../rpc/context.ts";
@@ -88,14 +89,20 @@ function scopeOf(context: Caller, where: z.infer<typeof Scope>): MemoryScope {
   return where.scope === "person" ? { ...where, personId: context.actorId } : where;
 }
 
-/** The same for an entry named by its id; another person's private one, the store doesn't find (`store.ts`, `reachable`). */
-async function refusePrivate({ db, job, access }: Caller, id: string) {
-  if (!job) return;
-  const [entry] = await db
-    .select({ scope: memories.scope })
+/** Refuses the memory of a table the caller may not open, as if it weren't there. */
+async function refuseHidden(context: Caller, where: { scope: string; tableId?: string | null }) {
+  if (where.scope === "table" && where.tableId && (await hiddenTables(context.db, tableCaller(context), [where.tableId])).size > 0) throw notFound();
+}
+
+/** Both for an entry named by its id; another person's private one, the store doesn't find (`store.ts`, `reachable`). */
+async function refuseEntry(context: Caller, id: string) {
+  const [entry] = await context.db
+    .select({ scope: memories.scope, tableId: memories.tableId })
     .from(memories)
-    .where(and(eq(memories.id, id), eq(memories.workspaceId, access.workspaceId)));
-  if (entry?.scope === "person") throw notFound();
+    .where(and(eq(memories.id, id), eq(memories.workspaceId, context.access.workspaceId)));
+  if (!entry) return;
+  if (context.job && entry.scope === "person") throw notFound();
+  await refuseHidden(context, entry);
 }
 
 /** A scope's index, its live entries and its removed ones. */
@@ -130,6 +137,7 @@ const list = memberProcedure.input(Scope).handler(async ({ input, context }) => 
   const where = scopeOf(context, input);
   const workspaceId = context.access.workspaceId;
   if (!(await scopeExists(context.db, workspaceId, where))) throw notFound();
+  await refuseHidden(context, where);
   return shown(context, await context.db.select().from(memories).where(inScope(workspaceId, where)).orderBy(asc(memories.path)));
 });
 
@@ -144,8 +152,9 @@ const mine = memberProcedure.use(notJob).handler(({ context }) =>
 );
 
 /** Adds an entry at a free path, or changes the one there as they read it (`revision`): the person becomes its author. */
-const write = memberProcedure.input(z.object({ where: Scope, entry: Entry, revision: z.int().positive().optional() })).handler(async ({ input, context }) =>
-  done(
+const write = memberProcedure.input(z.object({ where: Scope, entry: Entry, revision: z.int().positive().optional() })).handler(async ({ input, context }) => {
+  await refuseHidden(context, input.where);
+  return done(
     await writeMemory(context.db, {
       ownerId: context.actorId,
       workspaceId: context.access.workspaceId,
@@ -155,14 +164,14 @@ const write = memberProcedure.input(z.object({ where: Scope, entry: Entry, revis
       mode: input.revision === undefined ? "add" : "update",
       revision: input.revision,
     }),
-  ),
-);
+  );
+});
 
 const remove = memberProcedure
   .input(z.object({ id: ID }))
   .handler(
     async ({ input, context }) => (
-      await refusePrivate(context, input.id),
+      await refuseEntry(context, input.id),
       done(await removeMemoryById(context.db, context.actorId, context.access.workspaceId, input.id, PERSON))
     ),
   );
@@ -171,14 +180,17 @@ const remove = memberProcedure
 const move = memberProcedure
   .use(notJob)
   .input(z.object({ id: ID, revision: z.int().positive(), to: z.discriminatedUnion("scope", [...SHARED]) }))
-  .handler(async ({ input, context }) => done(await moveMemory(context.db, context.actorId, context.access.workspaceId, input)));
+  .handler(async ({ input, context }) => {
+    await refuseHidden(context, input.to);
+    return done(await moveMemory(context.db, context.actorId, context.access.workspaceId, input));
+  });
 
 /** An agent's entry, as the caller read it (`revision`). */
 const accept = memberProcedure
   .input(z.object({ id: ID, revision: z.int().positive() }))
   .handler(
     async ({ input, context }) => (
-      await refusePrivate(context, input.id),
+      await refuseEntry(context, input.id),
       done(await acceptMemory(context.db, context.actorId, context.access.workspaceId, input.id, input.revision))
     ),
   );
@@ -187,7 +199,7 @@ const revert = memberProcedure
   .input(z.object({ id: ID }))
   .handler(
     async ({ input, context }) => (
-      await refusePrivate(context, input.id),
+      await refuseEntry(context, input.id),
       done(await revertMemory(context.db, context.actorId, context.access.workspaceId, input.id))
     ),
   );
@@ -196,7 +208,7 @@ const restore = memberProcedure
   .input(z.object({ id: ID }))
   .handler(
     async ({ input, context }) => (
-      await refusePrivate(context, input.id),
+      await refuseEntry(context, input.id),
       done(await restoreMemory(context.db, context.actorId, context.access.workspaceId, input.id))
     ),
   );

@@ -135,3 +135,10 @@ test("a table's item shows each change Stem picked that removes values, with the
   // What wasn't made is said, by the Inbox item.
   expect(await screen.findByText(/“Remove the field Conclusions” wasn’t made: It is the parent\. The plugin’s next update offers it again\./)).toBeTruthy();
 });
+
+test("a table only managers open, to whoever no longer manages: it says so, with nothing to answer", () => {
+  const closed = { id: "c4", kind: "table", elementId: "managers-only", name: null, field: "changes", status: "approval" };
+  mount(item("pending", [{ ...closed, mine: null, next: null, merged: null, reviewed: "", managersOnly: true }]));
+  expect(screen.getByRole("listitem").textContent).toBe("Only a manager can change this: it uses a table only managers can open.");
+  expect(screen.queryByRole("button", { name: /Accept|Keep mine/ })).toBeNull();
+});

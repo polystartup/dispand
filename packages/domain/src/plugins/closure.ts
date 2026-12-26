@@ -22,6 +22,7 @@ import {
 } from "../db/schema.ts";
 import { requiredToolIds } from "../agents/skills-and-tools.ts";
 import { tableScope } from "../platform/rights.ts";
+import { namedTables } from "../data/table-access.ts";
 import { namedTriggers, tableInUse } from "../data/tables.ts";
 import { builtPowers } from "../pages/built.ts";
 import { reachesTable } from "../pages/powers.ts";
@@ -108,6 +109,8 @@ export type Element = {
   needs: string[];
   /** Why it can only be kept (a workflow uses it, a trigger that is on watches it), or null. */
   keepOnly: Message | null;
+  /** A table its reader may not open: listed without its name nor why it is asked about. */
+  managersOnly?: true;
 };
 
 const key = (kind: ElementKind, id: string) => `${kind}:${id}`;
@@ -157,14 +160,13 @@ function leavingRows(db: Db | Tx, pluginId: string, leaving?: Set<string>) {
  * A plugin's elements that leave, each with why their removal asks about it and what it needs.
  * An uninstall: all of them (`leaving` left out). An update: the ones its new version drops,
  * `leaving` their keys; the plugin's other elements then stay, as the owner's do, and a dropped
- * trigger whose agent stays is an element of its own.
+ * trigger whose agent stays is an element of its own. `hidden`: the tables whoever reads the list may not open.
  */
 export async function inUse(
   db: Db | Tx,
   workspaceId: string,
   pluginId: string,
-  leaving?: Set<string>,
-  after: Map<string, After> = new Map(),
+  { leaving, after = new Map(), hidden = new Set() }: { leaving?: Set<string>; after?: Map<string, After>; hidden?: Set<string> } = {},
 ): Promise<Element[]> {
   // Each read in a fixed order: the update's and the uninstall's tokens hash what this returns.
   const [agentRows, skillRows, toolRows, tableRows, triggerRows] = await leavingRows(db, pluginId, leaving);
@@ -254,9 +256,7 @@ export async function inUse(
     const needs = [
       ...skillsUsed.filter((s) => ids.skill.has(s.id)).map((s) => key("skill", s.id)),
       ...[...toolsUsed.map((t) => t.id), ...own.flatMap((t) => pollTool(t) ?? [])].filter((id) => ids.tool.has(id)).map((id) => key("tool", id)),
-      ...[...(a.dataTables === "all" ? [] : a.dataTables), ...own.flatMap((t) => watched(t) ?? [])]
-        .filter((id) => ids.table.has(id))
-        .map((id) => key("table", id)),
+      ...[...namedTables(a.dataTables), ...own.flatMap((t) => watched(t) ?? [])].filter((id) => ids.table.has(id)).map((id) => key("table", id)),
       ...consulted.filter((c) => ids.agent.has(c.id)).map((c) => key("agent", c.id)),
     ];
     elements.push({ key: key("agent", a.id), kind: "agent", id: a.id, name: a.name, reasons, needs: [...new Set(needs)], keepOnly });
@@ -332,6 +332,10 @@ export async function inUse(
         .orderBy(asc(fields.id))
     : [];
   for (const t of tableRows) {
+    if (hidden.has(t.id)) {
+      elements.push({ key: key("table", t.id), kind: "table", id: t.id, name: "", reasons: [], needs: [], keepOnly: null, managersOnly: true });
+      continue;
+    }
     const reasons: Message[] = [];
     let keepOnly: Message | null = null;
     const [n] = await db.select({ n: count() }).from(rows).where(eq(rows.tableId, t.id));
@@ -359,8 +363,10 @@ export async function inUse(
     if (changed) reasons.push(say("plugins.reason.changedFields"));
     // As for any table: one whose rows a field of a table that stays names can't go before that field.
     for (const r of referring.filter((r) => r.to === t.id && !ids.table.has(r.from))) {
-      reasons.push(say("plugins.reason.fieldNames", { field: r.field, table: r.table }));
-      keepOnly = say("plugins.reason.fieldNamesFirst", { field: r.field, table: r.table });
+      // A field of a table its reader may not open: named by nothing of it.
+      const closed = hidden.has(r.from);
+      keepOnly = closed ? say("plugins.reason.managersOnlyField") : say("plugins.reason.fieldNamesFirst", { field: r.field, table: r.table });
+      reasons.push(closed ? keepOnly : say("plugins.reason.fieldNames", { field: r.field, table: r.table }));
     }
     const tablesOf = (a: (typeof others)[number]) => (after.get(a.id)?.dataTables ?? a.dataTables) as unknown;
     for (const a of others.filter((a) => listed(tablesOf(a), t.id))) reasons.push(say("plugins.reason.agentWorks", { agent: a.name }));

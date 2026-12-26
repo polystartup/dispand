@@ -58,6 +58,7 @@ const invoices = {
   name: "Invoices",
   primitive: false,
   parent: null,
+  managersOnly: false,
   fields: [field("f_name", "Client", "text"), field("f_amount", "Amount", "number"), field("f_tax", "Tax", "number")],
 };
 const notes = { ...invoices, id: "tbl_2", name: "Notes", fields: [field("f_text", "Text", "text")] };

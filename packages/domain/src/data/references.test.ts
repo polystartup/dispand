@@ -41,7 +41,9 @@ test("a reference's label is the row's whole first field, cut only for who asks 
   const text = "a".repeat(20_000);
   await call(router.rows.update, { id: s.ada.id, values: { [story.id]: text } }, { context: s.context });
   expect((await call(router.rows.get, { id: s.matter.id }, { context: s.context })).references[s.ada.id]!.label).toBe(text);
-  expect((await rowLabels(s.context.db, s.context.workspaceId, [s.ada.id], 500))[s.ada.id]!.label).toBe("a".repeat(500));
+  expect(
+    (await rowLabels(s.context.db, { type: "user", userId: s.context.ownerId, workspaceId: s.context.workspaceId }, [s.ada.id], 500))[s.ada.id]!.label,
+  ).toBe("a".repeat(500));
 });
 
 test("a reference field can't point at another workspace's table, or at nothing", async () => {

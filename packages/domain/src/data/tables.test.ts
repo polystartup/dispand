@@ -295,6 +295,6 @@ test("a choice list started before a colleague's new choice is refused, and the 
 
 test("a field that isn't there, or not yet named, loses no files", async () => {
   const context = await ownerContext();
-  expect(await filesLostBy(context.db, context.workspaceId, "fld_nope", "text")).toBe(0);
-  expect(await filesLostBy(context.db, context.workspaceId, { $item: 0 }, "text")).toBe(0);
+  expect(await filesLostBy(context.db, { type: "user", userId: context.ownerId, workspaceId: context.workspaceId }, "fld_nope", "text")).toBe(0);
+  expect(await filesLostBy(context.db, { type: "user", userId: context.ownerId, workspaceId: context.workspaceId }, { $item: 0 }, "text")).toBe(0);
 });

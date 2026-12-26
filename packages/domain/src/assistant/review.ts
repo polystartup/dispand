@@ -3,6 +3,7 @@ import type { Db } from "../db/client.ts";
 import { agents, questions, runs, tables, tools, triggers } from "../db/schema.ts";
 import { errorKind } from "../log.ts";
 import type { TableScope } from "../platform/bundles.ts";
+import { inScope, openTables, tableMark } from "../data/table-access.ts";
 import { tableScope } from "../platform/rights.ts";
 import { inSpan, tracer } from "../telemetry/index.ts";
 import { signInOf } from "../tools/catalog.ts";
@@ -27,7 +28,7 @@ export const DECLINED_DAYS = 30;
 
 export type ReviewSignal = { key: string } & (
   | { kind: "agent-without-trigger"; agentId: string; name: string }
-  | { kind: "table-not-read"; tableId: string; name: string }
+  | { kind: "table-not-read"; tableId: string; name: string; managersOnly?: true }
   | { kind: "tool-needs-sign-in"; toolId: string; name: string; signInPath: string }
   | { kind: "question-open"; questionId: string; runId: string; since: Date }
   | { kind: "recurring-button"; triggerId: string; agentId: string; name: string; starts: number; hour: number; timezone: string }
@@ -58,13 +59,18 @@ export async function reviewSignals(
 ): Promise<ReviewSignal[]> {
   const { id: personId, job } = typeof person === "string" ? { id: person, job: undefined } : person;
   return inSpan(traces, "assistant.review", {}, errorKind, async (span) => {
+    const open = await openTables(db, job ? { type: "job", runId: job.runId, workspaceId } : { type: "user", userId: personId, workspaceId });
     const [ownAgents, ownTables, ownTools, ownTriggers] = await Promise.all([
       db
         .select({ id: agents.id, name: agents.name, bundles: agents.bundles, dataTables: tableScope })
         .from(agents)
         .where(eq(agents.workspaceId, workspaceId))
         .orderBy(asc(agents.name), asc(agents.id)),
-      db.select({ id: tables.id, name: tables.name }).from(tables).where(eq(tables.workspaceId, workspaceId)).orderBy(asc(tables.name), asc(tables.id)),
+      db
+        .select({ ...tableMark, name: tables.name })
+        .from(tables)
+        .where(and(eq(tables.workspaceId, workspaceId), open))
+        .orderBy(asc(tables.name), asc(tables.id)),
       db.select().from(tools).where(eq(tools.workspaceId, workspaceId)).orderBy(asc(tools.name), asc(tools.id)),
       db
         .select({ id: triggers.id, agentId: triggers.agentId, name: triggers.name, config: triggers.config })
@@ -76,10 +82,10 @@ export async function reviewSignals(
     const triggered = new Set(ownTriggers.map((t) => t.agentId));
     for (const a of ownAgents)
       if (!triggered.has(a.id)) signals.push({ key: `agent-without-trigger:${a.id}`, kind: "agent-without-trigger", agentId: a.id, name: a.name });
-    const readers = ownAgents.filter((a) => a.bundles.includes("data") && !(a.dataTables === "all" && a.bundles.includes("configure")));
-    const reads = (scope: TableScope, tableId: string) => scope === "all" || scope.includes(tableId);
-    for (const t of ownTables)
-      if (!readers.some((a) => reads(a.dataTables, t.id))) signals.push({ key: `table-not-read:${t.id}`, kind: "table-not-read", tableId: t.id, name: t.name });
+    const readers = ownAgents.filter((a) => a.bundles.includes("data") && (Array.isArray(a.dataTables) || !a.bundles.includes("configure")));
+    for (const { id: tableId, name, managersOnly } of ownTables)
+      if (!readers.some((a) => inScope(a.dataTables, { id: tableId, managersOnly })))
+        signals.push({ key: `table-not-read:${tableId}`, kind: "table-not-read", tableId, name, ...(managersOnly && { managersOnly }) });
     for (const t of ownTools) {
       if (signInOf(t) === "needed")
         signals.push({
@@ -196,6 +202,5 @@ async function recurringButtons(
 
 /** A review's signals within a Job's tables: a table it may not work on isn't named to it. */
 export function signalsWithin(output: unknown, scope: TableScope): unknown {
-  if (scope === "all") return output;
-  return (output as ReviewSignal[]).filter((s) => s.kind !== "table-not-read" || scope.includes(s.tableId));
+  return (output as ReviewSignal[]).filter((s) => s.kind !== "table-not-read" || inScope(scope, { id: s.tableId, managersOnly: !!s.managersOnly }));
 }

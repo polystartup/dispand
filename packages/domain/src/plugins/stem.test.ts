@@ -9,11 +9,12 @@ import { createEngine } from "../engine/cli-harness.ts";
 import { startProblem } from "../engine/problems.ts";
 import { platformToolCaller } from "../platform/cloud.ts";
 import { router } from "../rpc/router.ts";
-import { harnessIn, ownerContext, recordingDb } from "../runners/test-support.ts";
+import { harnessIn, ownerContext, personContext, recordingDb } from "../runners/test-support.ts";
 import { ensureAssistant } from "../agents/builtin.ts";
 import { lawFirm, lawFirmMarket } from "./test-support.ts";
 import { captureTelemetry } from "../telemetry/testing.ts";
 import { answerConflict, fileValue } from "./resolve.ts";
+import { HIDDEN_TABLE } from "../data/fields.ts";
 import { MAX_FIELDS } from "../data/tables.ts";
 import { TEXT } from "@dispand/runner-protocol";
 import { writeFields } from "./write-field.ts";
@@ -221,8 +222,8 @@ async function tableSetUp(...script: Script[]) {
     }),
   ]);
   /** The update with Matters handed to Stem: its Job's id. */
-  const hand = async () =>
-    (await call(router.plugins.update, { id: s.pluginId, reviewed: shown.reviewed, stem: [`table:${matters!.id}`] }, { context: s.ctx })).stemJob!;
+  const hand = async (context = s.ctx) =>
+    (await call(router.plugins.update, { id: s.pluginId, reviewed: shown.reviewed, stem: [`table:${matters!.id}`] }, { context })).stemJob!;
   const ended = (runId: string) =>
     vi.waitFor(async () => expect((await s.ctx.db.select().from(schema.runs).where(eq(schema.runs.id, runId)))[0]!.status).not.toBe("running"), {
       timeout: 10_000,
@@ -273,6 +274,30 @@ test("a table handed to Stem: an addition it picks applies, a removal waits in t
   } finally {
     await t.stop();
   }
+});
+
+test("a former manager reads nothing in the Approval of a table only managers open, and a manager all of it, until it is gone too", async () => {
+  const s = await tableSetUp(decideTable(["remove:Conclusions"]), say("Removing Conclusions waits for you."));
+  await call(router.tables.setManagersOnly, { id: s.matters.id, managersOnly: true }, { context: s.ctx });
+  const former = { ...s.ctx, ...(await personContext(s.ctx, "former", "manager")) };
+  await s.ended(await s.hand(former));
+  const update = async () => (await call(router.questions.list, { status: "all" }, { context: former })).find((q) => q.update)!.update!;
+  const before = await update();
+  expect(before.items).toMatchObject([{ kind: "table", name: "Matters", merged: { values: { "remove:Conclusions": { shown: [[s.row.id, "Settled."]] } } } }]);
+
+  const become = (role: "member" | "manager") => s.ctx.db.update(schema.workspaceMembers).set({ role }).where(eq(schema.workspaceMembers.userId, "former"));
+  await become("member");
+  const none = { name: null, mine: null, next: null, merged: null, reviewed: "" };
+  const marker = [{ id: before.items[0]!.id, kind: "table", elementId: HIDDEN_TABLE, field: "changes", status: "approval", ...none, managersOnly: true }];
+  expect((await update()).items).toEqual(marker);
+  expect(JSON.stringify(await call(router.questions.list, { status: "all" }, { context: former }))).not.toMatch(/Matters|Conclusions|Settled/);
+
+  // Deleted, it has no mark left to read: what the Approval kept of it is still a manager's, who can close it.
+  await s.ctx.db.delete(schema.fields).where(eq(schema.fields.referencesTableId, s.matters.id));
+  await s.ctx.db.delete(schema.tables).where(eq(schema.tables.id, s.matters.id));
+  expect((await update()).items).toEqual(marker);
+  await become("manager");
+  expect((await update()).items).toMatchObject([{ kind: "table", name: null, reviewed: expect.any(String) }]);
 });
 
 test("a table decision naming a change key the screen didn't show is refused and applies nothing; the table, handed back when the Job ends, is offered again as the checklist", async () => {

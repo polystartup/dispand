@@ -19,6 +19,8 @@ test("a change that lets an agent do more, or with less asking, is widening; tex
   expect(classify("agent", "dataTables", ["a"], "all")).toBe("widening");
   expect(classify("agent", "dataTables", ["a"], ["a", "b"])).toBe("widening");
   expect(classify("agent", "dataTables", "all", ["a"])).toBe("silent");
+  // A table only managers open is no part of "all": an agent given it by name gains it.
+  expect(classify("agent", "dataTables", "all", ["a"], ["a"])).toBe("widening");
   // Consults: one more; a former flag changes nothing.
   expect(classify("agent", "consults", [{ agentId: "a", ask: true }], [{ agentId: "a", ask: false }])).toBe("silent");
   expect(classify("agent", "consults", [], [{ agentId: "a" }])).toBe("widening");
@@ -73,7 +75,7 @@ test("an element's plan: what follows the plugin by class, and the owner's field
     { key: "agent:agent_1:toolIds", kind: "agent", id: "agent_1", name: "Drafting", field: "toolIds", class: "widening", before: ["t1"], after: ["t1", "t2"] },
   ]);
   // Taking the plugin's value of a field in conflict moves it among what follows.
-  const taken = planElement("agent", { id: "agent_1", name: "Drafting" }, element, current, { systemPrompt: "Draft well." }, ["systemPrompt"]);
+  const taken = planElement("agent", { id: "agent_1", name: "Drafting" }, element, current, { systemPrompt: "Draft well." }, { take: ["systemPrompt"] });
   expect(taken.conflicts).toEqual([]);
   expect(taken.set).toEqual({ systemPrompt: "Draft well." });
 });

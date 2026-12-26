@@ -26,6 +26,7 @@ export const agentRow = (given: Partial<Outputs["agents"]["list"][number]> = {})
 export const tableRow = (given: Partial<Outputs["tables"]["list"][number]> = {}): Outputs["tables"]["list"][number] => ({
   id: "tbl_1",
   name: "Clients",
+  managersOnly: false,
   primitive: false,
   plugin: null,
   rowCount: 0,
@@ -254,6 +255,7 @@ export const tableView = (given: Partial<Outputs["tables"]["get"]> = {}): Output
   id: "tbl_1",
   name: "Clients",
   primitive: false,
+  managersOnly: false,
   parent: null,
   fields: [],
   ...given,

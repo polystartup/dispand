@@ -1,7 +1,7 @@
 import { managerProcedure, memberProcedure, notJob } from "../rpc/context.ts";
 import { createHash } from "node:crypto";
 import { ORPCError } from "@orpc/server";
-import { and, asc, eq, inArray, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, notInArray, sql } from "drizzle-orm";
 import { z } from "zod";
 import { type Db } from "../db/client.ts";
 import {
@@ -33,6 +33,7 @@ import { HeaderValue, insertTool, refreshActions, Reviewed } from "../tools/stor
 import { hasPlaceholder, httpTool, skillPackageName, toolName } from "./components.ts";
 import { type UpdatableKind } from "./update.ts";
 import { ELEMENT_FIELDS } from "./overrides.ts";
+import { hiddenTables, tableCaller } from "../data/table-access.ts";
 import { itemsView } from "../platform/proposals.ts";
 import { runItemsAsOwner, SetupPick, setupItems } from "./setup.ts";
 import { addServer } from "./servers.ts";
@@ -332,9 +333,9 @@ type CreatedKind = (typeof CREATED_KINDS)[number];
 
 /**
  * For each plugin, what it lists as created as it is now, by kind: a row deleted since is left
- * out, and a field or trigger reads with its table or agent.
+ * out, and a field or trigger reads with its table or agent. So are a table in `hidden`, which the reader may not open, and its fields.
  */
-async function createdNames(db: Db, workspaceId: string, rows: PluginRow[]) {
+async function createdNames(db: Db, workspaceId: string, rows: PluginRow[], hidden: Set<string>) {
   const all = (kind: CreatedKind) => [...new Set(rows.flatMap((r) => r.created[kind] ?? []))];
   const load = async (ids: string[], query: (ids: string[]) => Promise<Named[]>) => new Map((ids.length ? await query(ids) : []).map((r) => [r.id, r]));
   const found = {
@@ -342,7 +343,7 @@ async function createdNames(db: Db, workspaceId: string, rows: PluginRow[]) {
       db
         .select({ id: tablesTable.id, name: tablesTable.name })
         .from(tablesTable)
-        .where(and(inArray(tablesTable.id, ids), eq(tablesTable.workspaceId, workspaceId))),
+        .where(and(inArray(tablesTable.id, ids), eq(tablesTable.workspaceId, workspaceId), notInArray(tablesTable.id, [...hidden]))),
     ),
     field: await load(all("field"), (ids) =>
       db
@@ -352,6 +353,7 @@ async function createdNames(db: Db, workspaceId: string, rows: PluginRow[]) {
         .where(
           and(
             inArray(fieldsTable.id, ids),
+            notInArray(fieldsTable.tableId, [...hidden]),
             inArray(fieldsTable.tableId, db.select({ id: tablesTable.id }).from(tablesTable).where(eq(tablesTable.workspaceId, workspaceId))),
           ),
         ),
@@ -395,8 +397,8 @@ async function createdNames(db: Db, workspaceId: string, rows: PluginRow[]) {
 /** The kind a definition's key in `created.from` makes. */
 const MADE: Record<"primitive" | "agent" | "trigger", CreatedKind> = { primitive: "table", agent: "agent", trigger: "trigger" };
 
-/** A plugin's definitions, each with whether what was set up from it is still there. */
-function definitionsView(row: PluginRow, named: Record<CreatedKind, Named[]>) {
+/** A plugin's definitions, each with whether what was set up from it is still there: not that of a table in `hidden`. */
+function definitionsView(row: PluginRow, named: Record<CreatedKind, Named[]>, hidden: Set<string>) {
   const setUp = (key: "primitive" | "agent" | "trigger", name: string) => {
     const id = row.created.from?.[`${key}:${name}`];
     return id !== undefined && named[MADE[key]].some((n) => n.id === id);
@@ -410,7 +412,9 @@ function definitionsView(row: PluginRow, named: Record<CreatedKind, Named[]>) {
       selfLearning: d.selfLearning ?? [],
       setUp: setUp("agent", d.name),
     })),
-    primitives: primitives.map((d) => ({ name: d.name, setUp: setUp("primitive", d.name) })),
+    primitives: primitives
+      .filter((d) => !hidden.has(row.created.from?.[`primitive:${d.name}`] ?? ""))
+      .map((d) => ({ name: d.name, setUp: setUp("primitive", d.name) })),
     triggers: triggers.map((d) => ({ name: d.name, agent: d.agent, setUp: setUp("trigger", d.name) })),
   };
 }
@@ -461,7 +465,8 @@ export const list = memberProcedure.handler(async ({ context }) => {
         .where(inArray(agentsTable.pluginId, ids))
         .orderBy(asc(agentsTable.name))
     : [];
-  const created = await createdNames(context.db, context.access.workspaceId, rows);
+  const hidden = await hiddenTables(context.db, tableCaller(context));
+  const created = await createdNames(context.db, context.access.workspaceId, rows, hidden);
   const auto = await autoUpdates(context.db, context.pluginScans, rows, markets);
   // With plugin scans: whose native revision no new session gets, its read found malicious (`plugins/native-withheld.ts`).
   const withheld = await withheldNative(context.db, context.pluginScans, ids);
@@ -494,7 +499,7 @@ export const list = memberProcedure.handler(async ({ context }) => {
         tables: named.table,
         fields: named.field,
         triggers: named.trigger,
-        definitions: definitionsView(r, named),
+        definitions: definitionsView(r, named, hidden),
         available: { skills: [], mcpServers: [], agents: [] },
         notImported: [],
         autoUpdate: auto.get(r.id)!,
@@ -543,7 +548,7 @@ export const list = memberProcedure.handler(async ({ context }) => {
       tables: named.table,
       fields: named.field,
       triggers: named.trigger,
-      definitions: definitionsView(r, named),
+      definitions: definitionsView(r, named, hidden),
       // What the plugin offers that wasn't imported (or was added upstream since).
       available: {
         skills: r.components.skills.filter((s) => !imported.some((i) => i.name === s.name)),
@@ -562,7 +567,7 @@ const setupReview = (items: unknown) => canonicalHash(items);
 /** The items `setUp` would make now, in words as a proposal shows them, and what can't be made yet. */
 const setupPreview = memberProcedure.input(SetupInput).handler(async ({ input, context }) => {
   const setup = await setupItems(context.db, context.access.workspaceId, input.id, input.pick);
-  const { items, names } = await itemsView(context.db, context.access.workspaceId, setup.items);
+  const { items, names } = await itemsView(context.db, context.access.workspaceId, setup.items, { userId: context.actorId });
   return { items, names, waiting: setup.waiting, reviewed: setupReview(setup.items) };
 });
 

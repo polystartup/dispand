@@ -1,4 +1,6 @@
 import { ChatSelection } from "../harnesses/model.ts";
+import { refuseNaming, triggerTables } from "../data/managers-only.ts";
+import { tableCaller } from "../data/table-access.ts";
 import { ORPCError } from "@orpc/server";
 import { and, asc, count, desc, eq, inArray } from "drizzle-orm";
 import { z } from "zod";
@@ -99,6 +101,8 @@ const tryTrigger = memberProcedure
     const config = trigger.config;
     if (config.kind !== "schedule" && config.kind !== "poll" && (config.kind !== "primitive" || config.tableId === JOB))
       throw new ORPCError("BAD_REQUEST", message("jobs.tryKinds"));
+    // A member tries nothing on a table only managers open: the trial is theirs, and would show them its rows.
+    await refuseNaming(context.db, context, triggerTables(config, trigger.doneWhen), "data.table.managersOnlyUse");
     const refused = await trialProblem(context.db, trigger.agentId);
     if (refused) throw new ORPCError("BAD_REQUEST", message(refused));
     const now = (context.now ?? (() => new Date()))();
@@ -150,7 +154,8 @@ const tryChanges = memberProcedure
   .input(z.object({ triggerId: z.string() }))
   .handler(async ({ input, context }) => {
     const { trigger, workspaceId } = await triggerOf(context, input.triggerId);
-    return recordedChanges(context.db, workspaceId, trigger);
+    await refuseNaming(context.db, context, triggerTables(trigger.config, trigger.doneWhen), "data.table.managersOnlyUse");
+    return recordedChanges(context.db, tableCaller(context), workspaceId, trigger);
   });
 
 /**
@@ -345,7 +350,7 @@ const get = signedInProcedure
 const did = signedInProcedure.input(z.object({ runId: z.string() })).handler(({ input, context }) =>
   inReadableRun(context, input.runId, async (run) => {
     if (run.source !== "agent") throw runNotFound();
-    const tables = context.job ? ((await rightsOf(context.db, context.job))?.tables ?? []) : "all";
+    const tables = context.job ? ((await rightsOf(context.db, context.job))?.tables ?? []) : undefined;
     return jobDid(context.db, { id: context.ownerId, job: context.job }, run, tables);
   }),
 );

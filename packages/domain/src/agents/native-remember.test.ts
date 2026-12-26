@@ -1,7 +1,7 @@
 import { call } from "@orpc/server";
 import { eq } from "drizzle-orm";
 import { expect, test } from "vitest";
-import { agents, questions, runs, stepRuns } from "../db/schema.ts";
+import { agents, agentTables, questions, runs, stepRuns, workspaceMembers } from "../db/schema.ts";
 import { router } from "../rpc/router.ts";
 import { launchedStep, ownerContext, personContext, recordingDb, runnerWithClis } from "../runners/test-support.ts";
 import { offerForQuestion, remember, toolAnswerPermission } from "./remember.ts";
@@ -101,6 +101,44 @@ test("native candidates cannot grant workflow, inactive or missing-token scopes"
   await s.context.db.update(runs).set({ status: "running", source: "workflow" }).where(eq(runs.id, s.runId));
   expect(await offerForQuestion(s.context.db, s.input)).toBeNull();
 });
+
+/** The agent names a table only managers open, and its run and that run's question are those of `member`, whose role `setRole` changes. */
+async function onManagersTable({ context, agent, runId }: Awaited<ReturnType<typeof setup>>) {
+  const { db } = context;
+  const member = await personContext(context, "mem", "member");
+  const table = await call(router.tables.create, { name: "Salaries" }, { context });
+  await db.update(agents).set({ allTables: false }).where(eq(agents.id, agent.id));
+  await db.insert(agentTables).values({ agentId: agent.id, tableId: table.id });
+  await call(router.tables.setManagersOnly, { id: table.id, managersOnly: true }, { context });
+  await db.update(runs).set({ ownerId: "mem" }).where(eq(runs.id, runId));
+  await db.update(questions).set({ ownerId: "mem", addresseeId: "mem" }).where(eq(questions.runId, runId));
+  const setRole = (role: "manager" | "member") => db.update(workspaceMembers).set({ role }).where(eq(workspaceMembers.userId, "mem"));
+  return { member, setRole };
+}
+
+test.each(["allow", "deny"] as const)(
+  "always (%s), answered by a member on an agent that names a table only managers open, holds for this run alone; by a manager, for good",
+  async (decision) => {
+    const s = await setup();
+    const { member, setRole } = await onManagersTable(s);
+    const always = { questionId: "q_native", answer: { kind: "permission" as const, decision, remember: "always" as const } };
+    expect(await remember(s.context.db, { questionId: "q_native", decision, scope: "always", by: { type: "user", userId: "mem" } })).toBe(false);
+    await call(router.questions.answer, always, { context: member });
+    expect(await s.saved()).toEqual([]);
+    expect(await s.state()).toEqual({ allow: [], deny: [], [decision]: [s.offer!.remember.subject] });
+    const [q] = await s.context.db.select().from(questions).where(eq(questions.id, "q_native"));
+    expect(q).toMatchObject({ status: "answered", answer: { decision, remember: "run" } });
+
+    await setRole("manager");
+    await s.context.db
+      .update(runs)
+      .set({ remembered: { allow: [], deny: [] } })
+      .where(eq(runs.id, s.runId));
+    await s.context.db.update(questions).set({ status: "pending", answer: null, consumedAt: null }).where(eq(questions.id, "q_native"));
+    await call(router.questions.answer, always, { context: member });
+    expect(await s.saved()).toEqual([{ cli: "claude-code", rule: s.payload.remembers, decision }]);
+  },
+);
 
 test("native scopes roll back with the answer transaction", async () => {
   const s = await setup();

@@ -48,7 +48,7 @@ export async function groupedAudit(
   viewer: { id: string; job?: RunReader["job"] },
   workspaceId: string,
   where: SQL,
-  tables: TableScope = "all",
+  tables?: TableScope,
 ): Promise<AuditGroup[]> {
   const reader = { db: db as Db, ownerId: viewer.id, job: viewer.job };
   return (

@@ -23,6 +23,7 @@ test("a reference is picked among the rows of its table, by their first field", 
     name: "Clients",
     primitive: false,
     parent: null,
+    managersOnly: false,
     fields: [{ id: "f_name", name: "Name", type: "text", choices: [], position: 0, tableId: "tbl_clients", referencesTableId: null }],
   });
   fake.rows.list.mockResolvedValue({

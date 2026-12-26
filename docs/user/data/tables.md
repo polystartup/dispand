@@ -9,6 +9,8 @@ A table holds rows of the same shape, such as clients, refunds or leads. People 
 
 Open the account menu, then **Data**: the **Tables** tab lists the tables. Every member of the workspace can create, edit and delete tables, fields and rows. A Read-only person opens the same list, and a table with a "Read-only" badge: they read its rows (**Open row** shows a long value in full) and open its files, and can't add, edit or delete anything. A table that comes from a plugin is the exception: it goes only when you remove its plugin (see [Plugins](../tools/plugins.md)).
 
+A table can be **Managers only**. Then only the workspace's managers and the organization's owner find it, open it and get its files; for everyone else it is as if it weren't there. A link to one of its rows shows them no name. Only a manager can link to it, or change an agent, a trigger or a workflow that uses it: anyone else sees "Only a manager can change this: it uses a table only managers can open." Agents can't use such a table yet, whatever their settings say. A workflow that already writes to it goes on.
+
 ## Create a table
 
 1. Open the account menu, then **Data**, then the **Tables** tab.

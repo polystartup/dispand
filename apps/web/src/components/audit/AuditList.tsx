@@ -98,7 +98,9 @@ export function AuditList({ filter = {}, live = false }: { filter?: Filter; live
     key === "window"
       ? plan.window(String(value))
       : typeof value !== "number"
-        ? String(value)
+        ? typeof value === "boolean"
+          ? t(value ? "yes" : "no")
+          : String(value)
         : CENTS.has(key)
           ? number(value / 100, { style: "currency", currency: "USD" })
           : PRICES.has(key)
