@@ -480,6 +480,14 @@ const REPAIRS: { [K in SetupKind | HistoryKind]?: (record: RecordOf<K>, fields: 
   versions: (version, fields) => ({ ...version, def: defWith(version.def, fields) }),
   audit: (row) => ({ ...row, details: fitDetails(row.details) }),
   widgets: (widget, fields) => {
+    if (widget.type === "number" || widget.type === "chart") {
+      const kept = (id: string | null) => (id !== null && fields.has(id) ? id : null);
+      const filters = widget.filters.map((f) => ({ ...f, fieldId: kept(f.fieldId) }));
+      const measure = "fieldId" in widget.measure ? { ...widget.measure, fieldId: kept(widget.measure.fieldId) } : widget.measure;
+      if (widget.type === "number") return { ...widget, filters, measure };
+      const groupBy = "fieldId" in widget.groupBy ? { ...widget.groupBy, fieldId: kept(widget.groupBy.fieldId) } : widget.groupBy;
+      return { ...widget, filters, measure, groupBy };
+    }
     if (widget.type !== "grid" && widget.type !== "table") return widget;
     const fieldIds = widget.fieldIds.filter((id) => fields.has(id));
     if (widget.type === "grid")

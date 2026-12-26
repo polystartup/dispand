@@ -8,7 +8,7 @@ import { PendingAction } from "../db/jsonb.ts";
 import { ChatSelection, CloudFields, cloudRefusal, takesTemperature } from "../harnesses/model.ts";
 import { ClaudeFields, CodexFields } from "../harnesses/procedures.ts";
 import { MAX_MEMORY_ENTRIES, MemoryEntryInput } from "../memory/model.ts";
-import { GridConfig, TableConfig } from "../pages/config.ts";
+import { ChartConfig, GridConfig, NumberConfig, TableConfig } from "../pages/config.ts";
 import { BREAKPOINTS, fits } from "../pages/layout.ts";
 import { LeaveNoteInput, MAX_NOTES } from "../notes/notes.ts";
 import { MAX_PAGES, PageTitle } from "../pages/procedures.ts";
@@ -446,6 +446,14 @@ export const PRODUCT: { [K in SetupKind | HistoryKind]: Record<string, Check<K>>
     },
     title: ({ title }) => said(PageTitle, title, "title"),
     config(widget) {
+      if (widget.type === "number" || widget.type === "chart") {
+        // A field that is gone is as the product keeps one: its id, which names nothing.
+        const filters = widget.filters.map((f) => ({ fieldId: f.fieldId ?? GONE, op: f.op, value: f.value ?? undefined }));
+        const measure = "fieldId" in widget.measure ? { ...widget.measure, fieldId: widget.measure.fieldId ?? GONE } : widget.measure;
+        if (widget.type === "number") return said(NumberConfig, { filters, measure });
+        const groupBy = "fieldId" in widget.groupBy ? { ...widget.groupBy, fieldId: widget.groupBy.fieldId ?? GONE } : widget.groupBy;
+        return said(ChartConfig, { filters, measure, groupBy, showAs: widget.showAs });
+      }
       if (!("fieldIds" in widget)) return undefined;
       // One whose fields are all gone shows none, and the product's own list keeps their ids.
       const fieldIds = widget.fieldIds.length ? widget.fieldIds : [GONE];

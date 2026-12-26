@@ -1,3 +1,4 @@
+import type { ChartConfig, GridConfig, NumberConfig, TableConfig } from "../pages/config.ts";
 import { call } from "@orpc/server";
 import { and, asc, eq, isNotNull, isNull, sql } from "drizzle-orm";
 import { expect, onTestFinished, test } from "vitest";
@@ -305,6 +306,7 @@ async function historyOf(
     if (r.kind === "setup") return { kind: r.kind };
     if (r.kind === "file") return { kind: r.kind, fileId: named("files", r.attachmentId), name: r.name, size: r.size };
     if (r.kind === "switch") return { kind: r.kind, from: r.from, to: r.to };
+    if (r.kind === "limit") return { kind: r.kind, outcome: r.outcome, rule: r.rule ?? null };
     if (r.event === "steps-changed") return { kind: r.event };
     if ("toolId" in r) return { kind: r.event, toolId: named("tools", r.toolId), name: r.name };
     if ("harnessId" in r) return { kind: r.event, harnessId: named("harnesses", r.harnessId), name: r.name };
@@ -399,6 +401,7 @@ async function historyOf(
           sharedAt: when(r.sharedAt),
         },
         shareVersion: r.shareVersion,
+        managersOnly: r.managersOnly,
         agentChanged: r.agentPrint === null ? null : (await agentUpdated(at, r, r.def ?? defs.get(`${r.workflowId} ${r.version}`) ?? null)) !== null,
         ...{ setupWakeAt: when(r.setupWakeAt), setupPostponedAt: when(r.setupPostponedAt), planOverrideUntil: when(r.planOverrideUntil) },
       })),
@@ -591,7 +594,7 @@ async function historyOf(
           : q.answeredBy.type === "agent"
             ? { type: q.answeredBy.type, agentId: named("agents", q.answeredBy.agentId), jobId: job(q.answeredBy.runId), name: q.answeredBy.name }
             : q.answeredBy),
-      about: q.about && { ...q.about, toolId: nameOrNull("tools", q.about.toolId) },
+      about: q.about && { ...q.about, toolId: nameOrNull("tools", q.about.toolId), limit: q.about.limit ?? null },
       ...{
         proposalId: nameOrNull("proposals", q.proposalId),
         consumedAt: when(q.consumedAt),
@@ -606,7 +609,13 @@ async function historyOf(
         addresseeAgentId: its("agents", q.addresseeAgentId),
       },
       addresseeId: its("people", q.addresseeId),
-      route: q.route && { hop: q.route.hop, reason: q.route.reason, triedIds: q.route.tried.map((id) => named("people", id)), left: q.route.left ?? null },
+      route: q.route && {
+        hop: q.route.hop,
+        reason: q.route.reason,
+        byId: its("people", q.route.by ?? null),
+        triedIds: q.route.tried.map((id) => named("people", id)),
+        left: q.route.left ?? null,
+      },
       ...{ answerBy: when(q.answerBy), grantId: nameOrNull([], q.grantId) },
       consent:
         q.consent &&
@@ -806,7 +815,17 @@ async function historyOf(
       if (w.type === "trigger-form") return { ...of, type: w.type, triggerId: named("triggers", w.triggerId!) };
       // A field that is gone is given by an id no field has: the writer leaves it out.
       const field = (id: string) => ids.fields.get(id) ?? `f${ids.fields.size + 1}`;
-      const config = w.config!;
+      if (w.type === "number" || w.type === "chart") {
+        const config = w.config as NumberConfig & Partial<ChartConfig>;
+        const filters = config.filters.map((f) => ({ fieldId: field(f.fieldId), op: f.op, value: f.value ?? null }));
+        const measure = "fieldId" in config.measure ? { op: config.measure.op, fieldId: field(config.measure.fieldId) } : config.measure;
+        const figure = { ...of, tableId: named("tables", w.tableId!), filters, measure };
+        if (w.type === "number") return { ...figure, type: w.type };
+        const by = config.groupBy!;
+        const groupBy = "fieldId" in by ? { fieldId: field(by.fieldId), step: by.step } : { createdAt: true as const, step: by.step };
+        return { ...figure, type: w.type, groupBy, showAs: config.showAs! };
+      }
+      const config = w.config as GridConfig | TableConfig;
       const table = { ...of, tableId: named("tables", w.tableId!), fieldIds: config.fieldIds.map(field) };
       if (w.type === "grid")
         return { ...table, type: w.type, coverFieldId: "coverFieldId" in config && config.coverFieldId ? field(config.coverFieldId) : null };

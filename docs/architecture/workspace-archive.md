@@ -227,9 +227,9 @@ transcripts and setup steps, that is the only order there is.
 
   | What | Whose it is |
   | --- | --- |
-  | `jobs` | Everyone's in the workspace while `conversationId` is `null`. Else as the Job it names says: its `ownerId`'s alone, and everyone's once its `sharedAt` is set (`readableRun`). A chat, an agent's or a workflow's, names itself, and a consulted Job the chat that asked. A chat that names none or another is refused, and any Job that names one that doesn't name itself. What says it is a chat is the definition the engine reads: an agent's Job always has its own (`def`), and a workflow's run never does, only its version's |
+  | `jobs` | Everyone's in the workspace while `conversationId` is `null`. Else as the Job it names says: its `ownerId`'s alone, and everyone's once its `sharedAt` is set (`readableRun`). One marked `managersOnly` is read only by those who manage the workspace, a conversation still its person's alone, and managers' once shared. A chat, an agent's or a workflow's, names itself, and a consulted Job the chat that asked. A chat that names none or another is refused, and any Job that names one that doesn't name itself. What says it is a chat is the definition the engine reads: an agent's Job always has its own (`def`), and a workflow's run never does, only its version's |
   | `steps`, `messages`, `artifacts`, `reads`, `queued`, `questions`, `proposals`, `setupSteps`; `sessions` and `transcript` | As their Job's. A record of one Job that names a step of another is refused, and what the product finds by its id alone (below) |
-  | `questions` | Also in the Inbox of `addresseeId` |
+  | `questions` | Also in the Inbox of `addresseeId`, whoever passed it there or took it over (`route.byId`) |
   | `notes` | `addresseeId`'s |
   | `files` | As the Job of its `jobId`'s, until a table takes it |
   | `privateMemories` | `personId`'s alone; their `revisions` too. `memories` are everyone's |
@@ -300,7 +300,7 @@ What is repaired (`REPAIRS`, `fitChange` and `tellApart`):
   of such a name gets a number, `ⓐ (2)`.
 - **What only looks like the archive's.** A mark in a page's code or a text of the history (`{{dispand:t9}}`) that names nothing is
   left as `dispand:t9`, the braces of another around it taken with its own. No mark names a long text (`tx1`), which is its record's alone.
-- **A widget** loses the fields that are gone from its columns, its cover and its order.
+- **A widget** loses the fields that are gone from its columns, its cover and its order; a Number's or a Chart's is `null` in its filters, its figure and its groups.
 - **An Audit row's details** lose what this version has no place for.
 - **A Job's agent as it was** loses the bundles this version doesn't have (`inbox`), which give the Job nothing.
 

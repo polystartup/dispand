@@ -308,6 +308,7 @@ const PLACES: Record<Kind, Record<string, Kind | readonly Kind[]>> = {
     addresseeAgentId: "agents",
     addresseeId: "people",
     "route.triedIds[]": "people",
+    "route.byId": "people",
     "consent.personId": "people",
   },
   proposals: {
@@ -452,6 +453,9 @@ const PLACES: Record<Kind, Record<string, Kind | readonly Kind[]>> = {
     "fieldIds[]": "fields",
     coverFieldId: "fields",
     "sort.fieldId": "fields",
+    "filters[].fieldId": "fields",
+    "measure.fieldId": "fields",
+    "groupBy.fieldId": "fields",
   },
   pins: {
     pageId: ["pages", "ownPages"],

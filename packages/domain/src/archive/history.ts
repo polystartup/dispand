@@ -13,11 +13,12 @@ import {
   TEXT,
 } from "@dispand/runner-protocol";
 import { z } from "zod";
+import { LimitRule } from "../agents/limits.ts";
 import { AgentFields } from "../agents/procedures.ts";
 import { ShowInput } from "../artifacts/show.ts";
 import { AUDIT_ACTIONS, AUDIT_RESOURCES, AUDIT_RESULTS, AuditDetails } from "../audit/model.ts";
 import { CELL_LIMITS, FIELD_TYPES, MAX_FIELDS, MAX_FILE_NAME } from "../data/fields.ts";
-import { Filter, Sort } from "../data/query.ts";
+import { Filter, RowQuery, Sort } from "../data/query.ts";
 import { PendingAction } from "../db/jsonb.ts";
 import {
   artifacts,
@@ -52,7 +53,7 @@ import { ChatSelection, EFFORTS } from "../harnesses/model.ts";
 import { MEMORY_TARGETS, MemoryEntryInput } from "../memory/model.ts";
 import { ModelRule } from "../models/match.ts";
 import { MAX_NOTE } from "../notes/notes.ts";
-import { MAX_WIDGET_FIELDS } from "../pages/config.ts";
+import { ChartConfig, MAX_WIDGET_FIELDS } from "../pages/config.ts";
 import { type Breakpoint, GridPos } from "../pages/layout.ts";
 import { PageTitle } from "../pages/procedures.ts";
 import { BUNDLES } from "../platform/bundles.ts";
@@ -269,6 +270,8 @@ const JobRecord = only({
   conversationId: Id("jobs").nullable(),
   sharedAt: Time.nullable(),
   shareVersion: Count32,
+  /** A managers' record: it used a table only managers open, and only they read it, where it goes as where it was. */
+  managersOnly: z.boolean(),
   /** Whether its agent was changed since its person last wrote there; null until they do. */
   agentChanged: z.boolean().nullable(),
   setupWakeAt: Time.nullable(),
@@ -449,6 +452,8 @@ const Shown = oneOf("kind", [
   z.strictObject({ kind: z.literal("steps-changed") }),
   /** Its person picked another harness or model: what it ran on and runs on next, by name. */
   z.strictObject({ kind: z.literal("switch"), from: Side, to: Side }),
+  /** A call its limits let run unasked, or refused, by the rule that did. */
+  z.strictObject({ kind: z.literal("limit"), outcome: z.enum(["allowed", "refused"]), rule: LimitRule.nullable() }),
 ]);
 /** One of a conversation or a step, in their order. Its text is whole, with what was still streaming into it. */
 const MessageRecord = only({
@@ -765,7 +770,19 @@ const QuestionRecord = only({
     z.strictObject({ type: z.literal("agent"), agentId: Named("agents"), jobId: Job, name: Name }),
     z.strictObject({ type: z.literal("nobody") }),
   ]).nullable(),
-  about: only({ tool: Short, action: McpAction.shape.name, description: McpAction.shape.description, toolId: Named("tools").nullable() }).nullable(),
+  about: only({
+    tool: Short,
+    action: McpAction.shape.name,
+    description: McpAction.shape.description,
+    toolId: Named("tools").nullable(),
+    /** Why a call with limits asked: they had ended, or the call or a rule of them. */
+    limit: z
+      .union([
+        only({ why: z.enum(["ended", "extra"]) }),
+        only({ kind: z.enum(["run-when", "never-when"]), index: Count32, why: z.enum(["fails", "missing", "type", "address"]), rule: LimitRule }),
+      ])
+      .nullable(),
+  }).nullable(),
   proposalId: Named("proposals").nullable(),
   consumedAt: Time.nullable(),
   deliveredAt: Time.nullable(),
@@ -778,7 +795,9 @@ const QuestionRecord = only({
   addresseeId: Person,
   route: only({
     hop: z.int().min(0).max(3),
-    reason: z.enum(["starter", "picked", "noFit", "creator", "orgOwner", "workflow"]),
+    reason: z.enum(["starter", "picked", "noFit", "creator", "orgOwner", "workflow", "passed", "taken"]),
+    /** Who passed it on, or took it over (`passed`, `taken`). */
+    byId: Named("people").nullable(),
     triedIds: z.array(Named("people")).max(MAX_LISTED),
     left: z.enum(["notAllowed", "timeout"]).nullable(),
   }).nullable(),
@@ -1154,6 +1173,15 @@ const widget = {
 };
 /** Those of its fields still there: maybe none. */
 const Shows = z.array(Id("fields")).max(MAX_WIDGET_FIELDS);
+/** A Number's or a Chart's rows and figure: a field that is gone is null, which keeps no row and gives no figure. */
+const figure = {
+  filters: z
+    .array(only({ fieldId: Id("fields").nullable(), op: Filter.shape.op, value: Filter.shape.value.unwrap().nullable() }))
+    .max(maxOf(RowQuery.shape.filters)),
+  measure: z.union([only({ op: z.literal("count") }), only({ op: z.enum(["sum", "average", "min", "max"]), fieldId: Id("fields").nullable() })]),
+};
+const Step = z.enum(["day", "week", "month"]);
+const Grouped = z.union([only({ fieldId: Id("fields").nullable(), step: Step }), only({ createdAt: z.literal(true), step: Step })]);
 const WidgetRecord = oneOf("type", [
   z.strictObject({ ...widget, type: z.literal("workflow-form"), workflowId: Workflow }),
   z.strictObject({ ...widget, type: z.literal("trigger-form"), triggerId: Id("triggers") }),
@@ -1165,6 +1193,8 @@ const WidgetRecord = oneOf("type", [
     fieldIds: Shows,
     sort: only({ fieldId: Id("fields"), dir: Sort.shape.dir }).nullable(),
   }),
+  z.strictObject({ ...widget, type: z.literal("number"), tableId: Id("tables"), ...figure }),
+  z.strictObject({ ...widget, type: z.literal("chart"), tableId: Id("tables"), ...figure, groupBy: Grouped, showAs: ChartConfig.shape.showAs }),
 ]);
 /** A page a person keeps in their sidebar, their own or the workspace's. */
 const PinRecord = only({ id: Id("pins"), pageId: z.union([Id("pages"), Id("ownPages")]), personId: Id("people"), createdAt: Time });

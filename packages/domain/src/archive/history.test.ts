@@ -115,10 +115,14 @@ test("a widget whose fields were deleted keeps those left", async () => {
   const widgets = structuredClone(history().widgets);
   Object.assign(widgets[2]!, { fieldIds: ["f9", "f1"], coverFieldId: "f9" });
   Object.assign(widgets[3]!, { fieldIds: ["f9"], sort: { fieldId: "f9", dir: "asc" } });
+  Object.assign(widgets[4]!, { filters: [{ fieldId: "f9", op: "not-empty", value: null }] });
+  Object.assign(widgets[5]!, { measure: { op: "sum", fieldId: "f9" }, groupBy: { fieldId: "f9", step: "day" } });
   const read = await readHistory(await withHistory({ widgets }));
   expect(read.widgets.slice(2)).toMatchObject([
     { fieldIds: ["f1"], coverFieldId: null },
     { fieldIds: [], sort: null },
+    { filters: [{ fieldId: null }] },
+    { measure: { fieldId: null }, groupBy: { fieldId: null } },
   ]);
 });
 
