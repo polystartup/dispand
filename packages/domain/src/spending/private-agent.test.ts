@@ -1,7 +1,7 @@
 import { call } from "@orpc/server";
 import { and, eq, inArray } from "drizzle-orm";
 import { expect, test } from "vitest";
-import { audit, eventFires, events, questions, runs, stepRuns } from "../db/schema.ts";
+import { audit, eventFires, events, questions, runs, spending, stepRuns } from "../db/schema.ts";
 import { router } from "../rpc/router.ts";
 import { launchedStep } from "../runners/test-support.ts";
 import { privateMail } from "../triggers/test-support-private.ts";
@@ -165,4 +165,43 @@ test("a private trigger's waiting changes › no manager is told how many wait a
   expect((await waits(s.pat)).items).toHaveLength(2);
   for (const context of [s.mia, s.owner, s.sam]) expect((await waits(context)).items).toEqual([]);
   expect(await s.db.select().from(audit).where(eq(audit.action, "budget.stopped"))).toEqual([]);
+});
+
+test("a private agent's use › a member is told of no private agent: its calls are in “Other”, with no harness; who manages the workspace reads that one made them, its owner of which model", async () => {
+  const s = await setup();
+  await s.spend(await s.start());
+  const today = new Date().toISOString().slice(0, 10);
+  const rows = async (context: typeof s.pat) => (await call(router.spending.usage, { from: today, to: today }, { context })).rows;
+  const told = async (context: typeof s.pat) => (await rows(context)).map((r) => [r.model, r.harnessId, r.costMicros > 0]);
+  expect(await told(s.pat)).toEqual([["claude-orchid", s.harnessId, true]]);
+  for (const context of [s.mia, s.owner]) expect(await told(context)).toEqual([["Private agent", s.harnessId, true]]);
+  expect(await told(s.sam)).toEqual([["Other", null, true]]);
+  expect((await rows(s.sam))[0]!.harnessName).toBeNull();
+});
+
+test("a private agent's budget › since when it is reached, and its trigger's, is told to its owner alone", async () => {
+  const s = await setup();
+  await s.setBudget(s.mia, 1);
+  const own = { scope: "trigger" as const, triggerId: s.button.id, budget: { period: "month" as const, cents: 1 } };
+  await call(router.spending.setBudget, own, { context: s.mia });
+  await s.spend(await s.start());
+  // As told when each was: the trigger's too, which its agent's went before.
+  await s.db.update(spending).set({ reachedAt: new Date() });
+  const since = async (context: typeof s.pat) => {
+    const { budgets } = await call(router.spending.month, undefined, { context });
+    const [agent, trigger] = [
+      (await call(router.spending.agent, { agentId: s.id }, { context })).budget!,
+      (await call(router.spending.trigger, { triggerId: s.button.id }, { context })).budget!,
+    ];
+    const all = [...budgets.filter((b) => b.scope !== "workspace"), agent, trigger];
+    expect(all.map((b) => b.reached)).toEqual([true, true, true, true]);
+    return all.map((b) => b.reachedAt !== null);
+  };
+  expect(await since(s.pat)).toEqual([true, true, true, true]);
+  expect(await since(s.mia)).toEqual([false, false, false, false]);
+  // Its trigger deleted, whose it was is its Jobs' to say.
+  await call(router.triggers.delete, { id: s.button.id }, { context: s.pat });
+  const kept = async (context: typeof s.pat) =>
+    (await call(router.spending.month, undefined, { context })).budgets.flatMap((b) => (b.scope === "trigger" ? [b.reachedAt !== null] : []));
+  expect([await kept(s.pat), await kept(s.mia)]).toEqual([[true], [false]]);
 });

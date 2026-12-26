@@ -381,6 +381,7 @@ export async function triggerSpending(db: Db | Tx, workspaceId: string, reader: 
   const waiting = applying && row?.reached ? await waitingCounts(db, workspaceId, byOf(applying), reader) : null;
   const chat = trigger.config.kind === "manual" && trigger.config.placement === "chat";
   return {
+    agentId: trigger.agentId,
     budget: applying && row ? { ...applying.budget, ...row, waiting } : null,
     jobLimit:
       !chat || own.jobLimitCents !== null

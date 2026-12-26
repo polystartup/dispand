@@ -215,18 +215,25 @@ const month = memberProcedure.handler(async ({ context }) => {
         other: a.triggers.filter((t) => !kept(t)).reduce((sum, t) => add(sum, t.spend), a.other),
       };
     }),
-    budgets: agentsIn.told(told(read.budgets)),
+    // Since when a budget holds someone's private agent, or its trigger, is its owner's to know.
+    budgets: agentsIn
+      .told(told(read.budgets))
+      .map((b) =>
+        (b.scope !== "workspace" && b.agentId && agentsIn.hidden.has(b.agentId)) || (b.scope === "trigger" && gone(b)) ? { ...b, reachedAt: null } : b,
+      ),
     jobLimits: agentsIn.told(told(read.jobLimits)),
   };
 });
 
 /** One agent's limits, for its page (`rows.ts`). */
 const agent = memberProcedure.input(z.object({ agentId: z.string() })).handler(async ({ input, context }) => {
-  (await privateAgentsIn(context)).known(input);
+  const agentsIn = await privateAgentsIn(context);
+  agentsIn.known(input);
   const read = await agentSpending(context.db, context.access.workspaceId, reader(context), input.agentId, now(context));
   if (!read) throw new ORPCError("NOT_FOUND", message("agent.notFound"));
   const setBy = context.job ? null : await settersOf(context.db, context.access.workspaceId, context.actorId, input);
-  return { ...read, others: (await privateTriggers(context)).told(read.others), ...(setBy ? { setBy } : {}) };
+  const budget = read.budget && (agentsIn.hidden.has(input.agentId) ? { ...read.budget, reachedAt: null } : read.budget);
+  return { ...read, budget, others: (await privateTriggers(context)).told(read.others), ...(setBy ? { setBy } : {}) };
 });
 
 /** One trigger's limits, for its sheet (`rows.ts`). */
@@ -235,7 +242,9 @@ const trigger = memberProcedure.input(z.object({ triggerId: z.string() })).handl
   const read = await triggerSpending(context.db, context.access.workspaceId, reader(context), input.triggerId, now(context));
   if (!read) throw new ORPCError("NOT_FOUND", message("triggers.notFound"));
   const setBy = context.job ? null : await settersOf(context.db, context.access.workspaceId, context.actorId, input);
-  return { ...read, ...(setBy ? { setBy } : {}) };
+  const { agentId, ...told } = read;
+  const budget = told.budget && ((await privateAgentsIn(context)).hidden.has(agentId) ? { ...told.budget, reachedAt: null } : told.budget);
+  return { ...told, budget, ...(setBy ? { setBy } : {}) };
 });
 
 /** What one Job spent, by kind and by step, its limit per Job and what holds it now (`job.ts`): only a run the reader may open. */

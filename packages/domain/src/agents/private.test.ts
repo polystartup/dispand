@@ -112,11 +112,13 @@ async function setup(how: "made private" | "made private since") {
       payload: { kind: "permission", toolName: "echo", input: { message: WORD }, canAlwaysAllow: false },
     });
   }
-  await db.insert(spendingCalls).values({
-    ...{ id: "call_1", runId: theirs[0]!.id, stepRunId: "step_x", harnessId: s.harnessId, model: `model-${WORD}`, workspaceId, at: s.time.now() },
-    ...{ agentId: id, agentName: "Private agent", triggerId: schedule.id, triggerName: "Private trigger", costMicros: 7_000 },
-    ...{ inputTokens: 1, cacheReadTokens: 0, cacheWriteTokens: 0, cacheWrite1hTokens: 0, outputTokens: 1 },
-  });
+  // In the month the test's clock is in, and in the days the readers ask the usage of (`USAGE_RANGE`), today's.
+  for (const [i, at] of [s.time.now(), new Date()].entries())
+    await db.insert(spendingCalls).values({
+      ...{ id: `call_${i}`, runId: theirs[0]!.id, stepRunId: "step_x", harnessId: s.harnessId, model: `model-${WORD}`, workspaceId, at },
+      ...{ agentId: id, agentName: "Private agent", triggerId: schedule.id, triggerName: "Private trigger", costMicros: 7_000 },
+      ...{ inputTokens: 1, cacheReadTokens: 0, cacheWriteTokens: 0, cacheWrite1hTokens: 0, outputTokens: 1 },
+    });
   for (const set of [
     () => call(router.spending.setBudget, { scope: "agent", agentId: id, budget: { period: "month", cents: 100 } }, { context: s.mia }),
     () => call(router.spending.setJobLimit, { scope: "agent", agentId: id, cents: 50 }, { context: s.mia }),
@@ -295,8 +297,7 @@ const flowOf = async (s: Setup, agentId?: string) =>
     ? (await call(router.workflows.save, { name: "Brief", def: usingIt(agentId) }, { context: s.pat })).id
     : (await call(router.workflows.create, { name: "Brief" }, { context: s.pat })).id;
 
-const REFUSED =
-  /^(NOT_FOUND|FORBIDDEN): |^BAD_REQUEST: This agent doesn't exist\.$|^CONFLICT: (An agent uses this (skill|harness)|The agent “Private agent” uses this tool)\.$/;
+const REFUSED = /^(NOT_FOUND|FORBIDDEN): |^BAD_REQUEST: This agent doesn't exist\.$|^CONFLICT: An agent uses this (skill|harness|tool)\.$/;
 
 /** What a manager may do about one they can't read: delete it, and set what it may cost. Tried apart. */
 const MANAGERS = ["agents.delete", "triggers.delete", "spending.setBudget", "spending.setJobLimit"];
@@ -324,7 +325,7 @@ test.each(["made private", "made private since"] as const)(
     const his = await readBy(s.asked, s.pat);
     const finds = (path: string) => telling(his, [WORD, s.id]).some((name) => name.startsWith(`${path} `));
     const places = ["agents.list", "agents.get", "triggers.list", "runs.list", "jobs.list", "jobs.get", "search.resources", "memories.list"];
-    for (const path of [...places, "spending.month", "questions.list", "pages.list", "plugins.list"]) expect(finds(path), path).toBe(true);
+    for (const path of [...places, "spending.month", "spending.usage", "questions.list", "pages.list", "plugins.list"]) expect(finds(path), path).toBe(true);
 
     const jobs = [await s.start(s.sam), await s.start(s.mia), await s.start(s.mia, s.chat.id), await s.start(s.pat)];
     await s.owner.engine.idle();
