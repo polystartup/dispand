@@ -367,7 +367,7 @@ const stream = memberProcedure.handler(async function* ({ context, signal }) {
   }
 });
 
-/** The Inbox's answer, through the one answer path (`questions/answer.ts`). `dropKinds`: the kinds the proposal's card named of what its items drop; a page from before it sends none. `accounts`: the tools whose private account it named, of the triggers its items open to the workspace. */
+/** The Inbox's answer, through the one answer path (`questions/answer.ts`). `dropKinds`: the kinds the proposal's card named of what its items drop; a page from before it sends none. `accounts`: the tools whose private account it named, of the triggers its items open. */
 const answer = memberProcedure
   .input(
     z.object({

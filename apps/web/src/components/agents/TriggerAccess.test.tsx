@@ -50,7 +50,7 @@ test("a trigger of an agent that may use a private account is Private by default
   const group = await screen.findByRole("group", { name: "Who has access" });
   const priv = within(group).getByRole("radio", { name: "Private" }) as HTMLInputElement;
   expect(priv.checked).toBe(true);
-  expect(within(group).getByText("Only you see this trigger and its Jobs.")).toBeTruthy();
+  expect(within(group).getByText("Only you see this trigger and its Jobs, which may use your Gmail account.")).toBeTruthy();
   await user.click(within(group).getByRole("radio", { name: "Workspace" }));
   expect(within(group).getByText("Everyone in the workspace will read what its Jobs bring back from your Gmail account.")).toBeTruthy();
   await user.type(screen.getByLabelText("Name"), "Morning mail");
@@ -219,8 +219,8 @@ test("a workspace poll its owner points at their private account shows Private, 
   await user.selectOptions(screen.getByLabelText("Action"), "list");
   await user.click(screen.getByRole("button", { name: "Save" }));
   expect(fake.triggers.update.mock.calls[0]![0]).toMatchObject({ access: "private", config: { toolId: "tool_gmail" } });
-  // Private, it is for whatever it uses: no account is named.
-  expect(fake.triggers.update.mock.calls[0]![0]).not.toHaveProperty("accounts");
+  // Private too, it is for the account the form names.
+  expect(fake.triggers.update.mock.calls[0]![0].accounts).toEqual(["tool_gmail"]);
 });
 
 test("the owner of a trigger that runs without their account reads so and allows it there, which saves nothing else", async () => {

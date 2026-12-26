@@ -267,7 +267,7 @@ test("the agents that use an account by a poll leave out one whose trigger was o
   expect([await listed(), await s.without(id, s.sam)]).toEqual([[s.agent.id], false]);
 });
 
-test("giving an agent its first private tool opens each trigger of who gave it for what that one uses", async () => {
+test("giving an agent its first private tool opens no trigger: no page named what each of who gave it would use", async () => {
   const s = await privateMail(["shared"]);
   const diary = await withDiary(s);
   const mine = async (toolId: string) => (await s.db.select().from(toolSignIns).where(eq(toolSignIns.toolId, toolId)))[0]!.id;
@@ -278,6 +278,10 @@ test("giving an agent its first private tool opens each trigger of who gave it f
     .set({ kind: "poll", config: s.poll("mail"), enabled: false })
     .where(eq(triggers.id, polling.id));
   await call(router.agents.update, { ...s.clerk, id: s.agent.id, toolIds: [diary.id] }, { context: s.pat });
+  for (const { id } of [made, polling]) expect(await s.row(id)).toMatchObject({ access: "private", privateOpenedBy: null, privateOpenedFor: [] });
+  // Allowed on its page, each is for what that one uses.
+  await s.allowAccount(s.pat, made.id);
+  await s.allowAccount(s.pat, polling.id);
   expect((await s.row(made.id)).privateOpenedFor).toEqual([diary.id, await mine(diary.id)]);
   expect((await s.row(polling.id)).privateOpenedFor.toSorted()).toEqual([diary.id, s.toolIds.mail, await mine(diary.id), await mine(s.toolIds.mail)].sort());
 });

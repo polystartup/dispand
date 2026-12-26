@@ -109,11 +109,12 @@ test("a button that uses a private account names its owner, who alone chooses wh
   expect(await call(router.triggers.get, { id }, { context: s.sam })).not.toHaveProperty("owner");
 });
 
-test("an agent given its first private tool: the triggers of who gave it start using their account, anyone else's stay as they are and use none", async () => {
+test("an agent given its first private tool: the triggers of who gave it become private and use theirs once they allow it, anyone else's stay as they are and use none", async () => {
   const s = await privateMail(["shared"]);
   const [pats, sams, chat] = [await s.make(s.pat, s.CONFIGS.schedule), await s.make(s.sam, s.CONFIGS.schedule), await s.make(s.pat, CHAT)];
   await s.give(s.pat, "shared", "mail");
-  expect(await use(s, pats.id)).toEqual(["private", "pat"]);
+  expect(await use(s, pats.id)).toEqual(["private", null]);
+  expect((await call(router.triggers.get, { id: pats.id }, { context: s.pat })).withoutAccount).toEqual([s.toolIds.mail]);
   expect(await use(s, sams.id)).toEqual(["workspace", null]);
   expect(await use(s, chat.id)).toEqual(["workspace", null]);
   const told = await s.db.select().from(audit).where(eq(audit.resourceId, pats.id)).orderBy(audit.id);

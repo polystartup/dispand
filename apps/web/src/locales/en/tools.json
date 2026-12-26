@@ -256,7 +256,7 @@
       "label": "Who has access",
       "private": "Private",
       "workspace": "Workspace",
-      "privateText": "Only you see this trigger and its Jobs.",
+      "privateText": "Only you see this trigger and its Jobs, which may use your {{tool}} account.",
       "workspaceText": "Everyone in the workspace will read what its Jobs bring back from your {{tool}} account.",
       "theirs": "Only {{person}} can make this trigger visible to the workspace, because it uses their private account.",
       "someone": "someone",

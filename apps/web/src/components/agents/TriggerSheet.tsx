@@ -169,10 +169,8 @@ export function TriggerSheet({ agentId, trigger: given, onClose }: Props) {
                 : { kind: "manual" as const, placement: starts },
     };
     const ask = starts === "schedule" ? ownershipAsk(current, runsOn, takeOver, enrolled) : takeOver ? { takeOver: true as const } : {};
-    // What the form shows: sent when picked, or when the save would choose it.
-    // To the workspace, with the accounts it names: the trigger is opened for no other.
-    const accounts = access === "workspace" ? { accounts: used.map((tool) => tool.id) } : {};
-    const asked = usesPrivate && (picksAccess || startsUsing) ? { access, ...accounts } : {};
+    // What the form shows: sent when picked, or when the save would choose it, with the accounts it names: the trigger is opened for no other.
+    const asked = usesPrivate && (picksAccess || startsUsing) ? { access, accounts: used.map((tool) => tool.id) } : {};
     if (trigger) update.mutate({ id: trigger.id, ...fields, enabled, ...ask, ...asked });
     else create.mutate({ agentId, ...fields, ...("workspaceKey" in ask ? { workspaceKey: ask.workspaceKey } : {}), ...asked });
   }

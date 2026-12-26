@@ -38,11 +38,11 @@ export function DropLines({ drops, opens }: { drops?: Trigger["drops"] | false; 
   );
 }
 
-/** Whose private accounts everyone will read the Jobs of a trigger open to the workspace from, by their tools' names: the opening is for these alone. */
-export function AccountsLine({ names }: { names: string[] }) {
+/** The private accounts a trigger's Jobs use, by their tools' names, and who reads what these bring back: the opening is for these alone. */
+export function AccountsLine({ names, access }: { names: string[]; access: Access }) {
   const { t } = useTranslation("tools");
   const format = useFormat();
-  return <>{t("own.access.workspaceText", { tool: format.list(names) })}</>;
+  return <>{t(`own.access.${access}Text`, { tool: format.list(names) })}</>;
 }
 
 /** What saving the form drops of the trigger: once it opens a private one to the workspace, or makes it the saver's (as any save does once its owner left). */
@@ -78,6 +78,7 @@ export function TriggerAccess({
   const { t } = useTranslation("tools");
   const text = useText();
   const format = useFormat();
+  const names = used.map((u) => u.serverName);
   const named = (tools: typeof used) => format.list(tools.map((u) => u.serverName));
   const id = useId();
   const owner = ownerOf(trigger);
@@ -88,10 +89,10 @@ export function TriggerAccess({
   const now = allow.data ?? trigger;
   const without = used.filter((u) => now?.withoutAccount?.includes(u.id));
   const options = [
-    { key: "private" as const, hint: t("own.access.privateText") },
+    { key: "private" as const, hint: <AccountsLine names={names} access="private" /> },
     {
       key: "workspace" as const,
-      hint: yours ? <AccountsLine names={used.map((u) => u.serverName)} /> : t("own.access.theirs", { person: owner?.name ?? t("own.access.someone") }),
+      hint: yours ? <AccountsLine names={names} access="workspace" /> : t("own.access.theirs", { person: owner?.name ?? t("own.access.someone") }),
     },
   ];
   return (

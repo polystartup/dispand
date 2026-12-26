@@ -256,7 +256,7 @@
       "label": "Qui y a accès",
       "private": "Privé",
       "workspace": "Espace de travail",
-      "privateText": "Vous seul voyez ce déclencheur et ses Jobs.",
+      "privateText": "Vous seul voyez ce déclencheur et ses Jobs, qui peuvent utiliser votre compte {{tool}}.",
       "workspaceText": "Tout l’espace de travail lira ce que ses Jobs rapportent de votre compte {{tool}}.",
       "theirs": "Seule la personne concernée, {{person}}, peut rendre ce déclencheur visible à l’espace de travail, car il utilise son compte privé.",
       "someone": "quelqu’un",

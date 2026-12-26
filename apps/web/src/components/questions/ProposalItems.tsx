@@ -719,6 +719,17 @@ export function DeletionHolds({ item }: { item: Items[number] }) {
 export const opensTrigger = (item: Items[number], { status }: ProposalView) =>
   (status === "draft" || status === "asked") && item.tool === "triggers_update" && opensItems(item.before, (item.input as { access?: unknown } | null)?.access);
 
+/** The private accounts the item opens a trigger to: private, as a trigger is that uses one, unless it says the workspace. */
+export function ItemAccounts({ item }: { item: Items[number] }) {
+  if (!item.accounts) return null;
+  const access = (item.input as { access?: unknown }).access === "workspace" ? "workspace" : "private";
+  return (
+    <p className="mt-1 text-[13px] font-medium">
+      <AccountsLine names={item.accounts.map((a) => a.name)} access={access} />
+    </p>
+  );
+}
+
 /** What the card named, sent with its answer: the kinds of what its items drop (`DropLines`), and the private accounts they open a trigger with (`AccountsLine`). Approved, they drop, and use, no other. */
 export function cardRead(proposal: ProposalView | null | undefined) {
   const dropKinds = (proposal?.items ?? []).flatMap((entry, item) => {
@@ -768,11 +779,7 @@ export function ProposalItems({ proposal, only, label }: { proposal: ProposalVie
               </p>
               {SPENDING.has(item.tool) ? <SpendingLine item={item} /> : <Sentence item={item} items={proposal.items} names={names} />}
               {(item.tool === "triggers_delete" || item.tool === "agents_delete") && <DeletionHolds item={item} />}
-              {item.accounts && (
-                <p className="mt-1 text-[13px] font-medium">
-                  <AccountsLine names={item.accounts.map((a) => a.name)} />
-                </p>
-              )}
+              <ItemAccounts item={item} />
               <div className="mt-1 text-[13px] font-medium empty:hidden">
                 <DropLines drops={item.drops} opens={opensTrigger(item, proposal)} />
               </div>

@@ -724,14 +724,17 @@ test("a proposal that opens a private trigger says what goes as its form does, a
   for (const line of LINES) expect(screen.queryByText(line)).toBeNull();
 });
 
-test("the private accounts a trigger is opened with are named in view, alone or among several changes", () => {
-  const line = "Everyone in the workspace will read what its Jobs bring back from your Mail account.";
-  const input = { agentId: "agent_1", name: "Morning", access: "workspace", config: { kind: "webhook" } };
+test.each([
+  ["workspace", "Everyone in the workspace will read what its Jobs bring back from your Mail account.", [{ item: 0, kind: "information" as const }]],
+  // Private as it uses one, whether it says so or not: nobody else receives anything, and its accounts are named all the same.
+  [undefined, "Only you see this trigger and its Jobs, which may use your Mail account.", []],
+])("the private accounts a trigger is opened with are named in view, alone or among several changes: access %s", (access, line, consequences) => {
+  const input = { agentId: "agent_1", name: "Morning", ...(access ? { access } : {}), config: { kind: "webhook" } };
   const opens = { tool: "triggers_create", input, refs: ["agentId"], used: false, accounts: [{ tool: "tool_mail", name: "Mail" }] };
   const other = { tool: "triggers_update", input: { id: "trigger_1", name: "Mail" }, refs: ["id"], used: false };
   const names = { agent_1: { kind: "agent", name: "Clerk" }, trigger_1: { kind: "trigger", name: "Noon" } };
   for (const items of [[opens], [opens, other]]) {
-    render(<ProposalSummary proposal={{ id: "prop_open", status: "asked", items, names, consequences: [{ item: 0, kind: "information" }] }} />);
+    render(<ProposalSummary proposal={{ id: "prop_open", status: "asked", items, names, consequences }} />);
     expect(screen.getAllByText(line)).toHaveLength(1);
     expect(screen.getByText(line).closest("details")).toBeNull();
     cleanup();

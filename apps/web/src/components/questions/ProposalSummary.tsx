@@ -20,6 +20,7 @@ import {
   forManagers,
   Id,
   IRREVERSIBLE,
+  ItemAccounts,
   nameOf,
   opensTrigger,
   namesAt,
@@ -75,6 +76,7 @@ export function ProposalSummary({ proposal }: { proposal: ProposalView }) {
         {!single && <Groups proposal={proposal} />}
         {!single && <Schedules proposal={proposal} />}
         <Consequences proposal={proposal} brief={single} />
+        {!single && <PrivateAccounts proposal={proposal} />}
         {!single && proposal.plugin && (
           <p className="text-[13px] text-muted [overflow-wrap:anywhere]">
             <Trans t={t} i18nKey="proposal.recorded" values={{ plugin: proposal.plugin }} components={[<span className="font-medium text-fg" />]} />
@@ -83,6 +85,24 @@ export function ProposalSummary({ proposal }: { proposal: ProposalView }) {
       </div>
       {proposal.outcome && <p className="text-sm text-muted">{t(single ? "proposal.coversOne" : "proposal.covers")}</p>}
     </>
+  );
+}
+
+/** The private accounts the changes open private triggers to, each by its trigger: in view, as approving allows them, though nobody else reads what they bring back. */
+function PrivateAccounts({ proposal }: { proposal: ProposalView }) {
+  const opening = proposal.items.filter((item) => item.accounts && (item.input as { access?: unknown }).access !== "workspace");
+  if (opening.length === 0) return null;
+  return (
+    <PlainRefs value>
+      <div className="flex flex-col gap-2 rounded-2xl bg-soft px-4 py-3 text-sm">
+        {opening.map((item, i) => (
+          <div key={i}>
+            <Sentence item={item} items={proposal.items} names={namesAt(proposal.names, item)} orTitle />
+            <ItemAccounts item={item} />
+          </div>
+        ))}
+      </div>
+    </PlainRefs>
   );
 }
 
@@ -299,7 +319,7 @@ function Consequence({ kind, item, proposal, brief }: { kind: Kind; item: Item; 
         <div className="mt-1 empty:hidden">
           {item.accounts && (
             <p className="font-medium">
-              <AccountsLine names={item.accounts.map((a) => a.name)} />
+              <AccountsLine names={item.accounts.map((a) => a.name)} access="workspace" />
             </p>
           )}
           {/* What goes is told with the loss, when something does. A trigger with table changes has nothing else that waits. */}

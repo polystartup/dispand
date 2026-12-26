@@ -75,8 +75,8 @@ export async function privateMail(holds: ("mail" | "shared")[] = ["mail", "share
   /** What a page read just now names: every private account there may be, as a trigger is opened for those it uses. */
   const named = async () => (await db.select({ id: tools.id }).from(tools).where(eq(tools.signInMode, "private"))).map((t) => t.id);
   type Opens = { access?: "private" | "workspace"; accounts?: string[] };
-  /** As the page sends it: to the workspace, with the accounts it names (`named`, unless given). */
-  const sent = async <T extends Opens>(change: T) => (change.access === "workspace" ? { accounts: await named(), ...change } : change);
+  /** As the page sends it: with the accounts it names (`named`, unless given), which a save that opens nothing ignores. */
+  const sent = async <T extends Opens>(change: T) => ({ accounts: await named(), ...change });
   const make = async (by: Context, config: TriggerConfig, extra: Opens = {}) =>
     call(router.triggers.create, { agentId: agent.id, name: "Morning", instructions: "Work.", config, ...(await sent(extra)) }, { context: by });
   const update = async (by: Context, id: string, change: object) => call(router.triggers.update, { id, ...(await sent(change)) }, { context: by });

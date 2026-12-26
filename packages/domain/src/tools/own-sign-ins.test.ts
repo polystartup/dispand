@@ -175,7 +175,7 @@ async function allowed() {
   const [clerk, scout] = [await agentOf("Clerk"), await agentOf("Scout")];
   await connect(pat, id);
   const config = { kind: "schedule" as const, cron: "0 9 * * 1", timezone: "UTC" };
-  const trigger = await call(router.triggers.create, { agentId: clerk.id, name: "Morning", instructions: "Work.", config }, { context: pat });
+  const trigger = await call(router.triggers.create, { agentId: clerk.id, name: "Morning", instructions: "Work.", config, accounts: [id] }, { context: pat });
   const { id: signInId } = await mine(pat, id);
   await owner.db.insert(toolSignInAgents).values([
     { signInId, agentId: clerk.id },
@@ -274,7 +274,7 @@ test("a trigger allowed before its owner connects is opened to the account they 
   const { harnessId } = await harnessIn(owner.db, owner.workspaceId, owner.ownerId);
   const agent = await call(router.agents.create, { name: "Clerk", harnessId, systemPrompt: "", toolIds: [id] }, { context: owner });
   const config = { kind: "schedule" as const, cron: "0 9 * * 1", timezone: "UTC" };
-  const trigger = await call(router.triggers.create, { agentId: agent.id, name: "Morning", instructions: "Work.", config }, { context: pat });
+  const trigger = await call(router.triggers.create, { agentId: agent.id, name: "Morning", instructions: "Work.", config, accounts: [id] }, { context: pat });
   const opened = async () => openedTo(owner.db, (await owner.db.select().from(triggers).where(eq(triggers.id, trigger.id)))[0]!, id);
   // A flow begun and left, then the one that connects: neither replaces a sign-in.
   await start(pat, id);
@@ -300,7 +300,11 @@ test("signing in again to the same account keeps when it was made: an item that 
     .where(eq(tools.id, s.id));
   for (const agent of holders) await givePermissions(db, agent.id, s.id, { unasked: ["echo"], denied: [], chosen: true });
   const config = { kind: "poll" as const, toolId: s.id, action: "echo", arguments: {}, itemsPath: "items", idPath: "id", interval: 300 };
-  const poll = await call(router.triggers.create, { agentId: clerk!.id, name: "Mail", instructions: "Work.", config, rateCap: 1 }, { context: s.pat });
+  const poll = await call(
+    router.triggers.create,
+    { agentId: clerk!.id, name: "Mail", instructions: "Work.", config, rateCap: 1, accounts: [s.id] },
+    { context: s.pat },
+  );
   const mailbox: { id: string }[] = [];
   let ahead = 0;
   const polls = { call: () => Promise.resolve({ ok: true as const, data: { items: [...mailbox] }, hasMore: false }) };
@@ -336,7 +340,7 @@ test("a sign-in begun and never finished, then disconnected, ended no account: a
   const { harnessId } = await harnessIn(owner.db, owner.workspaceId, owner.ownerId);
   const agent = await call(router.agents.create, { name: "Clerk", harnessId, systemPrompt: "", toolIds: [id] }, { context: owner });
   const config = { kind: "schedule" as const, cron: "0 9 * * 1", timezone: "UTC" };
-  const trigger = await call(router.triggers.create, { agentId: agent.id, name: "Morning", instructions: "Work.", config }, { context: pat });
+  const trigger = await call(router.triggers.create, { agentId: agent.id, name: "Morning", instructions: "Work.", config, accounts: [id] }, { context: pat });
   const opened = async () => openedTo(owner.db, (await owner.db.select().from(triggers).where(eq(triggers.id, trigger.id)))[0]!, id);
   const left = await start(pat, id);
   await call(router.tools.disconnectMine, { id }, { context: pat });

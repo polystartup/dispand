@@ -368,7 +368,7 @@ test("a poll of a tool of private accounts reads with its trigger's owner's whil
   const { context, pat, toolId, agent } = s;
   await s.signIn("pat");
   const config = { kind: "poll" as const, toolId, action: "echo", arguments: {}, itemsPath: "items", idPath: "id", interval: 300 };
-  const trigger = await call(router.triggers.create, { agentId: agent.id, name: "New", instructions: "Read.", config }, { context: pat });
+  const trigger = await call(router.triggers.create, { agentId: agent.id, name: "New", instructions: "Read.", config, accounts: [toolId] }, { context: pat });
   const scheduler = new Scheduler(context.db, context.engine, {
     now: () => new Date(Date.now() + 600_000),
     polls: pollCaller(s.installed, { call: () => Promise.reject(new Error("no runner")) }),

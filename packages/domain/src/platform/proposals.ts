@@ -755,7 +755,7 @@ export type ItemAt = {
   toolPermissions?: { toolId: string; unasked: string[]; target: string; strictTarget?: string }[];
   shown?: unknown;
   /** The kinds its card named (`triggers/drops.ts`). */ dropKinds?: DropKinds;
-  /** The tools whose private account it named, of a trigger the item opens to the workspace. */ accounts?: string[];
+  /** The tools whose private account it named, of a trigger the item opens to them. */ accounts?: string[];
   /** For a row whose values are keyed by field names: the fields they stand for (`rowNames`). */ named?: Map<string, string | undefined>;
 };
 
@@ -1173,7 +1173,7 @@ export async function proposalView(db: Db, reader: string | Pick<JobIdentity, "r
   const now = person && undecided ? await tablesOf(db, workspaceId, row.items) : null;
   // What it deletes of a trigger's private period, as the trigger's form says it: a person's to read, never a Job's.
   const drops = typeof reader === "string" && undecided ? await itemDrops({ db, ownerId: reader }, workspaceId, row.items) : new Map<number, Drops>();
-  // The private accounts it opens a trigger to the workspace with: theirs, as they approve it.
+  // The private accounts it opens a trigger to: theirs, as they approve it.
   const reaching = typeof reader === "string" && undecided ? await reachPrivate(db, row.items, reader) : new Map<ProposalItem, Account[]>();
   // A manager's step is asked in the member's name: the card says whose, to a reader who isn't them.
   const [asker] =
@@ -1389,8 +1389,8 @@ async function thirdPartyItems(db: Db, items: ProposalItem[], workspaceId: strin
 type Account = { tool: string; name: string };
 
 /**
- * The items that make a trigger open to the workspace that reaches its owner's private accounts, with the tools of these: the one it polls,
- * and its agent's, as the workspace is now and as the items before it leave it. A new trigger's, or one of `person`'s, who alone opens it.
+ * The items that open a trigger to its owner's private accounts (a new one, or one they give an access), with the tools of these: the one it
+ * polls, and its agent's, as the workspace is now and as the items before it leave it. A new trigger's, or one of `person`'s, who alone opens it.
  */
 async function reachPrivate(db: Db, items: ProposalItem[], person?: string): Promise<Map<ProposalItem, Account[]>> {
   const found = new Map<ProposalItem, Account[]>();
@@ -1401,7 +1401,7 @@ async function reachPrivate(db: Db, items: ProposalItem[], person?: string): Pro
   for (const [index, item] of items.entries()) {
     if (item.tool !== "triggers_create" && item.tool !== "triggers_update") continue;
     const input = item.input as Fires & { access?: unknown; id?: unknown };
-    if (input.access !== "workspace") continue;
+    if (item.tool === "triggers_update" && input.access === undefined) continue;
     let trigger: Fires | undefined = input;
     if (item.tool === "triggers_update") {
       // One an item before it makes, or one there is.

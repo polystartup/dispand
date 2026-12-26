@@ -86,6 +86,7 @@ test("a trigger's Job everyone reads, made before its owner made it private, use
   const { id } = await s.make(s.pat, s.CONFIGS.schedule);
   const job = await s.fire("schedule", id);
   await s.give(s.pat, "shared", "mail");
+  await s.allowAccount(s.pat, id);
   expect(await s.row(id)).toMatchObject({ access: "private", privateOpenedBy: "pat" });
   expect(await ownWork(s.db, job.id)).toEqual({ person: null, shared: false, fired: true });
   await s.update(s.pat, id, { access: "workspace" });

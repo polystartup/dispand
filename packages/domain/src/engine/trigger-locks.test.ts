@@ -328,7 +328,7 @@ const LISTED: Record<string, string[]> = {
   "tools/store.ts": ["lock ? no key update"],
   // A trigger's creation names its agent, holding nothing. A trigger's edit: its row first, then its waiting items through `lockFires`, then the row's write.
   // A webhook URL's replacement, and its signature check's: its row, then its write.
-  // The triggers of who gives an agent its first private tool, by id through the helper, then their writes, their agent held by its edit (`agents/procedures.ts`).
+  // The triggers of who gives an agent its first private tool, made private: by id through the helper, then their write, their agent held by its edit (`agents/procedures.ts`).
   "triggers/private-use.ts": ["lockTriggers", "update triggers"],
   // A test helper: rows made a plugin's elements, and a proposal's Approval, a question naming no agent.
   "triggers/test-support-private.ts": ["insert questions", "update agents", "update triggers"],
