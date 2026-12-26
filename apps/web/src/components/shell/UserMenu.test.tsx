@@ -8,6 +8,12 @@ vi.mock("@tanstack/react-router", async (original) => ({
   ...(await original<typeof import("@tanstack/react-router")>()),
   useNavigate: () => vi.fn(),
   useRouter: () => ({ invalidate: vi.fn() }),
+  useRouterState: () => "/",
+  Link: ({ to, children, ...props }: { to: string; children: React.ReactNode }) => (
+    <a href={to} {...props}>
+      {children}
+    </a>
+  ),
 }));
 vi.mock("../../lib/auth-call.ts", async (original) => ({
   ...(await original<typeof import("../../lib/auth-call.ts")>()),
@@ -51,6 +57,22 @@ test("UserMenu › signing out names the workspace the person leaves from, for t
   await vi.waitFor(() => expect(signOut).toHaveBeenCalledWith("ws_b"));
   // No save of its own: another window's could land between it and the sign-out.
   expect(saveLastWorkspace).not.toHaveBeenCalled();
+});
+
+test("a Read-only person's menu leads to Connected apps, where their access tokens are, and to no other workspace page", async () => {
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <UserMenu
+        user={{ name: "Ada", email: "ada@example.com", language: null }}
+        workspace={{ organizationId: "org_b", workspaceId: "ws_b", name: "Beta", role: "reader" }}
+        onNavigate={() => {}}
+      />
+    </QueryClientProvider>,
+  );
+  const user = userEvent.setup();
+  await user.click(screen.getByRole("button", { name: /Account menu/ }));
+  const links = (await screen.findAllByRole("menuitem")).flatMap((item) => (item.getAttribute("href") ? [item.getAttribute("href")] : []));
+  expect(links).toEqual(["/profile", "/settings/connected-apps"]);
 });
 
 test("the language icon opens the choices from the keyboard and keeps a save error visible", async () => {
