@@ -127,6 +127,8 @@ export const TABLES: Record<string, Place[]> = {
   spending: history("spending"),
   spending_calls: history("calls"),
   notes: history("notes"),
+  // What an import keeps for someone who hasn't accepted their invitation yet: each as the kind it was, some of the setup and of the install too.
+  held_records: history("jobs", "privateMemories", "ownPages"),
 
   account: install("accounts"),
   // With the password's account: its secret and codes opened, sealed again by the install that loads it.
@@ -175,5 +177,4 @@ export const TABLES: Record<string, Place[]> = {
   subscription_challenges: stays(BRIEF),
   spending_reservations: stays(BRIEF),
   import_parts: stays("An uploaded archive, which waits a day at most to be loaded"),
-  held_records: stays("What an import keeps for someone who hasn't accepted their invitation yet: an export has it once they are given it"),
 };

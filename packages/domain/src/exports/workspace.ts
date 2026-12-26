@@ -8,6 +8,7 @@ import { refuse } from "../archive/format.ts";
 import type { Model } from "../archive/write.ts";
 import type { Auth } from "../auth.ts";
 import type { SecretBox } from "../secrets.ts";
+import { numberHeld, numberWaiting, withHeld } from "./held.ts";
 import { historyOf, numberHistory } from "./history.ts";
 import { installOf, numberInstall } from "./install.ts";
 import { Names } from "./names.ts";
@@ -76,16 +77,19 @@ async function underHold<T>({ db, workspaceId, heldAt }: Exported, read: (begun:
 
 async function modelOf(at: Source, names: Names, address: string): Promise<Model> {
   // Everything is numbered before anything names it.
-  const held = await numberSetup(at, names);
+  const rows = await numberSetup(at, names);
+  const waiting = await numberWaiting(at, names, rows.people);
   await numberHistory(at, names);
   const installed = await numberInstall(at, names);
+  const held = waiting.length > 0 ? await numberHeld(at, names, waiting, installed.here) : undefined;
   await checkStored(at);
-  const { leftOut, ...setup } = await setupOf(at, held, names);
+  const { leftOut, ...setup } = await setupOf(at, rows, names);
   const pageRequestsLeft = await openPageRequests(at);
-  return {
-    ...{ ...historyOf(at, held, names), ...installOf(at, installed, names), ...setup },
+  const model = {
+    ...{ ...historyOf(at, rows, names), ...installOf(at, installed, names), ...setup },
     ...{ leftOut: [...leftOut, ...installed.leftOut], pageRequestsLeft, address },
   };
+  return held ? withHeld(model, held, names) : model;
 }
 
 /** The page requests still waiting for their Approval: they stay on the install (`tables.ts`), the file says only how many. */

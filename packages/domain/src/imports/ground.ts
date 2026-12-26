@@ -193,6 +193,7 @@ export class Ground {
   /** Who a record of each kind is private to: any other kind is everyone's. */
   readonly #holds: { [K in Kind]?: (record: Read<K>) => HeldFor | undefined } = {
     jobs: (j) => this.#ofJob(j.id),
+    ...{ people: (p) => this.#alone(p.id), accounts: (a) => this.#alone(a.personId) },
     ...{
       steps: this.#inJob,
       messages: this.#inJob,
