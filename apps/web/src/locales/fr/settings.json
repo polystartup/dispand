@@ -127,6 +127,8 @@
     "email": "Adresse e-mail",
     "role": "Rôle dans l’espace de travail",
     "create": "Créer le lien",
+    "createAndSend": "Créer et envoyer le lien",
+    "mailedBefore": "Dispand envoie le lien par e-mail à cette adresse dès que vous le créez : vérifiez-la d’abord.",
     "createFailed": "Impossible de créer une invitation. Réessayez."
   },
   "dataRetention": {

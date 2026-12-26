@@ -500,7 +500,9 @@ test("an invitation stays as made when its e-mail throws, fails or is over the l
     ["failed", async () => "failed" as const],
     ["limited", async () => "limited" as const],
   ] as const;
+  expect(await call(api.invitationEmail, undefined, { context })).toEqual({ offered: false });
   for (const [emailed, inviteEmail] of answers) {
+    expect(await call(api.invitationEmail, undefined, { context: { ...context, inviteEmail } })).toEqual({ offered: true });
     const made = await call(api.invite, { ...scope, email: "pat@example.test", role: "member" }, { context: { ...context, inviteEmail } });
     expect(made.emailed).toBe(emailed);
     expect(await call(api.invitations, scope, { context })).toMatchObject([{ id: made.id }]);
