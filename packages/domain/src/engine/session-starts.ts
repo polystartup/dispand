@@ -33,7 +33,7 @@ import type { Waiting } from "../models/resolve.ts";
 import { next, refusedOf, take, type Refused } from "./slots.ts";
 import { openAgent, runReader } from "../triggers/access.ts";
 import { isSteered, sessionTakesSteering } from "./steering.ts";
-import { closedToStep, steerByCommunity } from "./tooling.ts";
+import { steerByCommunity } from "./tooling.ts";
 import { deliveredTranscript, resumeOwned, undeliveredMessages } from "./step-rows.ts";
 import { ACTIVE_STEP, holdsSlot } from "./step-status.ts";
 import { isRunBound, type Out, type RunRow, type StepRow, stepView } from "./views.ts";
@@ -543,14 +543,12 @@ export class SessionStarts {
   /**
    * Rights shrink at once: a Job told of a row's change never gets it once its agent may no
    * longer read that table, nor a Job told of a poll's item once its agent lost the tool or the
-   * action stopped being pollable, nor any run once its agent was made private to someone else
-   * (`closedToStep`), however long its start waited (a runner offline, a resume).
+   * action stopped being pollable, however long its start waited (a runner offline, a resume).
    * Called right before each start of its session is sent; fails the step and says so when it must not go.
    */
   /** `runnerId`: the runner it goes to, by default the one on its row. */
   async refusedForScope(step: StepRow, runnerId = step.runnerId): Promise<boolean> {
-    const closed = await closedToStep(this.db, step);
-    const problem = closed ? stored(closed.key, closed.values) : await lostScope(this.db, step.runId, runnerId);
+    const problem = await lostScope(this.db, step.runId, runnerId);
     if (!problem) return false;
     await this.host.failNow(step, problem);
     return true;

@@ -10,7 +10,6 @@ import {
   memories,
   messages,
   pageVersions,
-  plugins,
   questions,
   runs,
   spendingCalls,
@@ -42,7 +41,7 @@ const OTHERS: Record<string, string> = {
   "makes a new agent, Stem, or a plugin's draft": "agents.ensureAssistant agents.draft",
   "makes a new skill, which no agent has yet; writes one of its files and answers nothing; or a marketplace, which holds plugins only":
     "skills.create skills.setFile skills.removeFile marketplaces.list marketplaces.add marketplaces.remove marketplaces.sync",
-  "a plugin, which no private agent is of (`setAccess`)":
+  "a plugin, which no private agent is of":
     "plugins.discover plugins.preview plugins.install plugins.uninstall plugins.update plugins.updatePreview plugins.setUp plugins.addServer plugins.resolveConflict plugins.tableChanges plugins.applyTableChange plugins.approveNative plugins.nativePreview",
   "makes an empty workflow": "workflows.create",
   "a page, a widget, a table, its fields and rows, which hold no agent: a page is read by `pages.get` and `pages.versions`, a widget by the first":
@@ -58,10 +57,10 @@ const TOOL_OTHERS =
   "propose setup_propose proposal_apply questions_answer memory_add memory_update memory_remove plugin_decide artifact_show pages_build setup_steps skills_search spending_set_budget spending_set_job_limit spending_set_price spending_set_time_zone";
 
 /**
- * Pat's private agent, all of whose words are `WORD`, with a tool, a skill, a place in a plugin, memory, a schedule and a button, two Jobs, one that
+ * Pat's private agent, all of whose words are `WORD`, with a tool, a skill, memory, a schedule and a button, two Jobs, one that
  * waits for them, what they cost, and a page it built. Sam, a member, Mia, a manager, and the owner have Jobs on Clerk, which configures.
  */
-async function setup(how: "made private" | "made private since") {
+async function setup() {
   const s = await privateMail();
   const { db, owner } = s;
   const { workspaceId } = owner;
@@ -75,24 +74,8 @@ async function setup(how: "made private" | "made private since") {
     ...{ name: WORD, description: `For ${WORD}.`, systemPrompt: `Mind the ${WORD}.`, harnessId: s.harnessId, model: `model-${WORD}` },
     ...{ toolIds: [s.toolIds.shared, ownTool], skillPackageIds: [skillId], bundles: ["data" as const], selfLearning: ["agent" as const] },
   };
-  const { id } = await call(router.agents.create, { ...fields, ...(how === "made private" ? { access: "private" as const } : {}) }, { context: s.pat });
+  const { id } = await call(router.agents.create, { ...fields, access: "private" }, { context: s.pat });
   const pluginId = await kit(s);
-  if (how === "made private since") {
-    // As the workspace had it: in the plugin, on Clerk's list, with a chat a colleague opened and an entry in the Audit.
-    await db
-      .update(agents)
-      .set({ pluginId, pluginComponent: WORD, upstream: { name: WORD } })
-      .where(eq(agents.id, id));
-    await call(router.agents.update, { ...configure, consultMode: "whitelist", consults: [{ agentId: id }] }, { context: owner });
-    await call(router.agents.chat, { agentId: id }, { context: s.sam });
-    await call(router.agents.update, { ...fields, id, description: `For ${WORD} and more.` }, { context: s.sam });
-    await call(router.agents.setAccess, { id, access: "private" }, { context: s.pat });
-  }
-  // A setup lists it still among what it made.
-  await db
-    .update(plugins)
-    .set({ created: { agent: [id], from: { [`agent:${WORD}`]: id } } })
-    .where(eq(plugins.id, pluginId));
   const words = { agentId: id, name: WORD, instructions: `Read ${WORD}.` };
   const schedule = await call(router.triggers.create, { ...words, config: s.CONFIGS.schedule }, { context: s.pat });
   const button = await call(router.triggers.create, { ...words, config: s.CONFIGS.button }, { context: s.pat });
@@ -193,10 +176,7 @@ const ACTS: Record<string, (s: Setup) => object[] | Promise<object[]>> = {
     { ...s.clerk, id: s.agent.id, consultMode: "whitelist", consults: [{ agentId: s.id }] },
   ],
   "agents.delete": (s) => [{ id: s.id }],
-  "agents.setAccess": (s) => [
-    { id: s.id, access: "workspace" },
-    { id: s.id, access: "private" },
-  ],
+  "agents.setAccess": (s) => [{ id: s.id, access: "workspace" }],
   "agents.toolAsk": (s) => [{ id: s.id }],
   "agents.setToolPermission": (s) => [{ agentId: s.id, toolId: s.toolIds.shared, action: "list", permission: "run" }],
   "agents.setNativePlugins": (s) => [{ agentId: s.id, pluginIds: [] }],
@@ -313,11 +293,11 @@ test("private agent › every procedure and tool is listed: called below, or wit
   expect(own.sort()).toEqual([...Object.keys(TOOL_READERS), ...TOOL_OTHERS.split(" ")].sort());
 });
 
-test.each(["made private", "made private since"] as const)(
-  "private agent › %s: no procedure or tool gives a colleague, a manager or a Job of theirs anything of it, nor does any change or use it",
+test(
+  "private agent › no procedure or tool gives a colleague, a manager or a Job of theirs anything of it, nor does any change or use it",
   { timeout: SLOW },
-  async (how) => {
-    const s = await setup(how);
+  async () => {
+    const s = await setup();
     const { given } = s.asked;
     const ids = [s.id, ...given.triggers, ...given.runs, s.memoryId];
 
@@ -325,7 +305,7 @@ test.each(["made private", "made private since"] as const)(
     const his = await readBy(s.asked, s.pat);
     const finds = (path: string) => telling(his, [WORD, s.id]).some((name) => name.startsWith(`${path} `));
     const places = ["agents.list", "agents.get", "triggers.list", "runs.list", "jobs.list", "jobs.get", "search.resources", "memories.list"];
-    for (const path of [...places, "spending.month", "spending.usage", "questions.list", "pages.list", "plugins.list"]) expect(finds(path), path).toBe(true);
+    for (const path of [...places, "spending.month", "spending.usage", "questions.list", "pages.list"]) expect(finds(path), path).toBe(true);
 
     const jobs = [await s.start(s.sam), await s.start(s.mia), await s.start(s.mia, s.chat.id), await s.start(s.pat)];
     await s.owner.engine.idle();
@@ -386,7 +366,7 @@ test.each(["made private", "made private since"] as const)(
 );
 
 test("private agent › who manages the workspace is told that it is there, whose, and what it costs, and may delete it; a member neither", async () => {
-  const s = await setup("made private");
+  const s = await setup();
   expect(await call(router.agents.closed, undefined, { context: s.mia })).toEqual([{ id: s.id, owner: { name: "pat" } }]);
   expect(await call(router.agents.closed, undefined, { context: s.pat }).catch((e: { code: string }) => e.code)).toBe("FORBIDDEN");
   // Its triggers are part of it: no list tells of them apart.
@@ -413,7 +393,7 @@ test("private agent › who manages the workspace is told that it is there, whos
 });
 
 test("private agent › any access but these two is open to nobody", async () => {
-  const s = await setup("made private");
+  const s = await setup();
   await s.db.execute(sql`alter table agents drop constraint agents_access_check`);
   try {
     await s.db.execute(sql`update agents set access = 'team' where id = ${s.id}`);

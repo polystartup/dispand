@@ -5,7 +5,6 @@ import type { PendingAction } from "../db/jsonb.ts";
 import { chatQueue, messages, questions, runs, stepRuns, type TurnStatus } from "../db/schema.ts";
 import { inRunScope, inScope, SYSTEM } from "../db/scope.ts";
 import { errorKind, logError } from "../log.ts";
-import { stored } from "../messages/index.ts";
 import { runnerGrantCurrent } from "../platform/exposed.ts";
 import { stepGrant } from "../runners/grants.ts";
 import { inJobTrace, meter, recordError, spanEvent, tracer, withJob } from "../telemetry/index.ts";
@@ -18,7 +17,6 @@ import { rootGoing } from "./roots.ts";
 import { owesSteeredStart } from "./steering.ts";
 import { refusedOf, type Refused } from "./slots.ts";
 import { undeliveredMessages } from "./step-rows.ts";
-import { closedToStep } from "./tooling.ts";
 import { ACTIVE_STEP, holdsSlot } from "./step-status.ts";
 import { isRunBound, type MessageRow, type Out, type QuestionRow, runBound, type StepRow } from "./views.ts";
 
@@ -33,7 +31,6 @@ type Host = {
   publish(out: Out[]): void;
   turn(tx: Tx, step: StepRow, status: TurnStatus, out: Out[]): Promise<void>;
   steerSession(step: StepRow): Promise<void>;
-  failSession(step: StepRow, error: string): Promise<void>;
 };
 
 /** What the engine shares with its sender: its database, harness adapter and gate, and its `keep`. */
@@ -306,7 +303,7 @@ export class Delivery {
     // In a resume's prompt (`carried_in`), it goes with that start, never as itself; on its runner's connection
     // already, nothing is checked again, rewritten or sent. Either way its receipt says when it arrived.
     if (!row || row.carriedIn !== null || (row.input !== null && (await this.adapter.onItsWay?.(sessionId, row.input)))) return true;
-    if ((await this.closed(step)) || (await this.steeredFirst(step))) return false;
+    if (await this.steeredFirst(step)) return false;
     const checked = await this.checkedAnswer(runBound(row));
     // A personal step's checks its actor and enrollment again before it goes.
     if (step.placement?.kind === "personal" && checked.stepRunId && !(await this.host.personalAnswer(checked))) return this.held(step, checked.input);
@@ -330,16 +327,6 @@ export class Delivery {
   }
 
   /**
-   * Whether the session gets nothing more, its agent made private to someone else since (`closedToStep`): its step fails with why, and the
-   * session ends. The pass stops.
-   */
-  private async closed(step: StepRow): Promise<boolean> {
-    const closed = await closedToStep(this.db, step);
-    if (closed) await this.host.failSession(step, stored(closed.key, closed.values));
-    return !!closed;
-  }
-
-  /**
    * Whether the session may receive nothing now (`owesSteeredStart`): its Job is steered, and it wasn't started steered.
    * Read after the row it would write, so the mark written with that row is seen. The engine then ends the session and
    * resumes the conversation in a steered start, which carries what it is owed; the pass stops.
@@ -360,7 +347,7 @@ export class Delivery {
     const [row] = await this.owedMessage(listed.id, sessionId);
     // As an answer is (`writeAnswer`): carried, or on its way already.
     if (!row || row.carriedIn !== null || (row.input !== null && (await this.adapter.onItsWay?.(sessionId, row.input)))) return true;
-    if ((await this.closed(step)) || (await this.steeredFirst(step))) return false;
+    if (await this.steeredFirst(step)) return false;
     // A steer joins the turn it was sent into (`steerQueued`) while that is the session's turn (its end may not be
     // applied yet: the harness then takes it as the next message, and says so); otherwise it goes as any message.
     const [steering] = await this.db

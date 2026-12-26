@@ -553,14 +553,10 @@
       "confirm": "Open to the workspace",
       "keep": "Keep it private"
     },
-    "close": {
-      "title": "Make {{agent}} private?",
-      "text": "Only you will see, change and use it. Colleagues' consults end, their triggers on it stop, and it leaves its plugin.",
+    "follows": {
       "skills": "It keeps using the workspace's shared skills (<skills></skills>): colleagues' changes to them still apply.",
       "newTab": " (opens in a new tab)",
-      "harness": "Changes to its harness by a manager also apply.",
-      "confirm": "Make it private",
-      "keep": "Keep it open"
+      "harness": "Changes to its harness by a manager also apply."
     },
     "someone": "someone",
     "managerRow": "Private, {{person}}'s",

@@ -230,9 +230,9 @@ test("a private agent's budget › since when it is reached, and its trigger's, 
   expect([await kept(s.pat), await kept(s.mia)]).toEqual([[true], [false]]);
 });
 
-test("a private agent's notices › made private, those that wait become its owner's, for a push too, and every open Inbox reads again, whatever else moved", async () => {
+test("a private agent's notices › those that wait are its owner's, for a push too, and the workspace's once it is opened, as every open Inbox reads again", async () => {
   const s = await setup();
-  const fields = { name: "Fern", harnessId: s.harnessId, systemPrompt: "" };
+  const fields = { name: "Fern", harnessId: s.harnessId, systemPrompt: "", access: "private" as const };
   const { id } = await call(router.agents.create, fields, { context: s.pat });
   const button = { agentId: id, name: "Frond", instructions: "Go.", config: s.CONFIGS.button };
   const { id: triggerId } = await call(router.triggers.create, { ...button, access: "private" }, { context: s.pat });
@@ -247,18 +247,12 @@ test("a private agent's notices › made private, those that wait become its own
   const kinds = async (context: typeof s.pat) => (await s.notices(context)).map((n) => n.notice.notice).sort();
   const targets = async () => (await pushTargets(s.db)).map((t) => t.userId).sort();
   const pending = () => s.db.select({ to: questions.addresseeId }).from(questions).where(eq(questions.status, "pending"));
-  expect([await kinds(s.mia), await kinds(s.pat)]).toEqual([["jobLimit", "reached"], []]);
-  expect([await targets(), await pending()]).toEqual([["mia"], [{ to: null }, { to: null }]]);
-
-  const told = vi.spyOn(s.pat.engine, "questionChanged");
-  await call(router.agents.setAccess, { id, access: "private" }, { context: s.pat });
-  expect(told).toHaveBeenCalledWith(s.workspaceId);
   expect([await kinds(s.mia), await kinds(s.pat)]).toEqual([[], ["jobLimit", "reached"]]);
   expect(await pending()).toEqual([{ to: "pat" }, { to: "pat" }]);
   expect(await targets()).toContain("pat");
   expect((await push()).map(([to]) => to)).toEqual(["pat"]);
-  // Opened, they are the workspace's again.
-  told.mockClear();
+  // Opened, they are the workspace's.
+  const told = vi.spyOn(s.pat.engine, "questionChanged");
   await call(router.agents.setAccess, { id, access: "workspace" }, { context: s.pat });
   expect(told).toHaveBeenCalledWith(s.workspaceId);
   expect([await kinds(s.mia), await kinds(s.pat)]).toEqual([["jobLimit", "reached"], []]);

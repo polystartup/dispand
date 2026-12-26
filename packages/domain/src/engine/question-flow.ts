@@ -15,7 +15,6 @@ import { answerWithoutWords } from "../retention/words.ts";
 import type { SecretBox } from "../secrets.ts";
 import { meter } from "../telemetry/index.ts";
 import { keepAskedApart } from "../tools/ask-later.ts";
-import { closedToRun } from "../triggers/access.ts";
 import { addresseeOf } from "./addressee.ts";
 import { answerText, REPLIED } from "./answers.ts";
 import type { Checkpoints } from "./checkpoints.ts";
@@ -378,11 +377,8 @@ export class QuestionFlow {
         answer.decision === "allow-always" ||
         !by ||
         !(await remember(tx, { questionId, decision: answer.decision, scope: answer.remember, by, secrets: this.secrets }))
-      ) {
-        // Its agent was made private to someone else: said so, as nothing is kept on it any more.
-        const closed = pending.remember && (await closedToRun(tx, pending.runId, pending.remember.subject.agentId));
-        throw closed ? new EngineError("CLOSED", message(closed.key, closed.values)) : new EngineError("INVALID", message("questions.answer.cannotRemember"));
-      }
+      )
+        throw new EngineError("INVALID", message("questions.answer.cannotRemember"));
     }
     const [answered] = await tx
       .update(questions)

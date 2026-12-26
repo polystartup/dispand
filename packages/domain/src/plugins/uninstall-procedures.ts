@@ -27,7 +27,7 @@ import { recordToolUpdated } from "../tools/procedures.ts";
 import { managing, recordTrigger } from "../triggers/procedures.ts";
 import { checkChoices, type Element, inUse, privatelyUsed } from "./closure.ts";
 import { freeName } from "./names.ts";
-import { forgetConflicts, forgetCreated, keepAgent } from "./conflicts.ts";
+import { forgetConflicts } from "./conflicts.ts";
 import { runnerTarget } from "./runner-servers.ts";
 import { deleteTriggers } from "../spending/kept.ts";
 import { canonicalHash } from "../platform/approvals.ts";
@@ -114,7 +114,10 @@ export async function removeElements(
   // Agents first, so what still uses a skill or a tool afterwards is what stays.
   // The dropped triggers of agents that stay too, so every run of both is locked in one sorted pass.
   const out = await context.engine.deleteAgents(tx, calledBy(context), of("agent", false), of("trigger", false));
-  for (const id of of("agent", true)) await keepAgent(tx, id);
+  for (const id of of("agent", true)) {
+    await tx.update(agentsTable).set({ pluginId: null, pluginComponent: null, upstream: null, overridden: [] }).where(eq(agentsTable.id, id));
+    await tx.update(triggersTable).set({ pluginId: null, pluginComponent: null, upstream: null, overridden: [] }).where(eq(triggersTable.agentId, id));
+  }
   for (const id of of("skill", false)) {
     await tx.delete(agentSkills).where(eq(agentSkills.packageId, id));
     await tx.delete(skillPackages).where(eq(skillPackages.id, id));
@@ -175,11 +178,16 @@ export async function removeElements(
   await dropTriggers(tx, context, gone("trigger"));
   await recordLoss(calledBy(context));
   // What left is no longer the plugin's: its setup record forgets it, so a definition of that name can be set up again.
-  await forgetCreated(
-    tx,
-    row.id,
-    elements.map((e) => e.id),
-  );
+  const left = new Set(elements.map((e) => e.id));
+  const [plugin] = await tx.select({ created: pluginsTable.created }).from(pluginsTable).where(eq(pluginsTable.id, row.id));
+  if (plugin) {
+    const { from = {}, ...kinds } = plugin.created;
+    const created = {
+      ...Object.fromEntries(Object.entries(kinds).map(([kind, ids]) => [kind, (ids ?? []).filter((id) => !left.has(id))])),
+      from: Object.fromEntries(Object.entries(from).filter(([, id]) => !left.has(id))),
+    };
+    await tx.update(pluginsTable).set({ created }).where(eq(pluginsTable.id, row.id));
+  }
   return out;
 }
 

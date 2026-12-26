@@ -553,14 +553,10 @@
       "confirm": "Ouvrir à l’espace de travail",
       "keep": "Le garder privé"
     },
-    "close": {
-      "title": "Rendre {{agent}} privé ?",
-      "text": "Vous seul le verrez, le modifierez et l’utiliserez. Les consultations de vos collègues s’arrêtent, leurs déclencheurs sur cet agent s’arrêtent, et il quitte son plugin.",
+    "follows": {
       "skills": "Il continue d’utiliser les compétences partagées de l’espace de travail (<skills></skills>) : les modifications de vos collègues s’y appliquent toujours.",
       "newTab": " (s’ouvre dans un nouvel onglet)",
-      "harness": "Les modifications de son harnais par un responsable s’appliquent aussi.",
-      "confirm": "Le rendre privé",
-      "keep": "Le laisser ouvert"
+      "harness": "Les modifications de son harnais par un responsable s’appliquent aussi."
     },
     "someone": "quelqu’un",
     "managerRow": "Privé, de {{person}}",

@@ -436,8 +436,7 @@ test("joining a table locks the agent's row and the Job's before it reads them, 
   expect(at(/from "agents".* for update/s)).toBeLessThan(at(/^insert into "agent_tables"/));
   expect(at(/from "runs".* for update/s)).toBeGreaterThanOrEqual(0);
   expect(at(/from "runs".* for update/s)).toBeLessThan(at(/^update "runs"/));
-  // Read without a lock only once it is held: whether it is still open to the Job (`closedToRun`).
-  expect(at(/^select .* from "agents"(?!.* for update)/s)).toBeGreaterThan(at(/from "agents".* for update/s));
+  expect(at(/^select .* from "agents"(?!.* for update)/s)).toBe(-1);
   // The agent first, then the run, as an agent's delete does (`deleteAgents`): no deadlock between the two.
   expect(at(/from "agents".* for update/s)).toBeLessThan(at(/from "runs".* for update/s));
 });

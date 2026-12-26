@@ -1,5 +1,4 @@
 import { and, eq, isNull, type SQL, type SQLWrapper, sql } from "drizzle-orm";
-import { openToRun } from "../triggers/access.ts";
 import type { PgColumn } from "drizzle-orm/pg-core";
 import type { Db } from "../db/client.ts";
 import {
@@ -40,7 +39,7 @@ const sorted = (list: PgColumn) => sql`(select jsonb_agg(v order by v) from json
  * The hash: its instructions, model, harness, skills, tools, permissions and access, each as it is (`agent-print.test.ts` lists
  * the columns left out, with why). One statement, so all of it at one moment.
  */
-export function printOf(db: Db, agentId: string, open?: SQL) {
+export function printOf(db: Db, agentId: string) {
   const strict = sql`coalesce(${workspaceSettings.strictPermissions}, false)`;
   const own = (table: { agentId: PgColumn }) => sql`${table} where ${table.agentId} = ${agentId}`;
   const schemas = sql`case when ${strict} then jsonb_build_array(a -> 'inputSchema', a -> 'outputSchema') end`;
@@ -95,7 +94,7 @@ export function printOf(db: Db, agentId: string, open?: SQL) {
     .from(agents)
     .innerJoin(harnesses, eq(harnesses.id, agents.harnessId))
     .leftJoin(workspaceSettings, eq(workspaceSettings.workspaceId, agents.workspaceId))
-    .where(and(eq(agents.id, agentId), open));
+    .where(eq(agents.id, agentId));
 }
 
 /** The hash of the agent a conversation is with, as it is now; null with none. */
@@ -103,8 +102,7 @@ export async function agentPrint(db: Db, run: RunRow, def: WorkflowDef | null): 
   const field = def?.trigger.field;
   const agentId = run.agentId ?? (def && field?.type === "chat" ? nodesOf(def).find((n) => n.id === field.id)?.agentId : undefined);
   if (!agentId) return null;
-  // Someone else's private agent tells their old conversation nothing, not even that it changed.
-  const [found] = await inSpan(traces, "agent.print", { "dispand.agent.id": agentId }, errorKind, () => printOf(db, agentId, openToRun(db, run.id)));
+  const [found] = await inSpan(traces, "agent.print", { "dispand.agent.id": agentId }, errorKind, () => printOf(db, agentId));
   return found?.print ?? null;
 }
 

@@ -527,7 +527,7 @@ function WhoHasAccess(props: {
   const { agent, value, skills, onNew, onOpened } = props;
   if (!agent) return <AccessChoice value={value} follows={skills} onChange={onNew} />;
   if (agent.builtIn === "assistant") return null;
-  return <AgentAccess agent={agent} onChanged={(access) => access === "workspace" && onOpened()} />;
+  return <AgentAccess agent={agent} onOpened={onOpened} />;
 }
 
 /** The agent's harness, model and effort: a button saying them, which opens the chat's lists. */

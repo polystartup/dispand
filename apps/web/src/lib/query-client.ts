@@ -32,8 +32,8 @@ const makesStale: Partial<Record<OrpcPath, OrpcPath[]>> = {
   "runners.approvePairing": ["runners.list"],
   // A runner's harnesses moved: the harnesses list names their runner.
   "runners.move": ["runners", "harnesses"],
-  // Its triggers and memory follow it, and one made private leaves its plugin.
-  "agents.setAccess": ["agents", "triggers", "memories", "plugins"],
+  // Its triggers and memory follow it.
+  "agents.setAccess": ["agents", "triggers", "memories"],
   "agents.delete": ["agents", "triggers", "spending"],
   // An agent lists its tools and what each allows.
   "tools.create": ["tools", "agents"],

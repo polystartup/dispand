@@ -559,8 +559,8 @@ test("a colleague's edit of a shared skill gives an agent Mail, private, its own
   const skill = { name: "brief", description: "Brief", instructions: "Read it." };
   const { packageId } = await call(router.skills.create, { ...skill, requiredToolIds: [] }, { context: s.context });
   await call(router.agents.update, { ...s.clerk, id: s.agent.id, toolIds: [], skillPackageIds: [packageId] }, { context: s.context });
-  await db.update(agents).set({ ownerId: "pat" }).where(eq(agents.id, s.agent.id));
-  await call(router.agents.setAccess, { id: s.agent.id, access: "private" }, { context: s.pat });
+  // Pat's own, private.
+  await db.update(agents).set({ ownerId: "pat", access: "private" }).where(eq(agents.id, s.agent.id));
   const button = { agentId: s.agent.id, name: "Mine", instructions: "Work.", config: { kind: "manual" as const, placement: "button" as const } };
   const { id: triggerId } = await call(router.triggers.create, button, { context: s.pat });
   const chat = async () => ({ ...s, runId: await s.start(s.pat, triggerId) });

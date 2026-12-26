@@ -32,7 +32,7 @@ import { addSetupCard } from "./readiness.ts";
 import { setupAsksAgain } from "./setup-inbox.ts";
 import { readSetup } from "./setup-steps.ts";
 import { rightsOf, type JobIdentity } from "./rights.ts";
-import { closedToRun, jobReader } from "../triggers/access.ts";
+import { jobReader } from "../triggers/access.ts";
 import { workspaceRefusal } from "../workspace/gate.ts";
 import { SPENDING_PROPOSALS } from "./spending-proposals.ts";
 import { tellPageMade } from "../pages/build.ts";
@@ -210,10 +210,7 @@ async function attempt(app: PlatformApp, job: JobIdentity, tool: PlatformTool, i
   let taken: ItemAt | null = null;
   try {
     const rights = await rightsOf(app.db, job);
-    if (!rights) {
-      const closed = await closedToRun(app.db, job.runId, job.agentId);
-      return closed ? refuse("agent-private", sentence(closed)) : refuse("over", OVER);
-    }
+    if (!rights) return refuse("over", OVER);
     // Before any item is taken: a refusal that lifts must not use up an approved one.
     const refused = await workspaceRefusal(app.db, job.workspaceId, "job_call");
     if (refused) return refuse("forbidden", refused.message);

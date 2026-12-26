@@ -41,7 +41,7 @@ export const METRICS = {
   "dispand.events.recorded": ["dispand.event.kind", "dispand.event.operation"],
   // A Job event not recorded: its run is in a conversation that isn't shared (`engine/jobs-events.ts`).
   "dispand.events.skipped": ["dispand.event.operation"],
-  // An agent its owner made private or opened (`agents/access.ts`): `private` or `workspace`.
+  // An agent its owner opened (`agents/access.ts`): `workspace`.
   "dispand.agent.access": ["dispand.agent.access"],
   // What a private conversation read for the first time of its person's others with the same agent (`workspace/private-reads.ts`), by kind, never which.
   "dispand.conversation.reads": ["dispand.read.kind"],

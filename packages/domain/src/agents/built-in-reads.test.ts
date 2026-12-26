@@ -15,11 +15,10 @@ const DIRS = ["packages/domain/src", "apps/web/src"];
 /** [file, the declaration it is in, how many reads there, why]. */
 const LISTED: [string, string, number, string][] = [
   ["apps/web/src/components/settings/AgentEditor.tsx", "AgentEditor", 1, "its name can't be typed over, and it has no Delete"],
-  ["apps/web/src/components/settings/AgentEditor.tsx", "WhoHasAccess", 1, "not asked of Stem, the workspace's"],
+  ["apps/web/src/components/settings/AgentEditor.tsx", "WhoHasAccess", 1, "not told of Stem, the workspace's"],
   ["apps/web/src/routes/_app.settings.agents.index.tsx", "Agents", 1, "shown: its row wears Stem's mark"],
   ["apps/web/src/routes/_app.settings.plugins.index.tsx", "Marketplaces", 2, "a marketplace's"],
   ["apps/web/src/routes/_app.settings.skills.tsx", "Skills", 2, "a skill's"],
-  ["packages/domain/src/agents/access.ts", "setAccess", 1, "never made private: the workspace's"],
   ["packages/domain/src/agents/builtin.ts", "assistantGuard", 2, "neither deleted nor renamed"],
   ["packages/domain/src/agents/builtin.ts", "findAssistant", 1, "the one `/assistant` opens"],
   ["packages/domain/src/agents/procedures.ts", "toAgent", 1, "shown: its page says why it has no Delete"],

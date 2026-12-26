@@ -280,7 +280,7 @@ type CreatedKind = (typeof CREATED_KINDS)[number];
 
 /**
  * For each plugin, what it lists as created as it is now, by kind: a row deleted since is left
- * out, as is an agent or a trigger `reader` may not open, and a field or trigger reads with its table or agent.
+ * out, as is a trigger `reader` may not open, and a field or trigger reads with its table or agent.
  */
 async function createdNames(db: Db, workspaceId: string, rows: PluginRow[], reader: TriggerReader) {
   const all = (kind: CreatedKind) => [...new Set(rows.flatMap((r) => r.created[kind] ?? []))];
@@ -308,7 +308,7 @@ async function createdNames(db: Db, workspaceId: string, rows: PluginRow[], read
       db
         .select({ id: agentsTable.id, name: agentsTable.name })
         .from(agentsTable)
-        .where(and(inArray(agentsTable.id, ids), eq(agentsTable.workspaceId, workspaceId), openAgent(reader))),
+        .where(and(inArray(agentsTable.id, ids), eq(agentsTable.workspaceId, workspaceId))),
     ),
     trigger: await load(all("trigger"), (ids) =>
       db

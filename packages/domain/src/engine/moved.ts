@@ -1,5 +1,4 @@
 import { and, eq, isNotNull, sql } from "drizzle-orm";
-import { openToRun } from "../triggers/access.ts";
 import type { Db } from "../db/client.ts";
 import { agents, harnesses, messages, runners, stepRuns } from "../db/schema.ts";
 import { nodesOf, type WorkflowDef } from "../workflows/model.ts";
@@ -32,12 +31,7 @@ export async function movedOf(db: Db, run: RunRow, def: WorkflowDef | null): Pro
   const picked = step.chatSelection?.pending ? step.chatSelection : undefined;
   if (picked && picked.harnessId !== was.id) return null;
   const agentId = run.agentId ?? (def && nodesOf(def).find((n) => n.id === step.nodeId)?.agentId);
-  const [agent] = agentId
-    ? await db
-        .select({ name: agents.name, harnessId: agents.harnessId })
-        .from(agents)
-        .where(and(eq(agents.id, agentId), openToRun(db, run.id)))
-    : [];
+  const [agent] = agentId ? await db.select({ name: agents.name, harnessId: agents.harnessId }).from(agents).where(eq(agents.id, agentId)) : [];
   if (!agent) return null;
   // A session that goes on keeps its harness. Its next one takes it as `sessionHarness` does: a workflow's chat, its agent's of the moment.
   const nextId = open ? was.id : (step.chatSelection?.harnessId ?? run.snapshot?.harnessId ?? agent.harnessId);

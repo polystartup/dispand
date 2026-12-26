@@ -120,6 +120,6 @@ export async function sharingOf(
     version,
     mine: ownerId === readerId,
     person,
-    ...(conversation.chat && (sharedAt || !(await ofPrivateAgent(db, run.conversationId))) ? {} : { canShare: false as const }),
+    ...(conversation.chat && !(await ofPrivateAgent(db, run.conversationId)) ? {} : { canShare: false as const }),
   };
 }

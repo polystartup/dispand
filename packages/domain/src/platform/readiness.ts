@@ -333,7 +333,7 @@ export async function readinessOf(
     .leftJoin(conversation, eq(conversation.id, runs.conversationId))
     .where(inArray(runs.id, runIds));
   const personOf = (runId: string) => people.find((p) => p.runId === runId && (p.unshared || p.ownerId === readerId))?.ownerId;
-  // Its agents, but one that someone made private since: neither it nor what it uses is told to anyone else.
+  // Its agents, but someone's private one: neither it nor what it uses is told to anyone else.
   const theirAgents = await openAmong(
     db,
     setups.flatMap((s) => [...s.agentIds]),

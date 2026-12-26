@@ -91,10 +91,6 @@ const LISTED: [string, string][] = [
   ["packages/domain/src/tools/ask-later.ts", "asks a person about their own account, and ends what it asked, found by that account"],
   ["packages/domain/src/tools/procedures.ts", "uses up the approvals asked in the runs of the person who calls, and answers nothing of them"],
   ["packages/domain/src/tools/sign-in-for.ts", "marks the live chats that use a tool, found by its id, and answers nothing of them"],
-  [
-    "packages/domain/src/triggers/access.ts",
-    "the name its own run began with, in what tells its session, or who may write in it, that its agent is private now",
-  ],
   ["packages/domain/src/workflows/conversation-runners.ts", RULE],
   ["packages/domain/src/workflows/conversations.ts", RULE],
   ["packages/domain/src/workflows/procedures.ts", RULE],

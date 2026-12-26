@@ -12,7 +12,7 @@ import { awaitingPersonalConsent } from "../questions/consent.ts";
 import { listedEscalations } from "../questions/procedures.ts";
 import { memberProcedure, notJob } from "../rpc/context.ts";
 import { StorableText } from "../text.ts";
-import { openAgent, PRIVATE_AGENT, triggerReader } from "../triggers/access.ts";
+import { triggerReader } from "../triggers/access.ts";
 import { readableRun } from "../workspace/access.ts";
 import { hasRole } from "../workspace/authorize.ts";
 
@@ -143,10 +143,10 @@ export const conversations = memberProcedure
           case when ${workspaceScope} then 'workspace' else 'personal' end as scope,
           runs.shared_at is not null as shared, starter.name as "startedBy",
           runs.agent_id as "agentId", runs.trigger_id as "triggerId", ${clientOf} as client,
-          coalesce(${jobAgentNameFor(triggerReader(context))}, case when field_agent.access <> 'workspace' then ${PRIVATE_AGENT} else field_agent.name end) as "agentName",
+          coalesce(${jobAgentNameFor(triggerReader(context))}, field_agent.name) as "agentName",
           coalesce(runs.content_removed_at is null and runs.owner_id = ${actorId} and agents.id = triggers.agent_id and triggers.enabled and triggers.kind = 'manual'
             and triggers.config->>'placement' = 'chat' and triggers.id = (${field})->>'id'
-            and agents.id = (${field})->>'agentId' and ${openAgent(triggerReader(context))}
+            and agents.id = (${field})->>'agentId'
             and (steps.chat_open or (steps.chat_ended_with_run and not steps.other_failure)), false) as "canContinue",
           coalesce(nullif(trim(regexp_replace((select left(text, ${TITLE_LENGTH}) from messages
             where run_id = runs.id and role = 'user' order by position limit 1), '[[:space:]]+', ' ', 'g')), ''), (${field})->>'label') as title,

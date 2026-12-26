@@ -113,7 +113,7 @@ test.each([
 
 test("opening a private agent asks first, with what the workspace will read and what goes; Escape keeps it private", async () => {
   fake.agents.opening.mockResolvedValue({ memory: true, waiting: 2, triggers: true });
-  const user = edit({ access: "private", yours: true });
+  const user = edit({ access: "private" });
   await user.click(await screen.findByRole("radio", { name: "Workspace" }));
   const dialog = await screen.findByRole("dialog", { name: "Open Clerk to the workspace?" });
   await waitFor(() => expect(document.activeElement).toBe(within(dialog).getByRole("heading")));
@@ -142,7 +142,7 @@ test("opening a private agent asks first, with what the workspace will read and 
 
 test("with nothing learned and nothing waiting, the dialog says neither; Keep it private changes nothing, in French too", async () => {
   fake.agents.opening.mockResolvedValue({ memory: false, waiting: 0, triggers: false });
-  const user = edit({ access: "private", yours: true }, "fr");
+  const user = edit({ access: "private" }, "fr");
   await user.click(await screen.findByRole("radio", { name: "Espace de travail" }));
   const dialog = await screen.findByRole("dialog", { name: "Ouvrir Clerk à l’espace de travail ?" });
   await waitFor(() => expect(within(dialog).getByRole<HTMLButtonElement>("button", { name: "Ouvrir à l’espace de travail" }).disabled).toBe(false));
@@ -154,90 +154,28 @@ test("with nothing learned and nothing waiting, the dialog says neither; Keep it
   expect(fake.agents.setAccess).not.toHaveBeenCalled();
 });
 
-test("making an agent private asks first, however it is chosen: the Up arrow applies nothing, and Escape keeps it open", async () => {
-  const user = edit({ yours: true });
-  (await screen.findByRole("radio", { name: "Workspace" })).focus();
-  await user.keyboard("{ArrowUp}");
-  const dialog = await screen.findByRole("dialog", { name: "Make Clerk private?" });
-  await waitFor(() => expect(document.activeElement).toBe(within(dialog).getByRole("heading")));
-  expect(
-    within(dialog).getByText("Only you will see, change and use it. Colleagues' consults end, their triggers on it stop, and it leaves its plugin."),
-  ).toBeTruthy();
-  expect(fake.agents.opening).not.toHaveBeenCalled();
-  await user.keyboard("{Escape}");
-  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-  expect(choice("Workspace").checked).toBe(true);
-  expect(document.activeElement).toBe(choice("Workspace"));
-  await user.click(choice("Private"));
-  await user.click(await screen.findByRole("button", { name: "Keep it open" }));
-  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+test("the arrow keys open nothing before the dialog is confirmed, and its owner is told in it why it couldn't be, in French too", async () => {
+  fake.agents.opening.mockResolvedValue({ memory: false, waiting: 0, triggers: false });
+  fake.agents.setAccess.mockRejectedValue(new Error("down"));
+  const user = edit({ access: "private" }, "fr");
+  (await screen.findByRole("radio", { name: "Privé" })).focus();
+  await user.keyboard("{ArrowDown}");
+  const dialog = await screen.findByRole("dialog", { name: "Ouvrir Clerk à l’espace de travail ?" });
   expect(fake.agents.setAccess).not.toHaveBeenCalled();
-
-  await user.click(choice("Private"));
-  await user.click(await screen.findByRole("button", { name: "Make it private" }));
-  await waitFor(() => expect(fake.agents.setAccess.mock.calls[0]?.[0]).toEqual({ id: "agent_1", access: "private" }));
-  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-});
-
-test.each([
-  {
-    language: "en" as const,
-    radio: "Private",
-    keeps: "It keeps using the workspace's shared skills (brief, mail & notes, and triage): colleagues' changes to them still apply.",
-    harness: "Changes to its harness by a manager also apply.",
-    newTab: " (opens in a new tab)",
-  },
-  {
-    language: "fr" as const,
-    radio: "Privé",
-    keeps:
-      "Il continue d’utiliser les compétences partagées de l’espace de travail (brief, mail & notes et triage) : les modifications de vos collègues s’y appliquent toujours.",
-    harness: "Les modifications de son harnais par un responsable s’appliquent aussi.",
-    newTab: " (s’ouvre dans un nouvel onglet)",
-  },
-])(
-  "making an agent private says what it still follows, each shared skill it uses a link to it: $language",
-  async ({ language, radio, keeps, harness, newTab }) => {
-    const names = ["brief", "mail & notes", "triage"];
-    const user = edit({ yours: true, skills: names.map((name, i) => ({ packageId: `pkg_${i}`, name })) }, language);
-    await user.click(await screen.findByRole("radio", { name: radio }));
-    const dialog = await screen.findByRole("dialog");
-    const links = within(dialog).getAllByRole("link");
-    expect(links.map((a) => [a.textContent, a.getAttribute("href"), a.getAttribute("target")])).toEqual(
-      names.map((name, i) => [name + newTab, `/settings/skills?skill=pkg_${i}`, "_blank"]),
-    );
-    expect(dialog.textContent.replaceAll(newTab, "")).toContain(`${keeps} ${harness}`);
-
-    cleanup();
-    // With no skill, its harness alone.
-    const again = edit({ yours: true }, language);
-    await again.click(await screen.findByRole("radio", { name: radio }));
-    const bare = await screen.findByRole("dialog");
-    expect(within(bare).getByText(harness)).toBeTruthy();
-    expect(within(bare).queryByRole("link")).toBeNull();
-  },
-);
-
-test("its owner is told in the dialog why it can't be made private, in French too", async () => {
-  fake.agents.setAccess.mockRejectedValue(Object.assign(new Error("A workflow uses this agent."), { code: "CONFLICT" }));
-  const user = edit({ yours: true }, "fr");
-  await user.click(await screen.findByRole("radio", { name: "Privé" }));
-  const dialog = await screen.findByRole("dialog", { name: "Rendre Clerk privé ?" });
-  expect(within(dialog).getByRole("button", { name: "Le laisser ouvert" })).toBeTruthy();
-  await user.click(within(dialog).getByRole("button", { name: "Le rendre privé" }));
+  const confirm = within(dialog).getByRole<HTMLButtonElement>("button", { name: "Ouvrir à l’espace de travail" });
+  await waitFor(() => expect(confirm.disabled).toBe(false));
+  await user.click(confirm);
   expect(await within(dialog).findByRole("alert")).toBeTruthy();
-  await user.click(within(dialog).getByRole("button", { name: "Le laisser ouvert" }));
-  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-  expect(choice("Espace de travail").checked).toBe(true);
 });
 
-test("nobody else chooses, and Stem has no choice", async () => {
-  edit({ yours: false });
-  expect((await screen.findByRole<HTMLInputElement>("radio", { name: "Private" })).disabled).toBe(true);
+test("the workspace's agent offers no way to make it private, and Stem says nothing of access", async () => {
+  edit({});
+  expect(await screen.findByText("Everyone in the workspace can see, change and use this agent.")).toBeTruthy();
+  expect(screen.queryByRole("radio", { name: "Private" })).toBeNull();
   cleanup();
-  edit({ yours: true, builtIn: "assistant" });
+  edit({ builtIn: "assistant" });
   await screen.findByLabelText("Name");
-  expect(screen.queryByRole("group", { name: "Who has access" })).toBeNull();
+  expect(screen.queryByText("Who has access")).toBeNull();
 });
 
 test("who manages the workspace reads whose private agent is there and its cost, and may delete it; a member reads nothing", async () => {

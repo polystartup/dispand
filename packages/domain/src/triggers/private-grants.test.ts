@@ -112,19 +112,19 @@ const leave = async (s: Setup) => {
   await signInOwn(s.owner, s.diary.id, "pat");
   for (const tool of [s.mail, s.diary.id]) await s.allowAgent("pat", tool);
 };
-/** On an agent of Pat's own. */
+/** On a private agent of Pat's. */
 const onTheirs = (from: (s: Setup) => Promise<string>) => async (s: Setup) => {
-  await s.db.update(agents).set({ ownerId: "pat" }).where(eq(agents.id, s.agent.id));
+  await s.db.update(agents).set({ ownerId: "pat", access: "private" }).where(eq(agents.id, s.agent.id));
   return from(s);
 };
 /** Its trigger stays private, and what it was opened for as it was: opening an agent stores nothing about an account. */
-const closeAndOpen = async (s: Setup) => {
+const openAgent = async (s: Setup) => {
   const stored = async () => [
     (await s.db.select().from(triggers)).map((t) => [t.privateOpenedBy, t.privateOpenedFor]),
     await s.db.select().from(toolSignInAgents).orderBy(toolSignInAgents.signInId, toolSignInAgents.agentId),
   ];
   const before = await stored();
-  for (const access of ["private", "workspace"] as const) await call(router.agents.setAccess, { id: s.agent.id, access }, { context: s.pat });
+  await call(router.agents.setAccess, { id: s.agent.id, access: "workspace" }, { context: s.pat });
   expect(await stored()).toEqual(before);
   expect((await s.db.select().from(triggers)).map((t) => t.access)).toEqual(["private"]);
 };
@@ -252,8 +252,15 @@ const PATHS: Record<string, Path> = {
   "its owner disconnects their account and connects one again": { mail: false, begin: then(opened, reconnect) },
   "its owner signs in again to another account": { mail: false, begin: then(opened, another) },
   "its owner leaves and is back": { mail: false, begin: then(opened, leave) },
-  "its agent is made private, then opened to the workspace": { mail: true, begin: then(onTheirs(opened), closeAndOpen) },
-  "no account allowed, its agent is made private, then opened to the workspace": { mail: false, begin: then(onTheirs(unopened), closeAndOpen) },
+  "its agent, private, is opened to the workspace": {
+    mail: true,
+    giftLast: true,
+    begin: then(
+      onTheirs((s) => opened(s, "private")),
+      openAgent,
+    ),
+  },
+  "no account allowed, its agent, private, is opened to the workspace": { mail: false, giftLast: true, begin: then(onTheirs(unopened), openAgent) },
 };
 
 test.each(Object.entries(PATHS))("%s: a tool the agent is given meanwhile isn't used, and nothing is once the agent loses it", async (_, path) => {
@@ -351,8 +358,8 @@ test(EDITED, async () => {
   const skill = { name: "brief", description: "Brief", instructions: "Read it.", requiredToolIds: [] as string[] };
   const { packageId } = await call(router.skills.create, skill, { context: s.owner });
   await call(router.agents.update, { ...s.clerk, id: s.agent.id, toolIds: [], skillPackageIds: [packageId] }, { context: s.owner });
-  await s.db.update(agents).set({ ownerId: "pat" }).where(eq(agents.id, s.agent.id));
-  await call(router.agents.setAccess, { id: s.agent.id, access: "private" }, { context: s.pat });
+  // Pat's own, private.
+  await s.db.update(agents).set({ ownerId: "pat", access: "private" }).where(eq(agents.id, s.agent.id));
   // Their page names Mail, which the agent hasn't yet: stored for none.
   const { id } = await s.make(s.pat, s.CONFIGS.schedule, { accounts: [mail] });
   const stored = async () => [
@@ -578,10 +585,8 @@ const BEGUN = "A sign-in begun, not connected: no page shows it, and a trigger n
 const TOKENS = "The tokens of a sign-in and whether they work, under the id it has.";
 const GIVEN = "A tool the agent has, the gift of every path here: a trigger uses it only if its owner was shown it, and none it lost.";
 const PIECE = "A piece of SQL, no statement:";
-const REOPENED = pathsOf("its agent is made private");
 const WRITERS: Record<string, string[] | string> = {
-  "agents/access.ts | close | update triggers": REOPENED,
-  "agents/access.ts | setAccess | update agents": REOPENED,
+  "agents/access.ts | openToWorkspace | update agents": pathsOf("its agent, private, is opened"),
   "agents/builtin.ts | ensureAssistant | insert agents": "Stem, the workspace's, as it is made, when no trigger is on it.",
   "agents/procedures.ts | create | insert agents": "A new agent, which no trigger is on yet.",
   "agents/procedures.ts | update | update agents": "Its settings: never whose it is, nor who may open it.",

@@ -12,7 +12,6 @@ import { answerText } from "../engine/answers.ts";
 import { liveCloudStep } from "../engine/discovery.ts";
 import type { AgentAnswerer, CloudHarness, HarnessAdapter, InterruptOutcome, StartParams } from "../engine/harness.ts";
 import type { CloudWork, PlaceGate } from "../engine/places.ts";
-import { closedToSession } from "../engine/tooling.ts";
 import { loadCloudHarness } from "../harnesses/cloud.ts";
 import { newId } from "../ids.ts";
 import { errorKind, logError } from "../log.ts";
@@ -645,20 +644,13 @@ export class CloudRunner implements HarnessAdapter<CloudHarness> {
       const call = nextCall(row.items);
       const done = await cancellable(execution.controller.signal, () =>
         inJobTrace(found, async (): Promise<"held" | undefined> => {
-          if (!call) return (await this.agentClosed(id, execution)) ? undefined : this.trackedModelCall(row, found.workspaceId, execution);
+          if (!call) return this.trackedModelCall(row, found.workspaceId, execution);
           await this.handleCall(row, call, execution);
         }),
       );
       // Held at a limit before its model call: the loop lets go; the turn goes on where it stopped once released.
       if (done === "held") return;
     }
-  }
-
-  /** Before a model call: whether the session's agent was made private to someone else since (`closedToSession`). Its instructions, tools and skills then answer it no more: the turn ends with why. */
-  private async agentClosed(id: string, execution: Execution): Promise<boolean> {
-    const closed = await closedToSession(this.db, id);
-    if (closed) await this.active(id, execution, () => this.emit(id, { status: "done" }, { type: "error", message: stored(closed.key, closed.values) }));
-    return !!closed;
   }
 
   /** The transcript with its attached files' bytes, read for this model call only: the stored items keep their ids. */

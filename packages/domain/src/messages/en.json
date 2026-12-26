@@ -45,10 +45,8 @@
     },
     "guard": {
       "delete": "Stem can't be deleted.",
-      "rename": "Stem can't be renamed.",
-      "private": "Stem can't be made private."
+      "rename": "Stem can't be renamed."
     },
-    "ownAccess": "Only the agent's owner can change who has access to it.",
     "privateChat": "A private agent worked in this conversation, so it can't be shared."
   },
   "tools": {
@@ -694,9 +692,7 @@
     "fire": {
       "changed": "The trigger was changed: it reads something else now.",
       "notWatching": "The trigger no longer watches this change."
-    },
-    "agentPrivate": "{{agent}} is private now: only its owner uses it.",
-    "agentPrivateShared": "This agent is private now: stop sharing this conversation to go on."
+    }
   },
   "harness": {
     "cliNotReported": "The runner hasn’t reported {{cli}}.",

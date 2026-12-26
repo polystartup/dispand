@@ -260,7 +260,7 @@ async function save(
   // Who saved its steps, shown to its schedule's owner: a Job's item's approver, else its person.
   const saver = personOfCall(context) ?? context.actorId;
   const row = await context.db.transaction(async (tx) => {
-    // Its agents first, held as they are until it is saved: made private or deleted meanwhile, one is in no workflow (`setAccess`, `agents.delete`).
+    // Its agents first, held as they are until it is saved: one deleted meanwhile is in no workflow (`agents.delete`).
     await lockAgents(tx, inArray(agents.id, agentIdsOf(input.def)), "share");
     await requireAgents(tx, workspaceId, input.def);
     if (!workflow) {

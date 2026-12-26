@@ -59,7 +59,7 @@ function sites(source: string): string[] {
     else if (of ? named.some((t) => !t) : !/\b(?:from|innerJoin|leftJoin|rightJoin|fullJoin)\(/.test(statement)) found.push(`lock ? ${mode}${skip}`);
   }
   // The order's helpers, where they are called: a path routed through them that stops calling them fails here too.
-  for (const m of code.matchAll(/(?<!function )\b(lockAgents|holdAgent|lockTriggers|lockRuns|lockFires)\(/g)) found.push(m[1]!);
+  for (const m of code.matchAll(/(?<!function )\b(lockAgents|lockTriggers|lockRuns|lockFires)\(/g)) found.push(m[1]!);
   // A row naming an agent: its insert waits for the agent's deletion (`insert <table>`).
   for (const m of code.matchAll(/\.insert\(\s*([\w.]+)\s*\)/g)) {
     const t = table(m[1]!);
@@ -110,27 +110,28 @@ test("the scan finds what a statement locks or writes, and the order's helpers",
  * lock or write of another table (`?`: a builder locked later, a table chosen at run time).
  */
 const LISTED: Record<string, string[]> = {
+  // An agent opened: the consult lock, then the agent alone, and its write.
+  "agents/access.ts": ["lock agents no key update", "update agents"],
   // Stem: its skill, its triggers and its budget, rows of the agent it just made.
-  // An agent made private or opened: its plugin, the consult lock, then the agent alone, its triggers by id through the helper, and their writes.
-  "agents/access.ts": ["holdAgent", "lockTriggers", "update agents", "update triggers"],
   "agents/builtin.ts": ["insert agentSkills", "insert spendingLimits", "insert triggers"],
   // A person's direct chat with an agent: that agent first, alone, then its new chat trigger (`ensureChat`).
-  "agents/chat-trigger.ts": ["holdAgent", "insert triggers"],
+  "agents/chat-trigger.ts": ["insert triggers", "lock agents update"],
   // An agent's save names the agents it consults: an edit after the consult lock every agent's deletion takes first,
   // a creation after key-sharing them by id (`lockAgents`).
   "agents/consults.ts": ["insert agentConsults"],
   // An agent's save: rows of the agent it holds.
   "agents/escalations.ts": ["insert agentEscalations"],
-  // One agent, before what belongs to it (`holdAgent`, called where it is listed).
-  "agents/hold.ts": ["lockAgents"],
   // One agent each, its path's first wait among these rows: an edit, after the consult lock; a native grant, after its plugins; a CLI rule's removal, alone. A creation names the agents it
-  // consults by id (`lockAgents`) before its skills and tools. A save key-shares its tables after the consult
+  // consults by id (`lockAgents`) before its skills and tools. A deletion, after the consult lock, before the workflows it reads. A save key-shares its tables after the consult
   // lock, before its agent. Then rows of the agent it holds or made.
   "agents/procedures.ts": [
-    "holdAgent",
     "insert agentNativePlugins",
     "insert agentSkills",
     "insert agentTables",
+    "lock agents no key update",
+    "lock agents update",
+    "lock agents update",
+    "lockAgents",
     "lockAgents",
     "update agents",
     "update agents",
@@ -159,7 +160,7 @@ const LISTED: Record<string, string[]> = {
   "engine/consulting.ts": ["lockAgents", "lockRuns", "lockRuns"],
   // The helpers' calls: an agent's deletion (the agents, their triggers and any other deleted with them, their runs,
   // their fires, then the agents' delete), a consult's ask (the consulted agent before the asking run), and stops
-  // (`stopRuns`; `endConversation`, a conversation's runs after the chat's own lock; `endClosed`, those of an agent its caller holds). The rest: a Job's start
+  // (`stopRuns`; `endConversation`, a conversation's runs after the chat's own lock). The rest: a Job's start
   // takes its agent, then reads its trigger once (`createJob`), the writes after these locks, one run's own row after
   // its `lockRun`, its run's insert under its agent's share (a workflow's names none), and messages and questions (an
   // asked one names no agent yet).
@@ -173,7 +174,6 @@ const LISTED: Record<string, string[]> = {
     "lockAgents",
     "lockAgents",
     "lockFires",
-    "lockRuns",
     "lockRuns",
     "lockRuns",
     "lockRuns",
@@ -247,8 +247,8 @@ const LISTED: Record<string, string[]> = {
   "harnesses/procedures.ts": ["lock ? update"],
   // A failure's item, locked through `lockRuns` first.
   "jobs/failures.ts": ["lockRuns", "update runs"],
-  // An agent's own memory, that agent held before its scope's lock; a Job's holds its agent before both (`closedToRun`).
-  "memory/store.ts": ["holdAgent", "insert memories"],
+  // A memory of an agent, after its scope's own lock only.
+  "memory/store.ts": ["insert memories"],
   // A page naming the agent that built it, after the lock on its workspace's pages only.
   "pages/build.ts": ["insert pageVersions"],
   // Its next version, naming that agent too, after the page's own row only (`holdPage`).
@@ -269,8 +269,6 @@ const LISTED: Record<string, string[]> = {
   "platform/spending-proposals.ts": ["lock ? share"],
   // Another table: a plugin's row.
   "plugins/common.ts": ["lock ? update"],
-  // An agent that leaves its plugin and stays, which its caller holds with its triggers.
-  "plugins/conflicts.ts": ["update agents", "update triggers"],
   // A plugin's setup: rows of the agents it has just made.
   "plugins/procedures.ts": ["insert agentSkills", "insert agentTools"],
   // Another table: a skill package (`fileNow`); a plugin update's Approval, a question naming no agent.
@@ -279,7 +277,7 @@ const LISTED: Record<string, string[]> = {
   // `agent_tables` rows go by cascade), then its triggers through `lockTriggers` (the plugin's and every trigger
   // of its agents that leave, in one pass); the agents and triggers it keeps or deletes (an agent's deletion, then
   // `deleteTriggers`, re-take them), then the plugin's own row.
-  "plugins/uninstall-procedures.ts": ["delete plugins", "lockAgents", "lockTriggers", "update triggers"],
+  "plugins/uninstall-procedures.ts": ["delete plugins", "lockAgents", "lockTriggers", "update agents", "update triggers", "update triggers"],
   // The quiet agent and trigger elements through `lockAgents` and `lockTriggers`, then a skill package
   // (`skillPlan`), before their upstream writes; the other elements are written one at a time, each in a
   // transaction of its own.
@@ -331,22 +329,20 @@ const LISTED: Record<string, string[]> = {
   "tools/sign-in-for.ts": ["insert toolSignInAgents", "lock agents key share"],
   // Another table: a tool's row, held by its save.
   "tools/store.ts": ["lock ? no key update"],
-  // One agent, for a write by a run of it, before the run's own row (`closedToRun`).
-  "triggers/access.ts": ["lock agents (lock)"],
-  // A trigger's creation names its agent, holding nothing. A trigger's edit: its agent and its row first, then its waiting items through `lockFires`, then the row's write.
+  // A trigger's creation names its agent, holding nothing. A trigger's edit: its row first, then its waiting items through `lockFires`, then the row's write.
   // A webhook URL's replacement, and its signature check's: its row, then its write.
   // The triggers of who gives an agent its first private tool, made private: by id through the helper, then their write, their agent held by its edit (`agents/procedures.ts`).
   "triggers/private-use.ts": ["lockTriggers", "update triggers"],
   // A test helper: rows made a plugin's elements, and a proposal's Approval, a question naming no agent.
   "triggers/test-support-private.ts": ["insert questions", "update agents", "update triggers"],
-  // A new trigger's agent first, shared, alone; a change of one, its agent so too, then the trigger (`hold`).
   "triggers/procedures.ts": [
-    "holdAgent",
-    "holdAgent",
     "insert triggers",
+    "lock triggers update",
+    "lock triggers update",
+    "lock triggers update",
+    "lock triggers update",
     "lockFires",
     "lockFires",
-    "lockTriggers",
     "update pollItems",
     "update pollItems",
     "update triggers",

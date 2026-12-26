@@ -133,15 +133,15 @@ const list = memberProcedure.input(Scope).handler(async ({ input, context }) => 
   return shown(context, await context.db.select().from(memories).where(inScope(workspaceId, where)).orderBy(asc(memories.path)));
 });
 
-/** The agents the caller has private memory with, live or removed; one someone made private since, without its name. */
-const mine = memberProcedure.use(notJob).handler(async ({ context }) => {
-  const rows = await context.db
-    .selectDistinct({ id: agents.id, name: agentNameFor(triggerReader(context)) })
+/** The agents the caller has private memory with, live or removed. */
+const mine = memberProcedure.use(notJob).handler(({ context }) =>
+  context.db
+    .selectDistinct({ id: agents.id, name: agents.name })
     .from(memories)
     .innerJoin(agents, eq(agents.id, memories.agentId))
-    .where(and(eq(memories.workspaceId, context.access.workspaceId), eq(memories.scope, "person"), eq(memories.personId, context.actorId)));
-  return rows.sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
-});
+    .where(and(eq(memories.workspaceId, context.access.workspaceId), eq(memories.scope, "person"), eq(memories.personId, context.actorId)))
+    .orderBy(asc(agents.name), asc(agents.id)),
+);
 
 /** Adds the entry at its path, or changes the one there: the person becomes its author. */
 const write = memberProcedure.input(z.object({ where: Scope, entry: Entry })).handler(async ({ input, context }) =>

@@ -20,9 +20,7 @@ import {
   workspaces,
   type AgentSnapshot,
 } from "../db/schema.ts";
-import type { Message } from "../messages/index.ts";
 import { type NoSignIn, type SignIn, signInFor } from "../tools/sign-in-for.ts";
-import { closedToRun, openToRun } from "../triggers/access.ts";
 import { nodesOf, type WorkflowDef } from "../workflows/model.ts";
 import { markSteered, UNSTEERED_SESSION } from "./steering.ts";
 import { ACTIVE_STEP } from "./step-status.ts";
@@ -128,13 +126,13 @@ async function communityIn(db: Db | Tx, tooling: Pick<Tooling, "skills" | "nativ
 /**
  * The skill packages and native plugin revisions `agentId` gives a session of `run`, read now: what its snapshot holds
  * and the agent still has, plus what its person invoked there; the native plugins it is granted, with a kept revision,
- * none in a restricted Job. None for an agent outside the run's workspace, or no longer open to it (`openToRun`). `now`: the agent's skills and tools.
+ * none in a restricted Job. None for an agent outside the run's workspace. `now`: the agent's skills and tools.
  */
-async function holdings(db: Db, run: { id: string; workspaceId: string; snapshot: AgentSnapshot | null }, agentId: string) {
+async function holdings(db: Db, run: { workspaceId: string; snapshot: AgentSnapshot | null }, agentId: string) {
   const [agent] = await db
     .select({ id: agents.id })
     .from(agents)
-    .where(and(eq(agents.id, agentId), eq(agents.workspaceId, run.workspaceId), openToRun(db, run.id)));
+    .where(and(eq(agents.id, agentId), eq(agents.workspaceId, run.workspaceId)));
   if (!agent) return undefined;
   const now = await skillsAndTools(db, agentId, run.snapshot?.invokedSkills);
   const snapshot = run.snapshot;
@@ -361,19 +359,6 @@ async function sessionAgent(db: Db, sessionId: string) {
   if (!found || (found.run.source === "agent" && !found.run.agentId)) return undefined;
   const agentId = await stepAgentId(db, found.run, found.nodeId);
   return agentId ? { run: found.run, agentId } : undefined;
-}
-
-/** Why the agent the session's step works as is no longer open to its run (`closedToRun`); null when it is, or when it has none. */
-export async function closedToSession(db: Db, sessionId: string): Promise<Message | null> {
-  const found = await sessionAgent(db, sessionId);
-  return found ? closedToRun(db, found.run.id, found.agentId) : null;
-}
-
-/** `closedToSession`, of the run's step `nodeId`, its session started or not. `lock`: the agent's row held, before the run's. */
-export async function closedToStep(db: Db | Tx, { runId, nodeId }: { runId: string; nodeId: string }, lock?: "share"): Promise<Message | null> {
-  const [run] = await db.select().from(runs).where(eq(runs.id, runId));
-  const agentId = run && (await stepAgentId(db, run, nodeId));
-  return agentId ? closedToRun(db, runId, agentId, lock) : null;
 }
 
 /**

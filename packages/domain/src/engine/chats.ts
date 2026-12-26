@@ -25,7 +25,6 @@ import { newRoot, rootGoing } from "./roots.ts";
 import { REFUSES_NONE, refusedOf, take, type Refused } from "./slots.ts";
 import { markSteered, runnerTakesSteering } from "./steering.ts";
 import { ACTIVE_STEP, followHarness, movedRunner, OPEN_STEP, owesAnswer, reopen, replaceSession } from "./step-lifecycle.ts";
-import { closedToStep } from "./tooling.ts";
 import { defOf, lockRun, oweSetupWake, personOf, pushStep, release, rootGoingLocked } from "./step-rows.ts";
 import { continuationNode, messageView, type Out, queuedView, type QuestionRow, type StepRow, stepView } from "./views.ts";
 
@@ -58,16 +57,6 @@ type Host = {
 
 /** A person's message to a chat, with the Approvals it answers. */
 export type ChatMessage = { text: string; skillId?: string; attachmentIds: string[]; continueChat: boolean; answers?: string[] };
-
-/**
- * Refuses what a person does in a conversation whose agent was made private since (`closedToRun`), but its owner in one nobody else reads: what
- * the agent then says is theirs alone. A workflow's chat works as its chat field's agent. The agent is held until `tx` commits, so call it before
- * the run's lock.
- */
-async function refusePrivate(tx: Tx, chat: { runId: string; nodeId: string }): Promise<void> {
-  const closed = await closedToStep(tx, chat, "share");
-  if (closed) throw new EngineError("CLOSED", message(closed.key, closed.values));
-}
 
 /** What the engine shares with its chats: its database, its harness adapter, its `SecretBox`, and its `keep`. */
 type Shared = {
@@ -194,8 +183,6 @@ export class Chats {
   async setChatSelection(runId: string, choice: ChatSelection, actorId: string) {
     const out: Out[] = [];
     await this.db.transaction(async (tx) => {
-      const [listed] = await tx.select().from(runs).where(eq(runs.id, runId));
-      if (listed?.ownerId === actorId) await refusePrivate(tx, { runId, nodeId: (await defOf(listed, tx)).trigger.field.id });
       const run = await lockRun(tx, runId);
       if (!run || run.ownerId !== actorId || run.contentRemovedAt) throw new EngineError("NOT_FOUND", message("workflows.runNotFound"));
       const def = await defOf(run, tx);
@@ -613,7 +600,6 @@ export class Chats {
       // Lock the root before the chat step, as checkpoint answers do. Completion and this
       // message serialize on the step: a message racing completion either sends or reopens.
       let going = await rootGoingLocked(tx, runId, this.refused, candidate.id);
-      await refusePrivate(tx, candidate);
       // Emptied by retention (`retention/runs.ts`, under this lock): nothing more goes into it.
       const locked = await lockRun(tx, runId);
       if (locked?.contentRemovedAt) throw new EngineError("CLOSED", message("engine.chatRemoved"));
@@ -822,14 +808,13 @@ export class Chats {
    */
   async steerQueued(runId: string, queuedId: string): Promise<void> {
     const steps = await this.db
-      .select({ id: stepRuns.id, runId: stepRuns.runId, nodeId: stepRuns.nodeId, start: stepRuns.start, sessionId: stepRuns.sessionId })
+      .select({ id: stepRuns.id, start: stepRuns.start, sessionId: stepRuns.sessionId })
       .from(stepRuns)
       .where(eq(stepRuns.runId, runId));
     const candidate = steps.find((s) => s.start?.interactive && s.sessionId);
     const out: Out[] = [];
     const chat = await this.db.transaction(async (tx) => {
       const going = await rootGoingLocked(tx, runId, this.refused, candidate?.id);
-      if (candidate) await refusePrivate(tx, candidate);
       // Locked as sharing locks it, before the step as everywhere: no share lands between the check and the send.
       const run = await lockRun(tx, runId);
       const [chat] = candidate ? await tx.select().from(stepRuns).where(eq(stepRuns.id, candidate.id)).for("update") : [];
