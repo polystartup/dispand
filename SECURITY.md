@@ -52,7 +52,7 @@ those under `apps/runner/test/sandbox/` run in the Runner sandbox workflow, on r
   [`connector/mcp.test.ts`](packages/domain/src/connector/mcp.test.ts): "without a valid connector token, every method, tool name and bearer gets the 401 pointing to the metadata, and nothing else",
   "a connector-shaped token nobody issued gets the same 401" and
   "past its bucket, a caller without a token gets a 429 with Retry-After; an address's limit stays apart from a vendor's range".
-- **A connector token is the only way into the workspace tools**: bound to one person, workspace and client, its
+- **A connector token is the only way into the workspace tools** (an access token, below, reads only through the read API): bound to one person, workspace and client, its
   grant and the person's role read live on every request, usable only once its code is exchanged, and ended for good
   through one path that writes its Audit row; tokens are stored hashed and never logged or traced.
   [`connector/grants.test.ts`](packages/domain/src/connector/grants.test.ts): "a removed person's token stops at once, and their grant ends as access lost, with its row",
@@ -61,6 +61,29 @@ those under `apps/runner/test/sandbox/` run in the Runner sandbox workflow, on r
   "a pending grant, never exchanged, has no token that reaches it; a token of another grant or client never does",
   "every end of a grant goes through the one end path: its callers are listed here" and
   "tokens never reach spans, logs or metrics; the counters carry the known label and the reason only".
+- **An access token gives what its person has in one workspace now, never more, and ends with their access**: made only
+  by a member or a manager for themselves, shown once and stored as its digest, with an end date and the read groups they
+  chose (`audit` and `usage` only by a manager, and given only while they manage). Each use reads its end and its person's role, and a reader has none. A
+  person sees and revokes their own, a Read-only one included, a manager those of their workspace, no Job any. Every early end goes through one
+  path with its Audit row, and losing the workspace ends them in the same transaction. It is no session: `/api/rpc` ignores it.
+  [`tokens.test.ts`](packages/domain/src/tokens/tokens.test.ts): "the token and its digest reach no span, log, metric or Audit row, and the token no table",
+  "a token is refused past its end, for a reader and for someone archived, and gives the role its person has now",
+  "a manager's token reads no manager-only group while its person is a member, and all of its groups once they manage again",
+  "a member lists and revokes only their own; a manager also those of their workspace, by person; a revoked token stops at once",
+  "no Job makes, lists or revokes a token, and no built page's code calls these",
+  "a removal and the end of the person's tokens commit together, or not at all" and
+  "every end of a token goes through the one end path, and every end of a membership ends its tokens: both are listed here";
+  [`rpc.test.ts`](apps/web/src/server/rpc.test.ts): "an access token is no session: with one alone, a member's procedure answers as with nothing".
+- **An access token reads only through `/api/v1`, only what its person may read there now in its groups, and never a conversation**:
+  a router of its own whose one gate takes a bearer and no session or cookie, apart from the app's gates, which take no
+  token. Its calls only read, `audit` and `usage` for a person who manages the workspace now. A chat's run, or one a chat
+  consulted, is not found, the person's own and shared ones included. A refusal never says which check it was, and a token has 600 calls an hour.
+  [`scopes.test.ts`](packages/domain/src/rpc/scopes.test.ts): "every call of the read API admits a token through its one gate, for the group listed here, and no procedure of the app does";
+  [`api.test.ts`](packages/domain/src/api/api.test.ts): "a run of a conversation is not found, whoever's it is, shared or not, and so is one it consulted, a workflow's and another workspace's",
+  "without a token that answers now, every call gets the same 401: none, malformed, unknown, a session's cookie, ended, a reader's, a removed person's",
+  "past its hour's calls a token gets a 429 with Retry-After, refused calls counted, and another token goes on",
+  "nothing else answers: no other path, method or procedure of the app" and
+  "each call is a span and a count by group and outcome; no token, value, key or Audit detail reaches telemetry".
 - **The authorization server answers over HTTP only at its token and revocation endpoints, for a stored client, and
   says only what it does**: every other path of the OAuth provider plugin is refused before Better Auth sees it (a path
   a plugin upgrade adds, and every spelling of one, included), a JSON body, a repeated field or a token with a scheme is refused, and a `client_id` no signed-in person has opened a Connect
@@ -190,14 +213,28 @@ those under `apps/runner/test/sandbox/` run in the Runner sandbox workflow, on r
   [`calls.test.ts`](packages/domain/src/audit/calls.test.ts): "audit_list leaves out what a person did to their account, whatever it filters by; a manager still sees it";
   [`download.test.ts`](packages/domain/src/audit/download.test.ts): "the agents' audit_list takes no person: its schema has none, and one given is dropped",
   "audit.download is a manager's: refused to a member, a Job and anyone signed out, with no row; another person's private memory stays out".
+- **A provider identity reaches only the account that linked it**, with its password or as it was made: the same address links nothing.
+  A provider makes an account only for a pending invitation that may make one, to the address the provider says is verified, and never
+  without a password; ownership of an organization goes to no account without one. A provider sign-in never stands for Dispand's
+  two-factor code.
+  [`providers.test.ts`](packages/domain/src/providers.test.ts): "a provider identity nobody linked makes no session and no row: neither an unknown person nor an account's own address",
+  "a link holds for the provider it was made at: the same subject at another one signs in as nobody",
+  "an ID token sent by the browser signs nobody in: a sign-in goes through the provider",
+  "a wrong password, no session or a Job starts no link, and no other path links without the password",
+  "an uninvited address makes no account through any provider route",
+  "a provider's return with another invitation's step confirms nothing: that address gets no account from someone else's identity",
+  "the invitation's token is in no address of the round trip, and not in clear in the database or the cookie" and
+  "a provider sign-in never skips two-factor";
+  [`organization.test.ts`](packages/domain/src/workspace/organization.test.ts): "an account without a password can't be handed the organization".
 - **The setup code resets a password.** `auth.resetPassword` sets a new
-  password for an account only with the setup code, counted with setup's wrong codes, ends that account's sessions, turns its two-factor off and
+  password for an account only with the setup code, counted with setup's wrong codes, ends that account's sessions, turns its two-factor off, unlinks its identity providers and
   writes an Audit row in each workspace it can open; it answers the same whether or not the address has an account, and is
   refused where the server doesn't make its own accounts (`setup: false`).
   [`auth.test.ts`](packages/domain/src/auth.test.ts): "the setup code resets a password: the new one signs in, the old one doesn't, the sessions end, and each workspace gets an Audit row",
   "a reset gives the same answer whether or not an account uses the address, and hashes either way",
   "a wrong setup code resets nothing and counts with setup's wrong codes; with setup turned off, a reset is refused";
-  [`two-factor.test.ts`](packages/domain/src/two-factor.test.ts): "the setup code's reset turns two-factor off with the old password: the new one signs in alone".
+  [`two-factor.test.ts`](packages/domain/src/two-factor.test.ts): "the setup code's reset turns two-factor off with the old password: the new one signs in alone";
+  [`providers.test.ts`](packages/domain/src/providers.test.ts): "the setup code's reset unlinks every provider: the old link makes no session, and each workspace gets an Audit row per provider".
 - **The app is reachable only through the reverse proxy.** No test enforces this: it is how the
   install is deployed (`docs/user/self-hosting/reverse-proxy.md`). That setup counts its caller by `X-Real-IP` alone is tested in
   [`rpc.test.ts`](apps/web/src/server/rpc.test.ts): "wrong setup codes are counted by X-Real-IP, whatever X-Forwarded-For says".
@@ -207,7 +244,7 @@ those under `apps/runner/test/sandbox/` run in the Runner sandbox workflow, on r
 - **Workspace access to a job is checked against the current membership.**
   [`job-access.test.ts`](packages/domain/src/workspace/job-access.test.ts): "a signed-in person's job reads follow current workspace access, including an open stream".
 - **A Read-only person has no role, but where the code asks for a reader by name**: they read tables, the files in their cells and
-  the pages agents built, and change, start and are asked nothing.
+  the pages agents built, list and revoke the access tokens they made before, and otherwise change, start and are asked nothing.
   [`scopes.test.ts`](packages/domain/src/rpc/scopes.test.ts): "the procedures a reader may call are those of READER_PROCEDURES, no more and no fewer" and
   "every use of a reader variant and every direct read of workspace_members is one of these", so a new one fails until it is classed;
   [`reader.test.ts`](packages/domain/src/workspace/reader.test.ts): "a reader is refused what members and managers do, and reads no run, agent, person or setting",
@@ -215,7 +252,13 @@ those under `apps/runner/test/sandbox/` run in the Runner sandbox workflow, on r
   "a reader opens the built pages, told nothing of the agent; a page reads for them and changes nothing";
   [`routing.test.ts`](packages/domain/src/engine/routing.test.ts): "a reader is asked at no hop: neither the pick the Job was given, nor the agent's creator";
   [`sender.test.ts`](packages/domain/src/push/sender.test.ts): "a member who becomes a reader gets no push for what still waits for them";
-  [`connect.test.ts`](packages/domain/src/connector/connect.test.ts): "a workspace the person only reads is not offered, and a press into it grants nothing".
+  [`connect.test.ts`](packages/domain/src/connector/connect.test.ts): "a workspace the person only reads is not offered, and a press into it grants nothing";
+  [`tokens.test.ts`](packages/domain/src/tokens/tokens.test.ts): "a reader lists and revokes only their own tokens, made before they only read, and makes none".
+- **An invitation's e-mail goes only to the invited address**, and only where the install sends invitations by e-mail (none by default),
+  once the invitation is committed; a failed e-mail leaves it as made, and its Audit row says nothing of the e-mail.
+  [`invitations.test.ts`](packages/domain/src/workspace/invitations.test.ts): "an install that sends mail is given the invitation once made, at each issue, and its Audit row says nothing of the e-mail",
+  "an invitation stays as made when its e-mail throws, fails or is over the limit; an install that sends none says off" and
+  "no e-mail goes for an invitation whose transaction fails".
 - **A table only managers open is as if it weren't there to anyone else**: a member and a Read-only person find, open and receive
   nothing that holds its name, fields, rows or files, and get for its ids what they get for an id of nothing. The role is read at each
   call. Naming such a table, and changing or deleting what does, are a manager's acts. A scope of "all" tables leaves it out.
