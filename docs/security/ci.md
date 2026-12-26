@@ -15,7 +15,8 @@
   the upload may fail without failing the run, and no required check waits for it. It receives test
   names, files, durations, outcomes and the first line of each failure message (at most 300
   characters). The job drops the tests' output, stack traces and the runner's host name before the
-  upload. Fork and Dependabot pull requests get no token and upload nothing.
+  upload. Fork and Dependabot pull requests get no token and upload nothing. Mergify's batch
+  branches upload like any pull request from this repository: their code is what was queued.
 - **Pull request runs read the stack and may re-run their own workflows, nothing more.**
   [The stack check](../../.github/workflows/stack.yml) gets `pull-requests: read` to see whether
   another open pull request is based on this one and whether it carries the `full-ci` label. It
