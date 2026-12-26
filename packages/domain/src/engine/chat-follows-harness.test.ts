@@ -412,9 +412,17 @@ test("a chat says where its person switched model, between CLIs too: live and on
   await pick({ harnessId: step.harnessId!, model: "sonnet", effort: null });
   await pick({ harnessId: step.harnessId!, model: "sonnet", effort: "high" });
   await pick({ harnessId: codex.id, model: null, effort: null });
+  // Another harness of the same name and model, on another runner: a switch all the same.
+  const twin = await call(
+    router.harnesses.create,
+    { name: "Codex", runnerId: c.newRunner, kind: "codex", permissionMode: "default", model: "gpt-5.2" },
+    { context },
+  );
+  await pick({ harnessId: twin.id, model: null, effort: null });
   const lines = [
     { kind: "switch", from: { harness: "Claude", model: "opus" }, to: { harness: "Claude", model: "sonnet" } },
     { kind: "switch", from: { harness: "Claude", model: "sonnet" }, to: { harness: "Codex", model: "gpt-5.2" } },
+    { kind: "switch", from: { harness: "Codex", model: "gpt-5.2" }, to: { harness: "Codex", model: "gpt-5.2" } },
   ];
   const read = await call(router.runs.get, { runId: c.runId }, { context: c.context });
   expect(read.messages.filter((m) => m.role === "tool").map((m) => m.result)).toEqual(lines);

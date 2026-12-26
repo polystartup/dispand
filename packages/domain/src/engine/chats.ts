@@ -272,8 +272,8 @@ export class Chats {
   }
 
   /**
-   * The line a chat shows where its person picked another harness or model: what it ran on (its last choice, else what
-   * its agent was set to) and what it runs on next, each by its harness's name and its model, or the harness's own.
+   * The line a chat shows where its person picked another harness or model: what it ran on (its last choice, else the
+   * harness its step resolved to, else what its agent was set to) and what it runs on next, each by its harness's name and its model, or the harness's own.
    * None when neither changes (only its effort did).
    */
   private async switchLine(
@@ -282,7 +282,12 @@ export class Chats {
     step: StepRow,
     choice: ChatSelection,
   ) {
-    const was = step.chatSelection ?? (run.snapshot ? { harnessId: run.snapshot.harnessId, model: run.snapshot.model } : undefined);
+    // As its step says it runs (`stepView`): its harness as resolved, a "Match tags" rule's pick included.
+    const was =
+      step.chatSelection ??
+      (step.harness
+        ? { harnessId: step.harness.id, model: step.harness.model ?? null }
+        : run.snapshot && { harnessId: run.snapshot.harnessId, model: run.snapshot.model });
     if (!was) return undefined;
     const named = await tx
       .select({ id: harnesses.id, name: harnesses.name, model: harnesses.model })
@@ -294,7 +299,7 @@ export class Chats {
     };
     const from = side(was);
     const to = side(choice);
-    if (!from || !to || (from.harness === to.harness && from.model === to.model)) return undefined;
+    if (!from || !to || (was.harnessId === choice.harnessId && from.model === to.model)) return undefined;
     const result: SwitchRef = { kind: "switch", from, to };
     const [line] = await tx
       .insert(messages)

@@ -3,9 +3,9 @@ import type { SwitchRef, SwitchSide } from "@dispand/domain/messages/record-resu
 import { useTranslation } from "react-i18next";
 import { ChatLine } from "./ChatMoved.tsx";
 
-/** Each side by its model; by its harness too when the switch goes from one CLI or model service to another. */
+/** Each side by its model; by its harness too when the switch goes from one harness to another (two harnesses may share a model). */
 export const switchLabels = ({ from, to }: SwitchRef): [string, string] => {
-  const named = from.harness !== to.harness;
+  const named = from.harness !== to.harness || from.model === to.model;
   const label = (side: SwitchSide) => (side.model ? (named ? `${side.harness} · ${side.model}` : side.model) : side.harness);
   return [label(from), label(to)];
 };

@@ -24,4 +24,9 @@ test("a switch on one CLI names its models; one between CLIs names each CLI too;
   expect(line({ kind: "switch", from: { harness: "Claude Code", model: "opus" }, to: { harness: "Codex", model: null } })).toBe(
     "Switched from Claude Code · opus to Codex",
   );
+  cleanup();
+  // Two harnesses of one name and model (on two runners): each still named.
+  expect(line({ kind: "switch", from: { harness: "Codex", model: "gpt-5.2" }, to: { harness: "Codex", model: "gpt-5.2" } })).toBe(
+    "Switched from Codex · gpt-5.2 to Codex · gpt-5.2",
+  );
 });
