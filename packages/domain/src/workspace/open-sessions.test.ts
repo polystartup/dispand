@@ -9,6 +9,7 @@ import { fakeModel, say } from "../cloud/test-model.ts";
 import { CliHarnessAdapter, createEngine } from "../engine/cli-harness.ts";
 import { Engine } from "../engine/engine.ts";
 import { STOPPED_BY_MOVE, STOPPED_FOR_CANCELLED_MOVE } from "../engine/errors.ts";
+import { startExport } from "../exports/start.ts";
 import { router } from "../rpc/router.ts";
 import { RunnerHub } from "../runners/hub.ts";
 import { asCli, contained, ownerContext, personContext, recordingHub, runnerWithClis, setHeld } from "../runners/test-support.ts";
@@ -92,7 +93,10 @@ async function setup() {
     stopWork: () => call(router.organization.stopAtWork, at, { context }),
     cancel: () => call(router.organization.cancelReadying, at, { context }),
     hold: () => call(router.organization.holdWorkspace, at, { context }),
-    release: () => call(router.organization.releaseWorkspace, at, { context }),
+    release: async () => {
+      await call(router.organization.confirm, { password: "correct horse battery" }, { context });
+      return call(router.organization.releaseWorkspace, at, { context });
+    },
     markGone: () => call(router.organization.markRunnerGone, { ...at, runnerId }, { context }),
   };
   return { context, db, engine, runner, runnerId, agent, sent, says, started, make, stops, step, hello, tick, ...procedures };
@@ -508,9 +512,11 @@ test("each step of a move asked by another organization's owner, a plain member 
   await db.insert(schema.organizations).values({ id: "org_b" });
   await db.insert(schema.organizationMembers).values({ organizationId: "org_b", userId: "olga", role: "owner" });
   const outsider = { ...olga, headers: new Headers({ cookie: olga.headers.get("cookie")!, [ORGANIZATION_HEADER]: "org_b" }) };
-  const { readyWorkspace, workLeft, stopAtWork, cancelReadying, markRunnerGone, holdWorkspace, releaseWorkspace } = router.organization;
-  const input = { workspaceId: context.workspaceId, runnerId };
-  const steps = { readyWorkspace, workLeft, stopAtWork, cancelReadying, markRunnerGone, holdWorkspace, releaseWorkspace };
+  const { readyWorkspace, workLeft, stopAtWork, cancelReadying, markRunnerGone, holdWorkspace, releaseWorkspace, exportPlan } = router.organization;
+  const input = { workspaceId: context.workspaceId, runnerId, purpose: "move", passphrase: "a passphrase of olga's" };
+  // Confirmed as themselves, which an export and a release ask for: only whose workspace it is refuses them.
+  await call(router.organization.confirm, { password: "olga's password" }, { context: outsider });
+  const steps = { readyWorkspace, workLeft, stopAtWork, cancelReadying, markRunnerGone, holdWorkspace, releaseWorkspace, exportPlan, startExport };
   const { workspaces, runners, runs, stepRuns, messages, questions, audit } = schema;
   const all = async () => {
     const rows = [];
