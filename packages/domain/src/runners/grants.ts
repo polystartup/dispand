@@ -245,11 +245,18 @@ export async function checkPlacement(db: Db | Tx, stepRunId: string): Promise<Ch
   if (!(ACTIVE as readonly string[]).includes(row.status)) return { kind: "paused", reason: "ended" };
   if ((await ownActor(db, row.run, row.harness!.kind)) !== actorId) return { kind: "paused", reason: "actor" };
   const [enrollment] = await db
-    .select({ runnerId: subscriptionEnrollments.runnerId, harness: subscriptionEnrollments.harness, userId: subscriptionEnrollments.userId })
+    .select({
+      runnerId: subscriptionEnrollments.runnerId,
+      harness: subscriptionEnrollments.harness,
+      userId: subscriptionEnrollments.userId,
+      signInNeeded: subscriptionEnrollments.signInNeeded,
+    })
     .from(subscriptionEnrollments)
     .where(eq(subscriptionEnrollments.id, enrollmentId));
   if (!enrollment || enrollment.userId !== actorId || enrollment.runnerId !== row.runnerId || enrollment.harness !== row.harness?.kind)
     return { kind: "paused", reason: "enrollment" };
+  // Its runner said the login must be signed in again: nothing would serve it, so nothing is granted until it serves again.
+  if (enrollment.signInNeeded) return { kind: "paused", reason: "signin" };
   const place = await placeOf(db, row.run.workspaceId);
   const live = place ? await liveEnrollments(db, place, eq(subscriptionEnrollments.id, enrollmentId)) : [];
   if (!live.length) return { kind: "paused", reason: "access" };

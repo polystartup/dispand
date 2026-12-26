@@ -1857,9 +1857,12 @@ test("a sign-in the runner reports as needed shows to the subscriber and to mana
     expect(JSON.stringify(await listed(as))).not.toContain("a".repeat(64));
     expect(JSON.stringify(await call(router.runners.list, undefined, { context: as }))).not.toContain("a".repeat(64));
   }
-  // Signed in again: it clears, and the enrollment holds.
+  // Signed in again while away: it clears, the enrollment holds, and what paused for it is told once the runner caught up.
+  const subscribed = vi.fn();
+  context.hub.onSubscribed(subscribed);
   await reconnect(signedIn(identityA));
   await vi.waitFor(async () => expect((await listed(mia))[0]).toMatchObject({ id: enrollmentId, signInNeeded: false }));
+  await vi.waitFor(() => expect(subscribed).toHaveBeenCalledWith(runnerId));
 });
 
 test("a runner's unasked report of a subscription that stopped serving, or serves again, shows at once, and changes nothing else", async () => {

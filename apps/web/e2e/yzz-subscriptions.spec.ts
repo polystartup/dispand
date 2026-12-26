@@ -52,7 +52,8 @@ test("a person enrolls their subscription from Settings, sees when it needs a fr
   await expect(page.getByRole("button", { name: /Subscriber box/ })).toContainText("Sign-in needed");
   await page.screenshot({ path: test.info().outputPath("subscription-runner-list.png") });
 
-  // Their own attended Job on that runner runs on their subscription, and the run says so.
+  // Their own attended Job on that runner waits for the sign-in and says so; once the runner reports the login serves
+  // again, it runs on their subscription by itself, and the run says so.
   const harness = await rpc<{ id: string }>(page, "harnesses/create", {
     name: "Codex on Subscriber box",
     runnerId: runner.runnerId,
@@ -67,10 +68,13 @@ test("a person enrolls their subscription from Settings, sees when it needs a fr
     config: { kind: "manual", placement: "button" },
   });
   const { runId } = await rpc<{ runId: string }>(page, "jobs/start", { triggerId: trigger.id });
+  await page.goto(`/settings/workflows/runs/${runId}`);
+  await expect(page.getByText("Paused: its subscription needs a new sign-in on its runner")).toBeVisible();
+  runner.reply({ type: "clis.replied", requestId: "signed-in-again", clis: reported(false) });
   const { start } = await runner.waitFor("session.start");
   expect(start.grant?.enrollmentId).toBeTruthy();
-  await page.goto(`/settings/workflows/runs/${runId}`);
   await expect(page.getByText("Personal subscription")).toBeVisible();
+  await expect(page.getByText("Paused: its subscription needs a new sign-in on its runner")).toHaveCount(0);
   await page.screenshot({ path: test.info().outputPath("subscription-run-credential.png") });
 
   // Revoked: it says so, and offers to enroll again.

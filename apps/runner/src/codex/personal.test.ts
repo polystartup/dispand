@@ -106,7 +106,7 @@ async function relayed(credential: CodexSubscription, accepted: string) {
   const url = await listen(relay.handle);
   // The relay renews after passing the 401 on; the next request's read waits for that renewal.
   const send = () => fetch(`${url}/responses`, { method: "POST", headers: { [GRANT_HEADER]: relay.token }, body: "{}" }).then((r) => r.status);
-  return { seen, send, end: () => relay.revoke() };
+  return { seen, send, revoked: () => relay.revoked, end: () => relay.revoke() };
 }
 
 const start: CodexSessionStart = {
@@ -235,22 +235,25 @@ test.each([
   }
   await waitFor(() => expect(s.onSignInNeeded).toHaveBeenCalledTimes(1));
   expect(await s.subscriptions.status()).toEqual([expect.objectContaining({ harness: "codex", signInNeeded: true })]);
-  // Renewal gave up: nothing more reaches the provider, and nothing more is renewed.
-  for (let i = 0; i < 3; i++) expect(await r.send()).toBe(403);
+  // Renewal gave up: the next request finds nothing to serve it, so its grant ends (`relay.ts`, Dispand pauses the
+  // action), and nothing more reaches the provider or is renewed.
+  expect(await r.send()).toBe(403);
+  expect(r.revoked()).toBe(true);
   expect(r.seen).toEqual(Array.from({ length: RENEWAL_ATTEMPTS }, () => `Bearer ${OLD}`));
   expect(await s.refreshes()).toBe(RENEWAL_ATTEMPTS);
   expect(s.onSignInNeeded).toHaveBeenCalledTimes(1);
   expect(logged).toHaveBeenCalledTimes(1);
   expect(s.onServesAgain).not.toHaveBeenCalled();
-  // A fresh sign-in as the same account rewrites the login: the same source serves it, with no restart.
+  // A fresh sign-in as the same account rewrites the login: the same source serves the next grant, with no restart.
   await writeFile(join(s.home, "auth.json"), JSON.stringify({ signedIn: "again" }));
   await writeFile(s.authFile, auth(NEW));
-  expect(await r.send()).toBe(200);
-  expect(await r.send()).toBe(200);
-  expect(r.seen.at(-1)).toBe(`Bearer ${NEW}`);
+  const again = await relayed(s.credential, NEW);
+  expect(await again.send()).toBe(200);
+  expect(await again.send()).toBe(200);
+  expect(again.seen.at(-1)).toBe(`Bearer ${NEW}`);
   expect(s.onServesAgain).toHaveBeenCalledTimes(1);
   expect(await s.subscriptions.status()).toEqual([expect.objectContaining({ harness: "codex", signInNeeded: false })]);
-  r.end();
+  again.end();
 });
 
 test("Dispand hears once that the login stopped serving, and once that it serves again", async () => {

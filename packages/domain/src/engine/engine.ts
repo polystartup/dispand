@@ -1413,8 +1413,8 @@ export class Engine {
           .set({ pendingAction: action })
           .where(and(eq(stepRuns.id, step.id), inArray(stepRuns.status, ACTIVE_STEP)));
       else if (action.kind !== "deliver") await pushStep(tx, step.id, out);
-      // Going on, with its slot or in the queue: no limit holds it any more.
-      if (limited) {
+      // Going on, with its slot or in the queue: no limit, nor its subscription's sign-in, holds it any more.
+      if (limited || action.paused === "signin") {
         const [going] = await tx.update(stepRuns).set({ pendingAction: noHold }).where(eq(stepRuns.id, step.id)).returning();
         if (going) out.push({ type: "step", step: stepView(going) });
       }
@@ -1798,6 +1798,23 @@ export class Engine {
     // Those of a runner this process doesn't see are passed over there (`slots.ts`).
     const rooms = await this.db.select({ id: harnesses.id }).from(harnesses).where(inArray(harnesses.id, ids));
     for (const { id } of rooms) await this.handedOn(await this.db.transaction((tx) => next(tx, id, this.refused)));
+  }
+
+  /**
+   * A subscription on `runnerId` was enrolled or signed in again: what paused for its sign-in goes on, every check run
+   * again as it takes its slot (`issueGrant`), and rule steps waiting on the runner's harnesses may take it.
+   */
+  async subscribed(runnerId: string): Promise<void> {
+    const paused = await this.db
+      .select({ id: stepRuns.id, runId: stepRuns.runId })
+      .from(stepRuns)
+      .where(and(eq(stepRuns.runnerId, runnerId), inArray(stepRuns.status, ACTIVE_STEP), eq(stepRuns.pendingPaused, "signin"), eq(stepRuns.working, false)));
+    for (const { id, runId } of paused)
+      await inRunScope(this.db, runId, async () => {
+        const [step] = await this.db.select().from(stepRuns).where(eq(stepRuns.id, id));
+        if (step) await this.wake(step);
+      });
+    await this.wakeWaiting({ runnerId });
   }
 
   /** Steps just handed a slot do what they waited to do (`handOver`). */

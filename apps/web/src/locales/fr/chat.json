@@ -402,5 +402,9 @@
     "change": "Modifier la limite",
     "continued": "Cette conversation utilise votre abonnement jusqu’au {{time}}, au-delà de votre limite.",
     "failed": "Impossible de continuer cette conversation. Réessayez."
+  },
+  "paused": {
+    "signin": "Votre abonnement {{subscription}} sur {{runner}} demande une nouvelle connexion. Votre message est conservé, et la conversation reprend d’elle-même dès que vous vous reconnectez.",
+    "signinHow": "Comment se reconnecter"
   }
 }

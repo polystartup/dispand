@@ -87,7 +87,8 @@
     "grant": "Paused: its grant ended mid-turn; it goes on once its worker is gone",
     "budget": "Paused: the workspace reached its monthly budget",
     "jobLimit": "Paused: it reached its limit per Job",
-    "planLimit": "Paused: its person's limit on their own subscription is reached"
+    "planLimit": "Paused: its person's limit on their own subscription is reached",
+    "signin": "Paused: its subscription needs a new sign-in on its runner"
   },
   "pausedBy": {
     "agent_day": "Paused: {{agent}}'s daily budget is reached; it goes on at midnight",
