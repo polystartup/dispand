@@ -1,6 +1,6 @@
 import { and, eq, inArray, sql } from "drizzle-orm";
 import type { Db, Tx } from "../db/client.ts";
-import { agents, pluginConflicts, plugins, questions, triggers } from "../db/schema.ts";
+import { pluginConflicts, questions } from "../db/schema.ts";
 import { recordInteraction } from "../engine/interactions.ts";
 import { isRunBound } from "../engine/views.ts";
 
@@ -22,25 +22,6 @@ export async function forgetConflicts(tx: Db | Tx, elementIds: string[]): Promis
       gone.map((r) => r.runId),
     ),
   );
-}
-
-/** An agent that leaves its plugin and stays becomes its owner's own, its triggers with it, with the values they have. */
-export async function keepAgent(tx: Tx, agentId: string): Promise<void> {
-  await tx.update(agents).set({ pluginId: null, pluginComponent: null, upstream: null, overridden: [] }).where(eq(agents.id, agentId));
-  await tx.update(triggers).set({ pluginId: null, pluginComponent: null, upstream: null, overridden: [] }).where(eq(triggers.agentId, agentId));
-}
-
-/** A plugin's setup record forgets what left it, so that a definition of that name can be set up again. */
-export async function forgetCreated(tx: Tx, pluginId: string, elementIds: string[]): Promise<void> {
-  const left = new Set(elementIds);
-  const [plugin] = await tx.select({ created: plugins.created }).from(plugins).where(eq(plugins.id, pluginId));
-  if (!plugin) return;
-  const { from = {}, ...kinds } = plugin.created;
-  const created = {
-    ...Object.fromEntries(Object.entries(kinds).map(([kind, ids]) => [kind, (ids ?? []).filter((id) => !left.has(id))])),
-    from: Object.fromEntries(Object.entries(from).filter(([, id]) => !left.has(id))),
-  };
-  await tx.update(plugins).set({ created }).where(eq(plugins.id, pluginId));
 }
 
 /**

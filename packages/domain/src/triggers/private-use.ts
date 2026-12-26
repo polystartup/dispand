@@ -151,7 +151,7 @@ export async function privateUseAfter(
   const starts = uses && (!previous || moved || isChat(previous.config));
   const now = previous?.access ?? (uses ? "private" : "workspace");
   if (asked !== undefined && asked !== now && !owns) throw new ORPCError("FORBIDDEN", message("triggers.ownAccess"));
-  // A private agent's triggers are private, until its owner opens it: its row is held by the save that makes one (`triggers.create`).
+  // A private agent's triggers are private, until its owner opens it.
   const closed = await isPrivate(tx, agentId);
   if (closed && asked === "workspace") throw new ORPCError("BAD_REQUEST", message("triggers.agentPrivate"));
   const access = closed ? "private" : (asked ?? (starts && owns ? "private" : now));

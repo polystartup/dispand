@@ -64,7 +64,7 @@ test("no chat without the right to start the agent's Jobs", async () => {
 test("an agent deleted while its chat opens gets none", async () => {
   const { owner, agent } = await setup();
   await call(router.agents.delete, { id: agent.id }, { context: owner });
-  expect(await ensureChat(owner.db, owner.workspaceId, agent.id, owner.ownerId)).toBeNull();
+  expect(await ensureChat(owner.db, agent.id, owner.ownerId)).toBeNull();
 });
 
 test("Stem's chat, deleted, is made again when someone opens it, and the Audit names it as any agent's", async () => {

@@ -26,7 +26,6 @@ import { triggerHold } from "../spending/trigger-hold.ts";
 import { deleteTriggers } from "../spending/kept.ts";
 import { webhookEvent } from "../engine/job-def.ts";
 import { lockFires, lockTriggers } from "../engine/step-rows.ts";
-import { holdAgent } from "../agents/hold.ts";
 import { newId } from "../ids.ts";
 import { type Message, message, type MessageKey, say, stored } from "../messages/index.ts";
 import { managerProcedure, memberProcedure, notJob, type Admitted, type InitialContext } from "../rpc/context.ts";
@@ -608,20 +607,17 @@ async function find(context: { db: Db | Tx } & Pick<InitialContext, "job" | "app
 }
 
 /**
- * `find`, for a change: its agent held first (`holdAgent`), then the trigger, and only then whether it is open to the caller, or theirs to
- * delete (`toDelete`): made private since, it or its agent, it is changed by nobody else. `mode`: `lockTriggers`'; for a hold and a release,
- * one a webhook's delivery (`FOR KEY SHARE`) doesn't wait for.
+ * `find`, for a change: the trigger locked, and only then whether it is open to the caller, or theirs to delete (`toDelete`): made private
+ * since, it is changed by nobody else. `mode`: `lockTriggers`'; for a hold and a release, one a webhook's delivery (`FOR KEY SHARE`) doesn't wait for.
  */
 async function holdTrigger(
   tx: Tx,
-  context: Omit<Parameters<typeof find>[0], "db"> & { db: Db },
+  context: Omit<Parameters<typeof find>[0], "db">,
   id: string,
   { toDelete = false, mode }: { toDelete?: boolean; mode?: "update" | "no key update" } = {},
 ) {
   const caller = { ...context, db: tx };
-  const { agentId } = await find(caller, id, toDelete);
-  const how = { id: agentId, workspaceId: context.access.workspaceId, manages: toDelete && managing(context) };
-  if (!(await holdAgent(tx, triggerReader(context), how))) throw new ORPCError("NOT_FOUND", message("triggers.notFound"));
+  await find(caller, id, toDelete);
   await lockTriggers(tx, eq(triggersTable.id, id), mode);
   return find(caller, id, toDelete);
 }
@@ -658,9 +654,6 @@ const create = memberProcedure
     const row = await context.db.transaction(async (tx) => {
       // A plugin's trigger names its plugin: held before the agent, as the plugin's update and removal take them.
       if (context.pluginRecord) await holdPlugin(tx, context.pluginRecord.pluginId);
-      // Its agent held as it is, whose access decides the trigger's (`setAccess` takes it too): made private since, it takes nobody else's.
-      if (!(await holdAgent(tx, triggerReader(context), { id: agentId, workspaceId: context.access.workspaceId })))
-        throw new ORPCError("NOT_FOUND", message("triggers.agentNotFound"));
       const agent = await requireAgent(tx, context.access.workspaceId, agentId, triggerReader(context));
       await refuseChange(tx, context, { agentIds: [agentId] });
       await refuseNaming(tx, context, triggerTables(config, input.doneWhen), "data.table.managersOnlyTrigger");

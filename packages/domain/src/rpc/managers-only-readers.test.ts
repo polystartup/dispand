@@ -108,7 +108,7 @@ const REFUSED: Record<string, (s: Setup) => unknown[]> = {
   "triggers.release": (s) => [{ id: s.trigger }],
   "triggers.dropWaiting": (s) => [{ id: s.trigger, expected: 0 }],
   "triggers.allowAccount": (s) => [{ id: s.ownTrigger, accounts: [] }],
-  "agents.setAccess": (s) => [{ id: s.free, access: "private" }],
+  "agents.setAccess": (s) => [{ id: s.free, access: "workspace" }],
 };
 
 const paths = (group: string, names: string) => names.split(" ").map((name) => `${group}.${name}`);

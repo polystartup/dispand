@@ -2,7 +2,6 @@ import { and, asc, eq, sql } from "drizzle-orm";
 import type { Db, Tx } from "../db/client.ts";
 import { agents, triggers } from "../db/schema.ts";
 import { newId } from "../ids.ts";
-import { holdAgent } from "./hold.ts";
 import { recordAudit } from "../audit/record.ts";
 import { recordedName } from "../triggers/access.ts";
 import { errorKind } from "../log.ts";
@@ -25,14 +24,14 @@ export function firstChatTrigger(db: Db | Tx, agentId: string | typeof agents.id
 /**
  * The chat a person opens on an agent (`firstChatTrigger`), or a new one named "Chat" when it has
  * none, so anyone who may start the agent's Jobs may talk to it. Under the agent's lock, so two opens make one.
- * Null when the workspace has no such agent the person may open.
+ * The caller checked the agent is one the person sees; null once it was deleted since.
  */
-export function ensureChat(db: Db, workspaceId: string, agentId: string, ownerId: string): Promise<string | null> {
+export function ensureChat(db: Db, agentId: string, ownerId: string): Promise<string | null> {
   return inSpan(traces, "agent.chat", { "dispand.agent.id": agentId }, errorKind, (span) =>
     db.transaction(async (tx) => {
-      if (!(await holdAgent(tx, { ownerId }, { id: agentId, workspaceId, lock: "update" }))) return null;
-      const [agent] = await tx.select({ access: agents.access }).from(agents).where(eq(agents.id, agentId));
-      const { access } = agent!;
+      const [agent] = await tx.select({ workspaceId: agents.workspaceId, access: agents.access }).from(agents).where(eq(agents.id, agentId)).for("update");
+      if (!agent) return null;
+      const { access } = agent;
       const [found] = await firstChatTrigger(tx, agentId, access === "workspace" ? undefined : ownerId);
       span.setAttributes({ "dispand.result": found ? "existing" : "created" });
       if (found) return found.id;
@@ -41,7 +40,7 @@ export function ensureChat(db: Db, workspaceId: string, agentId: string, ownerId
         .insert(triggers)
         .values({ id, ownerId, agentId, access, kind: "manual", name: "Chat", instructions: "", config: { kind: "manual", placement: "chat" } });
       await recordAudit(tx, {
-        workspaceId,
+        workspaceId: agent.workspaceId,
         ownerId,
         actor: { type: "user", userId: ownerId },
         action: "trigger.created",
