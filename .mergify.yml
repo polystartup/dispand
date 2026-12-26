@@ -5,12 +5,13 @@
 # owner review, resolved threads) into its own conditions and waits for them before it merges.
 queue_rules:
   - name: default
+    # No commit_message_format: the repository's squash setting already writes "<title> (#<number>)",
+    # and without one Mergify lands a GitHub stack tested whole in one merge, not layer by layer (a
+    # layer-by-layer landing lets GitHub rebase the layers above mid-batch, which dequeues them).
     merge_method: squash
-    commit_message_format:
-      title: pr-title # "<title> (#<number>)", as the repository's squash setting writes it
-    # One CI run, on the batch's draft pull request, tests up to 3 queued pull requests on top of
-    # main, then each merges as its own squash commit. A GitHub stack stays in one batch when it fits.
-    batch_size: 3
+    # One CI run, on the batch's draft pull request, tests up to 7 queued pull requests on top of
+    # main. At least the tallest stack we build (7 layers), so a whole stack fits in one batch.
+    batch_size: 7
     batch_max_wait_time: 5 min
     queue_conditions:
       # Dependabot's pull requests never merge as they are: each update is adopted in a pull
