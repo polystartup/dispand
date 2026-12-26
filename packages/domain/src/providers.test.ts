@@ -218,7 +218,7 @@ test("a provider identity nobody linked makes no session and no row: neither an 
 test("the password can't be unlinked, a provider can, and linking and unlinking each write one Audit row per workspace", async () => {
   const { owner } = await install();
   await link(owner);
-  // Linked again, and signed in with: neither is a new link.
+  // Linked again, and signed in with: neither is a new link, and the sign-in is recorded as one.
   await link(owner);
   await signIn(owner);
   const cookie = owner.headers.get("cookie")!;
@@ -231,6 +231,7 @@ test("the password can't be unlinked, a provider can, and linking and unlinking 
   expect(await signIn(owner)).toMatchObject({ signedIn: false });
   expect(await auditOf(owner)).toEqual([
     ["profile.providerLinked", owner.workspaceId, owner.ownerId, { provider: "oidc" }],
+    ["profile.signedIn", owner.workspaceId, owner.ownerId, {}],
     ["profile.providerUnlinked", owner.workspaceId, owner.ownerId, { provider: "oidc" }],
   ]);
 });
@@ -270,11 +271,15 @@ test("an archived person gets no session through a provider", async () => {
   expect(await owner.db.$count(session)).toBe(sessions);
 });
 
-test("a provider sign-in asks no two-factor code", async () => {
+test("a provider sign-in never skips two-factor: the person signs in with their password and code, and no session is left", async () => {
   const { owner } = await install();
   const { headers } = await enrollTwoFactor(owner, PASSWORD);
   await link({ ...owner, headers });
-  expect(await signIn(owner)).toMatchObject({ to: "/", signedIn: true });
+  const sessions = async () => (await owner.db.select().from(session)).length;
+  const [before, rows] = [await sessions(), (await auditOf(owner)).length];
+  expect(await signIn(owner)).toMatchObject({ to: "/login?error=two_factor_required", signedIn: false });
+  expect(await sessions()).toBe(before);
+  expect((await auditOf(owner)).length).toBe(rows);
 });
 
 test("a provider that is down leaves password sign-in working, and works once it is back", async () => {

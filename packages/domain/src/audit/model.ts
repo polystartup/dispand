@@ -162,6 +162,8 @@ export const ACCOUNT_ACTIONS = [
   "profile.signedIn",
   "profile.signedOut",
   "profile.passwordChanged",
+  "profile.providerLinked",
+  "profile.providerUnlinked",
 ] as const satisfies AuditAction[];
 
 /** An action's family: what comes before its dot (`job` for `job.created`). */
