@@ -4,6 +4,7 @@ import type { Db } from "../db/client.ts";
 import { attachments, attachmentTexts, workspaces, type TextState } from "../db/schema.ts";
 import { eachScope, inScope, SYSTEM, type Scope } from "../db/scope.ts";
 import { errorCode, errorKind, logError } from "../log.ts";
+import { notHeld } from "../workspace/gate.ts";
 import { inSpan, meter, tracer } from "../telemetry/index.ts";
 import { storableText } from "../text.ts";
 import type { FileStore } from "./file-store.ts";
@@ -70,7 +71,8 @@ export async function textScopes(db: Db): Promise<Scope[]> {
       .from(attachments)
       .innerJoin(workspaces, eq(workspaces.id, attachments.workspaceId))
       .leftJoin(attachmentTexts, eq(attachmentTexts.attachmentId, attachments.id))
-      .where(waiting)
+      // A held workspace's are read once it is released: the hold refuses their texts meanwhile.
+      .where(and(waiting, notHeld(workspaces.id)))
       .groupBy(workspaces.id)
       .orderBy(min(attachments.createdAt)),
   );

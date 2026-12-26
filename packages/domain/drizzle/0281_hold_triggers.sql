@@ -63,7 +63,7 @@ DECLARE
 BEGIN
   FOR p IN SELECT * FROM (VALUES
     ('workspace', 'workspace_id', 'k.workspace_id', '',
-      'agents attachments audit cases connector_grants directory_skills email_sends events harnesses marketplaces memories morning_summaries pages personal_grants plugin_readings plugins roots runner_pair_requests runners runs skill_packages spending spending_calls spending_limits spending_reservations subscription_challenges subscription_enrollments subscription_limits subscription_plan_caps tables teams tools workflows workspace_invitations workspace_members workspace_settings'),
+      'access_tokens agents attachment_texts attachments audit cases connector_grants directory_skills email_sends events harnesses marketplaces memories morning_summaries pages personal_grants plugin_readings plugins roots runner_pair_requests runners runs skill_packages spending spending_calls spending_limits spending_reservations subscription_challenges subscription_enrollments subscription_limits subscription_plan_caps tables teams tools workflows workspace_invitations workspace_members workspace_settings'),
     ('run', 'run_id', 'r.workspace_id', 'JOIN public.runs r ON r.id = k.run_id', 'artifacts chat_queue email_failure_deliveries messages notes proposals setup_steps step_runs'),
     ('conversation', 'conversation_id', 'r.workspace_id', 'JOIN public.runs r ON r.id = k.conversation_id', 'conversation_reads'),
     ('step', 'step_run_id', 'r.workspace_id', 'JOIN public.step_runs s ON s.id = k.step_run_id JOIN public.runs r ON r.id = s.run_id', 'cloud_sessions'),

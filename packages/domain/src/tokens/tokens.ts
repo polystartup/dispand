@@ -5,6 +5,7 @@ import type { Db, Tx } from "../db/client.ts";
 import { inScope, SYSTEM } from "../db/scope.ts";
 import { accessTokens, workspaces } from "../db/schema.ts";
 import { authorize, type ReadingRole, type Role } from "../workspace/authorize.ts";
+import { unlessHeld } from "../workspace/gate.ts";
 import { MANAGER_GROUPS, type TokenGroup } from "./model.ts";
 
 // Access tokens: a person's own credentials for scripts, each for one workspace and some read
@@ -57,11 +58,14 @@ export async function findAccessToken(db: Db, bearer: string): Promise<FoundToke
     // Ended since it was found.
     if (!token) return null;
     const stale = new Date(now.getTime() - USED_EVERY_MS);
+    // A held workspace is read as it is: its token's last use waits for the next one after the release.
     if (!token.lastUsedAt || token.lastUsedAt < stale)
-      await db
-        .update(accessTokens)
-        .set({ lastUsedAt: now })
-        .where(and(eq(accessTokens.id, id), or(isNull(accessTokens.lastUsedAt), lt(accessTokens.lastUsedAt, stale))));
+      await unlessHeld(() =>
+        db
+          .update(accessTokens)
+          .set({ lastUsedAt: now })
+          .where(and(eq(accessTokens.id, id), or(isNull(accessTokens.lastUsedAt), lt(accessTokens.lastUsedAt, stale)))),
+      );
     return {
       id,
       userId,
