@@ -1,0 +1,196 @@
+import { execFile } from "node:child_process";
+import { inSpan, meter, tracer } from "../telemetry/index.ts";
+
+// The one reader of Word (`.docx`) and Excel (`.xlsx`, `.xlsm`) files. A file may come from anyone, so nothing of it is opened in the
+// server's own process: a child reads it (`officeRead`), and decides what it is by its bytes, never by its name.
+
+const traces = tracer("files");
+const counts = meter("files");
+
+/** How long, and with how much memory, the child may read one file, and how much it may answer. */
+const READ_MS = 10_000;
+const READ_HEAP_MB = 256;
+/** All of the child's memory, not its heap alone: what a zip inflates to is held outside the heap, and its declared sizes can lie. */
+const READ_RSS_MB = 512;
+const READ_OUTPUT_BYTES = 8 * 1024 * 1024;
+/** How many children read at once in this process: more would starve each other of time and the server of memory. */
+const MAX_READS = 2;
+
+type OfficeKind = "word" | "excel";
+/**
+ * Why a file wasn't read: not Word or Excel, encrypted, `.doc` or `.xls`, past the child's limits, broken, or (no fault of the file)
+ * its child couldn't start.
+ */
+export type OfficeReason = "not-office" | "protected" | "old-format" | "too-complex" | "unreadable" | "not-started";
+export type OfficeRefusal = { kind?: OfficeKind; reason: OfficeReason };
+export type OfficeText = { kind: OfficeKind; text: string };
+/** One sheet's header (its first row with a value) and the rows after it, and the name of every sheet. */
+type OfficeSheet = { kind: "excel"; sheets: string[]; header: string[]; rows: string[][] };
+
+/**
+ * The child: the file on stdin; on stdout what it is, on a line, then the answer in JSON. It starts by watching its own memory from a
+ * thread, which a busy read doesn't hold back. mammoth's `extractRawText` puts each cell of a table on lines of its own, so the
+ * document it parsed is read through its `transformDocument` hook instead, and emptied: no HTML is made.
+ */
+const READ_SCRIPT = `
+import { once } from "node:events";
+import { Worker } from "node:worker_threads";
+const [want, maxRss, fflate, mammoth, excel] = process.argv.slice(1);
+const { text, sheet } = JSON.parse(want);
+const answer = (value) => process.stdout.write(JSON.stringify(value), () => process.exit(0));
+await once(new Worker(
+  "setInterval(() => process.memoryUsage.rss() > " + maxRss + " && process.kill(process.pid, 'SIGKILL'), 5)",
+  { eval: true },
+), "online");
+const chunks = [];
+for await (const c of process.stdin) chunks.push(c);
+const bytes = Buffer.concat(chunks);
+
+const oneLine = (s) => s.replace(/\\s+/g, " ").trim();
+const words = (el) => {
+  if (el.type === "text") return el.value;
+  if (el.type === "tab") return "\\t";
+  if (el.type === "break") return "\\n";
+  if (el.type === "tableRow") return el.children.map((c) => oneLine(words(c))).join("\\t") + "\\n";
+  return (el.children ?? []).map(words).join("") + (el.type === "paragraph" ? "\\n" : "");
+};
+// The built-in formats that hold a time or a duration, by id: a workbook doesn't write their codes.
+const BUILT_IN = {
+  18: "h:mm", 19: "h:mm:ss", 20: "h:mm", 21: "h:mm:ss", 32: "h:mm", 33: "h:mm:ss", 45: "mm:ss", 46: "[h]:mm:ss", 47: "mm:ss",
+  75: "h:mm", 76: "h:mm:ss", 78: "mm:ss", 79: "[h]:mm:ss", 80: "mm:ss",
+};
+const two = (n) => String(n).padStart(2, "0");
+/** A date, time or duration, told apart by its cell's number format. \`from1904\`: whether the workbook's days count from 1904, not 1900. */
+function dateText(value, { format, formatId }, from1904) {
+  if (isNaN(value)) return "";
+  // The format of a positive value, without its literal text and AM/PM, then without its colours, languages and conditions.
+  const code = (format ?? BUILT_IN[formatId] ?? "").toLowerCase().replace(/\\\\.|_.|"[^"]*"|am\\/pm|a\\/p/g, " ").split(";")[0];
+  const units = code.replace(/\\[[^\\]]*\\]/g, "");
+  // Days are stored as fractions: to the second, as Excel shows them.
+  const at = new Date(Math.round(value / 1000) * 1000);
+  if (/\\[(h+|m+|s+)\\]/.test(code)) {
+    const since = (at - (from1904 ? Date.UTC(1904, 0, 1) : Date.UTC(1899, 11, 31))) / 1000;
+    // The 1900 calendar has a 29 February that never was, its day 60, which the library takes out of every later day.
+    // shortcut: days 59 and 60 come as one date, so 1440 to 1464 hours read 24 hours short; until the library gives a cell's raw number.
+    const total = !from1904 && since >= 60 * 86400 ? since + 86400 : since;
+    const s = Math.abs(total);
+    const seconds = /s/.test(code) && s % 60 ? ":" + two(s % 60) : "";
+    return (total < 0 ? "-" : "") + two(Math.floor(s / 3600)) + ":" + two(Math.floor(s / 60) % 60) + seconds;
+  }
+  const [day, time] = at.toISOString().split("T");
+  const clock = time.slice(0, /s/.test(units) ? 8 : 5);
+  if (/[hs]/.test(units) && !/[ydegb]|mmm/.test(units)) return clock;
+  return time.startsWith("00:00:00") ? day : day + " " + clock;
+}
+const cellOf = (from1904) => (c) => (c.value === null ? "" : c.value instanceof Date ? dateText(c.value, c, from1904) : oneLine(String(c.value)));
+
+async function read(kind) {
+  if (kind === "word") {
+    if (!text) throw new Error("not a workbook");
+    let found = "";
+    const { default: { convertToHtml } } = await import(mammoth);
+    await convertToHtml({ buffer: bytes }, { transformDocument: (doc) => ((found = words(doc)), { ...doc, children: [] }) });
+    return { text: found };
+  }
+  const { default: readXlsx } = await import(excel);
+  const sheets = await readXlsx(bytes, { detailed: true });
+  const cell = cellOf(/<(\\w+:)?workbookPr\\s[^>]*date1904=["'](1|true)["']/.test(part("xl/workbook.xml")));
+  if (text) return { text: sheets.map((s) => "Sheet: " + s.sheet + "\\n" + s.cells.map((r) => r.map(cell).join("\\t") + "\\n").join("")).join("\\n") };
+  const one = sheet === undefined ? sheets[0] : sheets.find((s) => s.sheet === sheet);
+  const rows = one.cells.map((r) => r.map(cell));
+  const first = rows.findIndex((r) => r.some((c) => c !== ""));
+  return { sheets: sheets.map((s) => s.sheet), header: rows[first] ?? [], rows: first < 0 ? [] : rows.slice(first + 1) };
+}
+
+/** A small part of the zip as text: as much as the zip says it holds, and never more than 1 MiB. */
+function part(name) {
+  const data = unzipSync(bytes, { filter: (f) => f.name === name && f.originalSize <= 1048576 })[name];
+  return data ? Buffer.from(data).toString() : "";
+}
+
+function kindOf() {
+  if (bytes.readUInt32BE(0) === 0xd0cf11e0) return { reason: bytes.includes(Buffer.from("EncryptionInfo", "utf16le")) ? "protected" : "old-format" };
+  if (bytes.readUInt32BE(0) !== 0x504b0304) return { reason: "not-office" };
+  const said = part("[Content_Types].xml");
+  if (said.includes("wordprocessingml.document.main+xml") || said.includes("ms-word.document.macroEnabled.main+xml")) return { kind: "word" };
+  if (said.includes("spreadsheetml.sheet.main+xml") || said.includes("ms-excel.sheet.macroEnabled.main+xml")) return { kind: "excel" };
+  return { reason: "not-office" };
+}
+
+const { unzipSync } = await import(fflate);
+try {
+  const { kind, reason } = kindOf();
+  process.stdout.write((kind ?? "") + "\\n");
+  answer(reason ? { reason } : await read(kind));
+} catch (err) {
+  // A string, an array or a stack past what the engine holds.
+  answer({ reason: err instanceof RangeError ? "too-complex" : "unreadable" });
+}`;
+
+/** Whether the first bytes are a zip's or an OLE file's, which Office files are: only then is the child asked. */
+export const isOffice = (bytes: Uint8Array) => ["504b0304", "d0cf11e0"].includes(Buffer.from(bytes.subarray(0, 4)).toString("hex"));
+
+function inChild(bytes: Uint8Array, want: object): Promise<OfficeText | OfficeSheet | OfficeRefusal> {
+  const libraries = [import.meta.resolve("fflate"), import.meta.resolve("mammoth"), import.meta.resolve("read-excel-file/node")];
+  // Its permissions leave it no network, no process and no write.
+  const flags = [`--max-old-space-size=${READ_HEAP_MB}`, "--permission", "--allow-fs-read=*", "--allow-worker", "--input-type=module"];
+  return new Promise((resolve) => {
+    const child = execFile(
+      process.execPath,
+      [...flags, "-e", READ_SCRIPT, JSON.stringify(want), String(READ_RSS_MB * 1024 * 1024), ...libraries],
+      { env: {}, timeout: READ_MS, killSignal: "SIGKILL", maxBuffer: READ_OUTPUT_BYTES },
+      (err, stdout) => {
+        const end = stdout.indexOf("\n");
+        const kind = end > 0 ? { kind: stdout.slice(0, end) as OfficeKind } : {};
+        if (!err) return resolve({ ...kind, ...(JSON.parse(stdout.slice(end + 1)) as Awaited<ReturnType<typeof inChild>>) });
+        // Killed at a limit (time, memory, output) or ended by V8 at its heap's.
+        if (err.signal || err.code === "ERR_CHILD_PROCESS_STDIO_MAXBUFFER") return resolve({ ...kind, reason: "too-complex" });
+        // Ended before it said what the file is, or never there: the file has no part in it.
+        resolve({ ...kind, reason: end > 0 ? "unreadable" : "not-started" });
+      },
+    );
+    child.stdin?.on("error", () => undefined).end(bytes);
+  });
+}
+
+let reading = 0;
+const waiting: (() => void)[] = [];
+
+/** Runs `read` once fewer than `MAX_READS` others run, first come first served: its child's time counts from then. */
+async function inTurn<T>(read: () => Promise<T>): Promise<T> {
+  // One that ends hands its place to the next, so `reading` stays as it is.
+  if (reading >= MAX_READS) await new Promise<void>((resolve) => waiting.push(resolve));
+  else reading++;
+  try {
+    return await read();
+  } finally {
+    const next = waiting.shift();
+    if (next) next();
+    else reading--;
+  }
+}
+
+/**
+ * What a Word or Excel file holds, for a model (`text`: a document's paragraphs and tables, a workbook's sheets one after the other) or
+ * as one sheet (the first, or the one named), or why it can't be read. Read in a child process with no environment and no network, 256 MB
+ * of heap (512 MB of memory in all), 10 seconds and 8 MB of answer: past any of them the child is killed, and the file is `too-complex`. At
+ * most `MAX_READS` run at once, the others wait. Macros are never opened, links never followed, and a formula is its saved value.
+ */
+export function officeRead(bytes: Uint8Array, want: { text: true }): Promise<OfficeText | OfficeRefusal>;
+export function officeRead(bytes: Uint8Array, want: { sheet?: string }): Promise<OfficeSheet | OfficeRefusal>;
+export function officeRead(bytes: Uint8Array, want: { text?: true; sheet?: string }): Promise<OfficeText | OfficeSheet | OfficeRefusal> {
+  const asked = { "dispand.office.want": want.text ? "text" : "sheet", "dispand.office.bytes": bytes.length };
+  return inSpan(
+    traces,
+    "office.read",
+    asked,
+    () => "OfficeReadError",
+    async (span) => {
+      const read = await inTurn(() => inChild(bytes, want));
+      const outcome = { ...(read.kind ? { "dispand.office.kind": read.kind } : {}), "dispand.result": "reason" in read ? read.reason : "ok" };
+      span.setAttributes(outcome);
+      counts.counter("dispand.office.read").add(1, outcome);
+      return read;
+    },
+  );
+}
