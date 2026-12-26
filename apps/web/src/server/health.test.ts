@@ -38,7 +38,7 @@ test("a process that runs the scheduler is unready once no tick completed for 5 
     sweepEscalations: async () => {},
     redrain: async () => {},
     redrainReleased: async () => {},
-    endIdleChats: async () => {},
+    endAtRest: async () => {},
     announceCheckpoints: async () => {},
     wakeAllOwed: async () => {},
     continueRun: async () => {},

@@ -1759,6 +1759,7 @@ export const NOT_TOOLS: string[] = [
   "organization.workLeft",
   "organization.stopAtWork",
   "organization.cancelReadying",
+  "organization.markRunnerGone",
   "organization.holdWorkspace",
   "organization.releaseWorkspace",
   "workspace.held",

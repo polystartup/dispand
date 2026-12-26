@@ -4,14 +4,16 @@ import { and, asc, eq, isNotNull } from "drizzle-orm";
 import { expect, onTestFinished, test, vi } from "vitest";
 import * as schema from "../db/schema.ts";
 import { inScope, SYSTEM } from "../db/scope.ts";
-import { CliHarnessAdapter } from "../engine/cli-harness.ts";
+import { fakeModel, say } from "../cloud/test-model.ts";
+import { CliHarnessAdapter, createEngine } from "../engine/cli-harness.ts";
 import { Engine } from "../engine/engine.ts";
+import { STOPPED_BY_MOVE } from "../engine/errors.ts";
 import { router } from "../rpc/router.ts";
 import { asCli, ownerContext, recordingHub, runnerWithClis, setHeld } from "../runners/test-support.ts";
 import { ORGANIZATION_HEADER, WORKSPACE_HEADER } from "./authorize.ts";
-import { OPEN_SESSION_MS } from "./open-sessions.ts";
+import { listSessions } from "./open-sessions.ts";
 
-// A runner's session is at work from its start until its runner says it ended, whatever became of its Job
+// A runner's session is at work from its start until its runner says it is gone, whatever it does and whatever became of its Job
 // (`workspace/open-sessions.ts`): on the CLI adapter itself, over a hub that records what it writes.
 
 type Owner = Awaited<ReturnType<typeof ownerContext>>;
@@ -21,22 +23,19 @@ async function setup() {
   const { db } = owner;
   const sent: ServerToRunner[] = [];
   const runner = { online: true };
-  const engine = new Engine(
-    db,
-    new CliHarnessAdapter(
-      db,
-      recordingHub(sent, () => runner.online),
-      owner.secrets,
-    ),
-    undefined,
-    undefined,
-    undefined,
-    owner.secrets,
-  );
+  const online = () => runner.online;
+  const hub = Object.assign(recordingHub(sent, online), { isConnected: online, disconnect: () => (runner.online = false) });
+  const engine = new Engine(db, new CliHarnessAdapter(db, hub, owner.secrets), undefined, undefined, undefined, owner.secrets);
   onTestFinished(() => engine.stop());
   const headers = new Headers({ cookie: owner.headers.get("cookie")!, [ORGANIZATION_HEADER]: owner.organizationId, [WORKSPACE_HEADER]: owner.workspaceId });
-  const context = { ...owner, engine, headers } as unknown as Owner;
+  const context = { ...owner, engine, hub, headers } as unknown as Owner;
   const { runnerId } = await runnerWithClis(context, "Laptop");
+  const contained = (sandboxed: boolean) =>
+    db
+      .update(schema.runners)
+      .set({ clis: { claude: "2.1.337", modelKeys: ["anthropic"], sandboxed } })
+      .where(eq(schema.runners.id, runnerId));
+  await contained(true);
   const harness = asCli(await call(router.harnesses.create, { name: "Claude", runnerId, kind: "claude-code", permissionMode: "acceptEdits" }, { context }));
   const agent = await call(router.agents.create, { name: "Clerk", harnessId: harness.id, systemPrompt: "" }, { context });
   let seq = 0;
@@ -59,6 +58,21 @@ async function setup() {
     const trigger = await call(router.triggers.create, input, { context });
     return engine.startJob(trigger.id, context.ownerId);
   };
+  /** The runner is back, with these sessions: its hello, then its catch-up. */
+  const hello = async (...sessions: string[]) => {
+    runner.online = true;
+    await db.transaction((tx) => listSessions(tx, runnerId, sessions));
+    await engine.reconcile(
+      runnerId,
+      sessions.map((id) => ({ id, received: 1 })),
+      "conn_2",
+    );
+    await engine.idle();
+  };
+  const tick = async () => {
+    await inScope(SYSTEM, () => engine.endAtRest(new Date()));
+    await engine.idle();
+  };
   const stops = () => sent.flatMap((m) => (m.type === "session.stop" ? [m.sessionId] : []));
   const step = async (runId: string) =>
     (
@@ -74,8 +88,9 @@ async function setup() {
     stopWork: () => call(router.organization.stopAtWork, at, { context }),
     cancel: () => call(router.organization.cancelReadying, at, { context }),
     hold: () => call(router.organization.holdWorkspace, at, { context }),
+    markGone: () => call(router.organization.markRunnerGone, { ...at, runnerId }, { context }),
   };
-  return { context, db, engine, runner, runnerId, agent, sent, says, started, make, stops, step, ...procedures };
+  return { context, db, engine, runner, runnerId, agent, sent, says, started, make, stops, step, contained, hello, tick, ...procedures };
 }
 
 /** A chat whose first turn is over: idle, its session alive on its runner. */
@@ -94,10 +109,15 @@ async function idleChat(s: Awaited<ReturnType<typeof setup>>, during: HarnessEve
   return { runId, sessionId };
 }
 
-const still = (runner = "Laptop") => ({ kind: "session", name: "Clerk", runner });
+const still = (runId?: string) => ({ kind: "session", ...(runId ? { runId } : {}), name: "Clerk", runner: "Laptop" });
+const runnerIs = (s: { runnerId: string }, why: string) => ({ kind: "runner", runnerId: s.runnerId, name: "Laptop", why });
+/** The rows of the run's history: each one's role, and what it shows. */
+const history = async (s: Awaited<ReturnType<typeof setup>>, runId: string) =>
+  (await s.db.select().from(schema.messages).where(eq(schema.messages.runId, runId)).orderBy(asc(schema.messages.position))).map((m) => [m.role, m.result]);
+const ENDED = ["tool", { kind: "event", event: "session-ended" }];
 const refusedBy = (atWork: unknown[]) => ({ code: "CONFLICT", data: { key: "workspace.atWork", atWork } });
 
-test("a step that handed back its outputs succeeds, and its session is at work until its turn is over", async () => {
+test("a step that handed back its outputs succeeds; its session, and one whose result came, is told to end and is at work until its runner says it is gone", async () => {
   const s = await setup();
   const { context, agent } = s;
   const workflow = await call(router.workflows.create, { name: "Draft" }, { context });
@@ -121,9 +141,15 @@ test("a step that handed back its outputs succeeds, and its session is at work u
   const [run] = await s.db.select().from(schema.runs).where(eq(schema.runs.id, runId));
   expect(run!.status).toBe("succeeded");
 
-  const listed = [{ kind: "session", runId, name: "Draft", runner: "Laptop" }];
-  await expect(s.hold()).rejects.toMatchObject(refusedBy(listed));
+  const draft = { kind: "session", runId, name: "Draft", runner: "Laptop" };
+  await expect(s.hold()).rejects.toMatchObject(refusedBy([draft, draft]));
+  expect(s.stops()).toEqual([second.sessionId]);
   await s.says(first.sessionId, { type: "result", text: "And done." });
+  expect(s.stops()).toEqual([second.sessionId, first.sessionId]);
+  await expect(s.hold()).rejects.toMatchObject(refusedBy([draft, draft]));
+  await s.says(second.sessionId, { type: "session-ended" });
+  await expect(s.hold()).rejects.toMatchObject(refusedBy([draft]));
+  await s.says(first.sessionId, { type: "session-ended" });
   expect(await s.hold()).toEqual({ held: true });
 });
 
@@ -134,55 +160,100 @@ test("a Job stopped while its runner is away is at work until its runner, back, 
   s.runner.online = false;
   expect(await s.stopWork()).toEqual({ stopped: 1 });
   await s.engine.idle();
-  await expect(s.hold()).rejects.toMatchObject(refusedBy([{ ...still(), runId }]));
+  const [run] = await s.db.select().from(schema.runs).where(eq(schema.runs.id, runId));
+  expect(run).toMatchObject({ status: "failed", error: STOPPED_BY_MOVE });
+  await expect(s.hold()).rejects.toMatchObject(refusedBy([still(runId), runnerIs(s, "away")]));
   expect(s.stops()).toEqual([]);
 
-  // Back, it is told to end, whether it still lists the session or not.
-  s.runner.online = true;
-  await s.engine.reconcile(s.runnerId, [], "conn_2");
-  await s.engine.idle();
+  // Back with it, it is told to end. Its error, said at once, ends nothing by itself.
+  await s.hello(sessionId);
   expect(s.stops()).toEqual([sessionId]);
-  await s.says(sessionId, { type: "error", message: "stopped" });
-  await expect(s.hold()).rejects.toMatchObject(refusedBy([{ ...still(), runId }]));
+  await s.says(sessionId, { type: "error", message: "Stopped" });
+  await expect(s.hold()).rejects.toMatchObject(refusedBy([still(runId)]));
   await s.says(sessionId, { type: "session-ended" });
   expect(await s.hold()).toEqual({ held: true });
 });
 
-test("a session whose runner never came back stops counting after longer than a turn lasts, or once the runner is revoked", async () => {
+test("a runner away for days blocks a hold until it is marked gone, which revokes it: nothing it says then counts", async () => {
   const s = await setup();
   const runId = await s.make("button");
-  await s.started(1);
+  const { sessionId } = await s.started(1);
   s.runner.online = false;
-  await s.engine.stopRun(runId);
-  const later = (ms: number) => ({ ...s.context, now: () => new Date(Date.now() + ms) }) as never;
-  const left = (ms: number) => call(router.organization.workLeft, { workspaceId: s.context.workspaceId }, { context: later(ms) });
-  expect((await left(OPEN_SESSION_MS - 60_000)).atWork).toEqual([{ ...still(), runId }]);
-  expect((await left(OPEN_SESSION_MS + 60_000)).atWork).toEqual([]);
-  await s.db.update(schema.runners).set({ revokedAt: new Date(), tokenHash: null }).where(eq(schema.runners.id, s.runnerId));
+  const later = { ...s.context, now: () => new Date(Date.now() + 3 * 24 * 3600_000) } as never;
+  const left = () => call(router.organization.workLeft, { workspaceId: s.context.workspaceId }, { context: later });
+  expect((await left()).atWork).toEqual([still(runId), runnerIs(s, "away")]);
+  await expect(call(router.organization.holdWorkspace, { workspaceId: s.context.workspaceId }, { context: later })).rejects.toMatchObject({ code: "CONFLICT" });
+
+  // Its harness uses it, which keeps it from being revoked otherwise.
+  await expect(call(router.runners.revoke, { runnerId: s.runnerId }, { context: s.context })).rejects.toMatchObject({ code: "CONFLICT" });
+  expect(await s.markGone()).toEqual({ revoked: true });
+  expect(await s.db.select({ at: schema.runners.revokedAt, token: schema.runners.tokenHash }).from(schema.runners)).toEqual([
+    { at: expect.any(Date), token: null },
+  ]);
+  expect(await s.step(runId)).toMatchObject({ status: "failed" });
+  await expect(s.markGone()).rejects.toMatchObject({ code: "NOT_FOUND" });
+  await s.says(sessionId, { type: "result", text: "Done after all." });
+  expect(await s.step(runId)).toMatchObject({ status: "failed", outputs: null });
   expect((await s.left()).atWork).toEqual([]);
+  expect(await s.hold()).toEqual({ held: true });
+});
+
+test("a hold waits for the first hello of a runner whose sessions aren't known, which lists them", async () => {
+  const s = await setup();
+  const runId = await s.make("button");
+  const { sessionId } = await s.started(1);
+  // As an upgrade leaves it: live, and nowhere listed.
+  await s.db.update(schema.runners).set({ openSessions: null });
+  await expect(s.hold()).rejects.toMatchObject(refusedBy([runnerIs(s, "unknown")]));
+  // What is said of one session doesn't tell of the others.
+  await s.says(sessionId, { type: "tool", name: "Bash", status: "started", args: [{ name: "run_in_background", value: "true" }] });
+  await expect(s.hold()).rejects.toMatchObject(refusedBy([runnerIs(s, "unknown")]));
+
+  await s.hello(sessionId, "ses_unknown");
+  expect(s.stops()).toEqual(["ses_unknown"]);
+  await expect(s.hold()).rejects.toMatchObject(refusedBy([still(runId), { ...still(), name: "" }]));
+  await s.says("ses_unknown", { type: "session-ended" });
+  await s.says(sessionId, { type: "result", text: "Done." }, { type: "session-ended" });
+  expect(await s.hold()).toEqual({ held: true });
+});
+
+test("a runner without containers blocks a hold while it is connected, its sessions gone or not, and no more once it is stopped", async () => {
+  const s = await setup();
+  await s.contained(false);
+  await expect(s.hold()).rejects.toMatchObject(refusedBy([runnerIs(s, "bare")]));
+  s.runner.online = false;
+  expect(await s.hold()).toEqual({ held: true });
+  await setHeld(s.context, false);
+  s.runner.online = true;
+  expect(await s.markGone()).toEqual({ revoked: true });
+  expect(await s.hold()).toEqual({ held: true });
+});
+
+test("placing a hold ends no session: it is refused with those that are live, at work or not", async () => {
+  const s = await setup();
+  const { runId, sessionId } = await idleChat(s);
+  await expect(s.hold()).rejects.toMatchObject(refusedBy([still()]));
+  await s.tick();
+  expect(s.stops()).toEqual([]);
+  expect(await s.step(runId)).toMatchObject({ sessionId, resumeAfterSession: null });
+  expect(await history(s, runId)).not.toContainEqual(ENDED);
 });
 
 test("getting ready ends an idle chat's session and says so in the chat, which goes on after a cancel", async () => {
   const s = await setup();
   const { runId, sessionId } = await idleChat(s);
-  // Not getting ready: nothing ends it.
-  await s.engine.endIdleChats(new Date());
-  expect(s.stops()).toEqual([]);
-
   await s.ready();
   await s.engine.idle();
   expect(s.stops()).toEqual([sessionId]);
   expect((await s.left()).atWork).toEqual([still()]);
   await expect(s.hold()).rejects.toMatchObject(refusedBy([still()]));
   // Its CLI's own last words fail nothing.
-  await s.says(sessionId, { type: "error", message: "stopped" }, { type: "session-ended" });
+  await s.says(sessionId, { type: "error", message: "Stopped" });
+  await expect(s.hold()).rejects.toMatchObject(refusedBy([still()]));
+  await s.says(sessionId, { type: "session-ended" });
   expect((await s.left()).atWork).toEqual([]);
-  expect(await s.step(runId)).toMatchObject({ status: "running", turnStatus: "idle", resumeAfterSession: null });
-  const said = await s.db.select().from(schema.messages).where(eq(schema.messages.runId, runId)).orderBy(asc(schema.messages.position));
-  expect(said.map((m) => [m.role, m.result])).toEqual([
-    ["assistant", null],
-    ["tool", { kind: "event", event: "session-ended" }],
-  ]);
+  expect(await s.step(runId)).toMatchObject({ status: "running", turnStatus: "idle", resumeAfterSession: { sessionId, ended: true } });
+  expect(await history(s, runId)).toEqual([["assistant", null], ENDED]);
   const paused = await s.db.select().from(schema.audit).where(eq(schema.audit.action, "job.paused"));
   expect(paused.map((a) => [a.jobId, a.details])).toEqual([[runId, { reason: "move" }]]);
 
@@ -192,10 +263,9 @@ test("getting ready ends an idle chat's session and says so in the chat, which g
   expect(await s.hold()).toEqual({ held: true });
   await setHeld(s.context, false);
 
-  // It goes on: its next message finds no session there, and starts one that resumes the conversation.
+  // It goes on: its next message starts a session that resumes the conversation.
   await s.engine.sendChat(runId, "And now?");
   await s.engine.idle();
-  await s.says(sessionId, { type: "error", kind: "not-running", message: "not running" });
   expect(await s.started(2)).toMatchObject({ resumeCliSessionId: "history", prompt: expect.stringContaining("And now?") });
 });
 
@@ -213,35 +283,119 @@ test("a message sent as getting ready ends its chat's session starts the next on
   expect(await s.started(2)).toMatchObject({ resumeCliSessionId: "history", prompt: expect.stringContaining("Go on.") });
 });
 
-test("a chat that goes idle while its workspace gets ready has its session ended at the next tick, and one at work goes on", async () => {
+test("a session in its turn ends as that turn does while its workspace gets ready, and a turn its CLI began by itself since is said to be stopped", async () => {
   const s = await setup();
   const runId = await s.make("chat");
   const { sessionId } = await s.started(1);
-  await s.says(sessionId, { type: "turn-start", turnId: "t1", interruptible: true });
+  await s.says(sessionId, { type: "cli-session", cliSessionId: "history" }, { type: "turn-start", turnId: "t1", interruptible: true });
   await s.ready();
-  const tick = () => inScope(SYSTEM, () => s.engine.endIdleChats(new Date())).then(() => s.engine.idle());
-  await tick();
+  await s.tick();
   expect(s.stops()).toEqual([]);
-  expect((await s.left()).atWork).toEqual([{ kind: "job", name: "Clerk" }]);
+  expect((await s.left()).atWork).toEqual([still()]);
+  // No tick in between: told as its turn's end is handled.
   await s.says(sessionId, { type: "turn-end", turnId: "t1" });
-  await tick();
   expect(s.stops()).toEqual([sessionId]);
-  expect(await s.step(runId)).toMatchObject({ status: "running" });
+
+  await s.says(
+    sessionId,
+    { type: "turn-start", turnId: "t2", interruptible: true },
+    { type: "text", delta: "The build " },
+    { type: "question", questionId: "rq_1", payload: { kind: "permission", toolName: "Bash", input: {}, canAlwaysAllow: false } },
+    { type: "error", message: "Stopped" },
+  );
+  await expect(s.hold()).rejects.toMatchObject(refusedBy([still()]));
+  await s.says(sessionId, { type: "session-ended" });
+  expect(await s.step(runId)).toMatchObject({ status: "running", turnStatus: "idle" });
+  expect(await history(s, runId)).toEqual([ENDED, ["tool", { kind: "event", event: "turn-stopped" }], ["assistant", null]]);
+  expect(await s.db.select().from(schema.questions)).toEqual([]);
+  expect(await s.hold()).toEqual({ held: true });
 });
 
-test("before getting ready, the idle chats are counted, and those that left something in the background are named", async () => {
+const BACKGROUND: HarnessEvent[] = [
+  { type: "tool", name: "Bash", status: "started", args: [{ name: "run_in_background", value: "true" }] },
+  { type: "tool", name: "Bash", status: "done" },
+];
+
+test.each(["button", "chat"] as const)(
+  "a session (%s) that waits for an answer with something in the background is at work; getting ready ends it, and its question stays pending until it is answered, which starts the next one",
+  async (placement) => {
+    const s = await setup();
+    const runId = await s.make(placement);
+    const { sessionId } = await s.started(1);
+    const payload = { kind: "permission", toolName: "Bash", input: { command: "ls" }, canAlwaysAllow: false } as const;
+    await s.says(sessionId, { type: "cli-session", cliSessionId: "history" }, { type: "turn-start", turnId: "t1", interruptible: true }, ...BACKGROUND);
+    await s.says(sessionId, { type: "question", questionId: "rq_1", payload });
+    const listed = still(placement === "button" ? runId : undefined);
+    await expect(s.hold()).rejects.toMatchObject(refusedBy([listed]));
+
+    await s.ready();
+    await s.engine.idle();
+    expect(s.stops()).toEqual([sessionId]);
+    await s.says(sessionId, { type: "error", message: "Stopped" });
+    await expect(s.hold()).rejects.toMatchObject(refusedBy([listed]));
+    await s.says(sessionId, { type: "session-ended" });
+    expect((await s.left()).atWork).toEqual([]);
+
+    await s.cancel();
+    // What a cancel, a restart or its runner's return goes over again starts nothing: it still waits.
+    await s.engine.redrainReleased(new Date());
+    await s.hello();
+    const [question] = await s.db.select().from(schema.questions);
+    expect(question).toMatchObject({ status: "pending" });
+    expect(await s.step(runId)).toMatchObject({ status: "waiting" });
+    expect(s.sent.filter((m) => m.type === "session.start")).toHaveLength(1);
+
+    await s.engine.answer(question!.id, { kind: "permission", decision: "allow" });
+    await s.engine.idle();
+    expect(await s.started(2)).toMatchObject({ resumeCliSessionId: "history" });
+    expect(s.sent.some((m) => m.type === "session.answer")).toBe(false);
+    expect(await s.step(runId)).toMatchObject({ status: "running", resumeAfterSession: null });
+  },
+);
+
+test("an answer given while its session is ending waits for its end, then goes with the next one", async () => {
+  const s = await setup();
+  const runId = await s.make("button");
+  const { sessionId } = await s.started(1);
+  await s.says(sessionId, { type: "cli-session", cliSessionId: "history" });
+  await s.says(sessionId, { type: "question", questionId: "rq_1", payload: { kind: "permission", toolName: "Bash", input: {}, canAlwaysAllow: false } });
+  await s.ready();
+  const [question] = await s.db.select().from(schema.questions);
+  await s.engine.answer(question!.id, { kind: "permission", decision: "allow" });
+  await s.engine.idle();
+  expect(s.sent.some((m) => m.type === "session.answer")).toBe(false);
+  await s.says(sessionId, { type: "error", message: "Stopped" }, { type: "session-ended" });
+  expect(await s.started(2)).toMatchObject({ resumeCliSessionId: "history" });
+  // It is at work again, and an end of the former that comes late takes nothing off the list.
+  await s.says(sessionId, { type: "turn-start", turnId: "t2", interruptible: false });
+  expect((await s.left()).atWork).toEqual([still(runId)]);
+});
+
+test("before getting ready, the sessions that left something in the background are named", async () => {
   const s = await setup();
   await idleChat(s);
-  expect((await s.left()).idle).toEqual({ count: 1, background: [] });
-  const background: HarnessEvent = { type: "tool", name: "Bash", status: "started", args: [{ name: "run_in_background", value: "true" }] };
-  for (const during of [
-    [background, { type: "tool", name: "Bash", status: "done" }],
-    [{ type: "tool", name: "Task", status: "started" }],
-  ] as HarnessEvent[][]) {
-    const other = await setup();
-    await idleChat(other, during);
-    expect((await other.left()).idle).toEqual({ count: 1, background: [{ name: "Clerk", runner: "Laptop" }] });
-  }
+  expect((await s.left()).background).toEqual([]);
+  const other = await setup();
+  await idleChat(other, BACKGROUND);
+  expect((await other.left()).background).toEqual([{ name: "Clerk", runner: "Laptop" }]);
+});
+
+test("Stop ends a chat's turn, which says that the move did, and the conversation goes on with its next message", async () => {
+  const s = await setup();
+  const runId = await s.make("chat");
+  const { sessionId } = await s.started(1);
+  await s.says(sessionId, { type: "cli-session", cliSessionId: "history" }, { type: "turn-start", turnId: "t1", interruptible: true });
+  await s.ready();
+  expect(await s.stopWork()).toEqual({ stopped: 1 });
+  await s.engine.idle();
+  expect(s.stops()).toEqual([sessionId]);
+  expect(await s.step(runId)).toMatchObject({ status: "failed", error: STOPPED_BY_MOVE });
+  await s.says(sessionId, { type: "session-ended" });
+  await s.cancel();
+  await s.engine.sendChat(runId, "Again.", undefined, [], true);
+  await s.engine.idle();
+  await s.says(sessionId, { type: "session-ended" });
+  expect(await s.started(2)).toMatchObject({ prompt: expect.stringContaining("Again.") });
 });
 
 test("Stop tells an idle chat's session again to end, and keeps its conversation", async () => {
@@ -249,16 +403,69 @@ test("Stop tells an idle chat's session again to end, and keeps its conversation
   const { runId, sessionId } = await idleChat(s);
   await s.ready();
   await s.engine.idle();
-  // It was told once; Stop tells it again, and the conversation stays.
-  expect(await s.stopWork()).toEqual({ stopped: 1 });
+  // It was told as it got ready; Stop tells it again, and the conversation stays.
+  s.sent.length = 0;
+  expect(await s.stopWork()).toEqual({ stopped: 0 });
   await s.engine.idle();
-  expect(s.stops()).toEqual([sessionId, sessionId]);
+  expect(s.stops()).toEqual([sessionId]);
   expect(await s.step(runId)).toMatchObject({ status: "running" });
 });
 
 test("a runner back without an idle chat's session says it is gone: nothing of it is at work", async () => {
   const s = await setup();
   await idleChat(s);
-  await s.engine.reconcile(s.runnerId, [], "conn_2");
+  await s.hello();
   expect(await s.hold()).toEqual({ held: true });
+});
+
+test("a session Dispand runs is at work until it ended, between turns too: a hold ends none, and getting ready ends it as any other", async () => {
+  const base = await ownerContext();
+  const model = fakeModel(say("Hello."), say("Again."));
+  const engine = createEngine(base.db, base.hub, base.secrets, base.dataEvents, { client: model.client });
+  onTestFinished(() => engine.stop());
+  const headers = new Headers({ cookie: base.headers.get("cookie")!, [ORGANIZATION_HEADER]: base.organizationId, [WORKSPACE_HEADER]: base.workspaceId });
+  const context = { ...base, engine, headers };
+  const cloud = { type: "cloud", name: "API", kind: "openai-compatible", baseUrl: "https://llm.test/v1", model: "m", systemPrompt: "" };
+  const harness = await call(router.harnesses.create, cloud as never, { context });
+  const agent = await call(router.agents.create, { name: "Clerk", harnessId: harness.id, systemPrompt: "" }, { context });
+  const chat = { agentId: agent.id, name: "Go", instructions: "Go.", config: { kind: "manual", placement: "chat" } } as const;
+  const trigger = await call(router.triggers.create, chat, { context });
+  const runId = await engine.startJob(trigger.id, context.ownerId);
+  const step = async () => (await base.db.select().from(schema.stepRuns).where(isNotNull(schema.stepRuns.sessionId)))[0]!;
+  const idle = () => vi.waitFor(async () => expect(await step()).toMatchObject({ turnStatus: "idle", working: false }));
+  await idle();
+  await engine.idle();
+  const at = { workspaceId: context.workspaceId };
+  const hold = () => call(router.organization.holdWorkspace, at, { context });
+  await expect(hold()).rejects.toMatchObject(refusedBy([{ kind: "session", name: "Clerk" }]));
+
+  await call(router.organization.readyWorkspace, at, { context });
+  await engine.idle();
+  expect((await call(router.organization.workLeft, at, { context })).atWork).toEqual([]);
+  expect(await step()).toMatchObject({ status: "running", resumeAfterSession: { ended: true } });
+  await call(router.organization.cancelReadying, at, { context });
+
+  // A restart finds nothing to go on with; its next message does, on the same transcript.
+  await engine.recover();
+  await engine.idle();
+  expect(model.inputs).toHaveLength(1);
+  await engine.sendChat(runId, "And now?");
+  await vi.waitFor(() => expect(model.inputs).toHaveLength(2));
+  expect(JSON.stringify(model.inputs[1]!.items)).toContain("Hello.");
+  await idle();
+  await expect(hold()).rejects.toMatchObject(refusedBy([{ kind: "session", name: "Clerk" }]));
+  await call(router.organization.readyWorkspace, at, { context });
+  await engine.idle();
+  expect(await hold()).toEqual({ held: true });
+});
+
+test("the end of a personal session's former worker, said once its next start was received, takes nothing off the list", async () => {
+  const s = await setup();
+  const runId = await s.make("chat");
+  const { sessionId } = await s.started(1);
+  const placement = { kind: "personal", enrollmentId: "enr_1", actorId: s.context.ownerId } as const;
+  await s.db.update(schema.stepRuns).set({ placement }).where(eq(schema.stepRuns.sessionId, sessionId));
+  expect(await s.step(runId)).toMatchObject({ working: true, startDeliveredAt: expect.any(Date) });
+  await s.says(sessionId, { type: "session-ended" });
+  await expect(s.hold()).rejects.toMatchObject(refusedBy([still()]));
 });

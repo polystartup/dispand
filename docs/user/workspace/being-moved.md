@@ -20,9 +20,10 @@ Anything else you try to change, a new chat message, an answer or stopping a Job
 
 ## What happens to the work
 
-- **A Job at work ends first.** The move waits for it, for its tool calls and for the notices on their way. The organization's owner can also stop it, as a person does on the Job's page. One on a runner that is offline ends once the runner is back.
-- **An idle chat's session ends.** The chat says so in its history. Anything it had running in the background ends too, and gives no result. The conversation stays: your next message goes on from there.
-- **A Job that waits**, for an answer, a consent or a budget, keeps waiting. Questions and Approvals can be read, and answered once the work starts again.
+- **A Job or a chat at work ends its turn first.** The move waits for it, for its tool calls and for the notices on their way. The organization's owner can also stop it: it then says "Stopped by the move: run it again there."
+- **Every other session ends as the workspace gets ready**, and one in its turn as soon as that turn is over. A chat says so in its history. Nothing it had running in the background gives a result. The conversation stays: your next message goes on from there.
+- **A Job or a chat that waits for an answer** keeps waiting: its question stays open. Questions and Approvals can be read, and answered once the work starts again. The conversation then goes on in a new session.
+- **A runner that is offline holds the move up** until it is back, or until the owner marks it gone. So does one that runs sessions without containers, until it is stopped.
 - **New work waits.** Schedules, polls and table changes start nothing during the move.
 - **Webhook deliveries are kept**, up to 100 for each trigger, and start their Jobs afterwards, in the order they came. Past that, a sender gets `503` and has to send again.
 - **[Connected apps](connected-apps.md) stay connected.** One whose access runs out meanwhile is told to try again later.

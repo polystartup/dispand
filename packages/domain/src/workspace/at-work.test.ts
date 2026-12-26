@@ -9,11 +9,12 @@ import { type Db, migrateDb, type Tx } from "../db/client.ts";
 import * as schema from "../db/schema.ts";
 import { inScope, SYSTEM } from "../db/scope.ts";
 import { Engine } from "../engine/engine.ts";
+import { STOPPED_BY_MOVE } from "../engine/errors.ts";
 import { MAX_WALK_PAGES, Scheduler } from "../engine/scheduler.ts";
 import { FakeAdapter } from "../engine/test-support.ts";
 import { EMAIL_TIMEOUT_MS } from "../notifications/email.ts";
 import { router } from "../rpc/router.ts";
-import { asCli, harnessIn, jobIdentity, launchedStep, ownerContext, personContext, runnerWithClis, secondWorkspace, setHeld } from "../runners/test-support.ts";
+import { asCli, harnessIn, ownerContext, personContext, runnerWithClis, secondWorkspace, setHeld } from "../runners/test-support.ts";
 import { newId } from "../ids.ts";
 import { decide, releaseReservation, RESERVATION_TTL_MS } from "../spending/reservations.ts";
 import { captureTelemetry } from "../telemetry/testing.ts";
@@ -27,17 +28,25 @@ import { atWork as working, NOTES_MS, POLL_OPEN_MS, SENDING_MS, shown } from "./
 import { ORGANIZATION_HEADER, WORKSPACE_HEADER } from "./authorize.ts";
 import { shareHolds } from "./hold.ts";
 import { OPEN_CALL_MS } from "./open-calls.ts";
+import { listSessions, openSession } from "./open-sessions.ts";
 import { READYING_MS } from "./readying.ts";
 
 // A hold never stops anything: a workspace gets ready first, and is held only once nothing is at work there, whatever the
 // kind of work (`workspace/at-work.ts`). What a held one refuses is in `hold.test.ts` and `hold-write.test.ts`.
 
-const atWork = async (...at: Parameters<typeof working>) => shown(await working(...at));
+const atWork = async (db: Db, workspaceId: string, now: Date) => shown(await working(db, workspaceId, now, () => false));
 type Owner = Awaited<ReturnType<typeof ownerContext>>;
 /** An owner with an agent whose Jobs start from a button, on a harness of its own, with room for one at a time. */
 async function setup() {
   const owner = await ownerContext();
   const adapter = new FakeAdapter();
+  // Its runner's sessions are listed, as the CLI adapter lists them.
+  const { start: write } = adapter;
+  adapter.start = async (harness, params, ...rest) => {
+    const [step] = await owner.db.select().from(schema.stepRuns).where(eq(schema.stepRuns.sessionId, params.sessionId));
+    await owner.db.transaction((tx) => openSession(tx, { runnerId: step!.runnerId!, sessionId: params.sessionId, runId: step!.runId }));
+    return write(harness, params, ...rest);
+  };
   const engine = new Engine(owner.db, adapter);
   onTestFinished(() => engine.stop());
   const headers = new Headers({ cookie: owner.headers.get("cookie")!, [ORGANIZATION_HEADER]: owner.organizationId, [WORKSPACE_HEADER]: owner.workspaceId });
@@ -56,7 +65,9 @@ async function setup() {
     await inScope(SYSTEM, () => new Scheduler(owner.db, engine, { now: () => now }).tick());
     await engine.idle();
   };
-  return { context, db: owner.db, adapter, engine, agent, harness, start, tick };
+  /** Its runner's hello, which lists no session. */
+  const gone = () => owner.db.transaction((tx) => listSessions(tx, runnerId, []));
+  return { context, db: owner.db, adapter, engine, agent, harness, runnerId, start, tick, gone };
 }
 const at = (context: Owner) => ({ workspaceId: context.workspaceId });
 const hold = (context: Owner) => call(router.organization.holdWorkspace, at(context), { context });
@@ -68,9 +79,11 @@ test("a workspace gets ready: no new Job starts, what runs goes on, and it is he
   const { context } = s;
   const running = await s.start();
   expect(s.adapter.starts).toHaveLength(1);
-  const job = { kind: "job", runId: running, name: "Clerk" };
+  // This context's runner never connected: it is away.
+  const away = { kind: "runner", runnerId: s.runnerId, name: "Workstation", why: "away" };
+  const job = { kind: "session", runId: running, name: "Clerk", runner: "Workstation" };
   const { until, atWork: listed } = await call(router.organization.readyWorkspace, at(context), { context });
-  expect(listed).toEqual([job]);
+  expect(listed).toEqual([job, away]);
   expect(until.getTime()).toBeGreaterThan(Date.now() + 9 * 60_000);
   // Everyone in it is told why their Jobs wait.
   expect(await call(router.workspace.held, undefined, { context })).toMatchObject({ held: false, readying: true });
@@ -82,12 +95,15 @@ test("a workspace gets ready: no new Job starts, what runs goes on, and it is he
   expect(s.adapter.starts).toHaveLength(1);
 
   // Refused while one is at work, with what is, and nothing of the hold is kept.
-  await expect(hold(context)).rejects.toMatchObject(refusedBy([job]));
+  await expect(hold(context)).rejects.toMatchObject(refusedBy([job, away]));
   expect(await heldAt(s.db)).toBeNull();
 
   // Stopped by its owner, whoever's Job it is; the one that waits isn't at work.
   expect(await call(router.organization.stopAtWork, at(context), { context })).toEqual({ stopped: 1 });
-  expect(await call(router.organization.workLeft, at(context), { context })).toEqual({ atWork: [], idle: { count: 0, background: [] } });
+  expect(await s.db.select({ error: schema.runs.error }).from(schema.runs).where(eq(schema.runs.id, running))).toEqual([{ error: STOPPED_BY_MOVE }]);
+  expect((await call(router.organization.workLeft, at(context), { context })).atWork).toEqual([job, away]);
+  await s.gone();
+  expect(await call(router.organization.workLeft, at(context), { context })).toEqual({ atWork: [], background: [] });
   expect(await hold(context)).toEqual({ held: true });
   await s.tick();
   expect(s.adapter.starts).toHaveLength(1);
@@ -126,110 +142,32 @@ test("getting ready is cancelled, or ends by itself when nobody comes back to it
   expect((await s.db.select({ at: schema.workspaces.readyingAt }).from(schema.workspaces))[0]).toEqual({ at: null });
 });
 
-test("only the organization's owner gets a workspace ready, sees what is at work there, or stops it", async () => {
-  const { context } = await setup();
+test("only the organization's owner gets a workspace ready, sees what is at work there, stops it, or marks a runner gone", async () => {
+  const { context, runnerId } = await setup();
   const manager = await personContext(context, "user_mo", "manager");
-  const { readyWorkspace, workLeft, stopAtWork, cancelReadying } = router.organization;
-  for (const procedure of [readyWorkspace, workLeft, stopAtWork, cancelReadying] as unknown as (typeof workLeft)[])
+  const { readyWorkspace, workLeft, stopAtWork, cancelReadying, markRunnerGone } = router.organization;
+  for (const procedure of [readyWorkspace, workLeft, stopAtWork, cancelReadying, markRunnerGone] as unknown as (typeof workLeft)[])
     for (const [who, workspaceId] of [
       [{ ...manager, headers: new Headers({ ...Object.fromEntries(context.headers), cookie: manager.headers.get("cookie")! }) }, context.workspaceId],
       [context, "ws_elsewhere"],
     ] as const)
-      await expect(call(procedure, { workspaceId }, { context: who })).rejects.toMatchObject({ code: "NOT_FOUND" });
+      await expect(call(procedure, { workspaceId, runnerId } as never, { context: who })).rejects.toMatchObject({ code: "NOT_FOUND" });
 });
 
-test("a hold waits for a session that asks while another of its tools still runs, and for one that only asks it doesn't", async () => {
-  const context = await ownerContext();
-  const { runId } = await jobIdentity(context);
-  const step = await launchedStep(context.db, runId);
-  let seq = 0;
-  const says = (event: Parameters<Owner["engine"]["onHarnessEvent"]>[1]) =>
-    context.engine.onHarnessEvent(step.sessionId, event, { runnerId: step.runnerId!, seq: ++seq });
-  const jobs = async () => (await atWork(context.db, context.workspaceId, new Date())).length;
-  await says({ type: "tool", name: "Bash", status: "started" });
-  await says({ type: "tool", name: "Mail_send", status: "started" });
-  await says({ type: "question", questionId: "rq_1", payload: { kind: "permission", toolName: "Mail_send", input: {}, canAlwaysAllow: false } });
-  const [asking] = await context.db.select().from(schema.stepRuns).where(eq(schema.stepRuns.id, step.id));
-  expect(asking).toMatchObject({ status: "waiting", toolsRunning: 2 });
-  expect(await jobs()).toBe(1);
-  await says({ type: "tool", name: "Bash", status: "done" });
-  expect(await jobs()).toBe(0);
-});
-
-/** A Job's session whose runner is away (this context's never connected): what it asks, and its answers, which don't reach it. */
-async function asking(...ids: string[]) {
-  const context = await ownerContext();
-  const { runId } = await jobIdentity(context);
-  const step = await launchedStep(context.db, runId);
-  let seq = 0;
-  type Said = Parameters<Owner["engine"]["onHarnessEvent"]>[1];
-  const says = (event: Said) => context.engine.onHarnessEvent(step.sessionId, event, { runnerId: step.runnerId!, seq: ++seq });
-  for (const questionId of ids) {
-    await says({ type: "tool", name: "Mail_send", status: "started" });
-    await says({ type: "question", questionId, payload: { kind: "permission", toolName: "Mail_send", input: {}, canAlwaysAllow: false } });
-  }
-  const answer = async (questionId: string) => {
-    const [q] = await context.db.select().from(schema.questions).where(eq(schema.questions.runnerQuestionId, questionId));
-    await context.engine.answer(q!.id, { kind: "permission", decision: "allow" });
-    await context.engine.idle();
-  };
-  const jobs = async () => (await atWork(context.db, context.workspaceId, new Date())).length;
-  return { says, answer, jobs };
-}
-
-test("a session one of whose two questions is answered waits for the other: it is no more at work than before", async () => {
-  const s = await asking("rq_1", "rq_2");
-  expect(await s.jobs()).toBe(0);
-  await s.answer("rq_1");
-  expect(await s.jobs()).toBe(0);
-  await s.answer("rq_2");
-  expect(await s.jobs()).toBe(0);
-});
-
-test("a Bash that runs beside an Approval is at work, the Approval answered while the runner is away or not", async () => {
-  const s = await asking("rq_1");
-  await s.says({ type: "tool", name: "Bash", status: "started" });
-  expect(await s.jobs()).toBe(1);
-  await s.answer("rq_1");
-  expect(await s.jobs()).toBe(1);
-  await s.says({ type: "tool", name: "Bash", status: "done" });
-  expect(await s.jobs()).toBe(0);
-});
-
-test("a hold waits for no Job that waits itself: for an answer kept for it, or in a loop whose step doesn't start", async () => {
-  const context = await ownerContext();
-  const { runId } = await jobIdentity(context);
-  await vi.waitFor(async () => expect(await context.db.select().from(schema.stepRuns).where(eq(schema.stepRuns.working, true))).toHaveLength(1));
-  const jobs = async () => (await atWork(context.db, context.workspaceId, new Date())).length;
-  expect(await jobs()).toBe(1);
-  // It has its place, and an answer its session was never sent.
-  const [step] = await context.db.select().from(schema.stepRuns).where(eq(schema.stepRuns.working, true));
-  const id = newId("q");
-  await context.db.insert(schema.questions).values({
-    ...{ id, runId, stepRunId: step!.id, sessionId: step!.sessionId, ownerId: context.ownerId, addresseeId: context.ownerId },
-    ...{ placement: "notifications", kind: "approval", status: "answered", answeredAt: new Date() },
-    payload: { kind: "permission", toolName: "Mail_send", input: {}, canAlwaysAllow: false },
-    answer: { kind: "permission", decision: "allow" },
-  });
-  expect(await jobs()).toBe(0);
-  // Numbered, it may be there already, and the session at work.
-  await context.db.update(schema.questions).set({ input: 2 }).where(eq(schema.questions.id, id));
-  expect(await jobs()).toBe(1);
-  await context.db.update(schema.questions).set({ input: null }).where(eq(schema.questions.id, id));
-
-  const [run] = await context.db.select({ def: schema.runs.def }).from(schema.runs).where(eq(schema.runs.id, runId));
+test("a step Dispand runs itself is at work while its call may last, and a loop only as its steps are", async () => {
+  const s = await setup();
+  const { db, context } = s;
+  const runId = await s.start();
+  await s.engine.stopRun(runId);
+  await s.gone();
+  const [run] = await db.select({ def: schema.runs.def }).from(schema.runs).where(eq(schema.runs.id, runId));
   const loop = { id: "n_loop", key: "loop", type: "loop", name: "Each", list: null };
-  await context.db
-    .update(schema.runs)
-    .set({ def: { ...run!.def!, steps: [...run!.def!.steps, loop as never] } })
-    .where(eq(schema.runs.id, runId));
-  await context.db.insert(schema.stepRuns).values({ id: newId("step"), runId, nodeId: "n_loop", status: "running" });
-  expect(await jobs()).toBe(0);
-  // A Tool step's call has no session either, and is at work.
-  await context.db.insert(schema.stepRuns).values({ id: newId("step"), runId, nodeId: "n_tool", status: "running", startedAt: new Date() });
-  expect(await jobs()).toBe(1);
-  await context.db.delete(schema.stepRuns).where(sql`${schema.stepRuns.nodeId} in ('n_loop', 'n_tool')`);
-  await context.db.update(schema.runs).set({ def: run!.def }).where(eq(schema.runs.id, runId));
+  await db.update(schema.runs).set({ def: { ...run!.def!, steps: [...run!.def!.steps, loop as never] } });
+  await db.insert(schema.stepRuns).values({ id: newId("step"), runId, nodeId: "n_loop", status: "running", startedAt: new Date() });
+  expect(await atWork(db, context.workspaceId, new Date())).toEqual([]);
+  await db.insert(schema.stepRuns).values({ id: newId("step"), runId, nodeId: "n_tool", status: "running", startedAt: new Date() });
+  expect(await atWork(db, context.workspaceId, new Date())).toEqual([{ kind: "job", runId, name: "Clerk" }]);
+  expect(await atWork(db, context.workspaceId, new Date(Date.now() + OPEN_CALL_MS + 1000))).toEqual([]);
 });
 
 test("each kind of outside call keeps a hold away while its row is open, and one a dead process left stops counting after longer than it can last", async () => {
@@ -240,6 +178,7 @@ test("each kind of outside call keeps a hold away while its row is open, and one
   const runId = await s.start();
   await s.engine.stopRun(runId);
   await s.engine.idle();
+  await s.gone();
   const [step] = await db
     .select()
     .from(schema.stepRuns)

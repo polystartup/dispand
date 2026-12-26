@@ -75,6 +75,7 @@ test("only orgOwner procedures, workspace.contacts, workspace.setFilesLimit and 
     "organization.workLeft",
     "organization.stopAtWork",
     "organization.cancelReadying",
+    "organization.markRunnerGone",
     "organization.holdWorkspace",
     "organization.releaseWorkspace",
     "organization.rename",

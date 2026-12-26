@@ -211,7 +211,7 @@ export class Chats {
           step.turnStatus !== "idle" ||
           step.working ||
           step.pendingAction ||
-          step.resumeAfterSession ||
+          (step.resumeAfterSession && !step.resumeAfterSession.ended) ||
           step.codexInputId ||
           (await this.chatBusy(tx, step, true)))
       )
