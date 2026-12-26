@@ -137,6 +137,22 @@ test("DISPAND_MAIL_SMTP is on by default, off when set so, and nothing else", ()
   expect(() => loadServerConfig({ ...full, DISPAND_MAIL_SMTP: "no" }, "production")).toThrow("DISPAND_MAIL_SMTP");
 });
 
+test("an OpenID Connect provider is optional, its four settings together, at an https issuer", () => {
+  const oidc = { OIDC_ISSUER: "https://id.example.com", OIDC_CLIENT_ID: "dispand", OIDC_CLIENT_SECRET: "made-up-secret", OIDC_NAME: "Example ID" };
+  const none = Object.fromEntries(Object.keys(oidc).map((name) => [name, ""]));
+  expect(loadServerConfig({ ...full, ...none }, "production").providers).toBeUndefined();
+  expect(loadServerConfig({ ...full, ...oidc, OIDC_CLIENT_SECRET: "made-up-secret\n" }, "production").providers).toEqual({
+    oidc: { issuer: "https://id.example.com", clientId: "dispand", clientSecret: "made-up-secret", name: "Example ID" },
+  });
+  // The error names the settings, never a value.
+  for (const name of Object.keys(oidc))
+    expect(() => loadServerConfig({ ...full, ...oidc, [name]: "" }, "production")).toThrow(
+      "OIDC_ISSUER, OIDC_CLIENT_ID, OIDC_CLIENT_SECRET and OIDC_NAME must be set together, or none of them",
+    );
+  for (const issuer of ["http://id.example.com", "id.example.com"])
+    expect(() => loadServerConfig({ ...full, ...oidc, OIDC_ISSUER: issuer }, "production")).toThrow("OIDC_ISSUER must be an https URL");
+});
+
 test("each provided OAuth client is optional, both or neither, and empty is unset", () => {
   expect(loadServerConfig(full, "production").providedClients).toEqual({});
   // The documented names of the first vendors stay pinned, apart from the list the loop reads.

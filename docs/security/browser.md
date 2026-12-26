@@ -179,14 +179,43 @@
   download it (`audit.download`, which leaves its own row when it gave any), and an agent may do neither. An agent that reads the Audit
   (`audit_list`) never gets these rows, nor those of a password reset or of two-factor sign-in turned on or off
   (`ACCOUNT_ACTIONS`), whatever it filters by, the person's id as `resourceId` included.
+- **A provider identity signs in only as the person who linked it.** An install may name identity providers
+  (`createAuth`'s `providers`; a self-hosted one names a single OpenID Connect provider, with `OIDC_*`), through Better Auth: PKCE, a
+  `state` tied to the browser's cookie. These two are what protects the callback, on a code exchanged at the provider's own token
+  endpoint, and the subject must match the link. The OpenID Connect provider's ID token has its signature, issuer, audience and nonce
+  checked; when it sends none, who signed in is read from its userinfo endpoint. Google's and Microsoft's ID tokens are only decoded, not checked,
+  and no nonce is sent to them. An ID token
+  sent by the browser itself (`idToken` to `/sign-in/social`) is refused. A sign-in finds
+  its person by an `account` row alone (the provider's id and the subject, with the issuer for an OpenID Connect provider, so another
+  provider set in its place signs in nobody it didn't link), never by address, and a provider makes no
+  account: an unknown identity, or one whose address is an account's that hasn't linked it, gets no session and no row.
+  Linking by address (implicit linking) is off because whoever can set an address at the provider, an administrator there
+  or someone given a reused mailbox, would open the account that has it. For the same reason no provider is trusted (`trustedProviders`).
+  - **Linking asks the password.** `profile.linkProvider` (a signed-in person's, never a Job's) checks it, three tries per
+    10 seconds, then starts Better Auth's link for that session. The link ends only if that session is still open and the
+    provider says the address is verified and it is the account's. Microsoft Entra doesn't say so by default: its app must
+    be set to emit `email` and `verified_primary_email` in the ID token (Better Auth reads that claim, `verified_secondary_email`
+    and `email_verified`, not `xms_edov`), or every Microsoft link is refused. Better Auth's own `/link-social`, which asks for no
+    password, isn't served.
+  - **Every account keeps its password**: unlinking it is refused. A provider can be unlinked. Each link and unlink writes a
+    `profile.providerLinked` or `profile.providerUnlinked` Audit row in each workspace the person can open, saying only which provider.
+  - **The provider changes nothing on the person**: not their name, their address or whether it is marked verified. Its
+    access and refresh tokens are stored encrypted ([cryptography.md](cryptography.md)), its ID token isn't stored, nothing
+    reads them, and the Better Auth paths that would answer them aren't served. The callback's code is in its URL: its requests make no span (`telemetry-requests.mjs`).
+  - **A provider that is down locks nobody out**: its discovery document is read at the first request that names it, for 10
+    seconds at most, never at start. Without its settings it is gone, and its `account` rows do nothing.
+  - **Two-factor:** a provider sign-in never stands for Dispand's code. For a person with two-factor on, the session the provider's return made is ended at once and the browser goes back to the sign-in page, where only the password and a code sign in.
+  - **Someone who leaves:** removing them at the provider only stops new sign-ins through it. Their sessions last up
+    to 7 days, renewed while they use the app, and their password still signs in. Removing them in **People** ends their access; an archived person gets no session through a provider either.
 - **The setup code also resets a password.** Whoever runs the server can already change any row of its
   database, so `auth.resetPassword` (public) gives the setup code's holder no new power: with it, an
-  address and a new password, it replaces that account's password, ends its sessions and turns its two-factor off, in one transaction. It is the
+  address and a new password, it replaces that account's password, ends its sessions, turns its two-factor off and unlinks its identity providers
+  (whoever linked theirs would otherwise still sign in), in one transaction. It is the
   way back in for someone who forgot theirs or lost their authenticator, the owner included. The code is checked in constant time
   and its wrong codes count with setup's, in the same windows, so the two share one budget of guesses.
   The answer is the same whether or not the address has an account, and the password is hashed either
   way. The code travels in the request body only: never in a link, a log or an error. Each workspace
-  the person can open gets a `profile.passwordReset` Audit row, with no details. A server that
+  the person can open gets a `profile.passwordReset` Audit row, with no details, and a `profile.providerUnlinked` one for each provider unlinked. A server that
   doesn't make its own accounts (`setup: false`) refuses it, and its sign-in page doesn't link to it.
   **Accepted:** the setup code stays valid after first-run setup, so anyone who reads the server's
   settings can take over any account; they could already, through the database. Rotate

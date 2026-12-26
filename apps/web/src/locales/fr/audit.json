@@ -200,7 +200,9 @@
       "twoFactorDisabled": "Connexion en deux étapes désactivée",
       "signedIn": "Connexion",
       "signedOut": "Déconnexion",
-      "passwordChanged": "A changé son mot de passe"
+      "passwordChanged": "A changé son mot de passe",
+      "providerLinked": "Fournisseur d’identité associé",
+      "providerUnlinked": "Fournisseur d’identité dissocié"
     },
     "budget": {
       "set": "Réglage des dépenses modifié",
@@ -389,6 +391,7 @@
     "addedUserIds": "Identifiants ajoutés",
     "removedUserIds": "Identifiants retirés",
     "by": "Par",
+    "provider": "Fournisseur d’identité",
     "why": "Reprise après",
     "answer": "Réponse",
     "via": "Par"

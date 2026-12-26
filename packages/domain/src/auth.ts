@@ -1,10 +1,12 @@
 import { betterAuth, type BetterAuthOptions, type BetterAuthRateLimitStorage } from "better-auth";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
-import { createAuthMiddleware, getSessionFromCtx, isAPIError } from "better-auth/api";
+import { APIError, createAuthMiddleware, getSessionFromCtx, isAPIError } from "better-auth/api";
+import { deleteSessionCookie } from "better-auth/cookies";
+import { genericOAuth } from "better-auth/plugins/generic-oauth";
 import { twoFactor } from "better-auth/plugins/two-factor";
 import { eq } from "drizzle-orm";
 import { z } from "zod";
-import type { AuditAction, AuditDetails } from "./audit/model.ts";
+import { type AuditAction, type AuditDetails, PROVIDER_IDS, type ProviderId } from "./audit/model.ts";
 import { connectorPlugins, type ProviderOptions } from "./connector/provider.ts";
 import type { Db, Tx } from "./db/client.ts";
 import * as schema from "./db/schema.ts";
@@ -16,6 +18,54 @@ const LAST_WORKSPACE_HEADER = "x-last-workspace";
 const LastWorkspace = StorableText(100);
 
 type ResetOptions = NonNullable<BetterAuthOptions["emailAndPassword"]>;
+
+type OAuthClient = { clientId: string; clientSecret: string };
+/** The identity providers people may sign in with besides their password, once each has linked theirs. */
+export type SignInProviders = {
+  /** An OpenID Connect provider, found by its issuer's discovery document; `name` is what its button says. */
+  oidc?: OAuthClient & { issuer: string; name: string };
+  google?: OAuthClient;
+  /**
+   * `tenantId`: the one Entra tenant to accept; by default Better Auth's `common`. The Entra app must be set to emit `email` and
+   * `verified_primary_email` in the ID token, which it doesn't by default: Better Auth counts the address as verified only
+   * by that claim, `verified_secondary_email` or `email_verified`, never by `xms_edov`, and a link needs a verified address.
+   */
+  microsoft?: OAuthClient & { tenantId?: string };
+};
+
+/** What the sign-in page may know of each provider: never its client. */
+export function providerNames(providers: SignInProviders = {}): { id: ProviderId; name: string }[] {
+  const names = { oidc: providers.oidc?.name ?? "", google: "Google", microsoft: "Microsoft" };
+  return PROVIDER_IDS.filter((id) => providers[id]).map((id) => ({ id, name: names[id] }));
+}
+
+/** Both: a request may ask past the implicit one alone (`requestSignUp`). */
+const noSignUp = { disableImplicitSignUp: true, disableSignUp: true };
+
+const isProvider = (id: string): id is ProviderId => (PROVIDER_IDS as readonly string[]).includes(id);
+
+/** Better Auth's paths no browser may call: a link starts from `profile.linkProvider`, which asks the password, and nothing reads a provider's tokens. */
+const CLOSED_PATHS = ["/link-social", "/get-access-token", "/refresh-token", "/account-info"];
+
+/**
+ * Better Auth's generic provider, without its discovery at start: that fetch has no time limit, and every auth request
+ * waits for it, so a provider that never answers would hold up password sign-in too. Left pending, the plugin fetches it
+ * at the first request that names the provider, for 10 s at most, and again at the next one if that failed.
+ */
+function oidcProvider({ issuer, ...client }: NonNullable<SignInProviders["oidc"]>) {
+  const config = {
+    ...client,
+    providerId: "oidc" as const,
+    discoveryUrl: `${issuer.replace(/\/+$/, "")}/.well-known/openid-configuration`,
+    requireIdTokenVerification: true,
+    scopes: ["openid", "email", "profile"],
+    pkce: true,
+    // A subject is unique only at its issuer. Without one, empty: Better Auth refuses it.
+    accountSubject: ({ profile }: { profile: { sub?: unknown } }) => (typeof profile.sub === "string" && profile.sub ? `${issuer} ${profile.sub}` : ""),
+    ...noSignUp,
+  };
+  return { ...genericOAuth({ config: [config] }), init: () => ({ context: { genericOAuthPendingDiscovery: new Map([[config.providerId, config]]) } }) };
+}
 
 export type AuthOptions = {
   /** Public URL of the app. */
@@ -38,6 +88,11 @@ export type AuthOptions = {
    */
   audit?: (userId: string, action: AuditAction, details: AuditDetails) => Promise<void>;
   /**
+   * Identity providers, none by default. None makes an account, and an identity signs in only as the person who linked it
+   * (`profile.linkProvider`): the same address links nothing.
+   */
+  providers?: SignInProviders;
+  /**
    * Tests only: how passwords are hashed and checked instead of Better Auth's scrypt, which is slow
    * on purpose. The app never sets it (`app-build.test.ts` checks).
    */
@@ -55,6 +110,11 @@ export function createAuth(db: Db, opts: AuthOptions) {
   const reset = opts.resetEmail;
   const record = async (userId: string, action: AuditAction, details: AuditDetails = {}) => {
     await opts.audit?.(userId, action, details).catch((err: unknown) => logError("audit write failed", err));
+  };
+  const { oidc, google, microsoft } = opts.providers ?? {};
+  const auditProvider = async (row: { userId: string; providerId: string }, action: "profile.providerLinked" | "profile.providerUnlinked") => {
+    if (!isProvider(row.providerId)) return;
+    await opts.audit?.(row.userId, action, { provider: row.providerId }).catch((err: unknown) => logError("audit write failed", err));
   };
   return betterAuth({
     baseURL: opts.baseURL,
@@ -82,8 +142,25 @@ export function createAuth(db: Db, opts: AuthOptions) {
       }),
       ...(opts.testPasswords && { password: opts.testPasswords }),
     },
-    // A deleted (archived) person signs in no more: no session is made for them.
+    socialProviders: {
+      ...(google && { google: { ...google, ...noSignUp } }),
+      ...(microsoft && { microsoft: { ...microsoft, ...noSignUp } }),
+    },
+    // Never `trustedProviders`: it skips the provider's own check of the address.
+    account: { encryptOAuthTokens: true, accountLinking: { disableImplicitLinking: true } },
+    disabledPaths: CLOSED_PATHS,
     databaseHooks: {
+      account: {
+        // `encryptOAuthTokens` leaves the ID token in plain, and nothing reads it: not stored.
+        create: { before: async () => ({ data: { idToken: null } }), after: (row) => auditProvider(row, "profile.providerLinked") },
+        update: { before: async () => ({ data: { idToken: null } }) },
+        delete: { after: (row) => auditProvider(row, "profile.providerUnlinked") },
+      },
+      user: {
+        // A provider sign-in would mark the person's address verified here: no option stops it, and it is all that sign-in writes on them.
+        update: { before: async (_, ctx) => (ctx?.path === "/callback/:id" || ctx?.path === "/sign-in/social" ? false : undefined) },
+      },
+      // A deleted (archived) person signs in no more: no session is made for them.
       session: {
         create: {
           before: async (made) => {
@@ -100,6 +177,15 @@ export function createAuth(db: Db, opts: AuthOptions) {
         // No device is trusted: whatever a code's request asks, the next sign-in asks for a code again.
         if (ctx.path?.startsWith("/two-factor/") && (ctx.body as { trustDevice?: unknown } | undefined)?.trustDevice)
           return { context: { body: { trustDevice: false } } };
+        // A token the browser brings skips PKCE, `state` and the nonce kept for its sign-in: only the provider's callback signs in.
+        if (ctx.path === "/sign-in/social" && (ctx.body as { idToken?: unknown } | undefined)?.idToken)
+          throw new APIError("BAD_REQUEST", { code: "ID_TOKEN_REFUSED", message: "Sign in through the provider" });
+        // Every account keeps its password.
+        const unlinked = ctx.path === "/unlink-account" && (ctx.body as { accountId?: unknown } | undefined)?.accountId;
+        if (typeof unlinked === "string") {
+          const [row] = await db.select({ providerId: schema.account.providerId }).from(schema.account).where(eq(schema.account.id, unlinked));
+          if (row?.providerId === "credential") throw new APIError("BAD_REQUEST", { code: "PASSWORD_REQUIRED", message: "An account keeps its password" });
+        }
         if (ctx.path !== "/sign-out") return;
         // Whatever fails, the session still ends. The Audit rows are written here, as the endpoint forgets whose session it ended.
         const session = await getSessionFromCtx(ctx).catch(() => null);
@@ -113,10 +199,19 @@ export function createAuth(db: Db, opts: AuthOptions) {
       // bring the ended session's back and sign the person out. The app caches nothing in it: it isn't sent.
       after: createAuthMiddleware(async (ctx) => {
         if (ctx.path === "/update-user") ctx.context.responseHeaders?.delete("set-cookie");
-        if (isAPIError(ctx.context.returned)) return;
         // `was` is who the request came signed in as, none at a sign-in; `made` whose session it made, if any.
         const was = ctx.context.session?.user;
         const made = ctx.context.newSession?.user;
+        // A provider's return answers with a redirect. It stands for the password, never for the code: a person with
+        // two-factor on is sent back to sign in with their password and code, the session it made ended at once.
+        if (made && (ctx.path?.startsWith("/callback/") || ctx.path?.startsWith("/oauth2/callback/"))) {
+          if (!made.twoFactorEnabled) return record(made.id, "profile.signedIn");
+          deleteSessionCookie(ctx, true);
+          await ctx.context.internalAdapter.deleteSession(ctx.context.newSession!.session.token);
+          ctx.context.setNewSession(null);
+          throw ctx.redirect("/login?error=two_factor_required");
+        }
+        if (isAPIError(ctx.context.returned)) return;
         // A sign-in is complete once it made a session that lasts. This runs before the two-factor plugin's own hook, which
         // ends the password step's session when a code is still to come: that step is no sign-in, the code's is.
         const byPassword = ctx.path === "/sign-in/email" && !made?.twoFactorEnabled;
@@ -135,6 +230,7 @@ export function createAuth(db: Db, opts: AuthOptions) {
       ...connectorPlugins({ appUrl: opts.baseURL, ...(opts.fetchClientDocument && { fetchClientDocument: opts.fetchClientDocument }) }),
       // An authenticator app's codes and ten backup codes; no code by e-mail or SMS (no `sendOTP`).
       twoFactor({ issuer: "Dispand" }),
+      ...(oidc ? [oidcProvider(oidc)] : []),
     ],
     rateLimit: { enabled: opts.rateLimit, ...(opts.rateLimitStorage ? { customStorage: opts.rateLimitStorage } : {}) },
     trustedOrigins: [opts.baseURL],

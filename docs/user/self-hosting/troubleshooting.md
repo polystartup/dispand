@@ -36,6 +36,8 @@ again, until you fix the file and run `docker compose up -d`.
 | `DISPAND_TRACE_URL must be an http(s) URL with {traceId} in it` | Give a full address with `{traceId}`, or leave it empty. |
 | `DISPAND_SKILLS_DIRECTORY must be an https address with no credentials, query or fragment, or empty to turn the skill search off` | Fix the address, or set it empty. |
 | `GOOGLE_OAUTH_CLIENT_ID and GOOGLE_OAUTH_CLIENT_SECRET must be set together, or neither` (or another vendor's pair) | Set both, or remove both. |
+| `OIDC_ISSUER, OIDC_CLIENT_ID, OIDC_CLIENT_SECRET and OIDC_NAME must be set together, or none of them` | Set the four, or remove them all. |
+| `OIDC_ISSUER must be an https URL` | Give the issuer's full address, starting with `https://`. |
 
 **The log repeats `app.start failed`.** The app couldn't open or migrate the database. It tries
 again every 5 seconds. The record names only the kind of error (and the database's error code, when
@@ -60,7 +62,7 @@ the image you ran before (see [Upgrade](upgrade.md#upgrade)) and open an issue o
 ## The first visit
 
 **There is no setup screen: you see the sign-in page.** An owner account already exists. Sign in with it.
-A forgotten password, the owner's included, is set again with the setup code, from **Forgot password?** on the sign-in page: see [Your account](../workspace/account.md#what-an-account-cant-do).
+A forgotten password, the owner's included, is set again with the setup code, from **Forgot password?** on the sign-in page, which also turns two-factor sign-in off and unlinks the account's identity providers: see [Your account](../workspace/account.md#what-an-account-cant-do).
 
 **"Could not create the account. Check the details and try again."** The setup code doesn't match
 `DISPAND_SETUP_CODE` of the running container, or an account already exists. Check the value:

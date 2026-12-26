@@ -1,5 +1,5 @@
 import { resolve } from "node:path";
-import type { ProvidedClients } from "@dispand/domain";
+import type { ProvidedClients, SignInProviders } from "@dispand/domain";
 import { PROVIDED_CLIENTS } from "@dispand/domain/tools/provided";
 
 /**
@@ -47,6 +47,8 @@ export type ServerConfig = {
    * and `_SECRET`, both or neither, `PROVIDED_CLIENTS`): used when a workspace entered none.
    */
   providedClients: ProvidedClients;
+  /** Who may sign people in besides their password (`OIDC_ISSUER`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET` and `OIDC_NAME`, all or none). */
+  providers?: SignInProviders;
   /** Whether mailboxes connected by IMAP may send (`DISPAND_MAIL_SMTP`, `on` by default, `off` where the network blocks SMTP). */
   mailSmtp: boolean;
 };
@@ -104,6 +106,13 @@ export function loadServerConfig(
       throw new Error(`${prefix}_OAUTH_CLIENT_ID and ${prefix}_OAUTH_CLIENT_SECRET must be set together, or neither`);
     if (id && secret) providedClients[vendor as keyof typeof PROVIDED_CLIENTS] = { client_id: id, client_secret: secret };
   }
+  const [issuer, clientId, clientSecret, name] = [env.OIDC_ISSUER, env.OIDC_CLIENT_ID, env.OIDC_CLIENT_SECRET, env.OIDC_NAME].map(
+    (value) => value?.trim() || undefined,
+  );
+  const oidc = issuer && clientId && clientSecret && name ? { issuer, clientId, clientSecret, name } : undefined;
+  if (!oidc && (issuer || clientId || clientSecret || name))
+    throw new Error("OIDC_ISSUER, OIDC_CLIENT_ID, OIDC_CLIENT_SECRET and OIDC_NAME must be set together, or none of them");
+  if (oidc && URL.parse(oidc.issuer)?.protocol !== "https:") throw new Error("OIDC_ISSUER must be an https URL");
   const smtp = env.DISPAND_MAIL_SMTP?.trim() || "on";
   if (smtp !== "on" && smtp !== "off") throw new Error("DISPAND_MAIL_SMTP must be on or off");
   const skillsDirectory = parsed ? `${parsed.origin}${parsed.pathname.replace(/\/+$/, "")}` : null;
@@ -127,5 +136,6 @@ export function loadServerConfig(
     skillsDirectory,
     mailSmtp: smtp === "on",
     providedClients,
+    ...(oidc ? { providers: { oidc } } : {}),
   };
 }

@@ -161,11 +161,11 @@ test("with setup turned off, auth.setup is refused on an empty database and auth
   await expect(call(router.auth.setup, owner, { context })).rejects.toMatchObject({ code: "FORBIDDEN" });
   expect(hash).not.toHaveBeenCalled();
   expect(await context.db.select().from(user)).toHaveLength(0);
-  expect(await call(router.auth.status, undefined, { context })).toEqual({ needsSetup: false, enrollsAccounts: false });
+  expect(await call(router.auth.status, undefined, { context })).toEqual({ needsSetup: false, enrollsAccounts: false, providers: [] });
 });
 
 test("by default, auth.status says this server makes accounts", async () => {
-  expect(await call(router.auth.status, undefined, { context: await emptyContext() })).toEqual({ needsSetup: true, enrollsAccounts: true });
+  expect(await call(router.auth.status, undefined, { context: await emptyContext() })).toEqual({ needsSetup: true, enrollsAccounts: true, providers: [] });
 });
 
 test("a wrong setup code is refused before anything happens: no user, no hash", async () => {
