@@ -30,7 +30,19 @@ import { refuseOwnDelete } from "../plugins/overrides.ts";
 import { callerReaches, joinCreatedTable } from "../platform/rights.ts";
 import { refuseNaming, usesOf } from "./managers-only.ts";
 import { mayOpenTable, openTables, type TableCaller, tableCaller, tableMark, tellTables } from "./table-access.ts";
-import { type Cell, Choice, Choices, convertCells, databaseLower, FIELD_TYPES, type FieldSchema, type FieldType, MAX_CHOICES, MAX_FIELDS, Name } from "./fields.ts";
+import {
+  type Cell,
+  Choice,
+  Choices,
+  convertCells,
+  databaseLower,
+  FIELD_TYPES,
+  type FieldSchema,
+  type FieldType,
+  MAX_CHOICES,
+  MAX_FIELDS,
+  Name,
+} from "./fields.ts";
 import { uniqueConstraint } from "../db/unique.ts";
 import { manages } from "../workspace/authorize.ts";
 

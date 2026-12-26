@@ -52,8 +52,8 @@ const field = (id: string, tableId: string, position: number, over: Partial<Arch
   ...over,
 });
 const TABLES = [
-  { id: "t1", ownerId: null, name: "Companies", primitive: false, parentFieldId: null, parentRequired: false },
-  { id: "t2", ownerId: null, name: "Contacts", primitive: true, parentFieldId: "f11", parentRequired: true },
+  { id: "t1", ownerId: null, name: "Companies", primitive: false, parentFieldId: null, parentRequired: false, managersOnly: false },
+  { id: "t2", ownerId: null, name: "Contacts", primitive: true, parentFieldId: "f11", parentRequired: true, managersOnly: false },
 ];
 const FIELDS = [
   field("f1", "t1", 0),

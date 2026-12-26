@@ -46,9 +46,9 @@ const field = (id: string, tableId: string, position: number, over: Partial<Arch
 const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 
 const TABLES = [
-  { id: "t1", ownerId: null, name: "Companies", primitive: false, parentFieldId: null, parentRequired: false },
+  { id: "t1", ownerId: null, name: "Companies", primitive: false, parentFieldId: null, parentRequired: false, managersOnly: false },
   // Each contact belongs to a company: nested under it by its reference field.
-  { id: "t2", ownerId: null, name: "Contacts", primitive: true, parentFieldId: "f11", parentRequired: true },
+  { id: "t2", ownerId: null, name: "Contacts", primitive: true, parentFieldId: "f11", parentRequired: true, managersOnly: false },
 ];
 const FIELDS = [
   field("f1", "t1", 0, { name: "Name" }),

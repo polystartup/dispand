@@ -269,6 +269,8 @@ export const TableRecord = only({
   /** For a nested table, its reference field that names the parent table's rows, and whether every row must name one. */
   parentFieldId: Id("fields").nullable(),
   parentRequired: z.boolean(),
+  /** Only those who manage the workspace open it, where it goes as where it was. */
+  managersOnly: z.boolean(),
 });
 export const FieldRecord = only({
   id: Id("fields"),

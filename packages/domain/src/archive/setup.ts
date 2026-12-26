@@ -15,6 +15,7 @@ import { MAX_CONSULTS, ROUTING_MODES } from "../agents/consults.ts";
 import { MAX_ESCALATIONS } from "../agents/escalations.ts";
 import { AgentFields } from "../agents/procedures.ts";
 import { MAX_REMEMBERED } from "../agents/remember.ts";
+import { LimitRules } from "../agents/limits.ts";
 import { Permission } from "../agents/tool-ask.ts";
 import { ShowInput } from "../artifacts/show.ts";
 import { MAX_FIELDS } from "../data/fields.ts";
@@ -696,6 +697,12 @@ const DecisionRecord = only({
   decision: Permission,
   /** A `run` that holds under strict permissions too, for the agent and the tool as they are here. */
   strict: z.boolean(),
+  /**
+   * What lets a call run unasked or refuses it, by its arguments, whatever the decision is; null with none. `ended`: why they
+   * held no more where they were made (`LimitsEnded`), as where they go they would let a call through unasked that a person
+   * no longer looked at; null while they held.
+   */
+  limits: only({ runWhen: LimitRules, neverWhen: LimitRules, ended: z.enum(["tool", "input", "strict"]).nullable() }).nullable(),
 }).refine((d) => d.decision === "run" || !d.strict, { path: ["strict"] });
 
 const Secret = StorableText(SHORT).min(1);

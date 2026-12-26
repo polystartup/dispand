@@ -20,8 +20,8 @@ export const HASH = "ab".repeat(32);
 export const DATA: Omit<ArchiveModel, "rows" | "files"> = {
   workspace: "Acme",
   tables: [
-    { id: "t1", ownerId: "p1", name: "Companies", primitive: true, parentFieldId: null, parentRequired: false },
-    { id: "t2", ownerId: null, name: "Notes", primitive: false, parentFieldId: null, parentRequired: false },
+    { id: "t1", ownerId: "p1", name: "Companies", primitive: true, parentFieldId: null, parentRequired: false, managersOnly: false },
+    { id: "t2", ownerId: null, name: "Notes", primitive: false, parentFieldId: null, parentRequired: false, managersOnly: true },
   ],
   fields: [
     { id: "f1", ownerId: "p1", tableId: "t1", name: "Name", type: "text", choices: [], position: 0, referencesTableId: null },
@@ -474,8 +474,16 @@ const RECORDS: Omit<SetupModel, "items" | "changes"> & { items: SetupRecord<"ite
     { id: "pr2", harnessId: "h5", model: "free-model", rates: null, setById: "p1" },
   ],
   decisions: [
-    { id: "d1", agentId: "ag1", toolId: "tl1", action: "search", decision: "run", strict: true },
-    { id: "d2", agentId: "ag1", toolId: "tl1", action: "send", decision: "off", strict: false },
+    { id: "d1", agentId: "ag1", toolId: "tl1", action: "search", decision: "run", strict: true, limits: null },
+    {
+      id: "d2",
+      agentId: "ag1",
+      toolId: "tl1",
+      action: "send",
+      decision: "off",
+      strict: false,
+      limits: { runWhen: [], neverWhen: [{ argument: "to", operator: "endsWith", value: "@example.com" }], ended: "input" },
+    },
   ],
   secrets: [
     { id: "s1", harnessId: "h3", field: "apiKey", value: MARK },

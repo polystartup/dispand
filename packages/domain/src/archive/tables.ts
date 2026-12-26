@@ -38,6 +38,8 @@ export const TABLES: Record<string, Place[]> = {
   ],
   rows: data("rows"),
   attachments: data("files"),
+  // Its text is read again from its file where the file goes, as the product reads any file it has no text of.
+  attachment_texts: stays("Rebuilt from its file by the install that gets it"),
 
   user: setup("people"),
   workspaces: [{ to: "setup", as: "manifest" }],
@@ -159,6 +161,8 @@ export const TABLES: Record<string, Place[]> = {
   team_members: stays(LATER),
   cases: stays(LATER),
   morning_summaries: stays("When each person's morning summary last went: the next one starts over"),
+  // Its address changes with the move, and a token in a file would let whoever has it read the workspace: its person makes it again.
+  access_tokens: stays("Bound to the old address, and a risk in a file: each is named to make again"),
   runner_pair_requests: stays(BRIEF),
   subscription_challenges: stays(BRIEF),
   spending_reservations: stays(BRIEF),

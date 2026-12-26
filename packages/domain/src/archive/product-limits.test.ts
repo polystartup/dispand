@@ -190,6 +190,8 @@ const ELSEWHERE: Record<string, string> = {
   "tools/mcp.ts MAX_DESCRIPTION": "The protocol's own schema of an action (`McpAction`)",
   "plugins/marketplace.ts MAX_MARKETPLACE_BYTES": "A file's size, whose numbers a manifest may write longer: `setup.test.ts`",
   "plugins/definitions.ts MAX_NAMES": "In the schema of a definition, which a record takes whole",
+  "agents/limits.ts MAX_LIMIT_RULES": "In the schema of an action's limits (`LimitRules`), which a decision takes whole",
+  "agents/limits.ts MAX_LIMIT_VALUES": "In the schema of an action's limits (`LimitRules`), which a decision takes whole",
   "skills/package.ts MAX_FRONTMATTER": "A new package's: one stored before it is read as it is (`SkillTexts`), below",
   "skills/package.ts MAX_FRONTMATTERS": "One read's together, as each of a new package's",
   "skills/proposed.ts MAX_AGENT_SKILLS": "What an approved proposal may add to an agent, whose own list is longer (`AgentFields`)",

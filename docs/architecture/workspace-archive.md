@@ -41,7 +41,8 @@ uploaded it, `null` for one in a skill or a plugin.
 - **Table:** nested under another when `parentFieldId` names its reference field to that table; `parentRequired` says
   whether every row must name a parent row. Only a `primitive` table is nested. A table is of one plugin at most
   (`pluginTables`, below), and has its name alone, as the database compares them (`databaseLower`), among the tables of that plugin,
-  or of none: a plugin's may share one with a person's.
+  or of none: a plugin's may share one with a person's. `managersOnly`: only those who manage the workspace open it, where
+  it goes as where it was.
 - **Field:** `choices` only for a single select, whose cells hold a choice's id; `referencesTableId` only for a reference.
   Fields of a table have different names, as the database compares them (`databaseLower`), and positions 0 to one
   less than their number; the one at 0 is the primary field.
@@ -137,7 +138,7 @@ Any other fits a line. They are split rather than moved to files, as what a page
 | `memories` | `me1` | An entry of the workspace's memory, a table's or an agent's |
 | `settings` | `st1` | The workspace's, at most one record |
 | `budgets`, `prices` | `b1`, `pr1` | What a person set. What nobody set isn't there |
-| `decisions` | `d1` | What an agent may do with a tool's action |
+| `decisions` | `d1` | What an agent may do with a tool's action, and the limits on its arguments, with why they ended where they did |
 | `secrets` | `s1` | See below |
 
 - **Plugins** travel as the smallest record they can be made from again. `git`: the repository and the commit it was
@@ -404,7 +405,7 @@ neither the setup's entries nor their counts reads as a workspace with none.
 - **History and private records (a later piece):** `events` already processed, deleted `workflows`, earlier `workflow_versions` and those of deleted workflows, `spending_limits` of deleted triggers, a person's own `pages`, `widgets` (on those pages only), `page_pins`, private `memories`, `memory_revisions`, `runs`, `step_runs`, `messages`, `message_parts`, `artifacts`, `artifact_consents`, `conversation_reads`, `chat_queue`, `cloud_sessions`, `questions`, `proposals`, `setup_steps`, `plugin_conflicts`, `plugin_readings`, `roots`, `trigger_fires`, `schedule_fires`, `event_fires`, `polls`, `audit`, `spending`, `spending_calls`, `notes`.
 - **Follow their runner or person (a later piece that moves runners):** `notification_settings`, `email_sends`, `email_deliveries`, `email_failure_deliveries`, `subscription_enrollments`, `subscription_limits`, `subscription_plan_caps`,
   `personal_grants`.
-- **Stay in the install:** `directory_skills` (a cache, read again by the next search: the community mark travels on each plugin and skill); `organizations`, `organization_members` (they belong to the install); `session`, `account`, `two_factor`, `verification` (signed per install, and passwords never leave it); `oauth_client`, `oauth_resource`, `oauth_client_resource`, `oauth_refresh_token`, `oauth_access_token`, `oauth_consent`, `oauth_client_assertion`, `connector_grants` (connected AI apps connect again: tokens are bound to the old address and stored as hashes); `push_keys`, `push_subscriptions`, `push_deliveries`, `push_failure_deliveries`, `note_push_deliveries` (bound to the old install's notification key); `teams`, `team_members`, `cases` (not in an archive yet: a moved workspace has none until a later piece carries them); `morning_summaries` (when each person's morning summary last went: the next one starts over); `runner_pair_requests`, `subscription_challenges`, `spending_reservations` (they last minutes, and die with their request or process).
+- **Stay in the install:** `directory_skills` (a cache, read again by the next search: the community mark travels on each plugin and skill); `organizations`, `organization_members` (they belong to the install); `session`, `account`, `two_factor`, `verification` (signed per install, and passwords never leave it); `oauth_client`, `oauth_resource`, `oauth_client_resource`, `oauth_refresh_token`, `oauth_access_token`, `oauth_consent`, `oauth_client_assertion`, `connector_grants` (connected AI apps connect again: tokens are bound to the old address and stored as hashes); `push_keys`, `push_subscriptions`, `push_deliveries`, `push_failure_deliveries`, `note_push_deliveries` (bound to the old install's notification key); `teams`, `team_members`, `cases` (not in an archive yet: a moved workspace has none until a later piece carries them); `morning_summaries` (when each person's morning summary last went: the next one starts over); `runner_pair_requests`, `subscription_challenges`, `spending_reservations` (they last minutes, and die with their request or process); `attachment_texts` (rebuilt from its file by the install that gets it: the pass that reads every table's file without a text reads it there); `access_tokens` (bound to the old address, and a risk in a file: each is named to make again).
 
 ## What it never holds
 
