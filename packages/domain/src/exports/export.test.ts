@@ -3,6 +3,7 @@ import { mkdtemp, readdir, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { call } from "@orpc/server";
+import { symmetricEncrypt } from "better-auth/crypto";
 import { and, desc, eq, sql } from "drizzle-orm";
 import { beforeEach, expect, onTestFinished, test, vi } from "vitest";
 import { openArchive } from "../archive/envelope.ts";
@@ -113,6 +114,23 @@ test("an exported workspace opens with its passphrase alone, and holds its secre
   expect((await all(read.model.privateMemories)).map((m) => m.body)).toEqual([`${MARK}-private`]);
   expect((await all(read.model.accounts)).length).toBe(2);
   expect(await opened(bytes, "another passphrase")).toMatchObject({ ok: false, problems: [{ key: "archive.wrongPassphrase" }] });
+});
+
+test("a person's two-factor goes opened with their password's account, inside the sealed file alone", async () => {
+  const key = (await context.auth.$context).secretConfig;
+  const [secret, backupCodes] = [`${MARK}-totp`, `${MARK}-codes`];
+  await context.db.insert(db.twoFactor).values({
+    ...{ id: "tf_ada", userId: context.ownerId, verified: true },
+    ...{ secret: await symmetricEncrypt({ key, data: secret }), backupCodes: await symmetricEncrypt({ key, data: backupCodes }) },
+  });
+  await confirmed(context);
+  const bytes = await bytesOf((await start(context)).body);
+  expect(bytes.includes(MARK)).toBe(false);
+  const read = await opened(bytes);
+  if (!read.ok) throw new Error(JSON.stringify(read.problems));
+  const accounts = (await all(read.model.accounts)).filter((a) => a.personId === "p1");
+  expect(accounts.map((a) => [a.providerId, a.twoFactor])).toContainEqual(["credential", { secret, backupCodes, verified: true }]);
+  expect(accounts.filter((a) => a.providerId !== "credential").every((a) => a.twoFactor === null)).toBe(true);
 });
 
 test("only the organization's owner exports a workspace or releases it: not a manager, a member or a Job", async () => {
@@ -386,7 +404,7 @@ async function webhook() {
     const body = JSON.stringify({ key });
     const sent = { body, raw: Buffer.from(body), bytes: body.length, contentType: "application/json", key };
     const { result } = await receiveDelivery(context.db, context.secrets, {
-      ...{ secret: path.slice("/hooks/".length), signatures: { github: null, stripe: null, hmac: null } },
+      ...{ secret: path.slice("/hooks/".length), signatures: { github: null, githubEvent: null, stripe: null, hmac: null, standard: null, standardId: null, standardTimestamp: null } },
       ...sent,
     });
     return result;
@@ -579,6 +597,7 @@ test.runIf(onPostgres)(
       authDb: at,
       files: context.files,
       secrets: context.secrets,
+      auth: context.auth,
       workspaceId,
       organizationId: context.organizationId,
       address: "https://dispand.test",

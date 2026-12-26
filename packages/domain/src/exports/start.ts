@@ -47,7 +47,7 @@ function alone(): () => void {
 
 type Placed = Pick<InitialContext, "db" | "authDb" | "auth" | "files" | "secrets"> & { ownerId: string; access: { organizationId: string } };
 const sourceOf = ({ db, authDb, auth, files, secrets, access }: Placed, workspaceId: string): Exported => ({
-  ...{ db, authDb, files, secrets, workspaceId, organizationId: access.organizationId },
+  ...{ db, authDb, auth, files, secrets, workspaceId, organizationId: access.organizationId },
   address: auth.options.baseURL,
 });
 const scopeOf = ({ ownerId, access }: Placed, workspaceId: string) => ({ userId: ownerId, organizationId: access.organizationId, workspaceId });

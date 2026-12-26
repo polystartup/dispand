@@ -5,6 +5,7 @@ import { workspaces } from "../db/schema.ts";
 import { isSharedBySeveral } from "../db/scope.ts";
 import { refuse } from "../archive/format.ts";
 import type { Model } from "../archive/write.ts";
+import type { Auth } from "../auth.ts";
 import type { SecretBox } from "../secrets.ts";
 import { historyOf, numberHistory } from "./history.ts";
 import { installOf, numberInstall } from "./install.ts";
@@ -18,6 +19,8 @@ export type Exported = {
   authDb: Db;
   files: FileStore;
   secrets: SecretBox;
+  /** Better Auth's, whose secret seals each person's two-factor. */
+  auth: Pick<Auth, "$context">;
   workspaceId: string;
   organizationId: string;
   address: string;
@@ -28,14 +31,15 @@ export const released = () => new Error("The workspace was released since it was
 
 /** Gives `work` the workspace as the archive's writer takes it, all of it as it is at one moment, for as long as `work` lasts. */
 export function withWorkspace<T>(from: Exported, work: (model: Model, names: Names) => Promise<T>): Promise<T> {
-  const { db, authDb, address, files, secrets, workspaceId, organizationId } = from;
+  const { db, authDb, address, files, secrets, auth, workspaceId, organizationId } = from;
   const givesPushKeys = !isSharedBySeveral(db);
   return underHold(from, (begun) =>
     inSnapshot(db, async (tx) => {
       await begun(tx);
       const names = new Names();
       const read = async (source: Source) => work(await modelOf(source, names, address), names);
-      const source = { files, secrets, workspaceId, organizationId, tx, givesPushKeys };
+      const authKey = (await auth.$context).secretConfig;
+      const source = { files, secrets, authKey, workspaceId, organizationId, tx, givesPushKeys };
       return authDb === db ? read({ ...source, authTx: tx }) : inSnapshot(authDb, (authTx) => read({ ...source, authTx }));
     }),
   );

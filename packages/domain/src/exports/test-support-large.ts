@@ -38,6 +38,8 @@ while (process.memoryUsage().heapUsed < 220e6) app.push(Buffer.alloc(1e6, app.le
 const from = {
   ...{ db: at, authDb: at, workspaceId, organizationId, address: "https://dispand.test", secrets: createSecretBox(randomBytes(32)) },
   files: { stream: () => Promise.resolve(null) } as never,
+  // No one here signs in with a second factor: nothing is opened with it.
+  auth: { $context: Promise.resolve({ secretConfig: randomBytes(32).toString("hex") }) } as never,
 };
 const written: Record<string, number> = {};
 await withWorkspace(from, (model) =>

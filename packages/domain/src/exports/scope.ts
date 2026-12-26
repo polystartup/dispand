@@ -1,5 +1,6 @@
 import { and, eq, exists, isNull, not, or, type SQL, sql } from "drizzle-orm";
 import type { PgColumn } from "drizzle-orm/pg-core";
+import type { symmetricDecrypt } from "better-auth/crypto";
 import type { Tx } from "../db/client.ts";
 import * as db from "../db/schema.ts";
 import type { FileStore } from "../data/file-store.ts";
@@ -14,6 +15,8 @@ export type Source = {
   authTx: Tx;
   files: FileStore;
   secrets: SecretBox;
+  /** What opens a person's two-factor: Better Auth's secret. */
+  authKey: Parameters<typeof symmetricDecrypt>[0]["key"];
   workspaceId: string;
   organizationId: string;
   /** Whether the notification keys go too: they are the install's, so never from one shared by several organizations. */
