@@ -31,6 +31,7 @@ import { push } from "../push/procedures.ts";
 import { notifications } from "../notifications/settings.ts";
 import { notesProcedures } from "../notes/notes.ts";
 import { connectedApps } from "../connector/apps.ts";
+import { accessTokenProcedures as accessTokens } from "../tokens/procedures.ts";
 import { questions } from "../questions/procedures.ts";
 import { help } from "../help/procedures.ts";
 import { searchResources } from "../search/resources.ts";
@@ -222,6 +223,7 @@ export const router: {
   notifications: typeof notifications;
   notes: typeof notesProcedures;
   connectedApps: typeof connectedApps;
+  accessTokens: typeof accessTokens;
   pages: typeof pages;
   widgets: typeof widgets;
   onboarding: typeof onboarding;
@@ -261,6 +263,7 @@ export const router: {
   notifications,
   notes: notesProcedures,
   connectedApps,
+  accessTokens,
   pages,
   widgets,
   onboarding,

@@ -21,7 +21,7 @@ import { harnessIn, ownerContext, personContext, secondWorkspace } from "../runn
 import { accessibleWorkspaces } from "./access.ts";
 import { authorize, authorizeReading, hasRole, isManager, manages } from "./authorize.ts";
 
-// A reader ("Read-only") opens tables, the files of their cells and built pages, and nothing else.
+// A reader ("Read-only") opens tables, the files of their cells and built pages, and their own access tokens, and nothing else.
 
 const missing = { code: "NOT_FOUND", data: { key: "workspace.membershipNotFound" } };
 const readOnly = { code: "FORBIDDEN", data: { key: "workspace.readOnly" } };
@@ -100,6 +100,7 @@ test("a reader is refused what members and managers do, and reads no run, agent,
     () => call(router.rows.delete, { ids: [row.id] }, { context: rae }),
     () => call(router.files.upload, { tableId: table.id, file: new File([PNG], "x.png") }, { context: rae }),
     () => call(router.connectedApps.list, undefined, { context: rae }),
+    () => call(router.accessTokens.create, { name: "Export", days: 30, groups: ["jobs"] }, { context: rae }),
     // A manager's procedure.
     () => call(router.workspace.rename, { name: "Mine" }, { context: rae }),
   ];

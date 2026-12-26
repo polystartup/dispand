@@ -1,4 +1,6 @@
-import { emptyContext } from "@dispand/domain/test-support";
+import { router } from "@dispand/domain";
+import { emptyContext, ownerContext } from "@dispand/domain/test-support";
+import { call } from "@orpc/server";
 import { expect, test } from "vitest";
 import { createRpcHandler, handleRpc, STREAM_HEARTBEAT_MS } from "./rpc.ts";
 
@@ -101,4 +103,23 @@ test("the 404 of a procedure that no longer exists names the build too", async (
   const res = await handleRpc(post({ "x-csrf-token": "orpc" }, "{}", "application/json", "gone"), await emptyContext());
   expect(res.status).toBe(404);
   expect(res.headers.get("dispand-build")).toBe("development");
+});
+
+test("an access token is no session: with one alone, a member's procedure answers as with nothing", async () => {
+  const owner = await ownerContext();
+  const { token } = await call(router.accessTokens.create, { name: "Export", days: 30, groups: ["jobs"] }, { context: owner });
+  const agents = (headers: Record<string, string>) =>
+    handleRpc(
+      new Request("http://localhost:3000/api/rpc/agents/list", {
+        method: "POST",
+        headers: { "x-csrf-token": "orpc", origin: "http://localhost:3000", "content-type": "application/json", ...headers },
+        body: "{}",
+      }),
+      owner,
+    );
+  expect((await agents({ cookie: owner.headers.get("cookie")! })).status).toBe(200);
+  const [bare, withToken] = [await agents({}), await agents({ authorization: `Bearer ${token}` })];
+  expect(bare.status).toBe(401);
+  expect(withToken.status).toBe(401);
+  expect(await withToken.json()).toEqual(await bare.json());
 });
