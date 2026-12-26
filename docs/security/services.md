@@ -183,7 +183,7 @@
   chats and in the Jobs of their triggers (changed instructions, a new consult, a rewritten skill or harness). The person sees what it does there, and each action's Ask or Run still applies. A
   private agent narrows this: nobody else changes the agent itself, but it follows the workspace's shared skills, which any member edits, and its harness, which a manager
   does. Such a change isn't refused, and its author isn't told of the agent, as either would tell them that it exists; its owner isn't told of the change either, but reads that they
-  still apply, with the skills it uses, as they create it private or make an open agent private. A tool that a skill's change adds reaches a private account only once the agent's owner allows it: the agent, at its first call in their own chat, and for a
+  still apply, with the skills it uses, as they create it private in its form. A tool that a skill's change adds reaches a private account only once the agent's owner allows it: the agent, at its first call in their own chat, and for a
   trigger of theirs, the trigger then the agent. The change itself stores nothing of what anyone allowed.
 - **An account ends with what was under way on it.** Its person disconnects a private account; who connected a shared one disconnects it, and only they or a manager connect it again; a manager removes the tool.
   Another address, transport or client ends them all, and leaving the workspace ends a person's private ones there. A refresh or a flow under way then

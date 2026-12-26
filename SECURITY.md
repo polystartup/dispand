@@ -160,34 +160,36 @@ those under `apps/runner/test/sandbox/` run in the Runner sandbox workflow, on r
   [`update-procedures.test.ts`](packages/domain/src/plugins/update-procedures.test.ts): "a private trigger stays as its owner has it when a new version drops or changes it, and the update's screen says nothing of it";
   [`private-left.test.ts`](packages/domain/src/triggers/private-left.test.ts): "a private trigger stops as its owner leaves the workspace, whatever fires it, and stays; back, it goes on".
 - **A private agent, its triggers and its Jobs, are its owner's alone.** A manager knows that it exists, whose it is, what it costs and its limits, and may set those and delete it; nobody else is told of it, and once its owner left it runs nothing.
-  It serves only its owner's own private work, decided at each use: a Job, chat or queued message that began while it was open stops once it is private, and writes nothing to it.
-  Anyone else's change to it, or to its triggers, memory, tools, rights or tables, is decided with it held: before it is private, or not made.
+  It is private from the moment it is made: no agent of the workspace becomes private, so nobody else has work under way on it, a trigger on it or a change of it to come. It serves only its owner's own private work.
   It follows the workspace's shared skills and its harness, whose changes are neither refused nor told to anyone for it; a tool a skill's change adds reaches its owner's private accounts only once they allow it.
   Its owner alone opens it: what the workspace then reads is the agent, never what its private period left elsewhere, and no private account is granted.
   [`private.test.ts`](packages/domain/src/agents/private.test.ts): "private agent › every procedure and tool is listed: called below, or with why it neither reads nor uses an agent",
-  "private agent › %s: no procedure or tool gives a colleague, a manager or a Job of theirs anything of it, nor does any change or use it",
+  "private agent › no procedure or tool gives a colleague, a manager or a Job of theirs anything of it, nor does any change or use it",
   "private agent › who manages the workspace is told that it is there, whose, and what it costs, and may delete it; a member neither",
   "private agent › any access but these two is open to nobody";
-  [`uses.test.ts`](packages/domain/src/agents/uses.test.ts): "private agent uses › %s: a colleague's chat that began before it was made private uses it no more and writes nothing to it, its owner's own goes on",
-  "private agent uses › its owner's own Job that the workspace reads uses it no more, nor their chat while it is shared",
-  "private agent uses › a workflow's chat goes on with its agent only while the agent is open to it",
-  "private agent uses › made private, a runner session it isn't open to loses its tools at once",
-  "private agent uses › a cloud session's turn under way stops before its next model call",
-  "private agent uses › a colleague's run that %s as its owner makes it private, %s first: before it, or not at all",
-  "private agent uses › every place in the code that reads or writes an agent is one of these uses, or says why no run uses it there";
-  [`procedure-writes.test.ts`](packages/domain/src/agents/procedure-writes.test.ts): "procedures › each that writes to an agent, or to what belongs to it, holds the agent first, or says why it needn't";
   [`private-agent.test.ts`](packages/domain/src/spending/private-agent.test.ts): "a private agent's budget › reached, it pauses its Jobs as any agent's, and tells its owner, never a manager",
   "a private agent's limit per Job › reached, its owner is told and may stop the Job; a manager gets no item, no Job's id and no Audit row",
   "a private agent's limits › a manager reads its cost and limits alone; its owner reads each limit, and who set it";
-  [`access.test.ts`](packages/domain/src/agents/access.test.ts): "agent access › its owner alone makes it private or opens it; Stem, one a workflow uses and one of nobody's stay the workspace's",
+  [`access.test.ts`](packages/domain/src/agents/access.test.ts): "agent access › its owner alone opens a private agent, and nobody makes one of the workspace's private",
+  "agent access › a private agent's triggers are private, none is opened before it, its owner has a chat of their own, and no workflow uses it",
   "agent access › opened, it alone opens: its triggers and past Jobs stay its owner's, its memory stays without what they cleared, and no account is granted",
   "agent access › its owner's own private conversation alone consults it, and is shared by nobody while it has a Job there",
-  "agent access › once its owner left, a private agent runs nothing and stays, for who manages the workspace to delete; back, it goes on",
-  "agent access › a colleague %s as its owner makes it private, %s first: before it, or not at all",
-  "agent access › a colleague who %s as its owner makes it private, %s first: the second finds what the first left",
-  "agent access › made private, each Job of it that waits for an answer and isn't its owner's own stops then, saying why, and what it asked goes";
+  "agent access › once its owner left, a private agent runs nothing and stays, for who manages the workspace to delete; back, it goes on";
+  [`private-agent.test.ts`](packages/domain/src/spending/private-agent.test.ts): "a private agent's use › a member is told of no private agent: its calls are in “Other”, with no harness; who manages the workspace reads that one made them, on no harness either, its owner of which model";
   [`private-grants.test.ts`](packages/domain/src/triggers/private-grants.test.ts): "a colleague's edit of a shared skill gives an agent Mail, private, its owner's private trigger uses it only once they allowed both";
   [`own-sign-in-calls.test.ts`](packages/domain/src/tools/own-sign-in-calls.test.ts): "a colleague's edit of a shared skill gives an agent Mail, private, its owner's chat asks them before its first call with their account".
+- **A private copy of an agent gives its maker nothing they couldn't read or do: only who may open the original makes one, decided in the copy's transaction, and Stem has none.**
+  Each action asks, runs or is off as on the original. It takes only the memory its maker may read then, no yes to a private account, nobody's subscription, and native plugins only from who may grant them.
+  [`copy.test.ts`](packages/domain/src/agents/copy.test.ts): "private copy › refuses who can't read the original, and Stem, and makes nothing",
+  "private copy › its instructions, skills, tools, rights and permissions are the original's as they are, which stays as it was; it is its maker's, private, in no plugin",
+  "private copy › under strict permissions, a Run that holds on the original holds on the copy, and one that asks again asks",
+  "private copy › its native plugins come along only for who may grant them",
+  "private copy › it remembers only what its maker may read of the original's memory, as it is now, and nothing of what it said before",
+  "private copy › a note that goes while the copy is made isn't in it",
+  "private copy › the shared account serves it, of private ones its maker's own alone, once they allow the copy, whoever the original asked before",
+  "private copy › it has no trigger, Job, conversation or question of the original's, which goes on with them";
+  [`personal-placement.test.ts`](packages/domain/src/engine/personal-placement.test.ts): "a private copy of a colleague's agent runs on its maker's own subscription, never on the original owner's";
+  [`private-grants.test.ts`](packages/domain/src/triggers/private-grants.test.ts): "every writer of what allows a person's private account is listed, with the paths that go through it".
 - **Workspace access to a job is checked against the current membership.**
   [`job-access.test.ts`](packages/domain/src/workspace/job-access.test.ts): "a signed-in person's job reads follow current workspace access, including an open stream".
 - **What spans workspaces reads ids, kinds, statuses, times and hashes, never content.**

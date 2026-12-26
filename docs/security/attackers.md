@@ -103,7 +103,7 @@ they were removed gets nothing more, and an organization's refusal tells them no
 - a shared agent that a person already allowed on their private account: a colleague can edit it so that it acts
   differently in that person's own chats and their triggers' Jobs (changed instructions, a new consult, a rewritten skill or harness). The person sees what it
   does in their own chat, and each action's Ask or Run still applies. We accept this: a private agent narrows it to
-  the workspace's shared skills and, for a manager, its harness, which it still follows (its owner is told so as they create it private or make an open agent private), and its owner is told of it as they open one with private triggers;
+  the workspace's shared skills and, for a manager, its harness, which it still follows (its owner is told so as they create it private in its form), and its owner is told of it as they open one with private triggers;
 - what a trigger does with its owner's private account, where that owner opened the trigger to the workspace: a colleague edits its instructions and what its poll reads there, and reads its Jobs. Never which
   account it uses, nor who may open it;
 - the machine of a runner the workspace has, through its agents: the permission questions of a Job a
