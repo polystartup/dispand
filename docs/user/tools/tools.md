@@ -261,7 +261,7 @@ In a conversation's work and a Job's transcript, a call of an action reads as th
 
 Open the tool and click **Delete**. Dispand refuses while something still uses it, and says what:
 
-- "The agent “`<name>`” uses this tool."
+- "The agent “`<name>`” uses this tool.", or "An agent uses this tool." when it is one you can't open
 - "The skill “`<name>`” requires this tool."
 - "The workflow “`<name>`” uses this tool."
 - "A run of the workflow “`<name>`” still uses this tool."

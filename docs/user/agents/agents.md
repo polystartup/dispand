@@ -127,7 +127,9 @@ It applies at once:
 - it leaves the **May consult** lists of the agents others can open, and what those were waiting to hear from it ends without an answer;
 - if a plugin brought it, it leaves the plugin: updates no longer change it, removing the plugin leaves it, and opening it again doesn't bring it back in;
 - it stops working for everyone else. Colleagues can still read the conversations they had with it, but not write in them, and a message that waited isn't sent;
-- the workspace's Jobs it was working on stop, with "{agent} is private now: only its owner uses it.", and save nothing to its memory or settings. A session that runs in Claude Code or Codex may finish the reply it was writing, but it loses the agent's tools and saves nothing to the agent. The Jobs it ran for the workspace before stay readable by the workspace.
+- the workspace's Jobs it was working on stop, with "{agent} is private now: only its owner uses it.", and save nothing to its memory or settings. A session that runs in Claude Code or Codex may finish the reply it was writing, but it loses the agent's tools and saves nothing to the agent. The Jobs it ran for the workspace before stay readable by the workspace;
+- one of those Jobs that waits for an answer stops too, and its question or approval leaves the Inbox of the person it asked;
+- an open Inbox item about its budget or its limit per Job goes to you, and leaves the managers' Inbox.
 
 If you had shared a conversation with it, stop sharing it to go on. An agent that a workflow uses can't be made private ("A workflow uses this agent."): change the workflow first.
 
@@ -144,9 +146,9 @@ Opening an agent gives nobody your private accounts, and gives the agent none it
 
 ### What managers see
 
-People who manage the workspace see other people's private agents under the list of **Agents**, each as "Private, {person}'s" with what it cost this month, its budget and its limit per Job, and **Delete**. They can't open one, and nothing else tells them its name, instructions or Jobs. **Delete** asks "Delete {person}'s private agent?": its triggers, its memory and its budget go with it, its Jobs still going stop, and this can't be undone. **Spending** counts it as "Private agent", where managers can set its budget and its limit per Job.
+People who manage the workspace see other people's private agents under the list of **Agents**, each as "Private, {person}'s" with what it cost this month, its budget and its limit per Job, and **Delete**. They can't open one, and nothing else tells them its name, instructions or Jobs. **Delete** asks "Delete {person}'s private agent?": its triggers, its memory and its budget go with it, its Jobs still going stop, and this can't be undone. **Spending** counts it as "Private agent", where managers can set its budget and its limit per Job. Members aren't told that it exists: in **Usage**, its calls are under "Other".
 
-A limit pauses a private agent's Jobs as any agent's. The item in the Inbox goes to its owner, not to the managers, who aren't told which Jobs paused nor how much waits. The owner can stop those Jobs, but only a manager raises the limit. In **Spending** on the agent's page, the owner reads each limit and who set it.
+A limit pauses a private agent's Jobs as any agent's. The item in the Inbox goes to its owner, not to the managers, who aren't told which Jobs paused, how much waits, nor since when. The owner can stop those Jobs, but only a manager raises the limit. In **Spending** on the agent's page, the owner reads each limit and who set it.
 
 When its owner leaves the workspace, a private agent stops and stays, until the owner is back or a manager deletes it.
 

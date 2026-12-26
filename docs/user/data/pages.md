@@ -40,7 +40,7 @@ A page is approved with a list of powers. A page has only the powers on the card
 | Change tables | Rename the tables, add, change, retype and delete their fields |
 | Delete tables | Delete the tables with all their rows |
 | Create tables | Make new tables |
-| Start agents | Press named buttons of agents. "This can cost money" |
+| Start agents | Press named buttons of agents, but no [private trigger](../automate/triggers.md#private-triggers). "This can cost money" |
 | Start workflows | Start named workflows. "This can cost money" |
 
 Powers that can lose data (delete rows, change tables, delete tables) show first, in red, under "This page can destroy data" and "This can't be undone." The card also says which agents will start when the page changes rows they wait for, as in "Start Billing agent, when rows change in Refunds. This can cost money".
