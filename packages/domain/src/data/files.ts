@@ -5,6 +5,8 @@ import { z } from "zod";
 import type { Db, Tx } from "../db/client.ts";
 import {
   attachments,
+  heldRecords,
+  importParts,
   messages,
   organizations,
   rows as rowsTable,
@@ -478,7 +480,7 @@ const inUserMessage = sql`exists (select 1 from ${messages} where ${carriesFile}
  * row of it references and no message carries, past an hour; a Job's file no table took and no message of it carries, an
  * hour after the Job ended (a chat's files stay with their Job, which a new message reopens); a
  * file of no table and no Job (held for a chat message never sent, or its Job deleted), a day
- * after it came.
+ * after it came, unless an import keeps it for someone who isn't here yet (`imports/held.ts`).
  */
 function unused(tx: Tx, cutoff: Date, heldCutoff: Date) {
   // The ids the files cells of the tables with an old file hold, read once: looked up per file instead,
@@ -503,7 +505,8 @@ function unused(tx: Tx, cutoff: Date, heldCutoff: Date) {
     .leftJoin(used, eq(used.id, attachments.id))
     .where(
       sql`${notHeld(attachments.workspaceId)} and ((${attachments.tableId} is not null and ${attachments.createdAt} < ${cutoff} and ${used.id} is null and not ${inMessage})
-    or (${attachments.tableId} is null and ${attachments.jobId} is null and ${attachments.createdAt} < ${heldCutoff})
+    or (${attachments.tableId} is null and ${attachments.jobId} is null and ${attachments.createdAt} < ${heldCutoff}
+      and not exists (select 1 from ${heldRecords} where ${heldRecords.recordId} = ${attachments.id}))
     or (${attachments.tableId} is null and not ${inMessage} and exists (select 1 from ${runs} where ${runs.id} = ${attachments.jobId} and ${runs.finishedAt} < ${cutoff})))`,
     )
     .$dynamic();
@@ -529,6 +532,14 @@ export async function sweepScopes(db: Db, now: Date): Promise<Scope[]> {
   );
 }
 
+const IMPORTING = sql`hashtext('dispand.importing')`;
+/** Says, until `tx` ends, that an import is storing files no row names yet. */
+export const importsFiles = (tx: Tx) => tx.execute(sql`select pg_advisory_xact_lock_shared(${IMPORTING})`);
+async function importsNone(tx: Tx): Promise<boolean> {
+  const { rows } = (await tx.execute(sql`select pg_try_advisory_xact_lock(${IMPORTING}) as none`)) as unknown as { rows: { none: boolean }[] };
+  return rows[0]!.none;
+}
+
 /** How many stored files the sweep checks against the rows at once. */
 const SWEEP_BATCH = 1000;
 
@@ -536,7 +547,7 @@ const SWEEP_BATCH = 1000;
  * Removes what no cell uses any more, past an hour: attachment rows no row of their table
  * references (a cell cleared, a field deleted or retyped, an upload never saved) or a Job's
  * files no row took (`unused`), then their files, then files the store lists with no attachment
- * row at all (a deleted table's, an interrupted upload's).
+ * row at all (a deleted table's, an interrupted upload's), but the parts of an archive to import (`imports/staged.ts`).
  * The one mechanism for every way a file stops being used.
  */
 export async function sweepAttachments(db: Db, store: FileStore, now: Date): Promise<{ removed: number }> {
@@ -578,9 +589,16 @@ export async function sweepAttachments(db: Db, store: FileStore, now: Date): Pro
   let orphans = 0;
   const removeOrphans = async (old: StoredFile[]) => {
     const names = old.map((f) => f.name);
-    const known = new Set(
-      (await inScope(SYSTEM, () => db.select({ id: attachments.id }).from(attachments).where(inArray(attachments.id, names)))).map((a) => a.id),
+    const known = await inScope(SYSTEM, () =>
+      db.transaction(async (tx) => {
+        // An import stores its files before their rows commit, which may take hours: none is an orphan's until it ends.
+        if (!(await importsNone(tx))) return null;
+        const rows = await tx.select({ id: attachments.id }).from(attachments).where(inArray(attachments.id, names));
+        const parts = await tx.select({ id: importParts.id }).from(importParts).where(inArray(importParts.id, names));
+        return new Set([...rows, ...parts].map((f) => f.id));
+      }),
     );
+    if (!known) return;
     for (const f of old.filter((f) => !known.has(f.name))) {
       await store.delete(f.ownerId, f.name);
       orphans++;

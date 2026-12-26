@@ -451,6 +451,8 @@ export const subscriptionEnrollments = pgTable(
       .references(() => user.id, { onDelete: "cascade" }),
     harness: text("harness", { enum: SUBSCRIPTION_HARNESSES }).notNull(),
     identity: text("identity").notNull(),
+    // Its id in the install it came from, for one an import wrote (`imports/`): the one its runner keeps the sign-in by. Null: its own.
+    enrolledAs: text("enrolled_as"),
     // The runner's last report: the login can no longer renew, its subscriber must sign in again there.
     signInNeeded: boolean("sign_in_needed").notNull().default(false),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
@@ -3174,4 +3176,53 @@ export const notePushDeliveries = pgTable(
       .on(t.sentAt)
       .where(sql`${t.sending}`),
   ],
+);
+
+/**
+ * A part of an encrypted archive that waits to be loaded into a workspace (`imports/staged.ts`): its bytes are in the file
+ * store under `IMPORTS` and its id. An upload is the parts of one workspace and one person, each where the last one ended.
+ */
+export const importParts = pgTable(
+  "import_parts",
+  {
+    id: text("id").primaryKey(),
+    workspaceId: text("workspace_id")
+      .notNull()
+      .references(() => workspaces.id, { onDelete: "cascade" }),
+    ownerId: text("owner_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    startsAt: bigint("starts_at", { mode: "number" }).notNull(),
+    size: integer("size").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [unique("import_parts_place").on(t.workspaceId, t.ownerId, t.startsAt)],
+);
+
+/**
+ * What an import keeps for someone who isn't in this install yet (`imports/held.ts`): their private things, each as the archive's
+ * record with this install's ids, and which things they made (`kind` `authored`). No procedure returns one. `person_id`: the id
+ * the workspace's JSON names them by meanwhile, which is no account's.
+ */
+export const heldRecords = pgTable(
+  "held_records",
+  {
+    id: text("id").primaryKey(),
+    position: integer("position").generatedAlwaysAsIdentity(),
+    workspaceId: text("workspace_id")
+      .notNull()
+      .references(() => workspaces.id, { onDelete: "cascade" }),
+    personId: text("person_id").notNull(),
+    email: text("email").notNull(),
+    name: text("name").notNull(),
+    kind: text("kind").notNull(),
+    /** The new id of what the record is of; null for one with none of its own. */
+    recordId: text("record_id"),
+    /** The private conversation it is part of, whose content the organization's retention removes. */
+    conversationId: text("conversation_id"),
+    record: jsonb("record").$type<Record<string, unknown>>().notNull(),
+    /** What the retention counts from: the end of its conversation, else the import. */
+    since: timestamp("since_at", { withTimezone: true }).notNull(),
+  },
+  (t) => [index("held_records_person_idx").on(t.workspaceId, t.email), index("held_records_record_idx").on(t.recordId), index("held_records_since_idx").on(t.since)],
 );

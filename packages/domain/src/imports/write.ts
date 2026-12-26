@@ -1,0 +1,1056 @@
+import { and, eq, sql } from "drizzle-orm";
+import type { PgTable } from "drizzle-orm/pg-core";
+import { FROZEN_REVISION, type StrictTargets, strictTargets, toolPermissionTarget } from "../agents/tool-ask.ts";
+import type { EntryReader } from "../archive/entries.ts";
+import { fileEntry, type Kind, textEntry } from "../archive/format.ts";
+import type { HistoryRecord, WorkspaceModel } from "../archive/history.ts";
+import { each, longTexts } from "../archive/parts.ts";
+import { syncPlatformSkill } from "../assistant/skill.ts";
+import type { Tx } from "../db/client.ts";
+import * as db from "../db/schema.ts";
+import { agentPrint } from "../engine/agent-print.ts";
+import { pollSource } from "../engine/kept-input.ts";
+import { apiKeyAad } from "../harnesses/cloud.ts";
+import { errorCode } from "../log.ts";
+import { type Message, say } from "../messages/index.ts";
+import { issueJobToken } from "../platform/token.ts";
+import { storeNativeFiles, storePluginFiles } from "../plugins/runner-servers.ts";
+import { subscriptionKeysAad } from "../push/keys.ts";
+import type { SecretBox } from "../secrets.ts";
+import { type SkillFile, validatePackage } from "../skills/package.ts";
+import { store, storeUpstream } from "../skills/procedures.ts";
+import { toolKey } from "../tools/cloud.ts";
+import type { OAuthState } from "../tools/oauth-provider.ts";
+import { openState, sealState } from "../tools/oauth-store.ts";
+import { headerAad, splitSecretUrl, toolMark, urlAad } from "../tools/store.ts";
+import { signingSecretAad } from "../triggers/signatures.ts";
+import { newId } from "../ids.ts";
+import type { Ground } from "./ground.ts";
+import { Holder } from "./held.ts";
+import type { Into } from "./ids.ts";
+import { entryOf, offeredBy } from "./plugins.ts";
+import { type Made, Rows } from "./rows.ts";
+import * as values from "./values.ts";
+import { GONE, jsonOf, kept } from "./values.ts";
+
+// Writes a reviewed archive into its workspace, which has nothing: every kind in the order its rows name each other, in one transaction. Each
+// row is made here of a parsed record, whose ids are this install's by then (`IdMap.record`): no column is ever copied.
+
+type Read<K extends Kind> = WorkspaceModel[K] extends AsyncIterable<infer R> ? R : never;
+type Tool = typeof db.tools.$inferSelect;
+
+/** Everything an archive gives, and where it goes. */
+export type Loading = {
+  tx: Tx;
+  archive: EntryReader;
+  model: WorkspaceModel;
+  ground: Ground;
+  into: Into;
+  secrets: SecretBox;
+  now: Date;
+  /** The file's address isn't this install's. */
+  moves: boolean;
+  /** Its browsers go on, as this install takes the file's key pair. */
+  takesPushKeys: boolean;
+  /** Its connected apps go on. */
+  keepsApps: boolean;
+  gitFileUrls: boolean;
+  /** Says what isn't loaded as it was. */
+  repair: (say: Message) => void;
+};
+
+/** The kinds of the workspace's own whose `jobId` is a key, which the product clears as the Job goes. */
+const LINKS = new Set<Kind>(["conflicts", "releaseNotes", "fires", "eventFires", "items"]);
+
+export async function bytesOf(archive: EntryReader, id: string): Promise<Buffer> {
+  const chunks: Uint8Array[] = [];
+  for await (const chunk of archive.open(fileEntry(id))) chunks.push(chunk);
+  return Buffer.concat(chunks);
+}
+async function textOf(archive: EntryReader, id: string): Promise<string> {
+  const decoder = new TextDecoder("utf-8", { ignoreBOM: true });
+  let text = "";
+  for await (const chunk of archive.open(textEntry(id))) text += decoder.decode(chunk, { stream: true });
+  return text + decoder.decode();
+}
+
+/** What a place that may hold a long text has: the text, wherever it is; null for none. */
+export async function textIn(archive: EntryReader, value: unknown): Promise<string | null> {
+  const { textId } = (typeof value === "object" && value !== null ? value : {}) as { textId?: string };
+  return textId === undefined ? ((value as string | null | undefined) ?? null) : textOf(archive, textId);
+}
+
+/** Whose file a row says it is, as its store keeps it: an uploader who is gone has an id of no one's. */
+export const fileOwner = (ground: Ground, file: Pick<Read<"files">, "ownerId">, held: boolean, ownerId: string): string => {
+  const uploader = file.ownerId === null ? `user_${GONE}` : ground.map.of(file.ownerId);
+  return !held && ground.absent(uploader) ? ownerId : uploader;
+};
+
+export class Writer {
+  readonly #at: Loading;
+  readonly #rows: Rows;
+  readonly #holder: Holder;
+  /** The tools as loaded, for the marks of what was allowed with each. */
+  #tools = new Map<string, Tool>();
+  readonly #polls = new Map<string, string>();
+  readonly #owners = new Map<string, string | null>();
+  readonly #strict = new Map<string, StrictTargets | null>();
+  constructor(at: Loading) {
+    this.#at = at;
+    this.#rows = new Rows(at.tx);
+    this.#holder = new Holder(this.#rows, at.ground, at.into.workspaceId, at.now);
+  }
+
+  async write(): Promise<void> {
+    await this.#sources();
+    await this.#tables();
+    await this.#toolsAndSkills();
+    await this.#agents();
+    await this.#work();
+    await this.#secrets();
+    await this.#permissions();
+    await this.#jobs();
+    await this.#steps();
+    await this.#asked();
+    await this.#fired();
+    await this.#own();
+    await this.#install();
+    await this.#data();
+    await this.#holder.end();
+    await this.#rows.flush();
+  }
+
+  /**
+   * Each record of a kind that isn't held for someone, with this install's ids, then what waits of its rows. `drops`: whether nothing of a
+   * record is loaded nor kept, asked with the archive's ids.
+   */
+  async #all<K extends Kind>(kind: K, use: (record: Read<K>) => Promise<void> | void, drops?: (record: Read<K>) => boolean): Promise<void> {
+    const { archive, model, ground } = this.#at;
+    await each(model[kind] as AsyncIterable<Read<K> & { id: string }>, async (record) => {
+      if (drops?.(record)) return;
+      const held = ground.holds(kind, record);
+      // Of a Job that is held, no key can name it.
+      const of = record as { jobId?: string | null };
+      if (!held && of.jobId && LINKS.has(kind) && ground.isHeld(of.jobId)) of.jobId = null;
+      for (const { of, key } of longTexts(kind, record)) of[key] = await textIn(archive, of[key]);
+      const made = ground.map.record(kind as "tables", record);
+      if (held) await this.#holder.keep(kind, made, held);
+      else await use(made as Read<K>);
+    });
+    await this.#rows.flush();
+  }
+  #add<T extends PgTable>(table: T, row: Made<T>, options?: { again: boolean }): Promise<void> {
+    return this.#rows.add(table, row, options);
+  }
+
+  /**
+   * Who a row names by a key at `at`: whoever loaded the archive, or `orElse`, for someone who isn't here yet, which is kept for them. A
+   * place of a JSON column goes on naming them by an id of no account's.
+   */
+  async #by(kind: Kind, id: string, at: string, person: string | null, orElse: string | null = this.#at.into.ownerId): Promise<string | null> {
+    const absent = this.#at.ground.absent(person);
+    if (!absent) return person;
+    await this.#holder.authored(absent, kind, at, id);
+    return orElse;
+  }
+  #owner = (kind: Kind, r: { id: string; ownerId: string | null }) => this.#by(kind, r.id, "ownerId", r.ownerId);
+
+  async #sources() {
+    const { tx, into, archive, gitFileUrls, repair } = this.#at;
+    const { workspaceId } = into;
+    await this.#all("runners", async (r) =>
+      this.#add(db.runners, {
+        ...{ id: r.id, workspaceId, ownerId: await this.#owner("runners", r), name: r.name, lastSeq: r.lastSeq },
+        planCaps: Object.fromEntries(Object.entries(r.planCaps).flatMap(([cli, caps]) => (caps.length > 0 ? [[cli, values.capsOf(caps)]] : []))),
+        ...{ createdAt: r.createdAt, revokedAt: r.revokedAt },
+      }),
+    );
+    await this.#all("harnesses", async (h) => {
+      const { id, name, kind, model, effort, maxWorking } = h;
+      const all = { id, workspaceId, ownerId: await this.#owner("harnesses", h), name, kind, model, effort, maxWorking };
+      if ("runnerId" in h) return this.#add(db.harnesses, { ...all, type: "cli", runnerId: h.runnerId, permissionMode: h.permissionMode });
+      const { baseUrl, systemPrompt, maxTokens, temperature, addressChangedAt } = h;
+      return this.#add(db.harnesses, { ...all, type: "cloud", baseUrl, systemPrompt, maxTokens, temperature, addressChangedAt });
+    });
+    const kinds = new Map<string, Read<"marketplaces">["kind"]>();
+    await this.#all("marketplaces", async (m) => {
+      kinds.set(m.id, m.kind);
+      await this.#add(db.marketplaces, { ...m, workspaceId, ownerId: await this.#owner("marketplaces", m) });
+    });
+    // By their ids in the archive: a file is read there.
+    const files = new Map<string, SkillFile[]>();
+    const packaged = async (list: { path: string; fileId: string }[]) => {
+      const read: SkillFile[] = [];
+      for (const { path, fileId } of list) read.push({ path, content: await bytesOf(archive, fileId) });
+      return read;
+    };
+    await each(this.#at.model.plugins, async (p) => {
+      if (p.source === "site") files.set(this.#at.ground.map.of(p.id), await packaged(p.files));
+      if (p.source === "git" && p.native) files.set(this.#at.ground.map.of(p.id), await packaged(p.native.files));
+    });
+    const entries = new Map<string, ReturnType<typeof entryOf>[]>();
+    await this.#all("plugins", async (p) => {
+      const kind = p.source === "generated" ? "marketplace" : kinds.get(p.marketplaceId)!;
+      const its = files.get(p.id) ?? [];
+      files.delete(p.id);
+      const { offered, unread, native } = { native: undefined, ...(await offeredBy(p, its, kind, gitFileUrls)) };
+      if (unread) repair(say("import.repair.plugin", { name: p.name }));
+      const lists = { table: p.created.tables, field: p.created.fields, agent: p.created.agents, trigger: p.created.triggers, tool: p.created.tools };
+      const made = Object.entries(lists).map(
+        ([of, list]) => [of, list.map((one) => ({ id: (one as Record<string, string>)[`${of}Id`]!, from: one.from }))] as const,
+      );
+      const from = Object.fromEntries(made.flatMap(([, list]) => list.flatMap((one) => (one.from === null ? [] : [[one.from, one.id]]))));
+      const created = {
+        ...Object.fromEntries(made.flatMap(([of, list]) => (list.length > 0 ? [[of, list.map((one) => one.id)]] : []))),
+        ...(Object.keys(from).length > 0 && { from }),
+      };
+      const row = {
+        ...{ id: p.id, workspaceId, ownerId: await this.#owner("plugins", p), name: p.name, description: p.description, created },
+        ...{ layout: offered.layout, components: offered.components, definitions: offered.definitions, notImported: offered.notImported },
+      };
+      if (p.source === "generated") {
+        await tx.insert(db.plugins).values({ ...row, source: "generated" });
+        return;
+      }
+      const autoUpdateBy = await this.#by("plugins", p.id, "autoUpdateById", p.autoUpdateById, null);
+      entries.set(p.marketplaceId, [...(entries.get(p.marketplaceId) ?? []), entryOf(p)]);
+      const { marketplaceId, entryName, url, sha, version, community, contentDigest } = p;
+      const updatedAt = sql`${p.updatedAt}::timestamptz`;
+      await tx
+        .insert(db.plugins)
+        .values({ ...row, source: "marketplace", marketplaceId, entryName, url, sha, version, community, contentDigest, autoUpdateBy, updatedAt });
+      const pinned = p.source === "git" ? p.native : null;
+      const digest = await storePluginFiles(tx, p.id, offered.files);
+      let nativeDigest = pinned && (await storeNativeFiles(tx, p.id, native ?? its));
+      if (pinned && nativeDigest !== pinned.digest) {
+        await storeNativeFiles(tx, p.id, undefined);
+        nativeDigest = null;
+        repair(say("import.repair.native", { name: p.name }));
+      }
+      await tx
+        .update(db.plugins)
+        .set({
+          ...{ digest, nativeRoot: p.source === "git" ? p.root : null },
+          ...(nativeDigest && { nativeDigest, nativeSha: pinned!.sha, nativeScanDigest: pinned!.scanDigest }),
+        })
+        .where(eq(db.plugins.id, p.id));
+    });
+    for (const [id, list] of entries) await tx.update(db.marketplaces).set({ entries: list }).where(eq(db.marketplaces.id, id));
+  }
+
+  async #tables() {
+    const { tx, into } = this.#at;
+    const ofPlugin = new Map<string, Read<"pluginTables">>();
+    const fieldNames = new Map<string, string>();
+    await this.#all("pluginTables", (t) => {
+      ofPlugin.set(t.tableId, t);
+      for (const { fieldId, name } of t.fields) fieldNames.set(fieldId, name);
+    });
+    const nested: { id: string; parentFieldId: string }[] = [];
+    await this.#all("tables", async (t) => {
+      const { id, name, primitive, parentFieldId, parentRequired } = t;
+      const plugin = ofPlugin.get(id);
+      if (parentFieldId) nested.push({ id, parentFieldId });
+      await this.#add(db.tables, {
+        ...{ id, workspaceId: into.workspaceId, ownerId: await this.#owner("tables", t), name, primitive, parentRequired },
+        ...(plugin && { pluginId: plugin.pluginId, pluginComponent: plugin.component, definition: plugin.definition as never }),
+      });
+    });
+    await this.#all("fields", async (f) => this.#add(db.fields, { ...f, ownerId: await this.#owner("fields", f), pluginField: fieldNames.get(f.id) ?? null }));
+    for (const { id, parentFieldId } of nested) await tx.update(db.tables).set({ parentFieldId }).where(eq(db.tables.id, id));
+  }
+
+  async #toolsAndSkills() {
+    const { tx, into, archive, moves, model, ground } = this.#at;
+    const { workspaceId, ownerId } = into;
+    await this.#all("tools", async (t) => {
+      const actions = t.actions.map(({ inputSchema, outputSchema, ...action }) => ({
+        ...{ ...action, inputSchema: JSON.parse(inputSchema) as never },
+        ...(outputSchema === undefined ? {} : { outputSchema: JSON.parse(outputSchema) as never }),
+      }));
+      const { id, name, kind, actionsLeftOut, refreshedAt, disabled, pollable, plugin } = t;
+      const all = {
+        ...{
+          id,
+          workspaceId,
+          ownerId: await this.#owner("tools", t),
+          name,
+          kind,
+          actions,
+          actionsLeftOut,
+          refreshedAt,
+          disabled,
+          pollable,
+          catalogId: t.catalog,
+        },
+        ...{
+          pluginId: plugin?.pluginId ?? null,
+          pluginComponent: plugin?.component ?? null,
+          upstream: plugin?.upstream ?? null,
+          overridden: plugin?.overridden ?? [],
+        },
+      };
+      if (t.kind === "runner") return this.#add(db.tools, { ...all, runnerId: t.runnerId, runnerTool: t.runnerTool });
+      // Its sign-in sends its person back to the address it was made at, and two installs that refresh one end each other's.
+      const oauthStatus = moves && t.oauthStatus === "connected" ? "reauthorize" : t.oauthStatus;
+      const { url, transport, auth, signedInAt } = t;
+      const signedInBy = await this.#by("tools", id, "signedInById", t.signedInById);
+      return this.#add(db.tools, { ...all, url, transport, auth, oauthStatus, signedInAt, signedInBy });
+    });
+    // By their ids in the archive, as their files are read there.
+    const files = new Map<string, Pick<Read<"skills">, "files" | "upstream">>();
+    await each(model.skills, (s) => void files.set(ground.map.of(s.id), { files: s.files, upstream: s.upstream }));
+    const read = async (list: { path: string; fileId: string }[]) => {
+      const found: SkillFile[] = [];
+      for (const { path, fileId } of list) found.push({ path, content: await bytesOf(archive, fileId) });
+      return found;
+    };
+    await this.#all("skills", async (s) => {
+      const { id, name, description, pluginId, builtIn, community } = s;
+      await tx.insert(db.skillPackages).values({ id, workspaceId, ownerId: await this.#owner("skills", s), name, description, pluginId, builtIn, community });
+      // Each install brings its own.
+      if (builtIn) await syncPlatformSkill(tx, workspaceId, ownerId);
+      else {
+        const its = files.get(id)!;
+        const inEffect = await read(its.files);
+        await store(tx, null, id, inEffect, validatePackage(inEffect).skills);
+        await storeUpstream(tx, id, await read(its.upstream));
+      }
+      for (const toolId of s.requiredToolIds) await this.#add(db.skillPackageTools, { packageId: id, toolId });
+    });
+  }
+
+  async #agents() {
+    const { workspaceId } = this.#at.into;
+    const upstreamOf = (u: NonNullable<Read<"agents">["plugin"]>["upstream"]) =>
+      u && { ...u, ...(u.consults && { consults: u.consults.map((agentId) => ({ agentId })) }) };
+    const consulted: { agentId: string; consultedId: string }[] = [];
+    await this.#all("agents", async (a) => {
+      const {
+        id,
+        name,
+        harnessId,
+        systemPrompt,
+        description,
+        model,
+        effort,
+        bundles,
+        selfLearning,
+        consultMode,
+        escalateMode,
+        preferAgents,
+        cliRules,
+        builtIn,
+      } = a;
+      await this.#add(db.agents, {
+        ...{ id, workspaceId, ownerId: await this.#owner("agents", a), name, harnessId, systemPrompt, description, model, effort, bundles, selfLearning },
+        ...{ consultMode, escalateMode, preferAgents, cliRules, builtIn, allTables: a.dataTables === "all", modelRule: values.ruleOf(a.modelRule) as never },
+        ...{ pluginId: a.plugin?.pluginId ?? null, pluginComponent: a.plugin?.component ?? null },
+        ...{ upstream: upstreamOf(a.plugin?.upstream ?? null), overridden: a.plugin?.overridden ?? [] },
+      });
+      if (a.dataTables !== "all") for (const tableId of a.dataTables) await this.#add(db.agentTables, { agentId: id, tableId });
+      for (const packageId of a.skillPackageIds) await this.#add(db.agentSkills, { agentId: id, packageId });
+      for (const toolId of a.toolIds) await this.#add(db.agentTools, { agentId: id, toolId });
+      for (const pluginId of a.nativePluginIds) await this.#add(db.agentNativePlugins, { agentId: id, pluginId });
+      for (const consultedId of a.consults) consulted.push({ agentId: id, consultedId });
+      // It asks nobody in the place of someone who isn't here.
+      for (const userId of a.escalations)
+        if (await this.#by("agents", id, "escalations[]", userId, null)) await this.#add(db.agentEscalations, { agentId: id, userId }, { again: true });
+    });
+    for (const row of consulted) await this.#add(db.agentConsults, row);
+    await this.#all("triggers", async (t) => {
+      const { id, agentId, enabled, name, instructions, concurrency, rateCap, nextFireAt, lastCheckedAt, pollCursor, webhookUrlAt, webhookSignature } = t;
+      const config = values.configOf(t.config);
+      const ownerId = await this.#owner("triggers", t);
+      this.#owners.set(id, ownerId);
+      if (config.kind === "poll") this.#polls.set(id, pollSource(config));
+      const { config: its, doneWhen, ...rest } = t.plugin?.upstream ?? {};
+      await this.#add(db.triggers, {
+        ...{ id, ownerId, agentId, kind: config.kind, enabled, name, instructions, concurrency, rateCap, config, doneWhen: values.checkOf(t.doneWhen) },
+        ...{ nextFireAt, lastCheckedAt, webhookUrlAt, webhookSignature, workspaceKey: t.workspaceKey, createdAt: t.createdAt, updatedAt: t.updatedAt },
+        pollCursor: pollCursor && {
+          ...{ lastPoll: pollCursor.lastPoll, startedAt: pollCursor.startedAt, token: pollCursor.nextPage },
+          ...{ ...(pollCursor.cutShort > 0 && { cutShort: pollCursor.cutShort }), ...kept({ tokenLost: pollCursor.tokenLost }) },
+        },
+        changedBy: await this.#by("triggers", id, "changedById", t.changedById),
+        ...{ pluginId: t.plugin?.pluginId ?? null, pluginComponent: t.plugin?.component ?? null, overridden: t.plugin?.overridden ?? [] },
+        upstream: t.plugin?.upstream
+          ? { ...rest, ...(its && { config: values.configOf(its) }), ...(doneWhen !== undefined && { doneWhen: values.checkOf(doneWhen) }) }
+          : null,
+      });
+    });
+  }
+
+  /** The workflows, the shared pages and memory, the settings and the budgets. */
+  async #work() {
+    const { tx, into } = this.#at;
+    const { workspaceId } = into;
+    await this.#all("workflows", async (w) => {
+      const { id, name, version, schedule, def } = w;
+      await this.#add(db.workflows, { id, workspaceId, ownerId: await this.#owner("workflows", w), name, currentVersion: version });
+      const savedBy = await this.#by("workflows", id, "savedById", w.savedById);
+      await this.#add(db.workflowVersions, { workflowId: id, version, ownerId: savedBy, def: values.definitionOf(def) });
+      if (!schedule || def.trigger.type !== "schedule") return;
+      const { cron, timezone } = def.trigger.field;
+      const { enabled, workspaceKey, nextFireAt, lastCheckedAt } = schedule;
+      const ownerId = await this.#by("workflows", id, "schedule.ownerId", schedule.ownerId);
+      await this.#add(db.schedules, { workflowId: id, ownerId, cron, timezone, enabled, workspaceKey, nextFireAt, lastCheckedAt });
+    });
+    await this.#all("deletedWorkflows", async (w) => {
+      const { id, name, version, createdAt, deletedAt } = w;
+      await this.#add(db.workflows, {
+        ...{ id, workspaceId, ownerId: await this.#owner("deletedWorkflows", w), name, currentVersion: version, createdAt, archivedAt: deletedAt },
+      });
+    });
+    await this.#all("versions", async (v) => {
+      const { workflowId, version, def, createdAt } = v;
+      const ownerId = await this.#by("versions", `${workflowId} ${version}`, "savedById", v.savedById);
+      await this.#add(db.workflowVersions, { workflowId, version, ownerId, def: values.definitionOf(def), createdAt });
+    });
+    await this.#all("pages", async (p) => {
+      await this.#add(db.pages, { id: p.id, workspaceId, title: p.title, createdAt: p.createdAt });
+      for (const { version, code, powers, agentId, approvedById, approvedAt } of p.approvals) {
+        const approvedBy = await this.#by("pages", `${p.id} ${version}`, "approvals[].approvedById", approvedById);
+        await this.#add(db.pageVersions, { pageId: p.id, version, code, powers, agentId, approvedBy, createdAt: approvedAt });
+      }
+    });
+    await this.#all("memories", async (m) => {
+      const { id, tableId, agentId, path, name, description, type, body, acceptedAt, removedAt, updatedAt } = m;
+      const scope = tableId ? "table" : agentId ? "agent" : "workspace";
+      await this.#add(db.memories, {
+        ...{ id, workspaceId, ownerId: await this.#owner("memories", m), scope, tableId, agentId, path, name, description, type, body },
+        ...{ author: agentWrote(m.writtenBy), acceptedAt, removedAt, updatedAt, revision: 1 },
+      });
+    });
+    await this.#all("settings", async (s) => {
+      const releaseNotesBy = await this.#by("settings", workspaceId, "releaseNotesById", s.releaseNotesById, null);
+      const { checkpoint, strictPermissions, budgetTimeZone, budgetsSince } = s;
+      await this.#add(db.workspaceSettings, { workspaceId, checkpoint, strictPermissions, budgetTimeZone, releaseNotesBy });
+      if (budgetsSince)
+        await tx
+          .update(db.workspaces)
+          .set({ budgetsSince: new Date(budgetsSince) })
+          .where(eq(db.workspaces.id, workspaceId));
+    });
+    await this.#all("budgets", async (b) => {
+      const { id, kind, agentId, triggerId, period, cents: amountCents } = b;
+      const scope = agentId ? "agent" : triggerId ? "trigger" : "workspace";
+      await this.#add(db.spendingLimits, {
+        ...{ id, workspaceId, kind, scope, agentId, triggerId, period, amountCents, setBy: await this.#by("budgets", id, "setById", b.setById) },
+      });
+    });
+    await this.#all("endedBudgets", async (b) => {
+      const { id, kind, triggerId, name, period, cents: amountCents, endsAt } = b;
+      const setBy = await this.#by("endedBudgets", id, "setById", b.setById);
+      await this.#add(db.spendingLimits, { id, workspaceId, kind, scope: "trigger", triggerId, name, period, amountCents, setBy, endsAt });
+    });
+    await this.#all("prices", async ({ harnessId, model, rates, setById }) => {
+      const setBy = await this.#by("prices", `${harnessId} ${model}`, "setById", setById);
+      const { input: inputMicros, output: outputMicros, cacheRead: cacheReadMicros, cacheWrite: cacheWriteMicros } = rates ?? {};
+      await this.#add(db.modelPrices, { harnessId, model, free: rates === null, inputMicros, outputMicros, cacheReadMicros, cacheWriteMicros, setBy });
+    });
+  }
+
+  /** The secrets, each sealed anew where the product keeps it. */
+  async #secrets() {
+    const { tx, secrets, repair } = this.#at;
+    /** Writes a hash the install finds its thing by: taken by another workspace's, as a second copy of a file has it, it stays theirs. */
+    const unlessTaken = async (write: (inner: Tx) => Promise<unknown>, otherwise: () => Promise<Message>) => {
+      try {
+        await tx.transaction((inner) => write(inner as Tx));
+      } catch (err) {
+        if (errorCode(err) !== "23505") throw err;
+        repair(await otherwise());
+      }
+    };
+    const toolOf = async (id: string) => (await tx.select().from(db.tools).where(eq(db.tools.id, id)))[0]!;
+    const setTool = (id: string, set: Partial<Tool>) => tx.update(db.tools).set(set).where(eq(db.tools.id, id));
+    const signIn = async (toolId: string, change: (state: OAuthState) => void) => {
+      const state = openState(secrets, toolId, (await toolOf(toolId)).oauthSealed);
+      change(state);
+      await setTool(toolId, sealState(secrets, toolId, state));
+    };
+    await this.#all("secrets", async (s) => {
+      switch (s.field) {
+        case "apiKey":
+          await tx
+            .update(db.harnesses)
+            .set({ apiKeySealed: secrets.seal(s.value, apiKeyAad(s.harnessId)) })
+            .where(eq(db.harnesses.id, s.harnessId));
+          return;
+        case "baseUrl":
+          await tx.update(db.harnesses).set({ baseUrl: s.value }).where(eq(db.harnesses.id, s.harnessId));
+          return;
+        case "url":
+          await setTool(s.toolId, { urlSealed: secrets.seal(JSON.stringify(s.value), urlAad(s.toolId)) });
+          return;
+        case "pluginUrl": {
+          const tool = await toolOf(s.toolId);
+          // With a setting's place in it, one its owner left alone is the tool's own address too.
+          const own = s.value.includes("${") && tool.urlSealed === null && splitSecretUrl(s.value).url === tool.url;
+          await setTool(s.toolId, { upstream: { ...tool.upstream, url: s.value }, ...(own && { url: s.value }) });
+          return;
+        }
+        case "header": {
+          const { url, headersSealed } = await toolOf(s.toolId);
+          await setTool(s.toolId, { headersSealed: { ...headersSealed, [s.name]: secrets.seal(s.value, headerAad(s.toolId, s.name, url!)) } });
+          return;
+        }
+        case "oauth": {
+          const { current, signIn: id, entered, provided } = s.value;
+          await signIn(s.toolId, (state) => Object.assign(state, kept({ current, signIn: id, entered: entered && kept(entered), provided })));
+          return;
+        }
+        case "oauthClient":
+          return signIn(s.toolId, (state) => void (state.issuers[s.issuer] = { ...state.issuers[s.issuer], client: JSON.parse(s.value) as never }));
+        case "oauthTokens":
+          return signIn(s.toolId, (state) => void (state.issuers[s.issuer] = { ...state.issuers[s.issuer], tokens: JSON.parse(s.value) as never }));
+        case "oauthDiscovery":
+          return signIn(s.toolId, (state) => void (state.discovery = JSON.parse(s.value) as never));
+        case "signingSecret":
+          await tx
+            .update(db.triggers)
+            .set({ webhookSigningSecretSealed: secrets.seal(s.value, signingSecretAad(s.triggerId)) })
+            .where(eq(db.triggers.id, s.triggerId));
+          return;
+        case "webhookUrlHash":
+          return unlessTaken(
+            (inner) => inner.update(db.triggers).set({ webhookSecretHash: s.value }).where(eq(db.triggers.id, s.triggerId)),
+            async () => {
+              const [row] = await tx
+                .update(db.triggers)
+                .set({ webhookUrlAt: null })
+                .where(eq(db.triggers.id, s.triggerId))
+                .returning({ name: db.triggers.name });
+              return say("import.repair.webhook", { name: row!.name });
+            },
+          );
+        case "runnerTokenHash":
+          return unlessTaken(
+            (inner) => inner.update(db.runners).set({ tokenHash: s.value }).where(eq(db.runners.id, s.runnerId)),
+            async () => {
+              const [row] = await tx.select({ name: db.runners.name }).from(db.runners).where(eq(db.runners.id, s.runnerId));
+              return say("import.repair.runner", { name: row!.name });
+            },
+          );
+      }
+    });
+  }
+
+  /** What each agent may do with its tools, bound to both as they are loaded. */
+  async #permissions() {
+    const { tx, into } = this.#at;
+    for (const tool of await tx.select().from(db.tools).where(eq(db.tools.workspaceId, into.workspaceId))) this.#tools.set(tool.id, tool);
+    await this.#all("decisions", async ({ agentId, toolId, action, decision, strict }) =>
+      this.#add(db.agentToolDecisions, { agentId, toolId, action, decision, strictTarget: strict ? await this.#strictTarget(agentId, toolId) : null }),
+    );
+  }
+  /** Under strict permissions, what the tool is for the agent as both are; null without them. `revision`: a proposal's, which names no agent's. */
+  async #strictTarget(agentId: string, toolId: string, revision?: number): Promise<string | null> {
+    const { tx, into } = this.#at;
+    const of = revision === undefined ? agentId : "";
+    if (!this.#strict.has(of)) this.#strict.set(of, await strictTargets(tx, into.workspaceId, of, [...this.#tools.values()], revision));
+    const tool = this.#tools.get(toolId);
+    return (tool && this.#strict.get(of)?.(tool)) ?? null;
+  }
+  /** What a permission was given for: the tool as it is here, or something it isn't any more. */
+  #targetOf(toolId: string, current: boolean): string {
+    const tool = current ? this.#tools.get(toolId) : undefined;
+    return tool ? toolPermissionTarget(tool) : GONE;
+  }
+  #markOf(toolId: string, current: boolean): string {
+    const tool = current ? this.#tools.get(toolId) : undefined;
+    return tool ? toolMark(this.#at.secrets, tool) : GONE;
+  }
+  #keyOf(tool: NonNullable<HistoryRecord<"sessions">["running"]>["tool"] | null): string | null {
+    return tool === null || typeof tool === "string" ? tool : toolKey(tool.toolId, this.#markOf(tool.toolId, tool.current), tool.action);
+  }
+  async #subjectOf(s: HistoryRecord<"jobs">["remembered"]["allow"][number]) {
+    if (s.kind === "cli") return s;
+    const { kind, agentId, toolId, action, current, strict } = s;
+    const strictTarget = strict ? ((current ? await this.#strictTarget(agentId, toolId) : null) ?? GONE) : null;
+    return { kind, agentId, toolId, action, target: this.#targetOf(toolId, current), ...kept({ strictTarget }) };
+  }
+
+  /** The Job of `jobId`, by its id in the archive, unless it is held: its key would name nothing. */
+  #link(was: string | null, id: string | null): string | null {
+    return was !== null && this.#at.ground.isHeld(was) ? null : id;
+  }
+
+  async #jobs() {
+    const { tx, into, secrets, model, ground } = this.#at;
+    const { workspaceId } = into;
+    const linked = { conversation: false, rerun: false };
+    await this.#all("roots", async (r) => {
+      const { id, kind, jobId: runId, jobs, countedFrom, state, dontAsk, createdAt } = r;
+      await this.#add(db.roots, { id, workspaceId, ownerId: await this.#owner("roots", r), kind, runId, jobs, countedFrom, state, dontAsk, createdAt });
+    });
+    const prints = new Map<string, string | null>();
+    /** The hash of the agent a conversation is with, as it is loaded: what its person knows, unless it was changed since. */
+    const printOf = async (j: Read<"jobs">, def: ReturnType<typeof values.definitionOf> | null): Promise<string | null> => {
+      if (j.agentChanged === null) return null;
+      if (j.agentChanged) return GONE;
+      let of = def;
+      if (!of && j.workflowId) {
+        const { workflowVersions: v } = db;
+        [{ def: of }] = (await tx
+          .select({ def: v.def })
+          .from(v)
+          .where(and(eq(v.workflowId, j.workflowId), eq(v.version, j.version)))) as [{ def: NonNullable<typeof of> }];
+      }
+      const field = of?.trigger.field;
+      const agentId = j.agentId ?? (field?.type === "chat" ? field.agentId : null);
+      if (!agentId) return GONE;
+      if (!prints.has(agentId)) prints.set(agentId, await agentPrint(tx, { agentId } as never, of));
+      return prints.get(agentId) ?? GONE;
+    };
+    await this.#all("jobs", async (j) => {
+      const { id, source, workflowId, version, agentId, agentName, triggerId, madeBy, rootId, status, error, createdAt, finishedAt } = j;
+      const { contentRemovedAt, steeredAt, conversationId, sharedAt, shareVersion, setupWakeAt, setupPostponedAt, planOverrideUntil } = j;
+      const def = j.def && values.definitionOf(j.def);
+      const itself = conversationId === id;
+      if (conversationId && !itself) linked.conversation = true;
+      if (j.rerunOfId) linked.rerun = true;
+      const [allow, deny] = [[], []] as [unknown[], unknown[]];
+      for (const s of j.remembered.allow) allow.push(await this.#subjectOf(s));
+      for (const s of j.remembered.deny) deny.push(await this.#subjectOf(s));
+      // Its session asks for one as it goes on; an ended chat's is made as it is opened again.
+      const token = source === "agent" && (status === "running" || status === "waiting") ? issueJobToken(secrets, id) : null;
+      await this.#add(db.runs, {
+        ...{ id, workspaceId, ownerId: await this.#owner("jobs", j), source, workflowId, version, agentId, agentName, triggerId },
+        ...{ jobTriggerId: madeBy?.triggerId ?? null, jobTriggerName: madeBy?.name ?? null, jobLimitCents: madeBy?.limitCents ?? null, def },
+        ...{ snapshot: j.agent && values.snapshotOf(j.agent, 0), remembered: { allow, deny } as never, cause: values.causeOf(j.cause), rootId, status },
+        ...{ tokenHash: token?.hash ?? null, tokenSealed: token?.sealed ?? null, trigger: values.firingOf(j, (t) => this.#polls.get(t) ?? GONE), error },
+        ...{ createdAt, finishedAt, failureAcknowledgedAt: j.failureSeenAt, contentRemovedAt, steeredAt, sharedAt, shareVersion },
+        failureAcknowledgedBy: await this.#by("jobs", id, "failureSeenById", j.failureSeenById),
+        ...{ conversationId: itself ? id : null, agentPrint: await printOf(j, def), setupWakeAt, setupPostponedAt, planOverrideUntil },
+      });
+    });
+    // The Jobs they name are all there by now, in whichever order the file has them.
+    if (!linked.conversation && !linked.rerun) return;
+    let links: { id: string; conversationId: string | null; rerunOf: string | null }[] = [];
+    const link = async () => {
+      const rows = JSON.stringify(links);
+      links = [];
+      await tx.execute(sql`update ${db.runs} set conversation_id = coalesce(l."conversationId", ${db.runs}.conversation_id), rerun_of = l."rerunOf"
+        from jsonb_to_recordset(${rows}::jsonb) as l(id text, "conversationId" text, "rerunOf" text) where ${db.runs}.id = l.id`);
+    };
+    await each(model.jobs, async (j) => {
+      const conversation = j.conversationId === j.id ? null : j.conversationId;
+      if ((!conversation && !j.rerunOfId) || ground.isHeld(j.id)) return;
+      const rerunOf = this.#link(j.rerunOfId, j.rerunOfId && ground.map.of(j.rerunOfId));
+      links.push({ id: ground.map.of(j.id), conversationId: conversation && ground.map.of(conversation), rerunOf });
+      if (links.length === 1000) await link();
+    });
+    if (links.length > 0) await link();
+  }
+
+  async #steps() {
+    const { tx, model, ground } = this.#at;
+    let interrupted = false;
+    await this.#all("steps", async (s) => {
+      const { id, jobId: runId, nodeId, iteration, status, sessionId, startDeliveredAt, lastActivityAt, idleSince, shareVersion, eventSeq } = s;
+      const { inputsNumbered, inputsReceived, startInput, carryFrom, error, startedAt, finishedAt, harnessId, matched, candidates, working, turnStatus } = s;
+      interrupted ||= s.interruptedAfter !== null;
+      await this.#add(db.stepRuns, {
+        ...({ id, runId, nodeId, iteration, status, sessionId, startDeliveredAt, lastActivityAt, idleSince, shareVersion, eventSeq } as const),
+        ...{ inputsNumbered, inputsReceived, startInput, carryFrom, error, startedAt, finishedAt, harnessId, matched, candidates, working, turnStatus },
+        ...{ turnId: s.turnId, interruptible: s.interruptible, codexInputId: s.codexInputId, workerStartedFor: s.workerStartedForId },
+        ...{ queuedAt: s.queuedAt, queueClass: s.queueClass, nativePlugins: s.nativePlugins, ...(values.stepValues(s) as object) },
+      });
+    });
+    await this.#all("messages", async (m) => {
+      const { id, jobId: runId, stepId: stepRunId, role, text, toolCall, createdAt, endedAt, doneAt, denied, deliveredAt, writtenAt, input, carriedIn } = m;
+      await this.#add(db.messages, {
+        ...{
+          id,
+          ownerId: await this.#by("messages", id, "authorId", m.authorId),
+          runId,
+          stepRunId,
+          role,
+          text: text as string,
+          files: values.filesOf(m.files),
+        },
+        toolCall: toolCall && { toolCallId: toolCall.callId, turnId: toolCall.turnId, args: { id: toolCall.asked as string } },
+        ...{ result: values.resultOf(m.shown, runId) as never, args: m.args?.map(({ name, value, cut }) => ({ name, value, ...(cut && { cut }) })) ?? null },
+        ...{ createdAt, endedAt, doneAt, denied, deliveredAt, writtenAt, input, carriedIn },
+      });
+    });
+    if (interrupted)
+      await each(model.steps, async (s) => {
+        if (s.interruptedAfter === null || ground.isHeld(s.jobId)) return;
+        const { messageId } = s.interruptedAfter;
+        // Where the messages are is made as they are written; before all of them, for one with none.
+        const [at] = messageId
+          ? await tx
+              .select({ position: db.messages.position })
+              .from(db.messages)
+              .where(eq(db.messages.id, ground.map.of(messageId)))
+          : [];
+        await tx
+          .update(db.stepRuns)
+          .set({ interruptAfterPosition: at?.position ?? 0 })
+          .where(eq(db.stepRuns.id, ground.map.of(s.id)));
+      });
+    await this.#all("artifacts", async (a) => {
+      const { id, jobId: runId, stepId: stepRunId, messageId, title, format, code, replacesId: replaces, createdAt } = a;
+      await this.#add(db.artifacts, { id, runId, stepRunId, messageId, title, format, code, replaces, createdAt });
+      for (const userId of a.runsForIds)
+        if (await this.#by("artifacts", id, "runsForIds[]", userId, null)) await this.#add(db.artifactConsents, { artifactId: id, userId }, { again: true });
+    });
+    await this.#all("queued", async (q) => {
+      const { jobId: runId, stepId: stepRunId, state, text, skillId, error, steerTurn, acknowledgedAt: ackedAt, createdAt, updatedAt } = q;
+      // Once sent, it has the id of the message it became.
+      const id = q.messageId ?? q.id;
+      const ownerId = await this.#by("queued", id, "authorId", q.authorId);
+      await this.#add(db.chatQueue, {
+        id,
+        ownerId,
+        runId,
+        stepRunId,
+        state,
+        text,
+        skillId,
+        files: values.filesOf(q.files),
+        error,
+        steerTurn,
+        ackedAt,
+        createdAt,
+        updatedAt,
+      });
+    });
+    await this.#all("reads", ({ conversationId, source: s }) =>
+      this.#add(db.conversationReads, { conversationId, source: s.kind === "conversation" ? s.jobId : s.kind === "ranOn" ? `ran-on:${s.runnerId}` : s.kind }),
+    );
+    await this.#all("sessions", async (s) => {
+      const { id, stepId: stepRunId, harnessId, model: of, effort, status, turnId, pending, approved, running, reminded, seq, createdAt } = s;
+      await this.#add(db.cloudSessions, {
+        ...{ id, stepRunId, harnessId, model: of, effort, start: values.startOf(s.start), status, turnId, reminded, seq, createdAt },
+        queued: s.queued.map((q) => ({ text: q.text as string, ...kept({ files: values.filesOf(q.files), id: q.messageId }) })),
+        pending: pending && {
+          ...{ questionId: pending.sessionQuestion, payload: values.payloadOf(pending.payload) as never },
+          ...kept({ callId: pending.callId as string | null, key: this.#keyOf(pending.tool) }),
+        },
+        ...{ approvedCall: (approved?.callId as string | undefined) ?? null, approvedKey: approved ? this.#keyOf(approved.tool) : null },
+        ...{ inFlight: running && { callId: running.callId as string, key: this.#keyOf(running.tool)! }, lastEvent: jsonOf(s.lastEvent) as never },
+      });
+    });
+    let items: { sessionId: string; items: object[] } | undefined;
+    const append = async () => {
+      if (!items) return;
+      const { cloudSessions } = db;
+      await tx
+        .update(cloudSessions)
+        .set({ items: sql`${cloudSessions.items} || ${JSON.stringify(items.items)}::jsonb` })
+        .where(eq(cloudSessions.id, items.sessionId));
+      items = undefined;
+    };
+    await this.#all("transcript", async (t) => {
+      if (items?.sessionId !== t.sessionId) await append();
+      items ??= { sessionId: t.sessionId, items: [] };
+      const { role } = t;
+      if (role === "user") items.items.push({ role, text: t.text, ...kept({ files: values.filesOf(t.files), id: t.messageId }) });
+      else if (role === "tool") items.items.push({ role, callId: t.callId, name: t.name, result: t.result, isError: t.isError });
+      else {
+        const toolCalls = t.toolCalls.map((c) => ({ id: c.callId, name: c.name, args: jsonOf(c.args) }));
+        items.items.push({ role, text: t.text, toolCalls, ...(t.raw !== null && { raw: jsonOf(t.raw) }) });
+      }
+    });
+    await append();
+  }
+
+  async #asked() {
+    const { workspaceId } = this.#at.into;
+    await this.#all("spending", async (s) => {
+      const { toppedUpById, jobId: runId, ...rest } = s;
+      await this.#add(db.spending, { ...rest, workspaceId, runId, toppedUpBy: await this.#by("spending", s.id, "toppedUpById", toppedUpById) });
+    });
+    await this.#all("calls", async (c) => {
+      const { jobId: runId, stepId: stepRunId, personId, ...rest } = c;
+      // Whose subscription it used, which is nobody else's.
+      await this.#add(db.spendingCalls, { ...rest, workspaceId, runId, stepRunId, userId: await this.#by("calls", c.id, "personId", personId, null) });
+    });
+    await this.#all("questions", async (q) => {
+      const { id, jobId: runId, spendingId, pluginId, stepId: stepRunId, sessionId, sessionQuestion, placement, kind, remember, status, about, route } = q;
+      const { outcome, createdAt, answeredAt, proposalId, consumedAt, deliveredAt, input, carriedIn, orphaned, rootId, addresseeAgentId, answerBy, grantId } =
+        q;
+      const subject = remember && (await this.#subjectOf(remember.subject));
+      await this.#add(db.questions, {
+        ...{ id, ownerId: await this.#owner("questions", q), runId, spendingId, pluginId, stepRunId, sessionId, runnerQuestionId: sessionQuestion, placement },
+        ...{ kind, payload: values.payloadOf(q.payload) as never, status, answer: values.answerOf(q.answer) as never, outcome, createdAt, answeredAt },
+        remember: remember && {
+          ...{ scopes: remember.scopes, subject: subject as never, ...kept({ decisions: remember.decisions }) },
+          ...(remember.subject.kind === "tool" && { mark: this.#markOf(remember.subject.toolId, remember.marked) }),
+        },
+        ...{ answeredBy: values.answeredByOf(q.answeredBy), proposalId, consumedAt, deliveredAt, input, carriedIn, orphaned, rootId },
+        about: about && { tool: about.tool, action: about.action, description: about.description, ...kept({ toolId: about.toolId }) },
+        ...{ consultRunId: q.consultJobId, addresseeAgentId, addresseeId: await this.#by("questions", id, "addresseeId", q.addresseeId) },
+        route: route && ({ hop: route.hop, reason: route.reason, tried: route.triedIds, ...kept({ left: route.left }) } as never),
+        ...{ answerBy, grantId, consent: values.consentOf(q.consent) },
+      });
+    });
+    await this.#all("proposals", async (p) => {
+      const { id, jobId: runId, agentId, plugin, outcome, difference, groups, status, questionId, createdAt, settledAt } = p;
+      const items = [];
+      for (const i of p.items) {
+        const toolPermissions = [];
+        for (const { toolId, unasked, current, strict } of i.toolPermissions ?? []) {
+          const id = typeof toolId === "string" ? toolId : null;
+          const strictTarget = strict ? ((id && current ? await this.#strictTarget("", id, FROZEN_REVISION) : null) ?? GONE) : null;
+          toolPermissions.push({ toolId, unasked, target: id ? this.#targetOf(id, current) : GONE, ...kept({ strictTarget }) });
+        }
+        const said = (["pending", "failed", "interrupted", "contentRemoved"] as const).flatMap((flag) => (i[flag] ? [[flag, true]] : []));
+        items.push({
+          ...{ tool: i.tool, input: jsonOf(i.input), ...kept({ from: i.from, usedAt: i.usedAt, createdId: i.created, nameFieldId: i.nameField }) },
+          ...{ ...Object.fromEntries(said), ...(i.toolPermissions && { toolPermissions }), ...(i.shown !== null && { shown: jsonOf(i.shown) }) },
+        });
+      }
+      await this.#add(db.proposals, {
+        ...{ id, ownerId: await this.#owner("proposals", p), runId, agentId, items: items as never, plugin, outcome, difference, groups },
+        ...{ notes: values.notesOf(p.notes) as never, status, questionId, createdAt, settledAt },
+      });
+    });
+    await this.#all("setupSteps", ({ jobId: runId, manager, ...s }) => this.#add(db.setupSteps, { ...s, runId, manager: values.managerOf(manager) as never }));
+  }
+
+  async #fired() {
+    const { workspaceId } = this.#at.into;
+    const earlier = new Set<string>();
+    await this.#all("conflicts", async (c) => {
+      const { id, pluginId, kind, field, status, createdAt } = c;
+      const elementId =
+        c.kind === "agent" ? c.agentId : c.kind === "tool" ? c.toolId : c.kind === "trigger" ? c.triggerId : c.kind === "table" ? c.tableId : c.skillId;
+      await this.#add(db.pluginConflicts, {
+        ...{ id, ownerId: await this.#owner("conflicts", c), pluginId, kind, elementId, field, status, createdAt, runId: c.jobId },
+        ...{ old: jsonOf(c.old), mine: jsonOf(c.mine), next: jsonOf(c.next), merged: jsonOf(c.merged) },
+      });
+    });
+    await this.#all("releaseNotes", ({ id, pluginId, sha, version, jobId, status, reason, createdAt, ...r }) =>
+      this.#add(db.pluginReadings, {
+        ...{ id, workspaceId, pluginId, sha, version, runId: jobId, status, reason, createdAt },
+        facts: values.factsOf(r as HistoryRecord<"releaseNotes">),
+      }),
+    );
+    await this.#all("fires", async (f) => {
+      const { id, triggerId, workflowId, scheduledFor, status, jobId, message, createdAt } = f;
+      const all = { id, ownerId: await this.#owner("fires", f), scheduledFor, status, runId: jobId, message, createdAt };
+      await (triggerId ? this.#add(db.triggerFires, { ...all, triggerId }) : this.#add(db.scheduleFires, { ...all, workflowId: workflowId! }));
+    });
+    await this.#all("changes", async (c) => {
+      const { id, tableId, operation, changedFieldIds, before, after, personId, jobId, stepId, rootId, createdAt } = c;
+      const actor = !jobId
+        ? { type: "user" as const, userId: personId ?? GONE }
+        : stepId
+          ? { type: "step" as const, runId: jobId, stepId }
+          : { type: "job" as const, runId: jobId };
+      await this.#add(db.events, {
+        ...{ id, workspaceId, ownerId: await this.#owner("changes", c), tableId, rowId: c.rowId ?? GONE, operation, changedFieldIds, before, after, actor },
+        ...{ rootId, createdAt, processedAt: c.matched ? createdAt : null },
+      });
+      for (const triggerId of c.waitingTriggerIds)
+        await this.#add(db.eventFires, {
+          ...{ id: newId("fire"), ownerId: this.#owners.get(triggerId) ?? null, triggerId, eventId: id, status: "deferred", createdAt },
+        });
+    });
+    await this.#all("events", async (e) => {
+      const { id, operation, actor, rootId, createdAt, processedAt, contentRemovedAt } = e;
+      await this.#add(db.events, {
+        ...{
+          id,
+          workspaceId,
+          ownerId: await this.#owner("events", e),
+          operation,
+          actor: values.actorOf(actor),
+          rootId,
+          createdAt,
+          processedAt,
+          contentRemovedAt,
+        },
+        ...(values.eventValues(e) as ReturnType<typeof values.eventValues> & { before: never; after: never }),
+      });
+    });
+    await this.#all("eventFires", async (f) => {
+      const { id, triggerId, eventId, status, jobId, message, heldBy, createdAt, startedAt } = f;
+      const ownerId = await this.#owner("eventFires", f);
+      await this.#add(db.eventFires, {
+        ...{ id, ownerId, triggerId, eventId, status, runId: jobId, message, heldBy: heldBy && values.holderOf(heldBy), createdAt, startedAt },
+      });
+    });
+    await this.#all("items", ({ id, triggerId, key, content, firstSeen, status, message, jobId, startedAt, contentRemovedAt }) =>
+      this.#add(db.pollItems, {
+        ...{ id, ownerId: this.#owners.get(triggerId) ?? null, triggerId, itemId: key, content, firstSeen, status, message, startedAt, contentRemovedAt },
+        runId: jobId,
+      }),
+    );
+    await this.#all("polls", async (p) => this.#add(db.polls, { ...p, ownerId: await this.#owner("polls", p) }));
+    await this.#all("notes", ({ jobId: runId, ...n }) => this.#add(db.notes, { ...n, runId }));
+    await this.#all("audit", async (a) => {
+      const { id, at, agentId: actorAgentId, jobId, resource: resourceType, resourceId, result } = a;
+      let { action, details } = a;
+      // One this version doesn't know is kept by its name, as its column has no place for it.
+      if (typeof action !== "string") {
+        if (!earlier.has(action.earlier)) this.#at.repair(say("import.repair.action", { action: action.earlier }));
+        earlier.add(action.earlier);
+        [action, details] = ["audit.earlier", { ...details, action: action.earlier }];
+      }
+      const actor = values.auditActorOf(a.actor);
+      const ownerId = await this.#owner("audit", a);
+      await this.#add(db.audit, { id, workspaceId, ownerId, at, actor, actorAgentId, jobId, action, resourceType, resourceId, result, details });
+    });
+  }
+
+  /** What is a person's own: of whoever is here, as the rest is held. */
+  async #own() {
+    const { tx, into, ground, repair } = this.#at;
+    const { workspaceId } = into;
+    // Two of the archive's people may be one here, whoever loads it having had an account of their own there.
+    const ids = [...ground.people.values()].map((p) => p.userId);
+    const taken = new Set(ids).size < ids.length ? new Set<string>() : undefined;
+    await this.#all("privateMemories", async (m) => {
+      const { id, personId, agentId, name, description, type, body, writtenBy, acceptedAt, removedAt, updatedAt } = m;
+      let { path } = m;
+      for (let n = 2; taken?.has(`${agentId} ${personId} ${path}`); n++) path = m.path.replace(/(\.[a-z]+)?$/, `-${n}$1`);
+      taken?.add(`${agentId} ${personId} ${path}`);
+      if (path !== m.path) repair(say("import.repair.memory", { path }));
+      await this.#add(db.memories, {
+        ...{ id, workspaceId, ownerId: await this.#owner("privateMemories", m), scope: "person", personId, agentId, path, name, description, type, body },
+        ...{ author: agentWrote(writtenBy), acceptedAt, removedAt, updatedAt, revision: 1 },
+      });
+    });
+    await this.#all("revisions", ({ author, ...r }) =>
+      this.#add(db.memoryRevisions, {
+        ...r,
+        author: author.type === "user" ? author : { type: author.type, agentId: author.agentId, runId: author.jobId, configure: author.configure },
+      }),
+    );
+    // The latest is the entry: which revision it is, and the Job that wrote it.
+    const { memories, memoryRevisions } = db;
+    await tx.execute(sql`update ${memories} set revision = r.revision, author = r.author
+      from (select distinct on (memory_id) memory_id, revision, author from ${memoryRevisions}
+        where memory_id in (select id from ${memories} where ${eq(memories.workspaceId, workspaceId)}) order by memory_id, revision desc) r
+      where r.memory_id = ${memories.id} and ${eq(memories.workspaceId, workspaceId)}`);
+    const owners = new Map<string, string>();
+    await this.#all("ownPages", ({ id, ownerId, title, createdAt }) => {
+      owners.set(id, ownerId);
+      return this.#add(db.pages, { id, workspaceId, ownerId, title, createdAt });
+    });
+    await this.#all("widgets", (w) => {
+      const { id, pageId, type, title, layout, createdAt } = w;
+      return this.#add(db.widgets, {
+        ...{ id, ownerId: owners.get(pageId)!, pageId, type, title, layout, createdAt, config: values.widgetConfigOf(w) as never },
+        ...{ workflowId: "workflowId" in w ? w.workflowId : null, triggerId: "triggerId" in w ? w.triggerId : null },
+        tableId: "tableId" in w ? w.tableId : null,
+      });
+    });
+    await this.#all("pins", ({ pageId, personId: userId, createdAt }) => this.#add(db.pagePins, { pageId, userId, createdAt }, { again: true }));
+  }
+
+  /** What the install ties to its people. How they sign in and what their apps hold is with their accounts (`people.ts`). */
+  async #install() {
+    const { tx, into, ground, secrets, now, takesPushKeys, keepsApps } = this.#at;
+    const { workspaceId, organizationId } = into;
+    await this.#all("enrollments", async (e) => {
+      const { id, enrolledAs, runnerId, personId: userId, harness, identity, signInNeeded, createdAt, limits } = e;
+      // Its runner keeps the sign-in by the id it had, whatever this one is.
+      await this.#add(db.subscriptionEnrollments, { id, enrolledAs, workspaceId, runnerId, userId, harness, identity, signInNeeded, createdAt });
+      if (!limits) return;
+      const windows = limits.windows.map(({ minutes, usedPercent, resetsAt, model, reportedAt }) => ({
+        minutes,
+        usedPercent,
+        ...kept({ resetsAt, model, reportedAt }),
+      }));
+      const of = { enrollmentId: id, workspaceId, userId, limits: { windows, reached: limits.reached }, reportedAt: limits.reportedAt };
+      await this.#add(db.subscriptionLimits, of as Made<typeof db.subscriptionLimits>);
+    });
+    await this.#all("personalGrants", ({ stepId: stepRunId, personId: actorId, ...g }) =>
+      this.#add(db.personalGrants, { ...g, workspaceId, stepRunId, actorId }),
+    );
+    await this.#all("planCaps", ({ personId: userId, harness, caps, updatedAt }) =>
+      this.#add(db.subscriptionPlanCaps, { workspaceId, userId, harness, caps: values.capsOf(caps), updatedAt }, { again: true }),
+    );
+    const absent = (id: string) => ground.people.get(id)?.is === "absent";
+    const apps = new Map<string, string>();
+    await each(this.#at.model.clients, (c) => void apps.set(ground.map.of(c.id), c.identifier));
+    // One that has to be made again is over here.
+    await this.#all(
+      "connections",
+      ({ id, personId: userId, clientId, label, createdAt, endedAt, endReason }) => {
+        const end = endedAt || keepsApps ? { endedAt, endReason } : { endedAt: now, endReason: "access-lost" as const };
+        return this.#add(db.connectorGrants, { id, userId, organizationId, workspaceId, clientId: apps.get(clientId) ?? clientId, label, createdAt, ...end });
+      },
+      (c) => absent(c.personId),
+    );
+    if (takesPushKeys) {
+      const browsers = new Map<string, string>();
+      await this.#all(
+        "pushSubscriptions",
+        async ({ id, personId: ownerId, endpoint, keys, label, language, createdAt }) => {
+          const row = { ownerId, keys: secrets.seal(JSON.stringify(keys), subscriptionKeysAad(endpoint)), label, language };
+          const [there] = await tx
+            .insert(db.pushSubscriptions)
+            .values({ id, endpoint, ...row, createdAt: sql`${createdAt}::timestamptz` })
+            .onConflictDoUpdate({ target: db.pushSubscriptions.endpoint, set: row })
+            .returning({ id: db.pushSubscriptions.id });
+          browsers.set(id, there!.id);
+        },
+        (s) => absent(s.personId),
+      );
+      await this.#all(
+        "pushDeliveries",
+        ({ aboutId, subscriptionId: browser, sentAt }) => {
+          const of = { subscriptionId: browsers.get(browser)!, sentAt };
+          if (aboutId.startsWith("q_")) return this.#add(db.pushDeliveries, { questionId: aboutId, ...of }, { again: true });
+          if (aboutId.startsWith("run_")) return this.#add(db.pushFailureDeliveries, { runId: aboutId, ...of }, { again: true });
+          return this.#add(db.notePushDeliveries, { noteId: aboutId, ...of }, { again: true });
+        },
+        (d) => ground.isHeld(d.aboutId) || !browsers.has(ground.map.of(d.subscriptionId)),
+      );
+    }
+    // Someone who had an account here keeps what they chose, or never did; whoever loads it has asked for theirs.
+    await this.#all(
+      "notificationSettings",
+      ({ personId: userId, ...s }) => this.#add(db.notificationSettings, { ...kept(s), userId, updatedAt: s.updatedAt }, { again: true }),
+      (s) => ground.people.get(s.personId)?.is === "here",
+    );
+    await this.#all(
+      "emailSends",
+      ({ personId: userId, sentAt }) => this.#add(db.emailSends, { userId, workspaceId, sentAt }, { again: true }),
+      (s) => absent(s.personId),
+    );
+    await this.#all(
+      "emailDeliveries",
+      ({ aboutId, personId: userId, sentAt }) =>
+        aboutId.startsWith("q_")
+          ? this.#add(db.emailDeliveries, { questionId: aboutId, userId, sentAt }, { again: true })
+          : this.#add(db.emailFailureDeliveries, { runId: aboutId, userId, sentAt }, { again: true }),
+      (d) => absent(d.personId) || ground.isHeld(d.aboutId),
+    );
+  }
+
+  /** The rows, then the files' own: each of those counts in the organization's total, whose row it then holds until the end. */
+  async #data() {
+    const { into, model, ground } = this.#at;
+    const { workspaceId, ownerId } = into;
+    await this.#all("rows", async ({ id, tableId, cells, createdAt, updatedAt, ...r }) =>
+      this.#add(db.rows, { id, tableId, ownerId: await this.#owner("rows", { id, ...r }), values: cells, createdAt, updatedAt }),
+    );
+    await each(model.files, async ({ bytes: _, ...f }) => {
+      if (ground.isPackaged(f)) return;
+      const held = ground.holds("files", f as Read<"files">);
+      const { name, mediaType: mime, size } = f;
+      const id = ground.map.of(f.id);
+      const jobId = held || !f.jobId || ground.isHeld(f.jobId) ? null : ground.map.of(f.jobId);
+      if (!held && f.ownerId) await this.#by("files", id, "ownerId", ground.map.of(f.ownerId));
+      await this.#add(db.attachments, {
+        ...{ id, workspaceId, ownerId: fileOwner(ground, f, held !== undefined, ownerId), tableId: ground.tableOf(f.id) ?? null, jobId },
+        ...{ name, mime, size, image: mime !== "application/octet-stream" },
+      });
+      // Its row is what keeps it: nobody opens it, as it is of an uploader no account is.
+      if (held) await this.#holder.keep("files", ground.map.record("files", { ...f }), held);
+    });
+  }
+}
+
+/** Who wrote a memory entry as it is. The Job that did is its last revision's to say. */
+const agentWrote = (by: { agentId: string | null; configure: boolean } | null) =>
+  by ? { type: "agent" as const, agentId: by.agentId ?? GONE, runId: GONE, configure: by.configure } : { type: "user" as const };

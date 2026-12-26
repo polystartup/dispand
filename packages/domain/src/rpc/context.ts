@@ -67,8 +67,6 @@ export type InitialContext = {
   rateLimits?: BetterAuthRateLimitStorage;
   /** Where an export's pieces wait, encrypted (`exports/start.ts`): on a disk with room for the largest; the system's own folder when absent. */
   exportsDir?: string;
-  /** Where an uploaded archive waits to be loaded, encrypted as it came (`imports/staged.ts`); a folder of the system's own when absent. */
-  importsDir?: string;
   /** The clock schedules are computed from (tests set it); the system clock when absent. */
   now?: () => Date;
   /** How often an idle stream asks the install again about its organization (tests set it); `ORGANIZATION_RECHECK_MS` when absent. */

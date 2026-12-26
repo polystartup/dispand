@@ -93,7 +93,6 @@ vi.mock("@dispand/domain", () => ({
   sweepAttachments: async () => step("sweepAttachments", { removed: 0 })(),
   sweepAudit: async () => step("sweepAudit", { removed: 0 })(),
   exportsDirIn: (dir: string) => `${dir}/.exports`,
-  importsDirIn: (dir: string) => `${dir}/.imports`,
   clearExports: async () => step("clearExports", undefined)(),
   openUpgradeNotices: async () => step("openUpgradeNotices", 0)(),
   sweepContent: async () => step("sweepContent", { runs: 0 })(),

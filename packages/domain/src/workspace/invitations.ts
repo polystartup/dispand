@@ -76,51 +76,59 @@ const Picked = z
  * row per workspace, all with the same token, written in one transaction in the organization's
  * scope. A workspace's pending invitation to the same address is replaced, as `invite` does.
  */
-export const inviteToWorkspaces = orgOwnerProcedure.input(z.object({ email: Email, workspaces: Picked })).handler(({ context, input }) => {
-  const { organizationId } = context.access;
-  return context.db.transaction(async (tx) => {
-    if (!(await authorizeOrganization(tx, context.ownerId, organizationId))) throw missing();
-    const ids = input.workspaces.map((w) => w.workspaceId);
-    const found = await tx
-      .select({ id: workspaces.id, name: workspaces.name })
-      .from(workspaces)
-      .where(and(eq(workspaces.organizationId, organizationId), inArray(workspaces.id, ids)));
-    if (found.length !== ids.length) throw missing();
-    const invited: InvitedWorkspace[] = input.workspaces.map((w) => ({ ...w, workspaceName: found.find((f) => f.id === w.workspaceId)!.name }));
-    const token = randomBytes(32).toString("base64url");
-    await shareHolds(tx, ids);
-    const rows = await tx
-      .insert(workspaceInvitations)
-      .values(
-        invited.map((w) => ({
-          id: newId("inv"),
-          workspaceId: w.workspaceId,
-          inviterId: context.ownerId,
-          email: input.email,
-          role: w.role,
-          tokenHash: hash(token),
-          // One instant for every row: they expire together.
-          expiresAt: sql`statement_timestamp() + interval '7 days'`,
-          // Only an invitation to several names them all: one to a single workspace is gone with it.
-          invited: invited.length > 1 ? invited : null,
-        })),
-      )
-      .onConflictDoUpdate({
-        target: [workspaceInvitations.workspaceId, workspaceInvitations.email],
-        set: {
-          id: sql`excluded.id`,
-          inviterId: sql`excluded.inviter_id`,
-          role: sql`excluded.role`,
-          tokenHash: sql`excluded.token_hash`,
-          expiresAt: sql`excluded.expires_at`,
-          invited: sql`excluded.invited`,
-        },
-      })
-      .returning({ id: workspaceInvitations.id, workspaceId: workspaceInvitations.workspaceId, expiresAt: workspaceInvitations.expiresAt });
-    for (const row of rows) await auditChange(tx, context.ownerId, row.workspaceId, "workspace.invited");
-    return { token, expiresAt: rows[0]!.expiresAt, invitations: rows.map(({ id, workspaceId }) => ({ id, workspaceId })) };
-  });
-});
+export const inviteToWorkspaces = orgOwnerProcedure
+  .input(z.object({ email: Email, workspaces: Picked }))
+  .handler(({ context, input }) =>
+    context.db.transaction((tx) => inviteIn(tx, { ownerId: context.ownerId, organizationId: context.access.organizationId }, input)),
+  );
+
+/** `inviteToWorkspaces` in a transaction of its caller's: an import's, which invites who it can't give an account (`imports/`). */
+export async function inviteIn(
+  tx: Tx,
+  { ownerId, organizationId }: { ownerId: string; organizationId: string },
+  input: { email: string; workspaces: z.infer<typeof Picked> },
+) {
+  if (!(await authorizeOrganization(tx, ownerId, organizationId))) throw missing();
+  const ids = input.workspaces.map((w) => w.workspaceId);
+  const found = await tx
+    .select({ id: workspaces.id, name: workspaces.name })
+    .from(workspaces)
+    .where(and(eq(workspaces.organizationId, organizationId), inArray(workspaces.id, ids)));
+  if (found.length !== ids.length) throw missing();
+  const invited: InvitedWorkspace[] = input.workspaces.map((w) => ({ ...w, workspaceName: found.find((f) => f.id === w.workspaceId)!.name }));
+  const token = randomBytes(32).toString("base64url");
+  await shareHolds(tx, ids);
+  const rows = await tx
+    .insert(workspaceInvitations)
+    .values(
+      invited.map((w) => ({
+        id: newId("inv"),
+        workspaceId: w.workspaceId,
+        inviterId: ownerId,
+        email: input.email,
+        role: w.role,
+        tokenHash: hash(token),
+        // One instant for every row: they expire together.
+        expiresAt: sql`statement_timestamp() + interval '7 days'`,
+        // Only an invitation to several names them all: one to a single workspace is gone with it.
+        invited: invited.length > 1 ? invited : null,
+      })),
+    )
+    .onConflictDoUpdate({
+      target: [workspaceInvitations.workspaceId, workspaceInvitations.email],
+      set: {
+        id: sql`excluded.id`,
+        inviterId: sql`excluded.inviter_id`,
+        role: sql`excluded.role`,
+        tokenHash: sql`excluded.token_hash`,
+        expiresAt: sql`excluded.expires_at`,
+        invited: sql`excluded.invited`,
+      },
+    })
+    .returning({ id: workspaceInvitations.id, workspaceId: workspaceInvitations.workspaceId, expiresAt: workspaceInvitations.expiresAt });
+  for (const row of rows) await auditChange(tx, ownerId, row.workspaceId, "workspace.invited");
+  return { token, expiresAt: rows[0]!.expiresAt, invitations: rows.map(({ id, workspaceId }) => ({ id, workspaceId })) };
+}
 
 export const invitations = signedInProcedure
   .use(notJob)

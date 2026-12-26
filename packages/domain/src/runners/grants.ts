@@ -211,7 +211,8 @@ export async function personalOnly(db: Db | Tx, runner: { id: string; clis: { mo
 
 type Checked =
   | { kind: "workspace" }
-  | { kind: "personal"; enrollmentId: string; actorId: string; runnerId: string; workspaceId: string }
+  /** `enrolledAs`: the id its runner keeps the sign-in by, its enrollment's own unless an import brought it here. */
+  | { kind: "personal"; enrollmentId: string; enrolledAs: string; actorId: string; runnerId: string; workspaceId: string }
   | { kind: "paused"; reason: Paused };
 
 /**
@@ -245,7 +246,12 @@ export async function checkPlacement(db: Db | Tx, stepRunId: string): Promise<Ch
   if (!(ACTIVE as readonly string[]).includes(row.status)) return { kind: "paused", reason: "ended" };
   if ((await ownActor(db, row.run, row.harness!.kind)) !== actorId) return { kind: "paused", reason: "actor" };
   const [enrollment] = await db
-    .select({ runnerId: subscriptionEnrollments.runnerId, harness: subscriptionEnrollments.harness, userId: subscriptionEnrollments.userId })
+    .select({
+      runnerId: subscriptionEnrollments.runnerId,
+      harness: subscriptionEnrollments.harness,
+      userId: subscriptionEnrollments.userId,
+      enrolledAs: subscriptionEnrollments.enrolledAs,
+    })
     .from(subscriptionEnrollments)
     .where(eq(subscriptionEnrollments.id, enrollmentId));
   if (!enrollment || enrollment.userId !== actorId || enrollment.runnerId !== row.runnerId || enrollment.harness !== row.harness?.kind)
@@ -253,7 +259,8 @@ export async function checkPlacement(db: Db | Tx, stepRunId: string): Promise<Ch
   const place = await placeOf(db, row.run.workspaceId);
   const live = place ? await liveEnrollments(db, place, eq(subscriptionEnrollments.id, enrollmentId)) : [];
   if (!live.length) return { kind: "paused", reason: "access" };
-  return { kind: "personal", enrollmentId, actorId, runnerId: enrollment.runnerId, workspaceId: row.run.workspaceId };
+  const { runnerId, enrolledAs } = enrollment;
+  return { kind: "personal", enrollmentId, enrolledAs: enrolledAs ?? enrollmentId, actorId, runnerId, workspaceId: row.run.workspaceId };
 }
 
 const ends = new Set<(runnerId: string, grantId: string) => void>();
@@ -321,7 +328,8 @@ export async function issueGrant(
     });
     const grant = { id, enrollmentId: checked.enrollmentId, ttlMs: GRANT_TTL_MS };
     await audit(tx, grant);
-    return { grant };
+    // Its runner refuses a grant of any id but the one it enrolled under.
+    return { grant: { ...grant, enrollmentId: checked.enrolledAs } };
   });
   if (result) counts.counter("dispand.personal.grants").add(1, { "dispand.result": "grant" in result ? "issued" : "paused" });
   return result;

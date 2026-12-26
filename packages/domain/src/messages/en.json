@@ -1193,7 +1193,17 @@
     "noRoom": "This install has no room on its disk for the rest of this file: {{room}} MiB more, at most. Free some space, then go on.",
     "notEmpty": "This workspace already holds something. Load the file into an empty workspace, or into the one it was moved from, as long as nobody released that one.",
     "nothing": "No file has arrived for this workspace, or it waited more than a day and was deleted. Upload it again.",
-    "filesLimit": "The file's own files take {{files}} MiB, and the organization may keep {{left}} MiB more. Its owner can raise that limit in the settings."
+    "filesLimit": "The file's own files take {{files}} MiB, and the organization may keep {{left}} MiB more. Its owner can raise that limit in the settings.",
+    "repair": {
+      "plugin": "The plugin “{{name}}” couldn't be read again from its repository. What was made from it is here; what else it offers is listed again at its next update.",
+      "native": "The files of the plugin “{{name}}” that agents' sessions run aren't those that were approved any more: approve them again in Plugins.",
+      "webhook": "The webhook address of “{{name}}” is already used on this install: make a new one for it.",
+      "runner": "The runner “{{name}}” is already paired with another workspace of this install: pair it again for this one.",
+      "action": "The Audit has rows of an action this version doesn't know, “{{action}}”: they are kept as an earlier version's.",
+      "memory": "Two people of the file are one here, and both had a private memory of the same name: one is now “{{path}}”."
+    },
+    "changed": "Another workspace was made on this install as the file was loaded, which changes what it may bring. Nothing was loaded: review the file again.",
+    "noFiles": "The files of this organization's other workspaces took the room this file needs meanwhile. Nothing was loaded. Its owner can raise the limit in the settings."
   },
   "assistant": {
     "starterNotFound": "There is no ready-made setup by that name: starters_get without an id lists them."

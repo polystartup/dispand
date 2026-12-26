@@ -18,7 +18,7 @@ import { workspaceRefusal } from "../workspace/gate.ts";
 
 const PREFIX = "tool:";
 /** The tool as it is (`toolMark`) and the action: a call asked about under it is never made of the tool once it is another. */
-const toolKey = (toolId: string, mark: string, action: string) => `${PREFIX}${toolId}:${mark}:${action}`;
+export const toolKey = (toolId: string, mark: string, action: string) => `${PREFIX}${toolId}:${mark}:${action}`;
 export const ofToolKey = (key: string) => {
   const [toolId, mark, ...rest] = key.slice(PREFIX.length).split(":");
   return { toolId, mark, action: rest.join(":") };

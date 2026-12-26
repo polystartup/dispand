@@ -1193,7 +1193,17 @@
     "noRoom": "Cette installation n’a pas assez de place sur son disque pour le reste de ce fichier : {{room}} Mio de plus, au maximum. Libérez de la place, puis reprenez.",
     "notEmpty": "Cet espace de travail contient déjà quelque chose. Chargez le fichier dans un espace de travail vide, ou dans celui d’où il a été déplacé, tant que personne n’a annulé ce déplacement.",
     "nothing": "Aucun fichier n’est arrivé pour cet espace de travail, ou il a attendu plus d’un jour et a été supprimé. Envoyez-le à nouveau.",
-    "filesLimit": "Les fichiers contenus dans ce fichier prennent {{files}} Mio, et l’organisation peut encore en garder {{left}}. Son propriétaire peut augmenter cette limite dans les paramètres."
+    "filesLimit": "Les fichiers contenus dans ce fichier prennent {{files}} Mio, et l’organisation peut encore en garder {{left}}. Son propriétaire peut augmenter cette limite dans les paramètres.",
+    "repair": {
+      "plugin": "Le plugin « {{name}} » n'a pas pu être relu depuis son dépôt. Ce qui en a été créé est là ; le reste de ce qu'il propose sera relu à sa prochaine mise à jour.",
+      "native": "Les fichiers du plugin « {{name}} » que lancent les sessions des agents ne sont plus ceux qui avaient été approuvés : approuvez-les à nouveau dans Plugins.",
+      "webhook": "L'adresse de webhook de « {{name}} » sert déjà sur cette installation : créez-en une nouvelle.",
+      "runner": "Le runner « {{name}} » est déjà appairé à un autre espace de travail de cette installation : appairez-le à nouveau pour celui-ci.",
+      "action": "L'Audit a des lignes d'une action que cette version ne connaît pas, « {{action}} » : elles sont gardées comme celles d'une version antérieure.",
+      "memory": "Deux personnes du fichier n'en sont qu'une ici, et avaient chacune une mémoire privée du même nom : l'une s'appelle désormais « {{path}} »."
+    },
+    "changed": "Un autre espace de travail a été créé sur cette installation pendant le chargement, ce qui change ce que le fichier peut apporter. Rien n'a été chargé : vérifiez à nouveau le fichier.",
+    "noFiles": "Entre-temps, les fichiers des autres espaces de travail de cette organisation ont pris la place dont ce fichier a besoin. Rien n'a été chargé. Son propriétaire peut relever la limite dans les paramètres."
   },
   "assistant": {
     "starterNotFound": "Aucune configuration prête à l’emploi ne porte ce nom : starters_get sans id les liste."

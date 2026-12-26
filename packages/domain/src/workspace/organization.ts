@@ -24,6 +24,7 @@ import { EngineError } from "../engine/errors.ts";
 import { confirm, confirmation, requireConfirmed } from "../exports/confirm.ts";
 import { exportPlan } from "../exports/start.ts";
 import type { RunnerHub } from "../runners/hub.ts";
+import { importRun } from "../imports/run.ts";
 import { importDiscard, importPart, importReview, importStatus } from "../imports/start.ts";
 import { revokeRunner } from "../runners/pairing.ts";
 import { endPersonSubscriptions } from "../runners/subscriptions.ts";
@@ -511,6 +512,7 @@ export const organization = {
   importPart,
   importDiscard,
   importReview,
+  importRun,
   rename,
   assign,
   unassign,

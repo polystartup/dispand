@@ -71,6 +71,8 @@ export class IdMap {
   readonly #counts: Partial<Record<Kind, number>>;
   readonly #into: Into;
   #owner: string | undefined;
+  /** The people who have an account here already, by their ids in the archive. */
+  readonly #here = new Map<string, string>();
 
   /** `counts`: how many records of each kind there are at most, so that no array is copied as it grows. */
   constructor(into: Into, counts: Partial<Record<Kind, number>> = {}) {
@@ -93,15 +95,39 @@ export class IdMap {
     ids.add(numberOf(record.id), ids.size);
   }
 
+  /** One of the archive's people is this account of the install's. Its owner stays whoever loads it. */
+  is(id: string, userId: string): void {
+    this.#here.set(id, userId);
+  }
+
+  /** A record's place among those of its kind, from 0, once all of them are added; undefined for none. */
+  place(id: string): number | undefined {
+    const kind = kindOf(id);
+    return kind && this.#ids.get(kind)?.get(numberOf(id));
+  }
+
+  /** The new id of the record of a kind at a place. */
+  at(kind: Kind, place: number): string {
+    return this.#starts.get(kind)! + placed(place);
+  }
+
+  /** The files that cells of the archive name. */
+  *filesIn(cells: Record<string, unknown>): Generator<string> {
+    for (const [id, cell] of Object.entries(cells))
+      if (Array.isArray(cell) && FIELD_TYPES[this.#types.get(numberOf(id))!] === "attachment") yield* cell as string[];
+  }
+
   /** The new id of one of the archive's. Its owner is whoever loads it, and its organization the one it is loaded into. */
   of(id: string): string {
     const kind = kindOf(id);
     if (kind === "organizations") return this.#into.organizationId;
     if (id === this.#owner) return this.#into.ownerId;
-    const place = kind && this.#ids.get(kind)?.get(numberOf(id));
+    const here = this.#here.get(id);
+    if (here) return here;
+    const place = this.place(id);
     // The reader refuses an archive that names what it doesn't have.
     if (place === undefined) throw new Error(`An archive's id has no new one: ${id}`);
-    return this.#starts.get(kind!)! + placed(place);
+    return this.at(kind!, place);
   }
 
   /** The id all that name one thing that is gone share. None is kept: it is a digest under a key of this map alone. */
@@ -111,7 +137,7 @@ export class IdMap {
   }
 
   /** What a place that may hold an id has: its new one, or what is there where it is a word of the format's (`"all"`), or a long text's own. */
-  #named = (value: string): string => {
+  named = (value: string): string => {
     if (GONE.test(value)) return this.#gone(value);
     const kind = kindOf(value);
     return kind === undefined || kind === "texts" ? value : this.of(value);
@@ -142,14 +168,13 @@ export class IdMap {
   /**
    * A parsed record with this install's ids in every place that holds one of the archive's. A record whose rows have no id keeps
    * the archive's as its own `id`, which nothing stores. `record` is changed.
-   * @public The import writes what this gives.
    */
   record<K extends SetupKind | LaterKind | "tables" | "fields" | "rows" | "files">(kind: K, record: { id: string }): Record<string, unknown> {
     let made = record as Record<string, unknown>;
     // The marks first: what is put in their place is never read again.
     if (isHistory(kind)) made = this.#texts(made) as Record<string, unknown>;
     if (kind === "pages") for (const approval of made.approvals as { code: string }[]) approval.code = this.text(approval.code);
-    for (const steps of PATHS[kind]) change(made, steps, this.#named);
+    for (const steps of PATHS[kind]) change(made, steps, this.named);
     for (const at of kind === "rows" ? ["cells"] : kind === "changes" ? ["before", "after"] : []) made[at] = this.#cells(made[at] as Record<string, unknown>);
     if (NEW_IDS[kind] !== null || kind === "organizations") made.id = this.of(record.id);
     return made;
