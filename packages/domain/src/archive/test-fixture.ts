@@ -169,7 +169,7 @@ const from = { type: "output" as const, nodeId: "start", name: "text" };
 
 const sent = (id: string) => ({ id, toolId: "tl3" });
 export const person = {
-  ...{ organizationRole: null, emailVerified: true, image: null, language: "fr" as const, lastHere: false, archived: null },
+  ...{ organizationRole: null, emailVerified: true, image: null, language: "fr" as const, lastHere: false, archived: null, tokens: [] as string[] },
   ...{ createdAt: T(1), updatedAt: T(2) },
 };
 /** A setup with each kind, and each form of the kinds that have several. */
@@ -184,6 +184,7 @@ const SETUP: Omit<SetupModel, "items" | "changes"> & { items: SetupRecord<"items
       ...person,
       organizationRole: "owner",
       lastHere: true,
+      tokens: ["Monthly report"],
     },
     // Someone who left, and is still named.
     {

@@ -380,6 +380,9 @@ test("every use of a reader variant and every direct read of workspace_members i
     // Fixtures.
     "db/upgrade-fixture.ts#SEEDED_TABLES[4] workspace_members",
     "db/upgrade-fixture.ts#seedPreUpgrade workspace_members",
+    // An export, for the organization's owner alone: everyone in the workspace with their role, readers included, so a copy keeps them.
+    "exports/scope.ts#present workspaceMembers",
+    "exports/setup.ts#peopleKinds workspaceMembers",
     // Whom a morning summary may go to: `authorize` drops a reader before one is claimed or sent (`push/sender.ts`).
     "notifications/summary.ts#dueSummaries workspaceMembers",
     // Managers only.

@@ -1,6 +1,6 @@
-import { and, eq, isNull, type SQL, sql } from "drizzle-orm";
+import { and, eq, gt, isNull, type SQL, sql } from "drizzle-orm";
 import type { PgColumn, PgTable } from "drizzle-orm/pg-core";
-import { strictTargets } from "../agents/tool-ask.ts";
+import { savedPermissions, strictTargets } from "../agents/tool-ask.ts";
 import type { ArchiveFile, ArchiveModel, ArchiveRow } from "../archive/format.ts";
 import { inCode } from "../archive/ids.ts";
 import type { SetupModel, SetupRecord } from "../archive/setup.ts";
@@ -171,12 +171,21 @@ async function peopleKinds(g: Ground) {
   const invitations = await all(
     rowsOf(tx, db.workspaceInvitations, { where: eq(db.workspaceInvitations.workspaceId, w), order: [db.workspaceInvitations.id] }),
   );
+  const tokens = new Map<string, string[]>();
+  const live = and(eq(db.accessTokens.workspaceId, w), gt(db.accessTokens.endsAt, sql`now()`));
+  for (const t of await tx
+    .select({ userId: db.accessTokens.userId, name: db.accessTokens.name })
+    .from(db.accessTokens)
+    .where(live)
+    .orderBy(db.accessTokens.name))
+    tokens.set(t.userId, [...(tokens.get(t.userId) ?? []), t.name]);
   return {
     people: people.map((p) => ({
       ...{ id: id("people", p.id), name: p.name, email: p.email, description: p.description },
       ...{ role: members.get(p.id) ?? null, organizationRole: inOrganization.get(p.id) ?? null },
       ...{ emailVerified: p.emailVerified, image: p.image, language: p.language as "en" | "fr" | null, lastHere: p.lastWorkspaceId === w },
       archived: p.archivedAt === null ? null : { at: p.archivedAt, here: p.archivedBy === at.organizationId },
+      tokens: tokens.get(p.id) ?? [],
       ...{ createdAt: p.createdAt, updatedAt: p.updatedAt },
     })),
     invitations: invitations.map((i, n) => ({
@@ -253,11 +262,15 @@ async function decisionsOf(g: Ground) {
       .where(eq(db.agentToolDecisions.agentId, agent.id))
       .orderBy(db.agentToolDecisions.toolId, db.agentToolDecisions.action);
     const strict = saved.some((d) => d.strictTarget !== null) ? await strictTargets(tx, w, agent.id, g.rows.toolRows) : null;
+    // Whether each action's limits still hold, as the product reads them: ended ones go ended, never as limits that let a call run.
+    const now = saved.some((d) => d.limits !== null) ? await savedPermissions(tx, { workspaceId: w, agentId: agent.id, toolRows: g.rows.toolRows }) : null;
     for (const d of saved) {
       const tool = g.rows.toolRows.find((t) => t.id === d.toolId)!;
       const holds = d.strictTarget !== null && strict?.(tool) === d.strictTarget;
       const of = { agentId: id("agents", d.agentId), toolId: id("tools", d.toolId), action: d.action };
-      decisions.push({ id: `d${decisions.length + 1}`, ...of, decision: d.decision, strict: holds });
+      const limits = d.limits && now?.get(d.toolId)?.limits.get(d.action);
+      const kept = d.limits && { runWhen: d.limits.runWhen, neverWhen: d.limits.neverWhen, ended: limits ? limits.ended : ("tool" as const) };
+      decisions.push({ id: `d${decisions.length + 1}`, ...of, decision: d.decision, strict: holds, limits: kept });
     }
   }
   return decisions;

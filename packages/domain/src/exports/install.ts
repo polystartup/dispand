@@ -187,9 +187,11 @@ export function installOf(at: Source, rows: Awaited<ReturnType<typeof numberInst
     );
   return {
     accounts: each(rows.accounts, (a) => ({
-      ...{ id: named("accounts", a.id), personId: person(a.userId), providerId: a.providerId, accountId: a.accountId === a.userId ? null : a.accountId },
-      // Never the tokens a provider gave: the next sign-in there gets new ones.
-      ...{ password: a.password, scope: a.scope, createdAt: a.createdAt, updatedAt: a.updatedAt },
+      ...{ ...a, id: named("accounts", a.id), personId: person(a.userId), accountId: a.accountId === a.userId ? null : a.accountId },
+      // A provider's tokens are sealed with this install's own secret, and nothing reads them once its person is signed in.
+      ...{ accessToken: null, refreshToken: null, idToken: null },
+      ...{ accessTokenExpiresAt: a.accessTokenExpiresAt, refreshTokenExpiresAt: a.refreshTokenExpiresAt },
+      ...{ createdAt: a.createdAt, updatedAt: a.updatedAt },
     })),
     organizations: each(rows.organizations, (o) => ({ ...o, id: named("organizations", o.id) })),
     enrollments: each(rows.enrollments, (e) => {

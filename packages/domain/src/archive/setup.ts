@@ -174,6 +174,8 @@ const PersonRecord = only({
   lastHere: z.boolean(),
   /** Deleted: they sign in no more, and are purged by the retention of the organization that did it, this one or another. */
   archived: only({ at: Time, here: z.boolean() }).nullable(),
+  /** The names of their access tokens to this workspace that have not ended, as long as `accessTokens.create` takes them. A token never travels: each is named to make again. */
+  tokens: z.array(StorableText(100)).max(MAX_LISTED),
   createdAt: Time,
   updatedAt: Time,
 });

@@ -1,6 +1,5 @@
 import { ORPCError, os, ValidationError } from "@orpc/server";
 import { storable } from "@dispand/runner-protocol";
-import type { BetterAuthRateLimitStorage } from "better-auth";
 import { eq } from "drizzle-orm";
 import { type AccountShown, runs } from "../db/schema.ts";
 import { inScope, refusalOf, refuses } from "../db/scope.ts";
@@ -65,7 +64,10 @@ export type InitialContext = {
   setup?: boolean;
   /** The identity providers this install offers at sign-in, by id and name (`providerNames`); none when absent. */
   providers?: ReturnType<typeof providerNames>;
-  /** Where password guesses through `profile.linkProvider` are counted; not counted when absent (tests). */
+  /**
+   * Where password guesses are counted: through `profile.linkProvider`, not counted when absent (tests); and an export's
+   * confirmation (`exports/confirm.ts`), in this process's memory when absent.
+   */
   rateLimits?: BetterAuthRateLimitStorage;
   /** True where the install offers deleting a workspace (`organization.deleteWorkspace`); off by default: an install of one workspace never does. */
   deleteWorkspaces?: boolean;
@@ -102,8 +104,6 @@ export type InitialContext = {
   traceUrl?: string;
   /** The commit this server was built from (`DISPAND_COMMIT`), if its build recorded one: names the runner image Settings gives (`runners/image.ts`). */
   commit?: string;
-  /** Where tries at a password are counted (`exports/confirm.ts`): the install's own storage; this process's memory when absent. */
-  rateLimits?: BetterAuthRateLimitStorage;
   /** Where an export's pieces wait, encrypted (`exports/start.ts`): on a disk with room for the largest; the system's own folder when absent. */
   exportsDir?: string;
   /** The clock schedules are computed from (tests set it); the system clock when absent. */

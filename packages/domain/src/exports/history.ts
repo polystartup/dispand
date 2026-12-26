@@ -361,6 +361,7 @@ function jobKinds(h: Ground): Pick<HistoryModel, "roots" | "jobs"> {
           sharedAt: r.sharedAt,
         },
         shareVersion: r.shareVersion,
+        managersOnly: r.managersOnly,
         agentChanged: r.agentPrint === null ? null : changed.get(r.id)!,
         ...{ setupWakeAt: r.setupWakeAt, setupPostponedAt: r.setupPostponedAt, planOverrideUntil: r.planOverrideUntil },
       }),
@@ -462,6 +463,7 @@ function shownBy(h: Ground) {
     if (r.kind === "setup") return { kind: r.kind };
     if (r.kind === "file") return { kind: r.kind, fileId: named("files", r.attachmentId), name: r.name, size: r.size };
     if (r.kind === "switch") return { kind: r.kind, from: r.from, to: r.to };
+    if (r.kind === "limit") return { kind: r.kind, outcome: r.outcome, rule: r.rule ?? null };
     if (r.event === "steps-changed" || r.event === "session-ended") return { kind: r.event };
     if ("toolId" in r) return { kind: r.event, toolId: named("tools", r.toolId), name: r.name };
     if ("harnessId" in r) return { kind: r.event, harnessId: named("harnesses", r.harnessId), name: r.name };

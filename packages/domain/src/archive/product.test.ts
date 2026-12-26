@@ -1326,12 +1326,14 @@ test("how people sign in, a runner's token, a subscription, a connected app and 
   await engine.stop();
   await call(router.spending.setPlanLimit, { enrollmentId: enrolled!, window: "300", percent: 80 }, { context });
   await call(router.runners.setPlanLimit, { runnerId, harness: "codex", window: "10080:Opus", percent: 60 }, { context });
+  await call(router.accessTokens.create, { name: "Monthly report", days: 30, groups: ["rows"] }, { context, path: ["accessTokens", "create"] });
   const { address, people, runners, secrets, install, history, archive, its, repairs } = await exported(context);
   expect(repairs).toEqual([]);
   expect(address).toBe("https://dispand.example.com");
   const [ada, bob] = [its("people", context.ownerId), its("people", "bob")];
   expect(people.find((p) => p.id === ada)).toMatchObject({
     ...{ organizationRole: "owner", image: "https://example.com/ada.png", language: "fr", lastHere: true, archived: null },
+    tokens: ["Monthly report"],
   });
   expect(people.find((p) => p.id === bob)).toMatchObject({ organizationRole: null, archived: { here: true } });
   expect(install.organizations).toMatchObject([{ personRetentionDays: 30, auditRetentionDays: 400, contentRetentionDays: 45 }]);
