@@ -564,8 +564,8 @@ anyone can encrypt to a public key or choose a passphrase. Each is a problem `re
   may be private: the history, and what is bound to the install. It takes minutes for a large workspace, so its answer is a stream of
   one item, which the heartbeat of every stream keeps open. The download's own check (`planArchive`) runs once its response has begun, whose
   headers and first bytes don't wait for it.
-- **Held first, to move.** The dialog gets the workspace ready (`organization.readyWorkspace`): no new Job starts, and idle chats' sessions on runners end, which the dialog says before, naming those whose runner said they left something in the background (`workLeft`, `idle`). It lists what is still at work, asks again every
-  5 seconds, and goes on by itself once nothing is; the owner may stop the Jobs, and after 10 minutes waits again or cancels. The export then holds it (`holdToMove`, over `workspace/hold.ts`), which commits before anything is read, so the file is the
+- **Held first, to move.** The dialog gets the workspace ready (`organization.readyWorkspace`): no new Job starts, and every session ends, each turn as it ends, which the dialog says before, naming those whose runner said they started something in the background (`workLeft`, `background`). It lists what is still at work, asks again every
+  5 seconds, and goes on by itself once nothing is; the owner may stop the sessions, mark a runner gone or cancel, and after 10 minutes wait again. The export then holds it (`holdToMove`, over `workspace/hold.ts`), which commits before anything is read, so the file is the
   workspace's last state. That is refused while anything is at work (`refuseAtWork`), and nothing is held: see "Workspace hold" in [auth-and-deployment.md](auth-and-deployment.md) for what counts. What
   waits, for an answer, a consent, a budget or a place, travels as it is. A workspace held already, for maintenance or by a download cut short, stays under the same hold.
 - **Of the same hold.** To take its snapshot, the export locks the workspace's row `for update` and checks that its own hold stands, by its time; a release waits for that,

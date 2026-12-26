@@ -246,34 +246,47 @@
       "backup": "The file is saved. {{workspace}} keeps working here. Keep the file and its passphrase apart."
     },
     "idle": {
-      "ends": "Getting ready ends the sessions of idle chats, and anything they left running in the background ends with them. The conversations stay, and go on with their next message.",
-      "background_one": "{{count}} of {{idle}} idle chats may still have something running in the background:",
-      "background_other": "{{count}} of {{idle}} idle chats may still have something running in the background:",
-      "chat": "A chat with {{name}}, on {{runner}}"
+      "ends": "Getting ready ends every session, each chat's and each Job's: at once between turns or while it waits for an answer, otherwise as its turn ends. Conversations and questions stay, and go on in a new session with the next message or answer.",
+      "background_one": "{{count}} session may still have something running in the background, which gives no result once its session has ended:",
+      "background_other": "{{count}} sessions may still have something running in the background, which gives no result once its session has ended:",
+      "chat": "{{name}}, on {{runner}}"
     },
     "atWork": {
       "title": "{{workspace}} gets ready to move. This is still at work:",
       "late": "After 10 minutes, this is still at work in {{workspace}}:",
-      "waiting": "The move goes on by itself once it has ended. No new Job starts meanwhile.",
-      "choose": "Wait 10 minutes more, stop it, or cancel. Only Jobs and sessions can be stopped: the rest ends by itself.",
+      "waiting": "Each session ends as its turn does, and the move goes on by itself once nothing is left. No new Job starts meanwhile.",
+      "choose": "Wait 10 minutes more, stop them now, or cancel the move. A Job or a chat you stop says: \"Stopped by the move: run it again there.\" Calls and notices end by themselves.",
       "left_one": "Getting ready ends by itself in {{count}} minute, and new Jobs start again then.",
       "left_other": "Getting ready ends by itself in {{count}} minutes, and new Jobs start again then.",
       "lapsed": "Getting ready ended by itself, and new Jobs start again. Select Download to get ready again.",
       "job": "A Job of {{name}}",
-      "session": "A session of {{name}}, still running on {{runner}}",
+      "session": "A session of {{name}}, on {{runner}}",
       "tool": "A call of {{name}}",
       "poll": "The trigger {{name}}, checking for new items",
       "plugin": "The plugin {{name}}, whose newer version is being read",
       "delivery_one": "{{count}} notice on its way",
       "delivery_other": "{{count}} notices on their way",
-      "wait": "Keep waiting",
-      "stop_one": "Stop the Job",
-      "stop_other": "Stop the {{count}} Jobs",
-      "stopAll_one": "Stop it",
-      "stopAll_other": "Stop them",
-      "failed": "That didn't work. Try again."
+      "wait": "Wait",
+      "stop_one": "Stop it",
+      "stop_other": "Stop them",
+      "failed": "That didn't work. Try again.",
+      "sessionHere": "A session of {{name}}, run by Dispand",
+      "sessionUnnamed": "A session on {{runner}}",
+      "unknown": "Waiting for {{name}} to connect: Dispand doesn't know yet what runs there.",
+      "away": "{{name}} is offline, and may still run the sessions listed on it. Start it again, or mark it gone.",
+      "bare": "{{name}} runs sessions without containers, so Dispand can't make sure what they started has ended. Stop it on its machine, with anything its chats started there, or mark it gone.",
+      "cancel": "Cancel move"
     },
-    "close": "Close"
+    "close": "Close",
+    "gone": {
+      "mark": "Mark {{name}} gone",
+      "title": "Mark {{name}} gone?",
+      "what": "This revokes the runner: it must be paired again to be used. It doesn't end anything still running on that machine, and Dispand takes nothing more from it.",
+      "fails": "Its Jobs and chats that aren't over fail.",
+      "confirm": "Mark it gone",
+      "keep": "Keep it",
+      "failed": "It wasn't marked gone. Try again."
+    }
   },
   "confirmation": {
     "password": "Enter your password to continue",

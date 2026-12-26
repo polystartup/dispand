@@ -18,11 +18,12 @@ import { vapidKeys } from "../push/keys.ts";
 import { createSecretBox } from "../secrets.ts";
 import { router } from "../rpc/router.ts";
 import { ORGANIZATION_HEADER, WORKSPACE_HEADER } from "../workspace/authorize.ts";
-import { jobIdentity, ownerContext, personContext, setHeld } from "../runners/test-support.ts";
+import { jobIdentity, launchedStep, ownerContext, personContext, setHeld } from "../runners/test-support.ts";
 import { onPostgres } from "../runners/test-tags.ts";
 import type { WorkflowDef } from "../workflows/model.ts";
 import { MAX_WAITING_DELIVERIES, receiveDelivery, replayDeliveries } from "../triggers/webhooks.ts";
 import { markHeld } from "../workspace/hold.ts";
+import { listSessions, openSession } from "../workspace/open-sessions.ts";
 import { fileName, startExport } from "./start.ts";
 import { withWorkspace } from "./workspace.ts";
 
@@ -356,10 +357,13 @@ test("to move, the workspace is held first and stays so until its owner, confirm
 test("to move while a Job is at work, nothing is held, and nobody is told of a copy that wasn't made", async () => {
   await confirmed(context);
   const { runId } = await jobIdentity(context);
-  await vi.waitFor(async () => expect(await context.db.select().from(db.stepRuns).where(eq(db.stepRuns.working, true))).toHaveLength(1));
+  const { sessionId, runnerId } = await launchedStep(context.db, runId);
+  // This context's runner never connected: its session is listed as its start would have been.
+  await context.db.transaction((tx) => openSession(tx, { runnerId: runnerId!, sessionId, runId }));
+  const away = { kind: "runner", runnerId, name: "Job runner", why: "away" };
   await expect(start(context, "move")).rejects.toMatchObject({
     code: "CONFLICT",
-    data: { key: "workspace.atWork", atWork: [{ kind: "job", runId, name: "Job agent" }] },
+    data: { key: "workspace.atWork", atWork: [{ kind: "session", runId, name: "Job agent", runner: "Job runner" }, away] },
   });
   expect(await call(router.workspace.held, undefined, { context })).toEqual({ held: false, readying: false, exportedAt: null, late: 0 });
   expect(await auditOf(context, "workspace.held")).toEqual([]);
@@ -367,6 +371,7 @@ test("to move while a Job is at work, nothing is held, and nobody is told of a c
   expect(await call(router.questions.notices, { status: "pending" }, { context })).toEqual([]);
   await context.db.update(db.stepRuns).set({ working: false, status: "succeeded" }).where(eq(db.stepRuns.runId, runId));
   await context.db.update(db.runs).set({ status: "succeeded", finishedAt: new Date() }).where(eq(db.runs.id, runId));
+  await context.db.transaction((tx) => listSessions(tx, runnerId!, []));
   await bytesOf((await start(context, "move")).body);
   expect(await auditOf(context, "workspace.exported")).toHaveLength(1);
 });

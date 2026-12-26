@@ -24,14 +24,13 @@ const planned = async function* (plan: Plan | Error | Promise<Plan> = { changes:
 };
 
 const endsIn = (minutes: number) => new Date(Date.now() + minutes * 60_000);
-const NO_IDLE = { count: 0, background: [] };
 
 beforeEach(() => {
   fake.organization.exportPlan.mockImplementation(async () => planned());
   fake.organization.confirmation.mockResolvedValue({ by: "password", confirmed: false });
   fake.organization.confirm.mockResolvedValue({ confirmed: true });
   fake.organization.readyWorkspace.mockResolvedValue({ until: new Date(Date.now() + 600_000), endsAt: endsIn(30), atWork: [] });
-  fake.organization.workLeft.mockResolvedValue({ atWork: [], idle: NO_IDLE });
+  fake.organization.workLeft.mockResolvedValue({ atWork: [], background: [] });
   fake.organization.cancelReadying.mockResolvedValue({ readying: false });
   downloadExport.mockResolvedValue();
 });
@@ -147,7 +146,8 @@ async function moving(
   until: Date,
   atWork: (
     | { kind: "job"; runId?: string; name: string }
-    | { kind: "session"; name: string; runner: string }
+    | { kind: "session"; name: string; runner?: string }
+    | { kind: "runner"; runnerId: string; name: string; why: "unknown" | "away" | "bare" }
     | { kind: "tool"; name: string }
     | { kind: "delivery"; count: number }
   )[],
@@ -172,9 +172,9 @@ test("to move while something is at work, the dialog lists it and goes on by its
       .getAllByRole("listitem")
       .map((i) => i.textContent);
   expect(listed()).toEqual(["A Job of Clerk", "A call of Mail", "2 notices on their way"]);
-  expect(dialog.queryByRole("button", { name: "Keep waiting" })).toBeNull();
+  expect(dialog.queryByRole("button", { name: "Wait" })).toBeNull();
   expect(downloadExport).not.toHaveBeenCalled();
-  fake.organization.workLeft.mockResolvedValueOnce({ atWork: [JOB], idle: NO_IDLE }).mockResolvedValue({ atWork: [], idle: NO_IDLE });
+  fake.organization.workLeft.mockResolvedValueOnce({ atWork: [JOB], background: [] }).mockResolvedValue({ atWork: [], background: [] });
   vi.advanceTimersByTime(5_000);
   await waitFor(() => expect(listed()).toEqual(["A Job of Clerk"]));
   vi.advanceTimersByTime(5_000);
@@ -188,26 +188,68 @@ test("once its time is up, the owner waits again, stops the Jobs, or cancels, wh
   onTestFinished(() => void vi.useRealTimers());
   const { user, dialog } = await moving(new Date(Date.now() - 1), [JOB]);
   await dialog.findByText("A Job of Clerk");
-  fake.organization.workLeft.mockResolvedValue({ atWork: [JOB], idle: NO_IDLE });
+  fake.organization.workLeft.mockResolvedValue({ atWork: [JOB], background: [] });
   vi.advanceTimersByTime(5_000);
   fake.organization.readyWorkspace.mockResolvedValueOnce({ until: endsIn(10), endsAt: endsIn(30), atWork: [JOB] });
-  await user.click(await dialog.findByRole("button", { name: "Keep waiting" }));
-  await waitFor(() => expect(dialog.queryByRole("button", { name: "Keep waiting" })).toBeNull());
+  await user.click(await dialog.findByRole("button", { name: "Wait" }));
+  await waitFor(() => expect(dialog.queryByRole("button", { name: "Wait" })).toBeNull());
   fake.organization.stopAtWork.mockResolvedValue({ stopped: 1 });
-  await user.click(dialog.getByRole("button", { name: "Stop the Job" }));
+  await user.click(dialog.getByRole("button", { name: "Stop it" }));
   expect(fake.organization.stopAtWork).toHaveBeenCalledWith({ workspaceId: "w" });
-  await user.click(dialog.getByRole("button", { name: "Cancel" }));
+  await user.click(dialog.getByRole("button", { name: "Cancel move" }));
   expect(await dialog.findByRole("button", { name: "Download" })).toBeTruthy();
   expect(fake.organization.cancelReadying).toHaveBeenCalledTimes(1);
   expect(downloadExport).not.toHaveBeenCalled();
 });
 
-test("a session still running on a runner is listed with that runner, and Stop ends it", async () => {
-  const { user, dialog } = await moving(endsIn(10), [{ kind: "session", name: "Clerk", runner: "Laptop" }]);
-  expect(await dialog.findByText("A session of Clerk, still running on Laptop")).toBeTruthy();
+test("sessions are listed with their runner, and Stop them ends them, which says what they will say", async () => {
+  const { user, dialog } = await moving(new Date(Date.now() - 1), [
+    { kind: "session", name: "Clerk", runner: "Laptop" },
+    { kind: "session", name: "Clerk" },
+    { kind: "session", name: "", runner: "Laptop" },
+  ]);
+  const list = await dialog.findByRole("list");
+  expect(
+    within(list)
+      .getAllByRole("listitem")
+      .map((i) => i.textContent),
+  ).toEqual(["A session of Clerk, on Laptop", "A session of Clerk, run by Dispand", "A session on Laptop"]);
   fake.organization.stopAtWork.mockResolvedValue({ stopped: 1 });
-  await user.click(dialog.getByRole("button", { name: "Stop it" }));
+  await user.click(dialog.getByRole("button", { name: "Stop them" }));
   expect(fake.organization.stopAtWork).toHaveBeenCalledWith({ workspaceId: "w" });
+});
+
+test("a runner that keeps the move waiting is named with what to do, and marked gone once the owner read what that does", async () => {
+  const { user, dialog } = await moving(endsIn(10), [
+    { kind: "runner", runnerId: "r1", name: "Laptop", why: "unknown" },
+    { kind: "runner", runnerId: "r2", name: "Old box", why: "away" },
+    { kind: "runner", runnerId: "r3", name: "Mac", why: "bare" },
+  ]);
+  expect(await dialog.findByText(/^Waiting for Laptop to connect/)).toBeTruthy();
+  expect(dialog.getByText(/^Old box is offline/)).toBeTruthy();
+  expect(
+    dialog.getByText(
+      "Mac runs sessions without containers, so Dispand can't make sure what they started has ended. Stop it on its machine, with anything its chats started there, or mark it gone.",
+    ),
+  ).toBeTruthy();
+  // Nothing here that Stop could end.
+  expect(dialog.queryByRole("button", { name: /^Stop/ })).toBeNull();
+  await user.click(dialog.getByRole("button", { name: "Mark Old box gone" }));
+  expect(document.activeElement).toBe(dialog.getByRole("heading", { name: "Mark Old box gone?" }));
+  expect(
+    dialog.getByText(
+      "This revokes the runner: it must be paired again to be used. It doesn't end anything still running on that machine, and Dispand takes nothing more from it.",
+    ),
+  ).toBeTruthy();
+  await user.click(dialog.getByRole("button", { name: "Keep it" }));
+  expect(fake.organization.markRunnerGone).not.toHaveBeenCalled();
+  await user.click(dialog.getByRole("button", { name: "Mark Old box gone" }));
+  fake.organization.markRunnerGone.mockRejectedValueOnce(new Error("no")).mockResolvedValue({ revoked: true });
+  await user.click(dialog.getByRole("button", { name: "Mark it gone" }));
+  expect((await dialog.findByRole("alert")).textContent).toBe("It wasn't marked gone. Try again.");
+  await user.click(dialog.getByRole("button", { name: "Mark it gone" }));
+  expect(fake.organization.markRunnerGone).toHaveBeenLastCalledWith({ workspaceId: "w", runnerId: "r2" });
+  expect(await dialog.findByText(/^Waiting for Laptop to connect/)).toBeTruthy();
 });
 
 test("the dialog shows the time left before getting ready ends by itself, and once it has, says so and starts over", async () => {
@@ -215,7 +257,7 @@ test("the dialog shows the time left before getting ready ends by itself, and on
   onTestFinished(() => void vi.useRealTimers());
   const { dialog } = await moving(endsIn(10), [JOB], new Date(Date.now() + 1_500));
   expect(await dialog.findByText("Getting ready ends by itself in 1 minute, and new Jobs start again then.")).toBeTruthy();
-  fake.organization.workLeft.mockResolvedValue({ atWork: [JOB], idle: NO_IDLE });
+  fake.organization.workLeft.mockResolvedValue({ atWork: [JOB], background: [] });
   await new Promise((resolve) => setTimeout(resolve, 1_600));
   vi.advanceTimersByTime(5_000);
   expect((await dialog.findByText("Getting ready ended by itself, and new Jobs start again. Select Download to get ready again.")).getAttribute("role")).toBe(
@@ -225,22 +267,24 @@ test("the dialog shows the time left before getting ready ends by itself, and on
   expect(downloadExport).not.toHaveBeenCalled();
 });
 
-test("before a move starts, it says that idle chats' sessions end, and names those that left something in the background", async () => {
-  fake.organization.workLeft.mockResolvedValue({ atWork: [], idle: { count: 3, background: [{ name: "Clerk", runner: "Laptop" }] } });
+test("before a move starts, it says that every session ends, and names those that left something in the background", async () => {
+  fake.organization.workLeft.mockResolvedValue({ atWork: [], background: [{ name: "Clerk", runner: "Laptop" }] });
   const { user, dialog } = await open();
-  const ends = /^Getting ready ends the sessions of idle chats/;
+  const ends = /^Getting ready ends every session/;
   await dialog.findAllByRole("radio");
   expect(dialog.queryByText(ends)).toBeNull();
   await user.click(dialog.getByRole("radio", { name: /^Move with this file/ }));
   expect(dialog.getByText(ends).textContent).toBe(
-    "Getting ready ends the sessions of idle chats, and anything they left running in the background ends with them. The conversations stay, and go on with their next message.",
+    "Getting ready ends every session, each chat's and each Job's: at once between turns or while it waits for an answer, otherwise as its turn ends. Conversations and questions stay, and go on in a new session with the next message or answer.",
   );
-  const list = await dialog.findByRole("list", { name: "1 of 3 idle chats may still have something running in the background:" });
+  const list = await dialog.findByRole("list", {
+    name: "1 session may still have something running in the background, which gives no result once its session has ended:",
+  });
   expect(
     within(list)
       .getAllByRole("listitem")
       .map((i) => i.textContent),
-  ).toEqual(["A chat with Clerk, on Laptop"]);
+  ).toEqual(["Clerk, on Laptop"]);
   expect(fake.organization.readyWorkspace).not.toHaveBeenCalled();
 });
 

@@ -2,7 +2,7 @@ import { readFile } from "node:fs/promises";
 import { expect as baseExpect, test } from "@playwright/test";
 import { axeViolations } from "./axe.ts";
 import { hydrated } from "./hydrated.ts";
-import { rpc } from "./fixtures.ts";
+import { leftRunnersGone, rpc } from "./fixtures.ts";
 import { openApp } from "./session.ts";
 
 const expect = baseExpect.configure({ timeout: 20_000 });
@@ -12,6 +12,7 @@ test("the owner moves the workspace with an encrypted file: read-only here, told
   await openApp(page);
   const [scope] = await rpc<{ workspaceId: string; workspaceName: string }[]>(page, "workspace/managed");
   const name = scope!.workspaceName;
+  await leftRunnersGone(page);
   await page.goto("/settings/people");
   await hydrated(page);
   // On a phone: nothing past its edge, each button as wide as the dialog, the main one first.

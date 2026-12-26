@@ -1,15 +1,25 @@
 import { expect, type Page } from "@playwright/test";
 
 /** Calls an API procedure as the page's owner. */
-export async function rpc<T>(page: Page, path: string, input?: unknown): Promise<T> {
+export async function rpc<T>(page: Page, path: string, input?: unknown, headers?: Record<string, string>): Promise<T> {
   // maxRetries retries only ECONNRESET: a reused keep-alive socket the server closed while idle.
   const res = await page.request.post(`/api/rpc/${path}`, {
     maxRetries: 1,
-    headers: { "x-csrf-token": "orpc" },
+    headers: { "x-csrf-token": "orpc", ...headers },
     data: input === undefined ? {} : { json: input },
   });
   expect(res.ok(), `${path}: ${res.status()}`).toBe(true);
   return ((await res.json()) as { json: T }).json;
+}
+
+/** Marks gone the runners other specs left, whose sessions would keep a move waiting. */
+export async function leftRunnersGone(page: Page): Promise<void> {
+  const [scope] = await rpc<{ organizationId: string; workspaceId: string }[]>(page, "workspace/managed");
+  const { organizationId, workspaceId } = scope!;
+  // An organization's procedures are told which one, as the page tells them.
+  const headers = { "dispand-organization": organizationId, "dispand-workspace": workspaceId };
+  const { atWork } = await rpc<{ atWork: { kind: string; runnerId: string }[] }>(page, "organization/workLeft", { workspaceId }, headers);
+  for (const { kind, runnerId } of atWork) if (kind === "runner") await rpc(page, "organization/markRunnerGone", { workspaceId, runnerId }, headers);
 }
 
 /** Calls one of the Job's tools on its endpoint, as its CLI session would, with the Job's token. */
