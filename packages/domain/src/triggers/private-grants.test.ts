@@ -331,14 +331,23 @@ test.each(Object.entries(ANSWERS))("a yes to the agent %s is for the account it 
 const SRC = join(import.meta.dirname, "..");
 /** What says whose account is used where, and what of each a write must give to count: `null`, any write. */
 const WATCHED: Record<string, string[] | null> = {
-  triggers: ["privateOpenedBy", "privateOpenedFor", "ownerId"],
+  // Its owner and access, the agent whose tools it uses, and the tool it polls.
+  triggers: ["privateOpenedBy", "privateOpenedFor", "ownerId", "access", "agentId", "config"],
   toolSignIns: null,
   toolSignInAgents: null,
+  // What makes a Job its person's own work (`ownWork`, `runners/grants.ts`).
+  runs: ["sharedAt", "conversationId", "ownerId", "triggerId", "cause"],
+  // The tools an agent has, its skills' included.
+  agentTools: null,
+  agentSkills: null,
+  skillPackageTools: null,
+  // What a yes to one asked apart allows (`keepAskedApart`).
+  questions: ["apart", "remember"],
   // An item's `accounts`, as its card showed them.
   proposals: ["items"],
 };
 /** The same tables, as SQL names them. */
-const SQL_NAMES = "(?:triggers|tool_sign_ins|tool_sign_in_agents|proposals)";
+const SQL_NAMES = "(?:triggers|tool_sign_ins|tool_sign_in_agents|runs|agent_tools|agent_skills|skill_package_tools|questions|proposals)";
 const SQL_WRITE = '\\b(?:update(?:\\s+only)?|insert\\s+into|merge\\s+into)\\s+(?:"?public"?\\.)?';
 /** What decides what is stored, whose callers say what the person was shown. */
 const DECIDES = ["openedNow", "privateUseAfter", "keepAnswer", "keepApproved", "keepAskedApart", "keepRead", "ownSignIn"];
@@ -478,7 +487,12 @@ function writers(texts: Map<string, string>): string[] {
       const tables = tablesOf(template.templateSpans[part]!.expression);
       return tables.some((table) => table === UNKNOWN || table in WATCHED) ? [at(text!, "SQL")] : [];
     });
-    return [...written, ...decided, ...raw];
+    // SQL made elsewhere may write any table.
+    const built = match(source, [".", "raw"]).flatMap(([, name]) => {
+      const text = callOf(name!)?.arguments?.[0];
+      return text && !ts.isStringLiteralLike(unwrap(text)) ? [at(name!, "sql.raw()")] : [];
+    });
+    return [...written, ...decided, ...raw, ...built];
   });
 }
 
@@ -503,20 +517,39 @@ const RENEWED = pathsOf("have another account", "name and address", "left and ar
 const ENDED = "Ends what was allowed.";
 const BEGUN = "A sign-in begun, not connected: no page shows it, and a trigger naming it is opened for none (`own-sign-ins.test.ts`).";
 const TOKENS = "The tokens of a sign-in and whether they work, under the id it has.";
+const GIVEN = "A tool the agent has, the gift of every path here: a trigger uses it only if its owner was shown it, and none it lost.";
+const PIECE = "A piece of SQL, no statement:";
 const WRITERS: Record<string, string[] | string> = {
+  "agents/builtin.ts | ensureAssistant | insert agentSkills": "Stem's platform skill, as it is made, when no trigger of it is opened for anything.",
   "agents/builtin.ts | ensureAssistant | insert triggers": "Stem's own triggers, as it is made: opened for nothing, the columns' default.",
   "agents/chat-trigger.ts | ensureChat | insert triggers": "A chat, whose Jobs are whoever writes there: opened for nothing, the columns' default.",
-  "db/upgrade-fixture.ts | seedPreUpgrade | SQL": "The upgrade test's rows, from before private accounts.",
+  "agents/procedures.ts | attach | insert agentSkills": GIVEN,
+  "agents/tool-ask.ts | saveChosenTools | insert agentTools": GIVEN,
+  "db/schema.ts | oneOf | sql.raw()": `${PIECE} the values a column's check lists, from the schema's own constants.`,
+  "db/upgrade-fixture.ts | seedPreUpgrade | SQL (4)": "The upgrade test's rows, from before private accounts.",
+  "engine/engine.ts | Engine.asked | insert questions":
+    "What a session asks its person, never apart: it names the agent and the account its card shows, and only their yes allows them (`keepApproved`).",
+  "engine/engine.ts | Engine.createJob | insert runs":
+    "A Job, under who starts it and its trigger, sharing nothing: what it may use is its trigger's opening, or its person's own chat, read at each call (`ownWork`).",
+  "engine/engine.ts | Engine.createRun | insert runs": "A workflow's run, which uses no private account, whoever starts it (`own-sign-in-calls.test.ts`).",
   "engine/question-flow.ts | QuestionFlow.grantFromAnswer | keepAskedApart()": ["in the Inbox, for a trigger's Job"],
   "platform/approvals.ts | useUp | keepApproved()": ["in a chat, before its call"],
   "platform/proposals.ts | createProposal | insert proposals": "An agent's items, which nobody was shown yet: they hold no account.",
   "platform/proposals.ts | recordOutcome | update proposals": "What an item's call gave, its accounts as they were kept.",
   "platform/proposals.ts | takeItem | update proposals": "An item taken, its accounts as they were kept.",
+  "plugins/procedures.ts | install | insert agentSkills": "An agent the install makes, which no trigger is on yet.",
+  "plugins/procedures.ts | install | insert agentTools": "An agent the install makes, which no trigger is on yet.",
   "plugins/update-procedures.ts | update | update an unknown table (3)": "An element's own table (`tableOf`): its plugin's values alone, `upstream`.",
   "questions/answer.ts | answerItem | keepRead()": CARDS,
   "questions/answer.ts | keepRead | update proposals": CARDS,
+  "retention/period.ts | pastRecordPeriod | sql.raw()": `${PIECE} a constant number of days.`,
   "retention/runs.ts | removeRunContent | update proposals": "Empties the items' content.",
+  "retention/runs.ts | removeRunContent | update questions": "Empties what a question offered to remember: it names no agent and no account any more.",
   "secrets-reseal.ts | WORKSPACE_COLUMNS[4].rewrite | update toolSignIns": TOKENS,
+  "skills/procedures.ts | setRequiredTools | insert skillPackageTools": GIVEN,
+  "spending/waits.ts | whatWaits | sql.raw()": `${PIECE} a constant number of ids.`,
+  "tools/ask-later.ts | askLater | insert questions": ["in the Inbox, for a trigger's Job"],
+  "tools/ask-later.ts | subjectIs | sql.raw()": `${PIECE} one of two keys, as its type says, in a condition.`,
   "tools/ask-later.ts | keepAskedApart | keepAnswer()": ["in the Inbox, for a trigger's Job"],
   // Another account's, or none's: only what a person removed goes on to it.
   "tools/oauth-store.ts | renamed | update toolSignInAgents": RENEWED,
@@ -533,6 +566,7 @@ const WRITERS: Record<string, string[] | string> = {
   "tools/procedures.ts | removeAllowedAgent | update toolSignInAgents": ENDED,
   "tools/sign-in-for.ts | keepAnswer | insert toolSignInAgents": Object.keys(ANSWERS),
   "tools/sign-in-for.ts | keepApproved | keepAnswer()": ["in a chat, before its call"],
+  "triggers/private-use.ts | closeTheirs | update triggers": pathsOf("first private tool"),
   "triggers/private-use.ts | privateUseAfter | openedNow()": [...CREATED, ...SAVED],
   "triggers/procedures.ts | allowAccount | openedNow()": ALLOWED,
   "triggers/procedures.ts | allowAccount | update triggers": ALLOWED,
@@ -540,10 +574,10 @@ const WRITERS: Record<string, string[] | string> = {
   "triggers/procedures.ts | create | privateUseAfter()": CREATED,
   "triggers/procedures.ts | update | privateUseAfter()": SAVED,
   "triggers/procedures.ts | update | update triggers": SAVED,
+  "workflows/sharing.ts | setShared | update runs":
+    "Its person's own chat, by them alone, never a trigger's Job: shared, it uses none of their accounts; no longer shared, it is as it was before.",
   "workspace/people.ts | endPersonSignIns | update triggers": pathsOf("leaves"),
 };
-/** What gives the agent a tool, and writes nothing that allows an account. */
-const WRITES_NONE = pathsOf("first private tool");
 /** The migrations that write what a trigger was opened for, its owner, a sign-in, or an agent's yes: the last one empties what those before it stored. */
 const MIGRATIONS = [
   "0186_one_stem_per_workspace",
@@ -565,7 +599,7 @@ test("every writer of what allows a person's private account is listed, with the
     expect(paths.length, writer).toBeGreaterThan(0);
     if (typeof paths !== "string") for (const path of paths) expect([...Object.keys(PATHS), ...Object.keys(ANSWERS)], writer).toContain(path);
   }
-  const listed = new Set([...Object.values(WRITERS).flat(), ...WRITES_NONE]);
+  const listed = new Set(Object.values(WRITERS).flat());
   expect([...Object.keys(PATHS), ...Object.keys(ANSWERS)].filter((path) => !listed.has(path))).toEqual([]);
 });
 
@@ -588,9 +622,9 @@ test("every migration that writes them is listed, and none fills them since what
 
 test("the scan sees a new writer: any name of the table, a const's, an alias's or a helper's, columns named, spread or computed, or SQL", () => {
   const schema =
-    "export const triggers = pgTable(); export const toolSignIns = pgTable(); export const proposals = pgTable(); export const agents = pgTable();";
+    "export const triggers = pgTable(); export const toolSignIns = pgTable(); export const proposals = pgTable(); export const agents = pgTable(); export const runs = pgTable(); export const agentTools = pgTable(); export const agentSkills = pgTable(); export const skillPackageTools = pgTable(); export const questions = pgTable();";
   const head = `
-    import { triggers as t, toolSignIns, proposals, agents } from "../db/schema.ts";
+    import { triggers as t, toolSignIns, proposals, agents, runs, agentTools, agentSkills, skillPackageTools, questions } from "../db/schema.ts";
     import * as schema from "../db/schema.ts";
     import { moved } from "./other.ts";
     const { triggers: taken } = schema;
@@ -628,10 +662,26 @@ test("the scan sees a new writer: any name of the table, a const's, an alias's o
     'insert into "tool_sign_ins" values',
     "update ${t} set x",
     "with a as (select ${y}) insert into ${held} values",
-    "update ${sql.raw(z)} set x",
+    "update runs set x",
+    'insert into "agent_tools" values',
+    "insert into agent_skills values",
+    "insert into skill_package_tools values",
+    "insert into questions values",
   ])
     expect(seen(`await tx.execute(sql\`${text}\`);`), text).toEqual(["f SQL"]);
   expect(seen("await tx.execute(sql`update ${agents} set x`);")).toEqual([]);
+  expect(seen("await tx.execute(sql`update ${sql.raw(z)} set x`);")).toEqual(["f SQL", "f sql.raw()"]);
+  for (const text of ["z", "`update ${z}`", "z + 'x'", "(z as string)"]) expect(seen(`await tx.execute(sql.raw(${text}));`), text).toEqual(["f sql.raw()"]);
+  for (const text of ["'select 1'", "`select 1`"]) expect(seen(`await tx.execute(sql.raw(${text}));`), text).toEqual([]);
+  expect(seen("await tx.execute(sql.raw('update runs set x'));")).toEqual(["f SQL"]);
+  for (const column of ["access", "agentId", "config"]) expect(seen(`await tx.update(t).set({ ${column}: x });`), column).toEqual(["f update triggers"]);
+  for (const column of ["sharedAt", "conversationId", "ownerId", "triggerId", "cause"])
+    expect(seen(`await tx.update(runs).set({ ${column}: x });`), column).toEqual(["f update runs"]);
+  expect(seen("await tx.update(runs).set({ status: 'failed' });")).toEqual([]);
+  for (const table of ["agentTools", "agentSkills", "skillPackageTools"])
+    expect(seen(`await tx.insert(${table}).values({ x });`), table).toEqual([`f insert ${table}`]);
+  for (const column of ["apart", "remember"]) expect(seen(`await tx.insert(questions).values({ ${column}: x });`), column).toEqual(["f insert questions"]);
+  expect(seen("await tx.update(questions).set({ status: 'expired' });")).toEqual([]);
   expect(seen("await tx.update(t).set({ name, ...(on ? { enabled: true } : {}) }); await openedNow(tx); hash.update(text).digest();")).toEqual([
     "f openedNow()",
   ]);
