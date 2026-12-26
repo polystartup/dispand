@@ -6,7 +6,8 @@ import { cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { afterEach, expect, test, vi } from "vitest";
-import { DataPanel } from "./DataPanel.tsx";
+import { createI18n } from "../../../lib/i18n.ts";
+import { DataPanel, describeDataStep } from "./DataPanel.tsx";
 
 afterEach(cleanup);
 
@@ -121,4 +122,15 @@ test("removing a filter leaves the next one on the same field with its own sourc
   await user.click(screen.getByRole("button", { name: "Remove filter 1" }));
   const from = within(screen.getByRole("group", { name: "Filter 1" })).getByLabelText<HTMLSelectElement>("From");
   expect(from.selectedOptions[0]!.text).toBe("Brief");
+});
+
+test("a step on a table only managers open says so, on its card and in its panel, where it can't be picked", () => {
+  const def = workflow();
+  const step: DataStep = { ...dataStep(def), tableId: "managers-only" };
+  const t = createI18n("en").getFixedT(null, "workflows");
+  expect(describeDataStep(t, step, new Map())).toBe("Create row · A table only managers can open");
+  render(<DataPanel def={def} step={step} tables={[projects]} tableList={[{ id: projects.id, name: projects.name }]} expected={{}} onChange={() => {}} />);
+  const picked = screen.getByRole<HTMLSelectElement>("combobox", { name: "Table" }).selectedOptions[0]!;
+  expect(picked.textContent).toBe("A table only managers can open");
+  expect(picked.disabled).toBe(true);
 });

@@ -16,7 +16,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { type api, orpc } from "../../lib/api.ts";
 import { refusal } from "../../lib/refusal.ts";
 import { useScheduleTimezone } from "../../lib/timezone.ts";
-import { FormField } from "../settings/parts.tsx";
+import { FormField, focusOnMount } from "../settings/parts.tsx";
 import { ScheduleTriggerPanel } from "../workflow/panels/ScheduleTriggerPanel.tsx";
 import { type PollForm, PollTriggerPanel } from "./PollTriggerPanel.tsx";
 import { type ChangeConfig, PrimitiveTriggerPanel } from "./PrimitiveTriggerPanel.tsx";
@@ -471,7 +471,8 @@ export function TriggerSheet({ agentId, trigger: given, tableId, onClose }: Prop
           )}
           {starts !== "chat" && <DoneWhenPanel value={doneWhen} rowTableId={rowTableId} problem={trigger?.doneWhenProblem} onChange={setDoneWhen} />}
           {error && (
-            <p role="alert" className="text-[13px] text-danger">
+            // A refusal takes the focus; a problem of the form leaves it on its field.
+            <p ref={problem ? undefined : focusOnMount} tabIndex={-1} role="alert" className="text-[13px] text-danger">
               {error}
             </p>
           )}

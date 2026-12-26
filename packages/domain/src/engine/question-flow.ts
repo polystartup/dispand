@@ -189,14 +189,15 @@ export class QuestionFlow {
       const q = runBound(row);
       const notPending = new EngineError("NOT_PENDING", message("questions.answer.notPending"));
       if (q.status !== "pending") return notPending;
+      const [run] = await tx.select({ workspaceId: runs.workspaceId }).from(runs).where(eq(runs.id, q.runId));
+      // A manager's first: why an item stays put tells a reader of the run what it uses.
+      if (reason === "taken" && !(await manages(tx, run!.workspaceId, by))) return new EngineError("FORBIDDEN", message("workspace.managerOnly"));
       const kept = await staysPut(tx, q);
       if (kept) return new EngineError("INVALID", message(kept.key, kept.values));
       if (reason === "passed" && (await this.checkLocked(tx, q, { type: "user", userId: by }, out)) !== by)
         return new EngineError("NOT_FOUND", message("questions.notFound"));
       if (q.addresseeId === to) return new EngineError("INVALID", message("questions.move.already"));
       if (reason === "taken") {
-        const [run] = await tx.select({ workspaceId: runs.workspaceId }).from(runs).where(eq(runs.id, q.runId));
-        if (!(await manages(tx, run!.workspaceId, by))) return new EngineError("FORBIDDEN", message("workspace.managerOnly"));
         // Also from an addressee who may no longer be asked: an Approval of theirs has no deadline, so it would wait forever.
         if (Date.now() - (await reachedAt(tx, run!.workspaceId, q)).getTime() < takeOverAfter.ms)
           return new EngineError("INVALID", message("questions.move.tooSoon"));

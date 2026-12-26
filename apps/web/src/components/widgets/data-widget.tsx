@@ -1,18 +1,18 @@
-import type { FieldSchema } from "@dispand/domain/data/fields";
+import { type FieldSchema, HIDDEN_TABLE } from "@dispand/domain/data/fields";
 import type { Filter, Measure } from "@dispand/domain/data/query";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import type { ReactNode } from "react";
+import { type ReactNode, useEffect } from "react";
 import { Trans, useTranslation } from "react-i18next";
 import type { TFunction } from "i18next";
 import { Button } from "@/components/ui/button";
 import { useFormat } from "../../lib/format.ts";
 import { orpc } from "../../lib/api.ts";
 import { toDataSearch } from "../../lib/data-search.ts";
-import { refusal } from "../../lib/refusal.ts";
+import { isNotFound, refusal } from "../../lib/refusal.ts";
 import { useTableWatch } from "../../lib/table-watch.ts";
 import { AttachmentCell } from "../data/AttachmentCell.tsx";
-import { CellView } from "../data/CellView.tsx";
+import { CellView, type References } from "../data/CellView.tsx";
 import { WidgetHeader } from "./WidgetHeader.tsx";
 import type { Widget } from "./WorkflowFormWidget.tsx";
 
@@ -32,7 +32,12 @@ export function useDataWidget(widget: DataWidget) {
     void queryClient.invalidateQueries({ queryKey: orpc.rows.list.key({ input: { tableId } }) });
     void queryClient.invalidateQueries({ queryKey: orpc.tables.get.key({ input: { id: tableId } }) });
   });
-  const table = useQuery(orpc.tables.get.queryOptions({ input: { id: tableId } }));
+  const table = useQuery({ ...orpc.tables.get.queryOptions({ input: { id: tableId } }), enabled: tableId !== HIDDEN_TABLE });
+  // Refused: the page is read again, for the table and the title this person may still read.
+  const gone = isNotFound(table.error);
+  useEffect(() => {
+    if (gone) void queryClient.invalidateQueries({ queryKey: orpc.pages.get.key() });
+  }, [gone, queryClient]);
   const all = table.data?.fields ?? [];
   const shown = widget.config.fieldIds.flatMap((id) => all.find((f) => f.id === id) ?? []);
   return { table, shown, all };
@@ -77,14 +82,21 @@ export function ChartLoading() {
 }
 
 /** Why the widget has no rows to show yet, or null once it has a table and fields. */
-export function dataNotice(t: TFunction<["dashboard", "common"]>, table: { error: unknown; data?: unknown }, shown: FieldSchema[]): string | null {
-  if (table.error && !table.data) return (table.error as { code?: string }).code === "NOT_FOUND" ? t("widget.tableGone") : t("widget.tableFailed");
+export function dataNotice(
+  t: TFunction<["dashboard", "common"]>,
+  table: { error: unknown; data?: unknown },
+  shown: FieldSchema[],
+  hiddenTable = false,
+): string | null {
+  if (hiddenTable) return t("page.managersOnly");
+  if (isNotFound(table.error)) return t("widget.tableGone");
+  if (table.error && !table.data) return t("widget.tableFailed");
   if (!table.data) return t("common:loading");
   if (shown.length === 0) return t("widget.fieldsDeleted");
   return null;
 }
 
-/** A cell as the widgets show it: the files of a files cell as thumbnails, the rest read-only. */
+/** A cell as the widgets show it: the files of a files cell as thumbnails, a link by its row's label, the rest read-only. */
 export function WidgetCell({
   field,
   value,
@@ -94,7 +106,7 @@ export function WidgetCell({
   field: FieldSchema;
   value: Parameters<typeof CellView>[0]["value"];
   files: Files;
-  references: Parameters<typeof CellView>[0]["references"];
+  references: References;
 }) {
   if (field.type === "attachment") return Array.isArray(value) && value.length > 0 ? <AttachmentCell ids={value} files={files} /> : null;
   return <CellView field={field} value={value} references={references} />;

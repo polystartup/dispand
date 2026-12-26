@@ -415,7 +415,7 @@ describe("taking over an item", () => {
     await s.waited(question);
     for (const id of [question, approval]) {
       expect(await offered(id)).toBe(true);
-      await refused(id, s.max, { code: id === question ? "BAD_REQUEST" : "FORBIDDEN" });
+      await refused(id, s.max, refusal("workspace.managerOnly", "FORBIDDEN"));
       await s.take(id);
       expect(await s.row(id)).toMatchObject({ status: "pending", ownerId: "noor", addresseeId: "noor", route: { reason: "taken", by: "noor" } });
       await call(router.questions.answer, { questionId: id, answer: id === question ? EU : ALLOW }, { context: s.noor });
@@ -481,6 +481,8 @@ describe("what never moves", () => {
       await expect(s.pass(id, "lea"), id).rejects.toMatchObject(refusal(key));
       await expect(call(router.questions.receivers, { questionId: id }, { context: s.context }), id).rejects.toMatchObject(refusal(key));
       await expect(s.take(id), id).rejects.toMatchObject(refusal(key));
+      // A member who reads the run isn't told why: that would say what it uses.
+      await expect(s.take(id, s.lea), id).rejects.toMatchObject(id === "notice" ? { code: "NOT_FOUND" } : refusal("workspace.managerOnly", "FORBIDDEN"));
       expect(await s.moves(id)).toEqual([]);
     };
     await db.insert(roots).values({ id: "root_x", ownerId, workspaceId: s.context.workspaceId, kind: "user", runId });

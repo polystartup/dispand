@@ -1,5 +1,6 @@
 import { ORPCError } from "@orpc/client";
 import { useSyncExternalStore } from "react";
+import { isNotFound } from "./refusal.ts";
 
 /** What was refused as read-only: only reads (a poll, a stream), or a change, which was lost. */
 type Refused = "read" | "change";
@@ -54,3 +55,17 @@ export const useReadOnlyRefused = (key: string): Refused | undefined =>
     () => readOnlyRefused(key),
     () => undefined,
   );
+
+const TABLE_READS = new Set(["tables.get", "rows.list", "rows.get"]);
+const tableRefused = new Set<(key: string) => void>();
+
+/** Tells of a table read answered as not there, sent for `key` (`roleKey`): to someone held as a manager, maybe because they no longer are. */
+export function noteTableRefused(error: unknown, path: readonly string[], key: string): void {
+  if (isNotFound(error) && TABLE_READS.has(path.join("."))) for (const listener of tableRefused) listener(key);
+}
+
+/** Calls `listener` with whose read each `noteTableRefused` is about, until the function it returns is called. */
+export function onTableRefused(listener: (key: string) => void): () => void {
+  tableRefused.add(listener);
+  return () => void tableRefused.delete(listener);
+}

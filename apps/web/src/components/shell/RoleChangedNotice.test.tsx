@@ -2,13 +2,18 @@
 import { ORPCError } from "@orpc/client";
 import { act, cleanup, screen } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
-import { forgetReadOnly, noteChangeRefused, noteReadOnly, roleKey } from "../../lib/role-change.ts";
-import { useWorkspaces, type Workspace } from "../../lib/workspace.tsx";
-import { renderWorkspaceRouter, workspaceA } from "../../test/workspace-router.tsx";
+import { forgetReadOnly, noteChangeRefused, noteReadOnly, noteTableRefused, roleKey } from "../../lib/role-change.ts";
+import type { Workspace } from "../../lib/workspace.tsx";
+
+vi.mock("../../lib/api.ts", async () => (await import("../../test/fake-api.ts")).apiModule());
+const { fake } = await import("../../test/fake-api.ts");
+const { useWorkspaces } = await import("../../lib/workspace.tsx");
+const { renderWorkspaceRouter, workspaceA } = await import("../../test/workspace-router.tsx");
 
 afterEach(() => {
   cleanup();
   forgetReadOnly();
+  vi.resetAllMocks();
 });
 
 const member: Workspace = { ...workspaceA, role: "member" };
@@ -129,4 +134,31 @@ test("only the Reload button takes taps, so the notice leaves a panel's Close an
   expect(screen.getByRole("button", { name: "Reload" }).className).toContain("pointer-events-auto");
   expect(notice.getAttribute("aria-live")).toBe("polite");
   expect(notice.querySelectorAll("[aria-live],[role=status],[role=alert]")).toHaveLength(0);
+});
+
+const refuseTable = (key = here) => act(async () => noteTableRefused(new ORPCError("NOT_FOUND"), ["tables", "get"], key));
+
+test("a manager whose table is refused has their role read again: a member now, they are told, and the page stays as it is", async () => {
+  fake.workspace.mine.mockResolvedValue([member]);
+  await renderWorkspaceRouter([{ ...workspaceA, role: "manager" }], "/", Page);
+  await refuseTable();
+  expect(fake.workspace.mine).toHaveBeenCalledOnce();
+  expect(screen.getByRole("status").textContent).toContain(changed);
+  expect(screen.getByLabelText<HTMLTextAreaElement>("Draft").value).toBe("manager");
+});
+
+test("a table refused to a manager who still is one, elsewhere, or to a member, says nothing", async () => {
+  const manager: Workspace = { ...workspaceA, role: "manager" };
+  fake.workspace.mine.mockResolvedValue([manager]);
+  await renderWorkspaceRouter([manager], "/", Page);
+  await refuseTable(roleKey("user_a", "ws_other"));
+  expect(fake.workspace.mine).not.toHaveBeenCalled();
+  await refuseTable();
+  expect(fake.workspace.mine).toHaveBeenCalledOnce();
+  expect(screen.queryByRole("status")).toBeNull();
+  cleanup();
+  fake.workspace.mine.mockClear();
+  await renderWorkspaceRouter([member], "/", Page);
+  await refuseTable();
+  expect(fake.workspace.mine).not.toHaveBeenCalled();
 });

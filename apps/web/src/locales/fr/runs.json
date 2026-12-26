@@ -255,5 +255,6 @@
     "kept": "Gardé comme cas de son agent.",
     "seeCases": "Voir les cas de l’agent",
     "full": "Un agent garde au plus 20 cas : supprimez-en un d’abord."
-  }
+  },
+  "managersOnlyJob": "Réservé aux gestionnaires : ce Job a lu une table que seuls les gestionnaires peuvent ouvrir."
 }

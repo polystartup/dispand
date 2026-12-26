@@ -67,6 +67,7 @@ function streamJob(
 test("someone else's Job opens read-only, says whose it is, and a denied refetch clears the cached result", async () => {
   fake.runs.access.mockResolvedValue({
     workspaceId: "ws_theirs",
+    managersOnly: false,
     canManage: false,
     canStop: false,
     startedBy: "Ana",
@@ -157,6 +158,7 @@ test.each([
 ] as const)("a manager stops a colleague's Job from its page on a tab of %s: %s", async (_, w, shown) => {
   fake.runs.access.mockResolvedValue({
     workspaceId: "w",
+    managersOnly: false,
     canManage: false,
     canStop: true,
     startedBy: "Ana",
@@ -218,6 +220,7 @@ test.each([
 test("a paused Job's page says so, with each limit holding it and its cost", async () => {
   fake.runs.access.mockResolvedValue({
     workspaceId: "ws_theirs",
+    managersOnly: false,
     canManage: false,
     canStop: false,
     startedBy: "Ana",
@@ -256,6 +259,7 @@ test("a paused Job's page says so, with each limit holding it and its cost", asy
 test("a Job that finishes while its page is open reads its spend once more: the poll stops then, after its last calls", async () => {
   fake.runs.access.mockResolvedValue({
     workspaceId: "ws_theirs",
+    managersOnly: false,
     canManage: false,
     canStop: false,
     startedBy: "Ana",
@@ -321,6 +325,7 @@ test.each([
 ])("a former member's workflow run goes back to %s, in its own workspace, with its steps and no control", async (_where, archived, href) => {
   fake.runs.access.mockResolvedValue({
     workspaceId: "ws_theirs",
+    managersOnly: false,
     canManage: false,
     canStop: false,
     startedBy: null,
@@ -365,6 +370,7 @@ test.each([
 ] as const)("%s of another workspace than the tab's goes back to where that one lists it", async (_what, given, name, href) => {
   fake.runs.access.mockResolvedValue({
     workspaceId: "ws_theirs",
+    managersOnly: false,
     canManage: false,
     canStop: false,
     startedBy: "Ana",
@@ -404,6 +410,7 @@ const chat = {
 };
 const hers = {
   workspaceId: "ws_theirs",
+  managersOnly: false,
   canManage: false,
   canStop: false,
   startedBy: "Ana",
@@ -436,6 +443,7 @@ test("a shared conversation's page says whose it is", async () => {
   const conversation = { id: "job", workspaceId: "w_1", shared: true, version: 1, mine: false, person: "Nadia Berger" };
   const access = {
     workspaceId: "w_1",
+    managersOnly: false,
     canManage: false,
     canStop: false,
     startedBy: "Nadia Berger",
@@ -525,6 +533,17 @@ test.each([
   );
   fireEvent.click(await screen.findByRole("button", { name: "Sign in to Gmail" }));
   await waitFor(() => expect(fake.tools.authorize).toHaveBeenCalledWith(asked, expect.anything()));
+});
+
+test("a Job that read a table only managers open says so under its title", async () => {
+  await openChat(false, { ...hers, managersOnly: true });
+  expect(await screen.findByText("Managers only: this Job read a table only managers can open.")).toBeTruthy();
+});
+
+test("a Job that read no such table says nothing of it", async () => {
+  await openChat(false);
+  await screen.findByRole("link", { name: "Open in the chat" });
+  expect(screen.queryByText(/Managers only/)).toBeNull();
 });
 
 test("a conversation the viewer may only read opens in the chat too", async () => {

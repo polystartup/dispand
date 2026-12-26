@@ -2,11 +2,12 @@ import { QueryClientProvider } from "@tanstack/react-query";
 import { retainSearchParams, useNavigate } from "@tanstack/react-router";
 import { createContext, type ReactNode, useContext, useEffect, useState } from "react";
 import { z } from "zod";
-import { setWorkspace } from "./api.ts";
+import { api, setWorkspace } from "./api.ts";
 import { saveLastWorkspace } from "./auth-call.ts";
 import { RoleChangedNotice } from "../components/shell/RoleChangedNotice.tsx";
 import { createQueryClient } from "./query-client.ts";
-import { forgetReadOnly, roleKey, useReadOnlyRefused } from "./role-change.ts";
+import { forgetReadOnly, onTableRefused, roleKey, useReadOnlyRefused } from "./role-change.ts";
+import { managesWorkspace } from "./roles.ts";
 
 /** A workspace the person can open, as `workspace.mine` lists it. */
 export type Workspace = { organizationId: string; workspaceId: string; name: string; role: "owner" | "manager" | "member" | "reader" };
@@ -63,7 +64,27 @@ export function WorkspaceScope({
   } else if (read && !(key in held)) setHeld({ ...held, [key]: read.role });
   const current = read && { ...read, role: held[key] ?? read.role };
   const refused = useReadOnlyRefused(key);
-  const nowRole = !read || !current ? undefined : read.role !== current.role ? read.role : refused ? "reader" : current.role;
+  // The role read again after a table was refused, until the workspaces are read anew.
+  const [again, setAgain] = useState<{ since: Workspace[]; key: string; role: Workspace["role"] }>();
+  const reread = again?.since === workspaces && again.key === key ? again.role : undefined;
+  const nowRole = !read || !current ? undefined : read.role !== current.role ? read.role : refused ? "reader" : (reread ?? current.role);
+  // A table only managers open is refused to a former manager as one that isn't there: only their role says why.
+  const manager = managesWorkspace(current?.role);
+  const readId = read?.workspaceId;
+  useEffect(() => {
+    if (!manager) return;
+    return onTableRefused((whose) => {
+      if (whose !== key) return;
+      // A failed read says nothing: the next refusal asks again.
+      api.workspace.mine().then(
+        (mine) => {
+          const role = mine.find((x) => x.workspaceId === readId)?.role;
+          if (role) setAgain({ since: workspaces, key, role });
+        },
+        () => {},
+      );
+    });
+  }, [manager, key, readId, workspaces]);
   // A role read after the refusal says it was given back.
   useEffect(() => {
     if (read && read.role !== "reader") forgetReadOnly(key);

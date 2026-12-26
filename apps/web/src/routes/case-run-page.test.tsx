@@ -41,6 +41,7 @@ function mount(trigger: Run["trigger"]) {
   };
   fake.runs.access.mockResolvedValue({
     workspaceId: "w",
+    managersOnly: false,
     canManage: true,
     canStop: false,
     startedBy: null,

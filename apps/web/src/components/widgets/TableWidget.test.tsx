@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, configure, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, configure, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
 
 vi.mock("../../lib/api.ts", async () => (await import("../../test/fake-api.ts")).apiModule());
@@ -92,4 +92,68 @@ test("a table says it is loading until its rows are read", async () => {
     </QueryClientProvider>,
   );
   expect(await screen.findByText(/Loading/)).toBeTruthy();
+});
+
+test("a table widget on a table only managers open says the page uses one, and shows no rows", async () => {
+  fake.tables.get.mockRejectedValue(Object.assign(new Error("gone"), { code: "NOT_FOUND" }));
+  fake.rows.list.mockResolvedValue({ rows: [], total: 0, attachments: {}, references: {} });
+  fake.rows.stream.mockResolvedValue((async function* () {})());
+  render(
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <TableWidget
+        widget={
+          { id: "w1", pageId: "p", type: "table", title: "", tableId: "managers-only", managersOnly: true, config: { fieldIds: [] }, layout: {} } as never
+        }
+        editing={false}
+      />
+    </QueryClientProvider>,
+  );
+  expect(await screen.findByText("This page uses a table only managers can open.")).toBeTruthy();
+  expect(screen.queryByText("This table no longer exists.")).toBeNull();
+});
+
+const widgetOf = (tableId: string, fieldIds: string[]) =>
+  ({ id: "w1", pageId: "p", type: "table", title: "Projects", tableId, config: { fieldIds }, layout: {} }) as never;
+
+test("a table widget drops the rows it holds once its table is refused, and reads its page again", async () => {
+  fake.tables.get.mockResolvedValue(table);
+  fake.rows.list.mockResolvedValue({ rows: [rowView({ tableId: "tbl_1", values: { f_name: "Dispand" } })], total: 1, attachments: {}, references: {} });
+  fake.rows.stream.mockResolvedValue((async function* () {})());
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const invalidate = vi.spyOn(client, "invalidateQueries");
+  render(
+    <QueryClientProvider client={client}>
+      <TableWidget widget={widgetOf("tbl_1", ["f_name"])} editing={false} />
+    </QueryClientProvider>,
+  );
+  expect(await screen.findByText("Dispand")).toBeTruthy();
+  fake.tables.get.mockRejectedValue(Object.assign(new Error("gone"), { code: "NOT_FOUND" }));
+  await act(async () => {
+    await client.refetchQueries({ queryKey: [["tables"]] });
+    await new Promise((resolve) => setTimeout(resolve));
+  });
+  expect(screen.queryByText("Dispand")).toBeNull();
+  expect(screen.getByText("This table no longer exists.")).toBeTruthy();
+  // The page then names the widget's table, and its title, as this person may read them.
+  expect(invalidate.mock.calls.map(([filters]) => (filters!.queryKey as string[][])[0]![0])).toContain("pages");
+});
+
+test("a link in a table widget shows its row's label, and Hidden row for one of a table only managers open", async () => {
+  const link = { id: "f_payer", tableId: "tbl_1", name: "Payer", type: "reference" as const, choices: [], position: 2, referencesTableId: "tbl_2" };
+  fake.tables.get.mockResolvedValue({ ...table, fields: [...table.fields, link] });
+  fake.rows.list.mockResolvedValue({
+    rows: [rowView({ id: "r1", tableId: "tbl_1", values: { f_payer: "row_a" } }), rowView({ id: "r2", tableId: "tbl_1", values: { f_payer: "row_b" } })],
+    total: 2,
+    attachments: {},
+    references: { row_a: { label: "Acme", tableId: "tbl_2" }, row_b: { label: "", tableId: "tbl_3", managersOnly: true, hidden: true } },
+  });
+  fake.rows.stream.mockResolvedValue((async function* () {})());
+  render(
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <TableWidget widget={widgetOf("tbl_1", ["f_payer"])} editing={false} />
+    </QueryClientProvider>,
+  );
+  expect(await screen.findByText("Acme")).toBeTruthy();
+  expect(screen.getByText("Hidden row")).toBeTruthy();
+  expect(screen.queryByText(/row_/)).toBeNull();
 });

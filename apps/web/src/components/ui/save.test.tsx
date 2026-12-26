@@ -120,3 +120,16 @@ test("every submit button of the app is a SaveButton, but those that aren't save
     .map((file) => file.slice(root.length + 1));
   expect(raw.sort()).toEqual(NOT_SAVES);
 });
+
+test("SaveStatus › a refused save takes the focus to why, so a keyboard user isn't left on a button that was disabled", () => {
+  const refused = { ...idle, error: Object.assign(new Error("Only a manager can change this."), { code: "FORBIDDEN" }), submittedAt: 1 };
+  const { rerender } = render(<SaveButton mutation={{ ...idle, isPending: true, submittedAt: 1 }}>Save</SaveButton>);
+  expect(document.activeElement).toBe(document.body);
+  rerender(<SaveButton mutation={refused}>Save</SaveButton>);
+  expect(document.activeElement).toBe(screen.getByRole("alert"));
+  // Refused again: told again.
+  act(() => screen.getByRole("button").focus());
+  rerender(<SaveButton mutation={{ ...idle, isPending: true, submittedAt: 2 }}>Save</SaveButton>);
+  rerender(<SaveButton mutation={{ ...refused, submittedAt: 2 }}>Save</SaveButton>);
+  expect(document.activeElement).toBe(screen.getByRole("alert"));
+});

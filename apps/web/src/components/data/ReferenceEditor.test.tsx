@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, render, screen } from "@testing-library/react";
+import { act, cleanup, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, expect, test, vi } from "vitest";
 
@@ -53,4 +53,49 @@ test("a reference cell shows the label of the row it names", () => {
   // A row whose label isn't known: its id, not nothing.
   render(<CellView field={field} value="row_gone" references={{}} />);
   expect(screen.getByText("row_gone")).toBeTruthy();
+});
+
+const linked = { id: "f_owner", name: "Owner", type: "reference" as const, choices: [], position: 0, tableId: "tbl_clients", referencesTableId: "tbl_x" };
+
+test("a choice whose first field is itself a link reads as that row's label, or Hidden row, never as an id", async () => {
+  fake.tables.get.mockResolvedValue({ id: "tbl_clients", name: "Clients", primitive: false, parent: null, managersOnly: false, fields: [linked] });
+  fake.rows.list.mockResolvedValue({
+    rows: [rowView({ id: "row_1", values: { f_owner: "row_a" } }), rowView({ id: "row_2", values: { f_owner: "row_b" } })],
+    total: 2,
+    attachments: {},
+    references: { row_a: { label: "Acme", tableId: "tbl_x" }, row_b: { label: "", tableId: "tbl_y", managersOnly: true, hidden: true } },
+  });
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <CellEditor field={field} value={null} onCommit={() => {}} onCancel={() => {}} />
+    </QueryClientProvider>,
+  );
+  expect((await screen.findAllByRole("option")).map((o) => o.textContent)).toEqual(["Acme", "Hidden row"]);
+});
+
+test("the choices of a link go once its table is refused", async () => {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  fake.tables.get.mockResolvedValue({
+    id: "tbl_clients",
+    name: "Clients",
+    primitive: false,
+    parent: null,
+    managersOnly: false,
+    fields: [{ id: "f_name", name: "Name", type: "text", choices: [], position: 0, tableId: "tbl_clients", referencesTableId: null }],
+  });
+  fake.rows.list.mockResolvedValue({ rows: [rowView({ id: "row_ada", values: { f_name: "Ada" } })], total: 1, attachments: {}, references: {} });
+  render(
+    <QueryClientProvider client={client}>
+      <CellEditor field={field} value={null} onCommit={() => {}} onCancel={() => {}} />
+    </QueryClientProvider>,
+  );
+  expect(await screen.findByRole("option", { name: "Ada" })).toBeTruthy();
+  const refused = Object.assign(new Error("gone"), { code: "NOT_FOUND" });
+  fake.tables.get.mockRejectedValue(refused);
+  fake.rows.list.mockRejectedValue(refused);
+  await act(async () => {
+    await client.refetchQueries();
+    await new Promise((resolve) => setTimeout(resolve));
+  });
+  expect(screen.queryByRole("option")).toBeNull();
 });

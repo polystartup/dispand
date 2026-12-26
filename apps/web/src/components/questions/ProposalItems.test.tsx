@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { HIDDEN_TABLE } from "@dispand/domain/data/fields";
 import { say } from "@dispand/domain/messages/index.ts";
 import { cleanup, render, screen, within } from "@testing-library/react";
 import type { ReactNode } from "react";
@@ -1343,4 +1344,38 @@ test("proposals › an item refused because its trigger changed since says so", 
   render(<ProposalItems proposal={{ id: "prop_moved", status: "approved", names: { trg_1: { kind: "trigger", name: "Calls" } }, items: [item] }} />);
   expect(screen.getByText("refused")).toBeTruthy();
   expect(screen.getByText("This trigger changed since this change was proposed: read it again, then propose the change again.")).toBeTruthy();
+});
+
+test("an item that writes to a table only managers open says that alone", () => {
+  render(
+    <ProposalItems
+      proposal={{
+        id: "prop_closed",
+        status: "asked",
+        names: {},
+        items: [{ tool: "rows_create", input: { tableId: "managers-only" }, refs: [], used: false, managersOnly: true }],
+      }}
+    />,
+  );
+  const item = screen.getByRole("listitem");
+  expect(within(item).getByText("This item writes to a table only managers can open.")).toBeTruthy();
+  expect(item.textContent).not.toContain("managers-only");
+  expect(within(item).queryByRole("term")).toBeNull();
+  expect(within(item).queryByRole("alert")).toBeNull();
+});
+
+test("a table only managers can open reads as such, not as its placeholder id", () => {
+  render(
+    <ProposalItems
+      proposal={{
+        id: "prop_h",
+        status: "asked",
+        names: {},
+        items: [{ tool: "agents_update", used: false, refs: ["tableId"], input: { id: "agent_1", tableId: HIDDEN_TABLE } }],
+      }}
+    />,
+  );
+  expect(screen.getAllByText("A table only managers can open").length).toBeGreaterThan(0);
+  expect(screen.queryByText(HIDDEN_TABLE, { exact: false })).toBeNull();
+  expect(screen.queryByRole("alert")).toBeNull();
 });

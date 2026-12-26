@@ -46,6 +46,20 @@ const refusal = async (work: Promise<unknown>) => {
   return err && { code: err.code, message: err.message, data: err.data };
 };
 
+test("managers only › what names the table is told to a manager alone, before the switch", async () => {
+  const s = await setup();
+  const uses = (context: Ctx) => call(router.tables.uses, { id: s.salaries.id }, { context });
+  for (const person of [s.member, s.reader]) await expect(uses(person)).rejects.toMatchObject({ code: "FORBIDDEN" });
+  await expect(call(router.tables.uses, { id: "tbl_none" }, { context: s.manager })).rejects.toMatchObject({ code: "NOT_FOUND" });
+  const link = await call(
+    router.fields.create,
+    { tableId: s.clients.id, name: "Boss pay", type: "reference", referencesTableId: s.salaries.id },
+    { context: s.manager },
+  );
+  expect((await uses(s.manager)).fields.map((f) => f.id)).toContain(link.id);
+  expect(await uses(s.owner)).toEqual(await uses(s.manager));
+});
+
 test("managers only › a manager alone turns it on and off, with its Audit row in the same transaction", async () => {
   const s = await setup();
   const set = (context: Ctx, managersOnly: boolean) => call(router.tables.setManagersOnly, { id: s.salaries.id, managersOnly }, { context });

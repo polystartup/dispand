@@ -205,6 +205,7 @@
     },
     "card": "{{action}} · {{table}}",
     "chooseTable": "Choisir une table",
+    "hiddenTable": "Une table que seuls les gestionnaires peuvent ouvrir",
     "actionLabel": "Action",
     "table": "Table",
     "noTable": "Aucune table pour l’instant. <0>Créez-en une dans Données</0>.",

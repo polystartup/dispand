@@ -22,6 +22,9 @@ export class Autosaver<T, R> {
   /** The state as last reported. */
   state: SaveState = "saved";
 
+  /** Why the last save that failed did. */
+  error: unknown = null;
+
   /** Hands the reports to someone else (an editor mounting again): saves already queued go on. */
   listen(on: { state: (state: SaveState) => void; saved: (result: R) => void }): void {
     this.on = on;
@@ -70,6 +73,7 @@ export class Autosaver<T, R> {
       },
       (err: unknown) => {
         failed = (err as { code?: string }).code === "CONFLICT" ? "conflict" : "error";
+        this.error = err;
         // Kept for the next try, unless something newer replaced it.
         this.pending ??= value;
       },

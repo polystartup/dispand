@@ -51,6 +51,7 @@ const BY_ID = ["rows.list", "rows.get", "plugins.uninstallPreview", "plugins.upd
 const REFUSED: Record<string, (s: Setup) => unknown[]> = {
   "tables.get": (s) => [{ id: s.table }],
   "rows.list": (s) => [{ tableId: s.table }],
+  "rows.summary": (s) => [{ tableId: s.table, measure: { op: "count" } }],
   "rows.get": (s) => [{ id: s.row }],
   "rows.stream": (s) => [{ tableIds: [s.table] }],
   "memories.list": (s) => [{ scope: "table", tableId: s.table }],
@@ -61,6 +62,7 @@ const REFUSED: Record<string, (s: Setup) => unknown[]> = {
     { id: s.research, primitive: true, parent: { tableId: s.table, required: false } },
   ],
   "tables.setManagersOnly": (s) => [{ id: s.table, managersOnly: false }],
+  "tables.uses": (s) => [{ id: s.table }],
   "tables.delete": (s) => [{ id: s.table }],
   "fields.create": (s) => [
     { tableId: s.table, name: "x", type: "text" },
@@ -84,6 +86,7 @@ const REFUSED: Record<string, (s: Setup) => unknown[]> = {
   "agents.create": (s) => [{ ...s.agentInput, dataTables: [s.table] }],
   "agents.update": (s) => [{ ...s.agentInput, id: s.agent }],
   "agents.setToolPermission": (s) => [{ agentId: s.agent, toolId: "tool_x", action: "x", permission: "off" }],
+  "agents.setToolLimits": (s) => [{ agentId: s.agent, toolId: "tool_x", action: "x", schema: "{}", runWhen: [], neverWhen: [] }],
   "agents.removeCliRule": (s) => [{ id: s.agent, cli: "codex", rule: "x" }],
   "agents.delete": (s) => [{ id: s.free }],
   "triggers.create": (s) => [{ agentId: s.agent, name: "x", instructions: "x", config: { kind: "manual", placement: "button" } }],
@@ -133,7 +136,7 @@ const OTHERS: Record<string, string[]> = {
     ...paths("cases", "keep list forJob delete run results"),
     ...paths("notes", "list markRead"),
     ...paths("artifacts", "get consent setConsent"),
-    ...paths("questions", "notices setups count stream answer receivers pass takeOver consent acknowledge mute stopJobLimit"),
+    ...paths("questions", "notices setups count stream answer answerTogether receivers pass takeOver consent acknowledge mute stopJobLimit"),
     ...paths("tools", "setupReadiness tickSetupStep sendSetupStep postponeSetup"),
     "assistantCommands",
   ],
@@ -170,7 +173,7 @@ const OTHERS: Record<string, string[]> = {
     ...["organization.disableTwoFactor", "starters.get", "triggers.checkPoll", "agents.previewRule", "spending.setPlanLimit"],
     ...paths("connectedApps", "list disconnect"),
     ...paths("workspace", "invite invitations invitation acceptInvitation registerInvitation registrationPreview revokeInvitation mine managed contacts"),
-    ...paths("workspace", "people removePerson checkpoint filesLimit setFilesLimit strictPermissions create rename"),
+    ...paths("workspace", "people removePerson checkpoint filesLimit setFilesLimit strictPermissions create rename teams createTeam updateTeam deleteTeam"),
     ...paths("organization", "directory workspaceDeletion deleteWorkspace rename assign unassign invite removeMember archiveMember archived"),
     ...paths("organization", "restoreMember transferOwnership retention setRetention"),
     "workspace.invitationEmail",
@@ -354,6 +357,8 @@ test("managers only › no procedure tells a member or a Read-only person of it,
 const ON_IT: Record<string, (s: Given) => unknown> = {
   tables_get: (s) => ({ id: s.table }),
   rows_list: (s) => ({ tableId: s.table }),
+  rows_summary: (s) => ({ tableId: s.table, measure: { op: "count" } }),
+  files_search: (s) => ({ query: "zebra", tableId: s.table }),
   rows_get: (s) => ({ id: s.row }),
   rows_create: (s) => ({ tableId: s.table, values: { [s.field]: "Zebra four" } }),
   rows_update: (s) => ({ id: s.row, values: { [s.field]: "Zebra five" } }),
@@ -416,6 +421,7 @@ const OTHER_TOOLS: Record<string, string[]> = {
   "a plugin's own files, as its marketplace publishes them, or the field a manager handed to Stem": [
     ...["plugins_discover", "plugins_preview", "plugins_install", "plugin_decide", "marketplaces_add", "skills_search"],
   ],
+  "people and teams": ["workspace_teams", "workspace_create_team", "workspace_update_team", "workspace_delete_team"],
   "amounts, limits, tools and harnesses": [
     ...["harnesses_limits", "harnesses_set_limit", "workspace_checkpoint", "workspace_set_checkpoint", "spending_month", "spending_agent"],
     ...["agents_record", "spending_set_plan_limit", "spending_set_runner_plan_limit"],
