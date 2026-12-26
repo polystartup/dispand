@@ -81,7 +81,10 @@ Status: Prototype
   - **A run that isn't a conversation is the workspace's**: every member, and every agent that reads Jobs, can read what a schedule, a poll, an event,
     a button or a dashboard's form started, a workflow's runs and past ones included: its agents' instructions as they were then (while the agent exists), prompts, outputs, transcripts and questions. "Runs" lists everyone's
     and says who started each; "Your work" lists yours. Someone else's opens read-only: answering its questions and going on with it stay with
-    whoever could before, and stopping it with its person, or with a person who manages the workspace when no
+    whoever could before, unless a person moves what waits: whoever a Question or an Approval waits on may pass it to a colleague, and a person who
+    manages the workspace may take over one that has waited 24 hours for the same person. Whoever gets it could already read that run (never someone
+    with Read-only access), and manages the workspace when only a manager may approve it. Passing never answers, and no agent does it. What a
+    conversation asks, a checkpoint and a personal subscription's items never move so. Stopping it stays with its person, or with a person who manages the workspace when no
     conversation is behind it and it isn't their workflow run, unless they left the workspace (`mayStop`).
   - A chat says when **its agent moved** to another runner or model address: the next
     message takes the whole conversation there, or the first one after a pause while its session on the old runner is still open. It is a notice, and asks for no agreement.

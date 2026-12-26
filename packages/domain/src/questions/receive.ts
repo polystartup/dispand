@@ -1,0 +1,85 @@
+import { and, eq, max, type SQL } from "drizzle-orm";
+import type { Db, Tx } from "../db/client.ts";
+import { audit, proposals, runs, stepRuns, user, workspaces } from "../db/schema.ts";
+import type { QuestionRow, StoredQuestion } from "../engine/views.ts";
+import { type Message, say } from "../messages/index.ts";
+import { type OwnershipAsk, ownerAlone } from "../runners/grants.ts";
+import { readableRun } from "../workspace/access.ts";
+import { authorize, hasRole, manages } from "../workspace/authorize.ts";
+
+// An item passed to a colleague, or taken over by a manager (`QuestionFlow.reassign`): which ones may move, and who may
+// have one. `mayReceive` is the one check on the receiver: when the item moves, and at each later use of it
+// (`engine/routing.ts`: listing, answering, pushing).
+
+/** What `mayReceive` reads of an item. */
+export type Received = Pick<QuestionRow, "runId" | "proposalId"> & Pick<StoredQuestion, "payload">;
+
+/** Whether only a person who manages the workspace may approve it: a proposal holding a manager-only item (`PlatformTool.manager`), or a plugin update (`plugins.resolveConflict`). */
+export async function managerOnly(tx: Db | Tx, q: Pick<Received, "proposalId" | "payload">): Promise<boolean> {
+  // These are loaded here, not imported: they import the router's procedures, which import the questions'.
+  const { PLUGIN_UPDATE } = await import("../plugins/resolve.ts");
+  if (q.payload.kind === "permission" && q.payload.toolName === PLUGIN_UPDATE) return true;
+  if (!q.proposalId) return false;
+  const [asked] = await tx.select({ items: proposals.items }).from(proposals).where(eq(proposals.id, q.proposalId));
+  const { ALL_TOOLS } = await import("../platform/call.ts");
+  const tools = new Set(ALL_TOOLS.filter((t) => t.manager).map((t) => t.name));
+  return !!asked?.items.some((item) => tools.has(item.tool));
+}
+
+/**
+ * Whether `userId` may have the item passed to them, or keep it, read live: a member of its run's workspace (never one who
+ * only reads), who may read that run, and who manages the workspace when only a manager may approve it (`managerOnly`).
+ */
+export async function mayReceive(tx: Db | Tx, userId: string, q: Received): Promise<boolean> {
+  const [run] = await tx
+    .select({ workspaceId: runs.workspaceId, organizationId: workspaces.organizationId })
+    .from(runs)
+    .innerJoin(workspaces, eq(workspaces.id, runs.workspaceId))
+    .where(and(eq(runs.id, q.runId), readableRun({ db: tx, ownerId: userId })));
+  if (!run || !(await authorize(tx, userId, run.organizationId, run.workspaceId))) return false;
+  return !(await managerOnly(tx, q)) || manages(tx, run.workspaceId, userId);
+}
+
+/** Whether only the person asked may approve it: a proposal putting their schedule on their own subscription (`ownerAlone`), as `runsOnShown` read it for the card. */
+async function ownersOnly(tx: Tx, proposalId: string | null): Promise<boolean> {
+  if (!proposalId) return false;
+  const [asked] = await tx.select({ items: proposals.items }).from(proposals).where(eq(proposals.id, proposalId));
+  return !!asked?.items.some(({ input, shown }) =>
+    ownerAlone(input as OwnershipAsk, (shown as { runsOn?: { owner: string | null } } | undefined)?.runsOn?.owner ?? null),
+  );
+}
+
+/**
+ * Why the item stays with whom it waits on, or null when it may move: a routed Question, or an Approval, of a run that is no
+ * conversation, but a checkpoint's, and one a personal subscription's step asked, whose answer waits for its subscriber anyway,
+ * or one only its addressee may approve (`ownersOnly`).
+ */
+export async function staysPut(
+  tx: Tx,
+  q: Pick<QuestionRow, "kind" | "rootId" | "runId" | "stepRunId" | "grantId" | "route" | "proposalId">,
+): Promise<Message | null> {
+  if (q.rootId) return say("questions.move.checkpoint");
+  if (q.kind !== "approval" && (q.kind !== "question" || !q.route)) return say("questions.move.kind");
+  const [run] = await tx.select({ conversationId: runs.conversationId }).from(runs).where(eq(runs.id, q.runId));
+  if (run?.conversationId) return say("questions.move.conversation");
+  const [step] = q.stepRunId ? await tx.select({ placement: stepRuns.placement }).from(stepRuns).where(eq(stepRuns.id, q.stepRunId)) : [];
+  return q.grantId || step?.placement?.kind === "personal" || (await ownersOnly(tx, q.proposalId)) ? say("questions.move.personal") : null;
+}
+
+/** When the item reached the person it waits on now: its last move, as its Audit row dates it, else when it was asked. */
+export async function reachedAt(tx: Tx, workspaceId: string, q: Pick<QuestionRow, "id" | "runId" | "createdAt">): Promise<Date> {
+  const [last] = await tx
+    .select({ at: max(audit.at) })
+    .from(audit)
+    .where(and(eq(audit.workspaceId, workspaceId), eq(audit.jobId, q.runId), eq(audit.action, "question.rerouted"), eq(audit.resourceId, q.id)));
+  return last?.at ?? q.createdAt;
+}
+
+/** A person's name, or null once they may no longer open the workspace. */
+export async function memberName(db: Db | Tx, userId: string, workspaceId: string | SQL): Promise<string | null> {
+  const [person] = await db
+    .select({ name: user.name })
+    .from(user)
+    .where(and(eq(user.id, userId), hasRole(db, userId, workspaceId)));
+  return person?.name ?? null;
+}

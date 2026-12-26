@@ -131,7 +131,7 @@ const ALLOWED: [string, string, string, number, Kind][] = [
   [
     "platform/tools.ts",
     "runsOnShown",
-    "if (workspaceKey === false && !takeOver && owner && row.ownerId !== (await addresseeOf(app.db, job.runId))) return `only ${owner} may take this schedule off the workspace's model key, for their own subscription, by approving it themselves. With takeOver: true it becomes the approver's instead, on their subscription.`;",
+    "if (ownerAlone({ takeOver, workspaceKey }, owner) && row.ownerId !== (await addresseeOf(app.db, job.runId))) return `only ${owner} may take this schedule off the workspace's model key, for their own subscription, by approving it themselves. With takeOver: true it becomes the approver's instead, on their subscription.`;",
     1,
     "identity",
   ],

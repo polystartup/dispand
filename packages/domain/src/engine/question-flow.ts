@@ -6,7 +6,7 @@ import { recordAudit } from "../audit/record.ts";
 import type { Db, Tx } from "../db/client.ts";
 import type { PendingAction } from "../db/jsonb.ts";
 import { inRunScope } from "../db/scope.ts";
-import { agents, type AnsweredBy, type EventActor, questions, type Route, runs, stepRuns } from "../db/schema.ts";
+import { agents, type AnsweredBy, type EventActor, pushDeliveries, pushSubscriptions, questions, type Route, runs, stepRuns } from "../db/schema.ts";
 import { logError } from "../log.ts";
 import { message } from "../messages/index.ts";
 import { settleProposal } from "../platform/proposals.ts";
@@ -15,6 +15,8 @@ import { TURN_LIMIT } from "../cloud/builtins.ts";
 import { answerWithoutWords } from "../retention/words.ts";
 import type { SecretBox } from "../secrets.ts";
 import { meter } from "../telemetry/index.ts";
+import { mayReceive, reachedAt, staysPut } from "../questions/receive.ts";
+import { manages } from "../workspace/authorize.ts";
 import { addresseeOf } from "./addressee.ts";
 import { answerText, REPLIED } from "./answers.ts";
 import type { Checkpoints } from "./checkpoints.ts";
@@ -23,12 +25,15 @@ import { EngineError } from "./errors.ts";
 import { recordInteraction } from "./interactions.ts";
 import { admitted, type PlaceGate, type PlaceWork } from "./places.ts";
 import { rootGoing } from "./roots.ts";
-import { answerBy, nextMove, qualifies } from "./routing.ts";
+import { answerBy, HOP_MS, nextMove, qualifies } from "./routing.ts";
 import { refusedOf, take, type Refused } from "./slots.ts";
 import { lockAgents, lockRun, pushStep } from "./step-rows.ts";
 import { isRunBound, type Out, type QuestionRow, questionView, runBound, type StepRow } from "./views.ts";
 
 const counts = meter("engine");
+
+/** How long an item waits for the same person before a manager may take it over. */
+const TAKE_OVER_MS = 24 * 60 * 60 * 1000;
 
 /** What a run's questions call on the engine and its parts, looked up when called. */
 /** A check an answer needs beyond the engine's own, read at use (`QuestionFlow.answer`): it refuses by throwing, which records nothing. */
@@ -134,9 +139,10 @@ export class QuestionFlow {
           if (!row) return;
           const q = runBound(row);
           const lapsed = q.answerBy !== null && q.answerBy <= now;
-          if (q.route) await this.moveOn(tx, { ...q, route: q.route }, { actor: { type: "scheduler" }, left: lapsed ? "timeout" : "notAllowed" }, out, now);
+          if (q.route && q.kind !== "approval")
+            await this.moveOn(tx, { ...q, route: q.route }, { actor: { type: "scheduler" }, left: lapsed ? "timeout" : "notAllowed" }, out, now);
           // Its addressee is gone: to whom the Job's questions go now, if anyone is left.
-          else if (!(await this.readdress(tx, q, out))) return;
+          else if (!(await this.readdress(tx, q, { type: "scheduler" }, out))) return;
           moved++;
         });
         this.host.settled(out);
@@ -145,17 +151,20 @@ export class QuestionFlow {
     return moved;
   }
 
-  /** A pending question with no route whose addressee is gone, locked in `tx`: to whom its run's questions go (`addresseeOf`). */
-  private async readdress(tx: Tx, q: QuestionRow, out: Out[]): Promise<boolean> {
+  /**
+   * A pending question with no chain (no route, or an Approval a person moved) whose addressee is gone or no longer holds
+   * it, locked in `tx`: to whom its run's questions go (`addresseeOf`), given back; null when there is no one.
+   */
+  private async readdress(tx: Tx, q: QuestionRow, actor: AuditActor, out: Out[]): Promise<string | null> {
     // An organization whose owner was deleted has no one to ask: the question waits, and the tick goes on.
     const to = await addresseeOf(tx, q.runId, { checkpoint: q.rootId !== null }).catch(
       (err: unknown) => void logError("question.readdress failed", err, { ref: q.id }),
     );
-    if (!to) return false;
-    const [moved] = await tx.update(questions).set({ ownerId: to, addresseeId: to }).where(eq(questions.id, q.id)).returning();
+    if (!to) return null;
+    const [moved] = await tx.update(questions).set({ ownerId: to, addresseeId: to, route: null }).where(eq(questions.id, q.id)).returning();
     await recordAudit(tx, {
       ownerId: to,
-      actor: { type: "scheduler" },
+      actor,
       jobId: q.runId,
       action: "question.rerouted",
       resource: { type: "question", id: q.id },
@@ -163,12 +172,75 @@ export class QuestionFlow {
     });
     counts.counter("dispand.questions.rerouted").add(1, { "dispand.question.reroute": "not_allowed" });
     out.push({ type: "question", question: questionView(runBound(moved!)) });
-    return true;
+    return to;
+  }
+
+  /**
+   * A person moves a waiting item (`questions/receive.ts` says which, and to whom): its addressee passes it to `to`, or a
+   * manager takes over (`to` themselves) one that waited `TAKE_OVER_MS` for the same person. All of it is read in the
+   * transaction that writes, once the item is checked at use as an answer checks it. Its new addressee has it as their
+   * own: a Question for a fresh 72 h, then on along its chain past everyone it asked; an Approval with no deadline.
+   */
+  async reassign(questionId: string, { by, to, reason }: { by: string; to: string; reason: "passed" | "taken" }): Promise<void> {
+    const out: Out[] = [];
+    const refused = await this.db.transaction(async (tx): Promise<EngineError | undefined> => {
+      await this.lockAsker(tx, questionId);
+      const [row] = await tx.select().from(questions).where(eq(questions.id, questionId)).for("update");
+      if (!row || !isRunBound(row)) return new EngineError("NOT_FOUND", message("questions.notFound"));
+      const q = runBound(row);
+      const notPending = new EngineError("NOT_PENDING", message("questions.answer.notPending"));
+      if (q.status !== "pending") return notPending;
+      const kept = await staysPut(tx, q);
+      if (kept) return new EngineError("INVALID", message(kept.key, kept.values));
+      const holder = await this.checkLocked(tx, q, { type: "user", userId: by }, out);
+      if (reason === "passed" && holder !== by) return new EngineError("NOT_FOUND", message("questions.notFound"));
+      if (holder === to) return new EngineError("INVALID", message("questions.move.already"));
+      if (reason === "taken") {
+        const [run] = await tx.select({ workspaceId: runs.workspaceId }).from(runs).where(eq(runs.id, q.runId));
+        if (!(await manages(tx, run!.workspaceId, by))) return new EngineError("FORBIDDEN", message("workspace.managerOnly"));
+        // Settled, or moved on, by that check: it waits no more, or only starts to for someone else.
+        if (holder === null && q.addresseeId) return notPending;
+        if (holder !== q.addresseeId || Date.now() - (await reachedAt(tx, run!.workspaceId, q)).getTime() < TAKE_OVER_MS)
+          return new EngineError("INVALID", message("questions.move.tooSoon"));
+      }
+      if (!(await mayReceive(tx, to, q))) return new EngineError("INVALID", message("questions.move.receiver"));
+      const passed = [...(q.addresseeId ? [q.addresseeId] : []), to];
+      const route: Route = { hop: q.route?.hop ?? 0, reason, by, tried: [...(q.route?.tried ?? []).filter((id) => !passed.includes(id)), ...passed] };
+      const [moved] = await tx
+        .update(questions)
+        .set({ ownerId: to, addresseeId: to, route, answerBy: q.kind === "approval" ? null : new Date(Date.now() + HOP_MS) })
+        .where(eq(questions.id, q.id))
+        .returning();
+      // Theirs again, if they had it before: their devices are told again.
+      await tx
+        .delete(pushDeliveries)
+        .where(
+          and(
+            eq(pushDeliveries.questionId, q.id),
+            inArray(pushDeliveries.subscriptionId, tx.select({ id: pushSubscriptions.id }).from(pushSubscriptions).where(eq(pushSubscriptions.ownerId, to))),
+          ),
+        );
+      await recordAudit(tx, {
+        ownerId: to,
+        actor: { type: "user", userId: by },
+        jobId: q.runId,
+        action: "question.rerouted",
+        resource: { type: "question", id: q.id },
+        details: { ...(q.addresseeId ? { from: q.addresseeId } : {}), to, ...(q.kind === "approval" ? {} : { hop: route.hop }), reason },
+      });
+      counts.counter("dispand.questions.rerouted").add(1, { "dispand.question.reroute": reason });
+      out.push({ type: "question", question: questionView(runBound(moved!)) });
+      return undefined;
+    });
+    // A refusal keeps what the check at use did, as a refused answer does.
+    this.host.settled(out);
+    if (refused) throw refused;
   }
 
   /** `checkEscalation` on a pending question already locked in `tx`: its addressee now, or null once it no longer waits. */
   private async checkLocked(tx: Tx, q: QuestionRow, actor: AuditActor, out: Out[]): Promise<string | null> {
     if (!q.route || (await qualifies(tx, q))) return q.addresseeId;
+    if (q.kind === "approval") return this.readdress(tx, q, actor, out);
     return this.moveOn(tx, { ...q, route: q.route }, { actor, left: "notAllowed" }, out);
   }
 

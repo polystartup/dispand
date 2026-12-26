@@ -1,5 +1,5 @@
 import type { Answer, QuestionPayload } from "@dispand/runner-protocol";
-import type { chatQueue, messages, QuestionKind, questions, runs, stepRuns } from "../db/schema.ts";
+import type { chatQueue, messages, QuestionKind, questions, Route, runs, stepRuns } from "../db/schema.ts";
 import type { Paused } from "../runners/grants.ts";
 import { deletedAgent } from "../jobs/agent-name.ts";
 import { steering } from "./harness.ts";
@@ -27,6 +27,10 @@ export function runBound<Q extends Pick<StoredQuestion, "id" | "runId" | "kind">
   if (!isRunBound(q)) throw new Error(`question ${q.id} has no run`);
   return q;
 }
+
+/** Who moved the item to whom it waits on, when a person did: passed it, or took it over (`QuestionFlow.reassign`). */
+export const movedBy = (route: Route | null): string | null => (route?.reason === "passed" || route?.reason === "taken" ? (route.by ?? null) : null);
+
 export type QueuedRow = typeof chatQueue.$inferSelect;
 
 /**
@@ -183,6 +187,7 @@ export function questionView(q: QuestionRow, step?: Pick<StepRow, "status" | "pe
   const answer: QuestionRow["answer"] = replied ? { kind: "permission", decision: "deny" } : q.answer;
   // A session's answer only: one with no session (a plugin update's) is never delivered, and nothing waits to recover.
   const recovery = status === "answered" && q.sessionId !== null && !q.deliveredAt && !!step && pausedFor(step) !== undefined;
+  const moved = movedBy(q.route);
   return {
     id,
     runId,
@@ -202,9 +207,13 @@ export function questionView(q: QuestionRow, step?: Pick<StepRow, "status" | "pe
     ...(status === "pending" ? { addresseeId: q.addresseeId } : {}),
     answeredBy: q.answeredBy,
     consultRunId: q.consultRunId,
-    ...(q.route && q.addresseeId ? { escalation: { addresseeId: q.addresseeId, hop: q.route.hop } } : {}),
+    ...(q.route && q.addresseeId
+      ? { escalation: { addresseeId: q.addresseeId, hop: q.route.hop, ...(moved ? { reason: q.route.reason, by: moved } : {}) } }
+      : {}),
     // A steered Job's offer has no scope (`offerForQuestion`): nothing to choose, so none is shown.
-    ...(q.remember?.scopes.length
+    // Nor on one a person moved: only the run's person may have an answer remembered (`agents/remember.ts`), so the choice is said to be withheld.
+    ...(q.remember?.scopes.length && moved ? { cannotRemember: true as const } : {}),
+    ...(q.remember?.scopes.length && !moved
       ? {
           remember: {
             scopes: q.remember.scopes,

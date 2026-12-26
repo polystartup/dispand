@@ -45,8 +45,11 @@ const NOT_USES: Record<string, string> = {
   "db/schema.ts": "the column itself",
   "engine/engine.ts": "writes a question's first addressee as it is asked (`asked`): never answers or notifies one",
   "engine/question-flow.ts":
-    "the check itself; answering (`QuestionFlow.answer` checks every question a person answers, escalation or not, in the transaction that records the answer); and the deadline sweep (`sweepEscalations`), which also re-addresses a question whose addressee was deleted, and moves a lapsed hop on through the same `moveOn`",
-  "engine/routing.ts": "the rule the check applies",
+    "the check itself; answering (`QuestionFlow.answer` checks every question a person answers, escalation or not, in the transaction that records the answer); and the deadline sweep (`sweepEscalations`), which also re-addresses a question whose addressee was deleted, and moves a lapsed hop on through the same `moveOn`; and a person's move of an item (`reassign`), checked at use first in the transaction that writes it",
+  "engine/routing.ts": "the rule the check applies, for an item a person moved too (`mayReceive`, `questions/receive.ts`)",
+  "questions/receive.ts": "the check on whoever a person's move gives an item to (`mayReceive`), and which items may move (`staysPut`): moves nothing itself",
+  "questions/move.ts":
+    "passing an item, taking one over and whom it may go to: `QuestionFlow.reassign` checks the item at use in the transaction that moves it, before anything else",
   "engine/discovery.ts": "finds the workspaces with a question to move on (a lapsed hop, or an addressee deleted): moves nothing itself",
   "engine/interactions.ts": "the Audit row of a question as it is recorded",
   "engine/views.ts": "shows a question's addressee and hop on its Job's page, to whoever may read the run: never answers or notifies",

@@ -27,6 +27,7 @@ import { tableIdsOf } from "../workflows/data-steps.ts";
 import type { WorkflowDef } from "../workflows/model.ts";
 import { definitionProblem } from "../workflows/procedures.ts";
 import { router } from "../rpc/router.ts";
+import { ownerAlone } from "../runners/grants.ts";
 import type { Bundle, TableScope } from "./bundles.ts";
 import { JOB } from "../triggers/model.ts";
 import { triggerForms } from "../triggers/procedures.ts";
@@ -446,7 +447,7 @@ async function runsOnShown(app: PlatformApp, job: JobIdentity, input: unknown, o
   // What a schedule taken over runs on is said, not read from the schedule when it is applied: what the card shows is what is approved.
   if (takeOver && workspaceKey === undefined)
     return "taking a schedule over says what it runs on then: workspaceKey: false for the approver's subscription, or true for the workspace's model key.";
-  if (workspaceKey === false && !takeOver && owner && row.ownerId !== (await addresseeOf(app.db, job.runId)))
+  if (ownerAlone({ takeOver, workspaceKey }, owner) && row.ownerId !== (await addresseeOf(app.db, job.runId)))
     return `only ${owner} may take this schedule off the workspace's model key, for their own subscription, by approving it themselves. With takeOver: true it becomes the approver's instead, on their subscription.`;
   return { runsOn: { owner, workspaceKey: row.workspaceKey } };
 }
@@ -1636,6 +1637,10 @@ export const NOT_TOOLS: string[] = [
   "questions.count",
   "questions.stream",
   "questions.answer",
+  // Passing an item to a colleague, whom it may go to, and a manager's taking one over: a person's acts, never an agent's.
+  "questions.receivers",
+  "questions.pass",
+  "questions.takeOver",
   // A subscriber's own consent to continue their personal action: a person's, never a Job's.
   "questions.consent",
   // Audit: the owner's page for now (an agent's read comes with its tool); where traces are opened;

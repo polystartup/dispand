@@ -1187,6 +1187,11 @@ export class Engine {
     return this.questions.checkEscalation(questionId, actor);
   }
 
+  /** A person passes a waiting item to a colleague, or a manager takes it over (`QuestionFlow.reassign`). */
+  reassign(questionId: string, move: Parameters<QuestionFlow["reassign"]>[1]): Promise<void> {
+    return this.questions.reassign(questionId, move);
+  }
+
   /** The deadline sweep: every routed question whose hop lapsed by `now` moves on (`QuestionFlow.sweepEscalations`). */
   sweepEscalations(now: Date): Promise<number> {
     return this.questions.sweepEscalations(now);

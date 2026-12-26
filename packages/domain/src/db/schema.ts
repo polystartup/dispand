@@ -1895,11 +1895,15 @@ export type AnsweredBy =
 /**
  * How a question outside a chat reached its addressee (`engine/routing.ts`): its hop (0 the person
  * who started the run, 1 the person the agent picked, 2 the agent's or workflow's creator, 3 the
- * organization's owner), why, and everyone asked so far, so no one is asked twice.
+ * organization's owner), why, and everyone asked so far, so no one is asked twice. One a person moved
+ * (`passed` to a colleague, `taken` over by a manager; `by` them) keeps the hop it was on, from which it
+ * goes on; an Approval has a route only then, with no chain (hop 0).
  */
 export type Route = {
   hop: 0 | 1 | 2 | 3;
-  reason: "starter" | "picked" | "noFit" | "creator" | "orgOwner" | "workflow";
+  reason: "starter" | "picked" | "noFit" | "creator" | "orgOwner" | "workflow" | "passed" | "taken";
+  /** Who moved it here, when a person did (`passed`, `taken`). */
+  by?: string;
   tried: string[];
   /** Why the person before was passed, once one was: no longer allowed (a failed check), or no answer in 72 h. */
   left?: "notAllowed" | "timeout";
@@ -1959,7 +1963,7 @@ export const questions = pgTable(
     // Any other question's addressee, a person: the run's person in a chat, the routed person for an escalation (`engine/routing.ts`). A notice has none
     // (whoever manages the workspace reads it, `isFor` in `spending/items.ts`), but a workflow run's limit per Job: its starter reads it too.
     addresseeId: text("addressee_id").references(() => user.id, { onDelete: "set null" }),
-    // An escalation's hop (null for a question asked in a chat, and for every other kind).
+    // An escalation's hop, or how a person moved the item (null for a question asked in a chat, and for every other kind not moved).
     route: jsonb("route").$type<Route>(),
     // When the current hop of a routed question lapses (`engine/routing.ts`, 72 h a hop): the sweep moves it on then.
     answerBy: timestamp("answer_by", { withTimezone: true }),

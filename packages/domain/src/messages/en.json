@@ -404,6 +404,15 @@
       "answeredBy": "Already answered by {{name}}.",
       "managerOnly": "Only a person who manages the workspace can approve this. Ask one who does ({{managers}}) to make the change, or decline it.",
       "itemByItem": "Answer this Approval item by item, in the Inbox."
+    },
+    "move": {
+      "already": "This already waits for that person.",
+      "checkpoint": "A checkpoint stays with the person it was sent to.",
+      "conversation": "What a conversation asks stays with the person it was sent to.",
+      "kind": "This item can't be passed on or taken over.",
+      "personal": "This runs on a person's own subscription, so it stays with the person it was sent to.",
+      "receiver": "This person can't receive it: they must be a member of the workspace who can open what it is about, and manage the workspace when only a manager can approve it.",
+      "tooSoon": "A manager can take this over once it has waited 24 hours for the same person."
     }
   },
   "data": {

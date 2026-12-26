@@ -15,13 +15,12 @@ import {
   stepRuns,
   tables,
   triggers,
-  user,
   workflows,
   workflowVersions,
 } from "../db/schema.ts";
 import { recordAudit } from "../audit/record.ts";
 import { attentionKey, failureItemsOf } from "../jobs/failures.ts";
-import { awaitsConsentOf, isRunBound, type QuestionRow, questionView } from "../engine/views.ts";
+import { awaitsConsentOf, isRunBound, movedBy, type QuestionRow, questionView } from "../engine/views.ts";
 import { jobAgentNameSql } from "../jobs/agent-name.ts";
 import { consultsAbove } from "../jobs/consults.ts";
 import { proposalView } from "../platform/proposals.ts";
@@ -39,13 +38,15 @@ import { approvalView, PLUGIN_UPDATE } from "../plugins/resolve.ts";
 import { message } from "../messages/index.ts";
 import { inStreamScope, untilRefused, managerProcedure, memberProcedure, notJob } from "../rpc/context.ts";
 import { readableIds, readableRun, type RunReader } from "../workspace/access.ts";
-import { type Access, authorize, hasRole } from "../workspace/authorize.ts";
+import { type Access, authorize } from "../workspace/authorize.ts";
 import { pluginScanWords } from "../plugins/scan-notices.ts";
 import { lastSummary } from "../notifications/summary.ts";
 import { awaySummary } from "./away.ts";
 import { failingPolls, heldRunners, lostSignIns } from "./stuck.ts";
 import { answerItem, inbox, ofWorkspace } from "./answer.ts";
 import { awaitingConsentOf, waitingFor, waitingTotal } from "./waiting.ts";
+import { passItem, receiversOf, takeOverItem } from "./move.ts";
+import { memberName } from "./receive.ts";
 import { nodesOf, type WorkflowDef } from "../workflows/model.ts";
 import { JOB } from "../triggers/model.ts";
 import { knownTimezone } from "../workflows/schedule.ts";
@@ -61,7 +62,14 @@ type ListingContext = {
 /** Pending escalations addressed to this person, optionally limited to a particular set of readable runs. */
 export function listedEscalations(db: Db, actorId: string, workspaceId: string, subset?: SQL) {
   return db
-    .select({ id: questionsTable.id, runId: questionsTable.runId, addresseeId: questionsTable.addresseeId, route: questionsTable.route })
+    .select({
+      id: questionsTable.id,
+      runId: questionsTable.runId,
+      addresseeId: questionsTable.addresseeId,
+      route: questionsTable.route,
+      proposalId: questionsTable.proposalId,
+      payload: questionsTable.payload,
+    })
     .from(questionsTable)
     .where(and(inbox(db, actorId, workspaceId), eq(questionsTable.status, "pending"), isNotNull(questionsTable.route), subset));
 }
@@ -75,20 +83,19 @@ async function checkListed(context: ListingContext) {
 }
 
 /**
- * How an escalation reached the caller: its hop, why, and who could no longer be asked before them, for the Inbox's line:
+ * How an escalation, or an item a person moved, reached the caller: its hop, why, and who could no longer be asked before them or who moved it, for the Inbox's line:
  * by name, or null once they may no longer open the workspace (it may be whoever started the run).
  */
 async function escalationOf(db: Db, workspaceId: string, q: typeof questionsTable.$inferSelect) {
   if (!q.route) return null;
+  // A person moved it here: who, by the same rule.
+  const by = movedBy(q.route);
+  if (by)
+    return { addresseeId: q.addresseeId, hop: q.route.hop, reason: q.route.reason, previous: null, left: null, by: await memberName(db, by, workspaceId) };
   const before = q.route.tried.length > 1 ? q.route.tried[q.route.tried.length - 2]! : null;
-  const [previous] = before
-    ? await db
-        .select({ name: user.name })
-        .from(user)
-        .where(and(eq(user.id, before), hasRole(db, before, workspaceId)))
-    : [];
+  const previous = before && (await memberName(db, before, workspaceId));
   // `left`: why that person was passed, for "can no longer be asked" or "didn't answer in 72 h".
-  return { addresseeId: q.addresseeId, hop: q.route.hop, reason: q.route.reason, previous: previous?.name ?? null, left: q.route.left ?? null };
+  return { addresseeId: q.addresseeId, hop: q.route.hop, reason: q.route.reason, previous, left: q.route.left ?? null };
 }
 
 /**
@@ -500,6 +507,24 @@ const answer = memberProcedure
   .input(z.object({ questionId: z.string(), answer: Answer }))
   .handler(({ input, context }) => answerItem(context, { userId: context.actorId, workspaceId: context.access.workspaceId }, input.questionId, input.answer));
 
+/** The people the caller may pass an item of theirs to, for its picker: ids, names and roles only. */
+const receivers = memberProcedure
+  .use(notJob)
+  .input(z.object({ questionId: z.string() }))
+  .handler(({ input, context }) => receiversOf(context, { ...context.access, userId: context.actorId }, input.questionId));
+
+/** The caller passes an item that waits on them to a colleague: a person's own act, never a Job's. */
+const pass = memberProcedure
+  .use(notJob)
+  .input(z.object({ questionId: z.string(), to: z.string().max(64) }))
+  .handler(({ input, context }) => passItem(context, { userId: context.actorId, workspaceId: context.access.workspaceId }, input.questionId, input.to));
+
+/** The caller, who manages the workspace, takes over an item that has waited a day for someone else. */
+const takeOver = memberProcedure
+  .use(notJob)
+  .input(z.object({ questionId: z.string() }))
+  .handler(({ input, context }) => takeOverItem(context, { userId: context.actorId, workspaceId: context.access.workspaceId }, input.questionId));
+
 /**
  * A personal action's subscriber consents to continue it with the answer another person gave
  * (`Engine.consent`): theirs alone to give, once, for that answer. Anyone else, or an answer not
@@ -679,6 +704,9 @@ export const questions = {
   count: countPending,
   stream,
   answer,
+  receivers,
+  pass,
+  takeOver,
   consent,
   acknowledge,
   mute,
