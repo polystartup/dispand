@@ -24,8 +24,23 @@ type OfficeKind = "word" | "excel";
 export type OfficeReason = "not-office" | "protected" | "old-format" | "too-complex" | "unreadable" | "not-started";
 export type OfficeRefusal = { kind?: OfficeKind; reason: OfficeReason };
 export type OfficeText = { kind: OfficeKind; text: string };
-/** One sheet's header (its first row with a value) and the rows after it, and the name of every sheet. */
-type OfficeSheet = { kind: "excel"; sheets: string[]; header: string[]; rows: string[][] };
+/** One sheet asked for, by name (none: the first that holds a value), and the most rows and columns it may have. */
+type SheetWant = { sheet?: string; maxRows?: number; maxColumns?: number };
+/**
+ * One sheet's header (its first row with a value) and the rows after it, blank ones left out, with the name of every sheet that holds a
+ * value. `dates`: per row, the columns whose cell is a date (`YYYY-MM-DD`, its time of day after it if it has one). `texts`: per row, the columns whose cell is a text. `emptyFormulas`: per column, the formulas with no saved value, which read as empty.
+ */
+type OfficeSheet = {
+  kind: "excel";
+  sheets: string[];
+  header: string[];
+  rows: string[][];
+  dates: number[][];
+  texts: number[][];
+  emptyFormulas: { column: number; count: number }[];
+};
+/** `sheets`: with too many rows or columns, the name of every sheet that holds a value, as another may be read. */
+export type SheetRefusal = { kind?: OfficeKind } & ({ reason: OfficeReason | "no-sheet" } | { reason: "too-many-rows" | "too-many-columns"; sheets: string[] });
 
 /**
  * The child: the file on stdin; on stdout what it is, on a line, then the answer in JSON. It starts by watching its own memory from a
@@ -33,10 +48,11 @@ type OfficeSheet = { kind: "excel"; sheets: string[]; header: string[]; rows: st
  * document it parsed is read through its `transformDocument` hook instead, and emptied: no HTML is made.
  */
 const READ_SCRIPT = `
+import { randomUUID } from "node:crypto";
 import { once } from "node:events";
 import { Worker } from "node:worker_threads";
 const [want, maxRss, fflate, mammoth, excel] = process.argv.slice(1);
-const { text, sheet } = JSON.parse(want);
+const { text, sheet, maxRows, maxColumns } = JSON.parse(want);
 const answer = (value) => process.stdout.write(JSON.stringify(value), () => process.exit(0));
 await once(new Worker(
   "setInterval(() => process.memoryUsage.rss() > " + maxRss + " && process.kill(process.pid, 'SIGKILL'), 5)",
@@ -79,10 +95,56 @@ function dateText(value, { format, formatId }, from1904) {
   }
   const [day, time] = at.toISOString().split("T");
   const clock = time.slice(0, /s/.test(units) ? 8 : 5);
-  if (/[hs]/.test(units) && !/[ydegb]|mmm/.test(units)) return clock;
+  // Before the 1900 calendar's first day there is only a time.
+  if ((/[hs]/.test(units) && !/[ydegb]|mmm/.test(units)) || (!from1904 && at < Date.UTC(1900, 0, 1))) return clock;
   return time.startsWith("00:00:00") ? day : day + " " + clock;
 }
 const cellOf = (from1904) => (c) => (c.value === null ? "" : c.value instanceof Date ? dateText(c.value, c, from1904) : oneLine(String(c.value)));
+
+// The library leaves out a formula with no saved value, as if its cell weren't there. Before it reads a sheet, each such cell is
+// given a text of this read's own, so it can be counted. A formula saved as an empty text has a value: it isn't one.
+const EMPTY_FORMULA = randomUUID();
+const FORMULA = /<((?:\\w+:)?)c\\b([^>]*)>\\s*<\\1f\\b(?:[^>]*\\/>|[^>]*>[^<]*<\\/\\1f>)\\s*(<\\1v\\s*\\/>|<\\1v\\s*>\\s*<\\/\\1v>)?\\s*<\\/\\1c>/g;
+function markFormulas() {
+  const parts = unzipSync(bytes, { filter: (f) => f.name.endsWith(".xml") || f.name.endsWith(".xml.rels") });
+  let found = false;
+  for (const name of Object.keys(parts)) {
+    if (!name.includes("worksheets/")) continue;
+    // Latin 1 keeps every byte as it is.
+    const xml = Buffer.from(parts[name]).toString("latin1");
+    const marked = xml.replace(FORMULA, (cell, ns, attributes, value) => {
+      if (value && /\\st=["']str["']/.test(attributes)) return cell;
+      const at = /\\sr=(?:"[^"]*"|'[^']*')/.exec(attributes)?.[0] ?? "";
+      return "<" + ns + "c" + at + ' t="str"><' + ns + "v>" + EMPTY_FORMULA + "</" + ns + "v></" + ns + "c>";
+    });
+    if (marked === xml) continue;
+    parts[name] = Buffer.from(marked, "latin1");
+    found = true;
+  }
+  return found ? Buffer.from(zipSync(parts, { level: 0 })) : bytes;
+}
+const filled = (c) => c.value !== null && c.value !== EMPTY_FORMULA;
+
+function readSheet(sheets, cell) {
+  // As the text mode reads it, but a text keeps its line breaks.
+  const textOf = (c) => (!filled(c) ? "" : typeof c.value === "string" ? c.value : cell(c));
+  const isDay = (c) => c.value instanceof Date && /^\\d{4}-\\d\\d-\\d\\d/.test(cell(c));
+  const holding = sheets.filter((s) => s.cells.some((r) => r.some(filled)));
+  const one = sheet === undefined ? holding[0] : sheets.find((s) => s.sheet === sheet);
+  if (sheet !== undefined && !one) return { reason: "no-sheet" };
+  const names = holding.map((s) => s.sheet);
+  const [header = [], ...rows] = (one?.cells ?? []).filter((r) => r.some(filled));
+  if (rows.length > maxRows) return { reason: "too-many-rows", sheets: names };
+  if (header.length > maxColumns) return { reason: "too-many-columns", sheets: names };
+  return {
+    sheets: names,
+    header: header.map((c) => oneLine(textOf(c))),
+    rows: rows.map((r) => r.map(textOf)),
+    dates: rows.map((r) => r.flatMap((c, column) => (isDay(c) ? [column] : []))),
+    texts: rows.map((r) => r.flatMap((c, column) => (filled(c) && typeof c.value === "string" ? [column] : []))),
+    emptyFormulas: header.map((_, column) => ({ column, count: rows.filter((r) => r[column].value === EMPTY_FORMULA).length })).filter((e) => e.count > 0),
+  };
+}
 
 async function read(kind) {
   if (kind === "word") {
@@ -93,13 +155,10 @@ async function read(kind) {
     return { text: found };
   }
   const { default: readXlsx } = await import(excel);
-  const sheets = await readXlsx(bytes, { detailed: true });
   const cell = cellOf(/<(\\w+:)?workbookPr\\s[^>]*date1904=["'](1|true)["']/.test(part("xl/workbook.xml")));
-  if (text) return { text: sheets.map((s) => "Sheet: " + s.sheet + "\\n" + s.cells.map((r) => r.map(cell).join("\\t") + "\\n").join("")).join("\\n") };
-  const one = sheet === undefined ? sheets[0] : sheets.find((s) => s.sheet === sheet);
-  const rows = one.cells.map((r) => r.map(cell));
-  const first = rows.findIndex((r) => r.some((c) => c !== ""));
-  return { sheets: sheets.map((s) => s.sheet), header: rows[first] ?? [], rows: first < 0 ? [] : rows.slice(first + 1) };
+  const sheets = await readXlsx(text ? bytes : markFormulas(), { detailed: true });
+  if (!text) return readSheet(sheets, cell);
+  return { text: sheets.map((s) => "Sheet: " + s.sheet + "\\n" + s.cells.map((r) => r.map(cell).join("\\t") + "\\n").join("")).join("\\n") };
 }
 
 /** A small part of the zip as text: as much as the zip says it holds, and never more than 1 MiB. */
@@ -117,7 +176,7 @@ function kindOf() {
   return { reason: "not-office" };
 }
 
-const { unzipSync } = await import(fflate);
+const { unzipSync, zipSync } = await import(fflate);
 try {
   const { kind, reason } = kindOf();
   process.stdout.write((kind ?? "") + "\\n");
@@ -130,7 +189,7 @@ try {
 /** Whether the first bytes are a zip's or an OLE file's, which Office files are: only then is the child asked. */
 export const isOffice = (bytes: Uint8Array) => ["504b0304", "d0cf11e0"].includes(Buffer.from(bytes.subarray(0, 4)).toString("hex"));
 
-function inChild(bytes: Uint8Array, want: object): Promise<OfficeText | OfficeSheet | OfficeRefusal> {
+function inChild(bytes: Uint8Array, want: object): Promise<OfficeText | OfficeSheet | SheetRefusal> {
   const libraries = [import.meta.resolve("fflate"), import.meta.resolve("mammoth"), import.meta.resolve("read-excel-file/node")];
   // Its permissions leave it no network, no process and no write.
   const flags = [`--max-old-space-size=${READ_HEAP_MB}`, "--permission", "--allow-fs-read=*", "--allow-worker", "--input-type=module"];
@@ -172,13 +231,13 @@ async function inTurn<T>(read: () => Promise<T>): Promise<T> {
 
 /**
  * What a Word or Excel file holds, for a model (`text`: a document's paragraphs and tables, a workbook's sheets one after the other) or
- * as one sheet (the first, or the one named), or why it can't be read. Read in a child process with no environment and no network, 256 MB
+ * as one sheet (the first that holds a value, or the one named), or why it can't be read. Read in a child process with no environment and no network, 256 MB
  * of heap (512 MB of memory in all), 10 seconds and 8 MB of answer: past any of them the child is killed, and the file is `too-complex`. At
  * most `MAX_READS` run at once, the others wait. Macros are never opened, links never followed, and a formula is its saved value.
  */
 export function officeRead(bytes: Uint8Array, want: { text: true }): Promise<OfficeText | OfficeRefusal>;
-export function officeRead(bytes: Uint8Array, want: { sheet?: string }): Promise<OfficeSheet | OfficeRefusal>;
-export function officeRead(bytes: Uint8Array, want: { text?: true; sheet?: string }): Promise<OfficeText | OfficeSheet | OfficeRefusal> {
+export function officeRead(bytes: Uint8Array, want: SheetWant): Promise<OfficeSheet | SheetRefusal>;
+export function officeRead(bytes: Uint8Array, want: { text?: true } & SheetWant): Promise<OfficeText | OfficeSheet | SheetRefusal> {
   const asked = { "dispand.office.want": want.text ? "text" : "sheet", "dispand.office.bytes": bytes.length };
   return inSpan(
     traces,

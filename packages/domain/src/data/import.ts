@@ -2,10 +2,11 @@ import Papa from "papaparse";
 import { z } from "zod";
 import { type Message, say } from "../messages/index.ts";
 import { type Cell, type FieldSchema, IMPORTABLE_TYPES, parseCellText } from "./fields.ts";
+import { officeRead, type SheetRefusal } from "./office.ts";
 import { MAX_FIELDS } from "./tables.ts";
 import { storableText } from "../text.ts";
 
-// A CSV file read into a table's rows (`rows.import`). Pure: the procedure reads the file, this
+// A CSV or Excel file read into a table's rows (`rows.import`): the procedure reads the file, this
 // turns its bytes into cells, and says which cells couldn't be read, without writing anything.
 
 /** The most rows one import adds. */
@@ -25,14 +26,20 @@ export const ColumnMap = z
   .max(MAX_FIELDS);
 export type ColumnMap = z.infer<typeof ColumnMap>;
 
-export type CsvFile = { header: string[]; rows: string[][]; separator: string };
+/** A file's header and rows. `separator`: a CSV file's, null for a workbook. */
+export type CsvFile = { header: string[]; rows: string[][]; separator: string | null } & Partial<Sheet>;
+/**
+ * What a workbook's sheet says besides: the workbook's sheets that hold a value and the one read; per row, the columns whose cell is a
+ * date, already `YYYY-MM-DD` (its time of day after it if it has one), and the columns whose cell is a text; and per column, its formulas with no saved value.
+ */
+type Sheet = { sheets: string[]; sheet: string; dates: number[][]; texts: number[][]; emptyFormulas: { column: number; count: number }[] };
 
-/** UTF-8 (a byte order mark dropped), or else Windows-1252, as older Excel saves CSV. */
-function decode(bytes: Uint8Array): string {
+/** UTF-8 (a byte order mark dropped), or else Windows-1252, as older Excel saves CSV. Null for bytes that are neither: an image, say. */
+function decode(bytes: Uint8Array): string | null {
   try {
     return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
   } catch {
-    return new TextDecoder("windows-1252").decode(bytes);
+    return bytes.includes(0) ? null : new TextDecoder("windows-1252").decode(bytes);
   }
 }
 
@@ -41,10 +48,12 @@ function decode(bytes: Uint8Array): string {
  * limit, so a file too long or too wide is refused without being read whole.
  */
 export function readCsv(bytes: Uint8Array): CsvFile | { problem: Message } {
+  const text = decode(bytes);
+  if (text === null) return { problem: say("data.import.unreadable") };
   const records: string[][] = [];
   let problem: Message | null = null;
   // Row by row, so blank lines don't count and a file too long or too wide stops being read at once.
-  const parsed = Papa.parse<string[]>(decode(bytes), {
+  const parsed = Papa.parse<string[]>(text, {
     delimitersToGuess: SEPARATORS,
     skipEmptyLines: "greedy",
     step: ({ data, errors }, parser) => {
@@ -63,6 +72,38 @@ export function readCsv(bytes: Uint8Array): CsvFile | { problem: Message } {
   const [header, ...rows] = records;
   if (!header || rows.length === 0) return { problem: say("data.import.empty") };
   return { header: header.map((h) => h.trim()), rows, separator: parsed.meta.delimiter };
+}
+
+const REFUSED: Record<Exclude<SheetRefusal["reason"], "too-many-rows" | "too-many-columns">, (sheet: string) => Message> = {
+  "not-office": () => say("data.import.unreadable"),
+  unreadable: () => say("data.import.unreadable"),
+  "old-format": () => say("data.import.otherFormat"),
+  protected: () => say("data.import.protected"),
+  "too-complex": () => say("data.import.tooComplex"),
+  "not-started": () => say("data.import.notStarted"),
+  "no-sheet": (sheet) => say("data.import.noSheet", { sheet }),
+};
+
+/** A sheet that can't be imported: where others hold a value, the refusal names them, so that one of them can be asked for. */
+function sheetRefused(key: "empty" | "tooManyRows" | "tooManyColumns", sheets: string[], sheet = sheets[0], max?: number): { problem: Message } {
+  const limit = max === undefined ? undefined : { max };
+  if (sheet === undefined || sheets.every((name) => name === sheet)) return { problem: say(`data.import.${key}`, limit) };
+  return { problem: say(`data.import.${key}Sheet`, { ...limit, sheet, sheets }) };
+}
+
+/** An Excel file's sheet (the first that holds a value, or the one named) as `readCsv` gives a CSV file, or why it can't be read. */
+export async function readXlsx(bytes: Uint8Array, sheet?: string): Promise<(CsvFile & Sheet) | { problem: Message }> {
+  const read = await officeRead(bytes, { sheet, maxRows: MAX_IMPORT_ROWS, maxColumns: MAX_FIELDS });
+  if ("sheets" in read && "reason" in read)
+    return read.reason === "too-many-rows"
+      ? sheetRefused("tooManyRows", read.sheets, sheet, MAX_IMPORT_ROWS)
+      : sheetRefused("tooManyColumns", read.sheets, sheet, MAX_FIELDS);
+  // `reason` is one of the reader's own refusals, each a key of REFUSED (a Semgrep dynamic-method false positive)
+  // nosemgrep
+  if ("reason" in read) return { problem: read.kind === "word" ? say("data.import.otherFormat") : REFUSED[read.reason](sheet ?? "") };
+  const { header, rows, sheets, dates, texts, emptyFormulas } = read;
+  if (rows.length === 0) return sheetRefused("empty", sheets, sheet);
+  return { header, rows, separator: null, sheets, sheet: sheet ?? sheets[0]!, dates, texts, emptyFormulas };
 }
 
 /** Fields a column can fill. */
@@ -128,7 +169,7 @@ export type Unreadable = { column: number; count: number; firstRow: number };
 
 /**
  * Every row's cells by field id, and per column the cells that can't be read: they are left
- * empty. A row number is the file's line of data, the header not counted.
+ * empty. A workbook's date cell is that date, whatever the column's order of day and month. A row number is the file's line of data, the header not counted.
  */
 export function rowsOf(file: CsvFile, map: ColumnMap, fields: FieldSchema[]): { values: Record<string, Cell>[]; unreadable: Unreadable[] } {
   const byId = new Map(fields.map((f) => [f.id, f]));
@@ -139,7 +180,17 @@ export function rowsOf(file: CsvFile, map: ColumnMap, fields: FieldSchema[]): { 
       const field = fieldId === null ? undefined : byId.get(fieldId);
       if (!field) return;
       const text = cells[c] ?? "";
-      const plain = field.type === "date" ? isoDate(text, dates ?? "day-first") : field.type === "number" ? plainNumber(text, numbers) : unguarded(text);
+      // A workbook's cells are typed: a number cell is already plain and a date cell is that date; a number written as text is read as in a CSV.
+      const plain =
+        field.type === "date"
+          ? file.dates?.[r]?.includes(c)
+            ? text
+            : isoDate(text, dates ?? "day-first")
+          : field.type === "number" && (file.separator !== null || file.texts?.[r]?.includes(c))
+            ? plainNumber(text, numbers)
+            : file.separator === null
+              ? text
+              : unguarded(text);
       const parsed = plain === null ? null : parseCellText(field, plain);
       if (parsed?.ok) {
         if (parsed.value !== null) row[field.id] = parsed.value;

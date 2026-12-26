@@ -488,14 +488,23 @@
       "noFile": "Aucun fichier à importer ne porte cet identifiant.",
       "tooLarge": "Le fichier dépasse 10 Mio.",
       "empty": "Le fichier n’a aucune ligne sous son en-tête.",
+      "emptySheet": "La feuille « {{sheet}} » n’a aucune ligne sous son en-tête. Choisissez une autre feuille : ce classeur contient {{sheets}}.",
       "quotes": "La ligne {{row}} du fichier ouvre des guillemets qui ne se ferment jamais.",
       "tooManyRows": "Une importation prend au plus {{max}} lignes : coupez le fichier.",
+      "tooManyRowsSheet": "La feuille « {{sheet}} » a plus de {{max}} lignes, le maximum d’une importation. Coupez-la, ou choisissez une autre feuille : ce classeur contient {{sheets}}.",
       "tooManyColumns": "Le fichier a plus de {{max}} colonnes.",
+      "tooManyColumnsSheet": "La feuille « {{sheet}} » a plus de {{max}} colonnes. Choisissez une autre feuille : ce classeur contient {{sheets}}.",
       "columns": "Indiquez pour chacune des {{count}} colonnes du fichier le champ qu’elle remplit, ou aucun.",
       "badField": "Chaque colonne remplit un champ différent de la table, que l’on peut remplir depuis un fichier.",
       "parentRequired": "Chaque ligne de cette table a besoin de son « {{field}} », qu’une importation ne sait pas encore remplir.",
       "unreadableNew": "« {{column}} » a {{count}} cellules qu’un champ texte ne peut pas contenir (plus de 10 000 caractères, ou un caractère qu’un texte ne peut pas stocker), la première ligne {{row}} : rien n’a été importé.",
-      "wider": "La ligne {{row}} du fichier a plus de cellules que ses {{count}} colonnes : vérifiez son séparateur et ses guillemets."
+      "wider": "La ligne {{row}} du fichier a plus de cellules que ses {{count}} colonnes : vérifiez son séparateur et ses guillemets.",
+      "unreadable": "Impossible de lire ce fichier comme un classeur Excel. Enregistrez-le à nouveau depuis Excel, ou au format CSV.",
+      "otherFormat": "Seuls les classeurs .xlsx et les fichiers CSV peuvent être importés. Dans Excel, choisissez Enregistrer sous → Classeur Excel (.xlsx).",
+      "protected": "Ce classeur est protégé par un mot de passe. Enregistrez-en une copie sans mot de passe, puis importez-la.",
+      "tooComplex": "Ce classeur est trop volumineux pour être lu ici. Ne gardez que la feuille utile, ou enregistrez-la au format CSV.",
+      "notStarted": "Le fichier n'a pas pu être lu pour l'instant. Réessayez dans un moment.",
+      "noSheet": "Ce classeur n’a pas de feuille « {{sheet}} »."
     }
   },
   "triggers": {

@@ -13,7 +13,8 @@ import { uniqueConstraint } from "../db/unique.ts";
 import { StorableText } from "../text.ts";
 import { type Cell, CELL_LIMITS, cellSchema, cellText, type FieldSchema, takes } from "./fields.ts";
 import { adoptAttachments, attachmentBytes, attachmentsById, lockAttachments, MAX_FILE_BYTES, type AttachmentView } from "./files.ts";
-import { ColumnMap, type CsvFile, fieldNames, guessMap, mapProblem, readCsv, rowsOf } from "./import.ts";
+import { ColumnMap, type CsvFile, fieldNames, guessMap, mapProblem, readCsv, readXlsx, rowsOf } from "./import.ts";
+import { isOffice } from "./office.ts";
 import { type Filter, filterValue, queryProblem, RowQuery, type Sort } from "./query.ts";
 import { MAX_FIELDS, publish } from "./tables.ts";
 import type { TableScope } from "../platform/bundles.ts";
@@ -721,25 +722,33 @@ const stream = readerProcedure.input(z.object({ tableIds: z.array(z.string()).mi
 const IMPORT_CHUNK = 500;
 
 /**
- * A person's CSV file into a table: with `dryRun`, what it would add (the file's columns, the map
- * used, how many rows, the cells that can't be read and the triggers a new row starts); without,
+ * A person's CSV or Excel file into a table: with `dryRun`, what it would add (the file's columns, its sheets, the map
+ * used, how many rows, the cells that can't be read, the formulas with no saved value and the triggers a new row starts); without,
  * every row at once or none. The rows record no event unless `startJobs`, so no trigger sees them.
- * Without a `map`, columns go to the fields of the same name.
+ * Without a `map`, columns go to the fields of the same name; without a `sheet`, a workbook's first with a value is read.
  */
-const ImportOptions = z.object({ tableId: z.string().max(64), map: ColumnMap.optional(), dryRun: z.boolean(), startJobs: z.boolean().default(false) });
+/** A workbook's sheet, by its name: Excel gives one at most 31 characters. */
+const SheetName = z.string().max(31).optional();
+const ImportOptions = z.object({
+  tableId: z.string().max(64),
+  sheet: SheetName,
+  map: ColumnMap.optional(),
+  dryRun: z.boolean(),
+  startJobs: z.boolean().default(false),
+});
 type ImportContext = Pick<InitialContext, "db" | "job" | "dataEvents" | "auditCall"> & { actorId: string; access: { workspaceId: string } };
 
-/** A file's bytes as CSV, or the problem that stops it. */
-function parseCsv(bytes: Uint8Array): CsvFile {
-  const csv = readCsv(bytes);
-  if ("problem" in csv) throw new ORPCError("BAD_REQUEST", message(csv.problem.key, csv.problem.values));
-  return csv;
+/** A file's bytes as a workbook's sheet or as CSV, which they are by their first ones, or the problem that stops it. */
+async function parseFile(bytes: Uint8Array, sheet: string | undefined): Promise<CsvFile> {
+  const file = isOffice(bytes) ? await readXlsx(bytes, sheet) : readCsv(bytes);
+  if ("problem" in file) throw new ORPCError("BAD_REQUEST", message(file.problem.key, file.problem.values));
+  return file;
 }
 
 /** A person's file, read only once its size is known to be within the limit. */
-async function csvOf(file: File): Promise<CsvFile> {
+async function uploaded(file: File, sheet: string | undefined): Promise<CsvFile> {
   if (file.size > MAX_FILE_BYTES) throw new ORPCError("BAD_REQUEST", message("data.import.tooLarge"));
-  return parseCsv(new Uint8Array(await file.arrayBuffer()));
+  return parseFile(new Uint8Array(await file.arrayBuffer()), sheet);
 }
 
 /** Maps the file's columns onto the table's fields, says what it would add and, unless a dry run, adds every row, in `tx`. */
@@ -775,7 +784,17 @@ async function importInto(tx: Tx, context: ImportContext, tableId: string, file:
           )
       ).map((t) => t.name)
     : [];
-  const preview = { header: file.header, separator: file.separator, map, rows: values.length, unreadable, triggers };
+  const preview = {
+    header: file.header,
+    separator: file.separator,
+    sheets: file.sheets ?? [],
+    sheet: file.sheet ?? null,
+    map,
+    rows: values.length,
+    unreadable,
+    emptyFormulas: (file.emptyFormulas ?? []).filter((e) => map[e.column]!.fieldId !== null),
+    triggers,
+  };
   if (input.dryRun) return { ...preview, rowIds: [] as string[] };
   const actor = actorOf({ ownerId: context.actorId, job: context.job });
   // Every row has the transaction's time: ids that grow keep the file's order (rows sort by time, then id).
@@ -809,20 +828,21 @@ async function importInto(tx: Tx, context: ImportContext, tableId: string, file:
       items: rowIds.length,
       fields: map.filter((m) => m.fieldId !== null).length,
       events: startJobs ? rowIds.length : 0,
+      format: file.separator === null ? "xlsx" : "csv",
     },
   });
   counts.counter("dispand.rows.imported").add(rowIds.length);
   return { ...preview, rowIds };
 }
 
-/** A person's CSV file: it travels with the call, which an agent can't make (`rows.importFile` is theirs). */
+/** A person's CSV or Excel file: it travels with the call, which an agent can't make (`rows.importFile` is theirs). */
 const importRows = memberProcedure
   .use(notJob)
   .input(ImportOptions.extend({ file: z.file() }))
-  .handler(async ({ input, context }) => importCsv(context, input, await csvOf(input.file)));
+  .handler(async ({ input, context }) => importOne(context, input, await uploaded(input.file, input.sheet)));
 
 /**
- * A Job's import: a CSV file it may read (`readableFiles`, the right `files_read` has), named by its attachment id.
+ * A Job's import: a CSV or Excel file it may read (`readableFiles`, the right `files_read` has), named by its attachment id.
  * Any other file, and a person's call, get the same answer as an id that names nothing. The size first, as stored.
  */
 const importFile = memberProcedure.input(ImportOptions.extend({ attachmentId: z.string().min(1).max(64) })).handler(async ({ input, context }) => {
@@ -833,11 +853,11 @@ const importFile = memberProcedure.input(ImportOptions.extend({ attachmentId: z.
   if (readable.size > MAX_FILE_BYTES) throw new ORPCError("BAD_REQUEST", message("data.import.tooLarge"));
   const bytes = (await attachmentBytes(context.db, context.files, job.workspaceId, [readable.id])).get(readable.id);
   if (!bytes) throw new ORPCError("NOT_FOUND", message("data.import.noFile"));
-  return importCsv(context, input, parseCsv(bytes));
+  return importOne(context, input, await parseFile(bytes, input.sheet));
 });
 
 /** Into an existing table, every row or none, recorded as the platform call it is when a Job makes it. */
-async function importCsv(context: ImportContext, input: z.output<typeof ImportOptions>, file: CsvFile) {
+async function importOne(context: ImportContext, input: z.output<typeof ImportOptions>, file: CsvFile) {
   const result = await context.db.transaction(async (tx) => {
     const imported = await importInto(tx, context, input.tableId, file, input);
     // How many rows it added, none for a dry run: what a Job did and its "Done when" count only those.
@@ -850,14 +870,16 @@ async function importCsv(context: ImportContext, input: z.output<typeof ImportOp
 }
 
 /**
- * A person's CSV file as a new table, for a first table to start from: one text field per column of its header,
- * named after it, then every row, or nothing at all. A table made so has no trigger yet: its rows start no Job.
+ * A person's CSV or Excel file as a new table, for a first table to start from: one text field per column of its header,
+ * named after it, then every row, or nothing at all. With `dryRun`, only what the file is: its header, its sheets and its formulas with no saved value, or why it can't be read. A table made so has no trigger yet: its rows start no Job.
  */
 const importNew = memberProcedure
   .use(notJob)
-  .input(z.object({ name: StorableText(100).trim().min(1), file: z.file() }))
+  .input(z.object({ name: StorableText(100).trim().min(1), file: z.file(), sheet: SheetName, dryRun: z.boolean().default(false) }))
   .handler(async ({ input, context }) => {
-    const file = await csvOf(input.file);
+    const file = await uploaded(input.file, input.sheet);
+    const read = { header: file.header, sheets: file.sheets ?? [], sheet: file.sheet ?? null, emptyFormulas: file.emptyFormulas ?? [] };
+    if (input.dryRun) return { tableId: null, added: 0, ...read };
     const result = await context.db
       .transaction(async (tx) => {
         const [table] = await tx
@@ -889,7 +911,7 @@ const importNew = memberProcedure
         throw err;
       });
     publish(context.dataEvents, result.tableId, result.rowIds);
-    return { tableId: result.tableId, added: result.rowIds.length };
+    return { tableId: result.tableId, added: result.rowIds.length, ...read };
   });
 
 export const rows = { list, get, create, update, editFiles, delete: remove, stream, import: importRows, importFile, importNew };

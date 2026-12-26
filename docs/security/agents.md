@@ -532,7 +532,7 @@
   the runner already gets it (`attachmentForRunner`). A Word or Excel file's text is in the tool's result there. The runner writes it through its anchored attachment path, so no symlink or `..` leads outside the
   run folder, where it stays with the run folder's other files: a Job that loses the right later reads no new copy, but
   its CLI can still read the one already there. Stem doesn't hold the tool: a connected AI app holds exactly Stem's tools and has no model call of ours
-  to carry a file. Its Audit row holds the file's id and size. `rows_import_file` reads a CSV file through the same
+  to carry a file. Its Audit row holds the file's id and size. `rows_import_file` reads a CSV or Excel file through the same
   check (`readableFiles`), on any harness, and adds its rows to a table the Job may write: a file it can't read gets the
   same answer as an id that names nothing, and its size is checked, as stored, before it is read.
 - **A Word or Excel file is opened only in a child process, and nothing in it runs.** Anyone who can get a file to an agent

@@ -488,14 +488,23 @@
       "noFile": "No file to import has that id.",
       "tooLarge": "The file is larger than 10 MiB.",
       "empty": "The file has no rows under its header.",
+      "emptySheet": "The sheet “{{sheet}}” has no rows under its header. Choose another sheet: this workbook has {{sheets}}.",
       "quotes": "Row {{row}} of the file opens a quote that never closes.",
       "tooManyRows": "An import takes at most {{max}} rows: split the file.",
+      "tooManyRowsSheet": "The sheet “{{sheet}}” has more than {{max}} rows, the most an import takes. Split it, or choose another sheet: this workbook has {{sheets}}.",
       "tooManyColumns": "The file has more than {{max}} columns.",
+      "tooManyColumnsSheet": "The sheet “{{sheet}}” has more than {{max}} columns. Choose another sheet: this workbook has {{sheets}}.",
       "columns": "Say for each of the file's {{count}} columns which field it fills, or none.",
       "badField": "Each column fills a different field of the table, one a file can fill.",
       "parentRequired": "Each row of this table needs its “{{field}}”, which an import can't set yet.",
       "unreadableNew": "“{{column}}” has {{count}} cells a text field can't hold (over 10,000 characters, or a character text can't store), first on row {{row}}: nothing was imported.",
-      "wider": "Row {{row}} of the file has more cells than its {{count}} columns: check its separator and quotes."
+      "wider": "Row {{row}} of the file has more cells than its {{count}} columns: check its separator and quotes.",
+      "unreadable": "This file can't be read as an Excel workbook. Save it again from Excel, or as CSV.",
+      "otherFormat": "Only .xlsx workbooks and CSV files can be imported. In Excel, use Save as → Excel Workbook (.xlsx).",
+      "protected": "This workbook is protected by a password. Save a copy without it, then import that.",
+      "tooComplex": "This workbook is too large to read here. Keep only the sheet you need, or save it as CSV.",
+      "notStarted": "The file couldn't be read just now. Try again in a moment.",
+      "noSheet": "This workbook has no sheet called “{{sheet}}”."
     }
   },
   "triggers": {
