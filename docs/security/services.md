@@ -181,7 +181,7 @@
 
   An accepted limit: a colleague can edit a shared agent that a person already allowed on their private account, so that it acts differently in that person's own
   chats and in the Jobs of their triggers (changed instructions, a new consult, a rewritten skill or harness). The person sees what it does there, and each action's Ask or Run still applies. A
-  private agent, coming later, closes this.
+  private agent closes this: nobody else changes it.
 - **An account ends with what was under way on it.** Its person disconnects a private account; who connected a shared one disconnects it, and only they or a manager connect it again; a manager removes the tool.
   Another address, transport or client ends them all, and leaving the workspace ends a person's private ones there. A refresh or a flow under way then
   saves nothing, and a call fails. A poll whose sign-in ended or was replaced during its call records nothing and drops its waiting items; a new

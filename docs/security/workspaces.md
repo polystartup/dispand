@@ -104,7 +104,14 @@
   What a notice says of a conversation is decided for each reader as they read it, so the same one tells a person of their own chat, and the others only that a private conversation paused. Of a Job in a conversation its reader can't open, an open
   limit per Job's item gives only what letting it spend more takes: its id, its limit and since when it is paused, never its spend, start or agent
   (`hiddenSource`); closed, only that a private conversation was concerned. The Jobs of a schedule or another trigger, Stem's included, are in no
-  conversation, so their item tells a manager nothing that a member can't open, but for a private trigger's or a private agent's, its owner's private conversations: told as any.
+  conversation, so their item tells a manager nothing that a member can't open, but for a private trigger's, its owner's private conversation: told as any.
+  A private agent's budget and limit per Job are a manager's to set, and what comes of them its owner's: the item is addressed to that owner alone, and managers read the agent's cost and limits,
+  never which Jobs paused, what waits, nor since when.
+  **A private agent serves only its owner's own private work, decided at each use** (`openToRun`, `closedToRun`, `triggers/access.ts`): the agent is the workspace's, or the run is in its owner's own unshared conversation or their private
+  trigger's Job. Every start, resume, message, model call, tool call, read or write of its memory, and answer remembered for it asks this at that moment, with the agent's row held where a write follows, so making an agent private
+  comes before the write or after it. A Job, a chat or a queued message that began while the agent was open therefore stops at its next use and writes nothing to the agent, and its runner sessions lose their tools as it is made
+  private. What a CLI already holds is out of reach: it may finish the turn under way, whose reply is still written in its own conversation.
+  `agents/uses.test.ts` lists each place in the code where a run uses its agent, and a new one fails until it is listed.
   **What a private conversation read of its person's others is kept**, since its answers may quote them: each tool of Dispand's that tells
   what a run says (`jobs_list`, `jobs_get`, `jobs_def`, `questions_list`, `questions_get`, `workspace_review`) records the other private
   conversation's id in the read's own transaction, so a read that can't be recorded fails (`conversation_reads`, `workspace/private-reads.ts`). That it read its person's private triggers, or their private agents, is recorded so too, never which. A conversation in which a private agent has a Job can't be shared.

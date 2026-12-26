@@ -25,7 +25,7 @@ The section then reads "On: this browser tells you when an agent asks, even with
 
 ### What is sent
 
-- A new Question or Approval of yours, asked after you turned notifications on in that browser. Managers also get one for a spending item: a budget that holds work, or a Job at its limit per Job. Consults between agents, failures, setup items and the warning at 80% of a budget aren't sent.
+- A new Question or Approval of yours, asked after you turned notifications on in that browser. Managers also get one for a spending item: a budget that holds work, or a Job at its limit per Job. For a private agent, its owner gets it instead. Consults between agents, failures, setup items and the warning at 80% of a budget aren't sent.
 - A short text, such as "*agent* has a question for you." or "*agent* needs your decision.", with ", and *n* items wait in all" when several wait. A spending item reads like "*agent*'s budget is holding its work." or "Jobs of *agent* reached their limit per Job.", and one about a conversation you can't read names no agent. It is in the language you chose under **Language** in the account menu, else in your browser's.
 - Never a question's text, an answer, a proposal or an amount.
 - A new alert replaces the previous one. Selecting it opens the Inbox at that item.

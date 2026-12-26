@@ -88,7 +88,7 @@ A budget can also hold a call before it is reached: "{name}'s daily budget has t
 
 ### A budget is reached
 
-An item reaches the Inbox of every manager of the workspace, with these choices:
+An item reaches the Inbox of every manager of the workspace (for a [private agent](../agents/agents.md#what-managers-see), of its owner instead), with these choices:
 
 - **Wait until midnight** or **Wait until {date}**: do nothing, the work resumes at the next period under the same budget.
 - **Let it spend {amount} more today** or **more this month**: top up the budget for the current period only.
@@ -100,7 +100,7 @@ From **See what waits**, on the Spending page or in a reached budget's **Spendin
 
 ### A Job reaches its limit per Job
 
-An item reaches the Inbox of every manager, and for a workflow run, of the person who started it too. The title reads "A Job of {agent} reached its {limit} limit". The Job waits before its next model call, until someone answers, because a limit per Job never resets. You can:
+An item reaches the Inbox of every manager, and for a workflow run, of the person who started it too. For a [private agent](../agents/agents.md#what-managers-see), it reaches its owner alone. The title reads "A Job of {agent} reached its {limit} limit". The Job waits before its next model call, until someone answers, because a limit per Job never resets. You can:
 
 - **Let it go on, up to {amount}** (managers): for this Job only, with a new limit higher than the current one.
 - **Stop this Job**: "It ends now, before its next model call. What it did so far stays."
