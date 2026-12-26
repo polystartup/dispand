@@ -544,11 +544,18 @@
     "open": {
       "title": "Open {{agent}} to the workspace?",
       "text": "Everyone in the workspace will see its instructions, skills and tools, can change them, and can use it. Its triggers and past Jobs stay private.",
+      "triggers": "Colleagues' changes to it will apply to your private triggers too, with your accounts.",
       "memory": "The workspace will also read what it has learned. <look>Look through and clear it first</look>",
       "dropped_one": "{{count}} waiting request will be dropped.",
       "dropped_other": "{{count}} waiting requests will be dropped.",
       "confirm": "Open to the workspace",
       "keep": "Keep it private"
+    },
+    "close": {
+      "title": "Make {{agent}} private?",
+      "text": "Only you will see, change and use it. Colleagues' consults end, their triggers on it stop, and it leaves its plugin.",
+      "confirm": "Make it private",
+      "keep": "Keep it open"
     },
     "someone": "someone",
     "managerRow": "Private, {{person}}'s",

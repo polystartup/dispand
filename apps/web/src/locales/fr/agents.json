@@ -544,11 +544,18 @@
     "open": {
       "title": "Ouvrir {{agent}} à l’espace de travail ?",
       "text": "Tout l’espace de travail verra ses instructions, ses compétences et ses outils, pourra les modifier et l’utiliser. Ses déclencheurs et ses Jobs passés restent privés.",
+      "triggers": "Les modifications de vos collègues s’appliqueront aussi à vos déclencheurs privés, avec vos comptes.",
       "memory": "L’espace de travail lira aussi ce qu’il a appris. <look>Le parcourir et l’effacer d’abord</look>",
       "dropped_one": "{{count}} demande en attente sera supprimée.",
       "dropped_other": "{{count}} demandes en attente seront supprimées.",
       "confirm": "Ouvrir à l’espace de travail",
       "keep": "Le garder privé"
+    },
+    "close": {
+      "title": "Rendre {{agent}} privé ?",
+      "text": "Vous seul le verrez, le modifierez et l’utiliserez. Les consultations de vos collègues s’arrêtent, leurs déclencheurs sur cet agent s’arrêtent, et il quitte son plugin.",
+      "confirm": "Le rendre privé",
+      "keep": "Le laisser ouvert"
     },
     "someone": "quelqu’un",
     "managerRow": "Privé, de {{person}}",

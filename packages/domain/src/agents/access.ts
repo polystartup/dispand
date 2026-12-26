@@ -41,11 +41,20 @@ const listsPrivate = (db: Db | Tx, agentId: string) =>
     .innerJoin(agents, eq(agents.id, agentConsults.consultedId))
     .where(and(eq(agentConsults.agentId, agentId), ne(agents.access, "workspace")));
 
-/** What opening the agent shows and drops: whether it has memory, and how many of its consults that wait end. Information, never a condition. */
-export async function openingOf(db: Db | Tx, workspaceId: string, agentId: string): Promise<{ memory: boolean; waiting: number }> {
+/**
+ * What opening the agent shows and drops: whether it has memory, how many of its consults that wait end, and whether its owner has triggers on it,
+ * which run whatever others then make of it, with their accounts (a chat aside: whoever writes there uses their own). Information, never a condition.
+ */
+export async function openingOf(db: Db | Tx, workspaceId: string, agentId: string): Promise<{ memory: boolean; waiting: number; triggers: boolean }> {
   const kept = await listMemory(db, workspaceId, { scope: "agent", agentId });
   const [waiting] = await db.select({ n: count() }).from(questions).where(dropped(db, agentId));
-  return { memory: kept.length > 0, waiting: waiting!.n };
+  const [own] = await db
+    .select({ id: triggers.id })
+    .from(triggers)
+    .innerJoin(agents, and(eq(agents.id, triggers.agentId), eq(agents.ownerId, triggers.ownerId)))
+    .where(and(eq(triggers.agentId, agentId), eq(triggers.access, "private"), sql`${triggers.config}->>'placement' is distinct from 'chat'`))
+    .limit(1);
+  return { memory: kept.length > 0, waiting: waiting!.n, triggers: !!own };
 }
 
 /** Makes the caller's agent private, or opens it to the workspace, under its row's lock, which every Job made of it takes too. */
@@ -99,6 +108,7 @@ async function close(tx: Tx, context: Caller, agent: typeof agents.$inferSelect)
     .returning();
   for (const t of moved) await recordTrigger(tx, context, "trigger.updated", t, { access: t.access });
   await forgetConflicts(tx, [agent.id, ...held]);
+  // A rule of today's plugin agents, and undone here alone: one made from a plugin's template may stay linked to it while private.
   if (agent.pluginId) {
     await keepAgent(tx, agent.id);
     await forgetCreated(tx, agent.pluginId, [agent.id, ...held]);

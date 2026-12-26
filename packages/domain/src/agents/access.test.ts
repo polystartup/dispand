@@ -169,7 +169,7 @@ test("agent access › opened, it alone opens: its triggers and past Jobs stay i
   await write("kept.md", "Kept words");
   const cleared = await write("cleared.md", "Cleared words");
   const opening = () => call(router.agents.opening, { id: s.made.id }, { context: s.pat });
-  expect(await opening()).toEqual({ memory: true, waiting: 0 });
+  expect(await opening()).toEqual({ memory: true, waiting: 0, triggers: true });
   await call(router.memories.remove, { id: cleared.id }, { context: s.pat });
 
   await s.set(s.pat, "workspace");
@@ -210,7 +210,7 @@ test("agent access › opening ends the consults that wait on the private agents
   const [first, stays] = [await s.consult(job, other.id), await s.consult(job, s.agent.id)];
   expect([first.consultRunId, stays.consultRunId]).not.toContain(null);
   const opening = await call(router.agents.opening, { id: s.made.id }, { context: s.pat });
-  expect(opening).toEqual({ memory: false, waiting: 1 });
+  expect(opening).toEqual({ memory: false, waiting: 1, triggers: true });
   // One more since the dialog was read.
   const second = await s.consult(await s.start(s.pat, button.id), other.id);
   await s.set(s.pat, "workspace");

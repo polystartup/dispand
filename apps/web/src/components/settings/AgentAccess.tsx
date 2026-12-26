@@ -42,7 +42,7 @@ export function AccessChoice({ value, disabled = false, onChange }: { value: Acc
   );
 }
 
-/** Who has access to an agent there is, set apart from the form's other fields: opening a private one asks first, and says what the workspace will read. */
+/** Who has access to an agent there is, set apart from the form's other fields: each change asks first, and says what it does. The arrow keys choose a radio as they reach it. */
 export function AgentAccess({
   agent,
   onChanged,
@@ -51,30 +51,22 @@ export function AgentAccess({
   onChanged: (access: Access) => void;
 }) {
   const { t } = useTranslation("agents");
-  const [asking, setAsking] = useState(false);
+  const [asking, setAsking] = useState<Access | null>(null);
   const box = useRef<HTMLDivElement>(null);
   const set = useMutation(orpc.agents.setAccess.mutationOptions({ onSuccess: (_, { access }) => onChanged(access) }));
   return (
     <div ref={box} className="space-y-1">
-      <AccessChoice
-        value={agent.access}
-        disabled={!agent.yours || set.isPending}
-        onChange={(access) => (access === "workspace" ? setAsking(true) : set.mutate({ id: agent.id, access }))}
-      />
-      {set.error && !asking && (
-        <p role="alert" className="text-[13px] text-danger">
-          {refusal(set.error, t("access.failed"), ["FORBIDDEN", "CONFLICT"])}
-        </p>
-      )}
+      <AccessChoice value={agent.access} disabled={!agent.yours || set.isPending} onChange={setAsking} />
       {asking && (
-        <OpenDialog
+        <AccessDialog
           agent={agent}
-          opening={set.isPending}
+          to={asking}
+          changing={set.isPending}
           error={set.error && refusal(set.error, t("access.failed"), ["FORBIDDEN", "CONFLICT"])}
-          onOpen={() => set.mutate({ id: agent.id, access: "workspace" }, { onSuccess: () => setAsking(false) })}
+          onConfirm={() => set.mutate({ id: agent.id, access: asking }, { onSuccess: () => setAsking(null) })}
           onClose={() => {
             set.reset();
-            setAsking(false);
+            setAsking(null);
           }}
           // The option chosen now: the one that opened it is gone or unchecked.
           onClosed={() => box.current?.querySelector<HTMLInputElement>("input:checked")?.focus()}
@@ -84,27 +76,33 @@ export function AgentAccess({
   );
 }
 
-function OpenDialog({
+/** What changing who has access does, asked before it is: its title focused first, and Escape keeps it as it is. */
+function AccessDialog({
   agent,
-  opening,
+  to,
+  changing,
   error,
-  onOpen,
+  onConfirm,
   onClose,
   onClosed,
 }: {
   agent: { id: string; name: string };
-  opening: boolean;
+  to: Access;
+  changing: boolean;
   error: string | null;
-  onOpen: () => void;
+  onConfirm: () => void;
   onClose: () => void;
   onClosed: () => void;
 }) {
   const { t } = useTranslation("agents");
   const title = useRef<HTMLHeadingElement>(null);
+  const opens = to === "workspace";
+  const words = opens ? "access.open" : "access.close";
   // Read at each opening: nobody opens it before they are told what the workspace will read.
-  const read = useQuery({ ...orpc.agents.opening.queryOptions({ input: { id: agent.id } }), gcTime: 0 });
+  const read = useQuery({ ...orpc.agents.opening.queryOptions({ input: { id: agent.id } }), gcTime: 0, enabled: opens });
+  const told = opens ? read.data : undefined;
   return (
-    <Dialog open onOpenChange={(next) => !next && !opening && onClose()}>
+    <Dialog open onOpenChange={(next) => !next && !changing && onClose()}>
       <DialogContent
         onOpenAutoFocus={(e) => {
           e.preventDefault();
@@ -116,10 +114,11 @@ function OpenDialog({
         }}
       >
         <DialogTitle ref={title} tabIndex={-1} className="wrap-anywhere outline-none">
-          {t("access.open.title", { agent: agent.name })}
+          {t(`${words}.title`, { agent: agent.name })}
         </DialogTitle>
-        <DialogDescription>{t("access.open.text")}</DialogDescription>
-        {read.data?.memory && (
+        <DialogDescription>{t(`${words}.text`)}</DialogDescription>
+        {told?.triggers && <p className="text-[14px] text-muted">{t("access.open.triggers")}</p>}
+        {told?.memory && (
           <p className="text-[14px] text-muted">
             <Trans
               t={t}
@@ -130,18 +129,18 @@ function OpenDialog({
             />
           </p>
         )}
-        {!!read.data?.waiting && <p className="text-[14px] text-muted">{t("access.open.dropped", { count: read.data.waiting })}</p>}
+        {!!told?.waiting && <p className="text-[14px] text-muted">{t("access.open.dropped", { count: told.waiting })}</p>}
         {(error || read.isError) && (
           <p role="alert" className="text-[13px] text-danger">
             {error ?? t("access.failed")}
           </p>
         )}
         <div className="flex flex-wrap justify-end gap-2">
-          <Button type="button" variant="outline" disabled={opening} onClick={onClose}>
-            {t("access.open.keep")}
+          <Button type="button" variant="outline" disabled={changing} onClick={onClose}>
+            {t(`${words}.keep`)}
           </Button>
-          <Button type="button" disabled={opening || read.isFetching} onClick={() => (read.data ? onOpen() : void read.refetch())}>
-            {t("access.open.confirm")}
+          <Button type="button" disabled={changing || read.isFetching} onClick={() => (!opens || read.data ? onConfirm() : void read.refetch())}>
+            {t(`${words}.confirm`)}
           </Button>
         </div>
       </DialogContent>
