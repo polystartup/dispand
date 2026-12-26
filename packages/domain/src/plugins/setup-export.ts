@@ -152,6 +152,7 @@ async function readSetup(caller: PluginContext) {
       ...(settings?.strictPermissions ? ["strictPermissions"] : []),
       ...(settings && settings.checkpoint !== getTableColumns(workspaceSettings).checkpoint.default ? ["checkpoint"] : []),
       ...(settings?.budgetTimeZone ? ["budgetTimeZone"] : []),
+      ...(settings?.releaseNotesBy ? ["releaseNotesBy"] : []),
     ],
     skills: (await call(skills.list, undefined, at)).filter((s) => !s.builtIn),
     pages: await call(pages.list, undefined, at),
@@ -460,9 +461,9 @@ function draftOf(setup: Setup, business: string, pick: string[] | undefined): Pi
       rateCap: t.rateCap,
       // A webhook's never goes out (`staying`).
       config: configOf(t.config as Parameters<typeof configOf>[0], of),
-      // Off here, or without a condition it had here, which it would start more often without. On here, the draft doesn't
-      // say: one that starts by itself is off once made by a Job.
-      ...(t.enabled && !lostRows.includes(t) ? {} : { enabled: false }),
+      // Off or held here (what arrives waits for a person), or without a condition it had here, which it would start more
+      // often without. On here, the draft doesn't say: one that starts by itself is off once made by a Job.
+      ...(t.enabled && !t.heldAt && !lostRows.includes(t) ? {} : { enabled: false }),
       ...(wroteIn !== undefined || rowMeets?.length
         ? {
             doneWhen: {

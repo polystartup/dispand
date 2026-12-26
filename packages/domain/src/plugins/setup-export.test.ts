@@ -251,6 +251,16 @@ test("a setup exported gives back the items that made it, and makes the same set
   expect((await exported(b)).draft).toEqual(result.draft);
 });
 
+test("a trigger held here arrives off: what reaches it would otherwise start its agent at once", async () => {
+  const { context, harnessId } = await workspace();
+  const { a } = await secondWorkspace(context);
+  await apply(a, rich, harnessId);
+  const research = (await call(router.agents.list, undefined, { context: a })).find((x) => x.name === "Research");
+  const weekly = (await call(router.triggers.list, { agentId: research!.id }, { context: a })).find((t) => t.name === "Weekly");
+  await call(router.triggers.hold, { id: weekly!.id }, { context: a });
+  expect((await exported(a)).draft.triggers.find((t) => t.name === "Weekly")).toMatchObject({ enabled: false });
+});
+
 test("nothing private goes out: what a draft doesn't carry is left behind by name", async () => {
   const { context: owner } = await workspace();
   await personContext(owner, "zelda", "member");
@@ -874,6 +884,7 @@ const FATES = {
     ...{ owner: "people", workspaceKey: "workspaceKeys", changedBy: HISTORY, nextFireAt: DERIVED, waitingForBudget: DERIVED },
     ...{ tryRefused: DERIVED, conditionProblem: "remake", doneWhenProblem: "remake", webhookUrlAt: "webhooks", webhookSignature: "webhooks" },
     ...{ lastFires: HISTORY, lastPolls: HISTORY, lastDeliveries: HISTORY, lastEvents: HISTORY, updatedAt: HISTORY },
+    ...{ heldAt: "draft", heldBy: HISTORY, waiting: DERIVED, oldestWaiting: DERIVED },
   } satisfies Record<keyof Of<typeof getTriggers>[number], Fate>,
   table: { id: ID, name: "draft", primitive: "draft", fields: "nameField", parent: "remake" } satisfies Record<keyof Of<typeof getTable>, Fate>,
   field: {
@@ -898,10 +909,13 @@ const FATES = {
   schedule: {
     ...{ enabled: "draft", nextFireAt: DERIVED, workspaceKey: "workspaceKeys", owner: "people", changedBy: HISTORY },
   } satisfies Record<keyof NonNullable<Of<typeof getWorkflow>["schedule"]>, Fate>,
-  settings: { workspaceId: ID, checkpoint: "workspaceSettings", strictPermissions: "workspaceSettings", budgetTimeZone: "workspaceSettings" } satisfies Record<
-    keyof typeof workspaceSettings.$inferSelect,
-    Fate
-  >,
+  settings: {
+    workspaceId: ID,
+    checkpoint: "workspaceSettings",
+    strictPermissions: "workspaceSettings",
+    budgetTimeZone: "workspaceSettings",
+    releaseNotesBy: "workspaceSettings",
+  } satisfies Record<keyof typeof workspaceSettings.$inferSelect, Fate>,
 };
 const getAgent = (o: Office, id: string) => call(router.agents.get, { id }, o.at);
 const getPermissions = (o: Office, id: string) => call(router.agents.toolAsk, { id }, o.at);
