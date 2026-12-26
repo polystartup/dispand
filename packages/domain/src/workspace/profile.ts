@@ -83,7 +83,12 @@ export const linkProvider = signedInProcedure
     const started = await auth.api
       .linkSocialAccount({
         headers,
-        body: { provider: input.provider, callbackURL: `/profile?linked=${input.provider}`, errorCallbackURL: `/profile?link=${input.provider}`, disableRedirect: true },
+        body: {
+          provider: input.provider,
+          callbackURL: `/profile?linked=${input.provider}`,
+          errorCallbackURL: `/profile?link=${input.provider}`,
+          disableRedirect: true,
+        },
         returnHeaders: true,
       })
       .catch((err: unknown) => {

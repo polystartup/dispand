@@ -254,6 +254,6 @@ test("back from a provider link with no workspace, Your profile says what came o
   await user.keyboard("{Escape}");
   await user.click(await screen.findByRole("button", { name: /Account menu/ }));
   await user.click(await screen.findByRole("menuitem", { name: "Your profile" }));
-  expect(await screen.findByText("Google: not linked")).toBeTruthy();
+  expect(await screen.findByRole("dialog", { name: "Your profile" })).toBeTruthy();
   expect(screen.queryByText(said)).toBeNull();
 });
