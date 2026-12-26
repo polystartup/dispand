@@ -73,7 +73,13 @@ A chat is never found, your own and shared ones included, and neither is a Job t
 
 ### Read the Job a webhook delivery started
 
-When a service calls a [webhook trigger](../automate/triggers.md) with an `Idempotency-Key` header, find the Job by the trigger's id and that key. The key must be ASCII: a delivery sent with any other character in its key isn't found. Encode the key for a URL:
+Find the Job a delivery to a [webhook trigger](../automate/triggers.md) started by the trigger's id and the delivery's id, the one Dispand keeps to recognise the delivery when it is sent again:
+
+- with the **Stripe** signature, the event's `id` (`evt_…`) from the body;
+- with **Standard Webhooks**, the `webhook-id` (or `svix-id`) header;
+- otherwise, GitHub's `X-GitHub-Delivery` header when the delivery has one, else its `Idempotency-Key` header.
+
+A delivery with none of these can't be found. The id must be ASCII: a delivery sent with any other character in it isn't found. Encode the id for a URL:
 
 ```sh
 curl -H "Authorization: Bearer $DISPAND_TOKEN" \
