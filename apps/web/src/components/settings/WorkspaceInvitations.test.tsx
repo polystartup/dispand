@@ -3,7 +3,7 @@ import { onlineManager, QueryClientProvider } from "@tanstack/react-query";
 import { createQueryClient } from "../../lib/query-client.ts";
 import { act, cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 vi.mock("../../lib/api.ts", async () => (await import("../../test/fake-api.ts")).apiModule());
 const { fake } = await import("../../test/fake-api.ts");
@@ -22,6 +22,11 @@ function open() {
   );
   return client;
 }
+
+// An install that sends no invitation e-mail, unless a test says otherwise.
+beforeEach(() => {
+  workspace.invitationEmail.mockResolvedValue({ offered: false });
+});
 
 afterEach(() => {
   cleanup();
@@ -310,3 +315,13 @@ test.each([
   expect(live!.textContent).toBe(announced ?? "");
   expect(document.getElementById(dialog.getAttribute("aria-describedby")!)!.textContent).toBe(lead ? `${lead} ${handoff}` : handoff);
 });
+
+test("the Invite button waits until it is known whether the link goes by e-mail, and asks again after a failure", async () => {
+  workspace.invitations.mockResolvedValue([]);
+  workspace.invitationEmail.mockReset().mockRejectedValueOnce(new Error("Temporarily offline")).mockResolvedValue({ offered: true });
+  open();
+  const invite = await screen.findByRole<HTMLButtonElement>("button", { name: "Invite person" });
+  expect(invite.disabled).toBe(true);
+  await vi.waitFor(() => expect(invite.disabled).toBe(false), { timeout: 7000 });
+  expect(workspace.invitationEmail).toHaveBeenCalledTimes(2);
+}, 10_000);

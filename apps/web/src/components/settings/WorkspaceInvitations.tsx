@@ -98,12 +98,15 @@ type InviteProps = { scope: Scope; names: Names; choices?: Choices; pending?: In
 function CreateInvitation(props: InviteProps) {
   const { t } = useTranslation("settings");
   const [open, setOpen] = useState(false);
+  // Known before the dialog opens, and asked again until it is: once made, the link goes to whatever address was typed.
+  const mails = useQuery(orpc.workspace.invitationEmail.queryOptions({ retry: false, refetchInterval: (query) => (query.state.data ? false : 5000) })).data
+    ?.offered;
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild>
-        <Button disabled={!props.pending}>{t("invitations.invite")}</Button>
+        <Button disabled={!props.pending || mails === undefined}>{t("invitations.invite")}</Button>
       </DialogTrigger>
-      {open && <InviteForm {...props} />}
+      {open && <InviteForm {...props} mails={!!mails} />}
     </Dialog>
   );
 }
@@ -139,7 +142,7 @@ function RoleChoice({ name, value, disabled, onChange }: { name: string; value: 
   );
 }
 
-function InviteForm({ scope, names, choices, pending, onCreated }: InviteProps) {
+function InviteForm({ scope, names, choices, pending, onCreated, mails }: InviteProps & { mails: boolean }) {
   const { t } = useTranslation(["settings", "common"]);
   const [email, setEmail] = useState("");
   const [role, setRole] = useState<Role>("member");
@@ -147,8 +150,6 @@ function InviteForm({ scope, names, choices, pending, onCreated }: InviteProps) 
   const [roles, setRoles] = useState<Record<string, Role | undefined>>({ [scope.workspaceId]: "member" });
   const picked = (choices ?? []).flatMap(({ workspaceId }) => (roles[workspaceId] ? [{ workspaceId, role: roles[workspaceId] }] : []));
   // `id`: the invitation this workspace's pending list shows, for an invitation to it alone; one to several stays shown.
-  // Said before the invitation is made: once made, the link goes to whatever address was typed.
-  const mails = useQuery(orpc.workspace.invitationEmail.queryOptions({ retry: false })).data?.offered;
   const [issued, setIssued] = useState<{ id?: string; link: string; email: string; emailed: Emailed }>();
   const [copied, setCopied] = useState<"copied" | "manual">();
   const field = useRef<HTMLInputElement>(null);
