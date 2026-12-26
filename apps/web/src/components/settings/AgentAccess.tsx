@@ -13,7 +13,18 @@ export type Access = (typeof ACCESS)[number];
 type SkillUsed = { packageId: string; name: string };
 
 /** "Who has access" to an agent: Private or Workspace, each with what it means. Only its owner chooses (`disabled` for anyone else). */
-export function AccessChoice({ value, disabled = false, onChange }: { value: Access; disabled?: boolean; onChange: (access: Access) => void }) {
+export function AccessChoice({
+  value,
+  disabled = false,
+  follows,
+  onChange,
+}: {
+  value: Access;
+  disabled?: boolean;
+  /** A new agent's skills: Private says it still follows them, as making one private does. */
+  follows?: SkillUsed[];
+  onChange: (access: Access) => void;
+}) {
   const { t } = useTranslation("agents");
   const id = useId();
   return (
@@ -35,7 +46,12 @@ export function AccessChoice({ value, disabled = false, onChange }: { value: Acc
           <span>
             <span id={`${id}-${access}-word`}>{t(`access.${access}`)}</span>
             <span id={`${id}-${access}`} className="block text-[12px] text-faint">
-              {t(`access.${access}Text`)}
+              <span className="block">{t(`access.${access}Text`)}</span>
+              {access === "private" && follows && (
+                <span className="block">
+                  <FollowsShared skills={follows} />
+                </span>
+              )}
             </span>
           </span>
         </label>
@@ -121,28 +137,7 @@ function AccessDialog({
         <DialogDescription>{t(`${words}.text`)}</DialogDescription>
         {!opens && (
           <p className="text-[14px] wrap-anywhere text-muted">
-            {agent.skills.length > 0 && (
-              <>
-                <Trans
-                  t={t}
-                  i18nKey="access.close.skills"
-                  components={{
-                    skills: (
-                      <List
-                        // In a new tab: what is typed in the agent's form stays.
-                        nodes={agent.skills.map((s) => (
-                          <Link to="/settings/skills" search={{ skill: s.packageId }} target="_blank" className="underline">
-                            {s.name}
-                            <span className="sr-only">{t("access.close.newTab")}</span>
-                          </Link>
-                        ))}
-                      />
-                    ),
-                  }}
-                />{" "}
-              </>
-            )}
-            {t("access.close.harness")}
+            <FollowsShared skills={agent.skills} />
           </p>
         )}
         {told?.triggers && <p className="text-[14px] text-muted">{t("access.open.triggers")}</p>}
@@ -173,5 +168,36 @@ function AccessDialog({
         </div>
       </DialogContent>
     </Dialog>
+  );
+}
+
+/** What a private agent still follows: the workspace's shared skills it uses, each a link, and its harness. */
+function FollowsShared({ skills }: { skills: SkillUsed[] }) {
+  const { t } = useTranslation("agents");
+  return (
+    <>
+      {skills.length > 0 && (
+        <>
+          <Trans
+            t={t}
+            i18nKey="access.close.skills"
+            components={{
+              skills: (
+                <List
+                  // In a new tab: what is typed in the agent's form stays.
+                  nodes={skills.map((s) => (
+                    <Link to="/settings/skills" search={{ skill: s.packageId }} target="_blank" className="underline">
+                      {s.name}
+                      <span className="sr-only">{t("access.close.newTab")}</span>
+                    </Link>
+                  ))}
+                />
+              ),
+            }}
+          />{" "}
+        </>
+      )}
+      {t("access.close.harness")}
+    </>
   );
 }

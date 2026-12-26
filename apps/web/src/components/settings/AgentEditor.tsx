@@ -312,7 +312,7 @@ export function AgentEditor({
             </FormField>
           )}
         </form.Field>
-        <WhoHasAccess agent={agent} value={values.access} onNew={(next) => form.setFieldValue("access", next)} onOpened={listNoPrivate} />
+        <WhoHasAccess agent={agent} value={values.access} skills={chosen} onNew={(next) => form.setFieldValue("access", next)} onOpened={listNoPrivate} />
         <ModelSetting
           harnessId={values.harnessId}
           model={values.model}
@@ -517,9 +517,15 @@ export function AgentEditor({
 }
 
 /** Who has access: a new agent's goes with its other fields, one there is has its own save (`AgentAccess`). Not Stem's, which is the workspace's. */
-function WhoHasAccess(props: { agent?: Agent; value: Access; onNew: (access: Access) => void; onOpened: () => void }) {
-  const { agent, value, onNew, onOpened } = props;
-  if (!agent) return <AccessChoice value={value} onChange={onNew} />;
+function WhoHasAccess(props: {
+  agent?: Agent;
+  value: Access;
+  skills: { packageId: string; name: string }[];
+  onNew: (access: Access) => void;
+  onOpened: () => void;
+}) {
+  const { agent, value, skills, onNew, onOpened } = props;
+  if (!agent) return <AccessChoice value={value} follows={skills} onChange={onNew} />;
   if (agent.builtIn === "assistant") return null;
   return <AgentAccess agent={agent} onChanged={(access) => access === "workspace" && onOpened()} />;
 }

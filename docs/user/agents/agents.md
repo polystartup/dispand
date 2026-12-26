@@ -111,7 +111,7 @@ An agent is open to the workspace, or private to its owner: the person who creat
 - **Workspace**, the default: "Everyone in the workspace can see, change and use this agent."
 - **Private**: "Only you see, change and use this agent, its triggers and its Jobs."
 
-Choose it under **Who has access** when you create the agent, or later on its page. Only the agent's owner can change it. For anyone else the choice is off. Stem is always open to the workspace, and so is an agent an agent's Job creates, until its owner makes it private.
+Choose it under **Who has access** when you create the agent, or later on its page. When you create one, **Private** also says "Changes to its harness by a manager also apply." and, once you pick shared skills, names them: "It keeps using the workspace's shared skills ({skills}): colleagues' changes to them still apply." Only the agent's owner can change it. For anyone else the choice is off. Stem is always open to the workspace, and so is an agent an agent's Job creates, until its owner makes it private.
 
 A private agent's Jobs are your private conversations, and only you are asked what it needs. You can consult it from your own private conversations, with other agents. A conversation in which it worked can't be shared. No workflow can use it, not even one of yours.
 

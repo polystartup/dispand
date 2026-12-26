@@ -83,6 +83,34 @@ test("a new agent is the workspace's unless its maker says Private, each option 
   await waitFor(() => expect(fake.agents.create.mock.calls[0]?.[0]).toMatchObject({ name: "Notes", access: "private" }));
 });
 
+test.each([
+  {
+    language: "en" as const,
+    keeps: "It keeps using the workspace's shared skills (writing): colleagues' changes to them still apply.",
+    harness: "Changes to its harness by a manager also apply.",
+  },
+  {
+    language: "fr" as const,
+    keeps: "Il continue d’utiliser les compétences partagées de l’espace de travail (writing) : les modifications de vos collègues s’y appliquent toujours.",
+    harness: "Les modifications de son harnais par un responsable s’appliquent aussi.",
+  },
+])(
+  "a new agent's Private option says what it still follows, naming the shared skills once some are picked: $language",
+  async ({ language, keeps, harness }) => {
+    fake.skills.list.mockResolvedValue([
+      { packageId: "pkg_writing", name: "writing", description: "House style.", builtIn: false, plugin: null, skills: [], requiredTools: [] },
+    ] as never);
+    const user = show(<AgentEditor defaultHarnessId="harness_1" />, language);
+    const group = await screen.findByRole("group", { name: language === "en" ? "Who has access" : "Qui y a accès" });
+    expect(within(group).getByText(harness)).toBeTruthy();
+    expect(within(group).queryByRole("link")).toBeNull();
+    await user.click(await screen.findByRole("checkbox", { name: /writing/ }));
+    const link = within(group).getByRole("link");
+    expect(link.getAttribute("href")).toBe("/settings/skills?skill=pkg_writing");
+    expect(group.textContent.replace(link.textContent ?? "", "writing")).toContain(`${keeps} ${harness}`);
+  },
+);
+
 test("opening a private agent asks first, with what the workspace will read and what goes; Escape keeps it private", async () => {
   fake.agents.opening.mockResolvedValue({ memory: true, waiting: 2, triggers: true });
   const user = edit({ access: "private", yours: true });
