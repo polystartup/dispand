@@ -131,7 +131,7 @@ test("a link shown once stays through a network loss, which hides only the list"
   workspace.invitations.mockResolvedValue([]);
   workspace.invite.mockImplementation(async () => {
     workspace.invitations.mockResolvedValue([pending]);
-    return { id: pending.id, token, expiresAt: pending.expiresAt };
+    return { id: pending.id, token, expiresAt: pending.expiresAt, emailed: "off" };
   });
   const client = open();
   const user = userEvent.setup();
@@ -266,7 +266,7 @@ test("invites a person as Read-only", async () => {
   workspace.invitations.mockResolvedValue([]);
   workspace.invite.mockImplementation(async () => {
     workspace.invitations.mockResolvedValue([{ ...pending, id: "inv2", email: "kim@example.com", role: "reader" as const }]);
-    return { id: "inv2", token, expiresAt: pending.expiresAt };
+    return { id: "inv2", token, expiresAt: pending.expiresAt, emailed: "off" };
   });
   open();
   await user.click(await screen.findByRole("button", { name: "Invite person" }));

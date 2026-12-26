@@ -44,7 +44,7 @@ function auditChange(
 }
 
 /** An invitation just made, with its raw token. */
-type Made = { email: string; token: string; expiresAt: Date; workspaces: { workspaceId: string; role: "manager" | "member" }[] };
+type Made = { email: string; token: string; expiresAt: Date; workspaces: { workspaceId: string; role: "manager" | "member" | "reader" }[] };
 
 /**
  * Sends the invitation by e-mail where the install does (`inviteEmail`), and says how it went. Call it after the

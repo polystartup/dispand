@@ -41,7 +41,7 @@ export type InvitationEmail = {
   /** The invited address. */
   email: string;
   organizationName: string;
-  workspaces: { workspaceName: string; role: "manager" | "member" }[];
+  workspaces: { workspaceName: string; role: "manager" | "member" | "reader" }[];
   /** `language`: the page language they chose, null when it follows their browser's. */
   inviter: { id: string; name: string; language: string | null };
   /** The invitation page with the raw token: only the invited address may get it. */
