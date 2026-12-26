@@ -133,7 +133,7 @@ It is `BETTER_AUTH_URL` followed by `/api/auth/callback/oidc`. The provider must
 A provider never creates an account. A person who already has one links the provider to it with their
 password, and the provider must give the same address as the account's, marked verified. Everyone
 keeps their password, so they can still sign in while the provider is down or after you remove the
-variables. A sign-in through the provider doesn't ask for Dispand's two-factor code.
+variables. A person who turned two-factor sign-in on signs in with their password and code: the provider alone doesn't sign them in.
 
 A [password reset with the setup code](../workspace/account.md#what-an-account-cant-do) also unlinks
 the account's provider. The person links it again with the new password.

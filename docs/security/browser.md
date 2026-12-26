@@ -204,7 +204,7 @@
     reads them, and the Better Auth paths that would answer them aren't served. The callback's code is in its URL: its requests make no span (`telemetry-requests.mjs`).
   - **A provider that is down locks nobody out**: its discovery document is read at the first request that names it, for 10
     seconds at most, never at start. Without its settings it is gone, and its `account` rows do nothing.
-  - **Two-factor:** a provider sign-in asks for no Dispand code. So it is too for a person who turned two-factor on after linking: only the provider's own second step, if it has one, stands there.
+  - **Two-factor:** a provider sign-in never stands for Dispand's code. For a person with two-factor on, the session the provider's return made is ended at once and the browser goes back to the sign-in page, where only the password and a code sign in.
   - **Someone who leaves:** removing them at the provider only stops new sign-ins through it. Their sessions last up
     to 7 days, renewed while they use the app, and their password still signs in. Removing them in **People** ends their access; an archived person gets no session through a provider either.
 - **The setup code also resets a password.** Whoever runs the server can already change any row of its
