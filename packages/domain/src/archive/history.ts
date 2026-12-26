@@ -1063,6 +1063,9 @@ const DETAIL_IDS = {
   elementId: Named("agents", "tools", "triggers", "tables", "skills").optional(),
   to: Named("people").optional(),
   from: Named("people").optional(),
+  // A row's details are 2,000 bytes at most (`MAX_DETAILS`): fewer ids than that.
+  addedUserIds: z.array(Named("people")).max(2000).optional(),
+  removedUserIds: z.array(Named("people")).max(2000).optional(),
 };
 const DETAILS = { ...AuditDetails.shape, ...DETAIL_IDS };
 /** Details without what this version has no place for. */

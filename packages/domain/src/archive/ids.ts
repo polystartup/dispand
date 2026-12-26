@@ -427,6 +427,8 @@ const PLACES: Record<Kind, Record<string, Kind | readonly Kind[]>> = {
     "details.elementId": ["agents", "tools", "triggers", "tables", "skills"],
     "details.to": "people",
     "details.from": "people",
+    "details.addedUserIds[]": "people",
+    "details.removedUserIds[]": "people",
   },
   privateMemories: {
     personId: "people",

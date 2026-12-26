@@ -1439,6 +1439,8 @@ const HISTORY: History = {
           elementId: "ag1",
           to: "p1",
           from: "p2",
+          addedUserIds: ["p1"],
+          removedUserIds: ["p2"],
         },
         ...{ causeKind: "user", limit: 500, reason: "jobLimit" },
       },
