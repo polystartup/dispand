@@ -104,7 +104,7 @@ You cannot delete a table while a [trigger](../automate/triggers.md) that is on 
 
 An agent works on tables only when its settings say so (see [Create and edit agents](../agents/agents.md)):
 
-- **Work on data**: its Jobs can read, add, change and delete rows.
+- **Work on data**: its Jobs can read, add, change and delete rows, and [search the documents](files.md#agents-search-your-documents) kept in them.
 - **Change tables and fields**: its Jobs can create tables, rename them, and add, change and order fields. Deleting a table or a field, or changing a field's type, needs a proposal that a person approves in the [Inbox](../inbox/inbox.md).
 
 Both rights apply to the same tables: **All tables** or **Only these tables**, up to 100. Row writes and the other changes above do not ask for an approval: the right you gave is the permission.

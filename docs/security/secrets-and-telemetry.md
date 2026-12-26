@@ -23,8 +23,10 @@
   It isn't sealed, like the rows of the tables, so whoever reads the database or a backup of it reads documents there, where
   before they were in the file store alone. A copy goes with its file, by the foreign key's cascade, whatever removes the
   file: the attachment sweep, a table's deletion or a workspace's. A chat's attachment or a Job's own file has none until a table
-  keeps it. No procedure or tool returns the text. Nothing of it reaches the Audit, telemetry or logs: the `files.extract` span
-  and `dispand.files.extracted` hold the attachment's id, the kind of file, how the read ended and a count of characters.
+  keeps it. No procedure returns the text, and only `files_search` gives passages of it, to a Job
+  that may read the file ([agents](agents.md)). Nothing of it, nor a word searched, reaches the Audit, telemetry or logs: the `files.extract` span
+  and `dispand.files.extracted` hold the attachment's id, the kind of file, how the read ended and a count of characters, and the `files.search` span and
+  `dispand.files.searched` whether a table was named, how the search ended and how many files it found.
 - **The server's secrets come from its environment** (`docs/user/self-hosting/configuration.md`), never from git,
   logs or client bundles.
 - **Secrets entered in the app (API keys, tool headers) are sealed at rest** with AES-256-GCM

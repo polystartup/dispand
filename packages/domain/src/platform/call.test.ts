@@ -197,6 +197,7 @@ test("a tool of a bundle the Job doesn't have is refused", async () => {
     "artifact_show",
     "files_read",
     "files_save",
+    "files_search",
     "memory_read",
     "notes_leave",
     "questions_answer",

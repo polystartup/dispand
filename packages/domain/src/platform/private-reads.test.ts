@@ -63,7 +63,7 @@ const NO_RUN_CONTENT: Record<string, string[]> = {
     "workspace_teams",
   ],
   "a Job's id alone: each reader of the card reads that Job with their own rights": ["jobs_show"],
-  "a file of the Job's own, or of a table it works on": ["files_read", "files_save", "rows_import_file"],
+  "a file of the Job's own, or of a table it works on": ["files_read", "files_search", "files_save", "rows_import_file"],
   "the conversation's own": ["propose", "setup_propose", "proposal_apply", "setup_readiness", "setup_steps", "artifact_show", "plugin_decide", "notes_propose"],
   "text from outside the workspace": ["plugins_discover", "plugins_preview", "skills_search"],
   "a write: what it answers is what it made": [

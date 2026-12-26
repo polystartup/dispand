@@ -535,6 +535,15 @@
   to carry a file. Its Audit row holds the file's id and size. `rows_import_file` reads a CSV or Excel file through the same
   check (`readableFiles`), on any harness, and adds its rows to a table the Job may write: a file it can't read gets the
   same answer as an id that names nothing, and its size is checked, as stored, before it is read.
+- **A Job finds only the documents it could read, at every use.** `files_search` (`platform/files-search.ts`) searches the
+  text kept of tables' files, for a Job whose rights hold `data`: only files of its tables as its rights are at that call, in its workspace, that a
+  row of the table still holds (`referenced`, the attachment sweep's own test), so a file cleared from its cell is gone from searches before
+  the sweep removes it. A chat's attachment or a Job's own file belongs to no table, so it is never found. A table id outside
+  the Job's gets "Not found", as one that names nothing. That some documents are still being read is told of those tables alone. Names and
+  passages are outside text, like the files: they come in a data block whose tag is drawn for that answer (`asData`). It
+  is a read, so it steers nothing and a steered Job may call it, as `files_read`. Stem doesn't hold it. Its
+  Audit row holds the table named and the number of files found, never the words; on a cloud harness the words show in the
+  conversation, to its readers.
 - **A Word or Excel file is opened only in a child process, and nothing in it runs.** Anyone who can get a file to an agent
   (a mail, a form, a member) chooses its bytes, so the server's process only compares the first ones; `officeRead`
   (`data/office.ts`) hands the file to a child Node process with no environment, whose permissions leave it no network, no

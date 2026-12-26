@@ -150,6 +150,7 @@ See [Tables](../data/tables.md), [Memory](../agents/memory.md) and [Pages](../da
 | Files read for search | 4 every 15 seconds for the whole install, the oldest first | Fixed |
 | What is kept of a file read for search | Its first 200,000 characters; for a PDF, of its first 300 pages | Fixed |
 | Reading the text of one PDF for search | 20 seconds and 512 MB of memory (128 MB of it for the document itself) | Fixed |
+| A search of documents by an agent | 20 files, best match first, with up to three passages of 300 characters each; 500 characters of words | Fixed |
 | Files quota of the organization | Set by the organization owner | The account menu, then **Harnesses**, in the **Files** section (organization owner; the section shows once a harness exists) |
 
 :::self-hosted

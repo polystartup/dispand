@@ -39,6 +39,7 @@ import { signalsWithin } from "../assistant/review.ts";
 import { AnswerInput, answerQuestion, getQuestion, GetInput, listQuestions, ListInput } from "../questions/inbox.ts";
 import { SHOW_DESCRIPTION, showArtifact, showDetails, ShowInput } from "../artifacts/show.ts";
 import { READ_FILE_DESCRIPTION, readFileDetails, readFileTool, ReadFileInput } from "./files-read.ts";
+import { SEARCH_FILES_DESCRIPTION, searchedTable, searchFilesDetails, SearchFilesInput, searchFilesTool } from "./files-search.ts";
 import { SAVE_FILE_DESCRIPTION, saveFile, saveFileDetails, SaveFileInput } from "./files-save.ts";
 import {
   READ_DESCRIPTION as READ_SKILL_DESCRIPTION,
@@ -1286,6 +1287,23 @@ export const NOTES_LEAVE: PlatformTool = {
   tables: none,
   details: leaveNoteDetails,
   run: (app, job, input) => leaveNote(app, job, input as never),
+};
+
+/**
+ * An agent with Work on data finds the documents of its tables by their words (`platform/files-search.ts`), to read with
+ * `files_read`: not Stem, which doesn't hold that one.
+ */
+export const FILES_SEARCH: PlatformTool = {
+  path: "",
+  name: "files_search",
+  bundle: null,
+  available: (rights) => !rights.stem && rights.bundles.includes("data"),
+  description: SEARCH_FILES_DESCRIPTION,
+  input: SearchFilesInput,
+  tables: searchedTable,
+  trace: (input) => `files_search: ${JSON.stringify((input as z.infer<typeof SearchFilesInput>).query)}`,
+  details: searchFilesDetails,
+  run: (app, job, input, rights) => searchFilesTool(app, job, input as never, rights),
 };
 
 /** An agent that configures the workspace makes pages (`pages/build.ts`), each approved by a person. */
