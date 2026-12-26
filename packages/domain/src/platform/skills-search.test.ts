@@ -117,6 +117,8 @@ test("skills search › its row in the conversation shows every word it sent", a
     { context },
   );
   const agent = await call(router.agents.create, { name: "Builder", harnessId: harness.id, systemPrompt: "", bundles: ["configure"] }, { context });
+  // The unpriced model counts at the dearest rates: the configure tools alone would pause the Job at the default limit.
+  await call(router.spending.setJobLimit, { scope: "workspace", cents: 100_000 }, { context });
   const trigger = await call(
     router.triggers.create,
     { agentId: agent.id, name: "Go", instructions: "Search.", config: { kind: "manual", placement: "button" } },
