@@ -1,8 +1,10 @@
+import { HIDDEN_TABLE } from "@dispand/domain/data/fields";
 import { useQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { Input } from "@/components/ui/input";
 import { orpc } from "../../lib/api.ts";
 import { useFormat } from "../../lib/format.ts";
+import { isNotFound } from "../../lib/refusal.ts";
 import { selectClass } from "../data/NewFieldPopover.tsx";
 import { FormField } from "../settings/parts.tsx";
 import { qualifiedName } from "@dispand/domain/plugins/names";
@@ -78,7 +80,10 @@ export function PrimitiveTriggerPanel({
   const tables = useQuery(orpc.tables.list.queryOptions());
   // Jobs are no table: no fields to read.
   const builtIn = config.tableId === JOB;
-  const table = useQuery({ ...orpc.tables.get.queryOptions({ input: { id: config.tableId } }), enabled: !!config.tableId && !builtIn });
+  const table = useQuery({
+    ...orpc.tables.get.queryOptions({ input: { id: config.tableId } }),
+    enabled: !!config.tableId && !builtIn && config.tableId !== HIDDEN_TABLE,
+  });
   const operationsOf = (tableId: string) => (tableId === JOB ? JOB_OPERATIONS : OPERATIONS);
   const operationLabel = (op: Operation) => (config.tableId === JOB ? t(`jobTrigger.operations.${op as "created"}`) : t(`change.op.${op as "created"}`));
   const primitives = (tables.data ?? []).filter((tb) => tb.primitive || tb.id === config.tableId);
@@ -104,6 +109,11 @@ export function PrimitiveTriggerPanel({
         >
           <option value="">{t("change.pickTable")}</option>
           <option value={JOB}>{t("jobTrigger.option")}</option>
+          {config.tableId === HIDDEN_TABLE && (
+            <option value={HIDDEN_TABLE} disabled>
+              {t("change.hiddenTable")}
+            </option>
+          )}
           {primitives.map((tb) => (
             <option key={tb.id} value={tb.id}>
               {qualifiedName(tb.plugin?.name ?? null, tb.name)}
@@ -132,7 +142,7 @@ export function PrimitiveTriggerPanel({
           ))}
         </div>
       </fieldset>
-      {!builtIn && config.operations.includes("updated") && table.data && (
+      {!builtIn && config.operations.includes("updated") && table.data && !isNotFound(table.error) && (
         <fieldset>
           <legend className="mb-1.5 text-[13px] font-medium text-muted">{t("change.changeTo")}</legend>
           <div className="grid gap-1.5">

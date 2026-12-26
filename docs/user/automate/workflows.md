@@ -19,7 +19,7 @@ To find workflows, open the account menu, then **Workflows**. The page has two t
 4. Select the **+** under a card and pick a step type: **Agent**, **Data**, **Condition** or **For each**. Each new step opens its settings.
 5. Fill in each step. A card that has a problem shows a count of issues, and the header says "{n} issues to fix before it can run".
 
-The editor saves by itself, shortly after your last change. The header shows **Edited**, **Saving…**, **Saved** or **Couldn't save**. There is no publish button: each saved change that alters the workflow makes a new version, shown as "Version {n}" in the list. A run keeps the version it started on.
+The editor saves by itself, shortly after your last change. The header shows **Edited**, **Saving…**, **Saved** or **Couldn't save**. If you may not make a change, the editor says why above the workflow (for example "Only a manager can change this: it uses a table only managers can open."). There is no publish button: each saved change that alters the workflow makes a new version, shown as "Version {n}" in the list. A run keeps the version it started on.
 
 If someone else, or a proposal you approve, changes the steps while you have the workflow open, your later edits are not saved over theirs. The header says "Not saved: this workflow changed elsewhere. Reload the page to edit its newest version." Reload the page, then make your edits again.
 

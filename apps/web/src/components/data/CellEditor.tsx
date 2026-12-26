@@ -6,6 +6,8 @@ import { useText } from "../../lib/message.ts";
 import { useQuery } from "@tanstack/react-query";
 import { cn } from "@/lib/utils";
 import { orpc } from "../../lib/api.ts";
+import { isNotFound } from "../../lib/refusal.ts";
+import { cellLabel } from "./CellView.tsx";
 
 /** How the grid moves after a commit made from the keyboard. */
 export type CommitMove = "Tab" | "ShiftTab" | "Enter";
@@ -174,9 +176,10 @@ function ReferenceEditor({ field, ...rest }: Props) {
   const table = useQuery(orpc.tables.get.queryOptions({ input: { id: tableId } }));
   const rows = useQuery(orpc.rows.list.queryOptions({ input: { tableId, limit: 100 } }));
   const first = table.data?.fields.find((f) => f.position === 0);
-  const choices = (rows.data?.rows ?? []).map((r) => {
-    const value = first ? r.values[first.id] : null;
-    const label = first && value !== null && value !== undefined ? cellText(first, value) : "";
+  // Rows read before their table was refused aren't offered.
+  const list = isNotFound(rows.error) ? undefined : rows.data;
+  const choices = (list?.rows ?? []).map((r) => {
+    const label = first ? cellLabel(first, r.values[first.id] ?? null, list!.references, t("cell.hiddenRow")) : "";
     return { id: r.id, label: label || t("cell.untitledRow") };
   });
   return <SelectEditor field={{ ...field, choices }} {...rest} />;

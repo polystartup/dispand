@@ -14,7 +14,7 @@ import { type GridKey, type GridPos, nextCell } from "../../lib/grid-keys.ts";
 import { useTableWatch } from "../../lib/table-watch.ts";
 import { AttachmentCell } from "./AttachmentCell.tsx";
 import { CellEditor, type CommitMove } from "./CellEditor.tsx";
-import { CellView } from "./CellView.tsx";
+import { CellView, isHiddenLink } from "./CellView.tsx";
 import { FieldMenu } from "./FieldMenu.tsx";
 import { ImportButton } from "./ImportDialog.tsx";
 import { FIELD_TYPE_UI, useFieldTypeLabel } from "./field-types.ts";
@@ -310,7 +310,7 @@ function DeleteRowsDialog({
 
 /**
  * Changes made elsewhere (another tab, a workflow) reach the grid, but never while the owner is on
- * a cell: rows don't move under the cursor. What came meanwhile is read once the cell is left.
+ * a cell: rows don't move under the cursor. What came meanwhile is read once the cell is left; a refused table at once.
  */
 function useReadWhenLeft(tableId: string, busy: boolean) {
   const queryClient = useQueryClient();
@@ -319,7 +319,7 @@ function useReadWhenLeft(tableId: string, busy: boolean) {
     void queryClient.invalidateQueries({ queryKey: orpc.rows.list.key({ input: { tableId } }) });
     void queryClient.invalidateQueries({ queryKey: orpc.tables.get.key({ input: { id: tableId } }) });
   };
-  useTableWatch(tableId, () => (busy ? setStale(true) : refresh()));
+  useTableWatch(tableId, (refused) => (busy && !refused ? setStale(true) : refresh()));
   const readStale = useEffectEvent(() => {
     setStale(false);
     refresh();
@@ -462,7 +462,7 @@ export function Grid({ tableId, name, fields, selectedField, onSchemaChanged, qu
   const commit = (pos: GridPos, value: Cell) => {
     const row = rows[pos.row];
     const field = fields[pos.col];
-    if (!row || !field || same(row.values[field.id], value)) return;
+    if (!row || !field || same(row.values[field.id], value) || isHiddenLink(field, row.values[field.id], references)) return;
     update.mutate({ id: row.id, fieldId: field.id, value });
   };
 
@@ -481,6 +481,7 @@ export function Grid({ tableId, name, fields, selectedField, onSchemaChanged, qu
     if (!field || !row) return;
     // A reader's Enter opens the row: its fields in full, where a long value is read.
     if (readOnly) return onOpenRow(row.id);
+    if (isHiddenLink(field, row.values[field.id], references)) return;
     if (field.type === "checkbox") return commit(pos, row.values[field.id] !== true);
     if (field.type === "attachment") return onOpenRow(row.id);
     setEditing({ initialText });
@@ -632,7 +633,7 @@ export function Grid({ tableId, name, fields, selectedField, onSchemaChanged, qu
                       role={c === 0 ? "rowheader" : "gridcell"}
                       data-field={field.name}
                       aria-selected={isActive}
-                      aria-readonly={readOnly || undefined}
+                      aria-readonly={readOnly || isHiddenLink(field, value, references) || undefined}
                       onClick={(e) => {
                         // A click inside the open editor (caret, text, a choice) stays there.
                         if (e.target instanceof Element && e.target.closest("input, textarea, [role=listbox], button")) return;

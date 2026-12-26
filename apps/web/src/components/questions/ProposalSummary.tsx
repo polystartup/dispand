@@ -38,6 +38,7 @@ import {
   ItemDrops,
   Losses,
   madeOff,
+  ManagersOnlyItem,
   nameOf,
   namesAt,
   namesForeign,
@@ -407,6 +408,7 @@ function Consequence({ kind, item, proposal, brief }: { kind: Kind; item: Item; 
   const input = (item.input ?? {}) as Record<string, unknown>;
   // As in the item itself: a field under the name the items before it give it, its name now beside it.
   const at = { items: proposal.items, names: namesAt(proposal.names, item) };
+  if (item.managersOnly) return brief ? null : <ManagersOnlyItem />;
   return (
     <>
       {brief ? null : SPENDING.has(item.tool) ? <SpendingLine item={item} /> : <Sentence item={item} {...at} orTitle />}

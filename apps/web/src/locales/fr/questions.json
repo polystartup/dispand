@@ -226,6 +226,7 @@
     "says": "L’agent dit :",
     "notForYou": "Une proposition est à approuver. Seule la personne à qui la demande a été envoyée peut la lire et y répondre.",
     "forManagers": "Seul un gestionnaire de cet espace de travail peut approuver ce changement. Demandez à l’un d’eux de le faire, ou refusez-le.",
+    "managersOnly": "Cet élément écrit dans une table que seuls les gestionnaires peuvent ouvrir.",
     "unattached": "Cette demande nomme une proposition qui ne lui est pas jointe. Approuver n’approuve que ces mots : aucun changement listé.",
     "label": "Ce qui est proposé",
     "none": "aucun",
@@ -263,6 +264,7 @@
       "nameField": "le champ Name de la nouvelle table « <0/> » (élément {{n}})"
     },
     "itemRefMade": "{{what}} : <0/>",
+    "hiddenTable": "Une table que seuls les gestionnaires peuvent ouvrir",
     "notYours": "{{id}} : ne vous appartient pas",
     "deleted": {
       "table": "Table supprimée",

@@ -11,7 +11,7 @@ import { useWorkspaces } from "../../lib/workspace.tsx";
 import { ArtifactFrame } from "../ArtifactFrame.tsx";
 import { PageVersions } from "./PageVersions.tsx";
 
-type Built = { version: number; code: string; tableGone: boolean };
+type Built = { version: number; code: string; tableGone: boolean; managersOnly?: true };
 
 /**
  * A page an agent built, filling the screen under the app's top bar, which holds its menu on a phone: it runs as soon as it is opened, because a person approved this version of it.
@@ -35,6 +35,8 @@ export function BuiltPage({
   // The server refused a reader's write: said above the page, whose code may not show it.
   const [refused, setRefused] = useState(false);
   const [built, setBuilt] = useState(latest);
+  // The version on screen as last read: its table may have closed to its reader, or reopened, since.
+  if (latest.version === built.version && latest !== built) setBuilt(latest);
   const [goingBack, setGoingBack] = useState(false);
   const askAgent = useAskForPage();
   const take = (next: Built) => {
@@ -122,7 +124,16 @@ export function BuiltPage({
           }}
         />
       )}
-      <ArtifactFrame key={version} code={built.code} onFailed={() => setFailed(true)} onCall={ask} expanded approved />
+      {built.managersOnly ? (
+        // A deleted table is said above, alone.
+        !built.tableGone && (
+          <p role="status" className="px-5 py-4 text-[14px] text-muted">
+            {t("page.managersOnly")}
+          </p>
+        )
+      ) : (
+        <ArtifactFrame key={version} code={built.code} onFailed={() => setFailed(true)} onCall={ask} expanded approved />
+      )}
     </div>
   );
 }

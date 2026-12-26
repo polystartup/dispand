@@ -142,7 +142,10 @@
     "allTables": "All tables",
     "someTables": "Only these tables",
     "deletedTable": "A deleted table",
-    "noTable": "No table yet."
+    "noTable": "No table yet.",
+    "allTablesHelp": "All tables leaves out tables only managers can open: add those by name.",
+    "managersOnly": "Managers only",
+    "managerLine": "This agent reads {{table}} only while it works for a manager."
   },
   "learns": {
     "title": "Learns",
@@ -495,7 +498,8 @@
       "fields": " (a change to {{fields}})",
       "conditions": ", but only if {{conditions}}"
     },
-    "recent": "Recent"
+    "recent": "Recent",
+    "hiddenTable": "A table only managers can open"
   },
   "doneWhen": {
     "legend": "Done when",

@@ -442,7 +442,7 @@ export function AgentEditor({ agent, defaultHarnessId }: { agent?: Agent; defaul
         )}
         <JobRights
           rights={rights}
-          tables={(tables.data ?? []).map((t) => ({ id: t.id, name: qualifiedName(t.plugin?.name ?? null, t.name) }))}
+          tables={(tables.data ?? []).map((t) => ({ id: t.id, name: qualifiedName(t.plugin?.name ?? null, t.name), managersOnly: t.managersOnly }))}
           onChange={(next) => form.setFieldValue("rights", next)}
         />
         {agent && <AgentSpending agentId={agent.id} name={agent.name} />}

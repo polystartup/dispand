@@ -205,6 +205,7 @@
     },
     "card": "{{action}} · {{table}}",
     "chooseTable": "Choose a table",
+    "hiddenTable": "A table only managers can open",
     "actionLabel": "Action",
     "table": "Table",
     "noTable": "No table yet. <0>Create one in Data</0>.",

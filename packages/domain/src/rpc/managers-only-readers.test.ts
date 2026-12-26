@@ -61,6 +61,7 @@ const REFUSED: Record<string, (s: Setup) => unknown[]> = {
     { id: s.research, primitive: true, parent: { tableId: s.table, required: false } },
   ],
   "tables.setManagersOnly": (s) => [{ id: s.table, managersOnly: false }],
+  "tables.uses": (s) => [{ id: s.table }],
   "tables.delete": (s) => [{ id: s.table }],
   "fields.create": (s) => [
     { tableId: s.table, name: "x", type: "text" },
@@ -170,7 +171,7 @@ const OTHERS: Record<string, string[]> = {
     ...["organization.disableTwoFactor", "starters.get", "triggers.checkPoll", "agents.previewRule", "spending.setPlanLimit"],
     ...paths("connectedApps", "list disconnect"),
     ...paths("workspace", "invite invitations invitation acceptInvitation registerInvitation registrationPreview revokeInvitation mine managed contacts"),
-    ...paths("workspace", "people removePerson checkpoint filesLimit setFilesLimit strictPermissions create rename"),
+    ...paths("workspace", "people removePerson checkpoint filesLimit setFilesLimit strictPermissions create rename teams createTeam updateTeam deleteTeam"),
     ...paths("organization", "directory workspaceDeletion deleteWorkspace rename assign unassign invite removeMember archiveMember archived"),
     ...paths("organization", "restoreMember transferOwnership retention setRetention"),
     "onboarding.status",
@@ -415,6 +416,7 @@ const OTHER_TOOLS: Record<string, string[]> = {
   "a plugin's own files, as its marketplace publishes them, or the field a manager handed to Stem": [
     ...["plugins_discover", "plugins_preview", "plugins_install", "plugin_decide", "marketplaces_add", "skills_search"],
   ],
+  "people and teams": ["workspace_teams", "workspace_create_team", "workspace_update_team", "workspace_delete_team"],
   "amounts, limits, tools and harnesses": [
     ...["harnesses_limits", "harnesses_set_limit", "workspace_checkpoint", "workspace_set_checkpoint", "spending_month", "spending_agent"],
     ...["agents_record", "spending_set_plan_limit", "spending_set_runner_plan_limit"],

@@ -29,6 +29,7 @@ const answer = async (ask: { version: number }, shared: boolean) => {
 const told = (given: Partial<Conversation> = {}) =>
   fake.runs.access.mockImplementation(async () => ({
     workspaceId: "w_1",
+    managersOnly: false,
     canManage: true,
     canStop: true,
     startedBy: null,
@@ -270,6 +271,7 @@ test("nothing is said before it is known, and whoever may not change it reads pl
   let known!: (value: Outputs["runs"]["access"]) => void;
   const page = (given: Partial<Conversation>): Outputs["runs"]["access"] => ({
     workspaceId: "w_1",
+    managersOnly: false,
     canManage: false,
     canStop: false,
     startedBy: null,

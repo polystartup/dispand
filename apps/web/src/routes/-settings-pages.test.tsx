@@ -83,7 +83,7 @@ test("a table's tab drops its name once the table can't be read anymore", async 
   await screen.findByDisplayValue("Customers");
   expect(document.title).toBe("Customers · Dispand");
   await client.invalidateQueries();
-  expect((await screen.findByRole("alert")).textContent).toBe("Could not load this table.");
+  expect((await screen.findByRole("alert")).textContent).toBe("This table doesn't exist or you can't open it.Go to Data");
   expect(document.title).toBe("Dispand");
 });
 

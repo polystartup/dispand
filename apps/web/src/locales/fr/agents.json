@@ -142,7 +142,10 @@
     "allTables": "Toutes les tables",
     "someTables": "Seulement ces tables",
     "deletedTable": "Une table supprimée",
-    "noTable": "Aucune table pour l’instant."
+    "noTable": "Aucune table pour l’instant.",
+    "allTablesHelp": "Toutes les tables laisse de côté les tables que seuls les gestionnaires peuvent ouvrir : ajoutez-les par leur nom.",
+    "managersOnly": "Réservée aux gestionnaires",
+    "managerLine": "Cet agent lit {{table}} seulement quand il travaille pour un gestionnaire."
   },
   "learns": {
     "title": "Apprend",
@@ -495,7 +498,8 @@
       "fields": " (modification de {{fields}})",
       "conditions": ", mais seulement si {{conditions}}"
     },
-    "recent": "Récents"
+    "recent": "Récents",
+    "hiddenTable": "Une table que seuls les gestionnaires peuvent ouvrir"
   },
   "doneWhen": {
     "legend": "Terminé quand",

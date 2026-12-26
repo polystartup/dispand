@@ -31,6 +31,7 @@ const OTHERS: Record<string, string[]> = {
       "agents.toolAsk",
       "agents.nativePlugins",
       "tables.get",
+      "tables.uses",
       "tools.get",
       "tools.pollable",
       "skills.get",

@@ -131,3 +131,34 @@ test("a grid titled by a link to a row it has no label for shows the id", async 
   );
   expect(await screen.findByText("row_9")).toBeTruthy();
 });
+
+test("a link on a card, its title included, shows its row's label, and Hidden row for one of a table only managers open", async () => {
+  const link = (id: string, name: string) => ({
+    id,
+    tableId: "tbl_1",
+    name,
+    type: "reference" as const,
+    choices: [],
+    position: 0,
+    referencesTableId: "tbl_2",
+  });
+  fake.tables.get.mockResolvedValue({ ...table, fields: [link("f_client", "Client"), link("f_payer", "Payer")] });
+  fake.rows.list.mockResolvedValue({
+    rows: [
+      rowView({ id: "r1", tableId: "tbl_1", values: { f_client: "row_a", f_payer: "row_b" } }),
+      rowView({ id: "r2", tableId: "tbl_1", values: { f_client: "row_b", f_payer: "row_a" } }),
+    ],
+    total: 2,
+    attachments: {},
+    references: { row_a: { label: "Acme", tableId: "tbl_2" }, row_b: { label: "", tableId: "tbl_3", managersOnly: true, hidden: true } },
+  });
+  fake.rows.stream.mockResolvedValue((async function* () {})());
+  render(
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <GridWidget widget={widget(["f_client", "f_payer"])} editing={false} />
+    </QueryClientProvider>,
+  );
+  expect(await screen.findAllByText("Acme")).toHaveLength(2);
+  expect(screen.getAllByText("Hidden row")).toHaveLength(2);
+  expect(screen.queryByText(/row_/)).toBeNull();
+});

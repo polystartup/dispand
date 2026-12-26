@@ -49,6 +49,7 @@ test("a run keeps the trigger of its own version: the chat stays a chat after it
   );
   fake.runs.access.mockResolvedValue({
     workspaceId: "w_1",
+    managersOnly: false,
     canManage: false,
     canStop: false,
     startedBy: null,

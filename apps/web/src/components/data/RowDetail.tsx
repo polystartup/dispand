@@ -1,4 +1,4 @@
-import { type Cell, cellText, type FieldSchema } from "@dispand/domain/data/fields";
+import type { Cell, FieldSchema } from "@dispand/domain/data/fields";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Trash2 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
@@ -9,9 +9,10 @@ import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/
 import { api, orpc } from "../../lib/api.ts";
 import { AttachmentCell, AttachmentEditor } from "./AttachmentCell.tsx";
 import { CellEditor } from "./CellEditor.tsx";
-import { CellView } from "./CellView.tsx";
+import { cellLabel, CellView, isHiddenLink, type References } from "./CellView.tsx";
 import { useFormat } from "../../lib/format.ts";
 import { useTableWatch } from "../../lib/table-watch.ts";
+import { isNotFound } from "../../lib/refusal.ts";
 import { FIELD_TYPE_UI, useFieldTypeLabel } from "./field-types.ts";
 import { listCell, patchListRows, rowWrites, sameCell, setListCell } from "./row-writes.ts";
 
@@ -25,7 +26,7 @@ function ReadOnlyValue({
   field: FieldSchema;
   value: Cell;
   files: Record<string, AttachmentView>;
-  references: Record<string, { label: string }>;
+  references: References;
 }) {
   if (field.type === "attachment") return <AttachmentCell ids={Array.isArray(value) ? value : []} files={files} />;
   return (
@@ -132,7 +133,9 @@ export function RowDetail({
   });
 
   const primary = fields[0];
-  const title = (primary && row.data && cellText(primary, row.data.values[primary.id] ?? null)) || t("row.untitled");
+  // A row refused since it was read shows nothing of what it held.
+  const data = isNotFound(row.error) ? undefined : row.data;
+  const title = (primary && data && cellLabel(primary, data.values[primary.id] ?? null, data.references, t("cell.hiddenRow"))) || t("row.untitled");
 
   return (
     <Sheet open onOpenChange={(open) => !open && onClose()}>
@@ -140,7 +143,7 @@ export function RowDetail({
         <div className="px-6 py-5 pr-12">
           <SheetTitle className="truncate text-[20px] font-semibold">{title}</SheetTitle>
           <SheetDescription className="mt-1 text-[12px] text-muted">
-            {row.data ? t("row.dates", { created: time(row.data.createdAt), updated: time(row.data.updatedAt) }) : t("common:loading")}
+            {data ? t("row.dates", { created: time(data.createdAt), updated: time(data.updatedAt) }) : !row.error && !first.error && t("common:loading")}
           </SheetDescription>
         </div>
         {(first.error ?? row.error) && (
@@ -148,7 +151,7 @@ export function RowDetail({
             {t("row.gone")}
           </p>
         )}
-        {row.data && ready && (
+        {data && ready && (
           <div className="grid gap-5 px-6 py-5">
             {error && (
               <p role="alert" className="text-[13px] text-danger">
@@ -157,14 +160,14 @@ export function RowDetail({
             )}
             {fields.map((field) => {
               const { Icon } = FIELD_TYPE_UI[field.type];
-              const value = row.data.values[field.id] ?? null;
+              const value = data.values[field.id] ?? null;
               return (
                 <section key={field.id} aria-label={field.name} className="grid gap-1.5">
                   <h3 className="flex items-center gap-1.5 text-[13px] font-medium text-muted">
                     <Icon size={13} aria-label={typeLabel(field.type)} /> {field.name}
                   </h3>
-                  {readOnly ? (
-                    <ReadOnlyValue field={field} value={value} files={row.data.attachments} references={row.data.references} />
+                  {readOnly || isHiddenLink(field, value, data.references) ? (
+                    <ReadOnlyValue field={field} value={value} files={data.attachments} references={data.references} />
                   ) : field.type === "attachment" ? (
                     <AttachmentEditor
                       label={field.name}
@@ -172,7 +175,7 @@ export function RowDetail({
                       rowId={rowId}
                       fieldId={field.id}
                       ids={Array.isArray(value) ? value : []}
-                      files={row.data.attachments}
+                      files={data.attachments}
                       onSaved={refresh}
                     />
                   ) : (

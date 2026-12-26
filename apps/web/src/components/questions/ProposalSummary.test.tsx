@@ -876,3 +876,23 @@ test("a webhook trigger's card says which events start its Jobs, and that removi
     expect(text).not.toContain(every);
   }
 });
+
+test("a table only managers open is neither drawn nor named on the card: each item on it says only that", () => {
+  const closed = (tool: string) => ({ tool, input: { tableId: "managers-only" }, refs: [], used: false, managersOnly: true as const });
+  const { container } = render(
+    <ProposalSummary
+      proposal={{
+        id: "prop_closed",
+        status: "asked",
+        names: {},
+        items: [closed("tables_create"), closed("rows_delete")],
+        consequences: [{ item: 1, kind: "loss" }],
+      }}
+    />,
+  );
+  // The consequence says it at once; the items, once their group is open.
+  expect(screen.getAllByText("This item writes to a table only managers can open.")).toHaveLength(1);
+  fireEvent.click(screen.getByRole("button", { name: /Review/ }));
+  expect(screen.getAllByText("This item writes to a table only managers can open.")).toHaveLength(3);
+  expect(container.textContent).not.toContain("managers-only");
+});

@@ -33,7 +33,33 @@
     "confirm": "Supprimer « {{name}} » ?",
     "confirmText": "Ses champs, ses lignes, ses fichiers et sa mémoire sont supprimés aussi. C’est irréversible.",
     "cancel": "Annuler",
-    "readOnly": "Lecture seule"
+    "readOnly": "Lecture seule",
+    "managersOnly": {
+      "label": "Réservée aux gestionnaires",
+      "help": "Seuls les gestionnaires et le propriétaire peuvent ouvrir cette table.",
+      "badge": "Réservée aux gestionnaires",
+      "confirmTitle": "Réserver « {{name}} » aux gestionnaires ?",
+      "confirmText": "Les membres et les personnes en lecture seule ne verront plus cette table, ses lignes ni ses fichiers, nulle part. Les agents n’y accèdent que si un gestionnaire la leur a donnée, et seulement quand ils travaillent pour un gestionnaire. Les Jobs qui la lisent deviennent des dossiers de gestionnaires. Ce que les membres ont déjà vu dans les Jobs passés reste tel quel.",
+      "usesLead": "Ceux-ci continuent de l’utiliser, et seuls les gestionnaires pourront désormais les modifier :",
+      "usesLoading": "Chargement de ce qui utilise cette table…",
+      "usesFailed": "Impossible de charger ce qui utilise cette table. Réessayez.",
+      "uses": {
+        "agent": "{{name}}",
+        "trigger": "Déclencheur : {{name}}",
+        "step": "{{workflow}} : étape {{step}}",
+        "page": "Page : {{name}}",
+        "field": "Champ {{field}} de {{table}}",
+        "list": "Où elle est utilisée"
+      },
+      "make": "Réserver aux gestionnaires",
+      "keep": "La laisser ouverte",
+      "on": "{{name}} est désormais réservée aux gestionnaires.",
+      "off": "{{name}} est de nouveau ouverte aux membres.",
+      "failedOn": "Impossible de réserver {{name}} aux gestionnaires. Réessayez.",
+      "failedOff": "Impossible de rouvrir {{name}} aux membres. Réessayez.",
+      "gone": "Cette table n’existe pas ou vous ne pouvez pas l’ouvrir.",
+      "goneLink": "Aller à Données"
+    }
   },
   "fieldType": {
     "text": "Texte",
@@ -52,7 +78,8 @@
     "noRows": "Aucune ligne dans cette table pour l’instant.",
     "noChoices": "Aucun choix pour l’instant : ajoutez-en depuis le menu du champ.",
     "clear": "Effacer",
-    "save": "⌘/Ctrl + Entrée pour enregistrer"
+    "save": "⌘/Ctrl + Entrée pour enregistrer",
+    "hiddenRow": "Ligne masquée"
   },
   "files": {
     "count_one": "{{count}} fichier",

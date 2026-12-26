@@ -44,7 +44,10 @@ export function SaveStatus({ mutation, pending: busy, errorText }: Readonly<Stat
   // A long form saved from its first field leaves the control, and so the outcome, out of view.
   const outcome = !pending && (saved || Boolean(error));
   useEffect(() => {
-    if (outcome) (alert.current ?? status.current)?.scrollIntoView?.({ block: "nearest" });
+    if (!outcome) return;
+    (alert.current ?? status.current)?.scrollIntoView?.({ block: "nearest" });
+    // The button lost the focus as it was disabled: a refusal takes it, so a keyboard user reads why.
+    alert.current?.focus({ preventScroll: true });
   }, [outcome, submittedAt]);
   return (
     <>
@@ -58,7 +61,7 @@ export function SaveStatus({ mutation, pending: busy, errorText }: Readonly<Stat
         )}
       </span>
       {error && !pending && (
-        <p ref={alert} role="alert" className="basis-full text-[13px] text-danger">
+        <p ref={alert} tabIndex={-1} role="alert" className="basis-full text-[13px] text-danger">
           {refusal(error, errorText ?? t("errors.generic"))}
         </p>
       )}

@@ -1492,3 +1492,14 @@ test.each([
   await user.click(within(dialog).getByRole("button", { name: c.remove }));
   expect(fake.triggers.delete.mock.lastCall![0]).toEqual({ id: "trigger_1", expected: 3 });
 });
+
+test("a refused trigger takes the focus to why", async () => {
+  const words = "Only a manager can change this: it uses a table only managers can open.";
+  fake.triggers.create.mockRejectedValue(Object.assign(new Error(words), { code: "FORBIDDEN" }));
+  const { user } = mount();
+  await user.type(screen.getByLabelText("Name"), "Ask the clerk");
+  await user.click(screen.getByRole("button", { name: "Create trigger" }));
+  const alert = await screen.findByRole("alert");
+  expect(alert.textContent).toBe(words);
+  expect(document.activeElement).toBe(alert);
+});

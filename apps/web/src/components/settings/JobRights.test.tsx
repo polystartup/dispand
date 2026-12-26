@@ -12,7 +12,7 @@ const tables = [
   { id: "t2", name: "Matters" },
 ];
 
-function mount(initial: Rights) {
+function mount(initial: Rights, manager = false) {
   const seen = vi.fn();
   function Harness() {
     const [rights, setRights] = useState(initial);
@@ -20,6 +20,7 @@ function mount(initial: Rights) {
       <JobRights
         rights={rights}
         tables={tables}
+        manager={manager}
         onChange={(next) => {
           seen(next);
           setRights(next);
@@ -56,16 +57,33 @@ test("JobRights gives the bundles and the chosen tables", async () => {
   expect(seen).toHaveBeenLastCalledWith({ bundles: ["data", "configure"], dataTables: "all" });
 });
 
-test("JobRights keeps a table that no longer exists visible, so it can be unticked", () => {
-  mount({ bundles: ["data"], dataTables: ["t1", "t_gone"] });
+test("JobRights keeps a table that no longer exists visible to a manager, so it can be unticked", () => {
+  mount({ bundles: ["data"], dataTables: ["t1", "t_gone"] }, true);
   expect(screen.getByRole<HTMLInputElement>("checkbox", { name: "Clients" }).checked).toBe(true);
   expect(screen.getByRole<HTMLInputElement>("checkbox", { name: "A deleted table" }).checked).toBe(true);
   expect(screen.getByRole<HTMLInputElement>("checkbox", { name: "Matters" }).checked).toBe(false);
 });
 
 test("JobRights offers the tables to an agent that only changes tables and fields", async () => {
-  const { user, seen } = mount({ bundles: [], dataTables: ["t_gone"] });
+  const { user, seen } = mount({ bundles: [], dataTables: ["t_gone"] }, true);
   await user.click(screen.getByRole("checkbox", { name: /Change tables and fields/ }));
   await user.click(screen.getByRole("checkbox", { name: "A deleted table" }));
   expect(seen).toHaveBeenLastCalledWith({ bundles: ["configure"], dataTables: [] });
+});
+
+test("JobRights tells a manager which table only managers open, and what the agent does with it", () => {
+  const listed: Rights = { bundles: ["data"], dataTables: ["t3"] };
+  const secret = [...tables, { id: "t3", name: "Salaries", managersOnly: true }];
+  render(<JobRights rights={listed} tables={secret} manager onChange={() => {}} />);
+  expect(screen.getByText("All tables leaves out tables only managers can open: add those by name.")).toBeTruthy();
+  expect(screen.getByRole("checkbox", { name: /Salaries/ }).closest("label")?.textContent).toContain("Managers only");
+  expect(screen.getByText("This agent reads Salaries only while it works for a manager.")).toBeTruthy();
+});
+
+test("JobRights tells a member nothing of such a table, and keeps it in what they save", async () => {
+  const { user, seen } = mount({ bundles: ["data"], dataTables: ["t3"] });
+  expect(screen.queryByText(/tables only managers can open/)).toBeNull();
+  expect(screen.queryByText("A deleted table")).toBeNull();
+  await user.click(screen.getByRole("checkbox", { name: "Clients" }));
+  expect(seen).toHaveBeenLastCalledWith({ bundles: ["data"], dataTables: ["t3", "t1"] });
 });

@@ -469,7 +469,17 @@ const setManagersOnly = managerProcedure.input(z.object({ id: z.string(), manage
   return view;
 });
 
-export const tables = { create, list, get, rename, delete: remove, setPrimitive, setManagersOnly };
+/** What names a table now, for the manager who is about to make it managers only: the same answer `setManagersOnly` gives afterwards. */
+const uses = managerProcedure.input(z.object({ id: z.string() })).handler(async ({ input, context }) => {
+  const [table] = await context.db
+    .select()
+    .from(tablesTable)
+    .where(and(eq(tablesTable.id, input.id), eq(tablesTable.workspaceId, context.access.workspaceId)));
+  if (!table || !(await mayOpenTable(context.db, tableCaller(context), table))) throw new ORPCError("NOT_FOUND", message("data.table.notFound"));
+  return usesOf(context.db, context.access.workspaceId, input.id);
+});
+
+export const tables = { create, list, get, rename, delete: remove, setPrimitive, setManagersOnly, uses };
 
 /** `fields.create`'s input, which a plugin's primitive definitions take with names in place of ids. */
 export const FieldInput = z.object({
