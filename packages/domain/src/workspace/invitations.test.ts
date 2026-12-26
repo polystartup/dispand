@@ -1,8 +1,9 @@
 import { call } from "@orpc/server";
-import { and, eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { expect, onTestFinished, test } from "vitest";
 import { closeDb, createDb } from "../db/client.ts";
 import { account, audit, organizationMembers, organizations, runs, user, workspaceInvitations, workspaceMembers, workspaces } from "../db/schema.ts";
+import type { InvitationEmail } from "../rpc/context.ts";
 import { router } from "../rpc/router.ts";
 import { ownerContext, recordScopes, refusing } from "../runners/test-support.ts";
 import { inScope, SYSTEM } from "../db/scope.ts";
@@ -453,3 +454,100 @@ test(
     }
   },
 );
+
+/** What the install's `inviteEmail` was given, and whether the invitation was committed by then (read outside its transaction). */
+function mailing(db: Awaited<ReturnType<typeof ownerContext>>["db"], answer: () => "sent" | "limited" | "failed" = () => "sent") {
+  const mails: (InvitationEmail & { committed: number })[] = [];
+  const inviteEmail = async (mail: InvitationEmail) => {
+    mails.push({ ...mail, committed: (await db.select().from(workspaceInvitations)).length });
+    return answer();
+  };
+  return { mails, inviteEmail };
+}
+
+const invitedDetails = async (db: Awaited<ReturnType<typeof ownerContext>>["db"]) =>
+  (await db.select({ details: audit.details }).from(audit).where(eq(audit.action, "workspace.invited")).orderBy(audit.id)).map((r) => r.details);
+
+test("an install that sends mail is given the invitation once made, at each issue, and its Audit row says nothing of the e-mail", async () => {
+  const { api, context, pat, scope } = await fixture();
+  const { db, ownerId } = context;
+  await db.update(user).set({ language: "fr" }).where(eq(user.id, ownerId));
+  const { mails, inviteEmail } = mailing(db);
+  const issue = () => call(api.invite, { ...scope, email: "PAT@example.test", role: "manager" }, { context: { ...context, inviteEmail } });
+  const first = await issue();
+  expect(first.emailed).toBe("sent");
+  expect(mails).toEqual([
+    {
+      email: "pat@example.test",
+      organizationName: "My organization",
+      workspaces: [{ workspaceName: "Main workspace", role: "manager" }],
+      inviter: { id: ownerId, name: "Ada", language: "fr" },
+      link: `https://dispand.test/invitation#${first.token}`,
+      expiresAt: first.expiresAt,
+      committed: 1,
+    },
+  ]);
+  const second = await issue();
+  expect(mails.map((m) => m.link)).toEqual([first, second].map((i) => `https://dispand.test/invitation#${i.token}`));
+  expect(await invitedDetails(db)).toEqual([{}, {}]);
+  await expect(call(api.acceptInvitation, { token: second.token }, { context: pat })).resolves.toMatchObject(scope);
+});
+
+test("an invitation stays as made when its e-mail throws, fails or is over the limit; an install that sends none says off", async () => {
+  const { api, context, scope, issue, accept } = await fixture();
+  const answers = [
+    ["failed", () => Promise.reject(new Error("no route to pat@example.test"))],
+    ["failed", async () => "failed" as const],
+    ["limited", async () => "limited" as const],
+  ] as const;
+  for (const [emailed, inviteEmail] of answers) {
+    const made = await call(api.invite, { ...scope, email: "pat@example.test", role: "member" }, { context: { ...context, inviteEmail } });
+    expect(made.emailed).toBe(emailed);
+    expect(await call(api.invitations, scope, { context })).toMatchObject([{ id: made.id }]);
+  }
+  const off = await issue();
+  expect(off.emailed).toBe("off");
+  expect(await invitedDetails(context.db)).toEqual([{}, {}, {}, {}]);
+  await expect(accept(off.token)).resolves.toMatchObject(scope);
+});
+
+test("no e-mail goes for an invitation whose transaction fails", async () => {
+  const { api, context, scope } = await fixture();
+  const { mails, inviteEmail } = mailing(context.db);
+  // Every statement passes; the commit itself fails.
+  await context.db.execute(sql`create function no_commit() returns trigger language plpgsql as $$ begin raise exception 'power cut'; end $$`);
+  await context.db.execute(
+    sql`create constraint trigger no_commit after insert on audit deferrable initially deferred for each row execute function no_commit()`,
+  );
+  onTestFinished(async () => void (await context.db.execute(sql`drop function no_commit() cascade`)));
+  await expect(call(api.invite, { ...scope, email: "pat@example.test", role: "member" }, { context: { ...context, inviteEmail } })).rejects.toThrow();
+  expect(mails).toEqual([]);
+  expect(await context.db.select().from(workspaceInvitations)).toEqual([]);
+});
+
+test("an invitation to several workspaces sends one e-mail naming each with its role", async () => {
+  const { context, scope, owner } = await several();
+  const { mails, inviteEmail } = mailing(context.db);
+  const picked = [
+    { workspaceId: "finance", role: "member" as const },
+    { workspaceId: scope.workspaceId, role: "manager" as const },
+  ];
+  const made = await call(router.organization.invite, { email: "PAT@example.test", workspaces: picked }, { context: { ...owner, inviteEmail } });
+  expect(made.emailed).toBe("sent");
+  expect(mails).toEqual([
+    {
+      email: "pat@example.test",
+      organizationName: "My organization",
+      workspaces: [
+        { workspaceName: "Finance", role: "member" },
+        { workspaceName: "Design", role: "manager" },
+      ],
+      inviter: { id: context.ownerId, name: "Ada", language: null },
+      link: `https://dispand.test/invitation#${made.token}`,
+      expiresAt: made.expiresAt,
+      committed: 2,
+    },
+  ]);
+  expect(await invitedDetails(context.db)).toEqual([{}, {}]);
+  expect(await call(router.organization.invite, { email: "PAT@example.test", workspaces: picked }, { context: owner })).toMatchObject({ emailed: "off" });
+});

@@ -18,7 +18,9 @@ import {
 } from "../db/schema.ts";
 import { newId } from "../ids.ts";
 import { inScope, SYSTEM } from "../db/scope.ts";
+import { logError } from "../log.ts";
 import { message } from "../messages/index.ts";
+import { annotate } from "../telemetry/index.ts";
 import { asManager, requireManager, Scope } from "./people.ts";
 
 import { base, type InitialContext, notJob, orgOwnerProcedure, signedInProcedure } from "../rpc/context.ts";
@@ -41,12 +43,50 @@ function auditChange(
   return recordAudit(tx, { workspaceId, ownerId: userId, actor: { type: "user", userId }, action, resource: { type: "workspace", id: workspaceId } });
 }
 
+/** An invitation just made, with its raw token. */
+type Made = { email: string; token: string; expiresAt: Date; workspaces: { workspaceId: string; role: "manager" | "member" | "reader" }[] };
+
+/**
+ * Sends the invitation by e-mail where the install does (`inviteEmail`), and says how it went. Call it after the
+ * transaction that made the invitation: whatever happens here, the invitation stays as made.
+ */
+async function emailInvitation(context: InitialContext & { ownerId: string }, made: Made) {
+  if (!context.inviteEmail) return "off" as const;
+  let emailed: "sent" | "limited" | "failed" = "failed";
+  try {
+    const [inviter] = await context.db.select({ id: user.id, name: user.name, language: user.language }).from(user).where(eq(user.id, context.ownerId));
+    const named = await context.db
+      .select({ id: workspaces.id, name: workspaces.name, organizationName: organizations.name })
+      .from(workspaces)
+      .innerJoin(organizations, eq(organizations.id, workspaces.organizationId))
+      .where(
+        inArray(
+          workspaces.id,
+          made.workspaces.map((w) => w.workspaceId),
+        ),
+      );
+    emailed = await context.inviteEmail({
+      email: made.email,
+      organizationName: named[0]!.organizationName,
+      workspaces: made.workspaces.map((w) => ({ workspaceName: named.find((n) => n.id === w.workspaceId)!.name, role: w.role })),
+      inviter: inviter!,
+      // The link the People page shows (`WorkspaceInvitations.tsx`).
+      link: new URL(`/invitation#${made.token}`, context.auth.options.baseURL).href,
+      expiresAt: made.expiresAt,
+    });
+  } catch (err) {
+    logError("invitation e-mail failed", err);
+  }
+  annotate({ "dispand.invitation.emailed": emailed });
+  return emailed;
+}
+
 export const invite = signedInProcedure
   .use(notJob)
   .input(Scope.extend({ email: Email, role }))
   .handler(({ context, input }) =>
-    asManager(context.db, context.ownerId, input, () =>
-      context.db.transaction(async (tx) => {
+    asManager(context.db, context.ownerId, input, async () => {
+      const made = await context.db.transaction(async (tx) => {
         await requireManager(tx, context.ownerId, input);
         const id = newId("inv");
         const token = randomBytes(32).toString("base64url");
@@ -66,8 +106,9 @@ export const invite = signedInProcedure
           .returning({ expiresAt: workspaceInvitations.expiresAt });
         await auditChange(tx, context.ownerId, input.workspaceId, "workspace.invited");
         return { id, token, expiresAt: row!.expiresAt };
-      }),
-    ),
+      });
+      return { ...made, emailed: await emailInvitation(context, { ...made, email: input.email, workspaces: [input] }) };
+    }),
   );
 
 /** Workspaces of the organization, each with the role it gives, none twice. */
@@ -82,9 +123,9 @@ const Picked = z
  * row per workspace, all with the same token, written in one transaction in the organization's
  * scope. A workspace's pending invitation to the same address is replaced, as `invite` does.
  */
-export const inviteToWorkspaces = orgOwnerProcedure.input(z.object({ email: Email, workspaces: Picked })).handler(({ context, input }) => {
+export const inviteToWorkspaces = orgOwnerProcedure.input(z.object({ email: Email, workspaces: Picked })).handler(async ({ context, input }) => {
   const { organizationId } = context.access;
-  return context.db.transaction(async (tx) => {
+  const made = await context.db.transaction(async (tx) => {
     if (!(await authorizeOrganization(tx, context.ownerId, organizationId))) throw missing();
     const ids = input.workspaces.map((w) => w.workspaceId);
     const found = await tx
@@ -125,6 +166,7 @@ export const inviteToWorkspaces = orgOwnerProcedure.input(z.object({ email: Emai
     for (const row of rows) await auditChange(tx, context.ownerId, row.workspaceId, "workspace.invited");
     return { token, expiresAt: rows[0]!.expiresAt, invitations: rows.map(({ id, workspaceId }) => ({ id, workspaceId })) };
   });
+  return { ...made, emailed: await emailInvitation(context, { ...made, email: input.email, workspaces: input.workspaces }) };
 });
 
 export const invitations = signedInProcedure

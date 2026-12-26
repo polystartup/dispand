@@ -83,7 +83,7 @@ On a self-hosted install it is 10 GiB by default.
 
 **Inbox**: Where what needs a person collects: Questions, Approvals (proposals and checkpoints included), notices such as spending items, failed runs and setup items. See [The Inbox](../inbox/inbox.md).
 
-**Invitation**: A link that a manager or the organization owner creates on **People** and hands over to a person. Dispand never e-mails it. It works for 7 days. See [People and roles](../workspace/people.md).
+**Invitation**: A link that a manager or the organization owner creates on **People** and hands over to a person. An install without mail never e-mails it; where an install does, the invite dialog says so. It works for 7 days. See [People and roles](../workspace/people.md).
 
 ## J
 

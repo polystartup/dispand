@@ -17,6 +17,7 @@ import {
   imapServer,
   type MailServerOptions,
   inScope,
+  type InitialContext,
   InstalledTools,
   localFiles,
   lockDatabase,
@@ -79,6 +80,8 @@ export type App = {
   setup: boolean;
   /** Whether the organization's owner may delete one of its workspaces (`buildApp`'s `deleteWorkspaces`). */
   deleteWorkspaces: boolean;
+  /** Sends an invitation by e-mail (`buildApp`'s `inviteEmail`); absent, the inviter hands the link over. */
+  inviteEmail?: InitialContext["inviteEmail"];
   /** Where `/mcp`'s sign-in answers are counted: `buildApp`'s `rateLimitStorage`, or this process's memory. */
   rateLimits: BetterAuthRateLimitStorage;
   /** Where attachment files' bytes live: `buildApp`'s `files`, or `DISPAND_FILES_DIR` on local disk. */
@@ -139,6 +142,8 @@ export type BuildOptions = {
   guideEdition?: Edition;
   /** Notices by e-mail (an Inbox item waits, a Job failed), for an edition that sends mail; by default none is sent nor offered. */
   noticeEmail?: NoticeEmail;
+  /** Sends an invitation by e-mail once it is made, for an edition that sends mail; by default none is sent and the inviter hands the link over. */
+  inviteEmail?: InitialContext["inviteEmail"];
   /** Asked before the engine works on a step's place, for processes that share one database; by default nothing is asked. */
   gate?: PlaceGate;
   /** Asked before a runner's connection is upgraded, for processes that share one database; by default every runner is admitted. */
@@ -226,6 +231,7 @@ export function buildApp(db: Db, config: ServerConfig, options: BuildOptions = {
     setup: options.setup ?? true,
     deleteWorkspaces: options.deleteWorkspaces ?? false,
     ...(options.pluginScans ? { pluginScans: options.pluginScans } : {}),
+    inviteEmail: options.inviteEmail,
     rateLimits: options.rateLimitStorage ?? memoryRateLimits(),
     files,
     gitFileUrls: config.gitFileUrls,

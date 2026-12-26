@@ -36,6 +36,19 @@ import type { TableScope } from "../platform/bundles.ts";
 import type { SkillsDirectory } from "../plugins/skills-directory.ts";
 import type { PluginScans } from "../plugins/scans.ts";
 
+/** An invitation as `inviteEmail` is given it: one per invitation, however many workspaces it is for. */
+export type InvitationEmail = {
+  /** The invited address. */
+  email: string;
+  organizationName: string;
+  workspaces: { workspaceName: string; role: "manager" | "member" | "reader" }[];
+  /** `language`: the page language they chose, null when it follows their browser's. */
+  inviter: { id: string; name: string; language: string | null };
+  /** The invitation page with the raw token: only the invited address may get it. */
+  link: string;
+  expiresAt: Date;
+};
+
 /** What the web server gives every request. */
 export type InitialContext = {
   db: Db;
@@ -53,6 +66,16 @@ export type InitialContext = {
   pluginScans?: PluginScans;
   /** How a notice goes by e-mail, where the install sends mail (`notifications/settings.ts`); absent, e-mail is not offered. */
   noticeEmail?: NoticeEmail;
+  /**
+   * Sends an invitation by e-mail, for an edition that sends mail; unset, the inviter hands the link over. Called once the
+   * invitation is committed, and awaited by the inviter's request. `limited`: a daily limit of the sender's (the inviter's
+   * or the address's) is reached and nothing was sent.
+   *
+   * `allowance` names the daily allowance the e-mail counts against. `"inviter"` (the default): the inviter's own. `"move"`:
+   * an invitation sent at the end of a workspace move, which the caller counts against the move's own allowance, so the
+   * sender skips the inviter's count but keeps any limit per address.
+   */
+  inviteEmail?: (invitation: InvitationEmail, allowance?: "inviter" | "move") => Promise<"sent" | "limited" | "failed">;
   engine: Engine;
   /** This process's scheduler, for how long ago it last ticked (`system.status`); absent where none is given. */
   scheduler?: Pick<Scheduler, "sinceTick">;

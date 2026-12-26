@@ -34,7 +34,7 @@ test("creates a scoped handoff link and discards the secret when the dialog clos
   workspace.invitations.mockResolvedValue([]);
   workspace.invite.mockImplementation(async () => {
     workspace.invitations.mockResolvedValue([pending]);
-    return { id: pending.id, token, expiresAt: pending.expiresAt };
+    return { id: pending.id, token, expiresAt: pending.expiresAt, emailed: "off" };
   });
   const client = open();
   await user.click(await screen.findByRole("button", { name: "Invite person" }));
@@ -117,7 +117,7 @@ test("a successful creation keeps its link when refreshing the pending list fail
   workspace.invitations.mockResolvedValue([]);
   workspace.invite.mockImplementation(async () => {
     workspace.invitations.mockRejectedValue(new Error("Temporarily offline"));
-    return { id: pending.id, token, expiresAt: pending.expiresAt };
+    return { id: pending.id, token, expiresAt: pending.expiresAt, emailed: "off" };
   });
   open();
   const user = userEvent.setup();
@@ -131,7 +131,7 @@ test("a link shown once stays through a network loss, which hides only the list"
   workspace.invitations.mockResolvedValue([]);
   workspace.invite.mockImplementation(async () => {
     workspace.invitations.mockResolvedValue([pending]);
-    return { id: pending.id, token, expiresAt: pending.expiresAt };
+    return { id: pending.id, token, expiresAt: pending.expiresAt, emailed: "off" };
   });
   const client = open();
   const user = userEvent.setup();
@@ -162,7 +162,7 @@ test("replacing a link immediately updates the revocation target while the list 
           finish = resolve;
         }),
     );
-    return { id: pending.id, token, expiresAt: pending.expiresAt };
+    return { id: pending.id, token, expiresAt: pending.expiresAt, emailed: "off" };
   });
   open();
   const user = userEvent.setup();
@@ -188,6 +188,7 @@ test("the organization's owner picks several workspaces, a role in each, with th
         { id: pending.id, workspaceId: "engineering" },
         { id: "inv_finance", workspaceId: "finance" },
       ],
+      emailed: "off",
     };
   });
   const client = createQueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -233,7 +234,12 @@ test("the organization's owner picks several workspaces, a role in each, with th
 test("an invitation to other workspaces only keeps its link, though this workspace's list doesn't show it", async () => {
   const user = userEvent.setup();
   workspace.invitations.mockResolvedValue([]);
-  fake.organization.invite.mockResolvedValue({ token, expiresAt: pending.expiresAt, invitations: [{ id: "inv_finance", workspaceId: "finance" }] });
+  fake.organization.invite.mockResolvedValue({
+    token,
+    expiresAt: pending.expiresAt,
+    invitations: [{ id: "inv_finance", workspaceId: "finance" }],
+    emailed: "off",
+  });
   render(
     <QueryClientProvider client={createQueryClient({ defaultOptions: { queries: { retry: false } } })}>
       <WorkspaceInvitations
@@ -260,7 +266,7 @@ test("invites a person as Read-only", async () => {
   workspace.invitations.mockResolvedValue([]);
   workspace.invite.mockImplementation(async () => {
     workspace.invitations.mockResolvedValue([{ ...pending, id: "inv2", email: "kim@example.com", role: "reader" as const }]);
-    return { id: "inv2", token, expiresAt: pending.expiresAt };
+    return { id: "inv2", token, expiresAt: pending.expiresAt, emailed: "off" };
   });
   open();
   await user.click(await screen.findByRole("button", { name: "Invite person" }));
@@ -270,4 +276,32 @@ test("invites a person as Read-only", async () => {
   await user.click(within(dialog).getByRole("button", { name: "Create link" }));
   await screen.findByRole("textbox", { name: "Invitation link" });
   expect(workspace.invite.mock.calls[0]?.[0]).toEqual({ ...scope, email: "kim@example.com", role: "reader" });
+});
+
+const handoff =
+  "Verify that you’re speaking to sam@example.com, then give them this link directly. Anyone holding it can use it to register a new account if the invitation allows that.";
+test.each([
+  ["sent", "Invitation sent to sam@example.com. It works for 7 days.", "You can also give them this link yourself."],
+  ["failed", undefined, "The invitation is ready, but the e-mail didn't go. Give them this link yourself."],
+  ["limited", undefined, "Today's limit on invitation e-mails is reached, so no e-mail went. Give them this link yourself."],
+  ["off", undefined, undefined],
+] as const)("the dialog says how the e-mail went (%s) and always keeps the link", async (emailed, announced, lead) => {
+  workspace.invitations.mockResolvedValue([]);
+  workspace.invite.mockImplementation(async () => {
+    workspace.invitations.mockResolvedValue([pending]);
+    return { id: pending.id, token, expiresAt: pending.expiresAt, emailed };
+  });
+  open();
+  const user = userEvent.setup();
+  await user.click(await screen.findByRole("button", { name: "Invite person" }));
+  const dialog = screen.getByRole("dialog");
+  // There before it speaks: a live region added with its words already in it may go unread.
+  const [live] = within(dialog).getAllByRole("status");
+  expect(live!.textContent).toBe("");
+  await user.type(within(dialog).getByLabelText("Email address"), pending.email);
+  await user.click(within(dialog).getByRole("button", { name: "Create link" }));
+  expect((await within(dialog).findByLabelText<HTMLInputElement>("Invitation link")).value).toContain("#" + token);
+  expect(live!.isConnected).toBe(true);
+  expect(live!.textContent).toBe(announced ?? "");
+  expect(document.getElementById(dialog.getAttribute("aria-describedby")!)!.textContent).toBe(lead ? `${lead} ${handoff}` : handoff);
 });

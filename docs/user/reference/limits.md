@@ -223,7 +223,7 @@ See [Add a runner](../runners/add.md), [Update a runner](../runners/update.md), 
 | --- | --- | --- |
 | Password | 8 to 128 characters | Fixed |
 | A sign-in lasts | 7 days; using Dispand extends it, at most once a day | Fixed |
-| Invitation link | Valid 7 days; Dispand never e-mails it, you hand it over | Fixed |
+| Invitation link | Valid 7 days; an install without mail never e-mails it, you hand it over. Where an install does e-mail it, the invite dialog says so | Fixed |
 | E-mail address of an invitation | 254 characters | Fixed |
 | Audit rows | 50 at a time, then **Load more** | Fixed |
 | The **System** page | Refreshes every 15 seconds | Fixed |
