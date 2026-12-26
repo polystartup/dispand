@@ -396,7 +396,6 @@ export const AuditDetails = z
     rows: n,
     /** Or how many a skill holds once saved (`skills_write`). */
     files: n,
-    workflows: n,
     messages: n,
     privateMemories: n,
     /** How many searches a skill directory search sent (`skills_search`): never their words. */
