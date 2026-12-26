@@ -115,14 +115,14 @@ Choose it under **Who has access** when you create the agent. **Private** also s
 
 A private agent's Jobs are your private conversations, and only you are asked what it needs. You can consult it from your own private conversations, with other agents. A conversation in which it worked can't be shared. No workflow can use it, not even one of yours.
 
-It still follows the workspace's shared [skills](../tools/skills.md) and its [harness](harnesses.md): a colleague's change to a skill it uses, or a manager's change to its harness, applies to it. Nobody is told, neither you nor the person who made the change. A tool that a skill adds this way uses your private account only after you allow it. See [Agents allowed to use it](../tools/tools.md#agents-allowed-to-use-it).
+It still follows the workspace's shared [skills](../tools/skills.md) and its [harness](harnesses.md): a colleague's change to a skill it uses, or a manager's change to its harness, applies to it. If a colleague deletes the skill, your agent loses it. Nobody is told, neither you nor the person who made the change. A tool that a skill adds this way uses your private account only after you allow it. See [Agents allowed to use it](../tools/tools.md#agents-allowed-to-use-it).
 
 ### Make a private copy
 
 An agent of the workspace never becomes private: colleagues may be using it. To have it for yourself, make a private copy. It works on any agent you can open, your own private ones included, but not on Stem.
 
-1. On the agent's page, choose **Make a private copy**.
-2. Read what stays behind: "Its triggers and Jobs, other people's private accounts and notes you can't read won't come along." If you don't manage the workspace and the agent has native plugins, it also says "Nor will its native plugins, which only a manager grants."
+1. On the agent's page, choose **Make a private copy**. The copy is made from what is saved: while the form has changes you haven't saved, the button is off and the page says "Save your changes first."
+2. Read what stays behind: "Its triggers and Jobs, other people's private accounts and notes you can't read won't come along." If you don't manage the workspace and the agent has native plugins, it also says "Nor will its native plugins, which only a manager grants." If the agent has its own budget or limit per Job, it says "A budget or limit per Job of its own won't come along either: the workspace's limits apply to the copy."
 3. Change **Name of the copy** if you want. It starts as "{agent} (private copy)".
 4. Choose **Make the copy**, or **Cancel**. **Escape** makes none either. The copy's page opens.
 
@@ -131,7 +131,7 @@ The copy is a new [private agent](#private-agents) of yours. The original stays 
 - the original's instructions, model, skills, tools, rights and permissions as they are saved: an action that asks before use still asks, and one that is off stays off;
 - the original's own [memory](memory.md), and your private memory with it, as they are at that moment. Entries that were removed, earlier versions and other people's private memory aren't copied;
 - the workspace's shared accounts, and your own private ones. It asks you before it first uses a private account, even if you allowed the original. See [Agents allowed to use it](../tools/tools.md#agents-allowed-to-use-it);
-- no budget or limit per Job of its own. Managers can set them.
+- no budget or limit per Job of its own: it counts against the workspace's budget and takes the workspace's limit per Job. Managers can set its own.
 
 It runs as any new agent of yours does, never on the subscription of the original's owner. If a plugin brought the original, the plugin's updates don't change the copy.
 
@@ -148,7 +148,7 @@ Opening an agent gives nobody your private accounts, and gives the agent none it
 
 ### What managers see
 
-People who manage the workspace see other people's private agents under the list of **Agents**, each as "Private, {person}'s" with what it cost this month, its budget and its limit per Job, and **Delete**. They can't open one, and nothing else tells them its name, instructions or Jobs. **Delete** asks "Delete {person}'s private agent?": its triggers, its memory and its budget go with it, its Jobs still going stop, and this can't be undone. **Spending** counts it as "Private agent", where managers can set its budget and its limit per Job. In **Usage**, its calls are under "Private agent", without its harness or model. Members aren't told that it exists: in **Usage**, its calls are under "Other".
+People who manage the workspace see other people's private agents under the list of **Agents**, each as "Private, {person}'s" with what it cost this month, its budget and its limit per Job, and **Delete**. They can't open one, and nothing else tells them its name, instructions or Jobs. **Delete** asks "Delete {person}'s private agent?": its triggers, its memory and its budget go with it, its Jobs still going stop, and this can't be undone. **Spending** counts it as "Private agent", where managers can set its budget and its limit per Job. In **Usage**, its calls are under "Private agent", without its harness or model. If its model has no list price, **Model prices** lists that model under its harness, so that managers can price it. Members aren't told that it exists: in **Usage**, its calls are under "Other".
 
 A limit pauses a private agent's Jobs as any agent's. The item in the Inbox goes to its owner, not to the managers, who aren't told which Jobs paused, how much waits, nor since when. The owner can stop those Jobs, but only a manager raises the limit. In **Spending** on the agent's page, the owner reads each limit and who set it.
 

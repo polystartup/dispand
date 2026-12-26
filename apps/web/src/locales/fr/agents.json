@@ -543,6 +543,8 @@
     "text": "Vous obtenez un nouvel agent que vous seul voyez, modifiez et utilisez, avec les mêmes instructions, compétences, outils et autorisations. Celui-ci reste tel quel.",
     "leaves": "Ses déclencheurs et ses Jobs, les comptes privés des autres et les notes que vous ne pouvez pas lire ne suivront pas.",
     "leavesNative": "Ses plugins natifs non plus : seul un responsable les accorde.",
+    "leavesLimits": "Son propre budget ou sa propre limite par Job ne suivront pas non plus : les limites de l'espace de travail s'appliquent à la copie.",
+    "saveFirst": "Enregistrez d'abord vos modifications.",
     "nameLabel": "Nom de la copie",
     "failed": "Impossible de faire la copie. Réessayez.",
     "cancel": "Annuler",

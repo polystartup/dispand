@@ -16,10 +16,15 @@ const workspace = { role: "member" };
 vi.mock("../../lib/workspace.tsx", () => ({ useWorkspaces: () => ({ current: { role: workspace.role } }) }));
 const { PrivateCopy } = await import("./PrivateCopy.tsx");
 
+/** An agent's own budget and limit per Job, as its page reads them. */
+const limits = (budget: number | null, jobLimit: number | null) =>
+  ({ budget: budget && { cents: budget, period: "month" }, jobLimit: { cents: jobLimit, workspaceCents: 500 }, others: [] }) as never;
+
 beforeEach(() => {
   workspace.role = "member";
   fake.agents.nativePlugins.mockResolvedValue([]);
   fake.agents.privateCopy.mockResolvedValue({ id: "agent_2" });
+  fake.spending.agent.mockResolvedValue(limits(null, null));
 });
 afterEach(() => {
   cleanup();
@@ -88,6 +93,31 @@ test("a member is told that its native plugins stay behind; a manager, whose cop
   await manager.click(screen.getByRole("button", { name: "Make a private copy" }));
   await screen.findByRole("dialog");
   expect(screen.queryByText(/native plugins/)).toBeNull();
+});
+
+test("the default name of an agent with a long name never ends its cut in half an emoji", async () => {
+  // The cut falls in the middle of one.
+  const user = show({ name: `${"x".repeat(84)}${"😀".repeat(8)}` });
+  await user.click(screen.getByRole("button", { name: "Make a private copy" }));
+  const { value } = await screen.findByLabelText<HTMLInputElement>("Name of the copy");
+  expect(value).toBe(`${"x".repeat(84)} (private copy)`);
+  expect(value.isWellFormed()).toBe(true);
+});
+
+test("a budget or a limit per Job of its own is said to stay behind, and nothing without one", async () => {
+  const line = "A budget or limit per Job of its own won't come along either: the workspace's limits apply to the copy.";
+  for (const [budget, jobLimit, said] of [
+    [900, null, true],
+    [null, 90, true],
+    [null, null, false],
+  ] as const) {
+    fake.spending.agent.mockResolvedValue(limits(budget, jobLimit));
+    const user = show({ name: "Clerk" });
+    await user.click(screen.getByRole("button", { name: "Make a private copy" }));
+    await waitFor(() => expect(screen.getByRole<HTMLButtonElement>("button", { name: "Make the copy" }).disabled).toBe(false));
+    expect(!!screen.queryByText(line), `${budget} ${jobLimit}`).toBe(said);
+    cleanup();
+  }
 });
 
 test("Stem has no such action", () => {

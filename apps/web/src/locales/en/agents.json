@@ -543,6 +543,8 @@
     "text": "You get a new agent that only you see, change and use, with the same instructions, skills, tools and permissions. This one stays as it is.",
     "leaves": "Its triggers and Jobs, other people's private accounts and notes you can't read won't come along.",
     "leavesNative": "Nor will its native plugins, which only a manager grants.",
+    "leavesLimits": "A budget or limit per Job of its own won't come along either: the workspace's limits apply to the copy.",
+    "saveFirst": "Save your changes first.",
     "nameLabel": "Name of the copy",
     "failed": "Could not make the copy. Try again.",
     "cancel": "Cancel",

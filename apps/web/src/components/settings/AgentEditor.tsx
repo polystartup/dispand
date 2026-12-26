@@ -5,7 +5,7 @@ import { revalidateLogic, useForm, useSelector } from "@tanstack/react-form";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { Lock, X } from "lucide-react";
-import { useRef, useState, type ComponentProps } from "react";
+import { useEffect, useState, type ComponentProps } from "react";
 import type { i18n } from "i18next";
 import { Trans, useTranslation } from "react-i18next";
 import { z } from "zod";
@@ -131,15 +131,29 @@ function initialValues(agent: Agent | undefined, defaultHarnessId: string | unde
   };
 }
 
+/** The form's values as `agents.create` and `agents.update` take them. */
+const fieldsOf = (agent: Agent | undefined, { rights, escalations, model, effort, access, ...value }: ReturnType<typeof initialValues>) => ({
+  ...value,
+  ...(agent ? {} : { access }),
+  // As the server keeps them: a value saved then read again is the same.
+  name: value.name.trim(),
+  ...(effort !== (agent?.effort ?? null) || value.harnessId !== agent?.harnessId ? { effort } : {}),
+  escalations: escalations.map(({ userId }) => ({ userId })),
+  ...rights,
+  model: model.trim() || null,
+});
+
 /** Create (no `agent`) or edit an agent. A new agent goes back to the list; both offer the next step. */
 export function AgentEditor({
   agent,
   defaultHarnessId,
   onReset,
+  onUnsaved,
 }: {
   agent?: Agent;
   defaultHarnessId?: string;
   /** A field went back to its plugin's value: the form is stale. */ onReset?: () => void;
+  /** Whether it holds changes that aren't saved, told as that changes: a stable function. */ onUnsaved?: (unsaved: boolean) => void;
 }) {
   const { t, i18n } = useTranslation("agents");
   const { t: tc } = useTranslation();
@@ -163,7 +177,7 @@ export function AgentEditor({
   // Read once, as the editor mounts: a read of the agent again doesn't change what is being edited (the page remounts it when it must).
   const [defaultValues] = useState(() => initialValues(agent, defaultHarnessId));
   // What the server holds as far as this page knows: the values read, then each one saved.
-  const held = useRef(defaultValues);
+  const [held, setHeld] = useState(defaultValues);
   const [saved, setSaved] = useState(false);
   const assistant = agent?.builtIn === "assistant";
   const labels = {
@@ -202,6 +216,9 @@ export function AgentEditor({
   const leftOut = (update.data ?? agent)?.leftOut;
   const navigate = useNavigate();
 
+  const unsaved = JSON.stringify(fieldsOf(agent, values)) !== JSON.stringify(fieldsOf(agent, held));
+  useEffect(() => onUnsaved?.(unsaved), [onUnsaved, unsaved]);
+
   if (harnesses.data && harnesses.data.length === 0) {
     return (
       <Empty title={t("editor.noHarnessTitle")} text={t("editor.noHarnessText")}>
@@ -215,25 +232,13 @@ export function AgentEditor({
   /** Opened, it no longer lists the private agents it did: neither what was read of it, nor what is typed. */
   const listNoPrivate = () => {
     const listed = (entries: ConsultEntry[]) => entries.filter((e) => agents.data?.find((a) => a.id === e.agentId)?.access !== "private");
-    held.current = { ...held.current, consults: listed(held.current.consults) };
+    setHeld((h) => ({ ...h, consults: listed(h.consults) }));
     form.setFieldValue("consults", listed);
   };
 
-  /** The form's values as `agents.create` and `agents.update` take them. */
-  const fieldsOf = ({ rights, escalations, model, effort, access, ...value }: typeof defaultValues) => ({
-    ...value,
-    ...(agent ? {} : { access }),
-    // As the server keeps them: a value saved then read again is the same.
-    name: value.name.trim(),
-    ...(effort !== (agent?.effort ?? null) || value.harnessId !== agent?.harnessId ? { effort } : {}),
-    escalations: escalations.map(({ userId }) => ({ userId })),
-    ...rights,
-    model: model.trim() || null,
-  });
-
   async function save(values: typeof defaultValues) {
     try {
-      const fields = fieldsOf(values);
+      const fields = fieldsOf(agent, values);
       if (!agent) {
         const created = await create.mutateAsync(fields);
         // What its CLI sessions will leave out is told on its page.
@@ -243,7 +248,7 @@ export function AgentEditor({
       }
       // Only what the person changed (and what an update requires), with the values it was read at: a field an
       // approval moved since is refused, never written back, and one left out stays as it is now.
-      const was: Record<string, unknown> = fieldsOf(held.current);
+      const was: Record<string, unknown> = fieldsOf(agent, held);
       const sent = Object.fromEntries(
         Object.entries(fields).filter(
           // A model goes with its harness: on another one, the one picked is said even if it has the same name.
@@ -253,7 +258,7 @@ export function AgentEditor({
       ) as typeof fields;
       const read = Object.fromEntries(Object.keys(sent).flatMap((key) => (key in READ_KEYS ? [[key, was[key]]] : [])));
       await update.mutateAsync({ ...sent, id: agent.id, read });
-      held.current = values;
+      setHeld(values);
       setSaved(true);
     } catch {
       // The save button says why, from the mutation's own error.

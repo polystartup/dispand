@@ -29,6 +29,7 @@ function EditAgent() {
   const agent = useQuery(orpc.agents.get.queryOptions({ input: { id } }));
   // Bumped when a field goes back to its plugin's value: the form starts again from the agent as it is now.
   const [resets, setResets] = useState(0);
+  const [unsaved, setUnsaved] = useState(false);
   return (
     <>
       <PageHeader
@@ -46,7 +47,7 @@ function EditAgent() {
             <Link to="/inbox" search={{ actor: agent.data.id }} className="inline-flex min-h-11 items-center text-accent hover:underline">
               {t("page.inbox")}
             </Link>
-            <PrivateCopy key={agent.data.id} agent={agent.data} />
+            <PrivateCopy key={agent.data.id} agent={agent.data} unsaved={unsaved} />
           </div>
           <StateTabs
             label={t("page.tabs")}
@@ -56,7 +57,7 @@ function EditAgent() {
           >
             {/* Kept mounted: switching tabs must not drop an unsaved draft. Keyed: moving between two agents (history) must not keep the previous one's. */}
             <TabsPrimitive.Content value="settings" forceMount className="data-[state=inactive]:hidden">
-              <AgentEditor key={`${agent.data.id}:${resets}`} agent={agent.data} onReset={() => setResets((n) => n + 1)} />
+              <AgentEditor key={`${agent.data.id}:${resets}`} agent={agent.data} onReset={() => setResets((n) => n + 1)} onUnsaved={setUnsaved} />
             </TabsPrimitive.Content>
             <TabsPrimitive.Content value="triggers">
               <TriggerList agentId={agent.data.id} />
