@@ -324,6 +324,7 @@
     "revoke": "Stop using my subscription",
     "revokeFailed": "Could not revoke the enrollment. Try again.",
     "signInNeeded": "A fresh sign-in is needed. On the runner's machine, run this command: the sign-in link and code stay in that terminal.",
+    "signInNeededClaude": "A fresh sign-in is needed, in two steps. Where you can sign in to Claude, run `claude setup-token`: the browser page it opens shows a one-time code, which you paste back into `claude setup-token`; it then prints a token that starts with sk-ant-oat. On the runner's machine, run this command and paste that token, never the one-time code.",
     "signInNeededOther": "A fresh sign-in is needed. Its subscriber signs in again on the runner's machine.",
     "signInNeededShort": "Sign-in needed",
     "enrolledShort": "Subscription enrolled",

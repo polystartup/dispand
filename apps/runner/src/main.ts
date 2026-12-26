@@ -22,6 +22,7 @@ import { Connection } from "./connection.ts";
 import { atLeast, ID, INPUT_GAP, MIN_CLAUDE, type PluginServer } from "@dispand/runner-protocol";
 import { protocolString } from "./sanitize.ts";
 import { Sessions, withCleanup } from "./sessions.ts";
+import { claudeTokenProblem, typedLine } from "./sign-in.ts";
 import { codexRequired, codexStatus } from "./codex/version.ts";
 import { NativePlugins } from "./plugins.ts";
 import { prepareSkillshare } from "./skillshare.ts";
@@ -95,10 +96,7 @@ async function secretInput(name: string, prompt: string): Promise<string> {
   const given = process.env[name];
   delete process.env[name];
   if (given !== undefined) return given.trim();
-  const rl = createInterface({ input: process.stdin, output: process.stderr });
-  const typed = await rl.question(prompt).catch(() => "");
-  rl.close();
-  return typed.trim();
+  return typedLine(prompt);
 }
 
 /** Where `pair` keeps what the server named at pairing: the runner image it runs, and any enrollment challenge. */
@@ -241,8 +239,10 @@ async function signIn(args: string[]) {
   if (harness === "claude-code") {
     if (flags.length) fail(USAGE);
     const token = await secretInput("DISPAND_CLAUDE_TOKEN", "Token from `claude setup-token`: ");
-    if (!token || /\s/.test(token)) fail("that isn't a token from `claude setup-token`");
+    const problem = claudeTokenProblem(token);
+    if (problem) fail(problem);
     writeClaudeLogin(dir, token);
+    await tellRunner(dir, harness);
     console.log("Signed in. Start enrollment in Dispand, then confirm it here with `dispand-runner enroll claude-code`.");
     return;
   }
@@ -260,7 +260,13 @@ async function signIn(args: string[]) {
   if (code !== 0) fail("the sign-in didn't complete");
   // Marked once signed in, which a renewal never does: the runner's kept Codex identity stops here (`Subscriptions.keepOver`).
   if (harness === "codex") markCodexSignIn(dir);
+  await tellRunner(dir, harness);
   console.log("Signed in. Start enrollment in Dispand, then confirm it here with `dispand-runner enroll codex`.");
+}
+
+/** Asks the running runner to tell Dispand of the new sign-in now, so its card moves on; not running, it tells at its start. */
+async function tellRunner(dir: string, harness: string) {
+  await askControl(controlSocket(dir), { kind: "report", harness, challenge: "" }).catch(() => undefined);
 }
 
 /** `enroll <harness>`: confirms Dispand's enrollment challenge (from the environment or stdin, never argv) through the running runner. */
@@ -599,9 +605,11 @@ async function run(args: string[]) {
       }),
     );
   // `dispand-runner enroll` on this machine reaches Dispand through this runner's connection.
-  await serveControl(controlSocket(dir), ({ harness, challenge }) =>
+  await serveControl(controlSocket(dir), ({ kind, harness, challenge }) =>
     personalHost()
-      ? subscriptions.enroll(harness, challenge, (m) => conn.reply(m))
+      ? kind === "report"
+        ? subscriptions.report((m) => conn.reply(m)).then(() => ({ ok: true, message: "Dispand was told." }))
+        : subscriptions.enroll(harness, challenge, (m) => conn.reply(m))
       : Promise.resolve({
           ok: false,
           message: "this runner can't enroll a subscription: personal subscriptions run only in the container runner under gVisor",

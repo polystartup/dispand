@@ -1,4 +1,4 @@
-// How `dispand-runner enroll` reaches the running supervisor, which alone holds the connection to
+// How `dispand-runner enroll` (and `sign-in`, to have a new sign-in told at once) reaches the running supervisor, which alone holds the connection to
 // Dispand (a second one would replace it): a unix socket in the supervisor-only folder (0700),
 // one JSON line each way.
 import { chmod, mkdir, rm } from "node:fs/promises";
@@ -6,7 +6,8 @@ import { createConnection, createServer, type Server } from "node:net";
 import { join } from "node:path";
 import { subscriptionsDir } from "./supervisor.ts";
 
-export type Ask = { harness: string; challenge: string };
+/** `report`: a sign-in just changed, to be told to Dispand now; else an enrollment's challenge to confirm. */
+export type Ask = { kind?: "report"; harness: string; challenge: string };
 /** `spent`: Dispand answered the challenge (or it was none), so it won't serve again. */
 export type Answer = { ok: boolean; message: string; spent?: boolean };
 
@@ -33,7 +34,7 @@ export async function serveControl(path: string, handle: (ask: Ask) => Promise<A
       let ask: Ask;
       try {
         const raw = JSON.parse(line.slice(0, end)) as Partial<Ask>;
-        ask = { harness: String(raw.harness), challenge: String(raw.challenge) };
+        ask = { ...(raw.kind === "report" ? { kind: "report" as const } : {}), harness: String(raw.harness), challenge: String(raw.challenge) };
       } catch {
         return void socket.destroy();
       }
