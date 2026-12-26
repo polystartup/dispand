@@ -6,7 +6,7 @@ import { turnOnAgain } from "../archive/repairs.ts";
 import { recordAudit } from "../audit/record.ts";
 import { importsFiles } from "../data/files.ts";
 import type { Tx } from "../db/client.ts";
-import * as db from "../db/schema.ts";
+import * as schema from "../db/schema.ts";
 import { errorCode, errorKind, logError } from "../log.ts";
 import { type Message, message, SayError } from "../messages/index.ts";
 import { type InitialContext, orgOwnerProcedure } from "../rpc/context.ts";
@@ -51,7 +51,7 @@ type Context = Asked & Pick<InitialContext, "secrets" | "engine" | "hub" | "now"
 
 /** Stores the files the archive has, each under the id it gets here. `stored`: how many were begun, for `removeFiles`. */
 async function storeFiles(context: Context, { model, archive, ground }: Reviewed, ownerId: string, stored: { count: number }): Promise<void> {
-  await each(model.files, async ({ bytes: _, ...file }) => {
+  await each(model.files, async ({ bytes: _bytes, ...file }) => {
     if (ground.isPackaged(file)) return;
     stored.count++;
     const held = ground.holds("files", file as never) !== undefined;
@@ -61,7 +61,7 @@ async function storeFiles(context: Context, { model, archive, ground }: Reviewed
 /** Removes the files of an import that failed. One left is removed by the attachment sweep, as no row names it. */
 async function removeFiles(context: Context, { model, ground }: Reviewed, ownerId: string, stored: { count: number }): Promise<void> {
   let left = stored.count;
-  await each(model.files, async ({ bytes: _, ...file }) => {
+  await each(model.files, async ({ bytes: _bytes, ...file }) => {
     if (left === 0 || ground.isPackaged(file)) return;
     left--;
     const held = ground.holds("files", file as never) !== undefined;
@@ -72,7 +72,7 @@ async function removeFiles(context: Context, { model, ground }: Reviewed, ownerI
 /** Refuses once the install isn't what the review said: it may hold another workspace since. None is made until `tx` ends. */
 async function stillSo(context: Context, tx: Tx, { into, alone, target }: Receiving): Promise<void> {
   if (alone) {
-    await tx.execute(sql`lock table ${db.workspaces} in share row exclusive mode`);
+    await tx.execute(sql`lock table ${schema.workspaces} in share row exclusive mode`);
     if (!(await isAlone(context.db, into.workspaceId, tx))) throw new ORPCError("CONFLICT", message("import.changed"));
   }
   // Under the workspace's own lock, which every write there takes: nothing comes in between.
@@ -83,9 +83,9 @@ async function stillSo(context: Context, tx: Tx, { into, alone, target }: Receiv
 async function emptied(context: Context, tx: Tx, { workspaceId, organizationId }: Into, name: string) {
   // A held one is written by its import alone, whose last write releases it.
   await pastHold(tx, "delete", workspaceId);
-  const parts = await tx.delete(db.importParts).where(eq(db.importParts.workspaceId, workspaceId)).returning({ id: db.importParts.id });
+  const parts = await tx.delete(schema.importParts).where(eq(schema.importParts.workspaceId, workspaceId)).returning({ id: schema.importParts.id });
   const had = await deleteWorkspaceIn(tx, context.engine, workspaceId);
-  await tx.insert(db.workspaces).values({ id: workspaceId, organizationId, name });
+  await tx.insert(schema.workspaces).values({ id: workspaceId, organizationId, name });
   return { ...had, parts };
 }
 
@@ -144,7 +144,7 @@ async function load(context: Context, found: Reviewed, receiving: Receiving) {
           details: { purpose: model.purpose, ...counts },
         });
         // What waited goes on, as after any release (`Engine.redrainReleased`).
-        await tx.update(db.workspaces).set({ releasedAt: now }).where(eq(db.workspaces.id, workspaceId));
+        await tx.update(schema.workspaces).set({ releasedAt: now }).where(eq(schema.workspaces.id, workspaceId));
         return had;
       }),
     );
@@ -163,8 +163,8 @@ async function load(context: Context, found: Reviewed, receiving: Receiving) {
 
 /** The organization's own settings, on an install that holds nothing else. */
 async function keepSettings(tx: Tx, { model, into }: Omit<Loading, "tx">): Promise<void> {
-  await each(model.organizations, async ({ id: _, ...settings }) => {
-    await tx.update(db.organizations).set(settings).where(eq(db.organizations.id, into.organizationId));
+  await each(model.organizations, async ({ id: _id, ...settings }) => {
+    await tx.update(schema.organizations).set(settings).where(eq(schema.organizations.id, into.organizationId));
   });
 }
 

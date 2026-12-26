@@ -550,6 +550,8 @@ test("on upgrade one Stem stays, the organization owner's, and every person read
       "email_sends": 0,
       "event_fires": -5,
       "held_deliveries": 0,
+      "held_records": 0,
+      "import_parts": 0,
       "memories": -3,
       "memory_revisions": -6,
       "message_parts": -6,

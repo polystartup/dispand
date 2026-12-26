@@ -37,6 +37,7 @@ const ALSO = new Set([
   "step_runs.idle_since", // a time
   "runners.last_seq", // the last event the hub handled, a count
   "spending_reservations.connection", // a connection's id
+  "import_parts.size", // a count of bytes
   "organization_members.role", // a kind
   "workspace_members.role", // a kind
   "user.archived_by", // a person's id

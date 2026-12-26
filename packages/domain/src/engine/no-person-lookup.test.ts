@@ -74,6 +74,14 @@ const ALLOWED: [string, string, string, number, Kind][] = [
     1,
     "caller",
   ],
+  // Which parts of an uploaded archive are of one upload: a person's, into one workspace. No run is in it.
+  [
+    "imports/staged.ts",
+    "sweepImports",
+    "const waits = db .select({ id: later.id }) .from(later) .where(and(eq(later.workspaceId, importParts.workspaceId), eq(later.ownerId, importParts.ownerId), sql`${later.createdAt} >= ${since}`));",
+    1,
+    "identity",
+  ],
   // The run's own person continues it past their own plan limit: nobody else may.
   ["engine/budget-holds.ts", "BudgetHolds.continuePastPlanLimit", "if (!run || run.ownerId !== userId || !byHand(run)) return null;", 1, "caller"],
   // The name of the run's person, on its page.

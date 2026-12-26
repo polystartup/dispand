@@ -42,7 +42,7 @@ export const METRICS = {
   "dispand.workspace.confirmations": ["dispand.result"],
   // An export of a workspace (`exports/start.ts`): what for, and whether it was read to its end (ok), failed, or was left.
   "dispand.workspace.exports": ["dispand.export.purpose", "dispand.result"],
-  // An import of a workspace (`imports/start.ts`): a part that arrived or the review of the whole file, and whether it was taken (ok), refused or failed.
+  // An import of a workspace (`imports/start.ts`): a part that arrived, the review of the whole file or its load, and whether it was taken (ok), refused or failed.
   "dispand.workspace.imports": ["dispand.import.step", "dispand.result"],
   // Work on a step's place the engine's gate refused (`engine/places.ts`), by what it was.
   "dispand.engine.gate_refusals": ["dispand.gate.work"],
@@ -142,7 +142,7 @@ export const METRICS = {
   "dispand.audit.rows": ["dispand.audit.action", "dispand.result"],
   // Audit rows past their owner's retention, deleted by `audit/sweep.ts`.
   "dispand.audit.swept": [],
-  // Runs, events and polled items whose content retention removed (`retention/sweep.ts`), by kind.
+  // Runs, events and polled items whose content retention removed (`retention/sweep.ts`), and what was held of an import (`imports/held.ts`), by kind.
   "dispand.retention.removed": ["dispand.retention.kind"],
   // People deleted for good by the nightly purge (`workspace/purge.ts`).
   "dispand.people.purged": [],

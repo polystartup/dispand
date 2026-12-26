@@ -173,7 +173,8 @@
       "contentRemoved": "Contenu effacé par la conservation des données",
       "releaseNotesOn": "Stem lit désormais les notes de version",
       "releaseNotesOff": "Stem ne lit plus les notes de version",
-      "exported": "Espace de travail exporté"
+      "exported": "Espace de travail exporté",
+      "imported": "Espace de travail chargé depuis une copie"
     },
     "profile": {
       "updated": "Profil mis à jour",
@@ -195,6 +196,9 @@
     "connector": {
       "granted": "Application connectée",
       "revoked": "Application connectée déconnectée"
+    },
+    "audit": {
+      "earlier": "Enregistré par une autre version"
     }
   },
   "resource": {
@@ -387,7 +391,8 @@
     "workspace": "Accès à l’espace de travail",
     "profile": "Profil",
     "budget": "Budgets",
-    "connector": "Applications connectées"
+    "connector": "Applications connectées",
+    "audit": "Autres versions"
   },
   "privateConversation": "une conversation privée"
 }

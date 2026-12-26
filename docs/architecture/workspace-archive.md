@@ -1,8 +1,8 @@
 # The workspace archive
 
-One archive holds a workspace's data, for its owner to load into an empty workspace of another Dispand install. The format
-and its encrypted container are in `packages/domain/src/archive/`, the export in `packages/domain/src/exports/`. The import, in `packages/domain/src/imports/`, reads and
-reviews a file so far, and writes nothing. An archive holds the
+One archive holds a workspace's data, for its owner to load into a workspace of this Dispand install or another. The format
+and its encrypted container are in `packages/domain/src/archive/`, the export in `packages/domain/src/exports/`. The import, in `packages/domain/src/imports/`, reviews a
+file, then loads it whole or not at all. An archive holds the
 workspace's data (tables, fields, rows and files), its setup, secrets included, its history with each person's own
 things, and what its install ties to its people and its address, so that the workspace works after an import as it did, and a
 person finds what they had. **It holds secrets in plain text, and is only ever written inside the encrypted container** (below).
@@ -279,7 +279,7 @@ import writes depends on what the receiving install already holds, and isn't sai
 | --- | --- | --- |
 | `accounts` ° | `ac1` | A way a person signs in: the hash of their password, or a provider's account with the tokens it gave. `accountId` is `null` where the product keeps the person's own id there |
 | `organizations` | `or1` | At most one: its name, its limit on files (`null` for none) and the three retention periods. Who is in it is with each person |
-| `enrollments` | `en1` | A person's own subscription on a runner's CLI, with its plan's limits as last reported. `enrolledAs` is its id in the install it comes from: the runner keeps the sign-in by it and refuses any other, so an import can reuse it |
+| `enrollments` | `en1` | A person's own subscription on a runner's CLI, with its plan's limits as last reported. `enrolledAs` is its id in the install it comes from: the runner keeps the sign-in by it and refuses any other, so an import keeps it beside the new one |
 | `personalGrants` | `ps1` | What lets a step spend one, for minutes |
 | `planCaps` | `pc1` | The limits a person set on their own subscriptions of one CLI, by window. Those a manager set on a runner's own login are its runner's |
 | `clients` ° | `cl1` | An AI app, by its `identifier` (its `client_id`), as its own document describes it. Its keys (`jwks`) are the text the product stores, not checked as JSON |
@@ -301,8 +301,9 @@ import writes depends on what the receiving install already holds, and isn't sai
 - **The history names them** by their ids: a step's and a call's `enrollmentId`, a question's `grantId`, a conversation's connection,
   and the Audit's. One that is over and deleted is gone (`x1`), as any other.
 - **The notification keys belong to an install that holds one organization.** Every person of an install uses its one pair. So an install
-  shared by several organizations puts none in an archive, and never takes one from an archive, or one workspace's owner could replace the key of
-  everyone else (`adoptsPushKeys`, `push/keys.ts`, which an import asks). Which it is belongs to the install, never to a request:
+  shared by several organizations puts none in an archive. An import takes the archive's pair only where the install holds no other workspace and answers at the
+  archive's address (`adoptsPushKeys`, `push/keys.ts`): anywhere else it would replace the key of everyone who is there, or be of no use to browsers that
+  subscribed at another address. Which it is belongs to the install, never to a request or a file:
   `Tenancy.severalOrganizations`, given to `openDb`, one organization by default. A file without a pair is a valid one: `readArchive` then lists, for
   each browser it holds (`repairs`, a stream), that its person must turn notifications on again.
 - **Only this workspace's.** An install may hold others: an export gives the connections of this one, with the tokens, consents and apps they
@@ -611,27 +612,28 @@ anyone can encrypt to a public key or choose a passphrase. Each is a problem `re
 
 ## The import
 
-So far its first part: the file is uploaded, read, checked, given its new ids and reviewed. `organization.importStatus`, `importPart`,
-`importDiscard` and `importReview` (`imports/start.ts`) are the organization's owner's alone, never a Job's, and no agent's tool. None writes to the
-workspace, so none has an Audit row. There is no screen yet.
+The file is uploaded, reviewed, then loaded. `organization.importStatus`, `importPart`, `importDiscard`, `importReview` (`imports/start.ts`) and
+`importRun` (`imports/run.ts`) are the organization's owner's alone, never a Job's, and no agent's tool. Only `importRun` writes to the
+workspace, with its Audit row (`workspace.imported`: what the file was for, and counts). There is no screen yet.
 
 - **Where it may go.** Into an empty workspace, one with nothing but what every new one is made with (`HELD_IN`), or into one that was moved away:
   exported to move, and held since. Nothing in the file says which workspace it is of, as an id of one is refused, so the review gives the name and the address the
   file has and the owner compares them. A workspace held for any other reason is refused.
-- **Confirmed again**, as for an export: as an upload begins, and for each review. The parts in between ask for the owner's session alone, as an upload
+- **Confirmed again**, as for an export: as an upload begins, for each review, and for the load. The parts in between ask for the owner's session alone, as an upload
   may last longer than a confirmation.
 - **In parts.** Each is at most 8 MiB, held in memory as any upload is, and gives the offset it starts at. It must be where the last one ended (`importStatus`), else it
   is refused with that place, so a part sent twice is never there twice. The resumable upload protocol's library (tus) isn't used: it has its
   own routes, ids and metadata, where this is one file for each workspace and owner, admitted as any procedure.
-- **Encrypted on disk, always.** `.imports`, in the folder of the install's files, has one file for each upload, as it came (`staged.ts`). Its first bytes must be an age
-  file's, so one that isn't encrypted is refused before any is written. Its folder's name is a digest of the session's organization, workspace and
-  person: nothing a request says is in a path. The passphrase is in the review's request alone, and kept nowhere.
+- **In the install's file store, encrypted, always.** Each part is a file of the store attachments are in, as it came (`staged.ts`), so any process takes the next one or
+  reads them all. A row of `import_parts` says whose upload it is of, into which workspace, and where it goes. The upload's first bytes must be an age
+  file's, so one that isn't encrypted is refused before any is written. A part is named by an id made here: nothing a request says is in a path. The passphrase
+  is in the request that reads the file alone, and kept nowhere. The attachment sweep leaves the parts that have a row, and removes one that has none.
 - **A ceiling on the disk.** All uploads together take at most 64 GiB, and leave 1 GiB of the disk free. Reading one keeps its entries once more, encrypted under a key of the
-  process, beside an export's (`.exports`), so an upload may only grow while the disk has room for both. That is checked at each part, and each 16 MiB as the
-  file is read. What is inside may take no more than the file's own size (`room`).
+  process, beside an export's (`.exports`), so an upload may only grow while the disk has room for both. That is checked at each part, as one comes and as it is
+  read. What is inside may take no more than the file's own size (`room`).
 - **Kept a day** after its last part (`sweepImports`, each hour and at each start).
-- **One review, export or check at a time** in a process, as each holds the ids of a workspace and a passphrase takes 256 MiB. A review ends once whoever
-  asked for it is gone. It opens no transaction and makes no temporary table.
+- **One review, load, export or check at a time** in a process, as each holds the ids of a workspace and a passphrase takes 256 MiB. A review or a load ends once whoever
+  asked for it is gone. Neither makes a temporary table, or needs a right the app's login lacks.
 
 ### The new ids
 
@@ -647,7 +649,8 @@ that refers to a table, is called an id, or holds JSON, each with the place that
 It takes 8 bytes for each record and 8 more for each field, outside the heap, so at most the reader's own ceiling for ids (128 MiB), beside it. Measured: 80.0 MB for
 10,000,000 records, and nothing in the heap.
 
-A subscription's enrollment has a new id too, though its runner knows it by `enrolledAs` alone: which of the two is written is for the part that writes.
+A subscription's enrollment has a new id too, and keeps the one its runner knows it by (`subscription_enrollments.enrolled_as`, null for one made here): the grant sent to a
+runner names that one (`issueGrant`), and everything here, the Audit included, the new one. So nobody signs in again on a machine.
 
 ### The review
 
@@ -658,13 +661,60 @@ A subscription's enrollment has a new id too, though its runner knows it by `enr
 | `refused` | Why it would be: the reader's problems, no room on the disk, or files over what the organization may still keep |
 | `counts` | How many records there are of each kind |
 | `repairs` | What isn't loaded as it was: the first 1,000, and how many more |
-| `signInAgain` | At another address than the file's: the tools signed in by OAuth, and the connected apps |
+| `from`, `to` | The name and the address of the file's workspace, and of the one it goes into, for the owner to compare |
+| `stopOldSide` | A backup of a workspace at another address: it may still work there, and both would do the same work |
+| `signInAgain` | At another address than the file's: the tools signed in by OAuth, and the connected apps. The apps too where the install holds another workspace |
 | `runners` | Those not revoked, and whether each reconnects by itself, with the token it has at the same address |
-| `accounts` | `alone`: how many complete accounts it makes. `shared`: whom it invites, by address, and how many private conversations, memories and pages wait until their person joins with an address they proved |
+| `accounts` | `alone`: how many complete accounts it makes. `shared`: whom it invites, by address, and how many private conversations, memories and pages wait until their person joins with an address they proved. Either way `here`: who has an account already, which stays as it is |
 | `turnNotificationsOn` | How many browsers must turn notifications on again: the file has no key pair, or this install takes none (`adoptsPushKeys`) |
 
 `alone` is an install that holds no other workspace, and that several organizations don't share. It is read from the install, never from the file. Names are listed up to 1,000 for each; of what is private to someone, only how
 much there is.
+
+### The load
+
+`importRun` reviews the file again, as what the install holds may have changed, and refuses what the review would. Then `load` (`imports/run.ts`):
+
+1. stores every file under its new id;
+2. locks the workspace as a hold does, and refuses if it isn't what the review said it was: no longer empty or moved away, or no longer the install's only one;
+3. empties it, as a deletion does (`deleteWorkspaceIn`), and keeps its id;
+4. writes the accounts where it may, the roles, then every record (`Writer`, `imports/write.ts`), and the invitations;
+5. writes the Audit row, and releases it.
+
+Steps 2 to 5 are one transaction, so a failure leaves the workspace, the accounts and the uploaded file as they were, and the files stored are removed. What the process couldn't
+remove, as when it was killed, goes with the attachment sweep. Where Better Auth's tables are on a login of their own, the accounts commit first and
+are taken back by a failure.
+
+Each value is built from the parsed record, by the module that reverses what the export reads (`imports/values.ts`), never copied from a column. The
+writer refuses nothing the product stores: what can't be as it was (a runner or a webhook that another workspace here has, a plugin's native files whose digest isn't
+the one approved, an action only another version records) is loaded without it and listed with the review's repairs.
+It holds as much at once as the reader does, and writes 500 rows at a time, whatever the size of the workspace.
+
+**Whose things they are** (`imports/ground.ts`) depends on one fact the install reads of itself, whether it holds another workspace:
+
+| Person in the file | Alone | With other workspaces |
+| --- | --- | --- |
+| The owner | Whoever loads it, whatever address the file gives, with everything private to them | The same |
+| Has an account here, by address | Their account isn't changed. They get their role and their things | The same |
+| Anyone else in the workspace | Their account, complete: name, address, password hash, sign-in links, verified or not | An invitation with their role. No account |
+| Who left | Their name on what they made | A name, and what is private to them held |
+
+**What is held** is in `held_records`: a record as the archive has it with its new ids, the person's address and the id the workspace's JSON names them by meanwhile. It is
+a private conversation with every Job in it, a private memory, an own page and its widgets, a subscription, and `authored`, the ids of what they made for everyone. Those are the
+owner's until they join. No procedure reads that table; the answer says only how many conversations, memories and pages wait for each. A held file's row belongs to nobody who can
+open it. Giving them back as someone joins isn't built yet. Until then they are kept as any private content is ([retention.md](retention.md)), and another export doesn't have them.
+
+`importRun` answers, as a stream of one, with what is left to do:
+
+| | What it says |
+| --- | --- |
+| `counts`, `repairs` | As the review, with what only the load can tell |
+| `people` | Each `complete`, `here`, `invited` with the link to send them and what is held for them, or `left` with what is held |
+| `signInAgain`, `turnNotificationsOn` | As the review |
+| `runners` | Whether each reconnects by itself, else the command that pairs its machine with this install (`runnerCommand`); none where this install has no address a runner may use |
+| `stopOldSide` | As the review |
+
+No e-mail goes out: the owner sends each link, for a week.
 
 ## The format's version
 
@@ -684,7 +734,7 @@ neither the setup's entries nor their counts reads as a workspace with none.
 - **Setup:** `user`, `workspaces` (its name), `workspace_members` (roles), `workspace_invitations` (no token), `workspace_settings`, `harnesses`, `marketplaces`, `tools`, `plugins`, `plugin_files`, `plugin_native_files`, `skill_packages`, `skill_package_tools`, `skills`, `skill_files`, `skill_file_upstream`, what a plugin's keep of it in `tables` and `fields`, `agents`, `agent_skills`, `agent_tools`, `agent_tables`, `agent_consults`, `agent_escalations`, `agent_native_plugins`, `agent_tool_decisions`, `triggers`, `schedules`, `poll_items`, `held_deliveries`, `events` (those not yet matched or still waiting for a Job), `workflows` not deleted and their current `workflow_versions`, the workspace's `pages` and `page_versions`, shared `memories`, `spending_limits` but those of deleted triggers, `model_prices`, `runners` (what its CLIs report is left out: it says it again).
 - **History and private records:** `events` but the changes of rows above, deleted `workflows`, earlier `workflow_versions` and those of deleted workflows, `spending_limits` of deleted triggers, a person's own `pages`, `widgets` (on those pages only), `page_pins`, private `memories`, `memory_revisions`, `runs`, `step_runs`, `messages`, `message_parts`, `artifacts`, `artifact_consents`, `conversation_reads`, `chat_queue`, `cloud_sessions`, `questions`, `proposals`, `setup_steps`, `plugin_conflicts`, `plugin_readings`, `roots`, `trigger_fires`, `schedule_fires`, `event_fires`, `polls`, `audit`, `spending`, `spending_calls`, `notes`.
 - **Bound to the install:** `account`, `organizations`, `organization_members` (a person's role, with each), `subscription_enrollments`, `subscription_limits` (with its enrollment), `subscription_plan_caps`, `personal_grants`, `oauth_client`, `oauth_resource`, `oauth_client_resource`, `oauth_refresh_token`, `oauth_access_token`, `oauth_consent`, `oauth_client_assertion`, `connector_grants`, `push_keys`, `push_subscriptions`, `push_deliveries`, `push_failure_deliveries`, `note_push_deliveries`, `notification_settings`, `email_sends`, `email_deliveries`, `email_failure_deliveries`.
-- **Stay in the install:** `directory_skills` (a cache, read again by the next search: the community mark travels on each plugin and skill); `session`, `verification` (signed per install: everyone signs in again); `runner_pair_requests`, `subscription_challenges`, `spending_reservations` (they last minutes, and die with their request or process).
+- **Stay in the install:** `directory_skills` (a cache, read again by the next search: the community mark travels on each plugin and skill); `session`, `verification` (signed per install: everyone signs in again); `runner_pair_requests`, `subscription_challenges`, `spending_reservations` (they last minutes, and die with their request or process); `import_parts` (an uploaded archive, which waits a day at most); `held_records` (what an import keeps for someone who hasn't joined yet).
 
 ## What it never holds
 

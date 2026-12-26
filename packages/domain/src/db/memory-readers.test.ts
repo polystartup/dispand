@@ -16,6 +16,9 @@ const TABLES = ["memories", "memoryRevisions"];
 /** A workspace's export, whole: the organization's owner alone starts one, confirmed again, and it goes nowhere but into the encrypted file (`exports/start.ts`). */
 const EXPORT = "an export, which its owner alone starts and only its encrypted file holds";
 
+/** An import, which its organization's owner alone runs, confirmed again: it writes each private thing for its person, or holds it, and reads none back (`imports/run.test.ts`). */
+const IMPORT = "an import, which writes what is private for its person or holds it, and reads none back";
+
 /** [file, what keeps a private entry from anyone else]. */
 const LISTED: [string, string][] = [
   ["packages/domain/src/auth.ts", "hands Better Auth the schema; it reads its own tables"],
@@ -24,7 +27,10 @@ const LISTED: [string, string][] = [
   ["packages/domain/src/exports/install.ts", EXPORT],
   ["packages/domain/src/exports/scope.ts", EXPORT],
   ["packages/domain/src/exports/setup.ts", EXPORT],
+  ["packages/domain/src/imports/people.ts", IMPORT],
+  ["packages/domain/src/imports/run.ts", IMPORT],
   ["packages/domain/src/imports/start.ts", "asks whether a workspace has one at all, for its organization's owner, and reads no value"],
+  ["packages/domain/src/imports/write.ts", IMPORT],
   ["packages/domain/src/memory/procedures.ts", "a scope names its person, the one asking; an entry by id goes through the store"],
   ["packages/domain/src/memory/store.ts", "a scope names its person (`inScope`); an entry by id is the asking person's or not found (`reachable`)"],
   ["packages/domain/src/plugins/closure.ts", "counts an agent's or a table's entries, and names no one"],

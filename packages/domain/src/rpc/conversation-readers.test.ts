@@ -94,7 +94,7 @@ const CHANGES = new Set(
     "revoke refreshClis installUpdate startEnrollment endSubscription setPinned setLimit setToolPermission setNativePlugins removeCliRule ensureAssistant draft",
     "setFile removeFile setUp resetOverride addServer resolveConflict applyTableChange approveNative setAutoUpdate setReleaseNotes setScheduleEnabled saveLayout setPrimitive reorder",
     "retype editFiles upload hold authorize installFromCatalog addFromCatalog fillSettings tickSetupStep postponeSetup sendSetupStep setPollable setActionEnabled invite acceptInvitation",
-    "registerInvitation revokeInvitation removePerson setCheckpoint setFilesLimit setStrictPermissions importPart importDiscard assign unassign removeMember archiveMember",
+    "registerInvitation revokeInvitation removePerson setCheckpoint setFilesLimit setStrictPermissions importPart importDiscard importRun assign unassign removeMember archiveMember",
     "restoreMember transferOwnership setRetention deleteWorkspace stopJobs dropItems setBudget setJobLimit setTimeZone setPrice setPlanLimit continuePastPlanLimit topUp approvePairing refusePairing replaceUrl setSignature",
     "disconnect import importFile importNew rerun markRead holdWorkspace releaseWorkspace readyWorkspace stopAtWork cancelReadying markRunnerGone confirm",
   ].flatMap((line) => line.split(" ")),

@@ -280,6 +280,9 @@ test("the pass reads every sealed column, and every place that seals is one it k
     // A pending Connect, in a cookie for an hour: stored nowhere, and opened under the previous key too.
     "connector/connect.ts",
     "harnesses/procedures.ts",
+    // An archive's secrets, in the columns above.
+    "imports/people.ts",
+    "imports/write.ts",
     "platform/token.ts",
     "push/keys.ts",
     "push/procedures.ts",

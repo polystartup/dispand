@@ -1,9 +1,8 @@
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { each } from "../archive/parts.ts";
 import type { Db, Tx } from "../db/client.ts";
-import * as db from "../db/schema.ts";
+import * as schema from "../db/schema.ts";
 import { newId } from "../ids.ts";
-import type { SecretBox } from "../secrets.ts";
 import { vapidAad } from "../push/keys.ts";
 import type { AccountsOf, Person } from "./ground.ts";
 import { Rows } from "./rows.ts";
@@ -22,9 +21,9 @@ export const accountsIn =
     for (let from = 0; from < emails.length; from += PAGE) {
       const page = emails.slice(from, from + PAGE);
       const rows = await identities
-        .select({ id: db.user.id, email: db.user.email })
-        .from(db.user)
-        .where(inArray(sql`lower(${db.user.email})`, page));
+        .select({ id: schema.user.id, email: schema.user.email })
+        .from(schema.user)
+        .where(inArray(sql`lower(${schema.user.email})`, page));
       for (const { id, email } of rows) found.set(email.toLowerCase(), id);
     }
     return found;
@@ -41,7 +40,7 @@ export async function writeAccounts(
   const made = (id: string) => people.get(id)?.is === "made";
   await each(model.people, async ({ id: was, name, email, description, emailVerified, image, language, lastHere, archived, createdAt, updatedAt }) => {
     if (!made(was)) return;
-    await rows.add(db.user, {
+    await rows.add(schema.user, {
       ...{ id: map.of(was), name, email, description, emailVerified, image: await textOf(image), language, createdAt, updatedAt },
       ...{ lastWorkspaceId: lastHere ? into.workspaceId : null, archivedAt: archived?.at ?? null, archivedBy: archived?.here ? into.organizationId : null },
     });
@@ -50,7 +49,7 @@ export async function writeAccounts(
     const userId = map.of(personId);
     // A password's is the person's own id.
     if (made(personId))
-      await rows.add(db.account, {
+      await rows.add(schema.account, {
         ...(a as typeof a & Record<"accessToken" | "refreshToken" | "idToken", string | null>),
         id: map.of(id),
         userId,
@@ -69,7 +68,7 @@ export async function writeAccounts(
   await each(model.clients, async ({ id, identifier, secret, discoveryId, personId, metadata, jwks, ...c }) => {
     named.set(id, identifier);
     await rows.add(
-      db.oauthClient,
+      schema.oauthClient,
       {
         ...c,
         id: map.of(id),
@@ -86,19 +85,19 @@ export async function writeAccounts(
   const addresses = new Map<string, string>();
   await each(model.resources, async ({ id, customClaims, metadata, ...r }) => {
     addresses.set(id, r.identifier);
-    await rows.add(db.oauthResource, { ...r, id: map.of(id), customClaims: await json(customClaims), metadata: await json(metadata) }, again);
+    await rows.add(schema.oauthResource, { ...r, id: map.of(id), customClaims: await json(customClaims), metadata: await json(metadata) }, again);
   });
   await rows.flush();
   await each(model.clientResources, async ({ id, metadata, createdAt, ...of }) => {
     const [clientId, resourceId] = [named.get(of.clientId)!, addresses.get(of.resourceId)!];
-    const { oauthClientResource: link } = db;
+    const { oauthClientResource: link } = schema;
     // No key holds the pair to one row: an app that is here already may have it.
     const same = and(eq(link.clientId, clientId), eq(link.resourceId, resourceId));
     if ((await authTx.select({ id: link.id }).from(link).where(same).limit(1)).length > 0) return;
     await rows.add(link, { id: map.of(id), clientId, resourceId, metadata: await json(metadata), createdAt });
   });
   await rows.flush();
-  type Issued = Pick<typeof db.oauthRefreshToken.$inferInsert, "clientId">;
+  type Issued = Pick<typeof schema.oauthRefreshToken.$inferInsert, "clientId">;
   const issued = async <T extends { clientId: string; connectionId: string | null; code: string | null; confirmation: unknown }>({
     clientId,
     connectionId,
@@ -115,19 +114,19 @@ export async function writeAccounts(
     },
   });
   // A token the install holds already, of the workspace this one takes the place of, is this connection's from now on.
-  const takes = async (table: typeof db.oauthRefreshToken | typeof db.oauthAccessToken, hash: string | null) => {
+  const takes = async (table: typeof schema.oauthRefreshToken | typeof schema.oauthAccessToken, hash: string | null) => {
     if (hash) await authTx.delete(table).where(eq(table.token, hash));
   };
-  await each(model.refreshTokens, async ({ id, hash, personId, inSession: _, ...t }) => {
-    await takes(db.oauthRefreshToken, hash);
-    await rows.add(db.oauthRefreshToken, { ...(await issued(t)), id: map.of(id), token: hash, userId: map.of(personId) });
+  await each(model.refreshTokens, async ({ id, hash, personId, inSession: _inSession, ...t }) => {
+    await takes(schema.oauthRefreshToken, hash);
+    await rows.add(schema.oauthRefreshToken, { ...(await issued(t)), id: map.of(id), token: hash, userId: map.of(personId) });
   });
   await rows.flush();
   await each(model.accessTokens, async ({ hash, personId, inSession, refreshTokenId, ...t }) => {
     // It died with its browser's session: its app asks for another.
     if (inSession) return;
-    await takes(db.oauthAccessToken, hash);
-    await rows.add(db.oauthAccessToken, {
+    await takes(schema.oauthAccessToken, hash);
+    await rows.add(schema.oauthAccessToken, {
       ...(await issued(t)),
       id: newId("access"),
       token: hash,
@@ -137,9 +136,9 @@ export async function writeAccounts(
   });
   await each(model.consents, async ({ id, clientId, personId, connectionId, ...c }) => {
     const { referenceId } = await issued({ clientId, connectionId, code: null, confirmation: null });
-    await rows.add(db.oauthConsent, { ...c, id: map.of(id), clientId: named.get(clientId)!, userId: person(personId), referenceId });
+    await rows.add(schema.oauthConsent, { ...c, id: map.of(id), clientId: named.get(clientId)!, userId: person(personId), referenceId });
   });
-  await each(model.assertions, ({ digest, expiresAt }) => rows.add(db.oauthClientAssertion, { id: digest, expiresAt }, again));
+  await each(model.assertions, ({ digest, expiresAt }) => rows.add(schema.oauthClientAssertion, { id: digest, expiresAt }, again));
   await rows.flush();
 }
 
@@ -151,12 +150,12 @@ export async function removeAccounts(identities: Db, { model, ground, keepsApps 
   const ids = [...ground.people.values()].flatMap((p) => (p.is === "made" ? [p.userId] : []));
   await identities.transaction(async (tx) => {
     // Their sign-ins, tokens and consents go with them.
-    for (let from = 0; from < ids.length; from += PAGE) await tx.delete(db.user).where(inArray(db.user.id, ids.slice(from, from + PAGE)));
+    for (let from = 0; from < ids.length; from += PAGE) await tx.delete(schema.user).where(inArray(schema.user.id, ids.slice(from, from + PAGE)));
     const grants: string[] = [];
     if (keepsApps) await each(model.connections, (c) => void grants.push(ground.map.of(c.id)));
-    for (const table of [db.oauthAccessToken, db.oauthRefreshToken, db.oauthConsent])
+    for (const table of [schema.oauthAccessToken, schema.oauthRefreshToken, schema.oauthConsent])
       if (grants.length > 0) await tx.delete(table).where(inArray(table.referenceId, grants));
-    await each(model.clients, async (c) => void (await tx.delete(db.oauthClient).where(eq(db.oauthClient.id, ground.map.of(c.id)))));
+    await each(model.clients, async (c) => void (await tx.delete(schema.oauthClient).where(eq(schema.oauthClient.id, ground.map.of(c.id)))));
   });
 }
 
@@ -171,8 +170,8 @@ export async function writeMembers(tx: Tx, { ground, into }: Pick<Loading, "grou
     if (p.is === "absent" || p.archived !== null) continue;
     // The organization keeps its one owner, who loads this.
     if (p.role !== null || p.organizationRole !== null)
-      await rows.add(db.organizationMembers, { organizationId, userId: p.userId, role: "member" }, { again: true });
-    if (p.role !== null) await rows.add(db.workspaceMembers, { workspaceId, userId: p.userId, role: p.role }, { again: true });
+      await rows.add(schema.organizationMembers, { organizationId, userId: p.userId, role: "member" }, { again: true });
+    if (p.role !== null) await rows.add(schema.workspaceMembers, { workspaceId, userId: p.userId, role: p.role }, { again: true });
   }
   await rows.flush();
 }
@@ -181,13 +180,13 @@ export async function writeMembers(tx: Tx, { ground, into }: Pick<Loading, "grou
 export async function takePushKeys(tx: Tx, { model, secrets }: Pick<Loading, "model" | "secrets">): Promise<string[]> {
   let lost: string[] = [];
   await each(model.pushKeys, async ({ publicKey, privateKey, createdAt }) => {
-    const [had] = await tx.select({ id: db.pushKeys.id, publicKey: db.pushKeys.publicKey }).from(db.pushKeys);
+    const [had] = await tx.select({ id: schema.pushKeys.id, publicKey: schema.pushKeys.publicKey }).from(schema.pushKeys);
     if (had?.publicKey === publicKey) return;
     if (had) {
-      lost = (await tx.delete(db.pushSubscriptions).returning({ label: db.pushSubscriptions.label })).map((s) => s.label);
-      await tx.delete(db.pushKeys);
+      lost = (await tx.delete(schema.pushSubscriptions).returning({ label: schema.pushSubscriptions.label })).map((s) => s.label);
+      await tx.delete(schema.pushKeys);
     }
-    await tx.insert(db.pushKeys).values({ id: "vapid", publicKey, privateKey: secrets.seal(privateKey, vapidAad), createdAt: new Date(createdAt) });
+    await tx.insert(schema.pushKeys).values({ id: "vapid", publicKey, privateKey: secrets.seal(privateKey, vapidAad), createdAt: new Date(createdAt) });
   });
   return lost;
 }

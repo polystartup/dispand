@@ -30,6 +30,8 @@ const LISTED: [string, string, number, string][] = [
   ["packages/domain/src/exports/setup.ts", "skillsOf", 1, "a skill's"],
   ["packages/domain/src/imports/start.ts", "HELD_IN[11].but", 1, "a skill's: an empty workspace has the built-in one"],
   ["packages/domain/src/imports/start.ts", "HELD_IN[12].but", 1, "a marketplace's, alike"],
+  ["packages/domain/src/imports/write.ts", "Writer.#agents", 1, "written as the archive has it: a workspace has one"],
+  ["packages/domain/src/imports/write.ts", "Writer.#toolsAndSkills", 1, "a skill's"],
   [
     "packages/domain/src/platform/rights.ts",
     "agentRights",

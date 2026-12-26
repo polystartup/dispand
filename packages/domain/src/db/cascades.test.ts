@@ -76,6 +76,8 @@ const PERSONAL = [
   "subscription_limits",
   // The shares of them at which Dispand stops, which only they set and read.
   "subscription_plan_caps",
+  // An archive they uploaded, which waits a day at most.
+  "import_parts",
   // Their connections of AI hosts, and the provider plugin's rows for them (`connector/`).
   "connector_grants",
   "oauth_access_token",

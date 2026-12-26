@@ -173,7 +173,8 @@
       "contentRemoved": "Content removed by retention",
       "releaseNotesOn": "Stem set to read release notes",
       "releaseNotesOff": "Stem no longer reads release notes",
-      "exported": "Workspace exported"
+      "exported": "Workspace exported",
+      "imported": "Workspace loaded from a copy"
     },
     "profile": {
       "updated": "Profile updated",
@@ -195,6 +196,9 @@
     "connector": {
       "granted": "App connected",
       "revoked": "Connected app disconnected"
+    },
+    "audit": {
+      "earlier": "Recorded by another version"
     }
   },
   "resource": {
@@ -387,7 +391,8 @@
     "workspace": "Workspace access",
     "profile": "Profile",
     "budget": "Budgets",
-    "connector": "Connected apps"
+    "connector": "Connected apps",
+    "audit": "Other versions"
   },
   "privateConversation": "a private conversation"
 }

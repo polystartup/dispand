@@ -38,6 +38,7 @@ const EXEMPT: Record<string, string> = {
   push_keys: "the install's",
   push_subscriptions: "a person's browser",
   notification_settings: "a person's, for every workspace they are in",
+  import_parts: "an uploaded archive that waits, encrypted, to be loaded into a workspace held for a move (`imports/staged.ts`)",
   held_deliveries: "what a webhook sent a held workspace, kept apart from it until its release (`triggers/webhooks.ts`)",
 };
 /** A connected app's tokens: a delete always passes, so that revoking one or signing out works at once, held or not. */

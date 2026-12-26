@@ -3224,5 +3224,9 @@ export const heldRecords = pgTable(
     /** What the retention counts from: the end of its conversation, else the import. */
     since: timestamp("since_at", { withTimezone: true }).notNull(),
   },
-  (t) => [index("held_records_person_idx").on(t.workspaceId, t.email), index("held_records_record_idx").on(t.recordId), index("held_records_since_idx").on(t.since)],
+  (t) => [
+    index("held_records_person_idx").on(t.workspaceId, t.email),
+    index("held_records_record_idx").on(t.recordId),
+    index("held_records_since_idx").on(t.since),
+  ],
 );

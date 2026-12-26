@@ -75,6 +75,7 @@ test("only orgOwner procedures, workspace.contacts and accepting an invitation t
     "organization.importPart",
     "organization.importDiscard",
     "organization.importReview",
+    "organization.importRun",
     "organization.rename",
     "organization.assign",
     "organization.unassign",
