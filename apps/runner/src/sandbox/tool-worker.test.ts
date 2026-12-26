@@ -101,6 +101,8 @@ test("an image Docker doesn't hold yet isn't started: the tool says so and a pul
   await expect(sandbox.toolWorker(IMAGE, join(stateDir, "s"))).rejects.toThrow("isn't ready yet");
   await expect(sandbox.toolWorker(IMAGE, join(stateDir, "s"))).rejects.toThrow("isn't ready yet");
   await vi.waitFor(async () => expect((await calls()).filter((c) => c === `pull -q ${IMAGE}`).length).toBeGreaterThan(0));
+  // Waits for that pull to end, so its "ready" log line can't land in a later test's console spy.
+  await sandbox.pull([IMAGE]);
   expect((await calls()).some((c) => c.startsWith("run "))).toBe(false);
 });
 
