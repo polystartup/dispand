@@ -319,6 +319,26 @@ test("Allow of another account says first that it drops the one whose sign-in st
   expect([drops(), screen.queryByRole("button", { name: /^Allow it to use/ })]).toEqual([null, null]);
 });
 
+test("once allowed, the form follows the trigger as it is read again: an account changed in another tab is asked for", async () => {
+  fake.tools.list.mockResolvedValue([gmail("private")]);
+  const open = { access: "workspace" as const, owner: { name: "Ana", you: true } };
+  fake.triggers.allowAccount.mockResolvedValue(scheduled(open));
+  const queries = client();
+  const sheet = (withoutAccount?: string[]) => (
+    <QueryClientProvider client={queries}>
+      <TriggerSheet agentId="agent_1" trigger={scheduled({ ...open, ...(withoutAccount ? { withoutAccount } : {}) }) as never} onClose={() => {}} />
+    </QueryClientProvider>
+  );
+  const { rerender } = render(sheet(["tool_gmail"]));
+  const button = () => screen.queryByRole("button", { name: "Allow it to use my Gmail account" });
+  await userEvent.setup().click(await screen.findByRole("button", { name: "Allow it to use my Gmail account" }));
+  await waitFor(() => expect(button()).toBeNull());
+  rerender(sheet());
+  expect(button()).toBeNull();
+  rerender(sheet(["tool_gmail"]));
+  expect(button()).toBeTruthy();
+});
+
 test("someone else reads nothing of the owner's account, whether their own is connected, missing or broken", async () => {
   for (const tool of [gmail("private"), { ...gmail("private"), mine: null }, broken()]) {
     fake.tools.list.mockResolvedValue([tool as never]);

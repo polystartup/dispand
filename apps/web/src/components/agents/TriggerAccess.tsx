@@ -1,5 +1,5 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { useId, useRef } from "react";
+import { useId, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import { useText } from "@/lib/message";
@@ -97,8 +97,9 @@ export function TriggerAccess({
   const yours = isYours(trigger);
   const allow = useMutation(orpc.triggers.allowAccount.mutationOptions());
   const line = useRef<HTMLDivElement>(null);
-  // As the server has it once allowed, before the list is read again.
-  const now = allow.data ?? trigger;
+  // As the server has it once allowed, until the list, read again, gives a newer one.
+  const [allowed, setAllowed] = useState<{ from: Trigger | undefined; now: Trigger }>();
+  const now = allowed && allowed.from === trigger ? allowed.now : trigger;
   // One not connected is to connect first, and is asked for once it is.
   const lacks = used.filter((u) => now?.withoutAccount?.includes(u.id));
   const without = lacks.filter((u) => mine.includes(u));
@@ -157,7 +158,17 @@ export function TriggerAccess({
               className="h-auto min-h-8 whitespace-normal"
               disabled={allow.isPending}
               // For every account it names, those the trigger is already allowed included: it is allowed no other.
-              onClick={() => allow.mutate({ id: now.id, accounts: accountsShown(used) }, { onSuccess: () => line.current?.focus() })}
+              onClick={() =>
+                allow.mutate(
+                  { id: now.id, accounts: accountsShown(used) },
+                  {
+                    onSuccess: (made) => {
+                      setAllowed({ from: trigger, now: made });
+                      line.current?.focus();
+                    },
+                  },
+                )
+              }
             >
               {t("own.access.allow", { tool: named(mine) })}
             </Button>
