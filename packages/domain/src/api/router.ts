@@ -56,7 +56,8 @@ const delivery = api("jobs")
     method: "GET",
     path: "/triggers/{triggerId}/deliveries/{key}",
     summary: "Read the Job a webhook delivery started",
-    description: "`key` is the `Idempotency-Key` the delivery was sent with. Not found until its Job has started.",
+    description:
+      "`key` is the delivery's id: Stripe's event `id`, the Standard Webhooks `webhook-id`, else `X-GitHub-Delivery`, else `Idempotency-Key`. Not found until its Job has started.",
     tags: ["jobs"],
   })
   .input(z.object({ triggerId: Id, key: Id }))

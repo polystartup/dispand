@@ -23,7 +23,7 @@ export function privateHost(host: string): boolean {
   return !h.includes(".");
 }
 
-/** The trigger's id, copyable: the read API finds a Job by this id plus an Idempotency-Key. */
+/** The trigger's id, copyable: the read API finds a Job by this id plus the delivery's id. */
 function TriggerId({ id }: Readonly<{ id: string }>) {
   const { t } = useTranslation("agents");
   const field = useRef<HTMLInputElement>(null);
