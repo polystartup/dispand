@@ -156,15 +156,14 @@ const ofTrigger = (run: RunFacts) => run.source === "agent" && !!run.triggerId &
 
 /**
  * What the trigger of the Job `first` was opened for, while its private use holds (`ownTrigger`) and it was started by itself or by hand by its owner; else null. One
- * everyone here reads, made before its trigger was private, is not: only a trigger its owner opened to the workspace has such Jobs. Open to the
- * workspace, it is for the tools its agent still has alone, the Jobs it consults with their own agent's included.
+ * everyone here reads, made before its trigger was private, is not: only a trigger its owner opened to the workspace has such Jobs. It is
+ * for the tools its agent still has alone, the Jobs it consults with their own agent's included.
  */
 async function ofOwnTrigger(db: Db | Tx, first: RunFacts): Promise<string[] | null> {
   if (!ofTrigger(first)) return null;
   const trigger = await ownTrigger(db, first.triggerId!);
-  if (trigger?.person !== first.ownerId) return null;
-  if (trigger.access === "workspace") return trigger.openedFor.filter((id) => !trigger.lost.includes(id));
-  return first.conversationId === first.id ? trigger.openedFor : null;
+  if (trigger?.person !== first.ownerId || (trigger.access === "private" && first.conversationId !== first.id)) return null;
+  return trigger.openedFor.filter((id) => !trigger.lost.includes(id));
 }
 
 /**
