@@ -333,3 +333,11 @@ test("Jobs at their limit per Job say how many, whose and their limit, with no A
   expect(within(item).getByText("They wait before their next model call, until someone answers: a limit per Job never resets.")).toBeTruthy();
   expect(within(item).queryByRole("button", { name: "Acknowledge" })).toBeNull();
 });
+
+test("a private agent's owner is told of its budget, waits or is told no more this month, and tops nothing up", () => {
+  show({ ...notice(reached({ scope: "agent", agentId: "agent_1", name: "Orchid" })), managersChange: true });
+  const item = screen.getByRole("article", { name: "Notice: Orchid reached its monthly budget" });
+  expect(within(item).queryByRole("textbox")).toBeNull();
+  expect(within(item).getByText("Managers change these.")).toBeTruthy();
+  expect(within(item).getByRole("button", { name: "Don't tell me again this month" })).toBeTruthy();
+});

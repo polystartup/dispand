@@ -175,3 +175,11 @@ test("members read the values as text", async () => {
   expect(screen.getByText("Workspace default ($5)")).toBeTruthy();
   workspace.role = "manager";
 });
+
+test("a private agent's owner reads who set each of its limits", async () => {
+  workspace.role = "member";
+  fake.spending.agent.mockResolvedValue(read({ setBy: { budget: "Mia", jobLimit: null } }));
+  mount();
+  expect(await screen.findByText("Budget set by Mia.")).toBeTruthy();
+  expect(screen.queryByText(/^Limit per Job set by/)).toBeNull();
+});

@@ -179,12 +179,16 @@ test("who manages the workspace reads whose private agent is there and its cost,
   ]);
   fake.spending.month.mockResolvedValue({
     byAgent: [{ agentId: "agent_9", name: "Private agent", spend: { estimatedMicros: 2_500_000, subscriptionMicros: 0 }, triggers: [] }],
+    budgets: [{ scope: "agent", agentId: "agent_9", name: "Private agent", period: "month", limitMicros: 20_000_000, reached: true }],
+    jobLimits: [{ scope: "agent", agentId: "agent_9", name: "Private agent", cents: 50, paused: 0 }],
   } as never);
   fake.agents.delete.mockResolvedValue(undefined as never);
   const user = show(<ClosedAgents />);
   expect(await screen.findByText("Private, Ann's")).toBeTruthy();
   expect(screen.getByText("Private, someone's")).toBeTruthy();
   expect(await screen.findByText(/\$2\.50/)).toBeTruthy();
+  // Its limits, and nothing of what they hold.
+  expect(screen.getByText("Budget: $20 per month · Limit per Job: $0.50")).toBeTruthy();
   expect(screen.queryByText("Private agent")).toBeNull();
   await user.click(screen.getByRole("button", { name: "Delete Ann's private agent" }));
   const dialog = await screen.findByRole("dialog", { name: "Delete Ann's private agent?" });

@@ -86,10 +86,24 @@ export function SpendingLimits({ subject, name }: { subject: SpendingSubject; na
       ) : (
         <Values read={read.data} />
       )}
+      {read.data.setBy && <SetBy setBy={read.data.setBy} />}
       {read.data.budget && <State budget={read.data.budget} />}
       {read.data.others.length > 0 && <Others others={read.data.others} />}
       {!manages && <p className="text-[13px] text-muted">{t("spending:workspace.managersChange")}</p>}
     </fieldset>
+  );
+}
+
+/** To a private agent's owner, who set each of its limits, while they are in the workspace. */
+function SetBy({ setBy }: { setBy: NonNullable<Read["setBy"]> }) {
+  const { t } = useTranslation("agents");
+  return (["budget", "jobLimit"] as const).map(
+    (limit) =>
+      setBy[limit] && (
+        <p key={limit} className="text-[13px] text-muted">
+          {t(`spending.setBy_${limit}`, { person: setBy[limit] })}
+        </p>
+      ),
   );
 }
 

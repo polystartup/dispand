@@ -165,7 +165,7 @@ export async function jobSpending(db: Db | Tx, workspaceId: string, runId: strin
   const counted = new Map<string, Promise<Waiting>>();
   const waiting = (by: Parameters<typeof waitingCounts>[2] & object) => {
     const key = JSON.stringify(by);
-    if (!counted.has(key)) counted.set(key, waitingCounts(db, workspaceId, by, reader.readable));
+    if (!counted.has(key)) counted.set(key, waitingCounts(db, workspaceId, by, reader));
     return counted.get(key)!;
   };
   for (const s of steps) {

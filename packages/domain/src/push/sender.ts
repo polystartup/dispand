@@ -8,7 +8,7 @@ import { jobAgentNameFor } from "../jobs/agent-name.ts";
 import { errorKind, logError } from "../log.ts";
 import { type Language, rendered } from "../messages/index.ts";
 import type { SecretBox } from "../secrets.ts";
-import { hiddenSource, isFor, mayBeFor } from "../spending/items.ts";
+import { hiddenSource, isFor, mayBeFor, withOwnNames } from "../spending/items.ts";
 import { inSpan, meter, recordError, tracer } from "../telemetry/index.ts";
 import { authorize } from "../workspace/authorize.ts";
 import { subscriptionKeysAad, vapidKeys } from "./keys.ts";
@@ -110,6 +110,7 @@ function waitingItems(db: Db) {
       itemId: questions.id,
       kind: questions.kind,
       payload: questions.payload,
+      spendingId: questions.spendingId,
       route: questions.route,
       agentName: jobAgentNameFor({ db, ownerId: pushSubscriptions.ownerId }),
       workflowName: workflows.name,
@@ -236,7 +237,8 @@ export class PushSender {
   }
 
   /** What a push for `count` items says, by the newest: whose budget holds work or whose limit per Job is reached, never an amount nor whether a budget was spent, nor a Job hidden from its recipient. */
-  private async textOf({ kind, payload, ownerId, agentName, workflowName }: Waiting, language: Language, count: number): Promise<string> {
+  private async textOf({ kind, payload: stored, spendingId, ownerId, agentName, workflowName }: Waiting, language: Language, count: number): Promise<string> {
+    const payload = stored.kind === "notice" && spendingId ? await withOwnNames(this.db, spendingId, stored) : stored;
     if (payload.kind === "notice" && payload.notice === "reached")
       return rendered(language, `inbox.budget.push.${payload.scope}`, {
         // By its agent's name then.

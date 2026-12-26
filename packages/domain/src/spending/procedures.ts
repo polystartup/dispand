@@ -17,7 +17,7 @@ import { reconcileJobLimits } from "./job-items.ts";
 import { jobSpending } from "./job.ts";
 import { monthReads } from "./reads.ts";
 import { dropWaiting, MAX_IDS, stillHeld, stoppable, whatWaits } from "./waits.ts";
-import { add, agentSpending, triggerSpending } from "./rows.ts";
+import { add, agentSpending, ofHiddenAgent, settersOf, triggerSpending } from "./rows.ts";
 import { myUsage, PeriodSubject, periodTotals, readsEveryone, subscriptionShares, UsageRange, workspaceUsage } from "./usage.ts";
 import {
   budgetZone,
@@ -52,10 +52,11 @@ const counts = meter("spending");
 
 const now = (context: Pick<InitialContext, "now">) => (context.now ?? (() => new Date()))();
 
-/** The person reading, and the runs they may read: another person's conversations are theirs alone. */
+/** The person reading, the runs they may read (another person's conversations are theirs alone), and the triggers they may open. */
 const reader = (context: InitialContext & Admitted) => ({
   id: context.actorId,
   readable: readableRun({ db: context.db, job: context.job, ownerId: context.actorId }),
+  open: openTrigger(triggerReader(context)),
 });
 
 /**
@@ -198,7 +199,7 @@ const workspace = memberProcedure.handler(({ context }) => workspaceSpending(con
 
 /** This month by agent, harness and model, and every budget and limit per Job (`reads.ts`). */
 const month = memberProcedure.handler(async ({ context }) => {
-  const read = await monthReads(context.db, context.access.workspaceId, reader(context).readable, now(context));
+  const read = await monthReads(context.db, context.access.workspaceId, { ...reader(context), hidden: ofHiddenAgent(triggerReader(context)) }, now(context));
   const { closed, told, gone } = await privateTriggers(context);
   const agentsIn = await privateAgentsIn(context);
   const untold = (t: Parameters<typeof gone>[0]) => closed.has(t.triggerId) || gone(t);
@@ -222,17 +223,19 @@ const month = memberProcedure.handler(async ({ context }) => {
 /** One agent's limits, for its page (`rows.ts`). */
 const agent = memberProcedure.input(z.object({ agentId: z.string() })).handler(async ({ input, context }) => {
   (await privateAgentsIn(context)).known(input);
-  const read = await agentSpending(context.db, context.access.workspaceId, reader(context).readable, input.agentId, now(context));
+  const read = await agentSpending(context.db, context.access.workspaceId, reader(context), input.agentId, now(context));
   if (!read) throw new ORPCError("NOT_FOUND", message("agent.notFound"));
-  return { ...read, others: (await privateTriggers(context)).told(read.others) };
+  const setBy = context.job ? null : await settersOf(context.db, context.access.workspaceId, context.actorId, input);
+  return { ...read, others: (await privateTriggers(context)).told(read.others), ...(setBy ? { setBy } : {}) };
 });
 
 /** One trigger's limits, for its sheet (`rows.ts`). */
 const trigger = memberProcedure.input(z.object({ triggerId: z.string() })).handler(async ({ input, context }) => {
   await (await privateTriggers(context)).known(input);
-  const read = await triggerSpending(context.db, context.access.workspaceId, reader(context).readable, input.triggerId, now(context));
+  const read = await triggerSpending(context.db, context.access.workspaceId, reader(context), input.triggerId, now(context));
   if (!read) throw new ORPCError("NOT_FOUND", message("triggers.notFound"));
-  return read;
+  const setBy = context.job ? null : await settersOf(context.db, context.access.workspaceId, context.actorId, input);
+  return { ...read, ...(setBy ? { setBy } : {}) };
 });
 
 /** What one Job spent, by kind and by step, its limit per Job and what holds it now (`job.ts`): only a run the reader may open. */
@@ -253,7 +256,14 @@ const mine = memberProcedure
 const usage = memberProcedure
   .input(UsageRange)
   .handler(({ input, context }) =>
-    workspaceUsage(context.db, context.access.workspaceId, readsEveryone({ role: context.access.role, job: !!context.jobPlace }), input, now(context)),
+    workspaceUsage(
+      context.db,
+      context.access.workspaceId,
+      readsEveryone({ role: context.access.role, job: !!context.jobPlace }),
+      input,
+      now(context),
+      ofHiddenAgent(triggerReader(context)),
+    ),
   );
 
 /** The workspace's subscription use as shares of its value, by person and enrollment (`usage.ts`): named to a manager. */

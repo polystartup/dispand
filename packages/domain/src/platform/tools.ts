@@ -216,7 +216,10 @@ async function deletedTriggerBudget(app: PlatformApp, job: JobIdentity, input: u
   if (!row.reached) return { ...forms, budget: { ...budget, reached: false, resetsAt: row.resetsAt } };
   // The person the proposal goes to: only what they may read is counted.
   const person = job.ownerId;
-  const held = await waitingCounts(app.db, job.workspaceId, byOf(applying), readableRun({ db: app.db, ownerId: person }));
+  const held = await waitingCounts(app.db, job.workspaceId, byOf(applying), {
+    readable: readableRun({ db: app.db, ownerId: person }),
+    open: openTrigger({ db: app.db, ownerId: person }),
+  });
   return {
     ...forms,
     budget: { ...budget, reached: true, resetsAt: row.resetsAt, jobs: held.jobs + held.chats + held.consults, items: held.pollItems + held.tableChanges },

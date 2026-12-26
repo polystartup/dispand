@@ -11,7 +11,17 @@ import { jobAgentNameFor } from "../jobs/agent-name.ts";
 import { consultsAbove } from "../jobs/consults.ts";
 import { MAX_ITEMS, proposalView } from "../platform/proposals.ts";
 import { setupsWaiting } from "../platform/setup-inbox.ts";
-import { acknowledgeNotice, alreadyAnswered, answererOf, closeRelieved, hiddenSource, isNotice, muteNotice, noticeView } from "../spending/items.ts";
+import {
+  acknowledgeNotice,
+  alreadyAnswered,
+  answererOf,
+  closeRelieved,
+  hiddenSource,
+  isNotice,
+  muteNotice,
+  noticeView,
+  withOwnNames,
+} from "../spending/items.ts";
 import { itemReads } from "../spending/item-reads.ts";
 import { activeRun } from "../engine/discovery.ts";
 import { qualifies } from "../engine/routing.ts";
@@ -29,7 +39,7 @@ import { type Access, authorize, hasRole } from "../workspace/authorize.ts";
 import { awaitingPersonalConsent } from "./consent.ts";
 import { answerItem, inbox, ofWorkspace } from "./answer.ts";
 import { nodesOf, type WorkflowDef } from "../workflows/model.ts";
-import { nameFor, openAgent, triggerReader } from "../triggers/access.ts";
+import { nameFor, openAgent, openTrigger, triggerReader } from "../triggers/access.ts";
 import { AccountsShown } from "../triggers/private-use.ts";
 
 /**
@@ -282,9 +292,14 @@ const notices = memberProcedure.input(z.object({ status: z.enum(["pending", "all
   const out = [];
   // A reached budget's item that waits: what it holds now, as counts naming nothing, of the runs the
   // caller may read (another person's chats are theirs alone).
-  const readable = readableRun({ db: context.db, job: context.job, ownerId: context.actorId });
-  for (const q of rows.filter(isNotice)) {
-    const p = q.payload;
+  const reader = {
+    readable: readableRun({ db: context.db, job: context.job, ownerId: context.actorId }),
+    open: openTrigger(triggerReader(context)),
+  };
+  const manages = context.access.role !== "member";
+  for (const stored of rows.filter(isNotice)) {
+    const p = await withOwnNames(context.db, stored.spendingId!, stored.payload);
+    const q = { ...stored, payload: p };
     const by =
       q.status !== "pending" || p.notice !== "reached"
         ? null
@@ -299,19 +314,22 @@ const notices = memberProcedure.input(z.object({ status: z.enum(["pending", "all
     // Asked after they are read, as `stillReadable` does: sharing may stop meanwhile.
     const hidden = await hiddenSource(context.db, p, context.actorId);
     // A workflow run's steps go on only once their agent's limit is raised (`letGoOn`).
-    const mayLetGoOn = p.notice === "jobLimit" && p.source.kind !== "workflowRun";
+    const mayLetGoOn = manages && p.notice === "jobLimit" && p.source.kind !== "workflowRun";
+    // Of someone else's private agent, not even a Job's id.
     const jobs = held && {
       mayLetGoOn,
-      jobs: held.map((j) =>
+      jobs: (hidden === "gone" ? [] : held).map((j) =>
         hidden ? { ...j, ...(mayLetGoOn ? {} : { runId: "", limitCents: 0 }), spentMicros: null, startedAt: null, agentId: null, paused: null } : j,
       ),
     };
     out.push({
       ...noticeView(q, hidden, await answererOf(context.db, context.access.workspaceId, q, context.actorId)),
-      ...(by ? { waiting: await waitingCounts(context.db, context.access.workspaceId, by, readable) } : {}),
+      ...(by ? { waiting: await waitingCounts(context.db, context.access.workspaceId, by, reader) } : {}),
       // The other limits on the same work (which say when a top-up leaves it held), and the trigger spending most.
       ...(reads ?? {}),
       ...(jobs ? { jobLimit: jobs } : {}),
+      // Told to a private agent's owner, whose limits only who manages the workspace changes.
+      ...(manages ? {} : { managersChange: true as const }),
     });
   }
   return out;

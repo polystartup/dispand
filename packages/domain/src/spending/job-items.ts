@@ -9,7 +9,7 @@ import { newId } from "../ids.ts";
 import { untraced } from "../telemetry/index.ts";
 import { lastPaused } from "./audit.ts";
 import { heldBy } from "./holds.ts";
-import { type JobLimitPayload, type NoticeAnswer, openNotice } from "./items.ts";
+import { filedUnder, type JobLimitPayload, type NoticeAnswer, openNotice } from "./items.ts";
 import { jobSpent } from "./reservations.ts";
 import { hasJobLimit, limitsFor, stepsWhere } from "./scopes.ts";
 
@@ -149,8 +149,12 @@ async function close(tx: Tx, workspaceId: string, item: Item, answer: NoticeAnsw
     .where(and(eq(questions.id, item.id), eq(questions.status, "pending")))
     .returning({ id: questions.id });
   if (!done) return false;
+  const filed = await filedUnder(tx, item.spendingId);
   await untraced(() =>
-    recordAudit(tx, itemRow(workspaceId, item.id, "question.answered", { decision: answer.action, answeredBy: by.type === "user" ? "person" : "nobody" })),
+    recordAudit(tx, {
+      ...itemRow(workspaceId, item.id, "question.answered", { decision: answer.action, answeredBy: by.type === "user" ? "person" : "nobody" }),
+      ...filed,
+    }),
   );
   return true;
 }
@@ -190,7 +194,8 @@ export async function reconcileJobLimits(db: Db, workspaceId: string, now = new 
       };
       // A workflow run's is its starter's too: theirs alone to stop.
       const id = await openNotice(tx, spendingId, payload, first.source.kind === "workflowRun" ? first.personId : null);
-      await untraced(() => recordAudit(tx, itemRow(workspaceId, id, "question.asked", { scope: "job" })));
+      const filed = await filedUnder(tx, spendingId);
+      await untraced(() => recordAudit(tx, { ...itemRow(workspaceId, id, "question.asked", { scope: "job" }), ...filed }));
       return true;
     });
     if (opened) changed++;

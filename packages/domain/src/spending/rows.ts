@@ -1,6 +1,6 @@
 import { and, eq, gt, gte, inArray, isNotNull, isNull, lt, or, type SQL, sql } from "drizzle-orm";
 import type { Db, Tx } from "../db/client.ts";
-import { agents, runs, spending, spendingCalls, spendingLimits, stepRuns, triggers } from "../db/schema.ts";
+import { agents, runs, spending, spendingCalls, spendingLimits, stepRuns, triggers, user } from "../db/schema.ts";
 import { activeRun } from "../engine/discovery.ts";
 import { OPEN_STEP } from "../engine/step-lifecycle.ts";
 import { byOf, heldByMark } from "./audit.ts";
@@ -8,11 +8,22 @@ import { agentLimitsOf, type Budget, limitsOf, triggerLimitsOf, type WorkspaceLi
 import { limitOwner } from "./past.ts";
 import { periodOf } from "./periods.ts";
 import { type Applying, periodState, stepOf, type Subject } from "./scopes.ts";
-import { waitingCounts } from "./waits.ts";
-import { recordedAgentNameSql, recordedNameSql } from "../triggers/access.ts";
+import { waitingCounts, type WaitsReader } from "./waits.ts";
+import { openAgent, recordedAgentNameSql, recordedNameSql, type TriggerReader } from "../triggers/access.ts";
+import { hasRole } from "../workspace/authorize.ts";
 
 // The limits as Settings › Spending, an agent's page and a budget's item list them, read at use like
 // the gate: each budget's period, what it may spend, and whether it holds work now.
+
+/**
+ * Whether a call is of a private agent `reader` may not open, one deleted while private included but for whose Job it was: its model says what
+ * that agent runs on.
+ */
+export const ofHiddenAgent = (
+  reader: TriggerReader,
+) => sql<boolean>`((exists (select 1 from ${agents} where ${agents.id} = ${spendingCalls.agentId} and (${openAgent(reader)}) is not true)
+  or (${spendingCalls.agentName} = 'Private agent' and not exists (select 1 from ${agents} where ${agents.id} = ${spendingCalls.agentId})
+    and not exists (select 1 from ${runs} where ${runs.id} = ${spendingCalls.runId} and ${runs.ownerId} = ${reader.ownerId}))) is true)`;
 
 /** Spend in millionths of a dollar, by kind: on keys and endpoints (estimated), and through a runner's plan login (subscription use). */
 export type Spend = { estimatedMicros: number; subscriptionMicros: number };
@@ -296,15 +307,41 @@ export async function otherLimits(db: Db | Tx, workspaceId: string, now: Date, s
   return others;
 }
 
-/** Who reads: the person, and the runs they may read (`readableRun`). */
-export type Reader = { id: string; readable: SQL | undefined };
+/** Who reads: the person, and what of waiting work they are told (`WaitsReader`). */
+export type Reader = WaitsReader & { id: string };
+
+/**
+ * Who set each limit of a private agent, or of its trigger's, by name while they may still open the workspace: told to `ownerId`, the agent's
+ * owner, who alone reads it (`budget.set`'s Audit rows are the setter's). Null for anyone else and any other agent.
+ */
+export async function settersOf(db: Db | Tx, workspaceId: string, ownerId: string, of: { agentId: string } | { triggerId: string }) {
+  const agentId = "agentId" in of ? of.agentId : db.select({ id: triggers.agentId }).from(triggers).where(eq(triggers.id, of.triggerId));
+  const [mine] = await db
+    .select({ id: agents.id })
+    .from(agents)
+    .where(and(inArray(agents.id, typeof agentId === "string" ? [agentId] : agentId), eq(agents.access, "private"), eq(agents.ownerId, ownerId)));
+  if (!mine) return null;
+  const rows = await db
+    .select({ kind: spendingLimits.kind, name: user.name })
+    .from(spendingLimits)
+    .innerJoin(user, and(eq(user.id, spendingLimits.setBy), hasRole(db, user.id, workspaceId)))
+    .where(
+      and(
+        eq(spendingLimits.workspaceId, workspaceId),
+        isNotNull(spendingLimits.amountCents),
+        "agentId" in of ? eq(spendingLimits.agentId, of.agentId) : eq(spendingLimits.triggerId, of.triggerId),
+      ),
+    );
+  const by = (kind: string) => rows.find((r) => r.kind === kind)?.name ?? null;
+  return { budget: by("budget"), jobLimit: by("jobLimit") };
+}
 
 /**
  * One agent's limits, for its page: its budget in this period, with what it holds once reached
- * (among the runs the reader may read, `readable`); its limit per Job, its own or the workspace's;
+ * (among what `reader` may read); its limit per Job, its own or the workspace's;
  * and the other limits on its work.
  */
-export async function agentSpending(db: Db | Tx, workspaceId: string, readable: Reader["readable"], agentId: string, now: Date) {
+export async function agentSpending(db: Db | Tx, workspaceId: string, reader: WaitsReader, agentId: string, now: Date) {
   const [agent] = await db
     .select({ id: agents.id })
     .from(agents)
@@ -315,7 +352,7 @@ export async function agentSpending(db: Db | Tx, workspaceId: string, readable: 
   const own = await agentLimitsOf(db, workspaceId, agent.id);
   const applying: Applying | null = own.budget ? { ...subject, budget: own.budget } : null;
   const row = applying ? await budgetRow(db, workspaceId, applying, limits.timeZone, now) : null;
-  const waiting = applying && row?.reached ? await waitingCounts(db, workspaceId, byOf(applying), readable) : null;
+  const waiting = applying && row?.reached ? await waitingCounts(db, workspaceId, byOf(applying), reader) : null;
   return {
     budget: applying && row ? { ...applying.budget, ...row, waiting } : null,
     jobLimit: { cents: own.jobLimitCents, workspaceCents: limits.jobLimitCents },
@@ -325,11 +362,11 @@ export async function agentSpending(db: Db | Tx, workspaceId: string, readable: 
 
 /**
  * One trigger's limits, for its sheet: its budget in this period, with what it holds once reached
- * (among the runs the reader may read, `readable`); its limit per Job, its own or what it inherits (its agent's, else the workspace's), none on
+ * (among what `reader` may read); its limit per Job, its own or what it inherits (its agent's, else the workspace's), none on
  * a Chat trigger but one set while it was a button, which still holds the Jobs it made then and can be
  * taken back; and the other limits on its work.
  */
-export async function triggerSpending(db: Db | Tx, workspaceId: string, readable: Reader["readable"], triggerId: string, now: Date) {
+export async function triggerSpending(db: Db | Tx, workspaceId: string, reader: WaitsReader, triggerId: string, now: Date) {
   const [trigger] = await db
     .select({ id: triggers.id, name: recordedNameSql, config: triggers.config, agentId: agents.id })
     .from(triggers)
@@ -341,7 +378,7 @@ export async function triggerSpending(db: Db | Tx, workspaceId: string, readable
   const own = await triggerLimitsOf(db, workspaceId, trigger.id, now);
   const applying: Applying | null = own.budget ? { ...subject, budget: own.budget } : null;
   const row = applying ? await budgetRow(db, workspaceId, applying, limits.timeZone, now) : null;
-  const waiting = applying && row?.reached ? await waitingCounts(db, workspaceId, byOf(applying), readable) : null;
+  const waiting = applying && row?.reached ? await waitingCounts(db, workspaceId, byOf(applying), reader) : null;
   const chat = trigger.config.kind === "manual" && trigger.config.placement === "chat";
   return {
     budget: applying && row ? { ...applying.budget, ...row, waiting } : null,

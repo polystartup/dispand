@@ -1,4 +1,4 @@
-import { and, eq, gt, gte, inArray, isNull, lt, lte, sql } from "drizzle-orm";
+import { and, eq, gt, gte, inArray, isNull, lt, lte, type SQL, sql } from "drizzle-orm";
 import type { Db, Tx } from "../db/client.ts";
 import { agents, harnesses, spending, spendingCalls, triggers } from "../db/schema.ts";
 import { limitsOf } from "./limits.ts";
@@ -32,9 +32,9 @@ const modelOrder = (a: ModelRow, b: ModelRow) =>
  * This month of the workspace: spend by agent (each with its triggers, and the rest of its work), by
  * harness and model, and every budget (the workspace's, each agent's, each trigger's, a deleted
  * one's until its reset) and limit per Job, with the Jobs paused at it among those the reader may
- * read (`readable`). A person's own subscription costs nothing and isn't here.
+ * read (`readable`). By model, but the calls `hidden` from them (`ofHiddenAgent`). A person's own subscription costs nothing and isn't here.
  */
-export async function monthReads(db: Db | Tx, workspaceId: string, readable: Reader["readable"], now: Date) {
+export async function monthReads(db: Db | Tx, workspaceId: string, { readable, hidden }: Pick<Reader, "readable"> & { hidden: SQL }, now: Date) {
   const limits = await limitsOf(db, workspaceId);
   const period = await periodOf(db, "month", limits.timeZone, now);
   const inMonth = and(
@@ -127,7 +127,7 @@ export async function monthReads(db: Db | Tx, workspaceId: string, readable: Rea
     })
     .from(spendingCalls)
     .leftJoin(harnesses, eq(harnesses.id, spendingCalls.harnessId))
-    .where(inMonth)
+    .where(and(inMonth, sql`not ${hidden}`))
     .groupBy(spendingCalls.harnessId, harnesses.name, spendingCalls.model, spendingCalls.planLogin);
   const byModel = modelRows
     .map((r) => ({

@@ -5,13 +5,15 @@ import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { orpc } from "../../lib/api.ts";
+import { useFormat } from "../../lib/format.ts";
 import { useWorkspaces } from "../../lib/workspace.tsx";
 import { List } from "../settings/parts.tsx";
 import { SpendAmount } from "../spending/ThisMonth.tsx";
 
-/** To who manages the workspace, other people's private agents: whose each is and its cost this month, nothing else, and its deletion. */
+/** To who manages the workspace, other people's private agents: whose each is, its cost this month and its limits, nothing else, and its deletion. */
 export function ClosedAgents() {
   const { t } = useTranslation("agents");
+  const format = useFormat();
   const { current } = useWorkspaces();
   const manages = !!current && current.role !== "member";
   const closed = useQuery({ ...orpc.agents.closed.queryOptions(), enabled: manages });
@@ -31,12 +33,21 @@ export function ClosedAgents() {
         <List>
           {rows.map((r) => {
             const spend = month.data?.byAgent.find((a) => a.agentId === r.id)?.spend;
+            const budget = month.data?.budgets.find((b) => b.scope === "agent" && b.agentId === r.id);
+            const jobLimit = month.data?.jobLimits.find((l) => l.scope === "agent" && l.agentId === r.id);
+            const limits = [
+              ...(budget?.limitMicros ? [t(`access.budget_${budget.period}`, { amount: format.money.limit(budget.limitMicros / 10_000) })] : []),
+              ...(jobLimit ? [t("access.jobLimit", { amount: format.money.limit(jobLimit.cents) })] : []),
+            ];
             return (
               <li key={r.id} className="flex flex-wrap items-center gap-x-4 gap-y-1 px-5 py-4 text-[14px]">
                 <span className="grid size-10 shrink-0 place-items-center">
                   <Bot size={24} className="text-faint" aria-hidden />
                 </span>
-                <span className="min-w-0 flex-1">{t("access.managerRow", { person: personOf(r) })}</span>
+                <span className="min-w-0 flex-1">
+                  <span className="block">{t("access.managerRow", { person: personOf(r) })}</span>
+                  {limits.length > 0 && <span className="block text-[13px] text-muted">{limits.join(" · ")}</span>}
+                </span>
                 {spend && (
                   <span className="text-muted">
                     <SpendAmount spend={spend} />
