@@ -631,13 +631,14 @@ const remove = memberProcedure.input(z.object({ id: z.string() })).handler(async
   const row = await find(context, input.id, true);
   await refuseOwnDelete(context.db, row.pluginId);
   await guard(context.db, context.access.workspaceId, input.id, "delete");
-  if (await agentInUse(context.db, context.access.workspaceId, input.id)) {
-    throw new ORPCError("CONFLICT", message("agent.workflowUses"));
-  }
   // Its Jobs stay: one still going stops first, as a person's stop does (`deleteAgents`).
   const out = await context.db.transaction(async (tx) => {
     // First, as the deletion takes it: no agent is given this one to ask once those that have it are read.
     await lockConsults(tx, context.access.workspaceId);
+    // Held from here: made private meanwhile, it is a colleague's to delete no more, nor once a workflow saved meanwhile uses it.
+    await lockAgents(tx, eq(agentsTable.id, input.id));
+    await find({ ...context, db: tx }, input.id, true);
+    if (await agentInUse(tx, context.access.workspaceId, input.id)) throw new ORPCError("CONFLICT", message("agent.workflowUses"));
     const recordLoss = await beforeRemoval(tx, { agents: [input.id] });
     const out = await context.engine.deleteAgents(tx, calledBy(context), [input.id]);
     await recordLoss(calledBy(context));

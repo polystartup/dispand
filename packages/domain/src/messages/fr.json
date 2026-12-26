@@ -768,6 +768,7 @@
     "editedFromForm": "Cette compétence se modifie depuis son formulaire.",
     "fileNotFound": "Ce fichier n’existe pas.",
     "usedByAgent": "L’agent « {{agent}} » utilise cette compétence.",
+    "usedByAnAgent": "Un agent utilise cette compétence.",
     "package": {
       "empty": "Un paquet de compétences a besoin d’au moins une compétence.",
       "tooManyFiles": "Un paquet de compétences contient au plus {{max}} fichiers.",

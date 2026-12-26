@@ -132,6 +132,7 @@ const LISTED: Record<string, string[]> = {
     "lock agents update",
     "lock agents update",
     "lockAgents",
+    "lockAgents",
     "update agents",
     "update agents",
   ],
@@ -358,6 +359,8 @@ const LISTED: Record<string, string[]> = {
   "triggers/webhooks.ts": ["lock triggers key share", "update triggers"],
   // A conversation shared or no longer: its own row, after its `lockRun`.
   "workflows/sharing.ts": ["update runs"],
+  // A workflow's save: the agents it names, shared, before its schedule's row and its own.
+  "workflows/procedures.ts": ["lockAgents"],
   // A workspace's deletion: its agents, their triggers, its runs and their fires, through the order's helpers, then its rows.
   "workspace/deletion.ts": ["delete agents", "delete runs", "lockAgents", "lockFires", "lockRuns", "lockTriggers"],
   // Someone who loses a workspace: the use they opened on their triggers there, by id through the helper, before their sign-ins and all else that ends.

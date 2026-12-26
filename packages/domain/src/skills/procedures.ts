@@ -15,6 +15,7 @@ import { memberProcedure } from "../rpc/context.ts";
 import { StorableText } from "../workflows/model.ts";
 import { MAX_DESCRIPTION, MAX_FILE_BYTES, MAX_FILES, PLATFORM_SKILL, SKILL_NAME, skillMd, type SkillFile, splitSkillMd, validatePackage } from "./package.ts";
 import { message } from "../messages/index.ts";
+import { triggerReader } from "../triggers/access.ts";
 import { uniqueConstraint } from "../db/unique.ts";
 
 /** A file of a user-made skill, `path` inside the skill's folder. Bounds beyond these are `validatePackage`'s. */
@@ -321,8 +322,8 @@ const remove = memberProcedure.input(PackageId).handler(async ({ input, context 
     const row = await find(tx, context.access.workspaceId, input.packageId, true);
     await refuseOwnDelete(tx, row.pluginId);
     refuseReadOnly(row);
-    const agent = await agentUsingPackage(tx, input.packageId);
-    if (agent) throw new ORPCError("CONFLICT", message("skills.usedByAgent", { agent }));
+    const agent = await agentUsingPackage({ ...triggerReader(context), db: tx }, input.packageId);
+    if (agent) throw new ORPCError("CONFLICT", agent.name === null ? message("skills.usedByAnAgent") : message("skills.usedByAgent", { agent: agent.name }));
     await tx.delete(skillPackages).where(eq(skillPackages.id, input.packageId));
     await recordSkillLife(tx, context, "skill.deleted", row);
   });

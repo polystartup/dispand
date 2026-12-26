@@ -1,21 +1,23 @@
-import { and, eq, inArray, isNull, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 import type { Db } from "../db/client.ts";
 import { agents, agentSkills, agentTools, runs, skillPackages, workflows, workflowVersions } from "../db/schema.ts";
 import { requiresTool } from "./skills-and-tools.ts";
-import { recordedAgentNameSql } from "../triggers/access.ts";
+import { openAgent, recordedAgentNameSql, type TriggerReader } from "../triggers/access.ts";
 import type { Message } from "../messages/index.ts";
 
 type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
 
-/** The name of an agent that uses the skill package, if any. */
-export async function agentUsingPackage(db: Db | Tx, packageId: string): Promise<string | undefined> {
-  const [row] = await db
-    .select({ name: recordedAgentNameSql })
+/** An agent that uses the skill package, if any: its name when `reader` may open it, looked for first. */
+export async function agentUsingPackage(reader: TriggerReader, packageId: string): Promise<{ name: string | null } | undefined> {
+  const open = sql<boolean>`(${openAgent(reader)}) is true`;
+  const [row] = await reader.db
+    .select({ name: sql<string | null>`case when ${open} then ${agents.name} end` })
     .from(agentSkills)
     .innerJoin(agents, eq(agents.id, agentSkills.agentId))
     .where(eq(agentSkills.packageId, packageId))
+    .orderBy(desc(open))
     .limit(1);
-  return row?.name;
+  return row;
 }
 
 /** Why a tool is held: the message's key, one of four, and the holder's name. */

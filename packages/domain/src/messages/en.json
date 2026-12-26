@@ -768,6 +768,7 @@
     "editedFromForm": "This skill is edited from its form.",
     "fileNotFound": "This file doesn't exist.",
     "usedByAgent": "The agent “{{agent}}” uses this skill.",
+    "usedByAnAgent": "An agent uses this skill.",
     "package": {
       "empty": "A skill package needs at least one skill.",
       "tooManyFiles": "A skill package holds at most {{max}} files.",

@@ -3,6 +3,7 @@ import { and, eq, isNotNull } from "drizzle-orm";
 import { expect, test } from "vitest";
 import {
   agentConsults,
+  agentSkills,
   agents,
   agentToolDecisions,
   agentTools,
@@ -13,6 +14,7 @@ import {
   plugins,
   questions,
   runs,
+  skillPackages,
   stepRuns,
   triggers,
   workspaceMembers,
@@ -327,5 +329,58 @@ test.each(Object.keys(USES).flatMap((use) => (["its owner", "the colleague"] as 
     const rows = await s.db.select().from(triggers).where(eq(triggers.agentId, s.made.id));
     expect(rows.map((t) => t.access)).toEqual(rows.map(() => "private"));
     expect(rows).toHaveLength(use === "makes a trigger on it" && first === "the colleague" ? 2 : 1);
+  },
+);
+
+test("agent access › the Audit hides one deleted while private by its access, never by a name an open one may have too", async () => {
+  const s = await setup();
+  const named = await s.makeAgent(s.pat, "Private agent");
+  await s.set(s.pat, "private");
+  for (const id of [named.id, s.made.id]) await call(router.agents.delete, { id }, { context: s.pat });
+  const deletion = async (context: Context, id: string) =>
+    (await call(router.audit.list, {}, { context })).rows.filter((r) => r.action === "agent.deleted" && r.resourceId === id).map((r) => r.details);
+  const memories = { memories: 0, privateMemories: 0 };
+  expect(await deletion(s.mia, named.id)).toEqual([{ agentName: "Private agent", access: "workspace", ...memories }]);
+  expect(await deletion(s.mia, s.made.id)).toEqual([]);
+  const rows = await s.db
+    .select()
+    .from(audit)
+    .where(and(eq(audit.action, "agent.deleted"), eq(audit.resourceId, s.made.id)));
+  expect(rows.map((r) => r.details)).toEqual([{ agentName: "Private agent", access: "private", ...memories }]);
+});
+
+test("agent access › who deletes a skill a private agent uses is told that an agent does, by its name only when they may open it", async () => {
+  const s = await setup();
+  await s.db.insert(skillPackages).values({ id: "skill_notes", workspaceId: s.owner.workspaceId, ownerId: "pat", name: "notes", description: "Notes" });
+  await s.db.insert(agentSkills).values({ agentId: s.made.id, packageId: "skill_notes" });
+  await s.set(s.pat, "private");
+  const remove = (context: Context) => call(router.skills.delete, { packageId: "skill_notes" }, { context });
+  for (const context of [s.sam, s.mia]) await expect(remove(context)).rejects.toMatchObject({ code: "CONFLICT", message: "An agent uses this skill." });
+  await expect(remove(s.pat)).rejects.toMatchObject({ message: "The agent “Notes” uses this skill." });
+  // One the reader may open is named, whichever was given it first.
+  await s.db.insert(agentSkills).values({ agentId: s.agent.id, packageId: "skill_notes" });
+  await expect(remove(s.sam)).rejects.toMatchObject({ message: "The agent “Clerk” uses this skill." });
+});
+
+const usingNotes = (agentId: string) => ({
+  trigger: { type: "manual", field: { id: "n_start", key: "start", type: "button", label: "Go" } },
+  steps: [{ id: "n_ask", key: "ask", type: "agent", name: "Ask", agentId, prompt: "Go." }],
+  edges: [{ from: "n_start", to: "n_ask" }],
+});
+const RACES: Record<string, (s: Awaited<ReturnType<typeof setup>>) => Promise<unknown>> = {
+  "deletes it": (s) => call(router.agents.delete, { id: s.made.id }, { context: s.sam }),
+  "saves a workflow with it": (s) => call(router.workflows.save, { name: "Brief", def: usingNotes(s.made.id) as never }, { context: s.sam }),
+};
+test.skipIf(!onPostgres).each(Object.keys(RACES).flatMap((use) => (["its owner", "the colleague"] as const).map((first) => [use, first] as const)))(
+  "agent access › a colleague who %s as its owner makes it private, %s first: the second finds what the first left",
+  async (use, first) => {
+    const s = await setup();
+    const [close, uses] = [() => s.set(s.pat, "private"), () => RACES[use]!(s)];
+    const [a, b] = first === "its owner" ? [close, uses] : [uses, close];
+    const hold = (tx: Parameters<Parameters<typeof forced>[1]>[0]) => tx.select().from(agents).where(eq(agents.id, s.made.id)).for("update");
+    const [won, lost] = await forced(s.db, hold, a, b);
+    expect(won).toBeNull();
+    const refused = first === "its owner" || use === "deletes it" ? NOT_FOUND : { code: "CONFLICT", data: { key: "agent.workflowUses" } };
+    expect(lost).toMatchObject(refused);
   },
 );

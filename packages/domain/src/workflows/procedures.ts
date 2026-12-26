@@ -26,6 +26,7 @@ import { EngineError, passOn } from "../engine/errors.ts";
 import { messageRow } from "../engine/message-parts.ts";
 import { movedOf } from "../engine/moved.ts";
 import { hasAgents, runIssues } from "../engine/problems.ts";
+import { lockAgents } from "../engine/step-rows.ts";
 import {
   awaitsConsentOf,
   isRunBound,
@@ -165,7 +166,7 @@ async function defOf(db: Db, workflowId: string, version: number): Promise<Workf
 const definitionOf = async (db: Db, run: typeof runsTable.$inferSelect) => run.def ?? (run.workflowId ? defOf(db, run.workflowId, run.version) : null);
 
 /** Every agent the definition names must be the workspace's. */
-async function requireAgents(db: Db, workspaceId: string, def: WorkflowDef) {
+async function requireAgents(db: Db | Tx, workspaceId: string, def: WorkflowDef) {
   if (!(await hasAgents(db, workspaceId, agentIdsOf(def)))) throw new ORPCError("NOT_FOUND", message("workflows.agentNotFound"));
 }
 
@@ -259,6 +260,9 @@ async function save(
   // Who saved its steps, shown to its schedule's owner: a Job's item's approver, else its person.
   const saver = personOfCall(context) ?? context.actorId;
   const row = await context.db.transaction(async (tx) => {
+    // Its agents first, held as they are until it is saved: made private or deleted meanwhile, one is in no workflow (`setAccess`, `agents.delete`).
+    await lockAgents(tx, inArray(agents.id, agentIdsOf(input.def)), "share");
+    await requireAgents(tx, workspaceId, input.def);
     if (!workflow) {
       const id = newId("wf");
       const [row] = await tx.insert(workflowsTable).values({ id, ownerId: context.actorId, workspaceId, name: input.name, currentVersion: 1 }).returning();
