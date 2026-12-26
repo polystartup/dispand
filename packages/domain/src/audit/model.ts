@@ -247,6 +247,8 @@ export const AuditDetails = z
     rerunOfJobId: id,
     /** A note a Job left its person (`platform.call` of `notes_leave`, `note.read`). */
     noteId: id,
+    /** The Approvals a person answered in one go: the same id on each one's `question.answered`. */
+    batch: id,
     proposalId: id,
     toolId: id,
     tableId: id,

@@ -1,6 +1,6 @@
 import { ORPCError } from "@orpc/server";
 import { type Answer, type QuestionPayload, storable, TEXT } from "@dispand/runner-protocol";
-import { and, eq, inArray, ne, or } from "drizzle-orm";
+import { and, eq, inArray, ne, or, sql } from "drizzle-orm";
 import type { Db, Tx } from "../db/client.ts";
 import { proposals, questions, runs } from "../db/schema.ts";
 import type { PlatformApp } from "../platform/call.ts";
@@ -11,13 +11,20 @@ import { isRunBound } from "../engine/views.ts";
 import { qualifies } from "../engine/routing.ts";
 import { message } from "../messages/index.ts";
 import { managerNames } from "../platform/proposals.ts";
+import { newId } from "../ids.ts";
+import { errorKind, logError } from "../log.ts";
 import { isFor, itemsOf } from "../spending/items.ts";
+import { inSpan, meter, tracer } from "../telemetry/index.ts";
 import { manages } from "../workspace/authorize.ts";
 
 // The one way a person answers an item of their Inbox (an Approval, a question), from the Inbox or a chat alike: every
 // check is read at use, in the transaction that records the answer. The answerer is the item's addressee, it still waits
 // (the first answer settles it; a later one is a CONFLICT), and an Approval of a proposal holding an item only a manager
 // may make (`PlatformTool.manager`) is approved only by someone who manages the workspace now, or refused naming who does.
+// Several answered in one go (`answerTogether`) are several answers, each through it.
+
+const traces = tracer("questions");
+const counts = meter("questions");
 
 /** Questions of the workspace's runs, and its notices, which hang on its spending rows or its plugins instead (`spending/items.ts`). */
 export const ofWorkspace = (db: Db | Tx, workspaceId: string) =>
@@ -65,9 +72,10 @@ export type Answerer = { userId: string; workspaceId: string };
 
 /**
  * `answer`, given by `answerer` to the item `questionId` of their Inbox. Throws an ORPCError for a refusal. An approved
- * manager's step is then made (`applyManagerStep`), whatever that gives: the answer stands.
+ * manager's step is then made (`applyManagerStep`), whatever that gives: the answer stands. `batch`: the id its Audit
+ * row shares with the others answered in the same go (`answerTogether`).
  */
-export async function answerItem(app: PlatformApp, { userId, workspaceId }: Answerer, questionId: string, answer: Answer): Promise<void> {
+export async function answerItem(app: PlatformApp, { userId, workspaceId }: Answerer, questionId: string, answer: Answer, batch?: string): Promise<void> {
   const { db, engine } = app;
   const [q] = await db
     .select()
@@ -93,7 +101,7 @@ export async function answerItem(app: PlatformApp, { userId, workspaceId }: Answ
   }
   // The engine's pending → answered update is the atomic step: a second answer finds nothing pending.
   await engine
-    .answer(q.id, delivered, { type: "user", userId }, (tx, locked) => managingAnswerer(tx, locked, delivered, userId, workspaceId))
+    .answer(q.id, delivered, { type: "user", userId }, (tx, locked) => managingAnswerer(tx, locked, delivered, userId, workspaceId), batch)
     .catch((err: unknown) => {
       // The engine's errors on this path all carry their message's key (`data`).
       if (err instanceof EngineError && err.code === "INVALID") throw new ORPCError("BAD_REQUEST", passOn(err));
@@ -128,4 +136,85 @@ async function managingAnswerer(tx: Tx, q: QuestionRow, answer: Answer, userId: 
   const managerOnly = new Set(ALL_TOOLS.filter((t) => t.manager).map((t) => t.name));
   if (!asked?.items.some((item) => managerOnly.has(item.tool)) || (await manages(tx, workspaceId, userId))) return;
   throw new EngineError("FORBIDDEN", message("questions.answer.managerOnly", { managers: (await managerNames(tx, q.runId)).join(", ") }));
+}
+
+/** The most Approvals one answer may be given to at once: as many as a person can read together. */
+export const MAX_TOGETHER = 10;
+
+/** What came of one item of `answerTogether`: answered, or why not (`notFound`: not addressed to them, or no such item). */
+type Together = "answered" | "alreadyAnswered" | "expired" | "managerOnly" | "notFound" | "failed";
+
+/**
+ * One answer to several waiting Approvals of the same agent for the same action of an installed tool: each is its own
+ * answer, given by `answerItem`, and one refused leaves the others as they are. Refused whole when those of the
+ * answerer's are of two agents or two actions, or one is anything else (a proposal, a checkpoint, an agent's request in
+ * its words, a CLI's own tool). An item that isn't theirs is `notFound` by itself, whatever it is about; a go with none of
+ * theirs is NOT_FOUND.
+ */
+export async function answerTogether(app: PlatformApp, answerer: Answerer, questionIds: string[], decision: "allow" | "deny") {
+  const { db } = app;
+  const ids = [...new Set(questionIds)];
+  const batch = newId("batch");
+  const attributes = { "dispand.batch.id": batch, "dispand.count": ids.length, "dispand.answer.decision": decision };
+  return inSpan(traces, "questions.together", attributes, errorKind, async () => {
+    const asked = await db
+      .select({
+        id: questions.id,
+        kind: questions.kind,
+        about: questions.about,
+        proposalId: questions.proposalId,
+        rootId: questions.rootId,
+        agentId: runs.agentId,
+        // A trial's Approval says that what is approved happens for real: it is answered alone.
+        trial: sql<boolean>`(${runs.trigger}->>'trial') is not null`,
+      })
+      .from(questions)
+      .innerJoin(runs, eq(runs.id, questions.runId))
+      .where(and(inArray(questions.id, ids), inbox(db, answerer.userId, answerer.workspaceId)));
+    if (!asked.length) throw new ORPCError("NOT_FOUND", message("questions.notFound"));
+    // `about.toolId`: only a call of an installed tool has one.
+    const of = asked.map((q) =>
+      q.kind === "approval" && q.agentId && q.about?.toolId && !q.proposalId && !q.rootId && !q.trial
+        ? JSON.stringify([q.agentId, q.about.toolId, q.about.action])
+        : null,
+    );
+    if (of.includes(null) || new Set(of).size > 1) throw new ORPCError("BAD_REQUEST", message("questions.answer.notTogether"));
+    // Only those checked here as one group are answered: one that became theirs since is `notFound`, whatever it is about.
+    const checked = new Set(asked.map((q) => q.id));
+    const results: { questionId: string; result: Together }[] = [];
+    for (const questionId of ids) {
+      const result = !checked.has(questionId)
+        ? ("notFound" as const)
+        : await answerItem(app, answerer, questionId, { kind: "permission", decision }, batch).then(
+            () => "answered" as const,
+            (err: unknown) => whyNot(db, questionId, err, answerer.userId, decision),
+          );
+      counts.counter("dispand.questions.together").add(1, { "dispand.answer.decision": decision, "dispand.result": result });
+      results.push({ questionId, result });
+    }
+    return results;
+  });
+}
+
+/**
+ * Why `answerItem` refused an item of a batch. Any other error is logged, and told by what was recorded: it may come after
+ * the answer was. Never throws: the items before it are answered and must still be told, and those after it still answered.
+ */
+async function whyNot(db: Db, questionId: string, err: unknown, userId: string, decision: "allow" | "deny"): Promise<Together> {
+  const code = err instanceof ORPCError ? (err.code as string) : null;
+  if (code === "NOT_FOUND") return "notFound";
+  if (code === "FORBIDDEN") return "managerOnly";
+  if (code !== "CONFLICT") logError("questions.together failed", err, { ref: questionId });
+  try {
+    const [now] = await db
+      .select({ status: questions.status, answer: questions.answer, by: questions.answeredBy })
+      .from(questions)
+      .where(eq(questions.id, questionId));
+    if (code === "CONFLICT") return now?.status === "expired" ? "expired" : "alreadyAnswered";
+    const recorded = now?.answer?.kind === "permission" && now.answer.decision === decision && now.by?.type === "user" && now.by.userId === userId;
+    return recorded ? "answered" : "failed";
+  } catch (unread) {
+    logError("questions.together unread", unread, { ref: questionId });
+    return code === "CONFLICT" ? "alreadyAnswered" : "failed";
+  }
 }

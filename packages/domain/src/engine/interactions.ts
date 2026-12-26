@@ -34,9 +34,10 @@ function decisionOf(answer: Answer): string {
  * One interaction event: its table the built-in kind, its row the item's id, its values the
  * item's kind and the asking run, agent and step, never its text, options or answer. It belongs
  * to the asking Job's root cause, whoever wrote it: a paused root's interactions wait with its
- * other events. `actor` is who made the change (the asking Job, or the person who answered).
+ * other events. `actor` is who made the change (the asking Job, or the person who answered). `batch`:
+ * the id an answer shares with the others given in the same go (`questions/answer.ts`), on its Audit row only.
  */
-export async function recordInteraction(tx: Tx, q: Asked, operation: "created" | "answered" | "expired", actor?: EventActor): Promise<void> {
+export async function recordInteraction(tx: Tx, q: Asked, operation: "created" | "answered" | "expired", actor?: EventActor, batch?: string): Promise<void> {
   const [asking] = await tx
     .select({ workspaceId: runs.workspaceId, agentId: runs.agentId, rootId: runs.rootId, source: runs.source })
     .from(runs)
@@ -68,6 +69,7 @@ export async function recordInteraction(tx: Tx, q: Asked, operation: "created" |
       ...(operation === "answered" && q.answer ? { decision: decisionOf(q.answer), answeredBy: by.type === "user" ? "person" : "agent" } : {}),
       // The proposal it approved or declined: its id only.
       ...(operation === "answered" && q.proposalId ? { proposalId: q.proposalId } : {}),
+      ...(batch ? { batch } : {}),
       // An escalation: whom it reached, and on which hop (ids and kinds only).
       ...(operation === "created" && q.route && q.addresseeId ? { to: q.addresseeId, hop: q.route.hop, reason: q.route.reason.toLowerCase() } : {}),
     },

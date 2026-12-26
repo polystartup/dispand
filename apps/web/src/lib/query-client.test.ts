@@ -167,6 +167,10 @@ test.each([
     ["questions", "runs.conversations", "tools.setupReadiness"],
   ],
   [
+    ["questions", "answerTogether"],
+    ["questions", "runs.conversations", "tools.setupReadiness"],
+  ],
+  [
     ["tools", "tickSetupStep"],
     ["tools.setupReadiness", "questions.setups", "questions.count"],
   ],

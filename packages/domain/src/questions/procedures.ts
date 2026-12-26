@@ -44,7 +44,7 @@ import { pluginScanWords } from "../plugins/scan-notices.ts";
 import { lastSummary } from "../notifications/summary.ts";
 import { awaySummary } from "./away.ts";
 import { failingPolls, heldRunners, lostSignIns } from "./stuck.ts";
-import { answerItem, inbox, ofWorkspace } from "./answer.ts";
+import { answerItem, answerTogether as answerAll, inbox, MAX_TOGETHER, ofWorkspace } from "./answer.ts";
 import { awaitingConsentOf, waitingFor, waitingTotal } from "./waiting.ts";
 import { nodesOf, type WorkflowDef } from "../workflows/model.ts";
 import { JOB } from "../triggers/model.ts";
@@ -501,6 +501,15 @@ const answer = memberProcedure
   .handler(({ input, context }) => answerItem(context, { userId: context.actorId, workspaceId: context.access.workspaceId }, input.questionId, input.answer));
 
 /**
+ * One answer to several Approvals of one agent for one action (`answerTogether`), each its own answer: what came of each,
+ * in the order given. A person's own act, never a Job's, and never one that is remembered.
+ */
+const answerTogether = memberProcedure
+  .use(notJob)
+  .input(z.object({ questionIds: z.array(z.string()).min(1).max(MAX_TOGETHER), decision: z.enum(["allow", "deny"]) }))
+  .handler(({ input, context }) => answerAll(context, { userId: context.actorId, workspaceId: context.access.workspaceId }, input.questionIds, input.decision));
+
+/**
  * A personal action's subscriber consents to continue it with the answer another person gave
  * (`Engine.consent`): theirs alone to give, once, for that answer. Anyone else, or an answer not
  * waiting for them, gets NOT_FOUND and records nothing.
@@ -679,6 +688,7 @@ export const questions = {
   count: countPending,
   stream,
   answer,
+  answerTogether,
   consent,
   acknowledge,
   mute,

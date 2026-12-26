@@ -407,7 +407,8 @@
       "notPending": "Cette question n’attend plus de réponse.",
       "answeredBy": "{{name}} a déjà répondu.",
       "managerOnly": "Seul un gestionnaire de l’espace de travail peut approuver ceci. Demandez à l’un d’eux ({{managers}}) de faire ce changement, ou refusez-le.",
-      "itemByItem": "Répondez à cette approbation élément par élément, dans la boîte de réception."
+      "itemByItem": "Répondez à cette approbation élément par élément, dans la boîte de réception.",
+      "notTogether": "Ces approbations ne peuvent pas recevoir une réponse commune : elles doivent venir du même agent, pour la même action d’un outil."
     }
   },
   "data": {

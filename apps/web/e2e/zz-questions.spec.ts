@@ -1,6 +1,7 @@
 // Its "zz" prefix is historical: it asserts only the questions it makes, so it passes anywhere in its chain.
-import { expect, test } from "@playwright/test";
+import { expect, type Locator, test } from "@playwright/test";
 import type { HarnessEvent } from "@dispand/runner-protocol";
+import { shoot } from "./budget-setup.ts";
 import { FakeRunner } from "./fake-runner.ts";
 import { openApp } from "./session.ts";
 import { expectBadgeMatchesCount, pendingIds, rpc } from "./fixtures.ts";
@@ -207,6 +208,115 @@ test("Codex native approvals remember Allow and keep Deny on the current call", 
     await denied.getByRole("button", { name: "Deny", exact: true }).click();
     expect((await local.waitFor("session.answer")).answer).toEqual({ kind: "permission", decision: "deny" });
     expect(await rpc(page, "agents/cliRules", { id: agent.id })).toEqual([{ cli: "codex", rule: payload.remembers, decision: "allow" }]);
+  } finally {
+    local.close();
+  }
+});
+
+test("Approvals of one agent for one action are answered in one go, once each was on screen", async ({ page }) => {
+  await openApp(page);
+  const local = await FakeRunner.pair(page, "Support mail", { claude: "2.1.248" }, ["gmail"]);
+  try {
+    const pending = rpc<{ id: string }>(page, "tools/create", { kind: "runner", name: "Gmail", runnerId: local.runnerId, runnerTool: "gmail" });
+    const discovery = await local.waitFor("tool.discover");
+    local.reply({
+      type: "tool.discovered",
+      requestId: discovery.requestId,
+      actions: [{ name: "send_message", description: "Sends a message", inputSchema: { type: "object" } }],
+    });
+    const tool = await pending;
+    const harness = await rpc<{ id: string }>(page, "harnesses/create", {
+      name: "Support harness",
+      runnerId: local.runnerId,
+      kind: "claude-code",
+      permissionMode: "default",
+    });
+    await rpc(page, "harnesses/setLimit", { id: harness.id, maxWorking: 4 });
+    const agent = await rpc<{ id: string }>(page, "agents/create", { name: "Support agent", harnessId: harness.id, systemPrompt: "", toolIds: [tool.id] });
+    const trigger = await rpc<{ id: string }>(page, "triggers/create", {
+      agentId: agent.id,
+      name: "Reply",
+      instructions: "Reply.",
+      config: { kind: "manual", placement: "button" },
+    });
+    const sessions: string[] = [];
+    // The last one's input is longer than the box that shows it.
+    const long = Array.from({ length: 40 }, (_, i) => `Line ${i + 1} of the message.`);
+    for (const [index, to] of ["ana@example.com", "bo@example.com", "cleo@example.com"].entries()) {
+      await rpc(page, "jobs/start", { triggerId: trigger.id });
+      const { start } = await local.waitFor("session.start");
+      const server = start.mcpServers.find((s) => s.type === "runner")!;
+      sessions.push(start.sessionId);
+      local.emit(start.sessionId, {
+        type: "question",
+        questionId: `rq_group_${index}`,
+        payload: {
+          kind: "permission",
+          toolName: `mcp__${server.name}__send_message`,
+          input: { to, subject: "Your order", ...(index === 2 ? { long } : {}) },
+          canAlwaysAllow: false,
+        },
+      });
+    }
+
+    await page.setViewportSize({ width: 1100, height: 900 });
+    await page.goto("/inbox");
+    const group = page.getByRole("group", { name: "3 waiting: Gmail send_message, by Support agent" });
+    const allow = group.getByRole("button", { name: "Allow these 3" });
+    await expect(group.getByRole("article")).toHaveCount(3);
+    await expect(allow).toBeDisabled();
+    await page.evaluate(() => scrollTo(0, 0));
+    await shoot(page, "approvals-together");
+
+    // On a phone the heading stays under the app's bar while its cards scroll, its buttons as wide as it is.
+    await page.setViewportSize({ width: 390, height: 844 });
+    await group.getByRole("article").first().getByRole("button", { name: "Deny" }).scrollIntoViewIfNeeded();
+    await expect(allow).toBeInViewport({ ratio: 1 });
+    expect((await allow.boundingBox())!.width).toBeGreaterThan(300);
+    // Opaque: the cards that scroll behind it don't show through.
+    await expect(group.getByRole("heading").locator("../..")).toHaveCSS("background-color", /^rgb\(/);
+    await expect(allow).toBeDisabled();
+    await page.screenshot({ path: test.info().outputPath("approvals-together-phone.png"), animations: "disabled" });
+
+    // Every card's top and end, then the end of each input that fits its box: the long one's stays hidden in its own.
+    const show = (edge: Locator) =>
+      edge.evaluate((el) => {
+        el.scrollIntoView({ block: "center" });
+        // The browser tells what is on screen after the next frame.
+        return new Promise<void>((done) => requestAnimationFrame(() => setTimeout(done, 50)));
+      });
+    const cards = group.getByRole("listitem");
+    for (const edge of await cards.locator("> [data-edge]").all()) await show(edge);
+    const input = group.getByLabel("Tool input").filter({ hasText: "Line 40 of the message." });
+    for (const edge of await group.getByLabel("Tool input").filter({ hasNotText: "Line 40" }).locator("[data-edge]").all()) await show(edge);
+    await show(input);
+    expect(await input.evaluate((el) => el.scrollTop)).toBe(0);
+    await expect(allow).toBeDisabled();
+    await input.evaluate((el) => el.scrollTo(0, el.scrollHeight));
+    await expect(allow).toBeEnabled();
+
+    // A card with a reply started is left out, until the reply is cleared.
+    const reply = group.getByRole("article").first().getByLabel("Message to the agent");
+    await reply.fill("Not today");
+    await expect(group.getByText("1 left for you to answer: you started a reply on it.")).toBeVisible();
+    await expect(group.getByRole("button", { name: "Allow these 2" })).toBeInViewport({ ratio: 1 });
+    await page.screenshot({ path: test.info().outputPath("approvals-together-left-phone.png"), animations: "disabled" });
+    await page.setViewportSize({ width: 1100, height: 900 });
+    await page.evaluate(() => scrollTo(0, 0));
+    await shoot(page, "approvals-together-left");
+    await reply.clear();
+    await expect(allow).toBeEnabled();
+    await page.evaluate(() => scrollTo(0, 0));
+    await shoot(page, "approvals-together-ready");
+    await allow.click();
+    const answers = [await local.waitFor("session.answer"), await local.waitFor("session.answer"), await local.waitFor("session.answer")];
+    expect(answers.map((a) => a.sessionId).sort()).toEqual([...sessions].sort());
+    for (const { answer } of answers) expect(answer).toEqual({ kind: "permission", decision: "allow" });
+    const summary = page.getByText("Allowed 3.", { exact: true });
+    await expect(summary).toBeVisible();
+    await expect(summary.locator("..")).toBeFocused();
+    await expect(group).toHaveCount(0);
+    await page.screenshot({ path: test.info().outputPath("approvals-together-answered.png"), animations: "disabled" });
   } finally {
     local.close();
   }

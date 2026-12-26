@@ -95,6 +95,7 @@ Not every choice is offered every time:
 - For a tool, all future runs is offered only in a Job of the agent (not a workflow run), and only for a tool the agent chose or got with one of its own skills. Otherwise only this run is offered.
 - For a rule of the CLI itself (below), both are offered.
 - In a steered Job (below) nothing is remembered.
+- When you [answer several Approvals in one go](inbox.md#several-approvals-for-the-same-action), nothing is remembered.
 
 Even **Allow** allows one exact call, once. A remembered Allow lets later calls run without a question. Those later calls then get no confirmation from Dispand when their server asks for one, as Google's servers do before sending mail or sharing: see [When the server asks for a confirmation](../tools/tools.md#when-the-server-asks-for-a-confirmation). If the tool or its permission changed since the question, remembering is refused with "This can't be remembered: the tool or its permission has changed since."
 

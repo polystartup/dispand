@@ -55,7 +55,7 @@ export type OnActed = (said: string, stays?: boolean) => void;
 const askedInWords = (payload: QuestionPayload) => payload.kind === "permission" && payload.toolName === "request_approval";
 
 /** The inbox's lines in the page's language: what was asked, and the answer in the owner's words. */
-function useInboxText() {
+export function useInboxText() {
   const { t } = useTranslation("questions");
   const format = useFormat();
   const list = (given: string | string[]) => (Array.isArray(given) ? format.list(given) : given);
@@ -157,11 +157,13 @@ export function InboxItem({
   notices = [],
   onNotices,
   onActed,
+  onStarted,
 }: {
   item: InboxEntry;
   /** What an answer to a plugin update's item couldn't make: kept by the Inbox, since this item moves to Done once answered. */ notices?: string[];
   onNotices?: (notices: string[]) => void;
   onActed?: OnActed;
+  /** Told whether an answer was started on it (`QuestionForm`). */ onStarted?: (started: boolean) => void;
 }) {
   const item = visibleDeep(askedItem); // shown; the forms below get it as asked, and show it their own way
   const { t } = useTranslation("questions");
@@ -254,6 +256,7 @@ export function InboxItem({
           busy={answer.isPending}
           error={answer.error?.message ?? null}
           onAnswer={(a) => answer.mutate({ questionId: item.id, answer: a })}
+          onStarted={onStarted}
         />
       ) : (
         <div className="space-y-2 text-[14px]">
