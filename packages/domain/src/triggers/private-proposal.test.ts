@@ -155,3 +155,19 @@ test("a poll whose owner left becomes its approver's by any change of it, and sa
   await p.apply();
   expect([(await s.row(s.id)).ownerId, await s.waiting()]).toEqual(["sam", 0]);
 });
+
+test("a take-over whose card named nothing that waits is refused once items do: its owner, and they, stay as they were", async () => {
+  const s = await setup();
+  // Opened, it has nothing that waits.
+  await s.update(s.pat, s.id, { access: "workspace" });
+  expect(await s.waiting()).toBe(0);
+  const p = await s.propose(s.sam, { id: s.id, takeOver: true });
+  expect(await p.card()).toEqual([undefined]);
+  await p.answer("allow");
+  await s.more();
+  await s.more();
+  const items = await s.itemsOf(s.id);
+  expect(await s.waiting()).toBeGreaterThan(0);
+  expect(await p.apply()).toMatchObject({ ok: true, output: { items: [{ outcome: "refused", error: expect.stringMatching(/didn't name/) }] } });
+  expect([(await s.row(s.id)).ownerId, await s.itemsOf(s.id)]).toEqual(["pat", items]);
+});

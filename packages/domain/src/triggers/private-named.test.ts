@@ -1,12 +1,12 @@
 import { call } from "@orpc/server";
 import { eq } from "drizzle-orm";
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 import type { Tx } from "../db/client.ts";
 import { agents, runs, tools, triggers } from "../db/schema.ts";
 import { storedSentence } from "../messages/index.ts";
 import { router } from "../rpc/router.ts";
 import { InstalledTools } from "../tools/executor.ts";
-import { calling, NOBODY, proposed, raced, withDiary } from "./test-support-private.ts";
+import { calling, MINUTE, NOBODY, proposed, raced, withDiary } from "./test-support-private.ts";
 
 // A trigger opened to the workspace is for the private accounts its owner's page named, or a proposal's card, and no other: whatever its
 // agent has as the opening is saved, had before, or is given since.
@@ -176,4 +176,66 @@ test("a consult from a workspace trigger whose agent lost the tool since its own
   const { packageId } = await call(router.skills.create, words, { context: s.owner });
   await call(router.agents.update, { ...s.clerk, id: s.agent.id, toolIds: [], skillPackageIds: [packageId] }, { context: s.owner });
   expect(await says()).toBe("read");
+});
+
+test("taken over and made private in one save: what waits is refused, the walk is dropped, what is there already is a baseline, and no Job is its new owner's", async () => {
+  const s = await calling();
+  await s.signIn("sam");
+  const { id } = await s.make(s.pat, s.poll("mail"), { access: "workspace" });
+  await s.update(s.pat, id, { rateCap: 1 });
+  const tick = async () => {
+    s.time.add(6 * MINUTE);
+    await s.scheduler.tick();
+  };
+  await tick();
+  s.mailbox.push({ id: "m1" }, { id: "m2" });
+  await tick();
+  expect(await s.itemsOf(id)).toEqual({ m1: "started", m2: "deferred" });
+  const at = s.time.now().toISOString();
+  await s.db
+    .update(triggers)
+    .set({ pollCursor: { lastPoll: at, startedAt: at, token: "next" } })
+    .where(eq(triggers.id, id));
+  await s.update(s.sam, id, { takeOver: true, access: "private", rateCap: 60 });
+  expect(await s.itemsOf(id)).toEqual({ m1: "started", m2: "refused" });
+  expect(await s.row(id)).toMatchObject({ ownerId: "sam", access: "private", privateOpenedBy: "sam", pollCursor: null, lastCheckedAt: null });
+  s.mailbox.push({ id: "m3" });
+  await tick();
+  expect(await s.itemsOf(id)).toEqual({ m1: "started", m2: "refused", m3: "baseline" });
+  expect((await s.jobsOf(id)).map((r) => r.ownerId)).toEqual(["pat"]);
+  // It is Sam's from there on.
+  s.mailbox.push({ id: "m4" });
+  await tick();
+  expect((await s.jobsOf(id)).map((r) => r.ownerId).toSorted()).toEqual(["pat", "sam"]);
+});
+
+test("a trigger taken over during its Job's call with a private account: the Job doesn't get the result", async () => {
+  const s = await setup();
+  await s.update(s.pat, s.id, { access: "workspace" });
+  expect(await s.says(s.id)).toBe("read");
+  vi.spyOn(s.owner.tools, "callAction").mockImplementation(async () => {
+    await s.update(s.sam, s.id, { takeOver: true });
+    return { text: "read", isError: false } as never;
+  });
+  expect(await s.says(s.id)).toMatch(/its result isn't given here/);
+  expect((await s.row(s.id)).ownerId).toBe("sam");
+});
+
+test("a poll of a shared account under way as someone takes the trigger over records nothing for them", async () => {
+  const s = await calling();
+  const { id } = await s.make(s.pat, s.poll("shared"), { access: "workspace" });
+  await s.scheduler.tick();
+  s.mailbox.push({ id: "m1" });
+  s.during.call = async () => {
+    delete s.during.call;
+    await s.update(s.sam, id, { takeOver: true });
+  };
+  s.time.add(6 * MINUTE);
+  await s.scheduler.tick();
+  expect([(await s.row(id)).ownerId, await s.itemsOf(id), await s.jobsOf(id)]).toEqual(["sam", {}, []]);
+  expect(await s.lastPoll(id)).toMatchObject({ status: "skipped", fresh: 0 });
+  // The next one finds it, for its owner of then.
+  s.time.add(6 * MINUTE);
+  await s.scheduler.tick();
+  expect((await s.db.select().from(runs).where(eq(runs.triggerId, id))).map((r) => r.ownerId)).toEqual(["sam"]);
 });
