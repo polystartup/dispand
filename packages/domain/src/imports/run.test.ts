@@ -83,6 +83,8 @@ test("a workspace loaded where nothing else is comes back whole: every record sa
     // His password alone signs him in here: his second factor has a test of its own.
     for (const a of given.accounts) if (a.providerId === "credential") Object.assign(a, { password, twoFactor: null });
     for (const s of given.secrets) if (s.field === "runnerTokenHash") s.value = createHash("sha256").update(token).digest("hex");
+    // Signed in, so its personal step below is granted.
+    for (const e of given.enrollments) e.signInNeeded = false;
   });
   const done = await load(at, first);
   if (process.env.SHOW_DONE) console.info(JSON.stringify(done, null, 1));
