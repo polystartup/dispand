@@ -944,6 +944,9 @@ test("a persisted interruption boundary settles a replayed turn-end without the 
   const runId = await engine.startRun(workflow.id);
   const sessionId = adapter.starts[0]!.start.sessionId;
   await engine.sendChat(runId, "Input");
+  // The turn is this message's: the harness has it before it starts.
+  await engine.idle();
+  expect(adapter.sent).toHaveLength(1);
   await emit(sessionId, { type: "turn-start", turnId: "current", interruptible: true });
   await emit(sessionId, { type: "question", questionId: "rq_interrupted", payload: { kind: "confirm-outputs", values: {} } });
   adapter.interruptOutcome = "failed";
