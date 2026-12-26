@@ -33,6 +33,7 @@ import { tableScope } from "../platform/rights.ts";
 import { pollProblem } from "../tools/pollable.ts";
 import { InstalledTools } from "../tools/executor.ts";
 import { signInOf } from "../tools/catalog.ts";
+import { signInFor } from "../tools/sign-in-for.ts";
 import { fillLastPoll, itemsOf, nextToken, pollCaller } from "../tools/poll.ts";
 import { cronProblem, nextFireAfter } from "../workflows/schedule.ts";
 import { builtPowers } from "../pages/built.ts";
@@ -673,7 +674,11 @@ const update = memberProcedure
           kept ? { rowMeets: doneWhen.rowMeets } : doneWhen,
         );
       const enabled = input.enabled ?? previous.enabled;
-      const drops = dropsWaiting(previous, config, enabled);
+      // Whoever saves it, it stays its owner's, but for the explicit acts (`ownershipAfter`).
+      const owned = await ownershipAfter(tx, context, previous, { takeOver: input.takeOver, workspaceKey: input.workspaceKey });
+      // Another owner's poll starts from the present, as one that reads something else.
+      const pollTaken = config.kind === "poll" && owned.ownerId !== previous.ownerId;
+      const drops = pollTaken || dropsWaiting(previous, config, enabled);
       if (drops) refuseDropOnPersonsHold(context, previous);
       if (input.expected !== undefined) await refuseMoreWaiting(tx, previous, input.expected);
       // The run a schedule on hold missed is no item to count: an edit that skips it is refused unless the person was told of it.
@@ -684,7 +689,7 @@ const update = memberProcedure
       const relisted = relists(previous.config, config);
       // Items a poll found waiting under the trigger's old source are never told under the new one; a new event list refuses
       // the waiting deliveries it leaves out now, so they don't keep the places of wanted ones.
-      if (rebaselines(previous, config, enabled) || relisted) {
+      if (pollTaken || rebaselines(previous, config, enabled) || relisted) {
         let waiting = and(eq(pollItems.triggerId, previous.id), eq(pollItems.status, "deferred"));
         if (relisted) {
           const left = await leftWaiting(tx, previous.id, config);
@@ -717,8 +722,6 @@ const update = memberProcedure
           .returning({ id: pollItems.id });
         if (previous.heldAt && changed.length) await recordTrigger(tx, context, "trigger.dropped", previous, { items: changed.length });
       }
-      // Whoever saves it, it stays its owner's, but for the explicit acts (`ownershipAfter`).
-      const owned = await ownershipAfter(tx, context, previous, { takeOver: input.takeOver, workspaceKey: input.workspaceKey });
       const upstream = context.pluginUpstream ?? previous.upstream;
       const [updated] = await tx
         .update(triggersTable)
@@ -747,6 +750,7 @@ const update = memberProcedure
           ...scheduleColumns(config, previous, enabled, now),
           // Its filtered counts are those of its event list.
           ...(relisted ? { webhookFiltered: {} } : {}),
+          ...(pollTaken ? { pollCursor: null, lastCheckedAt: null } : {}),
           ...owned,
           changedBy: personOfCall(context) ?? context.actorId,
           updatedAt: now,
@@ -1052,12 +1056,14 @@ const forms = memberProcedure.input(z.object({ id: z.string() })).handler(async 
 /**
  * One read of a poll's first page, as a real poll reads it (`pollProblem`, a tool waiting for its sign-in calls nothing,
  * `pollCaller`, `itemsOf`), for items since `since`: what a check shows and what a trial starts from. Stores nothing.
+ * `triggerId` is the trigger it reads for, null for one not saved yet: whose account it reads with is that trigger's (`signInFor`).
  */
 export async function readPoll(
   context: Pick<InitialContext, "db" | "secrets" | "tools" | "hub">,
   agent: { id: string; workspaceId: string },
   config: PollConfig,
   since: Date,
+  triggerId: string | null,
 ) {
   const { db } = context;
   const { toolId, action, arguments: args, itemsPath, idPath, continuation } = config;
@@ -1066,16 +1072,22 @@ export async function readPoll(
     .from(tools)
     .where(and(eq(tools.id, toolId), eq(tools.workspaceId, agent.workspaceId)));
   const problem = await pollProblem(db, agent.id, toolId, action);
+  // No trigger has an empty id.
+  const work = { triggerId: triggerId ?? "" };
+  const chosen = tool && (await signInFor(db, tool, work));
   const refused = problem
     ? stored(problem.key, problem.values)
     : !tool
       ? stored("tools.poll.gone")
       : signInOf(tool) === "needed"
         ? stored("tools.fail.pollNeedsSignIn")
-        : null;
+        : chosen && "refused" in chosen
+          ? chosen.refused
+          : null;
   if (refused || !tool) return { ok: false as const, tool, refused: true, message: refused ?? stored("tools.poll.gone") };
   const called = await pollCaller(new InstalledTools(db, context.secrets, context.tools), context.hub).call(
     tool,
+    work,
     action,
     fillLastPoll(args, since.toISOString()) as Record<string, unknown>,
   );
@@ -1142,7 +1154,7 @@ const checkPoll = memberProcedure
     }
     const { toolId, action } = input.config;
     const since = new Date(now.getTime() - CHECK_SINCE_MS);
-    const read = await readPoll(context, agent, input.config, since);
+    const read = await readPoll(context, agent, input.config, since, input.triggerId ?? null);
     const { tool, refused } = read;
     const first = read.ok ? read.items.find((i) => !i.tooLarge) : undefined;
     const outcome = read.ok

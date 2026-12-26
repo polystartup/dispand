@@ -10,7 +10,7 @@ import type {
 import { isLoopback } from "../harnesses/model.ts";
 import { ToolError } from "./errors.ts";
 import { GOOGLE_ISSUER, MICROSOFT_ISSUER } from "./provided.ts";
-import { countOAuth, newSignIn } from "./oauth-store.ts";
+import { countOAuth, emptyState, newSignIn } from "./oauth-store.ts";
 import { rememberSecret } from "../telemetry/index.ts";
 
 /**
@@ -43,7 +43,8 @@ export type OAuthState = {
 export type OAuthStore = {
   /** The tool's id: refreshes of one tool run one at a time. */
   key: string;
-  read(): Promise<OAuthState>;
+  /** None once the sign-in it is bound to ended, or another was made, or its tool moved (`oauthStore`). */
+  read(): Promise<OAuthState | undefined>;
   /** Whether it was changed: not for a tool that moved or was signed in otherwise since (`oauthStore`). */
   change(edit: (state: OAuthState) => void): Promise<boolean>;
   /** The tool's grant stopped working: its owner signs in again (`oauth_status = reauthorize`). */
@@ -375,6 +376,13 @@ export function createOAuthProvider(store: OAuthStore, mode: OAuthMode, appUrl: 
   let discovered = fixed !== undefined;
   let client = false;
   const own = connectionTurn(store.key);
+  /** What the store holds. A listing or call whose sign-in is gone stops here: it never goes on without a token, nor with another's. */
+  const read = async () => {
+    const state = await store.read();
+    if (state) return state;
+    if (mode.kind === "use") throw new ToolError("tools.fail.signInEnded");
+    return emptyState();
+  };
 
   const provider: OAuthClientProvider = {
     get redirectUrl() {
@@ -389,7 +397,7 @@ export function createOAuthProvider(store: OAuthStore, mode: OAuthMode, appUrl: 
       return flow.state;
     },
     async clientInformation(ctx) {
-      const state = await store.read();
+      const state = await read();
       const issuer = issuerOf(state, ctx);
       const { entered } = state;
       if (entered) {
@@ -435,7 +443,7 @@ export function createOAuthProvider(store: OAuthStore, mode: OAuthMode, appUrl: 
       if (mode.kind === "authorize") return undefined;
       // With `ctx`, the SDK is about to refresh: after any refresh under way, with what it saved.
       if (ctx && mode.kind === "use") await own.take();
-      const state = await store.read();
+      const state = await read();
       const tokens = keep(state.issuers[issuerOf(state, ctx) ?? ""]?.tokens);
       used = tokens?.refresh_token;
       return tokens;
@@ -467,7 +475,7 @@ export function createOAuthProvider(store: OAuthStore, mode: OAuthMode, appUrl: 
       }
       if (mode.kind === "use") {
         // The SDK got here because no token works: refresh refused (its tokens discarded), or none to refresh with.
-        const state = await store.read();
+        const state = await read();
         const tokens = state.issuers[state.current ?? ""]?.tokens;
         if (!tokens?.refresh_token) {
           countOAuth("refresh", "reauthorize");
@@ -500,7 +508,7 @@ export function createOAuthProvider(store: OAuthStore, mode: OAuthMode, appUrl: 
       if (fixed) return fixed;
       if (mode.kind === "authorize") return undefined;
       if (mode.kind === "finish") return mode.pending.discovery;
-      return (await store.read()).discovery;
+      return (await read()).discovery;
     },
     async invalidateCredentials(scope) {
       await store.change((state) => discard(state, scope, (tokens) => mode.kind === "use" && tokens.refresh_token === used));

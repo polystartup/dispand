@@ -41,7 +41,7 @@ class FakeGate implements PlaceGate {
 class PendingTools implements ToolExecutor {
   calls = 0;
   signals: AbortSignal[] = [];
-  run(_workspaceId: string, _step: ToolStep, _values: unknown, signal: AbortSignal): ReturnType<ToolExecutor["run"]> {
+  run(_run: unknown, _step: ToolStep, _values: unknown, signal: AbortSignal): ReturnType<ToolExecutor["run"]> {
     this.calls++;
     this.signals.push(signal);
     return new Promise((resolve) => signal.addEventListener("abort", () => resolve({ ok: false, error: "cancelled" })));

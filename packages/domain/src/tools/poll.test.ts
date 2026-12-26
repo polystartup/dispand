@@ -23,8 +23,8 @@ test("a poll reads a result's JSON text when its structured content is null or a
   const [tool] = await context.db.select().from(tools).where(eq(tools.id, id));
   const polls = pollCaller(new InstalledTools(context.db, context.secrets, context.tools), { call: () => Promise.reject(new Error("no runner")) });
   const data = { ok: true, data: { items: [] }, hasMore: false };
-  expect(await polls.call(tool!, "none", {})).toEqual(data);
-  expect(await polls.call(tool!, "list", {})).toEqual(data);
+  expect(await polls.call(tool!, { triggerId: "trig_none" }, "none", {})).toEqual(data);
+  expect(await polls.call(tool!, { triggerId: "trig_none" }, "list", {})).toEqual(data);
 });
 
 test("{{lastPoll}} is filled in every string, nested ones included, and keys are left as they are", () => {

@@ -40,6 +40,7 @@ import { annotate, meter, recordError, spanEvent, tracer } from "../telemetry/in
 import { fillLastPoll, itemsOf, MAX_ITEM_BYTES, nextToken, noPolls, type PollCaller } from "../tools/poll.ts";
 import { pollProblemText } from "../tools/pollable.ts";
 import { signInOf } from "../tools/catalog.ts";
+import { signInFor } from "../tools/sign-in-for.ts";
 import { canonicalJson, JOB, leavesOut, takesItems, type TriggerConfig } from "../triggers/model.ts";
 import { MAX_HELD_POLL_ITEMS } from "../triggers/webhooks.ts";
 import { latestFireBetween, nextFireAfter } from "../workflows/schedule.ts";
@@ -71,7 +72,7 @@ import { type Engine } from "./engine.ts";
 import { EngineError } from "./errors.ts";
 import { runRefusal } from "./problems.ts";
 import { newRoot, ROOT_STOPPED } from "./roots.ts";
-import { lockAgents, lockRoot, lockTriggers } from "./step-rows.ts";
+import { lockAgents, lockRoot, lockTriggers, lockFires } from "./step-rows.ts";
 import { eventOutputs, jobOutputs, pollOutputs, webhookEvent, webhookOutputs } from "./job-def.ts";
 import { staleReservationScopes } from "../spending/holds.ts";
 import { triggerHold } from "../spending/trigger-hold.ts";
@@ -225,11 +226,30 @@ const EVENT_BUDGET_MS = 10_000;
 
 /** What a poll of a tool waiting for its owner's sign-in says on its trigger. */
 export const NEEDS_SIGN_IN_POLL = stored("tools.fail.pollNeedsSignIn");
-/** Why a poll may not call the tool for want of a sign-in: none made, or each person's private one, which none uses yet. */
-const signInProblem = (tool: typeof tools.$inferSelect): string | null => {
-  if (tool.signInMode === "private") return stored("tools.fail.ownAccounts", { name: tool.name });
-  return signInOf(tool) === "needed" ? NEEDS_SIGN_IN_POLL : null;
-};
+/** Why a poll of the trigger may not call the tool for want of a sign-in: none made, or a private account, which no trigger uses. */
+async function signInProblem(db: Db | Tx, tool: typeof tools.$inferSelect, triggerId: string): Promise<string | null> {
+  if (tool.signInMode !== "private") return signInOf(tool) === "needed" ? NEEDS_SIGN_IN_POLL : null;
+  const chosen = await signInFor(db, tool, { triggerId });
+  return "refused" in chosen ? chosen.refused : null;
+}
+
+/** Which OAuth sign-in a tool's polls read with, its tokens refreshed or not: another once someone signs in, ends it, or has the tool sign in otherwise. */
+const signInRead = (t: Pick<typeof tools.$inferSelect, "auth" | "oauthStatus" | "signedInAt">) =>
+  canonicalJson([t.auth, t.oauthStatus === "authorize", t.signedInAt?.getTime() ?? null]);
+
+/** Whether what was read at `at` came from a sign-in the tool has no more. */
+const beforeSignIn = (tool: typeof tools.$inferSelect | undefined, at: Date) =>
+  tool?.auth === "oauth" && (tool.oauthStatus === "authorize" || (tool.signedInAt !== null && tool.signedInAt > at));
+
+/** Refuses the items waiting on a poll trigger, held locked: found with a sign-in its tool has no more. */
+async function dropWaiting(tx: Tx, triggerId: string): Promise<void> {
+  const waiting = and(eq(pollItems.triggerId, triggerId), eq(pollItems.status, "deferred"));
+  await lockFires(tx, { items: waiting }, "no key update");
+  await tx
+    .update(pollItems)
+    .set({ status: "refused", message: stored("engine.fire.changed") })
+    .where(waiting);
+}
 
 /** Polls a trigger keeps, the latest (what its sheet shows). */
 const POLLS_KEPT = 20;
@@ -676,7 +696,7 @@ export class Scheduler {
         .where(eq(triggers.id, t.id));
       const [tool] = await tx.select().from(tools).where(eq(tools.id, config.toolId));
       // A tool waiting for its owner's sign-in is called by nothing, its polls included, until it is signed in.
-      const problem = (await pollProblemText(tx, t.agentId, config.toolId, config.action)) ?? (tool ? signInProblem(tool) : null);
+      const problem = (await pollProblemText(tx, t.agentId, config.toolId, config.action)) ?? (tool ? await signInProblem(tx, tool, t.id) : null);
       const pollId = newId("poll");
       const workspaceId = await workspaceOfAgent(tx, t.agentId);
       await tx.insert(polls).values({ id: pollId, ownerId: t.ownerId, triggerId: t.id, at: now, status: problem ? "skipped" : "calling", message: problem });
@@ -687,9 +707,16 @@ export class Scheduler {
         counts.counter("dispand.polls").add(1, { "dispand.tool.kind": tool?.kind ?? "none", "dispand.result": "skipped" });
         continue;
       }
+      // A sign-in made since it last started over: from the present again (a baseline), nothing of the last account's going on.
+      const since = t.lastCheckedAt ?? (t.pollCursor ? new Date(t.pollCursor.startedAt) : null);
+      const startsOver = since !== null && beforeSignIn(tool, since);
+      if (startsOver) {
+        await tx.update(triggers).set({ pollCursor: null, lastCheckedAt: null }).where(eq(triggers.id, t.id));
+        await dropWaiting(tx, t.id);
+      }
       // A walk under way goes on with its own query, from its next page (from its first again
       // when its continuation changed, a page failed or the server cut it short: `token` null).
-      const cursor = t.pollCursor;
+      const cursor = startsOver ? null : t.pollCursor;
       // But a first walk failing because it is always cut short: it asks anew, from its newest item
       // on, so one whose query holds `{{lastPoll}}` narrows until it is whole.
       const failing = t.lastCheckedAt === null && cursor?.token === null && (cursor.cutShort ?? 0) >= MAX_CUT_SHORT;
@@ -762,11 +789,13 @@ export class Scheduler {
             // watermark were its former server's, and never go to the new one.
             const repointed = !!tool && (tool.runnerId !== c.tool.runnerId || tool.permissionRevision !== c.tool.permissionRevision);
             const problem =
-              !trigger?.enabled || canonicalJson(trigger.config) !== canonicalJson(c.trigger.config)
+              !trigger?.enabled || trigger.ownerId !== c.trigger.ownerId || canonicalJson(trigger.config) !== canonicalJson(c.trigger.config)
                 ? "The trigger changed before its poll"
                 : repointed
                   ? stored("engine.poll.changed")
-                  : ((await pollProblemText(this.db, c.trigger.agentId, toolId, action)) ?? (tool ? signInProblem(tool) : null));
+                  : tool && signInRead(tool) !== signInRead(c.tool)
+                    ? stored("engine.poll.signIn")
+                    : ((await pollProblemText(this.db, c.trigger.agentId, toolId, action)) ?? (tool ? await signInProblem(this.db, tool, trigger.id) : null));
             if (problem || !tool) {
               result = "skipped";
               await this.db
@@ -775,7 +804,12 @@ export class Scheduler {
                 .where(eq(polls.id, c.pollId));
               return runIds;
             }
-            const called = await this.polls.call(tool, action, token !== null && continuation ? { ...query, [continuation.argument]: token } : query);
+            const called = await this.polls.call(
+              tool,
+              { triggerId: c.trigger.id },
+              action,
+              token !== null && continuation ? { ...query, [continuation.argument]: token } : query,
+            );
             pages++;
             if (!called.ok && called.confirmation === "declined") confirmation = "declined";
             const next = called.ok && continuation ? nextToken(called.data, continuation) : { token: null };
@@ -837,8 +871,8 @@ export class Scheduler {
    * asked again from its first page on the next tick, until `MAX_CUT_SHORT` such polls in a row
    * found nothing new. In the first walk they count whatever they found, and from then on each cut
    * one is `failed`, at the interval, its items still `baseline`: what it never saw must start no
-   * Job once it comes into view. A trigger turned off or changed during the call records nothing. The poll's
-   * row counts all its pages.
+   * Job once it comes into view. A trigger turned off or changed during the call records nothing, nor one whose tool's sign-in
+   * ended or changed, which drops its waiting items too. The poll's row counts all its pages.
    */
   private async recordPoll(
     tx: Tx,
@@ -850,7 +884,7 @@ export class Scheduler {
       more: boolean;
       pages: number;
       totals: { found: number; fresh: number };
-      tool: Pick<typeof tools.$inferSelect, "id" | "runnerId" | "permissionRevision">;
+      tool: typeof tools.$inferSelect;
     },
     now: Date,
   ): Promise<Page> {
@@ -872,10 +906,16 @@ export class Scheduler {
     const [trigger] = await tx.select().from(triggers).where(eq(triggers.id, c.trigger.id)).for("no key update");
     // The tool as it was called: one moved to another runner since (`runners.move`), or otherwise
     // re-pointed, read its items from a server that isn't the one its state now belongs to.
-    const [tool] = await tx.select({ runnerId: tools.runnerId, permissionRevision: tools.permissionRevision }).from(tools).where(eq(tools.id, walk.tool.id));
+    const [tool] = await tx.select().from(tools).where(eq(tools.id, walk.tool.id));
     const repointed = !tool || tool.runnerId !== walk.tool.runnerId || tool.permissionRevision !== walk.tool.permissionRevision;
-    if (!trigger?.enabled || canonicalJson(trigger.config) !== canonicalJson(c.trigger.config) || repointed)
-      return finish("skipped", { message: stored("engine.poll.changed") });
+    const changed = !trigger?.enabled || trigger.ownerId !== c.trigger.ownerId || canonicalJson(trigger.config) !== canonicalJson(c.trigger.config);
+    if (changed || repointed) return finish("skipped", { message: stored("engine.poll.changed") });
+    // Nor what it read with a sign-in that ended or was replaced meanwhile, or that no longer serves this trigger: nothing found with it goes on.
+    const refused = tool.signInMode === "private" ? await signInProblem(tx, tool, trigger.id) : null;
+    if (refused || signInRead(tool) !== signInRead(walk.tool)) {
+      await dropWaiting(tx, trigger.id);
+      return finish("skipped", { message: refused ?? stored("engine.poll.signIn") });
+    }
     if ("error" in polled) {
       // Its token may never be taken again: the walk starts over from its first page, with its own query.
       // A first walk keeps one this poll got: starting over would make a baseline of what arrived since.
@@ -1054,7 +1094,8 @@ export class Scheduler {
       return [];
     }
     // An item handed back by its Job (`retryPollItem`) is told again only under the tool and action
-    // that found it, as that Job's firing names them: checked at use, whenever the trigger changed.
+    // that found it, as that Job's firing names them: checked at use, whenever the trigger changed. So is any item
+    // found with a sign-in its tool has no more.
     const firings = await tx
       .select({ id: runs.id, trigger: runs.trigger })
       .from(runs)
@@ -1064,7 +1105,9 @@ export class Scheduler {
           items.flatMap((i) => (i.runId ? [i.runId] : [])),
         ),
       );
+    const [tool] = await tx.select().from(tools).where(eq(tools.id, config.toolId));
     const moved = items.filter((i) => {
+      if (beforeSignIn(tool, i.firstSeen)) return true;
       const firing = firings.find((r) => r.id === i.runId)?.trigger;
       return firing?.type === "poll" && (firing.toolId !== config.toolId || firing.action !== config.action);
     });

@@ -4,7 +4,8 @@ import { recordSignedIn } from "../audit/tool-call.ts";
 import type { Auth } from "../auth.ts";
 import type { Db, Tx } from "../db/client.ts";
 import { inScope, SYSTEM } from "../db/scope.ts";
-import { runs, tools as toolsTable, toolSignIns, workspaces } from "../db/schema.ts";
+import { runs, tools as toolsTable, toolSignInAgents, toolSignIns, workspaces } from "../db/schema.ts";
+import { newId } from "../ids.ts";
 import { asMember } from "../workspace/authorize.ts";
 import { answerRefusal } from "../workspace/gate.ts";
 import { logError } from "../log.ts";
@@ -15,10 +16,11 @@ import { refusedListing, type ToolConnector } from "./mcp.ts";
 import { clientDocumentUrl, clientMetadata, fixedDiscovery } from "./oauth-provider.ts";
 import { oauthStep, oauthStore, openState, personStore, sealOwn, sealState, stateHash } from "./oauth-store.ts";
 import { find, maySignIn, refreshActions, refreshOwn, toolTarget } from "./store.ts";
+import { renewChats } from "./sign-in-for.ts";
 import type { Engine } from "../engine/engine.ts";
 import { blocksSetup } from "../platform/readiness.ts";
 
-export type OAuthApp = { db: Db; auth: Auth; secrets: SecretBox; tools: ToolConnector; engine: Pick<Engine, "wakeChat"> };
+export type OAuthApp = { db: Db; auth: Auth; secrets: SecretBox; tools: ToolConnector; engine: Pick<Engine, "wakeChat">; now?: () => Date };
 
 const same = (a: string, b: string) => a.length === b.length && timingSafeEqual(Buffer.from(a), Buffer.from(b));
 
@@ -111,7 +113,12 @@ async function finishFlow(
   // What its agents send goes to this person's account from the moment its tokens are saved: it is connected, and told, in that write.
   const by = { workspaceId: row.workspaceId, ownerId, actor: { type: "user" as const, userId: ownerId } };
   const connectMine = async (tx: Tx) => {
-    await tx.update(toolSignIns).set({ oauthStatus: "connected" }).where(eq(toolSignIns.id, mine!.id));
+    // Another sign-in, under an id of its own: no agent has used it, and nothing remembered of the last one covers it.
+    await tx.delete(toolSignInAgents).where(eq(toolSignInAgents.signInId, mine!.id));
+    await tx
+      .update(toolSignIns)
+      .set({ id: newId("signin"), oauthStatus: "connected" })
+      .where(eq(toolSignIns.id, mine!.id));
     await recordSignedIn(tx, by, row.id, { userId: ownerId });
     done.connected = row;
   };
@@ -123,14 +130,14 @@ async function finishFlow(
     }
     [done.connected] = await tx
       .update(toolsTable)
-      .set({ oauthStatus: "connected", signedInAt: new Date(), signedInBy: ownerId, connectedBy: ownerId, actionsError: null })
+      .set({ oauthStatus: "connected", signedInAt: (app.now ?? (() => new Date()))(), signedInBy: ownerId, connectedBy: ownerId, actionsError: null })
       .where(eq(toolsTable.id, row.id))
       .returning();
     await recordSignedIn(tx, by, row.id);
   };
   const store = mine ? personStore(app.db, app.secrets, row, mine, connectMine) : oauthStore(app.db, app.secrets, row, connectShared);
   const fail = async (reason: string) => {
-    // One person's failed sign-in is no error of the tool, which everyone sees: its page tells them, as no setup card shows it.
+    // One person's failed sign-in is no error of the tool, which everyone sees: its page tells them why, which no setup card does.
     if (mine) {
       await store.change((state) => void (state.failed = reason));
       return { toolId: row.id, ok: false };
@@ -160,6 +167,8 @@ async function finishFlow(
   // Nothing was saved for a tool pointed elsewhere meanwhile, or whose sign-in was changed: it isn't connected by this one.
   const { connected } = done;
   if (!connected) return { ...back, ok: false };
+  // In place of one they had: no agent has used this one.
+  if (mine && mine.oauthStatus !== "authorize") await renewChats(app.db, { toolId: row.id, userId: ownerId });
   // A fresh connection, with the tokens just saved. A person's own only checks their account; one that fails is logged by its kind alone, never the server's words.
   const listing = mine ? refreshOwn(app, connected, ownerId, false).then((own) => own.row) : refreshActions(app.db, app.secrets, app.tools, connected);
   const fresh = await listing.catch((error: unknown) => {
@@ -167,7 +176,7 @@ async function finishFlow(
     return connected;
   });
   // A step of the conversation's setup just done: its agent carries on. A wake that fails never fails the sign-in.
-  if (pending.runId && to && blocksSetup(row, app.tools) && !blocksSetup(fresh, app.tools))
+  if (pending.runId && to && blocksSetup(row, app.tools, mine) && !blocksSetup(fresh, app.tools, mine && { oauthStatus: "connected" }))
     await app.engine
       .wakeChat(pending.runId, { kind: "event", event: "signed-in", toolId: row.id, name: row.name }, ownerId)
       .catch((error: unknown) => logError("setup wake failed", error, { ref: pending.runId }));

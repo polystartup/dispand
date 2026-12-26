@@ -49,7 +49,7 @@ async function setup(action: FakeAction) {
   const executor = connectorToolExecutor(new InstalledTools(context.db, context.secrets, context.tools));
   const step: ToolStep = { id: "n_tool", key: "github", type: "tool", name: "GitHub", toolId: tool.id, action: "create_repository", inputs: [] };
   const run = (values: Record<string, ArgValue>, s: ToolStep = step) =>
-    executor.run(context.workspaceId, s, new Map(Object.entries(values)), new AbortController().signal);
+    executor.run({ id: "run_none", workspaceId: context.workspaceId }, s, new Map(Object.entries(values)), new AbortController().signal);
   return { context, server, tool, step, run };
 }
 
@@ -103,7 +103,7 @@ test("a tool or action that's gone, or another workspace's tool, fails the step"
   });
   await context.db.insert(workspaces).values({ id: "sibling", organizationId: context.organizationId });
   const executor = connectorToolExecutor(new InstalledTools(context.db, context.secrets, context.tools));
-  expect(said(await executor.run("sibling", step, new Map([["name", "acme"]]), new AbortController().signal))).toEqual({
+  expect(said(await executor.run({ id: "run_none", workspaceId: "sibling" }, step, new Map([["name", "acme"]]), new AbortController().signal))).toEqual({
     ok: false,
     error: "The step's tool no longer exists.",
   });
@@ -134,7 +134,9 @@ test("a runner tool in a Tool step fails without a call", async () => {
     actions: [{ name: "create_repository", description: "", inputSchema: { type: "object" } }],
   });
   const executor = connectorToolExecutor(new InstalledTools(context.db, context.secrets, context.tools));
-  expect(await executor.run(context.workspaceId, { ...step, toolId: "tool_fetch" }, new Map(), new AbortController().signal)).toEqual({
+  expect(
+    await executor.run({ id: "run_none", workspaceId: context.workspaceId }, { ...step, toolId: "tool_fetch" }, new Map(), new AbortController().signal),
+  ).toEqual({
     ok: false,
     error: stored("tools.call.onRunner", { name: "Fetch" }),
   });
@@ -147,8 +149,13 @@ test("a tool call is a span with the tool and the action and how it ended, never
   onTestFinished(() => stopTelemetry());
   await run({ name: "sentinel-tool-argument" });
   const [span] = t.spans().filter((x) => x.name === "tool.call");
-  expect(span!.attributes).toEqual({ "dispand.tool.id": tool.id, "dispand.tool.action": "create_repository", "dispand.result": "ok" });
-  expect(await t.metrics()).toContainEqual({ name: "dispand.tool.calls", attributes: { "dispand.result": "ok" } });
+  expect(span!.attributes).toEqual({
+    "dispand.tool.id": tool.id,
+    "dispand.tool.action": "create_repository",
+    "dispand.result": "ok",
+    "dispand.tool.sign_in": "shared",
+  });
+  expect(await t.metrics()).toContainEqual({ name: "dispand.tool.calls", attributes: { "dispand.result": "ok", "dispand.tool.sign_in": "shared" } });
   const all = await t.all();
   for (const sentinel of ["sentinel-tool-argument", "sentinel-tool-answer", SECRET]) expect(all).not.toContain(sentinel);
 });
@@ -160,7 +167,9 @@ test("workspace-disabled actions refuse workflow steps and calls using cached to
   const cached = (await installed.find(s.context.workspaceId, s.tool.id))!;
   await call(router.tools.setActionEnabled, { toolId: s.tool.id, action: "create_repository", enabled: false }, { context: s.context });
   expect(await s.run({ name: "acme" })).toMatchObject({ ok: false, error: expect.stringContaining("disabled") });
-  expect(await installed.call(cached, "create_repository", { name: "acme" }, new AbortController().signal)).toMatchObject({
+  expect(
+    await installed.call(cached, { runId: "run_none", agentId: null }, "create_repository", { name: "acme" }, { signal: new AbortController().signal }),
+  ).toMatchObject({
     ok: false,
     error: expect.stringContaining("disabled"),
   });

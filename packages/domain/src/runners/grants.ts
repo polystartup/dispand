@@ -1,6 +1,7 @@
 import { MAX_GRANT_TTL_MS, type Grant } from "@dispand/runner-protocol";
 import { ORPCError } from "@orpc/server";
 import { and, eq, inArray, type SQL } from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
 import type { Db, Tx } from "../db/client.ts";
 import type { Paused } from "../db/jsonb.ts";
 import {
@@ -54,6 +55,7 @@ const counts = meter("runners");
 
 /** What says whose own work a run's action is (`ownActor`). */
 export type RunFacts = {
+  id?: string;
   source: string;
   cause: JobCause | null;
   trigger: RunTrigger;
@@ -63,11 +65,54 @@ export type RunFacts = {
   workflowId: string | null;
 };
 
+const RUN_FACTS = {
+  id: runs.id,
+  source: runs.source,
+  cause: runs.cause,
+  trigger: runs.trigger,
+  ownerId: runs.ownerId,
+  workspaceId: runs.workspaceId,
+  triggerId: runs.triggerId,
+  workflowId: runs.workflowId,
+};
+
 /** A failed Job someone other than its person ran again: never their own work, nor any consult it asks. */
 const byOther = (run: Pick<RunFacts, "trigger">) => "byOther" in run.trigger && run.trigger.byOther === true;
 /** A Job its person started by hand (a chat's included): never a schedule, a trigger, an event, a poll, a consult or a page's code. */
 export const byHand = (run: Pick<RunFacts, "source" | "cause" | "trigger">) =>
   run.source === "agent" && run.cause?.kind === "user" && run.trigger.type === "manual" && !byOther(run);
+/** A connected AI app's Stem conversation, which its person started too. */
+const inApp = (run: RunFacts) => run.source === "agent" && run.cause?.kind === "user" && run.trigger.type === "connector";
+
+/** The Job its person started by hand, in Dispand or in a connected AI app, that this run is, or was consulted from by Jobs that are all theirs; null for any other. */
+async function firstByHand(db: Db | Tx, run: RunFacts): Promise<RunFacts | null> {
+  let at = run;
+  // Each consult's asker was made before it: the walk ends.
+  while (at.cause?.kind === "consult") {
+    const [asker] = await db.select(RUN_FACTS).from(runs).where(eq(runs.id, at.cause.jobId));
+    if (asker?.ownerId !== run.ownerId) return null;
+    at = asker;
+  }
+  return byHand(at) || inApp(at) ? at : null;
+}
+
+/**
+ * Whose own work the run is, private to them, read now: that of a conversation of theirs they haven't shared, held in Dispand or
+ * in a connected AI app, or of a consult whose every Job up its chain is theirs, from such a conversation. Else null, with
+ * `shared` when only the sharing made it so. It alone may use their private account on a tool (`tools/sign-in-for.ts`).
+ */
+export async function ownWork(db: Db | Tx, runId: string): Promise<{ person: string | null; shared: boolean }> {
+  const conversation = alias(runs, "conversation");
+  const [found] = await db
+    .select({ run: RUN_FACTS, conversationId: runs.conversationId, sharedAt: conversation.sharedAt })
+    .from(runs)
+    .leftJoin(conversation, eq(conversation.id, runs.conversationId))
+    .where(eq(runs.id, runId));
+  const first = found && (await firstByHand(db, found.run));
+  // A Job in no conversation (a button's) is the workspace's to read, whoever started it.
+  if (!first || first.id !== found.conversationId) return { person: null, shared: false };
+  return found.sharedAt ? { person: null, shared: true } : { person: found.run.ownerId, shared: false };
+}
 
 /**
  * The person whose own work this run's action on CLI `kind` (one of `OPEN`) is, read now; null for anyone else's and
@@ -75,7 +120,7 @@ export const byHand = (run: Pick<RunFacts, "source" | "cause" | "trigger">) =>
  * recorded as the run was made), a consult whose every Job up its chain is theirs and whose first one they
  * started by hand, and the Jobs and runs of a schedule they own (whoever edited it or what it runs since) while it isn't
  * kept on the workspace's model key (`workspaceKey`). Never a trigger's, an event's, a poll's or a page's work, nor a
- * consult under a schedule.
+ * consult under a schedule, nor a connected AI app's conversation or what it consults.
  */
 export async function ownActor(db: Db | Tx, run: RunFacts, kind: string): Promise<string | null> {
   const person = run.ownerId;
@@ -83,28 +128,9 @@ export async function ownActor(db: Db | Tx, run: RunFacts, kind: string): Promis
   // A trial runs steered, which a personal worker can't: always on the workspace's credential.
   if ("trial" in run.trigger && run.trigger.trial) return null;
   if (byOther(run)) return null;
-  if (byHand(run)) return person;
   if (run.trigger.type === "schedule") return (await onSubscription(db, run)) ? person : null;
   if (run.source === "workflow") return run.trigger.type === "manual" && run.trigger.own ? person : null;
-  let at = run;
-  // Each consult's asker was made before it: the walk ends.
-  while (at.cause?.kind === "consult") {
-    const [asker] = await db
-      .select({
-        source: runs.source,
-        cause: runs.cause,
-        trigger: runs.trigger,
-        ownerId: runs.ownerId,
-        workspaceId: runs.workspaceId,
-        triggerId: runs.triggerId,
-        workflowId: runs.workflowId,
-      })
-      .from(runs)
-      .where(eq(runs.id, at.cause.jobId));
-    if (asker?.ownerId !== person) return null;
-    at = asker;
-  }
-  return at !== run && byHand(at) ? person : null;
+  return (await firstByHand(db, run))?.trigger.type === "manual" ? person : null;
 }
 
 /** Whether the schedule that made this run, read now, is still there and not kept on the workspace's model key. */
@@ -229,15 +255,7 @@ export async function checkPlacement(db: Db | Tx, stepRunId: string): Promise<Ch
       status: stepRuns.status,
       runnerId: stepRuns.runnerId,
       harness: stepRuns.harness,
-      run: {
-        source: runs.source,
-        cause: runs.cause,
-        trigger: runs.trigger,
-        ownerId: runs.ownerId,
-        workspaceId: runs.workspaceId,
-        triggerId: runs.triggerId,
-        workflowId: runs.workflowId,
-      },
+      run: RUN_FACTS,
     })
     .from(stepRuns)
     .innerJoin(runs, eq(runs.id, stepRuns.runId))

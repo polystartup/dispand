@@ -155,6 +155,7 @@ const OTHERS: Record<string, string[]> = {
   ).concat(paths("questions", "away stuck summary"), ["agents.record"]),
   "tools and skills, which name no table": [
     ...paths("tools", "list get refresh authorize catalog pollable setPollable setActionEnabled connect disconnectMine shareMine deleteMine"),
+    ...paths("tools", "allowedAgents removeAllowedAgent"),
     ...paths("skills", "create update delete list get setFile removeFile readFile"),
   ],
   "machines, models, people and settings": [
