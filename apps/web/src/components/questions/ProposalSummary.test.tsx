@@ -723,3 +723,17 @@ test("a proposal that opens a private trigger says what goes as its form does, a
   render(<ProposalItems proposal={{ ...one, status: "declined", items: [opening()] }} />);
   for (const line of LINES) expect(screen.queryByText(line)).toBeNull();
 });
+
+test("the private accounts a trigger is opened with are named in view, alone or among several changes", () => {
+  const line = "Everyone in the workspace will read what its Jobs bring back from your Mail account.";
+  const input = { agentId: "agent_1", name: "Morning", access: "workspace", config: { kind: "webhook" } };
+  const opens = { tool: "triggers_create", input, refs: ["agentId"], used: false, accounts: [{ tool: "tool_mail", name: "Mail" }] };
+  const other = { tool: "triggers_update", input: { id: "trigger_1", name: "Mail" }, refs: ["id"], used: false };
+  const names = { agent_1: { kind: "agent", name: "Clerk" }, trigger_1: { kind: "trigger", name: "Noon" } };
+  for (const items of [[opens], [opens, other]]) {
+    render(<ProposalSummary proposal={{ id: "prop_open", status: "asked", items, names, consequences: [{ item: 0, kind: "information" }] }} />);
+    expect(screen.getAllByText(line)).toHaveLength(1);
+    expect(screen.getByText(line).closest("details")).toBeNull();
+    cleanup();
+  }
+});

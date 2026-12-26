@@ -77,7 +77,7 @@ test("a button made private, never opened to its owner's account, doesn't use it
   const job = await s.fire("button", id);
   expect(job.conversationId).toBe(job.id);
   expect(await accountOf(s, job)).toBe(NOBODY);
-  await call(router.triggers.allowAccount, { id }, { context: s.pat });
+  await s.allowAccount(s.pat, id);
   expect(await accountOf(s, await s.fire("button", id))).toBe("pat");
 });
 

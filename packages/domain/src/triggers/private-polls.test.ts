@@ -66,7 +66,7 @@ test("a poll whose private use ended calls nothing, saying why, and starts from 
   expect((await s.jobsOf(s.id)).map((r) => r.ownerId).sort()).toEqual(["pat", "sam"]);
 });
 
-const allow = (s: Awaited<ReturnType<typeof polling>>) => call(router.triggers.allowAccount, { id: s.id }, { context: s.pat });
+const allow = (s: Awaited<ReturnType<typeof polling>>) => s.allowAccount(s.pat, s.id);
 
 test("a new sign-in of its owner's ends a private account's poll until they open it again, from the present; tokens only refreshed, and anyone's save, don't", async () => {
   const s = await polling("workspace");

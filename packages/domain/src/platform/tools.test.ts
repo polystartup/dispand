@@ -36,7 +36,10 @@ test("tool names are unique, at most 64 characters, and their input is the proce
     expect(tool.description.length).toBeGreaterThan(10);
     const own = (procedureOf(router, tool.path) as unknown as { "~orpc": { inputSchema?: unknown } })["~orpc"].inputSchema;
     // A procedure without input takes an empty object as a tool.
-    if (own) expect(tool.input).toBe(own);
+    const keys = (schema: unknown) => Object.keys((schema as { shape: object }).shape);
+    // What a person's page names is no agent's to give.
+    if (["triggers.create", "triggers.update"].includes(tool.path)) expect(keys(tool.input)).toEqual(keys(own).filter((key) => key !== "accounts"));
+    else if (own) expect(tool.input).toBe(own);
     else expect(tool.input.safeParse({}).success).toBe(true);
   }
 });

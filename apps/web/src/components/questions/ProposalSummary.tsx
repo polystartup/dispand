@@ -6,7 +6,7 @@ import { Trans, useTranslation } from "react-i18next";
 import { useFormat } from "../../lib/format.ts";
 import { useWorkspaces } from "../../lib/workspace.tsx";
 import { Button } from "../ui/button.tsx";
-import { DropLines } from "../agents/TriggerAccess.tsx";
+import { AccountsLine, DropLines } from "../agents/TriggerAccess.tsx";
 import { useDescribeSchedule } from "../workflow/panels/ScheduleTriggerPanel.tsx";
 import { pageOf, PageProposal } from "./PageProposal.tsx";
 import { PluginInstallItem } from "./PluginInstallItem.tsx";
@@ -98,12 +98,13 @@ function Consequences({ proposal, brief }: { proposal: ProposalView; brief: bool
   const { t } = useTranslation("questions");
   const list = proposal.consequences ?? [];
   if (list.length === 0) return null;
-  // What can't be taken back or acts with nobody asked stays in view, as what opening a trigger deletes and what the Audit keeps of it, and the table changes that then start Jobs; the rest is told by the overview and folded.
+  // What can't be taken back or acts with nobody asked stays in view, as the private accounts a trigger is opened with, what opening it deletes and what the Audit keeps of it, and the table changes that then start Jobs; the rest is told by the overview and folded.
   const open = (c: (typeof list)[number]) =>
     brief ||
     !FOLDED.has(c.kind) ||
     proposal.items[c.item]!.tool === "workflows_save" ||
-    (c.kind === "information" && (opensTrigger(proposal.items[c.item]!, proposal) || !!proposal.items[c.item]!.drops?.changes));
+    (c.kind === "information" &&
+      (!!proposal.items[c.item]!.accounts || opensTrigger(proposal.items[c.item]!, proposal) || !!proposal.items[c.item]!.drops?.changes));
   // The Schedules section above says when these start.
   const folded = list.filter((c) => !open(c) && !(c.kind === "running" && isSchedule(proposal.items[c.item]!)));
   const grants = list.flatMap((c) => (c.kind === "access" ? [grantOf(proposal.items[c.item]!, c.item)] : [])).filter((g) => g !== null);
@@ -296,6 +297,11 @@ function Consequence({ kind, item, proposal, brief }: { kind: Kind; item: Item; 
       )}
       {kind === "information" && !brief && (
         <div className="mt-1 empty:hidden">
+          {item.accounts && (
+            <p className="font-medium">
+              <AccountsLine names={item.accounts.map((a) => a.name)} />
+            </p>
+          )}
           {/* What goes is told with the loss, when something does. A trigger with table changes has nothing else that waits. */}
           <DropLines drops={!!item.drops?.changes && item.drops} opens={opensTrigger(item, proposal) && !loses(item, proposal)} />
         </div>

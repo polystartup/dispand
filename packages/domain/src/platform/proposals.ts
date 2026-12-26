@@ -47,11 +47,11 @@ import type { TableScope } from "./bundles.ts";
 import { type ById, NEW_TABLE, tableOf, toFieldIds } from "./field-names.ts";
 import { FieldWalk, madeId, type Shape } from "./proposal-fields.ts";
 import { tableScope } from "./rights.ts";
-import { splitSecretUrl } from "../tools/store.ts";
+import { serverName, splitSecretUrl } from "../tools/store.ts";
 import { jobReader, nameFor, openTrigger, recordedNameSql, type TriggerReader } from "../triggers/access.ts";
 import { type DropKinds, type Drops, dropsAny, itemDrops } from "../triggers/drops.ts";
 import { configChecked, needsPrimitive, type TriggerConfig } from "../triggers/model.ts";
-import { heldPrivate, holdsPrivate, isChat } from "../triggers/private-use.ts";
+import { isChat, privateAmong, privateHeld } from "../triggers/private-use.ts";
 import { tableIdsOf } from "../workflows/data-steps.ts";
 import { agentIdsOf, type WorkflowDef, workflowEffects } from "../workflows/model.ts";
 import { toolIdsOf } from "../workflows/tool-steps.ts";
@@ -755,6 +755,7 @@ export type ItemAt = {
   toolPermissions?: { toolId: string; unasked: string[]; target: string; strictTarget?: string }[];
   shown?: unknown;
   /** The kinds its card named (`triggers/drops.ts`). */ dropKinds?: DropKinds;
+  /** The tools whose private account it named, of a trigger the item opens to the workspace. */ accounts?: string[];
   /** For a row whose values are keyed by field names: the fields they stand for (`rowNames`). */ named?: Map<string, string | undefined>;
 };
 
@@ -850,13 +851,14 @@ export async function takeItem(db: Db, job: JobIdentity, tool: string, input: un
           // Pending until its call ends (`recordOutcome`): an apply doesn't go past it meanwhile.
           const items = proposal.items.map((it, i) => (i === index ? { ...it, usedAt: new Date().toISOString(), pending: true as const } : it));
           await tx.update(proposals).set({ items }).where(eq(proposals.id, proposal.id));
-          const { toolPermissions: permissions, shown, dropKinds } = item;
+          const { toolPermissions: permissions, shown, dropKinds, accounts } = item;
           return {
             proposalId: proposal.id,
             index,
             ...(permissions ? { toolPermissions: resolveRefs(proposal.items, permissions) as ItemAt["toolPermissions"] } : {}),
             ...(shown !== undefined ? { shown } : {}),
             ...(dropKinds ? { dropKinds } : {}),
+            ...(accounts ? { accounts } : {}),
             ...(named ? { named } : {}),
           };
         }
@@ -1171,6 +1173,8 @@ export async function proposalView(db: Db, reader: string | Pick<JobIdentity, "r
   const now = person && undecided ? await tablesOf(db, workspaceId, row.items) : null;
   // What it deletes of a trigger's private period, as the trigger's form says it: a person's to read, never a Job's.
   const drops = typeof reader === "string" && undecided ? await itemDrops({ db, ownerId: reader }, workspaceId, row.items) : new Map<number, Drops>();
+  // The private accounts it opens a trigger to the workspace with: theirs, as they approve it.
+  const reaching = typeof reader === "string" && undecided ? await reachPrivate(db, row.items, reader) : new Map<ProposalItem, Account[]>();
   // A manager's step is asked in the member's name: the card says whose, to a reader who isn't them.
   const [asker] =
     typeof reader === "string" && ownerId && ownerId !== readerId && (await heldByStep(db, proposalId))
@@ -1191,7 +1195,8 @@ export async function proposalView(db: Db, reader: string | Pick<JobIdentity, "r
     items: view.items.map((item, index) => {
       const code = codes.get(pageOf(item)[0] ?? "");
       const dropped = drops.get(index);
-      return { ...item, ...(code === undefined ? {} : { code }), ...(dropped ? { drops: dropped } : {}) };
+      const accounts = reaching.get(row.items[index]!);
+      return { ...item, ...(code === undefined ? {} : { code }), ...(dropped ? { drops: dropped } : {}), ...(accounts?.length ? { accounts } : {}) };
     }),
   };
 }
@@ -1380,30 +1385,47 @@ async function thirdPartyItems(db: Db, items: ProposalItem[], workspaceId: strin
   );
 }
 
+/** A tool of private accounts as a card names it. */
+type Account = { tool: string; name: string };
+
 /**
- * The items that make a trigger open to the workspace that reaches its owner's private account: it polls a tool of private accounts, or its
- * agent has one, as the workspace is now and as the items before it leave it.
+ * The items that make a trigger open to the workspace that reaches its owner's private accounts, with the tools of these: the one it polls,
+ * and its agent's, as the workspace is now and as the items before it leave it. A new trigger's, or one of `person`'s, who alone opens it.
  */
-async function reachPrivate(db: Db, items: ProposalItem[]): Promise<Set<ProposalItem>> {
-  const found = new Set<ProposalItem>();
+async function reachPrivate(db: Db, items: ProposalItem[], person?: string): Promise<Map<ProposalItem, Account[]>> {
+  const found = new Map<ProposalItem, Account[]>();
   type Given = { id?: unknown; toolIds?: unknown; skillPackageIds?: unknown; signInMode?: unknown };
+  type Fires = { agentId?: unknown; config?: TriggerConfig };
   const given = (item: ProposalItem) => (item.input ?? {}) as Given;
   const listed = (value: unknown): unknown[] => (Array.isArray(value) ? value : []);
   for (const [index, item] of items.entries()) {
-    if (item.tool !== "triggers_create") continue;
-    const { access, agentId, config } = item.input as { access?: unknown; agentId?: unknown; config?: TriggerConfig };
-    if (access !== "workspace" || !config || isChat(config)) continue;
+    if (item.tool !== "triggers_create" && item.tool !== "triggers_update") continue;
+    const input = item.input as Fires & { access?: unknown; id?: unknown };
+    if (input.access !== "workspace") continue;
+    let trigger: Fires | undefined = input;
+    if (item.tool === "triggers_update") {
+      // One an item before it makes, or one there is.
+      const [now] =
+        typeof input.id === "string" && person
+          ? await db
+              .select({ agentId: triggers.agentId, config: triggers.config })
+              .from(triggers)
+              .where(and(eq(triggers.id, input.id), eq(triggers.ownerId, person)))
+          : [];
+      trigger = isRef(input.id) ? (items[input.id.$item]?.input as Fires | undefined) : now;
+    }
+    const config = input.config ?? trigger?.config;
+    if (!trigger || !config || isChat(config)) continue;
+    const { agentId } = trigger;
     // What makes or changes its agent before it.
     const agent = items.slice(0, index).filter((i, n) => (isRef(agentId) && agentId.$item === n) || canonical(given(i).id ?? null) === canonical(agentId));
     const toolIds = [...(config.kind === "poll" ? [config.toolId as unknown] : []), ...agent.flatMap((i) => listed(given(i).toolIds))];
+    const held = typeof agentId === "string" ? await privateHeld(db, agentId) : [];
     const skillPackageIds = agent.flatMap((i) => strings(listed(given(i).skillPackageIds)));
-    if (
-      // A tool an item adds, else one there is.
-      toolIds.some((id) => isRef(id) && !!items[id.$item] && given(items[id.$item]!).signInMode === "private") ||
-      (await heldPrivate(db, { toolIds: strings(toolIds), skillPackageIds })) ||
-      (typeof agentId === "string" && (await holdsPrivate(db, agentId)))
-    )
-      found.add(item);
+    const accounts = (await privateAmong(db, { toolIds: [...strings(toolIds), ...held], skillPackageIds })).map((t) => ({ tool: t.id, name: serverName(t) }));
+    // One an item adds has no account to name yet: the trigger needs allowing once it is there.
+    const adds = toolIds.some((id) => isRef(id) && !!items[id.$item] && given(items[id.$item]!).signInMode === "private");
+    if (accounts.length || adds) found.set(item, accounts);
   }
   return found;
 }

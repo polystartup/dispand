@@ -45,7 +45,7 @@ import { overriddenAfter, refuseOwnDelete, sameValue } from "../plugins/override
 import { forgetConflicts } from "../plugins/conflicts.ts";
 import { agentValues } from "../plugins/update.ts";
 import { personOfCall } from "../runners/grants.ts";
-import { heldPrivate, holdsPrivate, openTheirs } from "../triggers/private-use.ts";
+import { holdsPrivate, openTheirs, privateAmong } from "../triggers/private-use.ts";
 import { recordTrigger } from "../triggers/procedures.ts";
 
 type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
@@ -577,7 +577,7 @@ const update = memberProcedure
       // Its first tool of private accounts: the triggers of who gave it start using theirs.
       const person = personOfCall(context);
       const opened: string[] = [];
-      if (person && (await holdsPrivate(tx, id)) && !(await heldPrivate(tx, before)))
+      if (person && (await holdsPrivate(tx, id)) && !(await privateAmong(tx, before)).length)
         for (const t of await openTheirs(tx, id, person)) {
           await recordTrigger(tx, context, "trigger.updated", t, { access: t.access });
           opened.push(t.id);

@@ -1,52 +1,18 @@
 import { call } from "@orpc/server";
 import { and, eq } from "drizzle-orm";
-import { expect, test, vi } from "vitest";
-import type { Db, Tx } from "../db/client.ts";
-import { forced, settled, waitingSessions } from "../db/test-support.ts";
+import { expect, test } from "vitest";
+import type { Tx } from "../db/client.ts";
+import { forced, settled } from "../db/test-support.ts";
 import { calledBy } from "../audit/record.ts";
 import { givePermissions } from "../agents/test-support.ts";
 import { agents, audit, pollItems, questions, toolSignInAgents, toolSignIns, tools, triggers, workspaceMembers } from "../db/schema.ts";
-import { storedSentence } from "../messages/index.ts";
 import { router } from "../rpc/router.ts";
 import { onPostgres } from "../runners/test-tags.ts";
-import { InstalledTools } from "../tools/executor.ts";
-import { keepAnswer } from "../tools/sign-in-for.ts";
-import { signInOwn } from "../tools/test-support-own.ts";
 import type { TriggerConfig } from "./model.ts";
-import { MINUTE, privateMail, type PrivateMail } from "./test-support-private.ts";
+import { calling, MINUTE, NOBODY, privateMail, type PrivateMail, raced, withDiary } from "./test-support-private.ts";
 
 // A trigger's use of a private account is checked as it is used, against the sign-in it was opened for, whatever its agent held when that
 // one ended; and what a trigger took while it was private starts no Job of the workspace.
-
-const NOBODY = /this work isn't one/;
-
-/** What a trigger's Job is told as it calls Mail, or another tool, whose server answers "read". */
-async function calling() {
-  const s = await privateMail();
-  vi.spyOn(s.owner.tools, "callAction").mockResolvedValue({ text: "read", isError: false } as never);
-  const installed = new InstalledTools(s.db, s.owner.secrets, s.owner.tools);
-  const says = async (triggerId: string, toolId = s.toolIds.mail) => {
-    s.time.add(MINUTE);
-    await s.scheduler.tick();
-    await s.owner.engine.idle();
-    const job = (await s.jobsOf(triggerId)).sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime()).at(-1)!;
-    const [tool] = await s.db.select().from(tools).where(eq(tools.id, toolId));
-    const called = await installed.call(tool!, { runId: job.id, agentId: s.agent.id }, "list", {}, { signal: AbortSignal.timeout(5000) });
-    return called.ok ? called.result.text : storedSentence(called.error);
-  };
-  /** As its person's Allow in a chat keeps it (`keepApproved`). */
-  const allowAgent = async (userId = "pat", toolId = s.toolIds.mail) => {
-    const [mine] = await s.db
-      .select()
-      .from(toolSignIns)
-      .where(and(eq(toolSignIns.toolId, toolId), eq(toolSignIns.userId, userId)));
-    await s.db.transaction((tx) => keepAnswer(tx, mine!.id, s.agent.id, true));
-  };
-  const disconnect = (context = s.pat) => call(router.tools.disconnectMine, { id: s.toolIds.mail }, { context });
-  const allow = (id: string, context = s.pat) => call(router.triggers.allowAccount, { id }, { context });
-  const without = async (id: string, context = s.pat) => (await call(router.triggers.get, { id }, { context })).withoutAccount !== undefined;
-  return { ...s, says, allowAgent, disconnect, allow, without };
-}
 
 test.each(["disconnected and connected anew", "replaced by another account"])(
   "an account %s while the agent lacked the tool isn't the one the trigger was opened for, once the agent has it back and its owner allows it in a chat",
@@ -243,21 +209,6 @@ test("a poll that is off can't be saved with a writing action, and one whose act
   expect(await s.row(id)).toMatchObject({ enabled: false, name: "Morning" });
 });
 
-/** "Diary", another tool of private accounts, that no agent has yet; Pat signed in on it. */
-async function withDiary(s: PrivateMail) {
-  const server = { url: "https://diary.example.com/mcp", transport: "streamable-http" as const, headers: {}, auth: "oauth" as const };
-  const { id } = await call(router.tools.create, { ...server, name: "Diary", signInMode: "private" }, { context: s.owner });
-  const [mail] = await s.db.select().from(tools).where(eq(tools.id, s.toolIds.mail));
-  await s.db.update(tools).set({ actions: mail!.actions }).where(eq(tools.id, id));
-  const connect = async () => {
-    const signIn = await signInOwn(s.owner, id, "pat");
-    await s.db.update(toolSignIns).set({ createdAt: s.time.now() }).where(eq(toolSignIns.id, signIn));
-  };
-  await connect();
-  const give = (...toolIds: string[]) => call(router.agents.update, { ...s.clerk, id: s.agent.id, toolIds }, { context: s.owner });
-  return { id, connect, give };
-}
-
 test("allowing a trigger covers the accounts of the tools it uses then, not those of a tool its agent is given later", async () => {
   const s = await calling();
   const diary = await withDiary(s);
@@ -354,7 +305,7 @@ test("someone who leaves takes the agents they removed with them: back and conne
   await leave(s, "pat");
   expect(await s.db.select().from(toolSignInAgents)).toEqual([]);
   await s.signIn("pat");
-  await call(router.triggers.allowAccount, { id: s.id }, { context: s.pat });
+  await s.allowAccount(s.pat, s.id);
   await s.tick();
   expect(await s.lastPoll(s.id)).toMatchObject({ status: "baseline" });
 });
@@ -369,7 +320,7 @@ test("an agent that only polls is removed though its person disconnected just be
   const rows = await s.db.select().from(audit).where(eq(audit.resourceId, s.toolIds.mail));
   expect(rows.filter((r) => r.details.operation === "agent-removed")).toHaveLength(1);
   await s.signIn("pat");
-  await call(router.triggers.allowAccount, { id: s.id }, { context: s.pat });
+  await s.allowAccount(s.pat, s.id);
   await s.tick();
   expect(await s.lastPoll(s.id)).toMatchObject({ status: "skipped" });
 });
@@ -380,7 +331,7 @@ test("the agents that use an account by a poll are those whose trigger was opene
   expect(await listed()).toEqual([s.agent.id]);
   await s.signIn("pat");
   expect(await listed()).toEqual([]);
-  await call(router.triggers.allowAccount, { id: s.id }, { context: s.pat });
+  await s.allowAccount(s.pat, s.id);
   expect(await listed()).toEqual([s.agent.id]);
 });
 
@@ -408,7 +359,7 @@ test("allowing a trigger another of its accounts leaves its poll of one it still
   expect(before.lastCheckedAt).not.toBeNull();
   expect((await call(router.triggers.get, { id: s.id }, { context: s.pat })).withoutAccount).toEqual([diary.id]);
   s.mailbox.push({ id: "m4" });
-  await call(router.triggers.allowAccount, { id: s.id }, { context: s.pat });
+  await s.allowAccount(s.pat, s.id);
   expect((await call(router.triggers.get, { id: s.id }, { context: s.pat })).withoutAccount).toBeUndefined();
   expect((await s.row(s.id)).lastCheckedAt).toEqual(before.lastCheckedAt);
   await s.update(s.pat, s.id, { rateCap: 60 });
@@ -449,23 +400,6 @@ async function pairs() {
       .then(() => undefined);
   return { ...s, agentIds, signIns, deleting };
 }
-/** Two operations at once, the first begun first: on PostgreSQL each goes on until it waits or ends, while `hold`'s row is held. What each threw, or null. */
-async function raced(db: Db, hold: (tx: Tx) => Promise<unknown>, first: () => Promise<unknown>, second: () => Promise<unknown>) {
-  if (!onPostgres) return Promise.all([settled(first()), settled(second())]);
-  let ended = 0;
-  const run = (work: () => Promise<unknown>) => settled(work()).finally(() => ended++);
-  const paused = (n: number) => vi.waitFor(async () => expect(ended + (await waitingSessions(db))).toBeGreaterThanOrEqual(n), { timeout: 10_000 });
-  const begun: Promise<unknown>[] = [];
-  await db.transaction(async (tx) => {
-    await hold(tx);
-    for (const work of [first, second]) {
-      begun.push(run(work));
-      await paused(begun.length);
-    }
-  });
-  return Promise.all(begun);
-}
-
 type Pairs = Awaited<ReturnType<typeof pairs>>;
 const ENDING: Record<string, (s: Pairs) => Promise<unknown>> = {
   "a disconnection": (s) => s.disconnect(),

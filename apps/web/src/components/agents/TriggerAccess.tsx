@@ -38,6 +38,13 @@ export function DropLines({ drops, opens }: { drops?: Trigger["drops"] | false; 
   );
 }
 
+/** Whose private accounts everyone will read the Jobs of a trigger open to the workspace from, by their tools' names: the opening is for these alone. */
+export function AccountsLine({ names }: { names: string[] }) {
+  const { t } = useTranslation("tools");
+  const format = useFormat();
+  return <>{t("own.access.workspaceText", { tool: format.list(names) })}</>;
+}
+
 /** What saving the form drops of the trigger: once it opens a private one to the workspace, or makes it the saver's (as any save does once its owner left). */
 export function Drops({ trigger, opening, takeOver }: { trigger: Trigger | undefined; opening: boolean; takeOver: boolean }) {
   if (!trigger) return null;
@@ -79,11 +86,12 @@ export function TriggerAccess({
   const line = useRef<HTMLDivElement>(null);
   // As the server has it once allowed, before the list is read again.
   const now = allow.data ?? trigger;
+  const without = used.filter((u) => now?.withoutAccount?.includes(u.id));
   const options = [
     { key: "private" as const, hint: t("own.access.privateText") },
     {
       key: "workspace" as const,
-      hint: yours ? t("own.access.workspaceText", { tool: named(used) }) : t("own.access.theirs", { person: owner?.name ?? t("own.access.someone") }),
+      hint: yours ? <AccountsLine names={used.map((u) => u.serverName)} /> : t("own.access.theirs", { person: owner?.name ?? t("own.access.someone") }),
     },
   ];
   return (
@@ -116,17 +124,19 @@ export function TriggerAccess({
       {/* To its owner: what people here can do with their account when it is open to them, or that its Jobs don't use it yet. */}
       <div ref={line} tabIndex={-1} role="status" className="space-y-2 text-[13px] text-muted outline-none empty:hidden">
         {now?.information && <p>{text(now.information)}</p>}
-        {now?.withoutAccount && (
+        {now && without.length > 0 && (
           <>
-            <p>{t("own.access.without", { tool: named(used.filter((u) => now.withoutAccount?.includes(u.id))) })}</p>
+            <p>{t("own.access.without", { tool: named(without) })}</p>
             <Button
               type="button"
               variant="outline"
               size="sm"
+              className="h-auto min-h-8 whitespace-normal"
               disabled={allow.isPending}
-              onClick={() => allow.mutate({ id: now.id }, { onSuccess: () => line.current?.focus() })}
+              // For every account it names, those the trigger is already allowed included: it is allowed no other.
+              onClick={() => allow.mutate({ id: now.id, accounts: used.map((u) => u.id) }, { onSuccess: () => line.current?.focus() })}
             >
-              {t("own.access.allow")}
+              {t("own.access.allow", { tool: named(used) })}
             </Button>
           </>
         )}

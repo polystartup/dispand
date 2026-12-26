@@ -1,10 +1,19 @@
 import { call } from "@orpc/server";
-import { eq } from "drizzle-orm";
-import { agents, pluginConflicts, plugins, pollItems, polls, runs, tables, toolSignIns, tools, triggers } from "../db/schema.ts";
+import { and, eq } from "drizzle-orm";
+import { expect, vi } from "vitest";
+import type { Db, Tx } from "../db/client.ts";
+import { agents, pluginConflicts, plugins, pollItems, polls, proposals, questions, runs, tables, toolSignIns, tools, triggers } from "../db/schema.ts";
+import { settled, waitingSessions } from "../db/test-support.ts";
 import { Scheduler } from "../engine/scheduler.ts";
+import { storedSentence } from "../messages/index.ts";
+import { applyProposal, callPlatformTool, type JobIdentity } from "../platform/call.ts";
+import type { CardRead } from "../questions/answer.ts";
 import { router } from "../rpc/router.ts";
-import { harnessIn, ownerContext, personContext } from "../runners/test-support.ts";
+import { harnessIn, ownerContext, personContext, stemOf } from "../runners/test-support.ts";
+import { onPostgres } from "../runners/test-tags.ts";
+import { InstalledTools } from "../tools/executor.ts";
 import type { PollCall, PollCaller } from "../tools/poll.ts";
+import { keepAnswer } from "../tools/sign-in-for.ts";
 import { signInOwn } from "../tools/test-support-own.ts";
 import type { TriggerConfig } from "./model.ts";
 import { receiveDelivery } from "./webhooks.ts";
@@ -63,9 +72,16 @@ export async function privateMail(holds: ("mail" | "shared")[] = ["mail", "share
     table: { kind: "primitive", tableId: table.id, operations: ["created"] },
     button: { kind: "manual", placement: "button" },
   } satisfies Record<string, TriggerConfig>;
-  const make = (by: Context, config: TriggerConfig, extra: { access?: "private" | "workspace" } = {}) =>
-    call(router.triggers.create, { agentId: agent.id, name: "Morning", instructions: "Work.", config, ...extra }, { context: by });
-  const update = (by: Context, id: string, change: object) => call(router.triggers.update, { id, ...change }, { context: by });
+  /** What a page read just now names: every private account there may be, as a trigger is opened for those it uses. */
+  const named = async () => (await db.select({ id: tools.id }).from(tools).where(eq(tools.signInMode, "private"))).map((t) => t.id);
+  type Opens = { access?: "private" | "workspace"; accounts?: string[] };
+  /** As the page sends it: to the workspace, with the accounts it names (`named`, unless given). */
+  const sent = async <T extends Opens>(change: T) => (change.access === "workspace" ? { accounts: await named(), ...change } : change);
+  const make = async (by: Context, config: TriggerConfig, extra: Opens = {}) =>
+    call(router.triggers.create, { agentId: agent.id, name: "Morning", instructions: "Work.", config, ...(await sent(extra)) }, { context: by });
+  const update = async (by: Context, id: string, change: object) => call(router.triggers.update, { id, ...(await sent(change)) }, { context: by });
+  const allowAccount = async (by: Context, id: string, accounts?: string[]) =>
+    call(router.triggers.allowAccount, { id, accounts: accounts ?? (await named()) }, { context: by });
   const row = async (id: string) => (await db.select().from(triggers).where(eq(triggers.id, id)))[0]!;
 
   const mailbox: { id: string }[] = [];
@@ -106,7 +122,7 @@ export async function privateMail(holds: ("mail" | "shared")[] = ["mail", "share
     Object.fromEntries((await db.select().from(pollItems).where(eq(pollItems.triggerId, id))).map((i) => [i.itemId, i.status]));
   const lastPoll = async (id: string) => (await db.select().from(polls).where(eq(polls.triggerId, id)).orderBy(polls.at)).at(-1);
   return {
-    ...{ owner, db, pat, sam, mia, agent, clerk, toolIds, table, give, signIn, time, poll, CONFIGS, make, update, row },
+    ...{ owner, db, pat, sam, mia, agent, clerk, toolIds, table, give, signIn, time, poll, CONFIGS, make, update, allowAccount, row },
     ...{ mailbox, calls, during, scheduler, jobsOf, deliver, fire, itemsOf, lastPoll, harnessId },
   };
 }
@@ -141,3 +157,92 @@ export async function kit(s: PrivateMail, ...ofIt: string[]) {
 }
 
 export type PrivateMail = Awaited<ReturnType<typeof privateMail>>;
+
+/** What a call says for which no private account serves. */
+export const NOBODY = /this work isn't one/;
+
+/** What a trigger's Job is told as it calls Mail, or another tool, whose server answers "read". */
+export async function calling() {
+  const s = await privateMail();
+  vi.spyOn(s.owner.tools, "callAction").mockResolvedValue({ text: "read", isError: false } as never);
+  const installed = new InstalledTools(s.db, s.owner.secrets, s.owner.tools);
+  const says = async (triggerId: string, toolId = s.toolIds.mail) => {
+    s.time.add(MINUTE);
+    await s.scheduler.tick();
+    await s.owner.engine.idle();
+    const job = (await s.jobsOf(triggerId)).sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime()).at(-1)!;
+    const [tool] = await s.db.select().from(tools).where(eq(tools.id, toolId));
+    const called = await installed.call(tool!, { runId: job.id, agentId: s.agent.id }, "list", {}, { signal: AbortSignal.timeout(5000) });
+    return called.ok ? called.result.text : storedSentence(called.error);
+  };
+  /** As its person's Allow in a chat keeps it (`keepApproved`). */
+  const allowAgent = async (userId = "pat", toolId = s.toolIds.mail, agentId = s.agent.id) => {
+    const [mine] = await s.db
+      .select()
+      .from(toolSignIns)
+      .where(and(eq(toolSignIns.toolId, toolId), eq(toolSignIns.userId, userId)));
+    await s.db.transaction((tx) => keepAnswer(tx, mine!.id, agentId, true));
+  };
+  const disconnect = (context = s.pat) => call(router.tools.disconnectMine, { id: s.toolIds.mail }, { context });
+  const allow = (id: string, context = s.pat) => s.allowAccount(context, id);
+  const without = async (id: string, context = s.pat) => (await call(router.triggers.get, { id }, { context })).withoutAccount !== undefined;
+  return { ...s, says, allowAgent, disconnect, allow, without };
+}
+
+/** "Diary", another tool of private accounts, that no agent has yet; Pat signed in on it. */
+export async function withDiary(s: PrivateMail) {
+  const server = { url: "https://diary.example.com/mcp", transport: "streamable-http" as const, headers: {}, auth: "oauth" as const };
+  const { id } = await call(router.tools.create, { ...server, name: "Diary", signInMode: "private" }, { context: s.owner });
+  const [mail] = await s.db.select().from(tools).where(eq(tools.id, s.toolIds.mail));
+  await s.db.update(tools).set({ actions: mail!.actions }).where(eq(tools.id, id));
+  const connect = async () => {
+    const signIn = await signInOwn(s.owner, id, "pat");
+    await s.db.update(toolSignIns).set({ createdAt: s.time.now() }).where(eq(toolSignIns.id, signIn));
+  };
+  await connect();
+  const give = (...toolIds: string[]) => call(router.agents.update, { ...s.clerk, id: s.agent.id, toolIds }, { context: s.owner });
+  return { id, connect, give };
+}
+
+/** Two operations at once, the first begun first: on PostgreSQL each goes on until it waits or ends, while `hold`'s row is held. What each threw, or null. */
+export async function raced(db: Db, hold: (tx: Tx) => Promise<unknown>, first: () => Promise<unknown>, second: () => Promise<unknown>) {
+  if (!onPostgres) return Promise.all([settled(first()), settled(second())]);
+  let ended = 0;
+  const run = (work: () => Promise<unknown>) => settled(work()).finally(() => ended++);
+  const paused = (n: number) => vi.waitFor(async () => expect(ended + (await waitingSessions(db))).toBeGreaterThanOrEqual(n), { timeout: 10_000 });
+  const begun: Promise<unknown>[] = [];
+  await db.transaction(async (tx) => {
+    await hold(tx);
+    for (const work of [first, second]) {
+      begun.push(run(work));
+      await paused(begun.length);
+    }
+  });
+  return Promise.all(begun);
+}
+
+/** An agent's proposal: `by`'s Stem proposes `items`, and asks them. */
+export async function proposed(s: PrivateMail, by: Context, items: { tool: string; input: object }[]) {
+  const stem = await stemOf(by, s.harnessId);
+  const { runId } = await call(router.jobs.start, { triggerId: stem.triggerId }, { context: by });
+  const job: JobIdentity = { runId, ownerId: by.ownerId, workspaceId: s.owner.workspaceId, agentId: stem.agentId };
+  const made = (await callPlatformTool(s.owner, job, "propose", { outcome: "Open it", difference: "Everyone reads it.", items })) as {
+    output: { proposalId: string };
+  };
+  const { proposalId } = made.output;
+  const questionId = `q_${proposalId}`;
+  await s.db.insert(questions).values({
+    ...{ id: questionId, ownerId: by.ownerId, addresseeId: by.ownerId, runId, placement: "notifications", kind: "approval", status: "pending", proposalId },
+    payload: { kind: "permission", toolName: "request_approval", input: { proposal: proposalId }, canAlwaysAllow: false },
+  });
+  await s.db.update(proposals).set({ status: "asked", questionId }).where(eq(proposals.id, proposalId));
+  /** Its card, as its page has it. */
+  const read = async () => (await call(router.questions.list, { status: "all" }, { context: by })).find((q) => q.id === questionId)!.proposal!;
+  /** As the page answers: with the private accounts the card names, unless given what it named earlier. */
+  const answer = async (decision: "allow" | "deny", named: CardRead = {}) => {
+    const accounts = (await read()).items.flatMap((i, item) => ("accounts" in i && i.accounts ? [{ item, tools: i.accounts.map((a) => a.tool) }] : []));
+    return call(router.questions.answer, { questionId, answer: { kind: "permission", decision }, accounts, ...named }, { context: by });
+  };
+  const status = async () => (await s.db.select().from(proposals).where(eq(proposals.id, proposalId)))[0]!.status;
+  return { job, proposalId, read, answer, status, apply: () => applyProposal(s.owner, job, proposalId) };
+}

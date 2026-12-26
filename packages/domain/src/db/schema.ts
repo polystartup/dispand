@@ -1109,7 +1109,7 @@ export const triggers = pgTable(
     // Who opened its use of a private account (`privateUseAfter`, `triggers/private-use.ts`): its Jobs and polls use theirs, while they are
     // still its owner (`ownTrigger`, `runners/grants.ts`). Null: none is used.
     privateOpenedBy: text("private_opened_by").references(() => user.id, { onDelete: "set null" }),
-    // The private tools it used as they opened it (`tools.id`), and the sign-ins they had on them (`tool_sign_ins.id`): it uses none on another
+    // The private tools it used as they opened it (`tools.id`), those their page named alone once open to the workspace, and the sign-ins they had on them (`tool_sign_ins.id`): it uses none on another
     // tool, nor a later one that replaced another (`covers`).
     privateOpenedFor: jsonb("private_opened_for").$type<string[]>().notNull().default([]),
     // Added to the Job's prompt for this trigger.
@@ -1596,6 +1596,8 @@ export type ProposalItem = {
   /** What the owner reads of the item that its input doesn't hold, read by the server when it was proposed (a plugin install's agents' rights). */ shown?: unknown;
   /** The kinds of what waits or goes of its trigger that its card named to the person who approved it (`triggers/drops.ts`). */
   dropKinds?: ("waiting" | "polls" | "changes")[];
+  /** The tools whose private account its card named to them, as it opens a trigger to the workspace: it is opened for no other (`privateUseAfter`). */
+  accounts?: string[];
 };
 
 /** A group of a proposal's items, named after an outcome of the request. */

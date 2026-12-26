@@ -1,12 +1,10 @@
 import { call } from "@orpc/server";
 import { eq } from "drizzle-orm";
 import { expect, test } from "vitest";
-import { eventFires, proposals, questions } from "../db/schema.ts";
-import { applyProposal, callPlatformTool, type JobIdentity } from "../platform/call.ts";
+import { eventFires } from "../db/schema.ts";
 import { proposalView } from "../platform/proposals.ts";
 import { router } from "../rpc/router.ts";
-import { stemOf } from "../runners/test-support.ts";
-import { MINUTE, privateMail, type PrivateMail } from "./test-support-private.ts";
+import { MINUTE, privateMail, type PrivateMail, proposed } from "./test-support-private.ts";
 
 // An agent's proposal that opens a private trigger, or takes a poll of a private account over: its card says what goes, as the
 // trigger's form does, and no kind of thing it didn't name goes as it is applied, however many of those it named do.
@@ -31,27 +29,14 @@ async function setup() {
   };
   /** `by`'s Stem proposes `inputs`, each a change of a trigger, and asks them. */
   const propose = async (by: Person, ...inputs: object[]) => {
-    const stem = await stemOf(by, s.harnessId);
-    const { runId } = await call(router.jobs.start, { triggerId: stem.triggerId }, { context: by });
-    const job: JobIdentity = { runId, ownerId: by.ownerId, workspaceId: s.owner.workspaceId, agentId: stem.agentId };
-    const items = inputs.map((input) => ({ tool: "triggers_update", input }));
-    const made = (await callPlatformTool(s.owner, job, "propose", { outcome: "Open it", difference: "Everyone reads it.", items })) as {
-      output: { proposalId: string };
-    };
-    const { proposalId } = made.output;
-    const questionId = `q_${proposalId}`;
-    await s.db.insert(questions).values({
-      ...{ id: questionId, ownerId: by.ownerId, addresseeId: by.ownerId, runId, placement: "notifications", kind: "approval", status: "pending", proposalId },
-      payload: { kind: "permission", toolName: "request_approval", input: { proposal: proposalId }, canAlwaysAllow: false },
-    });
-    await s.db.update(proposals).set({ status: "asked", questionId }).where(eq(proposals.id, proposalId));
+    const { read, answer, ...asked } = await proposed(
+      s,
+      by,
+      inputs.map((input) => ({ tool: "triggers_update", input })),
+    );
     /** What the card says goes, by item. */
-    const card = async () =>
-      (await call(router.questions.list, { status: "all" }, { context: by })).find((q) => q.id === questionId)!.proposal!.items.map((i) => i.drops);
-    const answer = (decision: "allow" | "deny", ...dropKinds: Named[]) =>
-      call(router.questions.answer, { questionId, answer: { kind: "permission", decision }, ...(dropKinds.length ? { dropKinds } : {}) }, { context: by });
-    const status = async () => (await s.db.select().from(proposals).where(eq(proposals.id, proposalId)))[0]!.status;
-    return { job, proposalId, card, answer, status, apply: () => applyProposal(s.owner, job, proposalId) };
+    const card = async () => (await read()).items.map((i) => i.drops);
+    return { ...asked, card, answer: (decision: "allow" | "deny", ...dropKinds: Named[]) => answer(decision, dropKinds.length ? { dropKinds } : {}) };
   };
   const waiting = async () => Object.values(await s.itemsOf(id)).filter((status) => status === "deferred").length;
   return { ...s, id, more, propose, waiting };

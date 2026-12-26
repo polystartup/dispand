@@ -389,6 +389,24 @@ test("opening a private webhook names what waits and its polls even when none we
   expect(fake.questions.answer.mock.calls[0]![0]).toMatchObject({ dropKinds: [{ item: 0, kinds: ["waiting", "polls"] }] });
 });
 
+test("an approval sends the private accounts its card named for each trigger it opens, and none for a card that named none", async () => {
+  const opens = { tool: "triggers_update", used: false, refs: ["id"], input: { id: "trg_1", access: "workspace" } };
+  const accounts = [
+    { tool: "tool_mail", name: "Mail" },
+    { tool: "tool_diary", name: "Diary" },
+  ];
+  mount({ ...approval, payload: asking, proposalId: "prop_1", proposal: { ...proposal, items: [opens, { ...opens, accounts }], names: {} } });
+  expect(screen.getAllByText("Everyone in the workspace will read what its Jobs bring back from your Mail and Diary account.").length).toBeGreaterThan(0);
+  fireEvent.click(screen.getByRole("button", { name: "Approve" }));
+  await waitFor(() => expect(fake.questions.answer).toHaveBeenCalledTimes(1));
+  expect(fake.questions.answer.mock.calls[0]![0]).toMatchObject({ accounts: [{ item: 1, tools: ["tool_mail", "tool_diary"] }] });
+  cleanup();
+  mount({ ...approval, payload: asking, proposalId: "prop_1", proposal: { ...proposal, items: [opens], names: {} } });
+  fireEvent.click(screen.getByRole("button", { name: "Approve" }));
+  await waitFor(() => expect(fake.questions.answer).toHaveBeenCalledTimes(2));
+  expect(fake.questions.answer.mock.calls[1]![0]).not.toHaveProperty("accounts");
+});
+
 test("what goes and what the Audit keeps are in French", () => {
   const items = [
     {

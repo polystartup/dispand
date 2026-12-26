@@ -2,7 +2,7 @@ import { ORPCError } from "@orpc/server";
 import { type Answer, type QuestionPayload, storable, TEXT } from "@dispand/runner-protocol";
 import { and, eq, inArray, ne, or } from "drizzle-orm";
 import type { Db, Tx } from "../db/client.ts";
-import { proposals, questions, runs, spending } from "../db/schema.ts";
+import { type ProposalItem, proposals, questions, runs, spending } from "../db/schema.ts";
 import type { PlatformApp } from "../platform/call.ts";
 import { answerText } from "../engine/answers.ts";
 import { EngineError, passOn } from "../engine/errors.ts";
@@ -12,7 +12,6 @@ import { qualifies } from "../engine/routing.ts";
 import { message } from "../messages/index.ts";
 import { managerNames } from "../platform/proposals.ts";
 import { isFor } from "../spending/items.ts";
-import type { DropKinds } from "../triggers/drops.ts";
 import { manages } from "../workspace/authorize.ts";
 
 // The one way a person answers an item of their Inbox (an Approval, a question), from the Inbox or a chat alike: every
@@ -64,24 +63,24 @@ export function check(payload: QuestionPayload, answer: Answer): Answer {
   return delivered;
 }
 
-/** The kinds a proposal's card named of what an item of it, by its index, drops of a trigger (`triggers/drops.ts`). */
-export type DropKindsRead = { item: number; kinds: DropKinds }[];
+/**
+ * What a proposal's card named of its items, each by its index: the kinds one drops of a trigger (`triggers/drops.ts`), and the tools whose
+ * private account a trigger uses that one opens to the workspace.
+ */
+export type CardRead = {
+  dropKinds?: { item: number; kinds: NonNullable<ProposalItem["dropKinds"]> }[];
+  accounts?: { item: number; tools: NonNullable<ProposalItem["accounts"]> }[];
+};
 
 /** Who answers, and where: their Inbox in that workspace. */
 export type Answerer = { userId: string; workspaceId: string };
 
 /**
  * `answer`, given by `answerer` to the item `questionId` of their Inbox. Throws an ORPCError for a refusal. An approved
- * manager's step is then made (`applyManagerStep`), whatever that gives: the answer stands. `read`: the kinds the
- * proposal's card named of what its items drop.
+ * manager's step is then made (`applyManagerStep`), whatever that gives: the answer stands. `read`: what the
+ * proposal's card named of its items.
  */
-export async function answerItem(
-  app: PlatformApp,
-  { userId, workspaceId }: Answerer,
-  questionId: string,
-  answer: Answer,
-  read: DropKindsRead = [],
-): Promise<void> {
+export async function answerItem(app: PlatformApp, { userId, workspaceId }: Answerer, questionId: string, answer: Answer, read: CardRead = {}): Promise<void> {
   const { db, engine } = app;
   const [q] = await db
     .select()
@@ -109,7 +108,7 @@ export async function answerItem(
   await engine
     .answer(q.id, delivered, { type: "user", userId }, async (tx, locked) => {
       await managingAnswerer(tx, locked, delivered, userId, workspaceId);
-      await keepDropKinds(tx, locked, delivered, read);
+      await keepRead(tx, locked, delivered, read);
     })
     .catch((err: unknown) => {
       // The engine's errors on this path all carry their message's key (`data`).
@@ -144,12 +143,15 @@ async function managingAnswerer(tx: Tx, q: QuestionRow, answer: Answer, userId: 
   throw new EngineError("FORBIDDEN", message("questions.answer.managerOnly", { managers: (await managerNames(tx, q.runId)).join(", ") }));
 }
 
-/** Keeps with each item of an approved proposal the kinds its card named (`read`), which its change checks with the trigger locked (`triggers.update`). */
-async function keepDropKinds(tx: Tx, q: QuestionRow, answer: Answer, read: DropKindsRead): Promise<void> {
-  if (!read.length || !q.proposalId || answer.kind !== "permission" || answer.decision === "deny") return;
+/** Keeps with each item of an approved proposal what its card named (`read`), which its change checks with the trigger locked (`triggers.update`). */
+async function keepRead(tx: Tx, q: QuestionRow, answer: Answer, { dropKinds = [], accounts = [] }: CardRead): Promise<void> {
+  if (!(dropKinds.length || accounts.length) || !q.proposalId || answer.kind !== "permission" || answer.decision === "deny") return;
   const [asked] = await tx.select({ items: proposals.items }).from(proposals).where(eq(proposals.id, q.proposalId)).for("update");
   if (!asked) return;
-  const named = new Map(read.map(({ item, kinds }) => [item, kinds]));
-  const items = asked.items.map((item, index) => (named.has(index) ? { ...item, dropKinds: named.get(index)! } : item));
+  const items = asked.items.map((item, index) => {
+    const kinds = dropKinds.find((d) => d.item === index)?.kinds;
+    const tools = accounts.find((a) => a.item === index)?.tools;
+    return { ...item, ...(kinds ? { dropKinds: kinds } : {}), ...(tools ? { accounts: tools } : {}) };
+  });
   await tx.update(proposals).set({ items }).where(eq(proposals.id, q.proposalId));
 }

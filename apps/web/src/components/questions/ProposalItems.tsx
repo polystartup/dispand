@@ -9,7 +9,7 @@ import { useText } from "../../lib/message.ts";
 import { LineDiff } from "./LineDiff.tsx";
 import { PagePowers, PagePreview } from "./PageProposal.tsx";
 import { PluginInstallItem } from "./PluginInstallItem.tsx";
-import { DropLines, opensItems } from "../agents/TriggerAccess.tsx";
+import { AccountsLine, DropLines, opensItems } from "../agents/TriggerAccess.tsx";
 import { useFieldTypeLabel } from "../data/field-types.ts";
 import { useDescribeSchedule } from "../workflow/panels/ScheduleTriggerPanel.tsx";
 import type { FieldType } from "@dispand/domain/data/fields";
@@ -43,6 +43,10 @@ export type ProposalView = {
       polls: boolean;
       changes?: number;
     };
+    /** The tools whose private account of the reader's it opens a trigger to the workspace with, while it waits for an answer. */ accounts?: {
+      tool: string;
+      name: string;
+    }[];
     /** An agent update's fields as they are now. */ before?: Record<string, unknown>;
     /** The names the fields it names by id have once the items before it are made, where they aren't their names now. */ fieldNames?: Record<string, string>;
     /** A row's values by the names of their fields: `field` null for one deleted since, `text` what a choice, a row or a file is called (null once gone, or for a file the reader may not open). */
@@ -715,8 +719,8 @@ export function DeletionHolds({ item }: { item: Items[number] }) {
 export const opensTrigger = (item: Items[number], { status }: ProposalView) =>
   (status === "draft" || status === "asked") && item.tool === "triggers_update" && opensItems(item.before, (item.input as { access?: unknown } | null)?.access);
 
-/** The kinds the card named of what its items drop (`DropLines`), sent with its answer: approved, they drop no other. */
-export function dropKindsRead(proposal: ProposalView | null | undefined) {
+/** What the card named, sent with its answer: the kinds of what its items drop (`DropLines`), and the private accounts they open a trigger with (`AccountsLine`). Approved, they drop, and use, no other. */
+export function cardRead(proposal: ProposalView | null | undefined) {
   const dropKinds = (proposal?.items ?? []).flatMap((entry, item) => {
     const kinds = (["waiting", "polls", "changes"] as const).filter(
       // The sentence an opening shows names what it collected until the change is applied, so a kind empty when read is named too.
@@ -724,7 +728,8 @@ export function dropKindsRead(proposal: ProposalView | null | undefined) {
     );
     return kinds.length ? [{ item, kinds }] : [];
   });
-  return dropKinds.length ? { dropKinds } : {};
+  const accounts = (proposal?.items ?? []).flatMap((entry, item) => (entry.accounts ? [{ item, tools: entry.accounts.map((a) => a.tool) }] : []));
+  return { ...(dropKinds.length ? { dropKinds } : {}), ...(accounts.length ? { accounts } : {}) };
 }
 
 /** The settings of an agent kept as a draft that a draft can't hold, by their keys. */
@@ -763,6 +768,11 @@ export function ProposalItems({ proposal, only, label }: { proposal: ProposalVie
               </p>
               {SPENDING.has(item.tool) ? <SpendingLine item={item} /> : <Sentence item={item} items={proposal.items} names={names} />}
               {(item.tool === "triggers_delete" || item.tool === "agents_delete") && <DeletionHolds item={item} />}
+              {item.accounts && (
+                <p className="mt-1 text-[13px] font-medium">
+                  <AccountsLine names={item.accounts.map((a) => a.name)} />
+                </p>
+              )}
               <div className="mt-1 text-[13px] font-medium empty:hidden">
                 <DropLines drops={item.drops} opens={opensTrigger(item, proposal)} />
               </div>

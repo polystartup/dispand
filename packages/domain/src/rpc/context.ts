@@ -72,6 +72,8 @@ export type InitialContext = {
   approvedOver?: { version: number; name: string };
   /** The kinds the item's card named to its approver: it drops no other of its trigger (`triggers/drops.ts`). Server-owned. */
   approvedDropKinds?: DropKinds;
+  /** The tools whose private account the item's card named to its approver: it opens its trigger for no other (`privateUseAfter`). Server-owned. */
+  approvedAccounts?: string[];
   /**
    * The person who approved the proposal item a Job's call makes (`platform/call.ts`), from the
    * approval's answer: `manager` re-checks their role. Server-owned; never built from request input.

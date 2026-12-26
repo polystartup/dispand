@@ -328,8 +328,8 @@ const LISTED: Record<string, string[]> = {
   // A webhook URL's replacement, and its signature check's: its row, then its write.
   // The triggers of who gives an agent its first private tool, by id through the helper, then their writes, their agent held by its edit (`agents/procedures.ts`).
   "triggers/private-use.ts": ["lockTriggers", "update triggers"],
-  // A test helper: rows made a plugin's elements.
-  "triggers/test-support-private.ts": ["update agents", "update triggers"],
+  // A test helper: rows made a plugin's elements, and a proposal's Approval, a question naming no agent.
+  "triggers/test-support-private.ts": ["insert questions", "update agents", "update triggers"],
   "triggers/procedures.ts": [
     "insert triggers",
     "lock triggers update",

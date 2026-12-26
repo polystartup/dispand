@@ -147,7 +147,7 @@ test.each(["by itself", "with a skill package"])(
     expect(await refused()).toMatch(/this work isn't one/);
     expect(await s.pending()).toEqual([]);
     expect((await call(router.triggers.get, { id: s.id }, { context: s.pat })).withoutAccount).toEqual([diary]);
-    await call(router.triggers.allowAccount, { id: s.id }, { context: s.pat });
+    await s.allowAccount(s.pat, s.id);
     for (let i = 0; i < 2; i++) expect(await refused()).toMatch(/Go on without Diary in this Job/);
     expect((await s.pending()).map((q) => q.about!.tool)).toEqual(["Diary"]);
     await s.db.update(runs).set({ status: "succeeded" });
@@ -198,7 +198,7 @@ test("a question asked apart ends with its account or its agent, and only its pe
   await call(router.tools.disconnectMine, { id: s.toolIds.mail }, { context: s.pat });
   expect((await s.asked()).map((q) => q.status)).toEqual(["expired", "expired"]);
   await s.signIn("pat");
-  await call(router.triggers.allowAccount, { id: s.id }, { context: s.pat });
+  await s.allowAccount(s.pat, s.id);
   await s.db.update(runs).set({ status: "succeeded" });
   await s.says((await s.fire()).id);
   await s.db.update(runs).set({ status: "succeeded" });

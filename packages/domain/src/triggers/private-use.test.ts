@@ -82,10 +82,10 @@ test("the owner alone is told that a trigger runs without their account, and all
   expect(await told(s.pat)).toEqual([s.toolIds.mail]);
   for (const context of [s.sam, s.mia, s.owner]) {
     expect(await told(context)).toBeUndefined();
-    await expect(call(router.triggers.allowAccount, { id }, { context })).rejects.toMatchObject(forbidden("triggers.ownAccount"));
+    await expect(s.allowAccount(context, id)).rejects.toMatchObject(forbidden("triggers.ownAccount"));
   }
   await s.db.update(triggers).set({ lastCheckedAt: new Date() }).where(eq(triggers.id, id));
-  const allowed = await call(router.triggers.allowAccount, { id }, { context: s.pat });
+  const allowed = await s.allowAccount(s.pat, id);
   expect(allowed).toMatchObject({ access: "workspace", information: { key: "triggers.sharedUse" } });
   expect(allowed.withoutAccount).toBeUndefined();
   expect(await use(s, id)).toEqual(["workspace", "pat"]);
@@ -94,7 +94,7 @@ test("the owner alone is told that a trigger runs without their account, and all
   expect(row).toMatchObject({ action: "trigger.updated", ownerId: "pat" });
   // One that uses no private account has nothing to allow.
   const none = await s.make(s.pat, CHAT);
-  await expect(call(router.triggers.allowAccount, { id: none.id }, { context: s.pat })).rejects.toMatchObject(forbidden("triggers.ownAccount"));
+  await expect(s.allowAccount(s.pat, none.id)).rejects.toMatchObject(forbidden("triggers.ownAccount"));
 });
 
 test("a button that uses a private account names its owner, who alone chooses who sees it; any other button names nobody", async () => {

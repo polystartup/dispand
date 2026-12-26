@@ -282,7 +282,7 @@ test("a trigger allowed before its owner connects is opened to the account they 
   expect(await opened()).toBe(true);
   await call(router.tools.disconnectMine, { id }, { context: pat });
   expect(await opened()).toBe(false);
-  await call(router.triggers.allowAccount, { id: trigger.id }, { context: pat });
+  await call(router.triggers.allowAccount, { id: trigger.id, accounts: [id] }, { context: pat });
   await connect(pat, id);
   expect(await opened()).toBe(true);
   await connect(pat, id);

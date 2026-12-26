@@ -35,7 +35,7 @@ import { authorize } from "../workspace/authorize.ts";
 import { closedTriggers, openTrigger, recordedName, triggerReader } from "./access.ts";
 import { dropsOf, dropsUnnamed, endedPolls } from "./drops.ts";
 import { canonicalJson, Concurrency, configChecked, JOB, needsPrimitive, RateCap, TriggerConfig, TriggerFields } from "./model.ts";
-import { holdsPrivate, isChat, openedNow, openedTo, privatePolled, privateUse, privateUseAfter, sharedUse, unopenedUse } from "./private-use.ts";
+import { holdsPrivate, isChat, openedNow, openedTo, privatePolled, privateUse, privateUseAfter, sharedUse, unopenedUse, usesPrivate } from "./private-use.ts";
 import { replaceWebhookSecret } from "./webhooks.ts";
 import { signingSecretAad } from "./signatures.ts";
 import { ownershipAfter, ownershipChanges, personOfCall } from "../runners/grants.ts";
@@ -380,6 +380,13 @@ const Access = z
   .optional()
   .describe("private: only its owner sees, runs or edits it, and its Jobs are theirs alone. workspace: everyone in the workspace. Only its owner changes it");
 
+/** The tools whose private account the person's page named as they opened the trigger to them: it is for no other (`privateUseAfter`). A page's, never a Job's. */
+const Accounts = z.array(z.string().max(100)).max(1000);
+
+/** What the approver's or the caller's page named. */
+const namedBy = (context: Pick<InitialContext, "job" | "approvedAccounts">, input: { accounts?: string[] }) =>
+  context.job ? context.approvedAccounts : input.accounts;
+
 /** The explicit acts on its owner and key (`ownershipAfter`): only a schedule is kept on the workspace's key. */
 const Ownership = {
   takeOver: z
@@ -397,7 +404,7 @@ const Ownership = {
 };
 
 const create = memberProcedure
-  .input(TriggerFields.extend({ agentId: z.string(), access: Access, workspaceKey: Ownership.workspaceKey }))
+  .input(TriggerFields.extend({ agentId: z.string(), access: Access, accounts: Accounts.optional(), workspaceKey: Ownership.workspaceKey }))
   .handler(async ({ input, context }) => {
     const agent = await requireAgent(context.db, context.access.workspaceId, input.agentId);
     await checkConfig(context.db, agent, input.config);
@@ -410,7 +417,7 @@ const create = memberProcedure
       // Its maker's (a Job's: its item's approver), on the workspace's key when no person approved it.
       const { ownerId, workspaceKey } = await ownershipAfter(tx, context, null, { workspaceKey: input.workspaceKey });
       const person = personOfCall(context);
-      const use = await privateUseAfter(tx, null, { agentId, config, ownerId, person, asked: input.access });
+      const use = await privateUseAfter(tx, null, { agentId, config, ownerId, person, asked: input.access, named: namedBy(context, input) });
       const [created] = await tx
         .insert(triggersTable)
         .values({
@@ -480,6 +487,7 @@ const update = memberProcedure
       rateCap: RateCap.optional(),
       config: TriggerConfig.optional(),
       access: Access,
+      accounts: Accounts.optional(),
       ...Ownership,
     }),
   )
@@ -512,6 +520,7 @@ const update = memberProcedure
         ownerId: owned.ownerId,
         person: personOfCall(context),
         asked: input.access,
+        named: namedBy(context, input),
       });
       const { access } = use;
       const opens = previous.access === "private" && access === "workspace";
@@ -558,7 +567,7 @@ const update = memberProcedure
       // How many settings the call gave, never their values.
       await recordTrigger(tx, context, "trigger.updated", updated!, {
         instructions: config.kind === "manual" && updated!.instructions !== previous.instructions,
-        fields: Object.keys(input).filter((k) => k !== "id" && input[k as keyof typeof input] !== undefined).length,
+        fields: Object.keys(input).filter((k) => k !== "id" && k !== "accounts" && input[k as keyof typeof input] !== undefined).length,
         owned: ownershipChanges(previous, owned),
         ...(access === previous.access ? {} : { access }),
       });
@@ -572,29 +581,29 @@ const update = memberProcedure
   });
 
 /**
- * Opens the trigger's private use in its owner's name, who may open it to nobody else by it: its Jobs then use their account, and who sees
- * it stays as it was. A person's own act on their own trigger, never a Job's.
+ * Opens the trigger's private use in its owner's name, for the `accounts` their page named and no other, whatever it was for before: its Jobs then
+ * use those, and who sees it stays as it was. A person's own act on their own trigger, never a Job's.
  */
 const allowAccount = memberProcedure
   .use(notJob)
-  .input(z.object({ id: z.string() }))
+  .input(z.object({ id: z.string(), accounts: Accounts.default([]) }))
   .handler(async ({ input, context }) => {
     const now = (context.now ?? (() => new Date()))();
     const row = await context.db.transaction(async (tx) => {
       const seen = and(eq(triggersTable.id, input.id), inWorkspace(tx, context.access.workspaceId), openTrigger({ ...triggerReader(context), db: tx }));
       const [previous] = await tx.select().from(triggersTable).where(seen).for("update");
       if (!previous) throw new ORPCError("NOT_FOUND", message("triggers.notFound"));
-      const uses = await privateUse(tx, previous);
-      if (previous.ownerId !== context.actorId || !uses.any) throw new ORPCError("FORBIDDEN", message("triggers.ownAccount"));
-      if (!uses.without.length) return previous;
+      if (previous.ownerId !== context.actorId || !(await usesPrivate(tx, previous.agentId, previous.config)))
+        throw new ORPCError("FORBIDDEN", message("triggers.ownAccount"));
+      const use = await openedNow(tx, previous.agentId, previous.config, context.actorId, input.accounts);
       // As in `update`: a poll that didn't read their account does from the present.
       const polled = await privatePolled(tx, previous.config);
-      const polls = polled !== null && !(await openedTo(tx, previous, polled));
+      const polls = polled !== null && (await openedTo(tx, previous, polled)) !== (await openedTo(tx, { ownerId: previous.ownerId, ...use }, polled));
       if (polls) await dropWaiting(tx, previous.id);
       const [updated] = await tx
         .update(triggersTable)
         .set({
-          ...(await openedNow(tx, previous.agentId, previous.config, context.actorId)),
+          ...use,
           changedBy: context.actorId,
           updatedAt: now,
           ...(polls ? { pollCursor: null, lastCheckedAt: null } : {}),

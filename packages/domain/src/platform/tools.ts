@@ -417,6 +417,9 @@ const idOf = (output: unknown): string | null => {
   return typeof id === "string" ? id : null;
 };
 
+/** The input without the `accounts` a person's page names (`triggers/procedures.ts`): an agent names none, its item's card does. */
+const withoutAccounts = (input: z.ZodType): z.ZodType => (input instanceof z.ZodObject && "accounts" in input.shape ? input.omit({ accounts: true }) : input);
+
 function tool(
   path: string,
   bundle: Bundle,
@@ -431,7 +434,7 @@ function tool(
     name,
     bundle,
     description,
-    input: procedureOf(router, path)["~orpc"].inputSchema ?? z.object({}),
+    input: withoutAccounts(procedureOf(router, path)["~orpc"].inputSchema ?? z.object({})),
     ...rest,
     ...(kind ? { creates: { kind, id: idOf } } : {}),
   };

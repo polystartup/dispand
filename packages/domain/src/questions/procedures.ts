@@ -367,7 +367,7 @@ const stream = memberProcedure.handler(async function* ({ context, signal }) {
   }
 });
 
-/** The Inbox's answer, through the one answer path (`questions/answer.ts`). `dropKinds`: the kinds the proposal's card named of what its items drop; a page from before it sends none. */
+/** The Inbox's answer, through the one answer path (`questions/answer.ts`). `dropKinds`: the kinds the proposal's card named of what its items drop; a page from before it sends none. `accounts`: the tools whose private account it named, of the triggers its items open to the workspace. */
 const answer = memberProcedure
   .input(
     z.object({
@@ -377,10 +377,19 @@ const answer = memberProcedure
         .array(z.object({ item: z.int().nonnegative(), kinds: z.array(z.enum(["waiting", "polls", "changes"])).max(3) }))
         .max(MAX_ITEMS)
         .optional(),
+      accounts: z
+        .array(
+          z.object({
+            item: z.int().nonnegative(),
+            tools: z.array(z.string().max(100)).max(1000),
+          }),
+        )
+        .max(MAX_ITEMS)
+        .optional(),
     }),
   )
   .handler(({ input, context }) =>
-    answerItem(context, { userId: context.actorId, workspaceId: context.access.workspaceId }, input.questionId, input.answer, input.dropKinds),
+    answerItem(context, { userId: context.actorId, workspaceId: context.access.workspaceId }, input.questionId, input.answer, input),
   );
 
 /**
