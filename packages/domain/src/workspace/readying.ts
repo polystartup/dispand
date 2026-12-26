@@ -57,7 +57,7 @@ export async function stopReadying(tx: Tx, { workspaceId, ownerId, now }: { work
 }
 
 /**
- * Says of the Jobs stopped since the workspace last began to get ready that the move was cancelled, if it no longer gets ready and isn't held:
+ * Says of the Jobs stopped since the workspace last began to get ready that the move was cancelled, if it no longer gets ready and isn't held, a release included:
  * they can be run again here. Those of an earlier move that was made say what they did.
  */
 export async function moveCancelled(tx: Tx, workspaceId: string): Promise<void> {

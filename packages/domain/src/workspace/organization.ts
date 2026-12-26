@@ -375,7 +375,7 @@ const deleteWorkspace = orgOwnerProcedure.input(Deletion).handler(async ({ conte
 });
 
 const Held = z.object({ workspaceId: z.string().min(1) });
-const online = ({ hub }: { hub: RunnerHub }) => hub.isOnline.bind(hub);
+const connected = ({ hub }: { hub: RunnerHub }) => hub.isConnected.bind(hub);
 
 /**
  * Runs `work` in the scope of one of the caller's organization's workspaces, whose own rows it reads, in a transaction that
@@ -401,7 +401,7 @@ const readyWorkspace = orgOwnerProcedure.input(Held).handler(async ({ context, i
   await inOwned(context, workspaceId, (tx) => getReady(tx, { workspaceId, ownerId: context.ownerId, now }));
   await context.engine.endAtRest(now, workspaceId);
   const left = await inOwned(context, workspaceId, (tx) => atWork(tx, workspaceId, now));
-  return { until: new Date(now.getTime() + READY_MS), endsAt: new Date(now.getTime() + READYING_MS), atWork: shown(left, online(context)) };
+  return { until: new Date(now.getTime() + READY_MS), endsAt: new Date(now.getTime() + READYING_MS), atWork: shown(left, connected(context)) };
 });
 
 /**
@@ -415,7 +415,7 @@ const workLeft = orgOwnerProcedure
       const now = context.now?.() ?? new Date();
       const working = await atWork(tx, workspaceId, now);
       const background = working.flatMap((w) => (w.kind === "session" && w.background && w.runner !== null ? [{ name: w.name, runner: w.runner }] : []));
-      return { atWork: shown(working, online(context)), background };
+      return { atWork: shown(working, connected(context)), background };
     }),
   );
 
@@ -434,7 +434,8 @@ const cancelReadying = orgOwnerProcedure.input(Held).handler(({ context, input: 
  */
 const stopAtWork = orgOwnerProcedure.input(Held).handler(async ({ context, input: { workspaceId } }) => {
   const now = context.now?.() ?? new Date();
-  await context.engine.endAtRest(now, workspaceId);
+  await inOwned(context, workspaceId, async () => {});
+  await context.engine.endAtRest(now, workspaceId, true);
   const working = await inOwned(context, workspaceId, (tx) => atWork(tx, workspaceId, now));
   const going = new Set(working.flatMap((w) => (w.kind === "job" || (w.kind === "session" && w.active && !w.ending) ? (w.runId ?? []) : [])));
   let stopped = 0;
@@ -481,8 +482,9 @@ const setHeld = (hold: boolean) =>
         const now = context.now?.() ?? new Date();
         await lockHold(tx, workspaceId);
         // Checked before it is marked, under the lock: nothing begins in between.
-        if (hold && !(await isHeld(tx, workspaceId))) await refuseAtWork(tx, workspaceId, now, online(context));
-        await markHeld(tx, { workspaceId, ownerId: context.ownerId, hold, now });
+        if (hold && !(await isHeld(tx, workspaceId))) await refuseAtWork(tx, workspaceId, now, connected(context));
+        // Released, it stays here: so say the Jobs stopped for the move.
+        if ((await markHeld(tx, { workspaceId, ownerId: context.ownerId, hold, now })) && !hold) await moveCancelled(tx, workspaceId);
         return { held: hold };
       }),
     ),

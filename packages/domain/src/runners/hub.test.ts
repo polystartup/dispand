@@ -266,33 +266,24 @@ test("a runner marked gone is heard no more: its connection ends, nothing it had
   expect(await upgradeStatus(await listen(other), { authorization: `Bearer ${token}`, "dispand-protocol": protocol })).toBe(401);
 });
 
-test("a runner marked gone on one process is cut by the one that holds its connection, at its next pass or as it speaks, and nothing it says then counts", async () => {
-  vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
-  cleanup.push(() => vi.useRealTimers());
-  const { context, runnerId, token } = await pairedRunner();
-  const talker = await pairRunner(context, "Talker");
-  // The other process, on the same database: this one never holds their connections.
-  const there = new RunnerHub(context.db);
-  onTestFinished(() => there.close());
-  const seen: number[] = [];
-  there.onEvent(async (_runner, _session, _event, seq) => void seen.push(seq));
-  const url = await listen(there);
-  const [silent, talking] = [fakeRunner(url, token), fakeRunner(url, talker.token)];
-  for (const runner of [silent, talking]) {
-    await runner.opened;
-    runner.send(contained());
-    runner.send(event(1));
-    expect(await runner.next()).toEqual({ type: "ack", seq: 1 });
-  }
-  for (const id of [runnerId, talker.runnerId])
-    await call(router.organization.markRunnerGone, { workspaceId: context.workspaceId, runnerId: id }, { context: pinned(context) });
-  talking.send(event(2));
-  expect(await talking.closed).toBe(4001);
-  expect(silent.ws.readyState).toBe(WebSocket.OPEN);
-  vi.advanceTimersByTime(30_000);
-  expect(await silent.closed).toBe(4001);
-  expect(seen).toEqual([1, 1]);
-  expect((await context.db.select({ lastSeq: runners.lastSeq }).from(runners)).map((r) => r.lastSeq)).toEqual([1, 1]);
+test("a connection that ended while it still handles an event settles no list: its old hello takes nothing off", async () => {
+  const { context, runnerId, token, url } = await pairedRunner();
+  let handled!: () => void;
+  const going = new Promise<void>((resolve) => (handled = resolve));
+  const began = new Promise<void>((resolve) => context.hub.onEvent(() => (resolve(), going)));
+  const runner = fakeRunner(url, token);
+  await runner.opened;
+  runner.send({ ...contained(), lastSeq: 1 } as RunnerToServer);
+  runner.send(event(1));
+  await began;
+  const ended = context.hub.handOff(runnerId);
+  // What the runner started since, through a newer connection.
+  const open = { ses_new: { runId: "run_new" } };
+  await context.db.update(runners).set({ openSessions: open }).where(eq(runners.id, runnerId));
+  handled();
+  await ended;
+  expect((await context.db.select({ lastSeq: runners.lastSeq }).from(runners).where(eq(runners.id, runnerId)))[0]!.lastSeq).toBe(1);
+  expect(await openOn(context.db, runnerId)).toEqual(open);
 });
 
 test("hello records the CLI versions and marks the runner online", async () => {
@@ -332,16 +323,14 @@ test(
     expect(handled).toEqual([runnerScope]);
     const sql = recorder.statements.map((s) => [s.scope, s.sql.slice(0, 15)]);
     expect(recorder.statements[0]!.scope).toBe(SYSTEM);
-    // hello, still paired, with the sessions it lists, its subscriptions' enrollments, its list settled; the event, still paired, lastSeq; last seen.
+    // hello, with the sessions it lists, its subscriptions' enrollments, its list settled; lastSeq; last seen.
     expect(sql.slice(1)).toEqual([
-      [runnerScope, 'select "workspa'],
       [runnerScope, 'update "runners'],
       [runnerScope, 'select "open_se'],
       [runnerScope, 'select "id", "h'],
       [runnerScope, 'select "open_se'],
       [runnerScope, 'select "session'],
       [runnerScope, 'update "runners'],
-      [runnerScope, 'select "workspa'],
       [runnerScope, 'update "runners'],
       [runnerScope, 'update "runners'],
     ]);

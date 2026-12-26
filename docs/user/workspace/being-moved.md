@@ -20,7 +20,7 @@ Anything else you try to change, a new chat message, an answer or stopping a Job
 
 ## What happens to the work
 
-- **A Job or a chat at work ends its turn first.** The move waits for it, for its tool calls and for the notices on their way. The organization's owner can also stop it: it then says "Stopped by the move: run it again there." If the move is cancelled, it says "Stopped while getting ready for a move that was cancelled: you can run it again here."
+- **A Job or a chat at work ends its turn first.** The move waits for it, for its tool calls and for the notices on their way. The organization's owner can also stop it: it then says "Stopped by the move: run it again there." If the move is cancelled, or the workspace is released here, it says "Stopped while getting ready for a move that was cancelled: you can run it again here."
 - **Every other session ends as the workspace gets ready**, and one in its turn as soon as that turn is over. A chat says so in its history. Nothing it had running in the background gives a result, nor does a turn it had just begun by itself. The conversation stays: your next message goes on from there.
 - **A Job or a chat that waits for an answer** keeps waiting: its question stays open. Questions and Approvals can be read, and answered once the work starts again. The conversation then goes on in a new session.
 - **A runner that is offline holds the move up** until it is back, or until the owner marks it gone. So does one that runs sessions without containers, online or not, until the owner marks it gone.

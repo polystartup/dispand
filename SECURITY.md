@@ -180,9 +180,11 @@ those under `apps/runner/test/sandbox/` run in the Runner sandbox workflow, on r
   "a runner without containers blocks a hold, connected or not, its sessions gone or not, until it is marked gone",
   "a Job that finished while its runner was away is at work until all its runner brings back is in: a hold right after the hello is refused, and the Job then has its result",
   "placing a hold ends no session: it is refused with those that are live, at work or not",
+  "each step of a move asked by another organization's owner, a plain member of this one, is refused before it does anything",
   "getting ready ends an idle chat's session and says so in the chat, which goes on after a cancel";
   [`hub.test.ts`](packages/domain/src/runners/hub.test.ts): "a held workspace's runner is told to end what it says it has, listed nowhere, stays connected unheard until the release, then says it again",
-  "a runner marked gone on one process is cut by the one that holds its connection, at its next pass or as it speaks, and nothing it says then counts";
+  "a runner marked gone is heard no more: its connection ends, nothing it had sent counts, and its token admits it nowhere",
+  "a connection that ended while it still handles an event settles no list: its old hello takes nothing off";
   [`oauth.test.ts`](packages/domain/src/connector/oauth.test.ts): "a held workspace's app is told to try its refresh again later, never that its sign-in is over, and the same token refreshes once released";
   [`runner.test.ts`](packages/domain/src/cloud/runner.test.ts): "a hold that lands while an answer streams ends that call and says why, the server goes on with the others, and the call is made again once released".
 - **What spans workspaces reads ids, kinds, statuses, times and hashes, never content.**

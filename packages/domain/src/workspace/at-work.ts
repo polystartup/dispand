@@ -83,22 +83,22 @@ export type AtWork =
 
 type Working = Exclude<AtWork, { kind: "job" | "session" }> | { kind: "job"; runId: string; name: string; conversation: boolean } | Session;
 
-/** `active`: a step going on has it, at work or waiting. `ending`: it was told to end, hasn't yet, and its step goes on in another once it has. */
+/** `active`: a step going on has it, at work or waiting. `ending`: it was told to end, hasn't yet, and its step goes on in another once it has. `succeededAt`: when its step succeeded, its turn maybe still going on. */
 type Session = { kind: "session"; sessionId: string; runnerId: string; runner: string | null; runId: string | null; name: string } & Record<
   "conversation" | "active" | "ending" | "background",
   boolean
->;
+> & { succeededAt: Date | null };
 
 /**
  * What is at work as the organization's owner reads it: a conversation's Job without its id, which only who may open it is given, a Job's
- * session in its place, and which runners with sessions aren't `online`. That is told, and decides nothing: their sessions do.
+ * session in its place, and which runners with sessions aren't `connected`. That is told, and decides nothing: their sessions do.
  */
-export const shown = (working: Working[], online: (runnerId: string) => boolean): AtWork[] => {
+export const shown = (working: Working[], connected: (runnerId: string) => boolean): AtWork[] => {
   const sessions = new Set(working.flatMap((w) => (w.kind === "session" ? [w.runId] : [])));
   const named = new Set(working.flatMap((w) => (w.kind === "runner" ? [w.runnerId] : [])));
   const away = new Map(
     working.flatMap((w) =>
-      w.kind === "session" && w.runner !== null && !named.has(w.runnerId) && !online(w.runnerId) ? [[w.runnerId, w.runner] as const] : [],
+      w.kind === "session" && w.runner !== null && !named.has(w.runnerId) && !connected(w.runnerId) ? [[w.runnerId, w.runner] as const] : [],
     ),
   );
   const told = [...working, ...[...away].map(([runnerId, name]) => ({ kind: "runner" as const, runnerId, name, why: "away" as const }))];
@@ -115,6 +115,7 @@ export async function liveSessions(db: Db | Tx, workspaceId: string): Promise<Se
   const active = sql<boolean>`coalesce(${inArray(stepRuns.status, ACTIVE_STEP)}, false)`;
   const of = {
     ...{ runId: runs.id, conversationId: runs.conversationId, agentName: jobAgentNameSql, workflowName: workflows.name },
+    ...{ status: stepRuns.status, finishedAt: stepRuns.finishedAt },
     ...{
       active,
       ending: sql<boolean>`${active} and ${stepRuns.resumeEnded} is false and ${stepRuns.resumeAfterSession}->>'sessionId' = ${stepRuns.sessionId}`,
@@ -140,8 +141,9 @@ export async function liveSessions(db: Db | Tx, workspaceId: string): Promise<Se
     .where(and(eq(runs.workspaceId, workspaceId), ne(cloudSessions.status, "done")))
     .orderBy(cloudSessions.id);
   return [...onRunners, ...here.map((s) => ({ ...s, runnerId: CLOUD_SOURCE, runner: null, background: false }))].map(
-    ({ conversationId, agentName, workflowName, ...s }) => ({
+    ({ conversationId, agentName, workflowName, status, finishedAt, ...s }) => ({
       ...{ kind: "session" as const, ...s, name: agentName ?? workflowName ?? "", conversation: conversationId !== null },
+      succeededAt: status === "succeeded" ? finishedAt : null,
     }),
   );
 }
@@ -254,11 +256,11 @@ async function sendingNow(db: Db | Tx, workspaceId: string, after: Date): Promis
 }
 
 /** Refuses a hold while anything is at work, with what is (`data.atWork`). In the transaction that holds, its lock taken (`lockHold`). */
-export async function refuseAtWork(tx: Tx, workspaceId: string, now: Date, online: (runnerId: string) => boolean): Promise<void> {
+export async function refuseAtWork(tx: Tx, workspaceId: string, now: Date, connected: (runnerId: string) => boolean): Promise<void> {
   const busy = await atWork(tx, workspaceId, now);
   if (busy.length === 0) return;
   const [row] = await tx.select({ name: workspaces.name }).from(workspaces).where(eq(workspaces.id, workspaceId));
   const refusal = new ORPCError("CONFLICT", message("workspace.atWork", { workspace: row?.name ?? "" }));
-  Object.assign(refusal.data, { atWork: shown(busy, online) });
+  Object.assign(refusal.data, { atWork: shown(busy, connected) });
   throw refusal;
 }

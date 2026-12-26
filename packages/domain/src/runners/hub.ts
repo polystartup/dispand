@@ -14,7 +14,7 @@ import {
   servedProtocol,
   type ServerToRunner,
 } from "@dispand/runner-protocol";
-import { and, eq, inArray, isNull, sql } from "drizzle-orm";
+import { and, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm";
 import { WebSocket, WebSocketServer } from "ws";
 import type { Db } from "../db/client.ts";
 import { prepared } from "../db/prepared.ts";
@@ -73,15 +73,6 @@ const WRITE_DEADLINE_MS = 30_000;
 // And on how long it may stay silent: the hub pings it this often, and ends a connection that read nothing (not even
 // the pong) from one ping to the next. A runner stuck, or not reading, answers no ping.
 const PING_MS = 30_000;
-
-/** The runner, unless it was revoked, with its workspace's hold: read before each of its messages is handled. */
-const paired = prepared("runners.paired", (db) =>
-  db
-    .select({ heldAt: workspaces.heldAt })
-    .from(runners)
-    .innerJoin(workspaces, eq(workspaces.id, runners.workspaceId))
-    .where(and(eq(runners.id, sql.placeholder("runnerId")), isNull(runners.revokedAt))),
-);
 
 /** The runner's last event handled, written after each one. */
 const handled = prepared("runners.handled", (db) =>
@@ -153,7 +144,7 @@ type Connection = {
   inputs: Map<string, number>;
   /** When each numbered input not receipted yet was written on it, by `<session>:<n>`: its receipt's latency. */
   written: Map<string, number>;
-  /** Its workspace is held (`hello`): what it says is left unacknowledged, for the runner to say again after the release (`recheck`). */
+  /** Its workspace is held (`hello`): what it says is left unacknowledged, for the runner to say again after the release (`released`). */
   held: boolean;
   /** Ended (see `retire`): whatever else arrives is dropped. */
   retired: boolean;
@@ -203,7 +194,7 @@ export class RunnerHub {
   private readonly connections = new Map<string, Connection>();
   private readonly connectionOf = new WeakMap<WebSocket, Connection>();
   private readonly states = new Map<string, RunnerState>();
-  /** Revoked in this process: refused even when an upgrade read the token before the revoke. What the database holds decides for each message (`paired`). */
+  /** Revoked in this process: refused even when an upgrade read the token before the revoke. */
   private readonly revoked = new Set<string>();
   /** Hand-offs per runner: an upgrade admitted before one doesn't attach after it. */
   private readonly handoffs = new Map<string, number>();
@@ -551,6 +542,11 @@ export class RunnerHub {
     return this.connections.get(runnerId)?.ready ?? false;
   }
 
+  /** Whether the runner has a connection in this process, caught up or not. */
+  isConnected(runnerId: string): boolean {
+    return this.connections.has(runnerId);
+  }
+
   /**
    * Ends every runner socket, mapped or not (a replaced one may still be closing): the app is
    * shutting down, and runners reconnect to the next process. Resolves once their last-seen times
@@ -687,7 +683,7 @@ export class RunnerHub {
         }
         read = socket.bytesRead;
         ws.ping();
-        this.recheck(conn).catch((err: unknown) => logError("runner check failed", err, { runnerId: conn.runnerId }));
+        if (conn.held) this.released(conn).catch((err: unknown) => logError("runner hold check failed", err, { runnerId: conn.runnerId }));
       }),
       PING_MS,
     );
@@ -777,11 +773,7 @@ export class RunnerHub {
     const type = msg.type === "event" ? `event.${msg.event.type}` : msg.type;
     counts.counter("dispand.runner.messages").add(1, { "dispand.message.type": type });
     // Streamed words are counted only; every other message is a span (the engine's work inside it).
-    const handled = async () => {
-      // Whichever process revoked it, nothing it says counts from then on.
-      if ((await paired(this.db, { runnerId: conn.runnerId })).length) return this.handle(conn, state, msg);
-      this.disconnect(conn.runnerId);
-    };
+    const handled = () => this.handle(conn, state, msg);
     try {
       await (msg.type === "event" && msg.event.type === "text"
         ? handled()
@@ -918,11 +910,15 @@ export class RunnerHub {
     for (const sessionId of sessionIds) if (conn.ws.readyState === WebSocket.OPEN) await this.write(conn.ws, { type: "session.stop", sessionId });
   }
 
-  /** With each ping: ends the connection of a runner revoked by another process, and a held workspace's once that is released, whose runner comes back at once and is caught up as ever. */
-  private async recheck(conn: Connection) {
-    const [runner] = await inScope(conn.scope, () => paired(this.db, { runnerId: conn.runnerId }));
-    if (!runner) return this.disconnect(conn.runnerId);
-    if (conn.held && !runner.heldAt) this.retire(conn, 1013, "workspace released");
+  /** Ends a held workspace's connection once that is released: the runner comes back at once, and is caught up as ever. */
+  private async released(conn: Connection) {
+    const [held] = await inScope(conn.scope, () =>
+      this.db
+        .select({ id: workspaces.id })
+        .from(workspaces)
+        .where(and(eq(workspaces.id, conn.scope.workspaceId!), isNotNull(workspaces.heldAt))),
+    );
+    if (!held) this.retire(conn, 1013, "workspace released");
   }
 
   private async hello(conn: Connection, msg: Extract<RunnerToServer, { type: "hello" }>) {
@@ -996,9 +992,11 @@ export class RunnerHub {
 
   /**
    * Once the events sent before `hello` are handled: its list is settled, then it is ready, then the caught-up handler. Meanwhile a session's
-   * inputs wait for the handler to decide that session (`decided`), unless the runner holds it.
+   * inputs wait for the handler to decide that session (`decided`), unless the runner holds it. Never for a retired
+   * connection, whose hello may lack what the runner started since: its next one settles the list.
    */
   private async catchUp(conn: Connection, state: RunnerState) {
+    if (conn.retired) return;
     if (!conn.catchUp || state.lastSeq < conn.catchUp.lastSeq) return;
     const { sessions } = conn.catchUp;
     const listed = sessions.map((s) => s.id);

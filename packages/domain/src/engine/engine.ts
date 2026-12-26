@@ -9,7 +9,7 @@ import { type Answer, cutToolArgs, GRANT_ENDED, type HarnessEvent, MODEL_KEY_REF
 import { and, type Column, count, desc, eq, gte, inArray, isNotNull, isNull, lt, lte, ne, or, type SQL, type SQLWrapper, sql } from "drizzle-orm";
 import type { Db, Tx } from "../db/client.ts";
 import { prepared } from "../db/prepared.ts";
-import { begun, readying, readyingLapsed, stopReadying, waitsToStart } from "../workspace/readying.ts";
+import { begun, READY_MS, readying, readyingLapsed, stopReadying, waitsToStart } from "../workspace/readying.ts";
 import { liveSessions } from "../workspace/at-work.ts";
 import { closeSession, leftRunning } from "../workspace/open-sessions.ts";
 import { heldRefusal, notHeld } from "../workspace/gate.ts";
@@ -918,23 +918,29 @@ export class Engine {
    * Ends the sessions in no turn of each workspace that gets ready to move (`workspace/readying.ts`), with what they left running
    * in the background, which would go on in a held one. Each step stays as it is, its question pending, and goes on in a new session
    * that resumes its transcript once it is owed a turn. On every tick; a session in its turn is ended as that turn ends
-   * (`turnOver`). One told before, or whose step is over, is told again while it is listed: its runner may have missed it. In
+   * (`turnOver`). One told before, or whose step is over, is told again while it is listed: its runner may have missed it.
+   * One whose step succeeded may still be in its last turn, whose result gets it told: only past `READY_MS`, or `atOnce`. In
    * `only`, now, whether it gets ready or not. Never by the hold itself, which only waits for them.
    */
-  async endAtRest(now: Date, only?: string): Promise<void> {
+  async endAtRest(now: Date, only?: string, atOnce = false): Promise<void> {
     const here = (workspaceId: SQLWrapper) => (only ? sql`${workspaceId} = ${only}` : readying(workspaceId, now));
     const work = async () => {
       const spaces = await this.db
         .select({ organizationId: workspaces.organizationId, workspaceId: workspaces.id })
         .from(workspaces)
         .where(here(workspaces.id));
-      for (const space of spaces) await inScope(space, () => this.endAtRestIn(space.workspaceId, and(liveAtRest, here(runs.workspaceId))));
+      for (const space of spaces)
+        await inScope(space, () =>
+          this.endAtRestIn(space.workspaceId, and(liveAtRest, here(runs.workspaceId)), atOnce ? null : new Date(now.getTime() - READY_MS)),
+        );
     };
     await eachScope(this.db, (db) => readyingScopes(db, now, only), work);
   }
 
-  private async endAtRestIn(workspaceId: string, due: SQL | undefined): Promise<void> {
-    for (const s of await liveSessions(this.db, workspaceId)) if (!s.active || s.ending) this.stopSession(s.sessionId, s.runnerId);
+  /** `lastTurns`: a session whose step succeeded since then is left to its last turn; null, none is. */
+  private async endAtRestIn(workspaceId: string, due: SQL | undefined, lastTurns: Date | null): Promise<void> {
+    for (const s of await liveSessions(this.db, workspaceId))
+      if ((!s.active || s.ending) && !(lastTurns && s.succeededAt && s.succeededAt > lastTurns)) this.stopSession(s.sessionId, s.runnerId);
     const listed = await this.db
       .select({ id: stepRuns.id, runId: stepRuns.runId })
       .from(stepRuns)

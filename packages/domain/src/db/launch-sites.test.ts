@@ -144,7 +144,7 @@ const ALLOWED: [string, string, string, number, Kind, string?][] = [
   [
     "runners/hub.ts",
     "RunnerHub.attach",
-    'conn.pings = setInterval(detached(() => { if (socket.bytesRead === read) { emitLog("runners", "warn", "runner connection silent past a ping, ended", { "dispand.runner.id": conn.runnerId }); return this.retire(conn, 1011, "no pong"); } read = socket.bytesRead; ws.ping(); this.recheck(conn).catch((err: unknown) => logError("runner check failed", err, { runnerId: conn.runnerId })); }), PING_MS);',
+    'conn.pings = setInterval(detached(() => { if (socket.bytesRead === read) { emitLog("runners", "warn", "runner connection silent past a ping, ended", { "dispand.runner.id": conn.runnerId }); return this.retire(conn, 1011, "no pong"); } read = socket.bytesRead; ws.ping(); if (conn.held) this.released(conn).catch((err: unknown) => logError("runner hold check failed", err, { runnerId: conn.runnerId })); }), PING_MS);',
     1,
     "detached",
   ],
