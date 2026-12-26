@@ -406,6 +406,8 @@ const LISTED: Record<string, string[]> = {
   "workspace/deletion.ts": ["delete agents", "delete runs", "lockAgents", "lockFires", "lockRuns", "lockTriggers"],
   // Someone who loses a workspace: the use they opened on their triggers there, by id through the helper, before their sign-ins and all else that ends.
   "workspace/people.ts": ["lockTriggers", "update triggers"],
+  // A cancelled move: the runs it stopped, all over, locked through `lockRuns` first.
+  "workspace/readying.ts": ["lockRuns", "update runs"],
 };
 
 test("every lock and write of a trigger, its runs and its fires is the order's, or listed with its place in it", () => {

@@ -3,13 +3,16 @@ import { call } from "@orpc/server";
 import { and, asc, eq, isNotNull } from "drizzle-orm";
 import { expect, onTestFinished, test, vi } from "vitest";
 import * as schema from "../db/schema.ts";
-import { inScope, SYSTEM } from "../db/scope.ts";
+import { currentScope, inScope, SYSTEM } from "../db/scope.ts";
+import { CloudRunner } from "../cloud/runner.ts";
 import { fakeModel, say } from "../cloud/test-model.ts";
 import { CliHarnessAdapter, createEngine } from "../engine/cli-harness.ts";
 import { Engine } from "../engine/engine.ts";
-import { STOPPED_BY_MOVE } from "../engine/errors.ts";
+import { STOPPED_BY_MOVE, STOPPED_FOR_CANCELLED_MOVE } from "../engine/errors.ts";
 import { router } from "../rpc/router.ts";
-import { asCli, ownerContext, recordingHub, runnerWithClis, setHeld } from "../runners/test-support.ts";
+import { RunnerHub } from "../runners/hub.ts";
+import { asCli, contained, ownerContext, recordingHub, runnerWithClis, setHeld } from "../runners/test-support.ts";
+import { startedJob, waitFor } from "../runners/test-support-runner.ts";
 import { ORGANIZATION_HEADER, WORKSPACE_HEADER } from "./authorize.ts";
 import { listSessions } from "./open-sessions.ts";
 
@@ -18,24 +21,24 @@ import { listSessions } from "./open-sessions.ts";
 
 type Owner = Awaited<ReturnType<typeof ownerContext>>;
 
+/** `context`'s requests, naming its workspace. */
+const naming = <C extends Owner>(context: C): C => ({
+  ...context,
+  headers: new Headers({ cookie: context.headers.get("cookie")!, [ORGANIZATION_HEADER]: context.organizationId, [WORKSPACE_HEADER]: context.workspaceId }),
+});
+
 async function setup() {
   const owner = await ownerContext();
   const { db } = owner;
   const sent: ServerToRunner[] = [];
   const runner = { online: true };
   const online = () => runner.online;
-  const hub = Object.assign(recordingHub(sent, online), { isConnected: online, disconnect: () => (runner.online = false) });
+  const hub = Object.assign(recordingHub(sent, online), { disconnect: () => (runner.online = false) });
   const engine = new Engine(db, new CliHarnessAdapter(db, hub, owner.secrets), undefined, undefined, undefined, owner.secrets);
   onTestFinished(() => engine.stop());
-  const headers = new Headers({ cookie: owner.headers.get("cookie")!, [ORGANIZATION_HEADER]: owner.organizationId, [WORKSPACE_HEADER]: owner.workspaceId });
-  const context = { ...owner, engine, hub, headers } as unknown as Owner;
+  const context = naming({ ...owner, engine, hub } as unknown as Owner);
   const { runnerId } = await runnerWithClis(context, "Laptop");
-  const contained = (sandboxed: boolean) =>
-    db
-      .update(schema.runners)
-      .set({ clis: { claude: "2.1.337", modelKeys: ["anthropic"], sandboxed } })
-      .where(eq(schema.runners.id, runnerId));
-  await contained(true);
+  await contained(db, runnerId);
   const harness = asCli(await call(router.harnesses.create, { name: "Claude", runnerId, kind: "claude-code", permissionMode: "acceptEdits" }, { context }));
   const agent = await call(router.agents.create, { name: "Clerk", harnessId: harness.id, systemPrompt: "" }, { context });
   let seq = 0;
@@ -61,7 +64,7 @@ async function setup() {
   /** The runner is back, with these sessions: its hello, then its catch-up. */
   const hello = async (...sessions: string[]) => {
     runner.online = true;
-    await db.transaction((tx) => listSessions(tx, runnerId, sessions));
+    await db.transaction((tx) => listSessions(tx, runnerId, sessions, true));
     await engine.reconcile(
       runnerId,
       sessions.map((id) => ({ id, received: 1 })),
@@ -90,7 +93,7 @@ async function setup() {
     hold: () => call(router.organization.holdWorkspace, at, { context }),
     markGone: () => call(router.organization.markRunnerGone, { ...at, runnerId }, { context }),
   };
-  return { context, db, engine, runner, runnerId, agent, sent, says, started, make, stops, step, contained, hello, tick, ...procedures };
+  return { context, db, engine, runner, runnerId, agent, sent, says, started, make, stops, step, hello, tick, ...procedures };
 }
 
 /** A chat whose first turn is over: idle, its session alive on its runner. */
@@ -217,14 +220,13 @@ test("a hold waits for the first hello of a runner whose sessions aren't known, 
   expect(await s.hold()).toEqual({ held: true });
 });
 
-test("a runner without containers blocks a hold while it is connected, its sessions gone or not, and no more once it is stopped", async () => {
+test("a runner without containers blocks a hold, connected or not, its sessions gone or not, until it is marked gone", async () => {
   const s = await setup();
-  await s.contained(false);
+  await contained(s.db, s.runnerId, false);
   await expect(s.hold()).rejects.toMatchObject(refusedBy([runnerIs(s, "bare")]));
   s.runner.online = false;
-  expect(await s.hold()).toEqual({ held: true });
-  await setHeld(s.context, false);
-  s.runner.online = true;
+  await expect(s.hold()).rejects.toMatchObject(refusedBy([runnerIs(s, "bare")]));
+  expect((await s.left()).atWork).toEqual([runnerIs(s, "bare")]);
   expect(await s.markGone()).toEqual({ revoked: true });
   expect(await s.hold()).toEqual({ held: true });
 });
@@ -283,7 +285,7 @@ test("a message sent as getting ready ends its chat's session starts the next on
   expect(await s.started(2)).toMatchObject({ resumeCliSessionId: "history", prompt: expect.stringContaining("Go on.") });
 });
 
-test("a session in its turn ends as that turn does while its workspace gets ready, and a turn its CLI began by itself since is said to be stopped", async () => {
+test("a session in its turn ends as that turn does while its workspace gets ready, and a turn its CLI began by itself since ends with it, in the same line", async () => {
   const s = await setup();
   const runId = await s.make("chat");
   const { sessionId } = await s.started(1);
@@ -306,7 +308,7 @@ test("a session in its turn ends as that turn does while its workspace gets read
   await expect(s.hold()).rejects.toMatchObject(refusedBy([still()]));
   await s.says(sessionId, { type: "session-ended" });
   expect(await s.step(runId)).toMatchObject({ status: "running", turnStatus: "idle" });
-  expect(await history(s, runId)).toEqual([ENDED, ["tool", { kind: "event", event: "turn-stopped" }], ["assistant", null]]);
+  expect(await history(s, runId)).toEqual([ENDED, ["assistant", null]]);
   expect(await s.db.select().from(schema.questions)).toEqual([]);
   expect(await s.hold()).toEqual({ held: true });
 });
@@ -411,6 +413,128 @@ test("Stop tells an idle chat's session again to end, and keeps its conversation
   expect(await s.step(runId)).toMatchObject({ status: "running" });
 });
 
+test("each pass of getting ready tells a session again to end, while its runner lists it", async () => {
+  const s = await setup();
+  const { sessionId } = await idleChat(s);
+  s.runner.online = false;
+  await s.ready();
+  await s.engine.idle();
+  expect(s.stops()).toEqual([]);
+  s.runner.online = true;
+  await s.tick();
+  await s.tick();
+  expect(s.stops()).toEqual([sessionId, sessionId]);
+  await s.says(sessionId, { type: "session-ended" });
+  await s.tick();
+  expect(s.stops()).toEqual([sessionId, sessionId]);
+});
+
+test("what ends sessions to move a workspace runs in that workspace's scope, whoever asks", async () => {
+  const s = await setup();
+  const scopes: unknown[] = [];
+  const stop = vi.spyOn(CliHarnessAdapter.prototype, "stop").mockImplementation(async () => (scopes.push(currentScope()), true));
+  onTestFinished(() => stop.mockRestore());
+  const { organizationId, workspaceId } = s.context;
+  await idleChat(s);
+  // First as it is told to end, then again, by the owner and by a tick.
+  await s.ready();
+  await s.ready();
+  await s.tick();
+  expect(scopes).toHaveLength(3);
+  for (const scope of scopes) expect(scope).toMatchObject({ organizationId, workspaceId });
+});
+
+test("a Job stopped by a move says so, and once that move is cancelled, that it can be run again here; one an earlier move stopped stays as it is", async () => {
+  const s = await setup();
+  const said = async (runId: string) => [(await s.db.select().from(schema.runs).where(eq(schema.runs.id, runId)))[0]!.error, (await s.step(runId)).error];
+  const stopped = async (n: number) => {
+    const runId = await s.make("button");
+    const { sessionId } = await s.started(n);
+    await s.stopWork();
+    await s.says(sessionId, { type: "session-ended" });
+    return runId;
+  };
+  await s.ready();
+  await s.cancel();
+  const moved = await s.make("button");
+  const { sessionId } = await s.started(1);
+  await s.engine.stopRun(moved, "stopped-move");
+  await s.says(sessionId, { type: "session-ended" });
+
+  const job = await s.make("button");
+  const second = await s.started(2);
+  await s.ready();
+  await s.stopWork();
+  await s.says(second.sessionId, { type: "session-ended" });
+  expect(await said(job)).toEqual([STOPPED_BY_MOVE, STOPPED_BY_MOVE]);
+  await s.cancel();
+  expect(await said(job)).toEqual([STOPPED_FOR_CANCELLED_MOVE, STOPPED_FOR_CANCELLED_MOVE]);
+  expect(await said(moved)).toEqual([STOPPED_BY_MOVE, STOPPED_BY_MOVE]);
+  // A stop that was still under way as the owner cancelled.
+  const late = await stopped(3);
+  expect(await said(late)).toEqual([STOPPED_FOR_CANCELLED_MOVE, STOPPED_FOR_CANCELLED_MOVE]);
+});
+
+test("a Job that finished while its runner was away is at work until all its runner brings back is in: a hold right after the hello is refused, and the Job then has its result", async () => {
+  const s = await startedJob();
+  const { db, workspaceId } = s.context;
+  const context = naming(s.context);
+  const hold = () => call(router.organization.holdWorkspace, { workspaceId }, { context });
+  const run = async () => (await db.select().from(schema.runs).where(eq(schema.runs.id, s.runId)))[0]!;
+  // Back with nothing running, and two events to say again: its result, and its session's end.
+  s.machine.clis = { claude: "2.1.337", sandboxed: true };
+  s.machine.lastSeq = s.machine.seq + 2;
+  let back!: ReturnType<typeof s.runner>;
+  const online = s.reconnect([], (runner) => (back = runner));
+  await waitFor(async () => expect((await db.select({ clis: schema.runners.clis }).from(schema.runners))[0]!.clis).toMatchObject(s.machine.clis!));
+  const listed = refusedBy([
+    { kind: "session", runId: s.runId, name: "Agent", runner: "Workstation" },
+    { kind: "runner", runnerId: s.runnerId, name: "Workstation", why: "away" },
+  ]);
+  await expect(hold()).rejects.toMatchObject(listed);
+  expect((await run()).status).toBe("running");
+
+  back.emit(s.sessionId, { type: "result", text: "All done." });
+  await waitFor(async () => expect((await run()).status).toBe("succeeded"));
+  await expect(hold()).rejects.toMatchObject(listed);
+  back.emit(s.sessionId, { type: "session-ended" });
+  await online;
+  expect(await hold()).toEqual({ held: true });
+  expect(await run()).toMatchObject({ status: "succeeded" });
+  expect(JSON.stringify((await s.row()).outputs)).toContain("All done.");
+});
+
+test("a session whose runner is connected to another process is ended by getting ready started on this one, through the adapter, at each pass until it has", async () => {
+  const s = await startedJob({ chat: true });
+  const { db, secrets, workspaceId } = s.context;
+  await contained(db, s.runnerId);
+  s.runner().emit(s.sessionId, { type: "turn-start", turnId: "t1", interruptible: true });
+  s.runner().emit(s.sessionId, { type: "turn-end", turnId: "t1" });
+  await waitFor(async () => expect(await s.row()).toMatchObject({ turnStatus: "idle", working: false }));
+
+  // This process holds no runner's connection. Its adapter carries a stop to the one that does, as an install of several processes has it do.
+  const hub = new RunnerHub(db);
+  onTestFinished(() => hub.close());
+  const there = new CliHarnessAdapter(db, s.context.hub, secrets);
+  const adapter = new CliHarnessAdapter(db, hub, secrets);
+  const { stop } = adapter;
+  adapter.stop = async (...of) => (await stop.apply(adapter, of)) || there.stop(...of);
+  const engine = new Engine(db, adapter, undefined, undefined, undefined, secrets);
+  onTestFinished(() => engine.stop());
+  const context = naming({ ...s.context, hub, engine } as Owner);
+  const told = () => s.machine.frames.filter((type) => type === "session.stop").length;
+
+  await call(router.organization.readyWorkspace, { workspaceId }, { context });
+  await waitFor(() => expect(told()).toBe(1));
+  await inScope(SYSTEM, () => engine.endAtRest(new Date()));
+  await waitFor(() => expect(told()).toBe(2));
+  const hold = () => call(router.organization.holdWorkspace, { workspaceId }, { context });
+  await expect(hold()).rejects.toMatchObject({ code: "CONFLICT" });
+  s.runner().emit(s.sessionId, { type: "session-ended" });
+  await waitFor(async () => expect((await db.select({ open: schema.runners.openSessions }).from(schema.runners))[0]!.open).toEqual({}));
+  expect(await hold()).toEqual({ held: true });
+});
+
 test("a runner back without an idle chat's session says it is gone: nothing of it is at work", async () => {
   const s = await setup();
   await idleChat(s);
@@ -418,19 +542,23 @@ test("a runner back without an idle chat's session says it is gone: nothing of i
   expect(await s.hold()).toEqual({ held: true });
 });
 
-test("a session Dispand runs is at work until it ended, between turns too: a hold ends none, and getting ready ends it as any other", async () => {
-  const base = await ownerContext();
-  const model = fakeModel(say("Hello."), say("Again."));
-  const engine = createEngine(base.db, base.hub, base.secrets, base.dataEvents, { client: model.client });
-  onTestFinished(() => engine.stop());
-  const headers = new Headers({ cookie: base.headers.get("cookie")!, [ORGANIZATION_HEADER]: base.organizationId, [WORKSPACE_HEADER]: base.workspaceId });
-  const context = { ...base, engine, headers };
+/** Starts a chat whose sessions Dispand runs: its Job. */
+async function cloudChat(context: Owner) {
   const cloud = { type: "cloud", name: "API", kind: "openai-compatible", baseUrl: "https://llm.test/v1", model: "m", systemPrompt: "" };
   const harness = await call(router.harnesses.create, cloud as never, { context });
   const agent = await call(router.agents.create, { name: "Clerk", harnessId: harness.id, systemPrompt: "" }, { context });
   const chat = { agentId: agent.id, name: "Go", instructions: "Go.", config: { kind: "manual", placement: "chat" } } as const;
   const trigger = await call(router.triggers.create, chat, { context });
-  const runId = await engine.startJob(trigger.id, context.ownerId);
+  return context.engine.startJob(trigger.id, context.ownerId);
+}
+
+test("a session Dispand runs is at work until it ended, between turns too: a hold ends none, and getting ready ends it as any other", async () => {
+  const base = await ownerContext();
+  const model = fakeModel(say("Hello."), say("Again."));
+  const engine = createEngine(base.db, base.hub, base.secrets, base.dataEvents, { client: model.client });
+  onTestFinished(() => engine.stop());
+  const context = naming({ ...base, engine });
+  const runId = await cloudChat(context);
   const step = async () => (await base.db.select().from(schema.stepRuns).where(isNotNull(schema.stepRuns.sessionId)))[0]!;
   const idle = () => vi.waitFor(async () => expect(await step()).toMatchObject({ turnStatus: "idle", working: false }));
   await idle();
@@ -457,6 +585,32 @@ test("a session Dispand runs is at work until it ended, between turns too: a hol
   await call(router.organization.readyWorkspace, at, { context });
   await engine.idle();
   expect(await hold()).toEqual({ held: true });
+});
+
+test("a session Dispand runs whose Job is over, left open by a crash, is ended by getting ready in its workspace's scope", async () => {
+  const base = await ownerContext();
+  const engine = createEngine(base.db, base.hub, base.secrets, base.dataEvents, { client: fakeModel(say("Hello.")).client });
+  onTestFinished(() => engine.stop());
+  const context = naming({ ...base, engine });
+  await cloudChat(context);
+  await vi.waitFor(async () => expect((await base.db.select().from(schema.stepRuns))[0]).toMatchObject({ turnStatus: "idle", working: false }));
+  await engine.idle();
+  await base.db.update(schema.stepRuns).set({ status: "failed" });
+  await base.db.update(schema.runs).set({ status: "failed" });
+  const at = { workspaceId: context.workspaceId };
+  await expect(call(router.organization.holdWorkspace, at, { context })).rejects.toMatchObject(refusedBy([{ kind: "session", name: "Clerk" }]));
+
+  const scopes: unknown[] = [];
+  const { stop } = CloudRunner.prototype;
+  const spy = vi.spyOn(CloudRunner.prototype, "stop").mockImplementation(function (this: CloudRunner, ...of) {
+    scopes.push(currentScope());
+    return stop.apply(this, of);
+  });
+  onTestFinished(() => spy.mockRestore());
+  await call(router.organization.readyWorkspace, at, { context });
+  await engine.idle();
+  expect(scopes).toEqual([expect.objectContaining(at)]);
+  expect(await call(router.organization.holdWorkspace, at, { context })).toEqual({ held: true });
 });
 
 test("the end of a personal session's former worker, said once its next start was received, takes nothing off the list", async () => {

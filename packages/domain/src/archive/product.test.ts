@@ -343,7 +343,7 @@ async function historyOf(
     if (r.kind === "file") return { kind: r.kind, fileId: named("files", r.attachmentId), name: r.name, size: r.size };
     if (r.kind === "switch") return { kind: r.kind, from: r.from, to: r.to };
     if (r.kind === "limit") return { kind: r.kind, outcome: r.outcome, rule: r.rule ?? null };
-    if (r.event === "steps-changed" || r.event === "session-ended" || r.event === "turn-stopped") return { kind: r.event };
+    if (r.event === "steps-changed" || r.event === "session-ended") return { kind: r.event };
     if (r.event === "answer-may-have-run") return { kind: r.event, questionId: named("questions", r.questionId) };
     if ("toolId" in r) return { kind: r.event, toolId: named("tools", r.toolId), name: r.name };
     if ("harnessId" in r) return { kind: r.event, harnessId: named("harnesses", r.harnessId), name: r.name };

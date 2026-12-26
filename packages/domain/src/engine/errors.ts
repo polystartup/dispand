@@ -7,8 +7,10 @@ export const TOOL_RESTARTED = stored("engine.fail.toolRestarted");
 export const STOPPED = stored("engine.fail.stopped");
 /** The same, of one the owner who moves its workspace stopped (`organization.stopAtWork`). */
 export const STOPPED_BY_MOVE = stored("engine.fail.stoppedByMove");
+/** The same once that move was cancelled (`readying.moveCancelled`). */
+export const STOPPED_FOR_CANCELLED_MOVE = stored("engine.fail.stoppedForCancelledMove");
 /** What a run stopped by hand says, rather than one that failed by itself (no column does). */
-export const BY_HAND = [STOPPED, STOPPED_BY_MOVE];
+export const BY_HAND = [STOPPED, STOPPED_BY_MOVE, STOPPED_FOR_CANCELLED_MOVE];
 export const stoppedByHand = (run: { error: string | null }) => run.error !== null && BY_HAND.includes(run.error);
 
 /** Why a step fails when its agent's runner was revoked. */

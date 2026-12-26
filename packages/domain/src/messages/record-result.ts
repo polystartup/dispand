@@ -69,10 +69,10 @@ export type SwitchRef = { kind: "switch"; from: SwitchSide; to: SwitchSide };
 
 /**
  * A chat's session was ended between its turns or while it waited, as its workspace got
- * ready to move (`Engine.endAtRest`); or a turn its CLI had just begun by itself was stopped with it. A line of the transcript for its
+ * ready to move (`Engine.endAtRest`), with any turn its CLI had just begun by itself. A line of the transcript for its
  * people, which its agent is never told. Only the engine writes one.
  */
-export type SessionEnded = { kind: "event"; event: "session-ended"; name?: never } | { kind: "event"; event: "turn-stopped"; name?: never };
+export type SessionEnded = { kind: "event"; event: "session-ended"; name?: never };
 
 /** What a message may show: a record card, an artifact, a Job, a setup, a setup's event, a session's end, a file, a model switch, or that a call ran within its limits or was refused by one. */
 export type ToolMessageResult = RecordToolResult | ArtifactRef | JobRef | SetupRef | SetupEvent | SessionEnded | FileRef | SwitchRef | LimitNote;

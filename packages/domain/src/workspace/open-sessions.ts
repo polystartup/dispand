@@ -3,8 +3,8 @@ import type { Db, Tx } from "../db/client.ts";
 import { runners, stepRuns } from "../db/schema.ts";
 
 // The sessions a runner has (`runners.open_sessions`), which a hold waits for (`at-work.ts`): each listed before its start
-// goes, and removed only once its runner says it is gone: it ended there, or its hello doesn't list it. Kept on the runner, not
-// on the step: a step ends before its session does (`submit_outputs`, a stop while the runner is away), or takes another one.
+// goes, and removed only once its runner says it is gone: it ended there, or its hello doesn't list it, once the events before
+// that hello are in. Kept on the runner, not on the step: a step ends before its session does (`submit_outputs`, a stop while the runner is away), or takes another one.
 // Null until its first hello: an update to a null list leaves it null.
 
 /** Writes that the session is about to start on the runner, for the run. A held workspace refuses it. */
@@ -16,23 +16,22 @@ export async function openSession(tx: Tx, { runnerId, sessionId, runId }: { runn
     .where(eq(runners.id, runnerId));
 }
 
-/** What the runner's hello lists is all it has: the list becomes that. A held workspace refuses it. */
-export async function listSessions(tx: Tx, runnerId: string, sessionIds: string[]): Promise<void> {
+/**
+ * What the runner's hello lists is there: added to its list. `settled`, once every event it sent before that hello is committed: what the
+ * hello doesn't list is gone, and a list not known yet becomes the hello's. Until then what those events tell isn't in the database, a Job's
+ * result among it, so what the list had stays. Nothing is added then: such an event may have ended a session after the hello was made.
+ */
+export async function listSessions(tx: Tx, runnerId: string, sessionIds: string[], settled = false): Promise<void> {
   const [row] = await tx.select({ open: runners.openSessions }).from(runners).where(eq(runners.id, runnerId)).for("no key update");
-  const listed = new Map(Object.entries(row?.open ?? {}));
-  const added = sessionIds.filter((id) => !listed.has(id));
-  const steps = added.length
-    ? await tx
-        .select({ sessionId: stepRuns.sessionId, runId: stepRuns.runId })
-        .from(stepRuns)
-        .where(and(eq(stepRuns.runnerId, runnerId), inArray(stepRuns.sessionId, added)))
-    : [];
-  for (const id of added) listed.set(id, {});
-  for (const { sessionId, runId } of steps) listed.set(sessionId!, { runId });
-  await tx
-    .update(runners)
-    .set({ openSessions: Object.fromEntries(sessionIds.map((id) => [id, listed.get(id)!])) })
-    .where(eq(runners.id, runnerId));
+  const open = row?.open;
+  if (!open && !settled) return;
+  const steps = await tx
+    .select({ sessionId: stepRuns.sessionId, runId: stepRuns.runId })
+    .from(stepRuns)
+    .where(and(eq(stepRuns.runnerId, runnerId), inArray(stepRuns.sessionId, sessionIds)));
+  const said = { ...Object.fromEntries(sessionIds.map((id) => [id, {}])), ...Object.fromEntries(steps.map(({ sessionId, runId }) => [sessionId, { runId }])) };
+  const openSessions = open && settled ? Object.fromEntries(Object.entries(open).filter(([id]) => id in said)) : { ...said, ...open };
+  await tx.update(runners).set({ openSessions }).where(eq(runners.id, runnerId));
 }
 
 const has = (runnerId: string, sessionId: string) => and(eq(runners.id, runnerId), sql`${runners.openSessions} ? ${sessionId}::text`);
