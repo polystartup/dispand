@@ -1,5 +1,6 @@
+import { createHash } from "node:crypto";
 import { readdirSync } from "node:fs";
-import { join, sep } from "node:path";
+import { join, posix, sep } from "node:path";
 import type { HarnessEvent, QuestionPayload } from "@dispand/runner-protocol";
 import { call } from "@orpc/server";
 import { and, asc, eq, isNotNull } from "drizzle-orm";
@@ -41,7 +42,7 @@ import { askedName, exposedName, exposedTools } from "../platform/exposed.ts";
 import { joinCreatedTable } from "../platform/rights.ts";
 import { router } from "../rpc/router.ts";
 import { onPostgres } from "../runners/test-tags.ts";
-import { owner, parse } from "../test-support-source.ts";
+import { owner, parse, shape, statementOf, unwrap } from "../test-support-source.ts";
 import { privateMail } from "../triggers/test-support-private.ts";
 import type { WorkflowDef } from "../workflows/model.ts";
 
@@ -471,94 +472,473 @@ test("private agent uses › the sentence in French", () => {
   expect(rendered("fr", "engine.agentPrivate", { agent: "Notes" })).toBe("Notes est privé désormais : seul son propriétaire l’utilise.");
 });
 
-/** What an agent is made of, by the names that read or write it: its tables, and the helpers that read them for the id they are given. */
+/** What an agent is made of, by the tables that hold it, and the helpers that read them for the id they are given, each by its file. */
 const TABLES = ["agents", "agentTools", "agentSkills", "agentTables", "agentConsults", "agentEscalations", "agentNativePlugins", "agentToolDecisions"];
 const PARTS = new Set([...TABLES, "memories", "memoryRevisions"]);
-const HELPERS = new Set([
-  ...["skillsAndTools", "scopeOf", "tableScope", "agentsWithTables", "escalationRights", "consultRights", "savedPermissions", "strictTargets"],
-  ...["unaskedByAgent", "listMemory", "packagesRequiring"],
-]);
+/** Where they are, and the type of a Job's snapshot, whose holder may read an agent off it under any name. */
+const SCHEMA = ["db/schema.ts", "db/jsonb.ts"];
+const isPart = (name: string) => PARTS.has(name) || name === "AgentSnapshot";
+const HELPERS: Record<string, string> = {
+  ...{ skillsAndTools: "agents/skills-and-tools.ts", escalationRights: "agents/escalations.ts", consultRights: "agents/consults.ts" },
+  ...{ scopeOf: "platform/rights.ts", tableScope: "platform/rights.ts", agentsWithTables: "platform/rights.ts", agentRights: "platform/rights.ts" },
+  ...{
+    savedPermissions: "agents/tool-ask.ts",
+    strictTargets: "agents/tool-ask.ts",
+    unaskedByAgent: "agents/tool-ask.ts",
+    packagesRequiring: "agents/tool-ask.ts",
+  },
+  ...{ listMemory: "memory/store.ts", inScope: "memory/store.ts", agentName: "engine/consults.ts" },
+};
+/** What of an agent a Job's snapshot holds, by its keys there. */
+const HELD = "name|tools|skills|tables|bundles";
+const SQL_PART = new RegExp(`"?\\b(?:${[...PARTS].map((t) => t.replace(/[A-Z]/g, (c) => `_${c.toLowerCase()}`)).join("|")})\\b"?`);
+const SQL_TABLE = new RegExp(`\\b(?:from|join|into|update|using|table)\\s+${SQL_PART.source}|${SQL_PART.source.replaceAll('"?', '"')}\\s*\\.`, "i");
+const SQL_HELD = new RegExp(`\\bsnapshot"?\\}?\\s*#?->>?\\s*'\\{?(?:${HELD}|systemPrompt)\\b`);
 
-/** The places a run uses its agent, each covered by a use made above. */
+/** The nodes of `file` that name what an agent is made of, or read it off a Job's snapshot, however they are written. */
+function namedIn(path: string, file: ts.SourceFile): ts.Node[] {
+  const found: ts.Node[] = [];
+  const module = (from: ts.Node) => (ts.isStringLiteralLike(from) && from.text.startsWith(".") ? posix.join(posix.dirname(path), from.text) : "");
+  // Local names: `agents as agentsTable`, `* as schema`, and a helper in its own file.
+  const names = new Set(Object.keys(HELPERS).filter((name) => HELPERS[name] === path));
+  const whole = new Set<string>();
+  for (const s of file.statements) {
+    const named = ts.isImportDeclaration(s) && s.importClause?.namedBindings;
+    if (!named) continue;
+    const from = module(s.moduleSpecifier);
+    if (ts.isNamespaceImport(named)) {
+      if (SCHEMA.includes(from) || Object.values(HELPERS).includes(from)) whole.add(named.name.text);
+      continue;
+    }
+    for (const e of named.elements) {
+      const name = (e.propertyName ?? e.name).text;
+      if (SCHEMA.includes(from) ? isPart(name) : HELPERS[name] === from) names.add(e.name.text);
+    }
+  }
+  const declares = (n: ts.Node): n is ts.FunctionDeclaration | ts.VariableDeclaration => ts.isFunctionDeclaration(n) || ts.isVariableDeclaration(n);
+  const key = (n: ts.Node | undefined) => (n && (ts.isIdentifier(n) || ts.isStringLiteralLike(n)) ? n.text : "");
+  const isHeld = (name: string) => HELD.split("|").includes(name);
+  // A snapshot, by its name or what it was given: `run.snapshot!`, `job` once `const job = run.snapshot && …`, a parameter of its type.
+  const snapshots = new Map<string, Set<string>>();
+  const within = (n: ts.Node) => owner(n)?.path ?? "";
+  const isSnapshot = (n: ts.Node): boolean => {
+    const e = unwrap(n);
+    if (ts.isIdentifier(e)) return /snapshot$/i.test(e.text) || !!snapshots.get(within(e))?.has(e.text);
+    if (ts.isPropertyAccessExpression(e)) return /snapshot$/i.test(e.name.text);
+    if (ts.isElementAccessExpression(e)) return /snapshot$/i.test(key(e.argumentExpression));
+    if (ts.isConditionalExpression(e)) return isSnapshot(e.whenTrue) || isSnapshot(e.whenFalse);
+    if (ts.isBinaryExpression(e)) return isSnapshot(e.right) || isSnapshot(e.left);
+    return ts.isObjectLiteralExpression(e) && e.properties.some((p) => ts.isSpreadAssignment(p) && isSnapshot(p.expression));
+  };
+  const alias = (n: ts.Node): void => {
+    if ((ts.isParameter(n) || ts.isVariableDeclaration(n)) && ts.isIdentifier(n.name)) {
+      const typed = n.type && /^(?:AgentSnapshot|RunRow\["snapshot"\])/.test(n.type.getText());
+      if (typed || (n.initializer && isSnapshot(n.initializer))) snapshots.set(within(n.name), (snapshots.get(within(n.name)) ?? new Set()).add(n.name.text));
+    }
+    n.forEachChild(alias);
+  };
+  file.forEachChild(alias);
+
+  // An agent's instructions wherever a run holds them; a harness's own are its page's.
+  const instructions = (name: string) => name === "systemPrompt" && !path.startsWith("harnesses/");
+  const visit = (n: ts.Node): void => {
+    if (ts.isImportDeclaration(n)) return;
+    const { parent } = n;
+    const isKey =
+      (ts.isPropertyAccessExpression(parent) || ts.isPropertyAssignment(parent) || ts.isPropertySignature(parent) || declares(parent)) && parent.name === n;
+    if (ts.isIdentifier(n) && (names.has(n.text) || whole.has(n.text)) && !isKey && !ts.isTypeQueryNode(parent)) {
+      // Of a whole module, only what it is asked for; handed on whole, all of it.
+      const of = ts.isPropertyAccessExpression(parent)
+        ? parent.name.text
+        : ts.isElementAccessExpression(parent)
+          ? key(parent.argumentExpression) || "agents"
+          : "agents";
+      if (names.has(n.text) || isPart(of) || of in HELPERS) found.push(n);
+    }
+    // A module loaded as it is needed: whatever it is asked for.
+    if (ts.isCallExpression(n) && n.expression.kind === ts.SyntaxKind.ImportKeyword && [...SCHEMA, ...Object.values(HELPERS)].includes(module(n.arguments[0]!)))
+      found.push(n);
+    if (ts.isPropertyAccessExpression(n) || ts.isElementAccessExpression(n)) {
+      const name = ts.isPropertyAccessExpression(n) ? n.name.text : key(n.argumentExpression);
+      if (instructions(name) || (isHeld(name) && isSnapshot(n.expression))) found.push(n);
+    }
+    if (ts.isBindingElement(n)) {
+      const name = key(n.propertyName ?? n.name);
+      const from = n.parent.parent;
+      const of = ts.isVariableDeclaration(from)
+        ? !!from.initializer && isSnapshot(from.initializer)
+        : ts.isBindingElement(from) && /snapshot$/i.test(key(from.propertyName));
+      if (instructions(name) || (isHeld(name) && of)) found.push(n);
+    }
+    const sql = ts.isTaggedTemplateExpression(n)
+      ? n.tag.getText() === "sql" && n.template
+      : ts.isCallExpression(n) && n.expression.getText() === "sql.raw" && n.arguments[0];
+    if (sql && (SQL_TABLE.test(sql.getText()) || SQL_HELD.test(sql.getText()))) found.push(n);
+    n.forEachChild(visit);
+  };
+  file.forEachChild(visit);
+  return found;
+}
+
+/**
+ * What tells one listing of a place from another: the statements there that name it, by their shape (`shape`: formatting aside), or the parameter,
+ * for one a function is given. So a use added to a function already listed, or one that changes, is a new listing.
+ */
+const listing = (nodes: ts.Node[]) => {
+  const at = (n: ts.Node) => ts.findAncestor(n, (a) => ts.isParameter(a) && declaresAt(a.parent)) ?? statementOf(n);
+  const code = [...new Set(nodes.map(at))].map((n) => shape(n)).sort();
+  return createHash("sha256").update(code.join("\n")).digest("hex").slice(0, 6);
+};
+const declaresAt = (n: ts.Node) => ts.isFunctionDeclaration(n) || ts.isMethodDeclaration(n);
+
+/** The places a run uses its agent, each covered by a use made above, with what it is there (`listing`). */
 const COVERED: Record<string, string> = {
-  "a session's start":
-    "engine/session-harness.ts#sessionHarness engine/session-starts.ts#SessionStarts.openSession engine/session-starts.ts#agentTargets engine/session-starts.ts#escalationTargets engine/cli-harness.ts#CliHarnessAdapter.start engine/tooling.ts#steerByCommunity",
-  "a session's resume": "engine/job-reads.ts#lostScope engine/job-reads.ts#withMemory",
-  "a message": "assistant/invoke.ts#invokedSnapshot",
-  "a model chosen for it": "engine/chat-selection.ts#checkChatSelection",
-  "a question of its session's": "engine/routing.ts#allowed engine/routing.ts#placeOf engine/engine.ts#Engine.applyEvent",
-  "an answer to its session": "agents/remember.ts#nativeAnswerPermission",
-  "a tool's answer remembered":
-    "agents/remember.ts#write agents/remember.ts#offerForQuestion agents/remember.ts#reviewedTarget agents/tool-ask.ts#writePermission engine/question-flow.ts#QuestionFlow.lockAsker",
-  "a command rule remembered": "agents/remember.ts#nativeSubject agents/remember.ts#writeNative",
-  "a tool of Dispand's": "platform/rights.ts#rightsOf memory/tools.ts#answer",
-  "its agent's tools":
-    "engine/tooling.ts#permittedTooling engine/tooling.ts#sessionTooling agents/skills-and-tools.ts#skillsAndTools agents/tool-ask.ts#savedPermissions agents/tool-ask.ts#storedPermissions agents/tool-ask.ts#strictTargets agents/tool-ask.ts#packagesRequiring",
-  "its agent's skills and plugins": "engine/tooling.ts#holdings",
-  "a table it makes": "platform/rights.ts#joinCreatedTable",
-  "memory in its prompt": "memory/read.ts#memoryForJob memory/store.ts#listMemory",
-  "memory it writes": "memory/store.ts#writeMemory memory/store.ts#commit memory/store.ts#full",
-  "memory it removes": "memory/store.ts#removeMemory memory/store.ts#removeMemoryById memory/store.ts#onEntry memory/store.ts#lockedEntry",
-  "an agent it consults":
-    "engine/consults.ts#rightsProblem engine/consults.ts#closedNow agents/consults.ts#consultRights agents/consults.ts#pairProblem agents/escalations.ts#escalationRights engine/consulting.ts#Consulting.openWaitingConsults",
-  "what tells that it changed": "engine/agent-print.ts#printOf",
-  "what tells that it moved": "engine/moved.ts#movedOf",
+  "a session's start": `
+    engine/session-harness.ts#sessionHarness:698cda
+    engine/session-starts.ts#SessionStarts.openSession:4d51e7
+    engine/session-starts.ts#agentTargets:305bd7
+    engine/session-starts.ts#escalationTargets:d8479a
+    engine/cli-harness.ts#CliHarnessAdapter.start:a0ffd4
+    engine/tooling.ts#steerByCommunity:5d616e
+  `,
+  "a session's resume": `
+    engine/job-reads.ts#lostScope:fcb8f0
+    engine/job-reads.ts#withMemory:e73790
+  `,
+  "a message": `
+    assistant/invoke.ts#invokedSnapshot:6380f1
+    engine/chats.ts#selectSkill:53afdb
+  `,
+  "a model chosen for it": `
+    engine/chat-selection.ts#checkChatSelection:cc6e2c
+  `,
+  "a question of its session's": `
+    engine/routing.ts#allowed:297cb8
+    engine/routing.ts#placeOf:c3e8e2
+    engine/engine.ts#Engine.applyEvent:c93fc1
+  `,
+  "an answer to its session": `
+    agents/remember.ts#nativeAnswerPermission:ae51cd
+  `,
+  "a tool's answer remembered": `
+    agents/remember.ts#write:141754
+    agents/remember.ts#offerForQuestion:2f2aca
+    agents/remember.ts#reviewedTarget:2dd7ac
+    agents/tool-ask.ts#writePermission:ec9dd8
+    engine/question-flow.ts#QuestionFlow.lockAsker:13fc28
+  `,
+  "a command rule remembered": `
+    agents/remember.ts#nativeSubject:2cd6a1
+    agents/remember.ts#writeNative:0f3911
+  `,
+  "a tool of Dispand's": `
+    platform/rights.ts#rightsOf:6c766f
+    memory/tools.ts#answer:e8af87
+  `,
+  "its agent's tools": `
+    engine/tooling.ts#permittedTooling:8a2084
+    engine/tooling.ts#toolingOf:258288
+    engine/tooling.ts#sessionTooling:7005db
+    agents/skills-and-tools.ts#skillsAndTools:be91d3
+    agents/tool-ask.ts#savedPermissions:d3c267
+    agents/tool-ask.ts#storedPermissions:45d92b
+    agents/tool-ask.ts#strictTargets:69cf61
+    agents/tool-ask.ts#packagesRequiring:434b3f
+  `,
+  "its agent's skills and plugins": `
+    engine/tooling.ts#holdings:a13e2c
+  `,
+  "a table it makes": `
+    platform/rights.ts#joinCreatedTable:ed747e
+  `,
+  "memory in its prompt": `
+    memory/read.ts#memoryForJob:35c872
+    memory/store.ts#listMemory:1a262c
+  `,
+  "memory it writes": `
+    memory/store.ts#writeMemory:049cbf
+    memory/store.ts#commit:b7f2a3
+    memory/store.ts#full:824c8e
+  `,
+  "memory it removes": `
+    memory/store.ts#removeMemory:32972e
+    memory/store.ts#onEntry:c9d2e1
+    memory/store.ts#lockedEntry:2a6fb0
+  `,
+  "an agent it consults": `
+    engine/consults.ts#rightsProblem:9f007a
+    engine/consults.ts#closedNow:032b23
+    agents/consults.ts#consultRights:776db7
+    agents/consults.ts#pairProblem:efb760
+    agents/escalations.ts#escalationRights:cc0a30
+    engine/consulting.ts#Consulting.openWaitingConsults:7cf1dd
+    engine/consulting.ts#Consulting.openConsult:644638
+    engine/consulting.ts#Consulting.deliverConsult:426cd8
+    engine/consulting.ts#steers:0cbd31
+  `,
+  "what tells that it changed": `
+    engine/agent-print.ts#printOf:be77fb
+  `,
+  "what tells that it moved": `
+    engine/moved.ts#movedOf:44e8a8
+  `,
 };
 /** The cloud session's test above: each model call, with the instructions its start gave it. */
-const CLOUD = "cloud/runner.ts#CloudRunner.modelCall cloud/runner.ts#CloudRunner.start";
+const CLOUD = `
+    cloud/runner.ts#CloudRunner.modelCall:d4412f
+    cloud/runner.ts#CloudRunner.start:5ded6d
+  `;
 
-/** Every other place that names one: why no run uses its agent there. A file ending in `procedures.ts` is left out: `private.test.ts` calls each procedure, and what serves one is listed below. */
+/** Every other place that names one: why no run uses its agent there. A file ending in `procedures.ts` is left out: `private.test.ts` calls each procedure, `procedure-writes.test.ts` lists those that write, and what serves one is listed below. */
 const NOT_USES: Record<string, string> = {
-  "the checks themselves, and who an agent is open to":
-    "agents/hold.ts#holdAgent triggers/access.ts#openAgent triggers/access.ts#onAgent triggers/access.ts#standing triggers/access.ts#closedTriggers triggers/access.ts#recordedAgentNameSql triggers/access.ts#agentNameFor triggers/access.ts#privateAgents triggers/access.ts#isPrivate triggers/access.ts#openToRun triggers/access.ts#closedToRun agents/access.ts#dropped agents/access.ts#listsPrivate agents/access.ts#openingOf agents/access.ts#setAccess agents/access.ts#close platform/readiness.ts#openAmong workflows/sharing.ts#ofPrivateAgent engine/problems.ts#presentAgents memory/store.ts#reachable memory/store.ts#readableMemory memory/store.ts#scopeExists",
-  "makes the run, its agent held and open to it then (`createJob`), or counts a new one's rights":
-    "engine/engine.ts#Engine.createJob platform/rights.ts#AgentRow platform/rights.ts#agentsWithTables platform/rights.ts#scopeOf platform/rights.ts#agentRights",
-  "a type, a condition or a lock its caller uses":
-    "agents/tool-ask.ts#DECISION agents/tool-ask.ts#Decision memory/store.ts#MemoryEntry memory/store.ts#MemoryRevision memory/store.ts#inScope engine/step-rows.ts#lockAgents db/same-workspace.ts#KINDS[3][0] engine/discovery.ts#agentWorkspace engine/discovery.ts#triggerWorkspace engine/discovery.ts#ofTriggers",
-  "a person's or a Job's call of a procedure, which `private.test.ts` makes":
-    "agents/consults.ts#consultsOf agents/consults.ts#setConsults agents/escalations.ts#escalationsOf agents/escalations.ts#setEscalations agents/builtin.ts#assistantGuard agents/builtin.ts#findAssistant agents/builtin.ts#ensureAssistant agents/chat-trigger.ts#firstChatTrigger agents/chat-trigger.ts#ensureChat agents/usage.ts#agentUsingPackage agents/usage.ts#seenBy agents/usage.ts#toolHolder agents/audit.ts#beforeRemoval agents/tool-ask.ts#heldTools agents/tool-ask.ts#unaskedByAgent agents/tool-ask.ts#decide agents/tool-ask.ts#saveChosenTools agents/tool-ask.ts#endRuns agents/tool-ask.ts#endLostRuns agents/tool-ask.ts#endRunsLostWith agents/tool-ask.ts#endRunsLostIn agents/tool-ask.ts#askAgain agents/tool-ask.ts#endUnlistedRuns assistant/commands.ts#assistantCommands assistant/review.ts#reviewSignals audit/list.ts#openAgents audit/list.ts#listAudit data/tables.ts#remove jobs/consults.ts#namesOf jobs/failures.ts#failuresOf memory/store.ts#moveMemory memory/store.ts#acceptMemory memory/store.ts#revertMemory memory/store.ts#restoreMemory memory/store.ts#forgetPast memory/store.ts#memoryRevisionsOf pages/build.ts#notStartable pages/versions.ts#startedBy platform/manager-items.ts#draftOf platform/proposals.ts#snapshotToolPermissions platform/proposals.ts#recordInPlugin platform/proposals.ts#recordCreated platform/proposals.ts#beforesOf platform/proposals.ts#itemsView platform/readiness.ts#draftPluginsOf platform/readiness.ts#readinessOf platform/setup-inbox.ts#setupCards platform/setup-propose.ts#harnessPicker platform/setup-propose.ts#clashes platform/spending-proposals.ts#shown platform/tools.ts#triggerTables platform/tools.ts#runsOnShown platform/tools.ts#pluginRights questions/own-inbox.ts#ownInbox search/resources.ts#searchResources tools/sign-in-for.ts#keepAnswer workflows/conversation-runners.ts#nextRunnerId runners/move-tools.ts#pollsOn runners/move-tools.ts#holds",
-  "a plugin's elements, which no private agent is of":
-    "plugins/closure.ts#leavingRows plugins/closure.ts#inUse plugins/closure.ts#privatelyUsed plugins/conflicts.ts#keepAgent plugins/definitions.ts#parseAgent plugins/drafts.ts#DraftInput.systemPrompt plugins/resolve.ts#fieldNow plugins/resolve.ts#apply plugins/resolve.ts#elementTable plugins/setup-draft.ts#DraftAgent.systemPrompt plugins/setup-draft.ts#draftItems plugins/setup.ts#everyones plugins/setup.ts#agentSetup plugins/update.ts#agentValues plugins/update.ts#elementPlans plugins/write-field.ts#writeFields",
-  "a trigger's own, before it has a run":
-    "engine/scheduler.ts#workspaceOfAgent engine/scheduler.ts#claimAgentOf engine/scheduler.ts#agentNameOf engine/scheduler.ts#Scheduler.recordPoll engine/scheduler.ts#Scheduler.claimEvent engine/scheduler.ts#Scheduler.fireEvent tools/pollable.ts#pollableActions tools/pollable.ts#pollProblem triggers/drops.ts#itemDrops triggers/private-use.ts#privateHeld triggers/webhooks.ts#store retention/sweep.ts#contentSweepScopes retention/triggers.ts#itemWorkspace spending/holds.ts#triggerHold spending/waits.ts#triggersIn",
-  "names it in a record, or finds whom to ask or what to charge, and gives a run nothing of it":
-    "engine/addressee.ts#addresseeOf engine/budget-holds.ts#BudgetHolds.budgetChanged engine/roots.ts#askCheckpoint engine/consulting.ts#consultedAgent engine/consults.ts#agentName engine/step-rows.ts#agentHarnesses platform/approvals.ts#useUp push/sender.ts#waitingItems spending/items.ts#triggerAgentName spending/ledger.ts#recordCall spending/reads.ts#monthReads spending/rows.ts#agentBudgets spending/rows.ts#triggerBudgets spending/rows.ts#jobLimitRows spending/rows.ts#agentSpending spending/rows.ts#triggerSpending spending/rows.ts#ofHiddenAgent spending/rows.ts#settersOf spending/items.ts#privateAbout spending/items.ts#addressToOwner spending/items.ts#isFor spending/items.ts#hiddenSource spending/items.ts#ofPrivateAgent spending/waits.ts#whatWaits spending/scopes.ts#stepsWhere spending/scopes.ts#agentNameOf spending/settings.ts#limitedAgent spending/settings.ts#limitedTrigger spending/settings.ts#harnessPrices workspace/system.ts#status",
-  "ends it, or what its sessions had":
-    "engine/engine.ts#Engine.narrowWorkspaceSessions engine/engine.ts#Engine.deleteAgents workspace/deletion.ts#Deleted.counts workspace/deletion.ts#deleteWorkspaceIn workspace/people.ts#endPersonSignIns",
+  "the checks themselves, and who an agent is open to": `
+    agents/hold.ts#holdAgent:eb1621
+    triggers/access.ts#openAgent:9b544d
+    triggers/access.ts#onAgent:881220
+    triggers/access.ts#standing:498490
+    triggers/access.ts#closedTriggers:85088f
+    triggers/access.ts#recordedAgentNameSql:d425b5
+    triggers/access.ts#agentNameFor:4aea52
+    triggers/access.ts#privateAgents:33fdf7
+    triggers/access.ts#isPrivate:163231
+    triggers/access.ts#openToRun:023798
+    triggers/access.ts#closedToRun:f3ffee
+    agents/access.ts#dropped:062e45
+    agents/access.ts#listsPrivate:671201
+    agents/access.ts#openingOf:1c5dcf
+    agents/access.ts#setAccess:d3bdc8
+    agents/access.ts#close:e749ec
+    platform/readiness.ts#openAmong:93833d
+    workflows/sharing.ts#ofPrivateAgent:6a60aa
+    engine/problems.ts#presentAgents:8b3543
+    memory/store.ts#reachable:fddfac
+    memory/store.ts#readableMemory:607ea2
+    memory/store.ts#scopeExists:28cdbe
+  `,
+  "makes the run, its agent held and open to it then (`createJob`), or counts a new one's rights": `
+    engine/engine.ts#Engine.createJob:ea8f9c
+    engine/job-def.ts#jobDef:19a4ca
+    platform/rights.ts#AgentRow:f6cf54
+    platform/rights.ts#agentsWithTables:b88152
+    platform/rights.ts#scopeOf:987f3a
+    platform/rights.ts#agentRights:d42eb1
+  `,
+  "a type, a condition or a lock its caller uses": `
+    agents/tool-ask.ts#DECISION:59a329
+    agents/tool-ask.ts#Decision:c96ee9
+    memory/store.ts#MemoryEntry:1127e1
+    memory/store.ts#MemoryRevision:a7a588
+    platform/rights.ts#tableScope:2e97c3
+    memory/store.ts#inScope:87c64d
+    engine/step-rows.ts#lockAgents:670114
+    db/same-workspace.ts#KINDS[3][0]:889b42
+    engine/discovery.ts#agentWorkspace:1156d3
+    engine/discovery.ts#triggerWorkspace:823497
+    engine/discovery.ts#ofTriggers:55736e
+  `,
+  "a person's or a Job's call of a procedure, which `private.test.ts` makes": `
+    agents/consults.ts#consultsOf:5c0960
+    agents/consults.ts#setConsults:f2cea0
+    agents/escalations.ts#escalationsOf:eaf7bd
+    agents/escalations.ts#setEscalations:c66bf1
+    agents/builtin.ts#assistantGuard:399635
+    agents/builtin.ts#findAssistant:ed3a4c
+    agents/builtin.ts#ensureAssistant:375601
+    agents/chat-trigger.ts#firstChatTrigger:fb37a1
+    agents/chat-trigger.ts#ensureChat:f43307
+    agents/usage.ts#agentUsingPackage:6c1eaf
+    agents/usage.ts#seenBy:f623ee
+    agents/usage.ts#toolHolder:06bead
+    agents/audit.ts#beforeRemoval:e2f9ca
+    agents/tool-ask.ts#heldTools:81edf3
+    agents/tool-ask.ts#unaskedByAgent:dcbb0b
+    agents/tool-ask.ts#decide:e0fa70
+    agents/tool-ask.ts#saveChosenTools:1516a6
+    agents/tool-ask.ts#endRuns:7dfc77
+    agents/tool-ask.ts#endLostRuns:c7d6ad
+    agents/tool-ask.ts#endRunsLostWith:7d5bfe
+    agents/tool-ask.ts#endRunsLostIn:e2c439
+    agents/tool-ask.ts#askAgain:225123
+    agents/tool-ask.ts#endUnlistedRuns:a703ab
+    assistant/commands.ts#assistantCommands:1f585f
+    assistant/review.ts#reviewSignals:b9e3ce
+    audit/list.ts#openAgents:addc73
+    audit/list.ts#listAudit:6847a1
+    data/tables.ts#remove:13ff89
+    jobs/consults.ts#namesOf:57b150
+    jobs/failures.ts#failuresOf:b1eb31
+    memory/store.ts#acceptMemory:91b416
+    memory/store.ts#revertMemory:aeb370
+    memory/store.ts#restoreMemory:369112
+    memory/store.ts#forgetPast:e59673
+    memory/store.ts#memoryRevisionsOf:af1a50
+    pages/build.ts#notStartable:ee272c
+    pages/versions.ts#startedBy:6fff31
+    platform/manager-items.ts#draftOf:826d86
+    platform/proposals.ts#snapshotToolPermissions:ad5439
+    platform/proposals.ts#recordInPlugin:83146b
+    platform/proposals.ts#recordCreated:829364
+    platform/proposals.ts#beforesOf:ad9076
+    platform/proposals.ts#itemsView:55065c
+    platform/readiness.ts#draftPluginsOf:94f240
+    platform/readiness.ts#readinessOf:d9e6ba
+    platform/setup-inbox.ts#setupCards:bf4e7d
+    platform/setup-propose.ts#harnessPicker:fa46c5
+    platform/setup-propose.ts#clashes:b6123e
+    platform/spending-proposals.ts#shown:85a69c
+    platform/tools.ts#triggerTables:9782d7
+    platform/tools.ts#runsOnShown:3411da
+    questions/own-inbox.ts#ownInbox:b7f7ea
+    search/resources.ts#searchResources:2dcf45
+    tools/sign-in-for.ts#keepAnswer:6ce44e
+    workflows/conversation-runners.ts#nextRunnerId:97d224
+    workflows/conversations.ts#conversations:51e46a
+    runners/move-tools.ts#pollsOn:a17259
+    runners/move-tools.ts#holds:b615b9
+  `,
+  "a plugin's elements, which no private agent is of": `
+    plugins/closure.ts#leavingRows:ae4943
+    plugins/closure.ts#inUse:f50adc
+    plugins/closure.ts#privatelyUsed:e0abb8
+    plugins/conflicts.ts#keepAgent:665d2c
+    plugins/definitions.ts#parseAgent:55958e
+    plugins/drafts.ts#DraftInput.systemPrompt:bd6051
+    plugins/drafts.ts#draft:ab77ca
+    plugins/setup-draft.ts#draftedAgent:c8cfe8
+    plugins/resolve.ts#fieldNow:2174ad
+    plugins/resolve.ts#apply:baf183
+    plugins/resolve.ts#elementTable:14d2ea
+    plugins/setup-draft.ts#DraftAgent.systemPrompt:1915a7
+    plugins/setup-draft.ts#draftItems:12cb24
+    plugins/setup.ts#everyones:eb4f57
+    plugins/setup.ts#agentSetup:2f9726
+    plugins/update.ts#agentValues:3c22d5
+    plugins/update.ts#elementPlans:f961ae
+    plugins/write-field.ts#writeFields:0ecd21
+  `,
+  "a trigger's own, before it has a run": `
+    engine/scheduler.ts#workspaceOfAgent:c51634
+    engine/scheduler.ts#claimAgentOf:abad26
+    engine/scheduler.ts#agentNameOf:9c6c56
+    engine/scheduler.ts#Scheduler.recordPoll:f46f47
+    engine/scheduler.ts#Scheduler.claimEvent:803115
+    engine/scheduler.ts#Scheduler.fireEvent:1944c8
+    tools/pollable.ts#pollableActions:9701b6
+    tools/pollable.ts#pollProblem:25fb1d
+    triggers/drops.ts#itemDrops:ce5200
+    triggers/private-use.ts#privateHeld:de8d5b
+    triggers/webhooks.ts#store:0242e8
+    retention/sweep.ts#contentSweepScopes:4d7218
+    retention/triggers.ts#itemWorkspace:248fce
+    spending/holds.ts#triggerHold:4dbf4e
+    spending/waits.ts#triggersIn:182b0c
+    runners/grants.ts#ownedTrigger:a61814
+  `,
+  "names it in a record, or finds whom to ask or what to charge, and gives a run nothing of it": `
+    engine/addressee.ts#addresseeOf:62058c
+    engine/budget-holds.ts#BudgetHolds.budgetChanged:d011aa
+    engine/roots.ts#askCheckpoint:010c2a
+    engine/consulting.ts#consultedAgent:8f48e4
+    engine/consults.ts#agentName:accefc
+    engine/step-rows.ts#agentHarnesses:28eeaf
+    platform/approvals.ts#useUp:e6a83f
+    push/sender.ts#waitingItems:8d24ba
+    spending/items.ts#triggerAgentName:c296e0
+    spending/ledger.ts#recordCall:e2b413
+    spending/reads.ts#monthReads:a98a7a
+    spending/rows.ts#agentBudgets:2677f3
+    spending/rows.ts#triggerBudgets:50757c
+    spending/rows.ts#jobLimitRows:7a717c
+    spending/rows.ts#agentSpending:a45af8
+    spending/rows.ts#triggerSpending:7c1eb1
+    spending/rows.ts#ofHiddenAgent:bc0e21
+    spending/rows.ts#settersOf:300b0e
+    spending/items.ts#privateAbout:1b0369
+    spending/items.ts#addressToOwner:66078a
+    spending/items.ts#isFor:df0a08
+    spending/items.ts#hiddenSource:3dd058
+    spending/items.ts#ofPrivateAgent:814859
+    spending/waits.ts#whatWaits:90bd3b
+    spending/scopes.ts#stepsWhere:e622e7
+    spending/scopes.ts#agentNameOf:8c9ea4
+    spending/settings.ts#limitedAgent:74e07c
+    spending/settings.ts#limitedTrigger:af47c1
+    spending/settings.ts#harnessPrices:657471
+    workspace/system.ts#status:648190
+  `,
+  "Stem, which is never private": `
+    connector/mcp.ts#serverFor:3106cf
+  `,
+  "the database's client, which is given every table": `
+    auth.ts#createAuth:779aaf
+    db/client.ts#driverFor:513f05
+  `,
+  "ends it, or what its sessions had": `
+    engine/engine.ts#Engine.narrowWorkspaceSessions:83cdc6
+    engine/engine.ts#Engine.deleteAgents:9e96c8
+    workspace/deletion.ts#deleteWorkspaceIn:435757
+    workspace/people.ts#endPersonSignIns:39d088
+    tools/sign-in-for.ts#renewChats:bb851d
+  `,
 };
+
+test("private agent uses › a place is found however it names an agent's parts, and listed anew once a use joins it", () => {
+  const imports = `
+    import * as schema from "../db/schema.ts";
+    import { agentTools as chosen, runs } from "../db/schema.ts";
+    import { agentRights } from "../platform/rights.ts";
+    import { inScope } from "../db/scope.ts";
+  `;
+  const places = (body: string) => {
+    const nodes = namedIn("engine/made.ts", parse("made.ts", `${imports}\nasync function use(run, db) { ${body} }`));
+    return nodes.length ? listing(nodes) : null;
+  };
+  const USED_BY = [
+    "db.select().from(chosen);",
+    "db.select().from(schema.agents);",
+    'db.select().from(schema["agentSkills"]);',
+    "all(schema);",
+    'const { memories } = await import("../db/schema.ts");',
+    'const store = await import("../memory/store.ts");',
+    "await agentRights(db, run.agentId);",
+    "db.execute(sql`select name from agents where id = ${run.agentId}`);",
+    'db.execute(sql.raw("select 1 from agent_tools"));',
+    "db.select({ name: sql`${runs.snapshot} ->> 'name'` }).from(runs);",
+    "say(run.agent.systemPrompt);",
+    'say(run.agent["systemPrompt"]);',
+    "const { systemPrompt } = run.agent;",
+    ...["name", "tools", "skills", "tables", "bundles"].map((held) => `say(run.snapshot!.${held});`),
+    'say(run.snapshot?.["tools"]);',
+    "const { tools: given } = run.snapshot;",
+    "const job = run.snapshot && !run.over ? run.snapshot : null; say(job.tables);",
+    "const agent = { ...run.snapshot, model: null }; say(agent.name);",
+    "const kept = (of: AgentSnapshot) => of.skills;",
+  ];
+  expect(USED_BY.filter((body) => places(body) === null)).toEqual([]);
+  // Another table, another module's `inScope`, another thing's name, and words.
+  const OTHERS = ["db.select().from(schema.runs);", "inScope(run, () => run.name);", "say(run.snapshot.revision, run.tools);", 'say("Read from agents.");'];
+  expect(OTHERS.filter((body) => places(body) !== null)).toEqual([]);
+  const [one, two] = ["say(run.snapshot.name);", "say(run.snapshot.name); say(run.snapshot.tools);"].map(places);
+  expect(one).not.toBe(two);
+  expect(places("say( run.snapshot.name )")).toBe(one);
+});
 
 test("private agent uses › every place in the code that reads or writes an agent is one of these uses, or says why no run uses it there", () => {
   const src = join(import.meta.dirname, "..");
   const files = (readdirSync(src, { recursive: true }) as string[])
     .map((f) => f.split(sep).join("/"))
     .filter((f) => f.endsWith(".ts") && !/\.test\.ts$|test-support|^evals\/|^db\/(schema|upgrade-fixture)\.ts$|procedures\.ts$/.test(f));
-  const found = new Set<string>();
-  for (const f of files) {
-    const file = parse(join(src, f));
-    // Local names: `agents as agentsTable`.
-    const names = new Set<string>(file.statements.flatMap((s) => (ts.isFunctionDeclaration(s) && s.name && HELPERS.has(s.name.text) ? [s.name.text] : [])));
-    for (const s of file.statements) {
-      const named = ts.isImportDeclaration(s) && s.importClause?.namedBindings;
-      if (!named || !ts.isNamedImports(named)) continue;
-      const schema = ts.isStringLiteral(s.moduleSpecifier) && s.moduleSpecifier.text.endsWith("/schema.ts");
-      for (const e of named.elements) {
-        const name = (e.propertyName ?? e.name).text;
-        if ((schema && PARTS.has(name)) || HELPERS.has(name)) names.add(e.name.text);
-      }
+  const found = new Map<string, ts.Node[]>();
+  for (const f of files)
+    for (const n of namedIn(f, parse(join(src, f)))) {
+      const place = `${f}#${owner(n)?.path ?? "(none)"}`;
+      found.set(place, [...(found.get(place) ?? []), n]);
     }
-    const visit = (n: ts.Node): void => {
-      if (ts.isImportDeclaration(n)) return;
-      const { parent } = n;
-      // Its instructions, wherever a run holds them.
-      const instructions = ts.isPropertyAccessExpression(n) && n.name.text === "systemPrompt" && !f.startsWith("harnesses/");
-      const isKey = (ts.isPropertyAccessExpression(parent) || ts.isPropertyAssignment(parent) || ts.isFunctionDeclaration(parent)) && parent.name === n;
-      if (instructions || (ts.isIdentifier(n) && names.has(n.text) && !isKey && !ts.isTypeQueryNode(parent))) found.add(`${f}#${owner(n)?.path ?? "(none)"}`);
-      n.forEachChild(visit);
-    };
-    file.forEachChild(visit);
-  }
   expect(Object.keys(COVERED).filter((use) => !(use in USES))).toEqual([]);
-  const listed = [...Object.values(COVERED), CLOUD, ...Object.values(NOT_USES)].flatMap((sites) => sites.split(" "));
+  const listed = [...Object.values(COVERED), CLOUD, ...Object.values(NOT_USES)].flatMap((sites) => sites.trim().split(/\s+/));
   expect(listed.filter((site, i) => listed.indexOf(site) !== i)).toEqual([]);
-  expect([...found].sort()).toEqual(listed.sort());
+  // A new one is given with its statements, to be listed once whoever adds it knows why it is no use of a private agent, or covers it.
+  const places = [...found].map(([place, nodes]) => [`${place}:${listing(nodes)}`, [...new Set(nodes.map((n) => statementOf(n).getText()))]] as const);
+  expect(Object.fromEntries(places.filter(([place]) => !listed.includes(place)))).toEqual({});
+  expect(listed.filter((place) => !places.some(([p]) => p === place))).toEqual([]);
 });
