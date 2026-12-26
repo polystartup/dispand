@@ -1,149 +1,9 @@
 {
-  "id": "6a49db2d-1a08-4ae8-bc49-b3ae48b09b6a",
-  "prevId": "e5d8b34d-8c7b-48a7-a88c-c5276c00e274",
+  "id": "f5be8ba7-b034-4131-92f8-1a61c1743060",
+  "prevId": "729d0cec-8627-47e3-aee2-547b893fbc61",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
-    "public.access_tokens": {
-      "name": "access_tokens",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "text",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "user_id": {
-          "name": "user_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "workspace_id": {
-          "name": "workspace_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "name": {
-          "name": "name",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "groups": {
-          "name": "groups",
-          "type": "text[]",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "token_hash": {
-          "name": "token_hash",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "prefix": {
-          "name": "prefix",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
-        "ends_at": {
-          "name": "ends_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "last_used_at": {
-          "name": "last_used_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        }
-      },
-      "indexes": {
-        "access_tokens_user_idx": {
-          "name": "access_tokens_user_idx",
-          "columns": [
-            {
-              "expression": "user_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "access_tokens_workspace_idx": {
-          "name": "access_tokens_workspace_idx",
-          "columns": [
-            {
-              "expression": "workspace_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "access_tokens_user_id_user_id_fk": {
-          "name": "access_tokens_user_id_user_id_fk",
-          "tableFrom": "access_tokens",
-          "tableTo": "user",
-          "columnsFrom": [
-            "user_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "access_tokens_workspace_id_workspaces_id_fk": {
-          "name": "access_tokens_workspace_id_workspaces_id_fk",
-          "tableFrom": "access_tokens",
-          "tableTo": "workspaces",
-          "columnsFrom": [
-            "workspace_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {
-        "access_tokens_token_hash_unique": {
-          "name": "access_tokens_token_hash_unique",
-          "nullsNotDistinct": false,
-          "columns": [
-            "token_hash"
-          ]
-        }
-      },
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
     "public.account": {
       "name": "account",
       "schema": "",
@@ -664,12 +524,6 @@
           "type": "text",
           "primaryKey": false,
           "notNull": false
-        },
-        "limits": {
-          "name": "limits",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": false
         }
       },
       "indexes": {
@@ -838,13 +692,6 @@
           "type": "text",
           "primaryKey": false,
           "notNull": false
-        },
-        "access": {
-          "name": "access",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'workspace'"
         },
         "name": {
           "name": "name",
@@ -1060,10 +907,6 @@
       "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {
-        "agents_access_check": {
-          "name": "agents_access_check",
-          "value": "\"agents\".\"access\" in ('private', 'workspace')"
-        },
         "agents_consult_mode_check": {
           "name": "agents_consult_mode_check",
           "value": "\"agents\".\"consult_mode\" in ('disabled', 'auto', 'whitelist')"
@@ -1314,140 +1157,6 @@
         "artifacts_format_check": {
           "name": "artifacts_format_check",
           "value": "\"artifacts\".\"format\" in ('html', 'svg')"
-        }
-      },
-      "isRLSEnabled": false
-    },
-    "public.attachment_texts": {
-      "name": "attachment_texts",
-      "schema": "",
-      "columns": {
-        "attachment_id": {
-          "name": "attachment_id",
-          "type": "text",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "workspace_id": {
-          "name": "workspace_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "text": {
-          "name": "text",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "vector_en": {
-          "name": "vector_en",
-          "type": "tsvector",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "vector_fr": {
-          "name": "vector_fr",
-          "type": "tsvector",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "state": {
-          "name": "state",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "extracted_at": {
-          "name": "extracted_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {
-        "attachment_texts_workspace_idx": {
-          "name": "attachment_texts_workspace_idx",
-          "columns": [
-            {
-              "expression": "workspace_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "attachment_texts_en_idx": {
-          "name": "attachment_texts_en_idx",
-          "columns": [
-            {
-              "expression": "vector_en",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "gin",
-          "with": {}
-        },
-        "attachment_texts_fr_idx": {
-          "name": "attachment_texts_fr_idx",
-          "columns": [
-            {
-              "expression": "vector_fr",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "gin",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "attachment_texts_attachment_id_attachments_id_fk": {
-          "name": "attachment_texts_attachment_id_attachments_id_fk",
-          "tableFrom": "attachment_texts",
-          "tableTo": "attachments",
-          "columnsFrom": [
-            "attachment_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "attachment_texts_workspace_id_workspaces_id_fk": {
-          "name": "attachment_texts_workspace_id_workspaces_id_fk",
-          "tableFrom": "attachment_texts",
-          "tableTo": "workspaces",
-          "columnsFrom": [
-            "workspace_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {
-        "attachment_texts_state_check": {
-          "name": "attachment_texts_state_check",
-          "value": "\"attachment_texts\".\"state\" in ('ok', 'cut', 'none', 'unreadable', 'too-large')"
         }
       },
       "isRLSEnabled": false
@@ -1813,11 +1522,17 @@
       "checkConstraints": {
         "audit_action_check": {
           "name": "audit_action_check",
+<<<<<<<< HEAD:packages/domain/drizzle/meta/0293_snapshot.json
           "value": "\"audit\".\"action\" in ('job.created', 'job.queued', 'job.started', 'job.grantIssued', 'job.subscriptionMoved', 'job.paused', 'job.turn', 'job.turnInterrupt', 'job.reopened', 'job.chatSelection', 'job.woken', 'job.steered', 'job.managersOnly', 'job.waiting', 'job.finished', 'job.failed', 'job.skipped', 'job.failureAcknowledged', 'note.read', 'job.rerun', 'case.kept', 'case.deleted', 'cases.ran', 'checkpoint.reached', 'checkpoint.answered', 'question.asked', 'question.answered', 'question.awaitingConsent', 'question.consented', 'question.expired', 'question.refused', 'question.rerouted', 'question.unanswered', 'consult.asked', 'consult.ended', 'conversation.shared', 'conversation.unshared', 'conversation.stepTicked', 'conversation.stepUnticked', 'conversation.stepDeclined', 'conversation.setupPostponed', 'platform.call', 'tool.call', 'tool.moved', 'poll.run', 'poll.itemRetried', 'event.recorded', 'table.imported', 'memory.written', 'agent.updated', 'agent.deleted', 'harness.created', 'harness.updated', 'harness.deleted', 'skill.created', 'skill.updated', 'skill.deleted', 'tool.created', 'tool.updated', 'tool.deleted', 'tool.signedIn', 'trigger.created', 'trigger.updated', 'trigger.deleted', 'trigger.urlReplaced', 'trigger.workflowSchedule', 'trigger.held', 'trigger.released', 'trigger.dropped', 'webhook.received', 'table.updated', 'page.renamed', 'page.deleted', 'page.used', 'page.restored', 'page.requestWithdrawn', 'plugin.installed', 'plugin.updated', 'plugin.uninstalled', 'plugin.decided', 'plugin.nativeGranted', 'plugin.nativeApproved', 'plugin.nativeWanted', 'plugin.nativeDeclined', 'plugin.nativeDeclineCleared', 'plugin.unscanned', 'plugin.autoUpdated', 'plugin.autoOn', 'plugin.autoOff', 'plugin.notesRead', 'setup.exported', 'workspace.created', 'workspace.renamed', 'workspace.runnerRegistered', 'workspace.runnerRevoked', 'workspace.runnerPairingRefused', 'workspace.harnessMoved', 'workspace.subscriptionEnrolled', 'workspace.subscriptionEnded', 'workspace.memberRemoved', 'workspace.memberAssigned', 'workspace.organizationMemberRemoved', 'workspace.ownershipTransferred', 'workspace.personArchived', 'workspace.personPurged', 'workspace.personRestored', 'workspace.retentionChanged', 'workspace.organizationRenamed', 'workspace.deleted', 'workspace.held', 'workspace.released', 'workspace.readying', 'workspace.readyingEnded', 'workspace.strictPermissionsSwitched', 'workspace.checkpointChanged', 'workspace.filesLimitChanged', 'workspace.releaseNotesOn', 'workspace.releaseNotesOff', 'workspace.contentRemoved', 'workspace.invited', 'workspace.invitationRevoked', 'workspace.invitationAccepted', 'team.created', 'team.updated', 'team.deleted', 'profile.updated', 'profile.passwordReset', 'profile.twoFactorEnabled', 'profile.twoFactorDisabled', 'profile.signedIn', 'profile.signedOut', 'profile.passwordChanged', 'profile.providerLinked', 'profile.providerUnlinked', 'budget.set', 'budget.warned', 'budget.reached', 'budget.answered', 'budget.stopped', 'budget.resumed', 'budget.jobLimitReached', 'budget.jobLimitAnswered', 'connector.granted', 'connector.revoked', 'audit.downloaded', 'token.created', 'token.revoked', 'token.ended')"
+|||||||| parent of e0d4f744a (fix(domain): number the import's migration after the export's):packages/domain/drizzle/meta/0282_snapshot.json
+          "value": "\"audit\".\"action\" in ('job.created', 'job.queued', 'job.started', 'job.grantIssued', 'job.subscriptionMoved', 'job.paused', 'job.turn', 'job.turnInterrupt', 'job.reopened', 'job.chatSelection', 'job.woken', 'job.steered', 'job.managersOnly', 'job.waiting', 'job.finished', 'job.failed', 'job.skipped', 'job.failureAcknowledged', 'note.read', 'job.rerun', 'case.kept', 'case.deleted', 'cases.ran', 'checkpoint.reached', 'checkpoint.answered', 'question.asked', 'question.answered', 'question.awaitingConsent', 'question.consented', 'question.expired', 'question.refused', 'question.rerouted', 'question.unanswered', 'consult.asked', 'consult.ended', 'conversation.shared', 'conversation.unshared', 'conversation.stepTicked', 'conversation.stepUnticked', 'conversation.stepDeclined', 'conversation.setupPostponed', 'platform.call', 'tool.call', 'tool.moved', 'poll.run', 'poll.itemRetried', 'event.recorded', 'table.imported', 'memory.written', 'agent.updated', 'agent.deleted', 'harness.created', 'harness.updated', 'harness.deleted', 'skill.created', 'skill.updated', 'skill.deleted', 'tool.created', 'tool.updated', 'tool.deleted', 'tool.signedIn', 'trigger.created', 'trigger.updated', 'trigger.deleted', 'trigger.urlReplaced', 'trigger.workflowSchedule', 'trigger.held', 'trigger.released', 'trigger.dropped', 'webhook.received', 'table.updated', 'page.renamed', 'page.deleted', 'page.used', 'page.restored', 'plugin.installed', 'plugin.updated', 'plugin.uninstalled', 'plugin.decided', 'plugin.nativeGranted', 'plugin.nativeApproved', 'plugin.nativeWanted', 'plugin.nativeDeclined', 'plugin.nativeDeclineCleared', 'plugin.unscanned', 'plugin.autoUpdated', 'plugin.autoOn', 'plugin.autoOff', 'plugin.notesRead', 'setup.exported', 'workspace.created', 'workspace.renamed', 'workspace.runnerRegistered', 'workspace.runnerRevoked', 'workspace.runnerPairingRefused', 'workspace.harnessMoved', 'workspace.subscriptionEnrolled', 'workspace.subscriptionEnded', 'workspace.memberRemoved', 'workspace.memberAssigned', 'workspace.organizationMemberRemoved', 'workspace.ownershipTransferred', 'workspace.personArchived', 'workspace.personPurged', 'workspace.personRestored', 'workspace.retentionChanged', 'workspace.organizationRenamed', 'workspace.deleted', 'workspace.held', 'workspace.released', 'workspace.readying', 'workspace.readyingEnded', 'workspace.strictPermissionsSwitched', 'workspace.checkpointChanged', 'workspace.filesLimitChanged', 'workspace.releaseNotesOn', 'workspace.releaseNotesOff', 'workspace.contentRemoved', 'workspace.invited', 'workspace.invitationRevoked', 'workspace.invitationAccepted', 'team.created', 'team.updated', 'team.deleted', 'profile.updated', 'profile.passwordReset', 'profile.twoFactorEnabled', 'profile.twoFactorDisabled', 'profile.signedIn', 'profile.signedOut', 'profile.passwordChanged', 'profile.providerLinked', 'profile.providerUnlinked', 'budget.set', 'budget.warned', 'budget.reached', 'budget.answered', 'budget.stopped', 'budget.resumed', 'budget.jobLimitReached', 'budget.jobLimitAnswered', 'connector.granted', 'connector.revoked', 'audit.downloaded', 'token.created', 'token.revoked', 'token.ended')"
+========
+          "value": "\"audit\".\"action\" in ('job.created', 'job.queued', 'job.started', 'job.grantIssued', 'job.subscriptionMoved', 'job.paused', 'job.turn', 'job.turnInterrupt', 'job.reopened', 'job.chatSelection', 'job.woken', 'job.steered', 'job.waiting', 'job.finished', 'job.failed', 'job.skipped', 'job.failureAcknowledged', 'note.read', 'job.rerun', 'case.kept', 'case.deleted', 'cases.ran', 'checkpoint.reached', 'checkpoint.answered', 'question.asked', 'question.answered', 'question.awaitingConsent', 'question.consented', 'question.expired', 'question.refused', 'question.rerouted', 'question.unanswered', 'consult.asked', 'consult.ended', 'conversation.shared', 'conversation.unshared', 'conversation.stepTicked', 'conversation.stepUnticked', 'conversation.stepDeclined', 'conversation.setupPostponed', 'platform.call', 'tool.call', 'tool.moved', 'poll.run', 'poll.itemRetried', 'event.recorded', 'table.imported', 'memory.written', 'agent.updated', 'agent.deleted', 'harness.created', 'harness.updated', 'harness.deleted', 'skill.created', 'skill.updated', 'skill.deleted', 'tool.created', 'tool.updated', 'tool.deleted', 'tool.signedIn', 'trigger.created', 'trigger.updated', 'trigger.deleted', 'trigger.urlReplaced', 'trigger.workflowSchedule', 'trigger.held', 'trigger.released', 'trigger.dropped', 'webhook.received', 'page.renamed', 'page.deleted', 'page.used', 'page.restored', 'plugin.installed', 'plugin.updated', 'plugin.uninstalled', 'plugin.decided', 'plugin.nativeGranted', 'plugin.nativeApproved', 'plugin.nativeWanted', 'plugin.nativeDeclined', 'plugin.nativeDeclineCleared', 'plugin.unscanned', 'plugin.autoUpdated', 'plugin.autoOn', 'plugin.autoOff', 'plugin.notesRead', 'setup.exported', 'workspace.created', 'workspace.renamed', 'workspace.runnerRegistered', 'workspace.runnerRevoked', 'workspace.runnerPairingRefused', 'workspace.harnessMoved', 'workspace.subscriptionEnrolled', 'workspace.subscriptionEnded', 'workspace.memberRemoved', 'workspace.memberAssigned', 'workspace.organizationMemberRemoved', 'workspace.ownershipTransferred', 'workspace.personArchived', 'workspace.personPurged', 'workspace.personRestored', 'workspace.retentionChanged', 'workspace.organizationRenamed', 'workspace.deleted', 'workspace.held', 'workspace.released', 'workspace.readying', 'workspace.readyingEnded', 'workspace.exported', 'workspace.imported', 'workspace.strictPermissionsSwitched', 'workspace.checkpointChanged', 'workspace.filesLimitChanged', 'workspace.releaseNotesOn', 'workspace.releaseNotesOff', 'workspace.contentRemoved', 'workspace.invited', 'workspace.invitationRevoked', 'workspace.invitationAccepted', 'team.created', 'team.updated', 'team.deleted', 'profile.updated', 'profile.passwordReset', 'profile.twoFactorEnabled', 'profile.twoFactorDisabled', 'profile.signedIn', 'profile.signedOut', 'profile.passwordChanged', 'budget.set', 'budget.warned', 'budget.reached', 'budget.answered', 'budget.stopped', 'budget.resumed', 'budget.jobLimitReached', 'budget.jobLimitAnswered', 'connector.granted', 'connector.revoked', 'audit.downloaded', 'audit.earlier')"
+>>>>>>>> e0d4f744a (fix(domain): number the import's migration after the export's):packages/domain/drizzle/meta/0284_snapshot.json
         },
         "audit_resource_type_check": {
           "name": "audit_resource_type_check",
-          "value": "\"audit\".\"resource_type\" in ('job', 'case', 'root', 'question', 'consult', 'tool', 'skill', 'trigger', 'poll', 'table', 'row', 'field', 'agent', 'harness', 'proposal', 'plugin', 'marketplace', 'memory', 'artifact', 'page', 'workspace', 'user', 'budget', 'connector', 'workflow', 'team', 'token')"
+          "value": "\"audit\".\"resource_type\" in ('job', 'case', 'root', 'question', 'consult', 'tool', 'skill', 'trigger', 'poll', 'table', 'row', 'field', 'agent', 'harness', 'proposal', 'plugin', 'marketplace', 'memory', 'artifact', 'page', 'workspace', 'user', 'budget', 'connector', 'workflow', 'team')"
         },
         "audit_result_check": {
           "name": "audit_result_check",
@@ -3787,6 +3502,255 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
+    "public.held_records": {
+      "name": "held_records",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "position": {
+          "name": "position",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "identity": {
+            "type": "always",
+            "name": "held_records_position_seq",
+            "schema": "public",
+            "increment": "1",
+            "startWith": "1",
+            "minValue": "1",
+            "maxValue": "2147483647",
+            "cache": "1",
+            "cycle": false
+          }
+        },
+        "workspace_id": {
+          "name": "workspace_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "person_id": {
+          "name": "person_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "email": {
+          "name": "email",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "name": {
+          "name": "name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "kind": {
+          "name": "kind",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "record_id": {
+          "name": "record_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "conversation_id": {
+          "name": "conversation_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "record": {
+          "name": "record",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "record_sealed": {
+          "name": "record_sealed",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "since_at": {
+          "name": "since_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {
+        "held_records_person_idx": {
+          "name": "held_records_person_idx",
+          "columns": [
+            {
+              "expression": "workspace_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "email",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "held_records_record_idx": {
+          "name": "held_records_record_idx",
+          "columns": [
+            {
+              "expression": "record_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "held_records_since_idx": {
+          "name": "held_records_since_idx",
+          "columns": [
+            {
+              "expression": "since_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "held_records_workspace_id_workspaces_id_fk": {
+          "name": "held_records_workspace_id_workspaces_id_fk",
+          "tableFrom": "held_records",
+          "tableTo": "workspaces",
+          "columnsFrom": [
+            "workspace_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.import_parts": {
+      "name": "import_parts",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "workspace_id": {
+          "name": "workspace_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "owner_id": {
+          "name": "owner_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "starts_at": {
+          "name": "starts_at",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "size": {
+          "name": "size",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "import_parts_workspace_id_workspaces_id_fk": {
+          "name": "import_parts_workspace_id_workspaces_id_fk",
+          "tableFrom": "import_parts",
+          "tableTo": "workspaces",
+          "columnsFrom": [
+            "workspace_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "import_parts_owner_id_user_id_fk": {
+          "name": "import_parts_owner_id_user_id_fk",
+          "tableFrom": "import_parts",
+          "tableTo": "user",
+          "columnsFrom": [
+            "owner_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "import_parts_place": {
+          "name": "import_parts_place",
+          "nullsNotDistinct": false,
+          "columns": [
+            "workspace_id",
+            "owner_id",
+            "starts_at"
+          ]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
     "public.marketplaces": {
       "name": "marketplaces",
       "schema": "",
@@ -4501,12 +4465,6 @@
         },
         "carried_in": {
           "name": "carried_in",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "transcript_input": {
-          "name": "transcript_input",
           "type": "integer",
           "primaryKey": false,
           "notNull": false
@@ -8526,19 +8484,6 @@
           "primaryKey": false,
           "notNull": false
         },
-        "transcript_input": {
-          "name": "transcript_input",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "apart": {
-          "name": "apart",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": false
-        },
         "orphaned": {
           "name": "orphaned",
           "type": "boolean",
@@ -9688,13 +9633,6 @@
           "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false
-        },
-        "managers_only": {
-          "name": "managers_only",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": false
         },
         "conversation_id": {
           "name": "conversation_id",
@@ -11817,13 +11755,6 @@
           "primaryKey": false,
           "notNull": false
         },
-        "transcript_lost": {
-          "name": "transcript_lost",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": false
-        },
         "outputs": {
           "name": "outputs",
           "type": "jsonb",
@@ -12303,6 +12234,12 @@
           "primaryKey": false,
           "notNull": true
         },
+        "enrolled_as": {
+          "name": "enrolled_as",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
         "sign_in_needed": {
           "name": "sign_in_needed",
           "type": "boolean",
@@ -12597,13 +12534,6 @@
           "notNull": true,
           "default": false
         },
-        "managers_only": {
-          "name": "managers_only",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": false
-        },
         "plugin_id": {
           "name": "plugin_id",
           "type": "text",
@@ -12873,232 +12803,6 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
-    "public.tool_sign_in_agents": {
-      "name": "tool_sign_in_agents",
-      "schema": "",
-      "columns": {
-        "sign_in_id": {
-          "name": "sign_in_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "agent_id": {
-          "name": "agent_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "removed": {
-          "name": "removed",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": false
-        },
-        "declined": {
-          "name": "declined",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": false
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {
-        "tool_sign_in_agents_sign_in_id_tool_sign_ins_id_fk": {
-          "name": "tool_sign_in_agents_sign_in_id_tool_sign_ins_id_fk",
-          "tableFrom": "tool_sign_in_agents",
-          "tableTo": "tool_sign_ins",
-          "columnsFrom": [
-            "sign_in_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "tool_sign_in_agents_agent_id_agents_id_fk": {
-          "name": "tool_sign_in_agents_agent_id_agents_id_fk",
-          "tableFrom": "tool_sign_in_agents",
-          "tableTo": "agents",
-          "columnsFrom": [
-            "agent_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {
-        "tool_sign_in_agents_sign_in_id_agent_id_pk": {
-          "name": "tool_sign_in_agents_sign_in_id_agent_id_pk",
-          "columns": [
-            "sign_in_id",
-            "agent_id"
-          ]
-        }
-      },
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
-    "public.tool_sign_ins": {
-      "name": "tool_sign_ins",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "text",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "workspace_id": {
-          "name": "workspace_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "tool_id": {
-          "name": "tool_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "user_id": {
-          "name": "user_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "oauth_sealed": {
-          "name": "oauth_sealed",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "oauth_status": {
-          "name": "oauth_status",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "oauth_state_hash": {
-          "name": "oauth_state_hash",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
-        "updated_at": {
-          "name": "updated_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {
-        "tool_sign_ins_tool_user_idx": {
-          "name": "tool_sign_ins_tool_user_idx",
-          "columns": [
-            {
-              "expression": "tool_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "user_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "tool_sign_ins_oauth_state_idx": {
-          "name": "tool_sign_ins_oauth_state_idx",
-          "columns": [
-            {
-              "expression": "oauth_state_hash",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "where": "\"tool_sign_ins\".\"oauth_state_hash\" is not null",
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "tool_sign_ins_workspace_id_workspaces_id_fk": {
-          "name": "tool_sign_ins_workspace_id_workspaces_id_fk",
-          "tableFrom": "tool_sign_ins",
-          "tableTo": "workspaces",
-          "columnsFrom": [
-            "workspace_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "tool_sign_ins_tool_id_tools_id_fk": {
-          "name": "tool_sign_ins_tool_id_tools_id_fk",
-          "tableFrom": "tool_sign_ins",
-          "tableTo": "tools",
-          "columnsFrom": [
-            "tool_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "tool_sign_ins_user_id_user_id_fk": {
-          "name": "tool_sign_ins_user_id_user_id_fk",
-          "tableFrom": "tool_sign_ins",
-          "tableTo": "user",
-          "columnsFrom": [
-            "user_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {
-        "tool_sign_ins_oauth_status_check": {
-          "name": "tool_sign_ins_oauth_status_check",
-          "value": "\"tool_sign_ins\".\"oauth_status\" in ('authorize', 'connected', 'reauthorize')"
-        }
-      },
-      "isRLSEnabled": false
-    },
     "public.tools": {
       "name": "tools",
       "schema": "",
@@ -13254,13 +12958,6 @@
           "notNull": true,
           "default": "'none'"
         },
-        "sign_in_mode": {
-          "name": "sign_in_mode",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'shared'"
-        },
         "oauth_sealed": {
           "name": "oauth_sealed",
           "type": "text",
@@ -13293,12 +12990,6 @@
         },
         "signed_in_by": {
           "name": "signed_in_by",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "connected_by": {
-          "name": "connected_by",
           "type": "text",
           "primaryKey": false,
           "notNull": false
@@ -13357,34 +13048,6 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "tools_private_idx": {
-          "name": "tools_private_idx",
-          "columns": [
-            {
-              "expression": "workspace_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "coalesce(\"catalog_id\", md5(\"url\"))",
-              "asc": true,
-              "isExpression": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "transport",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "where": "\"tools\".\"sign_in_mode\" = 'private'",
           "concurrently": false,
           "method": "btree",
           "with": {}
@@ -13455,19 +13118,6 @@
           ],
           "onDelete": "set null",
           "onUpdate": "no action"
-        },
-        "tools_connected_by_user_id_fk": {
-          "name": "tools_connected_by_user_id_fk",
-          "tableFrom": "tools",
-          "tableTo": "user",
-          "columnsFrom": [
-            "connected_by"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "set null",
-          "onUpdate": "no action"
         }
       },
       "compositePrimaryKeys": {},
@@ -13485,10 +13135,6 @@
         "tools_auth_check": {
           "name": "tools_auth_check",
           "value": "\"tools\".\"auth\" in ('none', 'headers', 'oauth')"
-        },
-        "tools_sign_in_mode_check": {
-          "name": "tools_sign_in_mode_check",
-          "value": "\"tools\".\"sign_in_mode\" in ('shared', 'private')"
         },
         "tools_oauth_status_check": {
           "name": "tools_oauth_status_check",
@@ -13670,26 +13316,6 @@
           "type": "text",
           "primaryKey": false,
           "notNull": true
-        },
-        "access": {
-          "name": "access",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'workspace'"
-        },
-        "private_opened_by": {
-          "name": "private_opened_by",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "private_opened_for": {
-          "name": "private_opened_for",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'[]'::jsonb"
         },
         "instructions": {
           "name": "instructions",
@@ -13905,19 +13531,6 @@
           "onDelete": "cascade",
           "onUpdate": "no action"
         },
-        "triggers_private_opened_by_user_id_fk": {
-          "name": "triggers_private_opened_by_user_id_fk",
-          "tableFrom": "triggers",
-          "tableTo": "user",
-          "columnsFrom": [
-            "private_opened_by"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "set null",
-          "onUpdate": "no action"
-        },
         "triggers_plugin_id_plugins_id_fk": {
           "name": "triggers_plugin_id_plugins_id_fk",
           "tableFrom": "triggers",
@@ -13973,10 +13586,6 @@
         "triggers_kind_check": {
           "name": "triggers_kind_check",
           "value": "\"triggers\".\"kind\" in ('manual', 'schedule', 'primitive', 'poll', 'webhook')"
-        },
-        "triggers_access_check": {
-          "name": "triggers_access_check",
-          "value": "\"triggers\".\"access\" in ('private', 'workspace')"
         },
         "triggers_concurrency_check": {
           "name": "triggers_concurrency_check",
@@ -14454,7 +14063,7 @@
       "checkConstraints": {
         "widgets_target_check": {
           "name": "widgets_target_check",
-          "value": "(\"widgets\".\"type\" = 'workflow-form' and \"widgets\".\"workflow_id\" is not null and \"widgets\".\"trigger_id\" is null and \"widgets\".\"table_id\" is null and \"widgets\".\"config\" is null) or (\"widgets\".\"type\" = 'trigger-form' and \"widgets\".\"trigger_id\" is not null and \"widgets\".\"workflow_id\" is null and \"widgets\".\"table_id\" is null and \"widgets\".\"config\" is null) or (\"widgets\".\"type\" in ('grid', 'table', 'number', 'chart') and \"widgets\".\"workflow_id\" is null and \"widgets\".\"trigger_id\" is null and \"widgets\".\"table_id\" is not null and \"widgets\".\"config\" is not null)"
+          "value": "(\"widgets\".\"type\" = 'workflow-form' and \"widgets\".\"workflow_id\" is not null and \"widgets\".\"trigger_id\" is null and \"widgets\".\"table_id\" is null and \"widgets\".\"config\" is null) or (\"widgets\".\"type\" = 'trigger-form' and \"widgets\".\"trigger_id\" is not null and \"widgets\".\"workflow_id\" is null and \"widgets\".\"table_id\" is null and \"widgets\".\"config\" is null) or (\"widgets\".\"type\" in ('grid', 'table') and \"widgets\".\"workflow_id\" is null and \"widgets\".\"trigger_id\" is null and \"widgets\".\"table_id\" is not null and \"widgets\".\"config\" is not null)"
         }
       },
       "isRLSEnabled": false
@@ -14932,6 +14541,12 @@
           "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false
+        },
+        "exported_at": {
+          "name": "exported_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
         }
       },
       "indexes": {},
@@ -14975,8 +14590,8 @@
   "policies": {},
   "views": {},
   "_meta": {
+    "columns": {},
     "schemas": {},
-    "tables": {},
-    "columns": {}
+    "tables": {}
   }
 }
