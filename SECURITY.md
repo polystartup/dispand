@@ -162,6 +162,7 @@ those under `apps/runner/test/sandbox/` run in the Runner sandbox workflow, on r
 - **A private agent, its triggers and its Jobs, are its owner's alone.** A manager knows that it exists, whose it is, what it costs and its limits, and may set those and delete it; nobody else is told of it, and once its owner left it runs nothing.
   It serves only its owner's own private work, decided at each use: a Job, chat or queued message that began while it was open stops once it is private, and writes nothing to it.
   Anyone else's change to it, or to its triggers, memory, tools, rights or tables, is decided with it held: before it is private, or not made.
+  It follows the workspace's shared skills and its harness, whose changes are neither refused nor told to anyone for it; a tool a skill's change adds reaches its owner's private accounts only once they allow it.
   Its owner alone opens it: what the workspace then reads is the agent, never what its private period left elsewhere, and no private account is granted.
   [`private.test.ts`](packages/domain/src/agents/private.test.ts): "private agent › every procedure and tool is listed: called below, or with why it neither reads nor uses an agent",
   "private agent › %s: no procedure or tool gives a colleague, a manager or a Job of theirs anything of it, nor does any change or use it",
@@ -184,7 +185,9 @@ those under `apps/runner/test/sandbox/` run in the Runner sandbox workflow, on r
   "agent access › once its owner left, a private agent runs nothing and stays, for who manages the workspace to delete; back, it goes on",
   "agent access › a colleague %s as its owner makes it private, %s first: before it, or not at all",
   "agent access › a colleague who %s as its owner makes it private, %s first: the second finds what the first left",
-  "agent access › made private, each Job of it that waits for an answer and isn't its owner's own stops then, saying why, and what it asked goes".
+  "agent access › made private, each Job of it that waits for an answer and isn't its owner's own stops then, saying why, and what it asked goes";
+  [`private-grants.test.ts`](packages/domain/src/triggers/private-grants.test.ts): "a colleague's edit of a shared skill gives an agent Mail, private, its owner's private trigger uses it only once they allowed both";
+  [`own-sign-in-calls.test.ts`](packages/domain/src/tools/own-sign-in-calls.test.ts): "a colleague's edit of a shared skill gives an agent Mail, private, its owner's chat asks them before its first call with their account".
 - **Workspace access to a job is checked against the current membership.**
   [`job-access.test.ts`](packages/domain/src/workspace/job-access.test.ts): "a signed-in person's job reads follow current workspace access, including an open stream".
 - **What spans workspaces reads ids, kinds, statuses, times and hashes, never content.**
