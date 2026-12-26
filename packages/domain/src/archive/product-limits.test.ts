@@ -17,7 +17,7 @@ import { MAX_ACTIONS } from "../tools/inbound.ts";
 import { MAX_SCHEMA_BYTES } from "../tools/mcp.ts";
 import { MAX_ITEM_BYTES, MAX_ITEM_ID, MAX_TOKEN } from "../tools/poll.ts";
 import { MAX_HEADERS } from "../tools/store.ts";
-import { MAX_CONDITIONS, MAX_POLL_ARGUMENTS } from "../triggers/model.ts";
+import { MAX_CONDITIONS, MAX_EVENTS, MAX_POLL_ARGUMENTS } from "../triggers/model.ts";
 import { MAX_WAITING_DELIVERIES, MAX_WEBHOOK_BODY_BYTES } from "../triggers/webhooks.ts";
 import { MAX_ITERATIONS } from "../workflows/loop.ts";
 import { memoryArchive } from "./entries.ts";
@@ -164,6 +164,7 @@ const LISTS: Record<string, [kind: SetupKind, id: string, path: string, max: num
   "skills/procedures.ts MAX_REQUIRED_TOOLS": ["skills", "sk1", "requiredToolIds", MAX_REQUIRED_TOOLS, (i) => `tl${i + 1}`],
   "skills/package.ts MAX_FILES": ["skills", "sk1", "files", MAX_FILES, (i) => ({ path: `greet/${i}.md`, fileId: "a1" })],
   "plugins/fs.ts MAX_RUNNER_FILES": ["plugins", "pl1", "native.files", MAX_RUNNER_FILES, (i) => ({ path: `${i}.md`, fileId: "a1" })],
+  "triggers/model.ts MAX_EVENTS": ["triggers", "tr6", "config.events", MAX_EVENTS, (i) => `e${i}`],
   "plugins/definitions.ts MAX_DEFINITIONS": [
     "plugins",
     "pl3",
@@ -195,6 +196,11 @@ const ELSEWHERE: Record<string, string> = {
   "plugins/notes-input.ts MAX_VALUE": "A fix Stem drafts from a plugin's release notes: a proposal's item, not in the setup",
   "plugins/release-notes-job.ts MAX_SHOWN": "What Stem's Job is shown of each text it may fix",
   "plugins/read-plugin.ts MAX_AGENT_PROMPT": "An agent's prompt has the same (`AgentFields`)",
+  "plugins/setup-draft.ts MAX_NOTES": "What a drafted setup tells whoever approves it: a proposal's, not in the setup",
+  "plugins/setup-draft.ts MAX_NOTE": "What a drafted setup tells whoever approves it: a proposal's, not in the setup",
+  "triggers/model.ts MAX_EVENT_NAME": "In the pattern of an event's name (`EVENT_NAME`), which a record takes whole",
+  "triggers/webhooks.ts MAX_HELD_POLL_ITEMS": "Where a poll on hold stops reading: the setup holds a poll's items with no limit of their number",
+  "workspace/teams.ts KEPT_NAMES": "The names no team takes: teams are not in an archive yet",
   ...Object.fromEntries(
     [
       [

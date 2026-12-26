@@ -307,7 +307,7 @@ const RECORDS: Omit<SetupModel, "items" | "changes"> & { items: SetupRecord<"ite
       pollCursor: { lastPoll: T(3), startedAt: T(4), nextPage: "page-2", cutShort: 1, tokenLost: 0 },
       plugin: { pluginId: "pl1", component: "mail", upstream: { config: poll }, overridden: [] },
     }),
-    trigger("tr6", { config: { kind: "webhook" }, webhookUrlAt: T(4), webhookSignature: "hmac" }),
+    trigger("tr6", { config: { kind: "webhook", events: ["push"] }, webhookUrlAt: T(4), webhookSignature: "hmac" }),
     // What it watched is gone.
     trigger("tr7", {
       config: { kind: "primitive", tableId: null, operations: ["deleted"], fieldIds: [], conditions: null },

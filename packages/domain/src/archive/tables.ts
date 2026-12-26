@@ -24,6 +24,7 @@ const SIGNED = "Signed per install; passwords never leave it";
 const APPS = "Connected AI apps connect again: tokens are bound to the old address and stored as hashes";
 const PUSH = "Bound to the old install's notification key";
 const BRIEF = "It lasts minutes, and dies with its request or process";
+const LATER = "Not in an archive yet: a moved workspace has none until a later piece carries them";
 
 /** Where each table goes, by its name. One whose rows go to two places is in both, each with what it takes (`which`). */
 export const TABLES: Record<string, Place[]> = {
@@ -139,6 +140,7 @@ export const TABLES: Record<string, Place[]> = {
   organization_members: stays(INSTALL),
   session: stays(SIGNED),
   account: stays(SIGNED),
+  two_factor: stays(SIGNED),
   verification: stays(SIGNED),
   oauth_client: stays(APPS),
   oauth_resource: stays(APPS),
@@ -153,6 +155,10 @@ export const TABLES: Record<string, Place[]> = {
   push_deliveries: stays(PUSH),
   push_failure_deliveries: stays(PUSH),
   note_push_deliveries: stays(PUSH),
+  teams: stays(LATER),
+  team_members: stays(LATER),
+  cases: stays(LATER),
+  morning_summaries: stays("When each person's morning summary last went: the next one starts over"),
   runner_pair_requests: stays(BRIEF),
   subscription_challenges: stays(BRIEF),
   spending_reservations: stays(BRIEF),
