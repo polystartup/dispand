@@ -9,13 +9,17 @@ import type { Trigger } from "./TriggerList.tsx";
 
 export type Access = "private" | "workspace";
 
-/** The tools of private accounts a trigger uses: those its agent may use, and the one it polls. `polled`: the private one a poll of this tool reads, else null. */
-export function usePrivateTools(agentId: string, pollToolId?: string) {
+/** The tools of private accounts a trigger uses: those its agent may use, and the one it polls; none for a chat. `polled`: the private one a poll of this tool reads, else null. `opened`: its agent is the workspace's. */
+export function usePrivateTools(agentId: string, pollToolId?: string, chat = false) {
   const agent = useQuery(orpc.agents.get.queryOptions({ input: { id: agentId } }));
   const tools = useQuery(orpc.tools.list.queryOptions());
   const held = new Set([...(agent.data?.tools ?? []).map((t) => t.toolId), ...(pollToolId ? [pollToolId] : [])]);
   const own = (tools.data ?? []).filter((tool) => tool.signInMode === "private");
-  return { used: own.filter((tool) => held.has(tool.id)), polled: (id: string | undefined) => own.find((tool) => tool.id === id)?.id ?? null };
+  return {
+    used: chat ? [] : own.filter((tool) => held.has(tool.id)),
+    polled: (id: string | undefined) => own.find((tool) => tool.id === id)?.id ?? null,
+    opened: agent.data?.access === "workspace",
+  };
 }
 
 type PrivateTool = { id: string; serverName: string; mine?: { id?: string; status: string } | null };
@@ -65,7 +69,7 @@ export function Drops({ trigger, opening, takeOver }: { trigger: Trigger | undef
 export const isYours = (trigger: Trigger | undefined) => !trigger || ownerOf(trigger)?.you === true;
 
 /**
- * "Who has access", for a trigger that uses a private account: Private (the default) or Workspace. Only the person whose account it
+ * "Who has access", for a trigger that uses a private account or is private: Private (the default) or Workspace. Only the person whose account it
  * is, as its owner, can choose; anyone else reads whose it is. `value` is the choice shown; `trigger` absent: a new one (yours).
  */
 export function TriggerAccess({
