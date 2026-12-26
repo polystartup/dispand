@@ -1,4 +1,4 @@
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, getTableName, sql } from "drizzle-orm";
 import type { PgTable } from "drizzle-orm/pg-core";
 import { FROZEN_REVISION, type StrictTargets, strictTargets, toolPermissionTarget } from "../agents/tool-ask.ts";
 import type { EntryReader } from "../archive/entries.ts";
@@ -25,7 +25,7 @@ import { openState, sealState } from "../tools/oauth-store.ts";
 import { headerAad, splitSecretUrl, toolMark, urlAad } from "../tools/store.ts";
 import { signingSecretAad } from "../triggers/signatures.ts";
 import { newId } from "../ids.ts";
-import type { Ground } from "./ground.ts";
+import type { Ground, Named, Person } from "./ground.ts";
 import { Holder } from "./held.ts";
 import type { Into } from "./ids.ts";
 import { entryOf, offeredBy } from "./plugins.ts";
@@ -58,6 +58,8 @@ export type Loading = {
   /** Says what isn't loaded as it was. */
   repair: (say: Message) => void;
 };
+/** What a writer writes: an archive, or what is given back to someone (`join.ts`), whose records are this install's already. */
+export type Writing = Omit<Loading, "ground"> & { ground: Named; joined?: { userId: string } };
 
 /** The kinds of the workspace's own whose `jobId` is a key, which the product clears as the Job goes. */
 const LINKS = new Set<Kind>(["conflicts", "releaseNotes", "fires", "eventFires", "items"]);
@@ -81,13 +83,13 @@ export async function textIn(archive: EntryReader, value: unknown): Promise<stri
 }
 
 /** Whose file a row says it is, as its store keeps it: an uploader who is gone has an id of no one's. */
-export const fileOwner = (ground: Ground, file: Pick<Read<"files">, "ownerId">, held: boolean, ownerId: string): string => {
+export const fileOwner = (ground: Pick<Named, "map" | "absent">, file: Pick<Read<"files">, "ownerId">, held: boolean, ownerId: string): string => {
   const uploader = file.ownerId === null ? `user_${GONE}` : ground.map.of(file.ownerId);
   return !held && ground.absent(uploader) ? ownerId : uploader;
 };
 
 export class Writer {
-  readonly #at: Loading;
+  readonly #at: Writing;
   readonly #rows: Rows;
   readonly #holder: Holder;
   /** The tools as loaded, for the marks of what was allowed with each. */
@@ -95,13 +97,17 @@ export class Writer {
   readonly #polls = new Map<string, string>();
   readonly #owners = new Map<string, string | null>();
   readonly #strict = new Map<string, StrictTargets | null>();
-  constructor(at: Loading) {
+  /** The triggers that wait for whom they belong to. */
+  readonly #waiting = new Map<string, Person>();
+  constructor(at: Writing) {
     this.#at = at;
-    this.#rows = new Rows(at.tx);
-    this.#holder = new Holder(this.#rows, at.ground, at.into.workspaceId, at.now);
+    this.#rows = new Rows(at.tx, { late: !!at.joined });
+    this.#holder = new Holder(this.#rows, at.into.workspaceId, at.now);
   }
 
   async write(): Promise<void> {
+    if (this.#at.joined) await this.#triggersThere();
+    else for (const person of this.#at.ground.people.values()) if (person.is === "absent") await this.#holder.person(person);
     await this.#sources();
     await this.#tables();
     await this.#toolsAndSkills();
@@ -131,16 +137,37 @@ export class Writer {
       const held = ground.holds(kind, record);
       // Of a Job that is held, no key can name it.
       const of = record as { jobId?: string | null };
-      if (!held && of.jobId && LINKS.has(kind) && ground.isHeld(of.jobId)) of.jobId = null;
+      if (!held && of.jobId && LINKS.has(kind)) {
+        const whose = ground.holds("jobs", { id: of.jobId } as Read<"jobs">);
+        // Kept with it, to name it again.
+        if (whose) await this.#holder.authored(whose.person, kind, "jobId", `${ground.map.of(record.id)} ${ground.map.of(of.jobId)}`, null);
+        if (whose) of.jobId = null;
+      }
       for (const { of, key } of longTexts(kind, record)) of[key] = await textIn(archive, of[key]);
       const made = ground.map.record(kind as "tables", record);
-      if (held) await this.#holder.keep(kind, made, held);
+      if (held) await this.#holder.keep(kind, made, held, (id) => ground.map.of(id));
       else await use(made as Read<K>);
     });
     await this.#rows.flush();
   }
-  #add<T extends PgTable>(table: T, row: Made<T>, options?: { again: boolean }): Promise<void> {
-    return this.#rows.add(table, row, options);
+  async #add<T extends PgTable>(table: T, row: Made<T>, options?: { again: boolean }): Promise<void> {
+    const { id } = row as { id?: string };
+    if (id) for (const person of this.#at.ground.absentIn(row)) await this.#holder.named(person, getTableName(table), id);
+    await this.#rows.add(table, row, options);
+  }
+  /** The triggers as they are, for what is given back of theirs. */
+  async #triggersThere(): Promise<void> {
+    const { tx, into } = this.#at;
+    const { triggers: t, agents } = schema;
+    const there = await tx
+      .select({ id: t.id, ownerId: t.ownerId, config: t.config })
+      .from(t)
+      .innerJoin(agents, eq(agents.id, t.agentId))
+      .where(eq(agents.workspaceId, into.workspaceId));
+    for (const { id, ownerId, config } of there) {
+      this.#owners.set(id, ownerId);
+      if (config.kind === "poll") this.#polls.set(id, pollSource(config));
+    }
   }
 
   /**
@@ -150,7 +177,7 @@ export class Writer {
   async #by(kind: Kind, id: string, at: string, person: string | null, orElse: string | null = this.#at.into.ownerId): Promise<string | null> {
     const absent = this.#at.ground.absent(person);
     if (!absent) return person;
-    await this.#holder.authored(absent, kind, at, id);
+    await this.#holder.authored(absent, kind, at, id, orElse);
     return orElse;
   }
   #owner = (kind: Kind, r: { id: string; ownerId: string | null }) => this.#by(kind, r.id, "ownerId", r.ownerId);
@@ -325,7 +352,8 @@ export class Writer {
   }
 
   async #agents() {
-    const { workspaceId } = this.#at.into;
+    const { into, ground } = this.#at;
+    const { workspaceId } = into;
     const upstreamOf = (u: NonNullable<Read<"agents">["plugin"]>["upstream"]) =>
       u && { ...u, ...(u.consults && { consults: u.consults.map((agentId) => ({ agentId })) }) };
     const consulted: { agentId: string; consultedId: string }[] = [];
@@ -365,12 +393,30 @@ export class Writer {
     await this.#all("triggers", async (t) => {
       const { id, agentId, enabled, name, instructions, concurrency, rateCap, nextFireAt, lastCheckedAt, pollCursor, webhookUrlAt, webhookSignature } = t;
       const config = values.configOf(t.config);
-      const ownerId = await this.#owner("triggers", t);
+      // Off until its person accepts their invitation, and theirs again then, as it was.
+      const waits = ground.absent(t.ownerId);
+      const ownerId = waits ? into.ownerId : t.ownerId;
+      if (waits) {
+        this.#waiting.set(id, waits);
+        await this.#holder.off(waits, id, enabled);
+      }
       this.#owners.set(id, ownerId);
       if (config.kind === "poll") this.#polls.set(id, pollSource(config));
       const { config: its, doneWhen, ...rest } = t.plugin?.upstream ?? {};
       await this.#add(schema.triggers, {
-        ...{ id, ownerId, agentId, kind: config.kind, enabled, name, instructions, concurrency, rateCap, config, doneWhen: values.checkOf(t.doneWhen) },
+        ...{
+          id,
+          ownerId,
+          agentId,
+          kind: config.kind,
+          enabled: enabled && !waits,
+          name,
+          instructions,
+          concurrency,
+          rateCap,
+          config,
+          doneWhen: values.checkOf(t.doneWhen),
+        },
         ...{ nextFireAt, lastCheckedAt, webhookUrlAt, webhookSignature, workspaceKey: t.workspaceKey, createdAt: t.createdAt, updatedAt: t.updatedAt },
         pollCursor: pollCursor && {
           ...{ lastPoll: pollCursor.lastPoll, startedAt: pollCursor.startedAt, token: pollCursor.nextPage },
@@ -387,18 +433,20 @@ export class Writer {
 
   /** The workflows, the shared pages and memory, the settings and the budgets. */
   async #work() {
-    const { tx, into } = this.#at;
+    const { tx, into, ground } = this.#at;
     const { workspaceId } = into;
     await this.#all("workflows", async (w) => {
       const { id, name, version, schedule, def } = w;
       await this.#add(schema.workflows, { id, workspaceId, ownerId: await this.#owner("workflows", w), name, currentVersion: version });
-      const savedBy = await this.#by("workflows", id, "savedById", w.savedById);
+      const savedBy = await this.#by("versions", `${id} ${version}`, "savedById", w.savedById);
       await this.#add(schema.workflowVersions, { workflowId: id, version, ownerId: savedBy, def: values.definitionOf(def) });
       if (!schedule || def.trigger.type !== "schedule") return;
       const { cron, timezone } = def.trigger.field;
       const { enabled, workspaceKey, nextFireAt, lastCheckedAt } = schedule;
-      const ownerId = await this.#by("workflows", id, "schedule.ownerId", schedule.ownerId);
-      await this.#add(schema.schedules, { workflowId: id, ownerId, cron, timezone, enabled, workspaceKey, nextFireAt, lastCheckedAt });
+      const waits = ground.absent(schedule.ownerId);
+      if (waits) await this.#holder.off(waits, id, enabled);
+      const its = { ownerId: waits ? into.ownerId : schedule.ownerId, enabled: enabled && !waits };
+      await this.#add(schema.schedules, { workflowId: id, ...its, cron, timezone, workspaceKey, nextFireAt, lastCheckedAt });
     });
     await this.#all("deletedWorkflows", async (w) => {
       const { id, name, version, createdAt, deletedAt } = w;
@@ -597,10 +645,11 @@ export class Writer {
       let of = def;
       if (!of && j.workflowId) {
         const { workflowVersions: v } = schema;
-        [{ def: of }] = (await tx
+        const [found] = await tx
           .select({ def: v.def })
           .from(v)
-          .where(and(eq(v.workflowId, j.workflowId), eq(v.version, j.version)))) as [{ def: NonNullable<typeof of> }];
+          .where(and(eq(v.workflowId, j.workflowId), eq(v.version, j.version)));
+        of = found?.def ?? null;
       }
       const field = of?.trigger.field;
       const agentId = j.agentId ?? (field?.type === "chat" ? field.agentId : null);
@@ -636,7 +685,9 @@ export class Writer {
     const link = async () => {
       const rows = JSON.stringify(links);
       links = [];
-      await tx.execute(sql`update ${schema.runs} set conversation_id = coalesce(l."conversationId", ${schema.runs}.conversation_id), rerun_of = l."rerunOf"
+      // One it was run again from may be gone, for what is given back later.
+      await tx.execute(sql`update ${schema.runs} set conversation_id = coalesce(l."conversationId", ${schema.runs}.conversation_id),
+          rerun_of = (select was.id from ${schema.runs} was where was.id = l."rerunOf")
         from jsonb_to_recordset(${rows}::jsonb) as l(id text, "conversationId" text, "rerunOf" text) where ${schema.runs}.id = l.id`);
     };
     await each(model.jobs, async (j) => {
@@ -823,6 +874,13 @@ export class Writer {
     );
   }
 
+  /** Holds what a trigger that waits for its person had still to do: the scheduler refuses what waits for one that is off. */
+  async #waits(kind: "items" | "eventFires", record: { id: string; triggerId: string; status: string }): Promise<boolean> {
+    const person = record.status === "deferred" ? this.#waiting.get(record.triggerId) : undefined;
+    if (person) await this.#holder.keep(kind, record, { person });
+    return !!person;
+  }
+
   async #fired() {
     const { workspaceId } = this.#at.into;
     const earlier = new Set<string>();
@@ -857,10 +915,13 @@ export class Writer {
         ...{ id, workspaceId, ownerId: await this.#owner("changes", c), tableId, rowId: c.rowId ?? GONE, operation, changedFieldIds, before, after, actor },
         ...{ rootId, createdAt, processedAt: c.matched ? createdAt : null },
       });
-      for (const triggerId of c.waitingTriggerIds)
-        await this.#add(schema.eventFires, {
-          ...{ id: newId("fire"), ownerId: this.#owners.get(triggerId) ?? null, triggerId, eventId: id, status: "deferred", createdAt },
-        });
+      for (const triggerId of c.waitingTriggerIds) {
+        const fire = { id: newId("fire"), triggerId, eventId: id, status: "deferred" as const, createdAt };
+        const person = this.#waiting.get(triggerId);
+        if (person)
+          await this.#holder.keep("eventFires", { ...fire, ownerId: person.userId, jobId: null, message: null, heldBy: null, startedAt: null }, { person });
+        else await this.#add(schema.eventFires, { ...fire, ownerId: this.#owners.get(triggerId) ?? null });
+      }
     });
     await this.#all("events", async (e) => {
       const { id, operation, actor, rootId, createdAt, processedAt, contentRemovedAt } = e;
@@ -881,17 +942,20 @@ export class Writer {
     });
     await this.#all("eventFires", async (f) => {
       const { id, triggerId, eventId, status, jobId, message, heldBy, createdAt, startedAt } = f;
+      if (await this.#waits("eventFires", f)) return;
       const ownerId = await this.#owner("eventFires", f);
       await this.#add(schema.eventFires, {
         ...{ id, ownerId, triggerId, eventId, status, runId: jobId, message, heldBy: heldBy && values.holderOf(heldBy), createdAt, startedAt },
       });
     });
-    await this.#all("items", ({ id, triggerId, key, content, firstSeen, status, message, jobId, startedAt, contentRemovedAt }) =>
-      this.#add(schema.pollItems, {
+    await this.#all("items", async (i) => {
+      const { id, triggerId, key, content, firstSeen, status, message, jobId, startedAt, contentRemovedAt } = i;
+      if (await this.#waits("items", i)) return;
+      await this.#add(schema.pollItems, {
         ...{ id, ownerId: this.#owners.get(triggerId) ?? null, triggerId, itemId: key, content, firstSeen, status, message, startedAt, contentRemovedAt },
         runId: jobId,
-      }),
-    );
+      });
+    });
     await this.#all("polls", async (p) => this.#add(schema.polls, { ...p, ownerId: await this.#owner("polls", p) }));
     await this.#all("notes", ({ jobId: runId, ...n }) => this.#add(schema.notes, { ...n, runId }));
     await this.#all("audit", async (a) => {
@@ -911,11 +975,18 @@ export class Writer {
 
   /** What is a person's own: of whoever is here, as the rest is held. */
   async #own() {
-    const { tx, into, ground, repair } = this.#at;
+    const { tx, into, ground, repair, joined } = this.#at;
     const { workspaceId } = into;
     // Two of the archive's people may be one here, whoever loads it having had an account of their own there.
     const ids = [...ground.people.values()].map((p) => p.userId);
-    const taken = new Set(ids).size < ids.length ? new Set<string>() : undefined;
+    const taken = joined || new Set(ids).size < ids.length ? new Set<string>() : undefined;
+    // What they wrote before they accepted, given a role some other way, keeps its place.
+    if (joined)
+      for (const m of await tx
+        .select({ agentId: schema.memories.agentId, path: schema.memories.path })
+        .from(schema.memories)
+        .where(and(eq(schema.memories.workspaceId, workspaceId), eq(schema.memories.personId, joined.userId))))
+        taken!.add(`${m.agentId} ${joined.userId} ${m.path}`);
     await this.#all("privateMemories", async (m) => {
       const { id, personId, agentId, name, description, type, body, writtenBy, acceptedAt, removedAt, updatedAt } = m;
       let { path } = m;
@@ -935,10 +1006,11 @@ export class Writer {
     );
     // The latest is the entry: which revision it is, and the Job that wrote it.
     const { memories, memoryRevisions } = schema;
+    const written = and(eq(memories.workspaceId, workspaceId), joined && eq(memories.personId, joined.userId));
     await tx.execute(sql`update ${memories} set revision = r.revision, author = r.author
       from (select distinct on (memory_id) memory_id, revision, author from ${memoryRevisions}
-        where memory_id in (select id from ${memories} where ${eq(memories.workspaceId, workspaceId)}) order by memory_id, revision desc) r
-      where r.memory_id = ${memories.id} and ${eq(memories.workspaceId, workspaceId)}`);
+        where memory_id in (select id from ${memories} where ${written}) order by memory_id, revision desc) r
+      where r.memory_id = ${memories.id} and ${written}`);
     const owners = new Map<string, string>();
     await this.#all("ownPages", ({ id, ownerId, title, createdAt }) => {
       owners.set(id, ownerId);
@@ -1060,12 +1132,13 @@ export class Writer {
       const id = ground.map.of(f.id);
       const jobId = held || !f.jobId || ground.isHeld(f.jobId) ? null : ground.map.of(f.jobId);
       if (!held && f.ownerId) await this.#by("files", id, "ownerId", ground.map.of(f.ownerId));
-      await this.#add(schema.attachments, {
+      // Whoever's it is, its bytes are kept by that too: both move at once (`join.ts`).
+      await this.#rows.add(schema.attachments, {
         ...{ id, workspaceId, ownerId: fileOwner(ground, f, held !== undefined, ownerId), tableId: ground.tableOf(f.id) ?? null, jobId },
         ...{ name, mime, size, image: mime !== "application/octet-stream" },
       });
       // Its row is what keeps it: nobody opens it, as it is of an uploader no account is.
-      if (held) await this.#holder.keep("files", ground.map.record("files", { ...f }), held);
+      if (held) await this.#holder.keep("files", ground.map.record("files", { ...f }), held, (id) => ground.map.of(id));
     });
   }
 }

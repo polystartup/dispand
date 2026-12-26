@@ -70,6 +70,10 @@ const LISTED: [string, string][] = [
   ["packages/domain/src/exports/setup.ts", EXPORT],
   ["packages/domain/src/exports/workspace.ts", "counts the page requests still waiting, by their question's status alone"],
   ["packages/domain/src/harnesses/procedures.ts", COUNTS],
+  [
+    "packages/domain/src/imports/join.ts",
+    "gives someone who accepts their invitation what an import held for them, as theirs, and returns none of it (`imports/join.test.ts`)",
+  ],
   ["packages/domain/src/imports/people.ts", IMPORT],
   ["packages/domain/src/imports/run.ts", IMPORT],
   ["packages/domain/src/imports/start.ts", "asks whether a workspace has one at all, for its organization's owner, and reads no value"],

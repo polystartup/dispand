@@ -123,3 +123,25 @@ test.each([
   await userEvent.click(back);
   expect(onChange).toHaveBeenLastCalledWith({ ...button, trigger: { ...trigger, field: { ...trigger.field, key: "started", label: "Started" } } });
 });
+
+test("StepPanel › a schedule that waits for its person says so, can't be resumed, and can be taken over", async () => {
+  fake.runners.subscriptions.mockResolvedValue([]);
+  const apply = vi.fn();
+  render(
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <StepPanel
+        {...{ nodeId: "start", agents: [], expected: {}, issues: [], tables: [], tableList: [], onChange: () => {}, onClose: () => {} }}
+        def={{
+          ...button,
+          trigger: { type: "schedule", field: { type: "schedule", id: "start", key: "start", label: "Start", cron: "0 9 * * *", timezone: "UTC" } },
+        }}
+        schedule={{ enabled: false, nextFireAt: new Date(), waitsFor: "Bob", owner: { name: "Bob", you: false }, workspaceKey: false }}
+        ownership={{ apply, busy: false, failed: false }}
+      />
+    </QueryClientProvider>,
+  );
+  expect(screen.getByText("Off until Bob accepts their invitation.")).toBeTruthy();
+  expect(screen.getByRole<HTMLInputElement>("switch", { name: "Paused" }).disabled).toBe(true);
+  await userEvent.click(screen.getByRole("button", { name: "Make it mine" }));
+  expect(apply).toHaveBeenCalledWith({ takeOver: true });
+});

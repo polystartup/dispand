@@ -10,8 +10,9 @@ import { IdMap, type Into } from "./ids.ts";
 type Read<K extends Kind> = WorkspaceModel[K] extends AsyncIterable<infer R> ? R : never;
 
 /**
- * Who one of the archive's people is here. `owner`: whoever loads it. `here`: someone who has an account, by its address. `made`:
- * their account comes with the archive, on an install that holds nothing else. `absent`: nobody yet, so what is theirs is held.
+ * Who one of the archive's people is here. `owner`: whoever loads it. On an install that holds nothing else, `here`: someone who has an
+ * account already, by its address; `made`: their account comes with the archive. On any other, everyone is `absent`, whoever has an
+ * account there: they are invited, and what is theirs is held until they accept (`join.ts`).
  */
 export type Person = Pick<SetupRecord<"people">, "id" | "name" | "email" | "role" | "organizationRole" | "archived"> & {
   is: "owner" | "here" | "made" | "absent";
@@ -23,17 +24,31 @@ type HeldFor = { person: Person; conversationId?: string; ended?: number };
 /** How much is private to someone. */
 export type Held = { conversations: number; memories: number; pages: number };
 
-/** The accounts of this install that have one of these addresses, by address. */
+/** The accounts of this install that have one of these addresses, by address: asked only where the install holds no other workspace. */
 export type AccountsOf = (emails: string[]) => Promise<Map<string, string>>;
 
 const NEVER = Infinity;
 const time = (at: string | null) => (at === null ? NEVER : Date.parse(at));
+
+/** What the writer asks of whoever is named: of an archive (`Ground`), or of what is given back (`join.ts`). */
+export type Named = Pick<Ground, "people" | "absent" | "absentIn" | "holds" | "isHeld" | "isPackaged" | "tableOf"> & { map: Pick<IdMap, "of" | "record"> };
+
+/** The people a text names by an id of this install's that no account has. */
+export function* named(text: string, absent: (id: string) => Person | undefined): Generator<Person> {
+  for (const id of new Set(text.match(/user_[0-9A-Z]+/g))) {
+    const person = absent(id);
+    if (person) yield person;
+  }
+}
 
 export class Ground {
   readonly map: IdMap;
   /** By their ids in the archive: as many as a workspace has people, and whoever its things name. */
   readonly people = new Map<string, Person>();
   readonly #ofUser = new Map<string, Person>();
+  readonly #loader: string;
+  /** Someone in it is absent. */
+  #invites = false;
   /** How many of each kind were seen: a record's place. */
   readonly #seen: Partial<Record<Kind, number>> = {};
   /** Of each Job: the number of its conversation (0 for none) and of its person, whether it is shared, and when it ended. */
@@ -54,6 +69,7 @@ export class Ground {
 
   constructor(into: Into, counts: Partial<Record<Kind, number>>) {
     this.map = new IdMap(into, counts);
+    this.#loader = into.ownerId;
     const n = (kind: Kind) => counts[kind] ?? 0;
     this.#jobs = {
       ...{ conversation: new Float64Array(n("jobs")), owner: new Float64Array(n("jobs")) },
@@ -112,16 +128,24 @@ export class Ground {
     (this.#see[kind] as ((record: Read<K>, at: number) => void) | undefined)?.(record, at);
   }
 
-  /** Says who each person is here, once everything was seen. `alone`: the install holds no other workspace, so accounts come with the archive. */
-  async settle(alone: boolean, accountsOf: AccountsOf): Promise<void> {
-    const here = await accountsOf([...this.people.values()].flatMap((p) => (p.is === "owner" ? [] : [p.email])));
+  /**
+   * Says who each person is here, once everything was seen. `alone`: the install holds no other workspace, so accounts come with the archive.
+   * On any other, no account is looked for, so nothing the file is answered can tell who has one. `address`: of whoever loads it.
+   */
+  async settle(alone: boolean, accountsOf: AccountsOf, address: string): Promise<void> {
+    for (const person of this.people.values())
+      if (person.email === address && person.is !== "owner") {
+        person.is = "owner";
+        this.map.is(person.id, this.#loader);
+      }
+    const here = alone ? await accountsOf([...this.people.values()].flatMap((p) => (p.is === "owner" ? [] : [p.email]))) : new Map<string, string>();
     for (const person of this.people.values()) {
       const account = person.is === "owner" ? undefined : here.get(person.email);
       if (account) this.map.is(person.id, account);
       if (person.is !== "owner") person.is = account ? "here" : alone ? "made" : "absent";
+      this.#invites ||= person.is === "absent";
       person.userId = this.map.of(person.id);
-      // The one who loads it may have an address of the file's too: what is said of them is the owner's.
-      if (person.is === "owner" || !this.#ofUser.has(person.userId)) this.#ofUser.set(person.userId, person);
+      this.#ofUser.set(person.userId, person);
     }
     // When a conversation ended is when the last of its Jobs did.
     const { conversation, ended } = this.#jobs;
@@ -135,6 +159,10 @@ export class Ground {
   absent(userId: string | null | undefined): Person | undefined {
     const person = userId ? this.#ofUser.get(userId) : undefined;
     return person?.is === "absent" ? person : undefined;
+  }
+  /** Whoever isn't here yet that a row names where no key does: in its JSON, or its words. */
+  absentIn(row: object): Iterable<Person> {
+    return this.#invites ? named(JSON.stringify(row), (id) => this.absent(id)) : [];
   }
   #absent(id: string | null): Person | undefined {
     const person = id === null ? undefined : this.people.get(id);

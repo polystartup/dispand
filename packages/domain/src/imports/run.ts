@@ -36,10 +36,10 @@ export type ImportDone = {
   /** What isn't loaded as it was, each said by its item. */
   repairs: Listed<Message>;
   /**
-   * `complete`: they sign in as before. `here`: they had an account, which stays as it is, and what the file has of theirs is theirs. `invited`: by the link to send
-   * them, for a week; `held`, how much waits for them. `left`: someone who isn't in the workspace any more, of whom something is held.
+   * `complete`: they sign in as before, on an install that holds nothing else. `invited`: by the link to send them, for a week, whether or not they have an account
+   * here; `held`, how much waits for them. `left`: someone who isn't in the workspace any more, of whom something is held.
    */
-  people: Listed<{ name: string; email: string } & ({ is: "complete" | "here" } | { is: "invited"; link: string; held: Held } | { is: "left"; held: Held })>;
+  people: Listed<{ name: string; email: string } & ({ is: "complete" } | { is: "invited"; link: string; held: Held } | { is: "left"; held: Held })>;
   signInAgain: { tools: Listed<string>; apps: Listed<string> };
   turnNotificationsOn: number;
   runners: ReturnType<typeof withCommands>;
@@ -127,7 +127,7 @@ async function load(context: Context, found: Reviewed, receiving: Receiving) {
           for (const id of await takePushKeys(tx, at)) at.repair(turnOnAgain({ id }).say);
         }
         await new Writer({ ...at, tx }).write();
-        // Its invitations nobody accepted, and whoever this install has no account for.
+        // Its invitations nobody accepted, and everyone whose account doesn't come with it.
         const invited: { email: string; role: "manager" | "member" }[] = [];
         for (const person of ground.people.values()) if (person.is === "absent" && isIn(person)) invited.push(person);
         await each(model.invitations, (i) => void invited.push(i));
@@ -181,7 +181,7 @@ function finished(context: Context, { accepted, ground }: Reviewed, receiving: R
       if (link && isIn(person)) said.add(email);
       if (link && isIn(person)) add(people, { name, email, is: "invited", link, held: held ?? nothing });
       else if (held) add(people, { name, email, is: "left", held });
-    } else if (is === "here" || isIn(person)) add(people, { name, email, is: is === "here" ? is : "complete" });
+    } else if (isIn(person)) add(people, { name, email, is: "complete" });
   }
   // Whoever was invited there already, and hadn't come.
   for (const [email, link] of links) if (!said.has(email)) add(people, { name: email, email, is: "invited", link, held: nothing });

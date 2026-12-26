@@ -85,6 +85,7 @@ import { replaceWebhookSecret, replayHeld } from "./webhooks.ts";
 import { queryProblem } from "../data/query.ts";
 import { fieldSchemas } from "../data/rows.ts";
 import { signingSecretAad } from "./signatures.ts";
+import { checkWaiting, waitsFor } from "../imports/held.ts";
 import { ownershipAfter, ownershipChanges, personOfCall, personalOnly } from "../runners/grants.ts";
 import { runnerTakesSteering } from "../engine/steering.ts";
 
@@ -452,6 +453,7 @@ async function view(context: Caller, row: Row) {
   const reader = { ownerId: context.actorId, job: context.job };
   const [shared, without] = [sharedUse(reader, row, uses), unopenedUse(reader, row, uses)];
   const drops = context.job ? null : await dropsOf(db, row, context.actorId);
+  const waits = await waitsFor(db, id);
   return {
     id,
     /** The plugin it is a trigger of, and the fields its owner changed. */
@@ -469,6 +471,8 @@ async function view(context: Caller, row: Row) {
     ...(without.length ? { withoutAccount: without } : {}),
     // What opening it, or taking it over, drops: never to a Job.
     ...(drops ? { drops } : {}),
+    // Off until this person, who had it in the workspace it was loaded from, accepts their invitation (`imports/held.ts`).
+    ...(waits === null ? {} : { waitsFor: waits }),
     instructions,
     concurrency,
     rateCap,
@@ -478,7 +482,7 @@ async function view(context: Caller, row: Row) {
     updatedAt: row.updatedAt,
     // Who its Jobs are, so who gets their approval requests first: its owner, whoever edits it (`ownershipAfter`). A chat's or
     // a button's are whoever starts them, so none is named, but where its agent has a private account: only its owner says who may open a button.
-    ...(kind === "manual" && !uses.any && !(isChat(config) && (await holdsPrivate(db, agentId))) ? {} : { owner: await ownerOf(context, row) }),
+    ...(waits !== null ? { owner: { name: waits, you: false } } : kind === "manual" && !uses.any && !(isChat(config) && (await holdsPrivate(db, agentId))) ? {} : { owner: await ownerOf(context, row) }),
     // A chat or a button is never held: nothing starts it but a person.
     ...(kind === "manual" ? {} : await holdView(db, row)),
     // A trigger that starts by itself, kept on the workspace's model key: its Jobs never use its owner's subscription (`ownActor`).
@@ -796,6 +800,7 @@ const update = memberProcedure
           config,
           kept ? { rowMeets: doneWhen.rowMeets } : doneWhen,
         );
+      await checkWaiting(tx, previous.id, input);
       const enabled = input.enabled ?? previous.enabled;
       // Whoever saves it, it stays its owner's, but for the explicit acts (`ownershipAfter`).
       const owned = await ownershipAfter(tx, context, previous, { takeOver: input.takeOver, workspaceKey: input.workspaceKey });

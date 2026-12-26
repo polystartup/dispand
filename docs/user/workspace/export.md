@@ -123,12 +123,19 @@ The page says why, and nothing is loaded:
 
 You are the owner of what you load. What happens to everyone else depends on the install:
 
-- **It has no other workspace**: everyone comes back as they were, with their password, their role and their private things.
-- **It has other workspaces**: nobody gets an account from the file. Each person is invited with their role, and you get a link to send each of them, good for 7 days. Their private conversations, pages and memory are kept apart: you see how many there are, never what they say. What they made for everyone is yours until they join.
-- **Someone has an account there already**, with the same e-mail address: their account and password stay as they are. They get their role and their private things.
+- **It has no other workspace**: everyone comes back with a complete account, their role and their private things. An account already there, with the same e-mail address, keeps its own password and profile.
+- **It has other workspaces**: a copy never makes anyone a member, and never tells you who has an account there. Everyone is invited with their role, and you get a link to send each of them, good for 7 days.
 
-:::caution[Private things wait]
-Giving people their private things back as they join is coming too. Until then, what waits is deleted after the times set for conversations and for deleted people in [retention](retention.md).
+Someone invited this way joins when they accept, with the e-mail address the copy has for them. If they have an account already, they sign in with it: their password and profile don't change. Until then:
+
+- Their private conversations, pages and memory are kept apart. You see how many there are, never what they say.
+- What they made for everyone is under your name.
+- Their triggers and schedules stay off, and say "Off until Bob accepts their invitation." To use one without waiting, open it and choose **Make it mine**: it stays yours.
+
+When they accept, all of it is theirs again at once, and each trigger or schedule is on or off as it was in the copy.
+
+:::caution[Private things don't wait forever]
+What is kept for someone who hasn't accepted is deleted after the times set for conversations and for deleted people in [retention](retention.md).
 :::
 
 ### What is left to do

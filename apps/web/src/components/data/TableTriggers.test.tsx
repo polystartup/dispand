@@ -55,6 +55,7 @@ test("each line says its agent, whether it is on, what it watches, why it starts
     }),
     triggerRow({ id: "trigger_2", agentId: "agent_2", name: "Audit", kind: "primitive", config: change(), enabled: false }),
     triggerRow({ id: "trigger_3", name: "Held", kind: "primitive", config: change(), waitingForBudget: true }),
+    { ...triggerRow({ id: "trigger_4", name: "Bob's", kind: "primitive", config: change(), enabled: false }), waitsFor: "Bob" },
   ]);
   mount();
   expect(fake.triggers.list.mock.calls[0]![0]).toEqual({ tableId: "table_1" });
@@ -67,6 +68,7 @@ test("each line says its agent, whether it is on, what it watches, why it starts
   expect(within(approve).getByText(/succeeded/i)).toBeTruthy();
   expect(within(screen.getByRole("button", { name: "Audit" }).closest("li")!).getByText("Off")).toBeTruthy();
   expect(within(screen.getByRole("button", { name: "Held" }).closest("li")!).getByText("Waiting for a budget")).toBeTruthy();
+  expect(within(screen.getByRole("button", { name: "Bob's" }).closest("li")!).getByText("Off until Bob accepts their invitation.")).toBeTruthy();
 });
 
 test("a line opens its trigger's sheet", async () => {

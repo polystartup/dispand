@@ -21,7 +21,7 @@ const review: Review = {
   from: { workspace: "Acme", address: HERE, purpose: "move" },
   to: { workspace: "Engineering", address: HERE },
   counts: { tables: 2, rows: 1204, files: 1, agents: 3 },
-  accounts: { rule: "alone", accounts: 0, here: none },
+  accounts: { rule: "alone", accounts: 0 },
 };
 const done: Done = {
   ...{ ok: true, workspaceId: "w", stopOldSide: false, turnNotificationsOn: 0 },
@@ -261,7 +261,6 @@ test("the review of a backup from another address: what to stop first, what arri
     accounts: {
       rule: "shared",
       invitations: { listed: ["bob@example.com"], more: 0 },
-      here: { listed: ["eve@example.com"], more: 0 },
       held: { conversations: 2, memories: 1, pages: 1 },
     },
     repairs: { listed: [{ key: "import.repair.webhook", values: { name: "New lead" } }], more: 0 },
@@ -290,28 +289,33 @@ test("the review of a backup from another address: what to stop first, what arri
   await user.click(button("Copy the command for Office machine"));
   expect(await navigator.clipboard.readText()).toBe("dispand-runner pair --server https://dispand.example.com");
   expect(await screen.findByText("Copied.")).toBeTruthy();
-  expect(words).toContain("Already here, with their account as it is:eve@example.com");
-  expect(words).toContain("To invite, with a link you send:bob@example.com");
+  expect(words).toContain("Invited, with a link you send:bob@example.comTheir triggers and schedules stay off until they accept.");
+  // Whether anyone has an account here is said of nobody.
+  expect(words).not.toMatch(/already here|complete account/i);
   expect(words).toContain("1 invitation was still pending: you get a new link to send.");
-  expect(words).toContain("4 private items wait for people who aren't here yet.");
+  expect(words).toContain("4 private items wait until their person accepts their invitation.");
   expect(linesOf("What changes as it is loaded")).toEqual([expect.stringContaining("“New lead” is already used on this install")]);
 });
 
 test("the review of a move to the same address: runners reconnect by themselves, and accounts come whole", async () => {
   reviewed({
     runners: { listed: [{ name: "Office machine", reconnects: true, command: null }], more: 0 },
-    accounts: { rule: "alone", accounts: 1, here: none },
+    accounts: { rule: "alone", accounts: 1 },
   });
   await begin(open());
   await focusedOn("5.Review");
   expect(screen.getByText("They reconnect by themselves:")).toBeTruthy();
   expect(screen.getByText("Office machine")).toBeTruthy();
-  expect(screen.getByText("1 complete account: they sign in as before.")).toBeTruthy();
+  expect(within(screen.getByRole("region", { name: "People" })).getByText("1 complete account: they sign in as before.")).toBeTruthy();
+  expect(screen.getByRole("region", { name: "People" }).textContent).toBe("People1 complete account: they sign in as before.");
   expect(screen.queryByText(/kept working/)).toBeNull();
 });
 
 test("Load asks who the owner is, says what it replaces, then loads and lists what is left to do", async () => {
-  reviewed({ target: "moved", from: { workspace: "Acme", address: "https://old.example.com", purpose: "backup" } });
+  reviewed({
+    ...{ target: "moved", from: { workspace: "Acme", address: "https://old.example.com", purpose: "backup" } },
+    accounts: { rule: "shared", invitations: { listed: ["bob@example.com"], more: 0 }, held: { conversations: 3, memories: 1, pages: 1 } },
+  });
   loaded({
     ...{ stopOldSide: true, turnNotificationsOn: 2 },
     signInAgain: { tools: { listed: ["Calendar"], more: 0 }, apps: { listed: ["Claude"], more: 0 } },
@@ -344,6 +348,7 @@ test("Load asks who the owner is, says what it replaces, then loads and lists wh
     "Everything is running here as it was on the old install.",
     "Stop the old install first, or both will run the same triggers and schedules.",
     "Bob Example (bob@example.com): invitation not e-mailed. Send them the link.",
+    "Their triggers and schedules stay off until they accept.",
     "Bob Example (bob@example.com): 4 private items waiting",
     "Eve (eve@example.com): 1 private item waiting",
     "Calendar: sign in again",

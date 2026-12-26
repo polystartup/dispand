@@ -38,10 +38,15 @@ test("the owner exports a workspace, then loads the file into an empty one: an u
   const mine = () => rpc<Workspace[]>(page, "workspace/mine");
   const from = (await mine()).find((w) => w.name === "Engineering")!;
   const as = ({ organizationId, workspaceId }: Workspace) => ({ "dispand-organization": organizationId, "dispand-workspace": workspaceId });
+  const peopleOf = ({ organizationId, workspaceId }: Workspace) =>
+    rpc<{ userId: string; email: string }[]>(page, "workspace/people", { organizationId, workspaceId }, as({ organizationId, workspaceId, name: "" }));
   const table = await rpc<{ id: string }>(page, "tables/create", { name: "Copied deals" }, as(from));
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));
   await rpc(page, "workspace/invite", { ...from, email: "zoe@example.test", role: "member" }, as(from));
+  // Yan is in it, with an account on this install: the copy says of them what it would of anyone.
+  const { token } = await rpc<{ token: string }>(page, "workspace/invite", { ...from, email: "yan@example.test", role: "member" }, as(from));
+  await rpc(page, "workspace/registerInvitation", { token, email: "yan@example.test", name: "Yan", password: "yan's own password" });
 
   // A copy of the first, kept working.
   await page.goto(`/settings/people?w=${from.workspaceId}`);
@@ -127,6 +132,11 @@ test("the owner exports a workspace, then loads the file into an empty one: an u
     await expect(review.getByText("1 invitation was still pending: you get a new link to send.")).toBeVisible();
     await expect(review.getByText("Engineering", { exact: true })).toBeVisible();
     await expect(review.getByText("Arrivals", { exact: true })).toBeVisible();
+    const who = review.getByRole("region", { name: "People" });
+    await expect(who).toContainText("Invited, with a link you send:");
+    await expect(who).toContainText("yan@example.test");
+    await expect(who).toContainText("Their triggers and schedules stay off until they accept.");
+    await expect(who).not.toContainText(/complete account|already/i);
     // At 400% zoom, one column and nothing past the edge.
     await page.setViewportSize({ width: 320, height: 640 });
     expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBe(0);
@@ -141,6 +151,8 @@ test("the owner exports a workspace, then loads the file into an empty one: an u
     await expect(page.getByRole("heading", { name: "Engineering has arrived" })).toBeFocused({ timeout: 60_000 });
     await expect(page.getByText("zoe@example.test: invitation not e-mailed. Send them the link.")).toBeVisible();
     await expect(page.getByRole("button", { name: "Copy link for zoe@example.test" })).toBeVisible();
+    await expect(page.getByText("Yan (yan@example.test): invitation not e-mailed. Send them the link.")).toBeVisible();
+    expect((await peopleOf(into)).map((p) => p.email)).toEqual([owner.email]);
     await expect(page.getByText(/^Each person signs in once\./)).toBeVisible();
     expect(await axeViolations(page)).toEqual([]);
     await page.screenshot({ path: test.info().outputPath("done.png"), fullPage: true });
@@ -159,6 +171,8 @@ test("the owner exports a workspace, then loads the file into an empty one: an u
     // Loaded, it has the first one's name: another spec finds that one by it.
     await rpc(page, "workspace/rename", { name: into.name }, as(into));
     await rpc(page, "tables/delete", { id: table.id }, as(from));
+    const yan = (await peopleOf(from)).find((p) => p.email === "yan@example.test")!;
+    await rpc(page, "workspace/removePerson", { organizationId: from.organizationId, workspaceId: from.workspaceId, userId: yan.userId }, as(from));
     await page.goto(`/settings/people?w=${from.workspaceId}`);
     await hydrated(page);
   }

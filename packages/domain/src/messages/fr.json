@@ -580,6 +580,7 @@
     "cantReadTable": "L’agent ne peut pas lire cette table : donnez-lui d’abord l’accès aux données de la table.",
     "fieldChanged": "Ce champ a changé entre-temps.",
     "dropsUnnamed": "Cela supprimerait maintenant quelque chose que la proposition ne nommait pas à son approbation : proposez-la à nouveau, pour que la personne la relise.",
+    "waitsFor": "Désactivé jusqu’à ce que {{person}} accepte son invitation.",
     "kindFixed": "Le type d’un déclencheur ne peut pas changer.",
     "ownOnly": "Seule la personne elle-même peut reprendre ceci ou le retirer de la clé de modèle de l’espace de travail : un agent peut le proposer, pour que cette personne l’approuve.",
     "ownAccess": "Seul le propriétaire du déclencheur peut changer qui le voit.",

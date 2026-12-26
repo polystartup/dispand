@@ -5,23 +5,15 @@ import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { join } from "node:path";
 import { PROTOCOL_VERSION } from "@dispand/runner-protocol";
-import { contentDigest } from "@dispand/runner-protocol/digest";
 import { call } from "@orpc/server";
 import { and, eq, getTableName, is, sql } from "drizzle-orm";
 import { PgTable } from "drizzle-orm/pg-core";
 import { expect, onTestFinished, test, vi } from "vitest";
 import { WebSocket } from "ws";
-import { type MemoryArchive, memoryArchive } from "../archive/entries.ts";
-import type { Kind } from "../archive/format.ts";
-import { BYTES, FILES, history, type History, setup, type Setup, withHistory } from "../archive/test-fixture.ts";
-import { each } from "../archive/test-support.ts";
-import { writeArchive } from "../archive/write.ts";
+import { history, setup } from "../archive/test-fixture.ts";
 import { openAttachment, sweepAttachments } from "../data/files.ts";
 import { closeDb, openDb } from "../db/client.ts";
 import * as db from "../db/schema.ts";
-import { withWorkspace } from "../exports/workspace.ts";
-import { readEntry } from "../plugins/marketplace-procedures.ts";
-import { fixtureRepo, skillMd } from "../plugins/test-support.ts";
 import { subscriptionKeysAad, vapidKeys } from "../push/keys.ts";
 import { sweepContent } from "../retention/sweep.ts";
 import { router } from "../rpc/router.ts";
@@ -31,108 +23,30 @@ import { personContext, secondWorkspace, setHeld } from "../runners/test-support
 import { onPostgres } from "../runners/test-tags.ts";
 import { upgradeRunner } from "../runners/upgrade.ts";
 import { pastHold } from "../workspace/hold.ts";
-import { accepted, confirmed, everything, naming, type Owner, review, run, sealed, send, setUp, upload } from "./test-support.ts";
-import { type Contents, contentsOf, said } from "./test-support-compare.ts";
+import {
+  accepted,
+  confirmed,
+  everything,
+  fixture,
+  load,
+  marked,
+  naming,
+  type Owner,
+  PRIVATE,
+  review,
+  run,
+  sealed,
+  send,
+  setUp,
+  upload,
+  withOthers,
+} from "./test-support.ts";
+import { ADDRESS, contentsOf, differences, exported } from "./test-support-compare.ts";
 
-/** The address of the fixture's install. */
-const ADDRESS = "https://dispand.example.com";
 const NONE = { conversations: 0, memories: 0, pages: 0 };
 /** `at`, whose install answers at the file's address. */
 const answering = (at: Owner): Owner => ({ ...at, auth: { ...at.auth, options: { ...at.auth.options, baseURL: ADDRESS } } }) as Owner;
 
-/** The fixture as a workspace has it: its plugin in a repository, and each file either a skill's or one a person sent. */
-async function fixture(change: (given: Setup & History) => void = () => {}) {
-  const repo = fixtureRepo({
-    "plugins/greeter/.claude-plugin/plugin.json": JSON.stringify({ name: "greeter", version: "1.2.0" }),
-    "plugins/greeter/skills/greet/SKILL.md": skillMd("greet"),
-  });
-  onTestFinished(repo.remove);
-  const given = { ...setup(), ...history() };
-  const [greeter, site] = given.plugins;
-  if (greeter?.source !== "git" || site?.source !== "site") throw new Error("the fixture's plugins changed");
-  const root = "plugins/greeter";
-  Object.assign(greeter, { url: repo.url, sha: repo.sha, root });
-  const source = { type: "git" as const, url: repo.url, path: root };
-  const { nativeFiles } = await readEntry({ url: repo.url, kind: "marketplace" }, { name: "greeter", source }, true, repo.sha);
-  greeter.native = { sha: repo.sha, digest: contentDigest(nativeFiles!), scanDigest: greeter.contentDigest, url: repo.url, root, files: [] };
-  site.files = given.skills[0]!.upstream;
-  const sent = { ...FILES[0]!, id: "a4", bytes: each([BYTES]) };
-  given.changes[0]!.after.f3 = ["a4"];
-  for (const { shown } of given.messages) if (shown?.kind === "record") for (const f of shown.fields) if (f.type === "attachment") f.fileIds = ["a4"];
-  // Someone in the workspace, whose sign-in, limits and settings an export has.
-  Object.assign(given.people[1]!, { role: "member", organizationRole: "member", archived: null });
-  // Whose Job made it says which agent did.
-  given.changes[1]!.agentId = "ag1";
-  // And who signs in with a password of their own.
-  given.accounts.push({ ...given.accounts[0]!, id: "ac3", personId: "p2" });
-  change(given);
-  const photo = { id: "a3", ownerId: "p2", jobId: "j1", name: "photo.png", mediaType: "image/png" as const, size: 13 };
-  const png = Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0, 1]);
-  const files = [{ ...FILES[0]!, ownerId: null }, FILES[1]!, { ...photo, bytes: each([png]) }, sent];
-  return withHistory({ ...given, files } as never);
-}
-
-/** The workspace's own export. */
-async function exported(at: Owner) {
-  const archive = memoryArchive();
-  const { db, authDb, files, secrets, workspaceId, organizationId } = at;
-  await withWorkspace({ db, authDb, files, secrets, workspaceId, organizationId, address: ADDRESS }, (model) =>
-    writeArchive(archive, { ...model, purpose: "backup" }, "test"),
-  );
-  return archive;
-}
-
-/** Whether an exported question is an open notice of an import. */
-const toldOf = (q: Record<string, unknown>) => q.status === "pending" && (q.payload as { notice?: string }).notice === "imported";
-/** What an import changes by design, taken out of both sides. */
-function alike(contents: Contents): Contents {
-  const of = <K extends Kind>(kind: K) => (contents[kind] ?? []) as Record<string, unknown>[];
-  const owner = of("people").find((p) => p.organizationRole === "owner")!;
-  // Whoever loads it keeps their own profile and their own sign-in.
-  Object.assign(owner, {
-    name: "",
-    email: "",
-    description: "",
-    emailVerified: true,
-    image: null,
-    language: null,
-    lastHere: true,
-    createdAt: "",
-    updatedAt: "",
-  });
-  contents.accounts = contents.accounts?.filter((a) => a.personId !== owner.id);
-  for (const i of of("invitations")) i.expiresAt = "";
-  // Each install has its own platform skill.
-  for (const s of of("skills")) if (s.builtIn) s.description = "";
-  for (const a of of("audit") as { action: string | { earlier: string }; details: object }[])
-    if (typeof a.action !== "string") Object.assign(a, { details: { ...a.details, action: a.action.earlier }, action: "audit.earlier" });
-  contents.audit = contents.audit?.filter((a) => !["workspace.imported", "workspace.invited"].includes(a.action as string));
-  // An access token issued in a browser's session died with it; a refresh token outlives it.
-  contents.accessTokens = contents.accessTokens?.filter((t) => !t.inSession && t.connectionId !== null);
-  for (const t of of("refreshTokens")) t.inSession = false;
-  // Its members are told of each import, by a notice that hangs on the workspace's spending of no period.
-  contents.questions = contents.questions?.filter((q) => !toldOf(q));
-  contents.spending = contents.spending?.filter((s) => s.scope !== "workspace" || s.period !== null);
-  return contents;
-}
-
-/** Every thing of one side the other hasn't, by its kind. */
-async function differences(first: MemoryArchive, second: MemoryArchive) {
-  const [before, after] = [said(alike(await contentsOf(first))), said(alike(await contentsOf(second)))];
-  // A file of a skill and of its plugin is one in the archive, and one of each in the database.
-  for (const side of [before, after]) side.files = [...new Set(side.files)];
-  const found: Partial<Record<Kind, { lost: string[]; made: string[] }>> = {};
-  for (const kind of Object.keys({ ...before, ...after }) as Kind[]) {
-    const [x, y] = [before[kind] ?? [], after[kind] ?? []];
-    if (x.join("\n") !== y.join("\n")) found[kind] = { lost: x.filter((t) => !y.includes(t)), made: y.filter((t) => !x.includes(t)) };
-  }
-  return found;
-}
-const load = async (at: Owner, archive: MemoryArchive) => {
-  await confirmed(at);
-  await upload(at, await sealed(archive));
-  return accepted(await run({ ...at, gitFileUrls: true } as Owner));
-};
 const mended = (at: Owner) => at.db.execute(sql`drop function if exists fail_import() cascade`).then(() => {});
 /** Has the database refuse the last kind of record an import writes, until `mended`. */
 async function failing(at: Owner) {
@@ -160,21 +74,6 @@ async function tablesWith(at: Owner, text: string): Promise<string[]> {
 }
 const filesIn = async (at: Owner) =>
   (await readdir(at.filesDir, { recursive: true, withFileTypes: true })).filter((f) => f.isFile()).map((f) => join(f.parentPath, f.name));
-
-const PRIVATE = "only-bob-may-read-this";
-/** What Bob keeps to himself, marked: a chat, with a Job it consulted, a memory and a page. */
-function marked(given: Setup & History) {
-  for (const m of given.messages) if (m.jobId === "j1" || m.jobId === "j3") m.text = `${PRIVATE} ${typeof m.text === "string" ? m.text : ""}`;
-  given.privateMemories[0]!.body = PRIVATE;
-  given.revisions = given.revisions.map((r) => (r.memoryId === "pm1" ? { ...r, body: PRIVATE } : r));
-  given.ownPages[0]!.title = PRIVATE;
-}
-/** An install whose organization has another workspace. */
-async function withOthers(): Promise<Owner> {
-  const at = await setUp();
-  await secondWorkspace(at);
-  return at;
-}
 
 test("a workspace loaded where nothing else is comes back whole: every record says what it said, its people sign in and its runner reconnects as before", async () => {
   const at = answering(await setUp());
@@ -280,7 +179,7 @@ test("the same file where another workspace is makes no account: its people are 
   const [row] = await at.db.select().from(db.rows);
   expect(row!.ownerId).toBe(at.ownerId);
   const authored = held.filter((h) => h.kind === "authored").map((h) => h.record as { kind: string; at: string; ids: string[] });
-  expect(authored).toContainEqual({ kind: "rows", at: "ownerId", ids: [row!.id] });
+  expect(authored).toContainEqual({ kind: "rows", at: "ownerId", by: at.ownerId, ids: [row!.id] });
   // No key names anyone but who is here.
   expect(new Set((await at.db.select().from(db.user)).map((u) => u.id))).toEqual(new Set([at.ownerId]));
 
@@ -289,32 +188,28 @@ test("the same file where another workspace is makes no account: its people are 
   await sweepContent(at.db, days(89));
   expect(await at.db.select().from(db.heldRecords)).toHaveLength(held.length - held.filter((h) => h.conversationId && h.since < days(-1)).length);
   await sweepContent(at.db, days(91));
-  expect(new Set((await at.db.select().from(db.heldRecords)).map((h) => h.kind))).toEqual(new Set(["authored"]));
+  expect(new Set((await at.db.select().from(db.heldRecords)).map((h) => h.kind))).toEqual(new Set(["person", "authored", "named", "off"]));
 });
 
-test("someone who has an account here keeps it as it is, and has their membership and their things from the file, wherever it is loaded", async () => {
-  for (const others of [false, true]) {
-    const at = others ? await withOthers() : await setUp();
-    await at.db.insert(db.user).values({ id: "bob", name: "Robert", email: "bob@example.com", description: "His own words" });
-    await at.db.insert(db.account).values({ id: "acct_bob", userId: "bob", accountId: "bob", providerId: "credential", password: "his own hash" });
-    const before = await rowsOf(at, "user", "account");
-    const reviewed = await (async () => {
-      await confirmed(at);
-      await upload(at, await sealed(await fixture(marked)));
-      return accepted(await review(at));
-    })();
-    expect(reviewed.accounts).toMatchObject({ rule: others ? "shared" : "alone", here: { listed: ["bob@example.com"], more: 0 } });
-    const done = accepted(await run({ ...at, gitFileUrls: true } as Owner));
-    expect(await rowsOf(at, "user", "account")).toEqual(before);
-    expect(people(done)).toContainEqual({ name: "Bob Example", email: "bob@example.com", is: "here" });
-    const of = and(eq(db.workspaceMembers.workspaceId, at.workspaceId), eq(db.workspaceMembers.userId, "bob"));
-    expect(await at.db.select().from(db.workspaceMembers).where(of)).toMatchObject([{ role: "member" }]);
-    expect(await at.db.select().from(db.heldRecords)).toEqual([]);
-    expect(await at.db.select().from(db.memories).where(eq(db.memories.personId, "bob"))).toMatchObject([{ body: PRIVATE }]);
-    expect(await at.db.select().from(db.pages).where(eq(db.pages.ownerId, "bob"))).toMatchObject([{ title: PRIVATE }]);
-    // The one who loads it still can't read it.
-    expect(JSON.stringify(await call(router.jobs.list, {}, { context: at }))).not.toContain(PRIVATE);
-  }
+test("on an install that holds nothing else, someone who has an account keeps it as it is, and has their membership and their things from the file", async () => {
+  const at = await setUp();
+  await at.db.insert(db.user).values({ id: "bob", name: "Robert", email: "bob@example.com", description: "His own words" });
+  await at.db.insert(db.account).values({ id: "acct_bob", userId: "bob", accountId: "bob", providerId: "credential", password: "his own hash" });
+  const before = await rowsOf(at, "user", "account");
+  await confirmed(at);
+  await upload(at, await sealed(await fixture(marked)));
+  // Nothing tells his from an account the file brings.
+  expect(accepted(await review(at)).accounts).toEqual({ rule: "alone", accounts: 1 });
+  const done = accepted(await run({ ...at, gitFileUrls: true } as Owner));
+  expect(await rowsOf(at, "user", "account")).toEqual(before);
+  expect(people(done)).toContainEqual({ name: "Bob Example", email: "bob@example.com", is: "complete" });
+  const of = and(eq(db.workspaceMembers.workspaceId, at.workspaceId), eq(db.workspaceMembers.userId, "bob"));
+  expect(await at.db.select().from(db.workspaceMembers).where(of)).toMatchObject([{ role: "member" }]);
+  expect(await at.db.select().from(db.heldRecords)).toEqual([]);
+  expect(await at.db.select().from(db.memories).where(eq(db.memories.personId, "bob"))).toMatchObject([{ body: PRIVATE }]);
+  expect(await at.db.select().from(db.pages).where(eq(db.pages.ownerId, "bob"))).toMatchObject([{ title: PRIVATE }]);
+  // The one who loads it still can't read it.
+  expect(JSON.stringify(await call(router.jobs.list, {}, { context: at }))).not.toContain(PRIVATE);
 });
 
 test("a write that fails halfway leaves the workspace, the accounts and the file store as they were, and the file to load again", async () => {
@@ -417,8 +312,8 @@ test("a copy loaded into the workspace it was moved from takes its place, and re
   expect(disconnect).toHaveBeenCalledWith(runner!.id);
   expect(done.runners.listed).toMatchObject([{ reconnects: true }]);
   expect(await filesIn(at)).toHaveLength((await at.db.select().from(db.attachments)).length);
-  // Bob, who was made here by the first, has an account now.
-  expect(people(done)).toContainEqual({ name: "Bob Example", email: "bob@example.com", is: "here" });
+  // Bob, who was made here by the first, keeps the account he has now: as complete as the file's.
+  expect(people(done)).toContainEqual({ name: "Bob Example", email: "bob@example.com", is: "complete" });
 });
 
 test("a second copy beside the first, which kept working at another address, says what each machine runs, and leaves the first its runner and its webhook", async () => {
@@ -486,7 +381,7 @@ test("a runner's reports of a subscription's plan limits are kept and shown afte
 });
 
 test("everyone who is in the workspace once it is loaded is told in their Inbox, each their own, and nobody still to join", async () => {
-  const at = await withOthers();
+  const at = await setUp();
   await at.db.insert(db.user).values({ id: "bob", name: "Robert", email: "bob@example.com" });
   await load(at, await fixture());
   const told = await at.db

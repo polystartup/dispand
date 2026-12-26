@@ -82,18 +82,18 @@ export function ScheduleTriggerPanel({
   runLink = (runId, children) => <a href={`/settings/workflows/runs/${runId}`}>{children}</a>,
 }: {
   field: ScheduleField;
-  /** Whether the saved schedule is on; null until the first save with this trigger lands. */
-  schedule: { enabled: boolean } | null;
+  /** Whether the saved schedule is on, or whom it stays off for until they accept their invitation; null until the first save with this trigger lands. */
+  schedule: { enabled: boolean; waitsFor?: string | undefined } | null;
   fires: ScheduleFire[];
   now?: Date;
   onChange: (field: ScheduleField) => void;
   onPause: (enabled: boolean) => void;
   runLink?: (runId: string, children: ReactNode) => ReactNode;
 }) {
-  const { t } = useTranslation("workflows");
+  const { t } = useTranslation(["workflows", "agents"]);
   const at = useAt();
   const stored = useStored();
-  const ids = { cron: useId(), tz: useId(), zones: useId() };
+  const ids = { cron: useId(), tz: useId(), zones: useId(), why: useId() };
   const preset = fromCron(field.cron);
   const [kind, setKind] = useState<Kind>(preset?.kind ?? "custom");
   // The last custom cron, kept while it can't be saved and while a preset is picked; none yet: the preset's.
@@ -249,10 +249,16 @@ export function ScheduleTriggerPanel({
         <span>
           {t("schedule.paused")}
           {!schedule && <span className="block text-[12px] text-faint">{t("schedule.pausedHint")}</span>}
+          {schedule?.waitsFor && (
+            <span id={ids.why} className="block text-[13px] text-muted">
+              {t("agents:triggers.waitsFor", { person: schedule.waitsFor })}
+            </span>
+          )}
         </span>
         <Switch
           aria-label={t("schedule.paused")}
-          disabled={!schedule}
+          aria-describedby={schedule?.waitsFor ? ids.why : undefined}
+          disabled={!schedule || !!schedule.waitsFor}
           checked={schedule ? !schedule.enabled : false}
           onChange={(e) => onPause(!e.target.checked)}
           className="size-4 accent-[var(--color-accent)]"

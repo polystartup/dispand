@@ -124,7 +124,7 @@ test("a workspace's own export comes back to the workspace it was moved from, an
     ...{ target: "moved", from: { workspace: "Main workspace", address: "https://dispand.test", purpose: "move" } },
     counts: { people: 2, tables: 1, fields: 2, rows: 2000, agents: 1, harnesses: 1, privateMemories: 1, secrets: 1 },
     ...{
-      accounts: { rule: "alone", accounts: 0, here: { listed: ["mia@example.com"], more: 0 } },
+      accounts: { rule: "alone", accounts: 1 },
       signInAgain: { tools: { listed: [], more: 0 }, apps: { listed: [], more: 0 } },
     },
   });
@@ -202,7 +202,15 @@ test("while a file waits and is reviewed, nothing plain reaches the disk, and on
 /** What this install says of itself where nothing else is asked for. */
 const HERE: Receiving = {
   into: { organizationId: "org_here", workspaceId: "ws_here", ownerId: "user_here" },
-  ...{ workspace: "Here", target: "empty", alone: true, accountsOf: () => Promise.resolve(new Map()), address: "https://here.test", filesLeft: null },
+  ...{
+    workspace: "Here",
+    target: "empty",
+    alone: true,
+    accountsOf: () => Promise.resolve(new Map()),
+    ownerEmail: "ada@here.test",
+    address: "https://here.test",
+    filesLeft: null,
+  },
 };
 /** The review of an archive under a move's key, as this install would receive it. */
 async function reviewed(archive: MemoryArchive, receiving: Partial<Receiving> = {}, cut?: (bytes: Buffer) => Buffer): Promise<ImportReview> {
@@ -319,13 +327,12 @@ test("what this install holds decides the accounts, never the file: complete one
   const here = [...people, zoe].filter((p) => p.archived === null && (p.role !== null || p.organizationRole !== null) && p.organizationRole !== "owner");
   const accounts = async () => accepted(await review(context)).accounts;
   expect(here.map((p) => p.email)).toContain(zoe.email);
-  expect(await accounts()).toEqual({ rule: "alone", accounts: here.length, here: { listed: [], more: 0 } });
+  expect(await accounts()).toEqual({ rule: "alone", accounts: here.length });
   const { jobs, privateMemories, ownPages } = history();
   const others = (id: string | null) => id !== null && id !== people.find((p) => p.organizationRole === "owner")!.id;
   const invited = {
     rule: "shared",
     invitations: { listed: here.filter((p) => p.role !== null).map((p) => p.email), more: 0 },
-    here: { listed: [], more: 0 },
     held: {
       conversations: jobs.filter((j) => j.conversationId === j.id && j.sharedAt === null && others(j.ownerId)).length,
       memories: privateMemories.filter((m) => others(m.personId)).length,
@@ -343,6 +350,19 @@ test("what this install holds decides the accounts, never the file: complete one
   await context.db.insert(db.organizations).values({ id: "org_other", name: "Other" });
   await context.db.insert(db.workspaces).values({ id: "ws_other", name: "Other", organizationId: "org_other" });
   expect(await accounts()).toEqual(invited);
+});
+
+test("on an install that holds another workspace no address of the file is looked for, but who loads it is one person whatever address it gives them", async () => {
+  const archive = await withHistory({ people: setup().people.map((p) => (p.id === "p2" ? { ...p, role: "member" as const, archived: null } : p)) });
+  const asked: string[][] = [];
+  const accountsOf = async (emails: string[]) => (asked.push(emails), new Map<string, string>());
+  const shared = accepted(await reviewed(archive, { alone: false, accountsOf }));
+  expect(shared.accounts).toMatchObject({ rule: "shared", invitations: { listed: ["bob@example.com"], more: 0 } });
+  const own = accepted(await reviewed(archive, { alone: false, accountsOf, ownerEmail: "bob@example.com" }));
+  expect(own.accounts).toEqual({ rule: "shared", invitations: { listed: [], more: 0 }, held: { conversations: 0, memories: 0, pages: 0 } });
+  expect(asked).toEqual([]);
+  await reviewed(archive, { alone: true, accountsOf });
+  expect(asked).toEqual([["bob@example.com"]]);
 });
 
 test("uploads take no more of the disk than their ceiling and what must stay free, together, and each waits a day at most for its next part", async () => {

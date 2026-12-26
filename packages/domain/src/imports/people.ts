@@ -8,7 +8,7 @@ import type { AccountsOf, Person } from "./ground.ts";
 import { Rows } from "./rows.ts";
 import type { Loading } from "./write.ts";
 
-// The people of an archive, as this install has them. Only one that holds no other workspace makes their accounts, and no account that is
+// The people of an archive, as this install has them. Only one that holds no other workspace makes their accounts or members, and no account that is
 // here already is ever changed: neither its password, its sign-in links, its second factor nor its profile (`docs/security/workspaces.md`).
 
 /** How many addresses are looked for at once. */
@@ -162,7 +162,7 @@ export async function removeAccounts(identities: Db, { model, ground, keepsApps 
 /** Whether a person of the archive is in the workspace: in it as it was written, and neither gone nor deleted there. */
 export const isIn = (p: Person): p is Person & { role: NonNullable<Person["role"]> } => p.role !== null && p.archived === null;
 
-/** Who is in the workspace, and in its organization: whoever has an account here. Anyone else is invited. */
+/** Who is in the workspace, and in its organization: whoever loads it, and everyone where the accounts come with it. Anyone else is invited. */
 export async function writeMembers(tx: Tx, { ground, into }: Pick<Loading, "ground" | "into">): Promise<void> {
   const { workspaceId, organizationId } = into;
   const rows = new Rows(tx);

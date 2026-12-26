@@ -46,6 +46,7 @@ export function TriggerList({ agentId }: { agentId: string }) {
   /** What a trigger does, in a line: how it starts and, for a schedule, when it next fires. */
   function summary(tr: Trigger): string {
     const c = tr.config;
+    if (tr.waitsFor) return t("triggers.waitsFor", { person: tr.waitsFor });
     if (tr.heldAt && tr.enabled && c.kind !== "manual") {
       if (tr.waitingForBudget) return t("triggers.hold.budget");
       const held = t(`triggers.hold.since.${c.kind === "primitive" && c.tableId === "job" ? "job" : c.kind}`, { since: since(tr.heldAt) });

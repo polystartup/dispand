@@ -1,8 +1,11 @@
 import { createHash } from "node:crypto";
-import type { MemoryArchive } from "../archive/entries.ts";
+import { type MemoryArchive, memoryArchive } from "../archive/entries.ts";
 import { GONE, isObject, type Kind, KINDS, kindOf } from "../archive/format.ts";
 import { readModel } from "../archive/test-fixture.ts";
 import { all } from "../archive/test-support.ts";
+import { writeArchive } from "../archive/write.ts";
+import { withWorkspace } from "../exports/workspace.ts";
+import type { Owner } from "./test-support.ts";
 
 /** JSON as what it says: the database keeps no order of its keys. */
 function parsed(text: string): unknown {
@@ -60,5 +63,71 @@ export function said(contents: Contents, rounds = 6): Partial<Record<Kind, strin
   const found: Partial<Record<Kind, string[]>> = {};
   for (const { kind, text } of texts()) (found[kind] ??= []).push(text);
   for (const list of Object.values(found)) list.sort();
+  return found;
+}
+
+/** The address of the fixture's install. */
+export const ADDRESS = "https://dispand.example.com";
+
+/** The workspace's own export. */
+export async function exported(at: Owner) {
+  const archive = memoryArchive();
+  const { db, authDb, files, secrets, workspaceId, organizationId } = at;
+  await withWorkspace({ db, authDb, files, secrets, workspaceId, organizationId, address: ADDRESS }, (model) =>
+    writeArchive(archive, { ...model, purpose: "backup" }, "test"),
+  );
+  return archive;
+}
+
+/** Whether an exported question is an open notice of an import. */
+const toldOf = (q: Record<string, unknown>) => q.status === "pending" && (q.payload as { notice?: string }).notice === "imported";
+/** What an import changes by design, taken out of both sides. */
+function alike(contents: Contents): Contents {
+  const of = <K extends Kind>(kind: K) => (contents[kind] ?? []) as Record<string, unknown>[];
+  const owner = of("people").find((p) => p.organizationRole === "owner")!;
+  // Whoever loads it keeps their own profile and their own sign-in.
+  Object.assign(owner, {
+    name: "",
+    email: "",
+    description: "",
+    emailVerified: true,
+    image: null,
+    language: null,
+    lastHere: true,
+    createdAt: "",
+    updatedAt: "",
+  });
+  contents.accounts = contents.accounts?.filter((a) => a.personId !== owner.id);
+  for (const i of of("invitations")) i.expiresAt = "";
+  // Each install has its own platform skill.
+  for (const s of of("skills")) if (s.builtIn) s.description = "";
+  for (const a of of("audit") as { action: string | { earlier: string }; details: object }[])
+    if (typeof a.action !== "string") Object.assign(a, { details: { ...a.details, action: a.action.earlier }, action: "audit.earlier" });
+  contents.audit = contents.audit?.filter((a) => !["workspace.imported", "workspace.invited"].includes(a.action as string));
+  // An access token issued in a browser's session died with it; a refresh token outlives it.
+  contents.accessTokens = contents.accessTokens?.filter((t) => !t.inSession && t.connectionId !== null);
+  for (const t of of("refreshTokens")) t.inSession = false;
+  // Its members are told of each import, by a notice that hangs on the workspace's spending of no period.
+  contents.questions = contents.questions?.filter((q) => !toldOf(q));
+  contents.spending = contents.spending?.filter((s) => s.scope !== "workspace" || s.period !== null);
+  return contents;
+}
+
+/** Every thing of one side the other hasn't, by its kind. `also`: takes out of both sides what else differs by design. */
+export async function differences(first: MemoryArchive, second: MemoryArchive, also: (contents: Contents) => void = () => {}) {
+  const [before, after] = await Promise.all(
+    [first, second].map(async (archive) => {
+      const contents = alike(await contentsOf(archive));
+      also(contents);
+      return said(contents);
+    }),
+  );
+  // A file of a skill and of its plugin is one in the archive, and one of each in the database.
+  for (const side of [before!, after!]) side.files = [...new Set(side.files)];
+  const found: Partial<Record<Kind, { lost: string[]; made: string[] }>> = {};
+  for (const kind of Object.keys({ ...before, ...after }) as Kind[]) {
+    const [x, y] = [before![kind] ?? [], after![kind] ?? []];
+    if (x.join("\n") !== y.join("\n")) found[kind] = { lost: x.filter((t) => !y.includes(t)), made: y.filter((t) => !x.includes(t)) };
+  }
   return found;
 }
