@@ -70,12 +70,18 @@ export const isYours = (trigger: Trigger | undefined) => !trigger || ownerOf(tri
  */
 export function TriggerAccess({
   used,
+  usedBefore = [],
+  saves = false,
   trigger,
   value,
   onChange,
 }: {
   /** The tools of the private accounts it uses. */
   used: PrivateTool[];
+  /** Those the trigger uses as it is stored. */
+  usedBefore?: PrivateTool[];
+  /** Whether saving sends who has access, with the accounts it names: the trigger keeps no other. */
+  saves?: boolean;
   trigger?: Trigger;
   value: Access;
   onChange: (access: Access) => void;
@@ -93,8 +99,15 @@ export function TriggerAccess({
   const line = useRef<HTMLDivElement>(null);
   // As the server has it once allowed, before the list is read again.
   const now = allow.data ?? trigger;
-  // One not connected is asked for once it is.
-  const without = mine.filter((u) => now?.withoutAccount?.includes(u.id));
+  // One not connected is to connect first, and is asked for once it is.
+  const lacks = used.filter((u) => now?.withoutAccount?.includes(u.id));
+  const without = lacks.filter((u) => mine.includes(u));
+  const unconnected = lacks.filter((u) => !mine.includes(u));
+  // Allowed, but its sign-in stopped working: it isn't among those named, so saving who has access, or Allow, ends it.
+  const dropped =
+    now && yours && (saves || without.length > 0)
+      ? used.filter((u) => u.mine?.status === "reauthorize" && usedBefore.some((b) => b.id === u.id) && !lacks.includes(u))
+      : [];
   const options = [
     { key: "private" as const, hint: <AccountsLine names={names} access="private" /> },
     {
@@ -132,6 +145,8 @@ export function TriggerAccess({
       {/* To its owner: what people here can do with their account when it is open to them, or that its Jobs don't use it yet. */}
       <div ref={line} tabIndex={-1} role="status" className="space-y-2 text-[13px] text-muted outline-none empty:hidden">
         {now?.information && <p>{text(now.information)}</p>}
+        {unconnected.length > 0 && <p>{t("own.access.unconnected", { tool: named(unconnected) })}</p>}
+        {dropped.length > 0 && <p>{t("own.access.dropsAccount", { tool: named(dropped) })}</p>}
         {now && without.length > 0 && (
           <>
             <p>{t("own.access.without", { tool: named(without) })}</p>

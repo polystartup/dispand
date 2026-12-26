@@ -154,7 +154,8 @@ test("of two agents of one name, Remove removes the one of its row", async () =>
 });
 
 test("after Sign in again, the page says whether what the person allowed was kept or ended, until they allow an agent again", async () => {
-  const kept = "You signed in again to the same account: the agents and triggers you allowed to use it are kept.";
+  const kept =
+    "You signed in again to the same account: the agents you allowed to use it are kept, and so are the triggers that still had it. Allow it again in any trigger that dropped it.";
   const ended = "Your agents and triggers need your permission again, because Dispand couldn't confirm it is the same account.";
   const empty = "No agent has used it yet.";
   const desk = [{ id: "agent_1", name: "Mail desk" }];

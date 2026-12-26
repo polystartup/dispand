@@ -108,10 +108,13 @@ export function TriggerSheet({ agentId, trigger: given, onClose }: Props) {
   const [picksAccess, setAccess] = useState<Access | null>(null);
   const usesPrivate = used.length > 0 && starts !== "chat";
   const was = trigger?.config;
+  const wasChat = was?.kind === "manual" && was.placement === "chat";
   // As the server saves it (`privateUseAfter`): private once its owner has it start using one, unless they pick the workspace.
-  const startsUsing =
-    isYours(trigger) && (!was || (was.kind === "manual" && was.placement === "chat") || polled(polls) !== polled(was.kind === "poll" ? was.toolId : undefined));
+  const startsUsing = isYours(trigger) && (!was || wasChat || polled(polls) !== polled(was.kind === "poll" ? was.toolId : undefined));
+  const { used: usedBefore } = usePrivateTools(agentId, was?.kind === "poll" ? was.toolId : undefined);
   const access = picksAccess ?? (startsUsing ? "private" : (trigger?.access ?? "private"));
+  // What the form shows: sent when picked, or when the save would choose it.
+  const savesAccess = usesPrivate && (picksAccess !== null || startsUsing);
   const [problem, setProblem] = useState<string | null>(null);
   const busy = create.isPending || update.isPending;
   const error = problem ?? create.error?.message ?? update.error?.message;
@@ -169,8 +172,8 @@ export function TriggerSheet({ agentId, trigger: given, onClose }: Props) {
                 : { kind: "manual" as const, placement: starts },
     };
     const ask = starts === "schedule" ? ownershipAsk(current, runsOn, takeOver, enrolled) : takeOver ? { takeOver: true as const } : {};
-    // What the form shows: sent when picked, or when the save would choose it, with the accounts it names: the trigger is opened for no other.
-    const asked = usesPrivate && (picksAccess || startsUsing) ? { access, accounts: accountsShown(used) } : {};
+    // With the accounts it names: the trigger is opened for no other.
+    const asked = savesAccess ? { access, accounts: accountsShown(used) } : {};
     if (trigger) update.mutate({ id: trigger.id, ...fields, enabled, ...ask, ...asked });
     else create.mutate({ agentId, ...fields, ...("workspaceKey" in ask ? { workspaceKey: ask.workspaceKey } : {}), ...asked });
   }
@@ -290,7 +293,9 @@ export function TriggerSheet({ agentId, trigger: given, onClose }: Props) {
               {error}
             </p>
           )}
-          {usesPrivate && <TriggerAccess used={used} trigger={trigger} value={access} onChange={setAccess} />}
+          {usesPrivate && (
+            <TriggerAccess used={used} usedBefore={wasChat ? [] : usedBefore} saves={savesAccess} trigger={trigger} value={access} onChange={setAccess} />
+          )}
           {starts !== "chat" && starts !== "button" && (
             <Recipient trigger={trigger} takeOver={takeOver || (runsOn === "mine" && theirs)} onTakeOver={takeItOver} />
           )}

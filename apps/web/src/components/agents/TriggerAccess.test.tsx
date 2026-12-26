@@ -255,7 +255,7 @@ test("a trigger whose agent was given another private tool since names that acco
   await waitFor(() => expect(screen.queryByText(/runs without your/)).toBeNull());
 });
 
-test("an account not connected is named by no line, sent by no save, and asked for only once it is connected", async () => {
+test("the owner of a trigger that runs without an account they haven't connected reads how to connect it; no save sends it, and it is asked for only once it is", async () => {
   const open = { access: "workspace" as const, owner: { name: "Ana", you: true }, withoutAccount: ["tool_gmail"] };
   const none = toolRow({ id: "tool_gmail", name: "Gmail (private)", serverName: "Gmail", signInMode: "private", mine: null });
   for (const tool of [none, { ...none, ...signedIn("signin_gmail", "reauthorize") }]) {
@@ -264,12 +264,67 @@ test("an account not connected is named by no line, sent by no save, and asked f
     const user = mount(scheduled(open));
     const group = await screen.findByRole("group", { name: "Who has access" });
     expect(within(group).getByText("Everyone in the workspace sees this trigger and its Jobs.")).toBeTruthy();
-    expect(screen.queryByText(/your Gmail account/)).toBeNull();
+    expect(screen.getAllByText(/your Gmail account/).map((p) => p.textContent)).toEqual([
+      "This trigger runs without your Gmail account: connect it in Tools, then allow it here.",
+    ]);
     expect(screen.queryByRole("button", { name: /^Allow it to use/ })).toBeNull();
     await user.click(within(group).getByRole("radio", { name: "Private" }));
     expect(within(group).getByText("Only you see this trigger and its Jobs.")).toBeTruthy();
     await user.click(screen.getByRole("button", { name: "Save" }));
     expect(fake.triggers.update.mock.lastCall![0]).toMatchObject({ access: "private", accounts: [] });
+    cleanup();
+  }
+});
+
+const DROPS = "Saving drops your Gmail account, whose sign-in stopped working. Sign in again, then allow it here.";
+const broken = () => ({ ...gmail("private"), ...signedIn("signin_gmail", "reauthorize") });
+const drops = () => screen.queryByText(DROPS);
+
+test("an account the trigger is allowed, whose sign-in stopped working, is said to be dropped once who has access would be saved, and not by another save", async () => {
+  fake.tools.list.mockResolvedValue([broken()]);
+  fake.triggers.update.mockResolvedValue(scheduled());
+  const mine = { access: "private" as const, owner: { name: "Ana", you: true } };
+  const user = mount(scheduled(mine));
+  const group = await screen.findByRole("group", { name: "Who has access" });
+  expect(drops()).toBeNull();
+  await user.click(within(group).getByRole("radio", { name: "Workspace" }));
+  expect(drops()).toBeTruthy();
+  await user.click(screen.getByRole("button", { name: "Save" }));
+  expect(fake.triggers.update.mock.lastCall![0]).toMatchObject({ access: "workspace", accounts: [] });
+  cleanup();
+
+  // A chat made a button, or a new trigger, had none to drop.
+  const chat = mount(triggerRow({ ...mine, config: { kind: "manual", placement: "chat" }, instructions: "Work." } as never));
+  await chat.click(await screen.findByRole("radio", { name: "Button" }));
+  await screen.findByRole("group", { name: "Who has access" });
+  expect(drops()).toBeNull();
+  cleanup();
+  const made = mount();
+  await made.click(screen.getByRole("radio", { name: "Button" }));
+  await screen.findByRole("group", { name: "Who has access" });
+  expect(drops()).toBeNull();
+});
+
+test("Allow of another account says first that it drops the one whose sign-in stopped working; allowed, the form asks to connect that one", async () => {
+  const diary = toolRow({ id: "tool_diary", name: "Diary (private)", serverName: "Diary", signInMode: "private", ...signedIn("signin_diary") });
+  fake.tools.list.mockResolvedValue([broken(), diary]);
+  fake.agents.get.mockResolvedValue(agentDetail({ id: "agent_1", tools: ["tool_gmail", "tool_diary"].map((toolId) => toolEntry({ toolId, name: toolId })) }));
+  const open = { access: "workspace" as const, owner: { name: "Ana", you: true } };
+  fake.triggers.allowAccount.mockResolvedValue(scheduled({ ...open, withoutAccount: ["tool_gmail"] }));
+  const user = mount(scheduled({ ...open, withoutAccount: ["tool_diary"] }));
+  const allow = await screen.findByRole("button", { name: "Allow it to use my Diary account" });
+  expect(drops()).toBeTruthy();
+  await user.click(allow);
+  expect(await screen.findByText("This trigger runs without your Gmail account: connect it in Tools, then allow it here.")).toBeTruthy();
+  expect([drops(), screen.queryByRole("button", { name: /^Allow it to use/ })]).toEqual([null, null]);
+});
+
+test("someone else reads nothing of the owner's account, whether their own is connected, missing or broken", async () => {
+  for (const tool of [gmail("private"), { ...gmail("private"), mine: null }, broken()]) {
+    fake.tools.list.mockResolvedValue([tool as never]);
+    mount(scheduled({ access: "workspace", owner: { name: "Ana", you: false } }));
+    await screen.findByRole("group", { name: "Who has access" });
+    expect(screen.queryByText(/runs without your|Saving drops/)).toBeNull();
     cleanup();
   }
 });
