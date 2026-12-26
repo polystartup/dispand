@@ -6,7 +6,7 @@ import { SaveButton } from "@/components/ui/save";
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { Textarea } from "@/components/ui/textarea";
 import { orpc } from "../../lib/api.ts";
-import { PasswordForm } from "./PasswordForm.tsx";
+import { type LinkReturn, SignInMethods } from "./SignInMethods.tsx";
 import { TwoFactorForm } from "./TwoFactorForm.tsx";
 
 const MAX = 1000;
@@ -44,19 +44,32 @@ export function LeaveCodes({
 
 /**
  * Your profile where no page can show it (no workspace left, or the organization refused): the description and the
- * password, as the page holds them; Notifications needs a workspace.
+ * sign-in methods, as the page holds them; Notifications needs a workspace. `returned`: what a provider link just came back with.
  */
-export function ProfileDialog({ open, onOpenChange, returnFocus }: { open: boolean; onOpenChange: (open: boolean) => void; returnFocus: () => void }) {
+export function ProfileDialog({
+  open,
+  onOpenChange,
+  returnFocus,
+  returned,
+}: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  returnFocus: () => void;
+  returned?: LinkReturn;
+}) {
   const { t } = useTranslation("shell");
   const [codesShown, setCodesShown] = useState(false);
   // Leaving loses the backup codes on the page, so it asks first; staying gives the focus back to where it was.
   const [leaving, setLeaving] = useState(false);
   const before = useRef<Element>(null);
-  const change = (next: boolean) => {
-    if (next || !codesShown) return onOpenChange(next);
+  const go = useRef<() => void>(null);
+  const leave = (next: () => void) => {
+    if (!codesShown) return next();
     before.current = document.activeElement;
+    go.current = next;
     setLeaving(true);
   };
+  const change = (next: boolean) => (next ? onOpenChange(true) : leave(() => onOpenChange(false)));
   return (
     <Dialog open={open} onOpenChange={change}>
       <DialogContent
@@ -68,14 +81,14 @@ export function ProfileDialog({ open, onOpenChange, returnFocus }: { open: boole
         <DialogTitle>{t("profile.title")}</DialogTitle>
         <DialogDescription>{t("profile.hint")}</DialogDescription>
         <ProfileForm />
-        <PasswordForm />
+        <SignInMethods returned={returned} onLeave={leave} />
         <TwoFactorForm onCodes={setCodesShown} />
         <LeaveCodes
           open={leaving}
           onStay={() => setLeaving(false)}
           onLeave={() => {
             setLeaving(false);
-            onOpenChange(false);
+            go.current?.();
           }}
           onCloseAutoFocus={() => (before.current as HTMLElement | null)?.focus()}
         />

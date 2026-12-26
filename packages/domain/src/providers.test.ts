@@ -146,7 +146,7 @@ test("a link holds for the provider it was made at: the same subject at another 
   expect(await signIn(moved)).toMatchObject({ to: "/login?error=signup_disabled", signedIn: false });
   // Linked again, there too.
   other.identity = { ...ADA };
-  expect(await link(moved)).toMatchObject({ to: "/" });
+  expect(await link(moved)).toMatchObject({ to: "/profile?linked=oidc" });
   expect(await signIn(moved)).toMatchObject({ to: "/", signedIn: true });
 });
 
@@ -160,7 +160,7 @@ test("an identity without a subject links nothing", async () => {
 
 test("a person links a provider with their password, then signs in with it", async () => {
   const { owner, stub } = await install();
-  expect(await link(owner)).toMatchObject({ to: "/", signedIn: false });
+  expect(await link(owner)).toMatchObject({ to: "/profile?linked=oidc", signedIn: false });
   expect(await linksOf(owner)).toMatchObject([{ userId: owner.ownerId, accountId: `${stub.issuer} ${ADA.sub}` }]);
 
   const back = await signIn(owner);
@@ -202,7 +202,7 @@ test.each([
 ])("%s at the provider refuses the link", async (_, claims, error) => {
   const { owner, stub } = await install();
   stub.identity = { ...ADA, ...claims };
-  expect((await link(owner)).to).toContain(`error=${error}`);
+  expect((await link(owner)).to).toBe(`/profile?link=oidc&error=${error}`);
   expect(await linksOf(owner)).toEqual([]);
   expect(await auditOf(owner)).toEqual([]);
 });
@@ -281,7 +281,7 @@ test("a provider sign-in never skips two-factor: the person signs in with their 
   await link({ ...owner, headers });
   const sessions = async () => (await owner.db.select().from(session)).length;
   const [before, rows] = [await sessions(), (await auditOf(owner)).length];
-  expect(await signIn(owner)).toMatchObject({ to: "/login?error=two_factor_required", signedIn: false });
+  expect(await signIn(owner)).toMatchObject({ to: "/login?provider=oidc&error=two_factor_required", signedIn: false });
   expect(await sessions()).toBe(before);
   expect((await auditOf(owner)).length).toBe(rows);
 });
@@ -294,7 +294,7 @@ test("a provider that is down leaves password sign-in working, and works once it
   await expect(link(owner)).rejects.toMatchObject({ code: "SERVICE_UNAVAILABLE" });
   expect((await post(owner, "/sign-in/social", { provider: "oidc" })).status).toBe(404);
   stub.down = false;
-  expect(await link(owner)).toMatchObject({ to: "/" });
+  expect(await link(owner)).toMatchObject({ to: "/profile?linked=oidc" });
 });
 
 test("a provider that never answers doesn't hold up password sign-in", async () => {

@@ -5,6 +5,8 @@ import { afterEach, expect, test, vi } from "vitest";
 
 vi.mock("../../lib/api.ts", async () => (await import("../../test/fake-api.ts")).apiModule());
 vi.mock("./UserMenu.tsx", () => ({ UserMenu: () => null }));
+// What a provider link came back with: nothing here, as no router renders this test.
+vi.mock("../../lib/link-return.ts", () => ({ useLinkReturn: () => undefined }));
 const { fake } = await import("../../test/fake-api.ts");
 const { forgetHandover, noteHandover } = await import("../../lib/handover-notice.ts");
 const { NoWorkspace } = await import("./NoWorkspace.tsx");

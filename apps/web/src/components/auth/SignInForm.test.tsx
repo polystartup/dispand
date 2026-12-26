@@ -4,7 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { I18nextProvider } from "react-i18next";
 import { afterEach, expect, test, vi } from "vitest";
 
-const auth = vi.hoisted(() => ({ signIn: vi.fn(), signInWithCode: vi.fn() }));
+const auth = vi.hoisted(() => ({ signIn: vi.fn(), signInWithCode: vi.fn(), signInWithProvider: vi.fn() }));
 vi.mock("../../lib/auth-call.ts", async (original) => ({ ...(await original<typeof import("../../lib/auth-call.ts")>()), ...auth }));
 const { AuthCallError } = await import("../../lib/auth-call.ts");
 const { createI18n } = await import("../../lib/i18n.ts");
@@ -159,4 +159,62 @@ test("the code step reads in French", async () => {
   expect((await screen.findByRole("alert")).textContent).toBe(
     "Ce code n’a pas fonctionné. Les codes changent toutes les 30 secondes : saisissez le dernier affiché.",
   );
+});
+
+const PROVIDERS = [
+  { id: "google" as const, name: "Google" },
+  { id: "oidc" as const, name: "Acme ID" },
+];
+
+test("no provider, nothing new; each offered one is a button that starts its sign-in and comes back to where a password lands", async () => {
+  const { unmount } = render(<SignInForm onSuccess={vi.fn()} providers={[]} />);
+  expect(screen.queryByText("or")).toBeNull();
+  expect(screen.queryByRole("button", { name: /^Continue with/ })).toBeNull();
+  unmount();
+
+  auth.signInWithProvider.mockResolvedValue(null);
+  const user = userEvent.setup();
+  render(<SignInForm onSuccess={vi.fn()} providers={PROVIDERS} returnTo="/settings/plugins?add=a%2Fb" />);
+  expect(screen.getByText("or")).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Continue with Google" })).toBeTruthy();
+  await user.click(screen.getByRole("button", { name: "Continue with Acme ID" }));
+  expect(auth.signInWithProvider).toHaveBeenCalledWith(
+    "oidc",
+    "/settings/plugins?add=a%2Fb",
+    "/login?provider=oidc&redirect=%2Fsettings%2Fplugins%3Fadd%3Da%252Fb",
+  );
+});
+
+test.each([
+  ["account_not_linked", "This Google account isn't linked to Dispand. Sign in with your password, then link Google in Your profile."],
+  ["signup_disabled", "This Google account isn't linked to Dispand. Sign in with your password, then link Google in Your profile."],
+  ["unable_to_create_session", "You can't sign in to Dispand with this account."],
+  ["two_factor_required", "Your account has two-factor sign-in on, so Google alone doesn't sign you in. Sign in with your password, then enter your code."],
+  ["access_denied", "Signing in with Google didn't finish. Try again, or sign in with your password."],
+  ["constructor", "Signing in with Google didn't finish. Try again, or sign in with your password."],
+  ["__proto__", "Signing in with Google didn't finish. Try again, or sign in with your password."],
+  ["something_new", "Signing in with Google didn't finish. Try again, or sign in with your password."],
+])("a return with %s says so above the form, with the focus in the e-mail field", async (error, text) => {
+  render(<SignInForm onSuccess={vi.fn()} providers={PROVIDERS} failed={{ provider: "google", error }} />);
+  expect(screen.getByRole("alert").textContent).toBe(text);
+  const email = screen.getByLabelText("Email");
+  expect(document.activeElement).toBe(email);
+  // The alert is there as the page loads, when a screen reader may not read it: the focused field says it too.
+  expect(described(email)).toBe(text);
+});
+
+test("the e-mail field describes nothing without a provider's error", () => {
+  render(<SignInForm onSuccess={vi.fn()} providers={PROVIDERS} />);
+  expect(screen.getByLabelText("Email").getAttribute("aria-describedby")).toBeNull();
+});
+
+test.each([
+  ["the provider is down", 404, "Signing in with Google didn't finish. Try again, or sign in with your password."],
+  ["there are too many tries", 429, "Too many attempts. Wait a moment and try again."],
+  ["the server can't be reached", 0, "Could not reach the server. Try again."],
+])("a provider sign-in that can't start because %s says so", async (_, status, text) => {
+  auth.signInWithProvider.mockRejectedValue(new AuthCallError(status));
+  render(<SignInForm onSuccess={vi.fn()} providers={PROVIDERS} />);
+  await userEvent.setup().click(screen.getByRole("button", { name: "Continue with Google" }));
+  expect((await screen.findByRole("alert")).textContent).toBe(text);
 });

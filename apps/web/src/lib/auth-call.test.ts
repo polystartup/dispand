@@ -5,7 +5,7 @@ import { createI18n } from "./i18n.ts";
 
 const client = vi.hoisted(() => ({
   signOut: vi.fn(),
-  signIn: { email: vi.fn() },
+  signIn: { email: vi.fn(), social: vi.fn() },
   getSession: vi.fn(),
   changePassword: vi.fn(),
   twoFactor: { verifyTotp: vi.fn(), verifyBackupCode: vi.fn() },
@@ -13,8 +13,19 @@ const client = vi.hoisted(() => ({
 vi.mock("better-auth/react", () => ({ createAuthClient: () => client }));
 const push = vi.hoisted(() => ({ unsubscribeDevice: vi.fn(async () => {}) }));
 vi.mock("./push.ts", () => push);
-const { AuthCallError, authCall, authErrorMessage, changePassword, codeErrorMessage, confirmTwoFactor, signIn, signInWithCode, signOut, twoFactorState } =
-  await import("./auth-call.ts");
+const {
+  AuthCallError,
+  authCall,
+  authErrorMessage,
+  changePassword,
+  codeErrorMessage,
+  confirmTwoFactor,
+  signIn,
+  signInWithCode,
+  signInWithProvider,
+  signOut,
+  twoFactorState,
+} = await import("./auth-call.ts");
 
 test("authCall returns the data when the call succeeds", async () => {
   await expect(authCall(async () => ({ data: { ok: true }, error: null }))).resolves.toEqual({ ok: true });
@@ -85,6 +96,36 @@ test("successful sign-in broadcasts the session change", async () => {
     await vi.waitFor(() => expect(heard).toHaveBeenCalledWith("signed-in"));
   } finally {
     channel.close();
+  }
+});
+
+test("leaving for a provider tells no other tab, and is noted for the page it comes back to", async () => {
+  const heard = vi.fn();
+  const channel = new BroadcastChannel("dispand-sign-out");
+  channel.onmessage = heard;
+  const setItem = vi.fn();
+  vi.stubGlobal("sessionStorage", { setItem });
+  try {
+    client.signIn.social.mockResolvedValueOnce({ data: { url: "https://id.example.com", redirect: true }, error: null });
+    await signInWithProvider("oidc", "/", "/login?provider=oidc");
+    expect(setItem).toHaveBeenCalledOnce();
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(heard).not.toHaveBeenCalled();
+  } finally {
+    vi.unstubAllGlobals();
+    channel.close();
+  }
+});
+
+test("a provider sign-in that couldn't start leaves no note", async () => {
+  const kept = new Map<string, string>();
+  vi.stubGlobal("sessionStorage", { setItem: (k: string, v: string) => kept.set(k, v), removeItem: (k: string) => kept.delete(k) });
+  try {
+    client.signIn.social.mockResolvedValueOnce({ data: null, error: { status: 404 } });
+    await expect(signInWithProvider("oidc", "/", "/login?provider=oidc")).rejects.toBeInstanceOf(AuthCallError);
+    expect(kept.size).toBe(0);
+  } finally {
+    vi.unstubAllGlobals();
   }
 });
 

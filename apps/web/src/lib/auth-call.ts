@@ -4,7 +4,7 @@ import { inferAdditionalFields, twoFactorClient } from "better-auth/client/plugi
 import { createAuthClient } from "better-auth/react";
 import type { Language } from "./i18n.ts";
 import { unsubscribeDevice } from "./push.ts";
-import { announceSessionChange } from "./sign-out-channel.ts";
+import { announceSessionChange, forgetProviderSignIn, noteProviderSignIn } from "./sign-out-channel.ts";
 import { forgetVoiceChoices } from "./voice-choice.ts";
 
 // The only place the Better Auth client is used (`auth-call.test.ts` enforces it): its calls
@@ -85,6 +85,32 @@ export const signIn = async (email: string, password: string) => {
   if (!needsCode) announceSessionChange("signed-in");
   return { needsCode };
 };
+
+/** Starts a provider's sign-in: the browser leaves for the provider, and comes back to `callbackURL`, or to `errorCallbackURL` with `?error=<code>`. */
+export const signInWithProvider = async (provider: string, callbackURL: string, errorCallbackURL: string) => {
+  // Before the call: its answer already sends the browser away.
+  noteProviderSignIn();
+  try {
+    return await authCall(() => authClient.signIn.social({ provider, callbackURL, errorCallbackURL }));
+  } catch (error) {
+    forgetProviderSignIn();
+    throw error;
+  }
+};
+
+/** The providers the signed-in person has linked, with the id Better Auth unlinks by and when they linked it; their password is not one. */
+export const linkedProviders = async () =>
+  ((await authCall(() => authClient.listAccounts())) ?? [])
+    .filter((row) => row.providerId !== "credential")
+    .map((row) => ({ accountId: row.id, provider: row.providerId, since: new Date(row.createdAt) }));
+
+/** Unlinks one of `linkedProviders`. Better Auth refuses (`SESSION_NOT_FRESH`) when the session is older than a day: `sessionIsOld`. */
+export const unlinkProvider = (accountId: string) => authCall(() => authClient.unlinkAccount({ accountId } as never));
+
+/** Takes the browser to the provider's address (a full page load, away from the app). */
+export const goTo = (url: string) => window.location.assign(url);
+
+export const sessionIsOld = (error: unknown) => error instanceof AuthCallError && error.code === "SESSION_NOT_FRESH";
 
 /** A typed code without its spaces and hyphens. */
 export const bareCode = (typed: string) => typed.replace(/[\s-]/g, "");
