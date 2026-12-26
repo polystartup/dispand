@@ -349,6 +349,17 @@ test("an item found with an account that was replaced starts no Job with the nex
   expect([await s.itemsOf(s.id), (await s.jobsOf(s.id)).length]).toEqual([{ m2: "started", m3: "refused" }, 1]);
 });
 
+test("what waits is refused as its owner's page allows a poll its account no more, though the account is the same, and starts no Job once allowed again", async () => {
+  const s = await waiting();
+  expect(await s.itemsOf(s.id)).toEqual({ m2: "started", m3: "deferred" });
+  await s.allowAccount(s.pat, s.id, []);
+  expect(await s.itemsOf(s.id)).toEqual({ m2: "started", m3: "refused" });
+  await s.allowAccount(s.pat, s.id);
+  await s.update(s.pat, s.id, { rateCap: 60 });
+  await s.tick();
+  expect((await s.jobsOf(s.id)).length).toBe(1);
+});
+
 test("allowing a trigger another of its accounts leaves its poll of one it still uses as it was: what waits starts, and nothing is skipped", async () => {
   const s = await waiting();
   const diary = await withDiary(s);

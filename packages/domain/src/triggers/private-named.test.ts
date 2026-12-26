@@ -2,7 +2,7 @@ import { call } from "@orpc/server";
 import { eq } from "drizzle-orm";
 import { expect, test, vi } from "vitest";
 import type { Tx } from "../db/client.ts";
-import { agents, runs, tools, triggers } from "../db/schema.ts";
+import { agents, harnesses, runs, tools, triggers } from "../db/schema.ts";
 import { storedSentence } from "../messages/index.ts";
 import { router } from "../rpc/router.ts";
 import { InstalledTools } from "../tools/executor.ts";
@@ -244,4 +244,22 @@ test("a poll of a shared account under way as someone takes the trigger over rec
   s.time.add(6 * MINUTE);
   await s.scheduler.tick();
   expect((await s.db.select().from(runs).where(eq(runs.triggerId, id))).map((r) => r.ownerId)).toEqual(["sam"]);
+});
+
+test("a poll that waits for another of its runner's tool calls nothing once someone took its trigger over meanwhile", async () => {
+  const s = await calling();
+  const [harness] = await s.db.select().from(harnesses).where(eq(harnesses.id, s.harnessId));
+  await s.db
+    .update(tools)
+    .set({ kind: "runner", runnerId: harness!.runnerId, runnerTool: "mail", url: null, transport: null, auth: "none" })
+    .where(eq(tools.id, s.toolIds.shared));
+  const ids = [await s.make(s.pat, s.poll("shared"), { access: "workspace" }), await s.make(s.pat, s.poll("shared"), { access: "workspace" })].map((t) => t.id);
+  let waits = "";
+  s.during.call = async () => {
+    delete s.during.call;
+    waits = ids.find((id) => id !== (s.calls[0]!.work as { triggerId: string }).triggerId)!;
+    await s.update(s.sam, waits, { takeOver: true });
+  };
+  await s.scheduler.tick();
+  expect([s.calls.length, (await s.lastPoll(waits))!.status]).toEqual([1, "skipped"]);
 });
