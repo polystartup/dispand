@@ -80,8 +80,7 @@ const microsoftSubject = (): BetterAuthPlugin => ({
         provider.id === "microsoft"
           ? {
               ...provider,
-              accountSubject: ({ profile }: { profile: { tid?: unknown; oid?: unknown } }) =>
-                profile.tid && profile.oid ? `${String(profile.tid)} ${String(profile.oid)}` : "",
+              accountSubject: ({ profile }: { profile: { tid?: string; oid?: string } }) => (profile.tid && profile.oid ? `${profile.tid} ${profile.oid}` : ""),
             }
           : provider,
       ),

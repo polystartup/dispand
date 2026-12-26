@@ -357,10 +357,10 @@ test("a Microsoft identity is its tenant and its object there: another tenant's 
   const links = () => owner.db.select({ accountId: account.accountId }).from(account).where(eq(account.providerId, "microsoft"));
 
   claims = { oid: "object-1", name: "Ada", email: ADA.email, email_verified: true };
-  expect(await linkMicrosoft()).toBe("/?link=microsoft&error=unable_to_get_user_info");
+  expect(await linkMicrosoft()).toBe("/profile?link=microsoft&error=unable_to_get_user_info");
   expect(await links()).toEqual([]);
   claims.tid = "tenant-1";
-  expect(await linkMicrosoft()).toBe("/?linked=microsoft");
+  expect(await linkMicrosoft()).toBe("/profile?linked=microsoft");
   expect(await links()).toEqual([{ accountId: "tenant-1 object-1" }]);
   expect(await signInMicrosoft()).toBe("/");
   claims.tid = "tenant-2";
@@ -369,7 +369,7 @@ test("a Microsoft identity is its tenant and its object there: another tenant's 
   claims = { tid: "tenant-1", oid: "object-2", name: "No mailbox" };
   const people = await owner.db.$count(user);
   expect(await signInMicrosoft()).toBe("/login?error=email_not_found");
-  expect(await linkMicrosoft()).toBe("/?link=microsoft&error=unable_to_link_account");
+  expect(await linkMicrosoft()).toBe("/profile?link=microsoft&error=unable_to_link_account");
   expect(await links()).toEqual([{ accountId: "tenant-1 object-1" }]);
   expect(await owner.db.$count(user)).toBe(people);
 });
