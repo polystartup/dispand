@@ -129,15 +129,39 @@ those under `apps/runner/test/sandbox/` run in the Runner sandbox workflow, on r
   "a running artifact's WebRTC reaches no server in Chromium, the only browser that applies the page's connection list".
   [`show.test.ts`](packages/domain/src/artifacts/show.test.ts): "each person lets an artifact run for themselves, for that version alone, and takes it back".
 - **A Job reads only the files it may, checked at every use**: a file of a table it works on with Work on data, or one of
-  its own Job; any other is answered as one that does not exist, and each model call reads the right again.
+  its own Job, or that a message of it carries; any other is answered as one that does not exist, and each model call reads the right again.
   Losing the table stops new copies only: a CLI run keeps reading the copy it already holds in its session's run folder.
   [`files-read.test.ts`](packages/domain/src/platform/files-read.test.ts): "a file of a table outside the agent's, of another Job, held for a chat, or no file at all: the same words",
   "without Work on data, a table's file is refused as if it weren't there",
+  "a Job reads a file a message of its own carries, even once a table outside its agent's took it",
   "the right is read at every model call: once the agent loses the table, the file is no longer sent" and
   "Stem has no files_read, so neither has a connected AI app";
   [`files-read-cli.test.ts`](packages/domain/src/platform/files-read-cli.test.ts): "a file outside the Job's reach is refused before any runner is asked" and
   "the runner's fetch as a session serves only a file that session's Job may read now",
   "Stem's session, which has no files_read, fetches no file, whatever its tables".
+- **A Job finds only documents it could read with `files_read`, checked at every search**: those a row of a table it works on
+  with Work on data holds now; the text searched leaves with its file (below).
+  [`files-search.test.ts`](packages/domain/src/platform/files-search.test.ts): "a table outside the agent's, or none, is Not found, and its files never appear in a search of every table",
+  "an agent on every table searches them all, or one, and never another workspace's",
+  "a file no row holds any more, or never held, isn't found",
+  "a chat's attachment, a Job's own file and a file held for a chat are never found, even with a text",
+  "names and passages come in a data block, with its rule",
+  "its Audit row holds the table and how many files were found, and telemetry the counts: never a word, a name or a passage" and
+  "an agent holds it with Work on data alone, and Stem doesn't".
+- **A Word or Excel file is opened only in a child process, bounded in time, memory and output, at most two at once, and nothing in it runs**: no
+  macro, no formula, no link followed, no network.
+  [`office.test.ts`](packages/domain/src/data/office.test.ts): "a %s zip bomb (its declared size a lie: %s) ends as %s within the time limit, this process untouched",
+  "at most two files are read at once: a third waits for one of the first two",
+  "a workbook with macros is read as its values, its VBA part left alone" and
+  "a link to another workbook is never fetched: the value saved here is read".
+- **A PDF's text is read only in such a child process**, 20 seconds and 512 MB of memory at most, and files are read for search one at a time.
+  [`file-text.test.ts`](packages/domain/src/data/file-text.test.ts): "a hostile PDF that inflates past the child's memory ends unreadable, this process untouched",
+  "a hostile PDF that never ends is stopped at 20 seconds, the server free meanwhile",
+  "a pass reads at most 4 files, oldest first and one at a time: files already stored are caught up with by later passes" and
+  "the scheduler's tick starts a pass beside it: never two at once, and a stop leaves the file under way for the next start".
+- **The text kept of a document never outlives its file, and only a table's files have one**: a chat's attachment or a Job's own file has none until a table keeps it.
+  [`file-text.test.ts`](packages/domain/src/data/file-text.test.ts): "the text goes with its file: deleting the attachment, or the sweep, removes it" and
+  "a chat attachment and a Job's own file aren't read until a table keeps them".
 - **A Job hands over only a file of its own, downloaded by the run's readers alone**: a file of a table it didn't
   make or of another Job is refused as one that does not exist, and a private conversation's file stays its person's until shared.
   [`files-save.test.ts`](packages/domain/src/platform/files-save.test.ts): "a file of the Job's own is handed as it is, a table's taking it since; any other file, or none: the same words",
@@ -421,7 +445,8 @@ those under `apps/runner/test/sandbox/` run in the Runner sandbox workflow, on r
   [tool `procedures.test.ts`](packages/domain/src/tools/procedures.test.ts): "header values never in outputs".
 - **Telemetry carries no secret and no content.**
   [`redact.test.ts`](packages/domain/src/telemetry/redact.test.ts): "a value equal to a secret the process opened is dropped, whatever its key";
-  [`zzz-telemetry.spec.ts`](apps/web/e2e/zzz-telemetry.spec.ts) (end to end): "telemetry exported during the whole suite holds no secret and no content".
+  [`zzz-telemetry.spec.ts`](apps/web/e2e/zzz-telemetry.spec.ts) (end to end): "telemetry exported during the whole suite holds no secret and no content";
+  [`file-text.test.ts`](packages/domain/src/data/file-text.test.ts): "a read is traced and counted by kind, state and size: no name, no text there, in the logs or in the Audit".
 - **No error is printed with its words**: a failed query's message, cause and stack hold its parameters (session
   tokens, e-mail addresses, password hashes). Better Auth, a server function or a route that throws is logged through
   `logError`, which keeps only the error's class names, Postgres code and constraint name, each
