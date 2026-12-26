@@ -87,7 +87,7 @@ import {
 } from "../workflows/model.ts";
 import { SaveInput } from "../workflows/procedures.ts";
 import { Email } from "../workspace/invitations.ts";
-import { Checkpoint } from "../workspace/procedures.ts";
+import { Checkpoint } from "../engine/roots.ts";
 import { Description as Profile } from "../workspace/profile.ts";
 import {
   Cells,

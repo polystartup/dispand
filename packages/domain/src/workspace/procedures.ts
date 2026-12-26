@@ -22,7 +22,7 @@ import { calledBy, recordAudit } from "../audit/record.ts";
 import { strictPermissionsOf } from "../agents/tool-ask.ts";
 import { agents, heldDeliveries, organizations, triggers, workspaces, workspaceSettings } from "../db/schema.ts";
 import { inScope } from "../db/scope.ts";
-import { checkpointOf, DEFAULT_CHECKPOINT } from "../engine/roots.ts";
+import { Checkpoint, checkpointOf, DEFAULT_CHECKPOINT } from "../engine/roots.ts";
 import { filesLimitOf, MIB } from "../data/files.ts";
 import { managerProcedure, memberProcedure, notJob } from "../rpc/context.ts";
 import { limitsOf } from "../spending/limits.ts";
@@ -30,8 +30,6 @@ import { manages } from "./authorize.ts";
 import { auditedEverywhere } from "./organization.ts";
 import { createTeam, deleteTeam, teams, updateTeam } from "./teams.ts";
 
-/** How many Jobs of one root cause go before a person is asked to let them go on. */
-export const Checkpoint = z.number().int().min(1).max(100_000);
 
 /** The workspace's checkpoint. */
 const checkpoint = memberProcedure.handler(async ({ context }) => ({ checkpoint: await checkpointOf(context.db, context.access.workspaceId) }));
