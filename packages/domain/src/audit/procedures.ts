@@ -1,11 +1,12 @@
 import { ORPCError } from "@orpc/server";
 import { eq } from "drizzle-orm";
+import type { z } from "zod";
 import type { Db } from "../db/client.ts";
 import { organizations, workspaces } from "../db/schema.ts";
 import { hiddenTables } from "../data/table-access.ts";
 import type { TableScope } from "../platform/bundles.ts";
 import { type JobIdentity, rightsOf } from "../platform/rights.ts";
-import { managerProcedure, memberProcedure, notJob } from "../rpc/context.ts";
+import { type Admitted, type InitialContext, managerProcedure, memberProcedure, notJob } from "../rpc/context.ts";
 import { dailyAudit, DailyRange, daysIn, unknownZone } from "./daily.ts";
 import { AuditCursorError, AuditListInput, downloadAudit, listAudit, PersonAuditFilter } from "./list.ts";
 import { calledBy, recordAudit } from "./record.ts";
@@ -22,12 +23,16 @@ async function tablesFor(context: { db: Db; job?: JobIdentity }): Promise<TableS
   return tables.filter((id) => !hidden.has(id));
 }
 
+/** Who reads the Audit: a manager, or a Job while the person behind it is one. */
+type AuditReader = Pick<InitialContext, "db" | "job"> & Pick<Admitted, "actorId" | "access">;
+export const AuditPageInput = AuditListInput.extend(PersonAuditFilter.shape);
+
 /**
  * The workspace's Audit rows, newest first, a page at a time (`listAudit`), narrowed by any filter.
  * Called by a Job (`audit_list`, `configure`): only rows naming no table or a table of the Job's, no run it can't read, and no person's account rows (`ACCOUNT_ACTIONS`).
  * That tool's own schema leaves out the person (`platform/tools.ts`).
  */
-const list = managerProcedure.input(AuditListInput.extend(PersonAuditFilter.shape)).handler(async ({ input, context }) => {
+export async function auditPage(context: AuditReader, input: z.infer<typeof AuditPageInput>) {
   const { cursor, ...filter } = input;
   const tables = await tablesFor(context);
   try {
@@ -37,7 +42,7 @@ const list = managerProcedure.input(AuditListInput.extend(PersonAuditFilter.shap
     if (err instanceof AuditCursorError) throw new ORPCError("BAD_REQUEST", message("audit.badCursor"));
     throw err;
   }
-});
+}
 
 /**
  * The rows the page's filter keeps, for a file the browser makes (`downloadAudit`). A download that gave any leaves its own row,
@@ -63,7 +68,7 @@ const download = managerProcedure
  * The workspace's Audit rows counted per day of a range (`dailyAudit`): the rows `list` reads, so
  * a Job sees the same as there, and counts only. A range is at most the organization's retention.
  */
-const daily = managerProcedure.input(DailyRange).handler(async ({ input, context }) => {
+export async function auditDays(context: AuditReader, input: DailyRange) {
   const workspaceId = context.access.workspaceId;
   const [org] = await context.db
     .select({ days: organizations.auditRetentionDays })
@@ -80,7 +85,10 @@ const daily = managerProcedure.input(DailyRange).handler(async ({ input, context
     if (unknownZone(err)) throw new ORPCError("BAD_REQUEST", message("workflows.schedule.unknownTimezone"));
     throw err;
   }
-});
+}
+
+const list = managerProcedure.input(AuditPageInput).handler(({ input, context }) => auditPage(context, input));
+const daily = managerProcedure.input(DailyRange).handler(({ input, context }) => auditDays(context, input));
 
 /** Where a trace is opened (`DISPAND_TRACE_URL`, with `{traceId}`), for the Audit page's links; null when it isn't set. */
 const traceUrl = memberProcedure.handler(({ context }) => ({ traceUrl: context.traceUrl ?? null }));

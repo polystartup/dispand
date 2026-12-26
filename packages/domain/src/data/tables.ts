@@ -239,8 +239,9 @@ const create = memberProcedure.input(z.object({ name: Name })).handler(async ({ 
   return table;
 });
 
-const list = readerProcedure.handler(async ({ context }) => {
-  const listed = await context.db
+/** The workspace's tables the caller opens, by name: one only managers open is told to a Job's run first (`tellTables`). */
+export async function listTables(db: Db, caller: TableCaller) {
+  const listed = await db
     .select({
       id: tablesTable.id,
       name: tablesTable.name,
@@ -255,11 +256,13 @@ const list = readerProcedure.handler(async ({ context }) => {
       updatedAt: tablesTable.updatedAt,
     })
     .from(tablesTable)
-    .where(and(eq(tablesTable.workspaceId, context.access.workspaceId), await openTables(context.db, tableCaller(context))))
+    .where(and(eq(tablesTable.workspaceId, caller.workspaceId), await openTables(db, caller)))
     .orderBy(sql`lower(${tablesTable.name})`, asc(tablesTable.id));
-  await tellTables(context.db, tableCaller(context), listed);
+  await tellTables(db, caller, listed);
   return listed;
-});
+}
+
+const list = readerProcedure.handler(({ context }) => listTables(context.db, tableCaller(context)));
 
 const get = readerProcedure.input(z.object({ id: z.string() })).handler(async ({ input, context }) => {
   const [table] = await context.db

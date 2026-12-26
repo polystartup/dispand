@@ -17,6 +17,9 @@ export const ADDRESS_LIMIT: Rule = { window: 60, max: 60 };
 export const GRANT_CALLS: Rule = { window: 60, max: 120 };
 export const PERSON_CALLS: Rule = { window: 60, max: 300 };
 
+/** An hour: calls to the read API (`api/`) with one access token. */
+export const TOKEN_CALLS: Rule = { window: 3600, max: 600 };
+
 /**
  * Each vendor's outbound addresses, as it publishes them. Refreshed with releases.
  * Anthropic: https://platform.claude.com/docs/en/api/ip-addresses ("Outbound"), read 2026-12-21.
@@ -86,9 +89,15 @@ export async function callRefused(storage: BetterAuthRateLimitStorage, grant: { 
   return null;
 }
 
+/** Counts one read API call of the access token `tokenId`; the seconds to wait when it is over its limit, else null. */
+export async function tokenRefused(storage: BetterAuthRateLimitStorage, tokenId: string): Promise<number | null> {
+  const counted = await storage.consume(`api:token:${tokenId}`, TOKEN_CALLS);
+  return counted.allowed ? null : Math.max(1, counted.retryAfter ?? 1);
+}
+
 /** The rate-limit storage of a single process: counts in memory, as Better Auth's own default does. */
 export function memoryRateLimits(): BetterAuthRateLimitStorage {
-  const counts = new Map<string, { start: number; count: number }>();
+  const counts = new Map<string, { ends: number; count: number }>();
   let swept = Date.now();
   return {
     consume: (key, rule) => Promise.resolve(take(key, rule)),
@@ -99,14 +108,15 @@ export function memoryRateLimits(): BetterAuthRateLimitStorage {
     // Forgets, at most once a window, what is past it, so addresses seen once don't pile up.
     if (now - swept >= window) {
       swept = now;
-      for (const [k, v] of counts) if (now - v.start >= window) counts.delete(k);
+      // Each by its own rule's window: an hour's count outlives a minute's.
+      for (const [k, v] of counts) if (now >= v.ends) counts.delete(k);
     }
     const at = counts.get(key);
-    if (!at || now - at.start >= window) {
-      counts.set(key, { start: now, count: 1 });
+    if (!at || now >= at.ends) {
+      counts.set(key, { ends: now + window, count: 1 });
       return { allowed: true, retryAfter: null };
     }
-    if (at.count >= rule.max) return { allowed: false, retryAfter: Math.ceil((at.start + window - now) / 1000) };
+    if (at.count >= rule.max) return { allowed: false, retryAfter: Math.ceil((at.ends - now) / 1000) };
     at.count++;
     return { allowed: true, retryAfter: null };
   }

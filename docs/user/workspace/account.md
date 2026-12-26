@@ -1,6 +1,6 @@
 ---
 title: Your account
-description: Sign in and out, turn on two-factor sign-in, write the profile agents read, choose notifications, language and theme, and what an account can't do.
+description: Sign in and out, two-factor sign-in, the profile agents read, notifications, language and theme, and what an account can't do.
 sidebar:
   order: 2
 ---

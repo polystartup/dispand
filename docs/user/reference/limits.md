@@ -1,6 +1,6 @@
 ---
 title: Limits and defaults
-description: Every limit and default value in Dispand in one place, for spending, files, tables, agents, tools, skills, runners and retention, and where each is changed.
+description: Every limit and default in Dispand, for spending, files, tables, agents, tools, skills, runners and retention, and where each is changed.
 sidebar:
   order: 1
 ---
@@ -234,6 +234,15 @@ See [Add a runner](../runners/add.md), [Update a runner](../runners/update.md), 
 | The **System** page | Refreshes every 15 seconds | Fixed |
 
 See [Your account](../workspace/account.md), [People and roles](../workspace/people.md), [Audit](../workspace/audit.md) and [System](../workspace/system.md).
+
+## Read API
+
+| What | Value | Changed in |
+| --- | --- | --- |
+| Calls with one access token | 600 an hour | Fixed |
+| Rows of a table in one answer | 100, up to 500 | Fixed; each call sets its own with `limit` |
+
+See [Read API](api.md).
 
 ## Data retention
 
