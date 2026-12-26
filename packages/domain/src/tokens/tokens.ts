@@ -21,8 +21,11 @@ export const manages = (role: ReadingRole | null) => role === "owner" || role ==
 /** A token as it is stored: the SHA-256 of all of it. */
 export const digestOf = (token: string) => createHash("sha256").update(token).digest("hex");
 
-/** Whom a token acts for and where, with their role there read now, and what it reads: a manager's groups only while they manage. */
-export type FoundToken = { userId: string; organizationId: string; workspaceId: string; role: Role; groups: TokenGroup[] };
+/**
+ * Whom a token acts for and where, with their role there read now, and what it reads: a manager's groups only while they
+ * manage. `id`: the token's own, never the bearer.
+ */
+export type FoundToken = { id: string; userId: string; organizationId: string; workspaceId: string; role: Role; groups: TokenGroup[] };
 
 /**
  * What a bearer gives now, or null, whatever the reason: not shaped as an access token (no query is made), unknown, past
@@ -59,7 +62,14 @@ export async function findAccessToken(db: Db, bearer: string): Promise<FoundToke
         .update(accessTokens)
         .set({ lastUsedAt: now })
         .where(and(eq(accessTokens.id, id), or(isNull(accessTokens.lastUsedAt), lt(accessTokens.lastUsedAt, stale))));
-    return { userId, organizationId, workspaceId, role, groups: manages(role) ? token.groups : token.groups.filter((g) => !MANAGER_GROUPS.includes(g)) };
+    return {
+      id,
+      userId,
+      organizationId,
+      workspaceId,
+      role,
+      groups: manages(role) ? token.groups : token.groups.filter((g) => !MANAGER_GROUPS.includes(g)),
+    };
   });
 }
 

@@ -2,6 +2,8 @@ import { readdirSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
 import ts from "typescript";
 import { expect, test } from "vitest";
+import { gate as tokenGate } from "../api/gate.ts";
+import { apiRouter } from "../api/router.ts";
 import { eachParsed, owner, unwrap, where } from "../test-support-source.ts";
 import { manager, member, notJob, orgOwner, reader, READER_PROCEDURES, signedIn } from "./context.ts";
 import { router } from "./router.ts";
@@ -92,6 +94,31 @@ test("every procedure admits its caller through a gate, but the few meant to be 
     .map((p) => p.path);
   // First-run setup and its status, and a new account's sign-up through an invitation, checked by its token.
   expect(open).toEqual(["auth.setup", "auth.resetPassword", "auth.status", "workspace.registerInvitation", "workspace.registrationPreview"]);
+});
+
+test("every call of the read API admits a token through its one gate, for the group listed here, and no procedure of the app does", () => {
+  // A new call fails until it is listed: check that it only reads, what a person of that group reads in the app, and never a conversation.
+  const GROUPS = {
+    "jobs.get": "jobs",
+    "jobs.delivery": "jobs",
+    "tables.list": "rows",
+    "tables.rows": "rows",
+    "audit.list": "audit",
+    "audit.daily": "audit",
+    usage: "usage",
+  };
+  const calls = procedures(apiRouter);
+  const metaOf = (path: string) =>
+    path.split(".").reduce<unknown>((at, key) => (at as Record<string, unknown>)[key], apiRouter) as {
+      "~orpc": { meta: { group?: string }; route: { method?: string }; inputSchema?: unknown; outputSchema?: unknown };
+    };
+  expect(Object.fromEntries(calls.map((c) => [c.path, metaOf(c.path)["~orpc"].meta.group]))).toEqual(GROUPS);
+  expect(calls.filter((c) => !c.middlewares.includes(tokenGate))).toEqual([]);
+  expect(calls.filter((c) => metaOf(c.path)["~orpc"].route.method !== "GET" || !metaOf(c.path)["~orpc"].outputSchema)).toEqual([]);
+  // Neither side's gate is on the other's router.
+  const gates: unknown[] = [signedIn, reader, member, manager, orgOwner];
+  expect(calls.filter((c) => c.middlewares.some((m) => gates.includes(m)))).toEqual([]);
+  expect(procedures(router).filter((p) => p.middlewares.includes(tokenGate))).toEqual([]);
 });
 
 /**

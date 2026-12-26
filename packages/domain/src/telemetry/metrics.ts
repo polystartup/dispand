@@ -37,6 +37,8 @@ export const METRICS = {
   // A file a runner handed back from a session's run folder (`files.send`): ok, refused or failed.
   "dispand.runner.file_sends": ["dispand.result"],
   "dispand.rpc.duration": ["rpc.method", "dispand.result"],
+  // A call to the read API (`api/gate.ts`), by the read group it needs and what the gate said: let in (`ok`, whatever the read then found), `unauthorized`, `forbidden` or `limited`.
+  "dispand.api.calls": ["dispand.api.group", "dispand.result"],
   // A use of an organization its install refuses (`workspace/gate.ts`), by where it was met: a request, a stream, a Job's call, background work.
   "dispand.organization.refusals": ["dispand.refusal.path"],
   // Work on a step's place the engine's gate refused (`engine/places.ts`), by what it was.
