@@ -56,6 +56,24 @@
   trace link's address (`audit.traceUrl`) is no tool. How long Audit keeps its rows is the organization's owner's
   only: shortening it erases the trail of what agents did, so its procedures are no tool
   and no proposal can carry them.
+- **A Job never decides on its own that it may open a table only managers open** ([Workspaces](workspaces.md)). It reads for the person it works
+  for, `runs.owner_id`: who talks to it or pressed its button or form, its trigger's owner, a consult's asker's person. It opens the table when all
+  three hold, read at each call and never from its snapshot (`mayOpenTable`, `data/table-access.ts`, the check of a person's doors too): its agent names the table ("all tables" never does);
+  a manager wrote that name, or marked the table while it stood there (`refuseNaming`: the agent's save, or an approved item, its approver's role read in the transaction
+  that writes; a Job's own call never names one); and that person manages the workspace now. When one fails, the table isn't there: "Not found", as for a table outside
+  its list, and no label, listing, page's code, trigger, workflow step or Audit row tells of it. The Job's tables bound it as well, so a name given since doesn't reach a running Job.
+  Stem never opens one: its save refuses the name, a manager's too, and one it named before the table was marked counts for nothing. A connected AI app is Stem for its person.
+  A trigger on the table's changes starts a Job only by the same rule for the trigger's owner, asked again as it starts (`lostScope`).
+  Once the table is deleted, its name is on no agent: a change of its rows still waiting starts a Job of an agent on every table, and a page that names it is read
+  to a Job of any agent but Stem, both only for a person who manages the workspace and marked first (`markOf`).
+  Every yes to a Job marks its run first (`runs.managers_only`), in `mayOpenTable` itself, so nothing of the table reaches an unmarked run: a tool call, a proposal of an
+  item on it, a label, the table's memory at its start. A Job made from a change of its rows is marked as it is made, and so is one a marked run
+  starts: a Job it consults, or one that a row it wrote sets off (`createJob`, `startedBy`). One that gets a
+  consult's answer from a marked Job, in the transaction that records the answer, which is refused if the asker's person no longer manages the workspace.
+  A marked Job writes no memory a member reads: only the table's own (one only managers open) and, in a private conversation, its person's private one.
+  Its Questions and Approvals go to people who manage the workspace alone: each hop asks it too, read live, and whoever has one and manages it no more loses it at its next use or
+  the next sweep (`engine/routing.ts`, `addresseeOf`); what a conversation itself asks stays its person's.
+  We decided a manager's agent may write what it read there into a table others open, when they ask it to: the Audit shows the write.
 - **Someone else's text goes into a prompt as data, in a block it can't close.** Wherever Dispand
   writes text another party wrote into what a model reads as its prompt, the text goes in a block
   whose tag is 128 random bits drawn for that prompt (`data-block.ts` in `@dispand/runner-protocol`),

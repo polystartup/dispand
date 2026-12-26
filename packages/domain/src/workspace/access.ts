@@ -1,11 +1,11 @@
 import { ORPCError } from "@orpc/server";
-import { and, eq, exists, inArray, isNotNull, isNull, ne, or, sql, type SQL } from "drizzle-orm";
+import { and, eq, exists, inArray, isNotNull, isNull, ne, not, or, sql, type SQL } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import type { Db, Tx } from "../db/client.ts";
 import { organizationMembers, runs, stepRuns, workspaceMembers, workspaces } from "../db/schema.ts";
 import { message } from "../messages/index.ts";
 import { inPlacedScope, type InitialContext } from "../rpc/context.ts";
-import { placeOfRun } from "./authorize.ts";
+import { isManager, placeOfRun } from "./authorize.ts";
 
 export type RunReader = Pick<InitialContext, "db" | "job"> & { ownerId: string };
 
@@ -98,6 +98,8 @@ export async function writePrivacyOf(db: Db | Tx, { runId, shareVersion }: { run
  * agent could have it write down what it reads, so no agent reads what its person told another one. A consulted Job has
  * none and reads itself alone, since it answers another agent; a Job in no conversation has none either. One in a
  * shared conversation reads only what the workspace reads: everyone reads its answers.
+ * A run that used a table only managers open (`runs.managers_only`) is read by who manages the workspace now, and in a
+ * conversation by its person still. No Job reads one but itself: which tables it used isn't kept, so none is known to open them all.
  */
 export function readableRun(context: RunReader) {
   const { job } = context;
@@ -110,20 +112,23 @@ export function readableRun(context: RunReader) {
         .where(and(eq(conversation.id, runs.conversationId), condition)),
     );
   const within = inArray(runs.workspaceId, accessibleWorkspaces(context));
-  if (!job)
+  if (!job) {
+    const open = or(not(runs.managersOnly), isManager(context.db, context.ownerId, runs.workspaceId));
     // A chat reads its own row; a consulted run, its conversation's, by its key.
     return and(
       within,
       or(
-        isNull(runs.conversationId),
-        and(eq(runs.conversationId, runs.id), or(eq(runs.ownerId, context.ownerId), isNotNull(runs.sharedAt))),
-        and(ne(runs.conversationId, runs.id), ofConversation(or(eq(conversation.ownerId, context.ownerId), isNotNull(conversation.sharedAt)))),
+        and(isNull(runs.conversationId), open),
+        and(eq(runs.conversationId, runs.id), or(eq(runs.ownerId, context.ownerId), and(isNotNull(runs.sharedAt), open))),
+        and(ne(runs.conversationId, runs.id), ofConversation(or(eq(conversation.ownerId, context.ownerId), and(isNotNull(conversation.sharedAt), open)))),
       ),
     );
+  }
   // Read once per statement.
   const person = sql`(${privatePerson(context.db, job.runId)})`;
   return and(
     within,
+    or(not(runs.managersOnly), eq(runs.id, job.runId)),
     or(
       isNull(runs.conversationId),
       ofConversation(isNotNull(conversation.sharedAt)),

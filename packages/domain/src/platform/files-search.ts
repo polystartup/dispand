@@ -2,6 +2,7 @@ import { and, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm";
 import { asData } from "@dispand/runner-protocol";
 import { z } from "zod";
 import { foldText } from "../data/file-text.ts";
+import { openTables, tableMark, tellTables } from "../data/table-access.ts";
 import type { Db } from "../db/client.ts";
 import { attachments, attachmentTexts, rows, tables } from "../db/schema.ts";
 import { errorKind } from "../log.ts";
@@ -167,7 +168,13 @@ export function searchFilesTool({ db }: PlatformApp, job: JobIdentity, input: Se
         result = "unsearchable";
         return { ok: false, error: UNSEARCHABLE };
       }
-      const scope = inTables(rights, input.tableId);
+      // Of the tables it may open now: one only managers open, for a Job that works for a manager only.
+      const caller = { type: "job" as const, runId: job.runId, workspaceId: job.workspaceId };
+      const open = db
+        .select({ id: tables.id })
+        .from(tables)
+        .where(and(eq(tables.workspaceId, job.workspaceId), await openTables(db, caller)));
+      const scope = and(inTables(rights, input.tableId), inArray(attachments.tableId, open))!;
       const files = [];
       for (const match of await matching(db, job.workspaceId, scope, query, languages)) {
         const [kept] = await db.select({ text: attachmentTexts.text }).from(attachmentTexts).where(eq(attachmentTexts.attachmentId, match.id));
@@ -178,6 +185,8 @@ export function searchFilesTool({ db }: PlatformApp, job: JobIdentity, input: Se
         const passages = await passagesOf(db, kept.text, language);
         files.push({ attachmentId: match.id, tableId: match.table_id, rowId: match.row_id, name: match.name, passages });
       }
+      const told = [...new Set(files.map((f) => f.tableId))];
+      if (told.length) await tellTables(db, caller, await db.select(tableMark).from(tables).where(inArray(tables.id, told)));
       span.setAttribute("dispand.files.found", files.length);
       const wait = (await stillReading(db, job.workspaceId, scope)) ? WAIT : "";
       result = files.length ? "ok" : "none";

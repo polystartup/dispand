@@ -4,6 +4,7 @@ import { consultRights, type ConsultEntry } from "../agents/consults.ts";
 import { escalationRights } from "../agents/escalations.ts";
 import type { AuditDetails } from "../audit/model.ts";
 import { recordAudit } from "../audit/record.ts";
+import { openToRun } from "../data/table-access.ts";
 import { loadTableSchemas } from "../data/tables.ts";
 import type { Db, Tx } from "../db/client.ts";
 import type { PendingAction } from "../db/jsonb.ts";
@@ -15,9 +16,8 @@ import { issueGrant, type Paused } from "../runners/grants.ts";
 import { budgetHolds } from "../spending/holds.ts";
 import { annotate, inJobTrace, meter, recordError, tracer, withJob } from "../telemetry/index.ts";
 import { loadToolSchemas } from "../tools/executor.ts";
-import { tableIdsOf } from "../workflows/data-steps.ts";
 import { deriveExpectedOutputs } from "../workflows/derive.ts";
-import type { WorkflowDef, WorkflowNode } from "../workflows/model.ts";
+import { dataSources, type WorkflowDef, type WorkflowNode } from "../workflows/model.ts";
 import { toolIdsOf } from "../workflows/tool-steps.ts";
 import { earlierConversation, RECAP_END, recapPrompt, RESUME_PROMPT, resumePrompt, withRecap } from "./answers.ts";
 import type { Delivery } from "./delivery.ts";
@@ -162,6 +162,16 @@ export class SessionStarts {
     // A cloud session takes it as history when a message is owed, else goes on with the turn its last session was lost in.
     const seedCloudChat = isCloud(harness) && owed.length > 0;
     const initialPrompt = isCloud(harness) && earlier && !seedCloudChat ? `${told}\n\n${RESUME_PROMPT}` : told;
+    // What its outputs are for is said by the tables they go to: those alone are read, and told only if the run may be told of them.
+    const fed = def.steps.flatMap((s) =>
+      s.type === "data" && dataSources(s).some(({ source }) => source.type === "output" && source.nodeId === node.id) ? [s.tableId] : [],
+    );
+    const schemas = await loadTableSchemas(this.db, run.workspaceId, fed);
+    const open = await openToRun(
+      this.db,
+      run,
+      schemas.map((t) => t.id),
+    );
     const start: StartParams = {
       sessionId: newId("ses"),
       // One folder per session: the run and the step (a resume reuses its own).
@@ -174,7 +184,7 @@ export class SessionStarts {
       expectedOutputs:
         deriveExpectedOutputs(
           def,
-          await loadTableSchemas(this.db, run.workspaceId, tableIdsOf(def)),
+          schemas.filter((t) => open.includes(t.id)),
           await loadToolSchemas(this.db, run.workspaceId, toolIdsOf(def)),
         )[node.id] ?? [],
       interactive: node.kind === "trigger",

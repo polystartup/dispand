@@ -7,6 +7,8 @@ import type { JobIdentity, PlatformApp, ToolResult } from "../platform/call.ts";
 import { type Rights, rightsOf } from "../platform/rights.ts";
 import { meter, recordError, tracer } from "../telemetry/index.ts";
 import { MEMORY_TYPES, type MemoryAuthor, MemoryEntryShape, memoryPlace, type MemoryScope, type MemoryTarget } from "./model.ts";
+import { isManagersOnly } from "../engine/managers-mark.ts";
+import { markedTables } from "../data/table-access.ts";
 import { fromElsewhere } from "./read.ts";
 import { listMemory, type MemoryEntry, memoryIndex, NOT_FOUND, refuseWrite, removeMemory, scopeExists, writeMemory } from "./store.ts";
 
@@ -152,10 +154,14 @@ const LATE =
 const NOT_PRIVATE =
   "Only a private conversation writes to the person scope, and this Job isn't in one. What others may read goes to the agent, workspace or table scope.";
 
+const MANAGERS =
+  "This Job used a table only managers can open, so it writes to no memory others read: only to that table's, or in a private conversation to the person scope.";
+
 /**
  * Where a write lands, or why the Job may not write there: the scope's target, and `data` for a table. A private
  * conversation writes its person's private memory alone, with any target; a shared one only as an item of a proposal
  * (`proposed`) its person approves, having read the entry. What it consults writes nowhere, since the question is private.
+ * A managers' record (`runs.managers_only`) writes only where members don't read.
  */
 async function writable(
   db: Db,
@@ -176,6 +182,8 @@ async function writable(
     const why = privacy.late ? LATE : PRIVATE;
     return rights.bundles.includes("configure") ? `${why} Or propose it, for them to approve.` : why;
   }
+  const forManagers = place.scope === "table" && (await markedTables(db, job.workspaceId, [place.tableId])).length > 0;
+  if (!forManagers && (await isManagersOnly(db, job.runId))) return MANAGERS;
   const target = TARGET_OF[place.scope];
   if (!rights.selfLearning.includes(target)) return `This agent may not write ${MEMORY_OF[place.scope]}: its self-learning doesn't include ${target}.`;
   if (place.scope === "workspace") return { scope: "workspace" };

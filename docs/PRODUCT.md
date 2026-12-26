@@ -85,7 +85,9 @@ Status: Prototype
     manages the workspace may take over one that has waited 24 hours for the same person. Whoever gets it could already read that run (never someone
     with Read-only access), and manages the workspace when only a manager may approve it. Passing never answers, and no agent does it. What a
     conversation asks, a checkpoint and a personal subscription's items never move so. Stopping it stays with its person, or with a person who manages the workspace when no
-    conversation is behind it and it isn't their workflow run, unless they left the workspace (`mayStop`).
+    conversation is behind it and it isn't their workflow run, unless they left the workspace (`mayStop`). The exception: a run that used a **Managers only** table, read or written, is read
+    by the workspace's managers alone from then on, and what it asks goes to them; a conversation that did stays its person's, and opens to managers alone once shared.
+    An agent uses such a table only when a manager gave it by name and the person its Job works for manages the workspace; Stem and connected apps never do.
   - A chat says when **its agent moved** to another runner or model address: the next
     message takes the whole conversation there, or the first one after a pause while its session on the old runner is still open. It is a notice, and asks for no agreement.
   - An agent's schedule trigger set to **one at a time** skips a time that comes while its Job

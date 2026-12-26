@@ -24,7 +24,7 @@ import { recordInteraction } from "../engine/interactions.ts";
 import { message, reasonOf, say, SayError, type Text } from "../messages/index.ts";
 import type { DataEvent } from "../data/events.ts";
 import { HIDDEN_TABLE } from "../data/fields.ts";
-import { mayOpenTable, type TableCaller, tableMark } from "../data/table-access.ts";
+import { markOf, mayOpenTable, type TableCaller, tableMark } from "../data/table-access.ts";
 import { publish, removeFieldIn, retypeIn, updateFieldIn } from "../data/tables.ts";
 import { checkFile, putFile } from "../skills/procedures.ts";
 import { newId } from "../ids.ts";
@@ -518,8 +518,7 @@ export async function approvalView(db: Db, reader: TableCaller, q: { runId: stri
   for (const r of rows) {
     if (r.kind === "table") {
       const [mark] = await db.select(tableMark).from(tablesTable).where(eq(tablesTable.id, r.elementId));
-      // One deleted since has no mark left to read: what is kept of it is a manager's.
-      if (!(await mayOpenTable(db, reader, mark ?? { id: r.elementId, managersOnly: true }))) {
+      if (!(await mayOpenTable(db, reader, markOf(r.elementId, mark)))) {
         const none = { name: null, mine: null, next: null, merged: null, reviewed: "" };
         items.push({ id: r.id, kind: r.kind, elementId: HIDDEN_TABLE, field: r.field, status: r.status, ...none, managersOnly: true });
         continue;

@@ -2,15 +2,16 @@ import { call } from "@orpc/server";
 import { type Answer, type HarnessEvent, SESSION_NOT_RUNNING, consultAnswer } from "@dispand/runner-protocol";
 import { and, asc, eq, isNotNull } from "drizzle-orm";
 import { describe, expect, onTestFinished, test, vi } from "vitest";
-import { agentConsults, audit, agents, eventFires, events, questions, roots, runs, stepRuns, user, workspaceSettings } from "../db/schema.ts";
+import { agentConsults, audit, agents, eventFires, events, questions, roots, runs, stepRuns, user, workspaceMembers, workspaceSettings } from "../db/schema.ts";
 import { takeApproval } from "../platform/approvals.ts";
 import { message, rendered, storedSentence } from "../messages/index.ts";
 import { router } from "../rpc/router.ts";
 import { forced, settled, waitingSessions } from "../db/test-support.ts";
 import { onPostgres } from "../runners/test-tags.ts";
-import { runnerWithClis, asCli, ownerContext, inDataBlock, untagged } from "../runners/test-support.ts";
+import { runnerWithClis, asCli, ownerContext, personContext, inDataBlock, untagged } from "../runners/test-support.ts";
 import { INTERACTION, JOB } from "../triggers/model.ts";
-import { CONSULTED_STOPPED, CONSULTED_STOPPED_AT_CHECKPOINT, IN_CHAIN, NOT_LISTED } from "./consults.ts";
+import { CONSULTED_STOPPED, CONSULTED_STOPPED_AT_CHECKPOINT, IN_CHAIN, MANAGERS_ONLY, NOT_LISTED } from "./consults.ts";
+import { markManagersOnly } from "./managers-mark.ts";
 import { Engine } from "./engine.ts";
 import { answerText } from "./answers.ts";
 import { runBound } from "./views.ts";
@@ -1194,4 +1195,79 @@ test("a consult works in its asker's conversation, any depth down; a button's Jo
   await new Scheduler(s.context.db, s.engine()).tick();
   const [job] = await s.context.db.select().from(runs).where(eq(runs.triggerId, next.id));
   expect(job).toMatchObject({ cause: { kind: "event", jobId: expertRun }, conversationId: null });
+});
+
+test("managers only › an answer from a managers' record makes its asker one, and isn't told to a person who no longer manages the workspace", async () => {
+  const s = await setup();
+  await personContext(s.context, "man", "manager");
+  const ask = async () => {
+    const runId = await s.engine().startJob(s.trigger.id, "man");
+    const asker = { runId, sessionId: await s.sessionOf(runId) };
+    const q = await s.consult(asker.sessionId, s.expert.id);
+    const consultedId = await s.consulted(q.id);
+    expect((await s.run(consultedId)).ownerId).toBe("man");
+    return { asker, q, consultedId, sessionId: await s.sessionOf(consultedId) };
+  };
+  // One that used no such table marks nobody.
+  const plain = await ask();
+  await s.emit(plain.sessionId, { type: "result", text: "Plan A." });
+  await s.answered(plain.asker.sessionId);
+  expect((await s.run(plain.asker.runId)).managersOnly).toBe(false);
+
+  const used = await ask();
+  await markManagersOnly(s.context.db, used.consultedId, { tableId: "tbl_pay" });
+  await s.emit(used.sessionId, { type: "result", text: "Boss earns 9." });
+  expect(await s.answered(used.asker.sessionId)).toEqual([{ kind: "consult", outcome: "answered", text: "Boss earns 9." }]);
+  expect((await s.run(used.asker.runId)).managersOnly).toBe(true);
+  const [row] = await s.context.db
+    .select()
+    .from(audit)
+    .where(and(eq(audit.action, "job.managersOnly"), eq(audit.jobId, used.asker.runId)));
+  expect(row!.details).toEqual({ questionId: used.q.id, consultedJobId: used.consultedId });
+
+  const late = await ask();
+  await markManagersOnly(s.context.db, late.consultedId, { tableId: "tbl_pay" });
+  await s.context.db.update(workspaceMembers).set({ role: "member" }).where(eq(workspaceMembers.userId, "man"));
+  await s.emit(late.sessionId, { type: "result", text: "Boss earns 9." });
+  expect(await s.answered(late.asker.sessionId)).toEqual([{ kind: "consult", outcome: "failed", text: MANAGERS_ONLY }]);
+  expect((await s.run(late.asker.runId)).managersOnly).toBe(false);
+  // What it then asks another agent is still for that person, never for a manager its own questions would go to.
+  await markManagersOnly(s.context.db, late.asker.runId, { tableId: "tbl_pay" });
+  const again = await s.consult(late.asker.sessionId, s.expert.id);
+  expect((await s.run(await s.consulted(again.id))).ownerId).toBe("man");
+});
+
+test("managers only › a managers' record's consult is one from its creation: a member reads neither, and what it asks goes to a manager", async () => {
+  const s = await setup();
+  const member = await personContext(s.context, "mem", "member");
+  const readable = async (runId: string) =>
+    call(router.runs.get, { runId }, { context: member }).then(
+      () => true,
+      (e: Error & { code?: string }) => (e.code === "NOT_FOUND" ? false : Promise.reject(e)),
+    );
+  /** A member's Job consults Expert, whose Job asks a person; `marked` first or not. */
+  const ask = async (marked: boolean) => {
+    const runId = await s.engine().startJob(s.trigger.id, "mem");
+    const sessionId = await s.sessionOf(runId);
+    if (marked) await markManagersOnly(s.context.db, runId, { tableId: "tbl_pay" });
+    const q = await s.consult(sessionId, s.expert.id, "Boss earns 9: is it right?");
+    const consultedId = await s.consulted(q.id);
+    const payload = { kind: "choice" as const, questions: [{ question: "Which year?", header: "Year", options: [{ label: "2026" }], multiSelect: false }] };
+    await s.emit(await s.sessionOf(consultedId), { type: "question", questionId: `rq_year_${marked}`, payload });
+    const [asked] = await s.context.db.select().from(questions).where(eq(questions.runId, consultedId));
+    return { runId, q, consultedId, addresseeId: asked!.addresseeId };
+  };
+  const plain = await ask(false);
+  expect(plain.addresseeId).toBe("mem");
+  expect([await readable(plain.runId), await readable(plain.consultedId)]).toEqual([true, true]);
+
+  const used = await ask(true);
+  expect((await s.run(used.consultedId)).managersOnly).toBe(true);
+  expect([await readable(used.runId), await readable(used.consultedId)]).toEqual([false, false]);
+  expect(used.addresseeId).toBe(s.context.ownerId);
+  const rows = await s.context.db
+    .select()
+    .from(audit)
+    .where(and(eq(audit.action, "job.managersOnly"), eq(audit.jobId, used.consultedId)));
+  expect(rows.map((r) => r.details)).toEqual([{ questionId: used.q.id }]);
 });

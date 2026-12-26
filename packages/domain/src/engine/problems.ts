@@ -3,7 +3,8 @@ import { and, eq, inArray } from "drizzle-orm";
 import type { Db, Tx } from "../db/client.ts";
 import { agents, type Placement, type runners } from "../db/schema.ts";
 import { personalOnly, PROVIDER } from "../runners/grants.ts";
-import { type MessageKey, stored } from "../messages/index.ts";
+import { type Message, type MessageKey, say, stored } from "../messages/index.ts";
+import { markedTables } from "../data/table-access.ts";
 import { loadTableSchemas } from "../data/tables.ts";
 import { loadToolSchemas } from "../tools/executor.ts";
 import { tableIdsOf, validateDataSteps } from "../workflows/data-steps.ts";
@@ -85,6 +86,22 @@ export async function runIssues(db: Db | Tx, workspaceId: string, def: WorkflowD
     ...validateDataSteps(def, await loadTableSchemas(db, workspaceId, tableIdsOf(def))),
     ...validateToolSteps(def, await loadToolSchemas(db, workspaceId, toolIdsOf(def))),
   ];
+}
+
+/**
+ * The first of `runIssues`, or of those `among` keeps, in words any member may read: a step on a table only managers open
+ * says no more than that. For what is kept, or told to whoever asks; `runs.start` tells a manager which field it is.
+ */
+export async function runRefusal(
+  db: Db | Tx,
+  workspaceId: string,
+  def: WorkflowDef,
+  among: (issue: WorkflowIssue) => boolean = () => true,
+): Promise<Message | undefined> {
+  const issue = (await runIssues(db, workspaceId, def)).find(among);
+  const step = def.steps.find((s) => s.id === issue?.nodeId);
+  const closed = step?.type === "data" && (await markedTables(db, workspaceId, [step.tableId])).length > 0;
+  return closed ? say("data.table.managersOnlyUse") : issue?.message;
 }
 
 /** Those of these agents that are the workspace's still. */

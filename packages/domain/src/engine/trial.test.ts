@@ -167,4 +167,20 @@ test("a Table change is tried on a recorded change it watches and whose row meet
     .from(events)
     .where(and(eq(events.rowId, draft.id), eq(events.operation, "created")));
   expect((await call(router.jobs.tryChanges, { triggerId: created.id }, { context })).map((c) => c.eventId)).toEqual([made!.id]);
+
+  // On a table only managers open, given by name, the trial is marked as its rows are: a member reads none of it.
+  expect(await runOf(runId)).toMatchObject({ managersOnly: false });
+  await call(router.tables.setManagersOnly, { id: invoices.id, managersOnly: true }, { context });
+  const named = { name: "Keeper", harnessId: harness.id, systemPrompt: "", skillPackageIds: [], toolIds: [], bundles: ["data" as const] };
+  await call(router.agents.update, { ...named, id: keeper.id, dataTables: [invoices.id] }, { context });
+  const marked = await call(router.jobs.try, { triggerId: trigger.id, eventId: changes[0]!.eventId }, { context });
+  expect(await runOf(marked.runId)).toMatchObject({ managersOnly: true });
+  // Opened again, a change a managers' record wrote stays theirs when tried again.
+  await call(router.tables.setManagersOnly, { id: invoices.id, managersOnly: false }, { context });
+  await context.db
+    .update(events)
+    .set({ actor: { type: "job", runId: marked.runId } })
+    .where(eq(events.id, changes[0]!.eventId));
+  const again = await call(router.jobs.try, { triggerId: trigger.id, eventId: changes[0]!.eventId }, { context });
+  expect(await runOf(again.runId)).toMatchObject({ managersOnly: true });
 });

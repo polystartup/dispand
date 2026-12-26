@@ -3,14 +3,17 @@ import { and, asc, eq, inArray, isNull, ne, sql } from "drizzle-orm";
 import { expect, onTestFinished, test, vi } from "vitest";
 import { agents, eventFires, events, harnesses, roots, runs, tables, triggers, workspaces } from "../db/schema.ts";
 import { forced, settled, waitingSessions } from "../db/test-support.ts";
+import { writeRow } from "../data/rows.ts";
 import { callPlatformTool } from "../platform/call.ts";
 import { tableScope } from "../platform/rights.ts";
 import { router } from "../rpc/router.ts";
-import { runnerWithClis, asCli, ownerContext, inDataBlock } from "../runners/test-support.ts";
+import { runnerWithClis, asCli, ownerContext, personContext, inDataBlock } from "../runners/test-support.ts";
 import { onPostgres } from "../runners/test-tags.ts";
 import { JOB, type TriggerConfig } from "../triggers/model.ts";
 import { Engine } from "./engine.ts";
 import { newRoot } from "./roots.ts";
+import { lostScope } from "./job-reads.ts";
+import { markManagersOnly } from "./managers-mark.ts";
 import { FakeAdapter } from "./test-support.ts";
 import { Scheduler } from "./scheduler.ts";
 import { stored } from "../messages/index.ts";
@@ -687,4 +690,103 @@ test("a deferred change is tried again even while an earlier one of its row wait
   s.time.add(3_600_001);
   await s.scheduler.claim();
   expect((await s.firesOf(trigger.id)).map((f) => f.status)).toEqual(["started", "deferred", "started"]);
+});
+
+test("managers only › a change of such a table starts a Job, marked as it is made, for an agent given it by name whose trigger's owner manages the workspace", async () => {
+  const s = await setup();
+  const named = await call(
+    router.agents.create,
+    { name: "Payroll", harnessId: s.clerk.harnessId, systemPrompt: "", bundles: ["data"], dataTables: [s.clients.id] },
+    { context: s.context },
+  );
+  const roaming = await s.watch(s.clerk.id);
+  const trigger = await s.watch(named.id);
+  const ada = await s.create({ [s.name.id]: "Ada" });
+  await s.scheduler.tick();
+  await call(router.tables.setManagersOnly, { id: s.clients.id, managersOnly: true }, { context: s.context });
+  const change = async (city: string) => {
+    await s.update(ada.id, { [s.city.id]: city });
+    await s.scheduler.tick();
+  };
+  await change("Paris");
+  expect((await s.firesOf(roaming.id)).map((f) => f.status)).toEqual(["out-of-scope"]);
+  const [job] = await s.jobsOf(trigger.id);
+  expect(job).toMatchObject({ managersOnly: true, ownerId: s.context.ownerId });
+  expect(JSON.stringify(job!.trigger)).toContain("Paris");
+  // Its start checks it again: its person manages the workspace no more.
+  expect(await lostScope(s.context.db, job!.id, null)).toBeNull();
+  await personContext(s.context, "mem", "member");
+  await s.context.db.update(runs).set({ ownerId: "mem" }).where(eq(runs.id, job!.id));
+  expect(await lostScope(s.context.db, job!.id, null)).toBe(stored("engine.fail.scope.table"));
+  // Nor is a Job made for a trigger's owner who doesn't.
+  await s.context.db.update(triggers).set({ ownerId: "mem" }).where(eq(triggers.id, trigger.id));
+  await change("Rome");
+  expect((await s.firesOf(trigger.id)).map((f) => f.status)).toEqual(["started", "out-of-scope"]);
+  expect(await s.jobsOf(trigger.id)).toHaveLength(1);
+});
+
+test("managers only › a Job started by a row change of a managers' record, a Job's or a workflow's step's, is one from its creation", async () => {
+  const s = await setup();
+  const trigger = await s.watch(s.clerk.id);
+  const ada = await s.create({ [s.name.id]: "Ada" });
+  await s.scheduler.tick();
+  const writer = await s.agent("Writer");
+  const button = await call(
+    router.triggers.create,
+    { agentId: writer.id, name: "Go", instructions: "Go.", config: { kind: "manual", placement: "button" } },
+    { context: s.context },
+  );
+  const def = {
+    trigger: { type: "manual" as const, field: { id: "start", key: "start", type: "button" as const, label: "Start" } },
+    steps: [{ id: "ask", key: "ask", type: "agent" as const, name: "Ask", agentId: writer.id, prompt: "Go" }],
+    edges: [{ from: "start", to: "ask" }],
+  };
+  const workflow = await call(router.workflows.save, { name: "Pay", def }, { context: s.context });
+  /** What the write of a run of each kind starts, the run marked before it writes or not. */
+  const started = async (kind: "job" | "step", marked: boolean) => {
+    const runId = kind === "job" ? await s.engine.startJob(button.id, s.context.ownerId) : await s.engine.startRun(workflow.id);
+    if (marked) await markManagersOnly(s.context.db, runId, { tableId: "tbl_pay" });
+    const actor = kind === "job" ? { type: "job" as const, runId } : { type: "step" as const, runId, stepId: "ask" };
+    const { ownerId, workspaceId } = s.context;
+    const values = { [s.city.id]: `${kind} ${marked}` };
+    await s.context.db.transaction((tx) => writeRow(tx, { ownerId, workspaceId, tableId: s.clients.id, rowId: ada.id, values, actor }));
+    await s.scheduler.tick();
+    return (await s.jobsOf(trigger.id)).at(-1)!;
+  };
+  for (const kind of ["job", "step"] as const)
+    for (const marked of [false, true]) {
+      const job = await started(kind, marked);
+      expect(JSON.stringify(job.trigger)).toContain(`${kind} ${marked}`);
+      expect(job.managersOnly, `${kind} ${marked}`).toBe(marked);
+    }
+});
+
+test("managers only › a change still waiting when its table is deleted starts a managers' record, and only for a trigger's owner who manages the workspace", async () => {
+  const s = await setup();
+  const trigger = await s.watch(s.clerk.id);
+  const members = await s.watch((await s.agent("Members")).id);
+  const member = await personContext(s.context, "mem", "member");
+  await s.context.db.update(triggers).set({ ownerId: "mem" }).where(eq(triggers.id, members.id));
+  const ada = await s.create({ [s.name.id]: "Ada" });
+  await s.scheduler.tick();
+  await call(router.tables.setManagersOnly, { id: s.clients.id, managersOnly: true }, { context: s.context });
+  await s.update(ada.id, { [s.city.id]: "Paris" });
+  // A table is deleted once its triggers are off; turned back on, the change waits for them all the same.
+  const both = inArray(triggers.id, [trigger.id, members.id]);
+  await s.context.db.update(triggers).set({ enabled: false }).where(both);
+  await call(router.tables.delete, { id: s.clients.id }, { context: s.context });
+  await s.context.db.update(triggers).set({ enabled: true }).where(both);
+  await s.scheduler.tick();
+  const [job] = await s.jobsOf(trigger.id);
+  expect(JSON.stringify(job!.trigger)).toContain("Paris");
+  expect(job).toMatchObject({ managersOnly: true, ownerId: s.context.ownerId });
+  await expect(call(router.runs.get, { runId: job!.id }, { context: member })).rejects.toMatchObject({ code: "NOT_FOUND" });
+  expect(await call(router.runs.get, { runId: job!.id }, { context: s.context })).toBeDefined();
+  expect((await s.firesOf(members.id)).map((f) => f.status)).toEqual(["out-of-scope"]);
+  // Its start asks the same: one made before the mark was gone is marked too, and none goes on for a member.
+  await s.context.db.update(runs).set({ managersOnly: false }).where(eq(runs.id, job!.id));
+  expect(await lostScope(s.context.db, job!.id, null)).toBeNull();
+  expect((await s.jobsOf(trigger.id))[0]!.managersOnly).toBe(true);
+  await s.context.db.update(runs).set({ ownerId: "mem" }).where(eq(runs.id, job!.id));
+  expect(await lostScope(s.context.db, job!.id, null)).toBe(stored("engine.fail.scope.table"));
 });

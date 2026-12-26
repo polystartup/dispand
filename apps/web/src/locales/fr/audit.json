@@ -39,6 +39,7 @@
       "chatSelection": "Réglages de conversation modifiés",
       "woken": "Conversation relancée par une étape de mise en place",
       "steered": "Job orienté : il demande avant chaque changement",
+      "managersOnly": "Job réservé aux gestionnaires : il a utilisé une table que seuls les gestionnaires peuvent ouvrir",
       "reopened": "Job rouvert",
       "waiting": "Job en attente d’une réponse",
       "finished": "Job terminé",

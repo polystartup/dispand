@@ -21,6 +21,7 @@ export const AUDIT_ACTIONS = [
   "job.chatSelection",
   "job.woken",
   "job.steered",
+  "job.managersOnly",
   "job.waiting",
   "job.finished",
   "job.failed",

@@ -1,27 +1,32 @@
 import { ORPCError } from "@orpc/server";
 import { and, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 import type { Db, Tx } from "../db/client.ts";
-import { agents, agentTables, fields, pages, pageVersions, tables, triggers, workflows, workflowVersions } from "../db/schema.ts";
+import { agents, agentSkills, agentTables, fields, pages, pageVersions, tables, triggers, workflows, workflowVersions } from "../db/schema.ts";
 import { type MessageKey, message } from "../messages/index.ts";
 import { tableIdsOf as tablesOfPowers } from "../pages/powers.ts";
 import type { DoneWhen, TriggerConfig } from "../triggers/model.ts";
 import { tableIdsOf } from "../workflows/data-steps.ts";
 import { agentIdsOf, type DataStep, type Source, type WorkflowDef } from "../workflows/model.ts";
 import { HIDDEN_TABLE } from "./fields.ts";
-import { hiddenTables, type TableCaller, tableCaller } from "./table-access.ts";
+import { hiddenTables, markedTables, type TableCaller, tableCaller } from "./table-access.ts";
 
 // What names a table only managers open: agents by their tables, triggers by what they watch, workflows by their steps, pages
 // by their powers, fields by their links. To name one, and to change or delete what does, is a manager's act, whoever made it.
 
 type Context = Parameters<typeof tableCaller>[0] & { approvedBy?: string };
 
-/** Whose act a save is: the person's, or, for a proposal item a Job makes, its approver's. A Job's own call is no manager's. */
+/** Whose act a save is: the person's, or, for a proposal item a Job makes, its approver's. A Job's own call is no manager's, whatever it opens (`refuseNaming`). */
 const saverOf = (context: Context): TableCaller =>
   tableCaller(context.job && context.approvedBy ? { ...context, job: undefined, actorId: context.approvedBy } : context);
 
-/** Refuses with `key` a save that names a table the saver may not open, their role read in the transaction that writes (`db`). */
+/**
+ * Refuses with `key` a save that names a table the saver may not open, their role read in the transaction that writes (`db`).
+ * One deleted since refuses nobody: what still names it reaches nothing, and whoever made it may mend or delete it.
+ */
 export async function refuseNaming(db: Db | Tx, context: Context, tableIds: string[], key: MessageKey): Promise<void> {
-  if ((await hiddenTables(db, saverOf(context), tableIds)).size > 0) throw new ORPCError("FORBIDDEN", message(key));
+  const marked = await markedTables(db, context.access.workspaceId, tableIds);
+  const refused = context.job && !context.approvedBy ? marked.length > 0 : (await hiddenTables(db, saverOf(context), marked)).size > 0;
+  if (refused) throw new ORPCError("FORBIDDEN", message(key));
 }
 
 /** The tables these agents of the workspace name one by one. */
@@ -39,6 +44,12 @@ async function tablesOfAgents(db: Db | Tx, workspaceId: string, agentIds: string
 export async function refuseChange(db: Db | Tx, context: Context, { agentIds, tableIds = [] }: { agentIds: string[]; tableIds?: string[] }): Promise<void> {
   const named = [...tableIds, ...(await tablesOfAgents(db, context.access.workspaceId, agentIds))];
   await refuseNaming(db, context, named, "data.table.managersOnlyUse");
+}
+
+/** Refuses a change of a skill package enabled on an agent that names a table the saver may not open: its text is part of what that agent is told. */
+export async function refuseSkillChange(db: Db | Tx, context: Context, packageId: string): Promise<void> {
+  const enabled = await db.select({ id: agentSkills.agentId }).from(agentSkills).where(eq(agentSkills.packageId, packageId));
+  await refuseChange(db, context, { agentIds: enabled.map((a) => a.id) });
 }
 
 /** The table a trigger watches, if it is one. */

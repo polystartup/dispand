@@ -13,10 +13,11 @@ import { harnessIn, ownerContext, personContext, recordingDb } from "../runners/
 import { ensureAssistant } from "../agents/builtin.ts";
 import { lawFirm, lawFirmMarket } from "./test-support.ts";
 import { captureTelemetry } from "../telemetry/testing.ts";
-import { answerConflict, fileValue } from "./resolve.ts";
+import { answerConflict, approvalView, fileValue } from "./resolve.ts";
 import { HIDDEN_TABLE } from "../data/fields.ts";
 import { MAX_FIELDS } from "../data/tables.ts";
 import { TEXT } from "@dispand/runner-protocol";
+import { handToStem } from "./update-procedures.ts";
 import { writeFields } from "./write-field.ts";
 import { ORGANIZATION_HEADER, WORKSPACE_HEADER } from "../workspace/authorize.ts";
 
@@ -281,8 +282,14 @@ test("a former manager reads nothing in the Approval of a table only managers op
   await call(router.tables.setManagersOnly, { id: s.matters.id, managersOnly: true }, { context: s.ctx });
   const former = { ...s.ctx, ...(await personContext(s.ctx, "former", "manager")) };
   await s.ended(await s.hand(former));
-  const update = async () => (await call(router.questions.list, { status: "all" }, { context: former })).find((q) => q.update)!.update!;
-  const before = await update();
+  const listed = async (context: typeof former) => (await call(router.questions.list, { status: "all" }, { context })).find((q) => q.update);
+  const before = (await listed(former))!.update!;
+  // Its Job is a managers' record, so its Approval leaves them for a manager with their role: what it would say to them is read by itself.
+  const [asked] = await s.ctx.db
+    .select()
+    .from(schema.questions)
+    .where(eq(schema.questions.id, (await listed(former))!.id));
+  const update = () => approvalView(s.ctx.db, { type: "user", userId: "former", workspaceId: s.ctx.workspaceId }, asked as never);
   expect(before.items).toMatchObject([{ kind: "table", name: "Matters", merged: { values: { "remove:Conclusions": { shown: [[s.row.id, "Settled."]] } } } }]);
 
   const become = (role: "member" | "manager") => s.ctx.db.update(schema.workspaceMembers).set({ role }).where(eq(schema.workspaceMembers.userId, "former"));
@@ -290,6 +297,8 @@ test("a former manager reads nothing in the Approval of a table only managers op
   const none = { name: null, mine: null, next: null, merged: null, reviewed: "" };
   const marker = [{ id: before.items[0]!.id, kind: "table", elementId: HIDDEN_TABLE, field: "changes", status: "approval", ...none, managersOnly: true }];
   expect((await update()).items).toEqual(marker);
+  expect(await listed(former)).toBeUndefined();
+  expect((await listed(s.ctx as never))!.update).toEqual(before);
   expect(JSON.stringify(await call(router.questions.list, { status: "all" }, { context: former }))).not.toMatch(/Matters|Conclusions|Settled/);
 
   // Deleted, it has no mark left to read: what the Approval kept of it is still a manager's, who can close it.
@@ -298,6 +307,28 @@ test("a former manager reads nothing in the Approval of a table only managers op
   expect((await update()).items).toEqual(marker);
   await become("manager");
   expect((await update()).items).toMatchObject([{ kind: "table", name: null, reviewed: expect.any(String) }]);
+});
+
+test("managers only › what is handed to Stem of such a table is a managers' record: a member reads nothing of its Job", async () => {
+  const s = await tableSetUp(say("I won't decide."), say("I won't decide."), say("I won't decide."));
+  const member = { ...s.ctx, ...(await personContext(s.ctx, "mem", "member")) };
+  const read = (runId: string, context = member) => call(router.runs.get, { runId }, { context });
+  const [stem] = await s.ctx.db.select().from(schema.agents).where(eq(schema.agents.builtIn, "assistant"));
+  /** A trigger's conflict on what it watches, handed over: its values name the table. */
+  const watched = (tableId: string) => {
+    const config = { kind: "primitive" as const, tableId, operations: ["created" as const] };
+    const conflict = { key: "trigger:trg_1:config", kind: "trigger" as const, id: "trg_1", name: "New matter", field: "config" };
+    return handToStem(s.ctx as never, s.pluginId, stem!.id, [{ ...conflict, old: config, mine: config, next: config }]);
+  };
+  const open = await watched(s.matters.id);
+  await s.ended(open);
+  await read(open);
+  await call(router.tables.setManagersOnly, { id: s.matters.id, managersOnly: true }, { context: s.ctx });
+  for (const runId of [await s.hand(), await watched(s.matters.id)]) {
+    await s.ended(runId);
+    await expect(read(runId)).rejects.toMatchObject({ code: "NOT_FOUND" });
+    expect(JSON.stringify(await read(runId, s.ctx))).toContain(runId);
+  }
 });
 
 test("a table decision naming a change key the screen didn't show is refused and applies nothing; the table, handed back when the Job ends, is offered again as the checklist", async () => {

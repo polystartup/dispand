@@ -322,3 +322,12 @@ test("an agent holds it with Work on data alone, and Stem doesn't", async () => 
   const none = await setup({ bundles: ["configure"] });
   expect(await none.search("lease")).toEqual({ ok: false, error: "This agent may not use files_search" });
 });
+
+test("managers only › a Job on every table finds no file of a table only managers open, which its agent wasn't given by name", async () => {
+  const s = await setup({ all: true });
+  const open = await s.keep("zebra crossing", "open.txt");
+  await s.keep("zebra salaries", "pay.txt", s.payroll);
+  await call(router.tables.setManagersOnly, { id: s.payroll.id, managersOnly: true }, { context: s.context });
+  await s.read();
+  expect(await s.ids("zebra")).toEqual([open.id]);
+});

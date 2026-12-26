@@ -29,7 +29,7 @@ If sharing fails, the conversation is still private ("Couldn't share this conver
 
 Once shared:
 
-- Everyone who can open the workspace can read it, and it appears under **Shared by others** in their sidebar. New messages are shared as you send them.
+- Everyone who can open the workspace can read it (only managers, if the conversation used a **Managers only** table: see [Tables](../data/tables.md)), and it appears under **Shared by others** in their sidebar. New messages are shared as you send them.
 - Only you can send messages in it. The message box warns that everyone in the workspace can read it.
 - You get **Copy link**, to send the link to a teammate.
 - A new session of its agents reads only what the workspace reads, and saves what it learns only to the memories its **Learns** setting allows. A session already running when you share keeps its private context and writes to your private memory until your next message starts a new session. See [Memory](memory.md).
