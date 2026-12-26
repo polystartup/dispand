@@ -919,6 +919,7 @@ async function installOf(
       ...{ ...a, id: named("accounts", a.id), personId: person(a.userId), accountId: a.accountId === a.userId ? null : a.accountId },
       ...{ accessTokenExpiresAt: when(a.accessTokenExpiresAt), refreshTokenExpiresAt: when(a.refreshTokenExpiresAt) },
       ...{ createdAt: iso(a.createdAt), updatedAt: iso(a.updatedAt) },
+      twoFactor: null,
     })),
     organizations: rows.organizations.map((o) => ({ ...o, id: named("organizations", o.id) })),
     enrollments: rows.enrollments.map((e) => {
