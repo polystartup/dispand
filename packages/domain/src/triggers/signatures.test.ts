@@ -1,7 +1,7 @@
 import { expect, test } from "vitest";
-import { stripeEventId, verifySignature, type SignatureHeaders } from "./signatures.ts";
+import { eventName, stripeEventId, verifySignature, type SignatureHeaders } from "./signatures.ts";
 
-const none: SignatureHeaders = { github: null, stripe: null, hmac: null };
+const none: SignatureHeaders = { github: null, githubEvent: null, stripe: null, hmac: null };
 const now = new Date(1798765432 * 1000);
 
 test("signatures › GitHub: the example of its docs (Validating webhook deliveries)", () => {
@@ -52,4 +52,23 @@ test("signatures › a Stripe event's id, or none", () => {
   expect(stripeEventId('{"id":1}')).toBeNull();
   expect(stripeEventId("not json")).toBeNull();
   expect(stripeEventId("null")).toBeNull();
+});
+
+test("signatures › an event's name, per preset: GitHub's header, Stripe's type; none from HMAC or no check, nor of another shape", () => {
+  const body = '{"type":"invoice.paid"}';
+  const headers = { ...none, githubEvent: "pull_request" };
+  expect(eventName("github", headers, body)).toBe("pull_request");
+  expect(eventName("stripe", headers, body)).toBe("invoice.paid");
+  expect(eventName("hmac", headers, body)).toBeNull();
+  expect(eventName(null, headers, body)).toBeNull();
+  expect(eventName("github", none, body)).toBeNull();
+  for (const [name, read] of [
+    ["a".repeat(100), true],
+    ["a".repeat(101), false],
+    ["", false],
+    ["two words", false],
+    ["issues\n", false],
+  ] as const)
+    expect(eventName("github", { ...none, githubEvent: name }, "{}"), JSON.stringify(name)).toBe(read ? name : null);
+  for (const other of ['{"type":1}', '{"data":{"type":"invoice.paid"}}', "null", "[]", "not json"]) expect(eventName("stripe", none, other), other).toBeNull();
 });

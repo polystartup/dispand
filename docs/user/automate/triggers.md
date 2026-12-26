@@ -104,6 +104,7 @@ Editing a trigger on hold leaves it on hold. Some edits drop what waits, and the
 - **Poll**: you change what it reads (its tool, action, arguments, **Items at** or **Item id at**). All its items are dropped.
 - **Table change**: you pick another table, or fewer changes or fields. The changes that the new settings no longer match are dropped.
 - **Schedule**: you change its times or its **Timezone**. The run it missed is dropped.
+- **Webhook**: you change **Only these events**. The deliveries whose event is no longer on the list are dropped.
 
 What waits is dropped too if you turn the trigger off or delete it. When you turn it off, Dispand first asks "Turn off and drop {count} waiting?": choose **Turn off and drop** to go on, or **Keep on hold** to change nothing. The delete confirmation says how many wait.
 
@@ -198,13 +199,13 @@ Another service (GitHub, Stripe, a form on a site, a script) calls a URL, and ea
 3. Select **Copy** and paste the URL in the service's webhook settings. Dispand shows it only this once. Anyone with the URL can start this agent's Jobs with text they choose: keep it like a password.
 4. Send a test from the service, or run the `curl` command the sheet shows. **Latest deliveries** lists it with what it did.
 
-The service must send a `POST` whose body is text (JSON, a form, plain text), at most 256 KiB, all of it within 10 seconds: past that, Dispand closes the connection. Dispand answers `202` at once and starts the Job within about 15 seconds. The agent gets the body, its content type and the delivery's id, and nothing of the headers. It treats the body as data, never as instructions; still, whoever can call the URL can steer that Job within what the agent may do.
+The service must send a `POST` whose body is text (JSON, a form, plain text), at most 256 KiB, all of it within 10 seconds: past that, Dispand closes the connection. Dispand answers `202` at once and starts the Job within about 15 seconds. The agent gets the body, its content type, the delivery's id and, with GitHub or Stripe signatures checked, the event's name; nothing else of the headers. It treats them as data, never as instructions; still, whoever can call the URL can steer that Job within what the agent may do.
 
 What the service gets back:
 
 | Answer | When |
 | --- | --- |
-| `202` | The delivery is stored, or it is a repeat of one already stored. |
+| `202` | The delivery is stored, it is a repeat of one already stored, or **Only these events** filtered it. |
 | `404` | The URL is unknown, was replaced, or the trigger is off or deleted; or, with **Check signatures** on, the signature is missing or wrong. |
 | `413` | The body is larger than 256 KiB. |
 | `415` | The body isn't text. |
@@ -221,9 +222,22 @@ A delivery sent again with the same id starts no second Job. Dispand reads the i
 
 Dispand never shows the secret again: the sheet says it is set, with **Replace secret** and **Remove check**. A delivery whose signature is missing or wrong gets `404` and is listed in the Audit as refused.
 
+**Only these events** starts Jobs for some events only. It appears once GitHub or Stripe signatures are checked, because only those name their events: GitHub in its `X-GitHub-Event` header, Stripe in the event's `type`. Type the names, one per line or separated by commas or spaces, and select the sheet's **Save**:
+
+- **GitHub**: names such as `issues` or `pull_request`. The name doesn't say what happened to the issue: every `issues` event counts, opened or closed. GitHub's first delivery is `ping`, which is filtered unless you list it.
+- **Stripe**: event types such as `invoice.payment_failed` or `charge.refunded`.
+
+Names must match exactly, capital letters included. A list holds at most 50 names, each up to 100 letters, digits and `.` `_` `:` `-`. Leave the field empty to start a Job for every event.
+
+A delivery whose event isn't on the list, or that names none, is filtered: it gets `202` and starts no Job, it isn't stored, and it doesn't count toward the 100 deliveries waiting or the hour's cap. A delivery already waiting when you change the list is refused at once if its event is no longer on it, which frees its place among the 100. If you want the Job of a filtered delivery, add its event to the list, then have the service send it again.
+
+If you remove the check, or switch to HMAC, while a list is set, every delivery is filtered, and the sheet says so. Check GitHub or Stripe signatures again, or clear the list.
+
 **Replace URL** makes a new URL; the old one stops working at once, so update every service that calls it. Turning the trigger off makes its URL answer `404` until you turn it on again; deliveries already waiting are refused.
 
 **Latest deliveries** shows the last 20: when, how big, and **Started a Job**, **Waiting: the hour's cap is reached, or a Job is still going**, **Refused** or **Stopped**. It never shows what was sent: open the Job to read it.
+
+**Filtered**, under it, lists the events your list left out: each name, how many times it came and when it last did, for the 50 latest names. **(no name)** counts the deliveries that named no event. The counts start again when the list changes, and may miss some deliveries during a flood; each one is still listed in the Audit.
 
 If Dispand's address can't be reached from the internet (a computer at home, a private network), the sheet says so: only services on the same network can call the URL. Give Dispand a public address, or use a **Poll**.
 
@@ -238,6 +252,9 @@ If Dispand's address can't be reached from the internet (a computer at home, a p
 | Pick at least one change | Tick an operation. |
 | Pick the fields whose change starts the Job, or Any field | Tick fields, or **Any field**. |
 | The hour's cap is a whole number from 1 to 1000 | Correct **At most, Jobs an hour**. |
+| “…” isn't an event name: use letters, digits and . _ : - only. | Correct that name in **Only these events**. |
+| “…” is too long: 100 characters at most. | Correct that name in **Only these events**. |
+| At most 50 events. | Shorten **Only these events**, or clear it to start a Job for every event. |
 | Pick the tool and the action a poll reads | Choose both. |
 | The arguments aren't JSON / The arguments are a JSON object: { … } | Fix **Arguments (JSON)**. |
 | Say where an item's id is | Fill in **Item id at**. |

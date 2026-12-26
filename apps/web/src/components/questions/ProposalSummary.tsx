@@ -1,5 +1,20 @@
 import type { WorkflowDef } from "@dispand/domain/workflows/model";
-import { Bot, ChevronDown, Clock, Coins, Ellipsis, Layers, type LucideIcon, Play, ScrollText, Send, ShieldCheck, Table2, Trash2 } from "lucide-react";
+import {
+  Bot,
+  ChevronDown,
+  Clock,
+  Coins,
+  Ellipsis,
+  Layers,
+  type LucideIcon,
+  Play,
+  ScrollText,
+  Send,
+  ShieldCheck,
+  Table2,
+  Trash2,
+  TriangleAlert,
+} from "lucide-react";
 import { Collapsible } from "radix-ui";
 import { type ReactNode, useState } from "react";
 import { Trans, useTranslation } from "react-i18next";
@@ -439,7 +454,13 @@ function Consequence({ kind, item, proposal, brief }: { kind: Kind; item: Item; 
 const asks = (mode: unknown) => mode === "auto" || mode === "whitelist";
 const listed = (list: unknown): list is unknown[] => Array.isArray(list) && list.length > 0;
 
-/** When a trigger's Jobs start: its schedule, its poll or the change it waits for. */
+/** The only events a webhook trigger's config names; none: every event. */
+function eventsOf(config: unknown): string[] {
+  const { kind, events } = (config ?? {}) as { kind?: unknown; events?: unknown };
+  return kind === "webhook" && Array.isArray(events) ? events.filter((e) => typeof e === "string") : [];
+}
+
+/** When a trigger's Jobs start: its schedule, its poll, the change it waits for or the events it is sent. */
 function Starts({
   input,
   before,
@@ -469,6 +490,8 @@ function Starts({
         fields?: unknown;
       }
     | undefined;
+  const events = eventsOf(config);
+  const were = eventsOf(before?.config);
   if (config?.kind === "schedule") return <p className="mt-1 font-medium">{describeSchedule(config.cron ?? "", config.timezone ?? "")}</p>;
   // What each poll sends, whole: it goes out on its own, every time.
   if (config?.kind === "poll")
@@ -493,6 +516,30 @@ function Starts({
       <p className="mt-1">
         <ChangeConfig config={config} items={items} names={names} />
       </p>
+    );
+  // Which events start a Job, unless a change leaves them as they are.
+  if (config?.kind === "webhook" && (!before || events.toSorted().join() !== were.toSorted().join()))
+    return events.length > 0 ? (
+      <>
+        <p className="mt-1 font-medium">{t("proposal.events.only")}</p>
+        <ul className="mt-1 font-mono text-[12.5px]">
+          {events.map((name) => (
+            <li key={name} className="break-all">
+              {name}
+            </li>
+          ))}
+        </ul>
+      </>
+    ) : (
+      <>
+        <p className="mt-1 font-medium">{t("proposal.events.every")}</p>
+        {were.length > 0 && (
+          <p className="mt-1 flex gap-2 text-warning [overflow-wrap:anywhere]">
+            <TriangleAlert aria-hidden className="mt-0.5 size-4 shrink-0" />
+            {t("proposal.events.before", { events: were.join(", ") })}
+          </p>
+        )}
+      </>
     );
   return input.enabled === true ? <p className="mt-1">{t("proposal.turnsOn")}</p> : null;
 }

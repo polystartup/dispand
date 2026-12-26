@@ -755,6 +755,11 @@
     "turnsOn": "It turns on.",
     "offUntil": "Off until you turn it on.",
     "pollSends": "Each poll calls {{action}} with:",
+    "events": {
+      "only": "Starts a Job for these events only:",
+      "every": "Starts a Job for every event.",
+      "before": "Before: only {{events}}."
+    },
     "reviewAll_one": "Review {{count}} change",
     "reviewAll_other": "Review {{count}} changes",
     "groupHolds": {

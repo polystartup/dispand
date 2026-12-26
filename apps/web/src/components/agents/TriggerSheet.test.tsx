@@ -1135,6 +1135,145 @@ test("TriggerSheet › a webhook just created says its signing secret is set onc
   expect(await screen.findByText("Checks GitHub signatures. Signing secret: set.")).toBeTruthy();
 });
 
+/** A webhook trigger as the sheet gets it: its saved check, its saved list and what that filtered. */
+const hook = (webhookSignature: "github" | "stripe" | "hmac" | null, events?: string[], webhookFiltered: unknown[] = []) =>
+  triggerRow({
+    kind: "webhook",
+    config: { kind: "webhook", ...(events ? { events } : {}) },
+    webhookUrlAt: new Date("2026-12-01T10:00:00Z"),
+    lastDeliveries: [],
+    webhookSignature,
+    webhookFiltered,
+  } as never);
+
+test("TriggerSheet › Only these events saves the names typed, one per line or separated by commas or spaces, and no list once cleared", async () => {
+  fake.triggers.update.mockResolvedValue(triggerRow());
+  const { user } = mount(hook("github"));
+  const field = screen.getByLabelText<HTMLTextAreaElement>("Only these events");
+  expect(field.placeholder).toBe("issues, pull_request");
+  expect(screen.getByText(/GitHub's first delivery is ping.* Leave empty for every event\.$/)).toBeTruthy();
+  await user.type(field, "issues, pull_request{Enter}ping issues");
+  expect(fake.triggers.update).not.toHaveBeenCalled();
+  await user.click(screen.getByRole("button", { name: "Save" }));
+  expect(fake.triggers.update.mock.calls[0]![0]).toMatchObject({ config: { kind: "webhook", events: ["issues", "pull_request", "ping"] } });
+  cleanup();
+  const again = mount(hook("stripe", ["invoice.paid", "charge.refunded"]));
+  const listed = screen.getByLabelText<HTMLTextAreaElement>("Only these events");
+  expect(listed.value).toBe("invoice.paid\ncharge.refunded");
+  expect(listed.placeholder).toBe("invoice.payment_failed");
+  await again.user.clear(listed);
+  await again.user.click(screen.getByRole("button", { name: "Save" }));
+  expect(fake.triggers.update.mock.calls[1]![0].config).toEqual({ kind: "webhook" });
+});
+
+test("TriggerSheet › a bad event name is told on blur and on Save, which keeps what was typed and goes back to the field", async () => {
+  const { user } = mount(hook("github"));
+  const field = screen.getByLabelText<HTMLTextAreaElement>("Only these events");
+  await user.type(field, "issues <b>x</b>");
+  expect(screen.queryByRole("alert")).toBeNull();
+  await user.tab();
+  const words = "“<b>x</b>” isn't an event name: use letters, digits and . _ : - only.";
+  expect(screen.getByRole("alert").textContent).toBe(words);
+  expect(field.getAttribute("aria-invalid")).toBe("true");
+  expect(document.getElementById(field.getAttribute("aria-describedby")!.split(" ")[0]!)!.textContent).toBe(words);
+  await user.click(screen.getByRole("button", { name: "Save" }));
+  expect(screen.getAllByRole("alert").map((a) => a.textContent)).toEqual([words, words]);
+  expect(document.activeElement).toBe(field);
+  expect(field.value).toBe("issues <b>x</b>");
+  await user.clear(field);
+  await user.type(field, "a".repeat(101));
+  await user.tab();
+  expect(screen.getByText(/is too long: 100 characters at most\.$/)).toBeTruthy();
+  await user.clear(field);
+  await user.click(field);
+  await user.paste(Array.from({ length: 51 }, (_, i) => `e${i}`).join(" "));
+  await user.tab();
+  expect(screen.getByText("At most 50 events.")).toBeTruthy();
+  expect(fake.triggers.update).not.toHaveBeenCalled();
+});
+
+test("TriggerSheet › without a check that names events, a list can only be cleared, with a warning; without a list, a line points to the check", () => {
+  const warning = /^Without a GitHub or Stripe check, Dispand can't read event names, so every delivery is filtered/;
+  const pointer = "Check GitHub or Stripe signatures to start Jobs only for some events.";
+  for (const check of ["hmac", null] as const) {
+    mount(hook(check));
+    expect(screen.queryByLabelText("Only these events")).toBeNull();
+    expect(screen.getByText(pointer)).toBeTruthy();
+    expect(screen.queryByText(warning)).toBeNull();
+    cleanup();
+    mount(hook(check, ["issues"]));
+    expect(screen.getByLabelText<HTMLTextAreaElement>("Only these events").value).toBe("issues");
+    expect(screen.getByText(warning).closest('[role="status"]')).toBeTruthy();
+    expect(screen.queryByText(pointer)).toBeNull();
+    cleanup();
+  }
+  mount(hook("github", ["issues"]));
+  expect(screen.queryByText(warning)).toBeNull();
+});
+
+test("TriggerSheet › a webhook just created shows Only these events once its check is saved", async () => {
+  fake.triggers.create.mockResolvedValue(hook(null));
+  fake.triggers.replaceUrl.mockResolvedValue({ path: "/hooks/x" });
+  fake.triggers.setSignature.mockResolvedValue({ ok: true });
+  fake.triggers.get.mockResolvedValue(hook(null));
+  const { user } = mount();
+  await user.type(screen.getByLabelText("Name"), "Issues");
+  await user.click(screen.getByRole("radio", { name: "Webhook" }));
+  await user.click(screen.getByRole("button", { name: "Create trigger" }));
+  await screen.findByLabelText("Webhook URL");
+  await user.click(screen.getByRole("radio", { name: "GitHub" }));
+  await user.type(screen.getByLabelText("Signing secret"), "s3cret");
+  // The choice alone shows nothing: the field follows the saved check.
+  expect(screen.queryByLabelText("Only these events")).toBeNull();
+  fake.triggers.get.mockResolvedValue(hook("github"));
+  await user.type(screen.getByLabelText("Signing secret"), "{Enter}");
+  expect(await screen.findByLabelText("Only these events")).toBeTruthy();
+});
+
+test("TriggerSheet › on hold, an event list that takes less says what waits may be dropped and sends the number shown; one that takes more doesn't", async () => {
+  fake.triggers.update.mockRejectedValue(new Error("More arrived"));
+  const { user } = mount({ ...hook("github", ["issues"]), heldAt: new Date(), waiting: 3 });
+  const field = screen.getByLabelText("Only these events");
+  const save = screen.getByRole("button", { name: "Save" });
+  await user.type(field, " push");
+  expect(screen.queryByText(/saving drops/)).toBeNull();
+  await user.click(save);
+  expect(fake.triggers.update.mock.lastCall![0]).not.toHaveProperty("expected");
+  await user.clear(field);
+  await user.type(field, "push");
+  expect(screen.getByText("3 deliveries wait: saving drops those whose event isn't on the new list, and they start no Job.")).toBeTruthy();
+  await user.click(save);
+  expect(fake.triggers.update.mock.lastCall![0]).toMatchObject({ config: { events: ["push"] }, expected: 3 });
+});
+
+test("TriggerSheet › Filtered lists each name with its count and last time, as text, and says when nothing was", () => {
+  mount(hook("github"));
+  expect(screen.queryByText("Filtered")).toBeNull();
+  cleanup();
+  mount(hook("github", ["issues"]));
+  expect(screen.getByText("Nothing filtered yet.")).toBeTruthy();
+  cleanup();
+  const at = new Date(2026, 11, 24, 10, 30);
+  const long = `x${"y".repeat(99)}`;
+  mount(
+    hook(
+      "github",
+      ["issues"],
+      [
+        { name: "push", count: 14, at },
+        { name: long, count: 1, at },
+        { name: null, count: 2, at },
+      ],
+    ),
+  );
+  const rows = within(screen.getByRole("list", { name: "Filtered" })).getAllByRole("listitem");
+  expect(rows[0]!.textContent).toMatch(/^push, 14 times · last .*24.*10:30/);
+  expect(rows[1]!.textContent).toContain(`${long}, 1 time · last `);
+  expect(within(rows[1]!).getByTitle(long)).toBeTruthy();
+  expect(rows[2]!.textContent).toMatch(/^\(no name\), 2 times/);
+  expect(screen.queryByText("Nothing filtered yet.")).toBeNull();
+});
+
 test("TriggerSheet › an automatic trigger says whose its Jobs are, and that saving makes them yours; a button says nothing", async () => {
   const weekly = { kind: "schedule", enabled: true, config: { kind: "schedule", cron: "0 9 * * 1", timezone: "Europe/Paris" } } as const;
   mount(triggerRow({ ...weekly, owner: { name: "Ada", you: false } } as never));

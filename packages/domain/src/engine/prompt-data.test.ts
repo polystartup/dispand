@@ -93,7 +93,8 @@ const firings: {
   webhook: [
     {
       def: jobDef({ agent, trigger: { id: "t", name: "Go", instructions: "Triage {{trigger.body}}.", config: { kind: "webhook" } } }),
-      outputs: (c) => webhookOutputs({ itemId: c("delivery_id"), content: JSON.stringify({ contentType: c("content_type"), body: c("body") }) }),
+      outputs: (c) =>
+        webhookOutputs({ itemId: c("delivery_id"), content: JSON.stringify({ contentType: c("content_type"), event: c("event"), body: c("body") }) }),
     },
   ],
   consult: [
@@ -129,6 +130,7 @@ test("every Job prompt shows the values of its firing that the platform doesn't 
   const shownFields = (def: WorkflowDef) =>
     def.steps[0]?.type === "agent" ? [...def.steps[0].prompt.matchAll(/\{\{trigger\.(\w+)\}\}/g)].map((m) => m[1]) : [];
   expect(shownFields(firings.poll[0]!.def)).toEqual(["item", "item_id", "item"]);
+  expect(shownFields(firings.webhook[0]!.def)).toEqual(["body", "delivery_id", "content_type", "event", "body"]);
   expect(shownFields(firings.primitive[0]!.def)).toEqual(["operation", "table_id", "row_id", "changed_field_ids", "before", "after"]);
 });
 

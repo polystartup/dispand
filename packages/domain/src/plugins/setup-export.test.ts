@@ -921,7 +921,7 @@ const FATES = {
     ...{ instructions: "draft", concurrency: "draft", rateCap: "draft", config: "rowConditions", doneWhen: "rowConditions" },
     ...{ owner: "people", workspaceKey: "workspaceKeys", changedBy: HISTORY, nextFireAt: DERIVED, waitingForBudget: DERIVED },
     ...{ tryRefused: DERIVED, conditionProblem: "remake", doneWhenProblem: "remake", webhookUrlAt: "webhooks", webhookSignature: "webhooks" },
-    ...{ lastFires: HISTORY, lastPolls: HISTORY, lastDeliveries: HISTORY, lastEvents: HISTORY, updatedAt: HISTORY },
+    ...{ lastFires: HISTORY, lastPolls: HISTORY, lastDeliveries: HISTORY, webhookFiltered: HISTORY, lastEvents: HISTORY, updatedAt: HISTORY },
     ...{ heldAt: "draft", heldBy: HISTORY, waiting: DERIVED, oldestWaiting: DERIVED },
   } satisfies Record<keyof Of<typeof getTriggers>[number], Fate>,
   table: { id: ID, name: "draft", primitive: "draft", fields: "nameField", parent: "remake" } satisfies Record<keyof Of<typeof getTable>, Fate>,

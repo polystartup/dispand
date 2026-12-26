@@ -1,5 +1,6 @@
+import { createHmac } from "node:crypto";
 import { call } from "@orpc/server";
-import { asc, eq, sql } from "drizzle-orm";
+import { asc, eq, inArray, sql } from "drizzle-orm";
 import { expect, onTestFinished, test } from "vitest";
 import { audit, pollItems, runs, triggers } from "../db/schema.ts";
 import { NOT_TOOLS } from "../platform/tools.ts";
@@ -7,8 +8,11 @@ import { Engine } from "../engine/engine.ts";
 import { Scheduler } from "../engine/scheduler.ts";
 import { FakeAdapter } from "../engine/test-support.ts";
 import { router } from "../rpc/router.ts";
+import { captureTelemetry } from "../telemetry/testing.ts";
 import { asCli, ownerContext, refusing, runnerWithClis } from "../runners/test-support.ts";
-import { MAX_IN_LINE, MAX_WAITING_DELIVERIES, receiveDelivery } from "./webhooks.ts";
+import { onPostgres } from "../runners/test-tags.ts";
+import { DELIVERY_WAIT_MS, MAX_IN_LINE, MAX_WAITING_DELIVERIES, receiveDelivery } from "./webhooks.ts";
+import { wouldDrop } from "./procedures.ts";
 import type { SignatureHeaders } from "./signatures.ts";
 
 async function setup() {
@@ -30,7 +34,7 @@ async function setup() {
       secret: s,
       body,
       raw: Buffer.from(body),
-      signatures: { github: null, stripe: null, hmac: null, ...signatures },
+      signatures: { github: null, githubEvent: null, stripe: null, hmac: null, ...signatures },
       bytes: Buffer.byteLength(body),
       contentType: "application/json",
       key,
@@ -47,7 +51,7 @@ test("webhooks › a delivery is stored at once, and the scheduler starts one Jo
   const [job] = await s.jobs();
   expect(job).toMatchObject({
     cause: { kind: "webhook", triggerId: s.trigger.id, itemId: "key:guid-1", depth: 0 },
-    trigger: { type: "webhook", outputs: { delivery_id: "key:guid-1", content_type: "application/json", body: '{"action":"opened"}' } },
+    trigger: { type: "webhook", outputs: { delivery_id: "key:guid-1", content_type: "application/json", event: "", body: '{"action":"opened"}' } },
   });
   // The trigger lists it: when, its size and its Job, never what it held.
   const view = await call(router.triggers.get, { id: s.trigger.id }, { context: s.context });
@@ -199,7 +203,7 @@ test("webhooks › with a signature check, only a signed delivery is stored; Str
         secret: s.secret,
         body,
         raw: Buffer.from(body),
-        signatures: { github: null, stripe, hmac: null },
+        signatures: { github: null, githubEvent: null, stripe, hmac: null },
         bytes: body.length,
         contentType: "application/json",
         key,
@@ -215,4 +219,247 @@ test("webhooks › with a signature check, only a signed delivery is stored; Str
   expect((await s.send("{}")).result).toBe("stored");
   // A person's only: no agent's tool reaches it.
   expect(NOT_TOOLS).toContain("triggers.setSignature");
+});
+
+/** `setup` with GitHub's signature check and, when given, a list; `event` sends a signed delivery GitHub names so. */
+async function fromGitHub(events?: string[]) {
+  const s = await setup();
+  await call(router.triggers.setSignature, { id: s.trigger.id, preset: "github", secret: "shared" }, { context: s.context });
+  const only = (names?: string[]) =>
+    call(router.triggers.update, { id: s.trigger.id, config: { kind: "webhook", ...(names ? { events: names } : {}) } }, { context: s.context });
+  if (events) await only(events);
+  const event = async (name: string | null, key: string | null = null, body = "{}") => {
+    const github = `sha256=${createHmac("sha256", "shared").update(body).digest("hex")}`;
+    return (await s.send(body, key, s.secret, { github, githubEvent: name })).result;
+  };
+  const items = () => s.context.db.select().from(pollItems).where(eq(pollItems.triggerId, s.trigger.id));
+  const filtered = async () => (await call(router.triggers.get, { id: s.trigger.id }, { context: s.context })).webhookFiltered!;
+  return { ...s, only, event, items, filtered };
+}
+
+test("webhook events › without a list, every event starts a Job, told its name in a data block", async () => {
+  const s = await fromGitHub();
+  expect(await s.event("ping")).toBe("stored");
+  expect(await s.event("push")).toBe("stored");
+  // An empty list is no list.
+  await s.only([]);
+  expect(await s.event(null)).toBe("stored");
+  for (let i = 0; i < 3; i++) await s.scheduler.claim();
+  const told = (await s.jobs()).map((j) => (j.trigger as unknown as { outputs: { event: string } }).outputs.event);
+  expect(told.sort()).toEqual(["", "ping", "push"]);
+  expect(await s.filtered()).toEqual([]);
+});
+
+test("webhook events › an event not on the list, or with no name, is filtered: nothing stored, counted by name", async () => {
+  const s = await fromGitHub(["issues"]);
+  expect(await s.event("ping", "guid-1")).toBe("filtered");
+  expect(await s.event("ping", "guid-1")).toBe("filtered");
+  expect(await s.event("Issues")).toBe("filtered");
+  expect(await s.event(null)).toBe("filtered");
+  expect(await s.event("two words")).toBe("filtered");
+  expect(await s.items()).toEqual([]);
+  expect(await s.event("issues", "guid-2")).toBe("stored");
+  const counts = await s.filtered();
+  expect(Object.fromEntries(counts.map((f) => [f.name ?? "none", f.count]))).toEqual({ ping: 2, Issues: 1, none: 2 });
+  // Newest first, each with when it last came.
+  expect(counts.map((f) => f.at.getTime())).toEqual(counts.map((f) => f.at.getTime()).sort((a, b) => b - a));
+  // A forged one is refused, never filtered.
+  expect((await s.send("{}", null, s.secret, { githubEvent: "ping" })).result).toBe("bad-signature");
+});
+
+test("webhook events › a Stripe event's type is read from its signed body", async () => {
+  const s = await setup();
+  await call(router.triggers.setSignature, { id: s.trigger.id, preset: "stripe", secret: "whsec_test" }, { context: s.context });
+  await call(router.triggers.update, { id: s.trigger.id, config: { kind: "webhook", events: ["invoice.payment_failed"] } }, { context: s.context });
+  const t = Math.floor(Date.now() / 1000);
+  const send = async (body: string, signed = body) => {
+    const v1 = createHmac("sha256", "whsec_test").update(`${t}.${signed}`).digest("hex");
+    return (await s.send(body, null, s.secret, { stripe: `t=${t},v1=${v1}`, githubEvent: "invoice.payment_failed" })).result;
+  };
+  expect(await send('{"id":"evt_1","type":"invoice.payment_failed"}')).toBe("stored");
+  expect(await send('{"id":"evt_2","type":"charge.refunded"}')).toBe("filtered");
+  // Another service's header names nothing.
+  expect(await send('{"id":"evt_3"}')).toBe("filtered");
+  expect(await send('{"id":"evt_4","type":"invoice.payment_failed"}', '{"id":"evt_4","type":"charge.refunded"}')).toBe("bad-signature");
+});
+
+test("webhook events › a filtered delivery takes no repeat key: sent again once its event is listed, it is stored", async () => {
+  const s = await fromGitHub(["issues"]);
+  expect(await s.event("pull_request", "guid-1")).toBe("filtered");
+  await s.only(["issues", "pull_request"]);
+  expect(await s.event("pull_request", "guid-1")).toBe("stored");
+});
+
+test("webhook events › with a list and no check that gives a name, every delivery is filtered", async () => {
+  const s = await fromGitHub(["issues"]);
+  await call(router.triggers.setSignature, { id: s.trigger.id, preset: null }, { context: s.context });
+  expect(await s.event("issues")).toBe("filtered");
+  expect((await s.filtered()).map((f) => f.name)).toEqual([null]);
+});
+
+test("webhook events › with 100 deliveries waiting, a filtered one is still accepted", async () => {
+  const s = await fromGitHub(["issues"]);
+  for (let i = 0; i < MAX_WAITING_DELIVERIES; i++) expect(await s.event("issues", `guid-${i}`)).toBe("stored");
+  expect(await s.event("issues", "guid-more")).toBe("full");
+  expect(await s.event("push")).toBe("filtered");
+});
+
+test("webhook events › a burst of filtered deliveries never holds up a wanted one, and each is counted", async () => {
+  const s = await fromGitHub(["issues"]);
+  const burst = Array.from({ length: 100 }, (_, i) => s.event(i % 2 ? "push" : "ping"));
+  expect(await s.event("issues", "guid-1")).toBe("stored");
+  expect(new Set(await Promise.all(burst))).toEqual(new Set(["filtered"]));
+  expect((await s.filtered()).map((f) => [f.name, f.count]).sort()).toEqual([
+    ["ping", 50],
+    ["push", 50],
+  ]);
+});
+
+// On PostgreSQL behind a pool only: on PGlite's one connection, whoever holds the row holds every query.
+test.skipIf(!onPostgres)(
+  "webhook events › past the wait, filtered deliveries are accepted uncounted while the trigger's counts are held, and hold up no other trigger",
+  async () => {
+    const s = await fromGitHub(["issues"]);
+    const other = await call(
+      router.triggers.create,
+      { agentId: s.trigger.agentId, name: "Other", instructions: "Read this.", config: { kind: "webhook" } },
+      { context: s.context },
+    );
+    const { path } = await call(router.triggers.replaceUrl, { id: other.id }, { context: s.context });
+    let release!: () => void;
+    const released = new Promise<void>((resolve) => (release = resolve));
+    let free = false;
+    const holder = s.context.db.transaction(async (tx) => {
+      await tx.select({ id: triggers.id }).from(triggers).where(eq(triggers.id, s.trigger.id)).for("no key update");
+      await released;
+    });
+    // More than the pool has connections. Were they to wait for the row, this lets go of it, for the test to end.
+    const letGo = setTimeout(() => ((free = true), release()), DELIVERY_WAIT_MS + 5000);
+    const burst = Promise.all(Array.from({ length: 40 }, () => s.event("push")));
+    await new Promise((resolve) => setTimeout(resolve, DELIVERY_WAIT_MS + 500));
+    expect((await s.send("{}", null, path.slice("/hooks/".length))).result).toBe("stored");
+    expect(new Set(await burst)).toEqual(new Set(["filtered"]));
+    expect(free).toBe(false);
+    clearTimeout(letGo);
+    release();
+    await holder;
+    expect(await s.filtered()).toEqual([]);
+    const rows = await s.context.db.select().from(audit).where(eq(audit.action, "webhook.received"));
+    expect(rows.filter((r) => (r.details as { status: string }).status === "filtered")).toHaveLength(40);
+    // The row free again, they are counted again.
+    expect(await s.event("push")).toBe("filtered");
+    expect((await s.filtered()).map((f) => [f.name, f.count])).toEqual([["push", 1]]);
+  },
+);
+
+test("webhook events › the counts keep the 50 latest names, and start again when the list changes, not with another change", async () => {
+  const s = await fromGitHub(["issues"]);
+  for (let i = 0; i < 51; i++) expect(await s.event(`event_${i}`)).toBe("filtered");
+  const names = (await s.filtered()).map((f) => f.name);
+  expect(names).toHaveLength(50);
+  expect(names[0]).toBe("event_50");
+  expect(names).not.toContain("event_0");
+  // Renamed, or saved with the same events in another order or twice: the list is the same.
+  await call(router.triggers.update, { id: s.trigger.id, name: "GitHub" }, { context: s.context });
+  await s.only(["issues", "issues"]);
+  expect(await s.filtered()).toHaveLength(50);
+  await s.only(["issues", "push"]);
+  expect(await s.filtered()).toEqual([]);
+});
+
+test("webhook events › with the hour's cap used up, a new list refuses the 100 waiting deliveries it leaves out at once, and a wanted one is accepted", async () => {
+  const s = await fromGitHub();
+  await call(router.triggers.update, { id: s.trigger.id, rateCap: 1 }, { context: s.context });
+  expect(await s.event("issues", "guid-first")).toBe("stored");
+  await s.scheduler.claim();
+  for (let i = 0; i < MAX_WAITING_DELIVERIES; i++) expect(await s.event("push", `guid-${i}`)).toBe("stored");
+  expect(await s.event("issues", "guid-full")).toBe("full");
+  await s.only(["issues"]);
+  expect((await s.items()).filter((i) => i.status === "deferred")).toEqual([]);
+  expect(await s.event("issues", "guid-wanted")).toBe("stored");
+  // The Audit says how many, as when the scheduler refuses them.
+  const skipped = await s.context.db.select().from(audit).where(eq(audit.action, "job.skipped"));
+  expect(skipped.map((r) => [r.result, r.details])).toEqual([
+    ["refused", expect.objectContaining({ triggerId: s.trigger.id, firing: "webhook", reason: "refused", items: MAX_WAITING_DELIVERIES })],
+  ]);
+});
+
+test("webhook events › unwanted deliveries waiting ahead of a wanted one don't delay its Job once the list is set", async () => {
+  const s = await fromGitHub();
+  // Room for one Job at a time: the scheduler looks at one waiting delivery each tick.
+  await call(router.triggers.update, { id: s.trigger.id, concurrency: "one-at-a-time" }, { context: s.context });
+  for (let i = 0; i < 20; i++) expect(await s.event("push", `guid-${i}`)).toBe("stored");
+  expect(await s.event("issues", "guid-wanted")).toBe("stored");
+  await s.only(["issues"]);
+  await s.scheduler.claim();
+  expect((await s.jobs()).map((j) => (j.cause as { itemId: string }).itemId)).toEqual(["key:guid-wanted"]);
+});
+
+test("webhook events › on hold, a new list drops only the waiting deliveries it leaves out, as announced, recorded as dropped", async () => {
+  const s = await fromGitHub();
+  expect(await s.event("push", "guid-1")).toBe("stored");
+  expect(await s.event("issues", "guid-2")).toBe("stored");
+  await call(router.triggers.hold, { id: s.trigger.id }, { context: s.context });
+  const config = { kind: "webhook" as const, events: ["issues"] };
+  expect(await wouldDrop(s.context.db, s.context.workspaceId, s.trigger.id, { config })).toBe(1);
+  // The same events in another order, or a list that takes them all: nothing goes.
+  expect(await wouldDrop(s.context.db, s.context.workspaceId, s.trigger.id, { config: { ...config, events: ["push", "issues"] } })).toBe(0);
+  await s.only(["issues"]);
+  expect((await s.items()).map((i) => [i.itemId, i.status]).sort()).toEqual([
+    ["key:guid-1", "refused"],
+    ["key:guid-2", "deferred"],
+  ]);
+  const rows = await s.context.db
+    .select()
+    .from(audit)
+    .where(inArray(audit.action, ["trigger.dropped", "job.skipped"]));
+  expect(rows.map((r) => [r.action, r.details])).toEqual([["trigger.dropped", expect.objectContaining({ items: 1 })]]);
+});
+
+test("webhook events › the scheduler refuses a waiting delivery the list leaves out", async () => {
+  const s = await fromGitHub();
+  expect(await s.event("push", "guid-1")).toBe("stored");
+  // Written past the procedure, which would refuse it itself.
+  await s.context.db
+    .update(triggers)
+    .set({ config: { kind: "webhook", events: ["issues"] } })
+    .where(eq(triggers.id, s.trigger.id));
+  await s.scheduler.claim();
+  expect(await s.jobs()).toEqual([]);
+  expect((await s.items()).map((i) => i.status)).toEqual(["refused"]);
+});
+
+test("webhook events › a delivery already waiting starts no Job once the list leaves its event out", async () => {
+  const s = await fromGitHub();
+  expect(await s.event("push", "guid-1")).toBe("stored");
+  expect(await s.event("issues", "guid-2")).toBe("stored");
+  await s.only(["issues"]);
+  await s.scheduler.claim();
+  expect((await s.jobs()).map((j) => (j.cause as { itemId: string }).itemId)).toEqual(["key:guid-2"]);
+  expect((await s.items()).map((i) => [i.itemId, i.status]).sort()).toEqual([
+    ["key:guid-1", "refused"],
+    ["key:guid-2", "started"],
+  ]);
+});
+
+test("webhook events › while the install refuses its organization, a filtered delivery is refused, uncounted and unaudited", async () => {
+  const s = await fromGitHub(["issues"]);
+  refusing(s.context.db, s.context.organizationId, { key: "organization.refused", link: "https://example.com/billing" });
+  expect(await s.event("ping")).toBe("refused");
+  const [row] = await s.context.db.select().from(triggers).where(eq(triggers.id, s.trigger.id));
+  expect(row!.webhookFiltered).toEqual({});
+  expect(await s.context.db.select().from(audit).where(eq(audit.action, "webhook.received"))).toEqual([]);
+});
+
+test("webhook events › a filtered delivery is in the Audit and telemetry, never its event's name", async () => {
+  const s = await fromGitHub(["issues"]);
+  const telemetry = await captureTelemetry();
+  onTestFinished(() => telemetry.stop());
+  expect(await s.event("canary_event", "guid-1", '{"a":1}')).toBe("filtered");
+  const rows = await s.context.db.select().from(audit).where(eq(audit.action, "webhook.received"));
+  expect(rows.map((r) => r.details)).toEqual([{ triggerId: s.trigger.id, agentId: s.trigger.agentId, status: "filtered", bytes: 7 }]);
+  expect(JSON.stringify(await s.context.db.select().from(audit))).not.toContain("canary_event");
+  expect(telemetry.spans().find((sp) => sp.name === "webhook.receive")!.attributes).toMatchObject({ "dispand.result": "filtered" });
+  expect(await telemetry.metrics()).toContainEqual({ name: "dispand.webhook.deliveries", attributes: { "dispand.result": "filtered" } });
+  expect(await telemetry.all()).not.toContain("canary_event");
 });

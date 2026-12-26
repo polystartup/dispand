@@ -48,7 +48,8 @@ A service a member wired to a Webhook trigger, or anyone the URL leaked to (a ti
 **Reaches:** the trigger's agent, through that trigger only: each delivery starts one Job that runs the trigger's instructions
 with the body (up to 256 KiB) in a data block, as a polled item ([agents.md](agents.md)). **Assume they can steer that Job**,
 as "Authors of what agents read" below say, within what its agent was given. They choose nothing else: the URL names the
-trigger, so the agent, its instructions, tools, harness and permissions are the trigger's, and no header reaches the agent.
+trigger, so the agent, its instructions, tools, harness and permissions are the trigger's. One header reaches the agent, as data in a block of its own: the event's name GitHub
+gives (`X-GitHub-Event`), at most 100 letters, digits and `.` `_` `:` `-`, read only once the delivery's signature holds.
 The Job runs as work nobody started by hand: for the trigger's owner (whoever edited it since, until someone takes it
 over), on the workspace's credentials, never on a personal subscription.
 
@@ -66,6 +67,13 @@ checked over the raw body before anything is counted or stored: the URL alone is
 signature gets the same 404. The secret is sealed with the trigger's id, never shown again, and only a person sets or removes
 it, so no Job can turn the check off. A Stripe signature more than 5 minutes off is refused, and a Stripe event's id marks
 its repeats.
+A trigger's list of events (Only these events) is a cost control, not a boundary. Stripe's `type` is inside the signed body, but
+GitHub's event header isn't covered by its signature: whoever holds the URL and one signed body can send it again under another
+event's name, a body GitHub signed for this trigger all the same. A delivery the list leaves out is counted by name on the
+trigger and never stored; once it has waited 3 seconds for that count, it is only recorded in the Audit, so a flood never holds
+the database's connections. It waits behind no wanted one, takes no repeat key and counts toward no limit but the address's, so a noisy
+sender can't push a wanted delivery into a 429. The name is the sender's text: it is shown in the trigger's settings and given to its
+Job inside a data block, never written to the Audit, telemetry or a log.
 
 ## A signed-in person outside the workspace
 

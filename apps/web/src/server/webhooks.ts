@@ -43,7 +43,7 @@ const answer = (status: number, headers: Record<string, string> = {}) => new Res
 /**
  * `POST /hooks/<secret>`: a delivery to a webhook trigger. Public by design: the secret in the path is the key. Limited
  * per address before anything is read, the body capped in size and in time before it is parsed, then stored for the scheduler to start its
- * Job (`receiveDelivery`). 202 once stored or already stored; an unknown, wrong or disabled URL, or a missing or wrong
+ * Job (`receiveDelivery`). 202 once stored, already stored or filtered by the trigger's event list; an unknown, wrong or disabled URL, or a missing or wrong
  * signature, is 404, all alike; 503 while the install refuses the trigger's organization, for the sender to retry.
  */
 export async function handleWebhook(request: Request, db: Db, secrets: SecretBox, secret: string): Promise<Response> {
@@ -80,6 +80,7 @@ export async function handleWebhook(request: Request, db: Db, secrets: SecretBox
     raw,
     signatures: {
       github: request.headers.get("x-hub-signature-256"),
+      githubEvent: request.headers.get("x-github-event"),
       stripe: request.headers.get("stripe-signature"),
       hmac: request.headers.get("x-signature"),
     },
@@ -87,7 +88,7 @@ export async function handleWebhook(request: Request, db: Db, secrets: SecretBox
     contentType: (request.headers.get("content-type") ?? "").slice(0, 200),
     key: key && key.length <= MAX_KEY ? key : null,
   });
-  if (result === "stored" || result === "duplicate") return answer(202);
+  if (result === "stored" || result === "duplicate" || result === "filtered") return answer(202);
   if (result === "full" || result === "busy") return answer(429, { "retry-after": "60" });
   if (result === "refused") return answer(503, { "retry-after": "3600" });
   return answer(404);

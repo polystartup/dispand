@@ -82,6 +82,12 @@ export const PollConfig = z.object({
 });
 export type PollConfig = z.infer<typeof PollConfig>;
 
+/** A webhook event's name, as its sender gives it (`eventName`): compared exactly. */
+export const EVENT_NAME = /^[A-Za-z0-9_.:-]{1,100}$/;
+export const MAX_EVENT_NAME = 100;
+/** Events a webhook trigger's list holds, at most, and names its filtered counts keep. */
+export const MAX_EVENTS = 50;
+
 export const TriggerConfig = z.discriminatedUnion("kind", [
   /** Started by the owner: a conversation with the agent, or a button. */
   z.object({ kind: z.literal("manual"), placement: z.enum(["chat", "button"]) }),
@@ -116,10 +122,32 @@ export const TriggerConfig = z.discriminatedUnion("kind", [
 
   PollConfig,
 
-  /** Fired by a call to its URL (`triggers/webhooks.ts`): one Job per delivery, told what was sent. Its URL is made by a person, never in its config. */
-  z.object({ kind: z.literal("webhook") }),
+  /**
+   * Fired by a call to its URL (`triggers/webhooks.ts`): one Job per delivery, told what was sent. Its URL is made by a person,
+   * never in its config. With `events`, only a delivery of one of these events starts a Job, as its signature check names it.
+   */
+  z.object({
+    kind: z.literal("webhook"),
+    events: widensWhenAbsent(
+      z
+        .array(z.string().regex(EVENT_NAME))
+        .overwrite((names) => [...new Set(names)])
+        .max(MAX_EVENTS)
+        .optional()
+        .describe("The only events that start a Job, named as GitHub or Stripe sends them; left out, every event does"),
+    ),
+  }),
 ]);
 export type TriggerConfig = z.infer<typeof TriggerConfig>;
+
+/** The only events a webhook trigger's deliveries start a Job for, sorted; none: every event does. */
+export const webhookEvents = (config: TriggerConfig): string[] => (config.kind === "webhook" ? (config.events ?? []).toSorted() : []);
+
+/** Whether a webhook trigger's list leaves this event out, one with no name included. */
+export function leavesOut(config: TriggerConfig, event: string | null): boolean {
+  const events = webhookEvents(config);
+  return events.length > 0 && (event === null || !events.includes(event));
+}
 
 /** A JSON value as text with its object keys sorted: equal for configs the database stored in another key order. */
 export function canonicalJson(value: unknown): string {

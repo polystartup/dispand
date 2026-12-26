@@ -350,6 +350,9 @@
       "jsonObject": "The arguments are a JSON object: { … }",
       "idPath": "Say where an item's id is",
       "interval": "A poll runs every 1 to 1440 minutes",
+      "eventName": "“{{name}}” isn't an event name: use letters, digits and . _ : - only.",
+      "eventLong": "“{{name}}” is too long: 100 characters at most.",
+      "eventCount": "At most 50 events.",
       "unsaved": {
         "signature": "The signing secret isn't saved: choose Save secret, or clear it.",
         "budget": "The spending limits aren't applied: choose Apply spending limits, or put them back."
@@ -382,6 +385,8 @@
     "dropsWaiting_other": "Saving drops the {{count}} items that wait: they were found under the former settings, and start no Job.",
     "dropsChanges_one": "{{count}} change waits: saving drops it if the new settings no longer match it, and it starts no Job.",
     "dropsChanges_other": "{{count}} changes wait: saving drops those the new settings no longer match, and they start no Job.",
+    "dropsDeliveries_one": "{{count}} delivery waits: saving drops it if its event isn't on the new list, and it starts no Job.",
+    "dropsDeliveries_other": "{{count}} deliveries wait: saving drops those whose event isn't on the new list, and they start no Job.",
     "dropsMissedRun": "1 run waits, for the time this schedule missed: saving drops it, and it starts no Job."
   },
   "try": {
@@ -632,6 +637,27 @@
         "stripe": "The endpoint's signing secret, starting with whsec_.",
         "hmac": "The sender signs the body with HMAC-SHA256 and sends X-Signature: sha256=<hex>."
       }
+    },
+    "events": {
+      "label": "Only these events",
+      "hint": {
+        "github": "Names as GitHub sends them, such as issues or pull_request. GitHub's first delivery is ping: it is listed under Filtered unless you add it. Leave empty for every event.",
+        "stripe": "Event types, such as invoice.payment_failed or charge.refunded. Leave empty for every event."
+      },
+      "placeholder": {
+        "github": "issues, pull_request",
+        "stripe": "invoice.payment_failed"
+      },
+      "pointer": "Check GitHub or Stripe signatures to start Jobs only for some events.",
+      "warning": "Without a GitHub or Stripe check, Dispand can't read event names, so every delivery is filtered and no Job starts. Check a signature again, or clear this list."
+    },
+    "filtered": {
+      "title": "Filtered",
+      "text": "Not on your list, so no Job started. Counts start again when the list changes.",
+      "none": "Nothing filtered yet.",
+      "noName": "(no name)",
+      "row_one": "{{count}} time · last {{when}}",
+      "row_other": "{{count}} times · last {{when}}"
     }
   },
   "runsOn": {

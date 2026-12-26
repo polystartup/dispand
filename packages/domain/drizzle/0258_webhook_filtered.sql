@@ -1,0 +1,1 @@
+ALTER TABLE "triggers" ADD COLUMN "webhook_filtered" jsonb DEFAULT '{}'::jsonb NOT NULL;

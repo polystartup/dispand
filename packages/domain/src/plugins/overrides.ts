@@ -93,6 +93,7 @@ export const ELEMENT_FIELDS = {
       "nextFireAt",
       "lastCheckedAt",
       "pollCursor",
+      "webhookFiltered",
       "pluginId",
       "pluginComponent",
       "upstream",

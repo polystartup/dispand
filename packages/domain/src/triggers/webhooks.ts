@@ -7,7 +7,8 @@ import { agents, pollItems, triggers, type WebhookSignature, workspaces } from "
 import { newId } from "../ids.ts";
 import { errorCode, errorKind } from "../log.ts";
 import { SecretError, type SecretBox } from "../secrets.ts";
-import { type SignatureHeaders, signingSecretAad, stripeEventId, verifySignature } from "./signatures.ts";
+import { leavesOut, MAX_EVENTS } from "./model.ts";
+import { eventName, type SignatureHeaders, signingSecretAad, stripeEventId, verifySignature } from "./signatures.ts";
 import { emitLog, inSpan, meter, tracer } from "../telemetry/index.ts";
 import { organizationRefusal } from "../workspace/gate.ts";
 
@@ -39,10 +40,10 @@ const counts = meter("triggers");
 const lines = new Map<string, { tail: Promise<void>; n: number }>();
 
 /** Runs `work` once the trigger's earlier deliveries here are done, or the wait is up, with the deadline for its lock (0: none). */
-async function inLine<T>(triggerId: string, deadline: number, work: (deadline: number) => Promise<T>): Promise<T> {
-  const line = lines.get(triggerId) ?? { tail: Promise.resolve(), n: 0 };
-  if (line.n >= MAX_IN_LINE) return work(0);
-  lines.set(triggerId, line);
+async function inLine<T>(name: string, deadline: number, work: (deadline: number) => Promise<T>, max = MAX_IN_LINE): Promise<T> {
+  const line = lines.get(name) ?? { tail: Promise.resolve(), n: 0 };
+  if (line.n >= max) return work(0);
+  lines.set(name, line);
   line.n++;
   const before = line.tail;
   let done!: () => void;
@@ -54,26 +55,22 @@ async function inLine<T>(triggerId: string, deadline: number, work: (deadline: n
   } finally {
     clearTimeout(timer);
     done();
-    if (--line.n === 0) lines.delete(triggerId);
+    if (--line.n === 0) lines.delete(name);
   }
 }
 
 /**
- * Takes the trigger's lock for this transaction, waiting until `deadline` at most for another replica's delivery to
- * commit. False when the wait ran out (`lock_timeout`): the savepoint rolls back and the transaction goes on to record it.
+ * Runs `work` in a savepoint of `tx`, waiting for its locks until `deadline` at most. False when the wait ran out
+ * (`lock_timeout`): the savepoint rolls back and the transaction goes on.
  */
-async function lockTrigger(tx: Tx, triggerId: string, deadline: number): Promise<boolean> {
-  const key = `dispand:webhook:${triggerId}`;
+async function withinWait(tx: Tx, deadline: number, work: (sp: Tx) => Promise<unknown>): Promise<boolean> {
   // What is left of the wait now, after the connection and the trigger's row were had.
   const waitMs = deadline - Date.now();
-  if (waitMs < 1) {
-    const held = await tx.execute(sql`select pg_try_advisory_xact_lock(hashtext(${key})) as "held"`);
-    return !!(held as unknown as { rows: { held: boolean }[] }).rows[0]?.held;
-  }
+  if (waitMs < 1) return false;
   try {
     await tx.transaction(async (sp) => {
       await sp.execute(sql`select set_config('lock_timeout', ${`${Math.ceil(waitMs)}ms`}, true)`);
-      await sp.execute(sql`select pg_advisory_xact_lock(hashtext(${key}))`);
+      await work(sp);
     });
   } catch (err) {
     if (errorCode(err) !== "55P03") throw err;
@@ -83,8 +80,21 @@ async function lockTrigger(tx: Tx, triggerId: string, deadline: number): Promise
   return true;
 }
 
-/** What a delivery came to: stored for a Job, a repeat of a stored one, or refused. Only `stored` and `duplicate` are answered as accepted. */
-export type DeliveryResult = "stored" | "duplicate" | "not-found" | "full" | "busy" | "bad-signature" | "refused";
+/**
+ * Takes the trigger's lock for this transaction, waiting until `deadline` at most for another replica's delivery to
+ * commit. False when the wait ran out: the transaction goes on to record it.
+ */
+async function lockTrigger(tx: Tx, triggerId: string, deadline: number): Promise<boolean> {
+  const key = `dispand:webhook:${triggerId}`;
+  if (deadline - Date.now() < 1) {
+    const held = await tx.execute(sql`select pg_try_advisory_xact_lock(hashtext(${key})) as "held"`);
+    return !!(held as unknown as { rows: { held: boolean }[] }).rows[0]?.held;
+  }
+  return withinWait(tx, deadline, (sp) => sp.execute(sql`select pg_advisory_xact_lock(hashtext(${key}))`));
+}
+
+/** What a delivery came to: stored for a Job, a repeat of a stored one, filtered by the trigger's event list, or refused. Only the first three are answered as accepted. */
+export type DeliveryResult = "stored" | "duplicate" | "filtered" | "not-found" | "full" | "busy" | "bad-signature" | "refused";
 
 const sha256 = (value: string | Buffer) => createHash("sha256").update(value).digest("hex");
 
@@ -134,7 +144,8 @@ export type Delivery = {
  * same body (a deploy hook, a ping) must start a Job each time. A trigger with a signature check (`signatures.ts`) refuses an
  * unsigned or wrongly signed delivery (`bad-signature`), answered as an unknown URL. Past `MAX_WAITING_DELIVERIES` waiting, `full`. Deliveries of one
  * trigger sent together wait their turn up to `DELIVERY_WAIT_MS`, then `busy`. While the install refuses the trigger's organization
- * (`workspace/gate.ts`), a delivery it would take is `refused` before anything is stored, for the sender to retry later. Every result but `not-found`
+ * (`workspace/gate.ts`), a delivery it would take is `refused` before anything is stored, for the sender to retry later. One whose event the
+ * trigger's list leaves out is `filtered`: counted by name (unless the wait ran out), never stored, apart from the deliveries that wait and their limits. Every result but `not-found`
  * and `refused` has its Audit row.
  */
 export function receiveDelivery(db: Db, secrets: SecretBox, delivery: Delivery, now = new Date()): Promise<{ result: DeliveryResult; triggerId?: string }> {
@@ -162,33 +173,54 @@ async function store(db: Db, secrets: SecretBox, delivery: Delivery, now: Date):
   // The lookup is by hash; the comparison itself takes the same time whatever the stored value.
   if (!found?.hash || !timingSafeEqual(Buffer.from(found.hash), Buffer.from(hash))) return { result: "not-found" };
   const scope = { organizationId: found.organizationId, workspaceId: found.workspaceId };
+  type Row = typeof triggers.$inferSelect;
+  const gated = () => !!organizationRefusal(db, found.organizationId, "request");
+  /** What the trigger does with the delivery, as it is now, before anything is counted or stored; null: it takes it. */
+  const refusalOf = (trigger: Row | undefined): "not-found" | "refused" | "bad-signature" | "filtered" | null => {
+    if (!trigger || !trigger.enabled || trigger.kind !== "webhook" || trigger.webhookSecretHash !== hash) return "not-found";
+    // A trigger that checks signatures receives only signed deliveries: a forged one is refused before it is counted.
+    const forged =
+      !!trigger.webhookSignature &&
+      !signed(secrets, { id: trigger.id, preset: trigger.webhookSignature, sealed: trigger.webhookSigningSecretSealed }, delivery, now);
+    if (forged) return "bad-signature";
+    // The organization gate, as for its Jobs: only a delivery the trigger would take hears so.
+    if (gated()) return "refused";
+    return leavesOut(trigger.config, eventName(trigger.webhookSignature, delivery.signatures, delivery.body)) ? "filtered" : null;
+  };
+  const record = (tx: Tx, trigger: Row, status: Exclude<DeliveryResult, "not-found" | "refused">) =>
+    recordAudit(tx, {
+      workspaceId: found.workspaceId,
+      ownerId: trigger.ownerId,
+      actor: { type: "agent", agentId: trigger.agentId },
+      action: "webhook.received",
+      resource: { type: "trigger", id: trigger.id },
+      result: status === "stored" || status === "duplicate" || status === "filtered" ? "ok" : "refused",
+      details: { triggerId: trigger.id, agentId: trigger.agentId, status, bytes: delivery.bytes },
+    }).then(() => status);
+  const filter = async (tx: Tx, trigger: Row, until: number) => {
+    // Past the wait, only its Audit row: a flood would else hold every connection of the pool on the trigger's row.
+    await withinWait(tx, until, (sp) => countFiltered(sp, trigger.id, eventName(trigger.webhookSignature, delivery.signatures, delivery.body), now));
+    return record(tx, trigger, "filtered");
+  };
   const deadline = Date.now() + DELIVERY_WAIT_MS;
-  const result = await inLine(found.id, deadline, (until) =>
-    inScope(scope, () =>
+  const result = await inScope(scope, async (): Promise<DeliveryResult> => {
+    const [seen] = await db.select().from(triggers).where(eq(triggers.id, found.id));
+    const early = refusalOf(seen);
+    if (early === "not-found" || early === "refused") return early;
+    // Filtered apart from the deliveries to store, so it never makes one wait. In a line of its own: each writes the trigger's
+    // row, and a burst of them would else hold every connection of the pool on it.
+    if (early === "filtered") return inLine(`filtered:${found.id}`, deadline, (until) => db.transaction((tx) => filter(tx, seen!, until)), Infinity);
+    return inLine(found.id, deadline, (until) =>
       db.transaction(async (tx): Promise<DeliveryResult> => {
-        // Read again under its lock: turned off, replaced or changed since the lookup, it receives nothing.
+        // Read again under its lock: turned off, replaced or changed since, it receives nothing.
         const [trigger] = await tx.select().from(triggers).where(eq(triggers.id, found.id)).for("key share");
-        if (!trigger || !trigger.enabled || trigger.kind !== "webhook" || trigger.webhookSecretHash !== hash) return "not-found";
-        const record = (status: Exclude<DeliveryResult, "not-found" | "refused">) =>
-          recordAudit(tx, {
-            workspaceId: found.workspaceId,
-            ownerId: trigger.ownerId,
-            actor: { type: "agent", agentId: trigger.agentId },
-            action: "webhook.received",
-            resource: { type: "trigger", id: trigger.id },
-            result: status === "stored" || status === "duplicate" ? "ok" : "refused",
-            details: { triggerId: trigger.id, agentId: trigger.agentId, status, bytes: delivery.bytes },
-          }).then(() => status);
-        // A trigger that checks signatures receives only signed deliveries: a forged one is refused before it is counted.
-        const forged =
-          !!trigger.webhookSignature &&
-          !signed(secrets, { id: trigger.id, preset: trigger.webhookSignature, sealed: trigger.webhookSigningSecretSealed }, delivery, now);
-        // The organization gate, as for its Jobs: while it refuses, nothing is stored or audited, and only a delivery the
-        // trigger would take hears so.
-        if (organizationRefusal(db, found.organizationId, "request")) return forged ? "bad-signature" : "refused";
-        if (forged) return record("bad-signature");
+        const refusal = refusalOf(trigger);
+        // While the organization is refused, nothing is stored or audited.
+        if (!trigger || refusal === "not-found" || refusal === "refused" || (refusal && gated())) return refusal ?? "not-found";
+        if (refusal === "filtered") return filter(tx, trigger, until);
+        if (refusal) return record(tx, trigger, refusal);
         // Counted and written under one lock per trigger, waited for briefly, so deliveries sent together are all stored.
-        if (!(await lockTrigger(tx, trigger.id, until))) return record("busy");
+        if (!(await lockTrigger(tx, trigger.id, until))) return record(tx, trigger, "busy");
         // Stripe's own event id, read only once its signature is checked, marks its repeats.
         const key = (trigger.webhookSignature === "stripe" ? stripeEventId(delivery.body) : null) ?? delivery.key;
         const itemId = key ? `key:${key}` : `new:${randomBytes(16).toString("base64url")}`;
@@ -196,7 +228,8 @@ async function store(db: Db, secrets: SecretBox, delivery: Delivery, now: Date):
           .select({ n: count() })
           .from(pollItems)
           .where(and(eq(pollItems.triggerId, trigger.id), eq(pollItems.status, "deferred")));
-        if ((waiting?.n ?? 0) >= MAX_WAITING_DELIVERIES) return record("full");
+        if ((waiting?.n ?? 0) >= MAX_WAITING_DELIVERIES) return record(tx, trigger, "full");
+        const event = eventName(trigger.webhookSignature, delivery.signatures, delivery.body);
         const stored = await tx
           .insert(pollItems)
           .values({
@@ -204,18 +237,38 @@ async function store(db: Db, secrets: SecretBox, delivery: Delivery, now: Date):
             ownerId: trigger.ownerId,
             triggerId: trigger.id,
             itemId,
-            content: JSON.stringify({ contentType: delivery.contentType, body: delivery.body }),
+            content: JSON.stringify({ contentType: delivery.contentType, event, body: delivery.body }),
             firstSeen: now,
             status: "deferred",
           })
           .onConflictDoNothing({ target: [pollItems.triggerId, pollItems.itemId] })
           .returning({ id: pollItems.id });
-        return record(stored.length ? "stored" : "duplicate");
+        return record(tx, trigger, stored.length ? "stored" : "duplicate");
       }),
-    ),
-  );
+    );
+  });
   countDelivery(result, delivery.bytes, found.id);
   return { result, triggerId: found.id };
+}
+
+/**
+ * One more filtered delivery of this event (null: no name, kept under ""), and when, in one statement, so two replicas lose
+ * none. The latest `MAX_EVENTS` names are kept.
+ */
+async function countFiltered(tx: Tx, triggerId: string, event: string | null, now: Date): Promise<void> {
+  const name = event ?? "";
+  const was = triggers.webhookFiltered;
+  await tx
+    .update(triggers)
+    .set({
+      webhookFiltered: sql`(
+        select jsonb_object_agg(kept.key, kept.value) from (
+          select key, value from jsonb_each(${was} || jsonb_build_object(${name}::text, jsonb_build_object(
+            'count', coalesce((${was} -> ${name}::text ->> 'count')::bigint, 0) + 1, 'at', ${now.toISOString()}::text)))
+          order by value ->> 'at' desc, key = ${name}::text desc limit ${MAX_EVENTS}
+        ) kept)`,
+    })
+    .where(eq(triggers.id, triggerId));
 }
 
 /** Whether a delivery is signed for its trigger's preset. A secret missing or that won't open (another key) fails closed. */

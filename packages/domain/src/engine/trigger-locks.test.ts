@@ -219,6 +219,7 @@ const LISTED: Record<string, string[]> = {
     "update pollItems",
     "update pollItems",
     "update pollItems",
+    "update pollItems",
     "update triggers",
     "update triggers",
     "update triggers",
@@ -354,8 +355,9 @@ const LISTED: Record<string, string[]> = {
     "update triggers",
     "update triggers",
   ],
-  // A webhook's delivery: its trigger held from changing (`key share`), then its item inserted. A URL's new hash: the caller holds the row.
-  "triggers/webhooks.ts": ["lock triggers key share", "update triggers"],
+  // A webhook's delivery: its trigger held from changing (`key share`), then its item inserted. A filtered one: its trigger's counts,
+  // alone. A URL's new hash: the caller holds the row.
+  "triggers/webhooks.ts": ["lock triggers key share", "update triggers", "update triggers"],
   // A conversation shared or no longer: its own row, after its `lockRun`.
   "workflows/sharing.ts": ["update runs"],
   // A workspace's deletion: its agents, their triggers, its runs and their fires, through the order's helpers, then its rows.

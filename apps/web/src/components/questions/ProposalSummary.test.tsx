@@ -841,3 +841,38 @@ test("the notes of a drafted setup show as text above its items, and nothing doe
   render(<ProposalSummary proposal={{ ...routing, setupNotes: null }} />);
   expect(screen.queryByText("Notes from the setup")).toBeNull();
 });
+
+test("a webhook trigger's card says which events start its Jobs, and that removing the list means every event", () => {
+  const card = (tool: string, input: object, before?: object) => {
+    const item = { tool, input, before, refs: [], used: false };
+    render(<ProposalSummary proposal={{ ...routing, groups: null, consequences: [{ item: 0, kind: "running" }], items: [item] } as never} />);
+    const text = document.querySelector("[data-consequences]")!.textContent;
+    const listed = [...document.querySelectorAll("[data-consequences] li")].map((li) => li.textContent);
+    cleanup();
+    return { text, listed };
+  };
+  const only = "Starts a Job for these events only:";
+  const every = "Starts a Job for every event.";
+  const list = { kind: "webhook", events: ["issues", "pull_request"] };
+  const none = { kind: "webhook" };
+  const made = card("triggers_create", { agentId: "a", name: "GitHub", config: list });
+  expect(made.text).toContain(only);
+  expect(made.listed).toEqual(["issues", "pull_request"]);
+  expect(card("triggers_create", { agentId: "a", name: "GitHub", config: none }).text).toContain(every);
+  const removed = card("triggers_update", { id: "trigger_1", config: none }, { enabled: true, config: list });
+  expect(removed.text).toContain(every);
+  expect(removed.text).toContain("Before: only issues, pull_request.");
+  const changed = card("triggers_update", { id: "trigger_1", config: { kind: "webhook", events: ["push"] } }, { enabled: true, config: list });
+  expect(changed.listed).toEqual(["push"]);
+  expect(changed.text).not.toContain("Before");
+  // The same events in another order, or the trigger only turned on: nothing to say of them.
+  const same = { kind: "webhook", events: ["pull_request", "issues"] };
+  for (const [input, before] of [
+    [{ config: same }, { enabled: true, config: list }],
+    [{ enabled: true }, { enabled: false, config: list }],
+  ] as const) {
+    const { text } = card("triggers_update", { id: "trigger_1", ...input }, before);
+    expect(text).not.toContain(only);
+    expect(text).not.toContain(every);
+  }
+});
