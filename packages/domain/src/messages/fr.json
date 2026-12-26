@@ -1144,5 +1144,8 @@
     "noReply": "Les réponses à cette adresse ne sont pas lues.",
     "noteSubject": "Dispand : un agent vous a laissé une note",
     "noteOnly": "Lisez-la dans Dispand :"
+  },
+  "tokens": {
+    "notFound": "Ce jeton d’accès n’existe pas, ou ce n’est pas à vous de le révoquer."
   }
 }

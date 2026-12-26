@@ -18,6 +18,7 @@ import { removeAssignments } from "./people.ts";
 import { leaveTeams } from "./teams.ts";
 import { inviteToWorkspaces } from "./invitations.ts";
 import { endPersonSubscriptions } from "../runners/subscriptions.ts";
+import { endPersonTokens } from "../tokens/tokens.ts";
 
 // The organization's owner runs these in the organization's scope (`orgOwner`): its people, their
 // workspace roles and its ownership. Each write re-checks the ownership in its own transaction.
@@ -295,6 +296,13 @@ const transferOwnership = orgOwnerProcedure.input(UserId).handler(({ context, in
     await endPersonSubscriptions(
       tx,
       unassigned.map((w) => w.id),
+      context.ownerId,
+      context.ownerId,
+    );
+    // Their access tokens end only where they are out: one of a reader is refused at use (`findAccessToken`).
+    await endPersonTokens(
+      tx,
+      unassigned.filter((w) => !w.role).map((w) => w.id),
       context.ownerId,
       context.ownerId,
     );

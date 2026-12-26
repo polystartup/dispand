@@ -36,14 +36,14 @@
 - **A workspace's tables are its members'.** Every member reads and writes its tables, fields, rows and the files in their cells, whoever made them, and uploads files to them; a live view of rows re-checks the person's role before every change it sends, and ends once the role is gone. A person with the Read-only role reads them all, and writes none.
 - **A Read-only person has no role, but where the code asks for a reader by name.** The third workspace role (`reader`, shown as
   "Read-only") opens every table of the workspace with its fields, rows, live view and the files in its cells, and the pages agents
-  built; it changes nothing, starts nothing and is never asked anything. `authorize`, `hasRole`, `isManager`, `manages` and
+  built, and lists and revokes the access tokens its person made there before; it changes nothing else, starts nothing and is never asked anything. `authorize`, `hasRole`, `isManager`, `manages` and
   `accessibleWorkspaces` give a reader no role, so whatever asks them refuses one without knowing of the role: the `member` and
   `manager` gates (with FORBIDDEN and `workspace.readOnly`, which tells them they have read-only access; someone outside the
   workspace still gets NOT_FOUND, and so does a reader from a check of its own, such as the directory's, the organization's or a run's), who a Question may go to, pushes, connecting an AI app and
   keeping it, personal subscriptions, runs and conversations, usage. Only `authorizeReading` gives `reader`: to the `reader` gate, a
   table's file (never one they uploaded to a chat while they were a member) and the live view of rows. The procedures on that gate are a fixed list (`READER_PROCEDURES`, `rpc/context.ts`), each
   checked for what it returns: `pages.list` leaves out the agent that built a page and the widget pages the person made while they
-  were a member, and `search.resources` gives only built pages and tables. A Job comes through it as a member, never as a reader. What
+  were a member, `search.resources` gives only built pages and tables, and `accessTokens.list` and `accessTokens.revoke` reach only the reader's own tokens (`accessTokens.create` stays a member's). A Job comes through it as a member, never as a reader. What
   a page's code calls passes that procedure's own gate, so a page reads for a reader and its writes and starts are refused, with their
   Audit row. A page's code goes to whoever opens it, a reader included: an id its author wrote in it, of an agent's button or a
   workflow, is theirs to read, and starts nothing for them. `workspace.mine` lists the workspaces a person only reads too, with the
@@ -256,6 +256,14 @@
   read-only tools (`spending_month`, `spending_agent`, `spending_trigger`, `spending_job`) as the person their Job runs for.
   An agent's record (`agents.record`, `agents_record`) counts the Jobs its reader may read, never a conversation nor a consult. When its settings
   changed, every reader is told; what the Audit says changed, only its kind and only to whoever may read the Audit (`manages`, `rpc/context.ts`).
+- **A person's access tokens end with their access to the workspace.** A member or a manager makes tokens for scripts, each
+  for the workspace it was made in; it gives the role its person has there at each use, and none once they only read it
+  (one made a member again finds it working, until its end). Its `audit` and `usage` groups count only while its person manages the
+  workspace: a manager made a member keeps the token without them, and has them back if they manage again. Taking them off the workspace or out of the organization, deleting
+  them, or a transfer that leaves the former owner unassigned, deletes their tokens there in the same transaction, each with its
+  `token.ended` row, so a person invited again finds none; a token being made at that moment waits for the removal or is
+  ended by it, as making one holds its person's memberships. A member or a Read-only person lists and revokes only their own, in the workspace they are
+  in; a manager also the others' there.
 - **Workspace access to a job is checked against the current membership.** The job belongs to one workspace.
   Its organization owners can read it. Other organization members need an assignment to that workspace.
   Inside the workspace, one condition decides who reads a run (`readableRun`, `workspace/access.ts`, below). A job link allows inspection of an agent job the reader may read and the messages committed to its transcript,

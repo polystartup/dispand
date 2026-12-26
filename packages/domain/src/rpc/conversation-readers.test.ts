@@ -66,6 +66,7 @@ const OTHERS: Record<string, string[]> = {
       "profile.get",
       "notifications.get",
       "connectedApps.list",
+      "accessTokens.list",
       "agents.people",
       "agents.previewRule",
       "runners.setup",
