@@ -32,6 +32,9 @@ jobs:
           # which the runner bundles.
           # duck (0.1.12, through the Word reader mammoth) declares only "BSD": its LICENSE file is the
           # BSD-2-Clause text. Look at it again when its version changes.
+          # rou3 (0.9.2 through Better Auth, 0.7.12 through oRPC's OpenAPI handler) is MIT in its
+          # package.json and LICENSE: the "MS-PL" GitHub shows comes from a wrong scan of its README.
+          # Look at it again when its versions change.
           # SonarQube's LGPL actions run on GitHub-hosted CI only. Review their licences again when
           # updating the pinned revisions (the exceptions name no version: the action ignores it).
           allow-dependencies-licenses: >-
@@ -54,5 +57,6 @@ jobs:
             pkg:npm/%40anthropic-ai/claude-agent-sdk-win32-arm64,
             pkg:npm/%40anthropic-ai/claude-agent-sdk-win32-x64,
             pkg:npm/duck,
+            pkg:npm/rou3,
             pkg:githubactions/SonarSource/sonarqube-auth-action,
             pkg:githubactions/SonarSource/sonarqube-scan-action
