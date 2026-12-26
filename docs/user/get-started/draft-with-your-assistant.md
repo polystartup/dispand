@@ -55,3 +55,7 @@ name and tells you which.
 A draft holds no tool permissions, budgets, memory or rows. Stem proposes those once the setup
 is in. A tool's sign-in or key is entered on the tool's page in Dispand, never in the draft.
 :::
+
+A setup exported from a workspace (**Export setup** on the **Installed** tab of **Plugins**) is a draft like
+these, and you use it the same way: paste it to Stem in the other workspace. See
+[Export a setup](../tools/plugins.md#export-a-setup). A setup's notes show on the approval card under **Notes from the setup**.
