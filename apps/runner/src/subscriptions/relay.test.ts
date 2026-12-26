@@ -68,7 +68,7 @@ async function relayFor(o: {
   ttlMs?: number;
   clock?: () => { mono: number; wall: number };
   renew?: () => Promise<unknown>;
-  read?: () => Promise<Record<string, string> | undefined>;
+  read?: () => Promise<Record<string, string> | null | undefined>;
   onLapse?: () => void;
 }) {
   const renew = vi.fn(o.renew ?? (() => Promise.resolve(undefined)));
@@ -120,6 +120,18 @@ describe("relay ›", () => {
     expect(relay.revoked).toBe(true);
     expect((await post(url, { [GRANT_HEADER]: relay.token })).status).toBe(403);
     expect(up.seen).toEqual([]);
+  });
+
+  test("a credential that couldn't be read just now refuses that request alone: the grant holds, and the next request goes", async () => {
+    const up = await provider();
+    const { checks } = dispand();
+    const onLapse = vi.fn();
+    let reads = 0;
+    const { relay, url } = await relayFor({ checks, upstream: up.url, read: async () => (++reads === 1 ? null : CREDENTIAL), onLapse });
+    expect((await post(url, { [GRANT_HEADER]: relay.token })).status).toBe(403);
+    expect(onLapse).not.toHaveBeenCalled();
+    expect(relay.revoked).toBe(false);
+    expect((await post(url, { [GRANT_HEADER]: relay.token })).status).toBe(200);
   });
 
   test("the credential replaces the worker's, the grant's token never reaches the provider, and only the model operation goes", async () => {

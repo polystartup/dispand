@@ -30,7 +30,8 @@ export type SubscriptionHarness = keyof typeof SUBSCRIPTION_PROVIDERS;
 /** The headers the relay attaches, read at each request (`codex/personal.ts`, `claude-personal.ts`). */
 export type Credential = Record<string, string>;
 export type CredentialSource = {
-  read(): Promise<Credential | undefined>;
+  /** Undefined when it serves nothing until a new sign-in; null when it couldn't be read just now (that request alone is refused). */
+  read(): Promise<Credential | null | undefined>;
   /** After the provider refused `rejected`: renews in the supervisor. */
   renew(rejected: Credential): Promise<unknown>;
 };
@@ -280,6 +281,7 @@ export class GrantRelay {
     const live = () => !this.ended && !abort.signal.aborted && this.left() > 0 && remaining(own, this.clock()) > 0;
     if (!live()) return deny();
     const credential = await this.o.credential.read();
+    if (credential === null) return deny();
     // Nothing serves it (its sign-in must be done again, or another is signed in): its grant ends, so its session stops
     // as on `grant.end` and Dispand pauses the action and says why, never the CLI's words on a refused request.
     if (!credential) {

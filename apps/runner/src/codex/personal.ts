@@ -42,10 +42,10 @@ export class CodexSubscription {
 
   /**
    * The credential for the next request, or undefined when the login can't serve the enrolled
-   * identity. Checked at each read, as Claude Code's: once renewal gave up, nothing until the login
+   * identity (null when it couldn't be read just now). Checked at each read, as Claude Code's: once renewal gave up, nothing until the login
    * file changes (a fresh sign-in), with no restart.
    */
-  read(): Promise<CodexCredential | undefined> {
+  read(): Promise<CodexCredential | null | undefined> {
     return this.serial(async () => ((await this.o.subscriptions.givenUp("codex")) ? this.deny() : this.fetch()));
   }
 
@@ -55,14 +55,14 @@ export class CodexSubscription {
    * it gives up, the login serves nothing and asks for a sign-in once, however often the CLI
    * resends its request.
    */
-  renew(rejected: CodexCredential): Promise<CodexCredential | undefined> {
+  renew(rejected: CodexCredential): Promise<CodexCredential | null | undefined> {
     return this.serial(async () => {
       if (await this.o.subscriptions.givenUp("codex")) return this.deny();
       // Another request's renewal already replaced it: one refresh for every request it failed. A
       // login that no longer serves the enrolled identity isn't this source's to renew.
       const now = await this.fetch();
       if (now?.authorization !== rejected.authorization) return now;
-      let renewed: CodexCredential | undefined;
+      let renewed: CodexCredential | null | undefined;
       // Codex reports the account even when its refresh failed: the same token is no renewal.
       const served = async () => {
         renewed = await this.fetch();
@@ -86,9 +86,10 @@ export class CodexSubscription {
   }
 
   // shortcut: one app-server per read, a few hundred ms per model request; keep one open per grant if that shows.
-  private async fetch(): Promise<CodexCredential | undefined> {
+  /** Null when the store couldn't be read (no CLI, its app-server failed): no word on the sign-in. */
+  private async fetch(): Promise<CodexCredential | null | undefined> {
     const path = this.o.codexPath();
-    if (!path) return undefined;
+    if (!path) return null;
     const timeoutMs = this.o.timeoutMs ?? 15_000;
     const read = await this.o.subscriptions
       .codexStore(async () => {
@@ -102,8 +103,8 @@ export class CodexSubscription {
         }
       })
       // The reason stays here: an app-server's error may quote what it read.
-      .catch(() => undefined);
-    if (!read) return undefined;
+      .catch(() => null);
+    if (!read) return null;
     const { auth, active } = read;
     if (auth.authMethod !== "chatgpt" || !auth.authToken || !active?.userId || !active.selectedWorkspaceAccountId) return this.deny();
     // The user and the account both: a renewal or a sign-in that changed either serves nothing.
