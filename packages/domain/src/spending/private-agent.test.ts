@@ -191,16 +191,16 @@ test("a private trigger's waiting changes › no manager is told how many wait a
   expect(await s.db.select().from(audit).where(eq(audit.action, "budget.stopped"))).toEqual([]);
 });
 
-test("a private agent's use › a member is told of no private agent: its calls are in “Other”, with no harness; who manages the workspace reads that one made them, its owner of which model", async () => {
+test("a private agent's use › a member is told of no private agent: its calls are in “Other”, with no harness; who manages the workspace reads that one made them, on no harness either, its owner of which model", async () => {
   const s = await setup();
   await s.spend(await s.start());
   const today = new Date().toISOString().slice(0, 10);
   const rows = async (context: typeof s.pat) => (await call(router.spending.usage, { from: today, to: today }, { context })).rows;
   const told = async (context: typeof s.pat) => (await rows(context)).map((r) => [r.model, r.harnessId, r.costMicros > 0]);
   expect(await told(s.pat)).toEqual([["claude-orchid", s.harnessId, true]]);
-  for (const context of [s.mia, s.owner]) expect(await told(context)).toEqual([["Private agent", s.harnessId, true]]);
+  for (const context of [s.mia, s.owner]) expect(await told(context)).toEqual([["Private agent", null, true]]);
   expect(await told(s.sam)).toEqual([["Other", null, true]]);
-  expect((await rows(s.sam))[0]!.harnessName).toBeNull();
+  for (const context of [s.mia, s.sam]) expect((await rows(context))[0]!.harnessName).toBeNull();
 });
 
 test("a private agent's budget › since when it is reached, and its trigger's, is told to its owner alone", async () => {

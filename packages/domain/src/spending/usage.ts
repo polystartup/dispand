@@ -320,9 +320,10 @@ export async function workspaceUsage(
 ): Promise<WorkspaceUsage> {
   const { cover, at, day, byDay } = await coverage(db, workspaceId, range, now);
   // A CLI harness is one runner's, which has one enrollment per CLI: to a reader who doesn't read everyone, a person's
-  // use by harness would be that person's. Theirs (personal and unknown) is grouped and ordered without it.
+  // use by harness would be that person's. Theirs (personal and unknown) is grouped and ordered without it. Nor is
+  // anyone but its owner told the harness of a private agent.
   const masked = (column: typeof spendingCalls.harnessId | typeof harnesses.name) =>
-    everyone ? sql<string | null>`${column}` : sql<string | null>`case when ${spendingCalls.personal} or ${hidden} then null else ${column} end`;
+    sql<string | null>`case when ${everyone ? hidden : sql`${spendingCalls.personal} or ${hidden}`} then null else ${column} end`;
   // Counted, by no model's name: which one a private agent runs on is its owner's to know (`ofHiddenAgent`), and that there is one, theirs and
   // who manages the workspace's. To anyone else its use is "Other", on no harness.
   const model = everyone
