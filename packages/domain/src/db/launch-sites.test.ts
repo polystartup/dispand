@@ -63,6 +63,7 @@ const ALLOWED: [string, string, string, number, Kind, string?][] = [
   ["engine/delivery.ts", "Delivery.sender", "this.keep(this.passes(stepId, sender));", 1, "re-scoped"],
   // A pass runs in its run's scope (`Delivery.pass`): the switch it asks for goes on in it.
   ["engine/delivery.ts", "Delivery.steeredFirst", "this.keep(this.host.steerSession(step));", 1, "inherits"],
+  ["engine/delivery.ts", "Delivery.inputs", "if (step.resumeAfterSession.ended) this.keep(this.host.resume(step));", 1, "inherits"],
   [
     "engine/delivery.ts",
     "Delivery.later",
@@ -143,7 +144,7 @@ const ALLOWED: [string, string, string, number, Kind, string?][] = [
   [
     "runners/hub.ts",
     "RunnerHub.attach",
-    'conn.pings = setInterval(detached(() => { if (socket.bytesRead === read) { emitLog("runners", "warn", "runner connection silent past a ping, ended", { "dispand.runner.id": conn.runnerId }); return this.retire(conn, 1011, "no pong"); } read = socket.bytesRead; ws.ping(); }), PING_MS);',
+    'conn.pings = setInterval(detached(() => { if (socket.bytesRead === read) { emitLog("runners", "warn", "runner connection silent past a ping, ended", { "dispand.runner.id": conn.runnerId }); return this.retire(conn, 1011, "no pong"); } read = socket.bytesRead; ws.ping(); if (conn.held) this.released(conn).catch((err: unknown) => logError("runner hold check failed", err, { runnerId: conn.runnerId })); }), PING_MS);',
     1,
     "detached",
   ],

@@ -68,9 +68,9 @@ const CLASSIFIED: Record<string, [Kind, string]> = {
   ],
   "engine.ts#Engine.sendHold": ["forwarded", "a hold goes out through the hub's send (the CLI adapter), wrapped as a stop is"],
   "engine.ts#Engine.holdCli": ["row", "a held step's rows: its session's stop goes through stopSession (forwarded), its resume through resume (gated)"],
-  "engine.ts#Engine.endIdleChat": [
+  "engine.ts#Engine.endStepAtRest": [
     "row",
-    "an idle chat's session waits for itself, as its workspace gets ready to be held: its stop goes through stopSession (forwarded), its resume through resume (gated)",
+    "a session in no turn waits for itself, as its workspace gets ready to move: its stop goes through stopSession (forwarded), its resume through resume (gated)",
   ],
   "engine.ts#Engine.steerSession": [
     "row",
@@ -125,7 +125,8 @@ const CLASSIFIED: Record<string, [Kind, string]> = {
   "delivery.ts#Delivery.unconfirmNow": ["holder", "a lost session, found by its holder"],
   "session-resumes.ts#SessionResumes.retired": ["holder", "a session-ended event or a runner's report, both from the holder"],
   "engine.ts#Engine.apply": ["holder", "applies a session's own event, which comes from its holder"],
-  "engine.ts#Engine.turnEnded": ["holder", "apply's, for a session's own turn-end, which comes from its holder"],
+  "engine.ts#Engine.turnOver": ["holder", "apply's, for a session's own turn-end, which comes from its holder"],
+  "engine.ts#Engine.turnEnded": ["holder", "turnOver's, for a session's own turn-end, which comes from its holder"],
   "engine.ts#Engine.applyEvent": ["holder", "applies a session's own event, which comes from its holder"],
   "engine.ts#Engine.handleEvent": ["holder", "a session's own event, which comes from its holder"],
   "engine.ts#Engine.onHarnessEvent": ["holder", "called by the hub for the runner connected here, and by onCloudEvent"],

@@ -170,7 +170,7 @@ export const STOPPED = "Stopped";
 export const RUNNER_REVOKED = "This runner was revoked in Dispand";
 
 /** Retries until the runtime confirms the worker is gone: until then, its session hasn't ended. */
-async function removed(worker: Pick<Worker, "remove">, named: string): Promise<void> {
+export async function removed(worker: Pick<Worker, "remove">, named: string): Promise<void> {
   for (;;) {
     try {
       return await worker.remove();
@@ -802,23 +802,20 @@ export class Sessions {
     };
     // A folder this start created, while no CLI session is filed under it, goes again if the start fails.
     let memoryIn: string | undefined;
-    // `confirm` (a stopped start): its promise also waits for its worker confirmed gone and its plugin servers' workers removed.
+    // `confirm` (a start that never went live): its promise also waits for its worker and its plugin servers' workers confirmed gone.
     const cleanUp = (confirm = false) => {
       if (relay) {
         relay.revoke();
         if (this.grants.get(relay.grantId)?.relay === relay) this.grants.delete(relay.grantId);
       }
-      void sessionTools?.close();
       // A start cancelled after its worker was set up: its route and network go too, and its plugin servers' workers.
       const own = worker && (confirm ? removed(worker, `session ${start.sessionId} of run ${start.cwd.runKey}`) : worker.remove().catch(() => undefined));
-      // Retried until the runtime confirms each gone, whether or not the caller waits.
-      const served = pluginWorkers.splice(0).map((w) => removed(w, `session ${start.sessionId}`));
+      // Its machine's own tool servers, then the workers, retried until the runtime confirms each gone, whether or not the caller waits.
+      const served = [sessionTools?.close(), ...pluginWorkers.splice(0).map((w) => removed(w, `session ${start.sessionId}`))];
       if (created && !recorded) rmSync(created, { recursive: true, force: true });
       const memory = !(created && !recorded) && memoryIn ? removeMemoryFiles(memoryIn).catch(() => undefined) : undefined;
       return Promise.all([memory, dropSkills(), program?.done().catch(() => undefined), ...(confirm ? [own, ...served] : [])]).then(() => undefined);
     };
-    // Refused once prepared, the backlog full meanwhile: what it set up goes.
-    const refuse = () => (void cleanUp(), emit({ type: "error", message: refusal }));
     /**
      * Ends a start shut down (silently, its cleanup left to run) or stopped while it prepared. A stopped one is torn down as
      * a live session's end is: its stop, queued behind it, then says the session ended; a `stopAll` says why.
@@ -907,7 +904,7 @@ export class Sessions {
       if (codex && start.harness === "codex" && !sandbox) program = await this.options.codexCopies?.use(codex.codexPath, this.options.forbidden ?? []);
       // Checked again right before launching: shutdown, stopAll or its own stop may have come, or the backlog filled, meanwhile.
       if (this.shuttingDown || stopped()) return await halt();
-      if (this.options.accepting && !this.options.accepting()) return refuse();
+      if (this.options.accepting && !this.options.accepting()) throw new Told(refusal);
       // A permission update may have narrowed the start while its files were fetched/written.
       prepareMcp();
       // A sandboxed session's tools: connected here, offered over the CLI's own channel, never to the worker.
@@ -919,7 +916,7 @@ export class Sessions {
         sessionTools.keep(Object.keys(claudeMcp));
         claudeMcp = {};
         if (this.shuttingDown || stopped()) return await halt();
-        if (this.options.accepting && !this.options.accepting()) return refuse();
+        if (this.options.accepting && !this.options.accepting()) throw new Told(refusal);
       }
       // Where each plugin server starts: paths in its arguments are read from there by the guards.
       const serverDirs = Object.fromEntries([...launches].map(([name, launch]) => [name, launch.cwd]));
@@ -1019,8 +1016,8 @@ export class Sessions {
         } finally {
           // Ended only once the runtime confirms its worker, and every process in it, is gone.
           if (worker) await removed(worker, named);
-          // Its tool and plugin servers' workers too: a browser never outlives its session.
-          await Promise.all([...pluginWorkers.splice(0).map((w) => removed(w, named)), cleanUp()]);
+          // Its machine's own tool servers, and its tool and plugin servers' workers, too: a browser never outlives its session.
+          await Promise.all([sessionTools?.close(), ...pluginWorkers.splice(0).map((w) => removed(w, named)), cleanUp()]);
         }
       })
         .catch(() => undefined)
@@ -1036,7 +1033,8 @@ export class Sessions {
           const stopped = this.stopping.delete(start.sessionId);
           this.idle.delete(start.sessionId);
           console.log(`dispand-runner: ${named} ended: ${stopped ? "stopped" : this.shuttingDown ? "aborted" : outcome}`);
-          if (stopped && !this.shuttingDown) emit({ type: "session-ended" });
+          // Not once its next start was taken (a personal one's, which waits for this worker's end): the session is still here.
+          if (stopped && !this.shuttingDown && !this.listed().some((s) => s.id === start.sessionId)) emit({ type: "session-ended" });
         });
       this.ending.add(ended);
       if (relay) this.grantRuns.set(start.cwd.runKey, ended);
@@ -1044,9 +1042,12 @@ export class Sessions {
       // Stopped meanwhile (a tool server failing as it was cut, say): ended as a stopped start is.
       if (stopped()) return await halt();
       // Its worker goes with the rest, once (`cleanUp`); first when Dispand starts the session again, which writes the same folders.
-      await (err instanceof StartAgain ? cleanUp(true) : void cleanUp());
+      const gone = cleanUp(true);
+      if (err instanceof StartAgain) await gone;
       // The server learns why the session didn't start, in words that hold nothing of this machine.
       emit(failure("start", err, start.sessionId));
+      // The session stays known until then: a stop that comes meanwhile says it ended only once nothing of it is left.
+      await gone;
     } finally {
       this.starting.delete(start.sessionId);
     }

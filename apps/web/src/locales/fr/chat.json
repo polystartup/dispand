@@ -89,6 +89,7 @@
     "sent": "Message envoyé",
     "event": "Une étape de mise en place a été faite",
     "sessionEnded": "Session terminée pour déplacer l’espace de travail",
+    "turnStopped": "Un tour a été arrêté par le déplacement",
     "replied": "L’agent a répondu",
     "called": "Outil appelé : {{name}}",
     "calledRemoved": "Outil appelé",
@@ -320,7 +321,8 @@
     "model-connected": "{{tool}} est connecté",
     "runner-connected": "{{tool}} est connecté sur son runner",
     "agent-set-up": "{{tool}} est configuré",
-    "session-ended": "La session de cette conversation a été terminée pour préparer le déplacement de l’espace de travail. Ce qu’elle faisait tourner en arrière-plan a été arrêté aussi : aucun résultat n’en viendra. Envoyez un message pour reprendre ici."
+    "session-ended": "La session de cette conversation a été terminée pour préparer le déplacement de l’espace de travail. Aucun résultat ne viendra de ce qu’elle faisait tourner en arrière-plan. La conversation reprend ici avec votre prochain message ou votre réponse.",
+    "turn-stopped": "Le déplacement a arrêté un tour qui venait de commencer tout seul. Redemandez-le là-bas."
   },
   "proposalStack": "{{count}} propositions pour cette demande",
   "replyAnswersAll": "une seule réponse vaut pour toutes",

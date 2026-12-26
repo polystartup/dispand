@@ -21,8 +21,7 @@ import type { SessionStarts } from "./session-starts.ts";
 import { refusedOf, take, type Refused } from "./slots.ts";
 import { followHarness, followUnseen, movedRunner, startUnseen } from "./step-lifecycle.ts";
 import { lockRun, pushStep, release, undeliveredMessages } from "./step-rows.ts";
-import { closeSession, openOn } from "../workspace/open-sessions.ts";
-import { ACTIVE_STEP, endingHeld, heldAtLimit, holdsSlot, turnUnderWay } from "./step-status.ts";
+import { ACTIVE_STEP, atRest, endingHeld, heldAtLimit, holdsSlot, turnUnderWay } from "./step-status.ts";
 import { isRunBound, type MessageRow, type Out, type QuestionRow, questionView, type StepRow } from "./views.ts";
 
 /** What session resumes call on the engine and its parts, looked up when called. */
@@ -207,11 +206,6 @@ export class SessionResumes {
           }
           // Numbered by its adapter: decided from receipts and the runner's list alone (see above).
           const numbered = step.startInput !== null;
-          // Received once, and absent now: its runner lost it, and what it had running with it.
-          if (numbered && !live && step.startDeliveredAt) {
-            await closeSession(this.db, runnerId, sessionId);
-            await this.db.update(stepRuns).set({ toolsRunning: 0 }).where(eq(stepRuns.id, step.id));
-          }
           if (!numbered && !live && step.startDeliveredAt && connection !== undefined && step.startConnection === connection) return;
           // A session held at a limit, still live: told again (it may have missed it), it ends held again once nothing
           // of it runs (a subagent's last calls reported), and that end stops it (`heldTurnEnded`). Let go meanwhile
@@ -317,15 +311,17 @@ export class SessionResumes {
     for (const sessionId of liveSessions) {
       if (!going.has(sessionId) && !decided.has(sessionId)) this.host.stopSession(sessionId, runnerId);
     }
-    // One it had and doesn't list, which nothing starts again, is told to end too: it answers that it ended, whatever became of it.
-    if (runnerId !== CLOUD_SOURCE)
-      for (const sessionId of await openOn(this.db, runnerId))
-        if (!going.has(sessionId) && !liveSessions.includes(sessionId)) this.host.stopSession(sessionId, runnerId);
+  }
+
+  /** Whether a step at rest without a session (`atRest`) is owed a turn: a message, or, idle, an answer. One that still waits has its answers once none is pending. */
+  private async owedTurn(step: StepRow, db: Db | Tx = this.db): Promise<boolean> {
+    if ((await undeliveredMessages(db, step.id)).length) return true;
+    return step.status === "running" && (await this.delivery.undeliveredAnswers(step.sessionId!, db)).length > 0;
   }
 
   /**
-   * A process-ended acknowledgement, or a hello without that process, releases its resume. An idle chat whose session was ended
-   * as its workspace gets ready to be held (`Engine.endIdleChats`) owes no turn: it stays idle, and its next message starts one.
+   * A process-ended acknowledgement, or a hello without that process, releases its resume. A session ended at rest to move its
+   * workspace (`Engine.endAtRest`) resumes only once its step is owed a turn.
    */
   async retired(sessionId: string, runnerId: string) {
     const rows = await this.db.transaction(async (tx) => {
@@ -346,9 +342,7 @@ export class SessionResumes {
       for (const step of ended) if (step.sessionId === sessionId) await this.delivery.heldInputsBack(tx, step);
       const resuming: StepRow[] = [];
       for (const step of ended) {
-        const quiet = step.sessionId === sessionId && !!step.start?.interactive && step.turnStatus === "idle" && !step.working && !step.pendingAction;
-        if (!quiet || (await undeliveredMessages(tx, step.id)).length || (await this.delivery.undeliveredAnswers(sessionId, tx)).length) resuming.push(step);
-        else await tx.update(stepRuns).set({ resumeAfterSession: null }).where(eq(stepRuns.id, step.id));
+        if (!atRest(step) || (await this.owedTurn(step, tx))) resuming.push(step);
       }
       return resuming;
     });
@@ -389,6 +383,7 @@ export class SessionResumes {
   async resumeHere(listed: StepRow, lost = false): Promise<After> {
     const step = await this.starts.still(listed);
     if (!step || (listed.resumeAfterSession && !step.resumeAfterSession)) return;
+    if (atRest(step) && !(await this.owedTurn(step))) return;
     // A replacement whose start was numbered and never received (its write failed, or the server stopped first):
     // that start goes again under its number, as it was (below), never numbered anew.
     const stranded = !!step.resumeAfterSession && step.startInput !== null && !step.startDeliveredAt && step.carryFrom === null;

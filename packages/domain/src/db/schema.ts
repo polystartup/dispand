@@ -397,8 +397,9 @@ export const runners = pgTable(
     // Highest event seq the hub has handled and acked.
     lastSeq: bigint("last_seq", { mode: "number" }).notNull().default(0),
     lastSeenAt: timestamp("last_seen_at", { withTimezone: true }),
-    // The sessions it has, by id: since when, for which run, and whether one started something in the background (`workspace/open-sessions.ts`).
-    openSessions: jsonb("open_sessions").$type<Record<string, { at: string; runId: string; background?: true }>>().notNull().default({}),
+    // The sessions it has, by id: for which run, and whether one started something in the background (`workspace/open-sessions.ts`).
+    // Null: unknown, until its next hello lists them.
+    openSessions: jsonb("open_sessions").$type<Record<string, { runId?: string; background?: true }>>(),
     revokedAt: timestamp("revoked_at", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
@@ -1348,8 +1349,6 @@ export const stepRuns = pgTable(
     turnStatus: text("turn_status", { enum: TURN_STATUSES }).notNull().default("unknown"),
     turnId: text("turn_id"),
     interruptible: boolean("interruptible").notNull().default(false),
-    // Its CLI session's own tool calls begun and not reported done, in the turn: more than the questions it waits for, it is at work (`workspace/at-work.ts`).
-    toolsRunning: integer("tools_running").notNull().default(0),
     // Input accepted after this boundary keeps its slot when the interrupted turn ends.
     interruptAfterPosition: integer("interrupt_after_position"),
     codexInputId: text("codex_input_id"),

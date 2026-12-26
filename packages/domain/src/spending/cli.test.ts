@@ -256,11 +256,12 @@ test("cli › a held session whose CLI died before its held end resumes once a r
   const w = await workspace("claude-code", 100);
   const j = await job(w);
   await j.emit(usage(SONNET, ONE_DOLLAR));
-  // The CLI exits by itself while held: its error fails nothing, and no end follows until the session is told to end.
+  // The CLI exits by itself while held: its error fails nothing, and doesn't say that the session is gone, so it is told to end.
   await j.emit({ type: "error", message: "exited" });
+  expect(w.fake.stops).toEqual([j.sessionId]);
   await w.context.db.update(spendingLimits).set({ amountCents: 5000 }).where(eq(spendingLimits.id, "lim_claude-code"));
   await w.engine.releaseBudgets(w.context.workspaceId, "raise");
-  expect(w.fake.stops).toEqual([j.sessionId]);
+  expect(w.fake.starts).toHaveLength(1);
   // The runner, no longer running it, answers the stop with its end.
   await j.emit({ type: "session-ended" });
   await vi.waitFor(() => expect(w.fake.starts).toHaveLength(2));

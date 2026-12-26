@@ -263,7 +263,7 @@ export const setHeld = ({ db, workspaceId, ownerId }: Pick<Awaited<ReturnType<ty
 /** A runner and a harness on it, inserted in `workspaceId`, for a fixture's agent of that workspace. */
 export async function harnessIn(db: Db, workspaceId: string, ownerId: string, harnessId = `harness_${workspaceId}`) {
   const runnerId = `runner_${harnessId}`;
-  await db.insert(schema.runners).values({ id: runnerId, workspaceId, ownerId, name: "Elsewhere" });
+  await db.insert(schema.runners).values({ id: runnerId, workspaceId, ownerId, name: "Elsewhere", openSessions: {} });
   await db
     .insert(schema.harnesses)
     .values({ id: harnessId, workspaceId, ownerId, name: "Elsewhere", runnerId, kind: "claude-code", permissionMode: "default" });
@@ -401,7 +401,7 @@ export async function pairIn(db: Db, actorId: string, scope: { organizationId: s
   return { runnerId, token: collected.token };
 }
 
-/** A fixture runner whose last report detected both CLIs. */
+/** A fixture runner whose last report detected both CLIs, and listed no session. */
 export async function runnerWithClis(context: Approver, name = "Workstation") {
   const runner = await pairRunner(context, name);
   await context.db
@@ -409,6 +409,7 @@ export async function runnerWithClis(context: Approver, name = "Workstation") {
     .set({
       clis: { claude: "2.1.248", codex: { version: "0.166.0", signedIn: true } },
       lastSeenAt: new Date(),
+      openSessions: {},
     })
     .where(eq(schema.runners.id, runner.runnerId));
   return runner;

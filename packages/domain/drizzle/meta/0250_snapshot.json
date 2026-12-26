@@ -8592,8 +8592,7 @@
           "name": "open_sessions",
           "type": "jsonb",
           "primaryKey": false,
-          "notNull": true,
-          "default": "'{}'::jsonb"
+          "notNull": false
         },
         "revoked_at": {
           "name": "revoked_at",
@@ -11038,13 +11037,6 @@
           "primaryKey": false,
           "notNull": true,
           "default": false
-        },
-        "tools_running": {
-          "name": "tools_running",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 0
         },
         "interrupt_after_position": {
           "name": "interrupt_after_position",

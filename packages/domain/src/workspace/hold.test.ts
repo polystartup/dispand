@@ -377,6 +377,8 @@ test("a workflow's Tool step, and its Data step, that come due as the workspace 
   await vi.waitFor(() => expect(s.answers).toHaveLength(1));
   s.answers[0]!();
   await vi.waitFor(async () => expect(await s.steps(runId)).toMatchObject({ n_tool: "succeeded", n_data: "succeeded" }));
+  // Its run closed too, or that would undo what follows.
+  await s.engine.idle();
   await s.db.update(stepRuns).set({ status: "pending", outputs: null, finishedAt: null }).where(eq(stepRuns.runId, runId));
   await s.db.update(runs).set({ status: "running", finishedAt: null }).where(eq(runs.id, runId));
   await s.db

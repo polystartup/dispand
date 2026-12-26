@@ -65,6 +65,7 @@ test("only orgOwner procedures, workspace.contacts and accepting an invitation t
     "organization.workLeft",
     "organization.stopAtWork",
     "organization.cancelReadying",
+    "organization.markRunnerGone",
     "organization.holdWorkspace",
     "organization.releaseWorkspace",
     "organization.rename",

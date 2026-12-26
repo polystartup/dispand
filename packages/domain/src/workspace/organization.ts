@@ -13,13 +13,15 @@ import { authorizeOrganization } from "./authorize.ts";
 import { DisplayName } from "../text.ts";
 import { refuseHeld } from "./gate.ts";
 import { deleteWorkspaceIn } from "./deletion.ts";
-import { type AtWork, atWork, idleChats, refuseAtWork, shown } from "./at-work.ts";
+import { type AtWork, atWork, liveSessions, refuseAtWork, shown } from "./at-work.ts";
 import { getReady, READY_MS, READYING_MS, stopReadying } from "./readying.ts";
 import { holding, isHeld, lockHold, markHeld, pastHold, shareHoldsOf } from "./hold.ts";
 import { emitLog, meter } from "../telemetry/index.ts";
 import { removeAssignments } from "./people.ts";
 import { inviteToWorkspaces } from "./invitations.ts";
+import type { Engine } from "../engine/engine.ts";
 import { EngineError } from "../engine/errors.ts";
+import { revokeRunner } from "../runners/pairing.ts";
 import { endPersonSubscriptions } from "../runners/subscriptions.ts";
 
 // The organization's owner runs these in the organization's scope (`orgOwner`): its people, their
@@ -388,26 +390,38 @@ async function inOwned<T>(context: Caller & { db: Db }, workspaceId: string, wor
   return inScope({ userId: context.ownerId, organizationId, workspaceId: found.id }, () => asOwner(context, work));
 }
 
+/** Ends every session in no turn, for a move: those whose step is over and those told before, which may have missed it, then those at rest (`Engine.endAtRest`). */
+async function endSessions(context: Caller & { db: Db; engine: Engine }, workspaceId: string, now: Date): Promise<void> {
+  const live = await inOwned(context, workspaceId, (tx) => liveSessions(tx, workspaceId));
+  context.engine.endSessionsOn(live.filter((s) => !s.active || s.ending));
+  await context.engine.endAtRest(now, workspaceId);
+}
+
 /**
- * Gets a workspace ready to be held (`workspace/readying.ts`), for its organization's owner: no new Job starts there, its idle
- * chats' sessions are ended, and what runs has until `until` to end by itself; `endsAt`, getting ready ends. Asked again, it is
- * given that time again. A held one stays as it is.
+ * Gets a workspace ready to move (`workspace/readying.ts`), for its organization's owner: no new Job starts there, every session in
+ * no turn is ended (`endSessions`), each other as its turn ends, and those turns have until `until` to; `endsAt`, getting ready
+ * ends. Asked again, they are given that time again. A held one stays as it is.
  */
 const readyWorkspace = orgOwnerProcedure.input(Held).handler(async ({ context, input: { workspaceId } }) => {
   const now = context.now?.() ?? new Date();
   await inOwned(context, workspaceId, (tx) => getReady(tx, { workspaceId, ownerId: context.ownerId, now }));
-  await context.engine.endIdleChats(now, workspaceId);
-  const left = await inOwned(context, workspaceId, (tx) => atWork(tx, workspaceId, now));
+  await endSessions(context, workspaceId, now);
+  const left = await inOwned(context, workspaceId, (tx) => atWork(tx, workspaceId, now, context.hub.isConnected.bind(context.hub)));
   return { until: new Date(now.getTime() + READY_MS), endsAt: new Date(now.getTime() + READYING_MS), atWork: shown(left) };
 });
 
-/** What is still at work in one of the organization's workspaces, for its owner: what a hold waits for, and the idle chats getting ready would end. */
+/**
+ * What is still at work in one of the organization's workspaces, for its owner: what a hold waits for, and the sessions known to
+ * have started something in the background, no result of which comes once they end (`background`, as far as their runners said).
+ */
 const workLeft = orgOwnerProcedure
   .input(Held)
-  .handler(({ context, input: { workspaceId } }): Promise<{ atWork: AtWork[]; idle: Awaited<ReturnType<typeof idleChats>> }> =>
+  .handler(({ context, input: { workspaceId } }): Promise<{ atWork: AtWork[]; background: { name: string; runner: string }[] }> =>
     inOwned(context, workspaceId, async (tx) => {
       const now = context.now?.() ?? new Date();
-      return { atWork: shown(await atWork(tx, workspaceId, now)), idle: await idleChats(tx, workspaceId, now) };
+      const working = await atWork(tx, workspaceId, now, context.hub.isConnected.bind(context.hub));
+      const background = working.flatMap((w) => (w.kind === "session" && w.background && w.runner !== null ? [{ name: w.name, runner: w.runner }] : []));
+      return { atWork: shown(working), background };
     }),
   );
 
@@ -420,27 +434,43 @@ const cancelReadying = orgOwnerProcedure.input(Held).handler(({ context, input: 
 );
 
 /**
- * Stops the Jobs at work in a workspace, whoever's they are, as a person stops one (`Engine.stopRun`), for its organization's
- * owner, who is told no more of them than their agents' names, and tells the sessions still on a runner to end. A tool's call, a poll or a delivery ends by itself, within minutes.
+ * Stops what is at work in a workspace that is moved, whoever's it is, for its organization's owner, who is told no more of it than its
+ * agents' names: each Job, and each session in its turn, stops as a person stops one, saying that the move did
+ * (`STOPPED_BY_MOVE`), and every other session is told to end. A tool's call, a poll or a delivery ends by itself, within minutes.
  */
 const stopAtWork = orgOwnerProcedure.input(Held).handler(async ({ context, input: { workspaceId } }) => {
-  const working = await inOwned(context, workspaceId, (tx) => atWork(tx, workspaceId, context.now?.() ?? new Date()));
+  const now = context.now?.() ?? new Date();
+  await endSessions(context, workspaceId, now);
+  const working = await inOwned(context, workspaceId, (tx) => atWork(tx, workspaceId, now, context.hub.isConnected.bind(context.hub)));
+  const going = new Set(working.flatMap((w) => (w.kind === "job" || (w.kind === "session" && w.active && !w.ending) ? (w.runId ?? []) : [])));
   let stopped = 0;
   await inScope({ userId: context.ownerId, organizationId: context.access.organizationId, workspaceId }, async () => {
-    for (const work of working)
-      if (work.kind === "job")
-        await context.engine.stopRun(work.runId).then(
-          () => stopped++,
-          (err: unknown) => {
-            // It ended meanwhile.
-            if (!(err instanceof EngineError)) throw err;
-          },
-        );
-    const sessions = working.filter((work) => work.kind === "session");
-    context.engine.endSessionsOn(sessions);
-    stopped += sessions.length;
+    for (const runId of going)
+      await context.engine.stopRun(runId, "stopped-move").then(
+        () => stopped++,
+        (err: unknown) => {
+          // It ended meanwhile.
+          if (!(err instanceof EngineError)) throw err;
+        },
+      );
   });
   return { stopped };
+});
+
+/**
+ * Marks a runner gone, for the organization's owner who holds or moves its workspace: revoked (`revokeRunner`), whatever uses it, so
+ * that its sessions no longer count. It ends nothing still running on that machine, and nothing that machine says is taken again.
+ */
+const markRunnerGone = orgOwnerProcedure.input(Held.extend({ runnerId: z.string().min(1) })).handler(async ({ context, input: { workspaceId, runnerId } }) => {
+  const { organizationId } = context.access;
+  await inOwned(context, workspaceId, async () => {});
+  return inScope({ userId: context.ownerId, organizationId, workspaceId }, async () => {
+    if (!(await revokeRunner(context.db, context.ownerId, runnerId, { organizationId, workspaceId }, true)))
+      throw new ORPCError("NOT_FOUND", message("tools.runnerNotFound"));
+    context.hub.disconnect(runnerId);
+    await context.engine.runnerRevoked(runnerId);
+    return { revoked: true };
+  });
 });
 
 /**
@@ -455,7 +485,7 @@ const setHeld = (hold: boolean) =>
         const now = context.now?.() ?? new Date();
         await lockHold(tx, workspaceId);
         // Checked before it is marked, under the lock: nothing begins in between.
-        if (hold && !(await isHeld(tx, workspaceId))) await refuseAtWork(tx, workspaceId, now);
+        if (hold && !(await isHeld(tx, workspaceId))) await refuseAtWork(tx, workspaceId, now, context.hub.isConnected.bind(context.hub));
         await markHeld(tx, { workspaceId, ownerId: context.ownerId, hold, now });
         return { held: hold };
       }),
@@ -470,6 +500,7 @@ export const organization = {
   workLeft,
   stopAtWork,
   cancelReadying,
+  markRunnerGone,
   holdWorkspace: setHeld(true),
   releaseWorkspace: setHeld(false),
   rename,

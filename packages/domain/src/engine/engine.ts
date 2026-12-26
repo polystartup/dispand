@@ -2,7 +2,7 @@ import { CLOUD_KINDS, type ChatSelection } from "../harnesses/model.ts";
 import { missedCheck } from "./done-when.ts";
 import { checkChatSelection } from "./chat-selection.ts";
 import { invokedSnapshot } from "../assistant/invoke.ts";
-import type { CloudEvent, SetupEvent } from "../messages/record-result.ts";
+import type { CloudEvent, SessionEnded, SetupEvent } from "../messages/record-result.ts";
 import { offerForQuestion } from "../agents/remember.ts";
 import { EventPublisher } from "@orpc/server";
 import { type Answer, cutToolArgs, GRANT_ENDED, type HarnessEvent, MODEL_KEY_REFUSED, type QuestionPayload, toolArgs } from "@dispand/runner-protocol";
@@ -10,7 +10,7 @@ import { and, type Column, count, desc, eq, gte, inArray, isNotNull, isNull, lt,
 import type { Db, Tx } from "../db/client.ts";
 import { prepared } from "../db/prepared.ts";
 import { begun, readying, readyingLapsed, stopReadying, waitsToStart } from "../workspace/readying.ts";
-import { closeSession, leftRunning, openOn } from "../workspace/open-sessions.ts";
+import { closeSession, leftRunning } from "../workspace/open-sessions.ts";
 import { heldRefusal, notHeld } from "../workspace/gate.ts";
 import { eachScope, inRunScope, inScope, refusalOf, refuses, SYSTEM } from "../db/scope.ts";
 import {
@@ -32,7 +32,7 @@ import {
   released,
   readyingScopes,
   releasedScopes,
-  idleOnRunner,
+  liveAtRest,
   sessionlessEnded,
   unansweredConsult,
 } from "./discovery.ts";
@@ -109,7 +109,7 @@ import { checkPlacement, endStepGrants, stepGrant } from "../runners/grants.ts";
 import type { AuditActor } from "../audit/model.ts";
 import { message, plainText, stored } from "../messages/index.ts";
 import { messageView, type Out, questionView, runBound, type RowEvent, type RunEvent, type RunRow, runView, type StepRow, stepView } from "./views.ts";
-import { EngineError, RUN_ENDED, RUNNER_REVOKED, STATE_UNREADABLE, STOPPED, stoppedByHand } from "./errors.ts";
+import { EngineError, RUN_ENDED, RUNNER_REVOKED, STATE_UNREADABLE, STOPPED, STOPPED_BY_MOVE, stoppedByHand } from "./errors.ts";
 import { attentionKey } from "../jobs/failures.ts";
 import { runIssues } from "./problems.ts";
 import { retryPollItem } from "./poll-retry.ts";
@@ -137,7 +137,7 @@ import { sessionSource } from "./session-harness.ts";
 import { addresseeOf } from "./addressee.ts";
 import { answerBy, firstHop, startedByHand } from "./routing.ts";
 import { ACTIVE_STEP, endStep, OPEN_STEP, transcriptGone } from "./step-lifecycle.ts";
-import { endingHeld, heldAtLimit, holdsSlot, turnUnderWay } from "./step-status.ts";
+import { atRest, endingAtRest, endingHeld, heldAtLimit, holdsSlot, turnUnderWay } from "./step-status.ts";
 import { addPart, foldParts, lastOfStep, MAX_MESSAGE_TEXT, StreamedCopies, turnEndShown, wholeText } from "./message-parts.ts";
 import { budgetHolds, callHeld, type Hold } from "../spending/holds.ts";
 import { type CliStep, countHold, recordReport } from "../spending/cli.ts";
@@ -385,6 +385,7 @@ export class Engine {
         publish: (out) => this.publish(out),
         turn: (tx, step, status, out) => this.turn(tx, step, status, out),
         steerSession: (step) => this.steerSession(step),
+        resume: (step) => this.resumes.resume(step),
       },
     );
     this.starts = new SessionStarts(
@@ -833,14 +834,14 @@ export class Engine {
    * Stops a run by hand: every step still open fails with `STOPPED` (a step that never started
    * too, so nothing of the run is left open), its pending questions expire, the run fails, and
    * its sessions are told to end. A stop that doesn't reach a runner is sent again when the
-   * runner is back with the session (`reconcile`).
+   * runner is back with the session (`reconcile`). `why`: `stopped-move`, the owner who moves its workspace stops it, which it says.
    */
-  stopRun(runId: string): Promise<void> {
+  stopRun(runId: string, why: "stopped" | "stopped-move" = "stopped"): Promise<void> {
     return this.stopAll(async (tx, out) => {
       const run = await lockRun(tx, runId);
       if (!run) throw new EngineError("NOT_FOUND", message("workflows.runNotFound"));
       if (!ACTIVE_RUN.includes(run.status)) throw new EngineError("CLOSED", message("engine.runOver"));
-      return this.stopIn(tx, runId, out);
+      return this.stopIn(tx, runId, out, why);
     });
   }
 
@@ -913,63 +914,66 @@ export class Engine {
   }
 
   /**
-   * Ends the runner sessions of the idle chats of each workspace that gets ready to be held (`workspace/readying.ts`), with what
-   * they left running in the background, which would go on in a held one. Each chat says so in its history, stays as it is, and
-   * goes on in a new session that resumes its transcript. A session whose runner is away is told once it is back (`reconcile`).
-   * On every tick, so that a chat that goes idle meanwhile is ended too. In `only`, as it begins to get ready.
+   * Ends the sessions in no turn of each workspace that gets ready to move (`workspace/readying.ts`), with what they left running
+   * in the background, which would go on in a held one. Each step stays as it is, its question pending, and goes on in a new session
+   * that resumes its transcript once it is owed a turn. On every tick; a session in its turn is ended as that turn ends
+   * (`endTurnAtRest`). In `only`, now, whether it gets ready or not. Never by the hold itself, which only waits for them.
    */
-  async endIdleChats(now: Date, only?: string): Promise<void> {
-    const due = and(idleOnRunner, readying(runs.workspaceId, now), only ? eq(runs.workspaceId, only) : undefined);
+  async endAtRest(now: Date, only?: string): Promise<void> {
+    const due = and(liveAtRest, only ? eq(runs.workspaceId, only) : readying(runs.workspaceId, now));
     await eachScope(
       this.db,
       (db) => readyingScopes(db, now, only),
       async () => {
         const listed = await this.db.select({ id: stepRuns.id, runId: stepRuns.runId }).from(stepRuns).innerJoin(runs, eq(runs.id, stepRuns.runId)).where(due);
         for (const { id, runId } of listed)
-          await inRunScope(this.db, runId, () => this.endIdleChat(id, runId, due)).catch(
-            (err: unknown) => void (heldRefusal(err) ?? logError("engine.endIdleChats failed", err, { ref: id })),
-          );
+          await inRunScope(this.db, runId, async () => {
+            const out: Out[] = [];
+            const ending = await this.runTx(runId, (tx) => this.endStepAtRest(tx, id, due, out));
+            this.publish(out);
+            if (ending) this.stopSession(ending.sessionId!, ending.runnerId!);
+          }).catch((err: unknown) => void (heldRefusal(err) ?? logError("engine.endAtRest failed", err, { ref: id })));
       },
     );
   }
 
-  private async endIdleChat(stepId: string, runId: string, due: SQL | undefined): Promise<void> {
-    const out: Out[] = [];
-    const ending = await this.db.transaction(async (tx) => {
-      if (!(await lockRun(tx, runId))) return;
-      // A message or an event that came meanwhile wins: read again under the step's lock.
-      await tx.select({ id: stepRuns.id }).from(stepRuns).where(eq(stepRuns.id, stepId)).for("update");
-      const [found] = await tx
-        .select({ step: stepRuns })
-        .from(stepRuns)
-        .innerJoin(runs, eq(runs.id, stepRuns.runId))
-        .where(and(eq(stepRuns.id, stepId), due));
-      if (!found) return;
-      const { step } = found;
-      // Nothing goes to it from here on (`Chats.chatInput`): a message waits for its end, then starts the next one.
-      await tx
-        .update(stepRuns)
-        .set({ resumeAfterSession: { sessionId: step.sessionId!, ended: false } })
-        .where(eq(stepRuns.id, stepId));
-      const [said] = await tx
-        .insert(messages)
-        .values({
-          ...{ id: newId("msg"), ownerId: await personOf(tx, runId), runId, stepRunId: stepId, role: "tool", text: "", doneAt: new Date() },
-          result: { kind: "event", event: "session-ended" },
-        })
-        .returning();
-      out.push({ type: "message", message: messageView(said!) });
-      await recordStepPaused(tx, stepId, { reason: "move" });
-      return step;
-    });
-    if (!ending) return;
-    counts.counter("dispand.sessions.idle_ended").add(1);
-    spanEvent("engine.cli", { "dispand.cli.action": "end-idle", "dispand.step.id": stepId });
-    this.publish(out);
-    this.stopSession(ending.sessionId!, ending.runnerId!);
+  /** In `tx`, its run locked: marks the step's session as ending, if `due` still finds it so. Its caller tells it to. */
+  private async endStepAtRest(tx: Tx, stepId: string, due: SQL | undefined, out: Out[]): Promise<StepRow | undefined> {
+    // A message or an event that came meanwhile wins: read again under the step's lock.
+    await tx.select({ id: stepRuns.id }).from(stepRuns).where(eq(stepRuns.id, stepId)).for("update");
+    const [found] = await tx
+      .select({ step: stepRuns })
+      .from(stepRuns)
+      .innerJoin(runs, eq(runs.id, stepRuns.runId))
+      .where(and(eq(stepRuns.id, stepId), due));
+    if (!found) return undefined;
+    const { step } = found;
+    // Nothing goes to it from here on: what it is owed waits for its end, then starts the next one (`retired`).
+    await tx
+      .update(stepRuns)
+      .set({ resumeAfterSession: { sessionId: step.sessionId!, ended: false } })
+      .where(eq(stepRuns.id, stepId));
+    if (step.start?.interactive) await this.moveLine(tx, step, "session-ended", out);
+    await recordStepPaused(tx, stepId, { reason: "move" });
+    counts.counter("dispand.sessions.ended_to_move").add(1);
+    spanEvent("engine.cli", { "dispand.cli.action": "end-at-rest", "dispand.step.id": stepId });
+    return step;
   }
 
-  /** Tells each session to end, for the owner who moves its workspace (`stopAtWork`): its runner may have missed the first time. */
+  /** What a move did to a chat's session, as a line of its history. */
+  private async moveLine(tx: Tx, step: StepRow, event: SessionEnded["event"], out: Out[]): Promise<null> {
+    const [said] = await tx
+      .insert(messages)
+      .values({
+        ...{ id: newId("msg"), ownerId: await personOf(tx, step.runId), runId: step.runId, stepRunId: step.id, role: "tool", text: "", doneAt: new Date() },
+        result: { kind: "event", event },
+      })
+      .returning();
+    out.push({ type: "message", message: messageView(said!) });
+    return null;
+  }
+
+  /** Tells each session to end, for the owner who moves its workspace (`stopAtWork`): its step is over, or its runner may have missed the first time. */
   endSessionsOn(open: { sessionId: string; runnerId: string }[]): void {
     for (const { sessionId, runnerId } of open) this.stopSession(sessionId, runnerId);
   }
@@ -994,9 +998,10 @@ export class Engine {
       .select()
       .from(stepRuns)
       .where(and(eq(stepRuns.runId, runId), inArray(stepRuns.status, OPEN_STEP)));
-    for (const step of open) await this.fail(tx, step, STOPPED, out, reason);
+    const error = reason === "stopped-move" ? STOPPED_BY_MOVE : STOPPED;
+    for (const step of open) await this.fail(tx, step, error, out, reason);
     // A run with no step open (between two steps) is closed here.
-    await this.finishRun(tx, runId, "failed", STOPPED, out, reason);
+    await this.finishRun(tx, runId, "failed", error, out, reason);
     return open;
   }
 
@@ -1506,6 +1511,7 @@ export class Engine {
   private async applyEvent(sessionId: string, event: CloudEvent, from: { runnerId: string; seq: number }): Promise<void> {
     if (event.type === "session-ended") await this.resumes.retired(sessionId, from.runnerId);
     const out: Out[] = [];
+    let tell = false;
     const result = await this.db.transaction(async (tx) => {
       // A consult makes a Job in the asking Job's root: that root is locked first, as a
       // checkpoint's answer locks it before the runs and steps it stops.
@@ -1543,8 +1549,11 @@ export class Engine {
               .set({ eventSeq: from.seq, ...(active ? { lastActivityAt: new Date() } : {}) })
               .where(and(eq(stepRuns.sessionId, sessionId), sessionSource(tx, from.runnerId), lt(stepRuns.eventSeq, from.seq)))
               .returning();
-      const over = from.runnerId !== CLOUD_SOURCE && (await this.sessionOver(tx, sessionId, from.runnerId, event, step));
-      if (!step) return null;
+      if (from.runnerId !== CLOUD_SOURCE && event.type === "session-ended") await this.sessionGone(tx, sessionId, from.runnerId, step);
+      if (!step) {
+        tell = await this.toldToEnd(tx, sessionId, from.runnerId, event);
+        return null;
+      }
       annotate({ "dispand.job.id": step.runId, "dispand.step.id": step.id });
       // Any event but words (and receipts, which say nothing of the reply) ends the step's messages: their parts fold into their text, under the step's row written above.
       if (event.type !== "text" && event.type !== "received") {
@@ -1552,8 +1561,10 @@ export class Engine {
         this.streamed.delete(step.id);
       }
       const next = await this.apply(tx, step, event, out, from.runnerId === CLOUD_SOURCE);
-      return { step, next: over === "tell" ? "stop" : next };
+      tell = await this.toldToEnd(tx, sessionId, from.runnerId, event);
+      return { step, next };
     });
+    if (tell) this.stopSession(sessionId, from.runnerId);
     if (!result) {
       // A replay of an event already applied: what it started may not have finished (advance
       // failed after the commit, and the hub didn't ack), so advancing again is the retry.
@@ -1577,27 +1588,31 @@ export class Engine {
   }
 
   /**
-   * What an event says of the session's place among its runner's (`workspace/open-sessions.ts`), which it leaves with its last one:
-   * its end, its result (its CLI stops with it), or an error that ends it. An error of a session whose step is over, or that is held
-   * at a limit, says only that its CLI is stopping: `tell`, it is told to end, and answers once it, and all it ran, has.
+   * The runner says that a session is gone, with all it ran: it leaves its runner's list (`workspace/open-sessions.ts`). Not one whose
+   * next start is on its way, which this end came before, nor again at a replay, as it may have started since. Nor a personal one with a
+   * slot: its next start doesn't wait for its former worker's end, which a runner from before `Sessions` kept it to itself says after receiving that start.
    */
-  private async sessionOver(tx: Tx, sessionId: string, runnerId: string, event: CloudEvent, step: StepRow | undefined): Promise<"tell" | null> {
-    if (event.type !== "session-ended" && event.type !== "result" && event.type !== "error") return null;
-    // A replay: applied already, and the session may have started again since.
-    if (!step && (await tx.select({ id: stepRuns.id }).from(stepRuns).where(eq(stepRuns.sessionId, sessionId))).length) return null;
-    const active = !!step && ACTIVE_STEP.includes(step.status);
-    // Its start is on its way: what ended, or isn't there, is the one before it.
-    const starting = active && step.startInput !== null && !step.startDeliveredAt;
-    if (event.type === "error") {
-      if (event.kind === "already-running") return null;
-      if (event.kind !== "not-running" && step && (!active || endingHeld(step)))
-        return (!active || heldAtLimit(step)) && (await openOn(tx, runnerId)).includes(sessionId) ? "tell" : null;
-      if (event.kind === "not-running" && starting) return null;
-    }
-    if (event.type === "session-ended" && starting) return null;
+  private async sessionGone(tx: Tx, sessionId: string, runnerId: string, step: StepRow | undefined): Promise<void> {
+    if (
+      step
+        ? startOnItsWay(step) || (step.placement?.kind === "personal" && step.working)
+        : (await tx.select({ id: stepRuns.id }).from(stepRuns).where(eq(stepRuns.sessionId, sessionId))).length
+    )
+      return;
     await closeSession(tx, runnerId, sessionId);
-    if (step?.toolsRunning) await tx.update(stepRuns).set({ toolsRunning: 0 }).where(eq(stepRuns.id, step.id));
-    return null;
+  }
+
+  /**
+   * Whether a runner's session is told to end after this event: its result or its error, no step going on with it any more. Neither
+   * says that it is gone, but its answer to that does. Nor does the error of one held at a limit, whose step waits for its end.
+   */
+  private async toldToEnd(tx: Tx, sessionId: string, runnerId: string, event: CloudEvent): Promise<boolean> {
+    if (runnerId === CLOUD_SOURCE || (event.type !== "result" && event.type !== "error")) return false;
+    const [step] = await tx
+      .select()
+      .from(stepRuns)
+      .where(and(eq(stepRuns.sessionId, sessionId), inArray(stepRuns.status, ACTIVE_STEP)));
+    return !step || (event.type === "error" && !event.kind && endingHeld(step) && heldAtLimit(step));
   }
 
   private async retryAdvance(sessionId: string, runnerId: string, event: CloudEvent) {
@@ -2018,7 +2033,6 @@ export class Engine {
         turnStatus: status,
         turnId,
         interruptible,
-        toolsRunning: 0,
         ...(status === "running" ? { idleSince: null } : {}),
         ...(status === "unknown" || (activity && activity.turnId !== step.turnId) ? { interruptAfterPosition: null } : {}),
       })
@@ -2228,7 +2242,7 @@ export class Engine {
    * on); "resume": the runner lost its session; "wake": a native chat turn released its slot, or a chat that holds
    * none ended a turn and may still owe input;
    * "limits": a CLI session's limits are asked once it commits (`enforceCli`); "stop": a held CLI
-   * session's turn ended (`heldTurnEnded`).
+   * session's turn ended (`heldTurnEnded`), or one's whose workspace gets ready to move (`endStepAtRest`).
    */
   /**
    * A call the session reports ended: its oldest open line of that name is done, and denied when an Approval for it was
@@ -2310,12 +2324,14 @@ export class Engine {
         // A personal chat's worker retired between turns (its grant ended with the turn): it stays idle, and its
         // next input starts a fresh worker (`chatInput`).
         if (step.placement?.kind === "personal" && step.turnStatus === "idle" && !(await stepGrant(tx, step.id))) return null;
-        // An idle chat's, ended as its workspace gets ready to be held (`endIdleChats`): it stays idle, as `retired` left it.
-        if (step.start?.interactive && step.turnStatus === "idle" && !step.resumeAfterSession) return null;
+        // Ended at rest to move its workspace (`endAtRest`): its step stays as it is. Or one before its start, still on its way.
+        if (atRest(step) || startOnItsWay(step)) return null;
         await this.turn(tx, step, "unknown", out);
         await this.delivery.dropSteers(tx, step);
         return null;
       case "turn-start":
+        // One its CLI began by itself before its end landed (`endAtRest`): cut with the session, which its chat says.
+        if (endingAtRest(step)) return step.start?.interactive ? this.moveLine(tx, step, "turn-stopped", out) : null;
         // Provider activity proves the admitted input arrived, even if its socket write is still settling.
         if (step.harness?.kind === "codex" && step.codexInputId) {
           await tx
@@ -2366,7 +2382,8 @@ export class Engine {
         await this.text(tx, step, event, out);
         return null;
       case "tool": {
-        if (cliStep(step)) await countTool(tx, step, event);
+        // Its own end is told at once: what it started goes on.
+        if (step.runnerId && inBackground(event)) await leftRunning(tx, step.runnerId, step.sessionId!);
         if (event.status === "done") return this.toolDone(tx, step, event.name);
         // What the call was given (protocol 48), kept storable whatever its runner sent.
         const args = event.args?.length ? cutToolArgs(event.args) : null;
@@ -2387,9 +2404,9 @@ export class Engine {
         return null;
       }
       case "question":
-        return this.asked(tx, step, event, out);
+        return endingAtRest(step) ? null : this.asked(tx, step, event, out); // Its next session asks again.
       case "turn-end":
-        return this.turnEnded(tx, step, event, out);
+        return this.turnOver(tx, step, event, out);
       case "outputs-accepted":
         // Outside a chat, without expected outputs, the `result` that follows completes the step with
         // the agent's last message: a runner's `submit_outputs` called with nothing to hand back changes nothing.
@@ -2508,6 +2525,12 @@ export class Engine {
     return null;
   }
 
+  /** `turnEnded`. While its workspace gets ready to move, its session then ends with its turn, so that its CLI starts no other by itself. */
+  private async turnOver(tx: Tx, step: StepRow, event: Extract<CloudEvent, { type: "turn-end" }>, out: Out[]) {
+    const next = await this.turnEnded(tx, step, event, out);
+    return (await this.endStepAtRest(tx, step.id, and(liveAtRest, readying(runs.workspaceId)), out)) ? "stop" : next;
+  }
+
   /**
    * The end of a session's turn, for `apply`: "stop" when its session is held (`heldTurnEnded`); "wake" when a chat gave
    * its slot back, or holds none, and may still owe input.
@@ -2515,8 +2538,6 @@ export class Engine {
   private async turnEnded(tx: Tx, step: StepRow, event: Extract<CloudEvent, { type: "turn-end" }>, out: Out[]): Promise<"stop" | "wake" | null> {
     if (event.held) return this.heldTurnEnded(tx, step, out);
     if (event.turnId ? event.turnId !== step.turnId : step.turnId !== null) return null;
-    // Its calls that still run as its turn ends (a subagent's) go on in the background.
-    if (step.toolsRunning > 0 && step.runnerId && step.sessionId) await leftRunning(tx, step.runnerId, step.sessionId);
     await this.turn(tx, step, "idle", out);
     await turnEndShown(tx, step, out);
     // A personal turn is one action: its grant ends with it, and the next message starts again with its own.
@@ -2984,15 +3005,11 @@ async function keyRefused(tx: Tx, step: StepRow, said: string): Promise<string |
   return runner ? stored("engine.fail.modelKeyRefused", { runner: runner.name, provider }) : null;
 }
 
-/** Keeps how many of the session's tool calls run (`step_runs.tools_running`), as one begins or ends, and that one goes on past its turn. */
-async function countTool(tx: Tx, step: StepRow, { status, args }: Extract<HarnessEvent, { type: "tool" }>) {
-  await tx
-    .update(stepRuns)
-    .set({ toolsRunning: status === "started" ? sql`${stepRuns.toolsRunning} + 1` : sql`greatest(${stepRuns.toolsRunning} - 1, 0)` })
-    .where(eq(stepRuns.id, step.id));
-  // Its own end is told at once: what it started goes on.
-  if (args?.some((a) => a.name === "run_in_background" && a.value === "true")) await leftRunning(tx, step.runnerId!, step.sessionId!);
-}
+/** A call whose CLI says that what it starts outlives it. */
+const inBackground = ({ args }: Extract<HarnessEvent, { type: "tool" }>) => !!args?.some((a) => a.name === "run_in_background" && a.value === "true");
+
+/** A runner session's start, numbered and not received yet. */
+const startOnItsWay = (step: StepRow) => ACTIVE_STEP.includes(step.status) && step.startInput !== null && !step.startDeliveredAt;
 
 /**
  * A runner's CLI session's step, as its usage is metered; null for a cloud one (`CloudRunner` meters its own calls).

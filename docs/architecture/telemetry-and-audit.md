@@ -72,7 +72,7 @@
   `job.started` with the harness and runner) and `resume` (`job.started`, `status: resumed`),
   `syncWaiting` (`job.waiting`, once per change of the run into `waiting`) and `finishRun`
   (`job.finished`, or `job.failed` with `reason` `stopped`, `stopped-checkpoint`, `stopped-left`,
-  `consult-revoked` or `failed`, threaded from `stopIn`, never the error's words); the
+  `stopped-move`, `consult-revoked` or `failed`, threaded from `stopIn`, never the error's words); the
   scheduler's firings that end with no Job for good (`job.skipped`, on the trigger, with the fire
   status; `deferred` and `stopped` write nothing); `recordInteraction`, in the transaction of the
   question it records (`question.asked`, `question.answered`, `question.expired`, on the question,

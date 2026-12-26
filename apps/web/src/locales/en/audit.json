@@ -28,7 +28,7 @@
       "paused": "Job paused: its subscription can't be used",
       "paused_budget": "Job paused at a budget",
       "paused_jobLimit": "Job paused at its limit per Job",
-      "paused_move": "Idle chat's session ended to move the workspace",
+      "paused_move": "Session ended to move the workspace",
       "paused_planLimit": "Job paused at its person's plan limit",
       "paused_runnerPlanLimit": "Job paused at the plan limit on its runner's login",
       "started": "Job started",

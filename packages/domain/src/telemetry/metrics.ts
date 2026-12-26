@@ -86,8 +86,8 @@ export const METRICS = {
   "dispand.jobs.steered": ["dispand.steer.kind"],
   // A steered Job's runner session not started steered, ended to resume its conversation in a steered start (`Engine.steerSession`).
   "dispand.sessions.steered": [],
-  // An idle chat's runner session, ended as its workspace got ready to be held (`Engine.endIdleChats`).
-  "dispand.sessions.idle_ended": [],
+  // A session in no turn, ended as its workspace got ready to move (`Engine.endAtRest`).
+  "dispand.sessions.ended_to_move": [],
   // A search of the skill directory (`plugins/skills-directory.ts`): ok or failed. Never its words.
   "dispand.skills.searches": ["dispand.result"],
   // A Web Push to one device (`push/sender.ts`): sent, gone (404 or 410: its subscription deleted) or failed (tried again).

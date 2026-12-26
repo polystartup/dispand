@@ -147,24 +147,29 @@
     meanwhile waits, whatever made it, and a step queued for its first turn gets no place. What runs goes on, for 10 minutes (`READY_MS`); then the
     owner waits again, stops it (`organization.stopAtWork`) or cancels (`organization.cancelReadying`), and what waited starts within a tick. The
     mark isn't exact, and needn't be: the hold itself checks. Nobody coming back to it, it ends by itself after 30 minutes (`READYING_MS`).
-  - **Getting ready ends idle chats' sessions on runners** (`Engine.endIdleChats`, as it begins and on every tick): a chat between turns whose session is alive there
-    may have a background task at work, which nobody counts. The session is told to end, and its background tasks end with it. The chat says so in its history (`session-ended`), its Job writes `job.paused` with the reason `move`, and it
-    stays as it is: a message sent meanwhile waits for the end (`resume_after_session`), and the next one starts a session that resumes the transcript, here after a cancel or a release, or where the workspace goes on.
-    Before that, `workLeft` says how many there are, and which left something in the background as far as their runner said: a tool still running as the turn ended, or a call made with `run_in_background`.
+  - **Getting ready ends every session**, a chat's or a Job's, on a runner or run by Dispand (`Engine.endAtRest`, as it begins and on every tick). One in no turn, between a chat's turns or waiting
+    for an answer, is told to end at once; one in its turn, as that turn's end is handled (`endStepAtRest`), so that no turn its CLI would start by itself follows. One that slips in before the end lands is cut with
+    the session, and its chat says so (`turn-stopped`). A session whose step is over is told to end anyway. An ended chat says so in its history (`session-ended`), a Job writes `job.paused` with the reason `move`, and the
+    step stays as it is, its question pending, with no session (`resume_after_session`, `ended`): its next message, or the answer to its last question, starts one that resumes the transcript, here after a cancel or a release, or where the workspace goes on.
+    A turn still under way after `READY_MS` is never ended silently: the owner waits, cancels, or stops it, which its Job says (`STOPPED_BY_MOVE`, `stopped-move` in its Audit).
+    `workLeft` names, for information only, the sessions known to have started something in the background: a call made with `run_in_background`.
   - **A hold never stops anything.** It is placed only when nothing is at work, checked in the transaction that places it, under the lock it takes alone
-    (`refuseAtWork`); otherwise it is refused with what is (`workspace.atWork`, `data.atWork`: Jobs, sessions on a runner, tools, polls, deliveries). A maintenance hold follows the same rule.
-    A step in its turn, or that Dispand runs itself, is at work; one that waits for an answer, a consent, a budget or a place isn't, but while another tool of its session runs: more of them (`step_runs.tools_running`) than questions
-    that wait for an answer, or whose answer its session was never sent.
-  - **A runner's session is at work until its runner says it ended** (`workspace/open-sessions.ts`), whatever became of its step: one that handed back its outputs (`submit_outputs`) succeeds while its turn goes on, and a stop reaches a runner that is
-    away only once it is back. The session leaves its runner's list with its last event (`session-ended`, its result, an error that ends it; a session whose step was over is told to end and answers `session-ended`), or as its runner comes back without it. A session that
-    waits, as above, doesn't count. A runner that never comes back: revoke it, or wait for the time below.
+    (`refuseAtWork`); otherwise it is refused with what is (`workspace.atWork`, `data.atWork`: Jobs, sessions, runners, tools, polls, deliveries). A maintenance hold follows the same rule.
+    It never ends a session either: ending them is a step of getting ready, never of the hold.
+  - **A hold needs zero live sessions, as the runners report them** (`workspace/open-sessions.ts`), whatever a session does and whatever became of its step. Each is listed on its runner (`runners.open_sessions`) before its start goes, and leaves the list only
+    when its runner says it is gone: `session-ended`, or a hello that doesn't list it. A result or an error says neither: a session whose step is over is told to end, and answers `session-ended`. A hello's list replaces the runner's, so a session
+    live at an upgrade is listed then; until a runner's first hello its list is unknown (null), which blocks a hold. A session Dispand runs itself counts until its `cloud_sessions` row is `done`.
+    - **On the container runner**, `session-ended` comes once the runtime confirms the session's containers gone, its worker's and its plugin and tool servers', with every process in them, after a start that failed too. The runner says hello only once what a previous run left is gone.
+    - **A runner without containers** can't make sure that what its sessions started ended: while it is connected (`RunnerHub.isConnected`) it blocks a hold (`bare`), until it is stopped or marked gone.
+    - **Nothing expires.** A runner that is away keeps its sessions listed and blocks a hold until it is back, or the owner marks it gone (`organization.markRunnerGone`): it is revoked, though harnesses use it. They stay on it, to move to another
+      runner. That ends nothing still running on that machine; its token admits it nowhere, and nothing it says counts.
+    - **After the hold**, the list takes nothing. A runner that connects is let in, told to end every session its hello lists, and heard no further: what it sends stays unacknowledged, and it sends it again after the release, which ends that connection within 30 seconds (`RunnerHub.released`).
   - **Every call that leaves the database is a row committed before it and closed after it**, and counts as at work while it is open. A hold refuses that write, or waits for it: none starts once a workspace is held, and none is under way as it is. A row
     a dead process left stops counting once it is older than the longest call:
 
     | What goes out | Its row | Stops counting after |
     | --- | --- | --- |
     | A tool's call: an agent's on a cloud or a runner's session, a workflow's Tool step, a trigger's check; a refresh of its tokens, a sign-in as it starts, or its code | `tools.open_calls`, an entry each (`openCall`, `closeCall`) | 10 minutes (`OPEN_CALL_MS`): a call has 5, a refresh 30 seconds |
-    | A session on a runner | `runners.open_sessions`, an entry each, from the number given to its start (`openSession`, `closeSession`) | 24 hours (`OPEN_SESSION_MS`) after its last sign: its start, its latest event or its runner's last connection. A turn has no limit, but one that goes on reports; at once when its runner is revoked |
     | A workflow's Tool step, besides its call | its `status` is `running`, since `started_at` | 10 minutes, the same |
     | A poll, all its pages | `polls.status` is `calling` | 30 minutes (`POLL_OPEN_MS`): 20 pages of a minute |
     | A cloud session's model call, a budget holding it or not | `spending_reservations`, with no `spending_id` when none does | 1 hour (`RESERVATION_TTL_MS`), as for its budget |

@@ -31,6 +31,7 @@ type Host = {
   publish(out: Out[]): void;
   turn(tx: Tx, step: StepRow, status: TurnStatus, out: Out[]): Promise<void>;
   steerSession(step: StepRow): Promise<void>;
+  resume(step: StepRow): Promise<void>;
 };
 
 /** What the engine shares with its sender: its database, harness adapter and gate, and its `keep`. */
@@ -187,6 +188,11 @@ export class Delivery {
     const numbered = step.startInput !== null;
     // A numbered start is written once it has its number, unless a resume of its session is owed (`carry_from`).
     if (!ACTIVE_STEP.includes(step.status) || !holdsSlot(step) || (numbered ? step.carryFrom !== null : !step.startDeliveredAt)) return;
+    // Its session ended, or is ending, to resume: nothing goes to it, and its resume carries what it is owed.
+    if (step.resumeAfterSession?.sessionId === sessionId) {
+      if (step.resumeAfterSession.ended) this.keep(this.host.resume(step));
+      return;
+    }
     const answers = await this.undeliveredAnswers(sessionId);
     const owed = await undeliveredMessages(this.db, stepId);
     if (!answers.length && !owed.length) return;

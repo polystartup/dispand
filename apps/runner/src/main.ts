@@ -21,7 +21,7 @@ import { clearLeft } from "./left.ts";
 import { Connection } from "./connection.ts";
 import { atLeast, ID, INPUT_GAP, MIN_CLAUDE, type PluginServer } from "@dispand/runner-protocol";
 import { protocolString } from "./sanitize.ts";
-import { Sessions, withCleanup } from "./sessions.ts";
+import { removed, Sessions, withCleanup } from "./sessions.ts";
 import { codexRequired, codexStatus } from "./codex/version.ts";
 import { NativePlugins } from "./plugins.ts";
 import { prepareSkillshare } from "./skillshare.ts";
@@ -572,14 +572,14 @@ async function run(args: string[]) {
   startUpdates(config.server, token, dir);
   // What a previous run left (killed with workers running): gone, as the runtime confirms, before
   // any session or resume is accepted, so no conversation's storage is attached to two workers.
-  // Started now, awaited by every worker: without Docker, the runner still pairs and connects, and starts no worker.
-  const checked = sandbox
-    ?.sweep()
-    .then(
-      (swept) => swept > 0 && console.log(`dispand-runner: removed ${swept} worker(s) a previous run left`),
-      (err: unknown) => console.error(`dispand-runner: can't clear the workers of a previous run, no worker will start: ${(err as Error).message}`),
-    )
-    .then(() =>
+  // Its hello says that none of their sessions is here any more: it connects only once that is so, retrying until Docker says it is.
+  const sweep = async () => {
+    const swept = await sandbox!.sweep();
+    if (swept > 0) console.log(`dispand-runner: removed ${swept} worker(s) a previous run left`);
+  };
+  const checked =
+    sandbox &&
+    removed({ remove: sweep }, "a previous run").then(() =>
       selfTest(sandbox, config.roots[0]!, join(dir, "config.json"), (passed) => {
         verified = passed;
         sandbox.pullTools(Object.values(local), passed);

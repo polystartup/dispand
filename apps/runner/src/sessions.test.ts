@@ -13,7 +13,7 @@ import {
   consultAnswer,
 } from "@dispand/runner-protocol";
 import { afterEach, expect, onTestFinished, test, vi } from "vitest";
-import { outgoing, TOKEN_SHOWN, RUNNER_REVOKED, Sessions, type SessionsOptions, withCleanup } from "./sessions.ts";
+import { outgoing, removed, TOKEN_SHOWN, RUNNER_REVOKED, Sessions, type SessionsOptions, withCleanup } from "./sessions.ts";
 import { StartAgain } from "./failure.ts";
 import { type SkillPackage, SkillsRefused, sessionPluginsDir, unlock } from "./skills.ts";
 import type { RunnerConfig } from "./config.ts";
@@ -715,6 +715,65 @@ test("a sandboxed start stopped once its worker is made ends once that worker is
   expect(fake.calls).toHaveLength(0);
   expect(remove).toHaveBeenCalledTimes(1);
   expect(events).toEqual([held, ["ses_1", { type: "session-ended" }]]);
+});
+
+test.each(["fails", "is refused, the backlog full meanwhile,"])(
+  "a sandboxed start that %s once its worker is made says so at once, and its stop reports the end only once that worker is gone",
+  async (how) => {
+    const { events, fake, sessions } = await setup();
+    const { make, gone, remove, worker } = heldSandbox(sessions);
+    const options = (sessions as unknown as { options: SessionsOptions }).options;
+    if (how === "fails")
+      options.claude = {
+        query: () => {
+          throw new Error("no CLI");
+        },
+      };
+    else options.accepting = () => worker.mock.calls.length === 0;
+    const started = sessions.handle({ type: "session.start", start: start("ses_1", "run_a") });
+    await waitFor(() => expect(worker).toHaveBeenCalled());
+    make();
+    await waitFor(() => expect(events).toEqual([["ses_1", expect.objectContaining({ type: "error" })]]));
+    expect(remove).toHaveBeenCalled();
+    // Its worker isn't gone yet: the runner still lists the session, and nothing says it ended.
+    const stopping = sessions.receive({ type: "session.stop", sessionId: "ses_1" });
+    await new Promise((r) => setTimeout(r, 50));
+    expect(events).toHaveLength(1);
+    gone();
+    await Promise.all([started, stopping]);
+    expect(events.slice(1)).toEqual([["ses_1", { type: "session-ended" }]]);
+    expect(fake.calls).toHaveLength(0);
+  },
+);
+
+test("a failed start whose worker isn't gone yet is still listed in the hello", async () => {
+  const { events, sessions } = await setup();
+  const { make, gone } = heldSandbox(sessions);
+  (sessions as unknown as { options: SessionsOptions }).options.claude = {
+    query: () => {
+      throw new Error("no CLI");
+    },
+  };
+  const started = sessions.receive({ type: "session.start", n: 1, start: start("ses_1", "run_a") });
+  make();
+  await waitFor(() => expect(events.some(([, e]) => e.type === "error")).toBe(true));
+  expect(sessions.listed()).toEqual([{ id: "ses_1", received: 1 }]);
+  gone();
+  await started;
+  expect(sessions.listed()).toEqual([]);
+});
+
+test("what a previous run left is cleared again until the runtime confirms it gone", async () => {
+  vi.useFakeTimers();
+  onTestFinished(() => void vi.useRealTimers());
+  const remove = vi.fn().mockRejectedValueOnce(new Error("no Docker")).mockResolvedValue(undefined);
+  let cleared = false;
+  const clearing = removed({ remove }, "a previous run").then(() => (cleared = true));
+  await vi.advanceTimersByTimeAsync(4000);
+  expect(cleared).toBe(false);
+  await vi.advanceTimersByTimeAsync(1000);
+  await clearing;
+  expect(remove).toHaveBeenCalledTimes(2);
 });
 
 test("a start stopped once its worker is made waits for that worker gone even when the runner shuts down meanwhile", async () => {

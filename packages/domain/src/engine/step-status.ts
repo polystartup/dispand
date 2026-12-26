@@ -28,3 +28,15 @@ export const heldAtLimit = (step: StepRow) => step.pendingAction?.paused === "bu
  * to a steered start (`steerSession`). A replacement session has an id of its own, so only these wait for themselves.
  */
 export const endingHeld = (step: StepRow) => !!step.sessionId && step.resumeAfterSession?.sessionId === step.sessionId && !step.resumeAfterSession.ended;
+
+/** A session told to end between its turns, or while it waits, to move its workspace (`Engine.endAtRest`): unlike the others of `endingHeld`, no limit holds its step, which has no slot. */
+export const endingAtRest = (step: StepRow) => endingHeld(step) && !step.pendingAction && !step.working;
+
+/** Once it has: the step stays as it was, between turns or waiting, with no session. What it is owed next starts one, which resumes its transcript. */
+export const atRest = (step: StepRow) =>
+  !!step.sessionId &&
+  step.resumeAfterSession?.sessionId === step.sessionId &&
+  step.resumeAfterSession.ended &&
+  !step.pendingAction &&
+  !step.working &&
+  (step.status === "waiting" || (!!step.start?.interactive && step.turnStatus === "idle"));

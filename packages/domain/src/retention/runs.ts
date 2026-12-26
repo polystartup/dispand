@@ -1,6 +1,6 @@
 import { and, count, eq, inArray, isNull, ne, sql, type Table } from "drizzle-orm";
 import { recordAudit } from "../audit/record.ts";
-import { STOPPED } from "../engine/errors.ts";
+import { BY_HAND } from "../engine/errors.ts";
 import type { Db, Tx } from "../db/client.ts";
 import { artifacts, chatQueue, cloudSessions, messageParts, messages, notes, proposals, questions, runs, setupSteps, stepRuns } from "../db/schema.ts";
 import { pastContentPeriod, runPast } from "./period.ts";
@@ -102,7 +102,6 @@ export const RUN_ROWS = [
       "interruptible",
       "interruptAfterPosition",
       "codexInputId",
-      "toolsRunning",
       "workerStartedFor",
       "queuedAt",
       "queueClass",
@@ -271,7 +270,7 @@ export async function removeRunContent(db: Db, runId: string, now: Date): Promis
     await tx
       .update(runs)
       .set({
-        error: sql`case when ${runs.error} = ${STOPPED} then ${runs.error} else null end`,
+        error: sql`case when ${inArray(runs.error, BY_HAND)} then ${runs.error} else null end`,
         trigger: sql`case when ${runs.trigger} -> 'outputs' is null then ${runs.trigger} else jsonb_set(${runs.trigger}, '{outputs}', '{}'::jsonb) end`,
         contentRemovedAt: now,
       })

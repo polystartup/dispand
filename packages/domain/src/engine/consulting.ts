@@ -21,9 +21,9 @@ import { isRunBound, type Out, type QuestionRow, questionView, runBound, type Ru
 
 const counts = meter("engine");
 
-/** Why a Job was stopped, as its `job.failed` Audit row says: a person, a declined checkpoint, a consult taken back, its conversation's person gone. */
+/** Why a Job was stopped, as its `job.failed` Audit row says: a person, a declined checkpoint, a consult taken back, its conversation's person gone, its workspace moved. */
 /** Why a Job ended failed, in its Audit row; `result-missing`: it ended without what its trigger's check asks for (`done-when.ts`). */
-export type StopReason = "stopped" | "stopped-checkpoint" | "consult-revoked" | "stopped-left" | "result-missing";
+export type StopReason = "stopped" | "stopped-checkpoint" | "consult-revoked" | "stopped-left" | "stopped-move" | "result-missing";
 
 /** What consults call on the engine and its parts, looked up when called. */
 type Host = {

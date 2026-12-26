@@ -28,7 +28,7 @@
       "paused": "Job en pause : son abonnement ne peut pas être utilisé",
       "paused_budget": "Job en pause : un budget est atteint",
       "paused_jobLimit": "Job en pause : sa limite par Job est atteinte",
-      "paused_move": "Session d’une conversation inactive terminée pour déplacer l’espace de travail",
+      "paused_move": "Session terminée pour déplacer l’espace de travail",
       "paused_planLimit": "Job en pause : la limite d’abonnement de sa personne est atteinte",
       "paused_runnerPlanLimit": "Job en pause : la limite de forfait de la connexion de son runner est atteinte",
       "started": "Job démarré",

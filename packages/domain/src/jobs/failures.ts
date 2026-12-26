@@ -1,9 +1,9 @@
-import { and, countDistinct, desc, eq, isNull, lt, lte, ne, or, sql } from "drizzle-orm";
+import { and, countDistinct, desc, eq, isNull, lt, lte, notInArray, or, sql } from "drizzle-orm";
 import type { AnyPgColumn } from "drizzle-orm/pg-core";
 import type { Db } from "../db/client.ts";
 import { agents, runs, user, workflows } from "../db/schema.ts";
 import { recordAudit } from "../audit/record.ts";
-import { STOPPED } from "../engine/errors.ts";
+import { BY_HAND } from "../engine/errors.ts";
 import { lockRuns } from "../engine/step-rows.ts";
 import { readableRun, type RunReader } from "../workspace/access.ts";
 import { type Access, hasRole } from "../workspace/authorize.ts";
@@ -17,11 +17,11 @@ export const attentionKey = (workspaceId: string, userId: string) => `${workspac
 
 /**
  * A failure someone may still acknowledge: a run that failed by itself (every stop fails it with
- * `STOPPED`: by hand, at a declined checkpoint, a revoked consult, a deleted agent), not a
+ * one of `BY_HAND`: by hand, at a declined checkpoint, a revoked consult, a deleted agent), not a
  * consult's Job (the Job that asked gets its failure), not acknowledged yet.
  */
 const failedByItself = (r: Runs = runs) =>
-  and(eq(r.status, "failed"), or(isNull(r.error), ne(r.error, STOPPED)), sql`coalesce(${r.cause}->>'kind', '') <> 'consult'`);
+  and(eq(r.status, "failed"), or(isNull(r.error), notInArray(r.error, BY_HAND)), sql`coalesce(${r.cause}->>'kind', '') <> 'consult'`);
 /** `r`: the runs table, or an alias of it (`push/sender.ts`). */
 export const unacknowledgedFailure = (r: Runs = runs) => and(failedByItself(r), isNull(r.failureAcknowledgedAt));
 type Runs = Record<"status" | "error" | "cause" | "failureAcknowledgedAt" | "trigger" | "triggerId" | "workflowId" | "source" | "id", AnyPgColumn>;

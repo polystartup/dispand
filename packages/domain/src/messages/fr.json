@@ -664,6 +664,7 @@
     "skillCodexTools": "Cette compétence apporte des outils que cette conversation Codex ne peut pas charger en cours de route : démarrez une nouvelle conversation pour l’utiliser.",
     "fail": {
       "stopped": "Arrêté.",
+      "stoppedByMove": "Arrêté par le déplacement : relancez-le là-bas.",
       "toolRestarted": "Cet appel d’outil a été coupé, par un redémarrage de Dispand ou un déplacement de l’espace de travail, et a pu aboutir : vérifiez l’outil avant de relancer.",
       "runnerRevoked": "Le runner de l’agent a été révoqué.",
       "runEnded": "Son exécution s’est terminée avant que cette étape puisse continuer.",

@@ -261,7 +261,7 @@ export const AuditDetails = z
     outcome: kind,
     /** How Dispand answered a tool server's confirmation request during a call (`tool.call`, and `poll.run`, which only declines): `accepted` or `declined`. */
     confirmation: kind,
-    /** `job.paused` at a budget: `budget`, `jobLimit` at its limit per Job, or `planLimit` at its person's own plan limit, or at a runner's login's (`scope` `runner`, `runnerId`). `move`: an idle chat's session, ended as its workspace got ready to be held. */
+    /** `job.paused` at a budget: `budget`, `jobLimit` at its limit per Job, or `planLimit` at its person's own plan limit, or at a runner's login's (`scope` `runner`, `runnerId`). `move`: its session, in no turn, ended as its workspace got ready to move. */
     reason: kind.or(z.enum(["jobLimit", "planLimit"])),
     operation: kind,
     /** A budget's or a limit per Job's subject: `workspace`, `agent`, `trigger` or `job` (a memory's: `workspace`, `table`, `agent`, `person`; a trigger's: `agent`, when the chat its agent opens on has other instructions). */

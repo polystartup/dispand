@@ -56,10 +56,11 @@ export type SetupEvent =
 export type FileRef = { kind: "file"; attachmentId: string; name: string; size: number };
 
 /**
- * An idle chat's session was ended, with what it had running in the background, as its workspace got ready to be moved
- * (`Engine.endIdleChats`): a line of the transcript for its people, which its agent is never told. Only the engine writes one.
+ * A chat's session was ended between its turns or while it waited, as its workspace got
+ * ready to move (`Engine.endAtRest`); or a turn its CLI had just begun by itself was stopped with it. A line of the transcript for its
+ * people, which its agent is never told. Only the engine writes one.
  */
-export type SessionEnded = { kind: "event"; event: "session-ended"; name?: never };
+export type SessionEnded = { kind: "event"; event: "session-ended"; name?: never } | { kind: "event"; event: "turn-stopped"; name?: never };
 
 /** What a message may show: a record card, an artifact, a Job, a setup, a setup's event, a session's end, or a file. */
 export type ToolMessageResult = RecordToolResult | ArtifactRef | JobRef | SetupRef | SetupEvent | SessionEnded | FileRef;

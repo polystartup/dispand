@@ -204,6 +204,34 @@ test("a permission update while a grant's start waits for its run's previous wor
   await started;
 });
 
+test("a session whose next start was taken while its former worker goes isn't said ended by that one: it is still here", async () => {
+  const { sessions, events, removed } = await setup();
+  let gone!: () => void;
+  removed.mockImplementationOnce(() => new Promise<undefined>((r) => (gone = () => r(undefined))));
+  const query = vi.fn(({ options }: { options: { abortController: AbortController } }) =>
+    Object.assign(
+      (async function* () {
+        yield { type: "system", subtype: "init", session_id: "cli-1" };
+        await new Promise((r) => options.abortController.signal.addEventListener("abort", r));
+      })(),
+      { interrupt: vi.fn(), setMcpServers: vi.fn(async () => ({ added: [], removed: [], errors: {} })) },
+    ),
+  );
+  (sessions as unknown as { options: SessionsOptions }).options.claude = { query } as never;
+  await sessions.receive({ type: "session.start", n: 1, start: start(GRANT, "claude-code") });
+  await vi.waitFor(() => expect(events.some(([, e]) => e.type === "cli-session")).toBe(true));
+  sessions.endGrant("grant-1");
+  await vi.waitFor(() => expect(gone).toBeTypeOf("function"));
+  const next = sessions.receive({ type: "session.start", n: 2, start: { ...start({ ...GRANT, id: "grant-2" }, "claude-code"), resumeCliSessionId: "cli-1" } });
+  gone();
+  await next;
+  await vi.waitFor(() => expect(query).toHaveBeenCalledTimes(2));
+  expect(events.filter(([, e]) => e.type === "session-ended")).toEqual([]);
+  expect(sessions.listed()).toEqual([{ id: "s1", received: 2 }]);
+  await sessions.receive({ type: "session.stop", sessionId: "s1" });
+  await vi.waitFor(() => expect(events.at(-1)).toEqual(["s1", { type: "session-ended" }]));
+});
+
 test("a revocation while a grant's start waits for its run's previous worker cancels that start: it never launches", async () => {
   const { sessions, events, launched } = await setup();
   let gone!: () => void;

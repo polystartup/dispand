@@ -3,7 +3,7 @@ import type { SessionEnded, SetupEvent } from "@dispand/domain/messages/record-r
 import { useTranslation } from "react-i18next";
 
 // A step of the conversation's setup its person just did, which woke the agent (`Engine.wakeChat`):
-// one line of Dispand's, never shown as the person's words. Or its idle session's end, as the workspace got ready to move.
+// one line of Dispand's, never shown as the person's words. Or what a move did to its session.
 
 export const EventPart: ToolCallMessagePartComponent<Record<string, never>, SetupEvent | SessionEnded> = ({ result }) => {
   const { t } = useTranslation("chat");

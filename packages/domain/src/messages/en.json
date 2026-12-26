@@ -664,6 +664,7 @@
     "skillCodexTools": "This skill brings tools this Codex chat can't load mid-conversation: start a new chat to use it.",
     "fail": {
       "stopped": "Stopped.",
+      "stoppedByMove": "Stopped by the move: run it again there.",
       "toolRestarted": "This tool call was cut, by a restart of Dispand or a move of the workspace, and may have run: check the tool before running again.",
       "runnerRevoked": "The agent's runner was revoked.",
       "runEnded": "Its run ended before this step could go on.",

@@ -76,7 +76,8 @@ export const idleChatTurn = and(
   eq(stepRuns.working, false),
   isNull(stepRuns.queuedAt),
   isNull(stepRuns.pendingAction),
-  isNull(stepRuns.resumeAfterSession),
+  // Nor waiting for a session to end; one that ended to move its workspace has nothing left to wait for.
+  sql`${stepRuns.resumeEnded} is not false`,
   isNull(stepRuns.codexInputId),
   sql`${stepRuns.start} @> '{"interactive":true}' and ${stepRuns.start}->'expectedOutputs' = '[]'::jsonb`,
   sql`not exists (select 1 from ${messages} where ${messages.stepRunId} = ${stepRuns.id} and ${messages.role} = 'user' and ${messages.deliveredAt} is null)`,
@@ -84,14 +85,20 @@ export const idleChatTurn = and(
     (${questions.status} = 'pending' or (${questions.status} = 'answered' and ${questions.sessionId} = ${stepRuns.sessionId} and ${questions.deliveredAt} is null)))`,
   sql`not exists (select 1 from ${stepRuns} other where other.run_id = ${stepRuns.runId} and other.id <> ${stepRuns.id} and other.status not in ('succeeded', 'skipped'))`,
 );
-/** A chat between turns whose session is still on its runner, with what it may have left running there (`Engine.endIdleChats`). */
-export const idleOnRunner = and(
+/**
+ * A step whose session is live and in no turn: between a chat's turns, waiting for an answer, or for a slot (`Engine.endAtRest`).
+ * One whose start is on its way, or whose next turn is, has its slot.
+ */
+export const liveAtRest = and(
   inArray(stepRuns.status, ACTIVE_STEP),
-  eq(stepRuns.turnStatus, "idle"),
-  eq(stepRuns.working, false),
+  isNotNull(stepRuns.startDeliveredAt),
   isNull(stepRuns.resumeAfterSession),
-  sql`${stepRuns.start} @> '{"interactive":true}'`,
-  sql`exists (select 1 from ${runners} where ${runners.id} = ${stepRuns.runnerId} and ${runners.openSessions} ? ${stepRuns.sessionId})`,
+  or(
+    eq(stepRuns.status, "waiting"),
+    and(eq(stepRuns.working, false), or(eq(stepRuns.turnStatus, "idle"), and(eq(stepRuns.turnStatus, "unknown"), isNotNull(stepRuns.harnessId)))),
+  ),
+  sql`(exists (select 1 from ${runners} where ${runners.id} = ${stepRuns.runnerId} and ${runners.openSessions} ? ${stepRuns.sessionId})
+    or exists (select 1 from ${cloudSessions} where ${cloudSessions.id} = ${stepRuns.sessionId} and ${cloudSessions.status} <> 'done'))`,
 )!;
 export const noQueuedChatInput = sql`not exists (select 1 from ${chatQueue} where ${chatQueue.stepRunId} = ${stepRuns.id} and
     (${chatQueue.state} in ('pending', 'steering') or (${chatQueue.state} = 'dispatched' and ${chatQueue.ackedAt} is null)))`;
@@ -356,13 +363,13 @@ export function releasedScopes(db: Db, now: Date): Promise<Scope[]> {
   );
 }
 
-/** Workspaces that get ready to be held, whose idle chats' sessions end (`Engine.endIdleChats`): `only` that one, if given. */
+/** Workspaces that get ready to be held, whose sessions end between their turns (`Engine.endAtRest`), or `only` that one, whether it does or not. */
 export function readyingScopes(db: Db, now: Date, only?: string): Promise<Scope[]> {
   return listed(() =>
     db
       .selectDistinct(scope)
       .from(workspaces)
-      .where(and(readying(workspaces.id, now), only ? eq(workspaces.id, only) : undefined)),
+      .where(only ? eq(workspaces.id, only) : readying(workspaces.id, now)),
   );
 }
 
