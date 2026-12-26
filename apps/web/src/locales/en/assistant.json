@@ -34,7 +34,8 @@
       "conversations_other": "what it quoted from {{count}} of your other private conversations with {{agent}}",
       "conversationsBefore": "what it may have quoted from your other private conversations",
       "memory": "what it quoted from your private memory with {{agent}}",
-      "triggers": "what it read of your private triggers"
+      "triggers": "what it read of your private triggers",
+      "agents": "what it read of your private agents"
     },
     "limits": "Only you can send messages. You can stop sharing at any time, but not take back what someone has already read or copied.",
     "sharedReach": "While it is shared, its agents read only what the workspace reads, and save what they learn to the workspace's memories.",

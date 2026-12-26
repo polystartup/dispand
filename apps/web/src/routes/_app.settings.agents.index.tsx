@@ -4,6 +4,7 @@ import { Bot, Plus } from "lucide-react";
 import { z } from "zod";
 import { Button } from "@/components/ui/button";
 import { StemMark } from "../components/assistant/StemMark.tsx";
+import { ClosedAgents } from "../components/agents/ClosedAgents.tsx";
 import { AgentSaved } from "../components/settings/AgentEditor.tsx";
 import { Empty, List } from "../components/settings/parts.tsx";
 import { PageHeader } from "../components/Placeholder.tsx";
@@ -65,12 +66,14 @@ function Agents() {
                   {a.builtIn === "assistant" ? <StemMark size={24} /> : <Bot size={24} className="text-accent" aria-hidden />}
                 </span>
                 <span className="min-w-0 flex-1 truncate font-semibold">{qualifiedName(a.plugin?.name ?? null, a.name)}</span>
+                {a.access === "private" && <span className="shrink-0 text-sm text-muted">{t("access.private")}</span>}
                 <span className="max-w-[40%] truncate text-sm text-muted">{harnessName.get(a.harnessId)}</span>
               </Link>
             </li>
           ))}
         </List>
       )}
+      <ClosedAgents />
     </>
   );
 }

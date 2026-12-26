@@ -1,0 +1,169 @@
+// @vitest-environment jsdom
+import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
+import { QueryClientProvider } from "@tanstack/react-query";
+import userEvent from "@testing-library/user-event";
+import { I18nextProvider } from "react-i18next";
+import "../../test/jsdom-shims.ts";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { createI18n } from "../../lib/i18n.ts";
+import { createQueryClient } from "../../lib/query-client.ts";
+
+vi.mock("../../lib/api.ts", async () => (await import("../../test/fake-api.ts")).apiModule());
+const { fake } = await import("../../test/fake-api.ts");
+const { agentDetail, agentRow, cliHarness } = await import("../../test/fixtures.ts");
+const workspace = { role: "manager" };
+vi.mock("@tanstack/react-router", () => ({
+  Link: ({ children, to, search, onClick }: { children?: React.ReactNode; to: string; search?: { tab?: string }; onClick?: () => void }) => (
+    <a
+      href={`${to}${search?.tab ? `?tab=${search.tab}` : ""}`}
+      onClick={(e) => {
+        e.preventDefault();
+        onClick?.();
+      }}
+    >
+      {children}
+    </a>
+  ),
+  useNavigate: () => vi.fn(),
+}));
+vi.mock("../../lib/workspace.tsx", () => ({
+  useWorkspaces: () => ({ workspaces: [], current: { organizationId: "o", workspaceId: "w", name: "W", role: workspace.role } }),
+}));
+const { AgentEditor } = await import("./AgentEditor.tsx");
+const { ClosedAgents } = await import("../agents/ClosedAgents.tsx");
+
+afterEach(() => {
+  cleanup();
+  vi.resetAllMocks();
+  workspace.role = "manager";
+});
+
+beforeEach(() => {
+  fake.spending.agent.mockResolvedValue({ budget: null, jobLimit: { cents: null, workspaceCents: 500 }, others: [] } as never);
+  fake.harnesses.list.mockResolvedValue([cliHarness({ id: "harness_1" })]);
+  fake.harnesses.models.mockResolvedValue([]);
+  for (const list of [
+    fake.skills.list,
+    fake.tools.list,
+    fake.tables.list,
+    fake.agents.people,
+    fake.agents.toolAsk,
+    fake.agents.cliRules,
+    fake.agents.nativePlugins,
+    fake.plugins.list,
+  ])
+    list.mockResolvedValue([] as never);
+  fake.agents.list.mockResolvedValue([agentRow({ id: "agent_1" }), agentRow({ id: "agent_2", name: "Ledger", access: "private" })]);
+  fake.agents.setAccess.mockResolvedValue({ ok: true });
+});
+
+const show = (ui: React.ReactNode, language: "en" | "fr" = "en") => {
+  render(
+    <I18nextProvider i18n={createI18n(language)}>
+      <QueryClientProvider client={createQueryClient({ defaultOptions: { queries: { retry: false } } })}>{ui}</QueryClientProvider>
+    </I18nextProvider>,
+  );
+  return userEvent.setup();
+};
+const edit = (given: object, language?: "en" | "fr") =>
+  show(<AgentEditor agent={agentDetail({ id: "agent_1", name: "Clerk", ...given }) as never} />, language);
+const choice = (name: string) => screen.getByRole<HTMLInputElement>("radio", { name });
+
+test("a new agent is the workspace's unless its maker says Private, each option with what it means", async () => {
+  fake.agents.create.mockResolvedValue(agentRow() as never);
+  const user = show(<AgentEditor defaultHarnessId="harness_1" />);
+  const group = await screen.findByRole("group", { name: "Who has access" });
+  expect(choice("Workspace").checked).toBe(true);
+  expect(within(group).getByText("Only you see, change and use this agent, its triggers and its Jobs.")).toBeTruthy();
+  expect(within(group).getByText("Everyone in the workspace can see, change and use this agent.")).toBeTruthy();
+  await user.click(choice("Private"));
+  await user.type(screen.getByLabelText("Name"), "Notes");
+  await user.click(screen.getByRole("button", { name: "Create agent" }));
+  await waitFor(() => expect(fake.agents.create.mock.calls[0]?.[0]).toMatchObject({ name: "Notes", access: "private" }));
+});
+
+test("opening a private agent asks first, with what the workspace will read and what goes; Escape keeps it private", async () => {
+  fake.agents.opening.mockResolvedValue({ memory: true, waiting: 2 });
+  const user = edit({ access: "private", yours: true });
+  await user.click(await screen.findByRole("radio", { name: "Workspace" }));
+  const dialog = await screen.findByRole("dialog", { name: "Open Clerk to the workspace?" });
+  await waitFor(() => expect(document.activeElement).toBe(within(dialog).getByRole("heading")));
+  expect(
+    within(dialog).getByText(
+      "Everyone in the workspace will see its instructions, skills and tools, can change them, and can use it. Its triggers and past Jobs stay private.",
+    ),
+  ).toBeTruthy();
+  expect(await within(dialog).findByText(/The workspace will also read what it has learned\./)).toBeTruthy();
+  expect(within(dialog).getByRole("link", { name: "Look through and clear it first" }).getAttribute("href")).toContain("?tab=memory");
+  expect(within(dialog).getByText("2 waiting requests will be dropped.")).toBeTruthy();
+  await user.keyboard("{Escape}");
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  expect(choice("Private").checked).toBe(true);
+  expect(document.activeElement).toBe(choice("Private"));
+  expect(fake.agents.setAccess).not.toHaveBeenCalled();
+
+  await user.click(choice("Workspace"));
+  await user.click(await screen.findByRole("button", { name: "Open to the workspace" }));
+  await waitFor(() => expect(fake.agents.setAccess.mock.calls[0]?.[0]).toEqual({ id: "agent_1", access: "workspace" }));
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  // Apart from the form's other fields.
+  expect(fake.agents.update).not.toHaveBeenCalled();
+});
+
+test("with nothing learned and nothing waiting, the dialog says neither; Keep it private changes nothing, in French too", async () => {
+  fake.agents.opening.mockResolvedValue({ memory: false, waiting: 0 });
+  const user = edit({ access: "private", yours: true }, "fr");
+  await user.click(await screen.findByRole("radio", { name: "Espace de travail" }));
+  const dialog = await screen.findByRole("dialog", { name: "Ouvrir Clerk à l’espace de travail ?" });
+  await waitFor(() => expect(within(dialog).getByRole<HTMLButtonElement>("button", { name: "Ouvrir à l’espace de travail" }).disabled).toBe(false));
+  expect(within(dialog).queryByRole("link")).toBeNull();
+  expect(within(dialog).queryByText(/demande/)).toBeNull();
+  await user.click(within(dialog).getByRole("button", { name: "Le garder privé" }));
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  expect(fake.agents.setAccess).not.toHaveBeenCalled();
+});
+
+test("its owner makes it private at once, and is told why when they can't", async () => {
+  fake.agents.setAccess.mockRejectedValue(Object.assign(new Error("A workflow uses this agent."), { code: "CONFLICT" }));
+  const user = edit({ yours: true });
+  await user.click(await screen.findByRole("radio", { name: "Private" }));
+  expect(fake.agents.setAccess.mock.calls[0]?.[0]).toEqual({ id: "agent_1", access: "private" });
+  expect(await screen.findByRole("alert")).toBeTruthy();
+  expect(choice("Workspace").checked).toBe(true);
+});
+
+test("nobody else chooses, and Stem has no choice", async () => {
+  edit({ yours: false });
+  expect((await screen.findByRole<HTMLInputElement>("radio", { name: "Private" })).disabled).toBe(true);
+  cleanup();
+  edit({ yours: true, builtIn: "assistant" });
+  await screen.findByLabelText("Name");
+  expect(screen.queryByRole("group", { name: "Who has access" })).toBeNull();
+});
+
+test("who manages the workspace reads whose private agent is there and its cost, and may delete it; a member reads nothing", async () => {
+  fake.agents.closed.mockResolvedValue([
+    { id: "agent_9", owner: { name: "Ann" } },
+    { id: "agent_8", owner: null },
+  ]);
+  fake.spending.month.mockResolvedValue({
+    byAgent: [{ agentId: "agent_9", name: "Private agent", spend: { estimatedMicros: 2_500_000, subscriptionMicros: 0 }, triggers: [] }],
+  } as never);
+  fake.agents.delete.mockResolvedValue(undefined as never);
+  const user = show(<ClosedAgents />);
+  expect(await screen.findByText("Private, Ann's")).toBeTruthy();
+  expect(screen.getByText("Private, someone's")).toBeTruthy();
+  expect(await screen.findByText(/\$2\.50/)).toBeTruthy();
+  expect(screen.queryByText("Private agent")).toBeNull();
+  await user.click(screen.getByRole("button", { name: "Delete Ann's private agent" }));
+  const dialog = await screen.findByRole("dialog", { name: "Delete Ann's private agent?" });
+  expect(fake.agents.delete).not.toHaveBeenCalled();
+  await user.click(within(dialog).getByRole("button", { name: "Delete" }));
+  await waitFor(() => expect(fake.agents.delete.mock.calls[0]?.[0]).toEqual({ id: "agent_9" }));
+
+  cleanup();
+  fake.agents.closed.mockClear();
+  workspace.role = "member";
+  show(<ClosedAgents />);
+  expect(fake.agents.closed).not.toHaveBeenCalled();
+});

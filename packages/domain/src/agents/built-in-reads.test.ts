@@ -15,6 +15,7 @@ const DIRS = ["packages/domain/src", "apps/web/src"];
 /** [file, the declaration it is in, how many reads there, why]. */
 const LISTED: [string, string, number, string][] = [
   ["apps/web/src/components/settings/AgentEditor.tsx", "AgentEditor", 1, "its name can't be typed over, and it has no Delete"],
+  ["apps/web/src/components/settings/AgentEditor.tsx", "WhoHasAccess", 1, "not asked of Stem, the workspace's"],
   ["apps/web/src/routes/_app.settings.agents.index.tsx", "Agents", 1, "shown: its row wears Stem's mark"],
   ["apps/web/src/routes/_app.settings.plugins.index.tsx", "Marketplaces", 2, "a marketplace's"],
   ["apps/web/src/routes/_app.settings.skills.tsx", "Skills", 2, "a skill's"],

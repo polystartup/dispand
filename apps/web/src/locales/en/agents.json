@@ -533,5 +533,29 @@
     "nobody": "Its owner left: once you edit it, its runs are yours.",
     "apply": "Apply",
     "failed": "Couldn't change it. Try again."
+  },
+  "access": {
+    "label": "Who has access",
+    "private": "Private",
+    "workspace": "Workspace",
+    "privateText": "Only you see, change and use this agent, its triggers and its Jobs.",
+    "workspaceText": "Everyone in the workspace can see, change and use this agent.",
+    "failed": "Could not change who has access. Try again.",
+    "open": {
+      "title": "Open {{agent}} to the workspace?",
+      "text": "Everyone in the workspace will see its instructions, skills and tools, can change them, and can use it. Its triggers and past Jobs stay private.",
+      "memory": "The workspace will also read what it has learned. <look>Look through and clear it first</look>",
+      "dropped_one": "{{count}} waiting request will be dropped.",
+      "dropped_other": "{{count}} waiting requests will be dropped.",
+      "confirm": "Open to the workspace",
+      "keep": "Keep it private"
+    },
+    "someone": "someone",
+    "managerRow": "Private, {{person}}'s",
+    "managerDelete": "Delete",
+    "managerDeleteNamed": "Delete {{person}}'s private agent",
+    "deleteTitle": "Delete {{person}}'s private agent?",
+    "deleteText": "Its triggers, its memory and its budget are deleted with it, and its Jobs still going stop. This can't be undone.",
+    "deleteCancel": "Cancel"
   }
 }

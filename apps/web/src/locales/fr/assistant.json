@@ -34,7 +34,8 @@
       "conversations_other": "ce qu’elle a cité de {{count}} de vos autres conversations privées avec {{agent}}",
       "conversationsBefore": "ce qu’elle a pu citer de vos autres conversations privées",
       "memory": "ce qu’elle a cité de votre mémoire privée avec {{agent}}",
-      "triggers": "ce qu’elle a lu de vos déclencheurs privés"
+      "triggers": "ce qu’elle a lu de vos déclencheurs privés",
+      "agents": "ce qu’elle a lu de vos agents privés"
     },
     "limits": "Vous restez la seule personne à pouvoir envoyer des messages. Vous pourrez arrêter le partage à tout moment, mais pas reprendre ce que quelqu’un a déjà lu ou copié.",
     "sharedReach": "Tant qu’elle est partagée, ses agents ne lisent que ce que lit l’espace de travail, et enregistrent ce qu’ils apprennent dans les mémoires de l’espace de travail.",

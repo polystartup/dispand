@@ -533,5 +533,29 @@
     "nobody": "Son propriétaire est parti : une fois modifié par vous, ses exécutions sont les vôtres.",
     "apply": "Appliquer",
     "failed": "Impossible de le modifier. Réessayez."
+  },
+  "access": {
+    "label": "Qui y a accès",
+    "private": "Privé",
+    "workspace": "Espace de travail",
+    "privateText": "Vous seul voyez, modifiez et utilisez cet agent, ses déclencheurs et ses Jobs.",
+    "workspaceText": "Tout l’espace de travail peut voir, modifier et utiliser cet agent.",
+    "failed": "Impossible de changer qui y a accès. Réessayez.",
+    "open": {
+      "title": "Ouvrir {{agent}} à l’espace de travail ?",
+      "text": "Tout l’espace de travail verra ses instructions, ses compétences et ses outils, pourra les modifier et l’utiliser. Ses déclencheurs et ses Jobs passés restent privés.",
+      "memory": "L’espace de travail lira aussi ce qu’il a appris. <look>Le parcourir et l’effacer d’abord</look>",
+      "dropped_one": "{{count}} demande en attente sera supprimée.",
+      "dropped_other": "{{count}} demandes en attente seront supprimées.",
+      "confirm": "Ouvrir à l’espace de travail",
+      "keep": "Le garder privé"
+    },
+    "someone": "quelqu’un",
+    "managerRow": "Privé, de {{person}}",
+    "managerDelete": "Supprimer",
+    "managerDeleteNamed": "Supprimer l’agent privé de {{person}}",
+    "deleteTitle": "Supprimer l’agent privé de {{person}} ?",
+    "deleteText": "Ses déclencheurs, sa mémoire et son budget sont supprimés avec lui, et ses Jobs en cours s’arrêtent. Cette action est définitive.",
+    "deleteCancel": "Annuler"
   }
 }

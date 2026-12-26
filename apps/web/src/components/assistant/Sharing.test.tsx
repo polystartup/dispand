@@ -39,7 +39,7 @@ const told = (given: Partial<Conversation> = {}) =>
 type Runners = NonNullable<Extract<Outputs["runs"]["get"], { runners?: unknown }>["runners"]>;
 const read = (privateReads: Reads, runners: Runners = { ranOn: [], next: null }) =>
   fake.runs.get.mockResolvedValue({ run: {}, steps: [], messages: [], questions: [], queue: [], privateReads, runners } as never);
-const NOTHING: Reads = { conversations: 0, memory: false, triggers: false, before: false, accounts: [] };
+const NOTHING: Reads = { conversations: 0, memory: false, triggers: false, agents: false, before: false, accounts: [] };
 
 beforeEach(() => {
   server = { shared: false, version: 4 };
@@ -140,7 +140,7 @@ test("a chat that read its person's private triggers says so before it is shared
 });
 
 test("what it read of its person's others is named with its count, and only when it read some", async () => {
-  read({ conversations: 2, memory: true, triggers: false, before: true, accounts: [] });
+  read({ conversations: 2, memory: true, triggers: false, agents: false, before: true, accounts: [] });
   const { dialog } = await open();
   expect(lines(dialog)).toEqual([
     ...ALWAYS,
@@ -361,7 +361,7 @@ test("the dialog names the machines it ran on, and the next one only when that i
 });
 
 test("in French", async () => {
-  read({ conversations: 2, memory: true, triggers: false, before: false, accounts: [] });
+  read({ conversations: 2, memory: true, triggers: false, agents: false, before: false, accounts: [] });
   const user = mount(undefined, "fr");
   await user.click(await label("Privée. Choisir qui peut lire cette conversation"));
   const dialog = within(await screen.findByRole("dialog"));

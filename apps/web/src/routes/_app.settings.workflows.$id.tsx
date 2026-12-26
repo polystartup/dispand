@@ -92,6 +92,8 @@ const askOf = (pending: SaveInput | null): Ask => ({
   ...(pending?.workspaceKey !== undefined ? { workspaceKey: pending.workspaceKey } : {}),
 });
 
+const ofWorkspace = <A extends { access: string }>(agents: A[]) => agents.filter((a) => a.access === "workspace");
+
 function Editor({ workflow }: { workflow: Workflow }) {
   const { t } = useTranslation("workflows");
   const [name, setName] = useState(workflow.name);
@@ -100,7 +102,8 @@ function Editor({ workflow }: { workflow: Workflow }) {
   const [saving, setSaving] = useState<SaveState>("saved");
   // The steps are saved under the last name while there is none, but the empty name isn't.
   const state = saving === "saved" && !name.trim() ? "unsaved" : saving;
-  const agents = useQuery(orpc.agents.list.queryOptions());
+  // A workflow is everyone's, so no private agent works in it.
+  const agents = useQuery({ ...orpc.agents.list.queryOptions(), select: ofWorkspace });
   const queryClient = useQueryClient();
   const [edited, setEdited] = useState(false);
   // Once an edit is saved, "Workflow saved" stays through the next autosaves instead of blinking.

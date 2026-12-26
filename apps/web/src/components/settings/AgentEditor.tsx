@@ -27,6 +27,7 @@ import { EscalationList, type EscalationEntry } from "./EscalationList.tsx";
 import { ToolAsk } from "./ToolAsk.tsx";
 import { CliRules } from "./CliRules.tsx";
 import { NativePlugins } from "./NativePlugins.tsx";
+import { type Access, AccessChoice, AgentAccess } from "./AgentAccess.tsx";
 import { AgentSpending } from "./AgentSpending.tsx";
 import { JobRights, type Rights } from "./JobRights.tsx";
 import { SelfLearning } from "./SelfLearning.tsx";
@@ -125,6 +126,8 @@ function initialValues(agent: Agent | undefined, defaultHarnessId: string | unde
     preferAgents: agent?.preferAgents ?? false,
     rights,
     selfLearning: agent?.selfLearning ?? [],
+    // A new agent's: one there is has its own save (`AgentAccess`).
+    access: agent?.access ?? ("workspace" as Access),
   };
 }
 
@@ -192,6 +195,8 @@ export function AgentEditor({
   const addable = (tools.data ?? []).filter((t) => !agentTools.some((a) => a.toolId === t.id));
   const tables = useQuery(orpc.tables.list.queryOptions());
   const agents = useQuery(orpc.agents.list.queryOptions());
+  // One the workspace opens lists no private agent.
+  const consultable = (agents.data ?? []).filter((a) => a.access !== "private" || (agent ?? values).access === "private");
   const people = useQuery(orpc.agents.people.queryOptions());
   // What its CLI sessions will leave out: as the last save returned it, else as the page read it.
   const leftOut = (update.data ?? agent)?.leftOut;
@@ -207,9 +212,17 @@ export function AgentEditor({
     );
   }
 
+  /** Opened, it no longer lists the private agents it did: neither what was read of it, nor what is typed. */
+  const listNoPrivate = () => {
+    const listed = (entries: ConsultEntry[]) => entries.filter((e) => agents.data?.find((a) => a.id === e.agentId)?.access !== "private");
+    held.current = { ...held.current, consults: listed(held.current.consults) };
+    form.setFieldValue("consults", listed);
+  };
+
   /** The form's values as `agents.create` and `agents.update` take them. */
-  const fieldsOf = ({ rights, escalations, model, effort, ...value }: typeof defaultValues) => ({
+  const fieldsOf = ({ rights, escalations, model, effort, access, ...value }: typeof defaultValues) => ({
     ...value,
+    ...(agent ? {} : { access }),
     // As the server keeps them: a value saved then read again is the same.
     name: value.name.trim(),
     ...(effort !== (agent?.effort ?? null) || value.harnessId !== agent?.harnessId ? { effort } : {}),
@@ -299,6 +312,7 @@ export function AgentEditor({
             </FormField>
           )}
         </form.Field>
+        <WhoHasAccess agent={agent} value={values.access} onNew={(next) => form.setFieldValue("access", next)} onOpened={listNoPrivate} />
         <ModelSetting
           harnessId={values.harnessId}
           model={values.model}
@@ -451,7 +465,7 @@ export function AgentEditor({
           bundles={rights.bundles}
           mode={consultMode}
           entries={values.consults}
-          agents={agents.data ?? []}
+          agents={consultable}
           onModeChange={(next) => form.setFieldValue("consultMode", next)}
           onChange={(next) => form.setFieldValue("consults", next)}
         />
@@ -500,6 +514,14 @@ export function AgentEditor({
       </form>
     </>
   );
+}
+
+/** Who has access: a new agent's goes with its other fields, one there is has its own save (`AgentAccess`). Not Stem's, which is the workspace's. */
+function WhoHasAccess(props: { agent?: Agent; value: Access; onNew: (access: Access) => void; onOpened: () => void }) {
+  const { agent, value, onNew, onOpened } = props;
+  if (!agent) return <AccessChoice value={value} onChange={onNew} />;
+  if (agent.builtIn === "assistant") return null;
+  return <AgentAccess agent={agent} onChanged={(access) => access === "workspace" && onOpened()} />;
 }
 
 /** The agent's harness, model and effort: a button saying them, which opens the chat's lists. */
