@@ -74,7 +74,7 @@ const CHANGES = new Set(
     "setFile removeFile setUp resetOverride addServer resolveConflict applyTableChange approveNative setScheduleEnabled saveLayout setPrimitive reorder",
     "retype editFiles upload hold authorize installFromCatalog addFromCatalog fillSettings tickSetupStep postponeSetup sendSetupStep setPollable setActionEnabled connect disconnectMine removeAllowedAgent shareMine deleteMine invite acceptInvitation",
     "registerInvitation revokeInvitation removePerson setCheckpoint setFilesLimit setStrictPermissions assign unassign removeMember archiveMember",
-    "restoreMember transferOwnership setRetention deleteWorkspace stopJobs dropItems setBudget setJobLimit setTimeZone setPrice topUp approvePairing refusePairing replaceUrl setSignature allowAccount",
+    "restoreMember transferOwnership setRetention deleteWorkspace stopJobs dropItems setBudget setJobLimit setTimeZone setPrice topUp approvePairing refusePairing replaceUrl setSignature allowAccount setAccess",
     "disconnect",
   ].flatMap((line) => line.split(" ")),
 );

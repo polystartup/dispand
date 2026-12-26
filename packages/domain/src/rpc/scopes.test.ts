@@ -117,12 +117,14 @@ test("a procedure refuses a Job only through notJob, and these are the procedure
     .filter((p) => p.middlewares.includes(notJob))
     .map((p) => p.path)
     .sort();
-  // A person's own acts: which private agents and triggers other people have, a webhook URL they are shown once and its signature check, their workspaces, invitations, profile, subscriptions with their use and connected apps, what they send a chat, who reads it, the artifacts they let run, the chat they open on an agent, whether it was changed since they wrote to it, a conversation's setup card, their setups in their Inbox, and the owner's say over plugins and native CLI rules.
+  // A person's own acts: which private agents and triggers other people have, who may open an agent of theirs, a webhook URL they are shown once and its signature check, their workspaces, invitations, profile, subscriptions with their use and connected apps, what they send a chat, who reads it, the artifacts they let run, the chat they open on an agent, whether it was changed since they wrote to it, a conversation's setup card, their setups in their Inbox, and the owner's say over plugins and native CLI rules.
   expect(refusing).toEqual([
     "agents.chat",
     "agents.cliRules",
     "agents.closed",
+    "agents.opening",
     "agents.removeCliRule",
+    "agents.setAccess",
     "agents.setNativePlugins",
     "artifacts.consent",
     "artifacts.setConsent",

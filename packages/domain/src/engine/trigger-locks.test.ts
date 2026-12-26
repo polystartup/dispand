@@ -111,6 +111,8 @@ test("the scan finds what a statement locks or writes, and the order's helpers",
  */
 const LISTED: Record<string, string[]> = {
   // Stem: its skill, its triggers and its budget, rows of the agent it just made.
+  // An agent made private or opened: its plugin, the consult lock, then the agent alone, its triggers by id through the helper, and their writes.
+  "agents/access.ts": ["lock agents no key update", "lockTriggers", "update agents", "update triggers"],
   "agents/builtin.ts": ["insert agentSkills", "insert spendingLimits", "insert triggers"],
   // A person's direct chat with an agent: that agent first, alone, then its new chat trigger (`ensureChat`).
   "agents/chat-trigger.ts": ["insert triggers", "lock agents update"],

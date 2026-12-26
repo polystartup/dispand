@@ -45,8 +45,10 @@
     },
     "guard": {
       "delete": "Stem ne peut pas être supprimé.",
-      "rename": "Stem ne peut pas être renommé."
+      "rename": "Stem ne peut pas être renommé.",
+      "private": "Stem ne peut pas être rendu privé."
     },
+    "ownAccess": "Seul le propriétaire de l’agent peut changer qui y a accès.",
     "privateChat": "Un agent privé a travaillé dans cette conversation : elle ne peut pas être partagée."
   },
   "tools": {

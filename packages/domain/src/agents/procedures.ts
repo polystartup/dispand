@@ -52,6 +52,7 @@ import { managing, recordTrigger } from "../triggers/procedures.ts";
 import { openAgent, privateAgents, triggerReader } from "../triggers/access.ts";
 import { hasRole } from "../workspace/authorize.ts";
 import { AGENTS, recordingReads } from "../workspace/private-reads.ts";
+import { openingOf, setAccess } from "./access.ts";
 
 type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
 
@@ -679,6 +680,21 @@ const closed = managerProcedure.use(notJob).handler(async ({ context }) => {
   });
 });
 
+/** Who may open the agent, set by its owner in their own name: a private one's triggers are private, and it is opened alone (`setAccess`). */
+const access = memberProcedure
+  .use(notJob)
+  .input(z.object({ id: z.string().max(64), access: z.enum(AGENT_ACCESS) }))
+  .handler(async ({ input, context }) => {
+    await setAccess(context, input.id, input.access);
+    return { ok: true as const };
+  });
+
+/** What the owner of a private agent is told before they open it: whether it has memory, and how many requests that wait opening drops. */
+const opening = memberProcedure
+  .use(notJob)
+  .input(z.object({ id: z.string().max(64) }))
+  .handler(async ({ input, context }) => openingOf(context.db, context.access.workspaceId, (await find(context, input.id)).id));
+
 const get = memberProcedure.input(z.object({ id: z.string() })).handler(async ({ input, context }) => {
   const row = await find(context, input.id);
   // To a person: whether who has access is theirs to say (`setAccess`).
@@ -886,6 +902,8 @@ export const agents = {
   create,
   update,
   delete: remove,
+  setAccess: access,
+  opening,
   closed,
   list,
   get,

@@ -4,7 +4,7 @@ import { call } from "@orpc/server";
 import { and, eq, sql } from "drizzle-orm";
 import ts from "typescript";
 import { expect, test } from "vitest";
-import { questions, runs, toolSignInAgents, toolSignIns, tools, triggers, workspaceMembers } from "../db/schema.ts";
+import { agents, questions, runs, toolSignInAgents, toolSignIns, tools, triggers, workspaceMembers } from "../db/schema.ts";
 import { exposedTools } from "../platform/exposed.ts";
 import { router } from "../rpc/router.ts";
 import { covers } from "../runners/grants.ts";
@@ -111,6 +111,22 @@ const leave = async (s: Setup) => {
   await s.signIn("pat");
   await signInOwn(s.owner, s.diary.id, "pat");
   for (const tool of [s.mail, s.diary.id]) await s.allowAgent("pat", tool);
+};
+/** On an agent of Pat's own. */
+const onTheirs = (from: (s: Setup) => Promise<string>) => async (s: Setup) => {
+  await s.db.update(agents).set({ ownerId: "pat" }).where(eq(agents.id, s.agent.id));
+  return from(s);
+};
+/** Its trigger stays private, and what it was opened for as it was: opening an agent stores nothing about an account. */
+const closeAndOpen = async (s: Setup) => {
+  const stored = async () => [
+    (await s.db.select().from(triggers)).map((t) => [t.privateOpenedBy, t.privateOpenedFor]),
+    await s.db.select().from(toolSignInAgents).orderBy(toolSignInAgents.signInId, toolSignInAgents.agentId),
+  ];
+  const before = await stored();
+  for (const access of ["private", "workspace"] as const) await call(router.agents.setAccess, { id: s.agent.id, access }, { context: s.pat });
+  expect(await stored()).toEqual(before);
+  expect((await s.db.select().from(triggers)).map((t) => t.access)).toEqual(["private"]);
 };
 /** Pat never had an account on Mail. */
 const unconnected = (s: Setup) => s.db.delete(toolSignIns).where(and(eq(toolSignIns.toolId, s.mail), eq(toolSignIns.userId, "pat")));
@@ -236,6 +252,8 @@ const PATHS: Record<string, Path> = {
   "its owner disconnects their account and connects one again": { mail: false, begin: then(opened, reconnect) },
   "its owner signs in again to another account": { mail: false, begin: then(opened, another) },
   "its owner leaves and is back": { mail: false, begin: then(opened, leave) },
+  "its agent is made private, then opened to the workspace": { mail: true, begin: then(onTheirs(opened), closeAndOpen) },
+  "no account allowed, its agent is made private, then opened to the workspace": { mail: false, begin: then(onTheirs(unopened), closeAndOpen) },
 };
 
 test.each(Object.entries(PATHS))("%s: a tool the agent is given meanwhile isn't used, and nothing is once the agent loses it", async (_, path) => {
@@ -521,7 +539,10 @@ const BEGUN = "A sign-in begun, not connected: no page shows it, and a trigger n
 const TOKENS = "The tokens of a sign-in and whether they work, under the id it has.";
 const GIVEN = "A tool the agent has, the gift of every path here: a trigger uses it only if its owner was shown it, and none it lost.";
 const PIECE = "A piece of SQL, no statement:";
+const REOPENED = pathsOf("its agent is made private");
 const WRITERS: Record<string, string[] | string> = {
+  "agents/access.ts | close | update triggers": REOPENED,
+  "agents/access.ts | setAccess | update agents": REOPENED,
   "agents/builtin.ts | ensureAssistant | insert agents": "Stem, the workspace's, as it is made, when no trigger is on it.",
   "agents/procedures.ts | create | insert agents": "A new agent, which no trigger is on yet.",
   "agents/procedures.ts | update | update agents": "Its settings: never whose it is, nor who may open it.",

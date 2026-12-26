@@ -1,4 +1,4 @@
-import { and, asc, count, desc, eq, exists, inArray, isNull, or, sql } from "drizzle-orm";
+import { and, asc, count, desc, eq, exists, inArray, isNotNull, isNull, or, sql } from "drizzle-orm";
 import type { Db, Tx } from "../db/client.ts";
 import { agents, memories, memoryRevisions, tables } from "../db/schema.ts";
 import { recordAudit } from "../audit/record.ts";
@@ -444,6 +444,17 @@ export function listMemory(db: Db | Tx, workspaceId: string, where: MemoryScope)
     .from(memories)
     .where(and(inScope(workspaceId, where), isNull(memories.removedAt)))
     .orderBy(asc(memories.path));
+}
+
+/** Leaves of a scope what its live entries say now: what was removed, and what they said before, can't be brought back. */
+export async function forgetPast(tx: Tx, workspaceId: string, where: MemoryScope): Promise<void> {
+  await lockScope(tx, workspaceId, where);
+  await tx.delete(memories).where(and(inScope(workspaceId, where), isNotNull(memories.removedAt)));
+  const live = tx.select({ id: memories.id }).from(memories).where(inScope(workspaceId, where));
+  const current = sql`(select ${memories.revision} from ${memories} where ${memories.id} = ${memoryRevisions.memoryId})`;
+  await tx.delete(memoryRevisions).where(and(inArray(memoryRevisions.memoryId, live), sql`${memoryRevisions.revision} <> ${current}`));
+  await tx.update(memoryRevisions).set({ revision: 1 }).where(inArray(memoryRevisions.memoryId, live));
+  await tx.update(memories).set({ revision: 1 }).where(inScope(workspaceId, where));
 }
 
 /** An entry's revisions, the latest first. */

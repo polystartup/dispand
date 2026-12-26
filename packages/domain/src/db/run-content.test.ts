@@ -29,6 +29,7 @@ const COUNTS = "answers amounts, counts and ids, never a run's words";
 
 /** [file, what keeps its reads right]. */
 const LISTED: [string, string][] = [
+  ["packages/domain/src/agents/access.ts", "counts the consults that wait of the agent its owner opens, and answers how many"],
   ["packages/domain/src/agents/remember.ts", OWN_JOB],
   ["packages/domain/src/artifacts/procedures.ts", RULE],
   ["packages/domain/src/artifacts/show.ts", OWN_JOB],
