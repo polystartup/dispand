@@ -189,6 +189,7 @@ test.each([
   ["account_not_linked", "This Google account isn't linked to Dispand. Sign in with your password, then link Google in Your profile."],
   ["signup_disabled", "This Google account isn't linked to Dispand. Sign in with your password, then link Google in Your profile."],
   ["unable_to_create_session", "You can't sign in to Dispand with this account."],
+  ["two_factor_required", "Your account has two-factor sign-in on, so Google alone doesn't sign you in. Sign in with your password, then enter your code."],
   ["access_denied", "Signing in with Google didn't finish. Try again, or sign in with your password."],
   ["constructor", "Signing in with Google didn't finish. Try again, or sign in with your password."],
   ["__proto__", "Signing in with Google didn't finish. Try again, or sign in with your password."],

@@ -209,7 +209,8 @@ export function createAuth(db: Db, opts: AuthOptions) {
           deleteSessionCookie(ctx, true);
           await ctx.context.internalAdapter.deleteSession(ctx.context.newSession!.session.token);
           ctx.context.setNewSession(null);
-          throw ctx.redirect("/login?error=two_factor_required");
+          const provider = encodeURIComponent(String(ctx.params?.id ?? ctx.params?.providerId ?? ""));
+          throw ctx.redirect(`/login?provider=${provider}&error=two_factor_required`);
         }
         if (isAPIError(ctx.context.returned)) return;
         // A sign-in is complete once it made a session that lasts. This runs before the two-factor plugin's own hook, which

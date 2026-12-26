@@ -277,7 +277,7 @@ test("a provider sign-in never skips two-factor: the person signs in with their 
   await link({ ...owner, headers });
   const sessions = async () => (await owner.db.select().from(session)).length;
   const [before, rows] = [await sessions(), (await auditOf(owner)).length];
-  expect(await signIn(owner)).toMatchObject({ to: "/login?error=two_factor_required", signedIn: false });
+  expect(await signIn(owner)).toMatchObject({ to: "/login?provider=oidc&error=two_factor_required", signedIn: false });
   expect(await sessions()).toBe(before);
   expect((await auditOf(owner)).length).toBe(rows);
 });
