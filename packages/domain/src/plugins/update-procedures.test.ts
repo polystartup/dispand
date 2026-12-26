@@ -575,6 +575,34 @@ test("a table change that fails is reported and offered again; a field an update
   }
 });
 
+test("an agent made private is left as its owner has it by the update, whose screen names it nowhere, its plugin's skill included", async () => {
+  const { ctx, pluginId, files, agent, preview, publish, remove } = await setUp();
+  try {
+    const { id } = await agent("Drafting");
+    const row = async () => (await ctx.db.select().from(schema.agents).where(eq(schema.agents.id, id)))[0]!;
+    const [skill] = await ctx.db.select().from(schema.skillPackages).where(eq(schema.skillPackages.pluginId, pluginId));
+    await ctx.db.insert(schema.agentSkills).values({ agentId: id, packageId: skill!.id });
+    await ctx.db.update(schema.agents).set({ name: "Orchid" }).where(eq(schema.agents.id, id));
+    const SKILL = "skills/legal-research/SKILL.md";
+    publish({ [SKILL]: `${files[SKILL]!}\nCite the court.\n` });
+    expect(JSON.stringify(await preview())).toContain("Orchid");
+    await call(router.agents.setAccess, { id, access: "private" }, { context: ctx });
+    const before = await row();
+    publish({
+      [SKILL]: `${files[SKILL]!}\nCite the court and the year.\n`,
+      [DRAFTING]: edited(files[DRAFTING]!, "Draft the reply to the client from the research recorded, as a draft in the mailbox.", "Draft the reply, briefly."),
+    });
+    const shown = await preview();
+    expect(JSON.stringify(shown)).not.toContain("Orchid");
+    expect(JSON.stringify(shown)).not.toContain(id);
+    // The screen's token still matches what the update reads under its locks.
+    await call(router.plugins.update, { id: pluginId, reviewed: shown.reviewed }, { context: ctx });
+    expect(await row()).toEqual(before);
+  } finally {
+    remove();
+  }
+});
+
 test("a skill's file the plugin rewords names, on the update's screen, every agent its text reaches", async () => {
   const { pluginId, files, preview, publish, remove } = await setUp();
   try {

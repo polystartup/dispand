@@ -23,6 +23,7 @@ import { PLATFORM_TOOLS, procedureOf, procedurePaths } from "../platform/tools.t
 import { router } from "../rpc/router.ts";
 import { type Ids, readBy, readByJob, READERS, telling, TOOL_READERS } from "../rpc/test-support.ts";
 import { launchedStep } from "../runners/test-support.ts";
+import { periodOf } from "../spending/periods.ts";
 import { kit, privateMail } from "../triggers/test-support-private.ts";
 import type { WorkflowDef } from "../workflows/model.ts";
 
@@ -37,28 +38,27 @@ const OTHERS: Record<string, string> = {
   "who signs in, and their own account":
     "auth.setup auth.resetPassword auth.status auth.me profile.get profile.update push.subscribe push.unsubscribe connectedApps.list connectedApps.disconnect",
   "the machines and models agents run on, which name none":
-    "runners.setup runners.pairing runners.approvePairing runners.refusePairing runners.update runners.revoke runners.installUpdate runners.refreshClis runners.startEnrollment runners.subscriptions runners.endSubscription runners.move harnesses.create harnesses.update harnesses.delete harnesses.models harnesses.detect harnesses.setLimit",
-  "makes a new agent, Stem, or a plugin's draft": "agents.ensureAssistant agents.draft agents.people",
-  "a skill or a marketplace, by its own id: one an agent uses says at most `Private agent` (below)":
-    "skills.create skills.update skills.delete skills.get skills.setFile skills.removeFile skills.readFile marketplaces.list marketplaces.add marketplaces.remove marketplaces.sync",
+    "runners.setup runners.pairing runners.approvePairing runners.refusePairing runners.update runners.revoke runners.installUpdate runners.refreshClis runners.startEnrollment runners.subscriptions runners.endSubscription runners.move harnesses.create harnesses.models harnesses.detect harnesses.setLimit",
+  "makes a new agent, Stem, or a plugin's draft": "agents.ensureAssistant agents.draft",
+  "makes a new skill, which no agent has yet; writes one of its files and answers nothing; or a marketplace, which holds plugins only":
+    "skills.create skills.setFile skills.removeFile marketplaces.list marketplaces.add marketplaces.remove marketplaces.sync",
   "a plugin, which no private agent is of (`setAccess`)":
     "plugins.discover plugins.preview plugins.install plugins.uninstall plugins.update plugins.updatePreview plugins.setUp plugins.addServer plugins.resolveConflict plugins.tableChanges plugins.applyTableChange plugins.approveNative plugins.nativePreview",
-  "a workflow, by its own id, which names no private agent": "workflows.create workflows.delete workflows.get workflows.setScheduleEnabled runs.start",
-  "a page, a widget or a table, by its own id":
-    "pages.get pages.create pages.rename pages.setPinned pages.delete pages.use pages.restore widgets.update widgets.delete widgets.saveLayout tables.create tables.get tables.rename tables.delete tables.setPrimitive fields.create fields.update fields.reorder fields.retype fields.delete rows.list rows.get rows.create rows.update rows.editFiles rows.delete rows.stream files.upload files.hold",
-  "a tool, by its own id":
-    "tools.create tools.add tools.update tools.delete tools.refresh tools.authorize tools.connect tools.disconnectMine tools.shareMine tools.deleteMine tools.catalog tools.installFromCatalog tools.addFromCatalog tools.fillSettings tools.setPollable tools.setActionEnabled",
+  "makes an empty workflow": "workflows.create",
+  "a page, a widget, a table, its fields and rows, which hold no agent: a page is read by `pages.get` and `pages.versions`, a widget by the first":
+    "pages.create pages.use widgets.update widgets.delete widgets.saveLayout tables.create tables.setPrimitive fields.create fields.update fields.reorder fields.retype fields.delete rows.get rows.create rows.update rows.editFiles rows.delete rows.stream files.upload files.hold",
+  "a tool's own fields and accounts, answered as `tools.get` shows them":
+    "tools.create tools.add tools.refresh tools.authorize tools.connect tools.disconnectMine tools.shareMine tools.deleteMine tools.catalog tools.installFromCatalog tools.addFromCatalog tools.fillSettings",
   "the workspace, its people and settings":
-    "workspace.invite workspace.invitations workspace.invitation workspace.acceptInvitation workspace.registerInvitation workspace.registrationPreview workspace.revokeInvitation workspace.mine workspace.managed workspace.contacts workspace.people workspace.removePerson workspace.checkpoint workspace.setCheckpoint workspace.filesLimit workspace.setFilesLimit workspace.strictPermissions workspace.setStrictPermissions workspace.create workspace.rename organization.directory organization.workspaceDeletion organization.deleteWorkspace organization.rename organization.assign organization.unassign organization.invite organization.removeMember organization.archiveMember organization.archived organization.restoreMember organization.transferOwnership organization.retention organization.setRetention audit.traceUrl",
-  "the workspace's spending, or an item of it by its own id":
-    "spending.setTimeZone spending.setPrice spending.topUp spending.dropItems questions.letGoOn questions.stopJobLimit questions.mute questions.acknowledge",
+    "workspace.invite workspace.invitations workspace.invitation workspace.acceptInvitation workspace.registerInvitation workspace.registrationPreview workspace.revokeInvitation workspace.mine workspace.managed workspace.removePerson workspace.checkpoint workspace.setCheckpoint workspace.filesLimit workspace.setFilesLimit workspace.strictPermissions workspace.setStrictPermissions workspace.create workspace.rename organization.directory organization.workspaceDeletion organization.deleteWorkspace organization.rename organization.assign organization.unassign organization.invite organization.removeMember organization.archiveMember organization.archived organization.restoreMember organization.transferOwnership organization.retention organization.setRetention audit.traceUrl",
+  "the workspace's own time zone, and a model's price": "spending.setTimeZone spending.setPrice",
 };
 /** The tools that are no procedure and change something, or read outside: none names another agent. */
 const TOOL_OTHERS =
   "propose setup_propose proposal_apply questions_answer memory_add memory_update memory_remove plugin_decide artifact_show pages_build setup_steps skills_search spending_set_budget spending_set_job_limit spending_set_price spending_set_time_zone";
 
 /**
- * Pat's private agent, all of whose words are `WORD`, with a tool, a skill's place in a plugin, memory, a schedule and a button, two Jobs, one that
+ * Pat's private agent, all of whose words are `WORD`, with a tool, a skill, a place in a plugin, memory, a schedule and a button, two Jobs, one that
  * waits for them, what they cost, and a page it built. Sam, a member, Mia, a manager, and the owner have Jobs on Clerk, which configures.
  */
 async function setup(how: "made private" | "made private since") {
@@ -67,9 +67,13 @@ async function setup(how: "made private" | "made private since") {
   const { workspaceId } = owner;
   const configure = { ...s.clerk, id: s.agent.id, bundles: ["data" as const, "configure" as const], toolIds: Object.values(s.toolIds) };
   await call(router.agents.update, configure, { context: owner });
+  const skillId = await skillOf(owner, "notes");
+  // A tool that no other agent has.
+  const own = { name: "Own", url: "https://own.example.com/mcp", transport: "streamable-http" as const, headers: {} };
+  const { id: ownTool } = await call(router.tools.create, own, { context: owner });
   const fields = {
     ...{ name: WORD, description: `For ${WORD}.`, systemPrompt: `Mind the ${WORD}.`, harnessId: s.harnessId, model: `model-${WORD}` },
-    ...{ toolIds: [s.toolIds.shared], bundles: ["data" as const], selfLearning: ["agent" as const] },
+    ...{ toolIds: [s.toolIds.shared, ownTool], skillPackageIds: [skillId], bundles: ["data" as const], selfLearning: ["agent" as const] },
   };
   const { id } = await call(router.agents.create, { ...fields, ...(how === "made private" ? { access: "private" as const } : {}) }, { context: s.pat });
   const pluginId = await kit(s);
@@ -109,7 +113,7 @@ async function setup(how: "made private" | "made private since") {
     });
   }
   await db.insert(spendingCalls).values({
-    ...{ id: "call_1", runId: theirs[0]!.id, stepRunId: "step_x", harnessId: s.harnessId, model: "m", workspaceId, at: s.time.now() },
+    ...{ id: "call_1", runId: theirs[0]!.id, stepRunId: "step_x", harnessId: s.harnessId, model: `model-${WORD}`, workspaceId, at: s.time.now() },
     ...{ agentId: id, agentName: "Private agent", triggerId: schedule.id, triggerName: "Private trigger", costMicros: 7_000 },
     ...{ inputTokens: 1, cacheReadTokens: 0, cacheWriteTokens: 0, cacheWrite1hTokens: 0, outputTokens: 1 },
   });
@@ -150,9 +154,29 @@ async function setup(how: "made private" | "made private since") {
     memory: await db.select().from(memories).where(eq(memories.agentId, id)),
     runs: (await db.select().from(runs).where(eq(runs.agentId, id)).orderBy(asc(runs.id))).map((r) => [r.id, r.status, r.sharedAt]),
   });
-  return { ...s, id, fields, schedule, button, theirs, memoryId: memory.id, pluginId, pageId, chat, start, state, asked: { owner, given, files: [] } };
+  return {
+    ...s,
+    id,
+    ownTool,
+    skillId,
+    fields,
+    schedule,
+    button,
+    theirs,
+    memoryId: memory.id,
+    pluginId,
+    pageId,
+    chat,
+    start,
+    state,
+    asked: { owner, given, files: [] },
+  };
 }
 type Setup = Awaited<ReturnType<typeof setup>>;
+
+/** A skill of the workspace's. */
+const skillOf = async (context: Awaited<ReturnType<typeof privateMail>>["owner"], name: string) =>
+  (await call(router.skills.create, { name, description: "Notes", instructions: "Note it.", requiredToolIds: [] }, { context })).packageId;
 
 const usingIt = (id: string): WorkflowDef => ({
   trigger: { type: "manual", field: { id: "n_start", key: "start", type: "button", label: "Go" } },
@@ -226,9 +250,53 @@ const ACTS: Record<string, (s: Setup) => object[] | Promise<object[]>> = {
   "tools.sendSetupStep": (s) => s.theirs.map((r) => ({ runId: r.id, stepId: "step_1", managerId: "mia" })),
   "tools.postponeSetup": (s) => s.theirs.map((r) => ({ runId: r.id })),
 };
-const flowOf = async (s: Setup) => (await call(router.workflows.create, { name: "Brief" }, { context: s.pat })).id;
+/** Those that take the id of something else: made with Pat's agent where one can hold it, on their own where they would delete or change it. */
+const BESIDE: typeof ACTS = {
+  "agents.people": () => [undefined as never],
+  "workspace.people": (s) => [{ organizationId: s.owner.organizationId, workspaceId: s.owner.workspaceId }],
+  "workspace.contacts": () => [undefined as never],
+  // None in use names a private agent (`agentInUse` in `setAccess`), and no save makes one (above).
+  "workflows.get": async (s) => [{ id: await flowOf(s, s.agent.id) }],
+  "workflows.setScheduleEnabled": async (s) => [{ id: await flowOf(s, s.agent.id), enabled: true }],
+  "workflows.delete": async (s) => [{ id: await flowOf(s, s.agent.id) }],
+  "runs.start": async (s) => [{ workflowId: await flowOf(s, s.agent.id), fields: {} }],
+  "skills.get": (s) => [{ packageId: s.skillId }],
+  "skills.readFile": (s) => [{ packageId: s.skillId, path: "SKILL.md" }],
+  "skills.update": (s) => [{ packageId: s.skillId, name: "notes", description: "Notes", instructions: "Note it.", requiredToolIds: [] }],
+  "skills.delete": async (s) => [{ packageId: s.skillId }, { packageId: await skillOf(s.owner, "spare") }],
+  "harnesses.update": (s) => [{ id: s.harnessId, kind: "claude-code", name: "Elsewhere", runnerId: s.asked.given.runnerId, permissionMode: "default" }],
+  "harnesses.delete": (s) => [{ id: s.harnessId }],
+  "tools.update": (s) => [{ id: s.toolIds.shared, name: "Shared" }],
+  "tools.setPollable": (s) => [{ id: s.toolIds.shared, action: "list", allowed: true }],
+  "tools.setActionEnabled": (s) => [{ toolId: s.toolIds.shared, action: "list", enabled: true }],
+  "tools.delete": (s) => [{ id: s.ownTool }],
+  "tables.get": (s) => [{ id: s.table.id }],
+  "tables.rename": (s) => [{ id: s.table.id, name: "Clients" }],
+  "tables.delete": (s) => [{ id: s.table.id }],
+  "rows.list": (s) => [{ tableId: s.table.id }],
+  "pages.get": (s) => [{ id: s.pageId }],
+  "pages.rename": (s) => [{ id: s.pageId, title: "Clients" }],
+  "pages.setPinned": (s) => [{ id: s.pageId, pinned: false }],
+  "pages.restore": (s) => [{ id: s.pageId, version: 1, latest: 1 }],
+  "pages.delete": (s) => [{ id: s.pageId }],
+  "spending.topUp": async (s) => {
+    const { end } = await periodOf(s.db, "month", "UTC", s.time.now());
+    return [{ subject: { scope: "agent", agentId: s.id }, cents: 1, seen: { period: "month", cents: 100, end } }];
+  },
+  "spending.dropItems": (s) => [{ subject: { scope: "agent", agentId: s.id }, pollItemIds: [], tableChangeIds: [] }],
+  "questions.letGoOn": (s) => [{ questionId: "q_0", runIds: [s.theirs[0]!.id], cents: 100 }],
+  "questions.stopJobLimit": (s) => [{ questionId: "q_0", runIds: [s.theirs[0]!.id] }],
+  "questions.mute": () => [{ questionId: "q_0" }],
+  "questions.acknowledge": () => [{ questionId: "q_0" }],
+};
+const CALLS = { ...ACTS, ...BESIDE };
+const flowOf = async (s: Setup, agentId?: string) =>
+  agentId
+    ? (await call(router.workflows.save, { name: "Brief", def: usingIt(agentId) }, { context: s.pat })).id
+    : (await call(router.workflows.create, { name: "Brief" }, { context: s.pat })).id;
 
-const REFUSED = /^(NOT_FOUND|FORBIDDEN): |^BAD_REQUEST: This agent doesn't exist\.$/;
+const REFUSED =
+  /^(NOT_FOUND|FORBIDDEN): |^BAD_REQUEST: This agent doesn't exist\.$|^CONFLICT: (An agent uses this (skill|harness)|The agent “Private agent” uses this tool)\.$/;
 
 /** What a manager may do about one they can't read: delete it, and set what it may cost. Tried apart. */
 const MANAGERS = ["agents.delete", "triggers.delete", "spending.setBudget", "spending.setJobLimit"];
@@ -237,7 +305,7 @@ const COST = /^(agents\.closed|spending\.(month|agent|waits|periodTotals|trigger
 
 test("private agent › every procedure and tool is listed: called below, or with why it neither reads nor uses an agent", () => {
   const others = Object.values(OTHERS).flatMap((paths) => paths.split(" "));
-  const listed = [...Object.keys(READERS), ...Object.keys(ACTS), ...others];
+  const listed = [...Object.keys(READERS), ...Object.keys(CALLS), ...others];
   expect(listed.filter((path, i) => listed.indexOf(path) !== i)).toEqual([]);
   expect(procedurePaths(router).sort()).toEqual(listed.sort());
   const own = ALL_TOOLS.filter((t) => !PLATFORM_TOOLS.includes(t)).map((t) => t.name);
@@ -270,7 +338,7 @@ test.each(["made private", "made private since"] as const)(
         person.ownerId,
       ).toEqual([]);
       const wrong: string[] = [];
-      for (const [path, inputs] of Object.entries(ACTS)) {
+      for (const [path, inputs] of Object.entries(CALLS)) {
         if (manages && MANAGERS.includes(path)) continue;
         for (const input of await inputs(s)) {
           const out = await call(procedureOf(router, path) as never, input as never, { context: person as never }).then(
@@ -291,8 +359,8 @@ test.each(["made private", "made private since"] as const)(
       expect(telling(read, ids), as).toEqual([]);
       // Each write as a call of its own, and as an item its person approved: Pat's as one that someone else did.
       const wrong: string[] = [];
-      for (const tool of PLATFORM_TOOLS.filter((t) => ACTS[t.path]))
-        for (const input of await ACTS[tool.path]!(s)) {
+      for (const tool of PLATFORM_TOOLS.filter((t) => CALLS[t.path]))
+        for (const input of await CALLS[tool.path]!(s)) {
           const direct = JSON.stringify(await callPlatformTool(s.owner, job, tool.name, input));
           const applied = { ...s.owner, job, approvedBy: job.ownerId === "pat" ? "sam" : job.ownerId };
           const done = await call(procedureOf(router, tool.path) as never, input as never, { context: applied as never }).then(
