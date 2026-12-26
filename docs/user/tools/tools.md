@@ -126,7 +126,7 @@ The tool's page lists **Accounts**: the shared ones by name, each with its state
 
 Open the tool and click **Connect**, or **Connect an account** once it has accounts. Dispand asks **Private or shared?**
 
-- **Private: only for your own work**: "Agents use it only in your own chats and your private triggers. Nobody else sees what it brings back." It is selected for Gmail, Microsoft mail and Microsoft calendar.
+- **Private: only for your own work**: "Agents use it only in your own chats, and in each of your triggers once you allow it there. Nobody else sees what it brings back, unless you open such a trigger to the workspace." It is selected for Gmail, Microsoft mail and Microsoft calendar.
 - **Shared with the workspace**: "Agents you allow use it for anyone's work, and everyone in the workspace reads what it brings back." Dispand asks **Name of this account**, then signs you in. On a tool never connected, keep its name to connect that tool itself; another name adds an account under the tool. Everyone sees it.
 
 Signing in from a conversation's setup card asks the same question, then comes back to the conversation.
@@ -142,6 +142,7 @@ Mail connected with a password (IMAP) stays one shared account for now.
 Under **Your account**, the state reads **Not connected**, **Connecting…**, **Connected** or **Sign-in stopped working**, with a warning icon for the last. The buttons are **Connect my account**, **Sign in again** and **Disconnect my account**. Nobody connects, renews or disconnects another person's private account.
 
 - When the sign-in stopped working, **Sign in again** is enough: Dispand compares the account with the one before. If it is the same, the agents you allowed and the triggers you allowed to use the account are kept, their polls go on where they were, and the page says "You signed in again to the same account: the agents and triggers you allowed to use it are kept." If it is another account, or the tool's server doesn't say which account it is, they are cleared, and the page says "Your agents and triggers need your permission again, because Dispand couldn't confirm it is the same account." Allow each trigger again with **Allow it to use my {tool} account**; each agent asks you again at its first use.
+- What you allow on a trigger is the account you were shown. A trigger you made before you connected doesn't use the account you connect: allow it with **Allow it to use my {tool} account**.
 - An account you signed in to before Dispand could compare it is cleared the first time you sign in to it again.
 - When you disconnect or share your account, or connect another one in its place, your triggers of that tool stop using it. Allow each one again with **Allow it to use my {tool} account** (see [Private triggers](../automate/triggers.md#private-triggers)). An agent you removed stays removed on your next account.
 - When the tool's address must be replaced, the page says "A manager must give this tool its new address first." and offers no **Sign in again**.
