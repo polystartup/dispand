@@ -50,7 +50,7 @@ With **Move with this file**, the workspace gets ready first: no new Job starts,
 
 - select **Stop it**, or **Stop them**, to end the sessions and the Jobs now, whoever's they are. Each says "Stopped by the move: run it again there." The rest ends by itself within minutes;
 - after 10 minutes, select **Wait** for 10 more;
-- select **Cancel move**, or close the window: new Jobs start again.
+- select **Cancel move**, or close the window: new Jobs start again. A Job you stopped then says "Stopped while getting ready for a move that was cancelled: you can run it again here."
 
 The dialog shows the time left: getting ready ends by itself after 30 minutes, and new Jobs start again.
 
@@ -66,9 +66,9 @@ The move waits until every runner has said that its sessions are gone. The dialo
 
 - **It is offline**, with sessions that may still be at work, even once their Jobs were stopped. Start it again.
 - **It hasn't connected since Dispand was updated**, so Dispand doesn't know what runs on it. Start it.
-- **It runs sessions without containers**, so Dispand can't make sure that what they started has ended. Stop it on its machine, with anything its chats started there.
+- **It runs sessions without containers**, so Dispand can't make sure that what they started has ended, online or not, even once it is stopped. Mark it gone to move without it.
 
-If the machine is gone for good, select **Mark Laptop gone**, with your runner's name, then **Mark it gone**. This revokes the runner: it must be paired again to be used, and its Jobs and chats that aren't over fail. It doesn't end anything still running on that machine. Its harnesses stay: pick another runner for each [harness](../agents/harnesses.md) to use them again.
+If the machine is gone for good, or to move without a runner, select **Mark Laptop gone**, with your runner's name, then **Mark it gone**. This revokes the runner: it must be paired again to be used, and its Jobs and chats that aren't over fail. It doesn't end anything still running on that machine. Its harnesses stay: pick another runner for each [harness](../agents/harnesses.md) to use them again.
 
 A Job that waits, for an answer, a consent or a budget, goes into the file as it waits. After a long wait, Dispand may ask for your password again.
 

@@ -18,7 +18,7 @@ import { vapidKeys } from "../push/keys.ts";
 import { createSecretBox } from "../secrets.ts";
 import { router } from "../rpc/router.ts";
 import { ORGANIZATION_HEADER, WORKSPACE_HEADER } from "../workspace/authorize.ts";
-import { jobIdentity, launchedStep, ownerContext, personContext, setHeld } from "../runners/test-support.ts";
+import { contained, jobIdentity, launchedStep, ownerContext, personContext, setHeld } from "../runners/test-support.ts";
 import { onPostgres } from "../runners/test-tags.ts";
 import type { WorkflowDef } from "../workflows/model.ts";
 import { MAX_WAITING_DELIVERIES, receiveDelivery, replayDeliveries } from "../triggers/webhooks.ts";
@@ -358,6 +358,7 @@ test("to move while a Job is at work, nothing is held, and nobody is told of a c
   await confirmed(context);
   const { runId } = await jobIdentity(context);
   const { sessionId, runnerId } = await launchedStep(context.db, runId);
+  await contained(context.db, runnerId!);
   // This context's runner never connected: its session is listed as its start would have been.
   await context.db.transaction((tx) => openSession(tx, { runnerId: runnerId!, sessionId, runId }));
   const away = { kind: "runner", runnerId, name: "Job runner", why: "away" };
@@ -371,7 +372,7 @@ test("to move while a Job is at work, nothing is held, and nobody is told of a c
   expect(await call(router.questions.notices, { status: "pending" }, { context })).toEqual([]);
   await context.db.update(db.stepRuns).set({ working: false, status: "succeeded" }).where(eq(db.stepRuns.runId, runId));
   await context.db.update(db.runs).set({ status: "succeeded", finishedAt: new Date() }).where(eq(db.runs.id, runId));
-  await context.db.transaction((tx) => listSessions(tx, runnerId!, []));
+  await context.db.transaction((tx) => listSessions(tx, runnerId!, [], true));
   await bytesOf((await start(context, "move")).body);
   expect(await auditOf(context, "workspace.exported")).toHaveLength(1);
 });
