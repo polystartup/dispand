@@ -41,8 +41,8 @@ const traces = tracer("plugins");
  * `signIns` the exported tools to sign in to, or give a key, again; `renamedTools` those of the catalog, which come back under
  * the catalog's name; `renamedTriggers` those whose name another agent's has; `permissions` each action that would be freer
  * there than here (`loosened`), a sentence each;
- * `urlTools` added by URL, that nothing exported uses, whose address may hold a secret (`mayHoldSecret`) or that were unticked:
- * the agents that have one go without it; `tools` the catalog's that nothing exported uses, a runner's, and every other tool of
+ * `addresses` the tools added by URL that go out with only their address's origin (`originOf`): whoever applies the file enters
+ * the rest, since a path or a query may hold a key; `urlTools` added by URL, that nothing exported uses or that were unticked: the agents that have one go without it; `tools` the catalog's that nothing exported uses, a runner's, and every other tool of
  * a catalog entry (a draft names an entry once); `plugins` the marketplaces' (what they made goes out as anything else does);
  * `jobTriggers` started by other agents' Jobs; `stem` the built-in agent, its triggers and the workflows that use it (each
  * workspace has its own); `remake` the triggers and workflows whose tool or table wouldn't take them there as the setup is
@@ -59,6 +59,7 @@ type LeftBehindKind =
   | "renamedTools"
   | "renamedTriggers"
   | "permissions"
+  | "addresses"
   | "urlTools"
   | "tools"
   | "plugins"
@@ -388,7 +389,7 @@ const defOf = ({ trigger, steps, edges }: WorkflowDef, of: Naming): WorkflowDef 
   edges,
 });
 
-/** What a draft can carry, by kind: not Stem, a runner's tool or one whose address may hold a secret, nor a trigger or a workflow that stays behind (`staying`). */
+/** What a draft can carry, by kind: not Stem, a runner's tool or one by URL without an origin to write (`originOf`), nor a trigger or a workflow that stays behind (`staying`). */
 function itemsOf(
   setup: Setup,
   {
@@ -413,12 +414,12 @@ function itemsOf(
   // A catalog entry once: a draft names it once, whichever of its tools what goes uses.
   const alike = (t: Setup["tools"][number]) => setup.tools.filter((o) => o === t || (t.catalogId !== null && o.catalogId === t.catalogId));
   const carried = setup.tools.filter(
-    (t) => t.kind === "http" && wanted.has(t.id) && (t.catalogId ? alike(t).find((o) => wanted.has(o.id)) === t : !mayHoldSecret(t)),
+    (t) => t.kind === "http" && wanted.has(t.id) && (t.catalogId ? alike(t).find((o) => wanted.has(o.id)) === t : originOf(t) !== undefined),
   );
   const item = (kind: SetupExport["items"][number]["kind"]) => (r: Named) => ({ id: r.id, kind, name: r.name, picked: picked(r) });
   return [
     ...setup.tables.map(item("table")),
-    ...carried.map((t) => ({ ...item("tool")(t), picked: picked(t) && alike(t).some((o) => used.has(o.id)), ...(t.catalogId ? {} : { url: t.url! }) })),
+    ...carried.map((t) => ({ ...item("tool")(t), picked: picked(t) && alike(t).some((o) => used.has(o.id)), ...(t.catalogId ? {} : { url: originOf(t)! }) })),
     ...own.map(item("agent")),
     ...triggersOut.map(item("trigger")),
     ...workflowsOut.map(item("workflow")),
@@ -436,8 +437,8 @@ function draftOf(setup: Setup, business: string, pick: string[] | undefined): Om
 
   // A catalog entry's tools go out as one: any of them picked, all are.
   const toolPicked = (t: Setup["tools"][number]) => picked(t) || setup.tools.some((o) => t.catalogId !== null && o.catalogId === t.catalogId && picked(o));
-  /** A tool by URL that goes out: a ticked one, whose address holds nothing secret. */
-  const urlGoes = (t: Setup["tools"][number]) => !t.catalogId && picked(t) && !mayHoldSecret(t);
+  /** A tool by URL that goes out, with its address's origin only: a ticked one. */
+  const urlGoes = (t: Setup["tools"][number]) => !t.catalogId && picked(t) && originOf(t) !== undefined;
   const used = new Set<string>();
   // A catalog tool unticked goes by its plain name, which the reader doesn't find.
   const toolName = (id: string) => {
@@ -526,7 +527,9 @@ function draftOf(setup: Setup, business: string, pick: string[] | undefined): Om
   const merged = exportedTools.filter((t) => t.catalogId && exportedTools.find((o) => o.catalogId === t.catalogId) !== t);
   const freer = loosened(exportedAgents, exportedTools);
   const needRow = staysAs("rowRefs");
+  const byUrl = exportedTools.filter((t) => !t.catalogId);
   const notes = notesOf([
+    ...byUrl.map((t) => `“${t.name}” arrives with only the start of its address: enter its full address on its page under Tools`),
     ...freer.map(loosenedLine),
     ...lostRows.map((t) => `“${renamed.get(t.id) ?? t.name}” lost a condition on a chosen row, so it arrives off: choose the row again, then turn it on`),
     ...needRow.map((name) => `“${name}” needs a chosen row, so it stayed behind: make it again here`),
@@ -534,7 +537,7 @@ function draftOf(setup: Setup, business: string, pick: string[] | undefined): Om
   const draft: SetupDraft = {
     business,
     tables: exportedTables.map((t) => tableOut(t, setup.tables)),
-    tools: exportedTools.flatMap((t) => (t.catalogId ? [] : [{ name: t.name, url: t.url!, transport: t.transport! }])),
+    tools: exportedTools.flatMap((t) => (t.catalogId ? [] : [{ name: t.name, url: originOf(t)!, transport: t.transport! }])),
     agents: draftAgents,
     triggers: draftTriggers,
     workflows: draftWorkflows,
@@ -550,6 +553,7 @@ function draftOf(setup: Setup, business: string, pick: string[] | undefined): Om
     }),
     renamedTriggers: triggersOut.flatMap((t) => (renamed.has(t.id) ? [`${t.name} → ${renamed.get(t.id)}`] : [])),
     permissions: freer.map(loosenedLine),
+    addresses: names(byUrl),
     urlTools: names(http.filter((t) => !t.catalogId && !exportedTools.includes(t))),
     tools: names([...merged, ...http.filter((t) => t.catalogId && !used.has(t.id)), ...setup.tools.filter((t) => t.kind === "runner")]),
     plugins: names(setup.plugins),
@@ -593,15 +597,12 @@ const looksLikeKey = (text: string) =>
   KEY_PREFIX.test(text) || (text.match(/[A-Za-z0-9_+/=-]{32,}/g) ?? []).some((run) => /[A-Za-z]/.test(run) && /\d/.test(run));
 
 /**
- * Whether a tool's address may hold a secret: a sealed one, a user name, a query string or a fragment, a part that looks like a
- * key, or a segment of its path that reads as a token (16 characters or more, letters and digits).
+ * The origin of a tool's address, all a file holds of it: a path, a query or a user name may hold a key, and nothing tells which
+ * do. A sealed address is stored without its secrets, which no origin holds.
  */
-function mayHoldSecret({ url: address, urlSet }: Pick<Setup["tools"][number], "url" | "urlSet">): boolean {
-  const url = URL.parse(address ?? "");
-  if (!url || urlSet || url.username || url.password || url.search || url.hash) return true;
-  const parts = url.pathname.split("/");
-  const token = (part: string) => /^[\w~.%+=-]{16,}$/.test(part) && /[A-Za-z]/.test(part) && /\d/.test(part);
-  return [url.hostname, ...parts].some(looksLikeKey) || parts.some(token);
+function originOf({ url }: Pick<Setup["tools"][number], "url">): string | undefined {
+  const origin = URL.parse(url ?? "")?.origin;
+  return origin && origin !== "null" ? origin : undefined;
 }
 
 /** A row's id inside a text, as `newId` makes them. */
@@ -609,11 +610,11 @@ const ROW_IN_TEXT = /(?<![A-Za-z0-9_])row_[0-9A-Z]{26}(?![A-Za-z0-9])/g;
 
 /**
  * Each text of the draft that looks like it holds a key, or names a row. Neither a choice's id, which the app makes and may read as
- * one, nor a tool's address, which stays behind when it may hold a secret (`mayHoldSecret`).
+ * one.
  */
 function flagsIn(value: unknown, path: string[] = []): SetupExport["flags"] {
   if (typeof value === "string") {
-    if ((path[4] === "choices" && path[6] === "id") || (path[0] === "tools" && path[2] === "url")) return [];
+    if (path[4] === "choices" && path[6] === "id") return [];
     // A link to a row may be long enough to read as a key: what is left without the id tells.
     const rest = value.replace(ROW_IN_TEXT, "");
     const kind = looksLikeKey(rest) ? "key" : "row";

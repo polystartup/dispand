@@ -109,7 +109,8 @@ Each kind appears under **Stays behind** only when something of it is left. The 
 
 - **Tools' own names**: they arrive under the catalog's names. Rename them there.
 - **Tool actions that would be freer there**: see [Permissions](#permissions).
-- **Tools added by URL**: tools you added with an address that you didn't tick, or that nothing ticked uses, or whose address may hold a secret. Add them again in the other workspace, with their own address and key, then give them to their agents and set their actions.
+- **Full addresses of tools added by URL**: the file holds only the start of each address, such as `https://tools.example.com`, since the rest may hold a key. In the other workspace, enter each one's full address on its page under **Tools**. The file carries a line for each, for whoever loads it.
+- **Tools added by URL**: tools you added with an address that you didn't tick, or that nothing ticked uses. Add them again in the other workspace, with their own address and key, then give them to their agents and set their actions.
 - **Skills**: write them again there, or bring them in a plugin.
 - **To make again**: triggers and workflows whose tool or table wouldn't take them there. Make them again once the tools and tables they use are set up. For a table and its parent, choose the parent again.
 - **Workflows and polls that need a chosen row**: they stay behind. Make them again there, with a row of that workspace.

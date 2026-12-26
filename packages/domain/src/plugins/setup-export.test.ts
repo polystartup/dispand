@@ -1,6 +1,7 @@
 import { call } from "@orpc/server";
 import { eq } from "drizzle-orm";
 import { expect, test } from "vitest";
+import { z } from "zod";
 import { ensureAssistant } from "../agents/builtin.ts";
 import { FIELD_TYPES } from "../data/fields.ts";
 import type { TableView } from "../data/tables.ts";
@@ -9,7 +10,7 @@ import { MAX_ITEMS, resolveRefs } from "../platform/proposals.ts";
 import { router } from "../rpc/router.ts";
 import { harnessIn, ownerContext, personContext, secondWorkspace } from "../runners/test-support.ts";
 import { newId } from "../ids.ts";
-import { MAX_NOTES, previewDraft } from "./setup-draft.ts";
+import { MAX_NOTES, previewDraft, SetupDraft } from "./setup-draft.ts";
 import type { SetupExport } from "./setup-export.ts";
 
 type Context = Awaited<ReturnType<typeof ownerContext>>;
@@ -59,6 +60,8 @@ async function apply(context: Context, draft: unknown, harnessId: string) {
 
 const exported = (context: object, pick?: string[], download?: boolean): Promise<SetupExport> =>
   call(router.plugins.exportSetup, { business: "Acme Law", ...(pick ? { pick } : {}), ...(download ? { download } : {}) }, { context: context as never });
+/** The note a tool by URL carries: the file holds its address's origin only. */
+const addressNote = (name: string) => `“${name}” arrives with only the start of its address: enter its full address on its page under Tools`;
 const leftBehind = (result: SetupExport) => Object.fromEntries(result.leftBehind.map((l) => [l.kind, l.names]));
 
 /** A setup with every field type, kind of tool, trigger the draft takes, and kind of step. */
@@ -235,7 +238,9 @@ test("a setup exported gives back the items that made it, and makes the same set
   await apply(a, rich, harnessId);
   const result = await exported(a);
   expect(result).toMatchObject({ problems: [], limits: [], flags: [] });
-  expect(itemsOf(result.draft)).toEqual(itemsOf(rich));
+  // The same items, but a tool by URL comes with its address's origin only (and a note to enter the rest).
+  expect(itemsOf(result.draft)).toEqual(itemsOf({ ...rich, tools: rich.tools.map((t) => ({ ...t, url: new URL(t.url).origin })) }));
+  expect(result.draft.notes).toContain(addressNote("Case law"));
   // The hint of the harness each ran on, which no item holds.
   expect(result.draft.agents.map((x) => x.harness)).toEqual(["cloud", "cloud"]);
   // Off here is off in the file; on here, the file doesn't say.
@@ -319,11 +324,13 @@ test("nothing private goes out: what a draft doesn't carry is left behind by nam
 
   const result = await exported(owner);
   expect(result.problems).toEqual([]);
-  expect(result.draft.tools).toEqual([]);
-  expect(result.draft.agents).toMatchObject([{ name: "Clerk", tools: ["catalog:gmail"], consults: [], escalateMode: "whitelist" }]);
+  // A tool by URL goes with its address's origin, and no header or key.
+  expect(result.draft.tools).toEqual([{ name: "Billing", url: "https://billing.example", transport: "streamable-http" }]);
+  expect(result.draft.agents).toMatchObject([{ name: "Clerk", tools: ["Billing", "catalog:gmail"], consults: [], escalateMode: "whitelist" }]);
   expect(leftBehind(result)).toEqual({
-    signIns: ["Gmail", "Other mailbox"],
-    urlTools: ["Billing", "Unused"],
+    signIns: ["Billing", "Gmail", "Other mailbox"],
+    addresses: ["Billing"],
+    urlTools: ["Unused"],
     consults: ["Clerk → Stem"],
     escalations: ["Clerk"],
     tools: ["Other mailbox", "Local files"],
@@ -344,7 +351,9 @@ test("nothing private goes out: what a draft doesn't carry is left behind by nam
 
   const text = JSON.stringify(result.draft);
   const words = [
-    "billing.example",
+    "/mcp",
+    "apiKey",
+    "x-auth",
     "urlsecret",
     "headersecret",
     "sealedtokens",
@@ -376,29 +385,37 @@ test("a value that looks like a key is flagged with its path, its text unchanged
   expect(result.draft.agents.map((a) => a.systemPrompt)).toEqual(prompts);
 });
 
-test("a tool by URL whose address may hold a secret, or that is unticked, stays behind by name, and its agents go without it", async () => {
+test("a tool by URL goes out with its address's origin only, whatever the rest holds; an unticked one stays behind", async () => {
   const { context, harnessId } = await workspace();
-  const add = (name: string, url: string) => call(router.tools.create, { name, url, transport: "streamable-http", headers: {} }, { context });
-  const plain = await add("Plain", "https://plain.example/v1/a-long-path-of-plain-words/workspaces/default/mcp");
-  const secret = [
-    await add("Token", "https://token.example/s/a1B2c3D4e5F6g7H8/mcp"),
-    await add("Prefixed", "https://prefixed.example/ghp_a1/mcp"),
-    await add("Query", "https://query.example/mcp?mode=fast"),
-    await add("Sealed", "https://sealed.example/mcp?token=hidden"),
+  const add = (name: string, url: string, headers: Record<string, string> = {}) =>
+    call(router.tools.create, { name, url, transport: "streamable-http", headers }, { context });
+  // Short, letters-only words where vendors put a credential: no rule could tell them from a plain path.
+  const byUrl = [
+    await add("Path", "https://path.example/hooks/qzvkwpml/mcp"),
+    await add("Port", "http://port.example:8443/v1/plmokn"),
+    await add("Header", "https://header.example/mcp", { "x-xvbnrt": "wqazsx" }),
+    await add("Fragment", "https://fragment.example/mcp#ujmyhn"),
+    // Sealed: stored without its key, under a template of its address.
+    await add("Sealed", "https://sealed.example/mcp?key=edcrfv"),
   ];
-  const { id } = await call(
-    router.agents.create,
-    { name: "Clerk", harnessId, systemPrompt: "Work.", toolIds: [plain, ...secret].map((t) => t.id) },
-    { context },
-  );
-  const result = await exported(context);
-  expect(result).toMatchObject({ problems: [], flags: [], draft: { tools: [{ name: "Plain" }], agents: [{ tools: ["Plain"] }] } });
-  expect(leftBehind(result).urlTools).toEqual(secret.map((t) => t.name));
-  for (const { name } of secret) expect(JSON.stringify(result.draft)).not.toContain(`${name.toLowerCase()}.example`);
+  const { id } = await call(router.agents.create, { name: "Clerk", harnessId, systemPrompt: "Work.", toolIds: byUrl.map((t) => t.id) }, { context });
+  const hook = await call(router.triggers.create, { agentId: id, name: "Hook", instructions: "Go.", config: { kind: "webhook" } } as never, { context });
+  const { path } = await call(router.triggers.replaceUrl, { id: hook.id }, { context });
+
+  const result = await exported(context, undefined, true);
+  const origins = ["https://path.example", "http://port.example:8443", "https://header.example", "https://fragment.example", "https://sealed.example"];
+  expect(result).toMatchObject({ problems: [], flags: [] });
+  expect(result.draft.tools.map((t) => t.url)).toEqual(origins);
+  expect(result.draft.agents).toMatchObject([{ tools: byUrl.map((t) => t.name) }]);
+  expect(result.items.flatMap((i) => (i.url === undefined ? [] : [i.url]))).toEqual(origins);
+  expect(leftBehind(result)).toMatchObject({ addresses: byUrl.map((t) => t.name), webhooks: ["Hook"] });
+  expect(result.draft.notes).toEqual(byUrl.map((t) => addressNote(t.name)));
+  const everything = JSON.stringify([result, await context.db.select().from(audit)]);
+  for (const word of ["qzvkwpml", "plmokn", "xvbnrt", "wqazsx", "ujmyhn", "edcrfv", "/mcp", path]) expect(everything, word).not.toContain(word);
 
   const unticked = await exported(context, [id]);
   expect(unticked).toMatchObject({ problems: [], draft: { tools: [], agents: [{ tools: [] }] } });
-  expect(leftBehind(unticked).urlTools).toEqual(["Plain", ...secret.map((t) => t.name)]);
+  expect(leftBehind(unticked).urlTools).toEqual(byUrl.map((t) => t.name));
 });
 
 test("a key in base64 is flagged, and so is a row's id inside a text; a choice's id never is", async () => {
@@ -540,7 +557,7 @@ test("an action that would be freer there is a line of its own, here and in the 
   const other = await o.agent("Sales", { toolIds: [second.id] });
   expect(leftBehind(await exported(o.context))).toMatchObject({ renamedTools: ["Support mailbox (Microsoft mail)"] });
   expect(leftBehind(await exported(o.context))).not.toHaveProperty("permissions");
-  expect((await exported(o.context)).draft).not.toHaveProperty("notes");
+  expect((await exported(o.context)).draft.notes).toEqual([addressNote("Case law")]);
 
   const set = (agentId: string, toolId: string, action: string, permission: "run" | "ask" | "off") =>
     call(router.agents.setToolPermission, { agentId, toolId, action, permission }, o.at);
@@ -570,7 +587,7 @@ test("an action that would be freer there is a line of its own, here and in the 
   const result = await exported(o.context);
   expect(result.problems).toEqual([]);
   expect(leftBehind(result).permissions!.toSorted()).toEqual(lines);
-  expect(result.draft.notes!.toSorted()).toEqual(lines);
+  expect(result.draft.notes!.toSorted()).toEqual([...lines, addressNote("Case law")]);
   expect(result.loosened).toHaveLength(lines.length);
   // An agent left out takes its lines with it.
   expect(leftBehind(await exported(o.context, [other.id, second.id])).permissions).toEqual([lines[2]]);
@@ -625,7 +642,7 @@ test.each(LISTINGS)("a stored choice that would end up freer is a line, whatever
   ];
   expect(result.problems).toEqual([]);
   expect(leftBehind(result).permissions!.toSorted()).toEqual(lines);
-  expect(result.draft.notes!.toSorted()).toEqual(lines);
+  expect(result.draft.notes!.toSorted()).toEqual([...lines, addressNote("Case law")]);
 });
 
 test("an agent's Off on an action turned off for the whole workspace is a line of its own", async () => {
@@ -894,7 +911,7 @@ const FATES = {
     ...{ id: ID, name: "draft", primitive: "draft", plugin: "plugins", rowCount: "rows", updatedAt: HISTORY },
   } satisfies Record<keyof Of<typeof getTables>[number], Fate>,
   tool: {
-    ...{ id: ID, name: "renamedTools", kind: "tools", catalogId: "draft", url: "urlTools", urlSet: "urlTools", transport: "draft" },
+    ...{ id: ID, name: "renamedTools", kind: "tools", catalogId: "draft", url: "addresses", urlSet: DERIVED, transport: "draft" },
     ...{ headerNames: "signIns", auth: "signIns", oauthStatus: "signIns", enteredClientId: "signIns", providedClient: DERIVED },
     ...{ signIn: "signIns", signInPath: DERIVED, reviewed: DERIVED, overridden: DERIVED, plugin: "plugins", pluginServer: "tools" },
     ...{ actions: DERIVED, actionsError: DERIVED, actionsLeftOut: DERIVED, refreshedAt: HISTORY, disabled: "permissions" },
@@ -993,6 +1010,91 @@ test("every field of what is exported goes into the draft or is listed as left b
   expect(result.draft.workflows).toMatchObject([{ name: "Nightly", enabled: false }]);
 });
 
+/**
+ * What each free value a draft may hold is, by its path: a new one is decided here. `address` the file holds the origin of only;
+ * `text` a person's own, shown in full under Text that goes out and checked for what looks like a key; `name` an item's name or a
+ * name that points at one; `chosen` one of the values Dispand offers; `id` made by the app.
+ */
+const DRAFT_VALUES: Record<"address" | "text" | "name" | "chosen" | "id", string> = {
+  address: "tools.*.url",
+  text: [
+    "business notes.* agents.*.description agents.*.systemPrompt pages.*.purpose pages.*.title tables.*.fields.*.choices.*.label",
+    "triggers.*.instructions triggers.*.config.arguments.{} triggers.*.config.conditions.*.value triggers.*.doneWhen.rowMeets.*.value",
+    "triggers.*.config.continuation.argument triggers.*.config.continuation.path triggers.*.config.continuation.query",
+    "triggers.*.config.cron triggers.*.config.timezone triggers.*.config.idPath triggers.*.config.itemsPath",
+    "workflows.*.def.steps.*.prompt workflows.*.def.steps.*.operand workflows.*.def.steps.*.filters.*.value.value",
+    "workflows.*.def.steps.*.inputs.*.source.value workflows.*.def.steps.*.rowId.value workflows.*.def.trigger.field.cron",
+    "workflows.*.def.trigger.field.label workflows.*.def.trigger.field.prompt workflows.*.def.trigger.field.timezone",
+  ].join(" "),
+  name: [
+    "agents.*.name agents.*.consults.*.agent agents.*.tables.* agents.*.tools.* agents.*.communitySkills.*.repository",
+    "agents.*.communitySkills.*.skill pages.*.tables.* pages.*.powers.addRows.* pages.*.powers.changeRows.* pages.*.powers.changeTables.*",
+    "pages.*.powers.deleteRows.* pages.*.powers.deleteTables.* pages.*.powers.read.* tables.*.name tables.*.fields.*.name",
+    "tables.*.fields.*.references tables.*.parent.field tools.*.name triggers.*.name triggers.*.agent triggers.*.config.action",
+    "triggers.*.config.catalog triggers.*.config.server triggers.*.config.table triggers.*.config.fields.* triggers.*.config.conditions.*.fieldId",
+    "triggers.*.doneWhen.rowMeets.*.fieldId triggers.*.doneWhen.wroteIn workflows.*.name workflows.*.def.steps.*.name",
+    "workflows.*.def.steps.*.agentId workflows.*.def.steps.*.tableId workflows.*.def.steps.*.toolId workflows.*.def.steps.*.filters.*.fieldId",
+    "workflows.*.def.steps.*.inputs.*.fieldId workflows.*.def.steps.*.inputs.*.param workflows.*.def.steps.*.filters.*.value.name",
+    "workflows.*.def.steps.*.inputs.*.source.name workflows.*.def.steps.*.list.name workflows.*.def.steps.*.rowId.name",
+    "workflows.*.def.steps.*.value.name workflows.*.def.trigger.field.agentId",
+  ].join(" "),
+  chosen: [
+    "agents.*.tables agents.*.bundles.* agents.*.selfLearning.* agents.*.consultMode agents.*.escalateMode agents.*.harness tables.*.fields.*.type",
+    "tools.*.transport triggers.*.concurrency triggers.*.config.kind triggers.*.config.operations.* triggers.*.config.placement",
+    "triggers.*.config.conditions.*.op triggers.*.doneWhen.rowMeets.*.op workflows.*.def.edges.*.branch workflows.*.def.steps.*.action",
+    "workflows.*.def.steps.*.type workflows.*.def.steps.*.op workflows.*.def.steps.*.filters.*.op workflows.*.def.steps.*.filters.*.value.type",
+    "workflows.*.def.steps.*.inputs.*.source.type workflows.*.def.steps.*.list.type workflows.*.def.steps.*.rowId.type",
+    "workflows.*.def.steps.*.value.type workflows.*.def.trigger.type workflows.*.def.trigger.field.type",
+  ].join(" "),
+  id: [
+    "tables.*.fields.*.choices.*.id workflows.*.def.edges.*.from workflows.*.def.edges.*.to workflows.*.def.steps.*.id",
+    "workflows.*.def.steps.*.key workflows.*.def.steps.*.loopId workflows.*.def.steps.*.filters.*.value.nodeId",
+    "workflows.*.def.steps.*.inputs.*.source.nodeId workflows.*.def.steps.*.list.nodeId workflows.*.def.steps.*.rowId.nodeId",
+    "workflows.*.def.steps.*.value.nodeId workflows.*.def.trigger.field.id workflows.*.def.trigger.field.key",
+  ].join(" "),
+};
+
+/** The path of each text, or value of any type, a draft may hold: `*` an array's item, `{}` an object's key. */
+function freeValues(): string[] {
+  const schema = z.toJSONSchema(SetupDraft, { io: "input", unrepresentable: "any" }) as JsonNode;
+  const out = new Set<string>();
+  const walk = (node: JsonNode | boolean | undefined, path: string[]): void => {
+    if (node === undefined || node === false) return;
+    if (node === true || Object.keys(node).every((k) => k === "description" || k === "default")) return void out.add(path.join("."));
+    if (node.$ref) return walk(schema.$defs?.[node.$ref.split("/").pop()!], path);
+    if (node.type === "string") out.add(path.join("."));
+    for (const inner of [...(node.anyOf ?? []), ...(node.oneOf ?? []), ...(node.allOf ?? [])]) walk(inner, path);
+    for (const [key, inner] of Object.entries(node.properties ?? {})) walk(inner, [...path, key]);
+    walk(node.items, [...path, "*"]);
+    walk(node.additionalProperties, [...path, "{}"]);
+  };
+  walk(schema, []);
+  return [...out];
+}
+type JsonNode = {
+  $ref?: string;
+  $defs?: Record<string, JsonNode>;
+  type?: unknown;
+  anyOf?: JsonNode[];
+  oneOf?: JsonNode[];
+  allOf?: JsonNode[];
+  properties?: Record<string, JsonNode>;
+  items?: JsonNode;
+  additionalProperties?: JsonNode | boolean;
+};
+
+test("every free value a draft may hold is decided, and the only address is a tool's, of which the file holds the origin", async () => {
+  const decided = Object.values(DRAFT_VALUES).flatMap((paths) => paths.split(" "));
+  expect(new Set(decided).size, "a path decided twice").toBe(decided.length);
+  expect(freeValues().toSorted()).toEqual(decided.toSorted());
+
+  const { context, harnessId } = await workspace();
+  await apply(context, rich, harnessId);
+  const { draft } = await exported(context);
+  expect(draft.tools.length).toBeGreaterThan(0);
+  for (const { url } of draft.tools) expect(url).toBe(new URL(url).origin);
+});
+
 test("a setup over the draft's items or bytes says which", async () => {
   const { context, harnessId } = await workspace();
   // One table is an item, and each field one: at the limit, then past it.
@@ -1051,7 +1153,7 @@ test("the items to tick: every exportable item with its id, picked or not, and n
     all.draft.triggers.length,
     all.draft.workflows.length,
   ]);
-  expect(all.items.flatMap((i) => (i.url === undefined ? [] : [[i.name, i.url]]))).toEqual([["Case law", "https://case-law.example/mcp"]]);
+  expect(all.items.flatMap((i) => (i.url === undefined ? [] : [[i.name, i.url]]))).toEqual([["Case law", "https://case-law.example"]]);
   // Stem is never an item.
   expect(all.items.map((i) => i.name)).not.toContain("Stem");
   const agent = all.items.find((i) => i.kind === "agent")!;
@@ -1065,14 +1167,17 @@ test("the items to tick: every exportable item with its id, picked or not, and n
   expect(rest.items.filter((i) => !i.picked).every((i) => i.kind === "agent" || i.kind === "tool")).toBe(true);
 });
 
-test("a catalog entry's item goes when any of its tools is used, and a tool whose address may hold a secret is no item", async () => {
+test("a catalog entry's item goes when any of its tools is used, and a tool by URL is one item with its address's origin", async () => {
   const o = await office();
   const add = (name: string) => call(router.tools.addFromCatalog, { catalogId: "gmail", name }, o.at);
   const [one, two] = [await add("Gmail"), await add("Other mailbox")];
-  const secret = await call(router.tools.add, { name: "Query", url: "https://query.example/mcp?mode=fast", transport: "streamable-http" }, o.at);
+  const byUrl = await call(router.tools.add, { name: "Query", url: "https://query.example/mcp?mode=fast", transport: "streamable-http" }, o.at);
   await o.agent("First", { toolIds: [one.id] });
-  const second = await o.agent("Second", { toolIds: [two.id, secret.id] });
+  const second = await o.agent("Second", { toolIds: [two.id, byUrl.id] });
   const result = await exported(o.context, [one.id, second.id]);
   expect(result.draft.agents).toMatchObject([{ name: "Second", tools: ["catalog:gmail"] }]);
-  expect(result.items.filter((i) => i.kind === "tool")).toEqual([{ id: one.id, kind: "tool", name: "Gmail", picked: true }]);
+  expect(result.items.filter((i) => i.kind === "tool")).toEqual([
+    { id: one.id, kind: "tool", name: "Gmail", picked: true },
+    { id: byUrl.id, kind: "tool", name: "Query", picked: false, url: "https://query.example" },
+  ]);
 });
