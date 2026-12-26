@@ -7,6 +7,7 @@ import { countedJobs, jobCounts } from "../jobs/counts.ts";
 import { errorKind } from "../log.ts";
 import { type Reader } from "../spending/rows.ts";
 import { inSpan, meter, tracer } from "../telemetry/index.ts";
+import { openTrigger, type TriggerReader } from "../triggers/access.ts";
 
 // An agent's record: its Jobs counted week by week, with where its settings changed among them.
 
@@ -20,8 +21,8 @@ const MICROS_PER_CENT = 10_000;
 export type MarkKind = "instructions" | "model" | "skills" | "tools" | "other";
 
 type Of = { agentId: string; triggerId?: string; weeks: number; timeZone: string };
-/** The runs the reader may read, and, when they may read the Audit, whether it is a Job, which reads no row of a run it can't. */
-type RecordReader = Pick<Reader, "readable"> & { audit: false | "person" | "job" };
+/** Who asks, the runs they may read, and, when they may read the Audit, whether it is a Job, which reads no row of a run it can't. */
+type RecordReader = Pick<Reader, "readable"> & { open: TriggerReader; audit: false | "person" | "job" };
 
 /** The last `n` weeks in `timeZone`, the one `now` is in first: each from its Monday 00:00 there to the next. */
 async function weeksOf(db: Db, timeZone: string, n: number, now: Date): Promise<{ start: Date; end: Date }[]> {
@@ -111,7 +112,7 @@ async function marksOf(db: Db, workspaceId: string, agentId: string, counted: Re
 /**
  * The Jobs of an agent, or of one of its triggers, over the last `weeks` weeks, newest first, each counted in the week it started
  * (`jobCounts`), and where its settings changed among them (`marksOf`; a null model: the harness's default, which it doesn't name). Null when the
- * workspace has no such agent, or the agent no such trigger.
+ * workspace has no such agent, or the agent no such trigger open to the reader.
  */
 export function agentRecord(db: Db, workspaceId: string, of: Of, reader: RecordReader, now: Date) {
   const { agentId, triggerId, timeZone } = of;
@@ -120,7 +121,9 @@ export function agentRecord(db: Db, workspaceId: string, of: Of, reader: RecordR
       .select({ id: agents.id })
       .from(agents)
       .leftJoin(triggers, and(eq(triggers.agentId, agents.id), eq(triggers.id, triggerId ?? "")))
-      .where(and(eq(agents.id, agentId), eq(agents.workspaceId, workspaceId), triggerId ? eq(triggers.id, triggerId) : undefined));
+      .where(
+        and(eq(agents.id, agentId), eq(agents.workspaceId, workspaceId), triggerId ? and(eq(triggers.id, triggerId), openTrigger(reader.open)) : undefined),
+      );
     if (!agent) return null;
     const weeks = await weeksOf(db, timeZone, of.weeks, now);
     const range = { agentId, triggerId, from: weeks.at(-1)!.start, to: weeks[0]!.end, readable: reader.readable };

@@ -20,6 +20,7 @@ import { calledBy, recordAudit } from "../audit/record.ts";
 import { newId } from "../ids.ts";
 import { type MessageKey, message } from "../messages/index.ts";
 import { managerProcedure, memberProcedure, readerProcedure } from "../rpc/context.ts";
+import { recordedNameSql, triggerReader } from "../triggers/access.ts";
 import { tableIdsOf, type TableSchema } from "../workflows/data-steps.ts";
 import type { WorkflowDef } from "../workflows/model.ts";
 import { StorableText } from "../workflows/model.ts";
@@ -292,15 +293,15 @@ const rename = memberProcedure.input(z.object({ id: z.string(), name: Name })).h
 });
 
 /** Triggers as a refusal names them, each with its agent: the web app lists them per agent, and two may share a name. */
-export const namedTriggers = (list: { name: string; agent: string }[]) => ({
+export const namedTriggers = (list: { name: string; agent: string | null }[]) => ({
   count: list.length,
-  triggers: list.map((t) => `${t.name} (${t.agent})`).join(", "),
+  triggers: list.map((t) => (t.agent === null ? t.name : `${t.name} (${t.agent})`)).join(", "),
 });
 
-/** The triggers that are on and match `where`, each with its agent's name. */
+/** The triggers that are on and match `where`, each with its agent's name; of a private one, neither (`recordedName`). */
 const triggersOn = (tx: Tx, where: SQL) =>
   tx
-    .select({ name: triggers.name, agent: agents.name })
+    .select({ name: recordedNameSql, agent: sql<string | null>`case when ${triggers.access} = 'workspace' then ${agents.name} end` })
     .from(triggers)
     .innerJoin(agents, eq(agents.id, triggers.agentId))
     .where(and(eq(triggers.enabled, true), where))
@@ -458,7 +459,7 @@ const setManagersOnly = managerProcedure.input(z.object({ id: z.string(), manage
     // Their role again, in the transaction that writes.
     if (!(await manages(tx, context.access.workspaceId, context.actorId))) throw new ORPCError("FORBIDDEN", message("workspace.managerOnly"));
     const table = await lockTable(tx, tableCaller(context), id);
-    const uses = await usesOf(tx, context.access.workspaceId, id);
+    const uses = await usesOf({ ...triggerReader(context), db: tx }, context.access.workspaceId, id);
     if (table.managersOnly === managersOnly) return { ...(await tableView(tx, table)), uses };
     const [updated] = await tx
       .update(tablesTable)
@@ -479,7 +480,7 @@ const uses = managerProcedure.input(z.object({ id: z.string() })).handler(async 
     .from(tablesTable)
     .where(and(eq(tablesTable.id, input.id), eq(tablesTable.workspaceId, context.access.workspaceId)));
   if (!table || !(await mayOpenTable(context.db, tableCaller(context), table))) throw new ORPCError("NOT_FOUND", message("data.table.notFound"));
-  return usesOf(context.db, context.access.workspaceId, input.id);
+  return usesOf(triggerReader(context), context.access.workspaceId, input.id);
 });
 
 export const tables = { create, list, get, rename, delete: remove, setPrimitive, setManagersOnly, uses };

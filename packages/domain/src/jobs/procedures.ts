@@ -26,6 +26,7 @@ import { rightsOf } from "../platform/rights.ts";
 import { inReadableRun, readableIds, readableRun, runNotFound, type RunReader, stillReadable } from "../workspace/access.ts";
 import { recordingReads } from "../workspace/private-reads.ts";
 import { message } from "../messages/index.ts";
+import { openTrigger, triggerReader } from "../triggers/access.ts";
 
 /** A member procedure's caller as a run reader: its person is the actor. */
 const asReader = (c: Pick<InitialContext, "db" | "job"> & Pick<Admitted, "actorId">) => ({ db: c.db, job: c.job, ownerId: c.actorId });
@@ -54,7 +55,7 @@ const start = memberProcedure
       })
       .from(triggers)
       .innerJoin(agents, eq(agents.id, triggers.agentId))
-      .where(and(eq(triggers.id, input.triggerId), eq(agents.workspaceId, context.access.workspaceId)));
+      .where(and(eq(triggers.id, input.triggerId), eq(agents.workspaceId, context.access.workspaceId), openTrigger(triggerReader(context))));
     if (!trigger) throw new ORPCError("NOT_FOUND", message("triggers.notFound"));
     if (trigger.config.kind !== "manual") throw new ORPCError("BAD_REQUEST", message("jobs.manualOnly"));
     if (!trigger.enabled) throw new ORPCError("BAD_REQUEST", message("jobs.disabled"));
@@ -73,13 +74,13 @@ const start = memberProcedure
     return { runId, ...(chat?.sessionId ? { chatSessionId: chat.sessionId } : {}) };
   });
 
-/** A trigger of the person's workspace, with its workspace: not found otherwise. */
-async function triggerOf(context: Pick<InitialContext, "db"> & Pick<Admitted, "access">, triggerId: string) {
+/** A trigger of the person's workspace open to them, with its workspace: not found otherwise. */
+async function triggerOf(context: Pick<InitialContext, "db"> & Admitted, triggerId: string) {
   const [found] = await context.db
     .select({ trigger: triggers, workspaceId: agents.workspaceId })
     .from(triggers)
     .innerJoin(agents, eq(agents.id, triggers.agentId))
-    .where(and(eq(triggers.id, triggerId), eq(agents.workspaceId, context.access.workspaceId)));
+    .where(and(eq(triggers.id, triggerId), eq(agents.workspaceId, context.access.workspaceId), openTrigger(triggerReader(context))));
   if (!found) throw new ORPCError("NOT_FOUND", message("triggers.notFound"));
   return found;
 }
@@ -120,13 +121,7 @@ const tryTrigger = memberProcedure
       kept = { kind: "event", eventId: event.id, outputs: eventOutputs(event) };
     } else {
       countCheck(context.actorId, now);
-      const read = await readPoll(
-        context,
-        { id: trigger.agentId, workspaceId: found.workspaceId },
-        config,
-        new Date(now.getTime() - CHECK_SINCE_MS),
-        trigger.id,
-      );
+      const read = await readPoll(context, { id: trigger.agentId, workspaceId: found.workspaceId }, config, new Date(now.getTime() - CHECK_SINCE_MS), trigger);
       // Its read is a call of the tool outside any Job: recorded as a poll's, with how many items it found.
       await recordAudit(context.db, {
         ...calledBy(context),
@@ -278,7 +273,8 @@ const list = memberProcedure
         ? await db
             .select({ id: questions.id, runId: questions.runId })
             .from(questions)
-            .where(and(inArray(questions.runId, ids), eq(questions.status, "pending")))
+            // One asked apart isn't its Job's to wait for: it is in its person's Inbox (`tools/ask-later.ts`).
+            .where(and(inArray(questions.runId, ids), eq(questions.status, "pending"), eq(questions.apart, false)))
             .orderBy(asc(questions.createdAt))
         : [];
       const readable = await readableCauses(asReader(reader), rows);
@@ -322,9 +318,11 @@ const get = signedInProcedure
         const [total] = await db.select({ n: count() }).from(messages).where(eq(messages.runId, run.id));
         const asked = await db.select().from(questions).where(eq(questions.runId, run.id)).orderBy(asc(questions.createdAt));
         const steps = await db.select().from(stepRuns).where(eq(stepRuns.runId, run.id));
+        // What its person is asked apart is about their own account: told to them alone.
+        const theirs = context.ownerId === run.ownerId && !context.job;
         // Each with its step, as `runs.get` reads it: an answer's consent says whether its Job ended.
         const views = [];
-        for (const q of asked.filter(isRunBound))
+        for (const q of asked.filter(isRunBound).filter((q) => theirs || !q.apart))
           views.push(
             await runQuestion(
               db,

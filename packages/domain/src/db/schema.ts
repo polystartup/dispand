@@ -1241,6 +1241,9 @@ export type WebhookSignature = (typeof WEBHOOK_SIGNATURES)[number];
 export type TriggerKind = (typeof TRIGGER_KINDS)[number];
 export const TRIGGER_CONCURRENCIES = ["parallel", "one-at-a-time"] as const;
 export type TriggerConcurrency = (typeof TRIGGER_CONCURRENCIES)[number];
+/** Who a trigger is open to (`openTrigger`, `triggers/access.ts`): its owner alone, or everyone who may open its workspace. */
+export const TRIGGER_ACCESS = ["private", "workspace"] as const;
+export type TriggerAccess = (typeof TRIGGER_ACCESS)[number];
 
 /**
  * A poll's walk under way: `{{lastPoll}}` as it was when the walk began (every page runs that one
@@ -1267,6 +1270,11 @@ export const triggers = pgTable(
     kind: text("kind", { enum: TRIGGER_KINDS }).notNull(),
     enabled: boolean("enabled").notNull().default(true),
     name: text("name").notNull(),
+    // Who sees, reads, edits, starts and deletes it, and reads its Jobs: read through `openTrigger` only.
+    access: text("access", { enum: TRIGGER_ACCESS }).notNull().default("workspace"),
+    // Who opened its use of a private account (`privateUseAfter`, `triggers/private-use.ts`): its Jobs and polls use theirs, while they are
+    // still its owner (`ownTrigger`, `runners/grants.ts`). Null: none is used.
+    privateOpenedBy: text("private_opened_by").references(() => user.id, { onDelete: "set null" }),
     // Added to the Job's prompt for this trigger.
     instructions: text("instructions").notNull().default(""),
     concurrency: text("concurrency", { enum: TRIGGER_CONCURRENCIES }).notNull().default("parallel"),
@@ -1315,6 +1323,7 @@ export const triggers = pgTable(
       .on(t.nextFireAt)
       .where(sql`${t.enabled}`),
     oneOf(t.kind, TRIGGER_KINDS),
+    oneOf(t.access, TRIGGER_ACCESS),
     oneOf(t.concurrency, TRIGGER_CONCURRENCIES),
     oneOf(t.webhookSignature, WEBHOOK_SIGNATURES),
   ],
@@ -1959,6 +1968,9 @@ export const questions = pgTable(
     // As a message's (`messages.input`, `carried_in`), in its session.
     input: integer("input"),
     carriedIn: integer("carried_in"),
+    // The first use of its person's own account by an agent in a trigger's Job (`tools/ask-later.ts`): asked beside the run, whose
+    // steps, status and end neither wait for it nor close it.
+    apart: boolean("apart").notNull().default(false),
     // Asked by a session the runner lost and resumed since: its answer goes as a chat message.
     orphaned: boolean("orphaned").notNull().default(false),
     // A checkpoint's Approval: the root cause it pauses. No session waits on it.
@@ -2574,7 +2586,8 @@ export const tools = pgTable(
     signedInAt: timestamp("signed_in_at", { withTimezone: true }),
     // Who signed it in last: theirs and the managers' to sign in again once it stops working (the Inbox's Stuck group).
     signedInBy: text("signed_in_by").references((): AnyPgColumn => user.id, { onDelete: "set null" }),
-    // Who connected the shared account it holds, or shared theirs: they may disconnect it. Null for none, and on one connected before this was kept.
+    // Who connected the shared account it holds, or shared theirs: they may disconnect it, and connect it again once they did. Null for none,
+    // on one connected before this was kept, and once they are deleted.
     connectedBy: text("connected_by").references(() => user.id, { onDelete: "set null" }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
@@ -2623,7 +2636,11 @@ export const toolSignIns = pgTable(
   ],
 );
 
-/** The agents a person allowed to use their own sign-in, each as they approved its first call (`tools/sign-in-for.ts`), until they remove it. */
+/**
+ * What a person answered about an agent using their own sign-in (`tools/sign-in-for.ts`): it is allowed, as they approved its first
+ * call, unless they `removed` it since, which its triggers' polls stop at too, or `declined` it as a trigger's Job asked
+ * (`tools/ask-later.ts`), which no such Job then asks again. Allowed again, it is neither.
+ */
 export const toolSignInAgents = pgTable(
   "tool_sign_in_agents",
   {
@@ -2633,6 +2650,8 @@ export const toolSignInAgents = pgTable(
     agentId: text("agent_id")
       .notNull()
       .references(() => agents.id, { onDelete: "cascade" }),
+    removed: boolean("removed").notNull().default(false),
+    declined: boolean("declined").notNull().default(false),
   },
   (t) => [primaryKey({ columns: [t.signInId, t.agentId] })],
 );

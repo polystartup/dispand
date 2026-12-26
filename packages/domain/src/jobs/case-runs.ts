@@ -11,6 +11,7 @@ import { message } from "../messages/index.ts";
 import { type Admitted, type InitialContext, memberProcedure, notJob } from "../rpc/context.ts";
 import { runMarks } from "../spending/job.ts";
 import { engineError } from "../workflows/procedures.ts";
+import { openTrigger, triggerReader } from "../triggers/access.ts";
 import { readableIds } from "../workspace/access.ts";
 import { inputRefused } from "./rerun.ts";
 
@@ -29,7 +30,7 @@ async function agentOf(context: Pick<InitialContext, "db"> & Pick<Admitted, "acc
 }
 
 /**
- * Runs every case of the agent, oldest first, one at a time. One whose trigger is gone, takes another input now, or reads
+ * Runs every case of the agent, oldest first, one at a time. One whose trigger is gone or someone else's private one, takes another input now, or reads
  * what the agent no longer may isn't run: `skipped` names it.
  */
 const run = memberProcedure
@@ -55,7 +56,7 @@ const run = memberProcedure
           ? await tx
               .select()
               .from(triggers)
-              .where(and(inArray(triggers.id, ids), eq(triggers.agentId, agent.id)))
+              .where(and(inArray(triggers.id, ids), eq(triggers.agentId, agent.id), openTrigger({ ...triggerReader(context), db: tx })))
           : [];
         const chosen = [];
         for (const c of kept) {

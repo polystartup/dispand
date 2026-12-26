@@ -1,8 +1,8 @@
 import { ORPCError } from "@orpc/server";
-import { and, eq, inArray, sql } from "drizzle-orm";
+import { and, eq, inArray, ne, sql } from "drizzle-orm";
 import { type AuditEntry, recordAudit } from "../audit/record.ts";
 import { z } from "zod";
-import { BUDGET_PERIODS, runs, stepRuns } from "../db/schema.ts";
+import { agents, BUDGET_PERIODS, runs, spendingCalls, spendingLimits, stepRuns, triggers } from "../db/schema.ts";
 import { activeRun } from "../engine/discovery.ts";
 import { CloudFields } from "../harnesses/model.ts";
 import { message } from "../messages/index.ts";
@@ -17,7 +17,7 @@ import { reconcileJobLimits } from "./job-items.ts";
 import { jobSpending } from "./job.ts";
 import { monthReads } from "./reads.ts";
 import { dropWaiting, MAX_IDS, stillHeld, stoppable, whatWaits } from "./waits.ts";
-import { agentSpending, triggerSpending } from "./rows.ts";
+import { add, agentSpending, triggerSpending } from "./rows.ts";
 import { myUsage, PeriodSubject, periodTotals, readsEveryone, subscriptionShares, UsageRange, workspaceUsage } from "./usage.ts";
 import {
   budgetZone,
@@ -37,6 +37,7 @@ import {
   type Setter,
   workspaceSpending,
 } from "./settings.ts";
+import { closedTriggers, openTrigger, PRIVATE_NAME, triggerReader } from "../triggers/access.ts";
 
 // Settings › Spending: members read what the workspace may spend; only a person who manages it
 // changes it, from their own session. Every write refuses a Job (`notJob`), whoever it acts for, and
@@ -60,6 +61,67 @@ const reader = (context: InitialContext & Admitted) => ({
   id: context.actorId,
   readable: readableRun({ db: context.db, job: context.job, ownerId: context.actorId }),
 });
+
+/**
+ * How the caller is told of private triggers in what the workspace spends, whose names records leave out (`recordedNameSql`):
+ * `told` keeps rows about triggers, with their own private ones' names back, and leaves out another person's (`closed`)
+ * but for a person who manages the workspace, who reads its cost alone.
+ */
+async function privateTriggers(context: InitialContext & Admitted) {
+  const { db, access } = context;
+  const manages = !context.job && managing(context);
+  const closed = manages ? new Set<string>() : await closedTriggers(triggerReader(context), access.workspaceId);
+  // One deleted while private has only its record left, by its name; its Jobs say whose it was. Someone who manages the workspace still reads its budget.
+  const theirs = new Set(
+    context.job
+      ? []
+      : (
+          await db
+            .selectDistinct({ id: runs.jobTriggerId })
+            .from(runs)
+            .where(and(eq(runs.workspaceId, access.workspaceId), eq(runs.ownerId, context.actorId), eq(runs.jobTriggerName, PRIVATE_NAME)))
+        ).map((r) => r.id),
+  );
+  const gone = (row: { triggerId: string; name?: string; deleted?: boolean }) => !!row.deleted && row.name === PRIVATE_NAME && !theirs.has(row.triggerId);
+  const mine = new Map(
+    (
+      await db
+        .select({ id: triggers.id, name: triggers.name })
+        .from(triggers)
+        .innerJoin(agents, eq(agents.id, triggers.agentId))
+        .where(and(eq(agents.workspaceId, access.workspaceId), ne(triggers.access, "workspace"), openTrigger(triggerReader(context))))
+    ).map((t) => [t.id, t.name]),
+  );
+  const told = <T extends object>(rows: T[]): T[] =>
+    rows.flatMap((row) => {
+      const id = "triggerId" in row ? (row.triggerId as string) : undefined;
+      if (id === undefined) return [row];
+      const name = mine.get(id);
+      return closed.has(id) || (!manages && gone(row as T & { triggerId: string })) ? [] : [name === undefined ? row : { ...row, name }];
+    });
+  /** Refuses a trigger the caller isn't told of, as one that isn't there. */
+  const known = async ({ triggerId }: { scope?: string; triggerId?: string }) => {
+    if (triggerId === undefined || manages) return;
+    const refused = () => {
+      throw new ORPCError("NOT_FOUND", message("triggers.notFound"));
+    };
+    if (closed.has(triggerId)) refused();
+    const [there] = await db.select({ id: triggers.id }).from(triggers).where(eq(triggers.id, triggerId));
+    if (there || theirs.has(triggerId)) return;
+    // Gone: what its calls, else its budget, kept says whether it was private.
+    const [spent] = await db
+      .select({ id: spendingCalls.id })
+      .from(spendingCalls)
+      .where(and(eq(spendingCalls.workspaceId, access.workspaceId), eq(spendingCalls.triggerId, triggerId), eq(spendingCalls.triggerName, PRIVATE_NAME)))
+      .limit(1);
+    const [held] = await db
+      .select({ id: spendingLimits.id })
+      .from(spendingLimits)
+      .where(and(eq(spendingLimits.workspaceId, access.workspaceId), eq(spendingLimits.triggerId, triggerId), eq(spendingLimits.name, PRIVATE_NAME)));
+    if (spent || held) refused();
+  };
+  return { closed, told, known, gone };
+}
 
 /**
  * Who changes a setting, and where: a person from their own session, or who approved the item an
@@ -119,17 +181,33 @@ async function changing(w: Writer, write: (tx: Tx, at: Setter) => Promise<Change
 const workspace = memberProcedure.handler(({ context }) => workspaceSpending(context.db, context.access.workspaceId, now(context)));
 
 /** This month by agent, harness and model, and every budget and limit per Job (`reads.ts`). */
-const month = memberProcedure.handler(({ context }) => monthReads(context.db, context.access.workspaceId, reader(context).readable, now(context)));
+const month = memberProcedure.handler(async ({ context }) => {
+  const read = await monthReads(context.db, context.access.workspaceId, reader(context).readable, now(context));
+  const { closed, told, gone } = await privateTriggers(context);
+  const untold = (t: Parameters<typeof gone>[0]) => closed.has(t.triggerId) || gone(t);
+  return {
+    ...read,
+    // What a trigger they aren't told of spent is in the rest of its agent's work, and, once it is deleted, for everyone but whose it was.
+    byAgent: read.byAgent.map((a) => ({
+      ...a,
+      triggers: told(a.triggers.filter((t) => !untold(t))),
+      other: a.triggers.filter(untold).reduce((sum, t) => add(sum, t.spend), a.other),
+    })),
+    budgets: told(read.budgets),
+    jobLimits: told(read.jobLimits),
+  };
+});
 
 /** One agent's limits, for its page (`rows.ts`). */
 const agent = memberProcedure.input(z.object({ agentId: z.string() })).handler(async ({ input, context }) => {
   const read = await agentSpending(context.db, context.access.workspaceId, reader(context).readable, input.agentId, now(context));
   if (!read) throw new ORPCError("NOT_FOUND", message("agent.notFound"));
-  return read;
+  return { ...read, others: (await privateTriggers(context)).told(read.others) };
 });
 
 /** One trigger's limits, for its sheet (`rows.ts`). */
 const trigger = memberProcedure.input(z.object({ triggerId: z.string() })).handler(async ({ input, context }) => {
+  await (await privateTriggers(context)).known(input);
   const read = await triggerSpending(context.db, context.access.workspaceId, reader(context).readable, input.triggerId, now(context));
   if (!read) throw new ORPCError("NOT_FOUND", message("triggers.notFound"));
   return read;
@@ -170,9 +248,10 @@ const shares = memberProcedure
   );
 
 /** A budget subject's current day and month, to preview a new budget or a change of period (`usage.ts`). */
-const periodTotalsOf = memberProcedure
-  .input(PeriodSubject)
-  .handler(({ input, context }) => periodTotals(context.db, context.access.workspaceId, input, now(context)));
+const periodTotalsOf = memberProcedure.input(PeriodSubject).handler(async ({ input, context }) => {
+  await (await privateTriggers(context)).known(input);
+  return periodTotals(context.db, context.access.workspaceId, input, now(context));
+});
 
 /** Its cloud harnesses' models with their prices. */
 const prices = memberProcedure.handler(({ context }) => harnessPrices(context.db, context.access.workspaceId));
@@ -256,9 +335,10 @@ const pastJobLimit = memberProcedure
       cents: Cents,
     }),
   )
-  .handler(async ({ input, context }) => ({
-    jobs: await jobsPast(context.db, context.access.workspaceId, input.subject, input.cents, reader(context).readable),
-  }));
+  .handler(async ({ input, context }) => {
+    await (await privateTriggers(context)).known(input.subject);
+    return { jobs: await jobsPast(context.db, context.access.workspaceId, input.subject, input.cents, reader(context).readable) };
+  });
 
 /** The time zone its days and months are counted in: a named zone, never an offset. */
 export const TimeZoneInput = z.object({ timeZone: z.string().max(64) });
@@ -359,11 +439,12 @@ const heldByOf = (subject: z.infer<typeof WaitsSubject>): Exclude<HeldBy, { scop
 });
 
 /** What a reached budget holds now, in groups, as the reader may see it (`waits.ts`). */
-const waits = memberProcedure
-  .input(z.object({ subject: WaitsSubject }))
-  .handler(({ input, context }) =>
-    whatWaits(context.db, context.access.workspaceId, heldByOf(input.subject), { ...reader(context), manages: managing(context) }),
-  );
+const waits = memberProcedure.input(z.object({ subject: WaitsSubject })).handler(async ({ input, context }) => {
+  const { told, known } = await privateTriggers(context);
+  await known(input.subject);
+  const waiting = await whatWaits(context.db, context.access.workspaceId, heldByOf(input.subject), { ...reader(context), manages: managing(context) });
+  return { ...waiting, triggers: told(waiting.triggers), items: told(waiting.items) };
+});
 
 /** `budget.stopped` about `by`'s budget, by `userId`: what it stopped or dropped. */
 const stoppedRow = (workspaceId: string, by: Exclude<HeldBy, { scope: "job" }>, userId: string, details: { jobs: number } | { items: number }): AuditEntry => ({

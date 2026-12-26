@@ -12,6 +12,7 @@ import { refuseOrganization } from "./gate.ts";
 import { leaveTeams, teamPeople } from "./teams.ts";
 import { endPersonSubscriptions } from "../runners/subscriptions.ts";
 import { endPersonTokens } from "../tokens/tokens.ts";
+import { endAskedApart } from "../tools/ask-later.ts";
 
 export const Scope = z.object({ organizationId: z.string().min(1), workspaceId: z.string().min(1) });
 const missing = () => new ORPCError("NOT_FOUND", message("workspace.membershipNotFound"));
@@ -121,8 +122,13 @@ export const people = signedInProcedure
   );
 
 /** Deletes the person's own tool sign-ins in workspaces they lost: being added back later restores none. */
-export const endPersonSignIns = (tx: Tx, workspaceIds: string[], userId: string) =>
-  tx.delete(toolSignIns).where(and(inArray(toolSignIns.workspaceId, workspaceIds), eq(toolSignIns.userId, userId)));
+export async function endPersonSignIns(tx: Tx, workspaceIds: string[], userId: string): Promise<void> {
+  const ended = await tx
+    .delete(toolSignIns)
+    .where(and(inArray(toolSignIns.workspaceId, workspaceIds), eq(toolSignIns.userId, userId)))
+    .returning({ id: toolSignIns.id });
+  await endAskedApart(tx, { signIns: ended.map((s) => s.id) });
+}
 
 /**
  * Removes a person's assignment to a workspace of the organization (`workspaces` names one or

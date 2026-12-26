@@ -289,7 +289,7 @@ test("a former manager reads nothing in the Approval of a table only managers op
     .select()
     .from(schema.questions)
     .where(eq(schema.questions.id, (await listed(former))!.id));
-  const update = () => approvalView(s.ctx.db, { type: "user", userId: "former", workspaceId: s.ctx.workspaceId }, asked as never);
+  const update = () => approvalView({ db: s.ctx.db, ownerId: "former" }, { type: "user", userId: "former", workspaceId: s.ctx.workspaceId }, asked as never);
   expect(before.items).toMatchObject([{ kind: "table", name: "Matters", merged: { values: { "remove:Conclusions": { shown: [[s.row.id, "Settled."]] } } } }]);
 
   const become = (role: "member" | "manager") => s.ctx.db.update(schema.workspaceMembers).set({ role }).where(eq(schema.workspaceMembers.userId, "former"));

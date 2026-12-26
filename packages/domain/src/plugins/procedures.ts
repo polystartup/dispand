@@ -38,7 +38,7 @@ import { itemsView } from "../platform/proposals.ts";
 import { runItemsAsOwner, SetupPick, setupItems } from "./setup.ts";
 import { addServer } from "./servers.ts";
 import { writeFields } from "./write-field.ts";
-import { answerConflict, approvalOf, conflictView, elementTable, fieldNow, ownerChoice, type Refused } from "./resolve.ts";
+import { answerConflict, approvalOf, closedConflicts, conflictView, elementTable, fieldNow, ownerChoice, type Refused } from "./resolve.ts";
 import { findAssistant } from "../agents/builtin.ts";
 import { componentsOf, type PluginContents } from "./read-plugin.ts";
 import { movesNativePin, nativePin, storePluginFiles } from "./runner-servers.ts";
@@ -57,6 +57,7 @@ import { notesFound, notesHistory } from "./readings.ts";
 import { releaseNotes, setReleaseNotes } from "./release-notes-job.ts";
 import { forJob, type PluginScans, type ScanState } from "./scans.ts";
 import { atCommit, checkScan, Commit, ScanChoice, scannedVersion, shownScan } from "./scan-check.ts";
+import { openTrigger, type TriggerReader, triggerReader } from "../triggers/access.ts";
 
 /**
  * What the owner reviewed of a plugin at that commit: its MCP servers as read (the marketplace's
@@ -333,9 +334,10 @@ type CreatedKind = (typeof CREATED_KINDS)[number];
 
 /**
  * For each plugin, what it lists as created as it is now, by kind: a row deleted since is left
- * out, and a field or trigger reads with its table or agent. So are a table in `hidden`, which the reader may not open, and its fields.
+ * out, as is a trigger `reader` may not open, and a field or trigger reads with its table or agent. So are a table in `hidden`, which the
+ * reader may not open, and its fields.
  */
-async function createdNames(db: Db, workspaceId: string, rows: PluginRow[], hidden: Set<string>) {
+async function createdNames(db: Db, workspaceId: string, rows: PluginRow[], hidden: Set<string>, reader: TriggerReader) {
   const all = (kind: CreatedKind) => [...new Set(rows.flatMap((r) => r.created[kind] ?? []))];
   const load = async (ids: string[], query: (ids: string[]) => Promise<Named[]>) => new Map((ids.length ? await query(ids) : []).map((r) => [r.id, r]));
   const found = {
@@ -372,6 +374,7 @@ async function createdNames(db: Db, workspaceId: string, rows: PluginRow[], hidd
         .where(
           and(
             inArray(triggersTable.id, ids),
+            openTrigger(reader),
             inArray(triggersTable.agentId, db.select({ id: agentsTable.id }).from(agentsTable).where(eq(agentsTable.workspaceId, workspaceId))),
           ),
         ),
@@ -466,7 +469,7 @@ export const list = memberProcedure.handler(async ({ context }) => {
         .orderBy(asc(agentsTable.name))
     : [];
   const hidden = await hiddenTables(context.db, tableCaller(context));
-  const created = await createdNames(context.db, context.access.workspaceId, rows, hidden);
+  const created = await createdNames(context.db, context.access.workspaceId, rows, hidden, triggerReader(context));
   const auto = await autoUpdates(context.db, context.pluginScans, rows, markets);
   // With plugin scans: whose native revision no new session gets, its read found malicious (`plugins/native-withheld.ts`).
   const withheld = await withheldNative(context.db, context.pluginScans, ids);
@@ -637,9 +640,12 @@ const resetOverride = managerProcedure
         and(
           eq(table.id, id),
           kind === "trigger"
-            ? inArray(
-                triggersTable.agentId,
-                context.db.select({ id: agentsTable.id }).from(agentsTable).where(eq(agentsTable.workspaceId, context.access.workspaceId)),
+            ? and(
+                inArray(
+                  triggersTable.agentId,
+                  context.db.select({ id: agentsTable.id }).from(agentsTable).where(eq(agentsTable.workspaceId, context.access.workspaceId)),
+                ),
+                openTrigger(triggerReader(context)),
               )
             : eq((table as typeof agentsTable | typeof toolsTable).workspaceId, context.access.workspaceId),
         ),
@@ -675,6 +681,7 @@ export const conflicts = memberProcedure
         ),
       )
       .orderBy(asc(pluginConflicts.field));
+    if ((await closedConflicts(triggerReader(context), rows)).size) return [];
     // The values as they are now, which the owner decides on: a choice carries their token. Stem's
     // merged value is answered in the Inbox, where the page links (`approvalId`, once its Job ended).
     return Promise.all(
@@ -711,7 +718,7 @@ const resolveConflict = managerProcedure
           ),
         ),
       );
-    if (!row) throw new ORPCError("NOT_FOUND", message("plugins.override.conflictNotFound"));
+    if (!row || (await closedConflicts(triggerReader(context), [row])).size) throw new ORPCError("NOT_FOUND", message("plugins.override.conflictNotFound"));
     if ((await conflictView(context.db, row)).reviewed !== input.reviewed) throw new ORPCError("CONFLICT", message("plugins.override.conflictChanged"));
     const actor = { type: "user" as const, userId: context.actorId };
     // A table's changes that went stale or were refused: said in the answer, not made.

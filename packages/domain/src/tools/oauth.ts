@@ -16,9 +16,11 @@ import { refusedListing, type ToolConnector } from "./mcp.ts";
 import { clientDocumentUrl, clientMetadata, fixedDiscovery } from "./oauth-provider.ts";
 import { oauthStep, oauthStore, openState, personStore, sealOwn, sealState, stateHash } from "./oauth-store.ts";
 import { find, maySignIn, refreshActions, refreshOwn, toolTarget } from "./store.ts";
+import { endAskedApart } from "./ask-later.ts";
 import { renewChats } from "./sign-in-for.ts";
 import type { Engine } from "../engine/engine.ts";
 import { blocksSetup } from "../platform/readiness.ts";
+import { ofChat } from "../workspace/access.ts";
 
 export type OAuthApp = { db: Db; auth: Auth; secrets: SecretBox; tools: ToolConnector; engine: Pick<Engine, "wakeChat">; now?: () => Date };
 
@@ -113,11 +115,12 @@ async function finishFlow(
   // What its agents send goes to this person's account from the moment its tokens are saved: it is connected, and told, in that write.
   const by = { workspaceId: row.workspaceId, ownerId, actor: { type: "user" as const, userId: ownerId } };
   const connectMine = async (tx: Tx) => {
-    // Another sign-in, under an id of its own: no agent has used it, and nothing remembered of the last one covers it.
+    // Another sign-in, made now, under an id of its own: no agent has used it, and nothing remembered of the last one covers it.
     await tx.delete(toolSignInAgents).where(eq(toolSignInAgents.signInId, mine!.id));
+    await endAskedApart(tx, { signIns: [mine!.id] });
     await tx
       .update(toolSignIns)
-      .set({ id: newId("signin"), oauthStatus: "connected" })
+      .set({ id: newId("signin"), oauthStatus: "connected", createdAt: (app.now ?? (() => new Date()))() })
       .where(eq(toolSignIns.id, mine!.id));
     await recordSignedIn(tx, by, row.id, { userId: ownerId });
     done.connected = row;
@@ -184,18 +187,18 @@ async function finishFlow(
 }
 
 /**
- * The app path of the person's Job `runId`, in its workspace (`w`): a conversation's is the chat page, as
- * everywhere it is linked, any other's (a button's, a schedule's) its Job's page. Built from the run's row only;
+ * The app path of the person's Job `runId`, in its workspace (`w`): a chat's is the chat page, as
+ * everywhere it is linked, any other's (a button's, a schedule's, a private one too) its Job's page. Built from the run's row only;
  * null for a run that is no longer theirs.
  */
 async function conversationPath(db: Db, ownerId: string, runId: string): Promise<string | null> {
   const [run] = await db
-    .select({ workspaceId: runs.workspaceId, conversationId: runs.conversationId })
+    .select({ workspaceId: runs.workspaceId, conversationId: runs.conversationId, chat: ofChat })
     .from(runs)
     .where(and(eq(runs.id, runId), eq(runs.ownerId, ownerId)));
   if (!run) return null;
   const w = { w: run.workspaceId };
-  if (run.conversationId !== runId) return `/settings/workflows/runs/${encodeURIComponent(runId)}?${new URLSearchParams(w).toString()}`;
+  if (run.conversationId !== runId || !run.chat) return `/settings/workflows/runs/${encodeURIComponent(runId)}?${new URLSearchParams(w).toString()}`;
   return `/assistant?${new URLSearchParams({ run: runId, ...w }).toString()}`;
 }
 

@@ -1,11 +1,12 @@
 import { and, desc, eq, gte, inArray, isNotNull, isNull, like, lte, ne, notInArray, or, type SQL, sql } from "drizzle-orm";
 import { z } from "zod";
 import type { Db, Tx } from "../db/client.ts";
-import { agents, audit, runs, user } from "../db/schema.ts";
+import { agents, audit, runs, triggers, user } from "../db/schema.ts";
 import { jobAgentNameSql } from "../jobs/agent-name.ts";
 import { idInScope } from "../data/table-access.ts";
 import type { TableScope } from "../platform/bundles.ts";
 import { readableIds, readableRun, type RunReader } from "../workspace/access.ts";
+import { openTrigger, PRIVATE_NAME, type TriggerReader } from "../triggers/access.ts";
 import { ACCOUNT_ACTIONS, AUDIT_ACTIONS, AUDIT_FAMILIES, AUDIT_RESOURCES, AUDIT_RESULTS } from "./model.ts";
 
 /** Rows per page of `listAudit`, newest first. */
@@ -90,6 +91,18 @@ export const ownRows = (viewerId: string, isJob: boolean) =>
     isJob ? undefined : eq(audit.ownerId, viewerId),
   );
 
+/**
+ * No row about a trigger the reader may not open, by its resource or its details, nor about one deleted while private, but what they did or
+ * had done themselves: records call it `PRIVATE_NAME`.
+ */
+function openTriggers(reader: TriggerReader): SQL {
+  const open = (id: SQL) => sql`(${id} is null
+    or not exists (select 1 from ${triggers} where ${triggers.id} = ${id} and (${openTrigger(reader)}) is not true)
+      and (exists (select 1 from ${triggers} where ${triggers.id} = ${id}) or ${audit.details}->>'triggerName' is distinct from ${PRIVATE_NAME}
+        or ${reader.job ? sql`false` : sql`${audit.ownerId} is not distinct from ${reader.ownerId} or ${audit.actor}->>'userId' is not distinct from ${reader.ownerId}`}))`;
+  return and(open(sql`case when ${audit.resourceType} = 'trigger' then ${audit.resourceId} end`), open(sql`${audit.details}->>'triggerId'`))!;
+}
+
 /** A cursor that isn't one of ours. */
 export class AuditCursorError extends Error {}
 
@@ -109,6 +122,7 @@ function matching(reader: Reader, workspaceId: string, filter: AuditFilter, tabl
     eq(audit.workspaceId, workspaceId),
     ...jobView(tables),
     ownRows(reader.ownerId, !!reader.job),
+    openTriggers(reader),
     reader.job ? readableRows(readableRun(reader)!) : undefined,
     reader.job ? notInArray(audit.action, [...ACCOUNT_ACTIONS]) : undefined,
   ];

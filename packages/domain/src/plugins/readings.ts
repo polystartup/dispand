@@ -92,10 +92,18 @@ export async function workflowOf(db: Db | Tx, id: string) {
   return w ?? null;
 }
 
-/** The text of an edit's field as it is now: an agent's or a trigger's instructions, a workflow agent step's prompt; null once gone. */
+/** The text of an edit's field as it is now: an agent's or a trigger's instructions, a workflow agent step's prompt; null once gone, or someone's private one. */
 async function textNow(tx: Tx, { use, field }: NotesDraft["edits"][number]): Promise<string | null> {
   if (use.kind === "agent") return (await tx.select({ text: agents.systemPrompt }).from(agents).where(eq(agents.id, use.id)))[0]?.text ?? null;
-  if (use.kind === "trigger") return (await tx.select({ text: triggers.instructions }).from(triggers).where(eq(triggers.id, use.id)))[0]?.text ?? null;
+  if (use.kind === "trigger")
+    return (
+      (
+        await tx
+          .select({ text: triggers.instructions })
+          .from(triggers)
+          .where(and(eq(triggers.id, use.id), eq(triggers.access, "workspace")))
+      )[0]?.text ?? null
+    );
   const step = (await workflowOf(tx, use.id))?.def.steps.find((s) => s.id === field.slice("step:".length) && s.type === "agent");
   return (step as Extract<WorkflowDef["steps"][number], { type: "agent" }> | undefined)?.prompt ?? null;
 }
@@ -181,6 +189,17 @@ export async function notesWait(db: Db, workspaceId: string, pluginId: string, s
   return draft ? "impact" : null;
 }
 
+/** The triggers the readings found that are someone's private ones now: named to nobody else. */
+async function privateNow(db: Db, readings: (typeof pluginReadings.$inferSelect)[]): Promise<Set<string>> {
+  const used = readings.flatMap((r) => r.facts.uses.map((u) => u.use.id));
+  if (!used.length) return new Set();
+  const rows = await db
+    .select({ id: triggers.id })
+    .from(triggers)
+    .where(and(inArray(triggers.id, used), ne(triggers.access, "workspace")));
+  return new Set(rows.map((r) => r.id));
+}
+
 /**
  * What Stem found for each plugin's newer version on offer (`availableSha`), for a manager's row and update sheet: its
  * reading, the uses of what changed, and whose fixes wait. A page is named only to its owner: someone else's widget page
@@ -209,6 +228,10 @@ export async function notesFound(db: Db, pluginIds: string[], readerId: string) 
     .from(proposals)
     .where(and(eq(proposals.status, "draft"), sql`${proposals.notes} ->> 'pluginId' in ${pluginIds}`));
   const ids = new Set([...rows.flatMap((r) => r.reading.facts.uses.map((u) => u.use.ownerId)), ...drafts.map((d) => d.notes!.to)]);
+  const closed = await privateNow(
+    db,
+    rows.map((r) => r.reading),
+  );
   const names = new Map(
     (ids.size
       ? await db
@@ -232,6 +255,7 @@ export async function notesFound(db: Db, pluginIds: string[], readerId: string) 
       reason: reading.reason,
       uses: reading.facts.uses
         .filter((u) => u.use.kind !== "page" || u.use.ownerId === readerId)
+        .filter((u) => !closed.has(u.use.id))
         .filter((u) => !seen.has(`${u.use.kind}:${u.use.id}`) && seen.add(`${u.use.kind}:${u.use.id}`))
         .map((u) => ({ kind: u.use.kind, name: u.use.name, owner: u.use.ownerId ? (names.get(u.use.ownerId) ?? null) : null })),
       people: drafts
@@ -305,6 +329,7 @@ export async function notesHistory(db: Db, pluginIds: string[]) {
       auto,
     });
   }
+  const closed = await privateNow(db, readings);
   for (const r of readings) {
     const mine = fixes.filter((f) => f.notes!.readingId === r.id);
     const nameOf = (f: (typeof mine)[number]) => names.get(f.to ?? f.notes!.to ?? "") ?? "";
@@ -321,7 +346,10 @@ export async function notesHistory(db: Db, pluginIds: string[]) {
       dropped: mine.flatMap((f) =>
         f.status !== "approved"
           ? []
-          : f.items.filter((i) => i.failed).map((i) => ({ name: nameOf(f), item: itemName(String((i.input as { id?: unknown }).id)) })),
+          : f.items
+              .map((i) => ({ ...i, id: String((i.input as { id?: unknown }).id) }))
+              .filter((i) => i.failed && !closed.has(i.id))
+              .map((i) => ({ name: nameOf(f), item: itemName(i.id) })),
       ),
     });
   }

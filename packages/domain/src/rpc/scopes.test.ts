@@ -161,7 +161,7 @@ test("a procedure refuses a Job only through notJob, and these are the procedure
     .filter((p) => p.middlewares.includes(notJob))
     .map((p) => p.path)
     .sort();
-  // A person's own acts: a webhook URL they are shown once and its signature check, dropping what waits on a trigger on hold, their workspaces, invitations, profile and what they hear about, the notes Jobs left them, subscriptions with their use, connected apps and access tokens, what they send a chat, who reads it, the artifacts they let run, the chat they open on an agent, what a model rule matches for them, the inputs they keep as cases and run again, whether it was changed since they wrote to it, a conversation's setup card, their setups in their Inbox, whom they pass an item of it to or take one over from, a download of the Audit, and the owner's say over plugins and native CLI rules.
+  // A person's own acts: which private triggers other people have, a webhook URL they are shown once and its signature check, dropping what waits on a trigger on hold, their workspaces, invitations, profile and what they hear about, the notes Jobs left them, subscriptions with their use, connected apps and access tokens, what they send a chat, who reads it, the artifacts they let run, the chat they open on an agent, what a model rule matches for them, the inputs they keep as cases and run again, whether it was changed since they wrote to it, a conversation's setup card, their setups in their Inbox, whom they pass an item of it to or take one over from, a download of the Audit, and the owner's say over plugins and native CLI rules.
   expect(refusing).toEqual([
     "accessTokens.create",
     "accessTokens.list",
@@ -253,6 +253,7 @@ test("a procedure refuses a Job only through notJob, and these are the procedure
     "tools.setupReadiness",
     "tools.tickSetupStep",
     "triggers.checkPoll",
+    "triggers.closed",
     "triggers.dropWaiting",
     "triggers.replaceUrl",
     "triggers.setSignature",

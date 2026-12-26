@@ -3,6 +3,7 @@ import type { Db, Tx } from "../db/client.ts";
 import { agents, pollItems, roots, runs, triggers } from "../db/schema.ts";
 import { tableScope } from "../platform/rights.ts";
 import { pollProblemText } from "../tools/pollable.ts";
+import { openTrigger } from "../triggers/access.ts";
 import { JOB } from "../triggers/model.ts";
 import { uniqueConstraint } from "../db/unique.ts";
 import type { Engine } from "../engine/engine.ts";
@@ -72,7 +73,7 @@ export async function inputRefused(
  * Runs `run`, a Job that failed by itself (`failureOf`), again for `actorId`: its person, or a person who manages its
  * workspace (`mayAcknowledge`; anyone else gets null, as for a Job not there). The new Job is the failed one's person's,
  * a new root of its own, started from the input the failed one was given (`startOf`), and runs on their subscription only
- * when they pressed (`byOther`, `ownActor`). Refused (`RerunRefused`) when its trigger, agent or person is gone, the trigger
+ * when they pressed (`byOther`, `ownActor`). Refused (`RerunRefused`) when its trigger, agent or person is gone, the trigger is someone else's private one,
  * is off or now takes another input, its agent may no longer read that input, retention removed it, it was run again already, its chain waits at a
  * checkpoint or was declined there, or the trigger can't start a
  * Job now (a budget's hold, its Jobs per hour, one at a time). Its Jobs per hour count it; a poll item's tries don't. In
@@ -103,7 +104,7 @@ export async function rerunJob(
     const [trigger] = await tx
       .select()
       .from(triggers)
-      .where(and(eq(triggers.id, triggerId), eq(triggers.agentId, agentId)))
+      .where(and(eq(triggers.id, triggerId), eq(triggers.agentId, agentId), openTrigger({ db: tx, ownerId: actorId })))
       .for("no key update");
     if (!trigger) throw new RerunRefused("jobs.rerunGone");
     if (!trigger.enabled) throw new RerunRefused("jobs.rerunOff");

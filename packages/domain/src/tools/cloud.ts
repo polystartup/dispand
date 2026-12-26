@@ -10,7 +10,7 @@ import type { Db } from "../db/client.ts";
 import { plugins } from "../db/schema.ts";
 import { logError } from "../log.ts";
 import { recordOwnItems } from "./poll.ts";
-import { judgeCall, sessionTooling } from "../engine/tooling.ts";
+import { goesOn, judgeCall, sessionTooling } from "../engine/tooling.ts";
 import { actionLabel } from "../plugins/names.ts";
 import { approvedBy } from "../platform/approvals.ts";
 import type { SecretBox } from "../secrets.ts";
@@ -55,7 +55,7 @@ export function installedToolCaller(db: Db, secrets: SecretBox, installed: Insta
           key: toolKey(tool.id, mark, action.name),
           label: actionLabel((tool.pluginId && pluginNames.get(tool.pluginId)) || null, tool.name, action.name),
           spec: { name: "", description: action.description, inputSchema: action.inputSchema },
-          ...(tool.limits.has(action.name)
+          ...(tool.limits.has(action.name) && !goesOn(tool)
             ? { ask: (args: unknown) => judgeCall(tool, action.name, args).do === "ask" }
             : tool.unasked.includes(action.name)
               ? { ask: false as const }

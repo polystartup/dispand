@@ -1,7 +1,7 @@
 import { MAX_GRANT_TTL_MS, type Grant } from "@dispand/runner-protocol";
 import { ORPCError } from "@orpc/server";
-import { and, eq, inArray, type SQL } from "drizzle-orm";
-import { alias } from "drizzle-orm/pg-core";
+import { and, eq, inArray, type SQL, sql } from "drizzle-orm";
+import { alias, type AnyPgColumn } from "drizzle-orm/pg-core";
 import type { Db, Tx } from "../db/client.ts";
 import type { Paused } from "../db/jsonb.ts";
 import {
@@ -12,6 +12,7 @@ import {
   schedules,
   stepRuns,
   subscriptionEnrollments,
+  type TriggerAccess,
   triggers,
   workspaces,
   type Placement,
@@ -53,6 +54,10 @@ export type GrantEnd = "superseded" | "paused" | "ended" | "turn-end" | "revoked
 
 const counts = meter("runners");
 
+/** Whether a conversation is a chat (an AI host's, which has no definition, included), not a private trigger's Job. */
+export const isChatRun = (run: { def: AnyPgColumn }) =>
+  sql<boolean>`${run.def} -> 'trigger' -> 'field' ->> 'type' is not distinct from 'chat' or ${run.def} is null`;
+
 /** What says whose own work a run's action is (`ownActor`). */
 export type RunFacts = {
   id?: string;
@@ -63,6 +68,7 @@ export type RunFacts = {
   workspaceId: string;
   triggerId: string | null;
   workflowId: string | null;
+  conversationId?: string | null;
 };
 
 const RUN_FACTS = {
@@ -74,6 +80,7 @@ const RUN_FACTS = {
   workspaceId: runs.workspaceId,
   triggerId: runs.triggerId,
   workflowId: runs.workflowId,
+  conversationId: runs.conversationId,
 };
 
 /** A failed Job someone other than its person ran again: never their own work, nor any consult it asks. */
@@ -81,11 +88,11 @@ const byOther = (run: Pick<RunFacts, "trigger">) => "byOther" in run.trigger && 
 /** A Job its person started by hand (a chat's included): never a schedule, a trigger, an event, a poll, a consult or a page's code. */
 export const byHand = (run: Pick<RunFacts, "source" | "cause" | "trigger">) =>
   run.source === "agent" && run.cause?.kind === "user" && run.trigger.type === "manual" && !byOther(run);
-/** A connected AI app's Stem conversation, which its person started too. */
-const inApp = (run: RunFacts) => run.source === "agent" && run.cause?.kind === "user" && run.trigger.type === "connector";
+/** What its person started by hand (`byHand`), or in a connected AI app: its Stem conversation. */
+const started = (run: RunFacts) => byHand(run) || (run.source === "agent" && run.cause?.kind === "user" && run.trigger.type === "connector");
 
-/** The Job its person started by hand, in Dispand or in a connected AI app, that this run is, or was consulted from by Jobs that are all theirs; null for any other. */
-async function firstByHand(db: Db | Tx, run: RunFacts): Promise<RunFacts | null> {
+/** The Job this run is, or was consulted from by Jobs that are all its person's, up to the first; null when one is another's. */
+async function firstOf(db: Db | Tx, run: RunFacts): Promise<RunFacts | null> {
   let at = run;
   // Each consult's asker was made before it: the walk ends.
   while (at.cause?.kind === "consult") {
@@ -93,25 +100,59 @@ async function firstByHand(db: Db | Tx, run: RunFacts): Promise<RunFacts | null>
     if (asker?.ownerId !== run.ownerId) return null;
     at = asker;
   }
-  return byHand(at) || inApp(at) ? at : null;
+  return at;
+}
+
+/** The Job its person started by hand, in Dispand or in a connected AI app, that this run is, or was consulted from by Jobs that are all theirs; null for any other. */
+async function firstByHand(db: Db | Tx, run: RunFacts): Promise<RunFacts | null> {
+  const first = await firstOf(db, run);
+  return first && started(first) ? first : null;
+}
+
+/**
+ * The trigger while its private use holds, read now: its owner (`person`), who opened that use themselves (`triggers/private-use.ts`)
+ * and is its owner still. Null for any other: its Jobs and its polls use no private account.
+ */
+export async function ownTrigger(db: Db | Tx, triggerId: string): Promise<{ person: string; agentId: string; access: TriggerAccess } | null> {
+  const [t] = await db
+    .select({ person: triggers.ownerId, openedBy: triggers.privateOpenedBy, agentId: triggers.agentId, access: triggers.access })
+    .from(triggers)
+    .where(eq(triggers.id, triggerId));
+  return t?.person && t.person === t.openedBy ? { person: t.person, agentId: t.agentId, access: t.access } : null;
+}
+
+/** What fires a trigger: itself, or its person by hand, never a page's code. */
+const FIRED: ReadonlySet<string | undefined> = new Set(["schedule", "poll", "webhook", "event", "user"]);
+
+/**
+ * Whether the Job `first` is one of a trigger whose private use holds (`ownTrigger`), started by itself or by hand by its owner. One
+ * everyone here reads, made before its trigger was private, is not: only a trigger its owner opened to the workspace has such Jobs.
+ */
+async function ofOwnTrigger(db: Db | Tx, first: RunFacts): Promise<boolean> {
+  if (first.source !== "agent" || !first.triggerId || byOther(first) || !FIRED.has(first.cause?.kind)) return false;
+  const trigger = await ownTrigger(db, first.triggerId);
+  return trigger?.person === first.ownerId && (first.conversationId === first.id || trigger.access === "workspace");
 }
 
 /**
  * Whose own work the run is, private to them, read now: that of a conversation of theirs they haven't shared, held in Dispand or
- * in a connected AI app, or of a consult whose every Job up its chain is theirs, from such a conversation. Else null, with
- * `shared` when only the sharing made it so. It alone may use their private account on a tool (`tools/sign-in-for.ts`).
+ * in a connected AI app, or of a Job of their trigger whose private use holds (`ofOwnTrigger`), or of a consult whose every Job up
+ * its chain is theirs, from one of these. Else null, with `shared` when only the sharing made it so. It alone may use their private account on a tool (`tools/sign-in-for.ts`).
+ * `fired`: it comes from a trigger's Job, a button's that they pressed included, which waits for nobody to allow that account.
  */
-export async function ownWork(db: Db | Tx, runId: string): Promise<{ person: string | null; shared: boolean }> {
+export async function ownWork(db: Db | Tx, runId: string): Promise<{ person: string | null; shared: boolean; fired?: true }> {
   const conversation = alias(runs, "conversation");
   const [found] = await db
-    .select({ run: RUN_FACTS, conversationId: runs.conversationId, sharedAt: conversation.sharedAt })
+    .select({ run: RUN_FACTS, sharedAt: conversation.sharedAt, chat: isChatRun(conversation) })
     .from(runs)
     .leftJoin(conversation, eq(conversation.id, runs.conversationId))
     .where(eq(runs.id, runId));
-  const first = found && (await firstByHand(db, found.run));
-  // A Job in no conversation (a button's) is the workspace's to read, whoever started it.
-  if (!first || first.id !== found.conversationId) return { person: null, shared: false };
-  return found.sharedAt ? { person: null, shared: true } : { person: found.run.ownerId, shared: false };
+  const first = found && (await firstOf(db, found.run));
+  // A Job in no conversation is the workspace's to read, whoever started it: its person's own only by their trigger.
+  const own = !!first && started(first) && first.id === found.run.conversationId;
+  if (!first || !(own || (await ofOwnTrigger(db, first)))) return { person: null, shared: false };
+  if (found.sharedAt) return { person: null, shared: true };
+  return { person: found.run.ownerId, shared: false, ...(own && found.chat ? {} : { fired: true as const }) };
 }
 
 /**
