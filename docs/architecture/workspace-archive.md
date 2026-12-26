@@ -703,7 +703,7 @@ It holds as much at once as the reader does, and writes 500 rows at a time, what
 | Person in the file | Alone | With other workspaces |
 | --- | --- | --- |
 | The owner | Whoever loads it, whatever address the file gives, with everything private to them | The same |
-| Anyone else in the workspace | Their account, complete: name, address, password hash, sign-in links, verified or not. One already here, by address, isn't changed: they get their role and their things | An invitation with their role. No account, and nothing looks for one |
+| Anyone else in the workspace | Their account, complete: name, address, password hash, second factor (sealed again with this install's secret), sign-in links, verified or not. One already here, by address, isn't changed: they get their role and their things | An invitation with their role. No account, and nothing looks for one |
 | Who left | Their name on what they made | A name, and what is private to them held |
 
 **What is held** is in `held_records`: a record as the archive has it with its new ids, the person's address and the id the workspace's JSON names them by meanwhile. It is
