@@ -949,6 +949,7 @@ const FATES = {
     ...{ headerNames: "signIns", auth: "signIns", oauthStatus: "signIns", enteredClientId: "signIns", providedClient: DERIVED },
     ...{ signIn: "signIns", signInPath: DERIVED, reviewed: DERIVED, overridden: DERIVED, plugin: "plugins", pluginServer: "tools" },
     ...{ actions: DERIVED, actionsError: DERIVED, actionsLeftOut: DERIVED, refreshedAt: HISTORY, disabled: "permissions" },
+    ...{ signInMode: "signIns", mine: "signIns", people: "signIns", connectedByMe: DERIVED },
     ...{ runnerId: "tools", runnerTool: "tools", createdAt: HISTORY },
   } satisfies Record<keyof Of<typeof getTools>[number], Fate>,
   polled: {

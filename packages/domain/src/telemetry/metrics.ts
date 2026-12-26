@@ -215,7 +215,7 @@ export const METRICS = {
   "dispand.tool.confirmations": ["dispand.answer.decision"],
   // A call its action's limits decided: `allowed` to run unasked, `refused`, or `asked` because one didn't hold or couldn't be judged.
   "dispand.tool.limits": ["dispand.tool.limit"],
-  // A step of an OAuth tool's sign-in (`authorize`, `callback`, `refresh`) and how it ended.
+  // A step of an OAuth tool's sign-in (`authorize`, `callback`, `refresh`), or its person ending or sharing it (`disconnect`, `share`), and how it ended.
   "dispand.tool.oauth": ["dispand.oauth.step", "dispand.result"],
   "dispand.attachments.stored": ["dispand.attachment.source"],
   // Files of a tool result kept none of (all or none), by the limit it passed: `result`, `job` or `install`.

@@ -5,7 +5,7 @@ import { errorKind } from "../log.ts";
 import type { TableScope } from "../platform/bundles.ts";
 import { tableScope } from "../platform/rights.ts";
 import { inSpan, tracer } from "../telemetry/index.ts";
-import { signInOf } from "../tools/catalog.ts";
+import { type ProvidesClient, signInOf } from "../tools/catalog.ts";
 import { isRunBound } from "../engine/views.ts";
 import { readableRun, type RunReader } from "../workspace/access.ts";
 import { recordingReads } from "../workspace/private-reads.ts";
@@ -55,6 +55,7 @@ export async function reviewSignals(
   person: string | { id: string; job: RunReader["job"] },
   now: Date,
   timezone: string,
+  provides: ProvidesClient = {},
 ): Promise<ReviewSignal[]> {
   const { id: personId, job } = typeof person === "string" ? { id: person, job: undefined } : person;
   return inSpan(traces, "assistant.review", {}, errorKind, async (span) => {
@@ -81,7 +82,7 @@ export async function reviewSignals(
     for (const t of ownTables)
       if (!readers.some((a) => reads(a.dataTables, t.id))) signals.push({ key: `table-not-read:${t.id}`, kind: "table-not-read", tableId: t.id, name: t.name });
     for (const t of ownTools) {
-      if (signInOf(t) === "needed")
+      if (signInOf(t, provides) === "needed")
         signals.push({
           key: `tool-needs-sign-in:${t.id}`,
           kind: "tool-needs-sign-in",

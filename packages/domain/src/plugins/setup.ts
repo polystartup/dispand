@@ -280,6 +280,9 @@ export async function setupItems(
   return { items, waiting };
 }
 
+/** The workspace's tools a plugin's agents may get: never one of private accounts, each person's own. */
+const sharedIn = (workspaceId: string) => and(eq(toolsTable.workspaceId, workspaceId), eq(toolsTable.signInMode, "shared"));
+
 /**
  * The `agents_create` items of the agents picked, numbered from `first`: each with its definition's
  * prompt, description, bundles and self-learning, the harness picked, its tables (the plugin's,
@@ -392,7 +395,7 @@ async function agentSetup(
     .from(toolsTable)
     .where(
       and(
-        eq(toolsTable.workspaceId, workspaceId),
+        sharedIn(workspaceId),
         catalogIds.length ? or(eq(toolsTable.pluginId, pluginId), inArray(toolsTable.catalogId, catalogIds)) : eq(toolsTable.pluginId, pluginId),
       ),
     )

@@ -5,7 +5,7 @@ import { eq, is } from "drizzle-orm";
 import { getTableConfig, PgTable } from "drizzle-orm/pg-core";
 import { afterEach, expect, onTestFinished, test } from "vitest";
 import * as schema from "./db/schema.ts";
-import { harnesses, pushKeys, pushSubscriptions, runs, tools } from "./db/schema.ts";
+import { harnesses, pushKeys, pushSubscriptions, runs, tools, toolSignIns } from "./db/schema.ts";
 import { inScope, setTenancy, shared, type Tenancy } from "./db/scope.ts";
 import { apiKeyAad, loadCloudHarness } from "./harnesses/cloud.ts";
 import { jobTokenOf, tokenAad } from "./platform/token.ts";
@@ -74,6 +74,14 @@ async function everyKind(as: (sealed: string) => string = (sealed) => sealed) {
       oauthSealed: seal(JSON.stringify({ issuers: {}, current: "https://issuer.example" }), oauthAad("tool_oauth")),
     },
   ]);
+  await db.insert(toolSignIns).values({
+    id: "signin",
+    workspaceId,
+    toolId: "tool_oauth",
+    userId: ownerId,
+    oauthStatus: "connected",
+    oauthSealed: seal(JSON.stringify({ issuers: {}, current: "https://own.example" }), oauthAad("tool_oauth", ownerId)),
+  });
   await db.insert(pushKeys).values({ id: "vapid", publicKey: "public", privateKey: seal("private", vapidAad) });
   await db.insert(pushSubscriptions).values({
     id: "sub_phone",
@@ -89,6 +97,7 @@ async function everyKind(as: (sealed: string) => string = (sealed) => sealed) {
     const [run] = await db.select().from(runs).where(eq(runs.id, runId));
     const [headers] = await db.select().from(tools).where(eq(tools.id, "tool_headers"));
     const [oauth] = await db.select().from(tools).where(eq(tools.id, "tool_oauth"));
+    const [own] = await db.select().from(toolSignIns);
     const [sub] = await db.select().from(pushSubscriptions);
     const target = toolTarget(headers!, secrets);
     return {
@@ -97,6 +106,7 @@ async function everyKind(as: (sealed: string) => string = (sealed) => sealed) {
       headers: target.headers,
       url: target.url,
       oauth: openState(secrets, "tool_oauth", oauth!.oauthSealed).current,
+      ownOauth: openState(secrets, "tool_oauth", own!.oauthSealed, ownerId).current,
       vapid: (await vapidKeys(db, secrets)).privateKey,
       subscription: JSON.parse(secrets.open(sub!.keys, subscriptionKeysAad(ENDPOINT))) as unknown,
     };
@@ -107,6 +117,7 @@ async function everyKind(as: (sealed: string) => string = (sealed) => sealed) {
     headers: { authorization: "Bearer a", "x-team": "team" },
     url: `${URL}?key=k`,
     oauth: "https://issuer.example",
+    ownOauth: "https://own.example",
     vapid: "private",
     subscription: { p256dh: "p", auth: "a" },
   };
@@ -117,6 +128,7 @@ async function everyKind(as: (sealed: string) => string = (sealed) => sealed) {
     headers: (await db.select({ v: tools.headersSealed }).from(tools).where(eq(tools.id, "tool_headers")))[0]!.v,
     url: (await db.select({ v: tools.urlSealed }).from(tools).where(eq(tools.id, "tool_headers")))[0]!.v,
     oauth: (await db.select({ v: tools.oauthSealed }).from(tools).where(eq(tools.id, "tool_oauth")))[0]!.v,
+    ownOauth: (await db.select({ v: toolSignIns.oauthSealed }).from(toolSignIns))[0]!.v,
     vapid: (await db.select({ v: pushKeys.privateKey }).from(pushKeys))[0]!.v,
     subscription: (await db.select({ v: pushSubscriptions.keys }).from(pushSubscriptions))[0]!.v,
   });
@@ -130,14 +142,15 @@ const logged = (t: Awaited<ReturnType<typeof captureTelemetry>>) => t.logs().map
 const DONE = "secrets.reseal done: every stored secret is under the current key";
 const LEFT = "secrets.reseal left secrets the current key doesn't seal: keep DISPAND_SECRET_KEY_PREVIOUS";
 
-/** The eight values `everyKind` stores (two headers). */
-const VALUES = 8;
+/** The nine values `everyKind` stores (two headers). */
+const VALUES = 9;
 const sealedValues = (s: Awaited<ReturnType<Awaited<ReturnType<typeof everyKind>>["stored"]>>) => [
   s.token,
   s.apiKey,
   ...Object.values(s.headers),
   s.url,
   s.oauth,
+  s.ownOauth,
   s.vapid,
   s.subscription,
 ];

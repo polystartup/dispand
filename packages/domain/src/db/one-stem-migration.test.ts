@@ -584,6 +584,8 @@ test("on upgrade one Stem stays, the organization owner's, and every person read
       "subscription_plan_caps": 0,
       "team_members": 0,
       "teams": 0,
+      "tool_sign_in_agents": 0,
+      "tool_sign_ins": 0,
       "triggers": -7,
       "two_factor": 0,
     }
