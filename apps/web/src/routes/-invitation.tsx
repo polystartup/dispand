@@ -1,5 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { type ReactNode, useEffect, useState } from "react";
+import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
 import { AuthCard, Field, FormError, SubmitButton } from "../components/auth/AuthCard.tsx";
 import { type Provider, ProviderButtons, SignInForm } from "../components/auth/SignInForm.tsx";
@@ -160,6 +161,15 @@ export function ProviderReturn({ error, onReturn }: { error?: string; onReturn: 
   );
 }
 
+/** Why a provider's return isn't enough to make the account, in the page's words; null when it is. */
+function refusalText(t: TFunction<"auth">, providers: Provider[], returned: Returned | undefined) {
+  if (!returned || returned.confirmed) return null;
+  const { error, email } = returned;
+  const provider = providers.find((p) => p.id === returned.provider)?.name ?? returned.provider;
+  const words = HAS_ACCOUNT.get(error) ?? (MISMATCH.includes(error ?? "") ? "providerMismatch" : "providerFailed");
+  return t(`invitation.${words}`, { provider, name: provider, email });
+}
+
 /**
  * `enrollsAccounts`: whether this server makes accounts (`auth.status`); without it, only sign-in is offered.
  * `providers`: the identity providers a new account may start from; `returned`: what one just came back with.
@@ -186,13 +196,7 @@ export function Recipient({
   const [register, setRegister] = useState(!!step);
   const [address, setAddress] = useState(step?.email ?? "");
   // Why the provider's return isn't enough, until the next try.
-  const [refusal, setRefusal] = useState(() => {
-    if (!returned || returned.confirmed) return null;
-    const { error, email } = returned;
-    const provider = providers.find((p) => p.id === returned.provider)?.name ?? returned.provider;
-    const words = HAS_ACCOUNT.get(error) ?? (MISMATCH.includes(error ?? "") ? "providerMismatch" : "providerFailed");
-    return t(`invitation.${words}`, { provider, name: provider, email });
-  });
+  const [refusal, setRefusal] = useState(() => refusalText(t, providers, returned));
   // Once accepted: the reviewed workspaces not joined (withdrawn or deleted since the review), to name.
   const [accepted, setAccepted] = useState<{ workspaceName: string }[]>();
   const [needsLogin, setNeedsLogin] = useState(false);
