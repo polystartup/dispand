@@ -18,7 +18,7 @@ import { type DoneWhen, JOB, type TriggerConfig } from "../triggers/model.ts";
 import type { WorkflowDef } from "../workflows/model.ts";
 import { again, all, pagesOf, type Raw, recordsOf, rowsOf } from "./cursor.ts";
 import type { Names } from "./names.ts";
-import { namedPeople, type Source, within } from "./scope.ts";
+import { namedPeople, present, type Source, within } from "./scope.ts";
 
 // A workspace's data and setup as the archive's writer takes them (`archive/setup.ts`), each thing by its number in the export.
 // What a record names that is gone is null, or left out of its list; cells are given as they are stored.
@@ -44,6 +44,7 @@ export async function numberSetup(at: Source, names: Names) {
     return found;
   };
   const people = await numbered("people", rowsOf(tx, db.user, { where: sql`${db.user.id} in (${namedPeople(at)})`, order: [db.user.createdAt, db.user.id] }));
+  const teams = await numbered("teams", rowsOf(tx, db.teams, { where: eq(db.teams.workspaceId, w), order: [db.teams.createdAt, db.teams.id] }));
   const tables = await numbered("tables", rowsOf(tx, db.tables, { where: eq(db.tables.workspaceId, w), order: [db.tables.createdAt, db.tables.id] }));
   const fields = await numbered(
     "fields",
@@ -93,7 +94,7 @@ export async function numberSetup(at: Source, names: Names) {
     rowsOf(tx, db.spendingLimits, { where: and(eq(db.spendingLimits.workspaceId, w), isNull(db.spendingLimits.endsAt)), order: [db.spendingLimits.id] }),
   );
   return {
-    ...{ people, tables, fields, runners, harnesses, marketplaces, plugins, tools, packages, agents, scopes, triggers, workflows, pages },
+    ...{ people, teams, tables, fields, runners, harnesses, marketplaces, plugins, tools, packages, agents, scopes, triggers, workflows, pages },
     ...{ memories, budgets, toolRows },
   };
 }
@@ -179,7 +180,17 @@ async function peopleKinds(g: Ground) {
     .where(live)
     .orderBy(db.accessTokens.name))
     tokens.set(t.userId, [...(tokens.get(t.userId) ?? []), t.name]);
+  const { teamMembers } = db;
+  // As the product reads them: only who can open the workspace now.
+  const membersOf = g.listed(
+    await tx
+      .select({ of: teamMembers.teamId, to: teamMembers.userId })
+      .from(teamMembers)
+      .where(and(g.in_.team(teamMembers.teamId), sql`${teamMembers.userId} in (${present(at)})`))
+      .orderBy(teamMembers.userId),
+  );
   return {
+    teams: g.rows.teams.map((t) => ({ ...t, id: id("teams", t.id), memberIds: g.those("people", membersOf(t.id)) })),
     people: people.map((p) => ({
       ...{ id: id("people", p.id), name: p.name, email: p.email, description: p.description },
       ...{ role: members.get(p.id) ?? null, organizationRole: inOrganization.get(p.id) ?? null },
@@ -332,6 +343,8 @@ async function agentKinds(g: Ground) {
     })),
     triggers: triggers.map((t) => ({
       ...{ ...t, id: id("triggers", t.id), ownerId: its("people", t.ownerId), agentId: id("agents", t.agentId), changedById: its("people", t.changedBy) },
+      heldById: its("people", t.heldBy),
+      webhookFiltered: Object.entries(t.webhookFiltered).map(([name, { count, at }]) => ({ name, count, at })),
       ...{ config: configOf(t.config), doneWhen: checkOf(t.doneWhen), plugin: kept(t, { config: configOf, doneWhen: checkOf }) },
       pollCursor: t.pollCursor && {
         lastPoll: t.pollCursor.lastPoll,

@@ -561,7 +561,8 @@
     "loading": "Loading the copy. Keep this page open: a large one takes minutes.",
     "signIn": {
       "tool": "{{name}}: sign in again",
-      "app": "{{name}}: connect it again"
+      "app": "{{name}}: connect it again",
+      "person": "{{person}}: sign in with {{provider}} again"
     },
     "runner": {
       "command": "Run this on {{runner}}:",

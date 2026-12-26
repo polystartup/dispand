@@ -109,18 +109,26 @@ export async function numberInstall(at: Source, names: Names) {
   const settings = await all(
     rowsOf(tx, db.notificationSettings, { where: among(db.notificationSettings.userId, here), order: [db.notificationSettings.userId] }),
   );
-  const { emailSends } = db;
+  const { emailSends, morningSummaries } = db;
+  const summaries = await all(
+    rowsOf(tx, morningSummaries, {
+      where: and(eq(morningSummaries.workspaceId, w), among(morningSummaries.userId, here)),
+      order: [morningSummaries.userId],
+    }),
+  );
   const sends = await all(rowsOf(tx, emailSends, { where: and(eq(emailSends.workspaceId, w), among(emailSends.userId, here)), order: [emailSends.userId] }));
   return {
     here,
     accounts: accounts.map((a) => ({ ...a, twoFactor: (a.providerId === "credential" && twoFactors.get(a.userId)) || null })),
     ...{ organizations, enrollments, limits, personalGrants, planCaps, connections, clients, clientResources, resources, tokens, consents },
-    ...{ pushSubscriptions: subscriptions, pushKeys: keys, settings, sends, leftOut },
+    ...{ pushSubscriptions: subscriptions, pushKeys: keys, settings, summaries, sends, leftOut },
   };
 }
 
 /** Of a list of ids: read apart, as Better Auth's tables may be on a login of their own. */
 const among = (column: PgColumn, ids: string[]) => (ids.length ? inArray(column, ids) : sql`false`);
+
+const lastSummary = (s: Raw<typeof db.morningSummaries>) => ({ on: s.summarizedOn, from: s.summarizedFrom, at: s.summarizedAt });
 
 export function installOf(at: Source, rows: Awaited<ReturnType<typeof numberInstall>>, names: Names): InstallModel {
   const { named, nameOrNull, its } = names;
@@ -257,7 +265,7 @@ export function installOf(at: Source, rows: Awaited<ReturnType<typeof numberInst
         expiresAt: a.expiresAt,
       })),
     ),
-    pushKeys: each(rows.pushKeys, (k) => ({ id: "pk1", publicKey: k.publicKey, privateKey: k.privateKey, createdAt: k.createdAt })),
+    pushKeys: each(rows.pushKeys, ({ publicKey, privateKey, createdAt }) => ({ id: "pk1", publicKey, privateKey, createdAt })),
     pushSubscriptions: each(rows.pushSubscriptions, (s) => ({
       ...{ ...s, id: named("pushSubscriptions", s.id), personId: person(s.ownerId), createdAt: s.createdAt },
     })),
@@ -269,6 +277,7 @@ export function installOf(at: Source, rows: Awaited<ReturnType<typeof numberInst
       ),
     ),
     notificationSettings: each(rows.settings, (s, n) => ({ ...s, id: `ns${n}`, personId: person(s.userId) })),
+    summaries: each(rows.summaries, (s, n) => ({ id: `ms${n}`, personId: person(s.userId), ...lastSummary(s) })),
     emailSends: each(rows.sends, (s, n) => ({ id: `es${n}`, personId: person(s.userId), sentAt: s.sentAt })),
     emailDeliveries: again(() =>
       parts(mailed(emailDeliveries, emailDeliveries.questionId, about.questions), mailed(emailFailureDeliveries, emailFailureDeliveries.runId, about.jobs)),

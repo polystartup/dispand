@@ -11,6 +11,7 @@ import * as schema from "../db/schema.ts";
 import { errorCode, errorKind, logError } from "../log.ts";
 import { type Message, message, SayError } from "../messages/index.ts";
 import { type InitialContext, orgOwnerProcedure } from "../rpc/context.ts";
+import { followJobs } from "../retention/cases.ts";
 import { runnerCommand } from "../runners/procedures.ts";
 import { tellImported } from "../spending/items.ts";
 import { emitLog, inSpan, tracer } from "../telemetry/index.ts";
@@ -42,7 +43,8 @@ export type ImportDone = {
    * here; `held`, how much waits for them. `left`: someone who isn't in the workspace any more, of whom something is held.
    */
   people: Listed<{ name: string; email: string } & ({ is: "complete" } | { is: "invited"; link: string; held: Held } | { is: "left"; held: Held })>;
-  signInAgain: { tools: Listed<string>; apps: Listed<string> };
+  /** `people`: whose provider's sign-in didn't come with their account. */
+  signInAgain: { tools: Listed<string>; apps: Listed<string>; people: Listed<{ person: string; provider: string }> };
   turnNotificationsOn: number;
   /**
    * `command`: what takes the runner to this install, run on its machine; null for one that `reconnects` by itself, and where this install has no
@@ -110,7 +112,12 @@ async function load(context: Context, found: Reviewed, receiving: Receiving) {
   // A person's two-factor is sealed again with this install's auth secret, as Better Auth reads it.
   const authKey = (await context.auth.$context).secretConfig;
   const seal = (data: string) => symmetricEncrypt({ key: authKey, data });
-  const accounts = (authTx: Tx) => (alone ? writeAccounts(authTx, at, (value) => textIn(archive, value), seal) : Promise.resolve());
+  const signIns: ImportDone["signInAgain"]["people"] = list();
+  const accounts = async (authTx: Tx) => {
+    if (!alone) return;
+    for (const { person, providerId } of await writeAccounts(authTx, at, (value) => textIn(archive, value), seal))
+      if (isIn(person)) add(signIns, { person: person.name, provider: providerId.charAt(0).toUpperCase() + providerId.slice(1) });
+  };
   const links = new Map<string, string>();
   const stored = { count: 0 };
   // Better Auth's tables may be on a login of their own, whose rows commit before those that name them.
@@ -144,7 +151,9 @@ async function load(context: Context, found: Reviewed, receiving: Receiving) {
           const { token } = await inviteIn(tx, into, { email, workspaces: [{ workspaceId, role }] });
           links.set(email, new URL(`/invitation#${token}`, receiving.address).href);
         }
+        // Whose periods are the file's too, or its own.
         if (alone) await keepSettings(tx, at);
+        else await followJobs(tx, workspaceId);
         const counts = Object.fromEntries(COUNTED.map((kind) => [kind, accepted.counts[kind] ?? 0]));
         const by = { workspaceId, ownerId, actor: { type: "user" as const, userId: ownerId } };
         await recordAudit(tx, {
@@ -167,7 +176,7 @@ async function load(context: Context, found: Reviewed, receiving: Receiving) {
     if (errorCode(err) === "P0D02") throw new SayError("import.noFiles");
     throw err;
   }
-  return { repairs, links };
+  return { repairs, links, signIns };
 }
 
 /** The organization's own settings, on an install that holds nothing else. */
@@ -194,7 +203,12 @@ async function runnersOf(context: Context, { accepted, moves }: Reviewed, { into
   return { listed, more: accepted.runners.more };
 }
 
-async function finished(context: Context, found: Reviewed, receiving: Receiving, { repairs, links }: Awaited<ReturnType<typeof load>>): Promise<ImportDone> {
+async function finished(
+  context: Context,
+  found: Reviewed,
+  receiving: Receiving,
+  { repairs, links, signIns }: Awaited<ReturnType<typeof load>>,
+): Promise<ImportDone> {
   const { accepted, ground } = found;
   const people: ImportDone["people"] = list();
   const nothing = { conversations: 0, memories: 0, pages: 0 };
@@ -214,7 +228,16 @@ async function finished(context: Context, found: Reviewed, receiving: Receiving,
   for (const [email, link] of links) if (!said.has(email)) add(people, { name: email, email, is: "invited", link, held: nothing });
   const { counts, signInAgain, turnNotificationsOn, stopOldSide } = accepted;
   return {
-    ...{ ok: true, workspaceId: receiving.into.workspaceId, counts, repairs, people, signInAgain, turnNotificationsOn, stopOldSide },
+    ...{
+      ok: true,
+      workspaceId: receiving.into.workspaceId,
+      counts,
+      repairs,
+      people,
+      signInAgain: { ...signInAgain, people: signIns },
+      turnNotificationsOn,
+      stopOldSide,
+    },
     runners: await runnersOf(context, found, receiving),
   };
 }

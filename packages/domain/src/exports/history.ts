@@ -10,7 +10,7 @@ import * as db from "../db/schema.ts";
 import { agentUpdated } from "../engine/agent-print.ts";
 import { TOOL_RESTARTED } from "../engine/errors.ts";
 import { type Harness, isCloud, type StartParams } from "../engine/harness.ts";
-import { pollSource } from "../engine/kept-input.ts";
+import { caseOf, pollSource } from "../engine/kept-input.ts";
 import { ofToolKey } from "../tools/cloud.ts";
 import { toolMark } from "../tools/store.ts";
 import { type DoneWhen, INTERACTION, JOB } from "../triggers/model.ts";
@@ -42,6 +42,7 @@ export async function numberHistory(at: Source, names: Names): Promise<void> {
   await number("deletedWorkflows", workflows, and(eq(workflows.workspaceId, w), isNotNull(workflows.archivedAt))!, ...by(workflows.createdAt, workflows.id));
   await number("roots", roots, eq(roots.workspaceId, w), ...by(roots.createdAt, roots.id));
   await number("jobs", runs, eq(runs.workspaceId, w), ...by(runs.createdAt, runs.id));
+  await number("cases", db.cases, eq(db.cases.workspaceId, w), ...by(db.cases.createdAt, db.cases.id));
   await number("steps", stepRuns, in_.run(stepRuns.runId), ...by(stepRuns.id));
   await number("messages", messages, in_.run(messages.runId), ...by(messages.position));
   await number("artifacts", artifacts, in_.run(artifacts.runId), ...by(artifacts.createdAt, artifacts.id));
@@ -71,6 +72,7 @@ const RESOURCE: Partial<Record<(typeof db.audit.$inferSelect)["resourceType"], K
   ...{ poll: ["polls", "triggers"], table: ["tables"], row: ["rows"], field: ["fields"], agent: ["agents"], harness: ["harnesses"], proposal: ["proposals"] },
   ...{ plugin: ["plugins"], marketplace: ["marketplaces"], memory: ["memories", "privateMemories"], artifact: ["artifacts"], page: ["pages", "ownPages"] },
   ...{ user: ["people"], workflow: ["workflows", "deletedWorkflows"], connector: ["connections"] },
+  ...{ team: ["teams"], case: ["cases"] },
 };
 const DETAIL: Record<string, Kind[]> = {
   ...{
@@ -313,11 +315,18 @@ function agentChanges(h: Ground) {
   }
 }
 
-function jobKinds(h: Ground): Pick<HistoryModel, "roots" | "jobs"> {
-  const { w, each, names, named, nameOrNull, its, job, subject, agentRows } = h;
+function jobKinds(h: Ground): Pick<HistoryModel, "roots" | "jobs" | "cases"> {
+  const { w, each, names, named, nameOrNull, its, job, subject, agentRows, text, json, values, event } = h;
   const defOf = definitionOf(names);
   const { cause, firing, check, snapshot } = jobWords(h);
   const agentsChanged = agentChanges(h);
+  const wouldHave = (would: db.WouldHave): HistoryRecord<"jobs">["wouldHave"] =>
+    would.kind === "question" ? would : { kind: would.kind, items: would.items.map((i) => ({ tool: i.tool, action: i.action ?? null, input: json(i.input) })) };
+  const input = (i: db.CaseInput): HistoryRecord<"cases">["input"] => {
+    if (i.kind === "poll") return { kind: i.kind, itemId: named("items", i.itemId), content: text(i.content) };
+    if (i.kind === "webhook") return { kind: i.kind, itemId: named("items", i.itemId), outputs: values(i.outputs) };
+    return { kind: i.kind, eventId: event(i.eventId), outputs: values(i.outputs) };
+  };
   /** Of the page being made. */
   let changed = new Map<string, boolean>();
   const revisions = new Map(agentRows.map((a) => [a.id, a.revision]));
@@ -347,6 +356,7 @@ function jobKinds(h: Ground): Pick<HistoryModel, "roots" | "jobs"> {
         remembered: { allow: r.remembered.allow.map(subject), deny: r.remembered.deny.map(subject) },
         ...{ cause: r.cause && cause(r.cause), trigger: firing(r.trigger), rootId: its("roots", r.rootId) },
         ...{ trial: "trial" in r.trigger && !!r.trigger.trial, byOther: "byOther" in r.trigger && !!r.trigger.byOther },
+        ...{ caseId: nameOrNull("cases", caseOf(r.trigger)), wouldHave: r.wouldHave && wouldHave(r.wouldHave) },
         ...{ doneWhen: check(r.trigger.doneWhen), rerunOfId: its("jobs", r.rerunOf) },
         ...(r.cut ? CUT : { status: r.status, error: r.error }),
         ...{
@@ -368,6 +378,10 @@ function jobKinds(h: Ground): Pick<HistoryModel, "roots" | "jobs"> {
       }),
       async (page) => void (changed = await agentsChanged(page)),
     ),
+    cases: each(db.cases, { where: eq(db.cases.workspaceId, w), order: [db.cases.createdAt, db.cases.id] }, (c) => ({
+      ...{ id: named("cases", c.id), agentId: named("agents", c.agentId), input: input(c.input), title: text(c.title), note: c.note },
+      ...{ jobId: its("jobs", c.sourceRunId), keptById: its("people", c.createdBy), createdAt: c.createdAt, contentUntil: c.contentUntil },
+    })),
   };
 }
 
@@ -740,7 +754,7 @@ function askedKinds(h: Ground): Pick<HistoryModel, "questions" | "proposals" | "
       ...{ id: named("proposals", p.id), ownerId: its("people", p.ownerId), jobId: job(p.runId), agentId: named("agents", p.agentId) },
       items: p.items.map((i) => ({
         ...{ tool: i.tool, input: json(i.input), from: i.from ?? null, usedAt: i.usedAt ?? null, pending: !!i.pending, failed: !!i.failed },
-        interrupted: !!i.interrupted,
+        ...{ interrupted: !!i.interrupted, reason: jsonOr(i.reason), overHold: i.overHold ?? null },
         ...{ contentRemoved: !!i.contentRemoved, created: i.createdId ? text(i.createdId) : null, nameField: i.nameFieldId ? text(i.nameFieldId) : null },
         toolPermissions:
           i.toolPermissions?.map((t) => ({
@@ -762,6 +776,7 @@ function askedKinds(h: Ground): Pick<HistoryModel, "questions" | "proposals" | "
             ...{ before: text(e.before), after: text(e.after), answers: text(e.answers) },
           })),
         },
+        setupNotes: p.setupNotes?.map(text) ?? null,
         status: p.status,
         questionId: nameOrNull("questions", p.questionId),
       },
@@ -780,9 +795,10 @@ function askedKinds(h: Ground): Pick<HistoryModel, "questions" | "proposals" | "
       ...{ state: s.state, createdAt: s.createdAt, changedAt: s.changedAt },
       manager: s.manager && {
         ...{
-          items: s.manager.items.map((i) => ({ tool: i.tool, input: json(i.input), current: i.current ?? null })),
+          items: s.manager.items.map((i) => ({ tool: i.tool, input: json(i.input), current: i.current ?? null, overHold: i.overHold ?? null })),
           fromId: nameOrNull("proposals", s.manager.from),
           plugin: s.manager.plugin,
+          notes: s.manager.notes?.map(text) ?? null,
         },
         ...{ proposalId: nameOrNull("proposals", s.manager.proposalId), toId: nameOrNull("people", s.manager.to), stopped: !!s.manager.stopped },
       },

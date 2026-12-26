@@ -20,7 +20,6 @@ const stays = (because: string): Place[] => [{ to: "stays", because }];
 
 const SIGNED = "Signed per install: everyone signs in again";
 const BRIEF = "It lasts minutes, and dies with its request or process";
-const LATER = "Not in an archive yet: a moved workspace has none until a later piece carries them";
 
 /** Where each table goes, by its name. One whose rows go to two places is in both, each with what it takes (`which`). */
 export const TABLES: Record<string, Place[]> = {
@@ -41,6 +40,8 @@ export const TABLES: Record<string, Place[]> = {
   workspaces: [{ to: "setup", as: "manifest" }],
   workspace_members: setup("people"),
   workspace_invitations: setup("invitations"),
+  teams: setup("teams"),
+  team_members: setup("teams"),
   workspace_settings: setup("settings"),
   harnesses: setup("harnesses", "secrets"),
   marketplaces: setup("marketplaces"),
@@ -104,6 +105,7 @@ export const TABLES: Record<string, Place[]> = {
   page_pins: history("pins"),
   memory_revisions: history("revisions"),
   runs: history("jobs"),
+  cases: history("cases"),
   step_runs: history("steps"),
   messages: history("messages"),
   // The text still streaming into a message is the end of its text.
@@ -157,6 +159,7 @@ export const TABLES: Record<string, Place[]> = {
   push_failure_deliveries: install("pushDeliveries"),
   note_push_deliveries: install("pushDeliveries"),
   notification_settings: install("notificationSettings"),
+  morning_summaries: install("summaries"),
   email_sends: install("emailSends"),
   email_deliveries: install("emailDeliveries"),
   email_failure_deliveries: install("emailDeliveries"),
@@ -164,10 +167,6 @@ export const TABLES: Record<string, Place[]> = {
   directory_skills: stays("A cache, read again by the next search: the community mark travels on each plugin and skill"),
   session: stays(SIGNED),
   verification: stays(SIGNED),
-  teams: stays(LATER),
-  team_members: stays(LATER),
-  cases: stays(LATER),
-  morning_summaries: stays("When each person's morning summary last went: the next one starts over"),
   // Its address changes with the move, and a token in a file would let whoever has it read the workspace: its person makes it again.
   access_tokens: stays("Bound to the old address, and a risk in a file: each is named to make again"),
   // Sealed for this install and its person, and a key to their own account elsewhere: no file holds one, nor a yes to it without it.

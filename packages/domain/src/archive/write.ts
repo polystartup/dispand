@@ -333,6 +333,7 @@ function heldWhole(model: Model, repairs: Repairs) {
   renamed("tables", tables, (table) => pluginOf.get(table.id));
   renamed("fields", fields, (field) => field.tableId);
   renamed("tools", held.tools, (tool) => tool.plugin?.pluginId);
+  renamed("teams", held.teams, () => undefined);
   return { tables, fields, held, long, counts, count };
 }
 

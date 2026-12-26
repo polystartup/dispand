@@ -561,7 +561,8 @@
     "loading": "Chargement de la copie. Gardez cette page ouverte : une grande copie prend plusieurs minutes.",
     "signIn": {
       "tool": "{{name}} : connectez-vous à nouveau",
-      "app": "{{name}} : à connecter à nouveau"
+      "app": "{{name}} : à connecter à nouveau",
+      "person": "{{person}} : doit se connecter à nouveau avec {{provider}}"
     },
     "runner": {
       "command": "Exécutez ceci sur {{runner}} :",

@@ -142,9 +142,12 @@ export const snapshotOf = (a: NonNullable<HistoryRecord<"jobs">["agent"]>, revis
 export const causeOf = (cause: HistoryRecord<"jobs">["cause"]) => cause && (kept(cause) as unknown as db.JobCause);
 
 /** What started a Job. `source`: the mark of the call a poll's trigger makes now (`pollSource`). */
-export function firingOf(job: Pick<HistoryRecord<"jobs">, "trigger" | "trial" | "byOther" | "doneWhen">, source: (triggerId: string) => string): db.RunTrigger {
+export function firingOf(
+  job: Pick<HistoryRecord<"jobs">, "trigger" | "trial" | "caseId" | "byOther" | "doneWhen">,
+  source: (triggerId: string) => string,
+): db.RunTrigger {
   const { trigger: t } = job;
-  const and = { ...flag("trial", job.trial), ...flag("byOther", job.byOther), ...kept({ doneWhen: jobCheckOf(job.doneWhen) }) };
+  const and = { ...flag("trial", job.trial), ...flag("byOther", job.byOther), ...kept({ case: job.caseId, doneWhen: jobCheckOf(job.doneWhen) }) };
   if (t.type === "manual") return { type: t.type, ...kept({ timezone: t.timezone }), ...flag("own", t.own), ...and } as db.RunTrigger;
   if (!("outputs" in t)) return { ...t, ...and } as db.RunTrigger;
   const outputs = valuesOf(t.outputs);
@@ -153,6 +156,11 @@ export function firingOf(job: Pick<HistoryRecord<"jobs">, "trigger" | "trial" | 
   // One read by another call than its trigger makes now is of none it could make.
   return { ...poll, ...(current === null ? {} : { source: current ? source(t.triggerId) : GONE }), outputs, ...and } as db.RunTrigger;
 }
+
+export const wouldHaveOf = (w: HistoryRecord<"jobs">["wouldHave"]): db.WouldHave | null =>
+  w?.kind === "change" ? { kind: w.kind, items: w.items.map(({ tool, action, input }) => ({ tool, ...kept({ action }), input: jsonOf(input) })) } : w;
+export const caseInputOf = (i: HistoryRecord<"cases">["input"]): db.CaseInput =>
+  i.kind === "poll" ? { ...i, content: words(i.content) } : { ...i, outputs: valuesOf(i.outputs) };
 
 /** What a message shows in place of words. */
 export function resultOf(shown: HistoryRecord<"messages">["shown"], jobId: string) {
@@ -245,8 +253,8 @@ export const notesOf = (n: HistoryRecord<"proposals">["notes"]) =>
   };
 export const managerOf = (m: HistoryRecord<"setupSteps">["manager"]) =>
   m && {
-    items: m.items.map(({ tool, input, current }) => ({ tool, input: JSON.parse(input) as unknown, ...kept({ current }) })),
-    ...{ from: m.fromId, plugin: m.plugin, ...kept({ proposalId: m.proposalId, to: m.toId }), ...flag("stopped", m.stopped) },
+    items: m.items.map(({ tool, input, current, overHold }) => ({ tool, input: JSON.parse(input) as unknown, ...kept({ current, overHold }) })),
+    ...{ from: m.fromId, plugin: m.plugin, ...kept({ notes: m.notes, proposalId: m.proposalId, to: m.toId }), ...flag("stopped", m.stopped) },
   };
 
 export const factsOf = (r: HistoryRecord<"releaseNotes">) => ({

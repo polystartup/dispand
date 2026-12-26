@@ -9,6 +9,7 @@ import { httpsAddress } from "../connector/connect.ts";
 import { PendingAction } from "../db/jsonb.ts";
 import { ChatSelection, CloudFields, cloudRefusal, takesTemperature } from "../harnesses/model.ts";
 import { ClaudeFields, CodexFields } from "../harnesses/procedures.ts";
+import { MAX_CASES } from "../jobs/cases.ts";
 import { MAX_MEMORY_ENTRIES, MemoryEntryInput } from "../memory/model.ts";
 import { ChartConfig, GridConfig, NumberConfig, TableConfig } from "../pages/config.ts";
 import { BREAKPOINTS, fits } from "../pages/layout.ts";
@@ -39,6 +40,7 @@ import { ChatText, definitionProblem, SaveInput } from "../workflows/procedures.
 import { cronProblem, knownTimezone } from "../workflows/schedule.ts";
 import { Email, Invited } from "../workspace/invitations.ts";
 import { Days } from "../workspace/days.ts";
+import { keptTeamName, TeamFields } from "../workspace/teams.ts";
 import { Checkpoint } from "../engine/roots.ts";
 import { Description as Profile } from "../workspace/profile.ts";
 import type { LaterKind, SetupKind } from "./format.ts";
@@ -198,6 +200,7 @@ export const PRODUCT: { [K in SetupKind | LaterKind]: Record<string, Check<K>> }
   // A name from before it had a limit, or none, is kept as it is.
   people: { fields: (person) => said(z.object({ email: Email, description: Profile.nullable() }), person) },
   invitations: { fields: (invitation) => said(Invited, invitation) },
+  teams: { fields: (team) => said(TeamFields, team), name: ({ name }) => (keptTeamName(name) ? { at: "name" } : undefined) },
   runners: { fields: (runner) => said(z.object({ name: RunnerName }), runner) },
   harnesses: {
     cli: (harness) =>
@@ -377,6 +380,8 @@ export const PRODUCT: { [K in SetupKind | LaterKind]: Record<string, Check<K>> }
       return undefined;
     },
   },
+  // A copy of its Job's input, with a title the product makes and a note its schema holds.
+  cases: engineWritten,
   // The rest is the engine's, and what its session sent, which the runner's protocol bounded.
   steps: {
     chatSelection: ({ chatSelection }) => said(ChatSelection.nullable(), chatSelection, "chatSelection"),
@@ -513,8 +518,10 @@ export const PRODUCT: { [K in SetupKind | LaterKind]: Record<string, Check<K>> }
   pushSubscriptions: { fields: (subscription) => said(SubscribeInput, subscription) },
   // The sender's log.
   pushDeliveries: engineWritten,
-  // Switches alone.
+  // Switches, and an hour its schema holds. A zone this version doesn't know sends none.
   notificationSettings: engineWritten,
+  // The sender's log.
+  summaries: engineWritten,
   emailSends: engineWritten,
   emailDeliveries: engineWritten,
 };
@@ -535,6 +542,7 @@ export const COUNTS: { [K in SetupKind | LaterKind]?: { at: string; max: number;
   // A removed one isn't live.
   memories: { at: "memories", max: MAX_MEMORY_ENTRIES, of: (m) => (m.removedAt === null ? [m.tableId, m.agentId] : null) },
   privateMemories: { at: "privateMemories", max: MAX_MEMORY_ENTRIES, of: (m) => (m.removedAt === null ? [m.personId, m.agentId] : null) },
+  cases: { at: "cases", max: MAX_CASES, of: (c) => [c.agentId] },
   notes: { at: "notes", max: MAX_NOTES, of: (n) => [n.jobId] },
   // A manager's is the engine's, over the count.
   setupSteps: { at: "setupSteps", max: MAX_STEPS, of: (s) => (s.manager === null && s.title !== "" ? [s.jobId] : null) },

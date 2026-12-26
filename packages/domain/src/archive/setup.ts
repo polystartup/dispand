@@ -87,6 +87,7 @@ import {
 } from "../workflows/model.ts";
 import { SaveInput } from "../workflows/procedures.ts";
 import { Email } from "../workspace/invitations.ts";
+import { TeamFields } from "../workspace/teams.ts";
 import { Checkpoint } from "../engine/roots.ts";
 import { Description as Profile } from "../workspace/profile.ts";
 import {
@@ -182,6 +183,15 @@ const PersonRecord = only({
 
 /** An invitation nobody accepted yet. Its link never travels: whoever loads the archive sends another. */
 const InvitationRecord = only({ id: Id("invitations"), email: Email, role: Role, inviterId: Id("people"), expiresAt: Time });
+
+/** A named list of the workspace's people, which gives no right. Someone who left is in none. */
+const TeamRecord = only({
+  id: Id("teams"),
+  ...TeamFields.shape,
+  memberIds: z.array(Id("people")).max(MAX_LISTED),
+  createdAt: Time,
+  updatedAt: Time,
+});
 
 /** The share of each of a plan's windows, by its key (its minutes, and its model's name), at which Dispand starts no new turn on it. */
 export const PlanCaps = z
@@ -530,13 +540,19 @@ const TriggerRecord = only({
   }).nullable(),
   webhookUrlAt: Time.nullable(),
   webhookSignature: z.enum(WEBHOOK_SIGNATURES).nullable(),
+  /** The deliveries its event list filtered since it last changed, by the event's name: "" for none. */
+  webhookFiltered: z.array(only({ name: z.union([z.literal(""), z.string().regex(EVENT_NAME)]), count: z.int().min(1), at: Time })).max(MAX_EVENTS),
+  /** On hold since, beside `enabled`: what arrives waits. By whom; or by its own agent, which alone may then release it unasked. */
+  heldAt: Time.nullable(),
+  heldById: Person,
+  heldByAgent: z.boolean(),
   workspaceKey: z.boolean(),
   changedById: Person,
   /** What a poll that found nothing yet reads from. */
   createdAt: Time,
   updatedAt: Time,
   plugin: fromPlugin(z.strictObject(fires).partial().shape, ELEMENT_FIELDS.trigger.overridable),
-});
+}).refine((t) => t.heldAt !== null || (t.heldById === null && !t.heldByAgent), { path: ["heldAt"] });
 
 /** An item a poll saw, or a webhook's delivery: seen once, whatever it did. A `deferred` one still waits for its Job. */
 const ItemRecord = only({
@@ -844,6 +860,7 @@ export const DATA = { tables: TableRecord, fields: FieldRecord, rows: RowRecord,
 export const SETUP = {
   people: PersonRecord,
   invitations: InvitationRecord,
+  teams: TeamRecord,
   runners: RunnerRecord,
   harnesses: HarnessRecord,
   marketplaces: MarketplaceRecord,

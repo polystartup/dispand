@@ -9,7 +9,7 @@ The organization's owner can download a whole workspace as one encrypted file, t
 
 ## What goes in
 
-Everything: tables, rows and files, agents, triggers, workflows, pages, skills, plugins and tools, the Jobs and their history, spending and the Audit. Also:
+Everything: tables, rows and files, agents, triggers, workflows, pages, skills, plugins and tools, teams, saved cases, the Jobs and their history, spending and the Audit. A trigger on hold stays on hold. Also:
 
 - the secrets: model keys, tools' headers and sign-ins, and what runners and connected apps reconnect with;
 - how the workspace's people sign in: their passwords as hashes, never the passwords themselves. Some people may have to sign up again, with the same e-mail address, where the copy is loaded: the dialog says how many;
@@ -123,17 +123,18 @@ The page says why, and nothing is loaded:
 
 You are the owner of what you load. What happens to everyone else depends on the install:
 
-- **It has no other workspace**: everyone comes back with a complete account, their role and their private things. An account already there, with the same e-mail address, keeps its own password and profile.
+- **It has no other workspace**: everyone comes back with a complete account, their role and their private things. An account already there, with the same e-mail address, keeps its own password and profile. Someone who signed in with a provider may have to do it again: the list of what is left to do names them.
 - **It has other workspaces**: a copy never makes anyone a member, and never tells you who has an account there. Everyone is invited with their role, and you get a link to send each of them, good for 7 days.
 
 Someone invited this way joins when they accept, with the e-mail address the copy has for them. If they have an account already, they sign in with it: their password and profile don't change. Until then:
 
 - Their private conversations, pages and memory are kept apart. You see how many there are, never what they say.
 - What they made for everyone is under your name.
+- They are in none of the workspace's teams.
 - Their schedules, and their triggers that start by themselves (table changes, polls and webhooks), stay off, and say "Off until Bob accepts their invitation." To use one without waiting, open it and choose **Make it mine**: it stays yours.
 - Their chats and buttons keep working for everyone else. What someone starts with one is theirs, and runs on their own subscription or the workspace's model key, never on the subscription of the person who hasn't accepted.
 
-When they accept, all of it is theirs again at once, and each trigger or schedule that waited is on or off as it was in the copy.
+When they accept, all of it is theirs again at once, their places in teams included, and each trigger or schedule that waited is on or off as it was in the copy.
 
 If you make another copy before they accept, it has what is kept for them too: nothing is lost by moving the workspace again.
 
@@ -149,6 +150,7 @@ The list on the page has what applies to your copy:
   - If the command says that Dispand doesn't know this runner, the copy isn't loaded there yet. Nothing was changed.
   - If it only lists the commands the runner has, the runner is too old to move: update it first, as **Harnesses › Runners** says on the old install.
   - If another workspace of this install already has the runner, the page gives a command that pairs it as another runner. Pick that one for your [harnesses](../agents/harnesses.md).
+- **People who signed in with a provider**, Microsoft for example, are listed when that sign-in couldn't come with them: "Bob: sign in with Microsoft again".
 - **Tools you signed in to** need a new sign-in at a new address.
 - **Connected apps** and **browser notifications** go on only at the same address, on an install with no other workspace. Anywhere else, connect the apps and turn notifications on again.
 - **A backup loaded at a new address**: stop the workspace it comes from first, or both run the same triggers and schedules.

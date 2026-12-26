@@ -146,6 +146,7 @@ const ids = (prefix: string, n: number) => Array.from({ length: n }, (_, i) => `
 const HOSTILE: Record<SetupKind, { id: string; named?: [at: string, id: string, inMap?: string]; over: [at: string, value: unknown, max: number] }> = {
   people: { id: "p1", over: ["email", "x".repeat(255), 254] },
   invitations: { id: "in1", named: ["inviterId", "p9"], over: ["email", "x".repeat(255), 254] },
+  teams: { id: "tm1", named: ["memberIds.0", "p9", "memberIds[]"], over: ["name", "x".repeat(81), 80] },
   runners: { id: "rn1", named: ["ownerId", "p9"], over: ["name", "x".repeat(101), 100] },
   harnesses: { id: "h1", named: ["runnerId", "rn9"], over: ["maxWorking", 101, 100] },
   marketplaces: { id: "mk1", named: ["ownerId", "p9"], over: ["url", "x".repeat(2001), 2000] },

@@ -54,7 +54,7 @@ const NEEDS: { [K in Kind]?: string[] } = {
 /** A thing may be of another kind than it was as it was loaded. */
 const BECAME: { [K in Kind]?: Kind[] } = { changes: ["changes", "events"], workflows: ["workflows", "deletedWorkflows"], budgets: ["budgets", "endedBudgets"] };
 /** When whoever loaded the archive may have written a place themselves since (`imports/join.ts`). */
-const WRITTEN: Record<string, string> = { "tools signedInById": "signedInAt", "triggers changedById": "updatedAt" };
+const WRITTEN: Record<string, string> = { "tools signedInById": "signedInAt", "triggers changedById": "updatedAt", "triggers heldById": "heldAt" };
 
 /** What someone made names them where it still names whom the import put there. */
 class Places {
@@ -122,7 +122,10 @@ class Places {
       if (kind === "pages")
         for (const a of record.approvals as Record<string, unknown>[]) this.#put(a, "approvedById", this.#keyed.get(`pages ${id} ${a.version}`));
     }
-    const list = (kind === "agents" ? record.escalations : kind === "artifacts" ? record.runsForIds : undefined) as string[] | undefined;
+    // One released since is held by nobody.
+    if (kind === "triggers" && record.heldAt === null) record.heldById = null;
+    const list = (kind === "agents" ? record.escalations : kind === "artifacts" ? record.runsForIds : kind === "teams" ? record.memberIds : undefined) as
+      string[] | undefined;
     list?.push(...(this.#lists.get(record.id) ?? []).filter((person) => !list.includes(person)));
   }
 }
@@ -183,13 +186,14 @@ export async function numberHeld(at: Source, names: Names, waiting: Waiting[], h
   const some = async (query: ReturnType<typeof sql>) => ((await tx.execute(query)) as unknown as { rows: unknown[] }).rows.length > 0;
   /** Whether what is there has the only place there is for it, as a row that comes back finds it (`Rows`, `late`). */
   const taken = async (kind: Kind, { personId, record: r }: Row): Promise<boolean> => {
-    const { subscriptionEnrollments: e, subscriptionPlanCaps: c, pagePins: p } = db;
+    const { subscriptionEnrollments: e, subscriptionPlanCaps: c, pagePins: p, morningSummaries: m } = db;
     if (kind === "enrollments") return some(sql`select 1 from ${e} where ${eq(e.runnerId, r.runnerId as string)} and ${e.harness} = ${r.harness}`);
     const account = accountOf.get(personId);
     if (!account) return false;
     if (kind === "pins") return some(sql`select 1 from ${p} where ${eq(p.pageId, r.pageId as string)} and ${eq(p.userId, account)}`);
     if (!here.includes(account)) return false;
     if (kind === "planCaps") return some(sql`select 1 from ${c} where ${eq(c.workspaceId, w)} and ${eq(c.userId, account)} and ${c.harness} = ${r.harness}`);
+    if (kind === "summaries") return some(sql`select 1 from ${m} where ${eq(m.workspaceId, w)} and ${eq(m.userId, account)}`);
     return kind === "notificationSettings" || kind === "accounts";
   };
   const goes = async (kind: Kind, row: Row): Promise<boolean> => {

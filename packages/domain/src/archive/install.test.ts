@@ -84,6 +84,7 @@ const HOSTILE: Record<InstallKind, { id: string; named?: [at: string, id: string
   pushSubscriptions: { id: "pb1", named: ["personId", "p9"], over: ["endpoint", `https://a.example.com/${"x".repeat(2048)}`, 2048] },
   pushDeliveries: { id: "pd1", named: ["aboutId", "qu99"] },
   notificationSettings: { id: "ns1", named: ["personId", "p9"] },
+  summaries: { id: "ms1", named: ["personId", "p9"] },
   emailSends: { id: "es1", named: ["personId", "p9"] },
   emailDeliveries: { id: "ed2", named: ["aboutId", "j99"] },
 };
@@ -115,6 +116,8 @@ test("what no install stores is refused: a token that isn't a hash, a key that i
     ["clients", "cl1", "metadata", "{"],
     ["enrollments", "en1", "identity", "ada@example.com"],
     ["organizations", "or1", "personRetentionDays", 0],
+    ["summaries", "ms1", "on", "2026-02-30"],
+    ["notificationSettings", "ns1", "summaryTimeZone", null],
     ["planCaps", "pc1", "caps", Array(2).fill({ window: "300", percent: 50 })],
   ] as const) {
     const found = await forged(kind, id, (r) => put(r, path, value));
@@ -139,6 +142,7 @@ test("what the database has one of is refused twice, a token's hash and an insta
     ["pushSubscriptions", { ...held.pushSubscriptions[0]!, id: "pb9" }, "endpoint"],
     ["pushDeliveries", { ...held.pushDeliveries[0]!, id: "pd9" }, "aboutId"],
     ["notificationSettings", { ...held.notificationSettings[0]!, id: "ns9" }, "personId"],
+    ["summaries", { ...held.summaries[0]!, id: "ms9" }, "personId"],
     ["emailSends", { ...held.emailSends[0]!, id: "es9" }, "personId"],
     ["emailDeliveries", { ...held.emailDeliveries[0]!, id: "ed9" }, "aboutId"],
   ];

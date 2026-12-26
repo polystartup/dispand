@@ -25,7 +25,7 @@ const review: Review = {
 };
 const done: Done = {
   ...{ ok: true, workspaceId: "w", stopOldSide: false, turnNotificationsOn: 0 },
-  ...{ counts: {}, repairs: none, people: none, signInAgain: { tools: none, apps: none }, runners: none },
+  ...{ counts: {}, repairs: none, people: none, signInAgain: { tools: none, apps: none, people: none }, runners: none },
 };
 const runner = (id: string, name: string, over: Partial<Done["runners"]["listed"][number]> = {}) => ({
   ...{ id, name, reconnects: false, again: false, command: "dispand-runner move" },
@@ -325,7 +325,10 @@ test("Load asks who the owner is, says what it replaces, then loads and lists wh
   });
   loaded({
     ...{ stopOldSide: true, turnNotificationsOn: 2 },
-    signInAgain: { tools: { listed: ["Calendar"], more: 0 }, apps: { listed: ["Claude"], more: 0 } },
+    signInAgain: {
+      ...{ tools: { listed: ["Calendar"], more: 0 }, apps: { listed: ["Claude"], more: 0 } },
+      people: { listed: [{ person: "Mia", provider: "Microsoft" }], more: 0 },
+    },
     runners: { listed: [runner("r1", "Office machine")], more: 0 },
     people: {
       listed: [
@@ -360,6 +363,7 @@ test("Load asks who the owner is, says what it replaces, then loads and lists wh
     "Eve (eve@example.com): 1 private item waiting",
     "Calendar: sign in again",
     "Claude: connect it again",
+    "Mia: sign in with Microsoft again",
     "Run this on Office machine:dispand-runner move",
     "Turn notifications on again in 2 browsers.",
     "The runner “Laptop” is already paired with another workspace",

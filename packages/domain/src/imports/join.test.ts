@@ -192,8 +192,10 @@ test("what is given back is all the file had of them, and nothing else changed: 
     // His account is the one he had, and this install isn't the file's nor alone: its accounts, apps, browsers and settings are its own.
     const [him] = contents.people!.filter((p) => p.email === "bob@example.com");
     for (const key of Object.keys(him!)) if (!["id", "email", "role", "organizationRole"].includes(key)) him![key] = null;
-    for (const kind of INSTALL_KINDS) if (!["enrollments", "personalGrants", "planCaps"].includes(kind)) delete contents[kind];
+    for (const kind of INSTALL_KINDS) if (!["enrollments", "personalGrants", "planCaps", "summaries"].includes(kind)) delete contents[kind];
     for (const tool of contents.tools!) tool.oauthStatus = null;
+    // By this install's period.
+    for (const c of contents.cases!) c.contentUntil = "";
     contents.audit = contents.audit!.filter(
       (a) => !["workspace.invitationAccepted", "trigger.updated", "trigger.workflowSchedule"].includes(a.action as string),
     );

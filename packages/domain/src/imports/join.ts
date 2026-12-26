@@ -46,6 +46,8 @@ const PLACES: Record<string, Place[]> = {
   "plugins autoUpdateById": [{ table: schema.plugins, column: schema.plugins.autoUpdateBy }],
   "tools signedInById": [{ table: schema.tools, column: schema.tools.signedInBy, since: schema.tools.signedInAt }],
   "triggers changedById": [{ table: schema.triggers, column: schema.triggers.changedBy, since: schema.triggers.updatedAt }],
+  "triggers heldById": [{ table: schema.triggers, column: schema.triggers.heldBy, since: schema.triggers.heldAt }],
+  "cases keptById": [{ table: schema.cases, column: schema.cases.createdBy }],
   "versions savedById": [{ table: schema.workflowVersions, column: schema.workflowVersions.ownerId, key: VERSION }],
   "pages approvals[].approvedById": [
     { table: schema.pageVersions, column: schema.pageVersions.approvedBy, key: [schema.pageVersions.pageId, schema.pageVersions.version] },
@@ -63,6 +65,7 @@ const PLACES: Record<string, Place[]> = {
 /** The places that are a row of their own, which nobody's took. */
 const LISTS: Record<string, (rows: Rows, id: string, userId: string) => Promise<void>> = {
   "agents escalations[]": (rows, agentId, userId) => rows.add(schema.agentEscalations, { agentId, userId }),
+  "teams memberIds[]": (rows, teamId, userId) => rows.add(schema.teamMembers, { teamId, userId }),
   "artifacts runsForIds[]": (rows, artifactId, userId) => rows.add(schema.artifactConsents, { artifactId, userId }),
 };
 /** What a Job of theirs did for the workspace, which names that Job again. */

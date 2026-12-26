@@ -219,6 +219,7 @@ export class Ground {
     widgets: (w) => this.#ofPageId(w.pageId),
     pins: (p) => this.#alone(p.personId) ?? this.#ofPageId(p.pageId),
     ...{ enrollments: (e) => this.#alone(e.personId), planCaps: (c) => this.#alone(c.personId), notificationSettings: (s) => this.#alone(s.personId) },
+    summaries: (s) => this.#alone(s.personId),
     personalGrants: (g) => this.#alone(g.personId) ?? this.#ofStep(g.stepId),
   };
 

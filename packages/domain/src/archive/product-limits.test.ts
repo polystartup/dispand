@@ -5,6 +5,7 @@ import { MAX_ESCALATIONS } from "../agents/escalations.ts";
 import { MAX_REMEMBERED } from "../agents/remember.ts";
 import { MAX_FIELD } from "../connector/connect.ts";
 import { MAX_SESSION_NATIVE_PLUGINS } from "../engine/tooling.ts";
+import { MAX_CASES, MAX_NOTE as MAX_CASE_NOTE, MAX_TITLE } from "../jobs/cases.ts";
 import { MAX_MEMORY_BODY, MAX_MEMORY_DESCRIPTION, MAX_MEMORY_ENTRIES, MAX_MEMORY_NAME } from "../memory/model.ts";
 import { MAX_WIDGET_FIELDS } from "../pages/config.ts";
 import { MAX_NOTE, MAX_NOTES } from "../notes/notes.ts";
@@ -16,6 +17,7 @@ import { MAX_STEPS } from "../platform/setup-steps.ts";
 import { MAX_DEFINITIONS } from "../plugins/definitions.ts";
 import { MAX_RUNNER_BYTES, MAX_RUNNER_FILES } from "../plugins/fs.ts";
 import { MAX_SKILL_FOLDER, MAX_SKILL_FOLDERS } from "../plugins/marketplace.ts";
+import { MAX_NOTE as MAX_SETUP_NOTE, MAX_NOTES as MAX_SETUP_NOTES } from "../plugins/setup-draft.ts";
 import { MAX_DESCRIPTION, MAX_FILE_BYTES, MAX_FILES, MAX_FRONTMATTER } from "../skills/package.ts";
 import { MAX_REQUIRED_TOOLS } from "../skills/procedures.ts";
 import { MAX_ACTIONS } from "../tools/inbound.ts";
@@ -87,6 +89,7 @@ const REFUSED: Partial<Record<RecordKind, [id: string, at: string, value: unknow
   skills: ["sk1", "files", [{ path: "greet/notes.md", fileId: "a2" }]],
   agents: ["ag1", "nativePluginIds", ["pl3"]],
   triggers: ["tr2", "config", { kind: "schedule", cron: "0 9 31 2 *", timezone: "Europe/Paris" }],
+  teams: ["tm1", "name", "Managers"],
   items: ["it4", "content", "not a delivery"],
   changes: ["ch1", "operation", "finished"],
   workflows: ["w1", "def", { ...setup().workflows[0]!.def, edges: [{ from: "ask", to: "nowhere" }] }],
@@ -122,6 +125,7 @@ const REFUSED: Partial<Record<RecordKind, [id: string, at: string, value: unknow
 /** The kinds nothing validates as they are made, whose records are held to their own schemas alone, and why. */
 const ENGINE: Partial<Record<LaterKind, string>> = {
   roots: "counted as each Job is made",
+  cases: "a copy of what its Job was given, with a note its schema holds",
   messages: "streamed, or kept as sent: what a person writes is checked as they send it",
   reads: "kept at each read",
   transcript: "what a model and its tools answered",
@@ -146,7 +150,8 @@ const ENGINE: Partial<Record<LaterKind, string>> = {
   consents: "the provider's plugin's",
   assertions: "the provider's plugin's",
   pushDeliveries: "the sender's log",
-  notificationSettings: "switches alone",
+  notificationSettings: "switches, and an hour its schema holds",
+  summaries: "the sender's log",
   emailSends: "the sender's log",
   emailDeliveries: "the sender's log",
 };
@@ -255,6 +260,14 @@ const LIMITS: Record<string, Limit | Limit[]> = {
   ],
   "notes/notes.ts MAX_NOTES": { max: MAX_NOTES, of: many("notes", { id: "no99", jobId: "j7" }, (i) => ({ id: `no${i + 1}` })) },
   "notes/notes.ts MAX_NOTE": { max: MAX_NOTE, of: one("notes", "no1", "text", x) },
+  "jobs/cases.ts MAX_CASES": { max: MAX_CASES, of: many("cases", { id: "sc99", agentId: "ag2", jobId: null }, (i) => ({ id: `sc${i + 1}`, jobId: null })) },
+  "jobs/cases.ts MAX_NOTE": { max: MAX_CASE_NOTE, of: one("cases", "sc2", "note", x) },
+  "jobs/cases.ts MAX_TITLE": { max: MAX_TITLE, of: one("cases", "sc2", "title", x) },
+  "plugins/setup-draft.ts MAX_NOTES": [
+    { max: MAX_SETUP_NOTES, of: one("proposals", "pp1", "setupNotes", (n) => nth(n, () => "Ask")) },
+    { max: MAX_SETUP_NOTES, of: one("setupSteps", "ss2", "manager.notes", (n) => nth(n, () => "Ask")) },
+  ],
+  "plugins/setup-draft.ts MAX_NOTE": { max: MAX_SETUP_NOTE, of: one("proposals", "pp1", "setupNotes.0", x) },
   "platform/setup-steps.ts MAX_STEPS": { max: MAX_STEPS, of: many("setupSteps", { id: "ss99", jobId: "j2" }, (i) => ({ id: `ss${i + 1}` })) },
   "platform/proposals.ts MAX_PLUGIN": { max: MAX_PLUGIN, of: one("proposals", "pp1", "plugin", x) },
   "platform/proposals.ts MAX_OUTCOME": { max: MAX_OUTCOME, of: one("proposals", "pp1", "outcome", x) },
@@ -325,16 +338,11 @@ const ELSEWHERE: Record<string, string> = {
   "plugins/release-notes-job.ts MAX_SHOWN": "What Stem's Job is shown of each text it may fix",
   "runners/grants.ts MAX_FOLLOW": "How far a run is followed back to the Job that started it, as it runs",
   "plugins/read-plugin.ts MAX_AGENT_PROMPT": "An agent's prompt has the same (`AgentFields`)",
-  "jobs/cases.ts MAX_CASES": "Saved cases: not in an archive yet",
-  "jobs/cases.ts MAX_NOTE": "Saved cases: not in an archive yet",
-  "jobs/cases.ts MAX_TITLE": "Saved cases: not in an archive yet",
   "questions/away.ts MAX_AWAY_MS": "What a summary of a person's time away reads, kept nowhere",
   "questions/away.ts MAX_MOVING_ON": "What a summary of a person's time away lists, kept nowhere",
-  "plugins/setup-draft.ts MAX_NOTES": "What a drafted setup tells whoever approves it: a proposal's, not in the setup",
-  "plugins/setup-draft.ts MAX_NOTE": "What a drafted setup tells whoever approves it: a proposal's, not in the setup",
   "triggers/model.ts MAX_EVENT_NAME": "In the pattern of an event's name (`EVENT_NAME`), which a record takes whole",
   "triggers/webhooks.ts MAX_HELD_POLL_ITEMS": "Where a poll on hold stops reading: the setup holds a poll's items with no limit of their number",
-  "workspace/teams.ts KEPT_NAMES": "The names no team takes: teams are not in an archive yet",
+  "workspace/teams.ts KEPT_NAMES": "The names no team takes, refused above: no number",
   ...Object.fromEntries(
     [
       [

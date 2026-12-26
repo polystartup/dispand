@@ -55,11 +55,13 @@ import { ModelRule } from "../models/match.ts";
 import { MAX_NOTE } from "../notes/notes.ts";
 import { ChartConfig, MAX_WIDGET_FIELDS } from "../pages/config.ts";
 import { type Breakpoint, GridPos } from "../pages/layout.ts";
+import { MAX_NOTE as MAX_CASE_NOTE, MAX_TITLE as MAX_CASE_TITLE } from "../jobs/cases.ts";
 import { PageTitle } from "../pages/procedures.ts";
 import { BUNDLES } from "../platform/bundles.ts";
 import { MAX_BYTES as MAX_PROPOSAL, MAX_DIFFERENCE, MAX_GROUP_NAME, MAX_ITEMS, MAX_OUTCOME, MAX_PLUGIN } from "../platform/proposals.ts";
 import { AskStepsInput } from "../platform/setup-steps.ts";
 import { allStorable } from "../plugins/marketplace.ts";
+import { MAX_NOTE as MAX_SETUP_NOTE, MAX_NOTES as MAX_SETUP_NOTES } from "../plugins/setup-draft.ts";
 import { Cents, TimeZoneInput } from "../spending/procedures.ts";
 import { StorableText } from "../text.ts";
 import { INTERACTION, JOB, MAX_CONDITIONS } from "../triggers/model.ts";
@@ -258,6 +260,13 @@ const JobRecord = only({
   /** A person tried its trigger: it runs steered, and counts for none of that one's Jobs. */
   trial: z.boolean(),
   doneWhen: JobCheck,
+  /** The saved case it runs, one at a time for its agent: a trial. */
+  caseId: Named("cases").nullable(),
+  /** What a case's run was stopped at, which nobody is asked about: the changes, each a tool's (`action`: of an outside one), or its questions. */
+  wouldHave: oneOf("kind", [
+    z.strictObject({ kind: z.literal("change"), items: z.array(only({ tool: Short, action: Short.nullable(), input: Json })).max(MAX_LISTED) }),
+    z.strictObject({ kind: z.literal("question"), questions: z.array(Short).max(MAX_LISTED) }),
+  ]).nullable(),
   /** The failed Job it runs again, while that is there; `byOther`: started by someone other than its person, on the workspace's credential. */
   rerunOfId: Id("jobs").nullable(),
   byOther: z.boolean(),
@@ -288,6 +297,24 @@ const JobRecord = only({
   .refine((j) => (j.source === "workflow") === (j.def === null), { path: ["def"] })
   // Without it, a private conversation would be read as the workspace's.
   .refine((j) => j.source !== "agent" || j.def?.trigger.field.type !== "chat" || j.conversationId !== null, { path: ["conversationId"] });
+
+/** A Job's input a person kept, to check a change of its agent against: a copy, for as long as that Job's content. */
+const CaseRecord = only({
+  id: Id("cases"),
+  agentId: Id("agents"),
+  input: oneOf("kind", [
+    z.strictObject({ kind: z.literal("poll"), itemId: Named("items"), content: Long }),
+    z.strictObject({ kind: z.literal("webhook"), itemId: Named("items"), outputs: Values }),
+    z.strictObject({ kind: z.literal("event"), eventId: Event, outputs: Values }),
+  ]),
+  title: StorableText(MAX_CASE_TITLE),
+  note: StorableText(MAX_CASE_NOTE).nullable(),
+  /** The Job it was kept from. */
+  jobId: Id("jobs").nullable(),
+  keptById: Person,
+  createdAt: Time,
+  contentUntil: Time,
+});
 
 /** What a session was started with. */
 const Start = only({
@@ -827,6 +854,10 @@ const QuestionRecord = only({
   .refine((q) => (q.kind === "notice") === (q.payload.kind === "notice"), { path: ["payload"] });
 
 const Sha = Name.min(1);
+/** What a drafted setup tells whoever approves it. */
+const SetupNotes = z.array(StorableText(MAX_SETUP_NOTE)).max(MAX_SETUP_NOTES).nullable();
+/** A trigger's change, deletion or release: since when a person held it as it was proposed. A later hold wins over it. */
+const OverHold = Time.nullable();
 /** The writes of a proposal, each a tool's name and its input. */
 const ProposalRecord = only({
   id: Id("proposals"),
@@ -844,6 +875,9 @@ const ProposalRecord = only({
         failed: z.boolean(),
         /** With `failed`: a restart cut its call, which may have made it all the same. */
         interrupted: z.boolean(),
+        /** Why its call was refused, as the product keeps it. */
+        reason: Json.nullable(),
+        overHold: OverHold,
         contentRemoved: z.boolean(),
         /** What it made, by `inCode` while that is there. */
         created: Name.nullable(),
@@ -894,6 +928,7 @@ const ProposalRecord = only({
       )
       .max(MAX_LISTED),
   }).nullable(),
+  setupNotes: SetupNotes,
   status: z.enum(proposals.status.enumValues),
   questionId: Named("questions").nullable(),
   createdAt: Time,
@@ -924,11 +959,13 @@ const SetupStepRecord = only({
           input: JsonText(MAX_PROPOSAL, false),
           /** The workflow it was proposed to save over, which must still be so. */
           current: only({ version: z.int32().min(1), name: SaveInput.shape.name }).nullable(),
+          overHold: OverHold,
         }),
       )
       .max(MAX_ITEMS),
     fromId: Named("proposals").nullable(),
     plugin: StorableText(MAX_PLUGIN).nullable(),
+    notes: SetupNotes,
     proposalId: Named("proposals").nullable(),
     toId: Named("people").nullable(),
     stopped: z.boolean(),
@@ -1122,7 +1159,7 @@ const Details = only(DETAILS).superRefine((details, ctx) => {
 const RESOURCES = [
   ...(["jobs", "roots", "questions", "tools", "skills", "triggers", "polls", "tables", "rows", "fields", "agents", "harnesses"] as const),
   ...(["proposals", "plugins", "marketplaces", "memories", "privateMemories", "artifacts", "pages", "ownPages", "people"] as const),
-  ...(["workflows", "deletedWorkflows", "connections"] as const),
+  ...(["workflows", "deletedWorkflows", "connections", "teams", "cases"] as const),
 ];
 /** A row of the Audit. Its keys that name a Job are what the product reads to tell whose conversation it is of. */
 const AuditRecord = only({
@@ -1222,6 +1259,7 @@ export const HISTORY = {
   versions: VersionRecord,
   roots: RootRecord,
   jobs: JobRecord,
+  cases: CaseRecord,
   steps: StepRecord,
   messages: MessageRecord,
   artifacts: ArtifactRecord,

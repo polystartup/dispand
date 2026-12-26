@@ -250,7 +250,20 @@ const NotificationSettingsRecord = only({
   email: z.boolean(),
   /** When e-mail was last turned on: only what comes after it is mailed. */
   emailOnAt: Time.nullable(),
+  /** The hour their morning summary comes at, null for none, and the zone it is read in. */
+  summaryHour: z.int().min(5).max(11).nullable(),
+  summaryTimeZone: StorableText(64).nullable(),
   updatedAt: Time,
+}).refine((s) => s.summaryHour === null || s.summaryTimeZone !== null, { path: ["summaryTimeZone"] });
+/** A person's last morning summary of the workspace, so that the next one neither repeats nor skips. */
+const SummaryRecord = only({
+  id: Id("summaries"),
+  personId: Id("people"),
+  /** The day it was last taken, on their clock. */
+  on: z.iso.date().refine((day) => day >= "1000"),
+  /** The period of the last one that reached them: the next starts where it ended. */
+  from: Time.nullable(),
+  at: Time.nullable(),
 });
 /** When a person was last mailed about the workspace: their next e-mail waits an hour. */
 const EmailSendRecord = only({ id: Id("emailSends"), personId: Id("people"), sentAt: Time });
@@ -281,6 +294,7 @@ export const INSTALL = {
   pushSubscriptions: PushSubscriptionRecord,
   pushDeliveries: PushDeliveryRecord,
   notificationSettings: NotificationSettingsRecord,
+  summaries: SummaryRecord,
   emailSends: EmailSendRecord,
   emailDeliveries: EmailDeliveryRecord,
 } satisfies Record<InstallKind, z.ZodType>;

@@ -33,10 +33,12 @@ const accept = async (at: Owner, done: Awaited<ReturnType<typeof load>>, id = "b
   call(router.workspace.acceptInvitation, { token: linkOf(done, `${id}@example.com`) }, { context: await arrives(at, id) });
 
 /** What moving through an install that holds others leaves behind, whoever it is of: its apps, its browsers and who was mailed. */
-const KEPT = ["accounts", "enrollments", "personalGrants", "planCaps", "notificationSettings"];
+const KEPT = ["accounts", "enrollments", "personalGrants", "planCaps", "notificationSettings", "summaries"];
 function moved(contents: Contents) {
   for (const kind of INSTALL_KINDS) if (!KEPT.includes(kind)) delete contents[kind];
   for (const tool of contents.tools!) tool.oauthStatus = null;
+  // A case goes with its Job's content, by the period of the install it is on.
+  for (const c of contents.cases!) c.contentUntil = "";
 }
 /** The same, where he accepted with the account he has there. */
 function accepted(contents: Contents) {

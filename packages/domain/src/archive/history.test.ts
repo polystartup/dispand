@@ -66,6 +66,7 @@ const HOSTILE: Record<HistoryKind, { id: string; named: [at: string, id: string,
   versions: { id: "v3", named: ["workflowId", "w9"], over: ["def.edges", Array(201).fill({}), 200] },
   roots: { id: "ro1", named: ["jobId", "j99"], over: ["jobs", 2 ** 31, 2 ** 31 - 1] },
   jobs: { id: "j1", named: ["ownerId", "p9"], over: ["agentName", "x".repeat(201), 200] },
+  cases: { id: "sc2", named: ["input.eventId", "ev99"], over: ["note", "x".repeat(1001), 1000] },
   steps: { id: "sr2", named: ["resumeAfter.sessionId", "cs9"], over: ["nodeId", "x".repeat(201), 200] },
   messages: { id: "m1", named: ["authorId", "p9"], over: ["files", Array(21).fill({}), 20] },
   artifacts: { id: "ar1", named: ["messageId", "m99"], over: ["title", "x".repeat(121), 120] },
@@ -419,6 +420,12 @@ test("a record as large as one may be, less what its parts repeat, is one the re
   const read = (await readHistory(archive)).steps[2]!.outputs!;
   for (const [i, { value }] of read.entries())
     expect((typeof value === "string" ? value : await textOf(archive, value)) === outputs[i]!.value, `o${i}`).toBe(true);
+});
+
+test("a case, which everyone reads, is of no Job of a conversation", async () => {
+  // Bob's private chat, and one that is shared.
+  for (const jobId of ["j1", "j2"])
+    expect(await forged("cases", "sc1", (r) => (r.jobId = jobId))).toEqual([{ key: "archive.record", values: { record: "sc1", at: "jobId" } }]);
 });
 
 test("no secret, token or trace of the install is in a history, whatever its records carry", async () => {

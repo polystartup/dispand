@@ -13,10 +13,21 @@ import { newId } from "../ids.ts";
 /** What the new ids of each kind start with, as the product's own do; null for one whose rows have no id: another's columns, or a key of what they name. */
 export const NEW_IDS: Record<Kind, string | null> = {
   ...{ tables: "tbl", fields: "fld", rows: "row", files: "att", texts: null },
-  ...{ people: "user", invitations: "inv", runners: "runner", harnesses: "harness", marketplaces: "mkt", plugins: "plugin", pluginTables: null },
+  ...{ people: "user", invitations: "inv", teams: "team", runners: "runner", harnesses: "harness", marketplaces: "mkt", plugins: "plugin", pluginTables: null },
   ...{ tools: "tool", skills: "skillpkg", agents: "agent", triggers: "trigger", items: "item", changes: "evt", workflows: "wf", pages: "page" },
   ...{ memories: "mem", settings: null, budgets: "limit", prices: null, decisions: null, secrets: null },
-  ...{ deletedWorkflows: "wf", versions: null, roots: "root", jobs: "run", steps: "step", messages: "msg", artifacts: "art", reads: null, queued: "msg" },
+  ...{
+    deletedWorkflows: "wf",
+    versions: null,
+    roots: "root",
+    jobs: "run",
+    cases: "case",
+    steps: "step",
+    messages: "msg",
+    artifacts: "art",
+    reads: null,
+    queued: "msg",
+  },
   ...{ sessions: "ses", transcript: null, spending: "spend", calls: "call", endedBudgets: "limit", questions: "q", proposals: "prop", setupSteps: "sts" },
   ...{ conflicts: "conflict", releaseNotes: "read", fires: "fire", events: "evt", eventFires: "fire", polls: "poll", notes: "note", audit: "aud" },
   ...{ privateMemories: "mem", revisions: "memrev", ownPages: "page", widgets: "widget", pins: null },
@@ -24,7 +35,16 @@ export const NEW_IDS: Record<Kind, string | null> = {
   ...{ accounts: "acct", organizations: null, enrollments: "enr", personalGrants: "grant", planCaps: null, clients: "client", resources: "resource" },
   ...{ clientResources: "clientresource", connections: "cg", refreshTokens: "refresh", accessTokens: "access", consents: "consent" },
   // An assertion's is its digest, and the key pair's the install's own.
-  ...{ assertions: null, pushKeys: null, pushSubscriptions: "push", pushDeliveries: null, notificationSettings: null, emailSends: null, emailDeliveries: null },
+  ...{
+    assertions: null,
+    pushKeys: null,
+    pushSubscriptions: "push",
+    pushDeliveries: null,
+    notificationSettings: null,
+    summaries: null,
+    emailSends: null,
+    emailDeliveries: null,
+  },
 };
 
 /** Places that name only what is gone, whatever its kind: `IDS` has those that name a kind. */

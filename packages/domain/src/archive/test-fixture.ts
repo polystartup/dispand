@@ -96,6 +96,10 @@ export const trigger = (id: string, over: Partial<SetupRecord<"triggers">>): Set
   pollCursor: null,
   webhookUrlAt: null,
   webhookSignature: null,
+  webhookFiltered: [],
+  heldAt: null,
+  heldById: null,
+  heldByAgent: false,
   doneWhen: null,
   workspaceKey: false,
   changedById: "p2",
@@ -199,6 +203,10 @@ const SETUP: Omit<SetupModel, "items" | "changes"> & { items: SetupRecord<"items
     },
   ],
   invitations: [{ id: "in1", email: "eve@example.com", role: "member", inviterId: "p1", expiresAt: T(9) }],
+  teams: [
+    { id: "tm1", name: "Finance", description: "Who pays", memberIds: ["p1", "p2"], createdAt: T(1), updatedAt: T(2) },
+    { id: "tm2", name: "Support", description: null, memberIds: [], createdAt: T(2), updatedAt: T(2) },
+  ],
   runners: [
     {
       id: "rn1",
@@ -334,7 +342,13 @@ const SETUP: Omit<SetupModel, "items" | "changes"> & { items: SetupRecord<"items
   agents: [agent, { ...agent, id: "ag2", builtIn: "assistant", name: "Stem", ownerId: null, dataTables: "all", consults: [], modelRule: null, plugin: null }],
   triggers: [
     trigger("tr1", {}),
-    trigger("tr2", { config: { kind: "schedule", cron: "0 9 * * 1", timezone: "Europe/Paris" }, nextFireAt: T(9), lastCheckedAt: T(2) }),
+    trigger("tr2", {
+      config: { kind: "schedule", cron: "0 9 * * 1", timezone: "Europe/Paris" },
+      nextFireAt: T(9),
+      lastCheckedAt: T(2),
+      heldAt: T(5),
+      heldById: "p2",
+    }),
     trigger("tr3", {
       config: {
         ...{ kind: "primitive", tableId: "t1", operations: ["created", "updated"], fieldIds: ["f1"] },
@@ -363,7 +377,16 @@ const SETUP: Omit<SetupModel, "items" | "changes"> & { items: SetupRecord<"items
       pollCursor: { lastPoll: T(3), startedAt: T(4), nextPage: "page-2", cutShort: 1, tokenLost: 0 },
       plugin: { pluginId: "pl1", component: "mail", upstream: { config: poll }, overridden: [] },
     }),
-    trigger("tr6", { config: { kind: "webhook", events: ["push"] }, webhookUrlAt: T(4), webhookSignature: "hmac" }),
+    trigger("tr6", {
+      config: { kind: "webhook", events: ["push"] },
+      webhookUrlAt: T(4),
+      webhookSignature: "hmac",
+      webhookFiltered: [
+        { name: "", count: 1, at: T(4) },
+        { name: "issues", count: 3, at: T(5) },
+      ],
+      ...{ heldAt: T(5), heldByAgent: true },
+    }),
     // What it watched is gone.
     trigger("tr7", {
       config: { kind: "primitive", tableId: null, operations: ["deleted"], fieldIds: [], conditions: null },
@@ -687,6 +710,8 @@ const job = (id: string, over: Partial<HistoryRecord<"jobs">> = {}): HistoryReco
   setupWakeAt: null,
   setupPostponedAt: null,
   planOverrideUntil: null,
+  caseId: null,
+  wouldHave: null,
   ...over,
 });
 const start: HistoryRecord<"sessions">["start"] = {
@@ -923,6 +948,8 @@ const HISTORY: Omit<History, InstallKind> = {
     job("j7", {
       cause: { kind: "poll", triggerId: "tr5", itemId: "it2", depth: 0 },
       trigger: { type: "poll", triggerId: "tr5", itemId: "it2", toolId: "tl1", action: "search", current: true, outputs: [] },
+      caseId: "sc1",
+      wouldHave: { kind: "change", items: [{ tool: "Mail", action: "send", input: `{"to":"${inCode("r1")}"}` }] },
       ...{ steeredAt: T(3), trial: true, doneWhen: { wroteInId: "t1", rowMeets: [{ fieldId: "f1", op: "is", value: "Acme" }] } },
     }),
     job("j8", {
@@ -930,6 +957,8 @@ const HISTORY: Omit<History, InstallKind> = {
       trigger: { type: "webhook", triggerId: "tr6", itemId: "it4", outputs: [] },
       // Its agent and its trigger are gone.
       ...{ agentId: null, agentName: "Old clerk", madeBy: { triggerId: "x3", name: "Old hook", limitCents: 200 } },
+      // Of a case deleted since.
+      ...{ trial: true, caseId: "x13", wouldHave: { kind: "question", questions: ["Which one?"] } },
     }),
     job("j9", { agentId: "ag2", cause: { kind: "stem", pluginId: "pl1", depth: 0 }, trigger: { type: "stem", pluginId: "pl1", outputs: [] } }),
     job("j10", { cause: { kind: "page", pageId: "pg1", depth: 0 }, trigger: { type: "manual", timezone: "Europe/Paris", own: true } }),
@@ -944,6 +973,20 @@ const HISTORY: Omit<History, InstallKind> = {
       ...{ cause: { kind: "schedule", scheduledFor: T(2), depth: 0 }, trigger: { type: "schedule", scheduledFor: T(2) } },
       ...{ rerunOfId: "j12", byOther: true, doneWhen: { wroteInId: "x9", rowMeets: null } },
     }),
+  ],
+  cases: [
+    {
+      ...{ id: "sc1", agentId: "ag1", input: { kind: "poll", itemId: "it2", content: '{"id":"m-2"}' }, title: '{"id":"m-2"}', note: null },
+      ...{ jobId: null, keptById: "p1", createdAt: T(4), contentUntil: T(9) },
+    },
+    {
+      ...{ id: "sc2", agentId: "ag1", title: "Acme", note: "The odd one", jobId: "j6", keptById: "p2", createdAt: T(5), contentUntil: T(9) },
+      input: { kind: "event", eventId: "ev1", outputs: [{ name: "row_id", value: inCode("r1") }] },
+    },
+    {
+      ...{ id: "sc3", agentId: "ag2", title: "hi", note: null, jobId: "j8", keptById: null, createdAt: T(5), contentUntil: T(9) },
+      input: { kind: "webhook", itemId: "it4", outputs: [{ name: "body", value: "hi" }] },
+    },
   ],
   steps: [
     stepOf("sr1", "j1", {
@@ -1288,6 +1331,8 @@ const HISTORY: Omit<History, InstallKind> = {
             pending: false,
             failed: true,
             interrupted: true,
+            reason: '{"key":"triggers.moved"}',
+            overHold: T(4),
             contentRemoved: false,
           },
           ...{ created: inCode("tl1"), nameField: null, toolPermissions: null, shown: null },
@@ -1301,6 +1346,8 @@ const HISTORY: Omit<History, InstallKind> = {
             pending: false,
             failed: false,
             interrupted: false,
+            reason: null,
+            overHold: null,
             contentRemoved: false,
           },
           ...{ created: null, nameField: null, shown: '{"rights":[]}' },
@@ -1312,6 +1359,7 @@ const HISTORY: Omit<History, InstallKind> = {
       ],
       groups: [{ name: "Route", items: [0, 1] }],
       notes: null,
+      setupNotes: [`Turn on ${inCode("tr2")} last`],
       ...{ questionId: "qu1", createdAt: T(3), settledAt: null },
     },
     // A fix of its reading of a plugin's newer version, for whom owns what it changes.
@@ -1320,6 +1368,7 @@ const HISTORY: Omit<History, InstallKind> = {
       items: [
         {
           ...{ tool: "agents_update", input: `{"id":"${inCode("ag1")}"}`, from: null, usedAt: null, pending: false, failed: false, interrupted: false },
+          ...{ reason: null, overHold: null },
           ...{ contentRemoved: false, created: null, nameField: null, toolPermissions: null, shown: null },
         },
       ],
@@ -1333,6 +1382,7 @@ const HISTORY: Omit<History, InstallKind> = {
           },
         ],
       },
+      setupNotes: null,
       ...{ status: "draft", questionId: null, createdAt: T(4), settledAt: null },
     },
   ],
@@ -1355,9 +1405,10 @@ const HISTORY: Omit<History, InstallKind> = {
         changedAt: null,
       },
       manager: {
-        items: [{ tool: "tools_create", input: '{"name":"Mail"}', current: { version: 2, name: "Weekly" } }],
+        items: [{ tool: "tools_create", input: '{"name":"Mail"}', current: { version: 2, name: "Weekly" }, overHold: T(4) }],
         fromId: "pp1",
         plugin: null,
+        notes: ["Ask Ada"],
         proposalId: "pp1",
         toId: "p1",
         stopped: false,
@@ -1681,8 +1732,34 @@ const INSTALL: Install = {
     { id: "pd3", aboutId: "no1", subscriptionId: "pb1", sentAt: T(5) },
   ],
   notificationSettings: [
-    { id: "ns1", personId: "p1", waiting: true, jobFailed: false, note: true, push: true, email: true, emailOnAt: T(2), updatedAt: T(2) },
-    { id: "ns2", personId: "p2", waiting: true, jobFailed: true, note: false, push: false, email: false, emailOnAt: null, updatedAt: T(3) },
+    {
+      id: "ns1",
+      personId: "p1",
+      waiting: true,
+      jobFailed: false,
+      note: true,
+      push: true,
+      email: true,
+      emailOnAt: T(2),
+      updatedAt: T(2),
+      ...{ summaryHour: 8, summaryTimeZone: "Europe/Paris" },
+    },
+    {
+      id: "ns2",
+      personId: "p2",
+      waiting: true,
+      jobFailed: true,
+      note: false,
+      push: false,
+      email: false,
+      emailOnAt: null,
+      updatedAt: T(3),
+      ...{ summaryHour: null, summaryTimeZone: null },
+    },
+  ],
+  summaries: [
+    { id: "ms1", personId: "p1", on: "2026-03-05", from: T(4), at: T(5) },
+    { id: "ms2", personId: "p2", on: "2026-03-04", from: null, at: null },
   ],
   emailSends: [{ id: "es1", personId: "p1", sentAt: T(5) }],
   emailDeliveries: [

@@ -29,13 +29,42 @@ export const accountsIn =
     return found;
   };
 
-/** An archive's people whose accounts come with it, and their connected apps, in Better Auth's tables: `authTx`, the import's own transaction or another login's. */
+/**
+ * The providers that name a person alike to every app: only their links mean the same person at this install's own sign-in app. Microsoft's id is
+ * an app's own (`sub`), or one of a tenant that isn't kept with it (`oid`), and nothing is known of any other's.
+ */
+const SAME_TO_EVERY_APP = new Set(["google"]);
+const PASSWORD = "credential";
+
+/** The links of an archive that may come with their accounts, each by its record: none its install has already, nor one that two records claim. */
+async function movable(authTx: Tx, { model }: Pick<Loading, "model">): Promise<Set<string>> {
+  const claims = new Map<string, string[]>();
+  await each(model.accounts, ({ id, providerId, accountId }) => {
+    if (!SAME_TO_EVERY_APP.has(providerId) || accountId === null) return;
+    const key = JSON.stringify([providerId, accountId]);
+    claims.set(key, [...(claims.get(key) ?? []), id]);
+  });
+  const ids = new Set<string>();
+  const { providerId, accountId } = schema.account;
+  for (const [key, claimed] of claims) {
+    const [provider, subject] = JSON.parse(key) as [string, string];
+    const there = await authTx
+      .select({ id: schema.account.id })
+      .from(schema.account)
+      .where(and(eq(providerId, provider), eq(accountId, subject)))
+      .limit(1);
+    if (there.length === 0 && claimed.length === 1) ids.add(claimed[0]!);
+  }
+  return ids;
+}
+
+/** An archive's people whose accounts come with it, and their connected apps, in Better Auth's tables: `authTx`, the import's own transaction or another login's. Gives the links that stay behind. */
 export async function writeAccounts(
   authTx: Tx,
   { model, ground, into, keepsApps }: Omit<Loading, "tx">,
   textOf: (value: unknown) => Promise<string | null>,
   seal: (data: string) => Promise<string>,
-): Promise<void> {
+): Promise<{ person: Person; providerId: string }[]> {
   const { map, people } = ground;
   const rows = new Rows(authTx);
   const made = (id: string) => people.get(id)?.is === "made";
@@ -47,17 +76,25 @@ export async function writeAccounts(
     });
   });
   const secondFactors: (typeof schema.twoFactor.$inferInsert)[] = [];
+  const links = await movable(authTx, { model });
+  const left: { person: Person; providerId: string }[] = [];
   await each(model.accounts, async ({ id, personId, accountId, twoFactor, ...a }) => {
     const userId = map.of(personId);
     if (!made(personId)) return;
-    // A password's is the person's own id.
+    const isPassword = a.providerId === PASSWORD;
+    if (!isPassword && !links.has(id)) {
+      left.push({ person: people.get(personId)!, providerId: a.providerId });
+      return;
+    }
     await rows.add(schema.account, {
       ...(a as typeof a & Record<"accessToken" | "refreshToken" | "idToken", string | null>),
       id: map.of(id),
       userId,
-      accountId: accountId ?? userId,
+      // A password's is the person's own id, whatever the file says; and only that one has a password.
+      accountId: isPassword ? userId : accountId!,
+      password: isPassword ? a.password : null,
     });
-    if (twoFactor) {
+    if (isPassword && twoFactor) {
       const { secret, backupCodes, verified } = twoFactor;
       secondFactors.push({ id: newId("twoFactor"), userId, secret: await seal(secret), backupCodes: await seal(backupCodes), verified });
     }
@@ -69,7 +106,7 @@ export async function writeAccounts(
     const on = secondFactors.filter((t) => t.verified).map((t) => t.userId);
     if (on.length > 0) await authTx.update(schema.user).set({ twoFactorEnabled: true }).where(inArray(schema.user.id, on));
   }
-  if (!keepsApps) return;
+  if (!keepsApps) return left;
   const json = async (value: unknown) => {
     const text = await textOf(value);
     return text === null ? null : (JSON.parse(text) as unknown);
@@ -152,6 +189,7 @@ export async function writeAccounts(
   });
   await each(model.assertions, ({ digest, expiresAt }) => rows.add(schema.oauthClientAssertion, { id: digest, expiresAt }, again));
   await rows.flush();
+  return left;
 }
 
 /**

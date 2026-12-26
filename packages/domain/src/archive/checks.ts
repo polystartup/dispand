@@ -150,6 +150,7 @@ const sameTime = (time: string) => time.replace(/(?:\.0*|(\.\d*[1-9])0*)?Z$/, "$
 const ONE: { [K in SetupKind | LaterKind]?: Record<string, (record: RecordOf<K>) => unknown[] | null> } = {
   people: { email: (p) => [p.email], owner: (p) => (p.organizationRole === "owner" ? [] : null) },
   invitations: { email: (i) => [i.email] },
+  teams: { name: (t) => [databaseLower(t.name)] },
   marketplaces: { url: (m) => [m.url] },
   pluginTables: { tableId: (t) => [t.tableId] },
   plugins: { name: (p) => (p.source === "generated" ? [p.name] : null), entryName: (p) => (p.source === "generated" ? null : [p.marketplaceId, p.entryName]) },
@@ -170,6 +171,7 @@ const ONE: { [K in SetupKind | LaterKind]?: Record<string, (record: RecordOf<K>)
     runnerTokenHash: (s) => (s.field === "runnerTokenHash" ? [s.value] : null),
   },
   jobs: { rerunOfId: (j) => (j.rerunOfId ? [j.rerunOfId] : null) },
+  cases: { jobId: (c) => (c.jobId ? [c.jobId] : null) },
   steps: { nodeId: (s) => [s.jobId, s.nodeId, s.iteration], sessionId: (s) => (s.sessionId ? [s.sessionId] : null) },
   reads: { source: (r) => [r.conversationId, r.source] },
   queued: { messageId: (q) => (q.messageId ? [q.messageId] : null) },
@@ -200,6 +202,7 @@ const ONE: { [K in SetupKind | LaterKind]?: Record<string, (record: RecordOf<K>)
   pushSubscriptions: { endpoint: (s) => [s.endpoint] },
   pushDeliveries: { aboutId: (d) => [d.aboutId, d.subscriptionId] },
   notificationSettings: { personId: (s) => [s.personId] },
+  summaries: { personId: (s) => [s.personId] },
   emailSends: { personId: (s) => [s.personId] },
   emailDeliveries: { aboutId: (d) => [d.aboutId, d.personId] },
 };
@@ -343,6 +346,12 @@ export function recordChecker(known: Known, has: Has, ids: Record<Numbered, Ids>
       if (def.trigger.field.type === "chat") chats.add([workflowId, version]);
       // The current one of a workflow that isn't deleted is with it.
       if (!versions.add([workflowId, version])) refuse("archive.oneOnly", { record: record.id, at: "version" });
+    }
+    if (kind === "cases") {
+      // Everyone reads a case: of a Job in a conversation, it would tell what that one's person alone may read.
+      const { id, jobId } = record as HistoryRecord<"cases">;
+      const of = jobId === null ? undefined : conversations[ids.jobs.place(jobId)];
+      if (of && of !== IN_NONE) refuse("archive.record", { record: id, at: "jobId" });
     }
     if (kind === "jobs") {
       const { id, workflowId, version, conversationId, def } = record as HistoryRecord<"jobs">;

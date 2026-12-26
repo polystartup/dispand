@@ -76,6 +76,7 @@ const DATA_KINDS = ["tables", "fields", "rows", "files", "texts"] as const;
 export const SETUP_KINDS = [
   "people",
   "invitations",
+  "teams",
   "runners",
   "harnesses",
   "marketplaces",
@@ -102,6 +103,7 @@ export const HISTORY_KINDS = [
   "versions",
   "roots",
   "jobs",
+  "cases",
   "steps",
   "messages",
   "artifacts",
@@ -148,6 +150,7 @@ export const INSTALL_KINDS = [
   "pushSubscriptions",
   "pushDeliveries",
   "notificationSettings",
+  "summaries",
   "emailSends",
   "emailDeliveries",
 ] as const;
@@ -181,6 +184,7 @@ export const PREFIX = {
   texts: "tx",
   people: "p",
   invitations: "in",
+  teams: "tm",
   runners: "rn",
   harnesses: "h",
   marketplaces: "mk",
@@ -204,6 +208,7 @@ export const PREFIX = {
   versions: "v",
   roots: "ro",
   jobs: "j",
+  cases: "sc",
   steps: "sr",
   messages: "m",
   artifacts: "ar",
@@ -247,6 +252,7 @@ export const PREFIX = {
   pushSubscriptions: "pb",
   pushDeliveries: "pd",
   notificationSettings: "ns",
+  summaries: "ms",
   emailSends: "es",
   emailDeliveries: "ed",
 } satisfies Record<Kind, string>;

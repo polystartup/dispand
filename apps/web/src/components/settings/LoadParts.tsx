@@ -89,8 +89,12 @@ export function RunnerToRun({ runner: { name, command }, connected }: { runner: 
 /** The tools and apps to sign in to again, in one list. */
 export function useSignIns() {
   const { t } = useTranslation("settings");
-  return ({ tools, apps }: Review["signInAgain"]): Listed<string> => ({
-    listed: [...tools.listed.map((name) => t("transfer.signIn.tool", { name })), ...apps.listed.map((name) => t("transfer.signIn.app", { name }))],
-    more: tools.more + apps.more,
+  return ({ tools, apps, people }: Review["signInAgain"] & Partial<Done["signInAgain"]>): Listed<string> => ({
+    listed: [
+      ...tools.listed.map((name) => t("transfer.signIn.tool", { name })),
+      ...apps.listed.map((name) => t("transfer.signIn.app", { name })),
+      ...(people?.listed ?? []).map((one) => t("transfer.signIn.person", one)),
+    ],
+    more: tools.more + apps.more + (people?.more ?? 0),
   });
 }

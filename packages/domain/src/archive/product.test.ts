@@ -1449,6 +1449,8 @@ const AS_MADE = "Every procedure that makes or changes one parses it with this s
 const REFUSED: Record<string, string | ((context: Context, agentId: string) => Promise<unknown>)> = {
   "people.fields": "An address is held to `Email` by each way to make an account, and a profile to `Description` by the one procedure that writes it",
   "invitations.fields": AS_MADE,
+  "teams.fields": AS_MADE,
+  "teams.name": (context) => call(router.workspace.createTeam, { name: "Managers", people: [] }, { context }),
   "runners.fields": AS_MADE,
   "harnesses.cli": AS_MADE,
   "harnesses.cloud": AS_MADE,
@@ -1588,6 +1590,7 @@ const REFUSED: Record<string, string | ((context: Context, agentId: string) => P
   "count of memories": "A write, a restore and a revert each count the live ones in their transaction (`full`)",
   "count of ownPages": "`pages.create` counts its person's in the transaction that adds one",
   "count of privateMemories": "They are counted as the shared ones are, each person's apart",
+  "count of cases": "`cases.keep` counts those of its agent with that one locked",
   "count of notes": "`notes_leave` counts those of its Job with that one locked",
   "count of setupSteps": "`setup_ask` counts those its conversation has in the transaction that adds more",
   "count of secrets": "`tools.update` counts a tool's headers, those it keeps included",

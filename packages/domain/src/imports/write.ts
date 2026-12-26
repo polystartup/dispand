@@ -29,6 +29,7 @@ import { newId } from "../ids.ts";
 import type { Ground, Named, Person } from "./ground.ts";
 import { Holder, signInAad } from "./held.ts";
 import type { Into } from "./ids.ts";
+import { isIn } from "./people.ts";
 import { entryOf, offeredBy } from "./plugins.ts";
 import { type Made, Rows } from "./rows.ts";
 import * as values from "./values.ts";
@@ -111,6 +112,7 @@ export class Writer {
   async write(): Promise<void> {
     if (this.#at.joined) await this.#triggersThere();
     else await this.#people();
+    await this.#teams();
     await this.#sources();
     await this.#tables();
     await this.#toolsAndSkills();
@@ -119,6 +121,7 @@ export class Writer {
     await this.#secrets();
     await this.#permissions();
     await this.#jobs();
+    await this.#cases();
     await this.#steps();
     await this.#asked();
     await this.#fired();
@@ -158,6 +161,17 @@ export class Writer {
     const { id } = row as { id?: string };
     if (id) for (const person of this.#at.ground.absentIn(row)) await this.#holder.named(person, getTableName(table), id);
     await this.#rows.add(table, row, options);
+  }
+  /** The teams, of whoever is in the workspace: a place in one waits for someone who isn't here yet, as their membership does. */
+  async #teams(): Promise<void> {
+    const { into, ground } = this.#at;
+    const out = new Set([...ground.people.values()].flatMap((p) => (p.is === "owner" || p.is === "absent" || isIn(p) ? [] : [p.userId])));
+    await this.#all("teams", async ({ memberIds, ...t }) => {
+      await this.#add(schema.teams, { ...t, workspaceId: into.workspaceId });
+      for (const userId of memberIds)
+        if (!out.has(userId) && (await this.#by("teams", t.id, "memberIds[]", userId, null)))
+          await this.#add(schema.teamMembers, { teamId: t.id, userId }, { again: true });
+    });
   }
   /** Whoever isn't here yet: who they are, their profile and how they signed in, for another export to have. */
   async #people(): Promise<void> {
@@ -433,6 +447,8 @@ export class Writer {
           ...{ ...(pollCursor.cutShort > 0 && { cutShort: pollCursor.cutShort }), ...kept({ tokenLost: pollCursor.tokenLost }) },
         },
         changedBy: await this.#by("triggers", id, "changedById", t.changedById),
+        ...{ heldAt: t.heldAt, heldBy: await this.#by("triggers", id, "heldById", t.heldById, null), heldByAgent: t.heldByAgent },
+        webhookFiltered: Object.fromEntries(t.webhookFiltered.map(({ name, count, at }) => [name, { count, at }])),
         ...{ pluginId: t.plugin?.pluginId ?? null, pluginComponent: t.plugin?.component ?? null, overridden: t.plugin?.overridden ?? [] },
         upstream: t.plugin?.upstream
           ? { ...rest, ...(its && { config: values.configOf(its) }), ...(doneWhen !== undefined && { doneWhen: values.checkOf(doneWhen) }) }
@@ -701,6 +717,7 @@ export class Writer {
         ...{ createdAt, finishedAt, failureAcknowledgedAt: j.failureSeenAt, contentRemovedAt, steeredAt, sharedAt, shareVersion },
         failureAcknowledgedBy: await this.#by("jobs", id, "failureSeenById", j.failureSeenById),
         ...{ conversationId: itself ? id : null, agentPrint: await printOf(j, def), setupWakeAt, setupPostponedAt, planOverrideUntil },
+        wouldHave: values.wouldHaveOf(j.wouldHave),
       });
     });
     // The Jobs they name are all there by now, in whichever order the file has them.
@@ -722,6 +739,16 @@ export class Writer {
       if (links.length === 1000) await link();
     });
     if (links.length > 0) await link();
+  }
+
+  async #cases() {
+    const { workspaceId } = this.#at.into;
+    await this.#all("cases", async ({ id, agentId, input, title, note, jobId: sourceRunId, keptById, createdAt, contentUntil }) =>
+      this.#add(schema.cases, {
+        ...{ id, workspaceId, agentId, input: values.caseInputOf(input), title, note, sourceRunId, createdAt, contentUntil },
+        createdBy: await this.#by("cases", id, "keptById", keptById),
+      }),
+    );
   }
 
   async #steps() {
@@ -888,13 +915,17 @@ export class Writer {
         }
         const said = (["pending", "failed", "interrupted", "contentRemoved"] as const).flatMap((flag) => (i[flag] ? [[flag, true]] : []));
         items.push({
-          ...{ tool: i.tool, input: jsonOf(i.input), ...kept({ from: i.from, usedAt: i.usedAt, createdId: i.created, nameFieldId: i.nameField }) },
+          ...{
+            tool: i.tool,
+            input: jsonOf(i.input),
+            ...kept({ from: i.from, usedAt: i.usedAt, overHold: i.overHold, reason: jsonOf(i.reason), createdId: i.created, nameFieldId: i.nameField }),
+          },
           ...{ ...Object.fromEntries(said), ...(i.toolPermissions && { toolPermissions }), ...(i.shown !== null && { shown: jsonOf(i.shown) }) },
         });
       }
       await this.#add(schema.proposals, {
         ...{ id, ownerId: await this.#owner("proposals", p), runId, agentId, items: items as never, plugin, outcome, difference, groups },
-        ...{ notes: values.notesOf(p.notes) as never, status, questionId, createdAt, settledAt },
+        ...{ notes: values.notesOf(p.notes) as never, setupNotes: p.setupNotes, status, questionId, createdAt, settledAt },
       });
     });
     await this.#all("setupSteps", ({ jobId: runId, manager, ...s }) =>
@@ -1130,6 +1161,9 @@ export class Writer {
       "notificationSettings",
       ({ personId: userId, ...s }) => this.#add(schema.notificationSettings, { ...kept(s), userId, updatedAt: s.updatedAt }, { again: true }),
       (s) => ground.people.get(s.personId)?.is === "here",
+    );
+    await this.#all("summaries", ({ personId: userId, on: summarizedOn, from: summarizedFrom, at: summarizedAt }) =>
+      this.#add(schema.morningSummaries, { workspaceId, userId, summarizedOn, summarizedFrom, summarizedAt }, { again: true }),
     );
     await this.#all(
       "emailSends",
