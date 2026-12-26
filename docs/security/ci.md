@@ -4,7 +4,8 @@
   [The CI caller](../../.github/workflows/ci.yml) delegates `id-token: write` to the reusable
   workflow. [That workflow](../../.github/workflows/node-ci.yml) grants it only to the
   `sonar` job. The scan runs on pushes to `main` and same-repository pull requests, with
-  Dependabot excluded. Fork pull requests and merge-queue runs cannot take this path.
+  Dependabot excluded. Fork pull requests and merge-queue runs, GitHub's or Mergify's
+  (its `mergify/merge-queue/` batch branches), cannot take this path.
 - **Pull request runs read the stack and may re-run their own workflows, nothing more.**
   [The stack check](../../.github/workflows/stack.yml) gets `pull-requests: read` to see whether
   another open pull request is based on this one and whether it carries the `full-ci` label. It

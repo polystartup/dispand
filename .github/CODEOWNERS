@@ -10,3 +10,4 @@ CLAUDE*.md           @politician
 /.github/*.sh        @politician
 /.github/scrub-allow.txt @politician
 .claude/             @politician
+/.mergify.yml        @politician
