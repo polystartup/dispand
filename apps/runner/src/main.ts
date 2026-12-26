@@ -22,6 +22,7 @@ import { Connection } from "./connection.ts";
 import { atLeast, ID, INPUT_GAP, MIN_CLAUDE, type PluginServer } from "@dispand/runner-protocol";
 import { protocolString } from "./sanitize.ts";
 import { Sessions, withCleanup } from "./sessions.ts";
+import { claudeTokenProblem, typedLine } from "./sign-in.ts";
 import { codexRequired, codexStatus } from "./codex/version.ts";
 import { NativePlugins } from "./plugins.ts";
 import { prepareSkillshare } from "./skillshare.ts";
@@ -95,13 +96,7 @@ async function secretInput(name: string, prompt: string): Promise<string> {
   const given = process.env[name];
   delete process.env[name];
   if (given !== undefined) return given.trim();
-  const rl = createInterface({ input: process.stdin, output: process.stderr });
-  rl.setPrompt(prompt);
-  rl.prompt();
-  // The first line, or what came before stdin ended without one (`question` would never settle then).
-  const typed = await new Promise<string>((done) => rl.once("line", done).once("close", () => done("")));
-  rl.close();
-  return typed.trim();
+  return typedLine(prompt);
 }
 
 /** Where `pair` keeps what the server named at pairing: the runner image it runs, and any enrollment challenge. */
@@ -244,12 +239,8 @@ async function signIn(args: string[]) {
   if (harness === "claude-code") {
     if (flags.length) fail(USAGE);
     const token = await secretInput("DISPAND_CLAUDE_TOKEN", "Token from `claude setup-token`: ");
-    // The one-time code its browser page shows (`code#state`) goes back into `claude setup-token`, which then prints the token.
-    if (/^[\w-]+#[\w-]+$/.test(token))
-      fail(
-        "that is the one-time code from the browser: paste it into `claude setup-token` where it asks, then paste here the token it prints (it starts with sk-ant-oat)",
-      );
-    if (!/^sk-ant-oat\d+-\S+$/.test(token)) fail("that isn't a token from `claude setup-token`: the token it prints starts with sk-ant-oat");
+    const problem = claudeTokenProblem(token);
+    if (problem) fail(problem);
     writeClaudeLogin(dir, token);
     await tellRunner(dir, harness);
     console.log("Signed in. Start enrollment in Dispand, then confirm it here with `dispand-runner enroll claude-code`.");
