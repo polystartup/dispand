@@ -124,6 +124,7 @@ export const AUDIT_ACTIONS = [
   "workspace.readying",
   "workspace.readyingEnded",
   "workspace.exported",
+  "workspace.imported",
   "workspace.strictPermissionsSwitched",
   "workspace.checkpointChanged",
   "workspace.filesLimitChanged",
@@ -159,6 +160,8 @@ export const AUDIT_ACTIONS = [
   "token.created",
   "token.revoked",
   "token.ended",
+  // One an earlier or later version recorded, of a workspace loaded from its archive (`imports/`): its name is the details' `action`.
+  "audit.earlier",
 ] as const;
 export type AuditAction = (typeof AUDIT_ACTIONS)[number];
 

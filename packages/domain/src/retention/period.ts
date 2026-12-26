@@ -31,6 +31,10 @@ const contentDays = sql`${organizations.contentRetentionDays}`;
 export const pastContentPeriod = (at: Column | SQL, workspaceId: Column | SQL, now: Date, indexed?: Column) =>
   pastPeriod(contentDays, at, workspaceId, now, indexed);
 
+/** Past the period a deleted person's private things are kept (`person_retention_days`). */
+export const pastPersonPeriod = (at: Column | SQL, workspaceId: Column | SQL, now: Date) =>
+  pastPeriod(sql`${organizations.personRetentionDays}`, at, workspaceId, now);
+
 /** Past the organization's Audit period (`audit_retention_days`), set by its owner. */
 export const pastAuditPeriod = (at: Column | SQL, workspaceId: Column | SQL, now: Date) =>
   pastPeriod(sql`${organizations.auditRetentionDays}`, at, workspaceId, now);

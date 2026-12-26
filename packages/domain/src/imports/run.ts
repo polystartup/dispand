@@ -1,0 +1,216 @@
+import { eq, sql } from "drizzle-orm";
+import { ORPCError } from "@orpc/server";
+import type { Kind } from "../archive/format.ts";
+import { each } from "../archive/parts.ts";
+import { turnOnAgain } from "../archive/repairs.ts";
+import { recordAudit } from "../audit/record.ts";
+import { importsFiles } from "../data/files.ts";
+import type { Tx } from "../db/client.ts";
+import * as db from "../db/schema.ts";
+import { errorCode, errorKind, logError } from "../log.ts";
+import { type Message, message, SayError } from "../messages/index.ts";
+import { type InitialContext, orgOwnerProcedure } from "../rpc/context.ts";
+import { runnerCommand } from "../runners/procedures.ts";
+import { emitLog, inSpan, tracer } from "../telemetry/index.ts";
+import { deleteWorkspaceIn } from "../workspace/deletion.ts";
+import { holding, lockHold, pastHold } from "../workspace/hold.ts";
+import { inviteIn } from "../workspace/invitations.ts";
+import type { Held } from "./ground.ts";
+import type { Into } from "./ids.ts";
+import { isIn, removeAccounts, takePushKeys, writeAccounts, writeMembers } from "./people.ts";
+import { add, list, type Listed, type Receiving, type Refused, type Reviewed, withReviewed } from "./review.ts";
+import { IMPORTS } from "./staged.ts";
+import { type Asked, counted, isAlone, Opening, reading, targetOf } from "./start.ts";
+import { bytesOf, fileOwner, type Loading, textIn, Writer } from "./write.ts";
+
+// Loads a file an organization's owner uploaded into its workspace, in place of anything there: reviewed again, its files stored first, then
+// every record in one transaction. A failure leaves the workspace as it was, and the store.
+
+const traces = tracer("workspace");
+
+/** What was loaded, and what is left for its owner to do. */
+export type ImportDone = {
+  ok: true;
+  workspaceId: string;
+  counts: Partial<Record<Kind, number>>;
+  /** What isn't loaded as it was, each said by its item. */
+  repairs: Listed<Message>;
+  /**
+   * `complete`: they sign in as before. `here`: they had an account, which stays as it is, and what the file has of theirs is theirs. `invited`: by the link to send
+   * them, for a week; `held`, how much waits for them. `left`: someone who isn't in the workspace any more, of whom something is held.
+   */
+  people: Listed<{ name: string; email: string } & ({ is: "complete" | "here" } | { is: "invited"; link: string; held: Held } | { is: "left"; held: Held })>;
+  signInAgain: { tools: Listed<string>; apps: Listed<string> };
+  turnNotificationsOn: number;
+  /** `command`: what points the machine at this install, run on it; null where this install has no address a runner may use, or for one that reconnects by itself. */
+  runners: Listed<{ name: string; reconnects: boolean; command: string | null }>;
+  stopOldSide: boolean;
+};
+
+type Context = Asked & Pick<InitialContext, "secrets" | "engine" | "hub" | "now" | "gitFileUrls" | "commit">;
+
+/** Stores the files the archive has, each under the id it gets here. `stored`: how many were begun, for `removeFiles`. */
+async function storeFiles(context: Context, { model, archive, ground }: Reviewed, ownerId: string, stored: { count: number }): Promise<void> {
+  await each(model.files, async ({ bytes: _, ...file }) => {
+    if (ground.isPackaged(file)) return;
+    stored.count++;
+    const held = ground.holds("files", file as never) !== undefined;
+    await context.files.put(fileOwner(ground, file, held, ownerId), ground.map.of(file.id), await bytesOf(archive, file.id));
+  });
+}
+/** Removes the files of an import that failed. One left is removed by the attachment sweep, as no row names it. */
+async function removeFiles(context: Context, { model, ground }: Reviewed, ownerId: string, stored: { count: number }): Promise<void> {
+  let left = stored.count;
+  await each(model.files, async ({ bytes: _, ...file }) => {
+    if (left === 0 || ground.isPackaged(file)) return;
+    left--;
+    const held = ground.holds("files", file as never) !== undefined;
+    await context.files.delete(fileOwner(ground, file, held, ownerId), ground.map.of(file.id));
+  });
+}
+
+/** Refuses once the install isn't what the review said: it may hold another workspace since. None is made until `tx` ends. */
+async function stillSo(context: Context, tx: Tx, { into, alone, target }: Receiving): Promise<void> {
+  if (alone) {
+    await tx.execute(sql`lock table ${db.workspaces} in share row exclusive mode`);
+    if (!(await isAlone(context.db, into.workspaceId, tx))) throw new ORPCError("CONFLICT", message("import.changed"));
+  }
+  // Under the workspace's own lock, which every write there takes: nothing comes in between.
+  if ((await targetOf(tx, into)) !== target) throw new ORPCError("CONFLICT", message("import.changed"));
+}
+
+/** Empties the workspace, and gives it the archive's name. What it had goes with its row, as a deletion's does; the row comes back at once. `parts`: those of the file, which is loaded once this commits. */
+async function emptied(context: Context, tx: Tx, { workspaceId, organizationId }: Into, name: string) {
+  // A held one is written by its import alone, whose last write releases it.
+  await pastHold(tx, "delete", workspaceId);
+  const parts = await tx.delete(db.importParts).where(eq(db.importParts.workspaceId, workspaceId)).returning({ id: db.importParts.id });
+  const had = await deleteWorkspaceIn(tx, context.engine, workspaceId);
+  await tx.insert(db.workspaces).values({ id: workspaceId, organizationId, name });
+  return { ...had, parts };
+}
+
+const COUNTED = ["people", "tables", "rows", "files", "agents", "triggers", "workflows", "tools", "jobs", "messages"] as const satisfies Kind[];
+
+/** Writes the whole archive, or nothing. */
+async function load(context: Context, found: Reviewed, receiving: Receiving) {
+  const { into, alone } = receiving;
+  const { ownerId, workspaceId } = into;
+  const { accepted, model, archive, ground, moves, takesPushKeys } = found;
+  const now = context.now?.() ?? new Date();
+  const repairs: Listed<Message> = { listed: [...accepted.repairs.listed], more: accepted.repairs.more };
+  const at: Omit<Loading, "tx"> = {
+    ...{ model, archive, ground, into, now, moves, takesPushKeys, secrets: context.secrets, gitFileUrls: !!context.gitFileUrls },
+    ...{ keepsApps: alone && !moves, repair: (said) => add(repairs, said) },
+  };
+  const accounts = (authTx: Tx) => (alone ? writeAccounts(authTx, at, (value) => textIn(archive, value)) : Promise.resolve());
+  const links = new Map<string, string>();
+  const stored = { count: 0 };
+  // Better Auth's tables may be on a login of their own, whose rows commit before those that name them.
+  const apart = context.authDb !== context.db;
+  let made = false;
+  try {
+    const done = await holding(() =>
+      context.db.transaction(async (tx) => {
+        await importsFiles(tx);
+        await storeFiles(context, found, ownerId, stored);
+        await lockHold(tx, workspaceId);
+        await stillSo(context, tx, receiving);
+        // It waited for whoever was writing there (`lockHold`): nothing it waits for from here on is given up on.
+        await tx.execute(sql`select set_config('lock_timeout', '0', true)`);
+        const had = await emptied(context, tx, into, model.workspace);
+        if (!apart) await accounts(tx);
+        else if (alone) {
+          made = true;
+          await context.authDb.transaction(accounts);
+        }
+        await writeMembers(tx, at);
+        if (takesPushKeys) {
+          for (const id of await takePushKeys(tx, at)) at.repair(turnOnAgain({ id }).say);
+        }
+        await new Writer({ ...at, tx }).write();
+        // Its invitations nobody accepted, and whoever this install has no account for.
+        const invited: { email: string; role: "manager" | "member" }[] = [];
+        for (const person of ground.people.values()) if (person.is === "absent" && isIn(person)) invited.push(person);
+        await each(model.invitations, (i) => void invited.push(i));
+        for (const { email, role } of invited) {
+          const { token } = await inviteIn(tx, into, { email, workspaces: [{ workspaceId, role }] });
+          links.set(email, new URL(`/invitation#${token}`, receiving.address).href);
+        }
+        if (alone) await keepSettings(tx, at);
+        const counts = Object.fromEntries(COUNTED.map((kind) => [kind, accepted.counts[kind] ?? 0]));
+        const by = { workspaceId, ownerId, actor: { type: "user" as const, userId: ownerId } };
+        await recordAudit(tx, {
+          ...{ ...by, action: "workspace.imported", resource: { type: "workspace", id: workspaceId } },
+          details: { purpose: model.purpose, ...counts },
+        });
+        // What waited goes on, as after any release (`Engine.redrainReleased`).
+        await tx.update(db.workspaces).set({ releasedAt: now }).where(eq(db.workspaces.id, workspaceId));
+        return had;
+      }),
+    );
+    // What the workspace had before, once nothing can bring it back.
+    for (const id of done.runnerIds) context.hub.disconnect(id);
+    await Promise.allSettled([...done.files, ...done.parts.map(({ id }) => ({ ownerId: IMPORTS, id }))].map((f) => context.files.delete(f.ownerId, f.id)));
+  } catch (err) {
+    await removeFiles(context, found, ownerId, stored).catch((left: unknown) => logError("files of a failed import not removed", left));
+    if (made) await removeAccounts(context.authDb, at).catch((left: unknown) => logError("accounts of a failed import not removed", left));
+    // Taken by the organization's other workspaces since the review.
+    if (errorCode(err) === "P0D02") throw new SayError("import.noFiles");
+    throw err;
+  }
+  return { repairs, links };
+}
+
+/** The organization's own settings, on an install that holds nothing else. */
+async function keepSettings(tx: Tx, { model, into }: Omit<Loading, "tx">): Promise<void> {
+  await each(model.organizations, async ({ id: _, ...settings }) => {
+    await tx.update(db.organizations).set(settings).where(eq(db.organizations.id, into.organizationId));
+  });
+}
+
+function finished(context: Context, { accepted, ground }: Reviewed, receiving: Receiving, { repairs, links }: Awaited<ReturnType<typeof load>>): ImportDone {
+  const people: ImportDone["people"] = list();
+  const nothing = { conversations: 0, memories: 0, pages: 0 };
+  const said = new Set<string>();
+  for (const person of ground.people.values()) {
+    const { name, email, is } = person;
+    const held = ground.heldFor(person);
+    if (is === "owner") continue;
+    if (is === "absent") {
+      const link = links.get(email);
+      if (link && isIn(person)) said.add(email);
+      if (link && isIn(person)) add(people, { name, email, is: "invited", link, held: held ?? nothing });
+      else if (held) add(people, { name, email, is: "left", held });
+    } else if (is === "here" || isIn(person)) add(people, { name, email, is: is === "here" ? is : "complete" });
+  }
+  // Whoever was invited there already, and hadn't come.
+  for (const [email, link] of links) if (!said.has(email)) add(people, { name: email, email, is: "invited", link, held: nothing });
+  const { counts, signInAgain, turnNotificationsOn, stopOldSide, runners } = accepted;
+  const command = runnerCommand(context);
+  return {
+    ...{ ok: true, workspaceId: receiving.into.workspaceId, counts, repairs, people, signInAgain, turnNotificationsOn, stopOldSide },
+    runners: { ...runners, listed: runners.listed.map((r) => ({ ...r, command: r.reconnects ? null : command })) },
+  };
+}
+
+/**
+ * Loads the file into the workspace, whole or not at all, or says why it is refused: it is reviewed again first, as what the install
+ * holds may have changed. Asked by the organization's owner alone, confirmed again. Ended by whoever asked being gone, until it commits.
+ */
+export const importRun = orgOwnerProcedure.input(Opening).handler(({ context, input, signal }) =>
+  reading<ImportDone | Refused>(context, input, signal, (into, asked) =>
+    counted(
+      "run",
+      () =>
+        inSpan(traces, "workspace.import", { "dispand.workspace.id": into.workspaceId }, errorKind, async () => {
+          const [, , , receiving] = asked;
+          const done = await withReviewed(asked, async (found) => finished(context, found, receiving, await load(context, found, receiving)));
+          if (!done.ok) return done;
+          context.engine.questionChanged(into.workspaceId);
+          emitLog("workspace", "info", "workspace imported", { "dispand.workspace.id": into.workspaceId });
+          return done;
+        }),
+      (done) => (done.ok ? "ok" : "refused"),
+    ),
+  ),
+);

@@ -1,7 +1,8 @@
 import { and, eq } from "drizzle-orm";
 import type { Db } from "../db/client.ts";
-import { agents, cases, events, pollItems, runs, triggers, workspaces } from "../db/schema.ts";
+import { agents, cases, events, heldRecords, pollItems, runs, triggers, workspaces } from "../db/schema.ts";
 import { eachScope, inScope, type Scope, SYSTEM } from "../db/scope.ts";
+import { heldDue, removeHeld } from "../imports/held.ts";
 import { errorKind } from "../log.ts";
 import { inSpan, meter, tracer } from "../telemetry/index.ts";
 import { caseDue, deleteCases } from "./cases.ts";
@@ -16,7 +17,7 @@ const counts = meter("retention");
 /** Runs read per statement, each emptied in a transaction of its own, so no sweep holds a long lock. */
 export const RUN_BATCH = 100;
 
-/** The workspaces with a run, an event, a polled item or a case whose content is due, or a run whose record is, read under SYSTEM from ids, statuses and times only. */
+/** The workspaces with a run, an event, a polled item or a case whose content is due, a run whose record is, or something held past its time, read under SYSTEM from ids, statuses and times only. */
 export async function contentSweepScopes(db: Db, now: Date): Promise<Scope[]> {
   const scope = { organizationId: workspaces.organizationId, workspaceId: workspaces.id };
   const lists = await inScope(SYSTEM, () =>
@@ -32,6 +33,7 @@ export async function contentSweepScopes(db: Db, now: Date): Promise<Scope[]> {
         .innerJoin(workspaces, eq(workspaces.id, agents.workspaceId))
         .where(pollContentDue(now)),
       db.selectDistinct(scope).from(cases).innerJoin(workspaces, eq(workspaces.id, cases.workspaceId)).where(caseDue(now)),
+      db.selectDistinct(scope).from(heldRecords).innerJoin(workspaces, eq(workspaces.id, heldRecords.workspaceId)).where(heldDue(now)),
     ]),
   );
   return [...new Map(lists.flat().map((s) => [s.workspaceId, s])).values()];
@@ -78,6 +80,8 @@ export async function sweepContent(db: Db, now: Date): Promise<{ runs: number; e
         cased += await inSpan(traces, "retention.cases", {}, errorKind, () => deleteCases(db, now));
         // Last, the runs past the Audit's period, records and all (`records.ts`).
         const records = await inSpan(traces, "retention.records", {}, errorKind, () => removeRunRecords(db, now));
+        // What an import keeps for people who never joined.
+        await inSpan(traces, "retention.held", {}, errorKind, () => removeHeld(db, now));
         emptied = { events: emptied.events + events, items: emptied.items + items, records: emptied.records + records };
       },
     );

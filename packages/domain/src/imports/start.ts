@@ -1,34 +1,34 @@
 import { mkdir } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { ORPCError } from "@orpc/server";
 import { and, eq, ne, not, type SQL, sum } from "drizzle-orm";
 import type { PgColumn, PgTable } from "drizzle-orm/pg-core";
 import { z } from "zod";
 import * as schema from "../db/schema.ts";
-import type { Db } from "../db/client.ts";
+import type { Db, Tx } from "../db/client.ts";
 import { inScope, isSharedBySeveral, SYSTEM } from "../db/scope.ts";
 import { requireConfirmed } from "../exports/confirm.ts";
 import { alone } from "../exports/start.ts";
 import { errorKind } from "../log.ts";
 import { message, SayError } from "../messages/index.ts";
-import { adoptsPushKeys } from "../push/keys.ts";
 import { type InitialContext, orgOwnerProcedure, saidError } from "../rpc/context.ts";
 import { inSpan, meter, tracer } from "../telemetry/index.ts";
 import { ownedWorkspace } from "../workspace/authorize.ts";
 import { refuseHeld } from "../workspace/gate.ts";
 import type { Into } from "./ids.ts";
+import { accountsIn } from "./people.ts";
 import { type ImportReview, type Receiving, reviewArchive } from "./review.ts";
-import { addPart, discard, MAX_PART_BYTES, receivedOf, roomFor, stagedArchive } from "./staged.ts";
+import { addPart, discard, MAX_PART_BYTES, receivedOf, roomFor, stagedArchive, type Staging } from "./staged.ts";
 
 // An organization's owner uploads an encrypted archive into one of its workspaces, and reads what loading it would do. Nothing of the
-// workspace is written here: the file waits on disk as it came, encrypted, and the passphrase is asked for by what reads it.
+// workspace is written here: the file waits in the install's store as it came, encrypted, and the passphrase is asked for by what reads it.
+// What loads it is in `run.ts`.
 
 const traces = tracer("workspace");
 const imported = meter("workspace").counter("dispand.workspace.imports", { description: "Parts of uploaded archives and reviews of them, by how each ended" });
 
 /** Counts how a step of an import ended: refused is what its person was told why. */
-async function counted<T>(step: "part" | "review", work: () => Promise<T>, resultOf: (done: T) => "ok" | "refused" = () => "ok"): Promise<T> {
+export async function counted<T>(step: "part" | "review" | "run", work: () => Promise<T>, resultOf: (done: T) => "ok" | "refused" = () => "ok"): Promise<T> {
   const add = (result: "ok" | "refused" | "failed") => imported.add(1, { "dispand.import.step": step, "dispand.result": result });
   try {
     const done = await work();
@@ -40,13 +40,18 @@ async function counted<T>(step: "part" | "review", work: () => Promise<T>, resul
   }
 }
 
-type Asked = Pick<InitialContext, "db" | "auth" | "importsDir" | "exportsDir"> & { ownerId: string; access: { organizationId: string } };
-const Target = z.object({ workspaceId: z.string().min(1) });
+export type Asked = Pick<InitialContext, "db" | "authDb" | "auth" | "files" | "exportsDir"> & { ownerId: string; access: { organizationId: string } };
+export const Target = z.object({ workspaceId: z.string().min(1) });
 
-const dirOf = (context: Asked) => context.importsDir ?? join(tmpdir(), "dispand-imports");
+/** Where parts wait, and where this process reads the file, a piece at a time and encrypted. */
+export async function stagingOf({ db, files, exportsDir }: Asked): Promise<Staging> {
+  const dir = exportsDir ?? tmpdir();
+  await mkdir(dir, { recursive: true, mode: 0o700 });
+  return { db, files, dir };
+}
 
 /** Where the file goes, by the session alone: one of the caller's organization's workspaces, or NOT_FOUND. */
-async function intoOf(context: Asked, workspaceId: string): Promise<Into> {
+export async function intoOf(context: Asked, workspaceId: string): Promise<Into> {
   const { organizationId } = context.access;
   await ownedWorkspace(context.db, organizationId, workspaceId);
   return { organizationId, workspaceId, ownerId: context.ownerId };
@@ -70,7 +75,7 @@ const HELD_IN: { table: PgTable; workspaceId: PgColumn; but?: SQL }[] = [
 ].map((of) => ("table" in of ? of : { table: of, workspaceId: of.workspaceId }));
 
 /** Refuses a workspace that isn't empty, but one moved away: it is held, and what it holds is in the copy that went on. */
-async function targetOf(db: Db, { workspaceId }: Into): Promise<Receiving["target"]> {
+export async function targetOf(db: Db | Tx, { workspaceId }: Into): Promise<Receiving["target"]> {
   const [row] = await db
     .select({ heldAt: schema.workspaces.heldAt, exportedAt: schema.workspaces.exportedAt })
     .from(schema.workspaces)
@@ -91,14 +96,22 @@ async function targetOf(db: Db, { workspaceId }: Into): Promise<Receiving["targe
   return "empty";
 }
 
+/**
+ * Whether this install holds no workspace but this one, of whichever organization: what decides if a file may bring accounts. One that
+ * several organizations share is never one workspace's own, even while it is the only one there. `db`: as opened.
+ */
+export async function isAlone(db: Db, workspaceId: string, on: Db | Tx = db): Promise<boolean> {
+  if (isSharedBySeveral(db)) return false;
+  const others = await inScope(SYSTEM, () =>
+    on.select({ id: schema.workspaces.id }).from(schema.workspaces).where(ne(schema.workspaces.id, workspaceId)).limit(1),
+  );
+  return others.length === 0;
+}
+
 /** What decides how the archive is loaded, read of this install and never of the file. */
-async function receivingOf({ db, auth }: Asked, into: Into): Promise<Receiving> {
+export async function receivingOf({ db, authDb, auth }: Asked, into: Into): Promise<Receiving> {
   const { organizationId, workspaceId } = into;
   const target = await targetOf(db, into);
-  // Ids alone, of whichever organization: only whether there is one.
-  const others = await inScope(SYSTEM, () =>
-    db.select({ id: schema.workspaces.id }).from(schema.workspaces).where(ne(schema.workspaces.id, workspaceId)).limit(1),
-  );
   const [limit] = await db
     .select({ most: schema.organizations.filesQuotaBytes, used: schema.organizations.filesUsedBytes })
     .from(schema.organizations)
@@ -108,23 +121,24 @@ async function receivingOf({ db, auth }: Asked, into: Into): Promise<Receiving> 
     .select({ bytes: sum(schema.attachments.size).mapWith(Number) })
     .from(schema.attachments)
     .where(eq(schema.attachments.workspaceId, workspaceId));
+  const [workspace] = await db.select({ name: schema.workspaces.name }).from(schema.workspaces).where(eq(schema.workspaces.id, workspaceId));
   return {
-    ...{ into, target, adoptsPushKeys: adoptsPushKeys(db), address: auth.options.baseURL },
-    // One that several organizations share is never one workspace's own, even while it is the only one there.
-    alone: others.length === 0 && !isSharedBySeveral(db),
+    ...{ into, target, workspace: workspace!.name, address: auth.options.baseURL },
+    ...{ accountsOf: accountsIn(authDb), alone: await isAlone(db, workspaceId) },
     filesLeft: limit?.most == null ? null : Math.max(0, limit.most - limit.used + (there?.bytes ?? 0)),
   };
 }
 
 /** Runs `work` in the scope of the workspace the file goes into. */
-const inTarget = <T>(into: Into, work: () => Promise<T>) =>
+export const inTarget = <T>(into: Into, work: () => Promise<T>) =>
   inScope({ userId: into.ownerId, organizationId: into.organizationId, workspaceId: into.workspaceId }, work);
 
 /** How much of the file has arrived, for an upload to go on from there, and how much more may. */
 export const importStatus = orgOwnerProcedure.input(Target).handler(async ({ context, input }) => {
-  const dir = dirOf(context);
-  const received = await receivedOf(dir, await intoOf(context, input.workspaceId));
-  return { received, room: await roomFor(dir, received), part: MAX_PART_BYTES };
+  const at = await stagingOf(context);
+  const into = await intoOf(context, input.workspaceId);
+  const received = await inTarget(into, () => receivedOf(context.db, into));
+  return { received, room: await roomFor(at, received), part: MAX_PART_BYTES };
 });
 
 /**
@@ -137,44 +151,58 @@ export const importPart = orgOwnerProcedure.input(Target.extend({ offset: z.int(
     if (part.size > MAX_PART_BYTES) throw new SayError("import.partTooLarge", { max: MAX_PART_BYTES / 2 ** 20 });
     if (offset === 0) await requireConfirmed(context);
     const into = await intoOf(context, workspaceId);
-    if (offset === 0) await inTarget(into, () => targetOf(context.db, into));
-    return { received: await addPart(dirOf(context), into, offset, new Uint8Array(await part.arrayBuffer())) };
+    const at = await stagingOf(context);
+    return inTarget(into, async () => {
+      if (offset === 0) await targetOf(context.db, into);
+      return { received: await addPart(at, into, offset, new Uint8Array(await part.arrayBuffer())) };
+    });
   }),
 );
 
 /** Deletes what has arrived. */
 export const importDiscard = orgOwnerProcedure.input(Target).handler(async ({ context, input }) => {
-  await discard(dirOf(context), await intoOf(context, input.workspaceId));
+  const into = await intoOf(context, input.workspaceId);
+  await inTarget(into, () => discard(context, into));
   return { received: 0 };
 });
 
+/** What reads the file: in the request that confirmed who asks again, with its passphrase. */
+export const Opening = Target.extend({ passphrase: z.string().min(1).max(1000) });
+
 /**
- * What loading the file would do, or why it would be refused (`imports/review.ts`): it writes nothing to the workspace. A stream of one
- * answer, as an export's check: a large file takes minutes.
+ * Reads the file for its owner, who confirmed again, as a stream of one answer, `answer`'s: a large file takes minutes. One at a time in a
+ * process, whether the stream is read or not.
  */
-export const importReview = orgOwnerProcedure.input(Target.extend({ passphrase: z.string().min(1).max(1000) })).handler(async ({ context, input, signal }) => {
+export async function reading<T>(
+  context: Asked & Parameters<typeof requireConfirmed>[0],
+  { workspaceId, passphrase }: z.infer<typeof Opening>,
+  signal: AbortSignal | undefined,
+  answer: (into: Into, asked: Parameters<typeof reviewArchive>) => Promise<T>,
+): Promise<AsyncGenerator<T, void, void>> {
   await requireConfirmed(context);
-  const into = await intoOf(context, input.workspaceId);
+  const into = await intoOf(context, workspaceId);
+  const at = await stagingOf(context);
   const receiving = await inTarget(into, () => receivingOf(context, into));
-  const staged = await stagedArchive(dirOf(context), into);
+  const staged = await inTarget(into, () => stagedArchive(at, into));
   if (!staged) throw new ORPCError("NOT_FOUND", message("import.nothing"));
   const done = alone();
-  // At once, whether the stream is read or not: what ends it frees the next.
-  const reviewed = counted(
-    "review",
-    async () => {
-      const dir = context.exportsDir ?? tmpdir();
-      await mkdir(dir, { recursive: true, mode: 0o700 });
-      return inSpan(traces, "workspace.import.review", { "dispand.workspace.id": into.workspaceId }, errorKind, () =>
-        reviewArchive(staged, { passphrase: input.passphrase }, dir, receiving, signal),
-      );
-    },
-    (review) => (review.ok ? "ok" : "refused"),
-  ).finally(done);
-  reviewed.catch(() => {});
-  return (async function* (): AsyncGenerator<ImportReview, void, void> {
-    yield await reviewed.catch((err: unknown) => {
+  // At once: what ends it frees the next.
+  const answered = inTarget(into, () => answer(into, [staged, { passphrase }, at.dir, receiving, signal])).finally(done);
+  answered.catch(() => {});
+  return (async function* () {
+    yield await answered.catch((err: unknown) => {
       throw saidError(err);
     });
   })();
-});
+}
+
+/** What loading the file would do, or why it would be refused (`imports/review.ts`): it writes nothing to the workspace. */
+export const importReview = orgOwnerProcedure.input(Opening).handler(({ context, input, signal }) =>
+  reading<ImportReview>(context, input, signal, (into, asked) =>
+    counted(
+      "review",
+      () => inSpan(traces, "workspace.import.review", { "dispand.workspace.id": into.workspaceId }, errorKind, () => reviewArchive(...asked)),
+      (review) => (review.ok ? "ok" : "refused"),
+    ),
+  ),
+);

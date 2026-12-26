@@ -25,6 +25,7 @@ export const Name = z.string().trim().min(1).max(100);
  * server there (it shows a link to approve it in Dispand), and the runner image built from this server's
  * commit, which the clouds' templates take, with the commit of the setup files.
  */
+export const runnerCommand = (context: Parameters<typeof setupOf>[0]) => setupOf(context).pairCommand;
 function setupOf(context: { auth: Auth; commit?: string }) {
   const server = new URL(context.auth.options.baseURL);
   // Null without an https address others reach: a container's loopback is its own, and `pair` refuses plain http elsewhere.

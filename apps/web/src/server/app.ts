@@ -15,7 +15,6 @@ import {
   DatabaseLocked,
   DataEvents,
   exportsDirIn,
-  importsDirIn,
   guardedFetch,
   imapServer,
   type MailServerOptions,
@@ -96,8 +95,6 @@ export type App = {
   files: FileStore;
   /** Where an export's pieces wait, encrypted, while it is made (`exports/start.ts` of the domain). */
   exportsDir: string;
-  /** Where an uploaded archive waits to be loaded, encrypted as it came (`imports/staged.ts` of the domain). */
-  importsDir: string;
   gitFileUrls: boolean;
   traceUrl?: string;
   /** The skill directory Stem searches, with the fetch that reaches it; absent when the setting turns it off. */
@@ -250,7 +247,6 @@ export function buildApp(db: Db, config: ServerConfig, options: BuildOptions = {
     rateLimits: options.rateLimitStorage ?? memoryRateLimits(),
     files,
     exportsDir: exportsDirIn(config.filesDir),
-    importsDir: importsDirIn(config.filesDir),
     gitFileUrls: config.gitFileUrls,
     traceUrl: config.traceUrl,
     // Like tool calls, never the app's own addresses in production; no redirect is followed (`plugins/skills-directory.ts`).
@@ -315,7 +311,7 @@ async function startBackground(app: App): Promise<void> {
     void sweepGrants(app, new Date())
       .then(() => sweepConversations(app, new Date()))
       .catch((err: unknown) => logError("connector.sweep failed", err));
-    void sweepImports(app.importsDir, new Date()).catch((err: unknown) => logError("imports.sweep failed", err));
+    void sweepImports(app, new Date()).catch((err: unknown) => logError("imports.sweep failed", err));
     void followPlugins(app, new Date()).catch((err: unknown) => logError("plugins.follow failed", err));
   };
   sweep();

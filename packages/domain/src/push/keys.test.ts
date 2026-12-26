@@ -1,12 +1,8 @@
-import { onTestFinished, expect, test } from "vitest";
-import { setTenancy, shared } from "../db/scope.ts";
-import { testDb } from "../runners/test-support.ts";
+import { expect, test } from "vitest";
 import { adoptsPushKeys } from "./keys.ts";
 
-test("an install takes an archive's notification keys only when it holds one organization, as it does by default", async () => {
-  const db = await testDb();
-  onTestFinished(() => setTenancy(db, shared));
-  expect(adoptsPushKeys(db)).toBe(true);
-  setTenancy(db, { ...shared, severalOrganizations: true });
-  expect(adoptsPushKeys(db)).toBe(false);
+test("an install takes an archive's notification keys only when it holds no other workspace, at the address its browsers know", () => {
+  expect(adoptsPushKeys({ alone: true, sameAddress: true })).toBe(true);
+  expect(adoptsPushKeys({ alone: true, sameAddress: false })).toBe(false);
+  expect(adoptsPushKeys({ alone: false, sameAddress: true })).toBe(false);
 });
