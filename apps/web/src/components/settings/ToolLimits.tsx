@@ -160,6 +160,8 @@ export function ToolLimits({
     neverWhen: limits.ended ? [] : limits.neverWhen.map(draftOf),
   }));
   const [checked, setChecked] = useState(false);
+  // What the rows were read from: a save names it, so the server refuses one made over a tool or input that moved since.
+  const [seen] = useState(limits.schema);
   const count = limits.runWhen.length + limits.neverWhen.length;
   const known = limits.arguments;
   if (!known.length && !count) return null;
@@ -171,7 +173,7 @@ export function ToolLimits({
     const rules = (list: List) => rows[list].map(ruleOf).filter((r) => typeof r !== "string");
     const [runWhen, neverWhen] = [rules("runWhen"), rules("neverWhen")];
     if (runWhen.length < rows.runWhen.length || neverWhen.length < rows.neverWhen.length) return;
-    save.mutate({ agentId, toolId, action, schema: limits.schema, runWhen, neverWhen });
+    save.mutate({ agentId, toolId, action, schema: seen, runWhen, neverWhen });
   };
 
   return (

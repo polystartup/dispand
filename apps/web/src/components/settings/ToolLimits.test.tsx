@@ -36,17 +36,23 @@ const first = (what: string, list: string) => `${what} rule ${1}, ${list}`;
 
 function mount(limits: Partial<ActionLimits> | null = {}, permission: "ask" | "run" | "off" = "ask") {
   const last30Days = { asked: 0, allowed: 0, declined: 0, people: 0, ran: 0 };
-  const action = { name: "pay", description: "", readOnly: false, permission, last30Days, limits: limits && { ...none, ...limits } };
+  const client = createQueryClient();
   const outer = vi.fn((e: React.SyntheticEvent) => e.preventDefault());
-  render(
-    <QueryClientProvider client={createQueryClient()}>
+  const page = (given: Partial<ActionLimits> | null) => (
+    <QueryClientProvider client={client}>
       <form onSubmit={outer}>
-        <ToolAsk tool="Bank" actions={[action]} onChange={() => {}} limited={{ agentId: "agent_1", toolId: "tool_1" }} />
+        <ToolAsk
+          tool="Bank"
+          actions={[{ name: "pay", description: "", readOnly: false, permission, last30Days, limits: given && { ...none, ...given } }]}
+          onChange={() => {}}
+          limited={{ agentId: "agent_1", toolId: "tool_1" }}
+        />
       </form>
-    </QueryClientProvider>,
+    </QueryClientProvider>
   );
+  const { rerender } = render(page(limits));
   for (const d of document.querySelectorAll("details")) if (d.querySelector("details")) d.open = true;
-  return { user: userEvent.setup(), outer };
+  return { user: userEvent.setup(), outer, refresh: (given: Partial<ActionLimits>) => rerender(page(given)) };
 }
 
 const group = (name: string) => within(screen.getByRole("group", { name }));
@@ -109,6 +115,15 @@ test("what isn't filled in says so in its row, and nothing is sent; a list holds
   await user.click(add()!);
   await user.click(add()!);
   expect(add()).toBeNull();
+});
+
+test("a save names the tool and input the rules were read from, not one refreshed since", async () => {
+  fake.agents.setToolLimits.mockResolvedValue({ ok: true });
+  const { user, refresh } = mount({ runWhen: [SMALL] });
+  refresh({ runWhen: [SMALL], schema: "moved" });
+  await user.click(screen.getByText("1 limit"));
+  await user.click(screen.getByRole("button", { name: "Save limits" }));
+  expect(fake.agents.setToolLimits.mock.calls[0]![0]).toMatchObject({ schema: "print", runWhen: [SMALL] });
 });
 
 test("removing the last rules saves none", async () => {

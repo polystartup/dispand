@@ -482,6 +482,22 @@ test("limits › only a person sets them: no tool, no Job and no proposal item c
   expect(row).toMatchObject({ action: "pay", limits: null });
 });
 
+test("limits › a save binds to the tool as the person read it: one made after it was repointed is refused, its input unchanged", async () => {
+  const s = await cloud([]);
+  const { schema } = (await s.shown()).limits!;
+  const [read] = await s.context.db.select({ permissionRevision: toolsTable.permissionRevision }).from(toolsTable).where(eq(toolsTable.id, s.tool.id));
+  await s.context.db
+    .update(toolsTable)
+    .set({ permissionRevision: read!.permissionRevision + 1 })
+    .where(eq(toolsTable.id, s.tool.id));
+  const input = { agentId: s.agent.id, toolId: s.tool.id, action: "pay", schema, runWhen: [SMALL], neverWhen: [] };
+  await expect(call(router.agents.setToolLimits, input, { context: s.context })).rejects.toMatchObject({ code: "CONFLICT" });
+  expect((await s.shown()).limits!.runWhen).toEqual([]);
+  // Read again, the same rules save, and hold.
+  await call(router.agents.setToolLimits, { ...input, schema: (await s.shown()).limits!.schema }, { context: s.context });
+  expect((await s.shown()).limits).toMatchObject({ ended: null, runWhen: [SMALL] });
+});
+
 test("limits › what doesn't fit the action is refused: too many rules or values, an unknown or differently typed argument, an input changed since", async () => {
   const s = await cloud([]);
   const values = (n: number) => Array.from({ length: n }, (_, i) => `v${i}`);

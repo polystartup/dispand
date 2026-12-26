@@ -46,7 +46,7 @@ import { lockConsults } from "../engine/consults.ts";
 import { leftOut } from "../engine/tooling.ts";
 import { requiredToolIds, skillsAndTools } from "./skills-and-tools.ts";
 import { limitArguments, LimitRules } from "./limits.ts";
-import { Permission, saveChosenTools, savedPermissions, schemaPrint, setLimits, setPermission, storedPermissions, toolPermissionTarget } from "./tool-ask.ts";
+import { Permission, saveChosenTools, savedPermissions, seenPrint, setLimits, setPermission, storedPermissions, toolPermissionTarget } from "./tool-ask.ts";
 import { effectiveTools } from "./tools.ts";
 import { holdPlugin, recordCreated } from "../plugins/created.ts";
 import { agentRecord } from "./record.ts";
@@ -708,12 +708,12 @@ const toolAsk = memberProcedure.input(z.object({ id: z.string() })).handler(asyn
         readOnly: a.readOnly === true,
         permission,
         last30Days: counts(tool.id, a.name),
-        // Only where Dispand makes the call itself, and so can hold it to them. `schema`: the input they are set on, given back to set them.
+        // Only where Dispand makes the call itself, and so can hold it to them. `schema`: what the person sees (`seenPrint`), given back to set them.
         limits:
           tool.kind === "http"
             ? {
                 ...(limits.get(a.name) ?? { runWhen: [], neverWhen: [], ended: null }),
-                schema: schemaPrint(a.inputSchema),
+                schema: seenPrint(tool, a.inputSchema),
                 arguments: limitArguments(a.inputSchema),
               }
             : null,

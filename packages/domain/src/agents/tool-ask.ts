@@ -158,6 +158,13 @@ const holds = (strict: StrictTargets | null, row: Decision, tool: Parameters<Str
 export const schemaPrint = (inputSchema: ToolAction["inputSchema"]): string => canonicalHash(inputSchema);
 
 /**
+ * What a person saw when they opened an action's limits: its input and the tool as it was then (its permission revision, which
+ * a new address, new credentials or a dropped action move). A save is checked against it, so it binds to what they read.
+ */
+export const seenPrint = (tool: Pick<ToolRow, "permissionRevision">, inputSchema: ToolAction["inputSchema"]): string =>
+  canonicalHash({ input: schemaPrint(inputSchema), revision: tool.permissionRevision });
+
+/**
  * Why the row's limits hold no more, null while they do: as a saved Run (`holds`), whatever the decision is now, and only for the
  * input they were set on. `held`: whether the agent has the tool as its own.
  */
@@ -340,7 +347,7 @@ export function setPermission(db: Db | Tx, workspaceId: string, to: Change): Pro
 
 /**
  * Replaces the limits on an action of a tool reached by URL, whatever its permission: a person's act alone (`agents.setToolLimits`).
- * `schema`: the input they were set on, as the person saw it. Null when the agent hasn't that action.
+ * `schema`: what the person saw (`seenPrint`), refused once the tool or the action's input moved. Null when the agent hasn't that action.
  */
 export function setLimits(
   db: Db | Tx,
@@ -350,12 +357,12 @@ export function setLimits(
   return db.transaction(async (tx) => {
     const tool = await heldForWrite(tx, workspaceId, to);
     if (tool?.kind !== "http") return null;
-    const { agentId, toolId, action, runWhen, neverWhen, schema } = to;
+    const { agentId, toolId, action, runWhen, neverWhen, schema: seen } = to;
     const { inputSchema } = tool.actions.find((a) => a.name === action)!;
-    if (schemaPrint(inputSchema) !== schema) throw new ORPCError("CONFLICT", message("agent.limits.inputChanged"));
+    if (seenPrint(tool, inputSchema) !== seen) throw new ORPCError("CONFLICT", message("agent.limits.inputChanged"));
     if (!fitsInput([...runWhen, ...neverWhen], inputSchema)) throw new ORPCError("BAD_REQUEST", message("agent.limits.argument"));
     const strictTarget = (await strictTargets(tx, workspaceId, agentId, [tool]))?.(tool) ?? null;
-    const limits = runWhen.length || neverWhen.length ? { runWhen, neverWhen, schema, strictTarget } : null;
+    const limits = runWhen.length || neverWhen.length ? { runWhen, neverWhen, schema: schemaPrint(inputSchema), strictTarget } : null;
     await tx
       .insert(agentToolDecisions)
       .values({ agentId, toolId, action, decision: "ask", limits })
