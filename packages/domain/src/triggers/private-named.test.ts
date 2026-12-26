@@ -2,7 +2,7 @@ import { call } from "@orpc/server";
 import { eq } from "drizzle-orm";
 import { expect, test, vi } from "vitest";
 import type { Tx } from "../db/client.ts";
-import { agents, harnesses, runs, tools, triggers } from "../db/schema.ts";
+import { agents, harnesses, proposals, runs, tools, triggers } from "../db/schema.ts";
 import { storedSentence } from "../messages/index.ts";
 import { router } from "../rpc/router.ts";
 import { InstalledTools } from "../tools/executor.ts";
@@ -123,6 +123,35 @@ test("an opening that names no account is for none, from a page and from a card,
   await p.answer("allow");
   await s.diary.give(s.mail);
   await p.apply();
+  expect((await s.uses())[0]).toMatch(NOBODY);
+});
+
+test.each(["workspace", "private"] as const)(
+  "an access saved (%s) while the agent lacks the tool ends its use: given back, it needs allowing",
+  async (access) => {
+    const s = await setup();
+    await s.allowAccount(s.pat, s.id, [s.mail]);
+    expect(await s.says(s.id)).toBe("read");
+    await s.give(s.owner, "shared");
+    // A page left open names Mail still.
+    await s.update(s.pat, s.id, { access, accounts: [s.mail] });
+    await s.give(s.owner, "mail", "shared");
+    expect(await s.says(s.id)).toMatch(NOBODY);
+    expect((await call(router.triggers.get, { id: s.id }, { context: s.pat })).withoutAccount).toEqual([s.mail]);
+    await s.allowAccount(s.pat, s.id, [s.mail]);
+    expect(await s.says(s.id)).toBe("read");
+  },
+);
+
+test("an approval that names no account keeps none, though the item carries some already", async () => {
+  const s = await setup();
+  const p = await proposed(s, s.pat, [{ tool: "triggers_update", input: { id: s.id, access: "workspace" } }]);
+  const stored = async () => (await s.db.select().from(proposals).where(eq(proposals.id, p.proposalId)))[0]!.items;
+  const carried = (await stored()).map((item) => ({ ...item, accounts: [{ tool: s.mail, signIn: "signin_x" }] }));
+  await s.db.update(proposals).set({ items: carried }).where(eq(proposals.id, p.proposalId));
+  await p.answer("allow", { accounts: [] });
+  expect((await stored())[0]).not.toHaveProperty("accounts");
+  expect(await p.apply()).toMatchObject({ ok: true });
   expect((await s.uses())[0]).toMatch(NOBODY);
 });
 
