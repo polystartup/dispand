@@ -2,6 +2,7 @@ import { and, asc, count, desc, eq, exists, inArray, isNotNull, isNull, or, sql 
 import type { Db, Tx } from "../db/client.ts";
 import { agents, memories, memoryRevisions, tables } from "../db/schema.ts";
 import { recordAudit } from "../audit/record.ts";
+import { holdAgent } from "../agents/hold.ts";
 import { newId } from "../ids.ts";
 import { closedToRun, openAgent, type TriggerReader } from "../triggers/access.ts";
 import { meter, tracer } from "../telemetry/index.ts";
@@ -60,10 +61,15 @@ export function refuseWrite(scope: MemoryScope["scope"], op: "add" | "update" | 
   return recorded(scope, op, async () => ({ error }));
 }
 
-/** Why a Job may write no memory now, its agent held until the write commits: made private since to someone else (`closedToRun`). A person's write asks nothing here. */
-async function closedTo(tx: Tx, author: MemoryAuthor): Promise<Refusal | null> {
+/**
+ * Why nothing may be written now, the agent held until the write commits, before the scope's lock: a Job's, made private since to someone else
+ * (`closedToRun`); or the one whose own memory `where` is, which `personId` may open no more (`holdAgent`).
+ */
+async function closedTo(tx: Tx, workspaceId: string, personId: string, where: MemoryScope | undefined, author: MemoryAuthor): Promise<Refusal | null> {
   const closed = author.type === "agent" ? await closedToRun(tx, author.runId, author.agentId, "share") : null;
-  return closed && refuse(closed.key, closed.values);
+  if (closed) return refuse(closed.key, closed.values);
+  const open = where?.scope !== "agent" || (await holdAgent(tx, { ownerId: personId }, { id: where.agentId, workspaceId }));
+  return open ? null : { error: NOT_FOUND };
 }
 
 /** The `memory.written` row of a write, in its transaction: who wrote, the entry and its scope, never its path, name or body. */
@@ -256,7 +262,7 @@ export function writeMemory(
     if (!parsed.success) return refuse(parsed.error.issues[0]!.message as MessageKey, ENTRY_VALUES);
     const fields = parsed.data;
     return db.transaction(async (tx) => {
-      const closed = await closedTo(tx, author);
+      const closed = await closedTo(tx, workspaceId, ownerId, where, author);
       if (closed) return closed;
       await lockScope(tx, workspaceId, where);
       if (!(await scopeExists(tx, workspaceId, where, { ownerId }))) return { error: NOT_FOUND };
@@ -319,12 +325,12 @@ async function onEntry(
   author: MemoryAuthor = USER,
 ) {
   const [found] = await db
-    .select({ scope: memories.scope })
+    .select()
     .from(memories)
     .where(reachable(db, workspaceId, personId, id));
   return recorded(found?.scope ?? "workspace", op, () =>
     db.transaction(async (tx) => {
-      const closed = await closedTo(tx, author);
+      const closed = await closedTo(tx, workspaceId, personId, found && scopeOf(found), author);
       if (closed) return closed;
       const row = await lockedEntry(tx, workspaceId, personId, id);
       return row ? write(tx, row) : { error: NOT_FOUND };
@@ -333,11 +339,18 @@ async function onEntry(
 }
 
 export function removeMemoryById(db: Db | Tx, ownerId: string, workspaceId: string, id: string, author: MemoryAuthor) {
-  const remove = async (tx: Tx, row: MemoryEntry) => {
-    if (row.removedAt) return refuse("memory.removed");
-    return commit(tx, { ownerId, workspaceId: row.workspaceId, where: scopeOf(row), row, fields: fieldsOf(row), author, removed: true, op: "remove" });
-  };
-  return onEntry(db, workspaceId, ownerId, id, "remove", remove, author);
+  return onEntry(
+    db,
+    workspaceId,
+    ownerId,
+    id,
+    "remove",
+    async (tx, row) => {
+      if (row.removedAt) return refuse("memory.removed");
+      return commit(tx, { ownerId, workspaceId: row.workspaceId, where: scopeOf(row), row, fields: fieldsOf(row), author, removed: true, op: "remove" });
+    },
+    author,
+  );
 }
 
 /**

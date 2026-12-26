@@ -15,6 +15,7 @@ import { openAgent, triggerReader } from "../triggers/access.ts";
 import { recordTrigger } from "../triggers/procedures.ts";
 import { agentInUse } from "../workflows/procedures.ts";
 import { recordAgentUpdated } from "./audit.ts";
+import { holdAgent } from "./hold.ts";
 
 // Who an agent is open to, changed by its owner alone (`openAgent` reads it). A private agent has private triggers only, is in no workflow, no
 // plugin and no list of an agent someone else can open; and one opened leaves on it nothing of its private period that a reader would filter.
@@ -79,7 +80,8 @@ export function setAccess(context: Caller, id: string, access: AgentAccess): Pro
       const [found] = await tx.select({ pluginId: agents.pluginId }).from(agents).where(seen);
       if (found?.pluginId) await tx.select({ id: plugins.id }).from(plugins).where(eq(plugins.id, found.pluginId)).for("update");
       await lockConsults(tx, workspaceId);
-      const [agent] = await tx.select().from(agents).where(seen).for("no key update");
+      const held = await holdAgent(tx, triggerReader(context), { id, workspaceId, lock: "no key update" });
+      const [agent] = held ? await tx.select().from(agents).where(eq(agents.id, id)) : [];
       if (!agent) throw new ORPCError("NOT_FOUND", message("agent.notFound"));
       if (agent.access === access) return { out: [], triggersMoved: false };
       if (agent.builtIn) throw new ORPCError("FORBIDDEN", message("agent.guard.private"));

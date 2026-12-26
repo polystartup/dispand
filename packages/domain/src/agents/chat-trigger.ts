@@ -2,6 +2,7 @@ import { and, asc, eq, sql } from "drizzle-orm";
 import type { Db, Tx } from "../db/client.ts";
 import { agents, triggers } from "../db/schema.ts";
 import { newId } from "../ids.ts";
+import { holdAgent } from "./hold.ts";
 import { recordAudit } from "../audit/record.ts";
 import { recordedName } from "../triggers/access.ts";
 import { errorKind } from "../log.ts";
@@ -24,19 +25,14 @@ export function firstChatTrigger(db: Db | Tx, agentId: string | typeof agents.id
 /**
  * The chat a person opens on an agent (`firstChatTrigger`), or a new one named "Chat" when it has
  * none, so anyone who may start the agent's Jobs may talk to it. Under the agent's lock, so two opens make one.
- * The caller checked the agent is one the person sees; null once it was deleted since.
+ * Null when the workspace has no such agent the person may open.
  */
-export function ensureChat(db: Db, agentId: string, ownerId: string): Promise<string | null> {
+export function ensureChat(db: Db, workspaceId: string, agentId: string, ownerId: string): Promise<string | null> {
   return inSpan(traces, "agent.chat", { "dispand.agent.id": agentId }, errorKind, (span) =>
     db.transaction(async (tx) => {
-      const [agent] = await tx
-        .select({ workspaceId: agents.workspaceId, access: agents.access, ownerId: agents.ownerId })
-        .from(agents)
-        .where(eq(agents.id, agentId))
-        .for("update");
-      // Made private since: it is its owner's alone.
-      const { access } = agent ?? {};
-      if (!agent || (access !== "workspace" && agent.ownerId !== ownerId)) return null;
+      if (!(await holdAgent(tx, { ownerId }, { id: agentId, workspaceId, lock: "update" }))) return null;
+      const [agent] = await tx.select({ access: agents.access }).from(agents).where(eq(agents.id, agentId));
+      const { access } = agent!;
       const [found] = await firstChatTrigger(tx, agentId, access === "workspace" ? undefined : ownerId);
       span.setAttributes({ "dispand.result": found ? "existing" : "created" });
       if (found) return found.id;
@@ -45,12 +41,12 @@ export function ensureChat(db: Db, agentId: string, ownerId: string): Promise<st
         .insert(triggers)
         .values({ id, ownerId, agentId, access, kind: "manual", name: "Chat", instructions: "", config: { kind: "manual", placement: "chat" } });
       await recordAudit(tx, {
-        workspaceId: agent.workspaceId,
+        workspaceId,
         ownerId,
         actor: { type: "user", userId: ownerId },
         action: "trigger.created",
         resource: { type: "trigger", id },
-        details: { agentId, triggerName: recordedName({ name: "Chat", access: agent.access }), triggerKind: "manual" },
+        details: { agentId, triggerName: recordedName({ name: "Chat", access }), triggerKind: "manual" },
       });
       emitLog("agents", "info", "agent.chatCreated", { "dispand.agent.id": agentId, "dispand.trigger.id": id });
       return id;

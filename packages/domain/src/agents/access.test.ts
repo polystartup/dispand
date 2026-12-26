@@ -369,20 +369,67 @@ const usingNotes = (agentId: string) => ({
   steps: [{ id: "n_ask", key: "ask", type: "agent", name: "Ask", agentId, prompt: "Go." }],
   edges: [{ from: "n_start", to: "n_ask" }],
 });
-const RACES: Record<string, (s: Awaited<ReturnType<typeof setup>>) => Promise<unknown>> = {
-  "deletes it": (s) => call(router.agents.delete, { id: s.made.id }, { context: s.sam }),
-  "saves a workflow with it": (s) => call(router.workflows.save, { name: "Brief", def: usingNotes(s.made.id) as never }, { context: s.sam }),
+/** What a colleague does as Pat makes Notes private, readied while it is the workspace's; and what of it is left once they were too late. */
+type Race = { go: () => Promise<unknown>; kept?: () => Promise<unknown> };
+const RACES: Record<string, (s: Awaited<ReturnType<typeof setup>>) => Race | Promise<Race>> = {
+  "deletes it": (s) => ({ go: () => call(router.agents.delete, { id: s.made.id }, { context: s.sam }) }),
+  "saves a workflow with it": (s) => ({
+    go: () => call(router.workflows.save, { name: "Brief", def: usingNotes(s.made.id) as never }, { context: s.sam }),
+  }),
+  "lets it run a tool's action": async (s) => {
+    const notes = { id: s.made.id, name: "Notes", harnessId: s.harnessId, systemPrompt: "Be brief.", toolIds: [s.toolIds.shared] };
+    await call(router.agents.update, { ...notes, toolPermissions: [{ toolId: s.toolIds.shared, unasked: [] }] }, { context: s.pat });
+    const change = { agentId: s.made.id, toolId: s.toolIds.shared, action: "list", permission: "run" as const };
+    const kept = () => s.db.select().from(agentToolDecisions).where(eq(agentToolDecisions.agentId, s.made.id));
+    return { go: () => call(router.agents.setToolPermission, change, { context: s.sam }), kept };
+  },
+  "deletes a trigger of it": async (s) => {
+    const { id } = await s.trigger(s.pat, s.CONFIGS.schedule);
+    const kept = () => s.db.select({ id: triggers.id }).from(triggers).where(eq(triggers.id, id));
+    return { go: () => call(router.triggers.delete, { id }, { context: s.sam }), kept };
+  },
+  "renames a trigger of it": async (s) => {
+    const { id } = await s.trigger(s.pat, s.CONFIGS.schedule);
+    const kept = () => s.db.select({ name: triggers.name }).from(triggers).where(eq(triggers.id, id));
+    return { go: () => call(router.triggers.update, { id, name: "Evening" }, { context: s.sam }), kept };
+  },
+  ...Object.fromEntries(
+    (["writes", "removes", "reverts"] as const).map((act) => [
+      `${act} its memory`,
+      async (s: Awaited<ReturnType<typeof setup>>) => {
+        const where = { scope: "agent" as const, agentId: s.made.id };
+        const entry = { path: "kept.md", name: "Kept", description: "Kept", type: "fact" as const, body: "By Pat" };
+        const { id } = await call(router.memories.write, { where, entry }, { context: s.pat });
+        const acts = {
+          writes: () => call(router.memories.write, { where, entry: { ...entry, body: "By Sam" } }, { context: s.sam }),
+          removes: () => call(router.memories.remove, { id }, { context: s.sam }),
+          reverts: () => call(router.memories.revert, { id }, { context: s.sam }),
+        };
+        const kept = () => s.db.select().from(memories).where(eq(memories.agentId, s.made.id));
+        return { go: acts[act], kept };
+      },
+    ]),
+  ),
 };
 test.skipIf(!onPostgres).each(Object.keys(RACES).flatMap((use) => (["its owner", "the colleague"] as const).map((first) => [use, first] as const)))(
   "agent access › a colleague who %s as its owner makes it private, %s first: the second finds what the first left",
   async (use, first) => {
     const s = await setup();
-    const [close, uses] = [() => s.set(s.pat, "private"), () => RACES[use]!(s)];
-    const [a, b] = first === "its owner" ? [close, uses] : [uses, close];
+    const { go, kept = () => Promise.resolve(null) } = await RACES[use]!(s);
+    const before = await kept();
+    const close = () => s.set(s.pat, "private");
+    const [a, b] = first === "its owner" ? [close, go] : [go, close];
     const hold = (tx: Parameters<Parameters<typeof forced>[1]>[0]) => tx.select().from(agents).where(eq(agents.id, s.made.id)).for("update");
     const [won, lost] = await forced(s.db, hold, a, b);
     expect(won).toBeNull();
-    const refused = first === "its owner" || use === "deletes it" ? NOT_FOUND : { code: "CONFLICT", data: { key: "agent.workflowUses" } };
-    expect(lost).toMatchObject(refused);
+    if (first === "its owner") {
+      expect(lost).toMatchObject(NOT_FOUND);
+      expect(await kept()).toEqual(before);
+    } else if (use === "deletes it") expect(lost).toMatchObject(NOT_FOUND);
+    else if (use === "saves a workflow with it") expect(lost).toMatchObject({ code: "CONFLICT", data: { key: "agent.workflowUses" } });
+    else {
+      expect(lost).toBeNull();
+      expect(await kept()).not.toEqual(before);
+    }
   },
 );

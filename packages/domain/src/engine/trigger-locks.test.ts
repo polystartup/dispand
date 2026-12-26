@@ -59,7 +59,7 @@ function sites(source: string): string[] {
     else if (of ? named.some((t) => !t) : !/\b(?:from|innerJoin|leftJoin|rightJoin|fullJoin)\(/.test(statement)) found.push(`lock ? ${mode}${skip}`);
   }
   // The order's helpers, where they are called: a path routed through them that stops calling them fails here too.
-  for (const m of code.matchAll(/(?<!function )\b(lockAgents|lockTriggers|lockRuns|lockFires)\(/g)) found.push(m[1]!);
+  for (const m of code.matchAll(/(?<!function )\b(lockAgents|holdAgent|lockTriggers|lockRuns|lockFires)\(/g)) found.push(m[1]!);
   // A row naming an agent: its insert waits for the agent's deletion (`insert <table>`).
   for (const m of code.matchAll(/\.insert\(\s*([\w.]+)\s*\)/g)) {
     const t = table(m[1]!);
@@ -112,26 +112,25 @@ test("the scan finds what a statement locks or writes, and the order's helpers",
 const LISTED: Record<string, string[]> = {
   // Stem: its skill, its triggers and its budget, rows of the agent it just made.
   // An agent made private or opened: its plugin, the consult lock, then the agent alone, its triggers by id through the helper, and their writes.
-  "agents/access.ts": ["lock agents no key update", "lockTriggers", "update agents", "update triggers"],
+  "agents/access.ts": ["holdAgent", "lockTriggers", "update agents", "update triggers"],
   "agents/builtin.ts": ["insert agentSkills", "insert spendingLimits", "insert triggers"],
   // A person's direct chat with an agent: that agent first, alone, then its new chat trigger (`ensureChat`).
-  "agents/chat-trigger.ts": ["insert triggers", "lock agents update"],
+  "agents/chat-trigger.ts": ["holdAgent", "insert triggers"],
   // An agent's save names the agents it consults: an edit after the consult lock every agent's deletion takes first,
   // a creation after key-sharing them by id (`lockAgents`).
   "agents/consults.ts": ["insert agentConsults"],
   // An agent's save: rows of the agent it holds.
   "agents/escalations.ts": ["insert agentEscalations"],
+  // One agent, before what belongs to it (`holdAgent`, called where it is listed).
+  "agents/hold.ts": ["lockAgents"],
   // One agent each, its path's first wait among these rows: an edit, after the consult lock; a native grant, after its plugins; a CLI rule's removal, alone. A creation names the agents it
   // consults by id (`lockAgents`) before its skills and tools. A save key-shares its tables after the consult
   // lock, before its agent. Then rows of the agent it holds or made.
   "agents/procedures.ts": [
+    "holdAgent",
     "insert agentNativePlugins",
     "insert agentSkills",
     "insert agentTables",
-    "lock agents no key update",
-    "lock agents update",
-    "lock agents update",
-    "lockAgents",
     "lockAgents",
     "update agents",
     "update agents",
@@ -247,8 +246,8 @@ const LISTED: Record<string, string[]> = {
   "harnesses/procedures.ts": ["lock ? update"],
   // A failure's item, locked through `lockRuns` first.
   "jobs/failures.ts": ["lockRuns", "update runs"],
-  // A memory of an agent, after its scope's own lock only; a Job's holds its agent before both (`closedToRun`).
-  "memory/store.ts": ["insert memories"],
+  // An agent's own memory, that agent held before its scope's lock; a Job's holds its agent before both (`closedToRun`).
+  "memory/store.ts": ["holdAgent", "insert memories"],
   // A page naming the agent that built it, after the lock on its workspace's pages only.
   "pages/build.ts": ["insert pageVersions"],
   // Its next version, naming that agent too, after the page's own row only (`holdPage`).
@@ -333,22 +332,20 @@ const LISTED: Record<string, string[]> = {
   "tools/store.ts": ["lock ? no key update"],
   // One agent, for a write by a run of it, before the run's own row (`closedToRun`).
   "triggers/access.ts": ["lock agents (lock)"],
-  // A trigger's creation names its agent, holding nothing. A trigger's edit: its row first, then its waiting items through `lockFires`, then the row's write.
+  // A trigger's creation names its agent, holding nothing. A trigger's edit: its agent and its row first, then its waiting items through `lockFires`, then the row's write.
   // A webhook URL's replacement, and its signature check's: its row, then its write.
   // The triggers of who gives an agent its first private tool, made private: by id through the helper, then their write, their agent held by its edit (`agents/procedures.ts`).
   "triggers/private-use.ts": ["lockTriggers", "update triggers"],
   // A test helper: rows made a plugin's elements, and a proposal's Approval, a question naming no agent.
   "triggers/test-support-private.ts": ["insert questions", "update agents", "update triggers"],
-  // A new trigger's agent first, shared, alone.
+  // A new trigger's agent first, shared, alone; a change of one, its agent so too, then the trigger (`hold`).
   "triggers/procedures.ts": [
+    "holdAgent",
+    "holdAgent",
     "insert triggers",
-    "lock triggers update",
-    "lock triggers update",
-    "lock triggers update",
-    "lock triggers update",
-    "lockAgents",
     "lockFires",
     "lockFires",
+    "lockTriggers",
     "update pollItems",
     "update pollItems",
     "update triggers",
