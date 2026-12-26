@@ -385,6 +385,7 @@ export function NoticeItem({ notice, onDone }: { notice: NoticeEntry; onDone?: O
   const { t: ts } = useTranslation("spending");
   const format = useFormat();
   const words = useNoticeWords()(notice);
+  const managersChange = ts("workspace.managersChange");
   const acknowledge = useMutation(
     orpc.questions.acknowledge.mutationOptions({
       onSuccess: () => onDone?.(words.acted),
@@ -437,7 +438,7 @@ export function NoticeItem({ notice, onDone }: { notice: NoticeEntry; onDone?: O
         <div className="mt-4 flex flex-col gap-3">
           {topUp && <TopUp questionId={notice.id} notice={topUp} still={words.still} onDone={onDone} />}
           {n.notice === "jobLimit" && notice.jobLimit && <JobLimitItem questionId={notice.id} notice={n} {...notice.jobLimit} onDone={onDone} />}
-          {notice.managersChange && <p className="text-[13px] text-muted">{ts("workspace.managersChange")}</p>}
+          {notice.managersChange && <p className="text-[13px] text-muted">{managersChange}</p>}
           <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
             {words.act && (
               <Button variant="outline" className={control} disabled={acknowledge.isPending} onClick={() => acknowledge.mutate({ questionId: notice.id })}>

@@ -311,7 +311,13 @@ const credentialOf = sql<Credential>`case when ${spendingCalls.personal} and ${s
  * `spending.usage`: the workspace's calls in the range by day, harness, model and credential: amounts, never whose. To a
  * reader who doesn't read everyone (`readsEveryone`), personal and unknown use come without their harness.
  */
-export async function workspaceUsage(db: Db | Tx, workspaceId: string, everyone: boolean, range: UsageRange, now: Date, hidden: SQL): Promise<WorkspaceUsage> {
+export async function workspaceUsage(
+  db: Db | Tx,
+  workspaceId: string,
+  { everyone, hidden }: { everyone: boolean; hidden: SQL },
+  range: UsageRange,
+  now: Date,
+): Promise<WorkspaceUsage> {
   const { cover, at, day, byDay } = await coverage(db, workspaceId, range, now);
   // A CLI harness is one runner's, which has one enrollment per CLI: to a reader who doesn't read everyone, a person's
   // use by harness would be that person's. Theirs (personal and unknown) is grouped and ordered without it.

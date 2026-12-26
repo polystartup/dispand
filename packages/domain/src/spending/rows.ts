@@ -1,4 +1,4 @@
-import { and, eq, gt, gte, inArray, isNotNull, isNull, lt, or, type SQL, sql } from "drizzle-orm";
+import { and, eq, gt, gte, inArray, isNotNull, isNull, lt, or, sql } from "drizzle-orm";
 import type { Db, Tx } from "../db/client.ts";
 import { agents, runs, spending, spendingCalls, spendingLimits, stepRuns, triggers, user } from "../db/schema.ts";
 import { activeRun } from "../engine/discovery.ts";

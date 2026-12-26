@@ -259,10 +259,9 @@ const usage = memberProcedure
     workspaceUsage(
       context.db,
       context.access.workspaceId,
-      readsEveryone({ role: context.access.role, job: !!context.jobPlace }),
+      { everyone: readsEveryone({ role: context.access.role, job: !!context.jobPlace }), hidden: ofHiddenAgent(triggerReader(context)) },
       input,
       now(context),
-      ofHiddenAgent(triggerReader(context)),
     ),
   );
 
