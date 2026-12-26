@@ -955,6 +955,9 @@ export class RunnerHub {
     } finally {
       this.caughtUp(conn);
     }
+    // Back, its sessions settled: what paused for a sign-in it renewed while away goes on, every check run again. Read
+    // at each catch-up, as a renewal its hello reported may have been on a connection lost before it caught up.
+    await this.subscribedHandler(conn.runnerId);
   }
 
   private async event(conn: Connection, state: RunnerState, msg: Extract<RunnerToServer, { type: "event" }>) {
