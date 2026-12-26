@@ -118,7 +118,7 @@ they were removed gets nothing more, and an organization's refusal tells them no
 **Out of reach:** creating, changing or deleting harnesses; adding a tool of a server the workspace has none of, changing a
 tool, or deleting one but a shared account they began and never finished connecting; an OAuth tool's entered client id and secret
 (changing or removing them ends the tool's connection for everyone); a shared account someone else connected, to disconnect or sign in to again;
-another person's private account, through any call of theirs, and which agents that person allowed on it; another person's private trigger and its Jobs, that it exists included;
+another person's private account, through any call of theirs, and which agents that person allowed on it; another person's private trigger or private agent and its Jobs, that it exists included; who an agent is open to, their own included;
 registering, renaming, revoking or updating runners; plugins, marketplaces and native plugin grants;
 the workspace's settings, its Audit and its memberships; another person's widget pages and
 Inbox; any stored secret's value; other workspaces.

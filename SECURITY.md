@@ -159,6 +159,17 @@ those under `apps/runner/test/sandbox/` run in the Runner sandbox workflow, on r
   "a Job limited to other tables that proposes a change of someone's private trigger gets the answer an unknown id gets";
   [`update-procedures.test.ts`](packages/domain/src/plugins/update-procedures.test.ts): "a private trigger stays as its owner has it when a new version drops or changes it, and the update's screen says nothing of it";
   [`private-left.test.ts`](packages/domain/src/triggers/private-left.test.ts): "a private trigger stops as its owner leaves the workspace, whatever fires it, and stays; back, it goes on".
+- **A private agent, its triggers and its Jobs, are its owner's alone.** A manager knows that it exists, whose it is and what it costs, and may set its budget and delete it; nobody else is told of it, and once its owner left it runs nothing.
+  Its owner alone opens it: what the workspace then reads is the agent, never what its private period left elsewhere, and no private account is granted.
+  [`private.test.ts`](packages/domain/src/agents/private.test.ts): "private agent › every procedure and tool is listed: called below, or with why it neither reads nor uses an agent",
+  "private agent › %s: no procedure or tool gives a colleague, a manager or a Job of theirs anything of it, nor does any change or use it",
+  "private agent › who manages the workspace is told that it is there, whose, and what it costs, and may delete it; a member neither",
+  "private agent › any access but these two is open to nobody";
+  [`access.test.ts`](packages/domain/src/agents/access.test.ts): "agent access › its owner alone makes it private or opens it; Stem, one a workflow uses and one of nobody's stay the workspace's",
+  "agent access › opened, it alone opens: its triggers and past Jobs stay its owner's, its memory stays without what they cleared, and no account is granted",
+  "agent access › its owner's own private conversation alone consults it, and is shared by nobody while it has a Job there",
+  "agent access › once its owner left, a private agent runs nothing and stays, for who manages the workspace to delete; back, it goes on",
+  "agent access › a colleague %s as its owner makes it private, %s first: before it, or not at all".
 - **Workspace access to a job is checked against the current membership.**
   [`job-access.test.ts`](packages/domain/src/workspace/job-access.test.ts): "a signed-in person's job reads follow current workspace access, including an open stream".
 - **What spans workspaces reads ids, kinds, statuses, times and hashes, never content.**
