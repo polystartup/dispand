@@ -471,7 +471,10 @@ test.each([
     ready: false,
     startsAlone: false,
   });
-  fake.tools.get.mockResolvedValue(toolRow({ id: "tool_gmail", name: "Gmail", auth: "oauth", oauthStatus: "authorize", signIn: "needed" }));
+  // Of private accounts: its sign-in is the person's own, so nothing is asked first.
+  fake.tools.get.mockResolvedValue(
+    toolRow({ id: "tool_gmail", name: "Gmail", auth: "oauth", oauthStatus: "authorize", signInMode: "private", signIn: "needed" }),
+  );
   fake.tools.catalog.mockResolvedValue([]);
   fake.tools.authorize.mockClear().mockResolvedValue({ url: "#signed-in" });
   const Page = Route.options.component as () => React.JSX.Element;

@@ -2,7 +2,7 @@ import { ORPCError } from "@orpc/server";
 import { type Answer, type QuestionPayload, storable, TEXT } from "@dispand/runner-protocol";
 import { and, eq, inArray, ne, or, sql } from "drizzle-orm";
 import type { Db, Tx } from "../db/client.ts";
-import { proposals, questions, runs } from "../db/schema.ts";
+import { type ProposalItem, proposals, questions, runs } from "../db/schema.ts";
 import type { PlatformApp } from "../platform/call.ts";
 import { answerText } from "../engine/answers.ts";
 import { EngineError, passOn } from "../engine/errors.ts";
@@ -67,15 +67,30 @@ export function check(payload: QuestionPayload, answer: Answer): Answer {
   return delivered;
 }
 
+/**
+ * What a proposal's card named of its items, each by its index: the kinds one drops of a trigger (`triggers/drops.ts`), and the
+ * private accounts one opens a trigger to.
+ */
+export type CardRead = {
+  dropKinds?: { item: number; kinds: NonNullable<ProposalItem["dropKinds"]> }[];
+  accounts?: { item: number; shown: NonNullable<ProposalItem["accounts"]> }[];
+};
+
 /** Who answers, and where: their Inbox in that workspace. */
 export type Answerer = { userId: string; workspaceId: string };
 
 /**
  * `answer`, given by `answerer` to the item `questionId` of their Inbox. Throws an ORPCError for a refusal. An approved
- * manager's step is then made (`applyManagerStep`), whatever that gives: the answer stands. `batch`: the id its Audit
- * row shares with the others answered in the same go (`answerTogether`).
+ * manager's step is then made (`applyManagerStep`), whatever that gives: the answer stands. `read`: what the
+ * proposal's card named of its items. `batch`: the id its Audit row shares with the others answered in the same go (`answerTogether`).
  */
-export async function answerItem(app: PlatformApp, { userId, workspaceId }: Answerer, questionId: string, answer: Answer, batch?: string): Promise<void> {
+export async function answerItem(
+  app: PlatformApp,
+  { userId, workspaceId }: Answerer,
+  questionId: string,
+  answer: Answer,
+  { batch, ...read }: CardRead & { batch?: string } = {},
+): Promise<void> {
   const { db, engine } = app;
   const [q] = await db
     .select()
@@ -101,7 +116,16 @@ export async function answerItem(app: PlatformApp, { userId, workspaceId }: Answ
   }
   // The engine's pending → answered update is the atomic step: a second answer finds nothing pending.
   await engine
-    .answer(q.id, delivered, { type: "user", userId }, (tx, locked) => managingAnswerer(tx, locked, delivered, userId, workspaceId), batch)
+    .answer(
+      q.id,
+      delivered,
+      { type: "user", userId },
+      async (tx, locked) => {
+        await managingAnswerer(tx, locked, delivered, userId, workspaceId);
+        await keepRead(tx, locked, delivered, read);
+      },
+      batch,
+    )
     .catch((err: unknown) => {
       // The engine's errors on this path all carry their message's key (`data`).
       if (err instanceof EngineError && err.code === "INVALID") throw new ORPCError("BAD_REQUEST", passOn(err));
@@ -136,6 +160,19 @@ async function managingAnswerer(tx: Tx, q: QuestionRow, answer: Answer, userId: 
   const managerOnly = new Set(ALL_TOOLS.filter((t) => t.manager).map((t) => t.name));
   if (!asked?.items.some((item) => managerOnly.has(item.tool)) || (await manages(tx, workspaceId, userId))) return;
   throw new EngineError("FORBIDDEN", message("questions.answer.managerOnly", { managers: (await managerNames(tx, q.runId)).join(", ") }));
+}
+
+/** Keeps with each item of an approved proposal what its card named (`read`), and nothing else, which its change checks with the trigger locked (`triggers.update`). */
+async function keepRead(tx: Tx, q: QuestionRow, answer: Answer, { dropKinds = [], accounts = [] }: CardRead): Promise<void> {
+  if (!q.proposalId || answer.kind !== "permission" || answer.decision === "deny") return;
+  const [asked] = await tx.select({ items: proposals.items }).from(proposals).where(eq(proposals.id, q.proposalId)).for("update");
+  if (!asked) return;
+  const items = asked.items.map(({ dropKinds: _dropKinds, accounts: _accounts, ...item }, index) => {
+    const kinds = dropKinds.find((d) => d.item === index)?.kinds;
+    const shown = accounts.find((a) => a.item === index)?.shown;
+    return { ...item, ...(kinds ? { dropKinds: kinds } : {}), ...(shown ? { accounts: shown } : {}) };
+  });
+  await tx.update(proposals).set({ items }).where(eq(proposals.id, q.proposalId));
 }
 
 /** The most Approvals one answer may be given to at once: as many as a person can read together. */
@@ -185,7 +222,7 @@ export async function answerTogether(app: PlatformApp, answerer: Answerer, quest
     for (const questionId of ids) {
       const result = !checked.has(questionId)
         ? ("notFound" as const)
-        : await answerItem(app, answerer, questionId, { kind: "permission", decision }, batch).then(
+        : await answerItem(app, answerer, questionId, { kind: "permission", decision }, { batch }).then(
             () => "answered" as const,
             (err: unknown) => whyNot(db, questionId, err, answerer.userId, decision),
           );

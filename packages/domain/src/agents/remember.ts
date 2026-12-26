@@ -12,7 +12,7 @@ import { meter, tracer } from "../telemetry/index.ts";
 import { ofToolKey } from "../tools/cloud.ts";
 import { signInMark, UNOPENED } from "../tools/oauth-store.ts";
 import { signInFor } from "../tools/sign-in-for.ts";
-import { toolMark } from "../tools/store.ts";
+import { serverName, toolMark } from "../tools/store.ts";
 import { recordAgentUpdated } from "./audit.ts";
 import type { LimitAsked, LimitRule } from "./limits.ts";
 import { packagesRequiring, rememberAllowedAction, setPermission, strictTargets, toolPermissionTarget } from "./tool-ask.ts";
@@ -278,12 +278,12 @@ export async function offerForQuestion(
       ...(input.secrets ? { mark: asked?.mark ?? toolMark(input.secrets, signIn) } : {}),
     },
     about: {
-      tool: row.name,
+      tool: serverName(row),
       toolId: row.id,
       action: action.name,
       description: action.description,
       ...(limit ? { limit } : {}),
-      ...(asks ? { note: say("questions.ownAccount", { name: row.name }) } : {}),
+      ...(asks ? { note: say("questions.ownAccount", { name: serverName(row) }) } : {}),
     },
     ...(verdict?.do === "refuse" ? { refused: { index: verdict.index, rule: verdict.rule, tool: row, action: action.name } } : {}),
   };

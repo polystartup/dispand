@@ -1,7 +1,7 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useFormat } from "../../lib/format.ts";
 import { Plus, RefreshCw, X } from "lucide-react";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import { SaveButton } from "@/components/ui/save";
@@ -15,9 +15,12 @@ import { FormField } from "./parts.tsx";
 import { PollableActions } from "./PollableActions.tsx";
 import { CatalogSettings } from "./CatalogSettings.tsx";
 import { ToolSignIn } from "./ToolSignIn.tsx";
+import { Accounts, ConnectDialog, neverConnected, RefreshDialog, type TypedClient } from "./OwnAccount.tsx";
 import { Overridden } from "./Overridden.tsx";
 import { StemMarks } from "./StemMarks.tsx";
-import { useStored } from "@/lib/message";
+import { useStored, useText } from "@/lib/message";
+import { managesWorkspace } from "../../lib/roles.ts";
+import { useWorkspaces } from "../../lib/workspace.tsx";
 
 export type Tool = Awaited<ReturnType<typeof api.tools.list>>[number];
 type Action = Tool["actions"][number];
@@ -118,6 +121,8 @@ export function ToolSheet({ tool, onClose, onSaved }: Props) {
   const [current, setCurrent] = useState(tool);
   const [opened, setOpened] = useState(tool);
   const [askClient, setAskClient] = useState(false);
+  const { current: workspace } = useWorkspaces();
+  const accounts = current?.signInMode === "private";
 
   const create = useMutation(orpc.tools.create.mutationOptions());
   const update = useMutation(orpc.tools.update.mutationOptions());
@@ -187,23 +192,27 @@ export function ToolSheet({ tool, onClose, onSaved }: Props) {
   }
 
   /** Connect or Re-authorize: the page leaves for the server's sign-in, which comes back to the tool. */
-  async function connect(client?: { clientId: string; clientSecret?: string } | null) {
-    if (!current || unsavedTarget) return;
+  async function connect(client?: TypedClient, id = current?.id) {
+    if (!current || !id || unsavedTarget) return;
     setError(null);
     try {
-      const { url: to } = await authorize.mutateAsync({ id: current.id, ...(client !== undefined ? { client, reviewed: current.reviewed } : {}) });
+      const { url: to } = await authorize.mutateAsync({ id, ...(client !== undefined ? { client, reviewed: current.reviewed } : {}) });
       window.location.assign(to);
     } catch (e) {
-      const message = errorMessage(e, t("sheet.connectFailed"));
-      setError(message);
-      // The server's authorization server wants a client id it gave the owner: its fields open.
-      const { key = "", reviewed } = (e as { data?: { key?: string; reviewed?: string } }).data ?? {};
-      if (["tools.fail.needsClient", "tools.fail.otherAuthServer"].includes(key)) setAskClient(true);
-      if (!reviewed) return;
-      // The client was saved, which ended the last sign-in, before the new one failed: what this page sends next goes with its own write.
-      setCurrent({ ...current, oauthStatus: "authorize", reviewed, enteredClientId: client?.clientId ?? null });
-      if (opened?.reviewed === current.reviewed) setOpened({ ...opened, reviewed });
+      setError(errorMessage(e, t("sheet.connectFailed")));
+      notStarted(e, client);
     }
+  }
+
+  /** A sign-in that couldn't start, here or from the "Private or shared?" dialog, which says why itself. */
+  function notStarted(e: unknown, client: TypedClient) {
+    // The server's authorization server wants a client id it gave the owner: its fields open.
+    const { key = "", reviewed } = (e as { data?: { key?: string; reviewed?: string } }).data ?? {};
+    if (["tools.fail.needsClient", "tools.fail.otherAuthServer"].includes(key)) setAskClient(true);
+    if (!current || !reviewed) return;
+    // The client was saved, which ended the last sign-in, before the new one failed: what this page sends next goes with its own write.
+    setCurrent({ ...current, oauthStatus: "authorize", reviewed, enteredClientId: client?.clientId ?? null });
+    if (opened?.reviewed === current.reviewed) setOpened({ ...opened, reviewed });
   }
 
   async function remove() {
@@ -357,27 +366,18 @@ export function ToolSheet({ tool, onClose, onSaved }: Props) {
             </div>
           </form>
 
-          {current?.auth === "oauth" &&
-            current.oauthStatus &&
-            signIn === "oauth" &&
-            // A sign-in is for the saved server: an address or transport not saved yet would get it (and the client entered for it).
-            (unsavedTarget ? (
-              <p role="status" className="text-[13px] text-muted">
-                {t("sheet.saveAddress")}
-              </p>
-            ) : (
-              <ToolSignIn
-                // A client is typed for the tool as it was then: read again with another address or sign-in, it starts over.
-                key={current.reviewed}
-                status={current.oauthStatus}
-                clientId={current.enteredClientId}
-                providedClient={current.providedClient}
-                catalogId={current.catalogId}
-                busy={busy}
-                askClient={askClient}
-                onConnect={(client) => void connect(client)}
-              />
-            ))}
+          {current?.auth === "oauth" && signIn === "oauth" && (
+            <SignInSection
+              tool={current}
+              unsavedTarget={!!unsavedTarget}
+              busy={busy}
+              askClient={askClient}
+              onConnect={(client) => void connect(client)}
+              onSignInTo={(account) => void connect(undefined, account.id)}
+              onNotStarted={notStarted}
+              onFresh={setCurrent}
+            />
+          )}
 
           {current?.catalogId && current.auth !== "oauth" && !unsavedTarget && (
             <CatalogSettings
@@ -394,6 +394,8 @@ export function ToolSheet({ tool, onClose, onSaved }: Props) {
               tool={current}
               busy={busy}
               onReload={() => void reload()}
+              askFirst={accounts && managesWorkspace(workspace?.role)}
+              note={refresh.isSuccess && accounts && workspace?.role === "member" ? t("own.refresh.works") : null} // a member's Refresh only checked their own account
               onToggle={(action, enabled) => actionEnabled.mutate({ toolId: current.id, action, enabled })}
             />
           )}
@@ -404,36 +406,124 @@ export function ToolSheet({ tool, onClose, onSaved }: Props) {
   );
 }
 
+/**
+ * An OAuth tool's sign-in. A shared account signs in as its own tool does, and one never connected asks "Private or shared?"
+ * first; a manager still enters the client. Below, the accounts of its server: the shared ones, and the person's own.
+ */
+function SignInSection({
+  tool,
+  unsavedTarget,
+  busy,
+  askClient,
+  onConnect,
+  onSignInTo,
+  onNotStarted,
+  onFresh,
+}: {
+  tool: Tool;
+  unsavedTarget: boolean;
+  busy: boolean;
+  askClient: boolean;
+  onConnect: (client?: TypedClient) => void;
+  onSignInTo: (account: Tool) => void;
+  onNotStarted: (error: unknown, client: TypedClient) => void;
+  /** The tool as the server has it once one of its accounts changed. */
+  onFresh: (tool: Tool) => void;
+}) {
+  const { t } = useTranslation("tools");
+  const text = useText();
+  const { current } = useWorkspaces();
+  const manages = managesWorkspace(current?.role);
+  const asking = useRef<HTMLButtonElement>(null);
+  // The question asked before a first sign-in, with the client typed for it, if any.
+  const [connecting, setConnecting] = useState<{ client: TypedClient } | null>(null);
+  if (!tool.oauthStatus) return null;
+  // A sign-in is for the saved server: an address or transport not saved yet would get it (and the client entered for it).
+  if (unsavedTarget)
+    return (
+      <p role="status" className="text-[13px] text-muted">
+        {t("sheet.saveAddress")}
+      </p>
+    );
+  const fresh = neverConnected(tool);
+  // One disconnected is shared again as it is signed in to: said before.
+  const again = tool.signInMode === "shared" && tool.oauthStatus === "authorize" && !fresh && !tool.askToSignIn;
+  const onlyClient = tool.signInMode === "private";
+  return (
+    <>
+      {(tool.signInMode === "shared" || manages) && (
+        <div className="space-y-2">
+          {again && <p className="text-[13px] text-muted">{t("own.shareDialog.body")}</p>}
+          <ToolSignIn
+            key={tool.reviewed}
+            clientOnly={onlyClient}
+            status={tool.oauthStatus}
+            clientId={tool.enteredClientId}
+            providedClient={tool.providedClient}
+            catalogId={tool.catalogId}
+            busy={busy}
+            askClient={askClient}
+            ask={tool.askToSignIn && text(tool.askToSignIn)}
+            // Never connected: the person says whose account it is first, before a client they typed is sent.
+            onConnect={(client) => (fresh ? setConnecting({ client }) : onConnect(client))}
+            opener={asking}
+          />
+          {connecting && (
+            <ConnectDialog
+              tool={tool}
+              client={connecting.client}
+              opener={asking}
+              onNotStarted={(e) => onNotStarted(e, connecting.client)}
+              onClose={() => setConnecting(null)}
+            />
+          )}
+        </div>
+      )}
+      <Accounts tool={tool} busy={busy} onSignIn={onSignInTo} onFresh={onFresh} />
+    </>
+  );
+}
+
 /** A saved tool's actions, each with its switch, and the button that reads them from the server again. */
 export function ToolActions({
   tool,
   busy,
   onReload,
+  askFirst,
+  note,
   onToggle,
 }: {
   tool: Tool;
   busy: boolean;
   onReload: () => void;
+  askFirst?: boolean;
+  note?: string | null;
   onToggle: (action: string, enabled: boolean) => void;
 }) {
   const { t } = useTranslation("tools");
   const stored = useStored();
   const { list } = useFormat();
-  // On a tool of private accounts, why the reader's own sign-in or listing failed is theirs alone.
-  const failed = tool.actionsError ?? tool.mine?.error;
+  const [asking, setAsking] = useState(false);
+  const refreshButton = useRef<HTMLButtonElement>(null);
   return (
     <section aria-labelledby="tool-actions" className="space-y-3">
       <div className="flex items-center justify-between gap-2">
         <h2 id="tool-actions" className="text-[15px] font-medium">
           {t("sheet.actions", { count: tool.actions.length })}
         </h2>
-        <Button type="button" variant="ghost" size="sm" disabled={busy} onClick={onReload}>
+        <Button ref={refreshButton} type="button" variant="ghost" size="sm" disabled={busy} onClick={() => (askFirst ? setAsking(true) : onReload())}>
           <RefreshCw /> {t("sheet.refresh")}
         </Button>
       </div>
-      {failed && (
+      {asking && <RefreshDialog opener={refreshButton} onConfirm={onReload} onClose={() => setAsking(false)} />}
+      {note && (
+        <p role="status" className="text-[13px] text-muted">
+          {note}
+        </p>
+      )}
+      {tool.actionsError && (
         <p role="status" className="text-[13px] text-danger">
-          {stored(failed)}
+          {stored(tool.actionsError)}
         </p>
       )}
       {tool.actionsLeftOut.length > 0 && (

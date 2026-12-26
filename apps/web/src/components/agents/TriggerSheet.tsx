@@ -21,6 +21,7 @@ import { ScheduleTriggerPanel } from "../workflow/panels/ScheduleTriggerPanel.ts
 import { type PollForm, PollTriggerPanel } from "./PollTriggerPanel.tsx";
 import { type ChangeConfig, PrimitiveTriggerPanel } from "./PrimitiveTriggerPanel.tsx";
 import { TryChange, TryTrigger } from "./TryTrigger.tsx";
+import { type Access, accountsShown, Drops, isYours, TriggerAccess, usePrivateTools } from "./TriggerAccess.tsx";
 import { type DoneWhen, doneWhenOf, DoneWhenPanel } from "./DoneWhenPanel.tsx";
 import { useEventList } from "./WebhookEvents.tsx";
 import { WebhookTriggerPanel } from "./WebhookTriggerPanel.tsx";
@@ -289,6 +290,19 @@ export function TriggerSheet({ agentId, trigger: given, tableId, onClose }: Prop
   const [doneWhen, setDoneWhen] = useState<DoneWhen | null>(trigger?.doneWhen ?? null);
   // The table whose row starts a Job: a Table change's, of rows that aren't deleted.
   const rowTableId = starts === "change" && change.tableId && change.tableId !== "job" && !change.operations.includes("deleted") ? change.tableId : null;
+  // Who has access: asked only of a trigger that uses a private account, and sent only once chosen.
+  const polls = starts === "poll" && poll.toolId ? poll.toolId : undefined;
+  const { used, polled } = usePrivateTools(agentId, polls);
+  const [picksAccess, setAccess] = useState<Access | null>(null);
+  const usesPrivate = used.length > 0 && starts !== "chat";
+  const was = trigger?.config;
+  const wasChat = was?.kind === "manual" && was.placement === "chat";
+  // As the server saves it (`privateUseAfter`): private once its owner has it start using one, unless they pick the workspace.
+  const startsUsing = isYours(trigger) && (!was || wasChat || polled(polls) !== polled(was.kind === "poll" ? was.toolId : undefined));
+  const { used: usedBefore } = usePrivateTools(agentId, was?.kind === "poll" ? was.toolId : undefined);
+  const access = picksAccess ?? (startsUsing ? "private" : (trigger?.access ?? "private"));
+  // What the form shows: sent when picked, or when the save would choose it.
+  const savesAccess = usesPrivate && (picksAccess !== null || startsUsing);
   const [problem, setProblem] = useState<string | null>(null);
   const busy = create.isPending || update.isPending;
   const error = problem ?? create.error?.message ?? update.error?.message;
@@ -356,12 +370,15 @@ export function TriggerSheet({ agentId, trigger: given, tableId, onClose }: Prop
     const check = starts === "chat" ? null : doneWhenOf(doneWhen, rowTableId);
     // Sent only when changed: a check a deletion broke since is kept as it is (and skipped) until it is changed.
     const changed = JSON.stringify(check) !== JSON.stringify(trigger?.doneWhen ?? null);
-    if (trigger) update.save({ id: trigger.id, ...fields, enabled, ...ask, ...(changed ? { doneWhen: check } : {}) });
+    // With the accounts it names: the trigger is opened for no other.
+    const asked = savesAccess ? { access, accounts: accountsShown(used) } : {};
+    if (trigger) update.save({ id: trigger.id, ...fields, enabled, ...ask, ...asked, ...(changed ? { doneWhen: check } : {}) });
     else
       create.mutate({
         agentId,
         ...fields,
         ...("workspaceKey" in ask ? { workspaceKey: ask.workspaceKey } : {}),
+        ...asked,
         ...(off ? { enabled: false } : {}),
         ...(check ? { doneWhen: check } : {}),
       });
@@ -475,9 +492,13 @@ export function TriggerSheet({ agentId, trigger: given, tableId, onClose }: Prop
               {error}
             </p>
           )}
+          {usesPrivate && (
+            <TriggerAccess used={used} usedBefore={wasChat ? [] : usedBefore} saves={savesAccess} trigger={trigger} value={access} onChange={setAccess} />
+          )}
           {starts !== "chat" && starts !== "button" && (
             <Recipient trigger={trigger} takeOver={takeOver || (runsOn === "mine" && theirs)} onTakeOver={takeItOver} />
           )}
+          <Drops trigger={trigger} opening={usesPrivate && access === "workspace"} takeOver={takeOver} />
           {!trigger && starts !== "chat" && starts !== "button" && (
             <p id="trigger-create-off-hint" className="text-[13px] text-muted">
               {t("sheet.createOffHint")}

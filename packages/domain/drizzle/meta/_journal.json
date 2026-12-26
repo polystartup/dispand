@@ -1863,6 +1863,13 @@
       "when": 1798311796425,
       "tag": "0268_private_triggers",
       "breakpoints": true
+    },
+    {
+      "idx": 269,
+      "version": "7",
+      "when": 1798311958196,
+      "tag": "0269_trigger_opened_for",
+      "breakpoints": true
     }
   ]
 }

@@ -1214,7 +1214,8 @@ export const cases = pgTable(
 
 /**
  * What a private conversation read of its person's other things with the same agent (`workspace/private-reads.ts`).
- * `source`: the id of another conversation; `memory`, their private memory with the agent; `before` for a conversation that began before this was kept;
+ * `source`: the id of another conversation; `memory`, their private memory with the agent; `triggers`, their private triggers; `before` for a conversation that began before this was kept;
+ * `account:` and the name of a server its person's private account was used on;
  * `ran-on:` and a runner's id, one the conversation left, which keeps a copy of it. It has no key,
  * so what was read still counts once that conversation is erased: what this one quoted of it stays.
  */
@@ -1272,6 +1273,9 @@ export const triggers = pgTable(
     // Who opened its use of a private account (`privateUseAfter`, `triggers/private-use.ts`): its Jobs and polls use theirs, while they are
     // still its owner (`ownTrigger`, `runners/grants.ts`). Null: none is used.
     privateOpenedBy: text("private_opened_by").references(() => user.id, { onDelete: "set null" }),
+    // The private accounts their page or card showed as they opened it, of those still theirs on a tool it used then: each one's tool (`tools.id`) and
+    // sign-in (`tool_sign_ins.id`). It uses no other (`covers`).
+    privateOpenedFor: jsonb("private_opened_for").$type<string[]>().notNull().default([]),
     // Added to the Job's prompt for this trigger.
     instructions: text("instructions").notNull().default(""),
     concurrency: text("concurrency", { enum: TRIGGER_CONCURRENCIES }).notNull().default("parallel"),
@@ -1776,6 +1780,10 @@ export type ProposalItem = {
   contentRemoved?: true;
   toolPermissions?: { toolId: string | { $item: number }; unasked: string[]; target: string; strictTarget?: string }[];
   /** What the owner reads of the item that its input doesn't hold, read by the server when it was proposed (a plugin install's agents' rights). */ shown?: unknown;
+  /** The kinds of what waits or goes of its trigger that its card named to the person who approved it (`triggers/drops.ts`). */
+  dropKinds?: ("waiting" | "polls" | "changes")[];
+  /** The private accounts its card showed them, as it opens a trigger: it is opened for no other (`privateUseAfter`). */
+  accounts?: AccountShown[];
 };
 
 /**
@@ -1798,6 +1806,9 @@ export type NotesDraft = {
     mark: "files" | "notes";
   }[];
 };
+
+/** A person's private account as their page, or a card, showed it: its tool, and the sign-in there was (`tool_sign_ins.id`). */
+export type AccountShown = { tool: string; signIn: string };
 
 /** A group of a proposal's items, named after an outcome of the request. */
 export type ProposalGroup = { name: string; items: number[] };
@@ -2266,6 +2277,8 @@ export type PollItemStatus = (typeof POLL_ITEM_STATUSES)[number];
  * transiently before calling a tool or asking anything is deferred again (`retryPollItem`). One a
  * person dropped while a budget held it (`stopped`) starts no Job. A webhook trigger's deliveries
  * are its items too (`triggers/webhooks.ts`): the item id is the delivery's key, the content its body.
+ * One taken while its trigger was private is, once that is opened, a `baseline` with no content
+ * (`leavePrivatePeriod`, `triggers/procedures.ts`): seen, and told to nobody.
  */
 export const pollItems = pgTable(
   "poll_items",
@@ -2287,7 +2300,7 @@ export const pollItems = pgTable(
     heldBy: jsonb("held_by").$type<ItemHolder>(),
     // When its Job was created: what the rate cap counts.
     startedAt: timestamp("started_at", { withTimezone: true }),
-    // When retention removed its content; the row stays, so the item is never taken for new.
+    // When its content was removed, by retention or as its trigger was opened; the row stays, so the item is never taken for new.
     contentRemovedAt: timestamp("content_removed_at", { withTimezone: true }),
   },
   (t) => [
@@ -2631,7 +2644,10 @@ export const attachmentTexts = pgTable(
   ],
 );
 
-/** A person's own sign-in on a tool whose `sign_in_mode` is `private` (`tools/oauth-store.ts`): theirs alone, gone with them, the tool or their place in the workspace. */
+/**
+ * A person's own sign-in on a tool whose `sign_in_mode` is `private` (`tools/oauth-store.ts`): theirs alone, gone with them or the tool. One
+ * that ends leaves its row, emptied and under another id: what was allowed on the last one names an id that is no more.
+ */
 export const toolSignIns = pgTable(
   "tool_sign_ins",
   {
@@ -2645,8 +2661,8 @@ export const toolSignIns = pgTable(
     userId: text("user_id")
       .notNull()
       .references(() => user.id, { onDelete: "cascade" }),
-    // As the tool's own columns, sealed for this person (`oauthAad(toolId, userId)`); the client a manager entered stays the tool's.
-    oauthSealed: text("oauth_sealed").notNull(),
+    // As the tool's own columns, sealed for this person (`oauthAad(toolId, userId)`); the client a manager entered stays the tool's. Null once ended.
+    oauthSealed: text("oauth_sealed"),
     oauthStatus: text("oauth_status", { enum: OAUTH_STATUSES }).notNull(),
     oauthStateHash: text("oauth_state_hash"),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),

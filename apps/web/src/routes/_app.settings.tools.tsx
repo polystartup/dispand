@@ -8,10 +8,13 @@ import { Button } from "@/components/ui/button";
 import { Empty, List } from "../components/settings/parts.tsx";
 import { RunnerToolSheet } from "../components/settings/RunnerToolSheet.tsx";
 import { ToolCatalog } from "../components/settings/ToolCatalog.tsx";
+import { sameServer } from "../components/settings/OwnAccount.tsx";
 import { ToolSheet, type Tool } from "../components/settings/ToolSheet.tsx";
 import { PluginTabs } from "../components/settings/ResourceTabs.tsx";
 import { PageHeader } from "../components/Placeholder.tsx";
 import { orpc } from "../lib/api.ts";
+import { managesWorkspace } from "../lib/roles.ts";
+import { useWorkspaces } from "../lib/workspace.tsx";
 import { qualifiedName } from "@dispand/domain/plugins/names";
 import { useStored } from "@/lib/message";
 
@@ -29,6 +32,12 @@ function Tools() {
   );
   const [browsing, setBrowsing] = useState(false);
   const refresh = useMutation(orpc.tools.refresh.mutationOptions());
+  const { current } = useWorkspaces();
+  const manages = managesWorkspace(current?.role);
+  // The workspace's one private tool of a server holds each person's own account, which shows in the page of the server's shared tool, as
+  // "Your account". It is listed to who manages it, and to everyone while the server has no shared tool to open.
+  const all = tools.data ?? [];
+  const listed = all.filter((tool) => tool.signInMode !== "private" || manages || !all.some((t) => t.signInMode === "shared" && sameServer(tool, t)));
   const { tool: back } = Route.useSearch();
   const navigate = Route.useNavigate();
   useEffect(() => {
@@ -76,7 +85,7 @@ function Tools() {
       )}
       {tools.data && tools.data.length > 0 && (
         <List>
-          {tools.data.map((tool) => (
+          {listed.map((tool) => (
             <li key={tool.id} className="flex items-center gap-2 pr-3">
               <button
                 type="button"
@@ -108,16 +117,19 @@ function Tools() {
                   )}
                 </span>
               </button>
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon"
-                aria-label={t("list.refresh", { name: tool.name })}
-                disabled={refresh.isPending && refresh.variables?.id === tool.id}
-                onClick={() => refresh.mutate({ id: tool.id })}
-              >
-                <RefreshCw className={refresh.isPending && refresh.variables?.id === tool.id ? "animate-spin" : undefined} />
-              </Button>
+              {/* Refreshed on its page when its accounts are private: a manager's lists the actions for everyone, and asks first. */}
+              {tool.signInMode !== "private" && (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  aria-label={t("list.refresh", { name: tool.name })}
+                  disabled={refresh.isPending && refresh.variables?.id === tool.id}
+                  onClick={() => refresh.mutate({ id: tool.id })}
+                >
+                  <RefreshCw className={refresh.isPending && refresh.variables?.id === tool.id ? "animate-spin" : undefined} />
+                </Button>
+              )}
             </li>
           ))}
         </List>

@@ -936,7 +936,7 @@ const FATES = {
     ...{ tryRefused: DERIVED, conditionProblem: "remake", doneWhenProblem: "remake", webhookUrlAt: "webhooks", webhookSignature: "webhooks" },
     ...{ lastFires: HISTORY, lastPolls: HISTORY, lastDeliveries: HISTORY, webhookFiltered: HISTORY, lastEvents: HISTORY, updatedAt: HISTORY },
     ...{ heldAt: "draft", heldBy: HISTORY, waiting: DERIVED, oldestWaiting: DERIVED },
-    ...{ access: "people", information: DERIVED },
+    ...{ access: "people", information: DERIVED, withoutAccount: DERIVED, drops: DERIVED },
   } satisfies Record<keyof Of<typeof getTriggers>[number], Fate>,
   table: { id: ID, name: "draft", primitive: "draft", fields: "nameField", parent: "remake" } satisfies Record<keyof Of<typeof getTable>, Fate>,
   field: {
@@ -951,6 +951,7 @@ const FATES = {
     ...{ signIn: "signIns", signInPath: DERIVED, reviewed: DERIVED, overridden: DERIVED, plugin: "plugins", pluginServer: "tools" },
     ...{ actions: DERIVED, actionsError: DERIVED, actionsLeftOut: DERIVED, refreshedAt: HISTORY, disabled: "permissions" },
     ...{ signInMode: "signIns", mine: "signIns", people: "signIns", connectedByMe: DERIVED },
+    ...{ serverName: DERIVED, everConnected: DERIVED, needsAddress: DERIVED, askToSignIn: DERIVED },
     ...{ runnerId: "tools", runnerTool: "tools", createdAt: HISTORY },
   } satisfies Record<keyof Of<typeof getTools>[number], Fate>,
   polled: {

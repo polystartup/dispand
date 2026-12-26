@@ -6,9 +6,10 @@ import { afterEach, expect, test, vi } from "vitest";
 
 vi.mock("../lib/api.ts", async () => (await import("../test/fake-api.ts")).apiModule());
 const { fake } = await import("../test/fake-api.ts");
-const { agentRow, cloudHarness } = await import("../test/fixtures.ts");
+const { agentRow, cloudHarness, toolRow } = await import("../test/fixtures.ts");
+const workspace = { role: "owner" };
 vi.mock("../lib/workspace.tsx", () => ({
-  useWorkspaces: () => ({ workspaces: [], current: { organizationId: "o", workspaceId: "w", name: "W", role: "owner" } }),
+  useWorkspaces: () => ({ workspaces: [], current: { organizationId: "o", workspaceId: "w", name: "W", role: workspace.role } }),
 }));
 vi.mock("@tanstack/react-router", () => ({
   createFileRoute: () => (options: { component: () => unknown }) => ({ options, useSearch: () => ({}), useNavigate: () => vi.fn() }),
@@ -26,6 +27,7 @@ const { Route: Workflows } = await import("./_app.settings.workflows.index.tsx")
 afterEach(() => {
   cleanup();
   vi.resetAllMocks();
+  workspace.role = "owner";
 });
 
 function show(Route: unknown, language: "en" | "fr" = "fr") {
@@ -74,6 +76,27 @@ test("each list says what to do first when it is empty", async () => {
   }
   show(Agents, "en");
   expect(await screen.findByText("Add a harness first")).toBeTruthy();
+});
+
+test("a private tool is listed to a manager, and to everyone while its server has no shared one", async () => {
+  const oauth = { auth: "oauth", oauthStatus: "authorize", catalogId: "gmail" } as const;
+  const shared = toolRow({ ...oauth, id: "t_shared", name: "Gmail" });
+  const own = toolRow({ ...oauth, id: "t_own", name: "Gmail (private)", signInMode: "private" });
+  const other = toolRow({ id: "t_other", name: "Wiki" });
+  const names = async (role: string, tools: (typeof own)[]) => {
+    workspace.role = role;
+    fake.tools.list.mockResolvedValue(tools);
+    show(Tools, "en");
+    await screen.findByText("Wiki");
+    const seen = tools.filter((t) => screen.queryByText(t.name)).map((t) => t.id);
+    // Its Refresh asks first, on its page.
+    expect(screen.queryByRole("button", { name: "Refresh Gmail (private)" })).toBeNull();
+    cleanup();
+    return seen;
+  };
+  expect(await names("manager", [shared, own, other])).toEqual(["t_shared", "t_own", "t_other"]);
+  expect(await names("member", [shared, own, other])).toEqual(["t_shared", "t_other"]);
+  expect(await names("member", [own, other])).toEqual(["t_own", "t_other"]);
 });
 
 test("Harnesses no longer hold the checkpoint: it moved to Spending", async () => {

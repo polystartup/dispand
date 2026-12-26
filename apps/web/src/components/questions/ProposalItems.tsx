@@ -14,6 +14,7 @@ import { PagePowers, PagePreview } from "./PageProposal.tsx";
 import { PluginInstallItem } from "./PluginInstallItem.tsx";
 import { SkillProposal } from "./SkillProposal.tsx";
 import { useWindowName } from "../settings/PlanLimits.tsx";
+import { AccountsLine, DropLines, opensItems } from "../agents/TriggerAccess.tsx";
 import { useFieldTypeLabel } from "../data/field-types.ts";
 import { useDescribeSchedule } from "../workflow/panels/ScheduleTriggerPanel.tsx";
 import type { FieldType } from "@dispand/domain/data/fields";
@@ -46,6 +47,16 @@ export type ProposalView = {
     /** Retention removed the row values or the memory entry it held: its input is only where it wrote. */ contentRemoved?: boolean;
     /** A page to build: the code being approved, for the person deciding. */ code?: string;
     /** How many items waiting on a trigger on hold it would drop now, until it is decided. */ drops?: number;
+    /** What it deletes of a trigger's private period now, and the table changes that wait on it, while it waits for an answer. */ privateDrops?: {
+      waiting: number;
+      polls: boolean;
+      changes?: number;
+    };
+    /** The reader's private accounts it opens a trigger to, while it waits for an answer. */ accounts?: {
+      tool: string;
+      signIn: string;
+      name: string;
+    }[];
     /** An agent update's fields as they are now. */ before?: Record<string, unknown>;
     /** The names the fields it names by id have once the items before it are made, where they aren't their names now. */ fieldNames?: Record<string, string>;
     /** A row's values by the names of their fields: `field` null for one deleted since, `text` what a choice, a row or a file is called (null once gone, or for a file the reader may not open). */
@@ -879,6 +890,36 @@ export function ItemDrops({ item }: { item: Items[number] }) {
   );
 }
 
+/** Whether the item, not decided yet, opens a private trigger whose items the Audit counted. */
+export const opensTrigger = (item: Items[number], { status }: ProposalView) =>
+  (status === "draft" || status === "asked") && item.tool === "triggers_update" && opensItems(item.before, (item.input as { access?: unknown } | null)?.access);
+
+/** The private accounts the item opens a trigger to: private, as a trigger is that uses one, unless it says the workspace. */
+export function ItemAccounts({ item }: { item: Items[number] }) {
+  if (!item.accounts) return null;
+  const access = (item.input as { access?: unknown }).access === "workspace" ? "workspace" : "private";
+  return (
+    <p className="mt-1 text-[13px] font-medium">
+      <AccountsLine names={item.accounts.map((a) => a.name)} access={access} />
+    </p>
+  );
+}
+
+/** What the card named, sent with its answer: the kinds of what its items drop (`DropLines`), and the private accounts they open a trigger with (`AccountsLine`). Approved, they drop, and use, no other. */
+export function cardRead(proposal: ProposalView | null | undefined) {
+  const dropKinds = (proposal?.items ?? []).flatMap((entry, item) => {
+    const kinds = (["waiting", "polls", "changes"] as const).filter(
+      // The sentence an opening shows names what it collected until the change is applied, so a kind empty when read is named too.
+      (kind) => entry.privateDrops?.[kind] || (kind !== "changes" && proposal && opensTrigger(entry, proposal)),
+    );
+    return kinds.length ? [{ item, kinds }] : [];
+  });
+  const accounts = (proposal?.items ?? []).flatMap((entry, item) =>
+    entry.accounts ? [{ item, shown: entry.accounts.map(({ tool, signIn }) => ({ tool, signIn })) }] : [],
+  );
+  return { ...(dropKinds.length ? { dropKinds } : {}), ...(accounts.length ? { accounts } : {}) };
+}
+
 /** The settings of an agent kept as a draft that a draft can't hold, by their keys. */
 const notKept = (item: Items[number]) => (item.shown as { notKept?: string[] } | undefined)?.notKept ?? [];
 
@@ -968,6 +1009,10 @@ export function ProposalItems({
                 {SPENDING.has(item.tool) ? <SpendingLine item={item} /> : <Sentence item={item} items={proposal.items} names={names} />}
                 {item.reason && <p className="mt-1 text-[13px] text-danger">{text(item.reason)}</p>}
                 <Losses item={item} />
+                <ItemAccounts item={item} />
+                <div className="mt-1 text-[13px] font-medium empty:hidden">
+                  <DropLines drops={item.privateDrops} opens={opensTrigger(item, proposal)} />
+                </div>
                 <ItemDrops item={item} />
                 {item.tool === "agents_draft" && notKept(item).length > 0 && (
                   <p className="mt-1 text-[13px] text-muted">

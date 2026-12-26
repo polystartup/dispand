@@ -704,6 +704,23 @@ test("a pending proposal offers approval outside the composer", async () => {
   expect(fake.runs.sendChat).not.toHaveBeenCalled();
 });
 
+test("a proposal in the chat sends the kinds its card named of what goes", async () => {
+  const q = proposalQuestion();
+  const item = {
+    ...q.proposal!.items[0]!,
+    tool: "triggers_update",
+    input: { id: "trg_1", access: "workspace" },
+    creates: null,
+    privateDrops: { waiting: 1, polls: true },
+  };
+  fake.runs.stream.mockImplementation(streamOf(snapshot([{ ...q, proposal: { ...q.proposal!, items: [item] } } as never])));
+  fake.questions.answer.mockResolvedValue(undefined);
+  const user = mount("run_1");
+  await user.click(await screen.findByRole("button", { name: "Approve" }));
+  await waitFor(() => expect(fake.questions.answer).toHaveBeenCalledTimes(1));
+  expect(fake.questions.answer.mock.calls[0]![0]).toMatchObject({ dropKinds: [{ item: 0, kinds: ["waiting", "polls"] }] });
+});
+
 test.each([
   { who: "a member", waitsFor: "user_mia", hint: "Waiting for Mia to answer the question above." },
   { who: "someone no longer in the workspace", waitsFor: "user_gone", hint: "Waiting for an answer from someone else." },

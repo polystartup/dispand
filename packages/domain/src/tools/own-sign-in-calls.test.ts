@@ -26,6 +26,7 @@ import { exposedTools } from "../platform/exposed.ts";
 import { jobTokenOf } from "../platform/token.ts";
 import { handleJobToolsMcp } from "../platform/tools-mcp.ts";
 import { router } from "../rpc/router.ts";
+import { connectedOn } from "../triggers/private-use.ts";
 import { asCli, jobStepOf, ownerContext, personContext, runnerWithClis, secondWorkspace } from "../runners/test-support.ts";
 import { stopTelemetry } from "../telemetry/index.ts";
 import { captureTelemetry } from "../telemetry/testing.ts";
@@ -47,7 +48,7 @@ const at = new Date(0).toISOString();
 const SHARED = "This conversation is shared, so Mail no longer uses your account in it. Unshare it to use your account again.";
 const DURING =
   "This conversation was shared while Mail was being called with your account, so its result isn't given here. The action may have been carried out.";
-const NOBODY = "Mail uses each person's own account, only in their own conversations, and this work isn't one.";
+const NOBODY = "Mail uses each person's own account, only in their own conversations and the triggers they allowed it on, and this work isn't one of them.";
 const MISSING = "Mail needs your own sign-in: open Tools › Mail and select Connect my account.";
 const MISSING_PAT = "Mail needs pat's own sign-in: they open Tools › Mail and select Connect my account.";
 
@@ -368,7 +369,11 @@ test("a poll of a tool of private accounts reads with its trigger's owner's whil
   const { context, pat, toolId, agent } = s;
   await s.signIn("pat");
   const config = { kind: "poll" as const, toolId, action: "echo", arguments: {}, itemsPath: "items", idPath: "id", interval: 300 };
-  const trigger = await call(router.triggers.create, { agentId: agent.id, name: "New", instructions: "Read.", config }, { context: pat });
+  const trigger = await call(
+    router.triggers.create,
+    { agentId: agent.id, name: "New", instructions: "Read.", config, accounts: await connectedOn(context.db, "pat", [toolId]) },
+    { context: pat },
+  );
   const scheduler = new Scheduler(context.db, context.engine, {
     now: () => new Date(Date.now() + 600_000),
     polls: pollCaller(s.installed, { call: () => Promise.reject(new Error("no runner")) }),
@@ -548,6 +553,14 @@ test("a limit that lets a call run unasked never skips the first-use question, a
   expect(s.accounts()).toEqual(["pat"]);
 });
 
+test("the card that asks for a private account names the tool without the (private) of its own name", async () => {
+  const s = await setup({ known: false });
+  await s.context.db.update(tools).set({ name: "Mail (private)" }).where(eq(tools.id, s.toolId));
+  await s.signIn("pat");
+  const q = await ask(s);
+  expect([q.about!.tool, noteOf(q)]).toEqual(["Mail", NOTE]);
+});
+
 test("a call its person refused allows the agent nothing", async () => {
   const s = await setup({ known: false });
   await s.signIn("pat");
@@ -579,6 +592,31 @@ test("an account connected again asks again, whatever its person allowed the las
   expect(await listed(s)).toEqual({ asks: true, always: false });
   expect(await s.sites.endpoint()).toMatch(NEEDS);
   expect(noteOf(await approve(s))).toBe(NOTE);
+});
+
+test("a conversation keeps that its person's private account was used, by a consult of it too, and tells them alone", async () => {
+  const s = await setup({ known: false });
+  await s.signIn("pat");
+  const told = async (runId: string, context = s.pat) => {
+    const read = await call(router.runs.get, { runId }, { context });
+    return "privateReads" in read ? read.privateReads?.accounts : undefined;
+  };
+  const [chat, asker, untouched] = [s.runId, await s.start(), await s.start()];
+  // Asked, not used yet.
+  expect(await s.sites.endpoint()).toMatch(NEEDS);
+  expect(await told(chat)).toEqual([]);
+  await approve(s);
+  for (let i = 0; i < 2; i++) expect(await s.sites.endpoint()).toContain("echoed");
+  expect(await told(chat)).toEqual(["Mail"]);
+  const consulted = await s.start();
+  await s.change({ conversationId: asker, cause: { kind: "consult", questionId: "q", jobId: asker, depth: 1 } }, consulted);
+  expect(await s.sites.endpoint(consulted)).toContain("echoed");
+  expect(await told(asker)).toEqual(["Mail"]);
+  expect(await told(untouched)).toEqual([]);
+  // Once shared too, and to nobody else.
+  await share(s);
+  expect(await told(chat)).toEqual(["Mail"]);
+  expect(await told(chat, s.sam)).toBeUndefined();
 });
 
 test("a person lists the agents they allowed on their private account and removes one, which then asks again; nobody else can", async () => {
@@ -622,10 +660,10 @@ test("no one lists or removes allowed agents on another workspace's tool", async
   await s.signIn("pat");
   const { b } = await secondWorkspace(s.context);
   for (const as of [
-    call(router.tools.allowedAgents, { id: s.toolId }, { context: b }),
-    call(router.tools.removeAllowedAgent, { id: s.toolId, agentId: s.agent.id }, { context: b }),
+    () => call(router.tools.allowedAgents, { id: s.toolId }, { context: b }),
+    () => call(router.tools.removeAllowedAgent, { id: s.toolId, agentId: s.agent.id }, { context: b }),
   ])
-    await expect(as).rejects.toMatchObject({ code: "NOT_FOUND" });
+    await expect(as()).rejects.toMatchObject({ code: "NOT_FOUND" });
   expect(await allowed(s)).toHaveLength(1);
 });
 

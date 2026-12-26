@@ -39,8 +39,8 @@ import { pollProblemText } from "../tools/pollable.ts";
 import { signInOf } from "../tools/catalog.ts";
 import { removedFrom, signInFor } from "../tools/sign-in-for.ts";
 import { signInBy } from "../tools/store.ts";
-import { ownTrigger } from "../runners/grants.ts";
-import { recordedName, standing, stands } from "../triggers/access.ts";
+import { covers, ownTrigger } from "../runners/grants.ts";
+import { recordedName, recordedPrivate, standing, stands } from "../triggers/access.ts";
 import { canonicalJson, JOB, leavesOut, takesItems, type TriggerConfig } from "../triggers/model.ts";
 import { MAX_HELD_POLL_ITEMS } from "../triggers/webhooks.ts";
 import { latestFireBetween, nextFireAfter } from "../workflows/schedule.ts";
@@ -155,7 +155,7 @@ async function skipped(
  */
 function pollRun(
   workspaceId: string,
-  trigger: Pick<TriggerRow, "id" | "ownerId" | "agentId">,
+  trigger: Pick<TriggerRow, "id" | "ownerId" | "agentId" | "access">,
   config: PollConfig,
   status: Exclude<PollStatus, "calling">,
   found: number,
@@ -168,7 +168,15 @@ function pollRun(
     action: "poll.run",
     resource: { type: "trigger", id: trigger.id },
     result: status === "failed" ? "failed" : "ok",
-    details: { triggerId: trigger.id, toolId: config.toolId, action: config.action, status, found, ...(confirmation ? { confirmation } : {}) },
+    details: {
+      triggerId: trigger.id,
+      ...recordedPrivate(trigger),
+      toolId: config.toolId,
+      action: config.action,
+      status,
+      found,
+      ...(confirmation ? { confirmation } : {}),
+    },
   };
 }
 
@@ -245,7 +253,7 @@ async function pollSignIn(db: Db | Tx, tool: typeof tools.$inferSelect, triggerI
   }
   const own = await ownTrigger(db, triggerId);
   const mine = own && (await signInBy(db, tool.id, own.person));
-  const made = mine && mine.oauthStatus !== "authorize" && !(await removedFrom(db, mine.id, own.agentId)) ? mine : null;
+  const made = mine && covers(own.openedFor, tool.id, mine) && mine.oauthStatus !== "authorize" && !(await removedFrom(db, mine.id, own.agentId)) ? mine : null;
   return { key: canonicalJson(["private", made?.id ?? null]), none: !made, since: made?.createdAt ?? null };
 }
 
@@ -297,8 +305,8 @@ type Claimed = {
   token: string | null;
   cutShort: number;
 };
-/** One page of a poll recorded: what it found, and where the walk is. */
-type Page = { status: Exclude<PollStatus, "calling">; found: number; fresh: number; runIds: string[]; token: string | null; full: boolean };
+/** One page of a poll recorded: how it went, the Jobs it started, and where the walk is. */
+type Page = { status: Exclude<PollStatus, "calling">; runIds: string[]; token: string | null; full: boolean };
 
 /** An agent's name now, for a Job event's outputs; empty when it is gone. */
 async function agentNameOf(tx: Tx, agentId: unknown): Promise<string> {
@@ -814,10 +822,7 @@ export class Scheduler {
                     : ((await pollProblemText(this.db, c.trigger.agentId, toolId, action)) ?? (tool ? await signInProblem(this.db, tool, trigger.id) : null));
             if (problem || !tool) {
               result = "skipped";
-              await this.db
-                .update(polls)
-                .set({ status: "skipped", message: problem ?? stored("tools.poll.gone") })
-                .where(eq(polls.id, c.pollId));
+              await this.endPoll(c, { status: "skipped", message: problem ?? stored("tools.poll.gone") });
               return runIds;
             }
             const called = await this.polls.call(
@@ -855,11 +860,7 @@ export class Scheduler {
           recordError(span, errorKind(err));
           logError("scheduler.poll failed", err, { ref: c.trigger.id });
           result = "failed";
-          await this.db
-            .update(polls)
-            .set({ status: "failed", message: stored("engine.poll.failed") })
-            .where(eq(polls.id, c.pollId))
-            .catch(() => undefined);
+          await this.endPoll(c, { status: "failed", message: stored("engine.poll.failed") }).catch(() => undefined);
           return runIds;
         } finally {
           await recordAuditAfter(this.db, pollRun(c.workspaceId, c.trigger, c.trigger.config, result, totals.fresh, confirmation));
@@ -872,6 +873,23 @@ export class Scheduler {
         }
       },
     );
+  }
+
+  /** Ends a poll outside a page's record, its trigger held from being opened meanwhile (`leavePrivatePeriod`, `triggers/procedures.ts`). */
+  private async endPoll(c: Claimed, set: { status: "skipped" | "failed"; message: string }): Promise<void> {
+    await this.db.transaction(async (tx) => {
+      const [trigger] = await tx.select({ ownerId: triggers.ownerId }).from(triggers).where(eq(triggers.id, c.trigger.id)).for("key share");
+      if (trigger) await this.keepPoll(tx, c, trigger.ownerId);
+      await tx.update(polls).set(set).where(eq(polls.id, c.pollId));
+    });
+  }
+
+  /**
+   * The poll's row again, its trigger held, when opening the trigger between two of its pages deleted it with the private period's: it
+   * counts from this page on.
+   */
+  private async keepPoll(tx: Tx, c: Claimed, ownerId: string | null): Promise<void> {
+    await tx.insert(polls).values({ id: c.pollId, ownerId, triggerId: c.trigger.id, at: c.at, status: "calling" }).onConflictDoNothing();
   }
 
   /**
@@ -888,7 +906,8 @@ export class Scheduler {
    * found nothing new. In the first walk they count whatever they found, and from then on each cut
    * one is `failed`, at the interval, its items still `baseline`: what it never saw must start no
    * Job once it comes into view. A trigger turned off or changed during the call records nothing, nor one whose tool's sign-in
-   * ended or changed, which drops its waiting items too. The poll's row counts all its pages.
+   * ended or changed, which drops its waiting items too. The poll's row counts all its pages, but those from before its
+   * trigger was opened (`keepPoll`).
    */
   private async recordPoll(
     tx: Tx,
@@ -906,7 +925,7 @@ export class Scheduler {
   ): Promise<Page> {
     const finish = async (
       status: Exclude<PollStatus, "calling">,
-      set: { found?: number; fresh?: number; message?: string | null } = {},
+      set: { found?: SQL; fresh?: SQL; message?: string | null } = {},
       runIds: string[] = [],
       next: string | null = null,
       full = false,
@@ -915,7 +934,7 @@ export class Scheduler {
         .update(polls)
         .set({ status, ...set })
         .where(eq(polls.id, c.pollId));
-      return { status, found: set.found ?? 0, fresh: set.fresh ?? 0, runIds, token: next, full };
+      return { status, runIds, token: next, full };
     };
     // Its agent first (`lockAgents`), as an agent's edit or deletion takes it before its triggers.
     await lockAgents(tx, eq(agents.id, c.trigger.agentId), "share");
@@ -923,6 +942,7 @@ export class Scheduler {
     // The tool as it was called: one moved to another runner since (`runners.move`), or otherwise
     // re-pointed, read its items from a server that isn't the one its state now belongs to.
     const [tool] = await tx.select().from(tools).where(eq(tools.id, walk.tool.id));
+    if (trigger) await this.keepPoll(tx, c, trigger.ownerId);
     const repointed = !tool || tool.runnerId !== walk.tool.runnerId || tool.permissionRevision !== walk.tool.permissionRevision;
     const changed = !trigger?.enabled || trigger.ownerId !== c.trigger.ownerId || canonicalJson(trigger.config) !== canonicalJson(c.trigger.config);
     if (changed || repointed) return finish("skipped", { message: stored("engine.poll.changed") });
@@ -993,7 +1013,7 @@ export class Scheduler {
         : cut
           ? stored("engine.poll.cutShort")
           : null;
-    const set = { ...walk.totals, message: note };
+    const set = { found: sql`${polls.found} + ${polled.items.length}`, fresh: sql`${polls.fresh} + ${fresh.length}`, message: note };
     // Where the walk is: its token kept for the next page, none to start over, or the walk ended.
     // Counted for the whole walk, not from each lost token: one that never ends would lose another and go on.
     const quickPolls = trigger.pollCursor?.tokenLost;

@@ -4,8 +4,7 @@ import { recordSignedIn } from "../audit/tool-call.ts";
 import type { Auth } from "../auth.ts";
 import type { Db, Tx } from "../db/client.ts";
 import { inScope, SYSTEM } from "../db/scope.ts";
-import { runs, tools as toolsTable, toolSignInAgents, toolSignIns, workspaces } from "../db/schema.ts";
-import { newId } from "../ids.ts";
+import { runs, tools as toolsTable, toolSignIns, workspaces } from "../db/schema.ts";
 import { asMember } from "../workspace/authorize.ts";
 import { answerRefusal } from "../workspace/gate.ts";
 import { logError } from "../log.ts";
@@ -13,14 +12,13 @@ import { stored } from "../messages/index.ts";
 import type { SecretBox } from "../secrets.ts";
 import { ToolError } from "./errors.ts";
 import { refusedListing, type ToolConnector } from "./mcp.ts";
-import { clientDocumentUrl, clientMetadata, fixedDiscovery } from "./oauth-provider.ts";
-import { oauthStep, oauthStore, openState, personStore, sealOwn, sealState, stateHash } from "./oauth-store.ts";
+import { clientDocumentUrl, clientMetadata, fixedDiscovery, type OAuthState } from "./oauth-provider.ts";
+import { oauthStep, oauthStore, openState, personStore, replaceOwn, sealOwn, sealState, stateHash } from "./oauth-store.ts";
 import { find, maySignIn, refreshActions, refreshOwn, toolTarget } from "./store.ts";
-import { endAskedApart } from "./ask-later.ts";
 import { renewChats } from "./sign-in-for.ts";
 import type { Engine } from "../engine/engine.ts";
 import { blocksSetup } from "../platform/readiness.ts";
-import { ofChat } from "../workspace/access.ts";
+import { ofChat, privatePerson } from "../workspace/access.ts";
 
 export type OAuthApp = { db: Db; auth: Auth; secrets: SecretBox; tools: ToolConnector; engine: Pick<Engine, "wakeChat">; now?: () => Date };
 
@@ -111,17 +109,25 @@ async function finishFlow(
   // Back to the conversation it started from, whatever the outcome: its setup card shows it.
   const to = pending.runId ? await conversationPath(app.db, ownerId, pending.runId) : null;
   const back = { toolId: row.id, ...(to ? { to } : {}) };
-  const done: { connected?: typeof row; refused?: true } = {};
+  const done: { connected?: typeof row; refused?: true; replaced?: boolean } = {};
   // What its agents send goes to this person's account from the moment its tokens are saved: it is connected, and told, in that write.
   const by = { workspaceId: row.workspaceId, ownerId, actor: { type: "user" as const, userId: ownerId } };
-  const connectMine = async (tx: Tx) => {
-    // Another sign-in, made now, under an id of its own: no agent has used it, and nothing remembered of the last one covers it.
-    await tx.delete(toolSignInAgents).where(eq(toolSignInAgents.signInId, mine!.id));
-    await endAskedApart(tx, { signIns: [mine!.id] });
+  const connectMine = async (tx: Tx, state: OAuthState, before: string | undefined) => {
+    // Made again to the account it was for, as its provider confirms, it is the same sign-in: what its person allowed on it stays. To another
+    // account, or where nothing tells, it is another: nothing allowed on the last one covers it. Their page says which (`renewed`).
+    const again = mine!.oauthStatus !== "authorize";
+    const same = again && before !== undefined && before === state.account;
+    done.replaced = again && !same;
+    const id = same ? mine!.id : await replaceOwn(tx, mine!);
     await tx
       .update(toolSignIns)
-      .set({ id: newId("signin"), oauthStatus: "connected", createdAt: (app.now ?? (() => new Date()))() })
-      .where(eq(toolSignIns.id, mine!.id));
+      .set({
+        ...(again ? sealOwn(app.secrets, row.id, ownerId, { ...state, renewed: same ? "kept" : "ended" }) : {}),
+        oauthStatus: "connected",
+        // The same one was made when it was: what its triggers' polls found with it, and what came meanwhile, is still theirs (`beforeSignIn`, `engine/scheduler.ts`).
+        ...(same ? {} : { createdAt: (app.now ?? (() => new Date()))() }),
+      })
+      .where(eq(toolSignIns.id, id));
     await recordSignedIn(tx, by, row.id, { userId: ownerId });
     done.connected = row;
   };
@@ -171,15 +177,17 @@ async function finishFlow(
   const { connected } = done;
   if (!connected) return { ...back, ok: false };
   // In place of one they had: no agent has used this one.
-  if (mine && mine.oauthStatus !== "authorize") await renewChats(app.db, { toolId: row.id, userId: ownerId });
+  if (done.replaced) await renewChats(app.db, { toolId: row.id, userId: ownerId });
   // A fresh connection, with the tokens just saved. A person's own only checks their account; one that fails is logged by its kind alone, never the server's words.
   const listing = mine ? refreshOwn(app, connected, ownerId, false).then((own) => own.row) : refreshActions(app.db, app.secrets, app.tools, connected);
   const fresh = await listing.catch((error: unknown) => {
     logError("tools.refresh failed", error, { ref: row.id });
     return connected;
   });
-  // A step of the conversation's setup just done: its agent carries on. A wake that fails never fails the sign-in.
-  if (pending.runId && to && blocksSetup(row, app.tools, mine) && !blocksSetup(fresh, app.tools, mine && { oauthStatus: "connected" }))
+  // A step of the conversation's setup just done: its agent carries on, but where others would read that it is this person's own account.
+  const shown = !mine || !pending.runId || (await privatePerson(app.db, pending.runId)).length > 0;
+  // A wake that fails never fails the sign-in.
+  if (pending.runId && to && shown && blocksSetup(row, app.tools, mine) && !blocksSetup(fresh, app.tools, mine && { oauthStatus: "connected" }))
     await app.engine
       .wakeChat(pending.runId, { kind: "event", event: "signed-in", toolId: row.id, name: row.name }, ownerId)
       .catch((error: unknown) => logError("setup wake failed", error, { ref: pending.runId }));

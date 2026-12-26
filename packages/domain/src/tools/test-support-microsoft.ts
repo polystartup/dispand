@@ -35,6 +35,8 @@ export function fakeMicrosoft() {
   const access = new Set<string>();
   /** Whether Graph moves an all-day event's midnight into the zone asked (what real Graph does is to be checked). */
   const allDay = { moved: true };
+  /** Who is signed in, as Graph says it: by their id with `User.Read`, and by the owner of their calendar. */
+  const person = { id: "user-ada", address: "ada@example.com" };
   const refresh = new Map<string, string>();
   /** What becomes of a write Graph took: its answer is lost on the way, never comes, or an error comes instead. */
   let answers: "well" | "lost" | "cut" | "never" | number = "well";
@@ -84,11 +86,13 @@ export function fakeMicrosoft() {
         id_token: "x.y.z",
       });
     }
-    if (url.origin === "https://graph.microsoft.com" && url.pathname.startsWith("/v1.0/me/")) {
+    if (url.origin === "https://graph.microsoft.com" && /^\/v1\.0\/me(\/|$)/.test(url.pathname)) {
       const token = req.headers.get("authorization")?.replace(/^Bearer /, "");
       if (!token || !access.has(token))
         return Response.json({ error: { code: "InvalidAuthenticationToken", message: `token ${token} expired` } }, { status: 401 });
       const path = url.pathname.slice("/v1.0/me".length);
+      if (path === "") return Response.json({ id: person.id });
+      if (path === "/calendar") return Response.json({ id: "c1", owner: { name: "Ada", address: person.address } });
       // Graph failing while it reads an event in its own zone.
       if (req.headers.get("prefer")?.includes("Busy Standard Time")) return new Response(null, { status: 503 });
       const calendar = calendarRoute(req.method, path, url.searchParams, body, farReading(req.headers.get("prefer"), allDay.moved));
@@ -140,6 +144,7 @@ export function fakeMicrosoft() {
     fetch,
     seen,
     allDay,
+    person,
     posted,
     answer: (how: typeof answers) => (answers = how),
     expire: () => access.clear(),

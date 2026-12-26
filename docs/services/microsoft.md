@@ -78,6 +78,11 @@ the refresh) against the `common` endpoints, with these differences:
 
 The callback is finished by calling the SDK directly, for every tool (no transport is made for it).
 
+As a person signs in to a private account, Dispand asks Graph once whose it is, to tell whether they
+signed in again to the same account: the user's id for mail (`User.Read`), and for the calendar, whose
+sign-in can't read the user, the address of its default calendar's owner (`Calendars.ReadWrite`). It is
+kept sealed with the sign-in and shown nowhere; when Graph gives none, what they allowed must be allowed again.
+
 ## A client the install provides
 
 An operator may set `MICROSOFT_OAUTH_CLIENT_ID` and `MICROSOFT_OAUTH_CLIENT_SECRET` (both or

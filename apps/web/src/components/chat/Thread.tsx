@@ -47,6 +47,7 @@ import {
 } from "../../lib/assistant-runtime.ts";
 import type { RunSnapshot } from "../../lib/run-state.ts";
 import { RecordedProposalScope } from "../questions/RecordedProposalScope.tsx";
+import { cardRead } from "../questions/ProposalItems.tsx";
 import { ProposalSummary } from "../questions/ProposalSummary.tsx";
 import { pageOf, PageReady } from "../questions/PageProposal.tsx";
 import { ConsentPrompt } from "../questions/ConsentPrompt.tsx";
@@ -251,7 +252,7 @@ const QuestionPart: ToolCallMessagePartComponent<{ questionId: string }> = ({ ar
     if (q.proposal && queryClient.isMutating(stop)) return;
     // The submitted control disappears when the run publishes its decision.
     card.current?.focus({ preventScroll: true });
-    answer.mutate({ questionId: q.id, answer: value });
+    answer.mutate({ questionId: q.id, answer: value, ...cardRead(q.proposal) });
   };
   if (q.proposalId && q.proposal)
     return (

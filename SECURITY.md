@@ -175,7 +175,10 @@ those under `apps/runner/test/sandbox/` run in the Runner sandbox workflow, on r
   "private trigger's Jobs › they start no trigger on other agents' Jobs",
   "private trigger's Jobs › a page's versions say only that one may start, and a plugin's removal that there is one, to who manages the workspace alone",
   "private trigger's Jobs › what a deleted private trigger cost is in the rest of its agent's work, but for whose it was";
-  [`private-writes.test.ts`](packages/domain/src/triggers/private-writes.test.ts): "nobody but its owner changes a private trigger, its poll's query included, by any path that writes one";
+  [`private-writes.test.ts`](packages/domain/src/triggers/private-writes.test.ts): "nobody but its owner changes a private trigger, its poll's query included, by any path that writes one",
+  "a plugin's Approval forgets an item about a trigger as its owner makes it private, and closes once none is left",
+  "a chat that read its person's private triggers says so to them before they share it, and one that read none doesn't",
+  "a Job limited to other tables that proposes a change of someone's private trigger gets the answer an unknown id gets";
   [`update-procedures.test.ts`](packages/domain/src/plugins/update-procedures.test.ts): "a private trigger stays as its owner has it when a new version drops or changes it, and the update's screen says nothing of it";
   [`private-left.test.ts`](packages/domain/src/triggers/private-left.test.ts): "a private trigger stops as its owner leaves the workspace, whatever fires it, and stays; back, it goes on".
 - **Workspace access to a job is checked against the current membership.**
@@ -386,15 +389,82 @@ those under `apps/runner/test/sandbox/` run in the Runner sandbox workflow, on r
   [`private-jobs.test.ts`](packages/domain/src/triggers/private-jobs.test.ts): "the Jobs of a %s trigger use its owner's private account while the use they opened holds, whoever edits its instructions",
   "a trigger's use of a private account is only what its owner opened: not a colleague's press, a page's code, nor one nobody opened",
   "a trigger's Job everyone reads, made before its owner made it private, uses no private account",
+  "a button made private, never opened to its owner's account, doesn't use it as they press it; opened, it does",
   "what a trigger's Job consults is its owner's own work too; a deleted trigger's Job is nobody's, and one whose owner left has no account";
   [`private-use.test.ts`](packages/domain/src/triggers/private-use.test.ts): "a trigger that uses a private account is made private, its use opened by its owner; one that uses none, and a chat, are the workspace's",
   "nobody else points a trigger at a private account or opens one, and their edit of a workspace trigger changes neither its access nor its use",
   "changing a trigger's owner, or someone else its account, ends the use, until its owner opens it again";
   [`private-writes.test.ts`](packages/domain/src/triggers/private-writes.test.ts): "a colleague edits a trigger its owner opened to the workspace, its poll's query included, and it reads on with the owner's account; the owner alone is told so".
+- **That use is for the tools and the sign-ins it was opened for: an account connected later, or any on a tool the agent is given later, the first there included, is used by no trigger until its owner allows it, and no agent they removed comes back with it.**
+  [`private-polls.test.ts`](packages/domain/src/triggers/private-polls.test.ts): "a private account %s takes the use its person opened on their triggers of that tool with it, and no one else's",
+  "an agent its person removed stays removed across a disconnection and a new sign-in, its polls allowed again or not";
+  [`private-openings.test.ts`](packages/domain/src/triggers/private-openings.test.ts): "an account %s while the agent lacked the tool isn't the one the trigger was opened for, once the agent has it back and its owner allows it in a chat",
+  "an agent that has the tool through a skill package only: the opening ends with its sign-in too",
+  "a trigger allowed before its owner connects uses no account until they allow it there: not the first they connect, nor a later one",
+  "someone back in the workspace, connected anew: a trigger they opened before leaving doesn't use the account",
+  "someone who leaves ends what they opened there, though they never connected: back, the first account they connect isn't used until they allow it",
+  "allowing a trigger covers the accounts of the tools it uses then, not those of a tool its agent is given later",
+  "a tool given to the agent after its trigger was opened isn't covered before its owner connects there either: the first they connect waits for them to allow it",
+  "the agents that use an account by a poll leave out one whose trigger wasn't opened for it, though it is its owner's first there",
+  "what waits is refused as its owner's page allows a poll its account no more, though the account is the same, and starts no Job once allowed again",
+  "%s while agents that asked about the account are deleted finishes, and so do they, whichever began first",
+  "%s as its person answers what was asked about the account finishes, and so does the answer, %s first",
+  "an agent that only polls is removed though its person disconnected just before, and stays so on their next account",
+  "a Job of a trigger its ended opening no longer covers isn't told how its owner's account stands",
+  "a Job of a trigger whose owner has no account that works says to connect one, allowed or not; the general refusal is for one that works, or work not theirs";
+  [`private-named.test.ts`](packages/domain/src/triggers/private-named.test.ts): "an access saved (%s) while the agent lacks the tool ends its use: given back, it needs allowing",
+  "an approval that names no account keeps none, though the item carries some already";
+  [`trigger-opened-for-migration.test.ts`](packages/domain/src/db/trigger-opened-for-migration.test.ts): "0238 adds to what a trigger was opened for the private tools it uses now, polled, its agent's or a skill's, and leaves one not opened";
+  [`own-sign-ins.test.ts`](packages/domain/src/tools/own-sign-ins.test.ts): "%s what a person allowed on their private account" (kept by a token refresh and by signing in again to the same confirmed account; ended by another account, one the server doesn't name, a disconnection, leaving and a new address),
+  "an account the server didn't name at the last sign-in can't be told to be the same: what was allowed ends, once",
+  "a trigger allowed before its owner connects uses no account they connect next, the first one or one after another ended, until they allow it there",
+  "a sign-in begun and never finished, then disconnected, is no account: a trigger that names it uses none, nor the first one made";
+  [`provided-client.test.ts`](packages/domain/src/tools/provided-client.test.ts): "a private Gmail account signed in to again is told apart by its mailbox's address, asked of Gmail once per sign-in, with no scope more, and kept sealed";
+  [`microsoft-mail.test.ts`](packages/domain/src/tools/microsoft-mail.test.ts): "a private %s account signed in to again is told apart by what Graph says of it, once per sign-in, with no scope more".
+- **Every stored use of a private account is the account its person was shown, by its sign-in: one that took its place since isn't stored, a path that showed none stores none, whatever was stored before, and none is used once the agent has its tool no more.**
+  [`private-grants.test.ts`](packages/domain/src/triggers/private-grants.test.ts): "%s: a tool the agent is given meanwhile isn't used, and nothing is once the agent loses it",
+  "a yes to the agent %s is for the account it named: not for one of a tool the agent is given meanwhile",
+  "a tool stored with no account of it allows none, the first one connected there included",
+  "every writer of what allows a person's private account is listed, with the paths that go through it",
+  "the scan sees a new writer: any name of the table, a const's, an alias's or a helper's, columns named, spread or computed, or SQL",
+  "every migration that writes them is listed, and none fills them since what was stored before pages named it was emptied";
+  [`trigger-opened-for-migration.test.ts`](packages/domain/src/db/trigger-opened-for-migration.test.ts): "0239 ends what every trigger was opened for before its page named it, and leaves who opened it, its access and what they allowed the agent".
+- **An opening covers only the accounts its page named, or a proposal's card, whatever the agent has then, had before or is given since; a trigger's Job uses one only while the trigger's agent has its tool.**
+  [`private-named.test.ts`](packages/domain/src/triggers/private-named.test.ts): "a colleague gives the agent another tool of private accounts while the owner %s on a page that named Mail alone: no Job of the workspace uses it, %s first",
+  "opening a trigger, or allowing it again, carries over nothing it was for before: a tool given back needs allowing",
+  "an opening that names no account is for none, from a page and from a card, whatever it was for before; a save that sets no access keeps it",
+  "a proposal's card names the private accounts of each trigger it opens, as the items before it leave its agent; an agent names none itself",
+  "a consult from a workspace trigger whose agent lost the tool since its owner allowed it doesn't use their account; given back, it does".
+- **A trigger taken over takes nothing of its last owner's account to the next.**
+  [`private-named.test.ts`](packages/domain/src/triggers/private-named.test.ts): "taken over and made private in one save: what waits is refused, the walk is dropped, what is there already is a baseline, and no Job is its new owner's",
+  "a trigger taken over during its Job's call with a private account: the Job doesn't get the result",
+  "a poll of a shared account under way as someone takes the trigger over records nothing for them",
+  "a poll that waits for another of its runner's tool calls nothing once someone took its trigger over meanwhile";
+  [`private-proposal.test.ts`](packages/domain/src/triggers/private-proposal.test.ts): "a take-over whose card named nothing that waits is refused once items do: its owner, and they, stay as they were".
+- **Opening a private trigger leaves nothing it took in while private: no reader finds any of it, and none starts a Job, whoever owns the trigger later and whatever its access becomes.**
+  [`private-period.test.ts`](packages/domain/src/triggers/private-period.test.ts): "what a trigger took in while private is left for no procedure or tool to tell, and starts no Job, %s",
+  "what a trigger already took while private is not taken for new once it is opened; what comes after is everyone's, whoever owns it next",
+  "%s as the trigger is opened, %s first: dropped with the rest, or the workspace's",
+  "a poll opened between two of its pages keeps its place in the trigger's history, which counts and names what came after alone: its walk %s",
+  "a tick as the trigger is being opened leaves its poll to the next one, whose items start the workspace's Jobs",
+  "a private trigger deleted: the Audit's rows of its polls and deliveries stay its owner's",
+  "its owner is told what opening it drops, and who takes over a poll of a private account what that drops: as many as go, and nothing when none does";
+  [`private-proposal.test.ts`](packages/domain/src/triggers/private-proposal.test.ts): "a proposal that opens a private trigger says to its owner what goes, never to a Job, and no longer once it is answered",
+  "a private trigger's table changes that wait are told to its owner, on its form and on a proposal's card, as no loss; opened, they start Jobs of the workspace",
+  "approved with two items waiting, it goes with the five that wait by then, and drops them all",
+  "a change that would drop a kind its card didn't name is refused, and drops nothing: %s";
+  [`trigger-opened-for-migration.test.ts`](packages/domain/src/db/trigger-opened-for-migration.test.ts): "0237 leaves nothing of what a trigger took in before it was last opened but the keys of its items, and leaves the rest".
+- **A poll of a private account only reads, whoever set it; what a trigger took while private starts no Job of the workspace.**
+  [`private-polls.test.ts`](packages/domain/src/triggers/private-polls.test.ts): "a poll of a private account only reads: an action not marked read-only is refused as anyone saves it, and called at no tick",
+  "a poll or a webhook opened to the workspace shows nobody what it took before, and what it takes since to everyone, whoever owns it next";
+  [`private-openings.test.ts`](packages/domain/src/triggers/private-openings.test.ts): "a poll that is off can't be saved with a writing action, and one whose action writes since can still be turned off",
+  "a poll's item that waited behind the rate cap while the trigger was private starts no Job of the workspace",
+  "a poll's item recorded by a call under way as the trigger is opened is the workspace's, and what the poll found before starts none",
+  "a delivery received while the webhook was private, %s ms after its opener's clock, starts no Job of the workspace".
 - **An agent in a trigger's Job uses its owner's private account only once that owner allowed that agent on it, asked once and beside the Job; nothing else of the agent is part of it.**
   [`private-asks.test.ts`](packages/domain/src/triggers/private-asks.test.ts): "a %s trigger's Job asks its owner once for the agent and the account, and goes on without the tool; the trigger fires on, and later Jobs use what they allow",
   "a session of a trigger's Job calls the tool without asking, whatever the agent's settings, so that nothing of it waits",
-  "another private tool someone else gives the agent %s is asked for once and ends nothing; nor does a change of its words",
+  "another private tool someone else gives the agent %s ends nothing, nor does a change of its words; the trigger runs without it, asking nothing, until its owner allows the trigger, then it is asked for once",
   "said no, no Job of a trigger asks again; in a chat the owner may still allow it",
   "a question asked apart ends with its account or its agent, and only its person's answer counts",
   "an agent its owner removed from the account: its polls record nothing, say why, and start from the present once they allow it again".
@@ -402,7 +472,7 @@ those under `apps/runner/test/sandbox/` run in the Runner sandbox workflow, on r
   [`call-sites.test.ts`](packages/domain/src/tools/call-sites.test.ts): "every call of an installed tool, and every choice of its sign-in, is listed with whose work it passes".
 - **A person's sealed sign-in opens only for its tool and that person.**
   [`own-sign-ins.test.ts`](packages/domain/src/tools/own-sign-ins.test.ts): "a person's sealed sign-in doesn't open from another person's row, nor from the tool's".
-- **An agent asks a person once before it uses their private account, whatever its settings say; only they answer, see which agents they allowed, or remove one, and an account connected again starts with none.**
+- **An agent asks a person once before it uses their private account, whatever its settings say; only they answer, see which agents they allowed, or remove one, and another account starts with none.**
   [`own-sign-in-calls.test.ts`](packages/domain/src/tools/own-sign-in-calls.test.ts): "an agent's first call with a person's private account asks them, whatever its settings, with no always; approved, it asks no more",
   "a call someone else approved is refused, on the Job endpoint and in a cloud session", "an account connected again asks again, whatever its person allowed the last one",
   "an approval given with one sign-in covers neither the next one of that person nor another person's",
@@ -413,9 +483,11 @@ those under `apps/runner/test/sandbox/` run in the Runner sandbox workflow, on r
   "a question still open as its person removes the agent allows nothing once answered, at the %s",
   "of two first-use answers, the one not used yet ends as its person removes the agent, at the %s",
   "an answer remembered for the run can't stand in for the first-use one";
+  [`private-openings.test.ts`](packages/domain/src/triggers/private-openings.test.ts): "an approval of a chat used as its person removes the agent from the account, or answers what was asked apart about the two, finishes, and so do they: %s first";
   [`own-account-asks.test.ts`](apps/runner/src/own-account-asks.test.ts): "a live chat of an agent its person removed starts a new session at their next message, which asks".
 - **A Job is told how a person's private account stands only in that person's own work.**
-  [`own-sign-in-calls.test.ts`](packages/domain/src/tools/own-sign-in-calls.test.ts): "a Job reads how a person's account on a tool stands only in that person's own work; elsewhere, how the tool stands for the workspace".
+  [`own-sign-in-calls.test.ts`](packages/domain/src/tools/own-sign-in-calls.test.ts): "a Job reads how a person's account on a tool stands only in that person's own work; elsewhere, how the tool stands for the workspace";
+  [`readiness.test.ts`](packages/domain/src/platform/readiness.test.ts): "in a shared conversation, how its person's private account stands is told to them alone: anyone else, and the Job, are told how the tool stands".
 - **A call whose sign-in ends or changes meanwhile fails; it never goes on without a token.**
   [`own-sign-in-calls.test.ts`](packages/domain/src/tools/own-sign-in-calls.test.ts): "a call with a %s account %s meanwhile fails, and nothing is sent without a token".
 - **Someone who may no longer open the workspace has no private account there from the next call on.**
@@ -430,7 +502,7 @@ those under `apps/runner/test/sandbox/` run in the Runner sandbox workflow, on r
   [`poll-trigger.test.ts`](packages/domain/src/engine/poll-trigger.test.ts): "a poll whose tool's sign-in is %s while its call is under way records nothing, and drops its waiting items",
   "a new sign-in on a poll's tool starts it from the present: no page token, waiting item or older item of the last account's goes on";
   [`private-polls.test.ts`](packages/domain/src/triggers/private-polls.test.ts): "a poll whose private use ended calls nothing, saying why, and starts from the present once its owner opens it again",
-  "a new sign-in of its owner's starts a private account's poll from the present; tokens only refreshed, and anyone's save, don't",
+  "a new sign-in of its owner's ends a private account's poll until they open it again, from the present; tokens only refreshed, and anyone's save, don't",
   "a poll whose owner %s while its call is under way records nothing, and drops its waiting items".
 - **A tool's headers never follow it to another origin or transport.** A change of path or query keeps them.
   [`procedures.test.ts`](packages/domain/src/tools/procedures.test.ts): "a tool's headers never follow it to another address: a new origin starts without them".

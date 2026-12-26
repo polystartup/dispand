@@ -14,7 +14,11 @@ When Stem asks to set up a workspace, open the conversation or find the Approval
    what the agent is told.
 3. Read **On approval**, just above the buttons. With more than one change, it opens with a
    short overview of what approving does. Changes that delete something, cost money or follow
-   third-party instructions stay in view under it. An existing agent whose instructions or
+   third-party instructions stay in view under it. So does what opening a private trigger deletes:
+   everything it collected while private, including what arrives until the change is applied, with
+   how much waits now (see [Triggers](../automate/triggers.md)). When a trigger would be opened to
+   your private accounts, private or not, it names them: the trigger uses those and no other.
+   An existing agent whose instructions or
    settings change has a line of its own. Changing the type of a **Files** field says how many files it deletes,
    counted when the agent made the proposal.
    Choose **Access and other details** to see who gains access, with one line for each permission,

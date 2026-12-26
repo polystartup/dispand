@@ -119,7 +119,8 @@
     "text": "A trigger that polls this tool calls only these, outside any Job and without asking. By default, what the server marks read-only.",
     "readOnly": "read-only, says the server",
     "disabled": "Not polled: disabled workspace-wide.",
-    "asked": "Not polled: {{agents}} must ask before using it."
+    "asked": "Not polled: {{agents}} must ask before using it.",
+    "onlyReads": "Not polled: a poll of a private account only reads."
   },
   "signIn": {
     "authorize": {
@@ -143,6 +144,8 @@
     "enterClient": "Enter a client id",
     "providedClient": "Uses the client this install provides. If the vendor refuses your account, enter your own client instead.",
     "providedMicrosoft": "Uses the Microsoft client this install provides. With a work or school account, your organization's administrator may have to approve Dispand first; a personal Outlook.com account needs no approval.",
+    "clientEnds": "Changing the client ends everyone's sign-in.",
+    "saveClient": "Save the client and connect my account",
     "needed": "{{tool}} needs you to sign in",
     "signInTo": "Sign in to {{tool}}"
   },
@@ -253,5 +256,95 @@
     "user": "User name",
     "ports": "Ports 993 or 143 for IMAP, 465 or 587 for SMTP. The connection is always encrypted.",
     "connect": "Connect"
+  },
+  "own": {
+    "title": "Your account",
+    "accounts": "Accounts",
+    "status": {
+      "none": "Not connected",
+      "connecting": "Connecting…",
+      "connected": "Connected",
+      "reauthorize": "Sign-in stopped working"
+    },
+    "newAddress": "A manager must give this tool its new address first.",
+    "connect": "Connect my account",
+    "again": "Sign in again",
+    "disconnect": "Disconnect my account",
+    "share": "Share this account",
+    "disconnectShared": "Disconnect",
+    "sharedAgain": "Sign in again",
+    "agents": {
+      "title": "Agents allowed to use it",
+      "empty": "No agent has used it yet.",
+      "remove": "Remove",
+      "kept": "You signed in again to the same account: the agents you allowed to use it are kept, and so are the triggers that still had it. Allow it again in any trigger that dropped it.",
+      "ended": "Your agents and triggers need your permission again, because Dispand couldn't confirm it is the same account.",
+      "removeNamed": "Remove {{agent}}",
+      "removed": "{{agent}} removed.",
+      "failed": "Could not remove {{agent}}. Try again.",
+      "loadFailed": "Could not load the agents allowed. Reload the page to try again."
+    },
+    "shareDialog": {
+      "title": "Share your {{tool}} account with the workspace?",
+      "body": "It becomes a shared account. Every agent given it reads it, whoever runs that agent, and everyone in the workspace reads what it brings back. You can't make it private again.",
+      "confirm": "Share this account",
+      "keep": "Keep it private",
+      "failed": "Could not share this account. Try again."
+    },
+    "connectDialog": {
+      "title": "Connect {{tool}}",
+      "question": "Private or shared?",
+      "private": "Private: only for your own work",
+      "privateText": "Agents use it only in your own chats, and in each of your triggers once you allow it there. Nobody else sees what it brings back, unless you open such a trigger to the workspace.",
+      "shared": "Shared with the workspace",
+      "sharedText": "Agents you allow use it for anyone's work, and everyone in the workspace reads what it brings back.",
+      "name": "Name of this account",
+      "go": "Connect",
+      "cancel": "Cancel",
+      "failed": "Could not start the sign-in. Try again."
+    },
+    "peopleTitle": "Who connected",
+    "connectedNames": "Connected: {{names}}",
+    "notYetNames": "Not connected yet: {{names}}",
+    "showAll": "Show all",
+    "showLess": "Show less",
+    "refresh": {
+      "title": "Refresh the actions with your account?",
+      "body": "The actions are listed with your own account. Everyone in the workspace will see their names and descriptions.",
+      "confirm": "Refresh with my account",
+      "keep": "Keep the current list",
+      "works": "Your account works."
+    },
+    "access": {
+      "label": "Who has access",
+      "private": "Private",
+      "workspace": "Workspace",
+      "privateText": "Only you see this trigger and its Jobs, which may use your {{tool}} account.",
+      "workspaceText": "Everyone in the workspace will read what its Jobs bring back from your {{tool}} account.",
+      "privateNone": "Only you see this trigger and its Jobs.",
+      "workspaceNone": "Everyone in the workspace sees this trigger and its Jobs.",
+      "theirs": "Only {{person}} can make this trigger visible to the workspace, because it uses their private account.",
+      "someone": "someone",
+      "managerRow": "Private, {{person}}'s",
+      "managerTrigger": "{{person}}'s private trigger",
+      "managerDelete": "Delete",
+      "managerDeleteNamed": "Delete {{person}}'s private trigger",
+      "without": "This trigger runs without your {{tool}} account until you allow it.",
+      "unconnected": "This trigger runs without your {{tool}} account: connect it in Tools, then allow it here.",
+      "dropsAccount": "Saving drops your {{tool}} account, whose sign-in stopped working. Sign in again, then allow it here.",
+      "allow": "Allow it to use my {{tool}} account",
+      "dropsAll": "Everything it collected while private is deleted, including what arrives until this change is applied.",
+      "dropsWaiting_one": "{{count}} waiting item will be dropped.",
+      "dropsWaiting_other": "{{count}} waiting items will be dropped.",
+      "changesStart_one": "{{count}} waiting table change will start a Job of the workspace.",
+      "changesStart_other": "{{count}} waiting table changes will start Jobs of the workspace.",
+      "dropsPolls": "Its poll history will be cleared.",
+      "auditKeeps": "The Audit keeps how many items it received and their size, never their content."
+    },
+    "connectAnother": "Connect an account",
+    "againDialog": {
+      "title": "Sign in to {{account}} again?"
+    },
+    "disconnectFailed": "Could not disconnect this account. Try again."
   }
 }

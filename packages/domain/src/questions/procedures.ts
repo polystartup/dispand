@@ -24,7 +24,7 @@ import { attentionKey, failureItemsOf } from "../jobs/failures.ts";
 import { awaitsConsentOf, isRunBound, type QuestionRow, questionView } from "../engine/views.ts";
 import { jobAgentNameSql } from "../jobs/agent-name.ts";
 import { consultsAbove } from "../jobs/consults.ts";
-import { proposalView } from "../platform/proposals.ts";
+import { MAX_ITEMS, proposalView } from "../platform/proposals.ts";
 import { setupsWaiting } from "../platform/setup-inbox.ts";
 import { acknowledgeNotice, alreadyAnswered, answererOf, closeRelieved, hiddenSource, isNotice, muteNotice, noticeView } from "../spending/items.ts";
 import { itemReads } from "../spending/item-reads.ts";
@@ -35,7 +35,8 @@ import { answerable, closeAnswered, itemJobs, reconcileJobLimits } from "../spen
 import { lockedZone } from "../spending/periods.ts";
 import type { JobLimitPayload } from "../spending/items.ts";
 import { waitingCounts } from "../spending/waits.ts";
-import { approvalView, PLUGIN_UPDATE } from "../plugins/resolve.ts";
+import { PLUGIN_UPDATE } from "../plugins/conflicts.ts";
+import { approvalView } from "../plugins/resolve.ts";
 import { message } from "../messages/index.ts";
 import { inStreamScope, untilRefused, managerProcedure, memberProcedure, notJob } from "../rpc/context.ts";
 import { readableIds, readableRun, type RunReader } from "../workspace/access.ts";
@@ -49,6 +50,7 @@ import { awaitingConsentOf, waitingFor, waitingTotal } from "./waiting.ts";
 import { nodesOf, type WorkflowDef } from "../workflows/model.ts";
 import { nameFor, triggerReader } from "../triggers/access.ts";
 import { JOB } from "../triggers/model.ts";
+import { AccountsShown } from "../triggers/private-use.ts";
 import { knownTimezone } from "../workflows/schedule.ts";
 
 type ListingContext = {
@@ -500,10 +502,25 @@ const stream = memberProcedure.handler(async function* ({ context, signal }) {
   }
 });
 
-/** The Inbox's answer, through the one answer path (`questions/answer.ts`). */
+/** The Inbox's answer, through the one answer path (`questions/answer.ts`). `dropKinds`: the kinds the proposal's card named of what its items drop; a page from before it sends none. `accounts`: the private accounts it showed, of the triggers its items open. */
 const answer = memberProcedure
-  .input(z.object({ questionId: z.string(), answer: Answer }))
-  .handler(({ input, context }) => answerItem(context, { userId: context.actorId, workspaceId: context.access.workspaceId }, input.questionId, input.answer));
+  .input(
+    z.object({
+      questionId: z.string(),
+      answer: Answer,
+      dropKinds: z
+        .array(z.object({ item: z.int().nonnegative(), kinds: z.array(z.enum(["waiting", "polls", "changes"])).max(3) }))
+        .max(MAX_ITEMS)
+        .optional(),
+      accounts: z
+        .array(z.object({ item: z.int().nonnegative(), shown: AccountsShown }))
+        .max(MAX_ITEMS)
+        .optional(),
+    }),
+  )
+  .handler(({ input, context }) =>
+    answerItem(context, { userId: context.actorId, workspaceId: context.access.workspaceId }, input.questionId, input.answer, input),
+  );
 
 /**
  * One answer to several Approvals of one agent for one action (`answerTogether`), each its own answer: what came of each,
