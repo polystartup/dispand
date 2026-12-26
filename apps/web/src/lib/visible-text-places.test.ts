@@ -15,6 +15,7 @@ const FED = new Map([
   ["components/questions/ProposalTables.tsx", "ProposalSummary passes it the proposal it made visible"],
   ["components/questions/WorkflowEffects.tsx", "ProposalSummary passes it the proposal it made visible"],
   ["components/questions/ProposalScan.tsx", "shows no plugin text: the scan card and the install sheet it opens write theirs out"],
+  ["components/questions/MoveItem.tsx", "picks a person to pass an item to: it shows people's names, never what the item asks"],
   ["components/questions/RecordedProposalScope.tsx", "shows counts only: ProposalItems makes the proposal visible"],
   ["components/settings/PluginRowScan.tsx", "a list row's scan lines: their only plugin text is the report, which the scan card writes out"],
   ["components/settings/PluginRow.tsx", "a list row: deciding happens in the sheet it opens"],

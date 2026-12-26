@@ -20,6 +20,7 @@ export type { Place, PlaceGate, PlaceWork } from "./engine/places.ts";
 export { type RunEvent } from "./engine/views.ts";
 export { Scheduler, STALE_TICK_MS } from "./engine/scheduler.ts";
 export { starterHop } from "./engine/routing.ts";
+export { takeOverAfter } from "./questions/receive.ts";
 export { createSecretBox, secretAad, SecretError, type SecretBox } from "./secrets.ts";
 export { DataEvents, type DataEvent } from "./data/events.ts";
 

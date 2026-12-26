@@ -40,6 +40,7 @@ import {
   type RowEvent,
   type RunEvent,
 } from "../engine/views.ts";
+import { waitOf } from "../questions/move.ts";
 import { memberName } from "../questions/receive.ts";
 import { proposalView } from "../platform/proposals.ts";
 import { loadToolSchemas } from "../tools/executor.ts";
@@ -430,7 +431,7 @@ export async function requireOwnedRun(context: RunReader, runId: string) {
  * items go to whoever reads the run, its decision to its addressee alone (`QuestionFlow.answer`).
  * `waitsFor`: on one that waits for someone else than the reader, that person's id, or null for an agent.
  * `answeredBy`: "you", another person's id, or the agent's name. `consultRunId`: the Job a consult made, in the same
- * conversation. A Job is told neither, nor who passed or took over an item (`escalation.by`), by name while they may open the workspace.
+ * conversation. `waitingSince`, `takeOver`: for a reader who manages the workspace, since when an item waits on someone else, and whether they may take it over (`waitOf`). A Job is told none of these, nor who passed or took over an item (`escalation.by`), by name while they may open the workspace.
  */
 export async function runQuestion(
   db: Db,
@@ -453,6 +454,8 @@ export async function runQuestion(
     ...q,
     ...(escalation ? { escalation: { addresseeId: escalation.addresseeId, hop: escalation.hop, ...moved } } : {}),
     ...(addresseeId !== undefined && addresseeId !== reader ? { waitsFor: addresseeId } : {}),
+    // A manager's read of an item that waits on someone else: since when, and whether they may take it over now.
+    ...(typeof reader === "string" && addresseeId !== undefined && addresseeId !== reader ? await waitOf(db, reader, q.id) : {}),
     ...(typeof reader === "string" && by ? { answeredBy: by } : {}),
     ...(typeof reader === "string" && consultRunId ? { consultRunId } : {}),
     proposal: q.proposalId ? await proposalView(db, reader, q.proposalId) : null,

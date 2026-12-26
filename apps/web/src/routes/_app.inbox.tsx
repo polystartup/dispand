@@ -70,7 +70,13 @@ function Inbox() {
   const setupList = useWaitingSetups(!actor);
   const setups = actor ? [] : (setupList.data ?? []);
   const show = (q: InboxEntry, onStarted?: (started: boolean) => void) => (
-    <InboxItem item={q} onStarted={onStarted} {...noticesOf(q.id)} onActed={(text, stays) => acted(q.id, stays)(text)} />
+    <InboxItem
+      item={q}
+      onStarted={onStarted}
+      {...noticesOf(q.id)}
+      onActed={(text, stays) => acted(q.id, stays)(text)}
+      onMoved={(text) => acted(q.id)(text, true)}
+    />
   );
   const waitingNow: { id: string; cards?: string[]; at: Date; show: () => ReactNode }[] = [
     ...together(open).map(({ id, items: of, alone }) => ({

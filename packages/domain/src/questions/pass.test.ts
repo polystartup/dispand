@@ -109,12 +109,18 @@ async function setup(bundles: Bundle[] = []) {
       .update(questions)
       .set({ createdAt: new Date(Date.now() - ms) })
       .where(eq(questions.id, id));
+  /** Its last move dates from a day ago. */
+  const reached = (id: string) =>
+    db
+      .update(audit)
+      .set({ at: new Date(Date.now() - DAY) })
+      .where(and(eq(audit.resourceId, id), eq(audit.action, "question.rerouted")));
   const role = (userId: string, to: "manager" | "member" | "reader") =>
     db
       .update(workspaceMembers)
       .set({ role: to })
       .where(and(eq(workspaceMembers.userId, userId), eq(workspaceMembers.workspaceId, workspaceId)));
-  return { context, db, ownerId, lea, max, noor, rio, agentId: agent.id, runId, step, ask, propose, row, moves, listed, pass, take, waited, role };
+  return { context, db, ownerId, lea, max, noor, rio, agentId: agent.id, runId, step, ask, propose, row, moves, listed, pass, take, waited, reached, role };
 }
 
 const refusal = (key: string, code = "BAD_REQUEST") => ({ code, data: { key } });
@@ -363,6 +369,80 @@ describe("taking over an item", () => {
       await call(router.questions.answer, { questionId: id, answer }, { context: s.noor });
       expect(await s.row(id)).toMatchObject({ status: "answered", answeredBy: { type: "user", userId: "noor" } });
     }
+  });
+
+  test("the Job's page tells a manager since when an item waits on someone else, and whether they may take it over now", async () => {
+    const s = await setup();
+    const id = await s.ask("approval");
+    const seen = async (as: typeof s.context) => (await call(router.runs.get, { runId: s.runId }, { context: as })).questions.find((q) => q.id === id)!;
+    expect(await seen(s.noor)).toMatchObject({ waitsFor: s.ownerId, takeOver: false });
+    await s.waited(id);
+    const day = await seen(s.noor);
+    expect(day.takeOver).toBe(true);
+    expect(Date.now() - day.waitingSince!.getTime()).toBeGreaterThanOrEqual(DAY);
+    // Its addressee has it already; the day counts from the last move.
+    expect(await seen(s.context)).not.toHaveProperty("takeOver");
+    await s.pass(id, "lea");
+    expect(await seen(s.noor)).toMatchObject({ takeOver: false });
+    // That move's time is the Audit's: a person who doesn't manage the workspace is told neither.
+    expect(await seen(s.max)).toMatchObject({ waitsFor: "lea" });
+    await s.role("noor", "member");
+    for (const as of [s.max, s.noor]) for (const told of ["waitingSince", "takeOver"]) expect(await seen(as), told).not.toHaveProperty(told);
+  });
+
+  test("an item whose addressee may no longer be asked is offered and taken over, and a refused take over leaves it as it was", async () => {
+    const s = await setup();
+    const offered = async (id: string) => (await call(router.runs.get, { runId: s.runId }, { context: s.noor })).questions.find((q) => q.id === id)!.takeOver;
+    // A Question at its agent's creator, and an Approval passed to Lea.
+    const question = await s.ask("question", { ownerId: "max", addresseeId: "max", route: { hop: 2, reason: "noFit", tried: [s.ownerId, "max"] } });
+    const approval = await s.ask("approval");
+    await s.pass(approval, "lea");
+    // Escalation disabled since: the check at use would settle the Question, answered by nobody. Lea only reads: it would move the Approval.
+    await s.db.update(agents).set({ escalateMode: "disabled" }).where(eq(agents.id, s.agentId));
+    await s.role("lea", "reader");
+    const refused = async (id: string, as: typeof s.context, why: object) => {
+      const [before, moves] = [await s.row(id), await s.moves(id)];
+      await expect(s.take(id, as)).rejects.toMatchObject(why);
+      expect(await s.row(id)).toEqual(before);
+      expect(await s.moves(id)).toEqual(moves);
+    };
+    for (const id of [question, approval]) {
+      expect(await offered(id)).toBe(false);
+      await refused(id, s.noor, refusal("questions.move.tooSoon"));
+    }
+    await s.reached(approval);
+    await s.waited(question);
+    for (const id of [question, approval]) {
+      expect(await offered(id)).toBe(true);
+      await refused(id, s.max, { code: id === question ? "BAD_REQUEST" : "FORBIDDEN" });
+      await s.take(id);
+      expect(await s.row(id)).toMatchObject({ status: "pending", ownerId: "noor", addresseeId: "noor", route: { reason: "taken", by: "noor" } });
+      await call(router.questions.answer, { questionId: id, answer: id === question ? EU : ALLOW }, { context: s.noor });
+      expect(await s.row(id)).toMatchObject({ status: "answered", answeredBy: { type: "user", userId: "noor" } });
+    }
+  });
+
+  test("an Approval only a manager may give, whose holder no longer manages, is offered to a manager, who takes it over and answers", async () => {
+    const s = await setup();
+    const id = await s.propose("workspace_set_checkpoint");
+    await s.pass(id, "noor");
+    await s.role("noor", "member");
+    await s.reached(id);
+    const { questions: asked } = await call(router.runs.get, { runId: s.runId }, { context: s.context });
+    expect(asked.find((q) => q.id === id)).toMatchObject({ waitsFor: "noor", takeOver: true });
+    await s.take(id, s.context);
+    expect(await s.row(id)).toMatchObject({ status: "pending", addresseeId: s.ownerId, route: { reason: "taken", by: s.ownerId } });
+    await call(router.questions.answer, { questionId: id, answer: ALLOW }, { context: s.context });
+    expect(await s.row(id)).toMatchObject({ status: "answered", answeredBy: { type: "user", userId: s.ownerId } });
+  });
+
+  test("an item whose addressee's account is gone is offered, as the server accepts it", async () => {
+    const s = await setup();
+    const id = await s.ask("approval", { addresseeId: null });
+    await s.waited(id);
+    expect((await call(router.runs.get, { runId: s.runId }, { context: s.noor })).questions.find((q) => q.id === id)).toMatchObject({ takeOver: true });
+    await s.take(id);
+    expect(await s.row(id)).toMatchObject({ addresseeId: "noor" });
   });
 
   test("nobody but a manager takes over, and not one who has it already", async () => {

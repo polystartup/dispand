@@ -396,7 +396,7 @@
 - **Whom an item waits on changes by a person's act too, never by an agent's, and never past what the receiver may read.** Its
   addressee passes it to a colleague (`questions.pass`), or a person who manages the workspace, their role read in the
   transaction, takes over one that reached its addressee 24 hours ago or more (`questions.takeOver`). Both go through
-  `QuestionFlow.reassign`, which locks the item, checks its addressee at use, then checks who receives it with `mayReceive`
+  `QuestionFlow.reassign`, which locks the item, checks at use the addressee who passes it, then checks who receives it with `mayReceive`
   (`questions/receive.ts`): a member or a manager of the workspace (never someone who only reads), who may read the run
   (`readableRun`), and who manages the workspace when only a manager may approve it (a proposal holding a manager-only item,
   a plugin update). That same check, read live, is the rule of its hop from then on, so listing, answering and pushing it ask it
@@ -405,7 +405,10 @@
   go (`addresseeOf`). The answerer is still the addressee, and only them: the passer no longer lists or answers it. Only a routed Question or an Approval of a run in no conversation moves: what a
   conversation asks (private or shared, a manager's setup step included), a checkpoint, a notice, a consult and what a step on a
   personal subscription asks are refused, and so is a proposal only its addressee may approve: one that takes their schedule off
-  the workspace's model key, onto their own subscription (`ownerAlone`, `runners/grants.ts`). An item the caller can't see is not found. Both procedures refuse a Job and are no
+  the workspace's model key, onto their own subscription (`ownerAlone`, `runners/grants.ts`). An item the caller can't see is not found.
+  A manager takes over from an addressee who fails that check too, and a take over refused changes nothing. Only someone
+  who manages the workspace is told, with the run, since when an item waits (its last move's time is the Audit's) and whether they
+  may take it over. Both procedures refuse a Job and are no
   tool. Each move writes `question.rerouted`, its actor the person, with the ids it left and reached and `passed` or `taken`. A
   decision is never offered to be remembered on a moved item: that stays the run's person's (`agents/remember.ts`).
 - **Long work waits for a person; it is never cut.** The Jobs from one root cause pause at the
