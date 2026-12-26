@@ -6,9 +6,11 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { orpc } from "../../lib/api.ts";
 import { refusal } from "../../lib/refusal.ts";
+import { List } from "../questions/ProposalPermissions.tsx";
 
 const ACCESS = ["private", "workspace"] as const;
 export type Access = (typeof ACCESS)[number];
+type SkillUsed = { packageId: string; name: string };
 
 /** "Who has access" to an agent: Private or Workspace, each with what it means. Only its owner chooses (`disabled` for anyone else). */
 export function AccessChoice({ value, disabled = false, onChange }: { value: Access; disabled?: boolean; onChange: (access: Access) => void }) {
@@ -47,7 +49,7 @@ export function AgentAccess({
   agent,
   onChanged,
 }: {
-  agent: { id: string; name: string; access: Access; yours?: boolean };
+  agent: { id: string; name: string; access: Access; yours?: boolean; skills: SkillUsed[] };
   onChanged: (access: Access) => void;
 }) {
   const { t } = useTranslation("agents");
@@ -86,7 +88,7 @@ function AccessDialog({
   onClose,
   onClosed,
 }: {
-  agent: { id: string; name: string };
+  agent: { id: string; name: string; skills: SkillUsed[] };
   to: Access;
   changing: boolean;
   error: string | null;
@@ -117,6 +119,32 @@ function AccessDialog({
           {t(`${words}.title`, { agent: agent.name })}
         </DialogTitle>
         <DialogDescription>{t(`${words}.text`)}</DialogDescription>
+        {!opens && (
+          <p className="text-[14px] wrap-anywhere text-muted">
+            {agent.skills.length > 0 && (
+              <>
+                <Trans
+                  t={t}
+                  i18nKey="access.close.skills"
+                  components={{
+                    skills: (
+                      <List
+                        // In a new tab: what is typed in the agent's form stays.
+                        nodes={agent.skills.map((s) => (
+                          <Link to="/settings/skills" search={{ skill: s.packageId }} target="_blank" className="underline">
+                            {s.name}
+                            <span className="sr-only">{t("access.close.newTab")}</span>
+                          </Link>
+                        ))}
+                      />
+                    ),
+                  }}
+                />{" "}
+              </>
+            )}
+            {t("access.close.harness")}
+          </p>
+        )}
         {told?.triggers && <p className="text-[14px] text-muted">{t("access.open.triggers")}</p>}
         {told?.memory && (
           <p className="text-[14px] text-muted">

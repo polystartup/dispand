@@ -13,15 +13,16 @@ const { fake } = await import("../../test/fake-api.ts");
 const { agentDetail, agentRow, cliHarness } = await import("../../test/fixtures.ts");
 const workspace = { role: "manager" };
 vi.mock("@tanstack/react-router", () => ({
-  Link: ({ children, to, search, onClick }: { children?: React.ReactNode; to: string; search?: { tab?: string }; onClick?: () => void }) => (
+  Link: (props: { children?: React.ReactNode; to: string; search?: Record<string, string>; target?: string; onClick?: () => void }) => (
     <a
-      href={`${to}${search?.tab ? `?tab=${search.tab}` : ""}`}
+      href={`${props.to}${props.search ? `?${new URLSearchParams(props.search)}` : ""}`}
+      target={props.target}
       onClick={(e) => {
         e.preventDefault();
-        onClick?.();
+        props.onClick?.();
       }}
     >
-      {children}
+      {props.children}
     </a>
   ),
   useNavigate: () => vi.fn(),
@@ -149,6 +150,45 @@ test("making an agent private asks first, however it is chosen: the Up arrow app
   await waitFor(() => expect(fake.agents.setAccess.mock.calls[0]?.[0]).toEqual({ id: "agent_1", access: "private" }));
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
 });
+
+test.each([
+  {
+    language: "en" as const,
+    radio: "Private",
+    keeps: "It keeps using the workspace's shared skills (brief, mail & notes, and triage): colleagues' changes to them still apply.",
+    harness: "Changes to its harness by a manager also apply.",
+    newTab: " (opens in a new tab)",
+  },
+  {
+    language: "fr" as const,
+    radio: "Privé",
+    keeps:
+      "Il continue d’utiliser les compétences partagées de l’espace de travail (brief, mail & notes et triage) : les modifications de vos collègues s’y appliquent toujours.",
+    harness: "Les modifications de son harnais par un responsable s’appliquent aussi.",
+    newTab: " (s’ouvre dans un nouvel onglet)",
+  },
+])(
+  "making an agent private says what it still follows, each shared skill it uses a link to it: $language",
+  async ({ language, radio, keeps, harness, newTab }) => {
+    const names = ["brief", "mail & notes", "triage"];
+    const user = edit({ yours: true, skills: names.map((name, i) => ({ packageId: `pkg_${i}`, name })) }, language);
+    await user.click(await screen.findByRole("radio", { name: radio }));
+    const dialog = await screen.findByRole("dialog");
+    const links = within(dialog).getAllByRole("link");
+    expect(links.map((a) => [a.textContent, a.getAttribute("href"), a.getAttribute("target")])).toEqual(
+      names.map((name, i) => [name + newTab, `/settings/skills?skill=pkg_${i}`, "_blank"]),
+    );
+    expect(dialog.textContent.replaceAll(newTab, "")).toContain(`${keeps} ${harness}`);
+
+    cleanup();
+    // With no skill, its harness alone.
+    const again = edit({ yours: true }, language);
+    await again.click(await screen.findByRole("radio", { name: radio }));
+    const bare = await screen.findByRole("dialog");
+    expect(within(bare).getByText(harness)).toBeTruthy();
+    expect(within(bare).queryByRole("link")).toBeNull();
+  },
+);
 
 test("its owner is told in the dialog why it can't be made private, in French too", async () => {
   fake.agents.setAccess.mockRejectedValue(Object.assign(new Error("A workflow uses this agent."), { code: "CONFLICT" }));
