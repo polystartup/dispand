@@ -56,6 +56,7 @@ const PERSONAL = [
   "two_factor",
   "organization_members",
   "workspace_members",
+  "team_members",
   "workspace_invitations",
   "push_subscriptions",
   "notification_settings",

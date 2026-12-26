@@ -7,7 +7,7 @@ import { savedPermissions } from "../agents/tool-ask.ts";
 import { calledBy, recordAudit } from "../audit/record.ts";
 import { ROW_ID } from "../data/fields.ts";
 import { tables, unusedName } from "../data/tables.ts";
-import { tools as toolsTable, workspaces, workspaceSettings } from "../db/schema.ts";
+import { teams, tools as toolsTable, workspaces, workspaceSettings } from "../db/schema.ts";
 import { harnesses } from "../harnesses/procedures.ts";
 import { errorKind } from "../log.ts";
 import { memoriesRouter } from "../memory/procedures.ts";
@@ -52,7 +52,7 @@ const traces = tracer("plugins");
  * loop, are of Stem or no longer hold; `escalations` the agents that may ask chosen people; `models` those with a model, an
  * effort or tags of their own; `workspaceKeys` the schedules kept on the workspace's model key; `workspaceSettings` by key;
  * `budgets` whose budget or limit per Job a person set; `memory` never anyone's private one; `rows` the tables that hold
- * rows and their files; `people` with their roles and what they approved; `harnesses` with the runners.
+ * rows and their files; `people` with their roles and what they approved; `teams` by name; `harnesses` with the runners.
  */
 type LeftBehindKind =
   | "signIns"
@@ -81,6 +81,7 @@ type LeftBehindKind =
   | "memory"
   | "rows"
   | "people"
+  | "teams"
   | "harnesses";
 
 /** An action that would be freer there than it is here: for an agent, for everyone (turned off for the workspace) or for polls. */
@@ -168,6 +169,7 @@ async function readSetup(caller: PluginContext) {
       ...(await limited(triggerRows, (id) => triggerLimitsOf(db, workspaceId, id, new Date()))),
     ],
     people: await members(db, workspaceId),
+    teams: await db.select({ name: teams.name }).from(teams).where(eq(teams.workspaceId, workspaceId)).orderBy(teams.name),
   };
 }
 type Setup = Awaited<ReturnType<typeof readSetup>>;
@@ -585,6 +587,7 @@ function draftOf(setup: Setup, business: string, pick: string[] | undefined): Om
     memory: names(setup.memory),
     rows: names(exportedTables.filter((t) => t.rowCount > 0)),
     people: names(setup.people),
+    teams: names(setup.teams),
     harnesses: names([...setup.harnesses, ...setup.runners]),
   };
   const kinds = Object.entries(left) as [LeftBehindKind, string[]][];

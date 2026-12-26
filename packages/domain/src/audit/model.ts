@@ -125,6 +125,9 @@ export const AUDIT_ACTIONS = [
   "workspace.invited",
   "workspace.invitationRevoked",
   "workspace.invitationAccepted",
+  "team.created",
+  "team.updated",
+  "team.deleted",
   "profile.updated",
   "profile.passwordReset",
   "profile.twoFactorEnabled",
@@ -186,6 +189,7 @@ export const AUDIT_RESOURCES = [
   "budget",
   "connector",
   "workflow",
+  "team",
 ] as const;
 export type AuditResource = (typeof AUDIT_RESOURCES)[number];
 
@@ -406,6 +410,13 @@ export const AuditDetails = z
     timeZoneBefore: timeZone,
     /** Who turned a person's two-factor on or off: themself, or their organization's owner. */
     by: z.enum(["self", "owner"]),
+    /** A workspace team's name, its former one on a rename, and who a change added and removed: counts first, as long lists of ids are dropped (`MAX_DETAILS`). */
+    teamName: name,
+    previousName: name,
+    peopleAdded: n,
+    peopleRemoved: n,
+    addedUserIds: z.array(id),
+    removedUserIds: z.array(id),
     /** Why paused work went on (`budget.resumed`). */
     why: z.enum(["reset", "top-up", "raise", "removal", "continue"]),
     /** How a budget's or a limit per Job's item was answered. */

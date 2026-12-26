@@ -378,6 +378,7 @@ function variantOf(item: Items[number]): string {
   if (item.tool === "agents_set_tool_permission") return `_${String(input.permission)}`;
   if (item.tool === "fields_create") return input.referencesTableId ? "_names" : "";
   if (item.tool === "plugins_add_server") return input.url ? "" : "_runner";
+  if (item.tool === "workspace_create_team") return Array.isArray(input.people) && input.people.length ? "_people" : "";
   if (item.tool === "workflows_save") return input.id ? "_version" : "";
   if (item.tool === "spending_set_plan_limit") return input.percent === null ? "_remove" : "";
   if (item.tool === "skills_write") return input.kind === "change" ? "_change" : "_create";
@@ -408,6 +409,8 @@ export function Sentence({ item, items, names, orTitle }: { item: Items[number];
     ...input,
     ...(item.tool === "marketplaces_add" && (item.shown as { url?: string } | undefined)?.url ? { url: (item.shown as { url: string }).url } : {}),
   };
+  if (item.tool === "workspace_create_team" && Array.isArray(input.people))
+    values.people = format.list(input.people.map((id) => names[String(id)]?.name ?? String(id)));
   if (typeof input.type === "string" && item.tool.startsWith("fields_")) values.type = fieldType(input.type as FieldType);
   if (item.tool === "spending_set_plan_limit") {
     // Its key: a length in minutes, then a model's name, which may hold a colon too.
@@ -718,8 +721,11 @@ export const SPENDING = new Set([
   "spending_set_runner_plan_limit",
 ]);
 
-/** Whether an item is a change only someone who manages the workspace can approve: the checkpoint too, though it shows as any other item. */
-export const forManagers = (item: Items[number]) => SPENDING.has(item.tool) || item.tool === "workspace_set_checkpoint";
+/** What only someone who manages the workspace can approve too, though it shows as any other item: the checkpoint and the teams. */
+const MANAGERS = new Set(["workspace_set_checkpoint", "workspace_create_team", "workspace_update_team", "workspace_delete_team"]);
+
+/** Whether an item is a change only someone who manages the workspace can approve. */
+export const forManagers = (item: Items[number]) => SPENDING.has(item.tool) || MANAGERS.has(item.tool);
 
 /**
  * A change of what the workspace may spend, as one sentence with its before and after ("Raise Mail

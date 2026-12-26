@@ -9,6 +9,7 @@ import { signedInProcedure, notJob } from "../rpc/context.ts";
 import { inScope } from "../db/scope.ts";
 import { authorize, listMine } from "./authorize.ts";
 import { refuseOrganization } from "./gate.ts";
+import { leaveTeams, teamPeople } from "./teams.ts";
 import { endPersonSubscriptions } from "../runners/subscriptions.ts";
 
 export const Scope = z.object({ organizationId: z.string().min(1), workspaceId: z.string().min(1) });
@@ -109,8 +110,10 @@ export const people = signedInProcedure
       const db = context.db;
       const rows = await workspacePeopleRows(db, input);
       if (!rows.length) throw missing(); // An authorized caller is always in the directory.
+      const inTeams = await teamPeople(db, input.workspaceId);
       return rows.map(({ organizationRole, workspaceRole, ...person }) => ({
         ...person,
+        teams: inTeams.filter((t) => t.userId === person.userId).map(({ id, team }) => ({ id, name: team })),
         role: organizationRole === "owner" ? organizationRole : workspaceRole!,
       }));
     }),
@@ -119,7 +122,7 @@ export const people = signedInProcedure
 /**
  * Removes a person's assignment to a workspace of the organization (`workspaces` names one or
  * several), with the pending invitations to them or from them there: old invitations can't restore
- * a removed assignment or resurrect a removed manager's grants. The invitations go first: once the
+ * a removed assignment or resurrect a removed manager's grants. Their places in its teams go too. The invitations go first: once the
  * assignment is gone, the person's address may no longer be readable in the workspace. The
  * organization's owner keeps theirs. Returns the workspaces whose assignment went; the caller
  * throws when that leaves it nothing to do, so the deleted invitations come back.
@@ -142,6 +145,7 @@ export async function removeAssignments(tx: Tx, organizationId: string, workspac
     .delete(workspaceMembers)
     .where(and(inArray(workspaceMembers.workspaceId, workspaceIds), eq(workspaceMembers.userId, userId), inArray(workspaceMembers.userId, ordinaryMembers)))
     .returning({ workspaceId: workspaceMembers.workspaceId });
+  await leaveTeams(tx, workspaceIds, userId);
   // Their personal subscriptions there end with their access: being added back later restores none.
   await endPersonSubscriptions(
     tx,

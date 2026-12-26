@@ -225,7 +225,7 @@
     "introFromSetup": "{{name}} asks you to approve what their “{{plugin}}” setup needs from a manager. Approving lets Dispand make exactly these changes, once each, and tells their agent to carry on.",
     "says": "The agent says:",
     "notForYou": "This asks for a proposal to be approved. Only the person it was sent to can read and answer it.",
-    "forManagers": "Only someone who manages this workspace can approve a change of what it may spend. Ask one of them to make the change, or decline it.",
+    "forManagers": "Only someone who manages this workspace can approve this change. Ask one of them to make it, or decline it.",
     "unattached": "This request names a proposal that isn't attached to it. Approving approves these words only: no listed change.",
     "label": "What is proposed",
     "none": "none",
@@ -324,6 +324,9 @@
     "titles": {
       "tables_create": "Create a table",
       "workspace_set_checkpoint": "Change the checkpoint",
+      "workspace_create_team": "Create a workspace team",
+      "workspace_update_team": "Change a workspace team",
+      "workspace_delete_team": "Delete a workspace team",
       "tables_rename": "Rename a table",
       "tables_set_primitive": "Make a table primitive, or not",
       "fields_create": "Add a field to a table",
@@ -460,6 +463,19 @@
         "action": "Action",
         "permission": "Permission"
       },
+      "workspace_create_team": {
+        "name": "Name",
+        "people": "People"
+      },
+      "workspace_update_team": {
+        "id": "Workspace team",
+        "name": "New name",
+        "add": "People added",
+        "remove": "People removed"
+      },
+      "workspace_delete_team": {
+        "id": "Workspace team"
+      },
       "harnesses_set_limit": {
         "id": "Harness",
         "maxWorking": "At most at once"
@@ -538,6 +554,10 @@
     },
     "sentences": {
       "workspace_set_checkpoint": "Pause the work one start leads to after {{checkpoint}} Jobs, until someone says it goes on (now {{before}}).",
+      "workspace_create_team": "Create the workspace team {{name}}.",
+      "workspace_create_team_people": "Create the workspace team {{name}} with {{people}}.",
+      "workspace_update_team": "Change the workspace team <0/>.",
+      "workspace_delete_team": "Delete the workspace team <0/>.",
       "tables_create": "Create a table named {{name}}.",
       "tables_rename": "Rename <0/> to {{name}}.",
       "tables_set_primitive_on": "Make <0/> a primitive table.",

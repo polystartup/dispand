@@ -284,22 +284,27 @@ test("an agent given a community skill says on the closed card that it follows t
   expect(screen.getByText("Gives this agent third-party instructions: every change it makes asks you first.")).toBeTruthy();
 });
 
-test("says a change of what the workspace may spend needs a manager's yes, only to someone who isn't one", () => {
-  const checkpoint = {
+test.each([
+  { tool: "workspace_set_checkpoint", input: { checkpoint: 50, before: 20 } },
+  { tool: "workspace_create_team", input: { name: "Support", people: [] } },
+  { tool: "workspace_update_team", input: { id: "team1", name: "Care" } },
+  { tool: "workspace_delete_team", input: { id: "team1" } },
+])("says $tool needs a manager's yes, only to someone who isn't one", (item) => {
+  const change = {
     ...routing,
     groups: [],
     consequences: [],
-    items: [{ tool: "workspace_set_checkpoint", input: { checkpoint: 50, before: 20 }, refs: [], used: false }],
+    items: [{ ...item, refs: [], used: false }],
   } satisfies ProposalView;
   const note = () => screen.queryByText(/Only someone who manages this workspace/);
-  render(<ProposalSummary proposal={checkpoint} />);
+  render(<ProposalSummary proposal={change} />);
   expect(note()).toBeNull();
   cleanup();
   workspace.role = "member";
-  render(<ProposalSummary proposal={checkpoint} />);
+  render(<ProposalSummary proposal={change} />);
   expect(note()).toBeTruthy();
   cleanup();
-  render(<ProposalSummary proposal={{ ...checkpoint, status: "approved" }} />);
+  render(<ProposalSummary proposal={{ ...change, status: "approved" }} />);
   expect(note()).toBeNull();
   cleanup();
   render(<ProposalSummary proposal={routing} />);

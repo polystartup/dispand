@@ -662,7 +662,10 @@ test("every tool marked as a grant is refused without a proposal", async () => {
     "triggers_release",
     "triggers_update",
     "workflows_save",
+    "workspace_create_team",
+    "workspace_delete_team",
     "workspace_set_checkpoint",
+    "workspace_update_team",
   ]);
   const table = await call(router.tables.create, { name: "Clients" }, { context: s.context });
   const field = (await call(router.tables.get, { id: table.id }, { context: s.context })).fields[0]!;
@@ -685,6 +688,9 @@ test("every tool marked as a grant is refused without a proposal", async () => {
     tools_delete: { id: "tool_x" },
     harnesses_set_limit: { id: s.agent.harnessId, maxWorking: 10 },
     workspace_set_checkpoint: { checkpoint: 500, before: 100 },
+    workspace_create_team: { name: "Support", people: [] },
+    workspace_update_team: { id: "team_x", name: "Care" },
+    workspace_delete_team: { id: "team_x" },
     plugins_install: { marketplaceId: "mkt_x", entryName: "x", reviewed: "r".repeat(64) },
     marketplaces_add: { url: "acme/plugins" },
     workflows_save: {

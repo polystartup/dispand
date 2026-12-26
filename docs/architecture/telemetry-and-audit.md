@@ -141,7 +141,9 @@
   workspace, by the person who switched them, with `status` `on` or `off`, and none when they were so already.
   The checkpoint (`workspace.setCheckpoint`): `workspace.checkpointChanged`, on the workspace, by the person or the Job that applied an approved item, with
   `checkpointBefore` and `checkpointAfter`. The organization's files limit (`workspace.setFilesLimit`): `workspace.filesLimitChanged`, one row in each of its
-  workspaces, by its owner, with `filesLimitMibBefore` (absent for no limit) and `filesLimitMibAfter`. Each is written in the change's transaction, and none when the value is the same. A page the workspace has (`pages/procedures.ts`):
+  workspaces, by its owner, with `filesLimitMibBefore` (absent for no limit) and `filesLimitMibAfter`. Each is written in the change's transaction, and none when the value is the same. A workspace team (`workspace/teams.ts`): `team.created`,
+  `team.updated` and `team.deleted`, with its name (`teamName`), its former one on a rename (`previousName`), and how many people were added and
+  removed (`peopleAdded`, `peopleRemoved`) with their ids, never its description; a change that changes nothing, and a person's leaving with their access, write none. A page the workspace has (`pages/procedures.ts`):
   `page.renamed`, `page.deleted` and `page.restored` (an earlier version made the page again, `pages/versions.ts`), by the person, with its id; a person's own page writes none, and making or changing one is its call's row. `page.used` (`pages/use.ts`): a change the code of a built page
   made, or tried and was refused or failed, by the person who had it open, with the call's name and, once made, the table, the row or how many rows, or the Job or workflow run it started; a change's row in the transaction that makes it (`auditCall`), a refused or failed call's after it. **Budgets** (migration 0147): the `budget` family records a budget's life, on the `budget` resource
   (a limit per Job's rows on its Job): `budget.set` (a person sets, changes or removes a budget, a

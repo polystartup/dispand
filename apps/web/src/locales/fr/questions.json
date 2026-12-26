@@ -225,7 +225,7 @@
     "introFromSetup": "{{name}} vous demande d’approuver ce que sa mise en place « {{plugin}} » attend d’un gestionnaire. Approuver permet à Dispand de faire exactement ces changements, une fois chacun, et dit à son agent de continuer.",
     "says": "L’agent dit :",
     "notForYou": "Une proposition est à approuver. Seule la personne à qui la demande a été envoyée peut la lire et y répondre.",
-    "forManagers": "Seul un gestionnaire de cet espace de travail peut approuver un changement de ce qu’il peut dépenser. Demandez à l’un d’eux de faire ce changement, ou refusez-le.",
+    "forManagers": "Seul un gestionnaire de cet espace de travail peut approuver ce changement. Demandez à l’un d’eux de le faire, ou refusez-le.",
     "unattached": "Cette demande nomme une proposition qui ne lui est pas jointe. Approuver n’approuve que ces mots : aucun changement listé.",
     "label": "Ce qui est proposé",
     "none": "aucun",
@@ -324,6 +324,9 @@
     "titles": {
       "tables_create": "Créer une table",
       "workspace_set_checkpoint": "Modifier le point de contrôle",
+      "workspace_create_team": "Créer une équipe de l’espace de travail",
+      "workspace_update_team": "Modifier une équipe de l’espace de travail",
+      "workspace_delete_team": "Supprimer une équipe de l’espace de travail",
       "tables_rename": "Renommer une table",
       "tables_set_primitive": "Rendre une table primitive, ou non",
       "fields_create": "Ajouter un champ à une table",
@@ -460,6 +463,19 @@
         "action": "Action",
         "permission": "Permission"
       },
+      "workspace_create_team": {
+        "name": "Nom",
+        "people": "Personnes"
+      },
+      "workspace_update_team": {
+        "id": "Équipe de l’espace de travail",
+        "name": "Nouveau nom",
+        "add": "Personnes ajoutées",
+        "remove": "Personnes retirées"
+      },
+      "workspace_delete_team": {
+        "id": "Équipe de l’espace de travail"
+      },
       "harnesses_set_limit": {
         "id": "Harnais",
         "maxWorking": "Au plus en même temps"
@@ -538,6 +554,10 @@
     },
     "sentences": {
       "workspace_set_checkpoint": "Mettre en pause le travail lancé par un même départ après {{checkpoint}} Jobs, jusqu’à ce que quelqu’un dise de continuer (aujourd’hui {{before}}).",
+      "workspace_create_team": "Créer l’équipe de l’espace de travail {{name}}.",
+      "workspace_create_team_people": "Créer l’équipe de l’espace de travail {{name}} avec {{people}}.",
+      "workspace_update_team": "Modifier l’équipe de l’espace de travail <0/>.",
+      "workspace_delete_team": "Supprimer l’équipe de l’espace de travail <0/>.",
       "tables_create": "Créer une table nommée {{name}}.",
       "tables_rename": "Renommer <0/> en {{name}}.",
       "tables_set_primitive_on": "Faire de <0/> une table primitive.",

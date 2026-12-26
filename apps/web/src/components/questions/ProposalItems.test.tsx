@@ -795,6 +795,9 @@ const named: ProposalView["names"] = {
   h1: { kind: "harness", name: "Claude" },
   p1: { kind: "plugin", name: "Pack" },
   cat1: { kind: "catalog", name: "Gmail" },
+  team1: { kind: "team", name: "Support" },
+  u1: { kind: "person", name: "Lea" },
+  u2: { kind: "person", name: "Sam" },
 };
 const sentences: [string, Record<string, unknown>, string[], string][] = [
   ["tables_create", { name: "Matters" }, [], "Create a table named Matters."],
@@ -881,6 +884,10 @@ const sentences: [string, Record<string, unknown>, string[], string][] = [
   ["rows_create", { tableId: "t1", values: {} }, ["tableId"], "Add a row to Clients."],
   ["rows_update", { id: "r1", values: {} }, ["id"], "Change values of the row Ada."],
   ["rows_delete", { ids: ["r1"] }, ["ids"], "Delete these rows."],
+  ["workspace_create_team", { name: "Support", people: ["u1", "u2"] }, ["people"], "Create the workspace team Support with Lea and Sam."],
+  ["workspace_create_team", { name: "Support", people: [] }, ["people"], "Create the workspace team Support."],
+  ["workspace_update_team", { id: "team1", add: ["u1"] }, ["id", "add", "remove"], "Change the workspace team Support team1."],
+  ["workspace_delete_team", { id: "team1" }, ["id"], "Delete the workspace team Support team1."],
 ];
 
 test("every kind of item reads as one whole sentence, its references by name", () => {
@@ -889,6 +896,23 @@ test("every kind of item reads as one whole sentence, its references by name", (
     expect(container.querySelectorAll("li > p")[1]?.textContent, `${tool} ${JSON.stringify(input)}`).toBe(text);
     unmount();
   }
+});
+
+test("a workspace team's change names who it adds and removes, and its new name", () => {
+  const item = {
+    tool: "workspace_update_team",
+    input: { id: "team1", name: "Care", add: ["u1"], remove: ["u2"] },
+    refs: ["id", "add", "remove"],
+    used: false,
+  };
+  const { container } = render(<ProposalItems proposal={{ id: "p", status: "asked", names: named, items: [item] }} />);
+  const fields = [...container.querySelectorAll("dt")].map((dt) => [dt.textContent, dt.nextElementSibling?.textContent]);
+  expect(fields).toEqual([
+    ["Workspace team", "Support team1"],
+    ["New name", "Care"],
+    ["People added", "Lea u1"],
+    ["People removed", "Sam u2"],
+  ]);
 });
 
 test("a row's values show whole, whatever its fields are called", () => {

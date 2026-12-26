@@ -29,6 +29,10 @@ These calls run only as an item of a proposal a person approved, in the same Job
   counts when you ask;
 - `harnesses_set_limit`; `workspace_set_checkpoint`, with `before`, the checkpoint now
   (`workspace_checkpoint`): it applies only while the checkpoint still is that;
+- `workspace_create_team`, `workspace_update_team` (the people to add and to remove, never the
+  whole list), `workspace_delete_team`: a workspace team is a named group of the workspace's
+  people, not Microsoft Teams, and gives them no right. `workspace_teams` lists them, with the
+  ids. Only a person who manages the workspace can approve these;
 - what the workspace may spend: `spending_set_budget`, `spending_set_job_limit`,
   `spending_set_price`, `spending_set_time_zone`, `spending_set_runner_plan_limit` (the share of a
   usage window at which work nobody waits for stops using a runner's own Claude or ChatGPT login),

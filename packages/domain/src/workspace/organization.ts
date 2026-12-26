@@ -15,6 +15,7 @@ import { DisplayName } from "./lifecycle.ts";
 import { deleteWorkspaceIn } from "./deletion.ts";
 import { emitLog, meter } from "../telemetry/index.ts";
 import { removeAssignments } from "./people.ts";
+import { leaveTeams } from "./teams.ts";
 import { inviteToWorkspaces } from "./invitations.ts";
 import { endPersonSubscriptions } from "../runners/subscriptions.ts";
 
@@ -279,12 +280,18 @@ const transferOwnership = orgOwnerProcedure.input(UserId).handler(({ context, in
       .where(member(input.userId, "member"))
       .returning({ userId: organizationMembers.userId });
     if (demoted.length !== 1 || promoted.length !== 1) throw missing();
-    // The former owner keeps only the workspaces they are assigned to, not only to read: their subscriptions elsewhere end.
+    // The former owner keeps only the workspaces they are assigned to, not only to read: their subscriptions elsewhere end, and their places in teams where they have no role.
     const unassigned = await tx
-      .select({ id: workspaces.id })
+      .select({ id: workspaces.id, role: workspaceMembers.role })
       .from(workspaces)
       .leftJoin(workspaceMembers, and(eq(workspaceMembers.workspaceId, workspaces.id), eq(workspaceMembers.userId, context.ownerId)))
       .where(and(eq(workspaces.organizationId, organizationId), or(isNull(workspaceMembers.userId), eq(workspaceMembers.role, "reader"))));
+    // Read-only there, they stay in its teams.
+    await leaveTeams(
+      tx,
+      unassigned.filter((w) => w.role === null).map((w) => w.id),
+      context.ownerId,
+    );
     await endPersonSubscriptions(
       tx,
       unassigned.map((w) => w.id),

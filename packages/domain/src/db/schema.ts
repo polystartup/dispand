@@ -158,6 +158,36 @@ export const workspaceMembers = pgTable(
   (t) => [primaryKey({ columns: [t.workspaceId, t.userId] }), oneOf(t.role, WORKSPACE_ROLES)],
 );
 
+/** A workspace team: a named list of the workspace's people, which gives no right by itself (`workspace/teams.ts`). */
+export const teams = pgTable(
+  "teams",
+  {
+    id: text("id").primaryKey(),
+    workspaceId: text("workspace_id")
+      .notNull()
+      .references(() => workspaces.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    description: text("description"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("teams_workspace_name_idx").on(t.workspaceId, sql`lower(${t.name})`)],
+);
+
+/** Who is in a team. No key to `workspace_members`: the organization's owner may have no row there, so what ends a person's access ends these too (`leaveTeams`). */
+export const teamMembers = pgTable(
+  "team_members",
+  {
+    teamId: text("team_id")
+      .notNull()
+      .references(() => teams.id, { onDelete: "cascade" }),
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+  },
+  (t) => [primaryKey({ columns: [t.teamId, t.userId] })],
+);
+
 export const workspaceInvitations = pgTable(
   "workspace_invitations",
   {

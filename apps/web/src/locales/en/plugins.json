@@ -623,6 +623,7 @@
       "memory": "Memory",
       "rows": "Rows and files",
       "people": "People and their roles",
+      "teams": "Teams",
       "harnesses": "Harnesses and runners",
       "renamedTools": "Tools’ own names",
       "permissions": "Tool actions that would be freer there",

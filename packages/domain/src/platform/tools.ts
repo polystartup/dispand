@@ -452,6 +452,8 @@ async function runsOnShown(app: PlatformApp, job: JobIdentity, input: unknown, o
 }
 
 export const NEEDS_PROPOSAL = "Needs the owner's approval first: list the call with propose, ask with request_approval, then make it exactly as listed.";
+/** What a workspace team is, before what its tool does: the catalog has a `get_teams` of Microsoft's. */
+const TEAMS = "Dispand workspace teams: named groups of this workspace's people, not Microsoft Teams.";
 /** The value each field type takes in a row's write, as an agent must send it. */
 const CELL_VALUES =
   'Each value as its field\'s type takes it: text, long-text and url a string; number a number; checkbox true or false; date "YYYY-MM-DD"; single-select the id of one of its choices (tables_get lists them), not its label; reference the id of one row of the table it refers to, as a string such as "row_01JFZ3K8Q9V5X2N7M4B6C8D0EF" (rows_list gives the ids): one row, never a list, an object or the row\'s name; attachment the whole list of attachment ids, such as ["att_01JFZ3K8Q9V5X2N7M4B6C8D0EF"]; null empties a field.';
@@ -731,6 +733,23 @@ export const PLATFORM_TOOLS: PlatformTool[] = [
     `Sets the workspace's checkpoint: raising it lets agents spend more before a person is asked, lowering it holds back others' work. Give before, the checkpoint now (workspace_checkpoint): the change applies only while it still is. ${NEEDS_PROPOSAL}`,
     { tables: none, grant: true, manager: true, spending: true, shown: checkpointBefore },
   ),
+  tool("workspace.teams", "configure", `${TEAMS} Lists them, by name, each with its id, description and people (ids and names).`, { tables: none }),
+  tool("workspace.createTeam", "configure", `${TEAMS} Creates one, with people by their ids; it gives them no right. ${NEEDS_PROPOSAL}`, {
+    tables: none,
+    grant: true,
+    manager: true,
+  }),
+  tool(
+    "workspace.updateTeam",
+    "configure",
+    `${TEAMS} Changes one, given by its id (workspace_teams): its name, its description (null clears it), the people to add and those to remove, by their ids. ${NEEDS_PROPOSAL}`,
+    { tables: none, grant: true, manager: true },
+  ),
+  tool("workspace.deleteTeam", "configure", `${TEAMS} Deletes one, given by its id: its people keep their access to the workspace. ${NEEDS_PROPOSAL}`, {
+    tables: none,
+    grant: true,
+    manager: true,
+  }),
   tool(
     "spending.month",
     "configure",

@@ -15,14 +15,14 @@
   locked so concurrent creates each keep theirs. A call then runs in its run's workspace, with a
   member's role at most; that identity is set only by the authorizing function, never from a
   request. A procedure only a workspace's manager may call (the Audit, the checkpoint, a harness's
-  limit, adding or deleting a tool, a marketplace or a plugin) a Job passes only while the person
+  limit, a workspace team, adding or deleting a tool, a marketplace or a plugin) a Job passes only while the person
   it acts for (who started it by hand, from a chat or by "Let Stem deal with it", whatever its agent)
   or the person who approved the proposal item it makes manages the workspace, read at each call (`manager`, `rpc/context.ts`).
   Of these, the Audit read is no grant; the others write, and a Job makes them only as an item of
-  an approved proposal. For one of them, the checkpoint, the person the Job acts for isn't
+  an approved proposal. For the checkpoint and a workspace team, the person the Job acts for isn't
   enough: the write itself admits a Job only while the person who approved the item it makes
   manages the workspace, read in its transaction (`manages`, `workspace/authorize.ts`), as for
-  what the workspace may spend (below). The item names the checkpoint it changes from, checked against the checkpoint when it
+  what the workspace may spend (below). The checkpoint's item names the checkpoint it changes from, checked against the checkpoint when it
   is proposed and compared again in the write, so the person approves the before they read and an
   item whose before has moved applies nothing. The calls of the bundles ask the
   owner no question: the bundles are the permission. `configure` changes fields, not the rows
@@ -437,7 +437,7 @@
   runs only on an item of an approved proposal. One gate stands before every write: the person who
   approved the item manages the workspace (`manages`, `workspace/authorize.ts`). Who started the
   Job, who steered it, what fired it and which agent it is give it nothing. A proposal holding one
-  of these changes, or the checkpoint, whose Approval would go to someone who doesn't manage the
+  of these changes, the checkpoint or a workspace team, whose Approval would go to someone who doesn't manage the
   workspace (`addresseeOf`) never asks them: in a conversation the change goes to a manager's step
   (below), and elsewhere the proposal is refused when it is made, the agent told the names of those
   who do, which every member reads anyway. That only spares a useless question, since the Approval
