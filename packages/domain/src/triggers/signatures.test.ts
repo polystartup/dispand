@@ -1,7 +1,16 @@
 import { expect, test } from "vitest";
-import { eventName, stripeEventId, verifySignature, type SignatureHeaders } from "./signatures.ts";
+import { standardKey } from "./model.ts";
+import { eventName, repeatKey, stripeEventId, verifySignature, type SignatureHeaders } from "./signatures.ts";
 
-const none: SignatureHeaders = { github: null, githubEvent: null, stripe: null, hmac: null };
+const none: SignatureHeaders = {
+  github: null,
+  githubEvent: null,
+  stripe: null,
+  hmac: null,
+  standard: null,
+  standardId: null,
+  standardTimestamp: null,
+};
 const now = new Date(1798765432 * 1000);
 
 test("signatures › GitHub: the example of its docs (Validating webhook deliveries)", () => {
@@ -47,6 +56,75 @@ test("signatures › Stripe: any v1 of `<t>.<body>`, other schemes ignored, t wi
   expect(verifySignature("stripe", "whsec_test_secret", raw, { ...none, stripe: `v1=${good}` }, now)).toBe(false);
 });
 
+// The example the reference libraries share (standard-webhooks/standard-webhooks, `TestWebhookSign` in
+// libraries/go/webhook_test.go and `test_sign_function` in libraries/python/tests/test_webhooks.py).
+const standard = {
+  secret: "whsec_MfKQ9r8GKYqrTwjUPD8ILPZIo2LaLaSw",
+  raw: Buffer.from('{"test": 2432232314}'),
+  at: 1614265330,
+  good: "v1,g0hM9SsE+OTPJTGt/tmIKtSyZlE3uFJELVlNIOLJ1OE=",
+};
+const standardHeaders = (signature: string | null, over: Partial<SignatureHeaders> = {}): SignatureHeaders => ({
+  ...none,
+  standard: signature,
+  standardId: "msg_p5jXN8AQM9LWM0D4loKWxJek",
+  standardTimestamp: String(standard.at),
+  ...over,
+});
+const verifyStandard = (headers: SignatureHeaders, { secret = standard.secret, raw = standard.raw, at = standard.at } = {}) =>
+  verifySignature("standard", secret, raw, headers, new Date(at * 1000));
+
+test("signatures › Standard Webhooks: the example of its reference libraries, the secret with or without whsec_", () => {
+  expect(verifyStandard(standardHeaders(standard.good))).toBe(true);
+  expect(verifyStandard(standardHeaders(standard.good), { secret: standard.secret.slice("whsec_".length) })).toBe(true);
+  expect(verifyStandard(standardHeaders(standard.good), { secret: "whsec_AfKQ9r8GKYqrTwjUPD8ILPZIo2LaLaSw" })).toBe(false);
+  // One byte of the body, or another id or time than the signed ones.
+  expect(verifyStandard(standardHeaders(standard.good), { raw: Buffer.from('{"test": 2432232315}') })).toBe(false);
+  expect(verifyStandard(standardHeaders(standard.good, { standardId: "msg_other" }))).toBe(false);
+  expect(verifyStandard(standardHeaders(standard.good, { standardTimestamp: String(standard.at + 1) }))).toBe(false);
+});
+
+test("signatures › Standard Webhooks: any v1 entry may match, other versions ignored", () => {
+  const other = "v1,K5oZfzN95Z9UVu1EsfQmfVNQhnkZ2pj9o9NDN/H/pI4=";
+  const v2a = standard.good.replace("v1,", "v2a,");
+  expect(verifyStandard(standardHeaders(`${other} ${v2a} ${standard.good}`))).toBe(true);
+  expect(verifyStandard(standardHeaders(v2a))).toBe(false);
+  expect(verifyStandard(standardHeaders(other))).toBe(false);
+  for (const shape of ["", "v1", "v1,", standard.good.slice(3), standard.good.slice(0, -1), `${standard.good},x`, standard.good.replace(",", "=")])
+    expect(verifyStandard(standardHeaders(shape)), shape).toBe(false);
+});
+
+test("signatures › Standard Webhooks: the timestamp within five minutes, and no header missing", () => {
+  for (const [off, valid] of [
+    [300, true],
+    [-300, true],
+    [301, false],
+    [-301, false],
+  ] as const)
+    expect(verifyStandard(standardHeaders(standard.good), { at: standard.at + off }), String(off)).toBe(valid);
+  expect(verifyStandard(standardHeaders(null))).toBe(false);
+  expect(verifyStandard(standardHeaders(standard.good, { standardId: null }))).toBe(false);
+  for (const standardTimestamp of [null, "", "soon", `${standard.at}.0`])
+    expect(verifyStandard(standardHeaders(standard.good, { standardTimestamp }))).toBe(false);
+});
+
+test("signatures › a Standard Webhooks secret is base64 of 24 to 64 bytes, after an optional whsec_", () => {
+  const of = (bytes: number) => Buffer.alloc(bytes, 7).toString("base64");
+  expect(standardKey(of(24))).toEqual(new Uint8Array(24).fill(7));
+  expect(standardKey(`whsec_${of(64)}`)).toHaveLength(64);
+  // Padding left out, as some senders show it.
+  expect(standardKey(of(32).replace("=", ""))).toHaveLength(32);
+  for (const bad of ["", "whsec_", of(23), of(65), "whsec_not a secret, sorry_-_-_-_-_-_-", `whsec_whsec_${of(24)}`, `whsk_${of(24)}`])
+    expect(standardKey(bad), bad).toBeNull();
+});
+
+test("signatures › a Standard Webhooks repeat key is its webhook-id, at most 200 characters", () => {
+  const of = (standardId: string | null) => repeatKey("standard", { ...none, standardId }, '{"id":"evt_1"}', "idempotency");
+  expect(of("msg_1")).toBe("msg_1");
+  expect(of("m".repeat(200))).toBe("m".repeat(200));
+  expect(of("m".repeat(201))).toBeNull();
+});
+
 test("signatures › a Stripe event's id, or none", () => {
   expect(stripeEventId('{"id":"evt_1"}')).toBe("evt_1");
   expect(stripeEventId('{"id":1}')).toBeNull();
@@ -54,11 +132,12 @@ test("signatures › a Stripe event's id, or none", () => {
   expect(stripeEventId("null")).toBeNull();
 });
 
-test("signatures › an event's name, per preset: GitHub's header, Stripe's type; none from HMAC or no check, nor of another shape", () => {
+test("signatures › an event's name, per preset: GitHub's header, Stripe's and Standard Webhooks' type; none from HMAC or no check, nor of another shape", () => {
   const body = '{"type":"invoice.paid"}';
   const headers = { ...none, githubEvent: "pull_request" };
   expect(eventName("github", headers, body)).toBe("pull_request");
   expect(eventName("stripe", headers, body)).toBe("invoice.paid");
+  expect(eventName("standard", headers, body)).toBe("invoice.paid");
   expect(eventName("hmac", headers, body)).toBeNull();
   expect(eventName(null, headers, body)).toBeNull();
   expect(eventName("github", none, body)).toBeNull();

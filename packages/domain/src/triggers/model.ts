@@ -85,6 +85,16 @@ export type PollConfig = z.infer<typeof PollConfig>;
 /** A webhook event's name, as its sender gives it (`eventName`): compared exactly. */
 export const EVENT_NAME = /^[A-Za-z0-9_.:-]{1,100}$/;
 export const MAX_EVENT_NAME = 100;
+/** A Standard Webhooks signing secret's key: base64 of 24 to 64 bytes, after `whsec_` or not; null for any other text. */
+export function standardKey(secret: string): Uint8Array | null {
+  try {
+    const key = Uint8Array.from(atob(secret.replace(/^whsec_/, "")), (c) => c.charCodeAt(0));
+    return key.length >= 24 && key.length <= 64 ? key : null;
+  } catch {
+    return null;
+  }
+}
+
 /** Events a webhook trigger's list holds, at most, and names its filtered counts keep. */
 export const MAX_EVENTS = 50;
 
@@ -134,7 +144,7 @@ export const TriggerConfig = z.discriminatedUnion("kind", [
         .overwrite((names) => [...new Set(names)])
         .max(MAX_EVENTS)
         .optional()
-        .describe("The only events that start a Job, named as GitHub or Stripe sends them; left out, every event does"),
+        .describe("The only events that start a Job, named as the sender (GitHub, Stripe or a Standard Webhooks one) sends them; left out, every event does"),
     ),
   }),
 ]);

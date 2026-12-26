@@ -74,6 +74,8 @@ export async function handleWebhook(request: Request, db: Db, secrets: SecretBox
     return answer(415);
   }
   const key = request.headers.get("x-github-delivery") ?? request.headers.get("idempotency-key");
+  // Standard Webhooks' headers, or the names Svix gives the same three: one set, never a mix of both.
+  const standard = ["webhook-signature", "webhook-id", "webhook-timestamp"].some((name) => request.headers.has(name)) ? "webhook" : "svix";
   const { result } = await receiveDelivery(db, secrets, {
     secret,
     body: text,
@@ -83,6 +85,9 @@ export async function handleWebhook(request: Request, db: Db, secrets: SecretBox
       githubEvent: request.headers.get("x-github-event"),
       stripe: request.headers.get("stripe-signature"),
       hmac: request.headers.get("x-signature"),
+      standard: request.headers.get(`${standard}-signature`),
+      standardId: request.headers.get(`${standard}-id`),
+      standardTimestamp: request.headers.get(`${standard}-timestamp`),
     },
     bytes,
     contentType: (request.headers.get("content-type") ?? "").slice(0, 200),

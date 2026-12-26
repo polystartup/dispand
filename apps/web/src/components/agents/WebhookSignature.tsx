@@ -1,12 +1,16 @@
+import { standardKey } from "@dispand/domain/triggers/model";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { orpc } from "../../lib/api.ts";
+import { FormField } from "../settings/parts.tsx";
 import { Choice } from "../spending/Choice.tsx";
 
-export type SignaturePreset = "github" | "stripe" | "hmac";
+const SECRET_FIELD = "webhook-signing-secret";
+
+export type SignaturePreset = "github" | "stripe" | "standard" | "hmac";
 
 /**
  * A webhook trigger's signature check: none, or a preset with the signing secret the person types. Once saved, the
@@ -23,6 +27,7 @@ export function WebhookSignature({ triggerId, preset: given }: { triggerId: stri
   const [editing, setEditing] = useState(false);
   const [choice, setChoice] = useState<SignaturePreset | "none">(preset ?? "none");
   const [secret, setSecret] = useState("");
+  const [refused, setRefused] = useState(false);
   const save = useMutation(
     orpc.triggers.setSignature.mutationOptions({
       onSuccess: (_result, { preset: now }) => {
@@ -35,12 +40,19 @@ export function WebhookSignature({ triggerId, preset: given }: { triggerId: stri
     }),
   );
   const submit = () => {
-    if (choice !== "none" && secret.trim() && !save.isPending) save.mutate({ id: triggerId, preset: choice, secret });
+    if (choice === "none" || !secret.trim() || save.isPending) return;
+    if (choice === "standard" && !standardKey(secret.trim())) {
+      setRefused(true);
+      document.getElementById(SECRET_FIELD)?.focus();
+      return;
+    }
+    save.mutate({ id: triggerId, preset: choice, secret });
   };
   const options = [
     { value: "none" as const, label: t("webhook.signature.none") },
     { value: "github" as const, label: t("webhook.signature.github") },
     { value: "stripe" as const, label: t("webhook.signature.stripe") },
+    { value: "standard" as const, label: t("webhook.signature.standard") },
     { value: "hmac" as const, label: t("webhook.signature.hmac") },
   ];
 
@@ -78,27 +90,31 @@ export function WebhookSignature({ triggerId, preset: given }: { triggerId: stri
         </>
       ) : (
         <>
-          <Choice label={t("webhook.signature.label")} value={choice} options={options} onChange={setChoice} />
+          <Choice label={t("webhook.signature.label")} value={choice} options={options} onChange={setChoice} className="max-sm:w-full max-sm:grid-flow-row" />
           {/* Inside the trigger sheet's form: no form of its own, so Enter and Save never submit the sheet. */}
           {choice !== "none" && (
-            <div className="grid gap-2">
-              <label htmlFor="webhook-signing-secret" className="text-[13px] font-medium">
-                {t("webhook.signature.secret")}
-              </label>
+            <FormField
+              label={t("webhook.signature.secret")}
+              htmlFor={SECRET_FIELD}
+              hint={t(`webhook.signature.hint.${choice}`)}
+              error={refused && choice === "standard" ? t("webhook.signature.badStandard") : undefined}
+            >
               <Input
-                id="webhook-signing-secret"
+                id={SECRET_FIELD}
                 type="password"
                 autoComplete="off"
                 value={secret}
-                onChange={(e) => setSecret(e.target.value)}
+                onChange={(e) => {
+                  setSecret(e.target.value);
+                  setRefused(false);
+                }}
                 onKeyDown={(e) => {
                   if (e.key !== "Enter") return;
                   e.preventDefault();
                   submit();
                 }}
               />
-              <p className="text-[13px] text-muted">{t(`webhook.signature.hint.${choice}`)}</p>
-            </div>
+            </FormField>
           )}
           <div className="flex gap-2">
             {choice !== "none" && (

@@ -50,6 +50,7 @@ import {
   needsPrimitive,
   PollConfig,
   RateCap,
+  standardKey,
   startsByItself,
   takesItems,
   TriggerConfig,
@@ -988,6 +989,7 @@ const setSignature = memberProcedure
         .for("update");
       if (!row) throw new ORPCError("NOT_FOUND", message("triggers.notFound"));
       if (row.kind !== "webhook") throw new ORPCError("BAD_REQUEST", message("triggers.notWebhook"));
+      if (input.preset === "standard" && !standardKey(input.secret)) throw new ORPCError("BAD_REQUEST", message("triggers.notStandardSecret"));
       await tx
         .update(triggersTable)
         .set(

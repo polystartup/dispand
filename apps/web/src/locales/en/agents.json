@@ -625,6 +625,7 @@
       "none": "None",
       "github": "GitHub",
       "stripe": "Stripe",
+      "standard": "Standard Webhooks",
       "hmac": "HMAC (X-Signature)",
       "set": "Checks {{preset}} signatures. Signing secret: set.",
       "replace": "Replace secret",
@@ -632,9 +633,11 @@
       "secret": "Signing secret",
       "save": "Save secret",
       "cancel": "Cancel",
+      "badStandard": "That doesn't look like a Standard Webhooks secret. Copy it again from the sender, starting with whsec_.",
       "hint": {
         "github": "Use the secret you typed in GitHub's webhook settings.",
         "stripe": "The endpoint's signing secret, starting with whsec_.",
+        "standard": "The endpoint's signing secret, starting with whsec_. The sender sends webhook-* or svix-* headers.",
         "hmac": "The sender signs the body with HMAC-SHA256 and sends X-Signature: sha256=<hex>."
       }
     },
@@ -642,14 +645,16 @@
       "label": "Only these events",
       "hint": {
         "github": "Names as GitHub sends them, such as issues or pull_request. GitHub's first delivery is ping: it is listed under Filtered unless you add it. Leave empty for every event.",
-        "stripe": "Event types, such as invoice.payment_failed or charge.refunded. Leave empty for every event."
+        "stripe": "Event types, such as invoice.payment_failed or charge.refunded. Leave empty for every event.",
+        "standard": "The sender's event types, such as order.created. Leave empty for every event."
       },
       "placeholder": {
         "github": "issues, pull_request",
-        "stripe": "invoice.payment_failed"
+        "stripe": "invoice.payment_failed",
+        "standard": "order.created"
       },
-      "pointer": "Check GitHub or Stripe signatures to start Jobs only for some events.",
-      "warning": "Without a GitHub or Stripe check, Dispand can't read event names, so every delivery is filtered and no Job starts. Check a signature again, or clear this list."
+      "pointer": "Check GitHub, Stripe or Standard Webhooks signatures to start Jobs only for some events.",
+      "warning": "Without a GitHub, Stripe or Standard Webhooks check, Dispand can't read event names, so every delivery is filtered and no Job starts. Check a signature again, or clear this list."
     },
     "filtered": {
       "title": "Filtered",
