@@ -694,7 +694,7 @@ const access = memberProcedure
 const opening = memberProcedure
   .use(notJob)
   .input(z.object({ id: z.string().max(64) }))
-  .handler(async ({ input, context }) => openingOf(context.db, context.access.workspaceId, (await find(context, input.id)).id));
+  .handler(async ({ input, context }) => openingOf(context.db, context.access.workspaceId, (await find(context, input.id)).id, context.actorId));
 
 const get = memberProcedure.input(z.object({ id: z.string() })).handler(async ({ input, context }) => {
   const row = await find(context, input.id);

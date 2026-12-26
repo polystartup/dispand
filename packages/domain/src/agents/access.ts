@@ -42,17 +42,29 @@ const listsPrivate = (db: Db | Tx, agentId: string) =>
     .where(and(eq(agentConsults.agentId, agentId), ne(agents.access, "workspace")));
 
 /**
- * What opening the agent shows and drops: whether it has memory, how many of its consults that wait end, and whether its owner has triggers on it,
- * which run whatever others then make of it, with their accounts (a chat aside: whoever writes there uses their own). Information, never a condition.
+ * What opening the agent shows and drops: whether it has memory, how many of its consults that wait end, and whether `readerId`, who opens it, has
+ * private triggers on it, which run whatever others then make of it, with their accounts (a chat aside: whoever writes there uses their own).
+ * Information, never a condition.
  */
-export async function openingOf(db: Db | Tx, workspaceId: string, agentId: string): Promise<{ memory: boolean; waiting: number; triggers: boolean }> {
+export async function openingOf(
+  db: Db | Tx,
+  workspaceId: string,
+  agentId: string,
+  readerId: string,
+): Promise<{ memory: boolean; waiting: number; triggers: boolean }> {
   const kept = await listMemory(db, workspaceId, { scope: "agent", agentId });
   const [waiting] = await db.select({ n: count() }).from(questions).where(dropped(db, agentId));
   const [own] = await db
     .select({ id: triggers.id })
     .from(triggers)
-    .innerJoin(agents, and(eq(agents.id, triggers.agentId), eq(agents.ownerId, triggers.ownerId)))
-    .where(and(eq(triggers.agentId, agentId), eq(triggers.access, "private"), sql`${triggers.config}->>'placement' is distinct from 'chat'`))
+    .where(
+      and(
+        eq(triggers.agentId, agentId),
+        eq(triggers.ownerId, readerId),
+        eq(triggers.access, "private"),
+        sql`${triggers.config}->>'placement' is distinct from 'chat'`,
+      ),
+    )
     .limit(1);
   return { memory: kept.length > 0, waiting: waiting!.n, triggers: !!own };
 }

@@ -188,6 +188,8 @@ test("agent access › opened, it alone opens: its triggers and past Jobs stay i
   await call(router.memories.write, { where, entry: { path: "kept.md", name: "Kept", description: "Kept", type: "fact", body: "By Sam" } }, { context: s.sam });
   await call(router.memories.revert, { id: kept.id }, { context: s.sam });
   expect(JSON.stringify(await call(router.memories.list, where, { context: s.mia }))).toContain("Kept words");
+  // That its owner has private triggers on it is told to nobody else, though anyone may ask what opening it would say.
+  expect(await call(router.agents.opening, { id: s.made.id }, { context: s.sam })).toMatchObject({ triggers: false });
   // Each trigger is opened on its own page.
   expect(await call(router.triggers.update, { id: button.id, access: "workspace" }, { context: s.pat })).toMatchObject({ access: "workspace" });
   // A colleague has a chat with it, not its owner's.
