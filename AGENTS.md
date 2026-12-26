@@ -32,6 +32,8 @@ in `.github/scrub-allow.txt`) and dependency review (`.github/workflows/dependen
 and their description follows the sections of `.github/pull_request_template.md`. `All checks`
 (`ci.yml`) is the one result the merge queue needs from every CI job: a new job goes in its `needs`,
 except `test-results` (the upload to Mergify Test Engine), which must never hold a merge.
+The merge queue is Mergify's (`.mergify.yml`): it lands each pull request of a batch as its own
+squash commit, so every one is a push to `main`, with its own `main` runs and images.
 
 ## Standing rules
 
