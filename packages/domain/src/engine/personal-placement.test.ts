@@ -111,6 +111,28 @@ test("the subscriber's own Job started by hand gets a grant on her enrollment, w
   expect(ended).toEqual([grant!.id]);
 });
 
+test("a private copy of a colleague's agent runs on its maker's own subscription, never on the original owner's", async () => {
+  const { context, mia, engine, job, step, startOf } = await setup();
+  const [original] = await context.db.select().from(agents);
+  const { id } = await call(router.agents.privateCopy, { id: original!.id, name: "Mine" }, { context: mia });
+  const button = { kind: "manual" as const, placement: "button" as const };
+  const { id: triggerId } = await call(router.triggers.create, { agentId: id, name: "Go", instructions: "Sort.", config: button }, { context: mia });
+  const own = async () => {
+    const { runId } = await call(router.jobs.start, { triggerId }, { context: { ...mia, engine } });
+    await engine.idle();
+    return runId;
+  };
+  const first = await own();
+  expect(startOf(first)!.grant).toMatchObject({ enrollmentId: "enr_1" });
+  expect(await step(first)).toMatchObject({ placement: { kind: "personal", enrollmentId: "enr_1", actorId: "mia" } });
+  // The original's owner's subscription there now, in place of hers: theirs serves them alone.
+  await context.db.update(subscriptionEnrollments).set({ userId: context.ownerId });
+  expect(startOf(await job(context.ownerId))!.grant).toMatchObject({ enrollmentId: "enr_1" });
+  const second = await own();
+  expect(startOf(second)).toBeUndefined();
+  expect(await step(second)).toMatchObject({ status: "failed", placement: null });
+});
+
 test("a schedule's run from no schedule of hers, a run with a missing actor and a run whose actor lost access never get a grant", async () => {
   const { context, job, step, startOf, finish, paused } = await setup(1);
   // A Job marked as a schedule's, from a trigger that is no schedule of hers, runs on no subscription; with no workspace key it can't run at all.

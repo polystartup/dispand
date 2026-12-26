@@ -55,7 +55,8 @@
     },
     "guard": {
       "delete": "Stem can't be deleted.",
-      "rename": "Stem can't be renamed."
+      "rename": "Stem can't be renamed.",
+      "copy": "Stem can't be copied."
     },
     "itemCutShort": "This item took too long and was closed as cut short: nothing was made by this call. Call proposal_apply to see where the proposal stands.",
     "privateChat": "A private agent worked in this conversation, so it can't be shared."

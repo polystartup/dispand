@@ -179,6 +179,7 @@ const ACTS: Record<string, (s: Setup) => object[] | Promise<object[]>> = {
   ],
   "agents.delete": (s) => [{ id: s.id }],
   "agents.setAccess": (s) => [{ id: s.id, access: "workspace" }],
+  "agents.privateCopy": (s) => [{ id: s.id, name: "Mine" }],
   "agents.toolAsk": (s) => [{ id: s.id }],
   "agents.setToolPermission": (s) => [{ agentId: s.id, toolId: s.toolIds.shared, action: "list", permission: "run" }],
   "agents.setToolLimits": (s) => [{ agentId: s.id, toolId: s.toolIds.shared, action: "list", schema: "seen", runWhen: [], neverWhen: [] }],
