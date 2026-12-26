@@ -72,7 +72,8 @@
   is bound to its sign-in the same way: the sealed state has the sign-in's id (`signIn`), another one
   once a callback saves tokens or a client is entered or removed (`newSignIn`, which also drops a flow
   not finished) or the tool starts over (`noSignIn`: pointed elsewhere, or back to OAuth). A refresh, a call or a flow that started with
-  another sign-in reads and writes nothing, and marks nothing `reauthorize`. A listing
+  another sign-in reads and writes nothing, and marks nothing `reauthorize`; a listing or call then fails there
+  (`tools.fail.signInEnded`), so it never goes on without a token. A listing
   saves neither its actions nor its failure once the tool is pointed elsewhere, given other headers or signed in otherwise, and a call is
   refused when that happened since its caller read the tool (`sameTool`). A
   token endpoint's refusal (any status) is reduced to its error code (`bareTokenErrors`, after
@@ -82,7 +83,7 @@
   last one saved; a connection gives its turn back as it ends, or, when it had sent a refresh,
   once that one is saved or fails (30 s at most), so no other sends the same token meanwhile (a turn that
   comes after the connection ended is given back at once, and that attempt stops). Telemetry: `tool.oauth.<step>` spans and
-  `dispand.tool.oauth` (step, result), also for a disconnection and a sharing (`signInChange`, which logs them). Settings → Tools
+  `dispand.tool.oauth` (step, result), also for a disconnection, a sharing and the removal of an allowed agent (`signInChange`, which logs them). Settings → Tools
   (`_app.settings.tools.tsx`, `ToolSheet.tsx`) lists the tools, adds and edits them (header
   values are password fields, shown as "Set" once stored) and shows each action's parameters.
   A page may be open since before someone else's save, so a save sends only what its person
@@ -138,14 +139,37 @@
   replaces the list, and ends the Runs of what it drops) and answers `storedFromMine: true`; a page can say so beforehand, from `signInMode` and
   `people`, which only a manager is given. The write's transaction reads again that the sign-in is still the one that listed and that its person
   manages the workspace: ended or changed meanwhile, nothing is stored.
-  The tool's own setup is done once its client is in place (`oauthStatusOf`, for `signIn`, `oauthStatus` and the setup card):
-  entered or the install's for Google and Microsoft, which register none; any other server is taken to register one. Entering it from a
-  setup card wakes that conversation (`tools.authorize`); a person's missing sign-in is theirs (`mine`), never the tool's step.
+  Where the sign-in on a tool of private accounts stands has two levels (`oauthStatusOf` and `signInOf`, `tools/catalog.ts`). For the workspace (Stem's review), it is set up once
+  its client is in place, whoever is connected: entered or the install's for Google and Microsoft, which register none; any other server is
+  taken to register one. For a person (`mine`: the `signIn` and `oauthStatus` of the tool's view, the setup card's and `setup_readiness`'s step for the
+  conversation's person), it is then their own sign-in: the step clears, and wakes the agent, as they connect, never as a manager enters the client.
   A person picks the mode (`tools.create`, `installFromCatalog`): what an agent may propose names none.
-  No call uses a person's sign-in yet: `connectionTarget` refuses every tool in this mode, and its polls are
-  recorded `skipped` with that reason. `tools.get` and `list` give `signInMode`, `mine` (the caller's own
-  status, or null) and, to a manager only, `people`: each member's name and whether they are
-  connected, never to a Job. `connectedByMe` says whether the reader connected the shared account, so is the one to disconnect it. `tool_sign_in_agents` (the agents a person lets use their sign-in) is not read or written yet.
+  **Which sign-in a call uses** is one choice, `signInFor(db, tool, work)` (`tools/sign-in-for.ts`), read at each call: every
+  `InstalledTools.call` says whose work it is (`Work`: a run and the agent calling, or a poll's trigger), and `connectionTarget`
+  and `toolMark` take what it chose. `shared`: the tool's own. `private`: the row of the person whose own, private work the run is
+  (`ownWork`, `runners/grants.ts`: their unshared conversation, a connected AI app's Stem one included, or a consult whose whole chain is
+  theirs, up to one. The AI app's endpoint, `connector/mcp.ts`, offers no installed tool and no consult yet, so no private account is reached from there), while they may open the workspace (`authorize`); else none, with a stored sentence saying why
+  (`tools.fail.own*`), and nothing is sent: a shared conversation and what it consulted, a workflow at any step, a page's code, a button's or
+  any trigger's Job, a poll, someone with no sign-in. Never another person's, nor a shared account. A conversation shared while a call is under way gets neither its
+  result nor the server's words, only that the action may have been carried out (`tools.fail.ownSharedDuring`). A poll with none is recorded `skipped` with that sentence. A sign-in made
+  again is a new row id, so an approval's mark, an answer remembered for the run (`ToolSubject.signIn`; "always" isn't
+  offered, as it would be the agent's for everyone) and an approval someone else gave (`takeApproval`, `approvedBy`) never
+  cover it. `tools/call-sites.test.ts` lists every caller. `tools.get` and `list` give `signInMode`, `mine` (the caller's own
+  status, or null; to a Job, only in its person's own, private work, `ownWork`: any other is told how the tool stands for the workspace) and, to a manager only, `people`: each member's name and whether they are
+  connected, never to a Job. `connectedByMe` says whether the reader connected the shared account, so is the one to disconnect it.
+  **An agent asks before its first call with a person's private account**, whatever its settings or remembered answers say: `tool_sign_in_agents` keeps
+  the agents they allowed, one row per sign-in and agent (`keepApproved`, in the transaction that uses the approval up, before the call goes). While an agent has none, `signInFor` says `asks`: that tool alone then
+  asks as a steered Job's tools do (nothing unasked, no "always"), in what a session lists and at the call, and the question's `about.note` says why. The row stands,
+  whatever changes of the agent, until its person removes it or their sign-in ends; one made again has none. Each action's Ask or Run applies on top.
+  A CLI session under way when they allow it still prompts for the actions set to run, as for any permission loosened meanwhile: the next session doesn't.
+  One begun before its person connected an account prompts too, so it can ask once they have. One begun with those actions running unasked never prompts: once its
+  person removes the agent, ends the account or connects it anew, its calls are refused, saying so, and their next message there starts a new session, as a sharing does (`renewChats`).
+  `tools.allowedAgents` lists the caller's own on a tool and `tools.removeAllowedAgent` removes one, for that person alone, never a Job: the tool's view names none, and
+  the Audit row of a removal, which managers read, says no agent (`operation` `agent-removed`).
+  While it asks, only an unused answer to a question that carried that note allows a call (`takeApproval`, `approvedBy`): never an ordinary approval, nor one remembered for the
+  run. A removal uses up every question of that sign-in and agent, answered or not, in its transaction, so nothing asked or approved before it allows anything after.
+  The tool's list may name an action the person's private account lacks: when a call with it fails, that account's list is read, and
+  one that doesn't have it says so in place of the server's words (`tools.fail.ownLacksAction`).
   The catalog (`tools/catalog.ts`) is a code constant: `github`
   (`https://api.githubcopilot.com/mcp/`) and `firecrawl` (`https://mcp.firecrawl.dev/v2/mcp`) are
   HTTP entries whose header templates (`Authorization: Bearer {token}`) are filled from the

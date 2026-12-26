@@ -207,7 +207,7 @@ export const METRICS = {
   // A runner's "not running" reply to an input written before its session's current start (that start not received
   // yet, or a resume of it owed): ignored, as that start decides (`Engine.apply`).
   "dispand.engine.stale_not_running": [],
-  "dispand.tool.calls": ["dispand.result"],
+  "dispand.tool.calls": ["dispand.result", "dispand.tool.sign_in"],
   // A cloud session's `read_skill` (`skills/cloud.ts`): read, not found or refused.
   "dispand.skill.reads": ["dispand.result"],
   "dispand.tool.duration": ["dispand.result"],
@@ -215,7 +215,7 @@ export const METRICS = {
   "dispand.tool.confirmations": ["dispand.answer.decision"],
   // A call its action's limits decided: `allowed` to run unasked, `refused`, or `asked` because one didn't hold or couldn't be judged.
   "dispand.tool.limits": ["dispand.tool.limit"],
-  // A step of an OAuth tool's sign-in (`authorize`, `callback`, `refresh`), or its person ending or sharing it (`disconnect`, `share`), and how it ended.
+  // A step of an OAuth tool's sign-in (`authorize`, `callback`, `refresh`), or its person ending it, sharing it or removing an agent they allowed (`disconnect`, `share`, `remove-agent`), and how it ended.
   "dispand.tool.oauth": ["dispand.oauth.step", "dispand.result"],
   "dispand.attachments.stored": ["dispand.attachment.source"],
   // Files of a tool result kept none of (all or none), by the limit it passed: `result`, `job` or `install`.

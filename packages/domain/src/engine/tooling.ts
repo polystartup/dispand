@@ -21,6 +21,7 @@ import {
   workspaces,
   type AgentSnapshot,
 } from "../db/schema.ts";
+import { type NoSignIn, type SignIn, signInFor } from "../tools/sign-in-for.ts";
 import { nodesOf, type WorkflowDef } from "../workflows/model.ts";
 import { markSteered, UNSTEERED_SESSION } from "./steering.ts";
 import { ACTIVE_STEP } from "./step-status.ts";
@@ -55,7 +56,13 @@ export type Tooling = {
    * names the actions allowed by current agent permissions or remembered for this run; `limits`, by action, what a person let
    * run or refused by a call's arguments (`agents/limits.ts`): decided at each call, on what it sends (`judgeCall`).
    */
-  httpTools: (ToolRow & { unasked: string[]; chosen: boolean; limits: Map<string, LimitsNow> })[];
+  httpTools: (ToolRow & {
+    unasked: string[];
+    chosen: boolean;
+    limits: Map<string, LimitsNow>;
+    /** The sign-in its calls use for this run, or why none (`signInFor`), read with it. */
+    signIn: SignIn | NoSignIn;
+  })[];
   /**
    * The native plugins granted to its agent, each by its native revision's digest (only ones a
    * revision is kept for), read now: none in a restricted session.
@@ -63,6 +70,8 @@ export type Tooling = {
   nativePlugins: { pluginId: string; digest: string; managedServers: string[] }[];
   /** The agent they come from, when there is one. */
   agentId?: string;
+  /** Whose work the session's calls are (`tools/sign-in-for.ts`): its run's, by that agent. */
+  work?: { runId: string; agentId: string };
   /** The Job the session is a session of; none for a workflow run's. */
   jobId?: string;
   /** The Job's person, who its Audit rows are recorded for: none for an agent's unattended Job. */
@@ -81,7 +90,7 @@ const SKILL_NAME = /^[a-zA-Z0-9_-]{1,64}$/;
  */
 export async function toolingOf(
   db: Db,
-  run: { workspaceId: string; snapshot: AgentSnapshot | null; remembered?: RememberedPermissions; steeredAt?: Date | null },
+  run: { id: string; workspaceId: string; snapshot: AgentSnapshot | null; remembered?: RememberedPermissions; steeredAt?: Date | null },
   agentId: string,
 ): Promise<Tooling> {
   const tooling = await permittedTooling(db, run, agentId);
@@ -146,7 +155,7 @@ async function holdings(db: Db, run: { workspaceId: string; snapshot: AgentSnaps
 
 async function permittedTooling(
   db: Db,
-  run: { workspaceId: string; snapshot: AgentSnapshot | null; remembered?: RememberedPermissions },
+  run: { id: string; workspaceId: string; snapshot: AgentSnapshot | null; remembered?: RememberedPermissions },
   agentId: string,
 ): Promise<Tooling> {
   const held = await holdings(db, run, agentId);
@@ -163,26 +172,34 @@ async function permittedTooling(
   // Two tools of one name (two plugins', say) by id: the session's slice and its tool names stay the same between reads.
   rows.sort((a, b) => a.name.localeCompare(b.name) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
   const saved = await savedPermissions(db, { workspaceId: run.workspaceId, agentId, toolRows: rows, revision: snapshot?.revision });
+  const signIns = new Map<string, SignIn | NoSignIn>();
+  for (const tool of rows) signIns.set(tool.id, await signInFor(db, tool, { runId: run.id, agentId }));
   const permitted = rows.map((tool) => {
+    const signIn = signIns.get(tool.id)!;
+    const mine = "refused" in signIn ? undefined : signIn.mine?.id;
+    // A person's private account they haven't allowed the agent to use, or haven't connected yet (a CLI session gets its list once, and may
+    // still be there when they do): asked as a steered Job's (`asksAlways`), for this tool alone.
+    const asks = "refused" in signIn ? signIn.kind === "missing" : signIn.asks === true;
     const target = toolPermissionTarget(tool);
-    const mine = saved.get(tool.id)!;
+    const own = saved.get(tool.id)!;
     const matches = (s: RememberedPermissions["allow"][number]): s is Extract<RememberedPermissions["allow"][number], { kind: "tool" }> =>
-      s.kind === "tool" && s.agentId === agentId && s.toolId === tool.id && s.target === target;
+      s.kind === "tool" && s.agentId === agentId && s.toolId === tool.id && s.target === target && s.signIn === mine;
     const allowed = (run.remembered?.allow ?? [])
       .filter(matches)
       .map((s) => s.action)
       .filter((name) => tool.actions.some((a) => a.name === name));
     const refused = (run.remembered?.deny ?? []).filter(matches).map((s) => s.action);
-    const denied = [...new Set([...tool.disabled, ...mine.denied, ...refused])];
+    const denied = [...new Set([...tool.disabled, ...own.denied, ...refused])];
     const runUnasked = allowed.filter((name) => !denied.includes(name));
     return {
       ...tool,
       actions: tool.actions.filter((a) => !denied.includes(a.name)),
-      unasked: [...new Set([...mine.unasked, ...runUnasked])].filter((name) => !denied.includes(name)),
+      unasked: asks ? [] : [...new Set([...own.unasked, ...runUnasked])].filter((name) => !denied.includes(name)),
       denied,
       runUnasked,
-      chosen: mine.chosen,
-      limits: mine.limits,
+      chosen: own.chosen && !asks,
+      limits: asks ? refusalsOnly(own.limits) : own.limits,
+      signIn,
     };
   });
   const runnerTools: Tooling["runnerTools"] = [];
@@ -391,7 +408,7 @@ export async function sessionTooling(db: Db, sessionId: string): Promise<Tooling
   const found = await sessionAgent(db, sessionId);
   if (!found) return NONE;
   const { run, agentId } = found;
-  const tooling = await toolingOf(db, run, agentId);
+  const tooling = { ...(await toolingOf(db, run, agentId)), work: { runId: run.id, agentId } };
   if (run.source !== "agent") return tooling;
   // Files are stored under a person: the run's, else the agent's creator, else (once the creator
   // is deleted) the organization's owner at write time.
@@ -439,6 +456,9 @@ export async function steerByCommunity(db: Db, runId: string, nodeId?: string): 
 export const judgeCall = (tool: Pick<Tooling["httpTools"][number], "actions" | "unasked" | "limits">, action: string, args: unknown) =>
   judge(tool.limits.get(action), tool.unasked.includes(action), tool.actions.find((a) => a.name === action)?.inputSchema ?? {}, args);
 
+/** `limits` that still refuse a call, but let none run unasked. */
+const refusalsOnly = (limits: Map<string, LimitsNow>) => new Map([...limits].map(([action, l]) => [action, { ...l, runWhen: [] }]));
+
 /** `tooling` with every action asking first: nothing unasked, not even within a limit, nothing remembered, no "always" offered. What limits refuse stays refused. */
 function asksAlways(tooling: Tooling): Tooling {
   return {
@@ -447,7 +467,7 @@ function asksAlways(tooling: Tooling): Tooling {
       ...t,
       unasked: [],
       chosen: false,
-      limits: new Map([...t.limits].map(([action, limits]) => [action, { ...limits, runWhen: [] }])),
+      limits: refusalsOnly(t.limits),
     })),
     runnerTools: tooling.runnerTools.map((t) => ({ ...t, unasked: [], runUnasked: [] })),
   };

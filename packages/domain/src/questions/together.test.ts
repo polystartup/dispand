@@ -151,7 +151,7 @@ test("answered together › two actions or two agents are refused whole", async 
   for (const id of [send, draft, other]) expect(await s.status(id)).toBe("pending");
 });
 
-test("answered together › an agent's own request, a proposal, a CLI's own tool and a trial's Approval are refused, and so are more than 10", async () => {
+test("answered together › an agent's own request, a proposal, a CLI's own tool, a trial's Approval and a first use of a private account are refused, and so are more than 10", async () => {
   const s = await setup();
   const words = await s.ask(s.clerk, "request_approval", { message: "Go on?" });
   const bash = await s.ask(s.clerk, "Bash", { command: "ls" });
@@ -171,6 +171,14 @@ test("answered together › an agent's own request, a proposal, a CLI's own tool
   const ordinary = await s.ask(s.clerk, s.send);
   await expect(s.together([trial, ordinary])).rejects.toMatchObject({ code: "BAD_REQUEST", data: { key: "questions.answer.notTogether" } });
   for (const id of [trial, ordinary]) expect(await s.status(id)).toBe("pending");
+  // An agent's first use of a private account: its yes allows more than the call.
+  const first = await s.ask(s.clerk, s.send);
+  await s.context.db
+    .update(questions)
+    .set({ about: sql`${questions.about} || '{"note": {"key": "questions.ownAccount", "values": {"name": "Mail"}}}'::jsonb` })
+    .where(eq(questions.id, first));
+  await expect(s.together([first, ordinary])).rejects.toMatchObject({ code: "BAD_REQUEST", data: { key: "questions.answer.notTogether" } });
+  for (const id of [first, ordinary]) expect(await s.status(id)).toBe("pending");
   const send = await s.ask(s.clerk, s.send);
   await expect(s.together([send, ...Array.from({ length: 10 }, (_, i) => `q_${i}`)])).rejects.toMatchObject({ code: "BAD_REQUEST" });
   expect(await s.status(send)).toBe("pending");

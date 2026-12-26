@@ -29,6 +29,9 @@ const VERSION = "1.0.0";
 const GONE = "This tool is not available.";
 const NEEDS_APPROVAL =
   "This call needs the owner's approval: the action asks before use. It is asked when the session's permission mode asks before using tools; it was not approved, or the arguments, or the tool's address or account, changed since. If you were not asked, don't retry: this session can't ask for it, as when the tool's address changed after it started. Tell the person the two ways to allow it: in a conversation, stop its Job on the Job's own page (Stop in the chat only ends the answer) and write again, so that a new session asks; or turn off asking before this action on the agent's page, for every later call of it, in its other Jobs too.";
+/** While it is the agent's first use of the person's own account: no setting of the agent's allows it, and only a session that began knowing it asks. */
+const NEEDS_FIRST_USE =
+  "This call needs the owner's approval: it uses their own account on this tool, which they haven't allowed this agent to use, or not since they removed the agent or connected the account again. They allow it by answering when they are asked before a call. If you were not asked, don't retry: this session began before that and can't ask for it. Tell the person to write again in this conversation: a new session starts, and asks. No setting on the agent's page allows it.";
 
 const text = (t: string, isError = false) => ({ content: [{ type: "text" as const, text: t }], ...(isError ? { isError: true } : {}) });
 
@@ -65,6 +68,7 @@ function toolsHandler(app: PlatformApp) {
           // Whether it asks and where it goes, from that one read: the call is refused if the tool moved since (`sameTool`).
           const tool = item.row;
           const args = call.params.arguments ?? {};
+          const mark = toolMark(app.secrets, tool.signIn);
           // The name the session's CLI asked the owner about: this server's tool, which stands for this tool and action only.
           // On the very arguments the tool gets. "Run when" is for cloud sessions alone (`docs/user/inbox/permissions.md`): here, a call it fits still asks.
           const verdict = judgeCall(tool, item.action, args);
@@ -75,16 +79,20 @@ function toolsHandler(app: PlatformApp) {
             app.engine.settled([await addLimitNote(app.db, job.runId, `${tool.name} ${item.action}`, note)]);
             return text(refusedText(verdict.rule), true);
           }
-          const asks = item.ask || verdict.do === "ask";
-          const approved = asks && (await takeApproval(app.db, job, askedName(item.name), args, toolMark(app.secrets, tool)));
+          // One with no sign-in to use isn't the approval's to allow: the call says why.
+          const signIn = "refused" in tool.signIn ? null : tool.signIn;
+          const asks = signIn && (item.ask || verdict.do === "ask");
+          const approved = asks && (await takeApproval(app.db, job, askedName(item.name), args, { mark, signIn }));
           if (asks && !approved) {
             await recordToolCall(app.db, job, tool, item.action, "not-approved");
             // On Run, its session wasn't asked and can't be: it is told what to change in the call.
-            return text(!item.ask && verdict.do === "ask" && verdict.because ? unjudgedText(verdict.because) : NEEDS_APPROVAL, true);
+            const unjudged = !item.ask && verdict.do === "ask" ? verdict.because : undefined;
+            return text(signIn.asks ? NEEDS_FIRST_USE : unjudged ? unjudgedText(unjudged) : NEEDS_APPROVAL, true);
           }
           // Cut when the request is: a session that ended doesn't leave its call running. An approval used up
           // here answers a plain confirmation its server asks for during the call.
-          const called = await installed.call(tool, item.action, args, ctx.requestInfo?.signal ?? new AbortController().signal, !!approved);
+          const signal = ctx.requestInfo?.signal ?? new AbortController().signal;
+          const called = await installed.call(tool, { runId: job.runId, agentId: job.agentId }, item.action, args, { signal, approved: !!approved, mark });
           // shortcut: a call whose answer was remembered no longer asks here, so it says no; tie it to its question if one call matters.
           await recordToolCall(app.db, job, tool, item.action, { ...called, asked: !!approved });
           await recordOwnItems(app.db, job.runId, tool, item.action, called).catch((err: unknown) =>

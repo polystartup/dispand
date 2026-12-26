@@ -66,6 +66,8 @@ The card reads "The agent wants to use *tool*: *action*", with the action's desc
 
 When it is offered, a group named **Remember this decision** lets you choose how long the answer holds. See [Tool permissions](permissions.md#remember-a-decision).
 
+The first time an agent would use your own account on a tool, the card also says so. Selecting **Allow** then lets the agent use that account from now on, in your own conversations.
+
 One Approval allows exactly the call shown, once. If the agent asks again with other arguments, it asks again.
 
 ### Several Approvals for the same action
@@ -78,7 +80,7 @@ When two or more Approvals from the same agent for the same action of an install
 - With more than 10, the heading says "Showing 10 of 14", and the buttons answer only the 10 shown. The next ones show once those are answered.
 - A line then says what happened, such as "Allowed 3. 1 was already answered.", and lists each one that wasn't answered and why. The others stay answered.
 
-Nothing is remembered for later calls: to remember a decision, answer on a card. Different agents or actions are never answered together, nor are Approvals of a trial, proposals, checkpoints, an agent's own requests, or commands of Claude Code and Codex.
+Nothing is remembered for later calls: to remember a decision, answer on a card. Different agents or actions are never answered together, nor are Approvals of a trial, an agent's first use of your private account, proposals, checkpoints, an agent's own requests, or commands of Claude Code and Codex.
 
 ### An agent's own request
 

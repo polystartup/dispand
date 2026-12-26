@@ -67,7 +67,7 @@ async function setup() {
   /** What the service's page tokens begin with: changed, it refuses those it gave before. */
   const tokens = { prefix: "" };
   const caller: PollCaller = {
-    call: (_tool: unknown, _action: string, args: { top?: number; from?: string }) => {
+    call: (_tool: unknown, _work: unknown, _action: string, args: { top?: number; from?: string }) => {
       calls.push(args);
       if (!args.top) return Promise.resolve({ ok: true, data: [...mailbox] });
       if (args.from && !args.from.startsWith(tokens.prefix)) return Promise.resolve({ ok: false, error: "The page token expired." });

@@ -1420,7 +1420,8 @@ export const stepRuns = pgTable(
     idleSince: timestamp("idle_since", { withTimezone: true }),
     cliSessionId: text("cli_session_id"),
     // The conversation's `runs.share_version` when its session began, kept by every resume; a consulted run's is its
-    // asker's. Behind it, what the session holds is from before the conversation was last shared or stopped.
+    // asker's. Behind it, what the session holds is from before the conversation was last shared or stopped, or (-1) before its
+    // person's private account on a tool, or its agent's use of it, ended (`renewChats`).
     shareVersion: integer("share_version").notNull().default(0),
     // A reopened chat waits for the former process; kept until the new start is written.
     resumeAfterSession: jsonb("resume_after_session").$type<{ sessionId: string; ended: boolean }>(),
@@ -1936,8 +1937,9 @@ export const questions = pgTable(
     answeredBy: jsonb("answered_by").$type<AnsweredBy>(),
     // For a permission about one of a Job's exposed tools, or a runner tool's action: the tool and
     // action it is for, in full; for a runner tool, its id too (what "always allow" acts on).
-    // `limit`: which of the action's limits made it ask, its rule as it was then.
-    about: jsonb("about").$type<{ tool: string; action: string; description: string; toolId?: string; limit?: LimitAsked }>(),
+    // `limit`: which of the action's limits made it ask, its rule as it was then. `note`: why it asks
+    // whatever the agent's settings say (a person's private account they haven't allowed it to use).
+    about: jsonb("about").$type<{ tool: string; action: string; description: string; toolId?: string; limit?: LimitAsked; note?: Message }>(),
     // The proposal this Approval is for (`platform/proposals.ts`): what the owner approves is its items, not the agent's words.
     proposalId: text("proposal_id"),
     // When a server-side call used this approval up (`platform/approvals.ts`): one approval, one call.
@@ -2646,7 +2648,7 @@ export const toolSignIns = pgTable(
   ],
 );
 
-/** The agents a person lets use their own sign-in, each at the revision they saw. Nothing reads or writes it yet. */
+/** The agents a person allowed to use their own sign-in, each as they approved its first call (`tools/sign-in-for.ts`), until they remove it. */
 export const toolSignInAgents = pgTable(
   "tool_sign_in_agents",
   {
@@ -2656,7 +2658,6 @@ export const toolSignInAgents = pgTable(
     agentId: text("agent_id")
       .notNull()
       .references(() => agents.id, { onDelete: "cascade" }),
-    revision: integer("revision").notNull(),
   },
   (t) => [primaryKey({ columns: [t.signInId, t.agentId] })],
 );

@@ -1,5 +1,5 @@
 import { TOOL_TEXTS } from "@dispand/runner-protocol";
-import { stored, storedSentence } from "../messages/index.ts";
+import { say, sentence, stored, storedSentence } from "../messages/index.ts";
 import { inArray } from "drizzle-orm";
 import { refusedText } from "../agents/limits.ts";
 import { recordToolCall } from "../audit/tool-call.ts";
@@ -12,8 +12,9 @@ import { logError } from "../log.ts";
 import { recordOwnItems } from "./poll.ts";
 import { judgeCall, sessionTooling } from "../engine/tooling.ts";
 import { actionLabel } from "../plugins/names.ts";
+import { approvedBy } from "../platform/approvals.ts";
 import type { SecretBox } from "../secrets.ts";
-import { countLimit, type InstalledTools } from "./executor.ts";
+import { countLimit, type InstalledTools, type ToolCalled } from "./executor.ts";
 import { toolMark } from "./store.ts";
 import { workspaceRefusal } from "../workspace/gate.ts";
 
@@ -49,7 +50,7 @@ export function installedToolCaller(db: Db, secrets: SecretBox, installed: Insta
           : [],
       );
       return httpTools.flatMap((tool) => {
-        const mark = toolMark(secrets, tool);
+        const mark = toolMark(secrets, tool.signIn);
         return tool.actions.map((action) => ({
           key: toolKey(tool.id, mark, action.name),
           label: actionLabel((tool.pluginId && pluginNames.get(tool.pluginId)) || null, tool.name, action.name),
@@ -66,9 +67,9 @@ export function installedToolCaller(db: Db, secrets: SecretBox, installed: Insta
     async call(sessionId, key, args, signal, approved) {
       if (!key.startsWith(PREFIX)) return GONE;
       const { toolId, mark, action: actionName } = ofToolKey(key);
-      const { httpTools, jobId, jobOwnerId, filesOwnerId, agentId } = await sessionTooling(db, sessionId);
+      const { httpTools, work, jobId, jobOwnerId, filesOwnerId, agentId } = await sessionTooling(db, sessionId);
       const tool = httpTools.find((t) => t.id === toolId);
-      if (!tool?.actions.some((a) => a.name === actionName)) return GONE;
+      if (!work || !tool?.actions.some((a) => a.name === actionName)) return GONE;
       const refused = await workspaceRefusal(db, tool.workspaceId, "job_call");
       if (refused) return { text: refused.message, isError: true };
       if (typeof args !== "object" || args === null || Array.isArray(args)) return { text: "The arguments must be an object.", isError: true };
@@ -80,15 +81,26 @@ export function installedToolCaller(db: Db, secrets: SecretBox, installed: Insta
         countLimit("refused");
         return { text: refusedText(verdict.rule), isError: true, limit: { kind: "limit", outcome: "refused", rule: verdict.rule } };
       }
-      if (verdict.do === "ask" && !approved) {
+      const { signIn } = tool;
+      const now = toolMark(secrets, signIn);
+      const asListed = mark === now;
+      const firstUse = () => sentence(say("tools.fail.ownAsks", { name: tool.name }));
+      // With no sign-in to use now, the call says why, below.
+      if (verdict.do === "ask" && !approved && !("refused" in signIn)) {
         if (job) await recordToolCall(db, job, tool, actionName, "not-approved");
-        return { text: ASKS_NOW, isError: true };
+        return { text: signIn.asks ? firstUse() : ASKS_NOW, isError: true };
+      }
+      // An answer someone else gave allows nothing with this person's account, nor one from before they removed the agent.
+      if (approved && asListed && !("refused" in signIn) && signIn.mine && !(await approvedBy(db, sessionId, mark, actionName, signIn))) {
+        if (job) await recordToolCall(db, job, tool, actionName, "not-approved");
+        return { text: signIn.asks ? firstUse() : "This call uses a person's own account: only they may approve it.", isError: true };
       }
       const limited = !approved && verdict.do === "run" && verdict.limited;
-      const current = mark === toolMark(secrets, tool);
-      const called = current
-        ? await installed.call(tool, actionName, args as Record<string, unknown>, signal, approved)
-        : { ok: false as const, error: stored("tools.changed") };
+      const current = asListed && !("refused" in signIn);
+      const called: ToolCalled =
+        asListed || "refused" in signIn
+          ? await installed.call(tool, work, actionName, args as Record<string, unknown>, { signal, approved, mark: now })
+          : { ok: false as const, error: stored("tools.changed") };
       // A Job's call leaves its Audit row; a workflow run's session writes none.
       if (job) await recordToolCall(db, job, tool, actionName, { ...called, asked: approved === true, limited });
       if (jobId) await recordOwnItems(db, jobId, tool, actionName, called).catch((err: unknown) => logError("own poll item not recorded", err, { ref: jobId }));

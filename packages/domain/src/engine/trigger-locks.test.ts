@@ -202,6 +202,7 @@ const LISTED: Record<string, string[]> = {
   // (`skipLocked`; a batch's ids, by one statement whose locks end with it), an event's matching triggers through
   // `lockTriggers`, and writes of the triggers, items and fires they hold; a poll's record takes its agent, then its
   // one trigger.
+  // A poll that starts over at another sign-in: its trigger, held by the claim, then its waiting items through `lockFires` (`dropWaiting`).
   "engine/scheduler.ts": [
     "lock eventFires update skip locked",
     "lock pollItems update skip locked",
@@ -213,6 +214,7 @@ const LISTED: Record<string, string[]> = {
     "lockAgents",
     "lockAgents",
     "lockAgents",
+    "lockFires",
     "lockTriggers",
     "update eventFires",
     "update pollItems",
@@ -221,6 +223,8 @@ const LISTED: Record<string, string[]> = {
     "update pollItems",
     "update pollItems",
     "update pollItems",
+    "update pollItems",
+    "update triggers",
     "update triggers",
     "update triggers",
     "update triggers",
@@ -333,6 +337,8 @@ const LISTED: Record<string, string[]> = {
   ],
   // Other tables: a tool's row, and a person's sign-in on it, held as its sealed state changes.
   "tools/oauth-store.ts": ["lock ? update", "lock ? update"],
+  // An approved call with a person's own sign-in names its agent, in a statement of its own, holding nothing.
+  "tools/sign-in-for.ts": ["insert toolSignInAgents"],
   // Another table: a tool's row, held by its save.
   "tools/store.ts": ["lock ? no key update"],
   // A trigger's creation names its agent, holding nothing. A trigger's edit: its row first, then its waiting items through `lockFires`, then the row's write.

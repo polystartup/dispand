@@ -73,7 +73,7 @@ async function setup() {
     kind: "approval",
     payload: { kind: "permission", toolName: "mcp__mail__draft", input: {}, canAlwaysAllow: true },
     status: "pending",
-    remember: { scopes: ["run", "always"], subject, mark: toolMark(context.secrets, tool!) },
+    remember: { scopes: ["run", "always"], subject, mark: toolMark(context.secrets, { tool: tool!, mine: null }) },
   });
   /** What the next Job of `triggerId` gets for the tool: whether the action runs unasked, asks, or is refused. */
   const nextJob = async (toolId = "tool_mail", triggerId = trigger.id) => {

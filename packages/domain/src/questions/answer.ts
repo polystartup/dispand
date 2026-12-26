@@ -148,7 +148,7 @@ type Together = "answered" | "alreadyAnswered" | "expired" | "managerOnly" | "no
  * One answer to several waiting Approvals of the same agent for the same action of an installed tool: each is its own
  * answer, given by `answerItem`, and one refused leaves the others as they are. Refused whole when those of the
  * answerer's are of two agents or two actions, or one is anything else (a proposal, a checkpoint, an agent's request in
- * its words, a CLI's own tool). An item that isn't theirs is `notFound` by itself, whatever it is about; a go with none of
+ * its words, a CLI's own tool, an agent's first use of a private account). An item that isn't theirs is `notFound` by itself, whatever it is about; a go with none of
  * theirs is NOT_FOUND.
  */
 export async function answerTogether(app: PlatformApp, answerer: Answerer, questionIds: string[], decision: "allow" | "deny") {
@@ -172,9 +172,9 @@ export async function answerTogether(app: PlatformApp, answerer: Answerer, quest
       .innerJoin(runs, eq(runs.id, questions.runId))
       .where(and(inArray(questions.id, ids), inbox(db, answerer.userId, answerer.workspaceId)));
     if (!asked.length) throw new ORPCError("NOT_FOUND", message("questions.notFound"));
-    // `about.toolId`: only a call of an installed tool has one.
+    // `about.toolId`: only a call of an installed tool has one. With a `note`, a yes allows more than the call (a person's private account): answered alone.
     const of = asked.map((q) =>
-      q.kind === "approval" && q.agentId && q.about?.toolId && !q.proposalId && !q.rootId && !q.trial
+      q.kind === "approval" && q.agentId && q.about?.toolId && !q.about.note && !q.proposalId && !q.rootId && !q.trial
         ? JSON.stringify([q.agentId, q.about.toolId, q.about.action])
         : null,
     );

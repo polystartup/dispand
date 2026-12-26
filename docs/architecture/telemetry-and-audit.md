@@ -40,7 +40,8 @@
   wait) and sessions started. The runner hub counts connection attempts by outcome,
   disconnects and messages by type, and traces each message but streamed words
   (`runner.message`, the engine's work inside it). A tool action call is a `tool.call` span
-  (the tool's id, the action, how it ended) with its count and duration; a cloud session's
+  (the tool's id, the action, how it ended, and `dispand.tool.sign_in`: `shared`, `own`, or why there was none, `missing` or
+  `refused`) with its count and duration; a cloud session's
   model call is a `model.turn` span (the harness's kind, how the turn ended, how many tools it
   asked for) with its count and duration. A runner session's token counts are not read yet: they
   need a protocol change. The browser tests run the app instrumented and exporting to a stand-in collector

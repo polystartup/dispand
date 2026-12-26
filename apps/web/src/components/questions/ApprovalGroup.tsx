@@ -12,12 +12,12 @@ const SHOWN = 10;
 /**
  * What an Approval may be answered together with: its agent's others for the same action of the same installed tool.
  * Null for anything else, which is only ever answered alone: a proposal, a checkpoint, an agent's request in its words,
- * a CLI's own tool (no `toolId`), one of a trial (its card's buttons say that a yes is for real), or one whose agent the
- * reader can't open.
+ * a CLI's own tool (no `toolId`), one of a trial (its card's buttons say that a yes is for real), an agent's first use of a
+ * private account (its `note`: a yes allows more than the call), or one whose agent the reader can't open.
  */
 function groupKey(item: InboxEntry): string | null {
   if (item.kind !== "approval" || item.status !== "pending" || item.proposalId || item.rootId || item.trial) return null;
-  return item.agent?.id && item.about?.toolId ? JSON.stringify([item.agent.id, item.about.toolId, item.about.action]) : null;
+  return item.agent?.id && item.about?.toolId && !item.about.note ? JSON.stringify([item.agent.id, item.about.toolId, item.about.action]) : null;
 }
 
 /** What waits, newest first, each with the others it may be answered together with (`groupKey`), where the newest of them is. */

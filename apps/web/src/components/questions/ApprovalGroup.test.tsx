@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { say } from "@dispand/domain/messages/index.ts";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -134,11 +135,13 @@ test("another agent's, another action's, and what is no installed tool's call ar
     ...[10, 11].map((n) => approval(n, { about: null, rootId: "root_1", payload: { ...words, toolName: "checkpoint" } })),
     // Two of a trial, whose cards say that a yes is for real.
     ...[14, 15].map((n) => approval(n, { trial: true })),
+    // Two of an agent's first use of a private account, whose note says that a yes allows more than the call.
+    ...[16, 17].map((n) => approval(n, { about: { ...approval(n).about!, note: say("questions.ownAccount", { name: "Gmail" }) } })),
     // One of an agent the reader can't open, and one already answered.
     approval(12, { agent: { id: null, name: "Support agent" } }),
     approval(13, { status: "answered", answer: { kind: "permission", decision: "allow" }, answeredAt: new Date(), yoursToConsent: true }),
   ]);
-  expect(await screen.findAllByRole("article")).toHaveLength(15);
+  expect(await screen.findAllByRole("article")).toHaveLength(17);
   expect(screen.queryByRole("group", { name: /waiting/ })).toBeNull();
   expect(screen.queryByRole("button", { name: /these/ })).toBeNull();
 });
