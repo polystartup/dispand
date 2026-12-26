@@ -1772,6 +1772,13 @@
       "when": 1798220196301,
       "tag": "0252_trigger_hold",
       "breakpoints": true
+    },
+    {
+      "idx": 253,
+      "version": "7",
+      "when": 1798242265875,
+      "tag": "0253_personal_step_moved",
+      "breakpoints": true
     }
   ]
 }

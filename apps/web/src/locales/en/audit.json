@@ -27,6 +27,7 @@
       "created": "Job created",
       "queued": "Job queued for its harness",
       "grantIssued": "Job granted its subscriber's subscription",
+      "subscriptionMoved": "Job moved to its subscriber's new enrollment",
       "paused": "Job paused: its subscription can't be used",
       "paused_budget": "Job paused at a budget",
       "paused_jobLimit": "Job paused at its limit per Job",

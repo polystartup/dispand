@@ -404,7 +404,12 @@
     "failed": "Couldn't continue this conversation. Try again."
   },
   "paused": {
-    "signin": "Your {{subscription}} subscription on {{runner}} needs a new sign-in. Your message is kept, and the conversation goes on by itself once you sign in again.",
-    "signinHow": "How to sign in again"
+    "signin": "Your {{subscription}} subscription on {{runner}} needs a new sign-in. Your message is kept until you sign in again.",
+    "signinHow": "How to sign in again",
+    "enroll": "Your {{subscription}} subscription is no longer enrolled on {{runner}}. Your message is kept: enroll it again to go on.",
+    "enrollHow": "Enroll my subscription",
+    "continue": "Your {{subscription}} subscription is enrolled on {{runner}} again. Continue this work with it?",
+    "continueGo": "Continue",
+    "continueFailed": "Could not continue. Try again."
   }
 }

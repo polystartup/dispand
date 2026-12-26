@@ -12,6 +12,8 @@ export const AUDIT_ACTIONS = [
   "job.queued",
   "job.started",
   "job.grantIssued",
+  // A paused personal step moved from its subscriber's ended enrollment to their new one of the same CLI on the same runner (`engine/re-enroll.ts`).
+  "job.subscriptionMoved",
   "job.paused",
   "job.turn",
   "job.turnInterrupt",

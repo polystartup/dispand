@@ -1773,7 +1773,7 @@ test("a changed provider identity invalidates the binding", async () => {
   await reconnect(signedIn(identityB));
   await vi.waitFor(async () => expect(await context.db.select().from(subscriptionEnrollments)).toEqual([]));
   const [row] = await context.db.select({ details: audit.details }).from(audit).where(eq(audit.action, "workspace.subscriptionEnded"));
-  expect(row?.details).toEqual({ runnerId, userId: "mia", reason: "identity-changed" });
+  expect(row?.details).toEqual({ runnerId, userId: "mia", enrollmentId: expect.stringMatching(/^enr_/), reason: "identity-changed" });
 });
 
 test("revoking membership or the runner ends it, as the subscriber can, and a removed person regains none", async () => {

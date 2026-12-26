@@ -31,7 +31,7 @@ It is never used for:
 - Jobs and workflow runs started by a page, and workflow runs started by a Job,
 - other people's work.
 
-On Claude Code and Codex harnesses, all of those use the runner's model key and fail without one. Cloud harnesses use their own key. The credential is chosen once when a step is authorized and never switched. If your subscription cannot be used at that moment, the step pauses. It does not fall back to the workspace's key.
+On Claude Code and Codex harnesses, all of those use the runner's model key and fail without one. Cloud harnesses use their own key. The credential is chosen once when a step is authorized and never switched, except to your own new enrollment of the same CLI on the same runner (see [When a fresh sign-in is needed](#when-a-fresh-sign-in-is-needed)). If your subscription cannot be used at that moment, the step pauses. It does not fall back to the workspace's key.
 
 ## Steps
 
@@ -80,7 +80,9 @@ The runners list shows **Sign-in needed** next to the runner. On your card, Disp
 - A Claude setup token has no renewal. When it expires or is revoked, make a new one with `claude setup-token`. A new token is a new sign-in, so it ends the enrollment: enroll again after it.
 - Codex renews its sign-in on its own, and stops trying after 3 failures in a row until you sign in again.
 
-A chat, Job or workflow step that needs your subscription while it waits for a new sign-in pauses at once and keeps your message. The chat says which subscription, on which runner, and links to **How to sign in again**. Once the runner reports that your subscription serves again, the step goes on by itself. Other people who read the chat see only that it waits for a sign-in.
+A chat, Job or workflow step that needs your subscription while it waits for a new sign-in pauses at once and keeps your message. The chat and the Job's page say which subscription, on which runner, and link to **How to sign in again**. Once the runner reports that your subscription serves again, the step goes on by itself. Other people who read the chat see only the Job's line.
+
+If the new sign-in ended your enrollment (a new Claude token always does), the notice asks you to enroll again, with **Enroll my subscription**. Once you enroll the same CLI on the same runner, the step moves to your new enrollment and goes on by itself. If you chose **Stop using my subscription**, enrolling again does not restart old work: the chat or the Job's page offers **Continue**, and the step goes on only when you choose it. A step never moves to another person's subscription, another runner or the workspace's model key.
 
 ## Pauses
 

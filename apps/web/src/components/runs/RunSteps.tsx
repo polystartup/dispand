@@ -7,6 +7,8 @@ import { type OwnCaps, usePlanLimitText } from "../spending/planLimitText.ts";
 import { useFormat } from "../../lib/format.ts";
 import { useStored } from "../../lib/message.ts";
 import type { RunSnapshot } from "../../lib/run-state.ts";
+import { SubscriptionNext, useSubscriptionNext } from "../chat/ChatPaused.tsx";
+import { useConversationPerson } from "../chat/reader.ts";
 import { ChatTranscript } from "../chat/Thread.tsx";
 import { ConsentPrompt } from "../questions/ConsentPrompt.tsx";
 import { useAmount } from "../spending/ThisMonth.tsx";
@@ -239,6 +241,7 @@ function StepCard({
           )}
         </p>
       )}
+      {step.personal && (step.paused === "signin" || step.paused === "enrollment") && <StepSubscription runId={state.run.id} step={step} />}
       <StepNumbers spend={spend} models={models} usage={step.usage} />
       {step.error && <p className="mt-2 whitespace-pre-wrap text-[14px] text-danger">{stored(step.error)}</p>}
       <div className="mt-3 flex flex-col gap-2">
@@ -348,4 +351,14 @@ function Fold({ title, open, children }: { title: string; open?: boolean; childr
 
 function Json({ value }: { value: unknown }) {
   return <pre className="overflow-x-auto whitespace-pre-wrap break-words text-[13px]">{JSON.stringify(value, null, 2)}</pre>;
+}
+
+/** Its subscriber (the page's own person) reads what a step paused on their subscription waits for, and what to do: sign in or enroll again, or continue. */
+function StepSubscription({ runId, step }: { runId: string; step: Step }) {
+  const next = useSubscriptionNext(step, useConversationPerson() === undefined);
+  return next ? (
+    <div className="mt-2 rounded-xl bg-hover px-4 py-3 text-[14px] text-fg">
+      <SubscriptionNext runId={runId} next={next} />
+    </div>
+  ) : null;
 }

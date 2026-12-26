@@ -1587,6 +1587,8 @@ export const NOT_TOOLS: string[] = [
   "runs.stop",
   // Past the limit a person set on their own subscription: theirs to decide, never an agent's.
   "jobs.continuePastPlanLimit",
+  // Continuing work on an enrollment its subscriber stopped: theirs alone.
+  "jobs.continueOnSubscription",
   // Who reads a conversation: its person's own act, never an agent's.
   "runs.share",
   "runs.unshare",

@@ -824,7 +824,8 @@
     "rerunCheckpoint": "Sa chaîne attend une approbation à un point de contrôle, ou y a été refusée : ce Job ne peut pas être relancé.",
     "rerunHeld": "Un budget retient les nouveaux Jobs de ce déclencheur : ce Job ne peut pas être relancé maintenant.",
     "rerunNoRoom": "Ce déclencheur ne peut pas lancer un autre Job maintenant : il a atteint ses Jobs par heure, ou il lance un Job à la fois et un Job est en cours. Réessayez plus tard.",
-    "notAtPlanLimit": "Rien de ce que vous avez lancé à la main n’attend ici à cause de votre limite d’abonnement."
+    "notAtPlanLimit": "Rien de ce que vous avez lancé à la main n’attend ici à cause de votre limite d’abonnement.",
+    "nothingToContinue": "Rien ici n’attend que votre abonnement soit de nouveau inscrit sur son runner."
   },
   "notes": {
     "notFound": "Cette note n'existe pas."

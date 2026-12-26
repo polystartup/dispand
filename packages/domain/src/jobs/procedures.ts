@@ -362,4 +362,16 @@ const continuePastPlanLimit = memberProcedure
     if (!(await context.engine.continuePastPlanLimit(input.runId, context.actorId))) throw new ORPCError("CONFLICT", message("jobs.notAtPlanLimit"));
   });
 
-export const jobs = { start, try: tryTrigger, tryChanges, rerun, def, consults, list, get, did, continuePastPlanLimit };
+/**
+ * Its subscriber continues a Job or a conversation paused on an enrollment they stopped, once they enrolled the same CLI
+ * on the same runner again (`Engine.continueOnSubscription`): theirs alone, never another person's enrollment.
+ */
+const continueOnSubscription = memberProcedure
+  .use(notJob)
+  .input(z.object({ runId: z.string() }))
+  .handler(async ({ input, context }) => {
+    await requireOwnedRun(asReader(context), input.runId);
+    if (!(await context.engine.continueOnSubscription(input.runId, context.actorId))) throw new ORPCError("CONFLICT", message("jobs.nothingToContinue"));
+  });
+
+export const jobs = { start, try: tryTrigger, tryChanges, rerun, def, consults, list, get, did, continuePastPlanLimit, continueOnSubscription };

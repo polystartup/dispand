@@ -48,7 +48,8 @@ export async function endEnrollments(tx: Tx, where: SQL | undefined, reason: End
       actor: { type: "user", userId: actor },
       action: "workspace.subscriptionEnded",
       resource: { type: "workspace", id: e.workspaceId },
-      details: { runnerId: e.runnerId, userId: e.userId, reason },
+      // Its id too: why it ended decides whether its steps move to the subscriber's next one by themselves (`engine/re-enroll.ts`).
+      details: { runnerId: e.runnerId, userId: e.userId, enrollmentId: e.id, reason },
     });
   }
   if (ended.length) {

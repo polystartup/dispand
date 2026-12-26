@@ -19,6 +19,7 @@ export const METRICS = {
   "dispand.model_rule.resolved": ["dispand.result", "dispand.billing.kind", "dispand.model.class"],
   "dispand.personal.grants": ["dispand.result"],
   "dispand.personal.grant_checks": ["dispand.result"],
+  "dispand.personal.moves": ["dispand.result"],
   "dispand.personal.grants_ended": ["dispand.grant.end"],
   "dispand.personal.pauses": ["dispand.pause.reason"],
   // Another person's answer to a personal action: awaiting its subscriber's consent, consent given, or refused (nothing of theirs to consent to).
