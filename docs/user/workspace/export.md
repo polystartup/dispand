@@ -104,7 +104,7 @@ Only the organization's owner loads a copy. It goes into a workspace with nothin
 6. **Review**: read what arrives, what changes as it is loaded, which tools and apps to sign in to again, what each runner needs and who comes. Compare the name and address of the workspace in the copy with yours. For a backup from another address, the review first tells you to stop the workspace it comes from.
 7. Select **Load**, enter your password if it is asked, then **Load** again. Everything is loaded, or nothing is.
 
-Then the page says "Acme has arrived", with your workspace's name, and lists what is left to do. Copy the invitation links before you leave it: they are shown only there. For a new link, invite the person again in **People**.
+Then the page says "Acme has arrived", with your workspace's name, and lists what is left to do. It says that everything is running only once nothing is. Copy the invitation links before you leave it: they are shown only there. For a new link, invite the person again in **People**.
 
 Everyone in the workspace gets a notice in their [Inbox](../inbox/inbox.md): who loaded the copy, when, and that it has their private conversations. The [Audit](audit.md) keeps it too.
 
@@ -130,9 +130,10 @@ Someone invited this way joins when they accept, with the e-mail address the cop
 
 - Their private conversations, pages and memory are kept apart. You see how many there are, never what they say.
 - What they made for everyone is under your name.
-- Their triggers and schedules stay off, and say "Off until Bob accepts their invitation." To use one without waiting, open it and choose **Make it mine**: it stays yours.
+- Their schedules, and their triggers that start by themselves (table changes, polls and webhooks), stay off, and say "Off until Bob accepts their invitation." To use one without waiting, open it and choose **Make it mine**: it stays yours.
+- Their chats and buttons keep working for everyone else. What someone starts with one is theirs, and runs on their own subscription or the workspace's model key, never on the subscription of the person who hasn't accepted.
 
-When they accept, all of it is theirs again at once, and each trigger or schedule is on or off as it was in the copy.
+When they accept, all of it is theirs again at once, and each trigger or schedule that waited is on or off as it was in the copy.
 
 If you make another copy before they accept, it has what is kept for them too: nothing is lost by moving the workspace again.
 
@@ -144,7 +145,10 @@ What is kept for someone who hasn't accepted is deleted after the times set for 
 
 The list on the page has what applies to your copy:
 
-- **Runners** reconnect by themselves when the address is the same. At a new address, run the command it gives on each machine, once the copy is loaded. Nobody signs in again to a subscription there.
+- **Runners** reconnect by themselves when the address is the same. At a new address, run the command it gives on each machine, once the copy is loaded: `dispand-runner move --server` with the new address. The runner comes back as itself, with its harnesses, its settings and its sign-ins: there is nothing to approve, and nobody signs in again to a subscription there. Its line says "Office machine is connected." as soon as it is, without a reload. Until then, its agents' Jobs wait, and the page of each says "Work waits for the runner Office machine."
+  - If the command says that Dispand doesn't know this runner, the copy isn't loaded there yet. Nothing was changed.
+  - If it only lists the commands the runner has, the runner is too old to move: update it first, as **Harnesses › Runners** says on the old install.
+  - If another workspace of this install already has the runner, the page gives a command that pairs it as another runner. Pick that one for your [harnesses](../agents/harnesses.md).
 - **Tools you signed in to** need a new sign-in at a new address.
 - **Connected apps** and **browser notifications** go on only at the same address, on an install with no other workspace. Anywhere else, connect the apps and turn notifications on again.
 - **A backup loaded at a new address**: stop the workspace it comes from first, or both run the same triggers and schedules.

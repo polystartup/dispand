@@ -710,13 +710,14 @@ It holds as much at once as the reader does, and writes 500 rows at a time, what
 a private conversation with every Job in it, a private memory, an own page and its widgets, a subscription, and what a trigger of theirs had still to do. No procedure reads those; the
 answer says only how many conversations, memories and pages wait for each. A held file's row belongs to nobody who can open it. They are kept as any private content is
 ([retention.md](retention.md)), and another export has them. For that one alone, their profile is held too, and how they signed in, sealed (`record_sealed`): accepting uses neither. Four more kinds hold no content (`held.ts`): `person`, who each one is; `authored`, the ids of what they made
-for everyone, which is the owner's meanwhile; `named`, the rows whose JSON or words name them; and `off`, a trigger or a workflow's schedule of theirs, with whether it was on. It
-stays off, says whom it waits for (`waitsFor`), and is turned on or put on its person's subscription by nobody (`checkWaiting`) who doesn't take it over, which ends the wait.
+for everyone, which is the owner's meanwhile; `named`, the rows whose JSON or words name them; and `off`, a schedule of theirs, a workflow's too, or a trigger that starts by itself, with whether it was on. It
+stays off, says whom it waits for (`waitsFor`), and is turned on or put on its person's subscription by nobody (`checkWaiting`) who doesn't take it over, which ends the wait. A chat or a button of theirs
+is `authored`, as anything they made for everyone: it stays on, as whoever starts it is whose Job it is.
 
 **Given back** (`imports/join.ts`) as they accept an invitation to the workspace with that address, in the transaction that makes them a member (`grant`, `workspace/invitations.ts`):
 
 1. everyone the workspace holds something for is locked, so that two who accept at once go one after the other;
-2. their triggers and schedules are theirs again, on or off as they were, each with its Audit row;
+2. their triggers and schedules that waited are theirs again, on or off as they were, each with its Audit row;
 3. what they made names them (`PLACES`), where it still names whom the import put there, and so do the rows of `named`;
 4. each held record goes through the import's own `Writer`, with their account's id in the place of the one that stood for them. The workspace went on meanwhile, so each key that names what is gone does what its deletion would have done (`Rows`, `late`);
 5. their files' bytes are copied to their place in the store, where the old ones go once it commits, or the copies if it fails.
@@ -730,7 +731,7 @@ What names someone who still hasn't accepted is held for them in turn, so the or
 | `counts`, `repairs` | As the review, with what only the load can tell |
 | `people` | Each `complete`, `invited` with the link to send them and what is held for them, or `left` with what is held |
 | `signInAgain`, `turnNotificationsOn` | As the review |
-| `runners` | Whether each reconnects by itself, else the command that pairs its machine with this install (`runnerCommand`); none where this install has no address a runner may use |
+| `runners` | Whether each reconnects by itself, else the command that takes it to this install as itself (`dispand-runner move`); none where this install has no address a runner may use. `again`: another workspace here has its token, so its machine is paired anew, as another runner. The page asks `runners.list` until each is online |
 | `stopOldSide` | As the review |
 
 No e-mail goes out: the owner sends each link, for a week.
@@ -769,8 +770,8 @@ These ids do travel as they are. An import looks no record up by one, and nothin
 runner keeps: a CLI's session, in the folder `runKey` names, so no two steps have the same, and a subscription's sign-in (`enrolledAs`).
 
 - what a provider signed (`raw`), and the name of a session's folder on its runner (`runKey`), above;
-- the id of a node: a Job's first one has its trigger's (`def` of `jobs`, its edges included, and `nodeId` of `steps`), and a
-  workflow's have those its editor gave them;
+- the id of a node: a Job's first one has its trigger's (`def` of `jobs`, its edges included, and `nodeId` of `steps`), which an import
+  makes its trigger's again (`Writer`), as what reads a conversation compares them, and a workflow's have those its editor gave them;
 - a turn's: `turnId` of `steps`, `sessions` and what a message holds of a call, and `steerTurn` of `queued`;
 - a call's that shows a row: `toolCall.callId` and `shown.callId` of `messages`;
 - a session's name for its question: `sessionQuestion` of `questions` and of what a session waits on (`pending`);
