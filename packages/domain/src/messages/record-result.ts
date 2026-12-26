@@ -55,8 +55,17 @@ export type SetupEvent =
  */
 export type FileRef = { kind: "file"; attachmentId: string; name: string; size: number };
 
-/** What a message may show: a record card, an artifact, a Job, a setup, a setup's event, or a file. */
-export type ToolMessageResult = RecordToolResult | ArtifactRef | JobRef | SetupRef | SetupEvent | FileRef;
+/** One side of a model switch: its harness's name and the model it calls (null: the CLI's own default), as they were then. */
+export type SwitchSide = { harness: string; model: string | null };
+
+/**
+ * A conversation's person picked another harness or model (`Chats.setChatSelection`): what it ran on and what it runs
+ * on next, by name. Only the engine writes one; never sent to the session.
+ */
+export type SwitchRef = { kind: "switch"; from: SwitchSide; to: SwitchSide };
+
+/** What a message may show: a record card, an artifact, a Job, a setup, a setup's event, a file, or a model switch. */
+export type ToolMessageResult = RecordToolResult | ArtifactRef | JobRef | SetupRef | SetupEvent | FileRef | SwitchRef;
 
 /** In-process cloud events only; never part of the runner's wire protocol. */
 export type CloudRecordEvent =

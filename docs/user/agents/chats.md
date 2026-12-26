@@ -13,7 +13,7 @@ Any member can chat with any agent of the workspace. Nothing to set up first: if
 2. To talk to another agent, choose the button by the message box that shows the agent, model and effort, and pick the agent in its **Agents** column. When that agent has more than one chat trigger, a list in the conversation header picks which one to use.
 3. Type in the message box and press Enter. On a phone or a tablet, tap the send button (the arrow).
 
-The harness, model and effort you pick there apply to this conversation only. A new conversation starts from the agent's defaults.
+The harness, model and effort you pick there apply to this conversation only. A new conversation starts from the agent's defaults. When you pick another model or harness, Claude Code to Codex included, a line in the conversation says what it switched from and to ("Switched from opus to sonnet"). It stays there after you reload. Changing only the effort adds no line.
 
 If a link names a chat trigger that is now off or deleted, or an agent that is gone, the page says **This chat is unavailable.** and, when the agent still exists, offers **Manage chat triggers**. See [Triggers](../automate/triggers.md).
 
@@ -88,6 +88,7 @@ Messages left waiting while the conversation starts again (after a failure, a sw
 - **Proposal** cards with **Approve** and **Decline**. See [The Inbox](../inbox/inbox.md).
 - The setup bar of steps you must do. See [Stem](stem.md#setup-steps).
 - A line when the agent's settings changed ("This agent was updated since your last message.") or when its runner or model address moved.
+- A line where you switched model or harness ("Switched from opus to sonnet").
 - A cost line: "This conversation: about $0.42".
 - **Reconnecting to live updates…** when your connection drops. It resumes on its own.
 

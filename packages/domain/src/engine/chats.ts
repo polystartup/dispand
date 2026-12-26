@@ -14,7 +14,7 @@ import { message } from "../messages/index.ts";
 import { stepGrant } from "../runners/grants.ts";
 import type { SecretBox } from "../secrets.ts";
 import { budgetHolds, type StepHold } from "../spending/holds.ts";
-import type { SetupEvent } from "../messages/record-result.ts";
+import type { SetupEvent, SwitchRef, SwitchSide } from "../messages/record-result.ts";
 import { hasRole } from "../workspace/authorize.ts";
 import { inJobTrace, inSpan, markSpan, meter, spanEvent, tracer } from "../telemetry/index.ts";
 import { ACTIVE_RUN, idleChat } from "./discovery.ts";
@@ -228,11 +228,13 @@ export class Chats {
           .limit(1);
         if (awaiting) throw new EngineError("CLOSED", message("engine.selectionWait"));
       }
+      const switched = await this.switchLine(tx, run, step, choice);
       const [row] = await tx
         .update(stepRuns)
         .set({ chatSelection: { ...choice, pending: true } })
         .where(eq(stepRuns.id, step.id))
         .returning();
+      if (switched) out.push({ type: "message", message: messageView(switched) });
       // Moved off the harness it runs on, its credential is chosen again and may be their own subscription: a turn owed
       // before, maybe to a runner connecting, isn't given there. Their message, which applies the choice, is its next
       // turn. One owed while a choice already moved it is theirs (`takeWake`), and stays.
@@ -267,6 +269,38 @@ export class Chats {
         });
     });
     this.host.publish(out);
+  }
+
+  /**
+   * The line a chat shows where its person picked another harness or model: what it ran on (its last choice, else what
+   * its agent was set to) and what it runs on next, each by its harness's name and its model, or the harness's own.
+   * None when neither changes (only its effort did).
+   */
+  private async switchLine(
+    tx: Tx,
+    run: { id: string; ownerId: string | null; snapshot: { harnessId: string; model?: string } | null },
+    step: StepRow,
+    choice: ChatSelection,
+  ) {
+    const was = step.chatSelection ?? (run.snapshot ? { harnessId: run.snapshot.harnessId, model: run.snapshot.model } : undefined);
+    if (!was) return undefined;
+    const named = await tx
+      .select({ id: harnesses.id, name: harnesses.name, model: harnesses.model })
+      .from(harnesses)
+      .where(inArray(harnesses.id, [was.harnessId, choice.harnessId]));
+    const side = (pick: { harnessId: string; model?: string | null | undefined }): SwitchSide | undefined => {
+      const h = named.find((n) => n.id === pick.harnessId);
+      return h && { harness: h.name, model: pick.model ?? h.model ?? null };
+    };
+    const from = side(was);
+    const to = side(choice);
+    if (!from || !to || (from.harness === to.harness && from.model === to.model)) return undefined;
+    const result: SwitchRef = { kind: "switch", from, to };
+    const [line] = await tx
+      .insert(messages)
+      .values({ id: newId("msg"), ownerId: run.ownerId, runId: run.id, stepRunId: step.id, role: "tool", text: "switch", result })
+      .returning();
+    return line;
   }
 
   /** Complete a quiet chat and retire its harness while the transcript is still resumable. */

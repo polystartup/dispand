@@ -11,6 +11,7 @@ import type { CliHarness, StartParams } from "./harness.ts";
 import { undeliveredMessages } from "./step-rows.ts";
 import { STEERED_ON_CLI } from "./errors.ts";
 import { FakeAdapter } from "./test-support.ts";
+import type { RunEvent } from "./views.ts";
 
 // A chat's next session follows its harness: once the harness names another runner, the chat
 // starts fresh there, told the conversation so far, instead of resuming where it ran.
@@ -393,6 +394,33 @@ test("an unanswered delivery from a retired session allows the conversation to c
   const choice = { harnessId: step.harnessId!, model: "sonnet", effort: "high" } as const;
   await c.engine.setChatSelection(c.runId, choice, c.context.ownerId);
   expect((await c.chatStep()).chatSelection).toMatchObject(choice);
+});
+
+test("a chat says where its person switched model, between CLIs too: live and on every read, never for an effort alone", async () => {
+  const c = await chat();
+  const context = { ...c.context, engine: c.engine };
+  const step = await c.chatStep();
+  const codex = await call(
+    router.harnesses.create,
+    { name: "Codex", runnerId: c.oldRunner, kind: "codex", permissionMode: "default", model: "gpt-5.2" },
+    { context },
+  );
+  const seen: RunEvent[] = [];
+  onTestFinished(c.engine.events.subscribe(c.runId, (e) => seen.push(e)));
+  const pick = (chatSelection: { harnessId: string; model: string | null; effort: "high" | "low" | null }) =>
+    call(router.runs.setChatSelection, { runId: c.runId, chatSelection }, { context });
+  await pick({ harnessId: step.harnessId!, model: "sonnet", effort: null });
+  await pick({ harnessId: step.harnessId!, model: "sonnet", effort: "high" });
+  await pick({ harnessId: codex.id, model: null, effort: null });
+  const lines = [
+    { kind: "switch", from: { harness: "Claude", model: "opus" }, to: { harness: "Claude", model: "sonnet" } },
+    { kind: "switch", from: { harness: "Claude", model: "sonnet" }, to: { harness: "Codex", model: "gpt-5.2" } },
+  ];
+  const read = await call(router.runs.get, { runId: c.runId }, { context: c.context });
+  expect(read.messages.filter((m) => m.role === "tool").map((m) => m.result)).toEqual(lines);
+  expect(seen.flatMap((e) => (e.type === "message" && e.message.role === "tool" ? [e.message.result] : []))).toEqual(lines);
+  // Never told to the session: only the next message goes, on the new choice.
+  expect(c.adapter.sent.flat().join(" ")).not.toContain("switch");
 });
 
 test("conversation selection refuses a missing harness and a running turn", async () => {

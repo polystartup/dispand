@@ -35,6 +35,7 @@ import {
   FILE_TOOL,
   SETUP_TOOL,
   EVENT_TOOL,
+  SWITCH_TOOL,
   heldAttachments,
   proposalStacks,
   QUESTION_TOOL,
@@ -65,6 +66,7 @@ import { JobPart } from "./JobPart.tsx";
 import { FilePart } from "./FilePart.tsx";
 import { SetupPart } from "./SetupPart.tsx";
 import { EventPart } from "./EventPart.tsx";
+import { SwitchPart } from "./SwitchPart.tsx";
 import { StemTurn, WorkPart } from "./WorkPart.tsx";
 import { MessageAttachment } from "./Attachment.tsx";
 import { ConversationPerson, useConversationPerson } from "./reader.ts";
@@ -475,6 +477,7 @@ const toolConfig = AuiConfig({
       [FILE_TOOL]: { type: "backend", display: "standalone", render: FilePart },
       [SETUP_TOOL]: { type: "backend", display: "standalone", render: SetupPart },
       [EVENT_TOOL]: { type: "backend", display: "standalone", render: EventPart },
+      [SWITCH_TOOL]: { type: "backend", display: "standalone", render: SwitchPart },
       [QUESTION_TOOL]: { type: "backend", display: "standalone", render: QuestionPart },
       [CONSULT_TOOL]: { type: "backend", display: "standalone", render: ConsultPart },
     },

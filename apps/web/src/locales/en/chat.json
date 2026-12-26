@@ -320,6 +320,7 @@
     "runner-connected": "{{tool}} is connected on its runner",
     "agent-set-up": "{{tool}} is set up"
   },
+  "switched": "Switched from {{from}} to {{to}}",
   "proposalStack": "{{count}} proposals for this request",
   "replyAnswersAll": "one reply answers them all",
   "awaiting_zero": "none awaits a decision",
