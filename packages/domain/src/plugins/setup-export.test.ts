@@ -923,7 +923,7 @@ type Of<P extends (...args: never[]) => unknown> = Awaited<ReturnType<P>>;
 
 const FATES = {
   agent: {
-    ...{ id: ID, ownerId: ID, builtIn: "stem", plugin: "plugins", overridden: DERIVED, leftOut: DERIVED },
+    ...{ id: ID, ownerId: ID, builtIn: "stem", plugin: "plugins", overridden: DERIVED, leftOut: DERIVED, access: "people", yours: DERIVED },
     ...{ name: "draft", description: "draft", systemPrompt: "draft", bundles: "draft", selfLearning: "draft", dataTables: "draft" },
     ...{ consultMode: "draft", escalateMode: "draft", preferAgents: "draft", consults: "consults", escalations: "escalations" },
     ...{ harnessId: "harnesses", model: "models", effort: "models", modelRule: "models", skills: "skills", tools: "urlTools" },

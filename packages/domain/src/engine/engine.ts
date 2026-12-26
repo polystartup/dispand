@@ -68,7 +68,7 @@ import { CLOUD_SOURCE, type HarnessAdapter, type InterruptOutcome, isCloud } fro
 import type { HeldSession } from "../runners/hub.ts";
 import { admitted, type PlaceGate, type PlaceWork } from "./places.ts";
 import { runDataStep } from "./data-step.ts";
-import { sessionTooling, type Tooling } from "./tooling.ts";
+import { closedToStep, sessionTooling, type Tooling } from "./tooling.ts";
 import { traceName } from "../platform/exposed.ts";
 import { annotate, currentTraceId, emitLog, inJobTrace, markSpan, meter, recordError, spanEvent, tracer, withJob } from "../telemetry/index.ts";
 import { REQUEST_APPROVAL } from "../cloud/builtins.ts";
@@ -147,7 +147,7 @@ import type { Gate, HeldCall } from "../spending/reservations.ts";
 import type { Applying } from "../spending/scopes.ts";
 import { CATALOG } from "../models/catalog.ts";
 import { endAskedApart } from "../tools/ask-later.ts";
-import { recordedName, stands } from "../triggers/access.ts";
+import { closedToRun, openAgent, recordedAgentName, recordedAgentNameSql, recordedName, stands } from "../triggers/access.ts";
 
 const traces = tracer("engine");
 const counts = meter("engine");
@@ -409,6 +409,10 @@ export class Engine {
         publish: (out) => this.publish(out),
         turn: (tx, step, status, out) => this.turn(tx, step, status, out),
         steerSession: (step) => this.steerSession(step),
+        failSession: async (step, error) => {
+          await this.failNow(step, error);
+          this.endSessions([step]);
+        },
       },
     );
     this.starts = new SessionStarts(
@@ -490,7 +494,8 @@ export class Engine {
       // The connection first: one that drops before the grants are read takes no update of them (`narrowPermissions`).
       const on = (await this.adapter.connectionFor?.(step.sessionId!)) ?? null;
       const tooling = await sessionTooling(db, step.sessionId!);
-      if (tooling.agentId && agentIds.includes(tooling.agentId)) read.push([{ id: step.id, sessionId: step.sessionId! }, tooling, on]);
+      // The agent it works for, even one that gives it nothing any more (`holdings`).
+      if (tooling.work?.agentId && agentIds.includes(tooling.work.agentId)) read.push([{ id: step.id, sessionId: step.sessionId! }, tooling, on]);
     }
     // One session's failure leaves the others narrowed all the same.
     for (const [step, tooling, on] of read)
@@ -775,8 +780,11 @@ export class Engine {
     const stem = firing.type === "stem" || firing.type === "notes";
     if (firing.type === "consult" ? triggerId || !given : stem ? !!triggerId : !trigger || (!trigger.enabled && firing.type !== "connector" && !trial))
       throw new EngineError("NOT_FOUND", message("triggers.notFound"));
-    // A private trigger's Jobs are its owner's: made private since its caller looked, it starts none for anyone else, nor once they left.
-    if (trigger && trigger.access !== "workspace" && (!ownerId || ownerId !== trigger.ownerId || !(await stands(tx, trigger))))
+    // Every Job of a private agent is its owner's, in a conversation of theirs: made private since its caller looked, it has none for anyone else.
+    if (agent.access !== "workspace" && (agent.access !== "private" || !ownerId || ownerId !== agent.ownerId))
+      throw new EngineError("NOT_FOUND", message("agent.notFound"));
+    // A private trigger's Jobs are its owner's: made private since its caller looked, it starts none for anyone else, nor once they left, nor from a page.
+    if (trigger && trigger.access !== "workspace" && (cause.kind === "page" || !ownerId || ownerId !== trigger.ownerId || !(await stands(tx, trigger))))
       throw new EngineError("NOT_FOUND", message("triggers.notFound"));
     const root =
       given ??
@@ -811,7 +819,7 @@ export class Engine {
       // Read after the agent's lock: a save it waited for is seen whole.
       tables: stem ? [] : await scopeOf(tx, agentId),
       selfLearning: stem ? [] : agent.selfLearning,
-      consults: stem ? [] : (await consultRights(tx, agentId)).map((a) => ({ agentId: a.id })),
+      consults: [],
       escalations: stem ? [] : (await escalationRights(tx, agentId)).map((p) => ({ userId: p.id })),
       ...(stem ? { only: [firing.type === "notes" ? NOTES_PROPOSE_NAME : "plugin_decide"] } : {}),
       revision: agent.revision,
@@ -823,6 +831,11 @@ export class Engine {
         throw new EngineError("INVALID", message("plugins.notes.cloudOnly", { harness: h?.name ?? "" }));
     }
     const def = jobDef({ agent: snapshot, trigger: trigger ?? null, stem: stem ? firing.type : undefined });
+    const conversation = await conversationOf(tx, runId, def, cause, trigger?.access);
+    if (agent.access !== "workspace" && !conversation.id) throw new EngineError("NOT_FOUND", message("agent.notFound"));
+    // Its person's private agents are for their own conversation alone, as at each ask (`rightsProblem`).
+    const consults = openAgent({ db: tx, ownerId: conversation.id === runId && ownerId ? ownerId : "" });
+    snapshot.consults = stem ? [] : (await consultRights(tx, agentId, undefined, false, consults)).map((a) => ({ agentId: a.id }));
     if (chatSelection) await checkChatSelection(tx, agent.workspaceId, def, chatSelection, snapshot);
     const token = this.secrets ? issueJobToken(this.secrets, runId) : undefined;
     // The Job's own span, in the trigger's or the request's trace: all its later work hangs under it (`inJobTrace`).
@@ -830,7 +843,6 @@ export class Engine {
     const span = withJob(runId, () =>
       markSpan(traces, "engine.job", { "dispand.job.id": runId, "dispand.agent.id": agentId, "dispand.run.trigger": firing.type }),
     );
-    const conversation = await conversationOf(tx, runId, def, cause, trigger?.access);
     await tx.insert(runs).values({
       id: runId,
       workspaceId: agent.workspaceId,
@@ -874,7 +886,7 @@ export class Engine {
         resource: { type: "job", id: runId },
         details: {
           agentId,
-          agentName: agent.name,
+          agentName: recordedAgentName(agent),
           ...(trigger ? { triggerId: trigger.id, triggerName: recordedName(trigger) } : {}),
           rootId,
           // A trial is a person's start, though its cause is its trigger's (`startOf`).
@@ -1005,7 +1017,7 @@ export class Engine {
   }
 
   /** Fails every open step of the run, and the run, in `tx`; returns the steps, whose sessions end once it commits (`endSessions`). */
-  private async stopIn(tx: Tx, runId: string, out: Out[], reason: StopReason = "stopped"): Promise<StepRow[]> {
+  private async stopIn(tx: Tx, runId: string, out: Out[], reason: StopReason = "stopped", error = STOPPED): Promise<StepRow[]> {
     // Its caller locked it already, but a consult's, a root's or an agent's stop may not have its asker yet.
     const run = await lockRun(tx, runId);
     // A connector conversation's questions wait in the run itself, as it has no step: they expire with it.
@@ -1014,9 +1026,9 @@ export class Engine {
       .select()
       .from(stepRuns)
       .where(and(eq(stepRuns.runId, runId), inArray(stepRuns.status, OPEN_STEP)));
-    for (const step of open) await this.fail(tx, step, STOPPED, out, reason);
+    for (const step of open) await this.fail(tx, step, error, out, reason);
     // A run with no step open (between two steps) is closed here.
-    await this.finishRun(tx, runId, "failed", STOPPED, out, reason);
+    await this.finishRun(tx, runId, "failed", error, out, reason);
     return open;
   }
 
@@ -1265,7 +1277,7 @@ export class Engine {
             ),
           )
       : [];
-    const deleted = await tx.select({ id: agents.id, name: agents.name }).from(agents).where(inArray(agents.id, ids));
+    const deleted = await tx.select({ id: agents.id, name: recordedAgentNameSql, access: agents.access }).from(agents).where(inArray(agents.id, ids));
     const out: Out[] = [];
     const active = (
       await tx
@@ -1273,23 +1285,10 @@ export class Engine {
         .from(runs)
         .where(and(inArray(runs.agentId, ids), inArray(runs.status, ACTIVE_RUN)))
     ).map((r) => r.id);
-    // The runs of their pending consults too (the askers of consults to them, and the Jobs consulted for theirs), which
-    // `endConsults` locks once they are gone: in the same sorted pass, before the fires. The consult lock keeps them as read.
-    const theirs = tx.select({ id: runs.id }).from(runs).where(inArray(runs.agentId, ids));
-    const consults = await tx
-      .select({ asker: questions.runId, consulted: questions.consultRunId })
-      .from(questions)
-      .where(
-        and(
-          eq(questions.kind, "consult"),
-          eq(questions.status, "pending"),
-          or(inArray(questions.runId, theirs), inArray(sql`${questions.payload}->>'agentId'`, ids)),
-        ),
-      );
-    const consultRuns = consults.flatMap((c) => [c.asker, c.consulted].filter((id): id is string => !!id));
-    const going = (await lockRuns(tx, [...active, ...consultRuns], or(inArray(runs.agentId, ids), also && inArray(runs.triggerId, also)))).filter((id) =>
-      active.includes(id),
-    );
+    // The runs of their pending consults too, which `endConsults` locks once they are gone: in the same sorted pass, before the fires.
+    const going = (
+      await lockRuns(tx, [...active, ...(await consultRunsOf(tx, ids))], or(inArray(runs.agentId, ids), also && inArray(runs.triggerId, also)))
+    ).filter((id) => active.includes(id));
     if (locked.length) {
       const lockedIds = locked.map((t) => t.id);
       await lockFires(tx, { items: inArray(pollItems.triggerId, lockedIds), fires: inArray(eventFires.triggerId, lockedIds) }, "update");
@@ -1314,18 +1313,50 @@ export class Engine {
       .where(inArray(memories.agentId, ids))
       .groupBy(memories.agentId, memories.scope);
     const erased = (agentId: string, scope: "agent" | "person") => kept.find((m) => m.agentId === agentId && m.scope === scope)?.n ?? 0;
-    for (const { id, name: agentName } of deleted)
+    for (const { id, name: agentName, access } of deleted)
       await recordAudit(tx, {
         ...by,
         action: "agent.deleted",
         resource: { type: "agent", id },
-        details: { agentName, memories: erased(id, "agent"), privateMemories: erased(id, "person") },
+        details: { agentName, access, memories: erased(id, "agent"), privateMemories: erased(id, "person") },
       });
     // Before their entries go with them: a tool's change of address ends what was asked, then writes those.
     await endAskedApart(tx, { agents: ids });
     await tx.delete(agents).where(inArray(agents.id, ids));
     out.push(...(await this.consults.endConsults(tx, workspaceId, ids)));
     spanEvent("engine.agents.deleted", { "dispand.agents.count": ids.length, "dispand.jobs.count": going.length });
+    return out;
+  }
+
+  /**
+   * Stops in `tx` each Job of agent `agentId`, held and just made private, that waits for an answer and may use it no more, saying why
+   * (`closedToRun`): what it asks ends with it, as no answer would take it further. Its owner's own conversation stays, which goes on once they
+   * stop sharing it. One at work stops at its next use. Before `endConsults`, whose runs are locked in the same pass. What it returns goes once
+   * `tx` commits (`settled`).
+   */
+  async endClosed(tx: Tx, agentId: string): Promise<Out[]> {
+    const out: Out[] = [];
+    const waiting = and(eq(runs.agentId, agentId), eq(runs.status, "waiting"));
+    const ids = (await tx.select({ id: runs.id }).from(runs).where(waiting)).map((r) => r.id);
+    const going = await lockRuns(tx, [...ids, ...(await consultRunsOf(tx, [agentId]))]);
+    let stopped = 0;
+    for (const id of going) {
+      // Read again under its lock: an answer may have come before.
+      if (
+        !(
+          await tx
+            .select({ id: runs.id })
+            .from(runs)
+            .where(and(waiting, eq(runs.id, id)))
+        ).length
+      )
+        continue;
+      const closed = await closedToRun(tx, id, agentId);
+      if (!closed || closed.key === "engine.agentPrivateShared") continue;
+      out.push({ type: "end", steps: await this.stopIn(tx, id, out, "stopped", stored(closed.key, closed.values)) });
+      stopped++;
+    }
+    if (stopped) spanEvent("engine.agent.closed", { "dispand.agent.id": agentId, "dispand.jobs.count": stopped });
     return out;
   }
 
@@ -1363,9 +1394,12 @@ export class Engine {
     return { stopped, out };
   }
 
-  /** Sends on what a transaction that ended consults left to do (`endConsults`), once it committed. */
+  /** Sends on what a transaction that ended consults or Jobs left to do (`endConsults`, `endClosed`), once it committed. */
   settled(out: Out[]): void {
     this.publish(out);
+    // The queued messages of a chat that ended can't go any more: they fail, saying so.
+    const chats = out.flatMap((e) => (e.type === "end" ? e.steps.filter((step) => step.start?.interactive) : []));
+    for (const { id, runId } of chats) this.keep(inRunScope(this.db, runId, () => this.chats.drainQueue(id)));
   }
 
   /**
@@ -2414,6 +2448,13 @@ export class Engine {
       out.push({ type: "end", steps: [step] });
       return null;
     }
+    // Its agent was made private to someone else: it asks nobody anything more.
+    const closed = await closedToStep(tx, step);
+    if (closed) {
+      await this.fail(tx, step, stored(closed.key, closed.values), out);
+      out.push({ type: "end", steps: [step] });
+      return null;
+    }
     // A call of one of the Job's exposed tools is asked under a short name, a runner tool's
     // under its session server's: say which tool and action it is.
     const offer = await offerForQuestion(tx, {
@@ -2994,6 +3035,22 @@ async function keyRefused(tx: Tx, step: StepRow, said: string): Promise<string |
   if (!provider || !step.runnerId) return null;
   const [runner] = await tx.select({ name: runners.name }).from(runners).where(eq(runners.id, step.runnerId));
   return runner ? stored("engine.fail.modelKeyRefused", { runner: runner.name, provider }) : null;
+}
+
+/** The runs of these agents' pending consults: the askers of those to them, and the Jobs consulted for theirs. The consult lock keeps them as read. */
+async function consultRunsOf(tx: Tx, agentIds: string[]): Promise<string[]> {
+  const theirs = tx.select({ id: runs.id }).from(runs).where(inArray(runs.agentId, agentIds));
+  const consults = await tx
+    .select({ asker: questions.runId, consulted: questions.consultRunId })
+    .from(questions)
+    .where(
+      and(
+        eq(questions.kind, "consult"),
+        eq(questions.status, "pending"),
+        or(inArray(questions.runId, theirs), inArray(sql`${questions.payload}->>'agentId'`, agentIds)),
+      ),
+    );
+  return consults.flatMap((c) => [c.asker, c.consulted].filter((id): id is string => !!id));
 }
 
 /**

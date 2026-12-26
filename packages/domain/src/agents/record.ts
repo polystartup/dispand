@@ -7,7 +7,7 @@ import { countedJobs, jobCounts } from "../jobs/counts.ts";
 import { errorKind } from "../log.ts";
 import { type Reader } from "../spending/rows.ts";
 import { inSpan, meter, tracer } from "../telemetry/index.ts";
-import { openTrigger, type TriggerReader } from "../triggers/access.ts";
+import { openAgent, openTrigger, type TriggerReader } from "../triggers/access.ts";
 
 // An agent's record: its Jobs counted week by week, with where its settings changed among them.
 
@@ -112,7 +112,7 @@ async function marksOf(db: Db, workspaceId: string, agentId: string, counted: Re
 /**
  * The Jobs of an agent, or of one of its triggers, over the last `weeks` weeks, newest first, each counted in the week it started
  * (`jobCounts`), and where its settings changed among them (`marksOf`; a null model: the harness's default, which it doesn't name). Null when the
- * workspace has no such agent, or the agent no such trigger open to the reader.
+ * workspace has no such agent open to the reader, or the agent no such trigger.
  */
 export function agentRecord(db: Db, workspaceId: string, of: Of, reader: RecordReader, now: Date) {
   const { agentId, triggerId, timeZone } = of;
@@ -122,7 +122,12 @@ export function agentRecord(db: Db, workspaceId: string, of: Of, reader: RecordR
       .from(agents)
       .leftJoin(triggers, and(eq(triggers.agentId, agents.id), eq(triggers.id, triggerId ?? "")))
       .where(
-        and(eq(agents.id, agentId), eq(agents.workspaceId, workspaceId), triggerId ? and(eq(triggers.id, triggerId), openTrigger(reader.open)) : undefined),
+        and(
+          eq(agents.id, agentId),
+          eq(agents.workspaceId, workspaceId),
+          openAgent(reader.open),
+          triggerId ? and(eq(triggers.id, triggerId), openTrigger(reader.open)) : undefined,
+        ),
       );
     if (!agent) return null;
     const weeks = await weeksOf(db, timeZone, of.weeks, now);

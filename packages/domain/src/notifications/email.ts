@@ -16,7 +16,7 @@ import {
   workspaces,
 } from "../db/schema.ts";
 import { inScope, type Scope, SYSTEM } from "../db/scope.ts";
-import { jobAgentNameSql } from "../jobs/agent-name.ts";
+import { jobAgentNameFor } from "../jobs/agent-name.ts";
 import { failureItemsOf, sourceOf, unacknowledgedFailure } from "../jobs/failures.ts";
 import { errorKind, logError } from "../log.ts";
 import { type Language, rendered } from "../messages/index.ts";
@@ -159,8 +159,9 @@ async function emailItems(db: Db) {
       route: questions.route,
       kind: questions.kind,
       payload: questions.payload,
+      spendingId: questions.spendingId,
       trial: sql<boolean>`(${runs.trigger}->>'trial') is not null`,
-      agentName: jobAgentNameSql,
+      agentName: jobAgentNameFor({ db, ownerId: notificationSettings.userId }),
       workflowName: workflows.name,
     })
     .from(questions)
@@ -181,7 +182,7 @@ async function emailItems(db: Db) {
       ownerId: notificationSettings.userId,
       at: runs.finishedAt,
       itemId: runs.id,
-      agentName: jobAgentNameSql,
+      agentName: jobAgentNameFor({ db, ownerId: notificationSettings.userId }),
       workflowName: workflows.name,
     })
     .from(runs)
@@ -201,7 +202,7 @@ async function emailItems(db: Db) {
       ownerId: notificationSettings.userId,
       at: notes.createdAt,
       itemId: notes.id,
-      agentName: jobAgentNameSql,
+      agentName: jobAgentNameFor({ db, ownerId: notificationSettings.userId }),
     })
     .from(notes)
     .innerJoin(runs, eq(runs.id, notes.runId))

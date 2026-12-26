@@ -55,9 +55,12 @@
     },
     "guard": {
       "delete": "Stem can't be deleted.",
-      "rename": "Stem can't be renamed."
+      "rename": "Stem can't be renamed.",
+      "private": "Stem can't be made private."
     },
-    "itemCutShort": "This item took too long and was closed as cut short: nothing was made by this call. Call proposal_apply to see where the proposal stands."
+    "itemCutShort": "This item took too long and was closed as cut short: nothing was made by this call. Call proposal_apply to see where the proposal stands.",
+    "ownAccess": "Only the agent's owner can change who has access to it.",
+    "privateChat": "A private agent worked in this conversation, so it can't be shared."
   },
   "tools": {
     "notFound": "This tool doesn't exist.",
@@ -102,11 +105,13 @@
     "catalogOnMachineImage": "{{name}} runs on the owner's container runner, in a container of its own, and only on an up-to-date runner: they add it from the catalog in Plugins › Tools, which shows its configuration once one of their runners takes it.",
     "holder": {
       "agent": "The agent “{{name}}” uses this tool.",
+      "anAgent": "An agent uses this tool.",
       "skill": "The skill “{{name}}” requires this tool.",
       "workflow": "The workflow “{{name}}” uses this tool.",
       "run": "A run of the workflow “{{name}}” still uses this tool.",
       "stays": {
         "agent": "The agent “{{name}}” uses this tool: it stays on its runner.",
+        "anAgent": "An agent uses this tool: it stays on its runner.",
         "skill": "The skill “{{name}}” requires this tool: it stays on its runner.",
         "workflow": "The workflow “{{name}}” uses this tool: it stays on its runner.",
         "run": "A run of the workflow “{{name}}” still uses this tool: it stays on its runner."
@@ -389,7 +394,8 @@
       "triggerJob": "A Job it started is running or waiting.",
       "held_one": "It has {{count}} change held back for its turn.",
       "held_other": "It has {{count}} changes held back for its turn.",
-      "pageStarts": "A page starts it."
+      "pageStarts": "A page starts it.",
+      "privateAgentUses": "Someone's private agent uses something this removes."
     },
     "auto": {
       "moved": "{{plugin}} changed while it was updating by itself: it will try again.",
@@ -584,7 +590,8 @@
     "droppedOnHold": "it was dropped while its trigger was on hold",
     "doneWhen": {
       "tableGone": "Its table was deleted."
-    }
+    },
+    "agentPrivate": "This agent is private, so its triggers are too: open the agent to the workspace first."
   },
   "workflows": {
     "notFound": "This workflow doesn't exist.",
@@ -793,7 +800,9 @@
     "fire": {
       "changed": "The trigger was changed: it reads something else now.",
       "notWatching": "The trigger no longer watches this change."
-    }
+    },
+    "agentPrivate": "{{agent}} is private now: only its owner uses it.",
+    "agentPrivateShared": "This agent is private now: stop sharing this conversation to go on."
   },
   "harness": {
     "cliNotReported": "The runner hasn’t reported {{cli}}.",
@@ -904,6 +913,7 @@
     "editedFromForm": "This skill is edited from its form.",
     "fileNotFound": "This file doesn't exist.",
     "usedByAgent": "The agent “{{agent}}” uses this skill.",
+    "usedByAnAgent": "An agent uses this skill.",
     "package": {
       "empty": "A skill package needs at least one skill.",
       "tooManyFiles": "A skill package holds at most {{max}} files.",

@@ -290,19 +290,19 @@ export function TriggerSheet({ agentId, trigger: given, tableId, onClose }: Prop
   const [doneWhen, setDoneWhen] = useState<DoneWhen | null>(trigger?.doneWhen ?? null);
   // The table whose row starts a Job: a Table change's, of rows that aren't deleted.
   const rowTableId = starts === "change" && change.tableId && change.tableId !== "job" && !change.operations.includes("deleted") ? change.tableId : null;
-  // Who has access: asked only of a trigger that uses a private account, and sent only once chosen.
+  // Who has access: asked only of a trigger that uses a private account, or that stayed private as its agent was opened, and sent only once chosen.
   const polls = starts === "poll" && poll.toolId ? poll.toolId : undefined;
-  const { used, polled } = usePrivateTools(agentId, polls);
+  const { used, polled, opened } = usePrivateTools(agentId, polls, starts === "chat");
   const [picksAccess, setAccess] = useState<Access | null>(null);
-  const usesPrivate = used.length > 0 && starts !== "chat";
+  const asksAccess = used.length > 0 || (opened && trigger?.access === "private");
   const was = trigger?.config;
   const wasChat = was?.kind === "manual" && was.placement === "chat";
   // As the server saves it (`privateUseAfter`): private once its owner has it start using one, unless they pick the workspace.
-  const startsUsing = isYours(trigger) && (!was || wasChat || polled(polls) !== polled(was.kind === "poll" ? was.toolId : undefined));
-  const { used: usedBefore } = usePrivateTools(agentId, was?.kind === "poll" ? was.toolId : undefined);
+  const startsUsing = used.length > 0 && isYours(trigger) && (!was || wasChat || polled(polls) !== polled(was.kind === "poll" ? was.toolId : undefined));
+  const { used: usedBefore } = usePrivateTools(agentId, was?.kind === "poll" ? was.toolId : undefined, wasChat);
   const access = picksAccess ?? (startsUsing ? "private" : (trigger?.access ?? "private"));
   // What the form shows: sent when picked, or when the save would choose it.
-  const savesAccess = usesPrivate && (picksAccess !== null || startsUsing);
+  const savesAccess = asksAccess && (picksAccess !== null || startsUsing);
   const [problem, setProblem] = useState<string | null>(null);
   const busy = create.isPending || update.isPending;
   const error = problem ?? create.error?.message ?? update.error?.message;
@@ -492,13 +492,11 @@ export function TriggerSheet({ agentId, trigger: given, tableId, onClose }: Prop
               {error}
             </p>
           )}
-          {usesPrivate && (
-            <TriggerAccess used={used} usedBefore={wasChat ? [] : usedBefore} saves={savesAccess} trigger={trigger} value={access} onChange={setAccess} />
-          )}
+          {asksAccess && <TriggerAccess used={used} usedBefore={usedBefore} saves={savesAccess} trigger={trigger} value={access} onChange={setAccess} />}
           {starts !== "chat" && starts !== "button" && (
             <Recipient trigger={trigger} takeOver={takeOver || (runsOn === "mine" && theirs)} onTakeOver={takeItOver} />
           )}
-          <Drops trigger={trigger} opening={usesPrivate && access === "workspace"} takeOver={takeOver} />
+          <Drops trigger={trigger} opening={asksAccess && access === "workspace"} takeOver={takeOver} />
           {!trigger && starts !== "chat" && starts !== "button" && (
             <p id="trigger-create-off-hint" className="text-[13px] text-muted">
               {t("sheet.createOffHint")}

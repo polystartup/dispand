@@ -1,6 +1,6 @@
 {
-  "id": "3602b181-bb89-46fc-b7f0-dd395ff0a728",
-  "prevId": "50dd33db-8bb3-4480-b4cb-d985bc7811d7",
+  "id": "138e05b0-a12d-4135-a105-ce4e304d898e",
+  "prevId": "bedd2377-417d-46a6-8bbd-7469f464c088",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -699,6 +699,13 @@
           "primaryKey": false,
           "notNull": false
         },
+        "access": {
+          "name": "access",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'workspace'"
+        },
         "name": {
           "name": "name",
           "type": "text",
@@ -913,6 +920,10 @@
       "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {
+        "agents_access_check": {
+          "name": "agents_access_check",
+          "value": "\"agents\".\"access\" in ('private', 'workspace')"
+        },
         "agents_consult_mode_check": {
           "name": "agents_consult_mode_check",
           "value": "\"agents\".\"consult_mode\" in ('disabled', 'auto', 'whitelist')"
@@ -12417,7 +12428,7 @@
           "name": "oauth_sealed",
           "type": "text",
           "primaryKey": false,
-          "notNull": true
+          "notNull": false
         },
         "oauth_status": {
           "name": "oauth_status",
@@ -13114,6 +13125,13 @@
           "type": "text",
           "primaryKey": false,
           "notNull": false
+        },
+        "private_opened_for": {
+          "name": "private_opened_for",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'[]'::jsonb"
         },
         "instructions": {
           "name": "instructions",

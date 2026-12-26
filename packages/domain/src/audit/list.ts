@@ -1,11 +1,12 @@
 import { and, desc, eq, gte, inArray, isNotNull, isNull, like, lte, ne, notInArray, or, type SQL, sql } from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
 import { z } from "zod";
 import type { Db, Tx } from "../db/client.ts";
 import { agents, audit, runs, triggers, user } from "../db/schema.ts";
-import { jobAgentNameSql } from "../jobs/agent-name.ts";
+import { jobAgentNameFor } from "../jobs/agent-name.ts";
 import type { TableScope } from "../platform/bundles.ts";
 import { readableIds, readableRun, type RunReader } from "../workspace/access.ts";
-import { openTrigger, PRIVATE_NAME, type TriggerReader } from "../triggers/access.ts";
+import { openAgent, openTrigger, PRIVATE_NAME, type TriggerReader } from "../triggers/access.ts";
 import { ACCOUNT_ACTIONS, AUDIT_ACTIONS, AUDIT_FAMILIES, AUDIT_RESOURCES, AUDIT_RESULTS } from "./model.ts";
 
 /** Rows per page of `listAudit`, newest first. */
@@ -102,6 +103,27 @@ function openTriggers(reader: TriggerReader): SQL {
   return and(open(sql`case when ${audit.resourceType} = 'trigger' then ${audit.resourceId} end`), open(sql`${audit.details}->>'triggerId'`))!;
 }
 
+/**
+ * No row about an agent the reader may not open, or of its Jobs: by the acting agent, the row's Job, its resource or its details. Nor about one
+ * deleted while private, whose deletion's own row says so, but what they did themselves.
+ */
+function openAgents(reader: TriggerReader): SQL {
+  const its = alias(audit, "its_deletion");
+  const theirs = reader.job
+    ? sql`false`
+    : sql`${audit.ownerId} is not distinct from ${reader.ownerId} or ${audit.actor}->>'userId' is not distinct from ${reader.ownerId}`;
+  const open = (id: SQL) => sql`(${id} is null
+    or not exists (select 1 from ${agents} where ${agents.id} = ${id} and (${openAgent(reader)}) is not true)
+      and (${theirs} or not exists (select 1 from ${audit} ${its} where ${its.workspaceId} = ${audit.workspaceId} and ${its.action} = 'agent.deleted'
+        and ${its.resourceId} = ${id} and ${its.details}->>'access' = 'private')))`;
+  return and(
+    open(sql`${audit.actorAgentId}`),
+    open(sql`(select ${runs.agentId} from ${runs} where ${runs.id} = ${audit.jobId})`),
+    open(sql`case when ${audit.resourceType} = 'agent' then ${audit.resourceId} end`),
+    open(sql`${audit.details}->>'agentId'`),
+  )!;
+}
+
 /** A cursor that isn't one of ours. */
 export class AuditCursorError extends Error {}
 
@@ -122,6 +144,7 @@ function matching(reader: Reader, workspaceId: string, filter: AuditFilter, tabl
     ...jobView(tables),
     ownRows(reader.ownerId, !!reader.job),
     openTriggers(reader),
+    openAgents(reader),
     reader.job ? readableRows(readableRun(reader)!) : undefined,
     reader.job ? notInArray(audit.action, [...ACCOUNT_ACTIONS]) : undefined,
   ];
@@ -139,12 +162,12 @@ function matching(reader: Reader, workspaceId: string, filter: AuditFilter, tabl
 }
 
 /** The `limit` newest rows of the workspace under `where`, with when to the microsecond and who by name. */
-const newest = (db: Db | Tx, workspaceId: string, where: (SQL | undefined)[], limit: number) =>
+const newest = (reader: Reader, db: Db | Tx, workspaceId: string, where: (SQL | undefined)[], limit: number) =>
   db
     .select({
       row: audit,
       at: sql<string>`to_char(${audit.at} at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`,
-      agentName: jobAgentNameSql,
+      agentName: jobAgentNameFor(reader),
       actorName: user.name,
     })
     .from(audit)
@@ -161,8 +184,9 @@ const newest = (db: Db | Tx, workspaceId: string, where: (SQL | undefined)[], li
  * matched. The rows `listAudit` gives them, without the details.
  */
 export async function downloadAudit(db: Db, viewerId: string, workspaceId: string, filter: AuditFilter) {
-  const where = matching({ db, ownerId: viewerId, job: undefined }, workspaceId, filter, "all");
-  const rows = await newest(db, workspaceId, where, AUDIT_DOWNLOAD + 1);
+  const reader = { db, ownerId: viewerId, job: undefined };
+  const where = matching(reader, workspaceId, filter, "all");
+  const rows = await newest(reader, db, workspaceId, where, AUDIT_DOWNLOAD + 1);
   return {
     rows: rows.slice(0, AUDIT_DOWNLOAD).map(({ row, at, agentName, actorName }) => ({
       at,
@@ -202,7 +226,7 @@ export async function listAudit(
     const after = decode(cursor);
     where.push(sql`(${audit.at}, ${audit.id}) < (${after.at}::timestamptz, ${after.id})`);
   }
-  const rows = await newest(db, workspaceId, where, AUDIT_PAGE + 1);
+  const rows = await newest(reader, db, workspaceId, where, AUDIT_PAGE + 1);
   const page = rows.slice(0, AUDIT_PAGE);
   const last = page.at(-1);
   const named = ({ row }: (typeof page)[number]) =>

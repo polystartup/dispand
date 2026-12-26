@@ -5,7 +5,7 @@ import { errorKind } from "../log.ts";
 import type { TableScope } from "../platform/bundles.ts";
 import { tableScope } from "../platform/rights.ts";
 import { inSpan, tracer } from "../telemetry/index.ts";
-import { openTrigger } from "../triggers/access.ts";
+import { openAgent, openTrigger } from "../triggers/access.ts";
 import { type ProvidesClient, signInOf } from "../tools/catalog.ts";
 import { isRunBound } from "../engine/views.ts";
 import { readableRun, type RunReader } from "../workspace/access.ts";
@@ -64,7 +64,7 @@ export async function reviewSignals(
       db
         .select({ id: agents.id, name: agents.name, bundles: agents.bundles, dataTables: tableScope })
         .from(agents)
-        .where(eq(agents.workspaceId, workspaceId))
+        .where(and(eq(agents.workspaceId, workspaceId), openAgent({ db, ownerId: personId, job })))
         .orderBy(asc(agents.name), asc(agents.id)),
       db.select({ id: tables.id, name: tables.name }).from(tables).where(eq(tables.workspaceId, workspaceId)).orderBy(asc(tables.name), asc(tables.id)),
       db.select().from(tools).where(eq(tools.workspaceId, workspaceId)).orderBy(asc(tools.name), asc(tools.id)),

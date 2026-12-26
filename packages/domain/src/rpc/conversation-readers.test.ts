@@ -93,7 +93,7 @@ const CHANGES = new Set(
     "retype editFiles upload hold authorize installFromCatalog addFromCatalog fillSettings tickSetupStep postponeSetup sendSetupStep setPollable setActionEnabled connect disconnectMine removeAllowedAgent shareMine deleteMine invite acceptInvitation",
     "registerInvitation revokeInvitation removePerson createTeam updateTeam deleteTeam setCheckpoint setFilesLimit setStrictPermissions assign unassign removeMember archiveMember",
     "restoreMember disableTwoFactor transferOwnership setRetention deleteWorkspace stopJobs dropItems setBudget setJobLimit setTimeZone setPrice setPlanLimit continuePastPlanLimit continueOnSubscription topUp approvePairing refusePairing replaceUrl setSignature",
-    "disconnect import importFile importNew rerun markRead keep run release dropWaiting allowAccount",
+    "disconnect import importFile importNew rerun markRead keep run release dropWaiting allowAccount setAccess",
   ].flatMap((line) => line.split(" ")),
 );
 

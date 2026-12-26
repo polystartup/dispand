@@ -109,6 +109,26 @@ test("the owner of a private button may open it to the workspace", async () => {
   expect(fake.triggers.update.mock.calls[0]![0]).toMatchObject({ access: "workspace", accounts: [GMAIL] });
 });
 
+test.each(["button", "chat"])(
+  "a private %s that uses no private account, left so as its agent was opened, may be opened by its owner; not while the agent is private",
+  async (placement) => {
+    fake.tools.list.mockResolvedValue([gmail("shared")]);
+    fake.triggers.update.mockResolvedValue(triggerRow());
+    const mine = triggerRow({ access: "private", config: { kind: "manual", placement }, instructions: "Work.", owner: { name: "Ana", you: true } } as never);
+    const user = mount(mine);
+    const group = await screen.findByRole("group", { name: "Who has access" });
+    expect(within(group).getByText("Only you see this trigger and its Jobs.")).toBeTruthy();
+    await user.click(within(group).getByRole("radio", { name: "Workspace" }));
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    expect(fake.triggers.update.mock.calls[0]![0]).toMatchObject({ access: "workspace", accounts: [] });
+    cleanup();
+    fake.agents.get.mockResolvedValue(agentDetail({ id: "agent_1", access: "private", tools: [] }));
+    mount(mine);
+    await waitFor(() => expect(fake.agents.get).toHaveBeenCalledTimes(2));
+    expect(screen.queryByRole("group", { name: "Who has access" })).toBeNull();
+  },
+);
+
 const pollOf = (given: Record<string, unknown>) =>
   triggerRow({
     ...{ kind: "poll", config: { kind: "poll", toolId: "tool_gmail", action: "list", arguments: {}, itemsPath: "items", idPath: "id", interval: 300 } },

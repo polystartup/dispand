@@ -100,6 +100,9 @@ const askOf = (pending: SaveInput | null): Ask => ({
   ...(pending?.workspaceKey !== undefined ? { workspaceKey: pending.workspaceKey } : {}),
 });
 
+/** The agents of the workspace: a workflow is everyone's, so no private agent works in it. */
+const ofWorkspace = <A extends { access: string }>(agents: A[]) => agents.filter((a) => a.access === "workspace");
+
 /** A refused autosave, which isn't one of the page's mutations, is a change lost all the same. */
 const lost = (error: unknown): never => {
   noteChangeRefused(error);
@@ -131,7 +134,8 @@ function Editor({ workflow, gone }: { workflow: Workflow; gone: boolean }) {
   // The steps are saved under the last name while there is none, but the empty name isn't.
   const state = saving === "saved" && !name.trim() ? "unsaved" : saving;
   usePageTitle(gone && state === "saved" ? undefined : name);
-  const agents = useQuery(orpc.agents.list.queryOptions());
+  // A workflow is everyone's, so no private agent works in it.
+  const agents = useQuery({ ...orpc.agents.list.queryOptions(), select: ofWorkspace });
   const queryClient = useQueryClient();
   const [edited, setEdited] = useState(false);
   // Once an edit is saved, "Workflow saved" stays through the next autosaves instead of blinking.

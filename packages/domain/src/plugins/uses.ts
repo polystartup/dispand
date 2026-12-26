@@ -93,20 +93,22 @@ export async function pluginUses(db: Db | Tx, workspaceId: string, pluginId: str
   };
   const agentCols = { id: agents.id, name: agents.name, ownerId: agents.ownerId, pluginId: agents.pluginId, overridden: agents.overridden };
 
+  // Someone's private agent or trigger is its owner's alone to read and change, and follows no update.
+  const open = eq(agents.access, "workspace");
   // Agents: by their skill packages, tools, tables and consults.
   if (skillIds.length)
     for (const r of await db
       .select({ ...agentCols, to: agentSkills.packageId })
       .from(agentSkills)
       .innerJoin(agents, eq(agents.id, agentSkills.agentId))
-      .where(inArray(agentSkills.packageId, skillIds)))
+      .where(and(inArray(agentSkills.packageId, skillIds), open)))
       add(`skill:${r.to}`, "agent", r, "skillPackageIds");
   if (toolIds.length)
     for (const r of await db
       .select({ ...agentCols, to: agentTools.toolId })
       .from(agentTools)
       .innerJoin(agents, eq(agents.id, agentTools.agentId))
-      .where(inArray(agentTools.toolId, toolIds)))
+      .where(and(inArray(agentTools.toolId, toolIds), open)))
       add(`tool:${r.to}`, "agent", r, "toolIds");
   // An agent on every table names none: what changes in one is no edit of its own.
   if (tableIds.length)
@@ -114,14 +116,14 @@ export async function pluginUses(db: Db | Tx, workspaceId: string, pluginId: str
       .select({ ...agentCols, to: agentTables.tableId })
       .from(agentTables)
       .innerJoin(agents, eq(agents.id, agentTables.agentId))
-      .where(inArray(agentTables.tableId, tableIds)))
+      .where(and(inArray(agentTables.tableId, tableIds), open)))
       add(`table:${r.to}`, "agent", r, "dataTables");
   if (agentIds.length)
     for (const r of await db
       .select({ ...agentCols, to: agentConsults.consultedId })
       .from(agentConsults)
       .innerJoin(agents, eq(agents.id, agentConsults.agentId))
-      .where(inArray(agentConsults.consultedId, agentIds)))
+      .where(and(inArray(agentConsults.consultedId, agentIds), open)))
       add(`agent:${r.to}`, "agent", r, "consults");
 
   // A skill package that requires a tool.
@@ -152,7 +154,6 @@ export async function pluginUses(db: Db | Tx, workspaceId: string, pluginId: str
     })
     .from(triggers)
     .innerJoin(agents, eq(agents.id, triggers.agentId))
-    // Someone's private one is its owner's alone to read and change, and follows no update.
     .where(and(eq(agents.workspaceId, workspaceId), eq(triggers.access, "workspace")));
   for (const t of triggerRows) {
     if (agentIds.includes(t.agentId)) add(`agent:${t.agentId}`, "trigger", t, "agentId");

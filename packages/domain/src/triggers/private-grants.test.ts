@@ -4,7 +4,7 @@ import { call } from "@orpc/server";
 import { and, eq, sql } from "drizzle-orm";
 import ts from "typescript";
 import { expect, test } from "vitest";
-import { questions, runs, toolSignInAgents, toolSignIns, tools, triggers, workspaceMembers } from "../db/schema.ts";
+import { agents, questions, runs, toolSignInAgents, toolSignIns, tools, triggers, workspaceMembers } from "../db/schema.ts";
 import { exposedTools } from "../platform/exposed.ts";
 import { router } from "../rpc/router.ts";
 import { covers } from "../runners/grants.ts";
@@ -111,6 +111,22 @@ const leave = async (s: Setup) => {
   await s.signIn("pat");
   await signInOwn(s.owner, s.diary.id, "pat");
   for (const tool of [s.mail, s.diary.id]) await s.allowAgent("pat", tool);
+};
+/** On an agent of Pat's own. */
+const onTheirs = (from: (s: Setup) => Promise<string>) => async (s: Setup) => {
+  await s.db.update(agents).set({ ownerId: "pat" }).where(eq(agents.id, s.agent.id));
+  return from(s);
+};
+/** Its trigger stays private, and what it was opened for as it was: opening an agent stores nothing about an account. */
+const closeAndOpen = async (s: Setup) => {
+  const stored = async () => [
+    (await s.db.select().from(triggers)).map((t) => [t.privateOpenedBy, t.privateOpenedFor]),
+    await s.db.select().from(toolSignInAgents).orderBy(toolSignInAgents.signInId, toolSignInAgents.agentId),
+  ];
+  const before = await stored();
+  for (const access of ["private", "workspace"] as const) await call(router.agents.setAccess, { id: s.agent.id, access }, { context: s.pat });
+  expect(await stored()).toEqual(before);
+  expect((await s.db.select().from(triggers)).map((t) => t.access)).toEqual(["private"]);
 };
 /** Pat never had an account on Mail. */
 const unconnected = (s: Setup) => s.db.delete(toolSignIns).where(and(eq(toolSignIns.toolId, s.mail), eq(toolSignIns.userId, "pat")));
@@ -233,6 +249,8 @@ const PATHS: Record<string, Path> = {
   "its owner disconnects their account and connects one again": { mail: false, begin: then(opened, reconnect) },
   "its owner signs in again to another account": { mail: false, begin: then(opened, another) },
   "its owner leaves and is back": { mail: false, begin: then(opened, leave) },
+  "its agent is made private, then opened to the workspace": { mail: true, begin: then(onTheirs(opened), closeAndOpen) },
+  "no account allowed, its agent is made private, then opened to the workspace": { mail: false, begin: then(onTheirs(unopened), closeAndOpen) },
 };
 
 test.each(Object.entries(PATHS))("%s: a tool the agent is given meanwhile isn't used, and nothing is once the agent loses it", async (_, path) => {
@@ -323,6 +341,45 @@ test.each(Object.entries(ANSWERS))("a yes to the agent %s is for the account it 
   expect(await says(mail)).not.toBe("read");
 });
 
+const EDITED = "a colleague's edit of a shared skill gives an agent Mail, private, its owner's private trigger uses it only once they allowed both";
+test(EDITED, async () => {
+  const s = await calling();
+  const { mail } = s.toolIds;
+  const skill = { name: "brief", description: "Brief", instructions: "Read it.", requiredToolIds: [] as string[] };
+  const { packageId } = await call(router.skills.create, skill, { context: s.owner });
+  await call(router.agents.update, { ...s.clerk, id: s.agent.id, toolIds: [], skillPackageIds: [packageId] }, { context: s.owner });
+  await s.db.update(agents).set({ ownerId: "pat" }).where(eq(agents.id, s.agent.id));
+  await call(router.agents.setAccess, { id: s.agent.id, access: "private" }, { context: s.pat });
+  // Their page names Mail, which the agent hasn't yet: stored for none.
+  const { id } = await s.make(s.pat, s.CONFIGS.schedule, { accounts: [mail] });
+  const stored = async () => [
+    (await s.db.select().from(triggers)).map((t) => [t.access, t.privateOpenedBy, t.privateOpenedFor]),
+    await s.db.select().from(toolSignInAgents),
+  ];
+  const before = await stored();
+  expect(before[1]).toEqual([]);
+  const edit = (...requiredToolIds: string[]) => call(router.skills.update, { ...skill, packageId, requiredToolIds }, { context: s.sam });
+  const pending = () => s.db.select().from(questions).where(eq(questions.status, "pending"));
+
+  // Not refused, and it tells Sam nothing of the agent.
+  expect(await edit(mail)).toEqual({ packageId });
+  expect(await stored()).toEqual(before);
+  expect(await s.says(id)).toMatch(NOBODY);
+  expect((await call(router.triggers.get, { id }, { context: s.pat })).withoutAccount).toEqual([mail]);
+  expect(await pending()).toEqual([]);
+  // The trigger allowed, the agent is still to: Pat alone is asked.
+  await s.allowAccount(s.pat, id);
+  expect(await s.says(id)).toMatch(/Go on without Mail in this Job/);
+  const [q, ...more] = await pending();
+  expect([q!.addresseeId, q!.apart, more]).toEqual(["pat", true, []]);
+  expect(s.owner.tools.callAction).not.toHaveBeenCalled();
+  await call(router.questions.answer, { questionId: q!.id, answer: { kind: "permission", decision: "allow" } }, { context: s.pat });
+  expect(await s.says(id)).toBe("read");
+  // Taken away by a later edit, it is used no more.
+  await edit();
+  expect(await s.says(id)).toMatch(NOBODY);
+});
+
 // The writers, found in the code.
 
 const SRC = join(import.meta.dirname, "..");
@@ -334,6 +391,8 @@ const WATCHED: Record<string, string[] | null> = {
   toolSignInAgents: null,
   // What makes a Job its person's own work (`ownWork`, `runners/grants.ts`).
   runs: ["sharedAt", "conversationId", "ownerId", "triggerId", "cause"],
+  // Whose an agent is, and who may change what its triggers do.
+  agents: ["access", "ownerId"],
   // The tools an agent has, its skills' included.
   agentTools: null,
   agentSkills: null,
@@ -344,10 +403,10 @@ const WATCHED: Record<string, string[] | null> = {
   proposals: ["items"],
 };
 /** The same tables, as SQL names them. */
-const SQL_NAMES = "(?:triggers|tool_sign_ins|tool_sign_in_agents|runs|agent_tools|agent_skills|skill_package_tools|questions|proposals)";
+const SQL_NAMES = "(?:agents|triggers|tool_sign_ins|tool_sign_in_agents|runs|agent_tools|agent_skills|skill_package_tools|questions|proposals)";
 const SQL_WRITE = '\\b(?:update(?:\\s+only)?|insert\\s+into|merge\\s+into)\\s+(?:"?public"?\\.)?';
-/** What decides what is stored, whose callers say what the person was shown. */
-const DECIDES = ["openedNow", "privateUseAfter", "keepAnswer", "keepApproved", "keepAskedApart", "keepRead", "ownSignIn"];
+/** What decides what is stored, whose callers say what the person was shown, and what sets a shared skill's tools, whose callers say why it allows none. */
+const DECIDES = ["openedNow", "privateUseAfter", "keepAnswer", "keepApproved", "keepAskedApart", "keepRead", "ownSignIn", "setRequiredTools"];
 
 /** Whether an object is written out whole and names none of `columns`: anything else may hold them. */
 function plain(node: ts.Node | undefined, columns: string[]): boolean {
@@ -516,7 +575,14 @@ const BEGUN = "A sign-in begun, not connected: no page shows it, and a trigger n
 const TOKENS = "The tokens of a sign-in and whether they work, under the id it has.";
 const GIVEN = "A tool the agent has, the gift of every path here: a trigger uses it only if its owner was shown it, and none it lost.";
 const PIECE = "A piece of SQL, no statement:";
+const REOPENED = pathsOf("its agent is made private");
 const WRITERS: Record<string, string[] | string> = {
+  "agents/access.ts | close | update triggers": REOPENED,
+  "agents/access.ts | setAccess | update agents": REOPENED,
+  "agents/builtin.ts | ensureAssistant | insert agents": "Stem, the workspace's, as it is made, when no trigger is on it.",
+  "agents/procedures.ts | create | insert agents": "A new agent, which no trigger is on yet.",
+  "agents/procedures.ts | update | update agents": "Its settings: never whose it is, nor who may open it.",
+  "plugins/procedures.ts | install | insert agents": "An agent the install makes, which no trigger is on yet.",
   "agents/builtin.ts | ensureAssistant | insert agentSkills": "Stem's platform skill, as it is made, when no trigger of it is opened for anything.",
   "agents/builtin.ts | ensureAssistant | insert triggers": "Stem's own triggers, as it is made: opened for nothing, the columns' default.",
   "agents/chat-trigger.ts | ensureChat | insert triggers": "A chat, whose Jobs are whoever writes there: opened for nothing, the columns' default.",
@@ -525,7 +591,7 @@ const WRITERS: Record<string, string[] | string> = {
   "agents/tool-ask.ts | saveChosenTools | insert agentTools": GIVEN,
   "data/tables.ts | renameInConditions | update triggers": "The names of a field's choices in its conditions.",
   "db/schema.ts | oneOf | sql.raw()": `${PIECE} the values a column's check lists, from the schema's own constants.`,
-  "db/upgrade-fixture.ts | seedPreUpgrade | SQL (4)": "The upgrade test's rows, from before private accounts.",
+  "db/upgrade-fixture.ts | seedPreUpgrade | SQL (5)": "The upgrade test's rows, from before private accounts.",
   "engine/engine.ts | Engine.asked | insert questions":
     "What a session asks its person, never apart: it names the agent and the account its card shows, and only their yes allows them (`keepApproved`).",
   "engine/engine.ts | Engine.createJob | insert runs":
@@ -549,7 +615,9 @@ const WRITERS: Record<string, string[] | string> = {
   "retention/runs.ts | removeRunContent | update proposals": "Empties the items' content.",
   "retention/runs.ts | removeRunContent | update questions": "Empties what a question offered to remember: it names no agent and no account any more.",
   "secrets-reseal.ts | WORKSPACE_COLUMNS[4].rewrite | update toolSignIns": TOKENS,
+  "skills/procedures.ts | create | setRequiredTools()": "A skill just made, which no agent has yet.",
   "skills/procedures.ts | setRequiredTools | insert skillPackageTools": GIVEN,
+  "skills/procedures.ts | update | setRequiredTools()": `A tool for every agent with the skill, someone's private one included, and no account: "${EDITED}".`,
   "skills/proposed.ts | giveToAgent | insert agentSkills": "A skill its agent just wrote, which brings no tool.",
   "spending/items.ts | openNotice | insert questions": "A notice, which asks for no account and allows none.",
   "spending/waits.ts | whatWaits | sql.raw()": `${PIECE} a constant number of ids.`,
@@ -623,15 +691,15 @@ test("every migration that writes them is listed, and none fills them", () => {
 
 test("the scan sees a new writer: any name of the table, a const's, an alias's or a helper's, columns named, spread or computed, or SQL", () => {
   const schema =
-    "export const triggers = pgTable(); export const toolSignIns = pgTable(); export const proposals = pgTable(); export const agents = pgTable(); export const runs = pgTable(); export const agentTools = pgTable(); export const agentSkills = pgTable(); export const skillPackageTools = pgTable(); export const questions = pgTable();";
+    "export const triggers = pgTable(); export const toolSignIns = pgTable(); export const proposals = pgTable(); export const pages = pgTable(); export const runs = pgTable(); export const agentTools = pgTable(); export const agentSkills = pgTable(); export const skillPackageTools = pgTable(); export const questions = pgTable();";
   const head = `
-    import { triggers as t, toolSignIns, proposals, agents, runs, agentTools, agentSkills, skillPackageTools, questions } from "../db/schema.ts";
+    import { triggers as t, toolSignIns, proposals, pages, runs, agentTools, agentSkills, skillPackageTools, questions } from "../db/schema.ts";
     import * as schema from "../db/schema.ts";
     import { moved } from "./other.ts";
     const { triggers: taken } = schema;
     const held = alias(t, "held");
     const again = held;
-    const of = { trigger: t, agent: agents };
+    const of = { trigger: t, agent: pages };
     async function put(tx, table, values) { await tx.update(table).set(values); }
     const store = async (tx, { table }) => tx.insert(table).values(values);
   `;
@@ -647,11 +715,11 @@ test("the scan sees a new writer: any name of the table, a const's, an alias's o
       .map((w) => w.split(" | ").slice(1).join(" "))
       // The helpers' own writes, of no table while nothing calls them.
       .filter((w) => !/^(?:put|store) .*unknown/.test(w));
-  for (const table of ["t", "schema.triggers", "taken", "held", "again", "moved", "of.trigger", "(on ? agents : t)"])
+  for (const table of ["t", "schema.triggers", "taken", "held", "again", "moved", "of.trigger", "(on ? pages : t)"])
     for (const values of ["{ privateOpenedFor: x }", "{ name, ...use }", "values", "{ [column]: x }", "{ ownerId }"])
       expect(seen(`await tx.update(${table}).set(${values}).where(y);`), `${table} ${values}`).toEqual(["f update triggers"]);
   expect(seen("await put(tx, t, values);")).toEqual(["put update triggers"]);
-  expect(seen("await put(tx, agents, values);")).toEqual([]);
+  expect(seen("await put(tx, pages, values);")).toEqual([]);
   expect(seen("await store(tx, { table: held });")).toEqual(["store insert triggers"]);
   expect(seen("await tx.update(tables[0]).set(values);")).toEqual(["f update an unknown table"]);
   expect(seen("await tx.insert(t).values({ name }).onConflictDoUpdate({ target: t.id, set: { privateOpenedFor: x } });")).toEqual(["f insert triggers"]);
@@ -670,7 +738,7 @@ test("the scan sees a new writer: any name of the table, a const's, an alias's o
     "insert into questions values",
   ])
     expect(seen(`await tx.execute(sql\`${text}\`);`), text).toEqual(["f SQL"]);
-  expect(seen("await tx.execute(sql`update ${agents} set x`);")).toEqual([]);
+  expect(seen("await tx.execute(sql`update ${pages} set x`);")).toEqual([]);
   expect(seen("await tx.execute(sql`update ${sql.raw(z)} set x`);")).toEqual(["f SQL", "f sql.raw()"]);
   for (const text of ["z", "`update ${z}`", "z + 'x'", "(z as string)"]) expect(seen(`await tx.execute(sql.raw(${text}));`), text).toEqual(["f sql.raw()"]);
   for (const text of ["'select 1'", "`select 1`"]) expect(seen(`await tx.execute(sql.raw(${text}));`), text).toEqual([]);

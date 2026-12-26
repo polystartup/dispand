@@ -7,6 +7,7 @@ import { type AccountShown, skillPackageTools, tools, toolSignIns, type TriggerA
 import { lockTriggers } from "../engine/step-rows.ts";
 import { type Message, message, say } from "../messages/index.ts";
 import { covers } from "../runners/grants.ts";
+import { isPrivate } from "./access.ts";
 import type { TriggerConfig } from "./model.ts";
 
 // When a trigger uses a private account, whose, and who may see it then. The use is its owner's to open, in their own name; whether
@@ -150,7 +151,10 @@ export async function privateUseAfter(
   const starts = uses && (!previous || moved || isChat(previous.config));
   const now = previous?.access ?? (uses ? "private" : "workspace");
   if (asked !== undefined && asked !== now && !owns) throw new ORPCError("FORBIDDEN", message("triggers.ownAccess"));
-  const access = asked ?? (starts && owns ? "private" : now);
+  // A private agent's triggers are private, until its owner opens it: its row is held by the save that makes one (`triggers.create`).
+  const closed = await isPrivate(tx, agentId);
+  if (closed && asked === "workspace") throw new ORPCError("BAD_REQUEST", message("triggers.agentPrivate"));
+  const access = closed ? "private" : (asked ?? (starts && owns ? "private" : now));
   const opening = owns && (starts || asked !== undefined);
   if (opening && uses) return { access, ...(await openedNow(tx, agentId, config, person, shown ?? [])) };
   const ended = previous && (ownerId !== previous.ownerId || moved || opening);

@@ -29,7 +29,7 @@ Set what an agent may write in its **Learns** setting. See [Create and edit agen
 ## Where to find it
 
 - Open the account menu, then **Data**, then the **Memory** tab: your private memory and the workspace memory.
-- The **Memory** tab of an agent page: that agent's memory.
+- The **Memory** tab of an agent page: that agent's memory. Only its owner opens a [private agent](agents.md#private-agents)'s, and opening the agent to the workspace lets everyone read what is left there.
 - The **Memory** tab of a table: what agents learned about it.
 
 Any member can add, edit, remove and restore entries in the workspace, agent and table memories. Your private memory has no **Add entry**: you edit, remove, restore or move what agents wrote there.

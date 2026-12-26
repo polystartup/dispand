@@ -1,6 +1,7 @@
 import { isProcedure, ORPCError } from "@orpc/server";
 import { LEAVE_NOTE_DESCRIPTION, LeaveNoteInput, leaveNote, leaveNoteDetails } from "../notes/notes.ts";
 import { definedConsultMode } from "../agents/consults.ts";
+import { AgentFields } from "../agents/procedures.ts";
 import { definedEscalateMode } from "../agents/escalations.ts";
 import { and, countDistinct, eq, inArray, sql, type SQL } from "drizzle-orm";
 import { z } from "zod";
@@ -268,7 +269,10 @@ async function deletedTriggerBudget(app: PlatformApp, job: JobIdentity, input: u
   if (!row.reached) return { ...forms, budget: { ...budget, reached: false, resetsAt: row.resetsAt } };
   // The person the proposal goes to: only what they may read is counted.
   const person = job.ownerId;
-  const held = await waitingCounts(app.db, job.workspaceId, byOf(applying), readableRun({ db: app.db, ownerId: person }));
+  const held = await waitingCounts(app.db, job.workspaceId, byOf(applying), {
+    readable: readableRun({ db: app.db, ownerId: person }),
+    open: openTrigger({ db: app.db, ownerId: person }),
+  });
   return {
     ...forms,
     budget: { ...budget, reached: true, resetsAt: row.resetsAt, jobs: held.jobs + held.chats + held.consults, items: held.pollItems + held.tableChanges },
@@ -723,7 +727,8 @@ export const PLATFORM_TOOLS: PlatformTool[] = [
     "Gives an agent's Jobs, or those of one of its triggers, counted week by week, newest first (weeks: 12 by default, 26 at most; each starts on Monday in timeZone, such as Europe/Paris): how many started and, of those, finished, failed and were stopped, their Approvals asked and refused, their Questions nobody answered in time, their median time and what they cost, in cents estimated from the models' prices. No conversation or consult is counted. marks say when a Job first ran on changed settings, and which: a model gives its names, null for the harness's default; other when nothing you may read says what changed. Only reads.",
     { tables: none },
   ),
-  tool("agents.create", "configure", `Creates an agent. ${NEEDS_PROPOSAL}`, { tables: none, grant: true }),
+  // Who may open it is its owner's to say, on its form: one an agent makes is the workspace's.
+  tool("agents.create", "configure", `Creates an agent. ${NEEDS_PROPOSAL}`, { tables: none, grant: true, input: strictInput(AgentFields) }),
   tool(
     "agents.toolAsk",
     "configure",
@@ -1480,6 +1485,10 @@ export const NOT_TOOLS: string[] = [
   "triggers.replaceUrl",
   // That other people have private triggers: a manager's to know, never a Job's.
   "triggers.closed",
+  "agents.closed",
+  // Who may open an agent: its owner's own act, on its form, never an agent's.
+  "agents.setAccess",
+  "agents.opening",
   // Its use of its owner's private account: opened by them, never by an agent.
   "triggers.allowAccount",
   // Its signature check: a person's only, so no agent turns it off.

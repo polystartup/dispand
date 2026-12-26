@@ -12,9 +12,10 @@ import { approveAs, ownerContext, personContext } from "../runners/test-support.
 import type { WorkflowDef } from "../workflows/model.ts";
 import { followPlugins } from "./follow.ts";
 import { proposalView } from "../platform/proposals.ts";
-import { notesHistory, notesWait } from "./readings.ts";
+import { notesFound, notesHistory, notesWait } from "./readings.ts";
 import { applyNotesFix, readNotes, reordered } from "./release-notes-job.ts";
 import { lawFirm, lawFirmMarket } from "./test-support.ts";
+import { pluginUses } from "./uses.ts";
 
 const DRAFTING = "com.dispand/agents/drafting.md";
 
@@ -797,4 +798,17 @@ test("a version with no release notes is read from what changed alone, and the h
   expect((await notesHistory(s.ctx.db, [s.pluginId])).get(s.pluginId)).toMatchObject([
     { kind: "read", version: "1.2.0", status: "nothingToChange", noNotes: true },
   ]);
+});
+
+test("an agent made private since a reading found it is named to nobody, nor read again", async () => {
+  const s = await setUp(say("Nothing to change."));
+  await s.follow();
+  await s.ended();
+  const named = async () => (await notesFound(s.ctx.db, [s.pluginId], s.ctx.ownerId)).get(s.pluginId)!.uses.map((u) => u.name);
+  const plan = { changes: [{ kind: "agent", id: s.drafting.id }], conflicts: [], tables: [] };
+  const used = async () => (await pluginUses(s.ctx.db, s.ctx.workspaceId, s.pluginId, plan)).map((u) => u.use.name);
+  expect([await named(), await used()]).toEqual([expect.arrayContaining(["Intake"]), expect.arrayContaining(["Intake"])]);
+  await s.ctx.db.update(schema.agents).set({ access: "private" }).where(eq(schema.agents.id, s.intake.id));
+  expect(await named()).not.toContain("Intake");
+  expect(await used()).not.toContain("Intake");
 });

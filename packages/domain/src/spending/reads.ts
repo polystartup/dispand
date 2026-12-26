@@ -1,11 +1,11 @@
-import { and, eq, gt, gte, inArray, isNull, lt, lte, sql } from "drizzle-orm";
+import { and, eq, gt, gte, inArray, isNull, lt, lte, type SQL, sql } from "drizzle-orm";
 import type { Db, Tx } from "../db/client.ts";
 import { agents, harnesses, spending, spendingCalls, triggers } from "../db/schema.ts";
 import { limitsOf } from "./limits.ts";
 import { periodOf } from "./periods.ts";
 import { add, agentBudgetRows, jobLimitRows, NONE, type Reader, type Spend, spendColumns, spendOf, total, triggerBudgetRows } from "./rows.ts";
 import { workspaceSpending } from "./settings.ts";
-import { PRIVATE_NAME, recordedNameSql } from "../triggers/access.ts";
+import { PRIVATE_AGENT, PRIVATE_NAME, recordedAgentNameSql, recordedNameSql } from "../triggers/access.ts";
 
 // What the workspace spent this month, read from the ledger as it kept each call: by agent, trigger,
 // harness and model, never by person (`usage.ts` reads subscription use by person).
@@ -32,9 +32,9 @@ const modelOrder = (a: ModelRow, b: ModelRow) =>
  * This month of the workspace: spend by agent (each with its triggers, and the rest of its work), by
  * harness and model, and every budget (the workspace's, each agent's, each trigger's, a deleted
  * one's until its reset) and limit per Job, with the Jobs paused at it among those the reader may
- * read (`readable`). A person's own subscription costs nothing and isn't here.
+ * read (`readable`). By model, but the calls `hidden` from them (`ofHiddenAgent`). A person's own subscription costs nothing and isn't here.
  */
-export async function monthReads(db: Db | Tx, workspaceId: string, readable: Reader["readable"], now: Date) {
+export async function monthReads(db: Db | Tx, workspaceId: string, { readable, hidden }: Pick<Reader, "readable"> & { hidden: SQL }, now: Date) {
   const limits = await limitsOf(db, workspaceId);
   const period = await periodOf(db, "month", limits.timeZone, now);
   const inMonth = and(
@@ -59,7 +59,9 @@ export async function monthReads(db: Db | Tx, workspaceId: string, readable: Rea
   const agentIds = [...new Set(agentRows.map((r) => r.agentId).filter((id): id is string => !!id))];
   const triggerIds = [...new Set(agentRows.map((r) => r.triggerId).filter((id): id is string => !!id))];
   const liveAgents = new Map(
-    agentIds.length ? (await db.select({ id: agents.id, name: agents.name }).from(agents).where(inArray(agents.id, agentIds))).map((a) => [a.id, a.name]) : [],
+    agentIds.length
+      ? (await db.select({ id: agents.id, name: recordedAgentNameSql }).from(agents).where(inArray(agents.id, agentIds))).map((a) => [a.id, a.name])
+      : [],
   );
   const liveTriggers = new Map(
     triggerIds.length
@@ -89,6 +91,8 @@ export async function monthReads(db: Db | Tx, workspaceId: string, readable: Rea
           other: NONE,
         })
         .get(key)!;
+    // As a deleted trigger below: one its calls recorded as private is private.
+    if (r.agentName === PRIVATE_AGENT && agent.deleted) agent.name = PRIVATE_AGENT;
     const spend = spendOf(r);
     agent.spend = add(agent.spend, spend);
     if (!r.triggerId) agent.other = add(agent.other, spend);
@@ -123,7 +127,7 @@ export async function monthReads(db: Db | Tx, workspaceId: string, readable: Rea
     })
     .from(spendingCalls)
     .leftJoin(harnesses, eq(harnesses.id, spendingCalls.harnessId))
-    .where(inMonth)
+    .where(and(inMonth, sql`not ${hidden}`))
     .groupBy(spendingCalls.harnessId, harnesses.name, spendingCalls.model, spendingCalls.planLogin);
   const byModel = modelRows
     .map((r) => ({

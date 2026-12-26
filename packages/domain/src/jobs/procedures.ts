@@ -2,7 +2,6 @@ import { ChatSelection } from "../harnesses/model.ts";
 import { ORPCError } from "@orpc/server";
 import { and, asc, count, desc, eq, inArray } from "drizzle-orm";
 import { z } from "zod";
-import type { Db, Tx } from "../db/client.ts";
 import { agents, events, type JobCause, messages, questions, runs, stepRuns, triggers } from "../db/schema.ts";
 import { eventOutputs } from "../engine/job-def.ts";
 import { JOB } from "../triggers/model.ts";
@@ -15,7 +14,7 @@ import type { KeptInput } from "../engine/kept-input.ts";
 import { calledBy, recordAudit } from "../audit/record.ts";
 import { knownTimezone } from "../workflows/schedule.ts";
 import { engineError, requireOwnedRun, runQuestion } from "../workflows/procedures.ts";
-import { jobAgentNameSql } from "./agent-name.ts";
+import { jobAgentNameFor } from "./agent-name.ts";
 import { consultsOfJob } from "./consults.ts";
 import { jobDid } from "./did.ts";
 import { RerunRefused, rerunJob } from "./rerun.ts";
@@ -24,7 +23,7 @@ import { rightsOf } from "../platform/rights.ts";
 import { inReadableRun, readableIds, readableRun, runNotFound, type RunReader, stillReadable } from "../workspace/access.ts";
 import { recordingReads } from "../workspace/private-reads.ts";
 import { message } from "../messages/index.ts";
-import { openTrigger, triggerReader } from "../triggers/access.ts";
+import { openTrigger, type TriggerReader, triggerReader } from "../triggers/access.ts";
 
 /** A member procedure's caller as a run reader: its person is the actor. */
 const asReader = (c: Pick<InitialContext, "db" | "job"> & Pick<Admitted, "actorId">) => ({ db: c.db, job: c.job, ownerId: c.actorId });
@@ -48,6 +47,7 @@ const start = memberProcedure
       .select({
         id: triggers.id,
         config: triggers.config,
+        access: triggers.access,
         enabled: triggers.enabled,
         agent: { id: agents.id, name: agents.name, workspaceId: agents.workspaceId, harnessId: agents.harnessId },
       })
@@ -58,7 +58,9 @@ const start = memberProcedure
     if (trigger.config.kind !== "manual") throw new ORPCError("BAD_REQUEST", message("jobs.manualOnly"));
     if (!trigger.enabled) throw new ORPCError("BAD_REQUEST", message("jobs.disabled"));
     // Asked again here: the trigger may have changed since the page was approved.
-    if (context.fromPage && trigger.config.placement === "chat") throw new ORPCError("FORBIDDEN", message("pages.notAllowed"));
+    // A private one starts from no page, its owner's press included: whoever wrote the page would choose when.
+    if (context.fromPage && (trigger.config.placement === "chat" || trigger.access !== "workspace"))
+      throw new ORPCError("FORBIDDEN", message("pages.notAllowed"));
     if (context.job && input.chatSelection) throw new ORPCError("FORBIDDEN", message("auth.ownerOnly"));
     if (context.job && input.skillId) throw new ORPCError("FORBIDDEN", message("workflows.ownerSkill"));
     const runId = await context.engine
@@ -232,7 +234,11 @@ const readableCauses = (reader: RunReader, rows: JobRow[]) =>
   );
 
 /** Jobs with their agent's name, as `jobView` takes them. */
-const selectJobs = (db: Db | Tx) => db.select({ run: runs, agentName: jobAgentNameSql }).from(runs).leftJoin(agents, eq(agents.id, runs.agentId));
+const selectJobs = (reader: TriggerReader) =>
+  reader.db
+    .select({ run: runs, agentName: jobAgentNameFor(reader) })
+    .from(runs)
+    .leftJoin(agents, eq(agents.id, runs.agentId));
 
 /** How many Jobs `jobs.list` gives, newest first. */
 export const JOBS_PAGE = 50;
@@ -252,7 +258,7 @@ const list = memberProcedure
   .handler(({ input, context }) =>
     recordingReads(context, async (db) => {
       const reader = { ...context, db };
-      const rows = await selectJobs(db)
+      const rows = await selectJobs({ ...triggerReader(context), db })
         .where(
           and(
             visibleJobs(reader),
@@ -300,7 +306,8 @@ const get = signedInProcedure
   .handler(({ input, context }) =>
     inReadableRun(context, input.id, (run) =>
       recordingReads(context, async (db) => {
-        const [job] = run.source === "agent" ? await selectJobs(db).where(eq(runs.id, run.id)) : [];
+        const [job] =
+          run.source === "agent" ? await selectJobs({ ...triggerReader({ ...context, actorId: context.ownerId }), db }).where(eq(runs.id, run.id)) : [];
         if (!job) throw runNotFound();
         // One after the other: a Job's are on one connection.
         const transcript = await db

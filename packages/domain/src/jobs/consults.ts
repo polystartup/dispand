@@ -1,7 +1,7 @@
 import { and, eq, inArray } from "drizzle-orm";
-import type { Db } from "../db/client.ts";
 import { agents, questions, runs } from "../db/schema.ts";
 import { jobAgentName } from "./agent-name.ts";
+import { agentNameFor } from "../triggers/access.ts";
 import { isRunBound } from "../engine/views.ts";
 import { readableRun, type RunReader } from "../workspace/access.ts";
 
@@ -24,10 +24,10 @@ export function consultState(q: Pick<QuestionRow, "status" | "answer">): Consult
   return q.answer?.kind === "consult" && q.answer.outcome === "answered" ? "answered" : "failed";
 }
 
-async function namesOf(db: Db, workspaceId: string, ids: string[]): Promise<Map<string, string>> {
+async function namesOf(reader: RunReader, workspaceId: string, ids: string[]): Promise<Map<string, string>> {
   if (ids.length === 0) return new Map();
-  const rows = await db
-    .select({ id: agents.id, name: agents.name })
+  const rows = await reader.db
+    .select({ id: agents.id, name: agentNameFor(reader) })
     .from(agents)
     .where(and(eq(agents.workspaceId, workspaceId), inArray(agents.id, ids)));
   return new Map(rows.map((a) => [a.id, a.name]));
@@ -80,7 +80,7 @@ export async function consultsOfJob(reader: RunReader, run: Pick<RunRow, "id" | 
           .from(questions)
           .where(and(eq(questions.id, cause.questionId), eq(questions.runId, asking.id)))
       : [];
-  const names = await namesOf(db, run.workspaceId, [
+  const names = await namesOf(reader, run.workspaceId, [
     ...rows.flatMap((q) => (q.payload.kind === "consult" ? [q.payload.agentId] : [])),
     ...(asking?.agentId ? [asking.agentId] : []),
   ]);
@@ -152,7 +152,7 @@ export async function consultMarks(reader: RunReader, rows: Pick<RunRow, "id" | 
   for (const q of waiting.filter(isRunBound)) if (q.payload.kind === "consult" && !waitingOn.has(q.runId)) waitingOn.set(q.runId, q.payload.agentId);
   const askerAgent = new Map(askerRuns.map((r) => [r.id, r.agentId]));
   const askerKept = new Map(askerRuns.map((r) => [r.id, r.agentName]));
-  const names = await namesOf(db, workspaceId, [...waitingOn.values(), ...[...askerAgent.values()].filter((id): id is string => !!id)]);
+  const names = await namesOf(reader, workspaceId, [...waitingOn.values(), ...[...askerAgent.values()].filter((id): id is string => !!id)]);
   return new Map(
     rows.map((r) => {
       const on = waitingOn.get(r.id);

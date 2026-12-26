@@ -1870,6 +1870,13 @@
       "when": 1798311958196,
       "tag": "0269_trigger_opened_for",
       "breakpoints": true
+    },
+    {
+      "idx": 270,
+      "version": "7",
+      "when": 1798312413653,
+      "tag": "0270_agent_access",
+      "breakpoints": true
     }
   ]
 }

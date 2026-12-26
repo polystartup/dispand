@@ -122,7 +122,8 @@ tries for them: as read-only access at the gate for members and managers, as not
   They sign in again only to a shared account they connected;
 - a shared agent that a person already allowed on their private account: a colleague can edit it so that it acts
   differently in that person's own chats and their triggers' Jobs (changed instructions, a new consult, a rewritten skill or harness). The person sees what it
-  does in their own chat, and each action's Ask or Run still applies. We accept this for now: a private agent, coming later, closes it;
+  does in their own chat, and each action's Ask or Run still applies. We accept this: a private agent narrows it to
+  the workspace's shared skills and, for a manager, its harness, which it still follows (its owner is told so as they create it private or make an open agent private), and its owner is told of it as they open one with private triggers;
 - what a trigger does with its owner's private account, where that owner opened the trigger to the workspace: a colleague edits its instructions and what its poll reads there, and reads its Jobs. Never which
   account it uses, nor who may open it;
 - the machine of a runner the workspace has, through its agents: the permission questions of a Job a
@@ -138,7 +139,7 @@ tries for them: as read-only access at the gate for members and managers, as not
 **Out of reach:** creating, changing or deleting harnesses; adding a tool of a server the workspace has none of, changing a
 tool, or deleting one but a shared account they began and never finished connecting; an OAuth tool's entered client id and secret
 (changing or removing them ends the tool's connection for everyone); a shared account someone else connected, to disconnect or sign in to again;
-another person's private account, through any call of theirs, and which agents that person allowed on it; another person's private trigger and its Jobs, that it exists included;
+another person's private account, through any call of theirs, and which agents that person allowed on it; another person's private trigger or private agent and its Jobs, that it exists included; who an agent is open to, their own included;
 registering, renaming, revoking or updating runners; plugins, marketplaces and native plugin grants;
 the workspace's settings, its Audit (what one Job did is counted from its rows for anyone who may read that Job, `jobs.did` and `jobs_did`: ids, names and counts, another person's private memory left out, and for an agent only its own tables) and its memberships; another person's widget pages and
 Inbox; any stored secret's value; other workspaces.
