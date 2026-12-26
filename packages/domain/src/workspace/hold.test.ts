@@ -190,7 +190,7 @@ test("a schedule, a poll and a table change that fall due while held start nothi
         secret: path.slice("/hooks/".length),
         body: "{}",
         raw: Buffer.from("{}"),
-        signatures: { github: null, stripe: null, hmac: null },
+        signatures: { github: null, githubEvent: null, stripe: null, hmac: null, standard: null, standardId: null, standardTimestamp: null },
         bytes: 2,
         contentType: "application/json",
         key: "guid-1",

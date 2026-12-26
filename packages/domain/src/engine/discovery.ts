@@ -56,7 +56,7 @@ export const dueTrigger = (db: Db | Tx, kind: "schedule" | "poll", now: Date) =>
  * A trigger the tick visits for what waits on it: one on hold isn't, so however many are held, none takes the place of one that
  * can start. Off, it is visited all the same, held or not: what waits on it is refused.
  */
-export const notHeld = or(isNull(triggers.heldAt), eq(triggers.enabled, false));
+export const triggerNotHeld = or(isNull(triggers.heldAt), eq(triggers.enabled, false));
 /** An event's root is paused (or absent: a person's write before its first Job). */
 export const notPaused = or(isNull(roots.state), ne(roots.state, "paused"));
 export const dueEvent = and(isNull(events.processedAt), notPaused);
@@ -272,7 +272,7 @@ export function eventScopes(db: Db): Promise<Scope[]> {
         .leftJoin(roots, eq(roots.id, events.rootId))
         .innerJoin(workspaces, eq(workspaces.id, events.workspaceId))
         .where(dueEvent),
-    () => ofTriggers(db).innerJoin(eventFires, eq(eventFires.triggerId, triggers.id)).where(and(deferredEventFire, notHeld)),
+    () => ofTriggers(db).innerJoin(eventFires, eq(eventFires.triggerId, triggers.id)).where(and(deferredEventFire, triggerNotHeld)),
   );
 }
 
@@ -280,7 +280,7 @@ export function eventScopes(db: Db): Promise<Scope[]> {
 export function pollScopes(db: Db, now: Date): Promise<Scope[]> {
   return listed(
     () => ofTriggers(db).where(dueTrigger(db, "poll", now)),
-    () => ofTriggers(db).innerJoin(pollItems, eq(pollItems.triggerId, triggers.id)).where(and(deferredPollItem, notHeld)),
+    () => ofTriggers(db).innerJoin(pollItems, eq(pollItems.triggerId, triggers.id)).where(and(deferredPollItem, triggerNotHeld)),
   );
 }
 

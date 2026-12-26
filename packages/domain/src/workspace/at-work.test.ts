@@ -359,7 +359,7 @@ async function hook(context: Owner, agentId: string) {
   );
   const { path } = await call(router.triggers.replaceUrl, { id: made.id }, { context });
   const send = (key: string) => {
-    const signatures = { github: null, stripe: null, hmac: null };
+    const signatures = { github: null, githubEvent: null, stripe: null, hmac: null, standard: null, standardId: null, standardTimestamp: null };
     const body = JSON.stringify({ key });
     const delivery = {
       secret: path.slice("/hooks/".length),

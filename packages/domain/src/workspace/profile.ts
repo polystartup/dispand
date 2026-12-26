@@ -11,6 +11,7 @@ import { user } from "../db/schema.ts";
 import { message } from "../messages/index.ts";
 import { StorableText } from "../text.ts";
 import { mine } from "./authorize.ts";
+import { unlessHeld } from "./gate.ts";
 import { signedInProcedure, notJob } from "../rpc/context.ts";
 
 /** What the person knows and can answer, at most 1,000 characters (the column's check says the same). Empty clears it. */
@@ -34,7 +35,10 @@ export async function auditPerson(db: Db, userId: string, action: AuditAction, d
       const pass = currentScope();
       const workspaceIds = pass && pass !== SYSTEM && pass.workspaceId ? [pass.workspaceId] : (await openable(db)).map((w) => w.workspaceId);
       for (const workspaceId of workspaceIds)
-        await recordAuditAfter(db, { workspaceId, ownerId: userId, actor: { type: "user", userId }, action, resource: { type: "user", id: userId }, details });
+        // A held workspace takes no row: the person still signs in, and its Audit has nothing of it.
+        await unlessHeld(() =>
+          recordAuditAfter(db, { workspaceId, ownerId: userId, actor: { type: "user", userId }, action, resource: { type: "user", id: userId }, details }),
+        );
     }),
   );
 }

@@ -1,7 +1,8 @@
-import { inArray, lt, sql } from "drizzle-orm";
+import { and, inArray, lt, sql } from "drizzle-orm";
 import type { Db, Tx } from "../db/client.ts";
 import { cases } from "../db/schema.ts";
 import { meter } from "../telemetry/index.ts";
+import { notHeld } from "../workspace/gate.ts";
 import { audited, CONTENT_BATCH } from "./triggers.ts";
 
 const counts = meter("retention");
@@ -31,7 +32,8 @@ export async function deleteCases(db: Db, now: Date): Promise<number> {
       const due = await tx
         .select({ id: cases.id, workspaceId: cases.workspaceId })
         .from(cases)
-        .where(caseDue(now))
+        // A held workspace's wait for its release.
+        .where(and(caseDue(now), notHeld(cases.workspaceId)))
         .limit(CONTENT_BATCH)
         .for("update", { skipLocked: true });
       if (due.length === 0) return 0;

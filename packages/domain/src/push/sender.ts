@@ -764,14 +764,14 @@ export class PushSender {
         const waiting = (await waitingTotal(this.db, to.ownerId, to.workspaceId)) + (await failureItemsOf(reader, to.workspaceId));
         return { text, count: items.length, itemId: newest.itemId, waiting, ...(kind.tag ? { tag: kind.tag } : {}) };
       },
-      () => unlessHeld(() => kind.giveBack(items)),
+      { went: () => kind.went(items), giveBack: () => unlessHeld(() => kind.giveBack(items)) },
     );
     // Its item still waits: tried again either way.
     return outcome === "refused" ? "failed" : outcome;
   }
 
   /**
-   * One payload to one device, `giveBack` called when it didn't go: sent, gone (404 or 410: its subscription deleted), refused (another status) or
+   * One payload to one device, then `marks`: `went` once it went, `giveBack` when it didn't. Sent, gone (404 or 410: its subscription deleted), refused (another status) or
    * failed (no clear answer: it may have gone). Telemetry counts both of the last as failed.
    */
   private deliver(
@@ -779,7 +779,7 @@ export class PushSender {
     count: number,
     vapid: { publicKey: string; privateKey: string },
     payload: () => Promise<PushPayload | SummaryPayload>,
-    giveBack?: () => Promise<unknown>,
+    marks?: { went: () => Promise<unknown>; giveBack: () => Promise<unknown> },
   ): Promise<string> {
     return traces.startActiveSpan(
       "push.send",
@@ -795,7 +795,7 @@ export class PushSender {
             urgency: "high",
           });
           // It went: a mark left by a write that fails stops counting by itself (`SENDING_MS`).
-          await kind.went(items).catch((err: unknown) => logError("push.send not closed", err, { ref: newest.subscriptionId }));
+          await marks?.went().catch((err: unknown) => logError("push.send not closed", err, { ref: device.subscriptionId }));
         } catch (err) {
           if (err instanceof WebPushError && (err.statusCode === 404 || err.statusCode === 410)) {
             outcome = "gone";
@@ -804,7 +804,7 @@ export class PushSender {
             outcome = "failed";
             refused = err instanceof WebPushError && typeof err.statusCode === "number";
             // Held meanwhile, it is only in the Inbox.
-            await giveBack?.();
+            await marks?.giveBack();
             logError("push.send failed", err, { ref: device.subscriptionId });
           }
           recordError(span, outcome);

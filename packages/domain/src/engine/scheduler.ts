@@ -64,7 +64,7 @@ import {
   heldScopes,
   waitingScopes,
   leftScopes,
-  notHeld,
+  triggerNotHeld,
   notPaused,
   pollItemWithin,
   pollScopes,
@@ -1095,7 +1095,7 @@ export class Scheduler {
       .selectDistinct({ triggerId: pollItems.triggerId })
       .from(pollItems)
       .innerJoin(triggers, eq(triggers.id, pollItems.triggerId))
-      .where(and(deferredPollItem, notHeld, pollItemWithin(allowed)))
+      .where(and(deferredPollItem, triggerNotHeld, pollItemWithin(allowed)))
       .limit(EVENT_BATCH);
     for (const { triggerId } of waiting)
       await this.unit(claims, async (tx) => {
@@ -1255,7 +1255,7 @@ export class Scheduler {
       .selectDistinct({ triggerId: eventFires.triggerId })
       .from(eventFires)
       .innerJoin(triggers, eq(triggers.id, eventFires.triggerId))
-      .where(and(deferredEventFire, notHeld, eventFireWithin(allowed)))
+      .where(and(deferredEventFire, triggerNotHeld, eventFireWithin(allowed)))
       .limit(EVENT_BATCH);
     for (const { triggerId } of waiting)
       await this.unit(claims, async (tx) => {

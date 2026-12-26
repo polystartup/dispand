@@ -1425,7 +1425,7 @@ test("a webhook's delivery that came while the workspace was held goes with it a
   const { path } = await call(router.triggers.replaceUrl, { id: hook.id }, { context });
   await setHeld(context, true);
   const [body, now] = ['{"order":7}', new Date("2026-05-04T03:02:01.000Z")];
-  const signatures = { github: null, stripe: null, hmac: null };
+  const signatures = { github: null, githubEvent: null, stripe: null, hmac: null, standard: null, standardId: null, standardTimestamp: null };
   const sent = {
     secret: path.slice("/hooks/".length),
     body,
