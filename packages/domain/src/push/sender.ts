@@ -4,6 +4,7 @@ import { generateRequestDetails, type PushSubscription, type RequestOptions, Web
 import type { Db } from "../db/client.ts";
 import {
   agents,
+  audit,
   notePushDeliveries,
   notes,
   pushDeliveries,
@@ -126,7 +127,13 @@ const reaching = (db: Db, theirs = isFor) =>
     gt(questions.createdAt, pushSubscriptions.createdAt),
     pushes(pushSubscriptions.ownerId, "waiting"),
   );
-const reached = and(eq(pushDeliveries.questionId, questions.id), eq(pushDeliveries.subscriptionId, pushSubscriptions.id));
+/**
+ * When the item last changed hands (its last `question.rerouted`), else when it was asked. A delivery made before that was
+ * of an earlier turn: an item passed back to someone who had it is pushed to them again.
+ */
+const handedAt = sql`coalesce((select max(${audit.at}) from ${audit} where ${audit.workspaceId} = ${workspaces.id}
+  and ${audit.jobId} = ${questions.runId} and ${audit.action} = ${"question.rerouted"} and ${audit.resourceId} = ${questions.id}), ${questions.createdAt})`;
+const reached = and(eq(pushDeliveries.questionId, questions.id), eq(pushDeliveries.subscriptionId, pushSubscriptions.id), gte(pushDeliveries.sentAt, handedAt));
 
 /**
  * A failed Job's devices: its person's (`runs.owner_id`, the schedule's or trigger's owner) that were made before it
@@ -617,7 +624,7 @@ export class PushSender {
       this.db
         .insert(pushDeliveries)
         .values(items.map((i) => ({ questionId: i.itemId, subscriptionId: i.subscriptionId })))
-        .onConflictDoNothing(),
+        .onConflictDoUpdate({ target: [pushDeliveries.questionId, pushDeliveries.subscriptionId], set: { sentAt: sql`now()` } }),
   };
 
   /** A Job of theirs failed: one they may still read and acknowledge, named by its agent or workflow, never its error. */

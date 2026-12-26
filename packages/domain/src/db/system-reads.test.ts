@@ -51,6 +51,7 @@ const ALSO = new Set([
   "triggers.enabled", // a flag
   "step_runs.working", // a flag
   "runs.managers_only", // a flag
+  "audit.action", // a kind: an item's last hand-over, for the push flush
   "roots.state", // a status
   "chat_queue.state", // a status
   "harnesses.max_working", // a count
