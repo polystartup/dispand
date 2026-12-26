@@ -92,6 +92,7 @@ const DETAIL: Record<string, Kind[]> = {
   },
   ...{ rerunOfJobId: ["jobs"], noteId: ["notes"], attachmentId: ["files"] },
   ...{ elementId: ["agents", "tools", "triggers", "tables", "skills"], to: ["people"], from: ["people"] },
+  ...{ addedUserIds: ["people"], removedUserIds: ["people"] },
 };
 const builtIn = (id: string) => id === JOB || id === INTERACTION;
 
@@ -896,6 +897,7 @@ function firedKinds(h: Ground): Pick<HistoryModel, "conflicts" | "releaseNotes" 
 
 function auditKinds(h: Ground): Pick<HistoryModel, "audit"> {
   const { w, each, named, nameOrNull, its, actor } = h;
+  const detail = (key: string, value: unknown) => (DETAIL[key] && !builtIn(String(value)) ? named(DETAIL[key], String(value)) : value);
   return {
     audit: each(db.audit, { where: eq(db.audit.workspaceId, w), order: [db.audit.at, db.audit.id] }, (a) => ({
       ...{
@@ -914,7 +916,7 @@ function auditKinds(h: Ground): Pick<HistoryModel, "audit"> {
       ...{ action: a.action, resource: a.resourceType, result: a.result },
       resourceId: a.resourceId && (builtIn(a.resourceId) ? a.resourceId : named(RESOURCE[a.resourceType] ?? [], a.resourceId)),
       details: Object.fromEntries(
-        Object.entries(a.details).map(([key, value]) => [key, DETAIL[key] && !builtIn(String(value)) ? named(DETAIL[key], String(value)) : value]),
+        Object.entries(a.details).map(([key, value]) => [key, Array.isArray(value) ? value.map((v) => detail(key, v)) : detail(key, value)]),
       ),
     })),
   };
