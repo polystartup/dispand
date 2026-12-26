@@ -374,12 +374,13 @@ those under `apps/runner/test/sandbox/` run in the Runner sandbox workflow, on r
   "an agent its person removed stays removed across a disconnection and a new sign-in, its polls allowed again or not";
   [`private-openings.test.ts`](packages/domain/src/triggers/private-openings.test.ts): "an account %s while the agent lacked the tool isn't the one the trigger was opened for, once the agent has it back and its owner allows it in a chat",
   "an agent that has the tool through a skill package only: the opening ends with its sign-in too",
-  "a trigger allowed before its owner connects uses the account they connect first, and no later one",
+  "a trigger allowed before its owner connects uses no account until they allow it there: not the first they connect, nor a later one",
   "someone back in the workspace, connected anew: a trigger they opened before leaving doesn't use the account",
   "someone who leaves ends what they opened there, though they never connected: back, the first account they connect isn't used until they allow it",
   "allowing a trigger covers the accounts of the tools it uses then, not those of a tool its agent is given later",
   "a tool given to the agent after its trigger was opened isn't covered before its owner connects there either: the first they connect waits for them to allow it",
-  "the agents that use an account by a poll leave out one whose trigger was opened for other tools, though it is its owner's first there",
+  "the agents that use an account by a poll leave out one whose trigger wasn't opened for it, though it is its owner's first there",
+  "what waits is refused as its owner's page allows a poll its account no more, though the account is the same, and starts no Job once allowed again",
   "%s while agents that asked about the account are deleted finishes, and so do they, whichever began first",
   "%s as its person answers what was asked about the account finishes, and so does the answer, %s first",
   "an agent that only polls is removed though its person disconnected just before, and stays so on their next account",
@@ -387,25 +388,29 @@ those under `apps/runner/test/sandbox/` run in the Runner sandbox workflow, on r
   [`trigger-opened-for-migration.test.ts`](packages/domain/src/db/trigger-opened-for-migration.test.ts): "0238 adds to what a trigger was opened for the private tools it uses now, polled, its agent's or a skill's, and leaves one not opened";
   [`own-sign-ins.test.ts`](packages/domain/src/tools/own-sign-ins.test.ts): "%s what a person allowed on their private account" (kept by a token refresh and by signing in again to the same confirmed account; ended by another account, one the server doesn't name, a disconnection, leaving and a new address),
   "an account the server didn't name at the last sign-in can't be told to be the same: what was allowed ends, once",
-  "a sign-in begun and never finished, then disconnected, ended no account: a trigger allowed before uses the first one made";
+  "a trigger allowed before its owner connects uses no account they connect next, the first one or one after another ended, until they allow it there",
+  "a sign-in begun and never finished, then disconnected, is no account: a trigger that names it uses none, nor the first one made";
   [`provided-client.test.ts`](packages/domain/src/tools/provided-client.test.ts): "a private Gmail account signed in to again is told apart by its mailbox's address, asked of Gmail once per sign-in, with no scope more, and kept sealed";
   [`microsoft-mail.test.ts`](packages/domain/src/tools/microsoft-mail.test.ts): "a private %s account signed in to again is told apart by what Graph says of it, once per sign-in, with no scope more".
-- **Every stored use of a private account is the list its person was shown: a path that showed none stores none, and none is used once the agent has its tool no more.**
+- **Every stored use of a private account is the account its person was shown, by its sign-in: one that took its place since isn't stored, a path that showed none stores none, whatever was stored before, and none is used once the agent has its tool no more.**
   [`private-grants.test.ts`](packages/domain/src/triggers/private-grants.test.ts): "%s: a tool the agent is given meanwhile isn't used, and nothing is once the agent loses it",
   "a yes to the agent %s is for the account it named: not for one of a tool the agent is given meanwhile",
+  "a tool stored with no account of it allows none, the first one connected there included",
   "every writer of what allows a person's private account is listed, with the paths that go through it",
+  "the scan sees a new writer: any name of the table, a const's, an alias's or a helper's, columns named, spread or computed, or SQL",
   "every migration that writes them is listed, and none fills them since what was stored before pages named it was emptied";
   [`trigger-opened-for-migration.test.ts`](packages/domain/src/db/trigger-opened-for-migration.test.ts): "0239 ends what every trigger was opened for before its page named it, and leaves who opened it, its access and what they allowed the agent".
 - **An opening covers only the accounts its page named, or a proposal's card, whatever the agent has then, had before or is given since; a trigger's Job uses one only while the trigger's agent has its tool.**
   [`private-named.test.ts`](packages/domain/src/triggers/private-named.test.ts): "a colleague gives the agent another tool of private accounts while the owner %s on a page that named Mail alone: no Job of the workspace uses it, %s first",
   "opening a trigger, or allowing it again, carries over nothing it was for before: a tool given back needs allowing",
-  "an opening that names no account is for none, from a page and from a card, and a trigger open already keeps its own when a save names none",
+  "an opening that names no account is for none, from a page and from a card, whatever it was for before; a save that sets no access keeps it",
   "a proposal's card names the private accounts of each trigger it opens, as the items before it leave its agent; an agent names none itself",
   "a consult from a workspace trigger whose agent lost the tool since its owner allowed it doesn't use their account; given back, it does".
 - **A trigger taken over takes nothing of its last owner's account to the next.**
   [`private-named.test.ts`](packages/domain/src/triggers/private-named.test.ts): "taken over and made private in one save: what waits is refused, the walk is dropped, what is there already is a baseline, and no Job is its new owner's",
   "a trigger taken over during its Job's call with a private account: the Job doesn't get the result",
-  "a poll of a shared account under way as someone takes the trigger over records nothing for them";
+  "a poll of a shared account under way as someone takes the trigger over records nothing for them",
+  "a poll that waits for another of its runner's tool calls nothing once someone took its trigger over meanwhile";
   [`private-proposal.test.ts`](packages/domain/src/triggers/private-proposal.test.ts): "a take-over whose card named nothing that waits is refused once items do: its owner, and they, stay as they were".
 - **Opening a private trigger leaves nothing it took in while private: no reader finds any of it, and none starts a Job, whoever owns the trigger later and whatever its access becomes.**
   [`private-period.test.ts`](packages/domain/src/triggers/private-period.test.ts): "what a trigger took in while private is left for no procedure or tool to tell, and starts no Job, %s",
