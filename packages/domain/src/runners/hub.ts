@@ -14,7 +14,7 @@ import {
   servedProtocol,
   type ServerToRunner,
 } from "@dispand/runner-protocol";
-import { and, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm";
+import { and, eq, inArray, isNotNull, isNull, or, sql } from "drizzle-orm";
 import { WebSocket, WebSocketServer } from "ws";
 import type { Db } from "../db/client.ts";
 import { prepared } from "../db/prepared.ts";
@@ -858,9 +858,10 @@ export class RunnerHub {
     });
   }
 
-  private async personalLimits(conn: Connection, harness: SubscriptionStatus["harness"], enrollmentId: string, limits: PlanLimits | null) {
+  private async personalLimits(conn: Connection, harness: SubscriptionStatus["harness"], reportedId: string, limits: PlanLimits | null) {
     const of = and(
-      eq(subscriptionEnrollments.id, enrollmentId),
+      // One an import brought here is known to its runner by the id it had before.
+      or(eq(subscriptionEnrollments.id, reportedId), eq(subscriptionEnrollments.enrolledAs, reportedId)),
       eq(subscriptionEnrollments.runnerId, conn.runnerId),
       eq(subscriptionEnrollments.harness, harness),
     );
@@ -869,12 +870,16 @@ export class RunnerHub {
       limits !== null &&
       (await this.db.transaction(async (tx) => {
         const [enrollment] = await tx
-          .select({ workspaceId: subscriptionEnrollments.workspaceId, userId: subscriptionEnrollments.userId })
+          .select({
+            enrollmentId: subscriptionEnrollments.id,
+            workspaceId: subscriptionEnrollments.workspaceId,
+            userId: subscriptionEnrollments.userId,
+          })
           .from(subscriptionEnrollments)
           .where(of)
           .for("no key update");
         if (!enrollment) return false;
-        const [stored] = await tx.select().from(subscriptionLimits).where(eq(subscriptionLimits.enrollmentId, enrollmentId));
+        const [stored] = await tx.select().from(subscriptionLimits).where(eq(subscriptionLimits.enrollmentId, enrollment.enrollmentId));
         // A kept window says when it came: another runner of the account may have a later one (`planAccounts`). So does
         // one reported as it is stored: a runner sends again the windows its CLI's update left out (`withKeptWindows`).
         const before = (stored?.limits.windows ?? []).map((w) => ({ ...w, reportedAt: w.reportedAt ?? stored!.reportedAt.toISOString() }));
@@ -884,7 +889,7 @@ export class RunnerHub {
         const row = { limits: { ...limits, windows: [...reported, ...keptWindows(limits, before)] }, reportedAt: new Date() };
         await tx
           .insert(subscriptionLimits)
-          .values({ enrollmentId, ...enrollment, ...row })
+          .values({ ...enrollment, ...row })
           .onConflictDoUpdate({ target: subscriptionLimits.enrollmentId, set: row });
         return true;
       }));

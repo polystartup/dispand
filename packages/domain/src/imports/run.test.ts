@@ -1,11 +1,16 @@
 import { createHash } from "node:crypto";
+import { once } from "node:events";
 import { readdir } from "node:fs/promises";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
 import { join } from "node:path";
+import { PROTOCOL_VERSION } from "@dispand/runner-protocol";
 import { contentDigest } from "@dispand/runner-protocol/digest";
 import { call } from "@orpc/server";
 import { and, eq, getTableName, is, sql } from "drizzle-orm";
 import { PgTable } from "drizzle-orm/pg-core";
 import { expect, onTestFinished, test, vi } from "vitest";
+import { WebSocket } from "ws";
 import { type MemoryArchive, memoryArchive } from "../archive/entries.ts";
 import type { Kind } from "../archive/format.ts";
 import { BYTES, FILES, history, type History, setup, type Setup, withHistory } from "../archive/test-fixture.ts";
@@ -24,6 +29,7 @@ import { issueGrant } from "../runners/grants.ts";
 import { findRunnerByToken } from "../runners/pairing.ts";
 import { personContext, secondWorkspace, setHeld } from "../runners/test-support.ts";
 import { onPostgres } from "../runners/test-tags.ts";
+import { upgradeRunner } from "../runners/upgrade.ts";
 import { pastHold } from "../workspace/hold.ts";
 import { accepted, confirmed, everything, naming, type Owner, review, run, sealed, send, setUp, upload } from "./test-support.ts";
 import { type Contents, contentsOf, said } from "./test-support-compare.ts";
@@ -76,6 +82,8 @@ async function exported(at: Owner) {
   return archive;
 }
 
+/** Whether an exported question is an open notice of an import. */
+const toldOf = (q: Record<string, unknown>) => q.status === "pending" && (q.payload as { notice?: string }).notice === "imported";
 /** What an import changes by design, taken out of both sides. */
 function alike(contents: Contents): Contents {
   const of = <K extends Kind>(kind: K) => (contents[kind] ?? []) as Record<string, unknown>[];
@@ -102,8 +110,9 @@ function alike(contents: Contents): Contents {
   // An access token issued in a browser's session died with it; a refresh token outlives it.
   contents.accessTokens = contents.accessTokens?.filter((t) => !t.inSession && t.connectionId !== null);
   for (const t of of("refreshTokens")) t.inSession = false;
-  // The export says an enrollment's own id, not yet the one its runner knows.
-  for (const e of of("enrollments")) e.enrolledAs = "";
+  // Its members are told of each import, by a notice that hangs on the workspace's spending of no period.
+  contents.questions = contents.questions?.filter((q) => !toldOf(q));
+  contents.spending = contents.spending?.filter((s) => s.scope !== "workspace" || s.period !== null);
   return contents;
 }
 
@@ -431,6 +440,71 @@ test("a second copy beside the first, which kept working at another address, say
       ["ws_b", false],
     ].toSorted(),
   );
+});
+
+test("a runner's reports of a subscription's plan limits are kept and shown after an import, and after a second one, by the id it enrolled it by", async () => {
+  const at = answering(await setUp());
+  const token = "a-runners-token";
+  const file = await fixture((given) => {
+    for (const s of given.secrets) if (s.field === "runnerTokenHash") s.value = createHash("sha256").update(token).digest("hex");
+  });
+  const server = createServer();
+  server.on("upgrade", (req, socket, head) => upgradeRunner(req, socket, head, async () => at.hub));
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  onTestFinished(() => void server.close());
+  const url = `ws://127.0.0.1:${(server.address() as AddressInfo).port}/runner/ws`;
+  /** The runner, as its machine has it, reports `usedPercent`; what its subscriber then sees. */
+  const reports = async (usedPercent: number) => {
+    const runner = new WebSocket(url, { headers: { authorization: `Bearer ${token}`, "dispand-protocol": String(PROTOCOL_VERSION) } });
+    await once(runner, "open");
+    const window = { minutes: 300, usedPercent, resetsAt: Date.now() + 3600_000 };
+    runner.send(JSON.stringify({ type: "plan.limits", harness: "claude-code", limits: { windows: [window], reached: false }, enrollmentId: "enr_1" }));
+    const shown = async () =>
+      (await call(router.spending.mine, { from: "2026-01-01", to: "2026-01-31" }, { context: at })).enrollments
+        .filter((e) => e.live)
+        .map((e) => [e.enrollmentId, e.limits?.windows]);
+    const enrolled = await at.db.select().from(db.subscriptionEnrollments).where(eq(db.subscriptionEnrollments.userId, at.ownerId));
+    expect(enrolled).toMatchObject([{ enrolledAs: "enr_1", harness: "claude-code" }]);
+    expect(enrolled[0]!.id).not.toBe("enr_1");
+    await vi.waitFor(async () => expect(await shown()).toEqual([[enrolled[0]!.id, [expect.objectContaining({ minutes: 300, usedPercent })]]]));
+    const gone = once(runner, "close");
+    runner.terminate();
+    await gone;
+    return enrolled[0]!.id;
+  };
+  await load(at, file);
+  const first = await reports(41);
+
+  // Moved again, with the id its runner still knows it by.
+  await setHeld(at, true);
+  await at.db.transaction(async (tx) => {
+    await pastHold(tx, "mark", at.workspaceId);
+    await tx.update(db.workspaces).set({ exportedAt: new Date() }).where(eq(db.workspaces.id, at.workspaceId));
+  });
+  await load(at, await exported(at));
+  expect(await reports(57)).not.toBe(first);
+});
+
+test("everyone who is in the workspace once it is loaded is told in their Inbox, each their own, and nobody still to join", async () => {
+  const at = await withOthers();
+  await at.db.insert(db.user).values({ id: "bob", name: "Robert", email: "bob@example.com" });
+  await load(at, await fixture());
+  const told = await at.db
+    .select()
+    .from(db.questions)
+    .where(and(sql`${db.questions.payload}->>'notice' = 'imported'`, eq(db.questions.status, "pending")));
+  expect(told.map((q) => q.addresseeId).toSorted()).toEqual([at.ownerId, "bob"].toSorted());
+  const notices = await call(router.questions.notices, { status: "pending" }, { context: at });
+  const [mine, ...others] = notices.filter((n) => n.notice.notice === "imported");
+  expect(others).toEqual([]);
+  expect(mine!.notice).toEqual({ kind: "notice", notice: "imported", by: "Ada", workspace: "Acme", at: expect.any(String) });
+  await expect(call(router.questions.acknowledge, { questionId: told.find((q) => q.addresseeId === "bob")!.id }, { context: at })).rejects.toMatchObject({
+    code: "NOT_FOUND",
+  });
+  await call(router.questions.acknowledge, { questionId: mine!.id }, { context: at });
+  // An export has it, as any other notice.
+  const { questions } = await contentsOf(await exported(at));
+  expect(questions!.filter((q) => (q.payload as { notice?: string }).notice === "imported")).toHaveLength(3);
 });
 
 // Two connections at once: PGlite has one.

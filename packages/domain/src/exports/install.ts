@@ -188,7 +188,7 @@ export function installOf(at: Source, rows: Awaited<ReturnType<typeof numberInst
         ...{
           ...e,
           id: named("enrollments", e.id),
-          enrolledAs: e.id,
+          enrolledAs: e.enrolledAs ?? e.id,
           runnerId: named("runners", e.runnerId),
           personId: person(e.userId),
           createdAt: e.createdAt,
