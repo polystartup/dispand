@@ -8,6 +8,7 @@ import { getBreakpointFromWidth, GridLayout, type Layout, useContainerWidth } fr
 import { Button } from "@/components/ui/button";
 import { orpc } from "../../lib/api.ts";
 import { GridWidget } from "../widgets/GridWidget.tsx";
+import { NumberWidget } from "../widgets/NumberWidget.tsx";
 import { TableWidget } from "../widgets/TableWidget.tsx";
 import { TriggerWidget } from "../widgets/TriggerWidget.tsx";
 import { type Widget, WorkflowFormWidget } from "../widgets/WorkflowFormWidget.tsx";
@@ -85,6 +86,8 @@ export function Dashboard({ pageId, widgets, editing }: Props) {
                   <GridWidget widget={w} editing={editing} />
                 ) : w.type === "table" ? (
                   <TableWidget widget={w} editing={editing} />
+                ) : w.type === "number" ? (
+                  <NumberWidget widget={w} editing={editing} />
                 ) : w.type === "trigger-form" ? (
                   <TriggerWidget widget={w} editing={editing} />
                 ) : (

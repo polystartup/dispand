@@ -26,16 +26,17 @@ export function fits(bp: Breakpoint, pos: GridPos): boolean {
   return pos.x + pos.w <= GRID.cols[bp];
 }
 
-/** What a new widget is, for its size: a chat conversation, a workflow's button, or rows of a table. */
-export type WidgetSize = "chat" | "button" | "data";
+/** What a new widget is, for its size: a chat conversation, a workflow's button, rows of a table, or one figure. */
+export type WidgetSize = "chat" | "button" | "data" | "number";
 
 const SIZES = {
   chat: { w: { lg: 12, md: 8 }, h: 11 },
   data: { w: { lg: 12, md: 8 }, h: 10 },
   button: { w: { lg: 6, md: 4 }, h: 4 },
+  number: { w: { lg: 4, md: 4 }, h: 4 },
 } as const;
 
-/** Where a new widget goes: below everything; a chat or data widget gets the full width and more height, a button half. */
+/** Where a new widget goes: below everything; a chat or data widget gets the full width and more height, a button half, a number a third. */
 export function placeBelow(existing: WidgetLayout[], size: WidgetSize): WidgetLayout {
   const { w, h } = SIZES[size];
   const below = (bp: Breakpoint) => Math.max(0, ...existing.map((l) => l[bp].y + l[bp].h));

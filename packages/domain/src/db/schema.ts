@@ -2049,7 +2049,7 @@ export const pagePins = pgTable(
   (t) => [primaryKey({ columns: [t.pageId, t.userId] })],
 );
 
-const WIDGET_TYPES = ["workflow-form", "trigger-form", "grid", "table"] as const;
+const WIDGET_TYPES = ["workflow-form", "trigger-form", "grid", "table", "number", "chart"] as const;
 export const widgets = pgTable(
   "widgets",
   {
@@ -2062,8 +2062,8 @@ export const widgets = pgTable(
       .references(() => pages.id, { onDelete: "cascade" }),
     type: text("type", { enum: WIDGET_TYPES }).notNull(),
     title: text("title").notNull(),
-    // A workflow form has a workflow; a trigger form an agent's manual trigger; a Grid or Table
-    // widget a table and its config.
+    // A workflow form has a workflow; a trigger form an agent's manual trigger; the others
+    // a table and their config.
     workflowId: text("workflow_id").references(() => workflows.id, { onDelete: "cascade" }),
     triggerId: text("trigger_id").references(() => triggers.id, { onDelete: "cascade" }),
     tableId: text("table_id").references(() => tables.id, { onDelete: "cascade" }),
@@ -2079,7 +2079,7 @@ export const widgets = pgTable(
     index("widgets_table_idx").on(t.tableId),
     check(
       "widgets_target_check",
-      sql`(${t.type} = 'workflow-form' and ${t.workflowId} is not null and ${t.triggerId} is null and ${t.tableId} is null and ${t.config} is null) or (${t.type} = 'trigger-form' and ${t.triggerId} is not null and ${t.workflowId} is null and ${t.tableId} is null and ${t.config} is null) or (${t.type} in ('grid', 'table') and ${t.workflowId} is null and ${t.triggerId} is null and ${t.tableId} is not null and ${t.config} is not null)`,
+      sql`(${t.type} = 'workflow-form' and ${t.workflowId} is not null and ${t.triggerId} is null and ${t.tableId} is null and ${t.config} is null) or (${t.type} = 'trigger-form' and ${t.triggerId} is not null and ${t.workflowId} is null and ${t.tableId} is null and ${t.config} is null) or (${t.type} in ('grid', 'table', 'number', 'chart') and ${t.workflowId} is null and ${t.triggerId} is null and ${t.tableId} is not null and ${t.config} is not null)`,
     ),
   ],
 );

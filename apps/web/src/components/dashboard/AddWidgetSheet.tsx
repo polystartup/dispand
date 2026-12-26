@@ -1,26 +1,32 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { ChevronLeft, LayoutGrid, Table2, Workflow } from "lucide-react";
+import { ChevronLeft, Hash, LayoutGrid, Table2, Workflow } from "lucide-react";
 import { useState } from "react";
 import { Trans, useTranslation } from "react-i18next";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { orpc } from "../../lib/api.ts";
 import { DataWidgetForm } from "./DataWidgetForm.tsx";
+import { SummaryWidgetForm } from "./SummaryWidgetForm.tsx";
 
 type Props = { pageId: string; onClose: () => void };
 
 const row = "flex items-center gap-3 rounded-xl px-3 py-3 text-left text-[15px] transition hover:bg-hover disabled:opacity-50";
 const icon = "grid size-8 place-items-center rounded-lg bg-hover text-muted";
-const kinds = ["grid", "table"] as const;
+const kinds = [
+  { kind: "grid", Icon: LayoutGrid, name: "add.grid", pick: "add.pickGrid" },
+  { kind: "table", Icon: Table2, name: "add.table", pick: "add.pickTable" },
+  { kind: "number", Icon: Hash, name: "add.number", pick: "add.pickNumber" },
+] as const;
 const section = "px-3 pt-2 text-[12px] font-medium uppercase tracking-wide text-muted";
 
-/** Picks what to add to the page: a form for each manual workflow, or the rows of a table as a Grid or a Table. Mount it only while open. */
+/** Picks what to add to the page: a form for each manual workflow, the rows of a table as a Grid or a Table, or one figure worked out from them. Mount it only while open. */
 export function AddWidgetSheet({ pageId, onClose }: Props) {
   const { t } = useTranslation("dashboard");
   const workflows = useQuery(orpc.workflows.list.queryOptions());
   const tables = useQuery(orpc.tables.list.queryOptions());
-  const [data, setData] = useState<"grid" | "table" | null>(null);
+  const [data, setData] = useState<(typeof kinds)[number]["kind"] | null>(null);
   const create = useMutation(orpc.widgets.create.mutationOptions({ onSuccess: onClose }));
+  const form = { submitLabel: t("add.title"), pending: create.isPending, error: create.error?.message };
   // Every workflow has a manual trigger for now.
   const manual = workflows.data ?? [];
   return (
@@ -28,7 +34,7 @@ export function AddWidgetSheet({ pageId, onClose }: Props) {
       <SheetContent className="w-full overflow-y-auto bg-surface sm:max-w-md">
         <SheetHeader className="px-6 pt-6">
           <SheetTitle className="text-[20px] tracking-tight">{t("add.title")}</SheetTitle>
-          <SheetDescription>{data ? (data === "grid" ? t("add.pickGrid") : t("add.pickTable")) : t("add.pick")}</SheetDescription>
+          <SheetDescription>{t(kinds.find(({ kind }) => kind === data)?.pick ?? "add.pick")}</SheetDescription>
         </SheetHeader>
         {data ? (
           <div className="grid gap-3 px-6 pb-6">
@@ -39,19 +45,21 @@ export function AddWidgetSheet({ pageId, onClose }: Props) {
             >
               <ChevronLeft size={14} aria-hidden /> {t("add.back")}
             </button>
-            <DataWidgetForm
-              kind={data}
-              submitLabel={t("add.title")}
-              pending={create.isPending}
-              error={create.error?.message}
-              onSubmit={({ tableId, config }) =>
-                create.mutate(
-                  data === "grid"
-                    ? { pageId, type: "grid", tableId, config: { fieldIds: config.fieldIds, coverFieldId: config.coverFieldId } }
-                    : { pageId, type: "table", tableId, config: { fieldIds: config.fieldIds, sort: config.sort } },
-                )
-              }
-            />
+            {data === "number" ? (
+              <SummaryWidgetForm {...form} onSubmit={({ tableId, title, config }) => create.mutate({ pageId, type: "number", tableId, title, config })} />
+            ) : (
+              <DataWidgetForm
+                {...form}
+                kind={data}
+                onSubmit={({ tableId, config }) =>
+                  create.mutate(
+                    data === "grid"
+                      ? { pageId, type: "grid", tableId, config: { fieldIds: config.fieldIds, coverFieldId: config.coverFieldId } }
+                      : { pageId, type: "table", tableId, config: { fieldIds: config.fieldIds, sort: config.sort } },
+                  )
+                }
+              />
+            )}
           </div>
         ) : (
           <div className="flex flex-col gap-2 px-6 pb-6">
@@ -93,17 +101,14 @@ export function AddWidgetSheet({ pageId, onClose }: Props) {
               </p>
             )}
             <h3 className={`${section} mt-4`}>{t("add.data")}</h3>
-            {kinds.map((kind) => {
-              const Icon = kind === "grid" ? LayoutGrid : Table2;
-              return (
-                <button key={kind} type="button" disabled={!tables.data?.length} onClick={() => setData(kind)} className={row}>
-                  <span aria-hidden className={icon}>
-                    <Icon size={16} />
-                  </span>
-                  {kind === "grid" ? t("add.grid") : t("add.table")}
-                </button>
-              );
-            })}
+            {kinds.map(({ kind, Icon, name }) => (
+              <button key={kind} type="button" disabled={!tables.data?.length} onClick={() => setData(kind)} className={row}>
+                <span aria-hidden className={icon}>
+                  <Icon size={16} />
+                </span>
+                {t(name)}
+              </button>
+            ))}
             {tables.data?.length === 0 && (
               <p className="px-3 text-[13px] text-muted">
                 <Trans

@@ -411,7 +411,8 @@ Status: Prototype
     anything is added, how many rows come in and which cells can't be read, or makes a new table from the file's header. A retype shows how many cells
     would be cleared before anything changes. Data steps in a workflow create, update and find
     rows, and what they take from upstream is added to the agents' expected outputs. Grid and
-    Table widgets show a table's rows on any page and update live; pages are made, renamed, pinned
+    Table widgets show a table's rows on any page and update live, and a Number widget one figure
+    worked out from them (a count, a sum, an average, the smallest or largest); pages are made, renamed, pinned
     to the sidebar and deleted in Settings › Pages.
   - **What it leaves out:** charts, import and export other than CSV, formulas and rollups, relations between
     tables, saved views, and files from workflows (a Data step can't set a file field; files are

@@ -79,11 +79,27 @@ A widget page is yours alone. Click **New widget page**, type its title and clic
 - **Workflow form**: a form that starts a workflow. It shows the last run ("Last run: done", "Last run: failed"). Under a button, a line says "Everyone in this workspace can read the run it starts.": the page is yours alone, but every member can read a run started by a button, as with any run outside a chat (see [Jobs](../automate/jobs.md)). A trigger's button says the same.
 - **Grid**: the rows of a table as cards. Choose its fields (the first is the card's title) and an optional **Cover** (a **Files** field). It shows the first 100 rows.
 - **Table**: the rows of a table as a table, with the fields you choose as columns and an optional **Sort by**. It shows 50 rows at a time, with **Load more**.
+- **Number**: one figure worked out from the rows of a table. See [Number widgets](#number-widgets).
 - A trigger's form: on a manual trigger of an agent (Chat or Button), click **Add to a page** to put its button or form on one of your pages, or on a new one named after it (see [Triggers](../automate/triggers.md)). If someone deletes the trigger, its form goes with it, on every page, and a built page's button for it stops working.
 
 A Grid or Table widget shows up to 20 fields. **Open in Data** leads to the table (see [Tables](tables.md)). **Edit** lets you move, resize and remove widgets, and change a widget's settings; **Done** leaves edit mode. Deleting a widget page deletes its widgets: "The workflows and tables they show stay."
 
 You need a workflow or a table first. Otherwise the picker says "Create a workflow first, in Settings → Workflows." or "Create a table first, in Data." Workflows are in the account menu, then **Workflows**; tables in the account menu, then **Data**, then the **Tables** tab.
+
+### Number widgets
+
+1. Under **Data** in the picker, choose **Number**, then a **Table**.
+2. Add up to 20 **Filters** if you want only some of the rows. They work as in the table's own **Filter** and belong to the widget: changing the table's view doesn't change them. A filter without its value is left out. If a filter can't be used, such as one on a deleted field or a renamed choice, nothing is saved and the form says why: correct the filter or remove it.
+3. Choose the **Measure**: **Number of rows**, or **Sum**, **Average**, **Smallest** or **Largest** with the number **Field** to use. A table with no number field only offers **Number of rows**.
+
+The widget shows the figure, what it is ("Sum of Amount") and how many rows it covers ("of 12 rows"). It is named after your choices; rename it in **Edit**. **Open in Data** opens the table with the same filters.
+
+- Sums are exact, and an average shows at most two more decimals than the values of the field have. Empty cells don't count: with no number at all, the figure is a dash and the widget says "No value".
+- Changes to the table reach the figure within about 10 seconds, while the tab is visible.
+- If the figure can't be refreshed, the last one stays, with a line that says so, or says why when the figure can no longer be worked out. The widget tries again when the table changes and when you come back to the tab.
+- If there is no figure to show yet, the widget says why. Click **Try again** to ask for it again.
+- A figure that takes more than 5 seconds is refused with "Too many rows to total here. Filter the table to total fewer rows." Add filters to the widget.
+- If the measured field or a filter's field is deleted, the widget says which to change in its settings.
 
 ## Limits
 
@@ -93,7 +109,8 @@ You need a workflow or a table first. Otherwise the picker says "Create a workfl
 | Widget pages per person in a workspace | 50 |
 | Versions kept per built page | 20 |
 | Calls a page makes | 60 a minute |
-| Fields in a widget | 20 |
+| Fields in a Grid or Table widget | 20 |
+| Filters in a Number widget | 20 |
 | Page title | 1 to 100 characters |
 
 Past 50 pages you get "At most 50 pages." Delete one first. Every other limit is in [Limits and defaults](../reference/limits.md).

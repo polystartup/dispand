@@ -579,7 +579,10 @@
   show a table's rows read-only: cards (100 at most, "Open in Data") or a table (50 at a time,
   "Load more"; header clicks sort for the viewer only; a row click opens `/settings/data/<table>?row=<id>`). `widgets.create` and `update` check the fields (and that the cover is a files field and the
   sort field sortable) against the owner's table; a field deleted since is skipped, a deleted table takes
-  its widgets with it (cascade). The widgets and the Data grid refresh from `rows.stream` through one
+  its widgets with it (cascade). A Number widget (`type: "number"`, its own `filters` and a `measure`,
+  checked by the same `summaryProblem` as `rows.summary`) shows one figure of `rows.summary`, read again
+  at most every 10 seconds on changes from elsewhere; it says when its field or a filter's was deleted.
+  The database also takes `chart`, which nothing writes yet. The widgets and the Data grid refresh from `rows.stream` through one
   `useTableWatch` per tab (`apps/web/src/lib/table-watch.ts`): one stream over the union of the watched tables (20
   at most, the others polled every 10 s), re-opened 300 ms after the set changes, reconnecting with
   backoff and reading everything again after a drop; events are debounced 300 ms. The Data grid

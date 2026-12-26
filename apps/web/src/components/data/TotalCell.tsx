@@ -7,12 +7,10 @@ import { Sheet, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
 import { cn } from "@/lib/utils";
 import { useFormat } from "../../lib/format.ts";
 import { PhoneSheetContent, usePhone } from "../assistant/PhoneSettings.tsx";
-import { type Measure, MEASURES, type Total, type Totals } from "./use-totals.ts";
+import { figureText, type Measure, MEASURES, type Total, type Totals } from "./use-totals.ts";
 
 const NONE = "none";
 const OPTIONS = [NONE, ...MEASURES] as const;
-/** The most decimals every browser's `Intl` takes. */
-const MAX_DECIMALS = 20;
 
 type CellProps = { field: FieldSchema; total?: Total; onChoose: (measure: Measure | null) => void };
 
@@ -24,8 +22,7 @@ function TotalCell({ field, total, onChoose, className, ...props }: CellProps & 
   const [open, setOpen] = useState(false);
   const { name } = field;
   const measure = total && t(`total.${total.measure}`);
-  const { value = null, decimals = 0 } = total?.figure ?? {};
-  const figure = value === null ? null : decimal(value, { maximumFractionDigits: Math.min(decimals + (total?.measure === "average" ? 2 : 0), MAX_DECIMALS) });
+  const figure = total?.figure ? figureText(decimal, total.measure, total.figure) : null;
   let label = t("total.cellNone", { name });
   if (total?.loading) label = t("total.cellLoading", { name });
   else if (total) label = t("total.cellLabel", { name, measure, value: figure ?? (total.failed ? "—" : t("summary.noValue")) });

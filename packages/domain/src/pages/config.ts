@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { Sort } from "../data/query.ts";
+import { Measure, RowQuery, Sort } from "../data/query.ts";
 
 // Pure: imported by the web widgets too (`@dispand/domain/pages/config`).
 
@@ -16,4 +16,8 @@ export type GridConfig = z.infer<typeof GridConfig>;
 export const TableConfig = z.object({ fieldIds: FieldIds, sort: Sort.optional() });
 export type TableConfig = z.infer<typeof TableConfig>;
 
-export type WidgetConfig = GridConfig | TableConfig;
+/** A Number widget: one figure over the rows its own filters keep. */
+export const NumberConfig = RowQuery.pick({ filters: true }).extend({ measure: Measure });
+export type NumberConfig = z.infer<typeof NumberConfig>;
+
+export type WidgetConfig = GridConfig | TableConfig | NumberConfig;

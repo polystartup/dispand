@@ -36,6 +36,13 @@ export const Sort = z.object({ fieldId: z.string().max(100), dir: z.enum(["asc",
 export type Sort = z.infer<typeof Sort>;
 export const RowQuery = z.object({ filters: z.array(Filter).max(20).default([]), sort: z.array(Sort).max(3).default([]) });
 export type RowQuery = z.infer<typeof RowQuery>;
+/** What a summary works out over the rows its filters keep: how many, or one figure of a number field. */
+export const Measure = z.union([
+  z.object({ op: z.literal("count") }),
+  // `fieldId`: an agent may give a name, as in a filter.
+  z.object({ op: z.enum(["sum", "average", "min", "max"]), fieldId: z.string().max(100) }),
+]);
+export type Measure = z.infer<typeof Measure>;
 
 /**
  * The filter's value as a cell of its field. `contains` and `not-contains` take any text (a part
@@ -68,4 +75,13 @@ export function queryProblem(query: RowQuery, fields: FieldSchema[]): Message | 
     if (field.type === "attachment") return say("data.query.notSortable", { field: field.name });
   }
   return null;
+}
+
+/** Why a summary of these rows can't be worked out on these fields; null when it can. */
+export function summaryProblem(filters: Filter[], measure: Measure, fields: FieldSchema[]): Message | null {
+  const problem = queryProblem({ filters, sort: [] }, fields);
+  if (problem || measure.op === "count") return problem;
+  const field = fields.find((f) => f.id === measure.fieldId);
+  if (!field) return say("data.field.notFound");
+  return field.type === "number" ? null : say("data.summary.notNumber", { field: field.name });
 }

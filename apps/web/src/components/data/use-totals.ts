@@ -4,6 +4,7 @@ import { onlineManager, useQueries, useQueryClient } from "@tanstack/react-query
 import { useId, useState, useSyncExternalStore } from "react";
 import { useTranslation } from "react-i18next";
 import { orpc } from "../../lib/api.ts";
+import type { formatters } from "../../lib/format.ts";
 import { refusal } from "../../lib/refusal.ts";
 import { useTableWatch } from "../../lib/table-watch.ts";
 import { summaryKey } from "./row-writes.ts";
@@ -15,7 +16,27 @@ export type Measure = (typeof MEASURES)[number];
 type Choices = Record<string, Measure>;
 
 /** Changes from elsewhere refresh a table's totals at most this often. */
-const REFRESH_MS = 10_000;
+export const REFRESH_MS = 10_000;
+
+/** The most decimals every browser's `Intl` takes. */
+const MAX_DECIMALS = 20;
+
+/** A summary's figure in the page's language, null when there is none: an average shows two more decimals than the values have. */
+export const figureText = (decimal: ReturnType<typeof formatters>["decimal"], op: string, { value, decimals }: { value: string | null; decimals: number }) =>
+  value === null ? null : decimal(value, { maximumFractionDigits: Math.min(decimals + (op === "average" ? 2 : 0), MAX_DECIMALS) });
+
+/** The read of a summary. Shown again, the tab asks for what failed; what changed meanwhile, `useTableWatch` reads. */
+export const summaryQuery = (input: Parameters<typeof orpc.rows.summary.queryOptions>[0]["input"]) => ({
+  ...orpc.rows.summary.queryOptions({ input }),
+  refetchOnWindowFocus: (query: { state: { status: string } }) => query.state.status === "error",
+});
+
+export const useOnline = () =>
+  useSyncExternalStore(
+    (changed) => onlineManager.subscribe(changed),
+    () => onlineManager.isOnline(),
+    () => true,
+  );
 
 function readChoices(key: string): Choices {
   try {
@@ -53,18 +74,10 @@ export function useTotals(personId: string, tableId: string, fields: FieldSchema
   const queryClient = useQueryClient();
   const noticeId = useId();
   const { choices, choose } = useChoices(personId, tableId);
-  const online = useSyncExternalStore(
-    (changed) => onlineManager.subscribe(changed),
-    () => onlineManager.isOnline(),
-    () => true,
-  );
+  const online = useOnline();
   const chosen = fields.filter((f) => f.type === "number" && choices[f.id]);
   const queries = useQueries({
-    queries: chosen.map((f) => ({
-      ...orpc.rows.summary.queryOptions({ input: { tableId, query: { filters }, measure: { op: choices[f.id]!, fieldId: f.id } } }),
-      // Shown again, the tab asks for what failed; what changed meanwhile, the watch below reads.
-      refetchOnWindowFocus: (query: { state: { status: string } }) => query.state.status === "error",
-    })),
+    queries: chosen.map((f) => summaryQuery({ tableId, query: { filters }, measure: { op: choices[f.id]!, fieldId: f.id } })),
   });
   useTableWatch(tableId, () => void queryClient.invalidateQueries({ queryKey: summaryKey(tableId) }), { every: REFRESH_MS });
 

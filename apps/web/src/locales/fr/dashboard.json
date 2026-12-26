@@ -94,6 +94,7 @@
     "pick": "Un formulaire pour lancer un workflow, ou les lignes d’une table.",
     "pickGrid": "Les lignes d’une table, sous forme de cartes.",
     "pickTable": "Les lignes d’une table, sous forme de tableau.",
+    "pickNumber": "Un chiffre calculé à partir des lignes d’une table.",
     "back": "Retour",
     "workflows": "Workflows",
     "workflow": "Workflow : {{name}}",
@@ -103,6 +104,7 @@
     "data": "Données",
     "grid": "Grille",
     "table": "Tableau",
+    "number": "Nombre",
     "noTables": "Créez d’abord une table, dans <go>Données</go>.",
     "tablesFailed": "Impossible de charger les tables. Fermez cette fenêtre et réessayez."
   },
@@ -118,12 +120,17 @@
     "creationOrder": "Ordre de création",
     "direction": "Sens",
     "asc": "Croissant",
-    "desc": "Décroissant"
+    "desc": "Décroissant",
+    "measure": "Calcul",
+    "count": "Nombre de lignes",
+    "measureField": "Champ",
+    "noNumberField": "Cette table n’a aucun champ nombre."
   },
   "settings": {
     "label": "Paramètres de {{title}}",
     "title": "Paramètres du widget",
-    "text": "Les lignes de la table s’affichent avec ces champs."
+    "text": "Les lignes de la table s’affichent avec ces champs.",
+    "textNumber": "Le chiffre est calculé sur les lignes de la table qui correspondent à ces filtres."
   },
   "widget": {
     "titleLabel": "Titre du widget",
@@ -140,6 +147,18 @@
     "tableGone": "Cette table n’existe plus.",
     "tableFailed": "Impossible de charger cette table.",
     "fieldsDeleted": "Les champs que ce widget affichait ont été supprimés. Choisissez-en d’autres dans ses paramètres, en mode Modifier.",
+    "of_one": "sur {{count, number}} ligne",
+    "of_other": "sur {{count, number}} lignes",
+    "measure": {
+      "count": "Lignes",
+      "sum": "Somme de {{field}}",
+      "average": "Moyenne de {{field}}",
+      "min": "Plus petite valeur de {{field}}",
+      "max": "Plus grande valeur de {{field}}"
+    },
+    "noMatch": "Aucune ligne ne correspond à ces filtres.",
+    "measureGone": "Le champ que ce widget totalise a été supprimé. Choisissez-en un autre dans ses paramètres, en mode Modifier.",
+    "filterGone": "Un filtre de ce widget utilise un champ supprimé. Retirez-le dans ses paramètres, en mode Modifier.",
     "workflowGone": "Ce workflow n’est plus disponible.",
     "workflowFailed": "Impossible de charger ce workflow.",
     "workflowRunsFailed": "Impossible de charger les exécutions de ce workflow.",
