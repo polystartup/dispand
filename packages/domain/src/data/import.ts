@@ -35,7 +35,7 @@ export type CsvFile = { header: string[]; rows: string[][]; separator: string | 
 type Sheet = { sheets: string[]; sheet: string; dates: number[][]; emptyFormulas: { column: number; count: number }[] };
 
 /** UTF-8 (a byte order mark dropped), or else Windows-1252, as older Excel saves CSV. Null for bytes that are neither: an image, say. */
-function decode(bytes: Uint8Array): string | null {
+export function decodeText(bytes: Uint8Array): string | null {
   try {
     return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
   } catch {
@@ -48,7 +48,7 @@ function decode(bytes: Uint8Array): string | null {
  * limit, so a file too long or too wide is refused without being read whole.
  */
 export function readCsv(bytes: Uint8Array): CsvFile | { problem: Message } {
-  const text = decode(bytes);
+  const text = decodeText(bytes);
   if (text === null) return { problem: say("data.import.unreadable") };
   const records: string[][] = [];
   let problem: Message | null = null;
