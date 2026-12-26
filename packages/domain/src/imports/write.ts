@@ -24,6 +24,7 @@ import type { OAuthState } from "../tools/oauth-provider.ts";
 import { openState, sealState } from "../tools/oauth-store.ts";
 import { headerAad, splitSecretUrl, toolMark, urlAad } from "../tools/store.ts";
 import { signingSecretAad } from "../triggers/signatures.ts";
+import type { WorkflowDef } from "../workflows/model.ts";
 import { newId } from "../ids.ts";
 import type { Ground, Named, Person } from "./ground.ts";
 import { Holder, signInAad } from "./held.ts";
@@ -99,6 +100,8 @@ export class Writer {
   readonly #strict = new Map<string, StrictTargets | null>();
   /** The triggers that wait for whom they belong to. */
   readonly #waiting = new Map<string, Person>();
+  /** The first node of a trigger's Jobs, by the id the trigger had in its install: that node has its trigger's (`jobDef`). */
+  readonly #nodes = new Map<string, string>();
   constructor(at: Writing) {
     this.#at = at;
     this.#rows = new Rows(at.tx, { late: !!at.joined });
@@ -400,9 +403,9 @@ export class Writer {
     await this.#all("triggers", async (t) => {
       const { id, agentId, enabled, name, instructions, concurrency, rateCap, nextFireAt, lastCheckedAt, pollCursor, webhookUrlAt, webhookSignature } = t;
       const config = values.configOf(t.config);
-      // Off until its person accepts their invitation, and theirs again then, as it was.
-      const waits = ground.absent(t.ownerId);
-      const ownerId = waits ? into.ownerId : t.ownerId;
+      // Off until its person accepts their invitation, and theirs again then, as it was. A chat or a button goes on: it runs as whoever starts it.
+      const waits = config.kind === "manual" ? undefined : ground.absent(t.ownerId);
+      const ownerId = waits ? into.ownerId : await this.#owner("triggers", t);
       if (waits) {
         this.#waiting.set(id, waits);
         await this.#holder.off(waits, id, enabled);
@@ -636,6 +639,20 @@ export class Writer {
     return was !== null && this.#at.ground.isHeld(was) ? null : id;
   }
 
+  /** The definition of a Job of `triggerId`, whose first node has that trigger's id, as every reader of its steps expects. */
+  #withTrigger(def: WorkflowDef, triggerId: string | null): WorkflowDef {
+    const { trigger, edges } = def;
+    const was = trigger.field.id;
+    if (triggerId === null) return def;
+    this.#nodes.set(was, triggerId);
+    const field = { ...trigger.field, id: triggerId };
+    return {
+      ...def,
+      trigger: { ...trigger, field } as typeof trigger,
+      edges: edges.map((e) => (e.from === was ? { ...e, from: triggerId } : e)),
+    };
+  }
+
   async #jobs() {
     const { tx, into, secrets, model, ground } = this.#at;
     const { workspaceId } = into;
@@ -667,7 +684,7 @@ export class Writer {
     await this.#all("jobs", async (j) => {
       const { id, source, workflowId, version, agentId, agentName, triggerId, madeBy, rootId, status, error, createdAt, finishedAt } = j;
       const { contentRemovedAt, steeredAt, conversationId, sharedAt, shareVersion, setupWakeAt, setupPostponedAt, planOverrideUntil } = j;
-      const def = j.def && values.definitionOf(j.def);
+      const def = j.def && this.#withTrigger(values.definitionOf(j.def), triggerId);
       const itself = conversationId === id;
       if (conversationId && !itself) linked.conversation = true;
       if (j.rerunOfId) linked.rerun = true;
@@ -714,11 +731,15 @@ export class Writer {
       const { id, jobId: runId, nodeId, iteration, status, sessionId, startDeliveredAt, lastActivityAt, idleSince, shareVersion, eventSeq } = s;
       const { inputsNumbered, inputsReceived, startInput, carryFrom, error, startedAt, finishedAt, harnessId, matched, candidates, working, turnStatus } = s;
       interrupted ||= s.interruptedAfter !== null;
+      // A chat whose session ended, its runner never having said how its last turn did: it is between turns, or nothing would ever complete it.
+      const quiet = s.start?.interactive && status === "running" && s.resumeAfter?.ended && !working && turnStatus === "unknown";
       await this.#add(schema.stepRuns, {
-        ...({ id, runId, nodeId, iteration, status, sessionId, startDeliveredAt, lastActivityAt, idleSince, shareVersion, eventSeq } as const),
+        ...({ id, runId, iteration, status, sessionId, startDeliveredAt, lastActivityAt, idleSince, shareVersion, eventSeq } as const),
+        nodeId: this.#nodes.get(nodeId) ?? nodeId,
         ...{ inputsNumbered, inputsReceived, startInput, carryFrom, error, startedAt, finishedAt, harnessId, matched, candidates, working, turnStatus },
         ...{ turnId: s.turnId, interruptible: s.interruptible, codexInputId: s.codexInputId, workerStartedFor: s.workerStartedForId },
         ...{ queuedAt: s.queuedAt, queueClass: s.queueClass, nativePlugins: s.nativePlugins, ...(values.stepValues(s) as object) },
+        ...(quiet && { turnStatus: "idle" as const, idleSince: idleSince ?? lastActivityAt ?? this.#at.now.toISOString() }),
       });
     });
     await this.#all("messages", async (m) => {

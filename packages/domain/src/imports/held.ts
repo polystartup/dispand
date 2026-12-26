@@ -22,7 +22,7 @@ import type { Rows } from "./rows.ts";
 //   `person`: someone the archive names, by the id that stands for them meanwhile; `userId` in its record once they accepted.
 //   `authored`: `{ kind, at, ids, by }`, the new ids of what they made, whose `at` names `by` until then: whoever loaded the archive, or nobody.
 //   `named`: `{ table, ids }`, the rows that name them where no key does.
-//   `off`: a trigger, or a workflow's schedule, that waits for them, with whether it was on.
+//   `off`: a trigger that starts by itself, or a workflow's schedule, that waits for them, with whether it was on. A chat or a button waits for nobody.
 
 /** The kinds that aren't an archive's. */
 const APART = ["person", "authored", "named", "off"] as const;

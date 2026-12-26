@@ -1362,8 +1362,7 @@ test("TriggerSheet › a trigger that waits for its person can't be turned on, u
   const why = "Off until Bob accepts their invitation.";
   for (const [kind, name, on] of [
     [{ kind: "webhook", config: { kind: "webhook" } }, "Enabled", true],
-    [{ kind: "manual", config: { kind: "manual", placement: "button" } }, "Enabled", true],
-    [daily, "Paused", false],
+    [daily, "Off", false],
   ] as const) {
     fake.triggers.update.mockClear();
     const { user } = mount(triggerRow({ ...kind, enabled: false, waitsFor: "Bob", owner: { name: "Bob", you: false }, workspaceKey: false } as never));

@@ -99,6 +99,15 @@ function alike(contents: Contents): Contents {
   });
   contents.accounts = contents.accounts?.filter((a) => a.personId !== owner.id);
   for (const i of of("invitations")) i.expiresAt = "";
+  // The first node of a trigger's Job has the id its trigger has in the database: said by what it names.
+  const nodes = new Map<unknown, unknown>();
+  for (const { def, triggerId } of of("jobs") as { def: { trigger: { field: { id: unknown } }; edges: { from: unknown }[] } | null; triggerId: unknown }[]) {
+    if (!def || !triggerId) continue;
+    nodes.set(def.trigger.field.id, triggerId);
+    for (const e of def.edges) if (e.from === def.trigger.field.id) e.from = triggerId;
+    def.trigger.field.id = triggerId;
+  }
+  for (const s of of("steps")) s.nodeId = nodes.get(s.nodeId) ?? s.nodeId;
   // Each install has its own platform skill.
   for (const s of of("skills")) if (s.builtIn) s.description = "";
   for (const a of of("audit") as { action: string | { earlier: string }; details: object }[])

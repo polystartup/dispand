@@ -16,7 +16,7 @@ const HASH = "salt:the-hash-of-his-password";
 /** Bob's: what he keeps to himself, his triggers with what waits for them, and a hash of his password to look for. */
 function his(given: Setup & History) {
   marked(given);
-  for (const t of given.triggers) if (["tr2", "tr4", "tr5", "tr6"].includes(t.id) || (t.config.kind === "primitive" && t.enabled)) t.ownerId = "p2";
+  for (const t of given.triggers) if (["tr1", "tr2", "tr4", "tr5", "tr6"].includes(t.id) || (t.config.kind === "primitive" && t.enabled)) t.ownerId = "p2";
   for (const a of (given as unknown as { accounts: { personId: string; password: string | null }[] }).accounts) if (a.personId === "p2") a.password = HASH;
 }
 const linkOf = (done: Awaited<ReturnType<typeof load>>, email: string) => {
@@ -70,7 +70,7 @@ test("what is held for someone who hasn't accepted yet moves on: alone, they hav
   const triggers = Object.fromEntries((await at.db.select().from(db.triggers)).map((t) => [t.name, t]));
   expect(triggers).toMatchObject({
     ...{ tr2: { enabled: true, ownerId: bob!.id, nextFireAt: expect.any(Date) }, tr4: { enabled: false, ownerId: bob!.id } },
-    ...{ tr5: { enabled: true, ownerId: bob!.id }, tr1: { enabled: true, ownerId: at.ownerId } },
+    ...{ tr5: { enabled: true, ownerId: bob!.id }, tr1: { enabled: true, ownerId: bob!.id } },
   });
   expect((await at.db.select().from(db.pollItems).where(eq(db.pollItems.status, "deferred"))).length).toBeGreaterThan(0);
   expect(await at.db.select().from(db.account).where(eq(db.account.userId, bob!.id))).toMatchObject([{ password: HASH }]);

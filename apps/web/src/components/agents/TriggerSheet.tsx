@@ -495,7 +495,7 @@ export function TriggerSheet({ agentId, trigger: given, tableId, onClose }: Prop
               <RunsOn id="trigger-runs-on" current={current} choice={runsOn} onChoice={pick} />
             </>
           ) : (
-            trigger && <Enabled enabled={enabled} waitsFor={waitsFor} onChange={setEnabled} />
+            trigger && <Enabled enabled={enabled} onChange={setEnabled} />
           )}
           {starts !== "chat" && <DoneWhenPanel value={doneWhen} rowTableId={rowTableId} problem={trigger?.doneWhenProblem} onChange={setDoneWhen} />}
           {error && (
@@ -505,7 +505,7 @@ export function TriggerSheet({ agentId, trigger: given, tableId, onClose }: Prop
             </p>
           )}
           {asksAccess && <TriggerAccess used={used} usedBefore={usedBefore} saves={savesAccess} trigger={trigger} value={access} onChange={setAccess} />}
-          {((starts !== "chat" && starts !== "button") || trigger?.waitsFor) && <Recipient trigger={trigger} takeOver={takingOver} onTakeOver={takeItOver} />}
+          {starts !== "chat" && starts !== "button" && <Recipient trigger={trigger} takeOver={takingOver} onTakeOver={takeItOver} />}
           <Drops trigger={trigger} opening={asksAccess && access === "workspace"} takeOver={takingOver} />
           {!trigger && starts !== "chat" && starts !== "button" && (
             <p id="trigger-create-off-hint" className="text-[13px] text-muted">
