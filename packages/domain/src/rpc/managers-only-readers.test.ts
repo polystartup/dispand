@@ -154,7 +154,7 @@ const OTHERS: Record<string, string[]> = {
     "workspace month job agent trigger waits mine usage shares periodTotals stopJobs prices pastJobLimit",
   ).concat(paths("questions", "away stuck summary"), ["agents.record"]),
   "tools and skills, which name no table": [
-    ...paths("tools", "list get refresh authorize catalog pollable setPollable setActionEnabled"),
+    ...paths("tools", "list get refresh authorize catalog pollable setPollable setActionEnabled connect disconnectMine shareMine deleteMine"),
     ...paths("skills", "create update delete list get setFile removeFile readFile"),
   ],
   "machines, models, people and settings": [

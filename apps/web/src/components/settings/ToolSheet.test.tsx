@@ -270,6 +270,19 @@ test("a header removed goes with the tool as the sheet opened on it, even once R
   expect((await screen.findByRole("alert")).textContent).toBe("The tool changed meanwhile: open it again.");
 });
 
+test("why the person's own sign-in failed shows as the tool's own does", () => {
+  const error = JSON.stringify({ key: "tools.fail.signInRefused" });
+  sheet({ ...tool, signInMode: "private", mine: { status: "authorize", error } });
+  expect(screen.getByText("The sign-in was refused or cancelled: connect the tool again.")).toBeTruthy();
+});
+
+test("a refresh the server refuses says why", async () => {
+  fake.tools.refresh.mockRejectedValue(Object.assign(new Error("Connect your account to refresh its actions."), { code: "BAD_REQUEST" }));
+  sheet(tool);
+  await userEvent.setup().click(screen.getByRole("button", { name: "Refresh" }));
+  expect((await screen.findByRole("alert")).textContent).toBe("Connect your account to refresh its actions.");
+});
+
 test("a client id is entered for the tool as shown, and a plain Connect says nothing of it", async () => {
   fake.tools.authorize.mockRejectedValue(new Error("no"));
   sheet({ ...tool, enteredClientId: "given-id" });

@@ -324,6 +324,8 @@ export const toolRow = (given: Partial<Outputs["tools"]["list"][number]> = {}): 
   oauthStatus: null,
   enteredClientId: null,
   providedClient: false,
+  signInMode: "shared",
+  connectedByMe: false,
   signIn: "none",
   signInPath: "/settings/tools/tool_mail",
   actions: [],

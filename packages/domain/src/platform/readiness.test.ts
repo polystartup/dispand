@@ -321,6 +321,60 @@ test("a sign-in started from the setup card comes back to the conversation, and 
   expect(wakeChat).toHaveBeenCalledTimes(1);
 });
 
+test("a tool of private accounts is a step until its client is in place, whoever is connected, and entering it wakes the conversation once", async () => {
+  const w = await world();
+  const context = w.context;
+  const privately = async (catalogId: string, name: string) => {
+    const made = await call(router.tools.installFromCatalog, { catalogId, name, settings: {}, signInMode: "private" }, { context });
+    return (made as Extract<typeof made, { tool: unknown }>).tool;
+  };
+  const mail = await privately("microsoft-mail", "Mail");
+  const open = await call(
+    router.tools.create,
+    { name: "Open", url: "https://open.example.com/mcp", transport: "streamable-http", headers: {}, auth: "oauth", signInMode: "private" },
+    { context },
+  );
+  await w.apply([{ tool: "agents_create", input: { name: "Clerk", harnessId: w.harness.id, systemPrompt: "Read.", toolIds: [mail.id, open.id] } }]);
+  const read = (ctx = context) => call(router.tools.setupReadiness, { runId: w.job.runId }, { context: ctx });
+  const reviewed = async (ctx = context) =>
+    (await call(router.workspace.review, undefined, { context: ctx })).flatMap((s) => (s.kind === "tool-needs-sign-in" ? [s.toolId] : []));
+  expect((await read()).steps).toEqual([{ kind: "tool-sign-in", toolId: mail.id, name: "Mail" }]);
+  expect(await reviewed()).toEqual([mail.id]);
+  expect(mail).toMatchObject({ signIn: "needed", oauthStatus: "authorize" });
+
+  // The install's own client is one in place.
+  const provided = {
+    ...context,
+    tools: createMcpConnector({ appUrl: APP, providedClients: { microsoft: { client_id: "install-id", client_secret: "install-s3cret" } } }),
+  };
+  expect((await read(provided)).steps).toEqual([]);
+  expect(await reviewed(provided)).toEqual([]);
+  expect(await call(router.tools.get, { id: mail.id }, { context: provided })).toMatchObject({ signIn: "connected", oauthStatus: "connected", mine: null });
+
+  const wakeChat = vi.spyOn(context.engine, "wakeChat").mockResolvedValue(true);
+  const client = { clientId: "given-id", clientSecret: "given-s3cret" };
+  const { url } = await call(router.tools.authorize, { id: mail.id, client, runId: w.job.runId }, { context });
+  expect(wakeChat.mock.calls).toEqual([[w.job.runId, { kind: "event", event: "settings-saved", toolId: mail.id, name: "Mail" }, context.ownerId]]);
+  expect(await read()).toMatchObject({ steps: [], ready: true });
+  expect(await call(router.tools.get, { id: mail.id }, { context })).toMatchObject({
+    signIn: "connected",
+    oauthStatus: "connected",
+    mine: { status: "authorize" },
+  });
+
+  // The person's own sign-in clears no step, made or refused.
+  const back = new URLSearchParams({ state: new URL(url).searchParams.get("state")!, error: "access_denied" });
+  const reason = stored("tools.fail.microsoftRefused");
+  const app = { db: context.db, auth: context.auth, secrets: context.secrets, tools: context.tools, engine: context.engine };
+  const done = await handleToolOAuthCallback(new Request(`${APP}/oauth/callback?${back.toString()}`, { headers: context.headers }), app);
+  // Why it failed is on the tool's page, not on the card: they come back there. Their agents, whose conversation others may read, aren't told.
+  expect([done.status, done.headers.get("location")]).toEqual([303, `/settings/tools?tool=${mail.id}`]);
+  expect(await call(router.tools.get, { id: mail.id }, { context })).toMatchObject({ mine: { error: reason } });
+  expect(await w.tool("tools_get", { id: mail.id })).toMatchObject({ ok: true, output: { mine: { status: "authorize", error: null } } });
+  expect(await read()).toMatchObject({ steps: [], ready: true });
+  expect(wakeChat).toHaveBeenCalledTimes(1);
+});
+
 test("settings saved from the setup card wake its conversation once, only when they clear the step; another person's conversation is refused", async () => {
   const w = await world();
   // The tool's real server is never reached: its listing is the connector's fake.

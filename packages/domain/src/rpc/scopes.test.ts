@@ -383,6 +383,7 @@ test("every use of a reader variant and every direct read of workspace_members i
     // Not a read: a ClickUp tool's name in the catalog.
     "tools/catalog.ts#CATALOG[14].actions[21] workspace_members",
     // A reader's row is left out.
+    "tools/store.ts#ownViews workspacePeopleRows",
     "workspace/access.ts#accessibleWorkspaces workspaceMembers",
     // The role by name, for whoever asks for it: `asMember` takes it as an argument and defaults to `authorize`, which drops it.
     "workspace/authorize.ts#asMember authorizeReading",

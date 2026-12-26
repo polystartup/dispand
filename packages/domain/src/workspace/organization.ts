@@ -14,7 +14,7 @@ import { authorize, authorizeOrganization, mine } from "./authorize.ts";
 import { DisplayName } from "./lifecycle.ts";
 import { deleteWorkspaceIn } from "./deletion.ts";
 import { emitLog, meter } from "../telemetry/index.ts";
-import { removeAssignments } from "./people.ts";
+import { endPersonSignIns, removeAssignments } from "./people.ts";
 import { leaveTeams } from "./teams.ts";
 import { inviteToWorkspaces } from "./invitations.ts";
 import { endPersonSubscriptions } from "../runners/subscriptions.ts";
@@ -132,9 +132,11 @@ const assign = orgOwnerProcedure.input(Assignment.extend({ role: z.enum(WORKSPAC
       .insert(workspaceMembers)
       .values({ workspaceId: input.workspaceId, userId: input.userId, role: input.role })
       .onConflictDoUpdate({ target: [workspaceMembers.workspaceId, workspaceMembers.userId], set: { role: input.role } });
-    // Someone left to read only starts nothing: their personal subscriptions there end, as with a removal. The owner stays one.
-    if (!(await authorize(tx, input.userId, organizationId, input.workspaceId)))
+    // Someone left to read only starts nothing: their personal subscriptions and tool sign-ins there end, as with a removal. The owner stays one.
+    if (!(await authorize(tx, input.userId, organizationId, input.workspaceId))) {
       await endPersonSubscriptions(tx, [input.workspaceId], input.userId, context.ownerId);
+      await endPersonSignIns(tx, [input.workspaceId], input.userId);
+    }
     await audited(tx, context, input.workspaceId, "workspace.memberAssigned", { userId: input.userId, role: input.role });
     return { assigned: true };
   }),
@@ -288,7 +290,7 @@ const transferOwnership = orgOwnerProcedure.input(UserId).handler(async ({ conte
       .returning({ userId: organizationMembers.userId });
     if (demoted.length !== 1 || promoted.length !== 1) throw missing();
     if (!password) throw new ORPCError("BAD_REQUEST", message("organization.ownerNeedsPassword"));
-    // The former owner keeps only the workspaces they are assigned to, not only to read: their subscriptions elsewhere end, and their places in teams where they have no role.
+    // The former owner keeps only the workspaces they are assigned to, not only to read: their subscriptions and tool sign-ins elsewhere end, and their places in teams where they have no role.
     const unassigned = await tx
       .select({ id: workspaces.id, role: workspaceMembers.role })
       .from(workspaces)
@@ -300,12 +302,9 @@ const transferOwnership = orgOwnerProcedure.input(UserId).handler(async ({ conte
       unassigned.filter((w) => w.role === null).map((w) => w.id),
       context.ownerId,
     );
-    await endPersonSubscriptions(
-      tx,
-      unassigned.map((w) => w.id),
-      context.ownerId,
-      context.ownerId,
-    );
+    const left = unassigned.map((w) => w.id);
+    await endPersonSubscriptions(tx, left, context.ownerId, context.ownerId);
+    await endPersonSignIns(tx, left, context.ownerId);
     // Their access tokens end only where they are out: one of a reader is refused at use (`findAccessToken`).
     await endPersonTokens(
       tx,

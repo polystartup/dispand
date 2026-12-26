@@ -149,7 +149,7 @@ test("an entered client id and secret, where the server supports neither metadat
   expect(mcp.requests.some((h) => JSON.stringify(h).includes("given-s3cret"))).toBe(false);
 });
 
-test("a member connects with the entered client but can't change or remove it, which would end the connection; a manager can", async () => {
+test("a member can't change or remove the entered client, which would end the connection, nor sign in again to someone else's; a manager can", async () => {
   const { mcp } = await servers({ client: { id: "given-id", secret: "given-s3cret" } });
   const ctx = await context();
   const tool = await oauthTool(ctx, mcp.url);
@@ -165,12 +165,18 @@ test("a member connects with the entered client but can't change or remove it, w
   const after = await row(ctx, tool.id);
   expect([after.oauthSealed, after.oauthClientId, after.oauthStatus]).toEqual([before.oauthSealed, "given-id", "connected"]);
 
-  // Connect stays a member's, with the entered client, and keeps the tokens until its callback.
-  const { url } = await call(router.tools.authorize, { id: tool.id }, { context: pat });
+  await expect(call(router.tools.authorize, { id: tool.id }, { context: pat })).rejects.toMatchObject({
+    code: "FORBIDDEN",
+    data: { key: "tools.notYourSignIn" },
+  });
+  expect((await row(ctx, tool.id)).oauthSealed).toBe(before.oauthSealed);
+
+  // A manager signs in again with the entered client, and the tokens stay until the callback.
+  const sam = await personContext(ctx, "sam", "manager");
+  const { url } = await call(router.tools.authorize, { id: tool.id }, { context: sam });
   expect(new URL(url).searchParams.get("client_id")).toBe("given-id");
   expect(tokensOf(ctx, await row(ctx, tool.id))).toEqual(tokensOf(ctx, before));
 
-  const sam = await personContext(ctx, "sam", "manager");
   await call(router.tools.authorize, { id: tool.id, client: { clientId: "given-id", clientSecret: "given-s3cret" } }, { context: sam });
   const state = openState(ctx.secrets, tool.id, (await row(ctx, tool.id)).oauthSealed);
   expect([state.entered?.client_id, state.current, state.issuers]).toEqual(["given-id", undefined, {}]);
@@ -1020,7 +1026,7 @@ test("a tool given another client is no longer connected, though its new sign-in
 test("a sign-in whose code is refused leaves the tool's account connected", async () => {
   const t = await interrupted();
   const before = await t.signedIn();
-  const pat = await personContext(t.ctx, "pat", "member");
+  const pat = await personContext(t.ctx, "pat", "manager");
   const { url } = await call(router.tools.authorize, { id: t.id }, { context: { ...pat, tools: t.ctx.tools } });
   const params = await signIn(url);
   params.set("code", "not-the-code");
