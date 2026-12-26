@@ -203,6 +203,7 @@ export function payloadOf(p: Payload) {
   if (p.kind === "confirm-outputs") return { kind: p.kind, values: valuesOf(p.values) };
   if (p.kind === "consult") return p;
   if (p.notice === "exported") return { kind: p.kind, notice: p.notice, by: p.personId, at: p.at, purpose: p.purpose };
+  if (p.notice === "imported") return { kind: p.kind, notice: p.notice, by: p.personId, at: p.at };
   if (p.notice === "pluginScan") return { kind: p.kind, notice: p.notice, scan: p.scan, count: p.count, ...kept({ by: p.byId }) };
   if (p.notice === "reached") {
     const { agentId, triggerId, name, agentName, reopened, ...rest } = p;

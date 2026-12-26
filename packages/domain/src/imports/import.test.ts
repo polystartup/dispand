@@ -48,7 +48,7 @@ test("a file uploaded in parts, one sent again after a cut, is reviewed with the
   const archive = await withHistory();
   const bytes = await sealed(archive);
   const part = Math.ceil(bytes.length / 4);
-  expect(await status()).toMatchObject({ received: 0, part: MAX_PART_BYTES });
+  expect(await status()).toMatchObject({ received: 0, part: MAX_PART_BYTES, refused: null });
   await send(context, 0, bytes.subarray(0, part));
   // The answer to the second part was lost: sent again, it is refused and says where to go on.
   await send(context, part, bytes.subarray(part, 2 * part));
@@ -114,7 +114,9 @@ test("a workspace's own export comes back to the workspace it was moved from, an
   await confirmed(context);
   const backup = await exported("backup");
   await expect(send(context, 0, backup)).rejects.toMatchObject({ code: "CONFLICT", data: { key: "import.notEmpty" } });
+  expect((await status()).refused).toEqual({ key: "import.notEmpty" });
   const bytes = await exported("move");
+  expect((await status()).refused).toBeNull();
   await upload(context, bytes);
   const before = await everything(context);
   const found = accepted(await review(context));
@@ -132,6 +134,7 @@ test("a workspace's own export comes back to the workspace it was moved from, an
   await expect(review(context)).rejects.toMatchObject({ data: { key: "import.notEmpty" } });
   // Held for another reason than a move, neither.
   await setHeld(context, true);
+  expect((await status()).refused).toEqual({ key: "workspace.held", values: { workspace: "Main workspace" } });
   await expect(review(context)).rejects.toMatchObject({ data: { key: "workspace.held" } });
 });
 

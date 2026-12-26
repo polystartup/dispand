@@ -10,14 +10,15 @@ import { inScope, isSharedBySeveral, SYSTEM } from "../db/scope.ts";
 import { requireConfirmed } from "../exports/confirm.ts";
 import { alone } from "../exports/start.ts";
 import { errorKind } from "../log.ts";
-import { message, SayError } from "../messages/index.ts";
+import { type Message, message, SayError } from "../messages/index.ts";
 import { type InitialContext, orgOwnerProcedure, saidError } from "../rpc/context.ts";
+import { runnerCommand } from "../runners/procedures.ts";
 import { inSpan, meter, tracer } from "../telemetry/index.ts";
 import { ownedWorkspace } from "../workspace/authorize.ts";
 import { refuseHeld } from "../workspace/gate.ts";
 import type { Into } from "./ids.ts";
 import { accountsIn } from "./people.ts";
-import { type ImportReview, type Receiving, reviewArchive } from "./review.ts";
+import { type ImportReview, type Receiving, type Refused, reviewArchive } from "./review.ts";
 import { addPart, discard, MAX_PART_BYTES, receivedOf, roomFor, stagedArchive, type Staging } from "./staged.ts";
 
 // An organization's owner uploads an encrypted archive into one of its workspaces, and reads what loading it would do. Nothing of the
@@ -133,12 +134,26 @@ export async function receivingOf({ db, authDb, auth }: Asked, into: Into): Prom
 export const inTarget = <T>(into: Into, work: () => Promise<T>) =>
   inScope({ userId: into.ownerId, organizationId: into.organizationId, workspaceId: into.workspaceId }, work);
 
-/** How much of the file has arrived, for an upload to go on from there, and how much more may. */
+/** Why no file can go into the workspace now, else null. */
+async function refusalOf(db: Db, into: Into): Promise<Message | null> {
+  try {
+    await targetOf(db, into);
+    return null;
+  } catch (err) {
+    if (err instanceof ORPCError) return err.data as Message;
+    throw err;
+  }
+}
+
+/** How much of the file has arrived, for an upload to go on from there, and how much more may; and why none can go there, if so. */
 export const importStatus = orgOwnerProcedure.input(Target).handler(async ({ context, input }) => {
   const at = await stagingOf(context);
   const into = await intoOf(context, input.workspaceId);
-  const received = await inTarget(into, () => receivedOf(context.db, into));
-  return { received, room: await roomFor(at, received), part: MAX_PART_BYTES };
+  const { received, refused } = await inTarget(into, async () => ({
+    received: await receivedOf(context.db, into),
+    refused: await refusalOf(context.db, into),
+  }));
+  return { received, room: await roomFor(at, received), part: MAX_PART_BYTES, refused };
 });
 
 /**
@@ -196,12 +211,25 @@ export async function reading<T>(
   })();
 }
 
+/** The file's runners as an owner is told of them. `command`: what points the machine at this install, run on it; null where this install has no address a runner may use, or for one that reconnects by itself. */
+export function withCommands(context: Parameters<typeof runnerCommand>[0], runners: Accepted["runners"]) {
+  const command = runnerCommand(context);
+  return { ...runners, listed: runners.listed.map((r) => ({ ...r, command: r.reconnects ? null : command })) };
+}
+type Accepted = Extract<ImportReview, { ok: true }>;
+/** The review, with what each machine is to run. */
+export type ImportReviewed = Refused | (Omit<Accepted, "runners"> & { runners: ReturnType<typeof withCommands> });
+
 /** What loading the file would do, or why it would be refused (`imports/review.ts`): it writes nothing to the workspace. */
 export const importReview = orgOwnerProcedure.input(Opening).handler(({ context, input, signal }) =>
-  reading<ImportReview>(context, input, signal, (into, asked) =>
+  reading<ImportReviewed>(context, input, signal, (into, asked) =>
     counted(
       "review",
-      () => inSpan(traces, "workspace.import.review", { "dispand.workspace.id": into.workspaceId }, errorKind, () => reviewArchive(...asked)),
+      () =>
+        inSpan(traces, "workspace.import.review", { "dispand.workspace.id": into.workspaceId }, errorKind, async () => {
+          const review = await reviewArchive(...asked);
+          return review.ok ? { ...review, runners: withCommands(context, review.runners) } : review;
+        }),
       (review) => (review.ok ? "ok" : "refused"),
     ),
   ),
