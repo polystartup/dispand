@@ -1,5 +1,6 @@
 import { execFile } from "node:child_process";
 import { detectImage, type ImageType } from "../data/files.ts";
+import { isOffice, officeRead, type OfficeReason, type OfficeRefusal, type OfficeText } from "../data/office.ts";
 import type { CloudHarnessConfig } from "../harnesses/cloud.ts";
 import { oneLine } from "../text.ts";
 
@@ -10,9 +11,10 @@ export type ToolCall = { id: string; name: string; args: unknown; cut?: true };
 
 /**
  * A file attached to a user message, or read by a tool (`files_read`): its attachment and name, with its bytes read for each model
- * call (never stored in the transcript). `omitted`: left out of this call by `budgetFiles`.
+ * call (never stored in the transcript). `omitted`: left out of this call by `budgetFiles`, which also reads a PDF's
+ * `pages` and what a Word or Excel file holds (`office`).
  */
-export type ChatFile = { id: string; name: string; bytes?: Uint8Array; omitted?: true; pages?: number };
+export type ChatFile = { id: string; name: string; bytes?: Uint8Array; omitted?: true; pages?: number; office?: OfficeText | OfficeRefusal };
 
 export type ChatItem =
   // `omission`: the line `budgetContext` puts where it left messages out of a call (never stored). `goOn`: the line a
@@ -132,7 +134,7 @@ export function replayedArgs(text: string): string {
  * one, since the history is sent again each time):
  * - an image of at most 3.75 MB, which is 5 MB in base64, the strictest provider's limit (Anthropic);
  * - a PDF of at most 100 pages (Anthropic's limit), counted by pdf.js; one it can't read is a line;
- * - text up to 100,000 characters per file, the rest cut with a line saying so;
+ * - text up to 100,000 characters per file, a Word or Excel file's (`officeRead`) included, the rest cut with a line saying so;
  * - per call, 16 MiB of files (about 21 MB in base64, under the 32 MB request limit) and 300,000
  *   characters of text, where a PDF page counts as 3,000 (so about 100k tokens at most), the
  *   newest messages' files first: older ones become a line. Tokens aren't counted: this keeps a
@@ -181,13 +183,14 @@ export async function pdfPages(bytes: Uint8Array): Promise<number | null> {
   });
 }
 
-type Measured = { kind: "image"; mime: ImageType } | { kind: "pdf" } | { kind: "text"; text: string } | { kind: "other" };
+type Measured = { kind: "image"; mime: ImageType } | { kind: "pdf" } | { kind: "office" } | { kind: "text"; text: string } | { kind: "other" };
 
 /** What a file is, by its first bytes (never its name). */
 function measure(bytes: Uint8Array): Measured {
   const image = detectImage(bytes);
   if (image) return { kind: "image", mime: image };
   if (Buffer.from(bytes.subarray(0, 5)).toString("latin1") === "%PDF-") return { kind: "pdf" };
+  if (isOffice(bytes)) return { kind: "office" };
   try {
     const text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
     if (!text.includes("\0")) return { kind: "text", text };
@@ -200,9 +203,37 @@ function measure(bytes: Uint8Array): Measured {
 /** PDFs' pages by attachment id, as `pdfPages` read them. */
 const pagesRead = new Map<string, number | null>();
 
+/** What Office files hold by attachment id, as `officeRead` read them: the least recently used go first. */
+const officesRead = new Map<string, OfficeText | OfficeRefusal>();
+const MAX_OFFICES_READ = 200;
+const MAX_OFFICE_CHARS_READ = 20_000_000;
+const heldChars = (read: OfficeText | OfficeRefusal) => ("text" in read ? read.text.length : 0);
+
+/** Refusals a later read may not repeat, as a busy server's: never kept. */
+const PASSING: OfficeReason[] = ["too-complex", "not-started"];
+
+/** An attachment's `officeRead`: its bytes never change, so what they say is read once, not at every call. */
+async function officeOf(id: string, bytes: Uint8Array): Promise<OfficeText | OfficeRefusal> {
+  const read = officesRead.get(id) ?? (await officeRead(bytes, { text: true }));
+  if ("reason" in read && PASSING.includes(read.reason)) return read;
+  officesRead.delete(id);
+  officesRead.set(id, read);
+  let chars = [...officesRead.values()].reduce((n, r) => n + heldChars(r), 0);
+  for (const [oldest, held] of officesRead) {
+    if (officesRead.size <= MAX_OFFICES_READ && chars <= MAX_OFFICE_CHARS_READ) break;
+    officesRead.delete(oldest);
+    chars -= heldChars(held);
+  }
+  return read;
+}
+
+/** The text a file is sent as: its own, or the one read in a Word or Excel file; undefined for any other. */
+const textOf = (m: Measured, file: ChatFile) =>
+  m.kind === "text" ? m.text : m.kind === "office" && file.office && "text" in file.office ? file.office.text : undefined;
+
 /**
  * The items with the files past a call's budgets (`MAX_FILE_INPUT_BYTES`, `MAX_TEXT_CHARS_PER_CALL`,
- * counted from the newest) marked `omitted`, their bytes dropped, and each PDF's `pages` read.
+ * counted from the newest) marked `omitted`, their bytes dropped, and each PDF's `pages` and each Office file's text read.
  * `pdf`: whether the provider takes PDFs; when it doesn't, they cost nothing, since they go as a line.
  */
 export async function budgetFiles(items: ChatItem[], options: { pdf: boolean } = { pdf: true }): Promise<ChatItem[]> {
@@ -230,6 +261,12 @@ export async function budgetFiles(items: ChatItem[], options: { pdf: boolean } =
         files[j] = { ...f, pages };
         if (pages <= MAX_PDF_PAGES) chars = pages * PDF_PAGE_CHARS;
         else sent = 0;
+      } else if (m.kind === "office") {
+        const office = await officeOf(f.id, f.bytes);
+        files[j] = { ...f, office };
+        // Its text goes, not its bytes.
+        sent = "text" in office ? Buffer.byteLength(office.text) : 0;
+        chars = Math.min(heldChars(office), MAX_TEXT_INPUT_CHARS);
       } else if (m.kind !== "image" || f.bytes.length > MAX_IMAGE_INPUT_BYTES) sent = 0;
       if (sent <= bytesLeft && chars <= charsLeft) {
         bytesLeft -= sent;
@@ -256,8 +293,8 @@ function fileTokens(file: ChatFile, pdf: boolean): number {
   const m = measure(file.bytes);
   if (m.kind === "image") return file.bytes.length <= MAX_IMAGE_INPUT_BYTES ? IMAGE_TOKENS : ITEM_TOKENS;
   if (m.kind === "pdf") return pdf && file.pages !== undefined && file.pages <= MAX_PDF_PAGES ? file.pages * PDF_PAGE_TOKENS : ITEM_TOKENS;
-  if (m.kind === "text") return textTokens(m.text.slice(0, MAX_TEXT_INPUT_CHARS));
-  return ITEM_TOKENS;
+  const text = textOf(m, file);
+  return text === undefined ? ITEM_TOKENS : textTokens(text.slice(0, MAX_TEXT_INPUT_CHARS));
 }
 
 function itemTokens(item: ChatItem, pdf: boolean): number {
@@ -321,11 +358,20 @@ export function budgetContext(
 
 /**
  * What a model is given for an attached file (`measure`): a raster image as image input, a PDF as
- * document input (where the provider takes one: `pdf`), UTF-8 text as text; anything else, a file
+ * document input (where the provider takes one: `pdf`), UTF-8 text and a Word or Excel file's text as text; anything else, a file
  * past the bounds above, and a file gone, as a line saying so.
  */
 export type FileInput =
   { kind: "image"; mime: ImageType; base64: string } | { kind: "pdf"; base64: string } | { kind: "text"; text: string } | { kind: "note"; text: string };
+
+const OFFICE_KIND = { word: "Word document", excel: "Excel workbook" };
+/** Why an Office file isn't read, in words; any other reason is a format that isn't read at all. */
+const OFFICE_REFUSED: Partial<Record<OfficeReason, string>> = {
+  protected: "it is protected by a password",
+  "too-complex": "it takes more time or memory than Dispand gives one file",
+  unreadable: "it is damaged, or made in a way Dispand doesn't read",
+  "not-started": "Dispand couldn't open it just now, so try again in a moment",
+};
 
 export function fileInput(file: ChatFile, options: { pdf: boolean } = { pdf: true }): FileInput {
   const named = `“${oneLine(file.name)}”`;
@@ -334,7 +380,7 @@ export function fileInput(file: ChatFile, options: { pdf: boolean } = { pdf: tru
   if (!file.bytes) return { kind: "note", text: `The attached file ${named} is no longer available.` };
   const cannot = {
     kind: "note" as const,
-    text: `The attached file ${named} (${file.bytes.length} bytes) is in a format or a size this model can't read: only images up to 3.75 MB, PDFs of at most 100 pages (where the model takes them) and text are.`,
+    text: `The attached file ${named} (${file.bytes.length} bytes) is in a format or a size this model can't read: only images up to 3.75 MB, PDFs of at most 100 pages (where the model takes them), Word (.docx) and Excel (.xlsx) files and text are.`,
   };
   const m = measure(file.bytes);
   if (m.kind === "image")
@@ -344,14 +390,29 @@ export function fileInput(file: ChatFile, options: { pdf: boolean } = { pdf: tru
     return options.pdf && file.pages !== undefined && file.pages <= MAX_PDF_PAGES
       ? { kind: "pdf", base64: Buffer.from(file.bytes).toString("base64") }
       : cannot;
-  if (m.kind === "text") {
-    if (m.text.length <= MAX_TEXT_INPUT_CHARS) return { kind: "text", text: `The attached file ${named}:\n${m.text}` };
+  const text = textOf(m, file);
+  if (text !== undefined) {
+    const what = file.office?.kind ? `${named} (${OFFICE_KIND[file.office.kind]})` : named;
+    if (text.length <= MAX_TEXT_INPUT_CHARS) return { kind: "text", text: `The attached file ${what}:\n${text}` };
     // Never between the two halves of a surrogate pair.
-    const end = /[\ud800-\udbff]/.test(m.text[MAX_TEXT_INPUT_CHARS - 1]!) ? MAX_TEXT_INPUT_CHARS - 1 : MAX_TEXT_INPUT_CHARS;
+    const end = /[\ud800-\udbff]/.test(text[MAX_TEXT_INPUT_CHARS - 1]!) ? MAX_TEXT_INPUT_CHARS - 1 : MAX_TEXT_INPUT_CHARS;
     return {
       kind: "text",
-      text: `The attached file ${named}:\n${m.text.slice(0, end)}\n\n[Cut here: the file goes on for ${m.text.length - end} more characters, past what one model call takes.]`,
+      text: `The attached file ${what}:\n${text.slice(0, end)}\n\n[Cut here: the file goes on for ${text.length - end} more characters, past what one model call takes.]`,
     };
   }
+  const refused = file.office && "reason" in file.office && OFFICE_REFUSED[file.office.reason];
+  if (refused) return { kind: "note", text: `The attached file ${named} can't be read: ${refused}.` };
   return cannot;
+}
+
+/**
+ * What a session on a CLI, whose worker opens no Word or Excel file, is told one holds: its text cut as a model call's, or why it can't
+ * be read; null for any other file.
+ */
+export async function officeInput(file: { id: string; name: string; bytes: Uint8Array }): Promise<string | null> {
+  if (!isOffice(file.bytes)) return null;
+  const office = await officeOf(file.id, file.bytes);
+  const input = "text" in office || OFFICE_REFUSED[office.reason] ? fileInput({ ...file, office }) : null;
+  return input && "text" in input ? input.text : null;
 }

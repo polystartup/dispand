@@ -1,7 +1,10 @@
-import { expect, test } from "vitest";
+import { expect, onTestFinished, test } from "vitest";
 import { collect, fakeFetch } from "./fake-fetch.ts";
+import { bomb, cellText, docx, ole, wordP, wordTable, xlsx, zipOf } from "./test-office.ts";
+import { captureTelemetry } from "../telemetry/testing.ts";
 import { createModelClient } from "./clients.ts";
 import {
+  budgetContext,
   budgetFiles,
   fileInput,
   MAX_FILE_INPUT_BYTES,
@@ -81,7 +84,7 @@ test.each(cases)("%o gets an image as image input, and a PDF as document input w
       { type: "image_url", image_url: { url: `data:image/png;base64,${b64(PNG)}` } },
       {
         type: "text",
-        text: `The attached file “scan.pdf” (${PDF.length} bytes) is in a format or a size this model can't read: only images up to 3.75 MB, PDFs of at most 100 pages (where the model takes them) and text are.`,
+        text: `The attached file “scan.pdf” (${PDF.length} bytes) is in a format or a size this model can't read: only images up to 3.75 MB, PDFs of at most 100 pages (where the model takes them), Word (.docx) and Excel (.xlsx) files and text are.`,
       },
       { type: "text", text: "The attached file “notes.txt”:\nhello" },
       { type: "text", text: "The attached file “gone.png” is no longer available." },
@@ -94,7 +97,7 @@ test("an image past what a provider takes becomes a line, not image input", () =
   const big = Buffer.concat([PNG, Buffer.alloc(MAX_IMAGE_INPUT_BYTES)]);
   expect(fileInput({ id: "a", name: "huge.png", bytes: big })).toEqual({
     kind: "note",
-    text: `The attached file “huge.png” (${big.length} bytes) is in a format or a size this model can't read: only images up to 3.75 MB, PDFs of at most 100 pages (where the model takes them) and text are.`,
+    text: `The attached file “huge.png” (${big.length} bytes) is in a format or a size this model can't read: only images up to 3.75 MB, PDFs of at most 100 pages (where the model takes them), Word (.docx) and Excel (.xlsx) files and text are.`,
   });
   expect(fileInput({ id: "a", name: "ok.png", bytes: Buffer.concat([PNG, Buffer.alloc(MAX_IMAGE_INPUT_BYTES - PNG.length)]) }).kind).toBe("image");
 });
@@ -279,4 +282,100 @@ test("a file a tool read counts in a call's budget, like a chat's", async () => 
   ];
   const sent = await budgetFiles(items);
   expect(sent[0]!.role === "tool" && sent[0]!.files![0]!.omitted).toBe(true);
+});
+
+const OFFER = docx(
+  `${wordP("Our offer")}${wordTable([
+    ["Item", "Price"],
+    ["Desk", "120"],
+  ])}`,
+);
+const SHEET = xlsx([["Invoices", `<row r="1">${cellText("Acme")}<c s="1"><v>46030</v></c></row>`]]);
+
+test.each(cases)("%o gets a Word or an Excel file as its text, whatever its name", async (harness, fixture, content) => {
+  const { fetch, sent } = fakeFetch(fixture);
+  const files = [
+    { id: "office_1", name: "offer.docx", bytes: OFFER },
+    { id: "office_2", name: "data.bin", bytes: SHEET },
+  ];
+  const items = await budgetFiles([{ role: "user", text: "Look", files }], { pdf: harness.kind !== "openai-compatible" });
+  await createModelClient(harness, { fetch }).turn({ system: "", items, tools: [], ...collect() });
+  const parts = content(sent[0]!.body) as { text: string }[];
+  expect(parts.map((p) => p.text)).toEqual([
+    "Look",
+    "The attached file “offer.docx” (Word document):\nOur offer\nItem\tPrice\nDesk\t120\n",
+    "The attached file “data.bin” (Excel workbook):\nSheet: Invoices\nAcme\t2026-01-08\n",
+  ]);
+});
+
+/** One file as a model call sends it. */
+const sentAs = async (id: string, name: string, bytes: Uint8Array) => {
+  const [item] = await budgetFiles([{ role: "user", text: "", files: [{ id, name, bytes }] }]);
+  return fileInput((item as Extract<ChatItem, { role: "user" }>).files![0]!);
+};
+
+test("a Word document past 100,000 characters is cut like a text file, and counts as what is sent of it", async () => {
+  const long = docx(wordP("x".repeat(MAX_TEXT_INPUT_CHARS + 4)));
+  expect(await sentAs("office_long", "long.docx", long)).toEqual({
+    kind: "text",
+    text: `The attached file “long.docx” (Word document):\n${"x".repeat(MAX_TEXT_INPUT_CHARS)}\n\n[Cut here: the file goes on for 5 more characters, past what one model call takes.]`,
+  });
+  const items: ChatItem[] = ["a", "b", "c", "d"].map((k) => ({ role: "user", text: k, files: [{ id: "office_long", name: `${k}.docx`, bytes: long }] }));
+  const sent = await budgetFiles(items);
+  expect(sent.map((i) => (i.role === "user" ? (i.files![0]!.omitted ?? false) : null))).toEqual([true, false, false, false]);
+  const { tokens } = budgetContext(sent.slice(1, 2), { budget: 1e6, system: "", tools: [], pdf: true });
+  expect(tokens).toBeGreaterThan(MAX_TEXT_INPUT_CHARS / 3);
+  expect(tokens).toBeLessThan(MAX_TEXT_INPUT_CHARS / 3 + 100);
+});
+
+test("an Office file that can't be read is a line saying why; an old format or another zip gets the line of any other format", async () => {
+  const line = async (id: string, bytes: Uint8Array) => {
+    const input = await sentAs(id, "x.docx", bytes);
+    return input.kind === "note" ? input.text : input.kind;
+  };
+  expect(await line("no_1", ole(true))).toBe("The attached file “x.docx” can't be read: it is protected by a password.");
+  expect(await line("no_2", bomb("word", 600, true))).toBe(
+    "The attached file “x.docx” can't be read: it takes more time or memory than Dispand gives one file.",
+  );
+  expect(await line("no_3", OFFER.subarray(0, 300))).toBe("The attached file “x.docx” can't be read: it is damaged, or made in a way Dispand doesn't read.");
+  const other = "is in a format or a size this model can't read";
+  expect(await line("no_4", ole(false))).toContain(other);
+  expect(await line("no_5", zipOf({ "a.txt": "hi" }))).toContain(other);
+  // Not read by `budgetFiles`: it isn't sent.
+  expect(fileInput({ id: "no_6", name: "x.docx", bytes: OFFER }).kind).toBe("note");
+});
+
+test("an Office file is opened once per attachment, not at every call", async () => {
+  const t = await captureTelemetry();
+  onTestFinished(t.stop);
+  await sentAs("office_once", "a.docx", OFFER);
+  await sentAs("office_once", "a.docx", OFFER);
+  expect(t.spans().filter((s) => s.name === "office.read")).toHaveLength(1);
+});
+
+test("a read that failed for a passing reason is tried again: only what the file's bytes say is kept", async () => {
+  const node = process.execPath;
+  onTestFinished(() => void (process.execPath = node));
+  process.execPath = "/nowhere/node";
+  expect(await sentAs("retry_1", "a.docx", OFFER)).toEqual({
+    kind: "note",
+    text: "The attached file “a.docx” can't be read: Dispand couldn't open it just now, so try again in a moment.",
+  });
+  process.execPath = node;
+  expect((await sentAs("retry_1", "a.docx", OFFER)).kind).toBe("text");
+
+  const t = await captureTelemetry();
+  onTestFinished(t.stop);
+  for (const bytes of [bomb("word", 600, true), ole(true)]) for (const _ of [1, 2]) await sentAs(`retry_${bytes.length}`, "a.docx", bytes);
+  const results = t.spans().filter((s) => s.name === "office.read");
+  expect(results.map((s) => s.attributes["dispand.result"])).toEqual(["too-complex", "too-complex", "protected"]);
+});
+
+test("the texts kept of Office files are bounded: past 20 million characters, the one used longest ago is read again", async () => {
+  const t = await captureTelemetry();
+  onTestFinished(t.stop);
+  const big = docx(wordP("x".repeat(7_000_000)));
+  for (const id of ["kept_1", "kept_2", "kept_1", "kept_3", "kept_1", "kept_2"]) await sentAs(id, "big.docx", big);
+  // The third puts them past the bound: the second goes, and is read again; the first, used since, stays.
+  expect(t.spans().filter((s) => s.name === "office.read")).toHaveLength(4);
 });

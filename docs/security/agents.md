@@ -528,12 +528,22 @@
   next call. On Claude Code or Codex, the same check runs first, then Dispand asks the Job's runner (protocol 58) to
   copy the file into the session's folder (`files.fetch`); the runner fetches it naming that session, and the server
   serves it only when that session is the Job's on that runner, in the same workspace, and the Job may read the file then
-  (`fileForRunner`). The runner writes it through its anchored attachment path, so no symlink or `..` leads outside the
+  (`fileForRunner`). A file a message of the Job carries is one it may read, even once a table outside its tables took it, as
+  the runner already gets it (`attachmentForRunner`). A Word or Excel file's text is in the tool's result there. The runner writes it through its anchored attachment path, so no symlink or `..` leads outside the
   run folder, where it stays with the run folder's other files: a Job that loses the right later reads no new copy, but
   its CLI can still read the one already there. Stem doesn't hold the tool: a connected AI app holds exactly Stem's tools and has no model call of ours
   to carry a file. Its Audit row holds the file's id and size. `rows_import_file` reads a CSV file through the same
   check (`readableFiles`), on any harness, and adds its rows to a table the Job may write: a file it can't read gets the
   same answer as an id that names nothing, and its size is checked, as stored, before it is read.
+- **A Word or Excel file is opened only in a child process, and nothing in it runs.** Anyone who can get a file to an agent
+  (a mail, a form, a member) chooses its bytes, so the server's process only compares the first ones; `officeRead`
+  (`data/office.ts`) hands the file to a child Node process with no environment, whose permissions leave it no network, no
+  process to start and no write, and kills it past 10 seconds, 256 MB of heap, 512 MB of memory in all or 8 MB of answer.
+  At most two such children run at once in the server's process, and the other reads wait, so many files sent together cost no more than two. The
+  memory in all is the zip bomb's bound: what a zip inflates to is held outside the heap, and the sizes a zip declares can lie.
+  The child tells what the file is by its content types, never by its name. No macro is opened, no formula computed, no
+  external link followed, no embedded object opened. Its text is outside text like any file's. The child may read the server's files, as its libraries
+  need: it is a bound on what a crafted file costs, not a sandbox for a hole in the JavaScript engine.
 - **A Job hands over only a file of its own, and only in its own chat.** `files_save` (`platform/files-save.ts`)
   stores a name and text as a file of the Job, within the Job's limits and the organization's (`storeJobFiles`), or hands
   over a file of the Job's own it may read now (`readableFiles`, the same "Not found" as `files_read` for any other). The tool
