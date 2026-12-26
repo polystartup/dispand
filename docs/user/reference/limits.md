@@ -114,7 +114,7 @@ See [Workflows](../automate/workflows.md).
 | URL field | 2,000 characters | Fixed |
 | Filters and sorts of a table view | 20 filters and 3 sorts | Fixed |
 | Rows shown in the grid | 100 at a time, then **Load more** | Fixed |
-| Rows in a CSV download | 100,500 | Fixed |
+| Rows in a CSV or Excel download | 100,500 | Fixed |
 | Rows and size of a CSV or Excel import | 5,000 rows, 10 MiB | Fixed |
 | Time a table's total or a Number or Chart widget's figures may take | 5 seconds, then it is refused: filter the table to total fewer rows | Fixed |
 | Groups in a Chart widget, or in a total an agent or a page asks for | The 200 with the most rows | Fixed |
