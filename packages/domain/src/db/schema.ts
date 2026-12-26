@@ -2387,8 +2387,6 @@ export const toolSignIns = pgTable(
     oauthSealed: text("oauth_sealed"),
     oauthStatus: text("oauth_status", { enum: OAUTH_STATUSES }).notNull(),
     oauthStateHash: text("oauth_state_hash"),
-    // Whether one of theirs there ended before it. Nothing reads it: a trigger is opened for a sign-in by its id, a first one too (`covers`, `runners/grants.ts`).
-    replaces: boolean("replaces").notNull().default(false),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },

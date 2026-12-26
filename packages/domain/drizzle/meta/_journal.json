@@ -1681,6 +1681,13 @@
       "when": 1798246174804,
       "tag": "0239_end_unnamed_openings",
       "breakpoints": true
+    },
+    {
+      "idx": 240,
+      "version": "7",
+      "when": 1798259741071,
+      "tag": "0240_drop_sign_in_replaces",
+      "breakpoints": true
     }
   ]
 }

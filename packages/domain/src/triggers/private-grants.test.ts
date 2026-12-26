@@ -329,7 +329,7 @@ test.each(Object.entries(ANSWERS))("a yes to the agent %s is for the account it 
 // The writers, found in the code.
 
 const SRC = join(import.meta.dirname, "..");
-/** What says whose account is used where, and what of each a write must give to count: `null`, any write (a sign-in's `replaces` included). */
+/** What says whose account is used where, and what of each a write must give to count: `null`, any write. */
 const WATCHED: Record<string, string[] | null> = {
   triggers: ["privateOpenedBy", "privateOpenedFor", "ownerId"],
   toolSignIns: null,
@@ -620,7 +620,7 @@ test("the scan sees a new writer: any name of the table, a const's, an alias's o
   expect(seen("await store(tx, { table: held });")).toEqual(["store insert triggers"]);
   expect(seen("await tx.update(tables[0]).set(values);")).toEqual(["f update an unknown table"]);
   expect(seen("await tx.insert(t).values({ name }).onConflictDoUpdate({ target: t.id, set: { privateOpenedFor: x } });")).toEqual(["f insert triggers"]);
-  expect(seen("await tx.update(toolSignIns).set({ replaces: false });")).toEqual(["f update toolSignIns"]);
+  expect(seen("await tx.update(toolSignIns).set({ oauthStatus });")).toEqual(["f update toolSignIns"]);
   expect(seen("await tx.update(proposals).set({ items });")).toEqual(["f update proposals"]);
   expect(seen("await tx.update(proposals).set({ status: 'asked' });")).toEqual([]);
   for (const text of [
