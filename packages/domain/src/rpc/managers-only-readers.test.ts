@@ -177,6 +177,7 @@ const OTHERS: Record<string, string[]> = {
     ...paths("organization", "directory workspaceDeletion deleteWorkspace rename assign unassign invite removeMember archiveMember archived"),
     ...paths("organization", "restoreMember transferOwnership retention setRetention"),
     "workspace.invitationEmail",
+    ...paths("workspace", "invitationProvider invitationReturn"),
     "profile.linkProvider",
     ...paths("accessTokens", "create list revoke"),
     "onboarding.status",

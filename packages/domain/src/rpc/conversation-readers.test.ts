@@ -87,6 +87,7 @@ const OTHERS: Record<string, string[]> = {
       "workspace.managed",
       "workspace.contacts",
     ],
+    ...["workspace.invitationProvider", "workspace.invitationReturn"],
     ...["workspace.people", "workspace.teams", "workspace.checkpoint", "workspace.filesLimit", "workspace.strictPermissions"],
     ...["organization.directory", "organization.archived", "organization.retention", "organization.workspaceDeletion"],
   ],

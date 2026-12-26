@@ -15,7 +15,7 @@ import {
 } from "../../lib/auth-call.ts";
 import { returnPath } from "../../lib/return-path.ts";
 
-type Provider = { id: string; name: string };
+export type Provider = { id: string; name: string };
 type SignInFormProps = {
   email?: string;
   onSuccess: () => Promise<void> | void;
@@ -27,9 +27,10 @@ type SignInFormProps = {
   failed?: { provider: string; error: string };
 };
 
-/** Better Auth's callback error codes that have words of their own: no link for this identity, a person who is archived, and one with two-factor on (ours). A Map: the code is read from the address, and an object has a `constructor`. */
-const providerErrors = new Map<string, "providerNotLinked" | "providerArchived" | "providerTwoFactor">([
+/** Better Auth's callback error codes that have words of their own: no link for this identity, no address from the provider, a person who is archived, and one with two-factor on (ours). A Map: the code is read from the address, and an object has a `constructor`. */
+const providerErrors = new Map<string, "providerNotLinked" | "providerNoAddress" | "providerArchived" | "providerTwoFactor">([
   ["account_not_linked", "providerNotLinked"],
+  ["email_not_found", "providerNoAddress"],
   ["signup_disabled", "providerNotLinked"],
   ["unable_to_create_session", "providerArchived"],
   ["two_factor_required", "providerTwoFactor"],
@@ -136,37 +137,49 @@ function PasswordSignIn({ email, onSuccess, providers = [], returnTo, failed }: 
         <FormError message={error} focus={!ended} />
         <SubmitButton busy={busy}>{t("signIn.submit")}</SubmitButton>
       </form>
-      {providers.length > 0 && (
-        <div className="mt-4 space-y-3">
-          <p className="flex items-center gap-3 text-[13px] text-muted before:h-px before:flex-1 before:bg-border after:h-px after:flex-1 after:bg-border">
-            {t("signIn.or")}
-          </p>
-          {providers.map((provider) => (
-            <button
-              key={provider.id}
-              type="button"
-              className="min-h-11 w-full rounded-xl border border-input bg-bg px-4 py-2.5 text-[15px] font-medium transition hover:bg-hover"
-              onClick={async () => {
-                setError(null);
-                setReturned(undefined);
-                const redirect = returnPath(returnTo);
-                // Better Auth adds `&error=<code>` to the page it comes back to when the provider sign-in fails.
-                const back = `/login?provider=${provider.id}${redirect ? `&redirect=${encodeURIComponent(redirect)}` : ""}`;
-                try {
-                  await signInWithProvider(provider.id, redirect ?? "/", back);
-                } catch (error) {
-                  // No answer and too many tries have words of their own; for any other, the provider didn't start.
-                  const known = !(error instanceof AuthCallError) || error.status === 0 || error.status === 429;
-                  setError(known ? authErrorMessage(t, error) : t("signIn.providerFailed", { name: provider.name }));
-                }
-              }}
-            >
-              {t("signIn.continueWith", { name: provider.name })}
-            </button>
-          ))}
-        </div>
-      )}
+      <ProviderButtons
+        providers={providers}
+        onContinue={async (provider) => {
+          setError(null);
+          setReturned(undefined);
+          const redirect = returnPath(returnTo);
+          // Better Auth adds `&error=<code>` to the page it comes back to when the provider sign-in fails.
+          const back = `/login?provider=${provider.id}${redirect ? `&redirect=${encodeURIComponent(redirect)}` : ""}`;
+          try {
+            await signInWithProvider(provider.id, redirect ?? "/", back);
+          } catch (error) {
+            // No answer and too many tries have words of their own; for any other, the provider didn't start.
+            const known = !(error instanceof AuthCallError) || error.status === 0 || error.status === 429;
+            setError(known ? authErrorMessage(t, error) : t("signIn.providerFailed", { name: provider.name }));
+          }
+        }}
+      />
     </>
+  );
+}
+
+/** Below a form: a button for each of the install's identity providers, none without one. */
+export function ProviderButtons({ providers, onContinue }: { providers: Provider[]; onContinue: (provider: Provider) => Promise<void> }) {
+  const { t } = useTranslation("auth");
+  if (!providers.length) return null;
+  return (
+    <div className="mt-4 space-y-3">
+      <p className="flex items-center gap-3 text-[13px] text-muted before:h-px before:flex-1 before:bg-border after:h-px after:flex-1 after:bg-border">
+        {t("signIn.or")}
+      </p>
+      {providers.map((provider) => (
+        <button
+          key={provider.id}
+          type="button"
+          className="min-h-11 w-full rounded-xl border border-input bg-bg px-4 py-2.5 text-[15px] font-medium transition hover:bg-hover"
+          onClick={() => onContinue(provider)}
+        >
+          {t("signIn.continueWith", { name: provider.name })}
+          {provider.id === "microsoft" && " "}
+          {provider.id === "microsoft" && <span className="block text-[13px] font-normal text-muted">{t("signIn.workOrSchool")}</span>}
+        </button>
+      ))}
+    </div>
   );
 }
 
