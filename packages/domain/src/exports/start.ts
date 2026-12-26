@@ -18,7 +18,7 @@ import { type InitialContext, orgOwnerProcedure, saidError } from "../rpc/contex
 import { tellExported } from "../spending/items.ts";
 import { inSpan, meter, tracer } from "../telemetry/index.ts";
 import { ownedWorkspace } from "../workspace/authorize.ts";
-import { type Connected, refuseAtWork } from "../workspace/at-work.ts";
+import { refuseAtWork } from "../workspace/at-work.ts";
 import { heldSince, holding, lockHold, markHeld, pastHold } from "../workspace/hold.ts";
 import { requireConfirmed } from "./confirm.ts";
 import type { Names } from "./names.ts";
@@ -99,13 +99,17 @@ export const exportPlan = orgOwnerProcedure.input(z.object({ workspaceId: z.stri
  * Holds the workspace for the export that starts, once nothing is at work there (`refuseAtWork`), else holds nothing: since
  * when it is held. One held already, for maintenance or an earlier download, stays so.
  */
-async function holdToMove(db: Db, connected: Connected, { workspaceId, ownerId, now }: { workspaceId: string; ownerId: string; now: Date }): Promise<Date> {
+async function holdToMove(
+  db: Db,
+  online: (runnerId: string) => boolean,
+  { workspaceId, ownerId, now }: { workspaceId: string; ownerId: string; now: Date },
+): Promise<Date> {
   return holding(() =>
     db.transaction(async (tx) => {
       await lockHold(tx, workspaceId);
       const since = await heldSince(tx, workspaceId);
       if (since) return since;
-      await refuseAtWork(tx, workspaceId, now, connected);
+      await refuseAtWork(tx, workspaceId, now, online);
       await markHeld(tx, { workspaceId, ownerId, hold: true, now });
       return now;
     }),
@@ -142,7 +146,7 @@ export const startExport = orgOwnerProcedure.input(ExportInput).handler(async ({
         resource: { type: "workspace" as const, id: workspaceId },
       };
       const heldAt =
-        purpose === "move" ? await holdToMove(context.db, (id) => context.hub.isConnected(id), { workspaceId, ownerId: context.ownerId, now }) : undefined;
+        purpose === "move" ? await holdToMove(context.db, (id) => context.hub.isOnline(id), { workspaceId, ownerId: context.ownerId, now }) : undefined;
       const from = { ...sourceOf(context, workspaceId), heldAt };
       // Recorded and told once it can all go in, never before, and before a byte of it leaves: whoever takes the file, or only a
       // part of it, did so in the open. A held workspace takes this and nothing else (`pastHold`), a backup's too.

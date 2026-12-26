@@ -274,7 +274,7 @@
       "sessionUnnamed": "A session on {{runner}}",
       "unknown": "Waiting for {{name}} to connect: Dispand doesn't know yet what runs there.",
       "away": "{{name}} is offline, and may still run the sessions listed on it. Start it again, or mark it gone.",
-      "bare": "{{name}} runs sessions without containers, so Dispand can't make sure what they started has ended. Stop it on its machine, with anything its chats started there, or mark it gone.",
+      "bare": "{{name}} runs sessions without containers, so Dispand can't make sure what they started has ended. Mark it gone to move without it.",
       "cancel": "Cancel move"
     },
     "close": "Close",

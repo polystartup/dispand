@@ -87,7 +87,7 @@ test("a move ends every session and waits until their runner says they are gone:
     // A runner that can't say what its sessions left is named, and marked gone.
     await expect(
       waiting.dialog.getByText(
-        "Bare box runs sessions without containers, so Dispand can't make sure what they started has ended. Stop it on its machine, with anything its chats started there, or mark it gone.",
+        "Bare box runs sessions without containers, so Dispand can't make sure what they started has ended. Mark it gone to move without it.",
       ),
     ).toBeVisible();
     expect(await axeViolations(page, "[role=dialog]")).toEqual([]);

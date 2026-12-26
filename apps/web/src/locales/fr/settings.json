@@ -274,7 +274,7 @@
       "sessionUnnamed": "Une session sur {{runner}}",
       "unknown": "En attente de la connexion de {{name}} : Dispand ne sait pas encore ce qui y tourne.",
       "away": "{{name}} est hors ligne, et exécute peut-être encore les sessions affichées ici. Redémarrez-le, ou marquez-le comme disparu.",
-      "bare": "{{name}} exécute les sessions sans conteneurs : Dispand ne peut pas garantir que ce qu’elles ont lancé est terminé. Arrêtez-le sur sa machine, avec tout ce que ses conversations y ont lancé, ou marquez-le comme disparu.",
+      "bare": "{{name}} exécute les sessions sans conteneurs : Dispand ne peut pas garantir que ce qu’elles ont lancé est terminé. Marquez-le comme disparu pour faire le déplacement sans lui.",
       "cancel": "Annuler le déplacement"
     },
     "close": "Fermer",

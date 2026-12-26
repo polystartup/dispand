@@ -459,7 +459,7 @@ function shownBy(h: Ground) {
     if (r.kind === "job") return { kind: r.kind, jobId: job(r.runId) };
     if (r.kind === "setup") return { kind: r.kind };
     if (r.kind === "file") return { kind: r.kind, fileId: named("files", r.attachmentId), name: r.name, size: r.size };
-    if (r.event === "steps-changed" || r.event === "session-ended" || r.event === "turn-stopped") return { kind: r.event };
+    if (r.event === "steps-changed" || r.event === "session-ended") return { kind: r.event };
     if ("toolId" in r) return { kind: r.event, toolId: named("tools", r.toolId), name: r.name };
     if ("harnessId" in r) return { kind: r.event, harnessId: named("harnesses", r.harnessId), name: r.name };
     return { kind: r.event, agentId: named("agents", r.agentId), name: r.name };

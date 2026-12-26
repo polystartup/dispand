@@ -228,9 +228,7 @@ test("a runner that keeps the move waiting is named with what to do, and marked 
   expect(await dialog.findByText(/^Waiting for Laptop to connect/)).toBeTruthy();
   expect(dialog.getByText(/^Old box is offline/)).toBeTruthy();
   expect(
-    dialog.getByText(
-      "Mac runs sessions without containers, so Dispand can't make sure what they started has ended. Stop it on its machine, with anything its chats started there, or mark it gone.",
-    ),
+    dialog.getByText("Mac runs sessions without containers, so Dispand can't make sure what they started has ended. Mark it gone to move without it."),
   ).toBeTruthy();
   // Nothing here that Stop could end.
   expect(dialog.queryByRole("button", { name: /^Stop/ })).toBeNull();
