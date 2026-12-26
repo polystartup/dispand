@@ -115,10 +115,12 @@ Choose it under **Who has access** when you create the agent, or later on its pa
 
 A private agent's Jobs are your private conversations, and only you are asked what it needs. You can consult it from your own private conversations, with other agents. A conversation in which it worked can't be shared. No workflow can use it, not even one of yours.
 
+It still follows the workspace's shared [skills](../tools/skills.md) and its [harness](harnesses.md): a colleague's change to a skill it uses, or a manager's change to its harness, applies to it. Nobody is told, neither you nor the person who made the change. A tool that a skill adds this way uses your private account only after you allow it. See [Agents allowed to use it](../tools/tools.md#agents-allowed-to-use-it).
+
 ### Make an agent private
 
 1. Choose **Private** under **Who has access**.
-2. Read what it does: "Only you will see, change and use it. Colleagues' consults end, their triggers on it stop, and it leaves its plugin."
+2. Read what it does: "Only you will see, change and use it. Colleagues' consults end, their triggers on it stop, and it leaves its plugin." It also says "Changes to its harness by a manager also apply." If the agent uses shared skills, it names them, each a link that opens in a new tab: "It keeps using the workspace's shared skills ({skills}): colleagues' changes to them still apply." To avoid that, choose **Keep it open** and remove or replace those skills first.
 3. Choose **Make it private**, or **Keep it open**. **Escape** keeps it open too.
 
 It applies at once:
