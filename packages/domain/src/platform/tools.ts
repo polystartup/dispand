@@ -1666,6 +1666,8 @@ export const NOT_TOOLS: string[] = [
   "workspace.revokeInvitation",
   "workspace.registerInvitation",
   "workspace.registrationPreview",
+  "workspace.invitationProvider",
+  "workspace.invitationReturn",
   "workspace.removePerson",
   // The organization's directory and ownership: its owner's only, never a Job's.
   "organization.directory",

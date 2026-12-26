@@ -31,7 +31,7 @@ const goNow: Leave = (go) => go();
 
 /** Sign-in methods, in Your profile: the password, then each provider this install offers, linked or not. */
 export function SignInMethods({ returned, onLeave = goNow }: { returned?: LinkReturn; onLeave?: Leave }) {
-  const { t } = useTranslation("shell");
+  const { t } = useTranslation(["shell", "auth"]);
   const { date } = useFormat();
   const offered = useQuery(orpc.auth.status.queryOptions()).data?.providers ?? [];
   const linked = useQuery({ queryKey: LINKED, queryFn: linkedProviders, gcTime: 0, retry: false });
@@ -62,7 +62,10 @@ export function SignInMethods({ returned, onLeave = goNow }: { returned?: LinkRe
           </div>
         ) : (
           <div key={provider.id} className="flex flex-wrap items-center justify-between gap-2">
-            <p className="text-[14px]">{t("signInMethods.notLinked", { provider: provider.name })}</p>
+            <p className="text-[14px]">
+              {t("signInMethods.notLinked", { provider: provider.name })}
+              {provider.id === "microsoft" && <span className="block text-[13px] text-muted">{t("auth:signIn.workOrSchool")}</span>}
+            </p>
             <Link id={provider.id} name={provider.name} onLeave={onLeave} />
           </div>
         );

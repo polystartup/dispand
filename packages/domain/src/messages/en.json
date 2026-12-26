@@ -20,7 +20,8 @@
     "twoFactorOtherOrganization": "This person belongs to another organization too, so you can't turn off their two-factor sign-in."
   },
   "organization": {
-    "refused": "This organization can't be used right now."
+    "refused": "This organization can't be used right now.",
+    "ownerNeedsPassword": "This person's account has no password, so they can't own the organization."
   },
   "agent": {
     "assistant": {
@@ -782,7 +783,8 @@
     "personOnly": "Only a person can do this, not an agent.",
     "wrongPassword": "That password isn't right.",
     "passwordThrottled": "Too many tries: wait a few seconds and try again.",
-    "providerUnavailable": "This identity provider can't be reached or isn't set up here: try again later."
+    "providerUnavailable": "This identity provider can't be reached or isn't set up here: try again later.",
+    "providerStepEnded": "This step with the provider ended. Open your invitation link again."
   },
   "audit": {
     "badCursor": "This cursor isn't valid: start the list again.",
