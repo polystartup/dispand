@@ -1440,7 +1440,7 @@ test("a webhook's delivery that came while the workspace was held goes with it a
   expect(out.items).toMatchObject([
     {
       ...{ triggerId: out.its("triggers", hook.id), key: "key:d1", status: "deferred", jobId: null, firstSeen: now.toISOString() },
-      content: JSON.stringify({ contentType: "application/json", body }),
+      content: JSON.stringify({ contentType: "application/json", event: null, body }),
     },
   ]);
 });
