@@ -3,7 +3,7 @@ import { questionView } from "../engine/views.ts";
 import { askNotesFixes } from "./readings.ts";
 import { createHash } from "node:crypto";
 import { call, ORPCError } from "@orpc/server";
-import { and, asc, eq, inArray, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, notInArray, sql } from "drizzle-orm";
 import { z } from "zod";
 import { type Db } from "../db/client.ts";
 import { type InitialContext, managerProcedure, memberProcedure } from "../rpc/context.ts";
@@ -25,6 +25,7 @@ import { newId } from "../ids.ts";
 import { calledBy, recordAudit } from "../audit/record.ts";
 import { message, reasonOf, say, type Text } from "../messages/index.ts";
 import { rebaseFiles, store, storeUpstream, type Tx } from "../skills/procedures.ts";
+import { hiddenTables, type TableCaller, tableCaller } from "../data/table-access.ts";
 import { type After, checkChoices, inUse } from "./closure.ts";
 import { changelogSection } from "./release-notes.ts";
 import { applyTable, type TablePlan, tablePlan, tablesOf } from "./table-apply.ts";
@@ -281,8 +282,11 @@ async function tablePlans(db: Db | Tx, workspaceId: string, row: PluginRow, cont
   return plans;
 }
 
-/** What an update to the plugin's current commit (or the offered `sha`) would do, for the owner to see: `reviewed` binds the update to it. */
-export async function updatePlan(context: UpdateContext, row: PluginRow, sha?: string) {
+/**
+ * What an update to the plugin's current commit (or the offered `sha`) would do, for the owner to see: `reviewed` binds the update to it. A
+ * table the reader may not open is left out of the changes, and is listed among what leaves without its name.
+ */
+export async function updatePlan(context: UpdateContext & Parameters<typeof tableCaller>[0], row: PluginRow, sha?: string) {
   const { market, entry, read, where } = await latest(context, row, sha);
   const additions = additionsOf(row, read.contents);
   const elements = await elementPlans(
@@ -328,9 +332,10 @@ export async function updatePlan(context: UpdateContext, row: PluginRow, sha?: s
   }
   const leaving = await leavingOf(context.db, context.access.workspaceId, row, read.contents);
   const after = afterOf(elements);
-  const removals = leaving.size ? await inUse(context.db, context.access.workspaceId, row.id, leaving, after) : [];
+  const hidden = await hiddenTables(context.db, tableCaller(context));
+  const removals = leaving.size ? await inUse(context.db, context.access.workspaceId, row.id, { leaving, after, hidden }) : [];
   const tables = await tablePlans(context.db, context.access.workspaceId, row, read.contents, leaving);
-  const shownTables = tables.filter((t) => t.changes.length).map(({ tableId, name, changes }) => ({ tableId, name, changes }));
+  const shownTables = tables.filter((t) => t.changes.length && !hidden.has(t.tableId)).map(({ tableId, name, changes }) => ({ tableId, name, changes }));
   // The screen cuts a long file: the token also covers every skill file in full, those the update writes and those an agent gains.
   // By path: the package's files come in the order they were read.
   const fullFiles = [skill?.files ?? [], ...reached].map((files) =>
@@ -428,7 +433,9 @@ async function tableDifferences(db: Db | Tx, workspaceId: string, row: PluginRow
 /** The changes of each of the plugin's tables not applied to it, each with its token: shown on the plugin's row with "Apply". */
 export const tableChangesOf = memberProcedure.input(Id).handler(async ({ input, context }) => {
   const row = await findPlugin(context.db, context.access.workspaceId, input.id);
-  return (await tableDifferences(context.db, context.access.workspaceId, row)).map(({ plan, reviewed }) => ({
+  const hidden = await hiddenTables(context.db, tableCaller(context));
+  const open = (await tableDifferences(context.db, context.access.workspaceId, row)).filter(({ plan }) => !hidden.has(plan.tableId));
+  return open.map(({ plan, reviewed }) => ({
     tableId: plan.tableId,
     name: plan.name,
     changes: plan.changes.map((c) => ({ ...c, reviewed: reviewed[c.key]! })),
@@ -498,12 +505,12 @@ export const updatePreview = memberProcedure
         /** Whether code that runs on runners changes: the native revision beyond markdown no hook or server names, or its stdio servers' files (`plugins.digest`). */
         code: runsNatively.code || (plan.files?.length ? contentDigest(plan.files) : null) !== row.digest,
       },
-      names: await namesIn(context.db, context.access.workspaceId, [conflicts, changes]),
+      names: await namesIn(context.db, tableCaller(context), [conflicts, changes]),
     };
   });
 
-/** A name for each id of the owner's agents, tools, tables, fields and skill packages found in `values`, so the screen reads names. */
-async function namesIn(db: Db, workspaceId: string, values: unknown): Promise<Record<string, string>> {
+/** A name for each id of the owner's agents, tools, tables, fields and skill packages found in `values`, so the screen reads names: none of a table the reader may not open. */
+async function namesIn(db: Db, caller: TableCaller, values: unknown): Promise<Record<string, string>> {
   const ids = new Set<string>();
   const walk = (v: unknown) => {
     if (typeof v === "string") {
@@ -513,7 +520,9 @@ async function namesIn(db: Db, workspaceId: string, values: unknown): Promise<Re
   };
   walk(values);
   if (!ids.size) return {};
-  const wanted = [...ids];
+  const { workspaceId } = caller;
+  const hidden = await hiddenTables(db, caller);
+  const wanted = [...ids].filter((id) => !hidden.has(id));
   const names: Record<string, string> = {};
   for (const table of [agentsTable, toolsTable, tablesTable, skillPackages] as const) {
     for (const r of await db
@@ -527,7 +536,7 @@ async function namesIn(db: Db, workspaceId: string, values: unknown): Promise<Re
   for (const r of await db
     .select({ id: fieldsTable.id, name: fieldsTable.name })
     .from(fieldsTable)
-    .where(and(inArray(fieldsTable.id, wanted), inArray(fieldsTable.tableId, inWorkspace))))
+    .where(and(inArray(fieldsTable.id, wanted), inArray(fieldsTable.tableId, inWorkspace), notInArray(fieldsTable.tableId, [...hidden]))))
     names[r.id] = r.name;
   return names;
 }
@@ -626,7 +635,7 @@ export const update = managerProcedure
         let out: Awaited<ReturnType<typeof removeElements>> = [];
         if (shown.leaving.size) {
           await lockElements(tx, row.workspaceId, row.id, (key) => shown.leaving.has(key));
-          const removals = await inUse(tx, context.access.workspaceId, row.id, shown.leaving, shown.after);
+          const removals = await inUse(tx, context.access.workspaceId, row.id, { leaving: shown.leaving, after: shown.after });
           if (canonical(removals) !== canonical(shown.removals)) throw new ORPCError("CONFLICT", message("plugins.update.changed", { plugin: row.name }));
           checkChoices(removals, input.choices);
           out = await removeElements(tx, context, row, removals, input.choices);

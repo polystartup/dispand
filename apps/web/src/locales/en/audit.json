@@ -102,7 +102,8 @@
       "recorded": "Row change recorded"
     },
     "table": {
-      "imported": "Rows imported"
+      "imported": "Rows imported",
+      "updated": "Table changed"
     },
     "memory": {
       "written": "Memory written"
@@ -310,6 +311,7 @@
     "operation": "Operation",
     "scope": "Scope",
     "status": "Status",
+    "managersOnly": "Managers only",
     "role": "Role",
     "elementKind": "Element kind",
     "harnessKind": "Harness kind",
@@ -431,12 +433,12 @@
     "poll": "Polls",
     "webhook": "Webhook deliveries",
     "event": "Row changes",
-    "table": "Table imports",
     "memory": "Memory writes",
     "agent": "Agents",
     "harness": "Harnesses",
     "skill": "Skills",
     "trigger": "Triggers",
+    "table": "Tables",
     "page": "Pages",
     "plugin": "Plugin changes",
     "setup": "Setup exports",
@@ -447,5 +449,7 @@
     "connector": "Connected apps",
     "audit": "Audit downloads"
   },
+  "yes": "yes",
+  "no": "no",
   "privateConversation": "a private conversation"
 }

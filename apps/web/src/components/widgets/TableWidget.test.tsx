@@ -23,6 +23,7 @@ const table = {
   id: "tbl_1",
   name: "Projects",
   primitive: false,
+  managersOnly: false,
   parent: null,
   fields: [
     { id: "f_name", tableId: "tbl_1", name: "Name", type: "text" as const, choices: [], position: 0, referencesTableId: null },

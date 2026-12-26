@@ -72,6 +72,7 @@ type LeftBehindKind =
   | "rowConditions"
   | "rowRefs"
   | "nameField"
+  | "managersOnly"
   | "consults"
   | "escalations"
   | "models"
@@ -574,6 +575,8 @@ function draftOf(setup: Setup, business: string, pick: string[] | undefined): Om
     rowConditions: names(lostRows),
     rowRefs: needRow,
     nameField: names(exportedTables.filter(({ fields: [first] }) => first?.name !== "Name" || first.type !== "text")),
+    // The file makes ordinary tables: one only managers open here would open to everyone there.
+    managersOnly: names(exportedTables.filter((t) => t.managersOnly)),
     consults: exportedAgents.flatMap((a) =>
       a.consults
         .filter((c) => !consultsOf(a).includes(c) || looping.some(([asker, asked]) => asker === a.id && asked === c.agentId))

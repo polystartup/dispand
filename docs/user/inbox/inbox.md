@@ -100,7 +100,7 @@ After 100 Jobs from one cause by default, work pauses and the Inbox asks whether
 
 ### A plugin update
 
-When Stem merges values for a plugin update, the Inbox lists each value. Answer each one: until you accept a value, yours stays. See [Plugins](../tools/plugins.md).
+When Stem merges values for a plugin update, the Inbox lists each value. Answer each one: until you accept a value, yours stays. A change to a **Managers only** table shows, to someone who is no longer a manager, only that a manager can change it. See [Plugins](../tools/plugins.md).
 
 ### Other items
 

@@ -119,6 +119,17 @@ test("a table change's Job is kept with its row's title, or the row's id once it
   expect(await s.kept(gone.id)).toMatchObject({ title: "row_gone" });
 });
 
+test("a row of a table only managers open titles a case by its id, kept by a manager too: every member lists the agent's cases", async () => {
+  const s = await setup();
+  const table = await call(router.tables.create, { name: "Payroll" }, { context: s.owner });
+  const [name] = await s.db.select({ id: fields.id }).from(fields).where(eq(fields.tableId, table.id));
+  const row = await call(router.rows.create, { tableId: table.id, values: { [name!.id]: "Salary of Ana" } }, { context: s.owner });
+  await call(router.tables.setManagersOnly, { id: table.id, managersOnly: true }, { context: s.owner });
+  const outputs = { operation: "created", table_id: table.id, row_id: row.id, changed_field_ids: "[]", before: "{}", after: "{}" };
+  const { id } = await s.keep(await s.job({ type: "event", eventId: "event_1", outputs }), s.owner);
+  expect(await s.kept(id)).toMatchObject({ title: row.id });
+});
+
 test("the time counts from the last end of anything of the Job, as its content's removal does", async () => {
   const s = await setup();
   const runId = await s.job(poll(), { status: "failed" });

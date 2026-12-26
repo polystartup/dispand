@@ -357,6 +357,7 @@
       "changedFields": "You changed its fields.",
       "fieldNames": "The field “{{field}}” of your table “{{table}}” names its rows.",
       "fieldNamesFirst": "The field “{{field}}” of your table “{{table}}” names its rows: delete that field first to delete this table.",
+      "managersOnlyField": "A field of a table only managers can open names its rows: a manager deletes that field first to delete this table.",
       "agentWorks": "The agent “{{agent}}” works on it.",
       "triggerWatches": "The trigger “{{trigger}}” watches it.",
       "pageUses": "A page uses it.",
@@ -430,11 +431,17 @@
       "parentRowsMissing_one": "{{count}} row of this table has no {{parent}}: fill it first.",
       "parentRowsMissing_other": "{{count}} rows of this table have no {{parent}}: fill them first.",
       "listEveryField": "List every field of the table once.",
-      "lastField": "A table keeps at least one field."
+      "lastField": "A table keeps at least one field.",
+      "managersOnlyUse": "Only a manager can change this: it uses a table only managers can open.",
+      "managersOnlyAgent": "Only a manager can give this table to an agent.",
+      "managersOnlyTrigger": "Only a manager can start an agent on this table's changes.",
+      "managersOnlyWorkflow": "Only a manager can use this table in a workflow.",
+      "managersOnlyPage": "Only a manager can show this table on a page."
     },
     "field": {
       "notFound": "This field doesn't exist.",
       "nameTaken": "A field is already called “{{name}}”.",
+      "managersOnlyLink": "Only a manager can link to this table.",
       "choicesOnlySelect": "Only a single select has choices.",
       "referenceOnly": "A reference field, and only it, names the table whose rows it holds.",
       "choicesChanged": "The choices of “{{field}}” changed meanwhile, and nothing was saved. Open them again to edit the current ones.",

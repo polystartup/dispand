@@ -16,9 +16,9 @@ import { adoptAttachments, attachmentBytes, attachmentsById, lockAttachments, MA
 import { ColumnMap, type CsvFile, fieldNames, guessMap, mapProblem, readCsv, rowsOf } from "./import.ts";
 import { type Filter, filterValue, queryProblem, RowQuery, type Sort } from "./query.ts";
 import { MAX_FIELDS, publish } from "./tables.ts";
-import type { TableScope } from "../platform/bundles.ts";
+import { hiddenTables, inScope, mayOpenTable, type TableCaller, tableCaller, type TableMark, tableMark } from "./table-access.ts";
 import { readableFiles } from "../platform/files-read.ts";
-import { rightsOf, tablesOfCaller } from "../platform/rights.ts";
+import { callerReaches, rightsOf } from "../platform/rights.ts";
 import { meter } from "../telemetry/index.ts";
 
 // Rows of a table. Every write goes through `writeRow`, which takes the table's row `FOR SHARE`:
@@ -331,26 +331,25 @@ function written(result: Written): RowView {
   throw new ORPCError(result.notFound ? "NOT_FOUND" : "BAD_REQUEST", message(result.problem.key, result.problem.values));
 }
 
-/** Rows of the workspace's tables: a row is its table's. */
-const inTables = (db: Db | Tx, workspaceId: string) =>
-  inArray(rowsTable.tableId, db.select({ id: tablesTable.id }).from(tablesTable).where(eq(tablesTable.workspaceId, workspaceId)));
-
-async function requireTable(db: Db, workspaceId: string, id: string) {
+/** A table of the workspace the caller may open; any other is as if it weren't there. */
+async function requireTable(db: Db, caller: TableCaller, id: string) {
   const [table] = await db
-    .select({ id: tablesTable.id })
+    .select(tableMark)
     .from(tablesTable)
-    .where(and(eq(tablesTable.id, id), eq(tablesTable.workspaceId, workspaceId)));
-  if (!table) throw new ORPCError("NOT_FOUND", message("data.table.notFound"));
+    .where(and(eq(tablesTable.id, id), eq(tablesTable.workspaceId, caller.workspaceId)));
+  if (!table || !(await mayOpenTable(db, caller, table))) throw new ORPCError("NOT_FOUND", message("data.table.notFound"));
   return table;
 }
 
-async function requireRow(db: Db, workspaceId: string, id: string) {
-  const [row] = await db
-    .select()
+/** A row of such a table: a row is its table's. */
+async function requireRow(db: Db, caller: TableCaller, id: string) {
+  const [found] = await db
+    .select({ row: rowsTable, table: tableMark })
     .from(rowsTable)
-    .where(and(eq(rowsTable.id, id), inTables(db, workspaceId)));
-  if (!row) throw new ORPCError("NOT_FOUND", message("data.row.notFound"));
-  return row;
+    .innerJoin(tablesTable, eq(tablesTable.id, rowsTable.tableId))
+    .where(and(eq(rowsTable.id, id), eq(tablesTable.workspaceId, caller.workspaceId)));
+  if (!found || !(await mayOpenTable(db, caller, found.table))) throw new ORPCError("NOT_FOUND", message("data.row.notFound"));
+  return found.row;
 }
 
 /** The files the attachment cells of these rows show. */
@@ -363,13 +362,16 @@ function attachmentsOf(db: Db, workspaceId: string, fields: FieldSchema[], page:
   );
 }
 
-/** A row a reference cell names: its first field as text, and its table (a Job sees only its own tables' labels). */
-export type ReferenceLabel = { label: string; tableId: string };
+/**
+ * A row a reference cell names: its first field as text, and its table (a Job sees only its own tables' labels).
+ * `managersOnly`: only managers open that table; `hidden`: the reader doesn't, and the label is empty.
+ */
+export type ReferenceLabel = { label: string; tableId: string; managersOnly?: true; hidden?: true };
 
 /** A label for each row the reference cells of these rows name: its first field, as text. */
 export async function referencesOf(
   db: Db | Tx,
-  workspaceId: string,
+  caller: TableCaller,
   fields: Pick<FieldSchema, "id" | "type">[],
   page: { values: Record<string, Cell> }[],
 ): Promise<Record<string, ReferenceLabel>> {
@@ -381,17 +383,23 @@ export async function referencesOf(
         .filter((v): v is string => typeof v === "string"),
     ),
   ];
-  const labels = await rowLabels(db, workspaceId, ids, CELL_LIMITS["long-text"]);
-  return Object.fromEntries(Object.entries(labels).map(([id, { label, tableId }]) => [id, { label, tableId }]));
+  const labels = await rowLabels(db, caller, ids, CELL_LIMITS["long-text"]);
+  return Object.fromEntries(
+    Object.entries(labels).map(([id, { label, tableId, managersOnly, hidden }]) => [
+      id,
+      { label, tableId, ...(managersOnly && { managersOnly }), ...(hidden && { hidden }) },
+    ]),
+  );
 }
 
 /**
  * What each of these rows of the workspace is called: its first field, as text, of at most `longest` characters, with its
  * table and that table's name. `via`: that first field's value, when it is another row or files, whose label is their ids.
+ * One of a table the caller may not open is `hidden`, with no label nor name.
  */
 export async function rowLabels(
   db: Db | Tx,
-  workspaceId: string,
+  caller: TableCaller,
   ids: string[],
   longest: number,
 ): Promise<Record<string, ReferenceLabel & { table: string; via?: { type: "reference" | "attachment"; value: Cell } }>> {
@@ -403,17 +411,22 @@ export async function rowLabels(
       id: rowsTable.id,
       tableId: rowsTable.tableId,
       table: tablesTable.name,
+      mark: tableMark,
       first: fieldsTable,
       value: sql<Cell>`case jsonb_typeof(${cell}) when 'string' then to_jsonb(left(${rowsTable.values} ->> ${fieldsTable.id}, ${longest}::int)) else ${cell} end`,
     })
     .from(rowsTable)
     .innerJoin(tablesTable, eq(tablesTable.id, rowsTable.tableId))
     .leftJoin(fieldsTable, and(eq(fieldsTable.tableId, rowsTable.tableId), eq(fieldsTable.position, 0)))
-    .where(and(inArray(rowsTable.id, ids), eq(tablesTable.workspaceId, workspaceId)));
+    .where(and(inArray(rowsTable.id, ids), eq(tablesTable.workspaceId, caller.workspaceId)));
+  const closed = named.find((r) => r.mark.managersOnly);
+  const opens = !closed || (await mayOpenTable(db, caller, closed.mark));
   return Object.fromEntries(
-    named.map((r) => {
+    named.map((r): [string, Awaited<ReturnType<typeof rowLabels>>[string]] => {
+      const marked = r.mark.managersOnly ? { managersOnly: true as const } : {};
+      if (r.mark.managersOnly && !opens) return [r.id, { label: "", tableId: r.tableId, table: "", ...marked, hidden: true as const }];
       const via = (r.first?.type === "reference" || r.first?.type === "attachment") && r.value !== null ? { via: { type: r.first.type, value: r.value } } : {};
-      return [r.id, { label: r.first && r.value !== null ? cellText(schemaOf(r.first), r.value) : "", tableId: r.tableId, table: r.table, ...via }];
+      return [r.id, { label: r.first && r.value !== null ? cellText(schemaOf(r.first), r.value) : "", tableId: r.tableId, table: r.table, ...marked, ...via }];
     }),
   );
 }
@@ -436,7 +449,7 @@ const list = readerProcedure
     }),
   )
   .handler(async ({ input, context }) => {
-    const table = await requireTable(context.db, context.access.workspaceId, input.tableId);
+    const table = await requireTable(context.db, tableCaller(context), input.tableId);
     const fields = (await context.db.select().from(fieldsTable).where(eq(fieldsTable.tableId, table.id))).map(schemaOf);
     const query = input.query ?? { filters: [], sort: [] };
     const problem = queryProblem(query, fields);
@@ -456,12 +469,12 @@ const list = readerProcedure
       rows: page.map(rowView),
       total: total!.n,
       attachments: await attachmentsOf(context.db, context.access.workspaceId, fields, page),
-      references: await referencesOf(context.db, context.access.workspaceId, fields, page),
+      references: await referencesOf(context.db, tableCaller(context), fields, page),
     };
   });
 
 const get = readerProcedure.input(z.object({ id: z.string() })).handler(async ({ input, context }) => {
-  const row = await requireRow(context.db, context.access.workspaceId, input.id);
+  const row = await requireRow(context.db, tableCaller(context), input.id);
   const fields = (await context.db.select().from(fieldsTable).where(eq(fieldsTable.tableId, row.tableId)).orderBy(asc(fieldsTable.position))).map(schemaOf);
   const visible = fields
     .filter((f) => Object.hasOwn(row.values, f.id))
@@ -473,13 +486,13 @@ const get = readerProcedure.input(z.object({ id: z.string() })).handler(async ({
     ...rowView(row),
     fields: visible,
     attachments: await attachmentsOf(context.db, context.access.workspaceId, fields, [row]),
-    references: await referencesOf(context.db, context.access.workspaceId, fields, [row]),
+    references: await referencesOf(context.db, tableCaller(context), fields, [row]),
   } satisfies RowDetails;
 });
 
 const create = memberProcedure.input(z.object({ tableId: z.string(), values: Values.optional() })).handler(async ({ input, context }) => {
   // The caller's table, as the other row procedures find it; the write then checks its workspace.
-  await requireTable(context.db, context.access.workspaceId, input.tableId);
+  await requireTable(context.db, tableCaller(context), input.tableId);
   const workspaceId = context.access.workspaceId;
   const row = written(
     await context.db.transaction(async (tx) => {
@@ -500,7 +513,7 @@ const create = memberProcedure.input(z.object({ tableId: z.string(), values: Val
 
 /** Sets the given cells; the others stay as they are. */
 const update = memberProcedure.input(z.object({ id: z.string(), values: Values })).handler(async ({ input, context }) => {
-  const current = await requireRow(context.db, context.access.workspaceId, input.id);
+  const current = await requireRow(context.db, tableCaller(context), input.id);
   const workspaceId = context.access.workspaceId;
   const row = written(
     await context.db.transaction(async (tx) => {
@@ -534,7 +547,7 @@ const editFiles = memberProcedure
     }),
   )
   .handler(async ({ input, context }) => {
-    const current = await requireRow(context.db, context.access.workspaceId, input.id);
+    const current = await requireRow(context.db, tableCaller(context), input.id);
     const workspaceId = context.access.workspaceId;
     const row = written(
       await context.db.transaction(async (tx): Promise<Written> => {
@@ -566,8 +579,9 @@ const editFiles = memberProcedure
 
 /**
  * Empties the reference cells that name rows of `tableId` just deleted, all of a field's in one
- * statement, each an event of its row as `writeRow`'s are. Returns the rows changed, by table. `by`: who deletes, and the tables
- * they may write (`tablesOfCaller`); a referring table outside them refuses the whole delete with `outside`, naming nothing.
+ * statement, each an event of its row as `writeRow`'s are. Returns the rows changed, by table. `by`: who deletes, and whether they
+ * may write a table (`callerReaches`); a referring table they may not refuses the whole delete with `outside`, naming nothing;
+ * one that only managers open, only once a row of it names a deleted one, or marking a table would stop every such delete.
  */
 export async function clearReferences(
   tx: Tx,
@@ -575,21 +589,20 @@ export async function clearReferences(
   workspaceId: string,
   tableId: string,
   deletedIds: string[],
-  by: { actor: EventActor; tables: TableScope; outside: () => Error },
+  by: { actor: EventActor; reaches: (table: TableMark) => Promise<boolean>; outside: () => Error },
 ): Promise<Map<string, string[]>> {
-  const { actor, tables, outside } = by;
+  const { actor, reaches, outside } = by;
   const changed = new Map<string, string[]>();
   if (deletedIds.length === 0) return changed;
-  const referring = (
-    await tx
-      .select({ field: fieldsTable })
-      .from(fieldsTable)
-      .innerJoin(tablesTable, eq(tablesTable.id, fieldsTable.tableId))
-      .where(and(eq(fieldsTable.referencesTableId, tableId), eq(tablesTable.workspaceId, workspaceId)))
-  ).map((r) => r.field);
-  for (const field of referring) {
+  const referring = await tx
+    .select({ field: fieldsTable, table: tableMark })
+    .from(fieldsTable)
+    .innerJoin(tablesTable, eq(tablesTable.id, fieldsTable.tableId))
+    .where(and(eq(fieldsTable.referencesTableId, tableId), eq(tablesTable.workspaceId, workspaceId)));
+  for (const { field, table: mark } of referring) {
     // The fields read here are the ones cleared: one added since the caller's check is checked too.
-    if (tables !== "all" && !tables.includes(field.tableId)) throw outside();
+    const reached = await reaches(mark);
+    if (!reached && inScope("all", mark)) throw outside();
     // The table first, then its rows: the order a schema change takes them in.
     const [table] = await tx
       .select({
@@ -611,6 +624,7 @@ export async function clearReferences(
       // Locked, and the condition checked again on the row as it is then: a cell repointed meanwhile is kept.
       // Not `update`, which waits on a write naming both this row and a deleted one, itself waiting on the delete.
       .for("no key update");
+    if (hits.length > 0 && !reached) throw outside();
     // Children of a required parent keep it: the parent can't go while they exist.
     if (!table || hits.length === 0) continue;
     if (table.parentRequired && table.parentFieldId === field.id) {
@@ -636,11 +650,14 @@ export async function clearReferences(
 const remove = memberProcedure.input(z.object({ ids: z.array(z.string()).min(1).max(MAX_PAGE) })).handler(async ({ input, context }) => {
   const ids = [...new Set(input.ids)];
   const found = await context.db
-    .select({ id: rowsTable.id, tableId: rowsTable.tableId })
+    .select({ id: rowsTable.id, table: tableMark })
     .from(rowsTable)
-    .where(and(inArray(rowsTable.id, ids), inTables(context.db, context.access.workspaceId)));
-  const tableId = found[0]?.tableId;
-  if (found.length !== ids.length || found.some((r) => r.tableId !== tableId)) throw new ORPCError("NOT_FOUND", message("data.row.notFound"));
+    .innerJoin(tablesTable, eq(tablesTable.id, rowsTable.tableId))
+    .where(and(inArray(rowsTable.id, ids), eq(tablesTable.workspaceId, context.access.workspaceId)));
+  const caller = tableCaller(context);
+  const tableId = found[0]?.table.id;
+  if (found.length !== ids.length || found.some((r) => r.table.id !== tableId) || !(await mayOpenTable(context.db, caller, found[0]?.table)))
+    throw new ORPCError("NOT_FOUND", message("data.row.notFound"));
   const { deleted, cleared } = await context.db.transaction(async (tx) => {
     // One delete at a time in a workspace: two rows deleted at once, each naming the other, would wait on each other.
     await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`dispand:rows-delete:${context.access.workspaceId}`}))`);
@@ -675,7 +692,7 @@ const remove = memberProcedure.input(z.object({ ids: z.array(z.string()).min(1).
       table?.workspaceId ?? "",
       tableId!,
       deleted.map((r) => r.id),
-      { actor, tables: await tablesOfCaller(tx, context), outside },
+      { actor, reaches: (table) => callerReaches(tx, context, caller, table), outside },
     );
     await context.auditCall?.(tx, undefined, { items: deleted.length });
     return { deleted, cleared };
@@ -691,21 +708,26 @@ const stream = readerProcedure.input(z.object({ tableIds: z.array(z.string()).mi
   // nothing is yielded unless every table is the owner's.
   const events = context.dataEvents.subscribe(ids, signal);
   const { organizationId, workspaceId } = context.access;
-  // Before every event, the person's role there, read again: removed, the stream ends.
+  const notFound = () => new ORPCError("NOT_FOUND", message("data.table.notFound"));
+  // Before every event, the person's role there, and whether they may open these tables, read again: removed or not, the stream ends.
+  const refuseHidden = async () => {
+    if ((await hiddenTables(context.db, tableCaller(context), ids)).size > 0) throw notFound();
+  };
   const admit = async () => {
     if (!context.job && !(await authorizeReading(context.db, context.actorId, organizationId, workspaceId)))
       throw new ORPCError("FORBIDDEN", message("workspace.membershipNotFound"));
     return { organizationId, workspaceId };
   };
   try {
-    const [mine] = await inStreamScope({ ...context, ownerId: context.actorId }, admit, () =>
-      context.db
+    await inStreamScope({ ...context, ownerId: context.actorId }, admit, async () => {
+      const [mine] = await context.db
         .select({ n: count() })
         .from(tablesTable)
-        .where(and(inArray(tablesTable.id, ids), eq(tablesTable.workspaceId, workspaceId))),
-    );
-    if (mine!.n !== ids.length) throw new ORPCError("NOT_FOUND", message("data.table.notFound"));
-    const readmit = () => inStreamScope({ ...context, ownerId: context.actorId }, admit, async () => {});
+        .where(and(inArray(tablesTable.id, ids), eq(tablesTable.workspaceId, workspaceId)));
+      if (mine!.n !== ids.length) throw notFound();
+      await refuseHidden();
+    });
+    const readmit = () => inStreamScope({ ...context, ownerId: context.actorId }, admit, refuseHidden);
     for (;;) {
       const next = await untilRefused(context, () => organizationId, readmit, events.next());
       if (next.done) break;
@@ -727,7 +749,7 @@ const IMPORT_CHUNK = 500;
  * Without a `map`, columns go to the fields of the same name.
  */
 const ImportOptions = z.object({ tableId: z.string().max(64), map: ColumnMap.optional(), dryRun: z.boolean(), startJobs: z.boolean().default(false) });
-type ImportContext = Pick<InitialContext, "db" | "job" | "dataEvents" | "auditCall"> & { actorId: string; access: { workspaceId: string } };
+type ImportContext = Pick<InitialContext, "db" | "job" | "dataEvents" | "auditCall" | "pageTables"> & { actorId: string; access: { workspaceId: string } };
 
 /** A file's bytes as CSV, or the problem that stops it. */
 function parseCsv(bytes: Uint8Array): CsvFile {
@@ -751,7 +773,8 @@ async function importInto(tx: Tx, context: ImportContext, tableId: string, file:
     .from(tablesTable)
     .where(and(eq(tablesTable.id, tableId), eq(tablesTable.workspaceId, workspaceId)))
     .for("share");
-  if (!table) throw new ORPCError("NOT_FOUND", message("data.table.notFound"));
+  // One only managers open, or a Job's agent doesn't work on, is one that isn't there.
+  if (!table || !(await callerReaches(tx, context, tableCaller(context), table))) throw new ORPCError("NOT_FOUND", message("data.table.notFound"));
   const fields = (await tx.select().from(fieldsTable).where(eq(fieldsTable.tableId, table.id)).orderBy(asc(fieldsTable.position))).map(schemaOf);
   // A link can't be filled from a file yet, so neither can a required parent.
   if (table.parentRequired && table.parentFieldId) {

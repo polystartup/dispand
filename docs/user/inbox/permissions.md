@@ -51,11 +51,13 @@ Not every choice is offered every time:
 - For a rule of the CLI itself (below), both are offered.
 - In a steered Job (below) nothing is remembered.
 
+Only a manager can save an answer on an agent that names a [Managers only](../data/tables.md) table. Anyone else's answer for all future runs holds until this run ends.
+
 Even **Allow** allows one exact call, once. A remembered Allow lets later calls run without a question. Those later calls then get no confirmation from Dispand when their server asks for one, as Google's servers do before sending mail or sharing: see [When the server asks for a confirmation](../tools/tools.md#when-the-server-asks-for-a-confirmation). If the tool or its permission changed since the question, remembering is refused with "This can't be remembered: the tool or its permission has changed since."
 
 ### Remembered CLI permissions
 
-For agents on Claude Code or Codex, a rule the CLI itself asked about (for example a shell command) can also be remembered. The agent page lists them under **Remembered CLI permissions**, each as "*cli* · *decision*" with the rule and a **Remove** button. Removing a rule takes effect when the agent starts its next session. The list reads "No remembered CLI permissions." when empty. Any member can remove a rule, but a Job can't.
+For agents on Claude Code or Codex, a rule the CLI itself asked about (for example a shell command) can also be remembered. The agent page lists them under **Remembered CLI permissions**, each as "*cli* · *decision*" with the rule and a **Remove** button. Removing a rule takes effect when the agent starts its next session. The list reads "No remembered CLI permissions." when empty. Any member can remove a rule, unless the agent names a **Managers only** table: then only a manager can. A Job can't.
 
 For a Codex rule, the group is titled **Remember Allow** and says "Deny applies only to this call." Codex keeps only remembered Allows.
 

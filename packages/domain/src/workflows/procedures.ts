@@ -53,6 +53,8 @@ import { type InitialContext, inStreamScope, untilRefused, memberProcedure, sign
 import { prepared } from "../db/prepared.ts";
 import { inScope } from "../db/scope.ts";
 import { authorize, hasRole, placeOfRun, type Role } from "../workspace/authorize.ts";
+import { refuseNaming, refuseWorkflow, shownDef } from "../data/managers-only.ts";
+import { hiddenTables, tableCaller } from "../data/table-access.ts";
 import { loadTableSchemas } from "../data/tables.ts";
 import { runMarks } from "../spending/job.ts";
 import { consultPlanHold } from "../spending/plan-holds.ts";
@@ -159,7 +161,7 @@ async function find(context: { db: Db; access: { workspaceId: string } }, id: st
   return row;
 }
 
-async function defOf(db: Db, workflowId: string, version: number): Promise<WorkflowDef> {
+async function defOf(db: Db | Tx, workflowId: string, version: number): Promise<WorkflowDef> {
   const [row] = await db
     .select({ def: workflowVersions.def })
     .from(workflowVersions)
@@ -256,6 +258,8 @@ async function save(
   const workflow = input.id === undefined ? null : await find(context, input.id);
   const now = (context.now ?? (() => new Date()))();
   const workspaceId = context.access.workspaceId;
+  // Before anything a table's fields could be told by, and again in the transaction that writes.
+  await refuseWorkflow(context.db, context, workflow && (await defOf(context.db, workflow.id, workflow.currentVersion)), input.def);
   const tables = await loadTableSchemas(context.db, workspaceId, tableIdsOf(input.def));
   const problem = definitionProblem(input.def, tables);
   if (problem) throw new ORPCError("BAD_REQUEST", message(problem.key, problem.values));
@@ -267,6 +271,7 @@ async function save(
   const saver = personOfCall(context) ?? context.actorId;
   const row = await context.db.transaction(async (tx) => {
     if (!workflow) {
+      await refuseWorkflow(tx, context, null, input.def);
       const id = newId("wf");
       const [row] = await tx.insert(workflowsTable).values({ id, ownerId: context.actorId, workspaceId, name: input.name, currentVersion: 1 }).returning();
       await tx.insert(workflowVersions).values({ workflowId: id, version: 1, ownerId: saver, def: input.def });
@@ -287,6 +292,7 @@ async function save(
     // A save that holds only while the workflow is as it was read (an approved fix): a save meanwhile is never undone.
     if (context.expectState && canonicalHash({ id: workflow.id, name: current!.name, def: stored!.def }) !== context.expectState)
       throw new ORPCError("CONFLICT", message("triggers.fieldChanged"));
+    await refuseWorkflow(tx, context, stored!.def, input.def);
     let version = current!.currentVersion;
     if (canonical(stored!.def) !== canonical(input.def)) {
       if (input.version !== undefined && input.version !== version) throw new ORPCError("CONFLICT", message("workflows.changed"));
@@ -357,10 +363,11 @@ async function syncSchedule(
 
 /** Pauses or resumes the workflow's schedule; resumed, it fires from now on (no catch-up for the pause). */
 const setScheduleEnabled = memberProcedure.input(z.object({ id: z.string(), enabled: z.boolean() })).handler(async ({ input, context }) => {
-  await find(context, input.id);
+  const workflow = await find(context, input.id);
   const now = (context.now ?? (() => new Date()))();
   await context.db.transaction(async (tx) => {
     const [s] = await tx.select().from(schedules).where(eq(schedules.workflowId, input.id)).for("update");
+    await refuseWorkflow(tx, context, await defOf(tx, workflow.id, workflow.currentVersion), null);
     if (!s) throw new ORPCError("NOT_FOUND", message("workflows.noSchedule"));
     if (s.enabled === input.enabled) return;
     const resumed = input.enabled ? { nextFireAt: nextFireAfter(s.cron, s.timezone, now), lastCheckedAt: now } : {};
@@ -376,12 +383,13 @@ const setScheduleEnabled = memberProcedure.input(z.object({ id: z.string(), enab
  * and its widgets go, and its runs stay as history. Refused while one of its runs is going.
  */
 const remove = memberProcedure.input(z.object({ id: z.string() })).handler(async ({ input, context }) => {
-  await find(context, input.id);
+  const workflow = await find(context, input.id);
   await context.db.transaction(async (tx) => {
     await lockSchedule(tx, input.id);
     // Locked: a run starting now (which locks it to share) waits, then finds it archived.
     const [row] = await tx.select({ archivedAt: workflowsTable.archivedAt }).from(workflowsTable).where(eq(workflowsTable.id, input.id)).for("update");
     if (row!.archivedAt) return;
+    await refuseWorkflow(tx, context, await defOf(tx, workflow.id, workflow.currentVersion), null);
     const [active] = await tx
       .select({ n: count() })
       .from(runsTable)
@@ -408,7 +416,9 @@ const get = memberProcedure.input(z.object({ id: z.string(), version: z.number()
   const row = await find(context, input.id, input.version !== undefined);
   const version = input.version ?? row.currentVersion;
   if (version > row.currentVersion) throw new ORPCError("NOT_FOUND", message("workflows.versionNotFound"));
-  return { ...(await withSchedule(asReader(context), toWorkflow(row, await defOf(context.db, row.id, version)))), version };
+  const def = await defOf(context.db, row.id, version);
+  const shown = shownDef(def, await hiddenTables(context.db, tableCaller(context), tableIdsOf(def)));
+  return { ...(await withSchedule(asReader(context), toWorkflow(row, shown))), version };
 });
 
 export const workflows = { create, update, save: saveProcedure, delete: remove, list, get, setScheduleEnabled };
@@ -582,7 +592,12 @@ const start = memberProcedure.input(z.object({ workflowId: z.string(), chatSelec
   const workflow = await find(context, input.workflowId);
   const def = await defOf(context.db, workflow.id, workflow.currentVersion);
   const [issue] = await runIssues(context.db, workflow.workspaceId, def);
-  if (issue) throw new ORPCError("BAD_REQUEST", message(issue.message.key, issue.message.values));
+  if (issue) {
+    // On a table the caller may not open, its words would name it: a manager reads them.
+    const at = def.steps.find((s) => s.id === issue.nodeId);
+    if (at?.type === "data") await refuseNaming(context.db, context, [at.tableId], "data.table.managersOnlyUse");
+    throw new ORPCError("BAD_REQUEST", message(issue.message.key, issue.message.values));
+  }
   if (context.job && input.chatSelection) throw new ORPCError("FORBIDDEN", message("auth.ownerOnly"));
   // Asked again here: the workflow may have changed since the page was approved.
   if (context.fromPage && def.trigger.field.type === "chat") throw new ORPCError("FORBIDDEN", message("pages.notAllowed"));

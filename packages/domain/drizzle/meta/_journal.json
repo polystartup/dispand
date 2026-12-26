@@ -1821,6 +1821,13 @@
       "when": 1798288519326,
       "tag": "0259_webhook_standard",
       "breakpoints": true
+    },
+    {
+      "idx": 260,
+      "version": "7",
+      "when": 1798295168703,
+      "tag": "0262_managers_only_tables",
+      "breakpoints": true
     }
   ]
 }

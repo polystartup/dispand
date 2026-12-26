@@ -37,7 +37,7 @@ function caseInput(run: typeof runs.$inferSelect): CaseInput | null {
 }
 
 /** The first line of an item or a delivery, or the changed row's title as it is now; the item's, the delivery's or the row's id without one. */
-async function titleOf(tx: Tx, workspaceId: string, input: CaseInput): Promise<string> {
+async function titleOf(tx: Tx, workspaceId: string, keeperId: string, input: CaseInput): Promise<string> {
   const firstLine = (text: string) =>
     text
       .split(/[\r\n]+/)
@@ -46,7 +46,10 @@ async function titleOf(tx: Tx, workspaceId: string, input: CaseInput): Promise<s
   let title: string | undefined;
   if (input.kind === "event") {
     const rowId = input.outputs.row_id ?? "";
-    title = firstLine((await rowLabels(tx, workspaceId, [rowId], MAX_TITLE))[rowId]?.label ?? "") ?? rowId;
+    const row = (await rowLabels(tx, { type: "user", userId: keeperId, workspaceId }, [rowId], MAX_TITLE))[rowId];
+    // An agent's cases are listed to every member: a row of a table only managers open gives the title nothing.
+    const shown = row && !row.managersOnly ? row.label : "";
+    title = firstLine(shown) ?? rowId;
   } else title = firstLine(input.kind === "poll" ? input.content : (input.outputs.body ?? "")) ?? input.itemId;
   return storableText(oneLine(title).slice(0, MAX_TITLE));
 }
@@ -91,7 +94,7 @@ const keep = memberProcedure
         workspaceId,
         agentId,
         input: kept,
-        title: await titleOf(tx, workspaceId, kept),
+        title: await titleOf(tx, workspaceId, context.actorId, kept),
         note: input.note || null,
         sourceRunId: input.runId,
         createdBy: context.actorId,

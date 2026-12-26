@@ -30,6 +30,7 @@ import {
   type TakenItem,
   type ManagerStepMade,
 } from "./proposals.ts";
+import { inScope, reachOf, tableMark } from "../data/table-access.ts";
 import type { TableScope } from "./bundles.ts";
 import { addSetupCard } from "./readiness.ts";
 import { setupAsksAgain } from "./setup-inbox.ts";
@@ -208,13 +209,13 @@ function auditEntry(job: JobIdentity, tool: PlatformTool | undefined, input: unk
  */
 async function resolvedTable(db: Db, workspaceId: string, touched: (string | null)[], scope: TableScope): Promise<string | undefined> {
   const candidate = touched.find((id): id is string => id !== null && id !== WHOLE_WORKSPACE && AuditId.safeParse(id).success);
-  if (candidate === undefined || (scope !== "all" && !scope.includes(candidate))) return undefined;
-  const found = await db
-    .select({ id: tables.id })
+  if (candidate === undefined) return undefined;
+  const [found] = await db
+    .select(tableMark)
     .from(tables)
     .where(and(eq(tables.id, candidate), eq(tables.workspaceId, workspaceId)))
     .catch(() => []);
-  return found.length > 0 ? candidate : undefined;
+  return found && inScope(scope, found) ? candidate : undefined;
 }
 
 async function attempt(app: PlatformApp, job: JobIdentity, tool: PlatformTool, input: unknown, at: ItemAt | undefined, seen: Seen): Promise<ToolResult> {
@@ -244,7 +245,7 @@ async function attempt(app: PlatformApp, job: JobIdentity, tool: PlatformTool, i
     const touched = await tool.tables(app.db, job.workspaceId, parsed.data);
     seen.tableId = await resolvedTable(app.db, job.workspaceId, touched, scope);
     // Outside the Job's tables, or naming nothing: the same answer, so a Job learns nothing about what it can't reach.
-    if (touched.some((id) => id === null || (scope !== "all" && !scope.includes(id)))) return refuse("not-found", NOT_FOUND);
+    if (!(await reachOf(app.db, { type: "job", runId: job.runId, workspaceId: job.workspaceId }, scope, touched)).within) return refuse("not-found", NOT_FOUND);
     // A field it names by name becomes its id, before anything compares, stores or runs the call. An item's are ids already.
     if (!at) {
       const byId = await withFieldIds(app.db, job.workspaceId, tool.name, parsed.data);

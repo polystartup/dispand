@@ -79,6 +79,7 @@ export const AUDIT_ACTIONS = [
   "trigger.released",
   "trigger.dropped",
   "webhook.received",
+  "table.updated",
   "page.renamed",
   "page.deleted",
   "page.used",
@@ -296,6 +297,8 @@ export const AuditDetails = z
     scope: kind,
     /** How it ended or stands now: `on` or `off` for strict permissions or for polls reading an action, `on` for a chat with instructions that people can only now start. */
     status: kind,
+    /** Whether only managers open a table from now on (`table.updated`). */
+    managersOnly: z.boolean(),
     /** A workspace role given: `manager`, `member` or `reader`. */
     role: kind,
     elementKind: kind,

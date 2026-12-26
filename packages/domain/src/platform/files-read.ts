@@ -2,7 +2,8 @@ import { and, desc, eq, inArray, isNotNull } from "drizzle-orm";
 import { attachmentPath, FILES_FETCH_PROTOCOL, FILES_SEND_PROTOCOL } from "@dispand/runner-protocol";
 import { z } from "zod";
 import type { Db } from "../db/client.ts";
-import { attachments, runners, runs, stepRuns } from "../db/schema.ts";
+import { attachments, runners, runs, stepRuns, tables } from "../db/schema.ts";
+import { inScope, mayOpenTable, tableMark } from "../data/table-access.ts";
 import { newId } from "../ids.ts";
 import { RunnerRequestFailed } from "../runners/hub.ts";
 import { attachmentBytes } from "../data/files.ts";
@@ -46,11 +47,19 @@ export async function readableFiles(db: Db, job: Pick<JobIdentity, "runId" | "wo
       size: attachments.size,
       tableId: attachments.tableId,
       jobId: attachments.jobId,
+      table: tableMark,
     })
     .from(attachments)
+    .leftJoin(tables, eq(tables.id, attachments.tableId))
     .where(and(inArray(attachments.id, [...new Set(ids)]), eq(attachments.workspaceId, job.workspaceId)));
   const data = rights.bundles.includes("data");
-  return found.filter((f) => (f.tableId === null ? f.jobId === job.runId : data && (rights.tables === "all" || rights.tables.includes(f.tableId))));
+  const caller = { type: "job" as const, runId: job.runId, workspaceId: job.workspaceId };
+  const readable = [];
+  // A table's file as its rows: one only managers open, for a Job that works for a manager only.
+  for (const { table, ...f } of found)
+    if (f.tableId === null ? f.jobId === job.runId : data && table && inScope(rights.tables, table) && (await mayOpenTable(db, caller, table)))
+      readable.push(f);
+  return readable;
 }
 
 export function readFileTool(app: PlatformApp, job: JobIdentity, input: z.infer<typeof ReadFileInput>, rights: Rights): Promise<ToolResult> {
