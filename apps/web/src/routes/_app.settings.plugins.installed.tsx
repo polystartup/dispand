@@ -5,6 +5,7 @@ import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import { Empty, List } from "../components/settings/parts.tsx";
 import { PluginRow } from "../components/settings/PluginRow.tsx";
+import { SetupExportButton } from "../components/settings/SetupExportDialog.tsx";
 import { PluginTabs } from "../components/settings/ResourceTabs.tsx";
 import { ReleaseNotesBox } from "../components/settings/ReleaseNotesBox.tsx";
 import { useWorkspaces } from "../lib/workspace.tsx";
@@ -24,7 +25,10 @@ function Installed() {
   return (
     <>
       <PluginTabs />
-      <PageHeader title={t("installedPage.title")} subtitle={t("installedPage.subtitle")} />
+      <div className="flex flex-wrap items-start justify-between gap-x-4">
+        <PageHeader title={t("installedPage.title")} subtitle={t("installedPage.subtitle")} />
+        <SetupExportButton />
+      </div>
       <ReleaseNotesBox manages={role === "owner" || role === "manager"} />
       {plugins.error && !plugins.data && (
         <p role="alert" className="text-[14px] text-danger">

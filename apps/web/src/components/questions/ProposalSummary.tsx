@@ -38,6 +38,7 @@ import {
   useWord,
   Value,
 } from "./ProposalItems.tsx";
+import { ProposalNotes } from "./ProposalNotes.tsx";
 import { type TablePreview, tablePreviews, TableStructure } from "./ProposalTables.tsx";
 
 type Item = ProposalView["items"][number];
@@ -76,6 +77,7 @@ export function ProposalSummary({ proposal: askedProposal }: { proposal: Proposa
         </p>
       )}
       {notMine && <p className="text-[13px] font-medium text-danger">{t("proposal.forManagers")}</p>}
+      <ProposalNotes proposal={proposal} />
       {proposal.notes ? <NotesFix proposal={proposal} notes={proposal.notes} /> : single && <ProposalItems proposal={proposal} />}
       <div data-proposal-review className="grid grid-cols-1 gap-3 empty:hidden">
         {!single && !proposal.notes && <Groups proposal={proposal} />}
