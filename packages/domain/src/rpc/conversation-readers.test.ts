@@ -85,6 +85,8 @@ const OTHERS: Record<string, string[]> = {
     ...["organization.directory", "organization.archived", "organization.retention", "organization.workspaceDeletion"],
     // What the check lists of a private conversation, page or memory is its kind, never its name (`exports/export.test.ts`).
     ...["organization.exportPlan", "organization.confirmation"],
+    // Of the private things of a file its owner uploaded, how many there are (`imports/import.test.ts`).
+    ...["organization.importStatus", "organization.importReview"],
   ],
   "what a page asked of the caller or for them, a click of its person that no run writes into: `pages/requests.ts`": ["questions.pageRequests"],
   "what is at work, by an agent's or a tool's name: of a conversation's Job, not even its id": ["organization.workLeft"],
@@ -100,7 +102,7 @@ const CHANGES = new Set(
     "revoke refreshClis installUpdate startEnrollment endSubscription setPinned setLimit setToolPermission setToolLimits setNativePlugins removeCliRule ensureAssistant draft",
     "setFile removeFile setUp resetOverride addServer resolveConflict applyTableChange approveNative setAutoUpdate setReleaseNotes setScheduleEnabled saveLayout setPrimitive setManagersOnly reorder",
     "retype editFiles upload hold authorize installFromCatalog addFromCatalog fillSettings tickSetupStep postponeSetup sendSetupStep setPollable setActionEnabled connect disconnectMine removeAllowedAgent shareMine deleteMine invite acceptInvitation",
-    "registerInvitation revokeInvitation removePerson createTeam updateTeam deleteTeam setCheckpoint setFilesLimit setStrictPermissions assign unassign removeMember archiveMember",
+    "registerInvitation revokeInvitation removePerson createTeam updateTeam deleteTeam setCheckpoint setFilesLimit setStrictPermissions importPart importDiscard assign unassign removeMember archiveMember",
     "restoreMember disableTwoFactor transferOwnership setRetention deleteWorkspace stopJobs dropItems setBudget setJobLimit setTimeZone setPrice setPlanLimit continuePastPlanLimit continueOnSubscription topUp approvePairing refusePairing replaceUrl setSignature",
     "disconnect import importFile importNew rerun markRead keep run release dropWaiting allowAccount setAccess privateCopy pass takeOver holdWorkspace releaseWorkspace readyWorkspace stopAtWork cancelReadying markRunnerGone confirm",
   ].flatMap((line) => line.split(" ")),

@@ -1,7 +1,8 @@
 # The workspace archive
 
 One archive holds a workspace's data, for its owner to load into an empty workspace of another Dispand install. The format
-and its encrypted container are in `packages/domain/src/archive/`, the export in `packages/domain/src/exports/`; there is no import yet. It holds the
+and its encrypted container are in `packages/domain/src/archive/`, the export in `packages/domain/src/exports/`. The import, in `packages/domain/src/imports/`, reads and
+reviews a file so far, and writes nothing. An archive holds the
 workspace's data (tables, fields, rows and files), its setup, secrets included, its history with each person's own
 things, and what its install ties to its people and its address, so that the workspace works after an import as it did, and a
 person finds what they had. **It holds secrets in plain text, and is only ever written inside the encrypted container** (below).
@@ -607,6 +608,63 @@ anyone can encrypt to a public key or choose a passphrase. Each is a problem `re
 - **As it is read.** The response gives what `sealArchive` makes when the browser asks for more. What waits on disk is in `.exports`, in the
   folder of the install's files, encrypted (below), and emptied at each start. A browser that takes nothing for two minutes, or goes away, ends the export. A
   failure past the first byte cuts the response, and the reader refuses a file cut short. One export or check at a time in a process: a passphrase takes 256 MiB.
+
+## The import
+
+So far its first part: the file is uploaded, read, checked, given its new ids and reviewed. `organization.importStatus`, `importPart`,
+`importDiscard` and `importReview` (`imports/start.ts`) are the organization's owner's alone, never a Job's, and no agent's tool. None writes to the
+workspace, so none has an Audit row. There is no screen yet.
+
+- **Where it may go.** Into an empty workspace, one with nothing but what every new one is made with (`HELD_IN`), or into one that was moved away:
+  exported to move, and held since. Nothing in the file says which workspace it is of, as an id of one is refused, so the review gives the name and the address the
+  file has and the owner compares them. A workspace held for any other reason is refused.
+- **Confirmed again**, as for an export: as an upload begins, and for each review. The parts in between ask for the owner's session alone, as an upload
+  may last longer than a confirmation.
+- **In parts.** Each is at most 8 MiB, held in memory as any upload is, and gives the offset it starts at. It must be where the last one ended (`importStatus`), else it
+  is refused with that place, so a part sent twice is never there twice. The resumable upload protocol's library (tus) isn't used: it has its
+  own routes, ids and metadata, where this is one file for each workspace and owner, admitted as any procedure.
+- **Encrypted on disk, always.** `.imports`, in the folder of the install's files, has one file for each upload, as it came (`staged.ts`). Its first bytes must be an age
+  file's, so one that isn't encrypted is refused before any is written. Its folder's name is a digest of the session's organization, workspace and
+  person: nothing a request says is in a path. The passphrase is in the review's request alone, and kept nowhere.
+- **A ceiling on the disk.** All uploads together take at most 64 GiB, and leave 1 GiB of the disk free. Reading one keeps its entries once more, encrypted under a key of the
+  process, beside an export's (`.exports`), so an upload may only grow while the disk has room for both. That is checked at each part, and each 16 MiB as the
+  file is read. What is inside may take no more than the file's own size (`room`).
+- **Kept a day** after its last part (`sweepImports`, each hour and at each start).
+- **One review, export or check at a time** in a process, as each holds the ids of a workspace and a passphrase takes 256 MiB. A review ends once whoever
+  asked for it is gone. It opens no transaction and makes no temporary table.
+
+### The new ids
+
+`IdMap` (`imports/ids.ts`) gives each id of an archive one of this install. The organization, the workspace and the owner are the session's: the archive's
+owner is whoever loads it. Any other is made of the product's own prefix, a start drawn for each kind and each map, and the
+record's place in the file. So the ids of a kind go up in the file's order, which keeps rows made in the same microsecond in theirs, and no archive chooses one. What is gone
+(`x1`) has a digest under a key of the map, so that two places still name the same thing.
+
+`IdMap.record` puts them in every place of `IDS`, in the marks of texts, and in cells by their fields' types. It fails for an id without a new one.
+`ids.test.ts` fails for a place left out: it goes through every record of the fixture, every schema, and every column of the database
+that refers to a table, is called an id, or holds JSON, each with the place that gives it its ids or why it has none.
+
+It takes 8 bytes for each record and 8 more for each field, outside the heap, so at most the reader's own ceiling for ids (128 MiB), beside it. Measured: 80.0 MB for
+10,000,000 records, and nothing in the heap.
+
+A subscription's enrollment has a new id too, though its runner knows it by `enrolledAs` alone: which of the two is written is for the part that writes.
+
+### The review
+
+`reviewArchive` (`imports/review.ts`) says, as a stream of one answer:
+
+| | What it says |
+| --- | --- |
+| `refused` | Why it would be: the reader's problems, no room on the disk, or files over what the organization may still keep |
+| `counts` | How many records there are of each kind |
+| `repairs` | What isn't loaded as it was: the first 1,000, and how many more |
+| `signInAgain` | At another address than the file's: the tools signed in by OAuth, and the connected apps |
+| `runners` | Those not revoked, and whether each reconnects by itself, with the token it has at the same address |
+| `accounts` | `alone`: how many complete accounts it makes. `shared`: whom it invites, by address, and how many private conversations, memories and pages wait until their person joins with an address they proved |
+| `turnNotificationsOn` | How many browsers must turn notifications on again: the file has no key pair, or this install takes none (`adoptsPushKeys`) |
+
+`alone` is an install that holds no other workspace, and that several organizations don't share. It is read from the install, never from the file. Names are listed up to 1,000 for each; of what is private to someone, only how
+much there is.
 
 ## The format's version
 

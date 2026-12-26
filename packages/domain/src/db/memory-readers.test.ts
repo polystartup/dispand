@@ -24,6 +24,7 @@ const LISTED: [string, string][] = [
   ["packages/domain/src/exports/install.ts", EXPORT],
   ["packages/domain/src/exports/scope.ts", EXPORT],
   ["packages/domain/src/exports/setup.ts", EXPORT],
+  ["packages/domain/src/imports/start.ts", "asks whether a workspace has one at all, for its organization's owner, and reads no value"],
   ["packages/domain/src/memory/procedures.ts", "a scope names its person, the one asking; an entry by id goes through the store"],
   ["packages/domain/src/memory/store.ts", "a scope names its person (`inScope`); an entry by id is the asking person's or not found (`reachable`)"],
   ["packages/domain/src/plugins/closure.ts", "counts an agent's or a table's entries, and names no one"],
