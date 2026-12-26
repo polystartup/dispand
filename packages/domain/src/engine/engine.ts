@@ -1138,7 +1138,7 @@ export class Engine {
             ),
           )
       : [];
-    const deleted = await tx.select({ id: agents.id, name: recordedAgentNameSql }).from(agents).where(inArray(agents.id, ids));
+    const deleted = await tx.select({ id: agents.id, name: recordedAgentNameSql, access: agents.access }).from(agents).where(inArray(agents.id, ids));
     const out: Out[] = [];
     const active = (
       await tx
@@ -1187,12 +1187,12 @@ export class Engine {
       .where(inArray(memories.agentId, ids))
       .groupBy(memories.agentId, memories.scope);
     const erased = (agentId: string, scope: "agent" | "person") => kept.find((m) => m.agentId === agentId && m.scope === scope)?.n ?? 0;
-    for (const { id, name: agentName } of deleted)
+    for (const { id, name: agentName, access } of deleted)
       await recordAudit(tx, {
         ...by,
         action: "agent.deleted",
         resource: { type: "agent", id },
-        details: { agentName, memories: erased(id, "agent"), privateMemories: erased(id, "person") },
+        details: { agentName, access, memories: erased(id, "agent"), privateMemories: erased(id, "person") },
       });
     // Before their entries go with them: a tool's change of address ends what was asked, then writes those.
     await endAskedApart(tx, { agents: ids });

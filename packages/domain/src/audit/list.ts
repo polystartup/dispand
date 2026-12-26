@@ -6,7 +6,7 @@ import { agents, audit, runs, triggers, user } from "../db/schema.ts";
 import { jobAgentNameFor } from "../jobs/agent-name.ts";
 import type { TableScope } from "../platform/bundles.ts";
 import { readableIds, readableRun, type RunReader } from "../workspace/access.ts";
-import { openAgent, openTrigger, PRIVATE_AGENT, PRIVATE_NAME, type TriggerReader } from "../triggers/access.ts";
+import { openAgent, openTrigger, PRIVATE_NAME, type TriggerReader } from "../triggers/access.ts";
 import { AUDIT_ACTIONS, AUDIT_FAMILIES, AUDIT_RESOURCES, AUDIT_RESULTS } from "./model.ts";
 
 /** Rows per page of `listAudit`, newest first. */
@@ -99,7 +99,7 @@ function openAgents(reader: TriggerReader): SQL {
   const open = (id: SQL) => sql`(${id} is null
     or not exists (select 1 from ${agents} where ${agents.id} = ${id} and (${openAgent(reader)}) is not true)
       and (${theirs} or not exists (select 1 from ${audit} ${its} where ${its.workspaceId} = ${audit.workspaceId} and ${its.action} = 'agent.deleted'
-        and ${its.resourceId} = ${id} and ${its.details}->>'agentName' = ${PRIVATE_AGENT})))`;
+        and ${its.resourceId} = ${id} and ${its.details}->>'access' = 'private')))`;
   return and(
     open(sql`${audit.actorAgentId}`),
     open(sql`(select ${runs.agentId} from ${runs} where ${runs.id} = ${audit.jobId})`),

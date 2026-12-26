@@ -260,7 +260,8 @@ export const AuditDetails = z
     billingTags: n,
     harnessTags: n,
     /** What an agent was given or had taken (skills, tools, native plugins, tables, rights, whom it consults), or the tools a skill requires. */
-    access: changed,
+    /** On an `agent.deleted`: who it was open to then, `private` or `workspace`, which decides who reads of it from now on (`openAgents`, `audit/list.ts`). */
+    access: changed.or(z.enum(["private", "workspace"])),
     /** Which actions run without asking: of the tool `toolId`, of a tool for every agent, of a CLI (`harnessKind`), or a harness's permission mode. */
     permissions: changed,
     /** Whether polls may read an action of the tool (`toolId`, with the action's name in `action` and the choice, `on` or `off`, in `status`). */
