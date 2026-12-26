@@ -71,7 +71,8 @@ function toolsHandler(app: PlatformApp) {
           // Cut when the request is: a session that ended doesn't leave its call running. An approval used up
           // here answers a plain confirmation its server asks for during the call.
           const called = await installed.call(tool, item.action, args, ctx.requestInfo?.signal ?? new AbortController().signal, !!approved);
-          await recordToolCall(app.db, job, tool, item.action, called);
+          // shortcut: a call whose answer was remembered no longer asks here, so it says no; tie it to its question if one call matters.
+          await recordToolCall(app.db, job, tool, item.action, { ...called, asked: !!approved });
           await recordOwnItems(app.db, job.runId, tool, item.action, called).catch((err: unknown) =>
             logError("own poll item not recorded", err, { ref: job.runId }),
           );

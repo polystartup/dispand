@@ -129,7 +129,7 @@
   (`agent_tool_decisions`: one row per agent, tool and action, `run`, `ask` or `off`; migration 0189) needs no approval, there and in a cloud session (`ask: false` on its spec):
   the Runs start from the actions' `readOnly` (the server's `readOnlyHint`, kept at
   listing), or for a catalog tool from its entry's `unasked` alone (`defaultUnasked`), when `agents.create` or `agents.update` adds the tool, only for actions
-  nobody decided yet, and are then changed by `agents.setToolPermission` or a future-run answer (`agents.toolAsk` reads them;
+  nobody decided yet, and are then changed by `agents.setToolPermission` or a future-run answer (`agents.toolAsk` reads them, with each action's use in the last 30 days, `agents/action-counts.ts`;
   changing permissions is a proposal-only platform grant). A row is the agent's whichever way it has the tool, chosen or with its skill packages. With the workspace's
   strict permissions on (`workspace.setStrictPermissions`, migration 0081), a Run holds only while its `strict_target` (the target with the tool's listed actions and schemas, its
   plugin's commit, the `fingerprint` of each package that brings a tool the agent didn't choose, and the agent's `revision`) still matches

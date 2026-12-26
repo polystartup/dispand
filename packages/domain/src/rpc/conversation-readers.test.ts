@@ -28,7 +28,6 @@ type Context = Awaited<ReturnType<typeof ownerContext>>;
 const OTHERS: Record<string, string[]> = {
   "a thing of the workspace, named by its own id, that no run writes into": [
     ...[
-      "agents.toolAsk",
       "agents.nativePlugins",
       "tables.get",
       "tools.get",
@@ -58,6 +57,7 @@ const OTHERS: Record<string, string[]> = {
     "rows.stream",
     "jobs.tryChanges",
   ],
+  "numbers only of the Jobs it counts, private conversations' included: `agents/action-counts.test.ts`": ["agents.toolAsk"],
   "people and settings": [
     ...[
       "auth.setup",

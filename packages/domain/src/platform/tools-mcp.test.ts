@@ -257,8 +257,8 @@ test("a server's confirmation is given for a call the owner approved, and declin
   const rows = await s.context.db.select().from(audit).where(eq(audit.action, "tool.call")).orderBy(audit.at, audit.id);
   const details = { toolId: s.tool.id, toolName: "GitHub", action: "create_issue" };
   expect(rows.map((r) => [r.result, r.details])).toEqual([
-    ["ok", { ...details, confirmation: "accepted" }],
-    ["failed", { ...details, reason: "call-failed", confirmation: "declined" }],
+    ["ok", { ...details, personAsked: "yes", confirmation: "accepted" }],
+    ["failed", { ...details, reason: "call-failed", personAsked: "no", confirmation: "declined" }],
   ]);
 });
 

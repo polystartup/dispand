@@ -50,8 +50,8 @@ test("a Job's page counts what it did per table and per tool action, from its Au
   expect(await s.tool("rows_delete", { ids: [first, second] })).toMatchObject({ ok: true });
   expect(await s.tool("rows_list", { tableId: leads.id })).toMatchObject({ ok: true });
   const mail = { id: newId("tool"), name: "Mail", workspaceId: s.workspaceId };
-  await recordToolCall(s.db, s.chat, mail, "send", { ok: true, result: { isError: false } });
-  await recordToolCall(s.db, s.chat, mail, "send", { ok: false });
+  await recordToolCall(s.db, s.chat, mail, "send", { ok: true, result: { isError: false }, asked: false });
+  await recordToolCall(s.db, s.chat, mail, "send", { ok: false, asked: false });
   await recordToolCall(s.db, s.chat, mail, "send", "not-approved");
 
   const did = await s.did(s.ana);

@@ -717,7 +717,12 @@ export const PLATFORM_TOOLS: PlatformTool[] = [
     { tables: none },
   ),
   tool("agents.create", "configure", `Creates an agent. ${NEEDS_PROPOSAL}`, { tables: none, grant: true }),
-  tool("agents.toolAsk", "configure", "Lists the actions of each tool an agent chose, with their Run, Ask or Off permissions.", { tables: none }),
+  tool(
+    "agents.toolAsk",
+    "configure",
+    "Lists the actions of each tool an agent chose, with their Run, Ask or Off permissions and how often each was asked about and ran in the last 30 days.",
+    { tables: none },
+  ),
   tool(
     "harnesses.limits",
     "configure",

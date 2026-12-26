@@ -117,6 +117,15 @@
     "readOnly": "lecture seule, selon l’outil",
     "ask": "Demander avant usage",
     "askLabel": "Demander avant {{tool}} {{action}}",
+    "asked_nobody_one": "Demandée {{count}} fois en 30 jours : autorisée {{allowed}} fois, refusée {{declined}} fois.",
+    "asked_nobody_other": "Demandée {{count}} fois en 30 jours : autorisée {{allowed}} fois, refusée {{declined}} fois.",
+    "asked_single_one": "Demandée {{count}} fois en 30 jours : autorisée {{allowed}} fois, refusée {{declined}} fois, par {{people}} personne.",
+    "asked_single_other": "Demandée {{count}} fois en 30 jours : autorisée {{allowed}} fois, refusée {{declined}} fois, par {{people}} personne.",
+    "asked_many_one": "Demandée {{count}} fois en 30 jours : autorisée {{allowed}} fois, refusée {{declined}} fois, par {{people}} personnes.",
+    "asked_many_other": "Demandée {{count}} fois en 30 jours : autorisée {{allowed}} fois, refusée {{declined}} fois, par {{people}} personnes.",
+    "ran_one": "Exécutée {{count}} fois en 30 jours sans demander.",
+    "ran_other": "Exécutée {{count}} fois en 30 jours sans demander.",
+    "unused": "Pas utilisée en 30 jours.",
     "note": "Les actions désactivées s’arrêtent immédiatement. Les actions réactivées sont disponibles dans une nouvelle session CLI."
   },
   "cliRules": {
