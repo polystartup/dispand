@@ -1,6 +1,6 @@
 {
-  "id": "5016d4a5-9593-4c7d-9946-6826c5ca957b",
-  "prevId": "1400c8ff-0643-46dd-aa7b-b45bf47467cc",
+  "id": "6926ff32-d1ea-4e19-b117-b14217bf5744",
+  "prevId": "130b9c32-048c-4bd7-a775-6d857b73f187",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -522,6 +522,12 @@
         "strict_target": {
           "name": "strict_target",
           "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "limits": {
+          "name": "limits",
+          "type": "jsonb",
           "primaryKey": false,
           "notNull": false
         }
@@ -1157,6 +1163,140 @@
         "artifacts_format_check": {
           "name": "artifacts_format_check",
           "value": "\"artifacts\".\"format\" in ('html', 'svg')"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.attachment_texts": {
+      "name": "attachment_texts",
+      "schema": "",
+      "columns": {
+        "attachment_id": {
+          "name": "attachment_id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "workspace_id": {
+          "name": "workspace_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "text": {
+          "name": "text",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "vector_en": {
+          "name": "vector_en",
+          "type": "tsvector",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "vector_fr": {
+          "name": "vector_fr",
+          "type": "tsvector",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "state": {
+          "name": "state",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "extracted_at": {
+          "name": "extracted_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "attachment_texts_workspace_idx": {
+          "name": "attachment_texts_workspace_idx",
+          "columns": [
+            {
+              "expression": "workspace_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "attachment_texts_en_idx": {
+          "name": "attachment_texts_en_idx",
+          "columns": [
+            {
+              "expression": "vector_en",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "gin",
+          "with": {}
+        },
+        "attachment_texts_fr_idx": {
+          "name": "attachment_texts_fr_idx",
+          "columns": [
+            {
+              "expression": "vector_fr",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "gin",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "attachment_texts_attachment_id_attachments_id_fk": {
+          "name": "attachment_texts_attachment_id_attachments_id_fk",
+          "tableFrom": "attachment_texts",
+          "tableTo": "attachments",
+          "columnsFrom": [
+            "attachment_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "attachment_texts_workspace_id_workspaces_id_fk": {
+          "name": "attachment_texts_workspace_id_workspaces_id_fk",
+          "tableFrom": "attachment_texts",
+          "tableTo": "workspaces",
+          "columnsFrom": [
+            "workspace_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "attachment_texts_state_check": {
+          "name": "attachment_texts_state_check",
+          "value": "\"attachment_texts\".\"state\" in ('ok', 'cut', 'none', 'unreadable', 'too-large')"
         }
       },
       "isRLSEnabled": false
