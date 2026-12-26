@@ -1040,6 +1040,30 @@ test("TriggerSheet › on someone else's schedule, picking your subscription say
   expect(fake.triggers.update.mock.calls[0]![0]).not.toHaveProperty("workspaceKey");
 });
 
+test("TriggerSheet › a trigger that waits for its person can't be turned on, unless it is taken over", async () => {
+  fake.runners.subscriptions.mockResolvedValue([]);
+  fake.triggers.update.mockResolvedValue(triggerRow());
+  const why = "Off until Bob accepts their invitation.";
+  for (const [kind, name, on] of [
+    [{ kind: "webhook", config: { kind: "webhook" } }, "Enabled", true],
+    [{ kind: "manual", config: { kind: "manual", placement: "button" } }, "Enabled", true],
+    [daily, "Paused", false],
+  ] as const) {
+    fake.triggers.update.mockClear();
+    const { user } = mount(triggerRow({ ...kind, enabled: false, waitsFor: "Bob", owner: { name: "Bob", you: false }, workspaceKey: false } as never));
+    const control = () => screen.getByRole<HTMLInputElement>("switch", { name });
+    expect(control().disabled).toBe(true);
+    expect(control().checked).toBe(!on);
+    expect(document.getElementById(control().getAttribute("aria-describedby")!)!.textContent).toBe(why);
+    await user.click(screen.getByRole("button", { name: "Make it mine" }));
+    expect(screen.queryByText(why)).toBeNull();
+    await user.click(control());
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    expect(fake.triggers.update.mock.calls[0]![0]).toMatchObject({ takeOver: true, enabled: true });
+    cleanup();
+  }
+});
+
 test("TriggerSheet › anyone puts a schedule on the workspace key; its owner's subscription isn't offered back to someone else", async () => {
   fake.runners.subscriptions.mockResolvedValue([]);
   fake.triggers.update.mockResolvedValue(triggerRow());

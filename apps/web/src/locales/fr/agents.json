@@ -206,6 +206,7 @@
   "triggers": {
     "failed": "Impossible de charger les déclencheurs.",
     "new": "Nouveau déclencheur",
+    "waitsFor": "Désactivé jusqu’à ce que {{person}} accepte son invitation.",
     "emptyTitle": "Aucun déclencheur pour l’instant",
     "emptyText": "Un déclencheur fait travailler cet agent : un chat ou un bouton que vous lancez, ou une planification.",
     "start": "Démarrer",

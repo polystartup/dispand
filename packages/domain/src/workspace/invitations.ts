@@ -15,6 +15,7 @@ import { base, type InitialContext, notJob, orgOwnerProcedure, signedInProcedure
 import { PersonName } from "../text.ts";
 import { authorize, authorizeOrganization } from "./authorize.ts";
 import { shareHolds } from "./hold.ts";
+import { type Moved, movingFiles } from "../imports/held.ts";
 import { refuseHeld, refuseOrganization } from "./gate.ts";
 
 export const Email = z.string().trim().max(254).toLowerCase().pipe(z.email());
@@ -349,16 +350,29 @@ const ofToken = (token: string, address: SQL) => and(eq(workspaceInvitations.tok
  * Claims every workspace of the token's invitation still addressed to this person and live, then,
  * once `admit` accepts its inviter (it throws otherwise), assigns the person to each, all in `tx`:
  * a race lost on any one (a second acceptance, a revocation) claims none. A role the person
- * already holds in a workspace stays. Run in `inPlace`.
+ * already holds in a workspace stays. Then what an import held there for the invited address is theirs
+ * (`giveBack`); `made`: their account was made for it. Run in `inPlace`.
  */
-async function grant(tx: Tx, parts: Part[], addressed: SQL, userId: string, admit: (inviterId: string) => Promise<void>) {
+async function grant(
+  context: Pick<InitialContext, "secrets" | "files" | "now"> & { moved: Moved[]; made: boolean; userId: string },
+  tx: Tx,
+  parts: Part[],
+  addressed: SQL,
+  admit: (inviterId: string) => Promise<void>,
+) {
+  const { userId, made } = context;
   const { organizationId } = parts[0]!;
   const ids = parts.map((p) => p.workspaceId);
   await shareHolds(tx, ids);
   const claimed = await tx
     .delete(workspaceInvitations)
     .where(and(addressed, inArray(workspaceInvitations.workspaceId, ids), live()))
-    .returning({ workspaceId: workspaceInvitations.workspaceId, role: workspaceInvitations.role, inviterId: workspaceInvitations.inviterId });
+    .returning({
+      workspaceId: workspaceInvitations.workspaceId,
+      role: workspaceInvitations.role,
+      inviterId: workspaceInvitations.inviterId,
+      email: workspaceInvitations.email,
+    });
   if (claimed.length !== parts.length) throw missing();
   for (const inviterId of new Set(claimed.map((c) => c.inviterId))) await admit(inviterId);
   await tx.insert(organizationMembers).values({ organizationId, userId, role: "member" }).onConflictDoNothing();
@@ -367,6 +381,9 @@ async function grant(tx: Tx, parts: Part[], addressed: SQL, userId: string, admi
     .values(claimed.map((c) => ({ workspaceId: c.workspaceId, userId, role: c.role })))
     .onConflictDoNothing();
   for (const c of claimed) await auditChange(tx, userId, c.workspaceId, "workspace.invitationAccepted");
+  // Here, as what writes a workspace names what reads one, which names this.
+  const { giveBack } = await import("../imports/join.ts");
+  for (const { workspaceId, email } of claimed) await giveBack(context, tx, { organizationId, workspaceId }, { userId, email, made });
   return { organizationId, workspaceId: claimed[0]!.workspaceId, workspaces: claimed.map(({ workspaceId, role }) => ({ workspaceId, role })) };
 }
 
@@ -379,11 +396,19 @@ export const acceptInvitation = signedInProcedure
     const [row] = await eachPart(context.db, parts.slice(0, 1), input.token, (db) => addressOf(db, context.ownerId), context.ownerId);
     const deleted = await deletedSince(context.db, row.invited);
     const granted = await inPlace(context.ownerId, parts, () =>
-      context.db.transaction((tx) =>
-        grant(tx, parts, ofToken(input.token, addressOf(tx, context.ownerId)), context.ownerId, async (inviterId) => {
-          if (!(await mayGrant(tx, inviterId, parts[0]!, row.invited !== null))) throw missing();
-          refusedFor(context, parts[0]!.organizationId);
-        }),
+      movingFiles(context.files, (moved) =>
+        context.db.transaction((tx) =>
+          grant(
+            { ...context, moved, made: false, userId: context.ownerId },
+            tx,
+            parts,
+            ofToken(input.token, addressOf(tx, context.ownerId)),
+            async (inviterId) => {
+              if (!(await mayGrant(tx, inviterId, parts[0]!, row.invited !== null))) throw missing();
+              refusedFor(context, parts[0]!.organizationId);
+            },
+          ),
+        ),
       ),
     );
     return { ...granted, deleted };
@@ -420,19 +445,24 @@ export const registerInvitation = base
     const userId = newId("user");
     // As the new person where accepting writes, from the identity on.
     const granted = await inPlace(userId, parts, () =>
-      withIdentity(
-        context,
-        async (tx) => {
-          const [created] = await tx
-            .insert(user)
-            .values({ id: userId, email: input.email, name: input.name })
-            .onConflictDoNothing({ target: user.email })
-            .returning({ id: user.id });
-          if (!created) throw missing();
-          const password = await (await context.auth.$context).password.hash(input.password);
-          await tx.insert(account).values({ id: newId("acct"), userId, accountId: userId, providerId: "credential", password });
-        },
-        (tx) => grant(tx, parts, ofToken(input.token, address), userId, (inviterId) => vouched(tx, context, { inviterId, invited: row.invited }, parts[0]!)),
+      movingFiles(context.files, (moved) =>
+        withIdentity(
+          context,
+          async (tx) => {
+            const [created] = await tx
+              .insert(user)
+              .values({ id: userId, email: input.email, name: input.name })
+              .onConflictDoNothing({ target: user.email })
+              .returning({ id: user.id });
+            if (!created) throw missing();
+            const password = await (await context.auth.$context).password.hash(input.password);
+            await tx.insert(account).values({ id: newId("acct"), userId, accountId: userId, providerId: "credential", password });
+          },
+          (tx) =>
+            grant({ ...context, moved, made: true, userId }, tx, parts, ofToken(input.token, address), (inviterId) =>
+              vouched(tx, context, { inviterId, invited: row.invited }, parts[0]!),
+            ),
+        ),
       ),
     );
     return { ...granted, deleted };

@@ -44,7 +44,7 @@ export function StepPanel({
   expected: Record<string, OutputField[]>;
   issues: WorkflowIssue[];
   /** The saved schedule and its latest fires, for a schedule trigger. */
-  schedule?: ({ enabled: boolean; nextFireAt: Date } & Ownership) | null;
+  schedule?: ({ enabled: boolean; nextFireAt: Date; waitsFor?: string | undefined } & Ownership) | null;
   fires?: ScheduleFire[];
   onPause?: (enabled: boolean) => void;
   /** Takes the saved schedule over, or changes what it runs on (`ScheduleOwnership`). */

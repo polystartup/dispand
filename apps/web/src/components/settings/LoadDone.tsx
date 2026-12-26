@@ -16,8 +16,8 @@ function Invitation({ person, link }: { person: string; link: string }) {
   );
 }
 
-/** The copy is loaded: what is left for its owner to do. */
-export function LoadDone({ done, workspace }: { done: Done; workspace: string }) {
+/** The copy is loaded: what is left for its owner to do. `invites`: nobody comes with an account, so what is theirs waits. */
+export function LoadDone({ done, workspace, invites }: { done: Done; workspace: string; invites: boolean }) {
   const { t } = useTranslation("settings");
   const text = useText();
   const signIns = useSignIns()(done.signInAgain);
@@ -50,6 +50,7 @@ export function LoadDone({ done, workspace }: { done: Done; workspace: string })
             <div className="space-y-2">
               <LongList of={{ listed: invited, more: people.more }} item={(p) => <Invitation person={named(p)} link={p.link} />} />
               <p className="text-[13px] text-muted">{t("transfer.done.links")}</p>
+              {invites && <p className="text-[14px]">{t("transfer.done.off")}</p>}
             </div>
           )}
           {waiting.length > 0 && <LongList of={{ listed: waiting, more: 0 }} item={(held) => t("transfer.done.held", held)} />}

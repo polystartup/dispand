@@ -26,10 +26,16 @@ import { addPart, discard, MAX_PART_BYTES, receivedOf, roomFor, stagedArchive, t
 // What loads it is in `run.ts`.
 
 const traces = tracer("workspace");
-const imported = meter("workspace").counter("dispand.workspace.imports", { description: "Parts of uploaded archives and reviews of them, by how each ended" });
+const imported = meter("workspace").counter("dispand.workspace.imports", {
+  description: "Parts of uploaded archives, reviews and loads of them, and what was held given back, by how each ended",
+});
 
 /** Counts how a step of an import ended: refused is what its person was told why. */
-export async function counted<T>(step: "part" | "review" | "run", work: () => Promise<T>, resultOf: (done: T) => "ok" | "refused" = () => "ok"): Promise<T> {
+export async function counted<T>(
+  step: "part" | "review" | "run" | "join",
+  work: () => Promise<T>,
+  resultOf: (done: T) => "ok" | "refused" = () => "ok",
+): Promise<T> {
   const add = (result: "ok" | "refused" | "failed") => imported.add(1, { "dispand.import.step": step, "dispand.result": result });
   try {
     const done = await work();
@@ -122,10 +128,11 @@ export async function receivingOf({ db, authDb, auth }: Asked, into: Into): Prom
     .select({ bytes: sum(schema.attachments.size).mapWith(Number) })
     .from(schema.attachments)
     .where(eq(schema.attachments.workspaceId, workspaceId));
+  const [owner] = await authDb.select({ email: schema.user.email }).from(schema.user).where(eq(schema.user.id, into.ownerId));
   const [workspace] = await db.select({ name: schema.workspaces.name }).from(schema.workspaces).where(eq(schema.workspaces.id, workspaceId));
   return {
     ...{ into, target, workspace: workspace!.name, address: auth.options.baseURL },
-    ...{ accountsOf: accountsIn(authDb), alone: await isAlone(db, workspaceId) },
+    ...{ accountsOf: accountsIn(authDb), ownerEmail: owner!.email.toLowerCase(), alone: await isAlone(db, workspaceId) },
     filesLeft: limit?.most == null ? null : Math.max(0, limit.most - limit.used + (there?.bytes ?? 0)),
   };
 }

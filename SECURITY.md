@@ -272,8 +272,10 @@ those under `apps/runner/test/sandbox/` run in the Runner sandbox workflow, on r
 
 - **A file to import is untrusted, and only its owner's to load.** Only the organization's owner uploads, reviews or loads one, confirmed again, into an empty workspace of theirs or
   one that was moved away. It waits encrypted, as it came, within a ceiling and for a day; no plain copy reaches the disk. It chooses no
-  organization, workspace, person, id or path, and its review writes nothing. It is loaded whole or not at all. It makes accounts only on an install that holds no other
-  workspace, and never changes one that is there; anywhere else its people are invited, and what is private to one is held where no procedure reads it. Everyone in the workspace is told, each in a notice only they read.
+  organization, workspace, person, id or path, and its review writes nothing. It is loaded whole or not at all. It makes accounts and members only on an install that holds no other
+  workspace, and never changes an account that is there. Anywhere else it never makes anyone but its owner a member, and never tells who has an account: everyone it names is
+  invited, whatever the install knows. What is theirs is held where no procedure reads it, and their triggers stay off, until they accept the invitation with the address the file has;
+  it is then given back in the transaction that makes them a member. Everyone in the workspace is told of the load, each in a notice only they read.
   [`import.test.ts`](packages/domain/src/imports/import.test.ts): "only the organization's owner uploads or reviews a file, confirmed again: not a manager, a member or a Job, nor for another's workspace",
   "while a file waits and is reviewed, nothing plain reaches the disk, and only the file stays there",
   "a file is refused with what is wrong and where: a newer format, a cut or a changed one, a value over its limit, an id of nothing, an id of a workspace",
@@ -281,10 +283,15 @@ those under `apps/runner/test/sandbox/` run in the Runner sandbox workflow, on r
   "a file uploaded in parts, one sent again after a cut, is reviewed with the exact counts, and nothing is written";
   [`ids.test.ts`](packages/domain/src/imports/ids.test.ts): "every id the fixture's records hold is a new one of this install, wherever it is, and none of the archive's is left";
   [`run.test.ts`](packages/domain/src/imports/run.test.ts): "the same file where another workspace is makes no account: its people are invited with their roles, what is private to one is held, and what they made is the owner's",
-  "someone who has an account here keeps it as it is, and has their membership and their things from the file, wherever it is loaded",
+  "on an install that holds nothing else, someone who has an account keeps it as it is, and has their membership and their things from the file",
   "everyone who is in the workspace once it is loaded is told in their Inbox, each their own, and nobody still to join",
   "a write that fails halfway leaves the workspace, the accounts and the file store as they were, and the file to load again",
-  "another organization's owner, a plain member of this one, can do nothing with its imports: each procedure answers as for none, and nothing is read or changed".
+  "another organization's owner, a plain member of this one, can do nothing with its imports: each procedure answers as for none, and nothing is read or changed";
+  [`import.test.ts`](packages/domain/src/imports/import.test.ts): "on an install that holds another workspace no address of the file is looked for, but who loads it is one person whatever address it gives them";
+  [`join.test.ts`](packages/domain/src/imports/join.test.ts): "a file that names one address with an account here and one without is answered the same for both, and makes neither a member",
+  "someone who has an account accepts with it: it stays as it is, and their chats, things and triggers are theirs, each trigger as it was",
+  "someone new makes their account as they accept, and finds the same",
+  "an acceptance that fails gives nothing back: no member, no file moved, everything held as it was".
 
 ### [Agents](docs/security/agents.md)
 

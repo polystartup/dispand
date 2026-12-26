@@ -155,5 +155,5 @@ export const TABLES: Record<string, Place[]> = {
   subscription_challenges: stays(BRIEF),
   spending_reservations: stays(BRIEF),
   import_parts: stays("An uploaded archive, which waits a day at most to be loaded"),
-  held_records: stays("What an import keeps for someone who hasn't joined this install yet: an export has it once they are given it"),
+  held_records: stays("What an import keeps for someone who hasn't accepted their invitation yet: an export has it once they are given it"),
 };

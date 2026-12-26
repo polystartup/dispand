@@ -67,6 +67,7 @@ import { conversationRunners } from "./conversation-runners.ts";
 import { share, sharingOf, unshare } from "./sharing.ts";
 import { toolIdsOf } from "./tool-steps.ts";
 import { conversations, TITLE_LENGTH } from "./conversations.ts";
+import { checkWaiting, stopWaiting, waitsFor } from "../imports/held.ts";
 import { ownershipAfter, ownershipChanges, type OwnershipAsk, personOfCall } from "../runners/grants.ts";
 import { calledBy, recordAudit } from "../audit/record.ts";
 
@@ -140,8 +141,11 @@ async function scheduleOwnership({ db, ownerId: readerId }: RunReader, schedule:
   const { ownerId } = schedule;
   const [named] = ownerId ? await db.select({ name: user.name }).from(user).where(eq(user.id, ownerId)) : [];
   const member = !!named && !!current && (await authorize(db, ownerId!, current.organizationId, current.workspaceId));
+  const waits = await waitsFor(db, schedule.workflowId);
   return {
-    owner: member ? { name: named.name, you: ownerId === readerId } : null,
+    // Off until this person, who had it in the workspace it was loaded from, accepts their invitation (`imports/held.ts`).
+    ...(waits === null ? {} : { waitsFor: waits }),
+    owner: waits !== null ? { name: waits, you: false } : member ? { name: named.name, you: ownerId === readerId } : null,
     ...(current?.by && current.name && current.by !== ownerId ? { changedBy: { name: current.name, at: current.at } } : {}),
   };
 }
@@ -333,10 +337,12 @@ async function syncSchedule(
 ) {
   if (def.trigger.type !== "schedule") {
     await tx.delete(schedules).where(eq(schedules.workflowId, workflowId));
+    await stopWaiting(tx, workflowId);
     return;
   }
   const { cron, timezone } = def.trigger.field;
   const [existing] = await tx.select().from(schedules).where(eq(schedules.workflowId, workflowId));
+  if (existing) await checkWaiting(tx, workflowId, ask);
   const own = await ownershipAfter(tx, context, existing ?? null, ask);
   const times =
     existing?.cron === cron && existing.timezone === timezone ? {} : { cron, timezone, nextFireAt: nextFireAfter(cron, timezone, now), lastCheckedAt: now };
@@ -361,6 +367,7 @@ const setScheduleEnabled = memberProcedure.input(z.object({ id: z.string(), enab
     const [s] = await tx.select().from(schedules).where(eq(schedules.workflowId, input.id)).for("update");
     if (!s) throw new ORPCError("NOT_FOUND", message("workflows.noSchedule"));
     if (s.enabled === input.enabled) return;
+    await checkWaiting(tx, input.id, { enabled: input.enabled });
     const resumed = input.enabled ? { nextFireAt: nextFireAfter(s.cron, s.timezone, now), lastCheckedAt: now } : {};
     await tx
       .update(schedules)

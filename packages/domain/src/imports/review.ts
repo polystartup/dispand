@@ -22,8 +22,10 @@ export type Receiving = {
   target: "empty" | "moved";
   /** This install holds no other workspace: its people come with their accounts. */
   alone: boolean;
-  /** Which of these addresses have an account here, each with its id. */
+  /** Which of these addresses have an account here, each with its id: asked only where it is alone. */
   accountsOf: AccountsOf;
+  /** The address of whoever loads it, who is one person whatever the file calls them. */
+  ownerEmail: string;
   /** This install's address, as it is set. */
   address: string;
   /** The bytes of files the organization may still keep; null for no limit. */
@@ -58,9 +60,10 @@ export type ImportReview =
       /** `reconnects`: by itself, with the token it has. Any other is told of this install's address, or paired again. */
       runners: Listed<{ name: string; reconnects: boolean }>;
       accounts:
-        | { rule: "alone"; accounts: number; here: Listed<string> }
-        /** `here`: those who have an account already, which stays as it is. `held`: what is private to someone else than the owner, until they join with an address they proved. */
-        | { rule: "shared"; invitations: Listed<string>; here: Listed<string>; held: Held };
+        /** Everyone has a complete account once it is loaded: the file's, or the one they have here already. */
+        | { rule: "alone"; accounts: number }
+        /** Everyone is invited, whether or not they have an account here, which nothing says. `held`: what is private to someone else than the owner, until they accept with the file's address. */
+        | { rule: "shared"; invitations: Listed<string>; held: Held };
       /** The browsers whose person must turn notifications on again. */
       turnNotificationsOn: number;
     };
@@ -167,9 +170,8 @@ async function reviewed(
   const takesPushKeys = !!counts.pushKeys && adoptsPushKeys({ alone: receiving.alone, sameAddress: !moves });
   if (counts.pushKeys && !takesPushKeys) for await (const browser of model.pushSubscriptions) repaired.add([turnOnAgain(browser)]);
 
-  await ground.settle(receiving.alone, receiving.accountsOf);
+  await ground.settle(receiving.alone, receiving.accountsOf, receiving.ownerEmail);
   ground.countHeld();
-  const here = list<string>();
   const invitations = list<string>();
   const held = { conversations: 0, memories: 0, pages: 0 };
   let accounts = 0;
@@ -177,9 +179,9 @@ async function reviewed(
     // Whoever left is only a name in what they made, though something private may still be theirs.
     for (const what of ["conversations", "memories", "pages"] as const) held[what] += ground.heldFor(person)?.[what] ?? 0;
     if (person.archived !== null || person.is === "owner") continue;
-    if (person.is === "here") add(here, person.email);
-    else if (person.is === "made" && (person.role !== null || person.organizationRole !== null)) accounts++;
-    else if (person.is === "absent" && person.role !== null) add(invitations, person.email);
+    if (person.is === "absent") {
+      if (person.role !== null) add(invitations, person.email);
+    } else if (person.role !== null || person.organizationRole !== null) accounts++;
   }
   const accepted: Accepted = {
     ok: true,
@@ -191,7 +193,7 @@ async function reviewed(
     repairs: { listed: repaired.listed.map((r) => r.say), more: repaired.more },
     signInAgain,
     runners,
-    accounts: receiving.alone ? { rule: "alone", accounts, here } : { rule: "shared", invitations, here, held },
+    accounts: receiving.alone ? { rule: "alone", accounts } : { rule: "shared", invitations, held },
     turnNotificationsOn: takesPushKeys ? 0 : (kinds.pushSubscriptions ?? 0),
   };
   return { accepted, ground, moves, takesPushKeys };

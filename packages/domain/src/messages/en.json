@@ -506,6 +506,7 @@
     "fieldNotInTable": "A watched field isn't one of the table's.",
     "cantReadTable": "The agent can't read this table: give it data on the table first.",
     "fieldChanged": "This field changed meanwhile.",
+    "waitsFor": "Off until {{person}} accepts their invitation.",
     "kindFixed": "A trigger's kind can't change.",
     "ownOnly": "Only the person themselves can take this over or take it off the workspace's model key: an agent can propose it, for that person to approve.",
     "invalid": {

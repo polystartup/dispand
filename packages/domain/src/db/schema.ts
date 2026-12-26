@@ -3200,9 +3200,9 @@ export const importParts = pgTable(
 );
 
 /**
- * What an import keeps for someone who isn't in this install yet (`imports/held.ts`): their private things, each as the archive's
- * record with this install's ids, and which things they made (`kind` `authored`). No procedure returns one. `person_id`: the id
- * the workspace's JSON names them by meanwhile, which is no account's.
+ * What an import keeps for someone it invited, until they accept (`imports/held.ts`, `imports/join.ts`): their private things, each as the
+ * archive's record with this install's ids, and which things they made, are named in or have to turn on again. No procedure returns one, but
+ * the name of whom a trigger waits for. `person_id`: the id the workspace's JSON names them by meanwhile, which is no account's.
  */
 export const heldRecords = pgTable(
   "held_records",

@@ -480,7 +480,7 @@ const inUserMessage = sql`exists (select 1 from ${messages} where ${carriesFile}
  * row of it references and no message carries, past an hour; a Job's file no table took and no message of it carries, an
  * hour after the Job ended (a chat's files stay with their Job, which a new message reopens); a
  * file of no table and no Job (held for a chat message never sent, or its Job deleted), a day
- * after it came, unless an import keeps it for someone who isn't here yet (`imports/held.ts`).
+ * after it came, unless an import keeps it for someone who hasn't accepted their invitation yet (`imports/held.ts`).
  */
 function unused(tx: Tx, cutoff: Date, heldCutoff: Date) {
   // The ids the files cells of the tables with an old file hold, read once: looked up per file instead,

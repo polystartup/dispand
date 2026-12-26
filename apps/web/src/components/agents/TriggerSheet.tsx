@@ -1,6 +1,6 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { RadioGroup } from "radix-ui";
-import { useRef, useState } from "react";
+import { useRef, useId, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
@@ -118,6 +118,8 @@ export function TriggerSheet({ agentId, trigger: given, tableId, onClose }: Prop
   };
   const [switched, setEnabled] = useState<boolean | null>(null); // until switched, as the trigger is: one made off stays off
   const enabled = switched ?? trigger?.enabled ?? true;
+  // Off until its person accepts their invitation, unless it is taken over.
+  const waitsFor = takeOver || (runsOn === "mine" && theirs) ? undefined : trigger?.waitsFor;
   const [doneWhen, setDoneWhen] = useState<DoneWhen | null>(trigger?.doneWhen ?? null);
   // The table whose row starts a Job: a Table change's, of rows that aren't deleted.
   const rowTableId = starts === "change" && change.tableId && change.tableId !== "job" && !change.operations.includes("deleted") ? change.tableId : null;
@@ -182,7 +184,7 @@ export function TriggerSheet({ agentId, trigger: given, tableId, onClose }: Prop
     const check = starts === "chat" ? null : doneWhenOf(doneWhen, rowTableId);
     // Sent only when changed: a check a deletion broke since is kept as it is (and skipped) until it is changed.
     const changed = JSON.stringify(check) !== JSON.stringify(trigger?.doneWhen ?? null);
-    if (trigger) update.mutate({ id: trigger.id, ...fields, enabled, ...ask, ...(changed ? { doneWhen: check } : {}) });
+    if (trigger) update.mutate({ id: trigger.id, ...fields, enabled: enabled && !waitsFor, ...ask, ...(changed ? { doneWhen: check } : {}) });
     else
       create.mutate({
         agentId,
@@ -262,7 +264,7 @@ export function TriggerSheet({ agentId, trigger: given, tableId, onClose }: Prop
             <>
               <WebhookTriggerPanel trigger={trigger} rateCap={rateCap} onRateCap={setRateCap} makeNow={!!created} />
               <OneAtATime checked={oneAtATime} onChange={setOneAtATime} hint="oneAtATimeWebhook" />
-              {trigger && <Enabled enabled={enabled} onChange={setEnabled} />}
+              {trigger && <Enabled enabled={enabled} waitsFor={waitsFor} onChange={setEnabled} />}
             </>
           ) : starts === "poll" ? (
             <>
@@ -276,7 +278,7 @@ export function TriggerSheet({ agentId, trigger: given, tableId, onClose }: Prop
                 onRateCap={setRateCap}
               />
               <OneAtATime checked={oneAtATime} onChange={setOneAtATime} hint="oneAtATimePoll" />
-              {trigger && <Enabled enabled={enabled} onChange={setEnabled} />}
+              {trigger && <Enabled enabled={enabled} waitsFor={waitsFor} onChange={setEnabled} />}
             </>
           ) : starts === "change" ? (
             <>
@@ -290,14 +292,14 @@ export function TriggerSheet({ agentId, trigger: given, tableId, onClose }: Prop
               />
               {trigger?.config.kind === "primitive" && trigger.config.tableId !== "job" && <TryChange trigger={trigger} />}
               <OneAtATime checked={oneAtATime} onChange={setOneAtATime} hint="oneAtATimeChange" />
-              {trigger && <Enabled enabled={enabled} onChange={setEnabled} />}
+              {trigger && <Enabled enabled={enabled} waitsFor={waitsFor} onChange={setEnabled} />}
             </>
           ) : starts === "schedule" ? (
             <>
               <ScheduleTriggerPanel
                 key={configsTaken}
                 field={{ id: "trigger", key: "trigger", type: "schedule", label: name, ...schedule }}
-                schedule={trigger ? { enabled } : null}
+                schedule={trigger ? { enabled, waitsFor } : null}
                 fires={(trigger?.lastFires ?? []).map((f) => ({
                   scheduledFor: f.scheduledFor,
                   status: f.status,
@@ -312,7 +314,7 @@ export function TriggerSheet({ agentId, trigger: given, tableId, onClose }: Prop
               <RunsOn id="trigger-runs-on" current={current} choice={runsOn} onChoice={pick} />
             </>
           ) : (
-            trigger && <Enabled enabled={enabled} onChange={setEnabled} />
+            trigger && <Enabled enabled={enabled} waitsFor={waitsFor} onChange={setEnabled} />
           )}
           {starts !== "chat" && <DoneWhenPanel value={doneWhen} rowTableId={rowTableId} problem={trigger?.doneWhenProblem} onChange={setDoneWhen} />}
           {error && (
@@ -320,7 +322,7 @@ export function TriggerSheet({ agentId, trigger: given, tableId, onClose }: Prop
               {error}
             </p>
           )}
-          {starts !== "chat" && starts !== "button" && (
+          {((starts !== "chat" && starts !== "button") || trigger?.waitsFor) && (
             <Recipient trigger={trigger} takeOver={takeOver || (runsOn === "mine" && theirs)} onTakeOver={takeItOver} />
           )}
           {!trigger && starts !== "chat" && starts !== "button" && (
@@ -383,14 +385,29 @@ function Recipient({ trigger, takeOver, onTakeOver }: { trigger?: Trigger; takeO
   );
 }
 
-/** Whether the trigger is on: off, it starts no Job. */
-function Enabled({ enabled, onChange }: { enabled: boolean; onChange: (enabled: boolean) => void }) {
+/** Whether the trigger is on: off, it starts no Job. `waitsFor`: whom it stays off for, until they accept their invitation. */
+function Enabled({ enabled, waitsFor, onChange }: { enabled: boolean; waitsFor?: string | undefined; onChange: (enabled: boolean) => void }) {
   const { t } = useTranslation("agents");
+  const why = useId();
   return (
-    <label className="flex items-center justify-between gap-3 text-[14px]">
-      {t("sheet.enabled")}
-      <Switch aria-label={t("sheet.enabled")} checked={enabled} onChange={(e) => onChange(e.target.checked)} className="size-4 accent-[var(--color-accent)]" />
-    </label>
+    <div className="text-[14px]">
+      <label className="flex items-center justify-between gap-3">
+        {t("sheet.enabled")}
+        <Switch
+          aria-label={t("sheet.enabled")}
+          aria-describedby={waitsFor ? why : undefined}
+          disabled={!!waitsFor}
+          checked={enabled && !waitsFor}
+          onChange={(e) => onChange(e.target.checked)}
+          className="size-4 accent-[var(--color-accent)]"
+        />
+      </label>
+      {waitsFor && (
+        <p id={why} className="text-[13px] text-muted">
+          {t("triggers.waitsFor", { person: waitsFor })}
+        </p>
+      )}
+    </div>
   );
 }
 

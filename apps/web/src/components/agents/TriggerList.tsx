@@ -23,6 +23,7 @@ export function TriggerList({ agentId }: { agentId: string }) {
   /** What a trigger does, in a line: how it starts and, for a schedule, when it next fires. */
   function summary(tr: Trigger): string {
     const c = tr.config;
+    if (tr.waitsFor) return t("triggers.waitsFor", { person: tr.waitsFor });
     // Its new Jobs wait for a budget: "waiting", never "paused", which says it is switched off.
     if (tr.waitingForBudget && tr.enabled) return t("triggers.summary.waitingForBudget");
     if (c.kind === "manual") return t(c.placement === "chat" ? "triggers.summary.chat" : "triggers.summary.button");

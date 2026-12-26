@@ -90,11 +90,13 @@ export function TableTriggers({
               const job = tr.lastEvents.find((e) => e.runStatus);
               const last = tr.lastEvents[0];
               const lastChange = last && (!job || last.status === "out-of-scope" || last.status === "refused") ? last : null;
-              const why = tr.conditionProblem
-                ? t("agents:change.conditionBroken", { reason: stored(tr.conditionProblem) ?? "" })
-                : tr.enabled && tr.waitingForBudget
-                  ? t("agents:triggers.summary.waitingForBudget")
-                  : null;
+              const why = tr.waitsFor
+                ? t("agents:triggers.waitsFor", { person: tr.waitsFor })
+                : tr.conditionProblem
+                  ? t("agents:change.conditionBroken", { reason: stored(tr.conditionProblem) ?? "" })
+                  : tr.enabled && tr.waitingForBudget
+                    ? t("agents:triggers.summary.waitingForBudget")
+                    : null;
               return (
                 // The name is the button; its hit area covers the whole line, so the sentence stays text a screen reader reads after it.
                 <li key={tr.id} className="relative grid gap-1 px-5 py-4 transition hover:bg-hover">

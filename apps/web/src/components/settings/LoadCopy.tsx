@@ -148,7 +148,7 @@ export function LoadCopy({ workspace, onLoaded }: { workspace: Space; onLoaded: 
     if (changed && !failure) heading.current?.focus();
   }, [step, failure]);
 
-  if (done && review) return <LoadDone done={done} workspace={review.from.workspace} />;
+  if (done && review) return <LoadDone done={done} workspace={review.from.workspace} invites={review.accounts.rule === "shared"} />;
   const at = STEPS.indexOf(step);
   const body: Record<Step, () => ReactNode> = {
     file: () => <ChooseFile workspaceId={workspace.workspaceId} onFile={choose} onRefused={(said) => fail("file", said)} />,

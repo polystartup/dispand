@@ -667,7 +667,7 @@ runner names that one (`issueGrant`), the runner reports the plan's limits by it
 | `stopOldSide` | A backup of a workspace at another address: it may still work there, and both would do the same work |
 | `signInAgain` | At another address than the file's: the tools signed in by OAuth, and the connected apps. The apps too where the install holds another workspace |
 | `runners` | Those not revoked, and whether each reconnects by itself, with the token it has at the same address, else its command (`withCommands`), of use once the copy is loaded |
-| `accounts` | `alone`: how many complete accounts it makes. `shared`: whom it invites, by address, and how many private conversations, memories and pages wait until their person joins with an address they proved. Either way `here`: who has an account already, which stays as it is |
+| `accounts` | `alone`: how many complete accounts it makes. `shared`: whom it invites, by address, whether or not they have an account here, and how many private conversations, memories and pages wait until their person accepts with the file's address |
 | `turnNotificationsOn` | How many browsers must turn notifications on again: the file has no key pair, or this install takes none (`adoptsPushKeys`) |
 
 `alone` is an install that holds no other workspace, and that several organizations don't share. It is read from the install, never from the file. Names are listed up to 1,000 for each; of what is private to someone, only how
@@ -697,21 +697,32 @@ It holds as much at once as the reader does, and writes 500 rows at a time, what
 | Person in the file | Alone | With other workspaces |
 | --- | --- | --- |
 | The owner | Whoever loads it, whatever address the file gives, with everything private to them | The same |
-| Has an account here, by address | Their account isn't changed. They get their role and their things | The same |
-| Anyone else in the workspace | Their account, complete: name, address, password hash, sign-in links, verified or not | An invitation with their role. No account |
+| Anyone else in the workspace | Their account, complete: name, address, password hash, sign-in links, verified or not. One already here, by address, isn't changed: they get their role and their things | An invitation with their role. No account, and nothing looks for one |
 | Who left | Their name on what they made | A name, and what is private to them held |
 
 **What is held** is in `held_records`: a record as the archive has it with its new ids, the person's address and the id the workspace's JSON names them by meanwhile. It is
-a private conversation with every Job in it, a private memory, an own page and its widgets, a subscription, and `authored`, the ids of what they made for everyone. Those are the
-owner's until they join. No procedure reads that table; the answer says only how many conversations, memories and pages wait for each. A held file's row belongs to nobody who can
-open it. Giving them back as someone joins isn't built yet. Until then they are kept as any private content is ([retention.md](retention.md)), and another export doesn't have them.
+a private conversation with every Job in it, a private memory, an own page and its widgets, a subscription, and what a trigger of theirs had still to do. No procedure reads those; the
+answer says only how many conversations, memories and pages wait for each. A held file's row belongs to nobody who can open it. They are kept as any private content is
+([retention.md](retention.md)), and another export doesn't have them. Four more kinds hold no content (`held.ts`): `person`, who each one is; `authored`, the ids of what they made
+for everyone, which is the owner's meanwhile; `named`, the rows whose JSON or words name them; and `off`, a trigger or a workflow's schedule of theirs, with whether it was on. It
+stays off, says whom it waits for (`waitsFor`), and is turned on or put on its person's subscription by nobody (`checkWaiting`) who doesn't take it over, which ends the wait.
+
+**Given back** (`imports/join.ts`) as they accept an invitation to the workspace with that address, in the transaction that makes them a member (`grant`, `workspace/invitations.ts`):
+
+1. everyone the workspace holds something for is locked, so that two who accept at once go one after the other;
+2. their triggers and schedules are theirs again, on or off as they were, each with its Audit row;
+3. what they made names them (`PLACES`), where it still names whom the import put there, and so do the rows of `named`;
+4. each held record goes through the import's own `Writer`, with their account's id in the place of the one that stood for them. The workspace went on meanwhile, so each key that names what is gone does what its deletion would have done (`Rows`, `late`);
+5. their files' bytes are copied to their place in the store, where the old ones go once it commits, or the copies if it fails.
+
+What names someone who still hasn't accepted is held for them in turn, so the order they come in changes nothing. Then what waited goes on, as after a release.
 
 `importRun` answers, as a stream of one, with what is left to do:
 
 | | What it says |
 | --- | --- |
 | `counts`, `repairs` | As the review, with what only the load can tell |
-| `people` | Each `complete`, `here`, `invited` with the link to send them and what is held for them, or `left` with what is held |
+| `people` | Each `complete`, `invited` with the link to send them and what is held for them, or `left` with what is held |
 | `signInAgain`, `turnNotificationsOn` | As the review |
 | `runners` | Whether each reconnects by itself, else the command that pairs its machine with this install (`runnerCommand`); none where this install has no address a runner may use |
 | `stopOldSide` | As the review |
@@ -736,7 +747,7 @@ neither the setup's entries nor their counts reads as a workspace with none.
 - **Setup:** `user`, `workspaces` (its name), `workspace_members` (roles), `workspace_invitations` (no token), `workspace_settings`, `harnesses`, `marketplaces`, `tools`, `plugins`, `plugin_files`, `plugin_native_files`, `skill_packages`, `skill_package_tools`, `skills`, `skill_files`, `skill_file_upstream`, what a plugin's keep of it in `tables` and `fields`, `agents`, `agent_skills`, `agent_tools`, `agent_tables`, `agent_consults`, `agent_escalations`, `agent_native_plugins`, `agent_tool_decisions`, `triggers`, `schedules`, `poll_items`, `held_deliveries`, `events` (those not yet matched or still waiting for a Job), `workflows` not deleted and their current `workflow_versions`, the workspace's `pages` and `page_versions`, shared `memories`, `spending_limits` but those of deleted triggers, `model_prices`, `runners` (what its CLIs report is left out: it says it again).
 - **History and private records:** `events` but the changes of rows above, deleted `workflows`, earlier `workflow_versions` and those of deleted workflows, `spending_limits` of deleted triggers, a person's own `pages`, `widgets` (on those pages only), `page_pins`, private `memories`, `memory_revisions`, `runs`, `step_runs`, `messages`, `message_parts`, `artifacts`, `artifact_consents`, `conversation_reads`, `chat_queue`, `cloud_sessions`, `questions`, `proposals`, `setup_steps`, `plugin_conflicts`, `plugin_readings`, `roots`, `trigger_fires`, `schedule_fires`, `event_fires`, `polls`, `audit`, `spending`, `spending_calls`, `notes`.
 - **Bound to the install:** `account`, `organizations`, `organization_members` (a person's role, with each), `subscription_enrollments`, `subscription_limits` (with its enrollment), `subscription_plan_caps`, `personal_grants`, `oauth_client`, `oauth_resource`, `oauth_client_resource`, `oauth_refresh_token`, `oauth_access_token`, `oauth_consent`, `oauth_client_assertion`, `connector_grants`, `push_keys`, `push_subscriptions`, `push_deliveries`, `push_failure_deliveries`, `note_push_deliveries`, `notification_settings`, `email_sends`, `email_deliveries`, `email_failure_deliveries`.
-- **Stay in the install:** `directory_skills` (a cache, read again by the next search: the community mark travels on each plugin and skill); `session`, `verification` (signed per install: everyone signs in again); `runner_pair_requests`, `subscription_challenges`, `spending_reservations` (they last minutes, and die with their request or process); `import_parts` (an uploaded archive, which waits a day at most); `held_records` (what an import keeps for someone who hasn't joined yet).
+- **Stay in the install:** `directory_skills` (a cache, read again by the next search: the community mark travels on each plugin and skill); `session`, `verification` (signed per install: everyone signs in again); `runner_pair_requests`, `subscription_challenges`, `spending_reservations` (they last minutes, and die with their request or process); `import_parts` (an uploaded archive, which waits a day at most); `held_records` (what an import keeps for someone who hasn't accepted their invitation yet).
 
 ## What it never holds
 

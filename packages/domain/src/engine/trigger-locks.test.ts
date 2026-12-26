@@ -241,6 +241,12 @@ const LISTED: Record<string, string[]> = {
   "evals/behaviour.eval.ts": ["insert agentConsults"],
   // Another table: a harness's row, held by its save.
   "harnesses/procedures.ts": ["lock ? update"],
+  // What an import held for someone, as they accept: the workspace's agents, then the triggers, runs and fires it names them on, each through
+  // its helper, before any write. The other tables are what is held, their schedules, and what else they made, one table at a time.
+  "imports/join.ts": [
+    ...["delete ?", "delete ?", "delete ?", "lockAgents", "lockFires", "lockRuns", "lockTriggers"],
+    ...["update ?", "update ?", "update ?", "update ?", "update ?", "update triggers"],
+  ],
   // What a failed import takes back on Better Auth's own login: the accounts it had just made, whose workspace never came to be. The other
   // table is the apps' tokens and consents.
   "imports/people.ts": ["delete ?", "delete user"],

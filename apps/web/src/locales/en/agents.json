@@ -206,6 +206,7 @@
   "triggers": {
     "failed": "Could not load the triggers.",
     "new": "New trigger",
+    "waitsFor": "Off until {{person}} accepts their invitation.",
     "emptyTitle": "No trigger yet",
     "emptyText": "A trigger makes this agent work: a chat or a button you start, or a schedule.",
     "start": "Start",

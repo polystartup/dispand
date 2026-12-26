@@ -56,6 +56,7 @@ import { replaceWebhookSecret } from "./webhooks.ts";
 import { queryProblem } from "../data/query.ts";
 import { fieldSchemas } from "../data/rows.ts";
 import { signingSecretAad } from "./signatures.ts";
+import { checkWaiting, waitsFor } from "../imports/held.ts";
 import { ownershipAfter, ownershipChanges, personOfCall, personalOnly } from "../runners/grants.ts";
 import { runnerTakesSteering } from "../engine/steering.ts";
 
@@ -325,6 +326,7 @@ async function view(context: Caller, row: Row) {
       : [];
   const open = await opens(context, [...events, ...fires]);
   const { id, agentId, name, kind, enabled, instructions, concurrency, rateCap, config, nextFireAt, overridden } = row;
+  const waits = await waitsFor(db, id);
   return {
     id,
     /** The plugin it is a trigger of, and the fields its owner changed. */
@@ -334,6 +336,8 @@ async function view(context: Caller, row: Row) {
     name,
     kind,
     enabled,
+    // Off until this person, who had it in the workspace it was loaded from, accepts their invitation (`imports/held.ts`).
+    ...(waits === null ? {} : { waitsFor: waits }),
     instructions,
     concurrency,
     rateCap,
@@ -343,7 +347,7 @@ async function view(context: Caller, row: Row) {
     updatedAt: row.updatedAt,
     // Who its Jobs are, so who gets their approval requests first: its owner, whoever edits it (`ownershipAfter`). A chat's or
     // a button's are whoever starts them, so none is named.
-    ...(kind === "manual" ? {} : { owner: await ownerOf(context, row) }),
+    ...(waits !== null ? { owner: { name: waits, you: false } } : kind === "manual" ? {} : { owner: await ownerOf(context, row) }),
     // A schedule kept on the workspace's model key: its Jobs never use its owner's subscription.
     ...(kind === "schedule" ? { workspaceKey: row.workspaceKey } : {}),
     // Someone other than its owner changed it last: who, and when.
@@ -540,6 +544,7 @@ const update = memberProcedure
           config,
           kept ? { rowMeets: doneWhen.rowMeets } : doneWhen,
         );
+      await checkWaiting(tx, previous.id, input);
       const enabled = input.enabled ?? previous.enabled;
       // Items a poll found waiting under the trigger's old source are never told under the new one.
       if (rebaselines(previous, config, enabled)) {
