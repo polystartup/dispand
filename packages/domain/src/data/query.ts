@@ -43,6 +43,17 @@ export const Measure = z.union([
   z.object({ op: z.enum(["sum", "average", "min", "max"]), fieldId: z.string().max(100) }),
 ]);
 export type Measure = z.infer<typeof Measure>;
+const Step = z.enum(["day", "week", "month"]).default("day");
+/** What a summary splits its rows by: a field, or when they were created. */
+export const GroupBy = z.union([
+  z.object({ fieldId: z.string().max(100), step: Step.describe("For a date field; a week starts on Monday") }),
+  z.object({ createdAt: z.literal(true).describe("When the rows were created, in the workspace's time zone"), step: Step }),
+]);
+export type GroupBy = z.infer<typeof GroupBy>;
+/** The most groups a summary gives: those with the most rows. */
+export const MAX_GROUPS = 200;
+/** The types of field rows are grouped by. */
+export const GROUPABLE: readonly FieldType[] = ["single-select", "checkbox", "reference", "date"];
 
 /**
  * The filter's value as a cell of its field. `contains` and `not-contains` take any text (a part
@@ -78,10 +89,16 @@ export function queryProblem(query: RowQuery, fields: FieldSchema[]): Message | 
 }
 
 /** Why a summary of these rows can't be worked out on these fields; null when it can. */
-export function summaryProblem(filters: Filter[], measure: Measure, fields: FieldSchema[]): Message | null {
+export function summaryProblem(filters: Filter[], measure: Measure, fields: FieldSchema[], groupBy?: GroupBy): Message | null {
   const problem = queryProblem({ filters, sort: [] }, fields);
-  if (problem || measure.op === "count") return problem;
-  const field = fields.find((f) => f.id === measure.fieldId);
-  if (!field) return say("data.field.notFound");
-  return field.type === "number" ? null : say("data.summary.notNumber", { field: field.name });
+  if (problem) return problem;
+  if (measure.op !== "count") {
+    const field = fields.find((f) => f.id === measure.fieldId);
+    if (!field) return say("data.field.notFound");
+    if (field.type !== "number") return say("data.summary.notNumber", { field: field.name });
+  }
+  if (!groupBy || "createdAt" in groupBy) return null;
+  const grouped = fields.find((f) => f.id === groupBy.fieldId);
+  if (!grouped) return say("data.field.notFound");
+  return GROUPABLE.includes(grouped.type) ? null : say("data.summary.notGroupable", { field: grouped.name });
 }

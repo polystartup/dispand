@@ -95,6 +95,7 @@
     "pickGrid": "The rows of a table, as cards.",
     "pickTable": "The rows of a table, as a table.",
     "pickNumber": "One figure worked out from the rows of a table.",
+    "pickChart": "The rows of a table, grouped and drawn as bars or a line.",
     "back": "Back",
     "workflows": "Workflows",
     "workflow": "Workflow: {{name}}",
@@ -105,6 +106,7 @@
     "grid": "Grid",
     "table": "Table",
     "number": "Number",
+    "chart": "Chart",
     "noTables": "Create a table first, in <go>Data</go>.",
     "tablesFailed": "Could not load the tables. Close this and try again."
   },
@@ -124,13 +126,25 @@
     "measure": "Measure",
     "count": "Number of rows",
     "measureField": "Field",
-    "noNumberField": "This table has no number field."
+    "noNumberField": "This table has no number field.",
+    "groupBy": "Group by",
+    "groupHint": "Group by a single select, a checkbox, a link to a row, a date or the creation time.",
+    "creationTime": "Creation time",
+    "step": "By",
+    "day": "Day",
+    "week": "Week",
+    "month": "Month",
+    "showAs": "Show as",
+    "bars": "Bars",
+    "line": "Line",
+    "lineNeedsDate": "A line needs a date or creation time grouping."
   },
   "settings": {
     "label": "Settings of {{title}}",
     "title": "Widget settings",
     "text": "The table's rows are shown with these fields.",
-    "textNumber": "The figure is worked out from the rows of the table that match these filters."
+    "textNumber": "The figure is worked out from the rows of the table that match these filters.",
+    "textChart": "The chart groups the rows of the table that match these filters."
   },
   "widget": {
     "titleLabel": "Widget title",
@@ -158,6 +172,7 @@
     },
     "noMatch": "No rows match these filters.",
     "measureGone": "The field this widget totals was deleted. Choose another in its settings, in Edit mode.",
+    "groupGone": "The field this chart groups by was deleted. Choose another in its settings, in Edit mode.",
     "filterGone": "A filter of this widget uses a field that was deleted. Remove it in its settings, in Edit mode.",
     "workflowGone": "This workflow is no longer available.",
     "workflowFailed": "Could not load this workflow.",
@@ -167,6 +182,23 @@
     "triggerJobsFailed": "Could not load this trigger's Jobs.",
     "runReaders": "Everyone in this workspace can read the run it starts.",
     "triggerDisabled": "This trigger is disabled."
+  },
+  "chart": {
+    "loading": "Loading…",
+    "showTable": "Show as table",
+    "truncated": "Showing the 200 largest groups",
+    "readout": "{{group}}: {{value}}",
+    "summaryBars_one": "Bar chart: {{measure}} by {{group}}. {{count, number}} group. Largest: {{top}}. Smallest: {{bottom}}.",
+    "summaryBars_other": "Bar chart: {{measure}} by {{group}}. {{count, number}} groups. Largest: {{top}}. Smallest: {{bottom}}.",
+    "summaryLine": "Line chart: {{measure}} by {{group}}, from {{from}} to {{to}}. Highest: {{top}}. Lowest: {{bottom}}.",
+    "by": "{{measure}} by {{group}}",
+    "named": "{{group}}, {{value}}",
+    "dated": "{{field}}, {{per}}",
+    "per": {
+      "day": "per day",
+      "week": "per week",
+      "month": "per month"
+    }
   },
   "lastRun": {
     "running": "Last run: running…",

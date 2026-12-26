@@ -1,65 +1,31 @@
-import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { orpc } from "../../lib/api.ts";
 import { useFormat } from "../../lib/format.ts";
-import { refusal } from "../../lib/refusal.ts";
-import { useTableWatch } from "../../lib/table-watch.ts";
-import { figureText, REFRESH_MS, summaryQuery, useOnline } from "../data/use-totals.ts";
+import { figureText } from "../data/use-totals.ts";
 import { DataWidgetSettings } from "../dashboard/DataWidgetSettings.tsx";
 import { DataWidgetFrame, measureText, type NumberWidgetData, OpenInData, SummaryFailed } from "./data-widget.tsx";
-
-const SLOW_MS = 3000;
+import { Slow, useSummaryWidget } from "./summary-widget.tsx";
 
 /** One figure over the rows its filters keep: what it measures, over how many rows, and the way to them. */
 export function NumberWidget({ widget, editing }: { widget: NumberWidgetData; editing: boolean }) {
   const { t } = useTranslation(["dashboard", "common", "data"]);
-  const { tableId } = widget;
   const { filters, measure } = widget.config;
-  const queryClient = useQueryClient();
-  const online = useOnline();
-  const table = useQuery(orpc.tables.get.queryOptions({ input: { id: tableId } }));
-  const fields = table.data?.fields;
-  const has = (id: string) => !fields || fields.some((f) => f.id === id);
-
-  let gone: string | undefined;
-  if ((table.error as { code?: string } | null)?.code === "NOT_FOUND") gone = t("widget.tableGone");
-  else if (measure.op !== "count" && !has(measure.fieldId)) gone = t("widget.measureGone");
-  else if (!filters.every((f) => has(f.fieldId))) gone = t("widget.filterGone");
-
-  const query = summaryQuery({ tableId, query: { filters }, measure });
-  const summary = useQuery({ ...query, enabled: !gone });
-  useTableWatch(
-    tableId,
-    () => {
-      // This figure alone: each widget of the table reads its own.
-      void queryClient.invalidateQueries({ queryKey: query.queryKey });
-      void queryClient.invalidateQueries({ queryKey: orpc.tables.get.key({ input: { id: tableId } }) });
-    },
-    { every: REFRESH_MS },
-  );
-
-  const { data } = summary;
-  const measured = measure.op === "count" ? undefined : fields?.find((f) => f.id === measure.fieldId)?.name;
-  let late: string | undefined;
-  if (!online) late = t("data:summary.offline");
-  else if (data && summary.isError) late = refusal(summary.error, t("data:summary.stale"));
+  const { gone, data, failure, retry, loading, late, measured } = useSummaryWidget(widget);
   return (
     <DataWidgetFrame widget={widget} editing={editing} extra={<DataWidgetSettings widget={widget} />} notice={gone}>
       <div className="@container min-h-0 flex-1 overflow-y-auto px-5 text-[14px] text-muted">
-        {!data && summary.isError ? (
-          <SummaryFailed error={summary.error} onRetry={() => void summary.refetch()} />
+        {failure ? (
+          <SummaryFailed error={failure} onRetry={retry} />
         ) : (
           <>
-            <Figure data={data} op={measure.op} loading={!data && online} />
+            <Figure data={data} op={measure.op} loading={loading} />
             <p className="[overflow-wrap:anywhere] text-fg">{measureText(t, measure.op, measured)}</p>
             {data && measure.op !== "count" && <Rows rows={data.rows} filtered={filters.length > 0} empty={data.value === null} />}
-            {!data && online && <Slow />}
+            {loading && <Slow />}
             {late && <p className="mt-1 text-[13px]">{late}</p>}
           </>
         )}
       </div>
-      <OpenInData tableId={tableId} filters={filters} />
+      <OpenInData tableId={widget.tableId} filters={filters} />
     </DataWidgetFrame>
   );
 }
@@ -91,15 +57,4 @@ function Rows({ rows, filtered, empty }: { rows: number; filtered: boolean; empt
       <p>{t("widget.of", { count: rows })}</p>
     </>
   );
-}
-
-/** Mounted while the figure is awaited: says so once that takes long. */
-function Slow() {
-  const { t } = useTranslation("data");
-  const [slow, setSlow] = useState(false);
-  useEffect(() => {
-    const timer = setTimeout(() => setSlow(true), SLOW_MS);
-    return () => clearTimeout(timer);
-  }, []);
-  return slow ? <p>{t("summary.slow")}</p> : null;
 }

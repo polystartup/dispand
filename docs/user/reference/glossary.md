@@ -211,7 +211,7 @@ On a self-hosted install it is the variable `DISPAND_SECRET_KEY`. See [Rotate th
 
 ## W
 
-**Widget**: A block of a widget page: a table's rows as a **Grid** or a **Table**, one figure worked out from them as a **Number**, or a **Workflow form** that starts a workflow. See [Pages](../data/pages.md).
+**Widget**: A block of a widget page: a table's rows as a **Grid** or a **Table**, one figure worked out from them as a **Number**, their groups as a **Chart**, or a **Workflow form** that starts a workflow. See [Pages](../data/pages.md).
 
 **Widget page**: A page of your own, visible only to you, made of widgets. See [Pages](../data/pages.md).
 

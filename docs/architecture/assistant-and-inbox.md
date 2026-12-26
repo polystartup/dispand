@@ -582,7 +582,11 @@
   its widgets with it (cascade). A Number widget (`type: "number"`, its own `filters` and a `measure`,
   checked by the same `summaryProblem` as `rows.summary`) shows one figure of `rows.summary`, read again
   at most every 10 seconds on changes from elsewhere; it says when its field or a filter's was deleted.
-  The database also takes `chart`, which nothing writes yet. The widgets and the Data grid refresh from `rows.stream` through one
+  A Chart widget (`type: "chart"`) adds a `groupBy`, checked there too, and `showAs`, `bars` or `line`
+  (a line only by a date or the creation time). It is drawn in SVG by `charts/SummaryChart.tsx`, placed by
+  `charts/plot.ts` with `d3-scale` (band and linear scales, round ticks); both load with the first chart
+  (`React.lazy`), and nothing else imports them. A figure becomes a JavaScript number only to place its
+  mark: every figure read is formatted from the decimal text. The widgets and the Data grid refresh from `rows.stream` through one
   `useTableWatch` per tab (`apps/web/src/lib/table-watch.ts`): one stream over the union of the watched tables (20
   at most, the others polled every 10 s), re-opened 300 ms after the set changes, reconnecting with
   backoff and reading everything again after a drop; events are debounced 300 ms. The Data grid

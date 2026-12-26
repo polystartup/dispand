@@ -2,16 +2,21 @@ import "react-grid-layout/css/styles.css";
 import { type Breakpoint, GRID } from "@dispand/domain/pages/layout";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { CatchBoundary } from "@tanstack/react-router";
-import { useMemo, useState } from "react";
+import { lazy, Suspense, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { getBreakpointFromWidth, GridLayout, type Layout, useContainerWidth } from "react-grid-layout";
 import { Button } from "@/components/ui/button";
 import { orpc } from "../../lib/api.ts";
+import { loadPart } from "../../lib/chunk-reload.ts";
+import { ChartLoading, DataWidgetFrame } from "../widgets/data-widget.tsx";
 import { GridWidget } from "../widgets/GridWidget.tsx";
 import { NumberWidget } from "../widgets/NumberWidget.tsx";
 import { TableWidget } from "../widgets/TableWidget.tsx";
 import { TriggerWidget } from "../widgets/TriggerWidget.tsx";
 import { type Widget, WorkflowFormWidget } from "../widgets/WorkflowFormWidget.tsx";
+
+// The chart and its library arrive with the first chart, not with every page of widgets.
+const ChartWidget = lazy(() => loadPart(() => import("../widgets/ChartWidget.tsx").then((m) => ({ default: m.ChartWidget }))));
 
 type Props = { pageId: string; widgets: Widget[]; editing: boolean };
 
@@ -88,6 +93,16 @@ export function Dashboard({ pageId, widgets, editing }: Props) {
                   <TableWidget widget={w} editing={editing} />
                 ) : w.type === "number" ? (
                   <NumberWidget widget={w} editing={editing} />
+                ) : w.type === "chart" ? (
+                  <Suspense
+                    fallback={
+                      <DataWidgetFrame widget={w} editing={editing}>
+                        <ChartLoading />
+                      </DataWidgetFrame>
+                    }
+                  >
+                    <ChartWidget widget={w} editing={editing} />
+                  </Suspense>
                 ) : w.type === "trigger-form" ? (
                   <TriggerWidget widget={w} editing={editing} />
                 ) : (

@@ -5,12 +5,14 @@ import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { orpc } from "../../lib/api.ts";
-import type { DataWidget, NumberWidgetData } from "../widgets/data-widget.tsx";
+import type { ChartWidgetData, DataWidget, NumberWidgetData } from "../widgets/data-widget.tsx";
 import { DataWidgetForm } from "./DataWidgetForm.tsx";
 import { SummaryWidgetForm } from "./SummaryWidgetForm.tsx";
 
+const TEXTS = { grid: "settings.text", table: "settings.text", number: "settings.textNumber", chart: "settings.textChart" } as const;
+
 /** In edit mode, the button that changes what a widget over a table shows. */
-export function DataWidgetSettings({ widget }: { widget: DataWidget | NumberWidgetData }) {
+export function DataWidgetSettings({ widget }: { widget: DataWidget | NumberWidgetData | ChartWidgetData }) {
   const { t } = useTranslation(["dashboard", "common"]);
   const [open, setOpen] = useState(false);
   const save = useMutation(orpc.widgets.update.mutationOptions({ onSuccess: () => setOpen(false) }));
@@ -35,9 +37,11 @@ export function DataWidgetSettings({ widget }: { widget: DataWidget | NumberWidg
       >
         <DialogContent>
           <DialogTitle>{t("settings.title")}</DialogTitle>
-          <DialogDescription>{widget.type === "number" ? t("settings.textNumber") : t("settings.text")}</DialogDescription>
+          <DialogDescription>{t(TEXTS[widget.type])}</DialogDescription>
           {widget.type === "number" ? (
             <SummaryWidgetForm {...form} initial={widget} onSubmit={({ config }) => save.mutate({ id: widget.id, config })} />
+          ) : widget.type === "chart" ? (
+            <SummaryWidgetForm {...form} chart initial={widget} onSubmit={({ config }) => save.mutate({ id: widget.id, config })} />
           ) : (
             <DataWidgetForm {...form} kind={widget.type} initial={widget} onSubmit={({ config }) => save.mutate({ id: widget.id, config })} />
           )}

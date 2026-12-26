@@ -80,6 +80,7 @@ A widget page is yours alone. Click **New widget page**, type its title and clic
 - **Grid**: the rows of a table as cards. Choose its fields (the first is the card's title) and an optional **Cover** (a **Files** field). It shows the first 100 rows.
 - **Table**: the rows of a table as a table, with the fields you choose as columns and an optional **Sort by**. It shows 50 rows at a time, with **Load more**.
 - **Number**: one figure worked out from the rows of a table. See [Number widgets](#number-widgets).
+- **Chart**: the rows of a table, grouped and drawn as bars or a line. See [Chart widgets](#chart-widgets).
 - A trigger's form: on a manual trigger of an agent (Chat or Button), click **Add to a page** to put its button or form on one of your pages, or on a new one named after it (see [Triggers](../automate/triggers.md)). If someone deletes the trigger, its form goes with it, on every page, and a built page's button for it stops working.
 
 A Grid or Table widget shows up to 20 fields. **Open in Data** leads to the table (see [Tables](tables.md)). **Edit** lets you move, resize and remove widgets, and change a widget's settings; **Done** leaves edit mode. Deleting a widget page deletes its widgets: "The workflows and tables they show stay."
@@ -101,6 +102,25 @@ The widget shows the figure, what it is ("Sum of Amount") and how many rows it c
 - A figure that takes more than 5 seconds is refused with "Too many rows to total here. Filter the table to total fewer rows." Add filters to the widget.
 - If the measured field or a filter's field is deleted, the widget says which to change in its settings.
 
+### Chart widgets
+
+1. Under **Data** in the picker, choose **Chart**, then a **Table**, its **Filters** and the **Measure**, as for a Number widget.
+2. Choose what to **Group by**: a **Single select**, **Checkbox**, **Link to a row** or **Date** field, or **Creation time**. Text, number, URL and file fields can't be grouped.
+3. For a date or **Creation time**, choose **By**: **Day**, **Week** (from Monday) or **Month**.
+4. Choose **Show as**: **Bars** or **Line**. A line needs a date or **Creation time**.
+
+The widget is named after your choices, such as "Amount by Status". Each group has its own bar or point:
+
+- Choices keep the order of the field, a checkbox reads **Not checked** then **Checked**, linked rows go from the largest figure to the smallest, and dates from the oldest. Rows with an empty cell form one group, **(empty)**, at the end.
+- Between the first and the last date, a day, week or month without rows shows too. **Number of rows** and **Sum** give it 0. **Average**, **Smallest** and **Largest** have no figure for it: it has no bar, a line breaks there, and it reads "No value".
+- In a line, the **(empty)** group is a separate point beside it.
+- Point at a bar or tap it to read its group and figure under the chart. At rest, the largest one shows there. With the keyboard, press Tab to reach the chart, then the arrow keys, Home and End.
+- **Show as table** replaces the chart with the same figures in a table. Your choice is kept in this browser for that widget.
+- In a narrow widget, or with too many names to fit side by side, the bars of a field that isn't a date lie down, one per row, and scroll.
+- Past 200 groups, days, weeks or months without rows included, the chart shows the 200 with the most rows and says "Showing the 200 largest groups".
+
+A chart shows one measure of one table. Creation times follow the workspace's time zone, which is the **Budget time zone** in **Spending**, or UTC until a manager sets one. Refreshes, exact sums and the 5 second limit work as in a Number widget.
+
 ## Limits
 
 | What | Limit |
@@ -110,7 +130,8 @@ The widget shows the figure, what it is ("Sum of Amount") and how many rows it c
 | Versions kept per built page | 20 |
 | Calls a page makes | 60 a minute |
 | Fields in a Grid or Table widget | 20 |
-| Filters in a Number widget | 20 |
+| Filters in a Number or Chart widget | 20 |
+| Groups in a Chart widget | The 200 with the most rows |
 | Page title | 1 to 100 characters |
 
 Past 50 pages you get "At most 50 pages." Delete one first. Every other limit is in [Limits and defaults](../reference/limits.md).

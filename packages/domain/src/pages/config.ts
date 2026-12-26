@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { Measure, RowQuery, Sort } from "../data/query.ts";
+import { GroupBy, Measure, RowQuery, Sort } from "../data/query.ts";
 
 // Pure: imported by the web widgets too (`@dispand/domain/pages/config`).
 
@@ -20,4 +20,8 @@ export type TableConfig = z.infer<typeof TableConfig>;
 export const NumberConfig = RowQuery.pick({ filters: true }).extend({ measure: Measure });
 export type NumberConfig = z.infer<typeof NumberConfig>;
 
-export type WidgetConfig = GridConfig | TableConfig | NumberConfig;
+/** A Chart widget: that figure for each group of the rows, as bars, or as a line over a date or the creation time. */
+export const ChartConfig = NumberConfig.extend({ groupBy: GroupBy, showAs: z.enum(["bars", "line"]) });
+export type ChartConfig = z.infer<typeof ChartConfig>;
+
+export type WidgetConfig = GridConfig | TableConfig | NumberConfig | ChartConfig;

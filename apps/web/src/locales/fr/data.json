@@ -48,6 +48,7 @@
   },
   "cell": {
     "checked": "Cochée",
+    "unchecked": "Non cochée",
     "untitledRow": "Ligne sans titre",
     "noRows": "Aucune ligne dans cette table pour l’instant.",
     "noChoices": "Aucun choix pour l’instant : ajoutez-en depuis le menu du champ.",

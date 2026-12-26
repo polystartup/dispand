@@ -910,6 +910,7 @@
     "manualTriggerForm": "Seul un déclencheur manuel peut avoir un formulaire.",
     "manualWorkflowForm": "Seul un workflow manuel peut avoir un formulaire.",
     "formNoFields": "Un formulaire n’a pas de champs à choisir.",
+    "lineNeedsDate": "Une courbe demande un regroupement par date ou par date de création.",
     "otherSettings": "Ces paramètres sont ceux d’un autre type de widget.",
     "widgetTooWide": "Un widget est plus large que la grille {{grid}}."
   },

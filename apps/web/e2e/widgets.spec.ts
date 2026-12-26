@@ -206,3 +206,72 @@ test("a number widget totals the rows its filters keep, exactly, and follows the
   await rpc(page, "tables/delete", { id: table.id });
   await rpc(page, "pages/delete", { id: created.id });
 });
+
+test("a chart widget draws a table's rows by group, as bars, a line or a table, and follows them", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 1000 });
+  await openApp(page);
+  const table = await rpc<{ id: string; fields: { id: string }[] }>(page, "tables/create", { name: "Sales" });
+  const field = (name: string, type: string, more: object = {}) => rpc<{ id: string }>(page, "fields/create", { tableId: table.id, name, type, ...more });
+  const amount = await field("Amount", "number");
+  const due = await field("Due", "date");
+  const choices = ["Draft", "Sent", "Waiting for the client's own approval", "Paid"].map((label, i) => ({ id: `c_${i}`, label }));
+  const status = await field("Status", "single-select", { choices });
+  const add = (value: number, month: number, choice?: number) =>
+    rpc(page, "rows/create", {
+      tableId: table.id,
+      values: { [amount.id]: value, [due.id]: `2026-${String(month).padStart(2, "0")}-15`, ...(choice !== undefined && { [status.id]: `c_${choice}` }) },
+    });
+  for (const [i, value] of [900, 1250.5, 400, 2100, 3000, 1800, 2600, 4200].entries()) await add(value, i + 1 + (i > 4 ? 3 : 0), i % 4);
+  await add(320, 2);
+  const created = await rpc<{ id: string }>(page, "pages/create", { title: "Charts" });
+  await page.goto(`/p/${created.id}`);
+
+  await page.getByRole("button", { name: "Add widget" }).click();
+  const chart = page.getByRole("button", { name: "Chart", exact: true });
+  await expect(chart).toBeEnabled();
+  await chart.press("Enter");
+  await page.getByRole("combobox", { name: "Table", exact: true }).selectOption({ label: "Sales" });
+  await page.getByRole("combobox", { name: "Measure" }).selectOption({ label: "Sum" });
+  await page.getByRole("combobox", { name: "Field", exact: true }).selectOption({ label: "Amount" });
+  await page.getByRole("combobox", { name: "Group by" }).selectOption({ label: "Status" });
+  await expect(page.getByRole("radio", { name: "Line" })).toBeDisabled();
+  expect(await axeViolations(page)).toEqual([]);
+  await shots(page, "chart-form");
+  await page.getByRole("button", { name: "Add widget" }).press("Enter");
+  const bars = page.getByRole("region", { name: "Amount by Status" });
+  const plot = bars.getByRole("slider", { name: /^Bar chart: Sum of Amount by Status\. 5 groups\. Largest: Paid, 6,300\./ });
+  await expect(plot).toBeVisible();
+
+  const widget = (title: string, config: object) => rpc(page, "widgets/create", { pageId: created.id, type: "chart", tableId: table.id, title, config });
+  const sum = { filters: [], measure: { op: "sum", fieldId: amount.id } };
+  await widget("By month", { ...sum, groupBy: { fieldId: due.id, step: "month" }, showAs: "line" });
+  await widget("By day", { ...sum, groupBy: { fieldId: due.id, step: "day" }, showAs: "bars" });
+  await page.reload();
+  await expect(page.getByRole("slider")).toHaveCount(3);
+  expect(await axeViolations(page)).toEqual([]);
+  await shots(page, "chart-widgets");
+
+  // With the keyboard: from bar to bar, then the same figures as a table.
+  await plot.press("Home");
+  await expect(bars.getByText("Draft: 3,900", { exact: true }).last()).toBeVisible();
+  await shots(page, "chart-focus");
+  await plot.press("ArrowRight");
+  await expect(plot).toHaveAttribute("aria-valuetext", "Sent: 3,050.5");
+  // On a phone the bars lie down.
+  await page.setViewportSize({ width: 360, height: 780 });
+  await expect(plot).toBeVisible();
+  await expect.poll(() => bars.locator("[data-slot=chart-label]").evaluateAll((all) => new Set(all.map((el) => (el as HTMLElement).style.left)).size)).toBe(1);
+  await page.setViewportSize({ width: 1280, height: 1000 });
+  await bars.getByRole("switch", { name: "Show as table" }).press("Space");
+  await expect(bars.getByRole("row", { name: "(empty) 320" })).toBeVisible();
+  expect(await axeViolations(page)).toEqual([]);
+  await shots(page, "chart-table");
+  await page.reload();
+  await expect(bars.getByRole("table")).toBeVisible();
+
+  // A row added elsewhere reaches it by itself.
+  await add(1000, 12, 0);
+  await expect(bars.getByRole("row", { name: "Draft 4,900" })).toBeVisible({ timeout: 20_000 });
+  await rpc(page, "tables/delete", { id: table.id });
+  await rpc(page, "pages/delete", { id: created.id });
+});

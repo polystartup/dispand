@@ -275,6 +275,47 @@ test("a number widget keeps its filters and its measure, checked as a total's ar
   await refused(update(grid.id, max), "pages.otherSettings");
 });
 
+test("a chart widget keeps its grouping and how it is drawn, checked against its table", async () => {
+  const context = await ownerContext();
+  const page = await call(router.pages.create, { title: "Mine" }, { context });
+  const { table, name, price } = await projectsTable(context);
+  const add = (name: string, type: "date" | "checkbox") => call(router.fields.create, { tableId: table.id, name, type }, { context });
+  const due = await add("Due", "date");
+  const done = await add("Done", "checkbox");
+  const create = (config: object, title?: string) =>
+    call(router.widgets.create, { pageId: page.id, type: "chart", tableId: table.id, config, title } as never, { context });
+  const count = { filters: [], measure: { op: "count" } };
+  const byMonth = { fieldId: due.id, step: "month" };
+
+  const config = { ...count, measure: { op: "sum", fieldId: price.id }, groupBy: byMonth, showAs: "line" };
+  const line = await create(config, "Price by Due");
+  expect(line).toMatchObject({ type: "chart", title: "Price by Due", tableId: table.id, config });
+  await create({ ...count, groupBy: { createdAt: true, step: "week" }, showAs: "line" });
+  await create({ ...count, groupBy: { fieldId: done.id }, showAs: "bars" });
+  expect((await call(router.pages.get, { id: page.id }, { context })).widgets).toHaveLength(3);
+
+  const refused = async (what: Promise<unknown>, key: string) => expect(what).rejects.toMatchObject({ code: "BAD_REQUEST", data: { key } });
+  const gone = await add("Old", "date");
+  await call(router.fields.delete, { id: gone.id }, { context });
+  const update = (id: string, next: object) => call(router.widgets.update, { id, config: next } as never, { context });
+  for (const set of [create, (next: object) => update(line.id, next)]) {
+    await refused(set({ ...count, groupBy: { fieldId: done.id }, showAs: "line" }), "pages.lineNeedsDate");
+    await refused(set({ ...count, groupBy: { fieldId: name.id }, showAs: "bars" }), "data.summary.notGroupable");
+    await refused(set({ ...count, groupBy: { fieldId: gone.id }, showAs: "bars" }), "data.field.notFound");
+    await refused(set({ ...count, measure: { op: "sum", fieldId: name.id }, groupBy: byMonth, showAs: "bars" }), "data.summary.notNumber");
+  }
+  await expect(create({ ...count, groupBy: byMonth, showAs: "pie" })).rejects.toMatchObject({ code: "BAD_REQUEST" });
+  await expect(create({ ...count, showAs: "bars" })).rejects.toMatchObject({ code: "BAD_REQUEST" });
+
+  const bars = { ...count, groupBy: { fieldId: done.id, step: "day" }, showAs: "bars" };
+  expect(await update(line.id, bars)).toEqual({ ...line, config: bars });
+  await expect(update(line.id, { ...bars, filters: undefined })).rejects.toMatchObject({ code: "BAD_REQUEST" });
+  // A number's settings are for a number, and a chart's for a chart.
+  await refused(update(line.id, count), "pages.otherSettings");
+  const number = await call(router.widgets.create, { pageId: page.id, type: "number", tableId: table.id, config: count } as never, { context });
+  await refused(update(number.id, bars), "pages.otherSettings");
+});
+
 test("a cover that isn't an attachment field is refused", async () => {
   const context = await ownerContext();
   const page = await call(router.pages.create, { title: "Mine" }, { context });
