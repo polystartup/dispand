@@ -11,7 +11,7 @@ This page explains the pieces of Dispand and how they fit together. Each section
 
 A **workspace** is the place where your agents, tables, tools, memory, conversations and spending live. Everything in this documentation happens inside one workspace.
 
-People belong to a workspace with a role: **member**, **workspace manager**, or **organization owner**. Members use and build with agents. Managers also connect harnesses, configure tools, set budgets and see Audit, People and System. The owner also sets data retention and the files quota. See [People and roles](../workspace/people.md).
+People belong to a workspace with a role: **member**, **workspace manager**, or **organization owner**. Members use and build with agents. Managers also connect harnesses, configure tools, set budgets and see Audit and System, and manage People (a member sees only its Teams). The owner also sets data retention and the files quota. See [People and roles](../workspace/people.md).
 
 :::self-hosted
 A self-hosted install holds exactly one workspace.

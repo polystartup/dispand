@@ -97,7 +97,7 @@ On a self-hosted install it is 10 GiB by default.
 
 ## M
 
-**Manager**: A person with the workspace manager role. They connect harnesses, configure tools, set budgets and see Audit, People and System. See [People and roles](../workspace/people.md).
+**Manager**: A person with the workspace manager role. They connect harnesses, configure tools, set budgets and see Audit and System, and manage People (a member sees only its Teams). See [People and roles](../workspace/people.md).
 
 **Marketplace**: A source of plugins and skills that you add to the workspace. See [Plugins](../tools/plugins.md).
 

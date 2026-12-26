@@ -886,8 +886,8 @@ const sentences: [string, Record<string, unknown>, string[], string][] = [
   ["rows_delete", { ids: ["r1"] }, ["ids"], "Delete these rows."],
   ["workspace_create_team", { name: "Support", people: ["u1", "u2"] }, ["people"], "Create the workspace team Support with Lea and Sam."],
   ["workspace_create_team", { name: "Support", people: [] }, ["people"], "Create the workspace team Support."],
-  ["workspace_update_team", { id: "team1", add: ["u1"] }, ["id", "add", "remove"], "Change the workspace team Support team1."],
-  ["workspace_delete_team", { id: "team1" }, ["id"], "Delete the workspace team Support team1."],
+  ["workspace_update_team", { id: "team1", add: ["u1"] }, ["id", "add", "remove"], "Change the workspace team Support."],
+  ["workspace_delete_team", { id: "team1" }, ["id"], "Delete the workspace team Support."],
 ];
 
 test("every kind of item reads as one whole sentence, its references by name", () => {
@@ -908,11 +908,18 @@ test("a workspace team's change names who it adds and removes, and its new name"
   const { container } = render(<ProposalItems proposal={{ id: "p", status: "asked", names: named, items: [item] }} />);
   const fields = [...container.querySelectorAll("dt")].map((dt) => [dt.textContent, dt.nextElementSibling?.textContent]);
   expect(fields).toEqual([
-    ["Workspace team", "Support team1"],
+    ["Workspace team", "Support"],
     ["New name", "Care"],
-    ["People added", "Lea u1"],
-    ["People removed", "Sam u2"],
+    ["People added", "Lea"],
+    ["People removed", "Sam"],
   ]);
+});
+
+test("a team deleted since is named as deleted, never by its id", () => {
+  const item = { tool: "workspace_delete_team", input: { id: "team_01GONE" }, refs: ["id"], used: true };
+  const { container } = render(<ProposalItems proposal={{ id: "p", status: "approved", names: {}, items: [item] }} />);
+  expect(container.textContent).toContain("Deleted team");
+  expect(container.textContent).not.toContain("team_01GONE");
 });
 
 test("a row's values show whole, whatever its fields are called", () => {

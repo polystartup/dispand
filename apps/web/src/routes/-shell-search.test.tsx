@@ -127,12 +127,14 @@ test("Connected apps joins the account menu once the person has a connection", a
   expect(await within(menu).findByRole("menuitem", { name: "Connected apps" })).toBeTruthy();
 });
 
-test("members see workspace resources and a single self-hosted workspace has no heading or switch control", async () => {
+test("members see workspace resources and the teams, and a single self-hosted workspace has no heading or switch control", async () => {
   const { user } = await open(true, [workspaceB]);
   await user.click(screen.getByRole("button", { name: /Account menu/ }));
   const menu = await screen.findByRole("menu");
-  for (const name of ["Audit", "People", "System", /switch workspace/]) expect(within(menu).queryByRole("menuitem", { name })).toBeNull();
+  for (const name of ["Audit", "System", /switch workspace/]) expect(within(menu).queryByRole("menuitem", { name })).toBeNull();
   expect(within(menu).getByRole("menuitem", { name: "Agents" })).toBeTruthy();
+  // The teams, read-only.
+  expect(within(menu).getByRole("menuitem", { name: "People" })).toBeTruthy();
   expect(within(menu).queryByText("Current workspace")).toBeNull();
   expect(within(menu).queryByText("Beta")).toBeNull();
 });

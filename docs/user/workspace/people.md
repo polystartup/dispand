@@ -13,7 +13,7 @@ An organization holds people, and each workspace gives them a role. This page co
 | --- | --- | --- |
 | **Organization owner** | Once per organization | Everything, in every workspace of the organization. Needs no workspace role: the owner "Has every right in every workspace." |
 | **Workspace manager** | Per workspace | Everything a member can, plus: invite people to the workspace and revoke invitations, remove someone's access to it, see who has two-factor sign-in on, see **Audit**, **People** and **System**, and change budgets, limits per Job, prices and the time zone, tools, plugins, runners, harnesses and strict permissions. |
-| **Workspace member** | Per workspace | Use agents and chats, create and edit agents, work with tables, pages, memory and the Inbox, and read **Spending**. Members don't see **Audit**, **People** or **System** in the account menu. |
+| **Workspace member** | Per workspace | Use agents and chats, create and edit agents, work with tables, pages, memory and the Inbox, and read **Spending**. Members don't see **Audit** or **System** in the account menu. They see **People**, which shows them the [teams](#teams) alone. |
 | **Read-only** | Per workspace | Read **Data** (tables, their rows and their files) and **Pages**, and nothing else. A Read-only person can't change anything, has no agents, conversations, **Inbox** or notifications, and is never asked a question or for an approval: see [Change someone's role](#change-someones-role-owner-only) for what already waits for them. They can't connect AI apps. In **Your profile** they keep their password and two-factor sign-in, and their language and theme. |
 
 Only the organization owner can:
@@ -164,6 +164,26 @@ If the person belongs to another organization too, Dispand refuses with "This pe
 Until the date shown under **Deleted people** ("Deleted for good on ..."), choose **Restore**. A restored person is a member of the organization again with no workspace role: give them one in **Organization members**.
 
 After the date, a nightly purge removes the account, memberships, notification devices, the person's pages and their unshared conversations. Whatever they made in shared places stays without an author, and Audit shows "A former member". Nothing brings them back.
+
+## Teams
+
+A team is a named group of people of this workspace, for example Finance or Support. The word has nothing to do with Microsoft Teams, which Dispand connects to separately. A person can be in several teams.
+
+A team grants nothing yet: being in one gives no right and takes none away. Features that ask for a team will say so.
+
+- **See them:** every member sees the **Teams** section of **People**: each team with its description and its people by name, never their e-mail addresses. Only managers see the rest of the page. With no team, a member reads "No teams yet. A manager can create them."
+- **Create one:** a manager chooses **New team**, gives a name (80 characters at most, no other team of the workspace has it, and not Admins, Managers, Members or Read-only, which are kept for built-in teams) and optionally a description (500 at most), ticks the people, then chooses **Create team**.
+- **Change one:** in the team's **Actions** menu, choose **Edit**, change the name, the description or the people, then choose **Save**. Two managers who change the same team at once don't undo each other's additions and removals.
+- **Delete one:** in the **Actions** menu, choose **Delete**, then **Delete team**. Its people stay in the workspace.
+- **Who is shown:** the managers' people list also names each person's teams.
+
+A person who leaves the workspace, because a manager removed their access or the organization removed or deleted them, leaves its teams at the same time. Being added back later does not restore their places.
+
+A Read-only person can be in a team, and stays in their teams when made Read-only. They don't see the Teams section, and change no team.
+
+An agent can propose to create, change or delete a team, and read the teams. A proposal changes nothing until a manager approves it: its card names the team and the people, and the change is made with the approving manager's rights. See [Review a proposal](review-a-proposal.md).
+
+Audit records each team created, changed and deleted, with who made the change.
 
 ## Related pages
 

@@ -12,6 +12,7 @@ import { DeleteWorkspace } from "../components/settings/DeleteWorkspace.tsx";
 import { DeletedPeople } from "../components/settings/DeletedPeople.tsx";
 import { Names } from "../components/settings/Names.tsx";
 import { Confirm, OrganizationPeople } from "../components/settings/OrganizationPeople.tsx";
+import { TeamsSection } from "../components/settings/TeamsSection.tsx";
 import { WorkspaceInvitations } from "../components/settings/WorkspaceInvitations.tsx";
 import { focusOnMount, List } from "../components/settings/parts.tsx";
 import { orpc, type api } from "../lib/api.ts";
@@ -24,9 +25,11 @@ type Scope = { organizationId: string; workspaceId: string };
 
 function People() {
   const { t } = useTranslation("settings");
-  const managed = useQuery(orpc.workspace.managed.queryOptions({ gcTime: 0 }));
   // Only the tab's workspace: another one the person manages is managed from its own tab.
   const { current, workspaces, applyRoles } = useWorkspaces();
+  // A member sees the teams alone: the page makes no call only a manager may.
+  const member = current?.role === "member";
+  const managed = useQuery({ ...orpc.workspace.managed.queryOptions({ gcTime: 0 }), enabled: !member });
   const scope = managed.data?.find((m) => m.workspaceId === current?.workspaceId);
   // The organization's owner invites to several of its workspaces at once, when it has several.
   const owned = current?.role === "owner" ? workspaces.filter((w) => w.organizationId === current.organizationId) : [];
@@ -50,7 +53,9 @@ function People() {
         </p>
       )}
       {/* A later read that fails takes nothing away: an open invitation dialog may hold a link that is shown once. */}
-      {managed.isLoadingError ? (
+      {member ? (
+        <TeamsSection scope={{ organizationId: current.organizationId, workspaceId: current.workspaceId }} manager={false} />
+      ) : managed.isLoadingError ? (
         <p role="alert">{t("people.loadFailed")}</p>
       ) : !managed.data ? (
         <p role="status">{t("loading")}</p>
@@ -99,6 +104,7 @@ function WorkspacePeople({
   return (
     <>
       <Directory scope={scope} owner={owner} />
+      <TeamsSection scope={scope} manager />
       <WorkspaceInvitations scope={scope} names={workspace} choices={choices} />
     </>
   );
@@ -303,6 +309,16 @@ function PeopleList({
               <p className="break-words text-[15px] font-medium">{person.name}</p>
               <p className="break-all text-[13px] text-muted">{person.email}</p>
             </div>
+            <span className="basis-40 break-words text-sm text-muted">
+              {person.teams.length ? (
+                person.teams.map((team) => team.name).join(", ")
+              ) : (
+                <>
+                  <span aria-hidden>—</span>
+                  <span className="sr-only">{t("teams.noTeam")}</span>
+                </>
+              )}
+            </span>
             {onRole && person.role !== "owner" ? (
               <RoleForm person={person} busy={busy} saving={saving === person.userId} onRole={(role, onSuccess) => onRole(person, role, onSuccess)} />
             ) : (
