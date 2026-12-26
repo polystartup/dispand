@@ -35,6 +35,7 @@ export function setupsWaiting(
       app,
       workspaceId,
       cards.map((c) => c.runId),
+      ownerId,
     );
     const manages = role === "owner" || role === "manager";
     const signIns = [...setups.values()].flatMap((r) => r.steps.flatMap((st) => ("toolId" in st && st.kind === "tool-sign-in" ? [st.toolId] : [])));

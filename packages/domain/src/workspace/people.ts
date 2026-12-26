@@ -3,7 +3,19 @@ import { and, asc, eq, inArray, isNotNull, or, type SQL, type SQLWrapper } from 
 import { z } from "zod";
 import { recordAudit } from "../audit/record.ts";
 import type { Db, Tx } from "../db/client.ts";
-import { organizationMembers, organizations, toolSignIns, user, workspaceInvitations, workspaceMembers, workspaces } from "../db/schema.ts";
+import {
+  agents,
+  organizationMembers,
+  organizations,
+  toolSignInAgents,
+  toolSignIns,
+  triggers,
+  user,
+  workspaceInvitations,
+  workspaceMembers,
+  workspaces,
+} from "../db/schema.ts";
+import { lockTriggers } from "../engine/step-rows.ts";
 import { message } from "../messages/index.ts";
 import { signedInProcedure, notJob } from "../rpc/context.ts";
 import { inScope } from "../db/scope.ts";
@@ -12,7 +24,7 @@ import { refuseOrganization } from "./gate.ts";
 import { leaveTeams, teamPeople } from "./teams.ts";
 import { endPersonSubscriptions } from "../runners/subscriptions.ts";
 import { endPersonTokens } from "../tokens/tokens.ts";
-import { endAskedApart } from "../tools/ask-later.ts";
+import { endOwn } from "../tools/oauth-store.ts";
 
 export const Scope = z.object({ organizationId: z.string().min(1), workspaceId: z.string().min(1) });
 const missing = () => new ORPCError("NOT_FOUND", message("workspace.membershipNotFound"));
@@ -121,13 +133,20 @@ export const people = signedInProcedure
     }),
   );
 
-/** Deletes the person's own tool sign-ins in workspaces they lost: being added back later restores none. */
+/**
+ * Ends the person's own tool sign-ins in workspaces they lost, with all they allowed on them (`endOwn`), the agents they removed, and the use
+ * they opened on their triggers, whether they ever connected or not: being added back later restores none. Before what else ends with
+ * their access: it waits for their triggers first, as whatever holds those may wait for the rest.
+ */
 export async function endPersonSignIns(tx: Tx, workspaceIds: string[], userId: string): Promise<void> {
-  const ended = await tx
-    .delete(toolSignIns)
-    .where(and(inArray(toolSignIns.workspaceId, workspaceIds), eq(toolSignIns.userId, userId)))
-    .returning({ id: toolSignIns.id });
-  await endAskedApart(tx, { signIns: ended.map((s) => s.id) });
+  const there = tx.select({ id: agents.id }).from(agents).where(inArray(agents.workspaceId, workspaceIds));
+  await tx
+    .update(triggers)
+    .set({ privateOpenedBy: null, privateOpenedFor: [] })
+    .where(inArray(triggers.id, lockTriggers(tx, and(eq(triggers.privateOpenedBy, userId), inArray(triggers.agentId, there)), "no key update")));
+  const theirs = and(inArray(toolSignIns.workspaceId, workspaceIds), eq(toolSignIns.userId, userId));
+  await endOwn(tx, theirs);
+  await tx.delete(toolSignInAgents).where(inArray(toolSignInAgents.signInId, tx.select({ id: toolSignIns.id }).from(toolSignIns).where(theirs)));
 }
 
 /**
@@ -158,10 +177,10 @@ export async function removeAssignments(tx: Tx, organizationId: string, workspac
     .returning({ workspaceId: workspaceMembers.workspaceId });
   const left = removed.map((r) => r.workspaceId);
   await leaveTeams(tx, workspaceIds, userId);
-  // Their personal subscriptions and access tokens there end with their access: being added back later restores none.
+  // Their own accounts, personal subscriptions and access tokens there end with their access: being added back later restores none.
+  await endPersonSignIns(tx, left, userId);
   await endPersonSubscriptions(tx, left, userId, by);
   await endPersonTokens(tx, left, userId, by);
-  await endPersonSignIns(tx, left, userId);
   return left;
 }
 

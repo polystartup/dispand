@@ -6,11 +6,11 @@ import { recordAudit } from "../audit/record.ts";
 import type { Db, Tx } from "../db/client.ts";
 import type { PendingAction } from "../db/jsonb.ts";
 import { inRunScope } from "../db/scope.ts";
-import { agents, type AnsweredBy, type EventActor, questions, type Route, runs, stepRuns } from "../db/schema.ts";
+import { agents, type AnsweredBy, type EventActor, questions, type Route, runs, stepRuns, toolSignIns } from "../db/schema.ts";
 import { logError } from "../log.ts";
 import { message } from "../messages/index.ts";
 import { settleProposal } from "../platform/proposals.ts";
-import { PLUGIN_UPDATE } from "../plugins/resolve.ts";
+import { PLUGIN_UPDATE } from "../plugins/conflicts.ts";
 import { TURN_LIMIT } from "../cloud/builtins.ts";
 import { answerWithoutWords } from "../retention/words.ts";
 import type { SecretBox } from "../secrets.ts";
@@ -530,7 +530,7 @@ export class QuestionFlow {
    * Locks the run a question is asked in (`lockRun`), before the question: the order a stop takes
    * them in. An answer that `remembers` locks its subject's agent before the run (`lockAgents`, the
    * order an agent's delete takes them in): a CLI rule is written on the agent (`agents/remember.ts`),
-   * a tool's on its entries (`agents/tool-ask.ts`).
+   * a tool's on its entries (`agents/tool-ask.ts`). One asked apart, about a person's sign-in, locks its agent and that sign-in before both.
    */
   private async lockAsker(tx: Tx, questionId: string, remembers = false) {
     const [asked] = await tx
@@ -541,8 +541,13 @@ export class QuestionFlow {
     if (!asked?.runId || asked.rootId) return;
     if (remembers && asked.remember)
       await lockAgents(tx, eq(agents.id, asked.remember.subject.agentId), asked.remember.subject.kind === "cli" ? "update" : "share");
-    // Its answer names the agent (`keepAskedApart`).
-    if (asked.apart && asked.remember) await lockAgents(tx, eq(agents.id, asked.remember.subject.agentId), "key share");
+    // Its answer names the agent, then the sign-in (`keepAskedApart`), whose end takes it before what was asked about it (`endOwn`).
+    if (asked.apart && asked.remember) {
+      const { subject } = asked.remember;
+      await lockAgents(tx, eq(agents.id, subject.agentId), "key share");
+      if (subject.kind === "tool" && subject.signIn)
+        await tx.select({ id: toolSignIns.id }).from(toolSignIns).where(eq(toolSignIns.id, subject.signIn)).for("key share");
+    }
     await lockRun(tx, asked.runId);
   }
 }

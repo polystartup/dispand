@@ -9,7 +9,7 @@ import { type Holder } from "../agents/usage.ts";
 import type { Db, Tx } from "../db/client.ts";
 import { posix } from "node:path";
 import { OPEN_WORLD_PROTOCOL, PluginServer } from "@dispand/runner-protocol";
-import { pluginFiles, plugins, runners, type SignInMode, tools as toolsTable, toolSignIns } from "../db/schema.ts";
+import { pluginFiles, plugins, runners, type SignInMode, tools as toolsTable, toolSignIns, user } from "../db/schema.ts";
 import { holdPlugin, recordCreated } from "../plugins/created.ts";
 import type { PluginComponents } from "../plugins/read-plugin.ts";
 import { runnerTarget } from "../plugins/runner-servers.ts";
@@ -18,12 +18,12 @@ import { newId } from "../ids.ts";
 import { logError } from "../log.ts";
 import type { Engine } from "../engine/engine.ts";
 import { emitLog } from "../telemetry/index.ts";
-import { message, plainText, stored, type MessageKey, type MessageValues } from "../messages/index.ts";
-import { ownWork } from "../runners/grants.ts";
+import { type Message, message, plainText, say, stored, type MessageKey, type MessageValues } from "../messages/index.ts";
+import { covers, ownWork } from "../runners/grants.ts";
 import { type RunnerHub, RunnerRequestFailed } from "../runners/hub.ts";
 import { secretAad, type SecretBox, SecretError } from "../secrets.ts";
 import { canonicalHash } from "../platform/approvals.ts";
-import { manages, roleIn } from "../workspace/authorize.ts";
+import { hasRole, manages, roleIn } from "../workspace/authorize.ts";
 import { workspaceRefusal } from "../workspace/gate.ts";
 import { workspacePeopleRows } from "../workspace/people.ts";
 import { catalogEntry, oauthStatusOf, type ProvidesClient, signInOf } from "./catalog.ts";
@@ -86,11 +86,15 @@ export function bad(key: MessageKey, values?: MessageValues): never {
 }
 
 /**
- * What a tool of private accounts shows besides: the caller's own sign-in (null: none started), with why it or their
- * last listing failed, and, to a manager
+ * What a tool of private accounts shows besides: the caller's own sign-in (null: none started), with its id, which a page sends back as the
+ * account it showed (`AccountShown`; never in a Job's read), why it or their
+ * last listing failed and whether what they allowed was kept as they signed in again (`ownState`), and, to a manager
  * only, who is connected, by name: never an account.
  */
-type OwnView = { mine?: { status: OAuthStatus; error: string | null } | null; people?: { name: string; connected: boolean }[] };
+type OwnView = {
+  mine?: { id?: string; status: OAuthStatus; error: string | null; renewed?: "kept" | "ended" } | null;
+  people?: { name: string; connected: boolean }[];
+};
 type OAuthStatus = (typeof toolSignIns.$inferSelect)["oauthStatus"];
 
 type PluginRef = { id: string; name: string };
@@ -134,7 +138,13 @@ export function unchangedSince(row: Row, reviewed: string | undefined) {
  * The owner's view: header names only, never their values (sealed or not). A secret URL shows
  * as its template, with `urlSet`.
  */
-function toView(row: Row, tools: ProvidesClient, plugin: PluginRef | null, pluginServer: PluginServerView | null, own: OwnView & { connectedByMe: boolean }) {
+function toView(
+  row: Row,
+  tools: ProvidesClient,
+  plugin: PluginRef | null,
+  pluginServer: PluginServerView | null,
+  own: OwnView & { connectedByMe: boolean; askToSignIn: Message | null },
+) {
   const mine = own.mine && { oauthStatus: own.mine.status };
   return {
     id: row.id,
@@ -152,6 +162,11 @@ function toView(row: Row, tools: ProvidesClient, plugin: PluginRef | null, plugi
     oauthStatus: row.auth === "oauth" ? oauthStatusOf(row, tools, mine) : null,
     enteredClientId: row.oauthClientId,
     signInMode: row.signInMode,
+    serverName: serverName(row),
+    // Whether the shared account was ever connected: with `authorize`, it was then disconnected (or its address or client changed), else nobody ever signed in to it.
+    everConnected: everConnected(row),
+    // A tool of private accounts nobody can sign in on until a manager gives it another address (`oauthStatusOf`).
+    needsAddress: row.signInMode === "private" && row.oauthStatus === "reauthorize",
     ...own,
     // Whether the install provides a client for its sign-in: never which one.
     providedClient: row.auth === "oauth" && (tools.providesClient?.(row) ?? false),
@@ -175,13 +190,17 @@ export type ToolView = ReturnType<typeof toView>;
 
 type OwnReader = { secrets: SecretBox; job?: InitialContext["job"] } & Admitted;
 
-/** Why the person's own sign-in or listing last failed: for them only, so never in a Job's read, whose conversation others may read. */
-function ownError({ secrets, actorId, job }: OwnReader, toolId: string, sealed: string): string | null {
-  if (job) return null;
+/**
+ * Why the person's own sign-in or listing last failed, and whether what they allowed was kept or ended as they signed in again
+ * (`OAuthState.renewed`): for them only, so never in a Job's read, whose conversation others may read.
+ */
+function ownState({ secrets, actorId, job }: OwnReader, toolId: string, sealed: string): { error: string | null; renewed?: "kept" | "ended" } {
+  if (job) return { error: null };
   try {
-    return openState(secrets, toolId, sealed, actorId).failed ?? null;
+    const { failed, renewed } = openState(secrets, toolId, sealed, actorId);
+    return { error: failed ?? null, ...(renewed ? { renewed } : {}) };
   } catch (error) {
-    if (error instanceof SecretError) return null;
+    if (error instanceof SecretError) return { error: null };
     throw error;
   }
 }
@@ -192,11 +211,13 @@ async function ownViews(db: Db, caller: OwnReader, rows: Row[]): Promise<Map<str
   const ids = rows.filter((r) => r.signInMode === "private").map((r) => r.id);
   if (ids.length === 0) return new Map();
   // Others read what a Job says, but in its person's own, private work: any other Job is told how the tool stands for the workspace.
-  if (job && (await ownWork(db, job.runId)).person !== actorId) return new Map();
-  // Never in a Job's read, as `ownError`.
+  const own = job && (await ownWork(db, job.runId));
+  if (own && own.person !== actorId) return new Map();
+  // Never in a Job's read, as `ownState`.
   const manages = !job && (access.role === "owner" || access.role === "manager");
   const found = await db
     .select({
+      id: toolSignIns.id,
       toolId: toolSignIns.toolId,
       userId: toolSignIns.userId,
       status: toolSignIns.oauthStatus,
@@ -207,15 +228,18 @@ async function ownViews(db: Db, caller: OwnReader, rows: Row[]): Promise<Map<str
     .where(and(inArray(toolSignIns.toolId, ids), manages ? undefined : eq(toolSignIns.userId, actorId)));
   // Whoever may connect one: a reader may not.
   const members = (manages ? await workspacePeopleRows(db, access) : []).filter((p) => p.organizationRole === "owner" || p.workspaceRole !== "reader");
+  const signInOn = (id: string, userId: string) => found.find((s) => s.toolId === id && s.userId === userId);
+  // One their trigger wasn't opened for is no part of its Job's work.
+  const told = ids.filter((id) => !own?.openedFor || covers(own.openedFor, id, signInOn(id, actorId)));
   return new Map(
-    ids.map((id) => {
-      const of = (userId: string) => found.find((s) => s.toolId === id && s.userId === userId);
+    told.map((id) => {
+      const of = (userId: string) => signInOn(id, userId);
       const mine = of(actorId);
       const people = members.map(({ userId, name }) => ({ name, connected: of(userId)?.status === "connected" }));
       return [
         id,
         {
-          mine: mine ? { status: mine.status, error: ownError(caller, id, mine.sealed) } : null,
+          mine: mine?.sealed ? { ...(job ? {} : { id: mine.id }), status: mine.status, ...ownState(caller, id, mine.sealed) } : null,
           ...(manages ? { people } : {}),
         },
       ];
@@ -256,6 +280,8 @@ export async function views({ db, tools, ...caller }: { db: Db; tools: ProvidesC
         ...own.get(r.id),
         // The shared account it holds is the reader's, to disconnect (`tools.disconnectMine`).
         connectedByMe: r.connectedBy === caller.actorId && r.oauthStatus !== "authorize",
+        // Why the reader may not sign in to the shared account, and whom to ask; null when they may. A Job never signs in, and is told no name.
+        askToSignIn: !caller.job && caller.access.role === "member" ? await askToSignIn(db, r, caller.actorId) : null,
       });
     }),
   );
@@ -345,8 +371,27 @@ export async function maySignIn(db: Db | Tx, row: Row, userId: string): Promise<
   const role = await roleIn(db, row.workspaceId, userId);
   if (role === null) return false;
   if (role === "owner" || role === "manager") return true;
-  if (row.oauthStatus !== "authorize" || row.connectedBy !== null || row.signedInAt !== null) return row.connectedBy === userId;
+  if (row.oauthStatus !== "authorize" || everConnected(row)) return row.connectedBy === userId;
   return row.ownerId === userId || manages(db, row.workspaceId, row.ownerId);
+}
+
+/** Whether anyone ever signed in to the tool's shared account, connected still or not. */
+const everConnected = (row: Row) => row.connectedBy !== null || row.signedInAt !== null;
+
+/** What a person calls the server of a tool of private accounts: its catalog entry's name, else its own, without the "(private)" that tells it from the shared ones (`freeName`). */
+export const serverName = (row: Pick<Row, "name" | "signInMode" | "catalogId">) =>
+  row.signInMode === "private" ? (catalogEntry(row.catalogId)?.name ?? row.name.replace(/ \(private\)( \d+)?$/, "")) : row.name;
+
+/** Whom a person who may not sign in on the shared tool `row` asks (`maySignIn`): who connected it, while they are in the workspace, or a manager. Null for who may. */
+export async function askToSignIn(db: Db, row: Row, userId: string): Promise<Message | null> {
+  if (row.auth !== "oauth" || row.signInMode !== "shared" || (await maySignIn(db, row, userId))) return null;
+  // Never connected: one another member began.
+  if (row.oauthStatus === "authorize" && !everConnected(row)) return say("tools.notYourSignIn");
+  const [person] = await db
+    .select({ name: user.name })
+    .from(user)
+    .where(and(eq(user.id, row.connectedBy ?? ""), hasRole(db, user.id, row.workspaceId)));
+  return person ? say("tools.askToReconnect", { name: person.name }) : say("tools.askManagerToReconnect");
 }
 
 export function nameTaken(error: unknown, name: string): never {
@@ -677,7 +722,7 @@ export async function insertTool(db: Db | Tx, secrets: SecretBox, ownerId: strin
 export const toolColumn = (field: string) => (field === "url" ? toolsTable.url : field === "transport" ? toolsTable.transport : toolsTable.name);
 
 /** Points the tool at a new (plain) URL, under the same rules as `update`; its actions are listed again afterwards. */
-export async function retarget(db: Db | Tx, row: Row, url: string, transport: ToolTransport): Promise<Row> {
+export async function retarget(db: Db | Tx, secrets: SecretBox, row: Row, url: string, transport: ToolTransport): Promise<Row> {
   if (!Url.safeParse(url).success) bad("tools.notUrl");
   // As in `update`: another origin or transport starts without the headers.
   const headersSealed = originOf(url) !== originOf(row.url!) || transport !== row.transport ? {} : row.headersSealed;
@@ -699,7 +744,7 @@ export async function retarget(db: Db | Tx, row: Row, url: string, transport: To
     .where(eq(toolsTable.id, row.id))
     .returning();
   if (!updated) throw new ORPCError("NOT_FOUND", message("tools.notFound"));
-  await endSignIns(db, updated.id);
+  await db.transaction((tx) => endSignIns(tx, updated.id));
   await askAgain(db, updated.id);
   return updated;
 }

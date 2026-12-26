@@ -22,7 +22,7 @@ import { addresseeOf } from "../engine/addressee.ts";
 import { firstHop, HOP_MS, NOBODY_TEXT } from "../engine/routing.ts";
 import type { Bundle } from "../platform/bundles.ts";
 import { callPlatformTool } from "../platform/call.ts";
-import { PLUGIN_UPDATE } from "../plugins/resolve.ts";
+import { PLUGIN_UPDATE } from "../plugins/conflicts.ts";
 import { subscriptionKeysAad } from "../push/keys.ts";
 import { PushSender, type Send } from "../push/sender.ts";
 import { router } from "../rpc/router.ts";

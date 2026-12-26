@@ -1,25 +1,31 @@
 import { call } from "@orpc/server";
-import { and, asc, eq } from "drizzle-orm";
+import { and, asc, eq, isNotNull } from "drizzle-orm";
 import { afterEach, expect, onTestFinished, test } from "vitest";
 import { givePermissions } from "../agents/test-support.ts";
 import {
+  type AccountShown,
   agentToolDecisions,
+  agents,
   agentTools,
   audit,
   organizationMembers,
+  pollItems,
   tools,
   toolSignInAgents,
   toolSignIns,
+  triggers,
   user,
   workspaceMembers,
   workspaces,
 } from "../db/schema.ts";
+import { Scheduler } from "../engine/scheduler.ts";
 import { stored } from "../messages/index.ts";
 import { router } from "../rpc/router.ts";
 import { harnessIn, ownerContext, personContext, secondWorkspace, stemOf } from "../runners/test-support.ts";
 import { SecretError } from "../secrets.ts";
 import { stopTelemetry } from "../telemetry/index.ts";
 import { captureTelemetry } from "../telemetry/testing.ts";
+import { connectedOn, openedTo } from "../triggers/private-use.ts";
 import { type Access, ORGANIZATION_HEADER } from "../workspace/authorize.ts";
 import { createMcpConnector, ToolError } from "./mcp.ts";
 import { finishToolAuthorization } from "./oauth.ts";
@@ -72,7 +78,13 @@ async function connect(ctx: Ctx, id: string, client?: typeof GIVEN) {
 const inOrganization = (ctx: Ctx) => ({ ...ctx, headers: new Headers([...ctx.headers, [ORGANIZATION_HEADER, ctx.organizationId]]) });
 
 const toolRow = async (ctx: Ctx, id: string) => (await ctx.db.select().from(tools).where(eq(tools.id, id)))[0]!;
-const signIns = (ctx: Ctx, id: string) => ctx.db.select().from(toolSignIns).where(eq(toolSignIns.toolId, id)).orderBy(asc(toolSignIns.userId));
+/** The sign-ins there are: one that ended leaves an emptied row (`endOwn`). */
+const signIns = (ctx: Ctx, id: string) =>
+  ctx.db
+    .select()
+    .from(toolSignIns)
+    .where(and(eq(toolSignIns.toolId, id), isNotNull(toolSignIns.oauthSealed)))
+    .orderBy(asc(toolSignIns.userId));
 const who = async (ctx: Ctx, id: string) => (await signIns(ctx, id)).map((s) => [s.userId, s.oauthStatus]);
 const mine = async (ctx: Ctx, id: string) => (await signIns(ctx, id)).find((s) => s.userId === ctx.ownerId)!;
 const tokenOf = async (ctx: Ctx, id: string) => {
@@ -153,6 +165,221 @@ test("connecting again is another sign-in: no agent has used it, and it goes by 
   // The new one works.
   await call(router.tools.refresh, { id }, { context: pat });
   expect(mcp.requests.at(-1)!.authorization).toBe(`Bearer ${await tokenOf(pat, id)}`);
+});
+
+/** Pat's private account with an agent allowed, one removed and a trigger opened to it, on a server that says whose account it is (`says`). */
+async function allowed() {
+  const says: { account: string | undefined } = { account: "ada" };
+  const { as, mcp } = await server({ metadataDocuments: true, account: () => says.account });
+  const { owner, pat, sam } = await people();
+  const { id } = await make(owner, mcp.url);
+  const { harnessId } = await harnessIn(owner.db, owner.workspaceId, owner.ownerId);
+  const agentOf = (name: string) => call(router.agents.create, { name, harnessId, systemPrompt: "", toolIds: [id] }, { context: owner });
+  const [clerk, scout] = [await agentOf("Clerk"), await agentOf("Scout")];
+  await connect(pat, id);
+  const config = { kind: "schedule" as const, cron: "0 9 * * 1", timezone: "UTC" };
+  const trigger = await call(
+    router.triggers.create,
+    { agentId: clerk.id, name: "Morning", instructions: "Work.", config, accounts: await connectedOn(owner.db, "pat", [id]) },
+    { context: pat },
+  );
+  const { id: signInId } = await mine(pat, id);
+  await owner.db.insert(toolSignInAgents).values([
+    { signInId, agentId: clerk.id },
+    { signInId, agentId: scout.id, removed: true },
+  ]);
+  /** The agents allowed, and whether the trigger is opened to the account there is now. */
+  const opened = async () => {
+    const [row] = await owner.db.select().from(triggers).where(eq(triggers.id, trigger.id));
+    return [
+      (await owner.db.select().from(toolSignInAgents)).filter((p) => !p.removed).map((p) => p.agentId === clerk.id && p.signInId === signInId),
+      await openedTo(owner.db, row!, id),
+    ];
+  };
+  const removed = async () => (await owner.db.select().from(toolSignInAgents)).filter((p) => p.removed).map((p) => p.agentId === scout.id);
+  /** Signs in again, as `account`, once the sign-in stopped working. */
+  const again = async (account: string | undefined) => {
+    says.account = account;
+    await owner.db.update(toolSignIns).set({ oauthStatus: "reauthorize" });
+    await connect(pat, id);
+  };
+  expect(await opened()).toEqual(KEPT);
+  return { as, mcp, owner, pat, sam, id, says, opened, removed, again };
+}
+type Allowed = Awaited<ReturnType<typeof allowed>>;
+const KEPT = [[true], true];
+const ENDED = [[], false];
+
+test.each<[string, typeof KEPT | typeof ENDED, "kept" | "ended" | undefined, (s: Allowed) => Promise<unknown>]>([
+  [
+    "a token refresh keeps",
+    KEPT,
+    undefined,
+    async ({ as, pat, id }) => {
+      const before = await tokenOf(pat, id);
+      as.expireAccessTokens();
+      expect(await call(router.tools.refresh, { id }, { context: pat })).toMatchObject({ mine: { error: null } });
+      expect(await tokenOf(pat, id)).not.toBe(before);
+    },
+  ],
+  ["signing in again to the same account keeps", KEPT, "kept", (s) => s.again("ada")],
+  [
+    "signing in again to the same account after its tokens were refreshed keeps",
+    KEPT,
+    "kept",
+    async (s) => {
+      s.as.expireAccessTokens();
+      await call(router.tools.refresh, { id: s.id }, { context: s.pat });
+      await s.again("ada");
+    },
+  ],
+  ["signing in again to the same account while it works keeps", KEPT, "kept", ({ pat, id }) => connect(pat, id)],
+  ["signing in again to another account ends", ENDED, "ended", (s) => s.again("eve")],
+  ["signing in again where the server doesn't say which account ends", ENDED, "ended", (s) => s.again(undefined)],
+  [
+    "a sign-in that fails, then one to the same account, keeps",
+    KEPT,
+    "kept",
+    async (s) => {
+      const refused = new URLSearchParams({ state: (await start(s.pat, s.id)).get("state")!, error: "access_denied" });
+      expect(await finishToolAuthorization(s.pat, "pat", refused)).toMatchObject({ ok: false });
+      await s.again("ada");
+    },
+  ],
+  [
+    "disconnecting ends, the same account connected next included,",
+    ENDED,
+    undefined,
+    async ({ pat, id }) => {
+      await call(router.tools.disconnectMine, { id }, { context: pat });
+      await connect(pat, id);
+    },
+  ],
+  [
+    "leaving the workspace ends",
+    ENDED,
+    undefined,
+    ({ owner }) =>
+      call(router.workspace.removePerson, { organizationId: owner.organizationId, workspaceId: owner.workspaceId, userId: "pat" }, { context: owner }),
+  ],
+  ["a new address ends", ENDED, undefined, ({ owner, id }) => call(router.tools.update, { id, url: "https://elsewhere.example.com/mcp" }, { context: owner })],
+])("%s what a person allowed on their private account", async (name, after, says, change) => {
+  const s = await allowed();
+  await change(s);
+  expect(await s.opened()).toEqual(after);
+  if (name.startsWith("leaving")) return;
+  // An agent they removed stays so, and what happened is said to them alone.
+  expect(await s.removed()).toEqual([true]);
+  expect((await get(s.pat, s.id)).mine?.renewed).toBe(says);
+  expect(JSON.stringify([await get(s.owner, s.id), await get(s.sam, s.id)])).not.toContain("renewed");
+});
+
+/** Pat's trigger on an agent that has the tool, on which `accounts` were shown as it was made; whether it is opened to the account there is now, and how the page allows it. */
+async function triggerOf(owner: Ctx, pat: Ctx, id: string, accounts: AccountShown[]) {
+  const { harnessId } = await harnessIn(owner.db, owner.workspaceId, owner.ownerId);
+  const agent = await call(router.agents.create, { name: "Clerk", harnessId, systemPrompt: "", toolIds: [id] }, { context: owner });
+  const config = { kind: "schedule" as const, cron: "0 9 * * 1", timezone: "UTC" };
+  const trigger = await call(router.triggers.create, { agentId: agent.id, name: "Morning", instructions: "Work.", config, accounts }, { context: pat });
+  return {
+    opened: async () => openedTo(owner.db, (await owner.db.select().from(triggers).where(eq(triggers.id, trigger.id)))[0]!, id),
+    without: async () => (await call(router.triggers.get, { id: trigger.id }, { context: pat })).withoutAccount,
+    allow: (accounts: AccountShown[]) => call(router.triggers.allowAccount, { id: trigger.id, accounts }, { context: pat }),
+    shown: () => connectedOn(owner.db, "pat", [id]),
+  };
+}
+
+test("a trigger allowed before its owner connects uses no account they connect next, the first one or one after another ended, until they allow it there", async () => {
+  const { mcp } = await server();
+  const { owner, pat } = await people();
+  const { id } = await make(owner, mcp.url);
+  // Its row as the flow begins, which the first account keeps: named before that is connected, it allows nothing.
+  await start(pat, id);
+  const begun = [{ tool: id, signIn: (await mine(pat, id)).id }];
+  const { opened, without, allow, shown } = await triggerOf(owner, pat, id, begun);
+  await connect(pat, id);
+  expect(await shown()).toEqual(begun);
+  expect([await opened(), await without()]).toEqual([false, [id]]);
+  await allow(await shown());
+  expect([await opened(), await without()]).toEqual([true, undefined]);
+  await call(router.tools.disconnectMine, { id }, { context: pat });
+  expect(await opened()).toBe(false);
+  // Nor by a page still open on the one that ended.
+  await connect(pat, id);
+  await allow(begun);
+  expect(await opened()).toBe(false);
+  await allow(await shown());
+  expect(await opened()).toBe(true);
+  await connect(pat, id);
+  expect(await opened()).toBe(false);
+});
+
+test("signing in again to the same account keeps when it was made: an item that waits, and mail that came meanwhile, still start their Jobs", async () => {
+  const s = await allowed();
+  const { db } = s.owner;
+  const holders = await db.select().from(agents);
+  const clerk = holders.find((a) => a.name === "Clerk");
+  await db
+    .update(tools)
+    .set({ actions: [{ name: "echo", description: "", inputSchema: { type: "object" }, readOnly: true }] })
+    .where(eq(tools.id, s.id));
+  for (const agent of holders) await givePermissions(db, agent.id, s.id, { unasked: ["echo"], denied: [], chosen: true });
+  const config = { kind: "poll" as const, toolId: s.id, action: "echo", arguments: {}, itemsPath: "items", idPath: "id", interval: 300 };
+  const poll = await call(
+    router.triggers.create,
+    { agentId: clerk!.id, name: "Mail", instructions: "Work.", config, rateCap: 1, accounts: await connectedOn(db, "pat", [s.id]) },
+    { context: s.pat },
+  );
+  const mailbox: { id: string }[] = [];
+  let ahead = 0;
+  const polls = { call: () => Promise.resolve({ ok: true as const, data: { items: [...mailbox] }, hasMore: false }) };
+  const scheduler = new Scheduler(db, s.owner.engine, { now: () => new Date(Date.now() + ahead), polls });
+  const tick = async () => {
+    ahead += 6 * 60_000;
+    await scheduler.tick();
+  };
+  const items = async () => Object.fromEntries((await db.select().from(pollItems).where(eq(pollItems.triggerId, poll.id))).map((i) => [i.itemId, i.status]));
+  await tick();
+  mailbox.push({ id: "m1" }, { id: "m2" });
+  await tick();
+  expect(await items()).toEqual({ m1: "started", m2: "deferred" });
+  // Later than all it found so far.
+  const later = { ...s.pat, now: () => new Date(Date.now() + ahead + 60_000) };
+  const { createdAt } = await mine(s.pat, s.id);
+  mailbox.push({ id: "m3" });
+  await connect(later, s.id);
+  expect((await mine(s.pat, s.id)).createdAt).toEqual(createdAt);
+  await call(router.triggers.update, { id: poll.id, rateCap: 60 }, { context: s.pat });
+  await tick();
+  expect(await items()).toEqual({ m1: "started", m2: "started", m3: "started" });
+  // Another account is another sign-in, made then.
+  s.says.account = "eve";
+  await connect(later, s.id);
+  expect((await mine(s.pat, s.id)).createdAt.getTime()).toBeGreaterThan(createdAt.getTime());
+});
+
+test("a sign-in begun and never finished, then disconnected, is no account: a trigger that names it uses none, nor the first one made", async () => {
+  const { mcp } = await server();
+  const { owner, pat } = await people();
+  const { id } = await make(owner, mcp.url);
+  const left = await start(pat, id);
+  const { opened } = await triggerOf(owner, pat, id, [{ tool: id, signIn: (await mine(pat, id)).id }]);
+  await call(router.tools.disconnectMine, { id }, { context: pat });
+  // The flow left is over: it connects nothing.
+  expect(await finishToolAuthorization(pat, "pat", left)).toMatchObject({ ok: false });
+  expect(await opened()).toBe(false);
+  await connect(pat, id);
+  expect(await opened()).toBe(false);
+});
+
+test("an account the server didn't name at the last sign-in can't be told to be the same: what was allowed ends, once", async () => {
+  const s = await allowed();
+  await s.again(undefined);
+  const { id: unnamed } = await mine(s.pat, s.id);
+  await s.again("ada");
+  const { id: named } = await mine(s.pat, s.id);
+  expect(named).not.toBe(unnamed);
+  await s.again("ada");
+  expect((await mine(s.pat, s.id)).id).toBe(named);
 });
 
 test.each(["shared", "private"] as const)("the callback of a %s tool finishes a flow only for the person who started it", async (mode) => {
@@ -508,7 +735,7 @@ test("a tool of private accounts whose address must be replaced says so", async 
   const { owner } = await people();
   const { id } = await make(owner, "https://mail.example.com/mcp");
   await owner.db.update(tools).set({ urlSealed: "sealed", oauthStatus: "reauthorize" }).where(eq(tools.id, id));
-  expect(await get(owner, id)).toMatchObject({ signInMode: "private", oauthStatus: "reauthorize", signIn: "needed" });
+  expect(await get(owner, id)).toMatchObject({ signInMode: "private", oauthStatus: "reauthorize", signIn: "needed", needsAddress: true });
 });
 
 test("a shared account is disconnected only by who connected it: its client stays, on its agent too, and the Audit has ids and kinds alone", async () => {
@@ -677,6 +904,95 @@ test("a shared account never finished is its person's to connect again under its
   await call(router.tools.disconnectMine, { id: made }, { context: pat });
   await expect(remove(pat, made)).rejects.toMatchObject(forbidden);
   await expect(support(pat)).rejects.toMatchObject(taken);
+});
+
+test("a shared account says whether it was ever connected, through its disconnection, a failed listing and another address", async () => {
+  const { mcp } = await server();
+  const { owner, pat } = await people();
+  const { id } = await make(owner, mcp.url, "shared");
+  expect(await get(pat, id)).toMatchObject({ oauthStatus: "authorize", everConnected: false });
+  // Begun, not finished.
+  await start(pat, id);
+  expect(await get(pat, id)).toMatchObject({ everConnected: false });
+  await connect(failing(pat, saying()), id);
+  expect(await get(pat, id)).toMatchObject({ oauthStatus: "connected", everConnected: true, refreshedAt: null });
+  expect(await call(router.tools.disconnectMine, { id }, { context: pat })).toMatchObject({ oauthStatus: "authorize", everConnected: true });
+  await connect(pat, id);
+  const moved = await call(router.tools.update, { id, url: "https://elsewhere.example.com/mcp" }, { context: owner });
+  expect(moved).toMatchObject({ oauthStatus: "authorize", everConnected: true, refreshedAt: null });
+});
+
+test("a shared account tells a member who may not sign in to it whom to ask, as the refusal does, and nobody else", async () => {
+  const { mcp } = await server();
+  const { owner, pat, sam } = await people();
+  const { id } = await make(owner, mcp.url, "shared");
+  const asked = async (context: Ctx, tool = id) => (await get(context, tool)).askToSignIn;
+  for (const context of [owner, pat, sam]) expect(await asked(context)).toBeNull();
+  await connect(pat, id);
+  await call(router.tools.disconnectMine, { id }, { context: pat });
+  expect(await asked(sam)).toEqual(askPat.data);
+  for (const context of [owner, pat]) expect(await asked(context)).toBeNull();
+  await owner.db.update(tools).set({ connectedBy: null }).where(eq(tools.id, id));
+  expect(await asked(sam)).toEqual(askManager.data);
+  // One Pat began and never finished.
+  const { toolId } = await call(router.tools.connect, { id, account: "shared", name: "Support" }, { context: pat });
+  expect(await asked(sam, toolId)).toEqual(notTheirs.data);
+  expect(await asked(pat, toolId)).toBeNull();
+  // A Job is told no name.
+  const { organizationId, workspaceId } = owner;
+  const access: Access = { organizationId, workspaceId, userId: "sam", role: "member" };
+  const reader = { db: owner.db, tools: owner.tools, secrets: owner.secrets, actorId: "sam", access, jobPlace: undefined };
+  const job = { runId: "run_x", ownerId: "sam", agentId: "agent_x", workspaceId };
+  expect((await views({ ...reader, job }, [await toolRow(owner, id)]))[0]).toMatchObject({ askToSignIn: null });
+});
+
+test("a manager connects an account with the client they enter: it is the tool's, and the private tool's with it", async () => {
+  const { as, mcp } = await server({ client: { id: GIVEN.clientId, secret: GIVEN.clientSecret } });
+  const { owner, pat } = await people();
+  const { id } = await make(owner, mcp.url, "shared");
+  const reviewed = (await get(owner, id)).reviewed;
+  const input = { id, account: "private" as const, client: GIVEN, reviewed };
+  await expect(call(router.tools.connect, input, { context: pat })).rejects.toMatchObject({ data: { key: "workspace.managerOnly" } });
+  await expect(call(router.tools.connect, { ...input, reviewed: "older" }, { context: owner })).rejects.toMatchObject({ data: { key: "tools.changed" } });
+  expect((await toolRow(owner, id)).oauthClientId).toBeNull();
+
+  const { toolId, url } = await call(router.tools.connect, input, { context: owner });
+  expect(await finishToolAuthorization(owner, owner.ownerId, await browser(url))).toEqual({ toolId, ok: true });
+  expect(as.tokenRequests).toHaveLength(1);
+  // Private: nobody's shared account came of it.
+  expect(await toolRow(owner, id)).toMatchObject({ oauthClientId: GIVEN.clientId, oauthStatus: "authorize", signedInAt: null });
+  expect(await toolRow(owner, toolId)).toMatchObject({ oauthClientId: GIVEN.clientId, signInMode: "private" });
+
+  // A sign-in that can't start keeps the client, and tells the page the tool as it left it.
+  const down = { ...owner, tools: { ...owner.tools, authorize: () => Promise.reject(new ToolError("tools.fail.connectYours")) } };
+  const failed = call(router.tools.connect, { id, account: "shared", name: "Support", client: { clientId: "other" } }, { context: down });
+  await expect(failed).rejects.toMatchObject({ data: { reviewed: expect.stringContaining(":other") as string } });
+  expect((await get(owner, id)).reviewed).toContain(":other");
+});
+
+test.each([
+  ["address", (ctx: Ctx, id: string) => call(router.tools.update, { id, url: "https://elsewhere.example.com/mcp" }, { context: ctx })],
+  ["client", (ctx: Ctx, id: string) => call(router.tools.authorize, { id, client: GIVEN }, { context: ctx })],
+])("another %s of the shared tool is the private tool's too, and ends every private sign-in; a new name changes neither", async (what, change) => {
+  const { mcp } = await server();
+  const { owner, pat, sam } = await people();
+  const { id } = await make(owner, mcp.url, "shared");
+  const own = await add(pat, id);
+  await add(sam, id);
+  await call(router.tools.update, { id, name: "Post" }, { context: owner });
+  expect(await who(owner, own)).toHaveLength(2);
+  const before = await toolRow(owner, own);
+  // The fake server knows no such client: only the change counts here.
+  await change(owner, id).catch(() => undefined);
+  const [shared, now] = [await toolRow(owner, id), await toolRow(owner, own)];
+  expect(await who(owner, own)).toEqual([]);
+  expect([now.url, now.oauthClientId]).toEqual([shared.url, shared.oauthClientId]);
+  expect(what === "address" ? now.url : now.oauthClientId).not.toBe(what === "address" ? before.url : before.oauthClientId);
+  expect((await audits(owner, own)).at(-1)).toEqual([owner.ownerId, "tool.updated", what === "address" ? { address: "changed" } : { operation: "signed-out" }]);
+  // Still the server's one private tool.
+  expect((await call(router.tools.list, undefined, { context: pat })).filter((t) => t.signInMode === "private")).toMatchObject([
+    { id: own, serverName: "Mail", mine: null },
+  ]);
 });
 
 test("a shared account says to each reader whether they connected it", async () => {
@@ -1013,7 +1329,7 @@ test("a manager reads who is connected by name only; a member reads their own al
   expect(shared).not.toHaveProperty("people");
 });
 
-test("removing a person from a workspace deletes their sign-ins there only; from the organization, everywhere", async () => {
+test("removing a person from a workspace ends their sign-ins there only; from the organization, everywhere", async () => {
   const { owner } = await people();
   const { b } = await secondWorkspace(owner);
   const oauth = { kind: "http", url: "https://mail.example.com/mcp", transport: "streamable-http", auth: "oauth", signInMode: "private" } as const;
@@ -1023,7 +1339,7 @@ test("removing a person from a workspace deletes their sign-ins there only; from
     { id: "tool_b", workspaceId: "ws_b", name: "B", ...oauth },
   ]);
   const at = (workspaceId: string, toolId: string, userId: string) => ({ id: `${toolId}_${userId}`, workspaceId, toolId, userId, oauthSealed: "x" });
-  const left = async () => (await owner.db.select({ id: toolSignIns.id }).from(toolSignIns).orderBy(asc(toolSignIns.id))).map((s) => s.id);
+  const left = async () => (await signIns(owner, "tool_a")).concat(await signIns(owner, "tool_b")).map((s) => s.id);
   await owner.db.insert(toolSignIns).values(
     [at(owner.workspaceId, "tool_a", "pat"), at("ws_b", "tool_b", "pat"), at(owner.workspaceId, "tool_a", "sam")].map((s) => ({
       ...s,
@@ -1034,6 +1350,9 @@ test("removing a person from a workspace deletes their sign-ins there only; from
   expect(await left()).toEqual(["tool_a_pat", "tool_a_sam"]);
   await call(router.organization.removeMember, { userId: "pat" }, { context: inOrganization(owner) });
   expect(await left()).toEqual(["tool_a_sam"]);
+  // Nothing of the account stays, only that they had one there.
+  const [ended] = await owner.db.select().from(toolSignIns).where(eq(toolSignIns.toolId, "tool_b"));
+  expect(ended).toMatchObject({ userId: "pat", oauthSealed: null, oauthStateHash: null, oauthStatus: "authorize" });
 });
 
 test("an owner who hands the organization over keeps their sign-ins only where they are assigned", async () => {
@@ -1048,7 +1367,7 @@ test("an owner who hands the organization over keeps their sign-ins only where t
   expect(await owner.db.select({ role: organizationMembers.role }).from(organizationMembers).where(eq(organizationMembers.userId, "pat"))).toEqual([
     { role: "owner" },
   ]);
-  expect(await owner.db.select().from(toolSignIns)).toEqual([]);
+  expect(await signIns(owner, "tool_a")).toEqual([]);
 });
 
 test("a disconnection and a sharing leave their span, its count and a log with ids and kinds only", async () => {

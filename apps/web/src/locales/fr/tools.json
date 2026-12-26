@@ -119,7 +119,8 @@
     "text": "Un déclencheur qui interroge cet outil n’appelle que celles-ci, hors de tout Job et sans demander. Par défaut, ce que le serveur marque en lecture seule.",
     "readOnly": "lecture seule, selon le serveur",
     "disabled": "Non interrogée : désactivée pour tout l’espace de travail.",
-    "asked": "Non interrogée : {{agents}} doit demander avant de l’utiliser."
+    "asked": "Non interrogée : {{agents}} doit demander avant de l’utiliser.",
+    "onlyReads": "Non interrogée : sur un compte privé, un déclencheur ne fait que lire."
   },
   "signIn": {
     "authorize": {
@@ -143,6 +144,8 @@
     "enterClient": "Saisir un identifiant client",
     "providedClient": "Utilise le client que fournit cette installation. Si l’éditeur refuse votre compte, saisissez plutôt votre propre client.",
     "providedMicrosoft": "Utilise le client Microsoft que fournit cette installation. Avec un compte professionnel ou scolaire, l’administrateur de votre organisation doit peut-être d’abord approuver Dispand ; un compte Outlook.com personnel n’a besoin d’aucune approbation.",
+    "clientEnds": "Changer de client met fin à la connexion de chacun.",
+    "saveClient": "Enregistrer le client et connecter mon compte",
     "needed": "{{tool}} a besoin que vous vous connectiez",
     "signInTo": "Se connecter à {{tool}}"
   },
@@ -253,5 +256,95 @@
     "user": "Nom d’utilisateur",
     "ports": "Ports 993 ou 143 pour IMAP, 465 ou 587 pour SMTP. La connexion est toujours chiffrée.",
     "connect": "Connecter"
+  },
+  "own": {
+    "title": "Votre compte",
+    "accounts": "Comptes",
+    "status": {
+      "none": "Non connecté",
+      "connecting": "Connexion…",
+      "connected": "Connecté",
+      "reauthorize": "La connexion ne fonctionne plus"
+    },
+    "newAddress": "Un gestionnaire doit d’abord donner à cet outil sa nouvelle adresse.",
+    "connect": "Connecter mon compte",
+    "again": "Me reconnecter",
+    "disconnect": "Déconnecter mon compte",
+    "share": "Partager ce compte",
+    "disconnectShared": "Déconnecter",
+    "sharedAgain": "Se reconnecter",
+    "agents": {
+      "title": "Agents autorisés à l’utiliser",
+      "empty": "Aucun agent ne l’a encore utilisé.",
+      "remove": "Retirer",
+      "kept": "La connexion a été refaite avec le même compte : les agents que vous avez autorisés à l’utiliser sont gardés, et les déclencheurs qui l’avaient encore aussi. Autorisez-le de nouveau dans ceux qui l’ont perdu.",
+      "ended": "Vos agents et déclencheurs ont de nouveau besoin de votre autorisation, car Dispand n’a pas pu confirmer qu’il s’agit du même compte.",
+      "removeNamed": "Retirer {{agent}}",
+      "removed": "{{agent}} retiré.",
+      "failed": "Impossible de retirer {{agent}}. Réessayez.",
+      "loadFailed": "Impossible de charger les agents autorisés. Rechargez la page pour réessayer."
+    },
+    "shareDialog": {
+      "title": "Partager votre compte {{tool}} avec l’espace de travail ?",
+      "body": "Il devient un compte partagé. Chaque agent qui le reçoit le lit, quelle que soit la personne qui lance cet agent, et tout l’espace de travail lit ce qu’il rapporte. Vous ne pourrez pas le rendre privé de nouveau.",
+      "confirm": "Partager ce compte",
+      "keep": "Le garder privé",
+      "failed": "Impossible de partager ce compte. Réessayez."
+    },
+    "connectDialog": {
+      "title": "Connecter {{tool}}",
+      "question": "Privé ou partagé ?",
+      "private": "Privé : seulement pour votre propre travail",
+      "privateText": "Les agents ne l’utilisent que dans vos conversations, et dans chacun de vos déclencheurs une fois que vous l’y autorisez. Personne d’autre ne voit ce qu’il rapporte, sauf si vous ouvrez un tel déclencheur à l’espace de travail.",
+      "shared": "Partagé avec l’espace de travail",
+      "sharedText": "Les agents que vous autorisez l’utilisent pour le travail de chacun, et tout l’espace de travail lit ce qu’il rapporte.",
+      "name": "Nom de ce compte",
+      "go": "Connecter",
+      "cancel": "Annuler",
+      "failed": "Impossible de lancer la connexion. Réessayez."
+    },
+    "peopleTitle": "Qui s’est connecté",
+    "connectedNames": "Connectés : {{names}}",
+    "notYetNames": "Pas encore connectés : {{names}}",
+    "showAll": "Tout afficher",
+    "showLess": "Afficher moins",
+    "refresh": {
+      "title": "Actualiser les actions avec votre compte ?",
+      "body": "Les actions sont listées avec votre propre compte. Tout l’espace de travail verra leurs noms et descriptions.",
+      "confirm": "Actualiser avec mon compte",
+      "keep": "Garder la liste actuelle",
+      "works": "Votre compte fonctionne."
+    },
+    "access": {
+      "label": "Qui y a accès",
+      "private": "Privé",
+      "workspace": "Espace de travail",
+      "privateText": "Vous seul voyez ce déclencheur et ses Jobs, qui peuvent utiliser votre compte {{tool}}.",
+      "workspaceText": "Tout l’espace de travail lira ce que ses Jobs rapportent de votre compte {{tool}}.",
+      "privateNone": "Vous seul voyez ce déclencheur et ses Jobs.",
+      "workspaceNone": "Tout l’espace de travail voit ce déclencheur et ses Jobs.",
+      "theirs": "Seule la personne concernée, {{person}}, peut rendre ce déclencheur visible à l’espace de travail, car il utilise son compte privé.",
+      "someone": "quelqu’un",
+      "managerRow": "Privé, de {{person}}",
+      "managerTrigger": "le déclencheur privé de {{person}}",
+      "managerDelete": "Supprimer",
+      "managerDeleteNamed": "Supprimer le déclencheur privé de {{person}}",
+      "without": "Ce déclencheur fonctionne sans votre compte {{tool}} tant que vous ne l’autorisez pas.",
+      "unconnected": "Ce déclencheur fonctionne sans votre compte {{tool}} : connectez-le dans Outils, puis autorisez-le ici.",
+      "dropsAccount": "Enregistrer retire votre compte {{tool}}, dont la connexion ne fonctionne plus. Reconnectez-vous, puis autorisez-le ici.",
+      "allow": "L’autoriser à utiliser mon compte {{tool}}",
+      "dropsAll": "Tout ce qu’il a recueilli en privé est supprimé, y compris ce qui arrive jusqu’à ce que ce changement soit appliqué.",
+      "dropsWaiting_one": "{{count}} élément en attente sera supprimé.",
+      "dropsWaiting_other": "{{count}} éléments en attente seront supprimés.",
+      "changesStart_one": "{{count}} modification de table en attente lancera un Job de l’espace de travail.",
+      "changesStart_other": "{{count}} modifications de table en attente lanceront des Jobs de l’espace de travail.",
+      "dropsPolls": "Son historique de relevés sera effacé.",
+      "auditKeeps": "L’Audit garde le nombre d’éléments reçus et leur taille, jamais leur contenu."
+    },
+    "connectAnother": "Connecter un compte",
+    "againDialog": {
+      "title": "Vous reconnecter à {{account}} ?"
+    },
+    "disconnectFailed": "Impossible de déconnecter ce compte. Réessayez."
   }
 }

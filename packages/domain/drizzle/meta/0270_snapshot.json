@@ -1,6 +1,6 @@
 {
-  "id": "3f276da2-9edb-449b-8479-cb3dcdfdfb64",
-  "prevId": "73a8ac97-f7e9-494b-926e-c56d5f24ff0a",
+  "id": "b4882711-33ad-4c67-ab92-4b9b9092ee01",
+  "prevId": "c6211b47-63c1-4d45-b802-1492fcc7d0ec",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -8173,6 +8173,13 @@
           "primaryKey": false,
           "notNull": false
         },
+        "apart": {
+          "name": "apart",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
         "orphaned": {
           "name": "orphaned",
           "type": "boolean",
@@ -12473,6 +12480,20 @@
           "type": "text",
           "primaryKey": false,
           "notNull": true
+        },
+        "removed": {
+          "name": "removed",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
+        "declined": {
+          "name": "declined",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
         }
       },
       "indexes": {},
@@ -12550,7 +12571,7 @@
           "name": "oauth_sealed",
           "type": "text",
           "primaryKey": false,
-          "notNull": true
+          "notNull": false
         },
         "oauth_status": {
           "name": "oauth_status",
@@ -13235,6 +13256,26 @@
           "primaryKey": false,
           "notNull": true
         },
+        "access": {
+          "name": "access",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'workspace'"
+        },
+        "private_opened_by": {
+          "name": "private_opened_by",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "private_opened_for": {
+          "name": "private_opened_for",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'[]'::jsonb"
+        },
         "instructions": {
           "name": "instructions",
           "type": "text",
@@ -13449,6 +13490,19 @@
           "onDelete": "cascade",
           "onUpdate": "no action"
         },
+        "triggers_private_opened_by_user_id_fk": {
+          "name": "triggers_private_opened_by_user_id_fk",
+          "tableFrom": "triggers",
+          "tableTo": "user",
+          "columnsFrom": [
+            "private_opened_by"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        },
         "triggers_plugin_id_plugins_id_fk": {
           "name": "triggers_plugin_id_plugins_id_fk",
           "tableFrom": "triggers",
@@ -13504,6 +13558,10 @@
         "triggers_kind_check": {
           "name": "triggers_kind_check",
           "value": "\"triggers\".\"kind\" in ('manual', 'schedule', 'primitive', 'poll', 'webhook')"
+        },
+        "triggers_access_check": {
+          "name": "triggers_access_check",
+          "value": "\"triggers\".\"access\" in ('private', 'workspace')"
         },
         "triggers_concurrency_check": {
           "name": "triggers_concurrency_check",

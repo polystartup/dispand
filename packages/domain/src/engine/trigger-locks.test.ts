@@ -206,9 +206,11 @@ const LISTED: Record<string, string[]> = {
   // `lockTriggers`, and writes of the triggers, items and fires they hold; a poll's record takes its agent, then its
   // one trigger.
   // A poll that starts over at another sign-in: its trigger, held by the claim, then its waiting items through `lockFires` (`dropWaiting`).
+  // One that ends outside a page's record (`endPoll`): its one trigger, shared, then its own `polls` row.
   "engine/scheduler.ts": [
     "lock eventFires update skip locked",
     "lock pollItems update skip locked",
+    "lock triggers key share",
     "lock triggers no key update",
     "lock triggers no key update skip locked",
     "lock triggers update skip locked",
@@ -271,6 +273,8 @@ const LISTED: Record<string, string[]> = {
   "pages/versions.ts": ["insert pageVersions"],
   // The Job's own run, alone in its transaction, so a conversation gets one setup card (`addSetupCard`).
   "platform/readiness.ts": ["lock runs update"],
+  // A first-use approval used up: its agent, before the person's sign-in, then the question (`useUp`).
+  "platform/approvals.ts": ["lockAgents"],
   // A manager's step's Approval, asked of the manager its person picked, after its `lockRun`.
   "platform/manager-steps.ts": ["insert questions"],
   // A connected app's Approval, asked of the conversation's person, after its `lockRun`.
@@ -338,12 +342,12 @@ const LISTED: Record<string, string[]> = {
     "update eventFires",
     "update pollItems",
   ],
-  // Other tables: a tool's row, and a person's sign-in on it, held as its sealed state changes.
+  // Other tables: a tool's row, and a person's sign-in on it, held as its sealed state changes. One that ends names no agent or trigger anew.
   "tools/oauth-store.ts": ["lock ? update", "lock ? update"],
   // A question about a person's sign-in, naming no agent, under the sign-in's row alone.
   "tools/ask-later.ts": ["insert questions"],
-  // A person removes an agent from their sign-in: the agent, then the polls of its triggers through the helper.
-  "tools/procedures.ts": ["lockAgents", "lockTriggers", "update triggers"],
+  // A person removes an agent from their sign-in: the agent, its polls of theirs through the helper, their sign-in, what it names, then those polls' write.
+  "tools/procedures.ts": ["insert toolSignInAgents", "lock ? no key update", "lockAgents", "lockTriggers", "update triggers"],
   // An answer about a person's own sign-in names its agent, held first: with no run, or as `QuestionFlow.lockAsker` holds it before the question's.
   "tools/sign-in-for.ts": ["insert toolSignInAgents", "lock agents key share"],
   // Another table: a tool's row, held by its save.
@@ -352,10 +356,10 @@ const LISTED: Record<string, string[]> = {
   // A webhook URL's replacement, and its signature check's: its row, then its write. A hold and a release: the same (`lockForHold`). A drop of what a hold
   // keeps: the trigger's row, then its waiting items or changes through `lockFires`, then their write. A deletion: its row, read for a
   // person's hold, then `deleteTriggers`. A tool pointed elsewhere by an agent: its polls, by id, after its agents (`askAgain`).
-  // The triggers of who gives an agent its first private tool, by id, their agent held by its edit (`agents/procedures.ts`).
+  // The triggers of who gives an agent its first private tool, made private: by id through the helper, then their write, their agent held by its edit (`agents/procedures.ts`).
   "triggers/private-use.ts": ["lockTriggers", "update triggers"],
-  // A test helper: rows made a plugin's elements.
-  "triggers/test-support-private.ts": ["update agents", "update triggers"],
+  // A test helper: rows made a plugin's elements, and a proposal's Approval, a question naming no agent.
+  "triggers/test-support-private.ts": ["insert questions", "update agents", "update triggers"],
   "triggers/procedures.ts": [
     "insert triggers",
     "lock triggers no key update",
@@ -364,6 +368,8 @@ const LISTED: Record<string, string[]> = {
     "lock triggers update",
     "lock triggers update",
     "lock triggers update",
+    "lock triggers update",
+    "lockFires",
     "lockFires",
     "lockFires",
     "lockFires",
@@ -371,6 +377,8 @@ const LISTED: Record<string, string[]> = {
     "update ?",
     "update eventFires",
     "update pollItems",
+    "update pollItems",
+    "update triggers",
     "update triggers",
     "update triggers",
     "update triggers",
@@ -382,6 +390,8 @@ const LISTED: Record<string, string[]> = {
   "workflows/sharing.ts": ["update runs"],
   // A workspace's deletion: its agents, their triggers, its runs and their fires, through the order's helpers, then its rows.
   "workspace/deletion.ts": ["delete agents", "delete runs", "lockAgents", "lockFires", "lockRuns", "lockTriggers"],
+  // Someone who loses a workspace: the use they opened on their triggers there, by id through the helper, before their sign-ins and all else that ends.
+  "workspace/people.ts": ["lockTriggers", "update triggers"],
 };
 
 test("every lock and write of a trigger, its runs and its fires is the order's, or listed with its place in it", () => {

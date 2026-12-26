@@ -303,8 +303,8 @@ const transferOwnership = orgOwnerProcedure.input(UserId).handler(async ({ conte
       context.ownerId,
     );
     const left = unassigned.map((w) => w.id);
-    await endPersonSubscriptions(tx, left, context.ownerId, context.ownerId);
     await endPersonSignIns(tx, left, context.ownerId);
+    await endPersonSubscriptions(tx, left, context.ownerId, context.ownerId);
     // Their access tokens end only where they are out: one of a reader is refused at use (`findAccessToken`).
     await endPersonTokens(
       tx,

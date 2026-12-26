@@ -1,12 +1,12 @@
 import { call } from "@orpc/server";
 import { and, eq } from "drizzle-orm";
 import { expect, test } from "vitest";
-import { audit } from "../db/schema.ts";
+import { audit, triggers } from "../db/schema.ts";
 import { router } from "../rpc/router.ts";
 import { privateMail, type PrivateMail } from "./test-support-private.ts";
 import { receiveDelivery } from "./webhooks.ts";
 
-// The event list of a private webhook trigger is its owner's alone.
+// The event list of a private webhook trigger, and what it filters, are its owner's alone.
 
 const WORD = "orchid";
 
@@ -38,4 +38,17 @@ test("deliveries a new event list of a private trigger leaves out are recorded w
   await h.only("wanted");
   expect(await s.itemsOf(h.id)).toEqual({ "key:spam": "refused" });
   expect(await h.told("job.skipped")).toEqual(["Private trigger"]);
+});
+
+test("opening a private trigger forgets the events it filtered while private, whose deliveries the Audit records as a private trigger's", async () => {
+  const s = await privateMail();
+  const h = await hook(s);
+  await h.only("wanted");
+  expect((await h.send(WORD)).result).toBe("filtered");
+  expect(await h.told("webhook.received")).toEqual(["Private trigger"]);
+  const filtered = async (context: PrivateMail["pat"]) => (await call(router.triggers.get, { id: h.id }, { context })).webhookFiltered!.map((f) => f.count);
+  expect(await filtered(s.pat)).toEqual([1]);
+  await s.update(s.pat, h.id, { access: "workspace" });
+  expect(await filtered(s.sam)).toEqual([]);
+  expect((await s.db.select().from(triggers).where(eq(triggers.id, h.id)))[0]!.webhookFiltered).toEqual({});
 });

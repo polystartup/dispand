@@ -477,6 +477,9 @@ const idOf = (output: unknown): string | null => {
   return typeof id === "string" ? id : null;
 };
 
+/** The input without the `accounts` a person's page names (`triggers/procedures.ts`): an agent names none, its item's card does. */
+const withoutAccounts = (input: z.ZodType): z.ZodType => (input instanceof z.ZodObject && "accounts" in input.shape ? input.omit({ accounts: true }) : input);
+
 function tool(
   path: string,
   bundle: Bundle,
@@ -487,7 +490,7 @@ function tool(
   // `agents.setToolPermission` is `agents_set_tool_permission`: lower case with `_`, like every tool's name.
   const name = path.replace(".", "_").replace(/[A-Z]/g, (c) => `_${c.toLowerCase()}`);
   const kind = CREATES[name];
-  const own = procedureOf(router, path)["~orpc"].inputSchema ?? z.object({});
+  const own = withoutAccounts(procedureOf(router, path)["~orpc"].inputSchema ?? z.object({}));
   return {
     path,
     name,
@@ -1482,6 +1485,8 @@ export const NOT_TOOLS: string[] = [
   "triggers.replaceUrl",
   // That other people have private triggers: a manager's to know, never a Job's.
   "triggers.closed",
+  // Its use of its owner's private account: opened by them, never by an agent.
+  "triggers.allowAccount",
   // Its signature check: a person's only, so no agent turns it off.
   "triggers.setSignature",
   // A poll check: it shows what a tool read to a person, never to a Job.

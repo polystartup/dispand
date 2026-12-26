@@ -1,11 +1,16 @@
 // @vitest-environment jsdom
+import { say } from "@dispand/domain/messages/index.ts";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent, { type UserEvent } from "@testing-library/user-event";
 import { I18nextProvider } from "react-i18next";
 import { afterEach, expect, test, vi } from "vitest";
 
 vi.mock("../../lib/api.ts", async () => (await import("../../test/fake-api.ts")).apiModule());
+const workspace = { role: "manager" };
+vi.mock("../../lib/workspace.tsx", () => ({
+  useWorkspaces: () => ({ workspaces: [], current: { organizationId: "o", workspaceId: "w", name: "W", role: workspace.role } }),
+}));
 const { fake } = await import("../../test/fake-api.ts");
 const { orpc } = await import("../../lib/api.ts");
 const { toolRow } = await import("../../test/fixtures.ts");
@@ -25,6 +30,7 @@ async function pick(user: UserEvent, label: string, option: string) {
 afterEach(() => {
   cleanup();
   vi.resetAllMocks();
+  workspace.role = "manager";
 });
 
 const tool = {
@@ -36,6 +42,7 @@ const tool = {
   reviewed: "as-opened",
   transport: "streamable-http",
   headerNames: [],
+  signInMode: "shared",
   auth: "oauth",
   oauthStatus: "authorize",
   enteredClientId: null,
@@ -44,6 +51,12 @@ const tool = {
   disabled: [],
   actionsError: null,
   actionsLeftOut: [],
+  // Connected before: its Connect signs in again, where a tool never connected asks whose account first.
+  everConnected: true,
+  serverName: "Mail",
+  needsAddress: false,
+  askToSignIn: null,
+  // Cleared by another address, or never set by a listing that failed: it says nothing of the account.
   refreshedAt: null,
   catalogId: null,
   runnerId: null,
@@ -53,10 +66,13 @@ const tool = {
 } as unknown as NonNullable<Tool>;
 
 /** The sheet on `shown`; null: adding a tool. */
-function sheet(shown: NonNullable<Tool> | null = tool, onSaved: (t: NonNullable<Tool>) => void = () => {}) {
+function sheet(shown: NonNullable<Tool> | null = tool, onSaved: (t: NonNullable<Tool>) => void = () => {}, others: NonNullable<Tool>[] = []) {
   fake.tools.pollable.mockResolvedValue([]);
+  const queries = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  // The tools the page listed before it opened.
+  queries.setQueryData(orpc.tools.list.queryKey(), others as never);
   render(
-    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+    <QueryClientProvider client={queries}>
       <ToolSheet tool={shown ?? undefined} onClose={() => {}} onSaved={onSaved} />
     </QueryClientProvider>,
   );
@@ -425,4 +441,180 @@ test("a tool waiting for its first sign-in says the server asks for one, with th
   sheet({ ...tool, oauthStatus: "connected" });
   expect(screen.queryByText(/This server asks you to sign in/)).toBeNull();
   expect(screen.getByText("You sign in to the server; Dispand keeps the sign-in encrypted and renews it.")).toBeTruthy();
+});
+
+const privateTool = { ...tool, signInMode: "private" as const, oauthStatus: "connected" as const, mine: null, actions: [] };
+const sharedRow = (name: string, given: Record<string, unknown> = {}) =>
+  ({
+    ...tool,
+    id: `tool_${name}`,
+    name,
+    signInMode: "shared",
+    oauthStatus: "connected",
+    connectedByMe: false,
+    ...given,
+  }) as unknown as NonNullable<Tool>;
+
+test("a manager's client form stays on a tool of private accounts, with what changing it does; a member has none", () => {
+  const each = { ...privateTool, enteredClientId: "given-id", oauthStatus: "authorize" as const };
+  sheet(each);
+  expect((screen.getByLabelText("Client id") as HTMLInputElement).value).toBe("given-id");
+  expect(screen.getByText(/Changing the client ends everyone.s sign-in\./)).toBeTruthy();
+  expect(screen.getByRole("heading", { name: "Your account" })).toBeTruthy();
+  cleanup();
+  workspace.role = "member";
+  sheet(each);
+  expect(screen.queryByLabelText("Client id")).toBeNull();
+  expect(screen.getByRole("heading", { name: "Your account" })).toBeTruthy();
+});
+
+test("a manager's Refresh on a tool of private accounts asks first, and keeping the list calls nothing", async () => {
+  const user = userEvent.setup();
+  sheet(privateTool);
+  await user.click(screen.getByRole("button", { name: "Refresh" }));
+  expect(screen.getByRole("heading", { name: "Refresh the actions with your account?" })).toBeTruthy();
+  expect(screen.getByText(/Everyone in the workspace will see their names and descriptions\./)).toBeTruthy();
+  await user.click(screen.getByRole("button", { name: "Keep the current list" }));
+  expect(fake.tools.refresh).not.toHaveBeenCalled();
+  await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("button", { name: "Refresh" })));
+});
+
+test("a manager who confirms refreshes with their account", async () => {
+  const user = userEvent.setup();
+  fake.tools.refresh.mockResolvedValue(privateTool);
+  sheet(privateTool);
+  await user.click(screen.getByRole("button", { name: "Refresh" }));
+  await user.click(screen.getByRole("button", { name: "Refresh with my account" }));
+  expect(fake.tools.refresh.mock.calls[0]?.[0]).toEqual({ id: "tool_mail" });
+});
+
+test("a member's Refresh on a tool of private accounts asks nothing and says their account works", async () => {
+  workspace.role = "member";
+  fake.tools.refresh.mockResolvedValue(privateTool);
+  sheet(privateTool);
+  await userEvent.setup().click(screen.getByRole("button", { name: "Refresh" }));
+  expect(fake.tools.refresh).toHaveBeenCalled();
+  expect(await screen.findByText("Your account works.")).toBeTruthy();
+});
+
+test("the sheet lists the shared accounts by name with their status in words, then Your account", async () => {
+  sheet(sharedRow("Mail", { catalogId: "gmail" }), undefined, [
+    sharedRow("support@", { catalogId: "gmail" }),
+    sharedRow("sales@", { catalogId: "gmail", oauthStatus: "reauthorize" }),
+    { ...privateTool, catalogId: "gmail" } as never,
+  ]);
+  expect(screen.getByText("support@")).toBeTruthy();
+  const list = screen.getByRole("list", { name: "Accounts" });
+  expect(within(list).getByText("sales@").parentElement!.textContent).toContain("Sign-in stopped working");
+  expect(screen.getByRole("heading", { name: "Your account" })).toBeTruthy();
+});
+
+test("Connect asks Private or shared?, preselecting private for mail, and a shared account asks its name", async () => {
+  const user = userEvent.setup();
+  fake.tools.connect.mockResolvedValue({ toolId: "tool_x", url: "about:blank" });
+  sheet(sharedRow("Gmail", { catalogId: "gmail", oauthStatus: "connected" }));
+  await user.click(screen.getByRole("button", { name: "Connect an account" }));
+  const dialog = screen.getByRole("dialog", { name: "Connect Gmail" });
+  const group = within(dialog).getByRole("group", { name: "Private or shared?" });
+  const priv = within(group).getByRole("radio", { name: /Private: only for your own work/ }) as HTMLInputElement;
+  expect(priv.checked).toBe(true);
+  expect(priv.getAttribute("aria-describedby")).toBeTruthy();
+  expect(within(dialog).queryByLabelText("Name of this account")).toBeNull();
+  await user.click(within(group).getByRole("radio", { name: /Shared with the workspace/ }));
+  await user.type(within(dialog).getByLabelText("Name of this account"), "support@");
+  await user.click(within(dialog).getByRole("button", { name: "Connect" }));
+  expect(fake.tools.connect.mock.calls[0]![0]).toEqual({ id: "tool_Gmail", account: "shared", name: "support@" });
+});
+
+test("another kind of tool starts on shared, and private connects with no name", async () => {
+  const user = userEvent.setup();
+  fake.tools.connect.mockResolvedValue({ toolId: "tool_x", url: "about:blank" });
+  sheet(sharedRow("Wiki", { oauthStatus: "connected" }));
+  await user.click(screen.getByRole("button", { name: "Connect an account" }));
+  const dialog = screen.getByRole("dialog", { name: "Connect Wiki" });
+  expect((within(dialog).getByRole("radio", { name: /Shared with the workspace/ }) as HTMLInputElement).checked).toBe(true);
+  await user.click(within(dialog).getByRole("radio", { name: /Private: only/ }));
+  await user.click(within(dialog).getByRole("button", { name: "Connect" }));
+  expect(fake.tools.connect.mock.calls[0]![0]).toEqual({ id: "tool_Wiki", account: "private" });
+});
+
+test("a refused sign-in says why inside the dialog", async () => {
+  const user = userEvent.setup();
+  fake.tools.connect.mockRejectedValue(Object.assign(new Error("Ask Ana or a manager to reconnect it."), { code: "FORBIDDEN" }));
+  sheet(sharedRow("Gmail", { catalogId: "gmail", oauthStatus: "connected" }));
+  await user.click(screen.getByRole("button", { name: "Connect an account" }));
+  const dialog = screen.getByRole("dialog", { name: "Connect Gmail" });
+  await user.click(within(dialog).getByRole("button", { name: "Connect" }));
+  expect((await within(dialog).findByRole("alert")).textContent).toBe("Ask Ana or a manager to reconnect it.");
+});
+
+test("a never connected shared tool's Connect asks first; a disconnected one signs in again, after the sentence about sharing", async () => {
+  const user = userEvent.setup();
+  fake.tools.authorize.mockResolvedValue({ url: "about:blank" });
+  sheet(sharedRow("Gmail", { catalogId: "gmail", oauthStatus: "authorize", everConnected: false }));
+  await user.click(screen.getByRole("button", { name: "Connect" }));
+  expect(screen.getByRole("group", { name: "Private or shared?" })).toBeTruthy();
+  cleanup();
+  sheet(sharedRow("support@", { oauthStatus: "authorize" }));
+  expect(screen.getByText(/It becomes a shared account\. Every agent given it reads it/)).toBeTruthy();
+  await user.click(screen.getByRole("button", { name: "Connect" }));
+  expect(fake.tools.authorize.mock.calls[0]![0]).toEqual({ id: "tool_support@" });
+});
+
+test("somebody else's disconnected shared account says whom to ask in place of its sign-in", () => {
+  workspace.role = "member";
+  sheet(sharedRow("support@", { oauthStatus: "authorize", askToSignIn: say("tools.askToReconnect", { name: "Ana" }) }));
+  expect(screen.getByText("Ask Ana or a manager to reconnect it.")).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Connect" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Enter a client id" })).toBeNull();
+  expect(screen.queryByText(/It becomes a shared account/)).toBeNull();
+});
+
+const fresh = sharedRow("Gmail", { catalogId: "gmail", oauthStatus: "authorize", everConnected: false });
+const typeClient = async (user: UserEvent, id: string) => {
+  await user.click(screen.getByRole("button", { name: "Enter a client id" }));
+  await user.type(screen.getByLabelText("Client id"), id);
+  await user.click(screen.getByRole("button", { name: "Connect" }));
+  return screen.getByRole("dialog", { name: "Connect Gmail" });
+};
+
+test("a client typed for a tool never connected waits for Private or shared?, and goes with a private account too", async () => {
+  const user = userEvent.setup();
+  fake.tools.connect.mockResolvedValue({ toolId: "tool_x", url: "about:blank" });
+  sheet(fresh);
+  const dialog = await typeClient(user, "given-id");
+  expect(fake.tools.authorize).not.toHaveBeenCalled();
+  expect((within(dialog).getByRole("radio", { name: /Private: only/ }) as HTMLInputElement).checked).toBe(true);
+  await user.click(within(dialog).getByRole("button", { name: "Connect" }));
+  expect(fake.tools.connect.mock.calls[0]![0]).toEqual({ id: "tool_Gmail", account: "private", client: { clientId: "given-id" }, reviewed: "as-opened" });
+  expect(fake.tools.authorize).not.toHaveBeenCalled();
+});
+
+test("a tool never connected gets the shared account itself under its name, and another name makes another", async () => {
+  const user = userEvent.setup();
+  fake.tools.authorize.mockResolvedValue({ url: "about:blank" });
+  fake.tools.connect.mockResolvedValue({ toolId: "tool_x", url: "about:blank" });
+  sheet(fresh);
+  await user.click(screen.getByRole("button", { name: "Connect" }));
+  await user.click(screen.getByRole("radio", { name: /Shared with the workspace/ }));
+  const name = screen.getByLabelText<HTMLInputElement>("Name of this account");
+  expect(name.value).toBe("Gmail");
+  await user.click(within(screen.getByRole("dialog", { name: "Connect Gmail" })).getByRole("button", { name: "Connect" }));
+  expect(fake.tools.authorize.mock.calls[0]![0]).toEqual({ id: "tool_Gmail" });
+  expect(fake.tools.connect).not.toHaveBeenCalled();
+  await user.type(name, " 2");
+  await user.click(within(screen.getByRole("dialog", { name: "Connect Gmail" })).getByRole("button", { name: "Connect" }));
+  expect(fake.tools.connect.mock.calls[0]![0]).toEqual({ id: "tool_Gmail", account: "shared", name: "Gmail 2" });
+});
+
+test("a client saved by a sign-in that couldn't start is tried again from the dialog with the page's own write", async () => {
+  const user = userEvent.setup();
+  fake.tools.connect.mockRejectedValue(Object.assign(new Error("no"), { code: "BAD_REQUEST", data: { key: "tools.noSignIn", reviewed: "with-mine" } }));
+  sheet(fresh);
+  const dialog = await typeClient(user, "wrong");
+  for (const reviewed of ["as-opened", "with-mine"]) {
+    await user.click(within(dialog).getByRole("button", { name: "Connect" }));
+    expect((await within(dialog).findByRole("alert")).textContent).toBe("no");
+    expect(fake.tools.connect.mock.lastCall![0]).toMatchObject({ client: { clientId: "wrong" }, reviewed });
+  }
 });

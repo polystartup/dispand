@@ -40,6 +40,8 @@ export function PollableActions({ toolId }: { toolId: string }) {
             {!a.disabled && a.allowed && a.askedBy.length > 0 && (
               <p className="mt-1 pl-6 text-[12px] text-danger">{t("pollable.asked", { agents: list(a.askedBy) })}</p>
             )}
+            {/* Allowed, enabled and unasked, yet not polled: a tool of private accounts, whose polls only read. */}
+            {!a.disabled && a.allowed && !a.askedBy.length && !a.pollable && <p className="mt-1 pl-6 text-[12px] text-danger">{t("pollable.onlyReads")}</p>}
           </li>
         ))}
       </ul>

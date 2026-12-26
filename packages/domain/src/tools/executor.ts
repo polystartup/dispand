@@ -24,7 +24,8 @@ export type ToolCalled = ({ ok: true; result: ToolResult } | { ok: false; error:
 import { enabledActions } from "./catalog.ts";
 import { askLater } from "./ask-later.ts";
 import { type NoSignIn, signInFor, type Work } from "./sign-in-for.ts";
-import { connectionTarget, sameTool, toolMark } from "./store.ts";
+import { connectionTarget, sameTool, serverName, toolMark } from "./store.ts";
+import { recordAccount } from "../workspace/private-reads.ts";
 
 type Row = typeof toolsTable.$inferSelect;
 
@@ -110,7 +111,11 @@ export class InstalledTools {
     let error: string;
     try {
       const now = await signInFor(this.db, tool, work);
-      if (!("refused" in now) || now.kind !== "refused") return called;
+      if (!("refused" in now) || now.kind !== "refused") {
+        // Kept before its result is given: its person is told before they share the conversation.
+        if (called.ok && "runId" in work) await recordAccount(this.db, work.runId, serverName(tool));
+        return called;
+      }
       error = stored("tools.fail.ownSharedDuring", { name: tool.name });
     } catch (failed) {
       logError("tool call failed", failed, { ref: tool.id });

@@ -43,10 +43,12 @@ test("tool names are unique, at most 64 characters, and their input is the proce
     expect(tool.description.length).toBeGreaterThan(10);
     const own = (procedureOf(router, tool.path) as unknown as { "~orpc": { inputSchema?: unknown } })["~orpc"].inputSchema;
     // A procedure without input takes an empty object as a tool.
+    // What a person's page names is no agent's to give.
+    const given = own instanceof z.ZodObject && "accounts" in own.shape ? own.omit({ accounts: true }) : own;
     // A write's, but that it refuses a field it doesn't have (`strictInput`).
     // The Audit's person filter is people's alone (`audit/download.test.ts`).
     if (tool.name === "audit_list") expect(tool.input).toBe(AuditListInput);
-    else if (own && (tool.write || tool.grant)) expect(openJson(tool.input), tool.name).toEqual(openJson(own as z.ZodType));
+    else if (own && (tool.write || tool.grant)) expect(openJson(tool.input), tool.name).toEqual(openJson(given as z.ZodType));
     else if (own) expect(tool.input).toBe(own);
     else expect(tool.input.safeParse({}).success).toBe(true);
   }

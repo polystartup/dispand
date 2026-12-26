@@ -302,13 +302,15 @@ function readable(input: unknown): string {
   return JSON.stringify(input, null, 2) ?? "";
 }
 
-/** The tool's action an approval is about, why it asks, and what allowing it means. */
+/** The tool's action an approval is about, and whose account it uses when it is the person's own. */
 function AboutAction({ about }: { about: About }) {
   const { t } = useTranslation("questions");
   const text = useText();
   const limitWords = useLimitWords();
   return (
     <div className="text-[15px]">
+      {/* A call with the person's private account says so on the card, before anything else. */}
+      {about.note && <p className="mb-1 text-[13px] font-medium text-muted">{t("withYourAccount", { tool: about.tool, action: about.action })}</p>}
       <p>
         <Trans
           t={t}

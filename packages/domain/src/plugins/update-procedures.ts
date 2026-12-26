@@ -38,7 +38,8 @@ import { recordToolUpdated, tools as toolProcedures } from "../tools/procedures.
 import type { DoneWhen, TriggerConfig } from "../triggers/model.ts";
 import { managing, triggers as triggerProcedures } from "../triggers/procedures.ts";
 import { canonical, canonicalHash } from "../platform/approvals.ts";
-import { fileValue, forgetConflicts, type HandedTable, partsOf, reopenChanged, settleApprovals, TABLE_FIELD } from "./resolve.ts";
+import { forgetConflicts, settleApprovals } from "./conflicts.ts";
+import { fileValue, type HandedTable, partsOf, reopenChanged, TABLE_FIELD } from "./resolve.ts";
 import { STEM_PROMPT } from "../engine/job-def.ts";
 import { markManagersOnly } from "../engine/managers-mark.ts";
 import { lockAgents, lockTriggers } from "../engine/step-rows.ts";

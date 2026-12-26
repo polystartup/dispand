@@ -26,7 +26,7 @@ const SITES: [string, string, string, string][] = [
   ["tools/cloud.ts", "installedToolCaller", "installed.call", "work"],
   // A workflow's Tool step: its run, by no agent.
   ["tools/executor.ts", "connectorToolExecutor", "tools.call", "{ runId: run.id, agentId: null }"],
-  // A poll's own call: its trigger, which no private account serves.
+  // A poll's own call: its trigger, whose owner's private account serves it while the use they opened holds.
   ["engine/scheduler.ts", "Scheduler.runPoll", "this.polls.call", "{ triggerId: c.trigger.id }"],
   // A Check or a trial's read of a poll: its trigger, as a poll of it.
   ["triggers/procedures.ts", "readPoll", "pollCaller(new InstalledTools(db, context.secrets, context.tools), context.hub).call", "work"],

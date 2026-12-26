@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
-import type { ProposalView } from "./ProposalItems.tsx";
+import { ProposalItems, type ProposalView } from "./ProposalItems.tsx";
 import { ProposalSummary } from "./ProposalSummary.tsx";
 
 /** The reader's, which a schedule's words leave out. */
@@ -895,4 +895,85 @@ test("a table only managers open is neither drawn nor named on the card: each it
   fireEvent.click(screen.getByRole("button", { name: /Review/ }));
   expect(screen.getAllByText("This item writes to a table only managers can open.")).toHaveLength(3);
   expect(container.textContent).not.toContain("managers-only");
+});
+
+/** An item that opens a private poll, as the server gives it to its owner: `drops`, what goes. */
+const opening = (drops?: { waiting: number; polls: boolean }) => ({
+  tool: "triggers_update",
+  input: { id: "trigger_1", access: "workspace" },
+  before: { access: "private", enabled: true, config: { kind: "poll", toolId: "tool_1", action: "list" } },
+  refs: ["id"],
+  used: false,
+  ...(drops ? { privateDrops: drops } : {}),
+});
+const LINES = [
+  "Everything it collected while private is deleted, including what arrives until this change is applied.",
+  "2 waiting items will be dropped.",
+  "Its poll history will be cleared.",
+  "The Audit keeps how many items it received and their size, never their content.",
+];
+
+test("a proposal that opens a private trigger table changes wait on says how many will start Jobs, alone or before any group of several is opened", () => {
+  const item = (changes: number) => ({
+    ...opening({ waiting: 0, polls: false }),
+    before: { access: "private", enabled: true, config: { kind: "primitive", tableId: "table_1", operations: ["created"] } },
+    privateDrops: { waiting: 0, polls: false, changes },
+  });
+  const other = { tool: "triggers_update", input: { id: "trigger_1", name: "Rows" }, refs: ["id"], used: false };
+  const names = { trigger_1: { kind: "trigger", name: "Morning" }, table_1: { kind: "table", name: "Clients" } };
+  const consequences = [{ item: 0, kind: "information" as const }];
+  for (const [items, line] of [
+    [[item(1)], "1 waiting table change will start a Job of the workspace."],
+    [[item(3), other], "3 waiting table changes will start Jobs of the workspace."],
+  ] as const) {
+    render(<ProposalSummary proposal={{ id: "prop_open", status: "asked", items: [...items], names, consequences }} />);
+    expect(screen.getAllByText(line)).toHaveLength(1);
+    expect(screen.getByText(line).closest("details")).toBeNull();
+    expect(screen.queryByText(/will be (dropped|cleared)|Everything it collected|The Audit keeps/)).toBeNull();
+    cleanup();
+  }
+});
+
+test("a proposal that opens a private trigger says what goes as its form does, alone or before any group of several is opened", () => {
+  const drops = { waiting: 2, polls: true };
+  const other = { tool: "triggers_update", input: { id: "trigger_1", name: "Mail" }, refs: ["id"], used: false };
+  const names = { trigger_1: { kind: "trigger", name: "Morning" } };
+  const consequences = [
+    { item: 0, kind: "information" as const },
+    { item: 0, kind: "loss" as const },
+  ];
+  const one: ProposalView = { id: "prop_open", status: "asked", items: [opening(drops)], names, consequences };
+  const { unmount } = render(<ProposalSummary proposal={one} />);
+  for (const line of LINES) expect(screen.getAllByText(line)).toHaveLength(1);
+  unmount();
+  const several = render(<ProposalSummary proposal={{ ...one, items: [opening(drops), other] }} />);
+  for (const line of LINES) expect(screen.getByText(line).closest("details")).toBeNull();
+  // The counts are under the sentence, together.
+  expect(screen.getByText(LINES[0]!).parentElement!.textContent).toBe(LINES.join(""));
+  several.unmount();
+  // Nothing goes yet: the sentence and what the Audit keeps, still.
+  render(<ProposalSummary proposal={{ ...one, items: [opening(), other], consequences: consequences.slice(0, 1) }} />);
+  for (const line of [LINES[0]!, LINES[3]!]) expect(screen.getByText(line).closest("details")).toBeNull();
+  expect(screen.queryByText(/will be/)).toBeNull();
+  cleanup();
+  // Decided: nothing is to come.
+  render(<ProposalItems proposal={{ ...one, status: "declined", items: [opening()] }} />);
+  for (const line of LINES) expect(screen.queryByText(line)).toBeNull();
+});
+
+test.each([
+  ["workspace", "Everyone in the workspace will read what its Jobs bring back from your Mail account.", [{ item: 0, kind: "information" as const }]],
+  // Private as it uses one, whether it says so or not: nobody else receives anything, and its accounts are named all the same.
+  [undefined, "Only you see this trigger and its Jobs, which may use your Mail account.", []],
+])("the private accounts a trigger is opened with are named in view, alone or among several changes: access %s", (access, line, consequences) => {
+  const input = { agentId: "agent_1", name: "Morning", ...(access ? { access } : {}), config: { kind: "webhook" } };
+  const opens = { tool: "triggers_create", input, refs: ["agentId"], used: false, accounts: [{ tool: "tool_mail", signIn: "signin_mail", name: "Mail" }] };
+  const other = { tool: "triggers_update", input: { id: "trigger_1", name: "Mail" }, refs: ["id"], used: false };
+  const names = { agent_1: { kind: "agent", name: "Clerk" }, trigger_1: { kind: "trigger", name: "Noon" } };
+  for (const items of [[opens], [opens, other]]) {
+    render(<ProposalSummary proposal={{ id: "prop_open", status: "asked", items, names, consequences }} />);
+    expect(screen.getAllByText(line)).toHaveLength(1);
+    expect(screen.getByText(line).closest("details")).toBeNull();
+    cleanup();
+  }
 });

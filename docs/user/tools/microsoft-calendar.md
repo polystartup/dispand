@@ -9,7 +9,7 @@ The **Microsoft calendar** tool reaches a calendar through Microsoft Graph, call
 
 It is a tool of its own, apart from [Microsoft mail](microsoft-mail.md): connecting it asks for the calendar only, and connecting mail never asks for the calendar.
 
-Anyone in the workspace whose agents are given the tool can read the calendar it is connected to.
+Connect asks **Private or shared?**, with **Private** selected. A private account is your own calendar, which an agent reads only for your own work. Anyone in the workspace whose agents are given a shared account can read the calendar it is connected to. See [Private and shared accounts](tools.md#private-and-shared-accounts).
 
 ## What agents can do
 
