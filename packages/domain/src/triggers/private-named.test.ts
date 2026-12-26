@@ -3,7 +3,9 @@ import { eq } from "drizzle-orm";
 import { expect, test } from "vitest";
 import type { Tx } from "../db/client.ts";
 import { agents, runs, tools, triggers } from "../db/schema.ts";
+import { storedSentence } from "../messages/index.ts";
 import { router } from "../rpc/router.ts";
+import { InstalledTools } from "../tools/executor.ts";
 import { calling, NOBODY, proposed, raced, withDiary } from "./test-support-private.ts";
 
 // A trigger opened to the workspace is for the private accounts its owner's page named, or a proposal's card, and no other: whatever its
@@ -145,4 +147,33 @@ test("a proposal's card names the private accounts of each trigger it opens, as 
   const [made] = await s.db.select().from(triggers).where(eq(triggers.name, CREATED.name));
   const toolsOf = async (id: string) => (await s.row(id)).privateOpenedFor.filter((x) => [s.mail, s.diary.id].includes(x)).toSorted();
   expect([await toolsOf(made!.id), await toolsOf(s.id)]).toEqual([[s.mail, s.diary.id].toSorted(), [s.mail]]);
+});
+
+test("a consult from a workspace trigger whose agent lost the tool since its owner allowed it doesn't use their account; given back, it does", async () => {
+  const s = await setup();
+  await s.update(s.pat, s.id, { access: "workspace" });
+  const scout = await call(router.agents.create, { ...s.clerk, name: "Scout", toolIds: [s.mail] }, { context: s.owner });
+  const job = await s.fire("schedule", s.id);
+  const consulted = await s.db.transaction((tx) =>
+    s.owner.engine.createJob(tx, {
+      ...{ ownerId: "pat", agentId: scout.id, rootId: job.rootId! },
+      cause: { kind: "consult", questionId: "q", jobId: job.id, depth: 1 },
+      firing: { type: "consult", questionId: "q", outputs: {} },
+    }),
+  );
+  await s.allowAgent("pat", s.mail, scout.id);
+  const installed = new InstalledTools(s.db, s.owner.secrets, s.owner.tools);
+  const says = async () => {
+    const [mail] = await s.db.select().from(tools).where(eq(tools.id, s.mail));
+    const called = await installed.call(mail!, { runId: consulted, agentId: scout.id }, "list", {}, { signal: AbortSignal.timeout(5000) });
+    return called.ok ? called.result.text : storedSentence(called.error);
+  };
+  expect(await says()).toBe("read");
+  await s.give(s.owner, "shared");
+  expect(await says()).toMatch(NOBODY);
+  // By a skill, too.
+  const words = { name: "mail", description: "Mail", instructions: "Read it.", requiredToolIds: [s.mail] };
+  const { packageId } = await call(router.skills.create, words, { context: s.owner });
+  await call(router.agents.update, { ...s.clerk, id: s.agent.id, toolIds: [], skillPackageIds: [packageId] }, { context: s.owner });
+  expect(await says()).toBe("read");
 });
