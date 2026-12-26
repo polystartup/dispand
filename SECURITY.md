@@ -216,6 +216,36 @@ those under `apps/runner/test/sandbox/` run in the Runner sandbox workflow, on r
   [`routing.test.ts`](packages/domain/src/engine/routing.test.ts): "a reader is asked at no hop: neither the pick the Job was given, nor the agent's creator";
   [`sender.test.ts`](packages/domain/src/push/sender.test.ts): "a member who becomes a reader gets no push for what still waits for them";
   [`connect.test.ts`](packages/domain/src/connector/connect.test.ts): "a workspace the person only reads is not offered, and a press into it grants nothing".
+- **A table only managers open is as if it weren't there to anyone else**: a member and a Read-only person find, open and receive
+  nothing that holds its name, fields, rows or files, and get for its ids what they get for an id of nothing. The role is read at each
+  call. Naming such a table, and changing or deleting what does, are a manager's acts. A scope of "all" tables leaves it out.
+  [`managers-only-readers.test.ts`](packages/domain/src/rpc/managers-only-readers.test.ts): "managers only › every procedure is listed: called on such a table below, or with why it reads none"
+  and "managers only › no procedure tells a member or a Read-only person of it, and each that could tells a manager";
+  [`table-readers.test.ts`](packages/domain/src/data/table-readers.test.ts): "table readers › every file that reads tables, rows, fields or their files itself is listed: checked, or with why it needs no check",
+  "table readers › nothing but table-access.ts reads the mark of the tables' own row" and
+  "table readers › whatever is told a table's schema, or why a step on it can't run, asks whether it may be", so a new one fails until it is classed;
+  [`managers-only.test.ts`](packages/domain/src/data/managers-only.test.ts): "managers only › a member and a Read-only person get for its table, rows and fields what an id of nothing gets",
+  "managers only › the role is read live: a new manager reads it at once, a former one is refused at the next call" and
+  "managers only › its files open for managers alone; a chat's file is unchanged";
+  [`managers-only-uses.test.ts`](packages/domain/src/data/managers-only-uses.test.ts): "managers only › only a manager gives it: an agent, a trigger, a workflow step, a widget, a page's version" and
+  "managers only › what reaches it is a manager's to change and delete, whoever made it, and a member's again once it opens".
+- **An agent's Job opens a table only managers open when a manager gave it to the agent by name and the person the Job works for
+  (`runs.owner_id`) manages the workspace**, both read at each call; for any other Job, Stem's and a connected app's always, it isn't there.
+  [`managers-only-readers.test.ts`](packages/domain/src/rpc/managers-only-readers.test.ts): "managers only › every tool of an agent is listed: called on such a table below, or with why it reads none"
+  and "managers only › no tool tells a Job of it that wasn't given it by name or works for a member, and each works for one given it, for a manager", so a new tool fails until it is classed;
+  [`managers-only-agents.test.ts`](packages/domain/src/data/managers-only-agents.test.ts): "managers only › a Job's right is read at each call: its person's role, and the table's name on its agent",
+  "managers only › Stem's save refuses it, even a manager's, and Stem never opens one it named before";
+  [`tools.test.ts`](packages/domain/src/connector/tools.test.ts): "managers only › a connected app, Stem for its person, opens no such table, whoever they are";
+  [`data-step.test.ts`](packages/domain/src/engine/data-step.test.ts): "managers only › a step on such a table runs for a person who manages the workspace, and marks its run; for anyone else the table is gone".
+- **A run that used such a table is a managers' record** (`runs.managers_only`, marked before the run is told anything of the table, never cleared):
+  only who manages the workspace reads it, and its person their own conversation; its Questions and Approvals reach a manager alone; it writes
+  no memory a member reads. A deleted table counts as managers only: what still names it is told to who manages the workspace alone.
+  [`managers-only-agents.test.ts`](packages/domain/src/data/managers-only-agents.test.ts): "managers only › the mark comes first: a use that then fails leaves the run marked",
+  "managers only › a marked Job writes no memory a member reads: its person's private one and that table's stay open";
+  [`managers-only-runs.test.ts`](packages/domain/src/rpc/managers-only-runs.test.ts): "managers only › no reader of runs tells a member or a Job of a managers' record; a manager reads it, and its person their own conversation";
+  [`pass.test.ts`](packages/domain/src/questions/pass.test.ts): "a managers' record's item is passed to and taken over by a manager alone";
+  [`consults.test.ts`](packages/domain/src/engine/consults.test.ts): "managers only › a managers' record's consult is one from its creation: a member reads neither, and what it asks goes to a manager";
+  [`managers-only-uses.test.ts`](packages/domain/src/data/managers-only-uses.test.ts): "managers only › once it is deleted, what still names it tells a member no more than before, and a manager all of it".
 - **What spans workspaces reads ids, kinds, statuses, times and hashes, never content.**
   [`system-reads.test.ts`](packages/domain/src/db/system-reads.test.ts): "what runs under SYSTEM names only ids, kinds, statuses, times and hashes, and writes nothing".
   Work SYSTEM hands to a function it doesn't show (a listing, the scheduler's tick) is listed there, so a new one fails until it is;
@@ -223,7 +253,7 @@ those under `apps/runner/test/sandbox/` run in the Runner sandbox workflow, on r
 - **One condition decides who reads a run.** `readableRun` (`workspace/access.ts`): a run in a conversation (it points
   to the run that began it: a chat to itself, a consulted run to its asker's) is read by that conversation's person, or by
   anyone once its person shares it. A run in none (a schedule's, a poll's, an event's, a button's, a workflow's not opened by its chat,
-  and what those consulted, past ones included) is the workspace's: every member and every Job read it.
+  and what those consulted, past ones included) is the workspace's: every member and every Job read it, but a managers' record (above).
   Of its person's conversations, a Job reads those with its own agent, when it is one itself and not shared: a consulted Job reads none.
   A missing pointer would publish a chat, so the database refuses a chat Job without one. A run named by its id goes through one entrance
   (`inReadableRun`), which checks again after the read (`stillReadable`), and a run's id is given only to who can open it, but in the Audit and a limit per Job's item, for managers, and in a Job that a trigger on Jobs started.
@@ -319,6 +349,16 @@ those under `apps/runner/test/sandbox/` run in the Runner sandbox workflow, on r
   "answered together › two actions or two agents are refused whole",
   "answered together › one not addressed to the caller is refused by itself, and says nothing of what it is";
   [`tools.test.ts`](packages/domain/src/platform/tools.test.ts): "every item tool marks whether its procedure is a manager's, as the procedure's own middleware says".
+- **An item changes hands by a person's act only to someone who may already read what it is about, and still only its addressee answers it.**
+  Whoever it waits on passes it to a colleague, or a manager takes over one that has waited a day, never an agent. The receiver is a member who may
+  read the run, and manages the workspace when only a manager may approve it (`mayReceive`, `questions/receive.ts`), asked when it moves and at every
+  use after. What a conversation asks, a checkpoint, a personal subscription's items, a turn limit's and a proposal to put a schedule on its owner's own never move so.
+  [`pass.test.ts`](packages/domain/src/questions/pass.test.ts): "passing an item › nobody but its addressee passes an item, and an unknown one reads the same",
+  "passing an item › a reader, an archived person, an agent and anyone outside the workspace can't receive",
+  "passing an item › a proposal with an item only a manager may make, and a plugin update, go only to one",
+  "passing an item › an answer read while the receiver still could is refused once they can't",
+  "taking over an item › nobody but a manager takes over, and not one who has it already" and
+  "what never moves › a conversation's items, a checkpoint, a manager's setup step, notices, consults, a personal subscription's and a turn limit's are neither passed nor taken over".
 - **A member's setup leaves what only a manager may approve to a manager.** A conversation's proposal asked of a member
   holds no manager-only item: those go to a manager's step, made only once a manager approves its Approval.
   [`manager-steps.test.ts`](packages/domain/src/platform/manager-steps.test.ts): "manager steps › a member's setup with Gmail and a budget is proposed without them, its Gmail agent a draft, and a step holding both",
