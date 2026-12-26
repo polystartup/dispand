@@ -44,6 +44,8 @@ export const FILE_TOOL = "files_save";
 export const SETUP_TOOL = "dispand_setup";
 /** A step of the setup done, which woke the agent: Dispand's line, never the owner's words. */
 export const EVENT_TOOL = "dispand_event";
+/** Where the person picked another harness or model: Dispand's line, from what it ran on to what it runs on. */
+export const SWITCH_TOOL = "dispand_switch";
 /** A question of the chat: a tool call with no result while it waits, its answer as the result after. */
 export const QUESTION_TOOL = "dispand_question";
 /** A consult of the chat's agent: one line naming the agent it asks, with nothing to answer. */
@@ -81,6 +83,8 @@ function converting(m: Message): ThreadMessageLike {
       return { id: m.id, role: "assistant", createdAt, content: [{ type: "tool-call", toolCallId: m.id, toolName: FILE_TOOL, args: {}, result: m.result }] };
     if (m.result && "kind" in m.result && m.result.kind === "setup")
       return { id: m.id, role: "assistant", createdAt, content: [{ type: "tool-call", toolCallId: m.id, toolName: SETUP_TOOL, args: {}, result: m.result }] };
+    if (m.result && "kind" in m.result && m.result.kind === "switch")
+      return { id: m.id, role: "assistant", createdAt, content: [{ type: "tool-call", toolCallId: m.id, toolName: SWITCH_TOOL, args: {}, result: m.result }] };
     if (m.result && "record" in m.result)
       return {
         id: m.id,

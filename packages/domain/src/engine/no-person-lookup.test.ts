@@ -415,6 +415,14 @@ const ALLOWED: [string, string, string, number, Kind][] = [
     1,
     "identity",
   ],
+  // A model switch's line in the chat: the run's person owns its rows, as every message of the run.
+  [
+    "engine/chats.ts",
+    "Chats.switchLine",
+    'const [line] = await tx .insert(messages) .values({ id: newId("msg"), ownerId: run.ownerId, runId: run.id, stepRunId: step.id, role: "tool", text: "switch", result }) .returning();',
+    1,
+    "copy",
+  ],
   [
     "engine/chats.ts",
     "Chats.chatInput",

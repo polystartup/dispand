@@ -7,6 +7,7 @@ import {
   ARTIFACT_TOOL,
   CONSULT_TOOL,
   EVENT_TOOL,
+  SWITCH_TOOL,
   JOB_TOOL,
   FILE_TOOL,
   proposalStacks,
@@ -455,6 +456,17 @@ test("a setup's event that woke the agent is Dispand's line, never the owner's m
   ]);
   expect(thread[1]!.content).toEqual([{ type: "tool-call", toolCallId: "e", toolName: EVENT_TOOL, args: {}, result: event }]);
   expect(work(thread[2]!)).toEqual({ from: at(5).getTime(), to: at(5).getTime(), live: true, steps: [] });
+});
+
+test("a model switch is Dispand's line in its place, never a tool trace of the turn's work", () => {
+  const switched = { kind: "switch" as const, from: { harness: "Claude Code", model: "opus" }, to: { harness: "Codex", model: "gpt-5.2" } };
+  const thread = threadMessages(
+    turn("idle", at(0), [message("a", "assistant", "Done.", 1), { ...message("w", "tool", "switch", 5), result: switched }, message("u", "user", "Next?", 6)]),
+    "s_chat",
+  );
+  const line = thread.find((m) => m.id === "w");
+  expect(line?.content).toEqual([{ type: "tool-call", toolCallId: "w", toolName: SWITCH_TOOL, args: {}, result: switched }]);
+  expect(JSON.stringify(thread.filter((m) => m.id?.startsWith("work:")))).not.toContain("switch");
 });
 
 test("proposals asked since one request stack under the first of them; a new request starts a new stack", () => {

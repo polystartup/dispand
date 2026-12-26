@@ -320,6 +320,7 @@
     "runner-connected": "{{tool}} est connecté sur son runner",
     "agent-set-up": "{{tool}} est configuré"
   },
+  "switched": "Passé de {{from}} à {{to}}",
   "proposalStack": "{{count}} propositions pour cette demande",
   "replyAnswersAll": "une seule réponse vaut pour toutes",
   "awaiting_zero": "aucune n’attend de décision",
