@@ -106,15 +106,19 @@
   (`hiddenSource`); closed, only that a private conversation was concerned. The Jobs of a schedule or another trigger, Stem's included, are in no
   conversation, so their item tells a manager nothing that a member can't open, but for a private trigger's, its owner's private conversation: told as any.
   A private agent's budget and limit per Job are a manager's to set, and what comes of them its owner's: the item is addressed to that owner alone, and managers read the agent's cost and limits,
-  never which Jobs paused, what waits, nor since when.
+  never which Jobs paused, what waits, nor since when. The model it runs on they read only while it has no list price, to price it (`harnessPrices`, `spending/settings.ts`).
+  Accepted: the workspace's usage shows managers a "Private agent" row with its provider, the kind of credential, and its calls, tokens and cost per day, with no harness, no model and no content.
+  Accepted: it shows members an "Other" row, which its use is counted in, so they may guess that something they aren't told of ran.
   **An agent is private only from the moment it is made, and serves only its owner's own private work** (`openAgent`, `triggers/access.ts`): its Jobs are made for its owner alone, in a conversation of theirs or their private
   trigger's Job (`createJob`), only their own unshared conversation consults it, no workflow names it, and a conversation it has a Job in is never shared. Its owner may open it (`agents.setAccess`), and nobody makes an agent of the
   workspace private: none can have work under way, a trigger or a change on it as it closes to them, so a run asks nothing more of its own agent, nor does a colleague's change.
+  A colleague who deletes a skill it uses, or a shared account they began to connect and never finished, isn't refused for it, which would tell them that it is there: it loses the skill or the tool, as when a plugin is removed (`agents/usage.ts`).
+  Only managers delete any other tool, or a harness: they know that private agents exist, so they are told that an agent uses it, not which.
   **In place of that, a person makes a private copy** (`agents.privateCopy`, `copyAgent`, `agents/copy.ts`), of any agent they may open but Stem. In one transaction, with the original held as each save of it holds it, it is decided who may read the
   original, and a new agent of theirs is made, private from its first row. Its configuration is the original's, row by row, with no default read: each action asks, runs or is off as there, the commands remembered for a CLI too, and it takes the original's
   revision, so a Run that strict permissions had stopped stays stopped. Of memory it takes what the copier may read then, the original's own and their private memory with it, under each scope's lock, so an entry removed or moved before the copy commits
   isn't in it; no removed entry, no earlier version and nobody else's private memory. A tool of private accounts comes as the tool alone: no yes to an account is written, the copier's own yes to the original included, so the copy asks before its
-  first use (`toolSignInAgents`). Its native plugins come only when who makes it manages the workspace, as nobody else may grant one. It has no trigger, Job, conversation or question of the original's, and neither its budget nor its limit per Job, which a manager sets.
+  first use (`toolSignInAgents`). Its native plugins, those it still has once it is held, come only when who makes it manages the workspace, as nobody else may grant one. It has no trigger, Job, conversation or question of the original's, and neither its budget nor its limit per Job, which a manager sets.
   **What a private conversation read of its person's others is kept**, since its answers may quote them: each tool of Dispand's that tells
   what a run says (`jobs_list`, `jobs_get`, `jobs_def`, `questions_list`, `questions_get`, `workspace_review`) records the other private
   conversation's id in the read's own transaction, so a read that can't be recorded fails (`conversation_reads`, `workspace/private-reads.ts`). That it read its person's private triggers, or their private agents, is recorded so too, never which. A conversation in which a private agent has a Job can't be shared.

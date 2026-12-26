@@ -161,8 +161,11 @@ those under `apps/runner/test/sandbox/` run in the Runner sandbox workflow, on r
   [`private-left.test.ts`](packages/domain/src/triggers/private-left.test.ts): "a private trigger stops as its owner leaves the workspace, whatever fires it, and stays; back, it goes on".
 - **A private agent, its triggers and its Jobs, are its owner's alone.** A manager knows that it exists, whose it is, what it costs and its limits, and may set those and delete it; nobody else is told of it, and once its owner left it runs nothing.
   It is private from the moment it is made: no agent of the workspace becomes private, so nobody else has work under way on it, a trigger on it or a change of it to come. It serves only its owner's own private work.
-  It follows the workspace's shared skills and its harness, whose changes are neither refused nor told to anyone for it; a tool a skill's change adds reaches its owner's private accounts only once they allow it.
+  It follows the workspace's shared skills and its harness, whose changes are neither refused nor told to anyone for it: a skill, or a shared account its maker never finished connecting, that a colleague deletes is lost to it, and they aren't told that it had it. A tool a skill's change adds reaches its owner's private accounts only once they allow it.
   Its owner alone opens it: what the workspace then reads is the agent, never what its private period left elsewhere, and no private account is granted.
+  Who manages the workspace reads the model it runs on, under its harness, only while that model has no list price, so that they can price it (`spending.prices`).
+  Accepted: in the workspace's usage, managers read for a "Private agent" its provider, the kind of credential, and its calls, tokens and cost per day, never its harness, its model or any content.
+  Accepted: members read an "Other" row there, which counts its use with no name.
   [`private.test.ts`](packages/domain/src/agents/private.test.ts): "private agent › every procedure and tool is listed: called below, or with why it neither reads nor uses an agent",
   "private agent › no procedure or tool gives a colleague, a manager or a Job of theirs anything of it, nor does any change or use it",
   "private agent › who manages the workspace is told that it is there, whose, and what it costs, and may delete it; a member neither",
@@ -174,16 +177,22 @@ those under `apps/runner/test/sandbox/` run in the Runner sandbox workflow, on r
   "agent access › a private agent's triggers are private, none is opened before it, its owner has a chat of their own, and no workflow uses it",
   "agent access › opened, it alone opens: its triggers and past Jobs stay its owner's, its memory stays without what they cleared, and no account is granted",
   "agent access › its owner's own private conversation alone consults it, and is shared by nobody while it has a Job there",
-  "agent access › once its owner left, a private agent runs nothing and stays, for who manages the workspace to delete; back, it goes on";
+  "agent access › once its owner left, a private agent runs nothing and stays, for who manages the workspace to delete; back, it goes on",
+  "agent access › a private agent holds back no colleague's deletion of a skill or a tool it uses, and loses it; its owner is told, by its name";
+  [`private-told.test.ts`](packages/domain/src/agents/private-told.test.ts): "private agent told › who prices models reads a private agent's only when it has no list price, its owner always, and nobody else";
   [`private-agent.test.ts`](packages/domain/src/spending/private-agent.test.ts): "a private agent's use › a member is told of no private agent: its calls are in “Other”, with no harness; who manages the workspace reads that one made them, on no harness either, its owner of which model";
   [`private-grants.test.ts`](packages/domain/src/triggers/private-grants.test.ts): "a colleague's edit of a shared skill gives an agent Mail, private, its owner's private trigger uses it only once they allowed both";
   [`own-sign-in-calls.test.ts`](packages/domain/src/tools/own-sign-in-calls.test.ts): "a colleague's edit of a shared skill gives an agent Mail, private, its owner's chat asks them before its first call with their account".
 - **A private copy of an agent gives its maker nothing they couldn't read or do: only who may open the original makes one, decided in the copy's transaction, and Stem has none.**
-  Each action asks, runs or is off as on the original. It takes only the memory its maker may read then, no yes to a private account, nobody's subscription, and native plugins only from who may grant them.
+  Each action asks, runs or is off as on the original. It takes only the memory its maker may read then, no yes to a private account, nobody's subscription, and native plugins only from who may grant them, those the original still has once it is held.
   [`copy.test.ts`](packages/domain/src/agents/copy.test.ts): "private copy › refuses who can't read the original, and Stem, and makes nothing",
   "private copy › its instructions, skills, tools, rights and permissions are the original's as they are, which stays as it was; it is its maker's, private, in no plugin",
   "private copy › under strict permissions, a Run that holds on the original holds on the copy, and one that asks again asks",
   "private copy › its native plugins come along only for who may grant them",
+  "private copy › a native plugin taken from the original as the copy waits for it isn't in it",
+  "private copy › a save of the original that ends as the copy waits is in it whole",
+  "private copy › nobody changes the original while its copy is being made",
+  "private copy › the original's budget and limit per Job stay its own",
   "private copy › it remembers only what its maker may read of the original's memory, as it is now, and nothing of what it said before",
   "private copy › a note that goes while the copy is made isn't in it",
   "private copy › the shared account serves it, of private ones its maker's own alone, once they allow the copy, whoever the original asked before",
