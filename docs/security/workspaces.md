@@ -111,7 +111,12 @@
   trigger's Job. Every start, resume, message, model call, tool call, read or write of its memory, and answer remembered for it asks this at that moment, with the agent's row held where a write follows, so making an agent private
   comes before the write or after it. A Job, a chat or a queued message that began while the agent was open therefore stops at its next use and writes nothing to the agent, and its runner sessions lose their tools as it is made
   private. What a CLI already holds is out of reach: it may finish the turn under way, whose reply is still written in its own conversation.
-  `agents/uses.test.ts` lists each place in the code where a run uses its agent, and a new one fails until it is listed.
+  One that waits for an answer as the agent is made private is stopped in that write, what it asked with it (`Engine.endClosed`).
+  `agents/uses.test.ts` lists each place in the code where a run uses its agent, by its statements, and a new one, or a new use in one, fails until it is listed.
+  **A person's change to an agent, or to what belongs to it, is decided with the agent held** (`holdAgent`, `agents/hold.ts`): each procedure that writes to an agent, or to its triggers, memory, tools, rights or tables,
+  takes the agent's lock, which making it private takes too, and only then reads, in that transaction, whether the person may open it (`openAgent`), or for a deletion whether they manage the workspace. A colleague's change therefore comes before
+  the agent is private, or is refused as of an agent that isn't there: none lands on it after. `agents/procedure-writes.test.ts` lists each such procedure, and a new one that doesn't hold the agent first fails, but for those that make the agent, and those
+  that change a tool, a skill, a table, a plugin or a person's own account, which decide nothing by who an agent is open to.
   **What a private conversation read of its person's others is kept**, since its answers may quote them: each tool of Dispand's that tells
   what a run says (`jobs_list`, `jobs_get`, `jobs_def`, `questions_list`, `questions_get`, `workspace_review`) records the other private
   conversation's id in the read's own transaction, so a read that can't be recorded fails (`conversation_reads`, `workspace/private-reads.ts`). That it read its person's private triggers, or their private agents, is recorded so too, never which. A conversation in which a private agent has a Job can't be shared.

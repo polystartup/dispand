@@ -161,6 +161,7 @@ those under `apps/runner/test/sandbox/` run in the Runner sandbox workflow, on r
   [`private-left.test.ts`](packages/domain/src/triggers/private-left.test.ts): "a private trigger stops as its owner leaves the workspace, whatever fires it, and stays; back, it goes on".
 - **A private agent, its triggers and its Jobs, are its owner's alone.** A manager knows that it exists, whose it is, what it costs and its limits, and may set those and delete it; nobody else is told of it, and once its owner left it runs nothing.
   It serves only its owner's own private work, decided at each use: a Job, chat or queued message that began while it was open stops once it is private, and writes nothing to it.
+  Anyone else's change to it, or to its triggers, memory, tools, rights or tables, is decided with it held: before it is private, or not made.
   Its owner alone opens it: what the workspace then reads is the agent, never what its private period left elsewhere, and no private account is granted.
   [`private.test.ts`](packages/domain/src/agents/private.test.ts): "private agent › every procedure and tool is listed: called below, or with why it neither reads nor uses an agent",
   "private agent › %s: no procedure or tool gives a colleague, a manager or a Job of theirs anything of it, nor does any change or use it",
@@ -173,6 +174,7 @@ those under `apps/runner/test/sandbox/` run in the Runner sandbox workflow, on r
   "private agent uses › a cloud session's turn under way stops before its next model call",
   "private agent uses › a colleague's run that %s as its owner makes it private, %s first: before it, or not at all",
   "private agent uses › every place in the code that reads or writes an agent is one of these uses, or says why no run uses it there";
+  [`procedure-writes.test.ts`](packages/domain/src/agents/procedure-writes.test.ts): "procedures › each that writes to an agent, or to what belongs to it, holds the agent first, or says why it needn't";
   [`private-agent.test.ts`](packages/domain/src/spending/private-agent.test.ts): "a private agent's budget › reached, it pauses its Jobs as any agent's, and tells its owner, never a manager",
   "a private agent's limit per Job › reached, its owner is told and may stop the Job; a manager gets no item, no Job's id and no Audit row",
   "a private agent's limits › a manager reads its cost and limits alone; its owner reads each limit, and who set it";
@@ -180,7 +182,9 @@ those under `apps/runner/test/sandbox/` run in the Runner sandbox workflow, on r
   "agent access › opened, it alone opens: its triggers and past Jobs stay its owner's, its memory stays without what they cleared, and no account is granted",
   "agent access › its owner's own private conversation alone consults it, and is shared by nobody while it has a Job there",
   "agent access › once its owner left, a private agent runs nothing and stays, for who manages the workspace to delete; back, it goes on",
-  "agent access › a colleague %s as its owner makes it private, %s first: before it, or not at all".
+  "agent access › a colleague %s as its owner makes it private, %s first: before it, or not at all",
+  "agent access › a colleague who %s as its owner makes it private, %s first: the second finds what the first left",
+  "agent access › made private, each Job of it that waits for an answer and isn't its owner's own stops then, saying why, and what it asked goes".
 - **Workspace access to a job is checked against the current membership.**
   [`job-access.test.ts`](packages/domain/src/workspace/job-access.test.ts): "a signed-in person's job reads follow current workspace access, including an open stream".
 - **What spans workspaces reads ids, kinds, statuses, times and hashes, never content.**
