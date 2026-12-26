@@ -215,6 +215,7 @@ test("a procedure refuses a Job only through notJob, and these are the procedure
     "workspace.acceptInvitation",
     "workspace.contacts",
     "workspace.invitation",
+    "workspace.invitationEmail",
     "workspace.invitations",
     "workspace.invite",
     "workspace.managed",

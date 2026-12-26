@@ -1673,6 +1673,7 @@ export const NOT_TOOLS: string[] = [
   "workspace.people",
   "workspace.invite",
   "workspace.invitations",
+  "workspace.invitationEmail",
   "workspace.invitation",
   "workspace.acceptInvitation",
   "workspace.revokeInvitation",
