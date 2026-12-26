@@ -1,6 +1,7 @@
 import { and, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 import type { Db } from "../db/client.ts";
-import { questions, runs } from "../db/schema.ts";
+import { agents, questions, runs, toolSignIns } from "../db/schema.ts";
+import { lockAgents } from "../engine/step-rows.ts";
 import { endAskedApart } from "../tools/ask-later.ts";
 import { keepApproved, type SignIn } from "../tools/sign-in-for.ts";
 import type { JobIdentity } from "./call.ts";
@@ -39,10 +40,15 @@ const ofFirstUse = sql<boolean>`${questions.about} -> 'note' is not null`;
 
 /**
  * Uses an approval up; false when it was already. While the sign-in it is for asks, the agent is allowed on it in the same
- * transaction: removing the agent, which uses up its approvals first, comes wholly before or wholly after.
+ * transaction: removing the agent, which uses up its approvals first, comes wholly before or wholly after. The agent, then the sign-in, are held
+ * before the question, as that removal and an answer from the Inbox take them.
  */
 const useUp = (db: Db, questionId: string, signIn?: SignIn): Promise<boolean> =>
   db.transaction(async (tx) => {
+    if (signIn?.asks) {
+      await lockAgents(tx, eq(agents.id, signIn.agentId), "key share");
+      await tx.select({ id: toolSignIns.id }).from(toolSignIns).where(eq(toolSignIns.id, signIn.mine.id)).for("update");
+    }
     const [taken] = await tx
       .update(questions)
       .set({ consumedAt: new Date() })

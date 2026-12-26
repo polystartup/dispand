@@ -6,8 +6,11 @@ import { forced, settled } from "../db/test-support.ts";
 import { calledBy } from "../audit/record.ts";
 import { givePermissions } from "../agents/test-support.ts";
 import { agents, audit, pollItems, questions, toolSignInAgents, toolSignIns, tools, triggers, workspaceMembers } from "../db/schema.ts";
+import { say } from "../messages/index.ts";
+import { takeApproval } from "../platform/approvals.ts";
 import { router } from "../rpc/router.ts";
 import { onPostgres } from "../runners/test-tags.ts";
+import { signInFor } from "../tools/sign-in-for.ts";
 import type { TriggerConfig } from "./model.ts";
 import { calling, MINUTE, NOBODY, privateMail, type PrivateMail, raced, withDiary } from "./test-support-private.ts";
 
@@ -505,5 +508,52 @@ test.each(Object.entries(ENDING).flatMap(([name, end]) => (["the answer", "the e
     expect(q!.status).toBe(first === "the answer" ? "answered" : "expired");
     // Whatever was answered ends with the account.
     expect(await s.db.select().from(toolSignInAgents)).toEqual([]);
+  },
+);
+
+test.each(["the call", "the removal", "the answer"] as const)(
+  "an approval of a chat used as its person removes the agent from the account, or answers what was asked apart about the two, finishes, and so do they: %s first",
+  async (first) => {
+    for (const other of first === "the call" ? (["the removal", "the answer"] as const) : [first]) {
+      const s = await askedApart();
+      const chat = await s.make(s.pat, { kind: "manual", placement: "chat" });
+      const { runId } = await call(router.jobs.start, { triggerId: chat.id }, { context: s.pat });
+      const subject = { kind: "tool" as const, agentId: s.agent.id, toolId: s.toolIds.mail, action: "list", target: "", signIn: s.pats };
+      await s.db.insert(questions).values({
+        ...{ id: "q_chat", ownerId: "pat", addresseeId: "pat", runId, placement: "notifications", kind: "approval", status: "answered" },
+        payload: { kind: "permission", toolName: "mail_list", input: {}, canAlwaysAllow: false },
+        about: { tool: "Mail", toolId: s.toolIds.mail, action: "list", description: "", note: say("questions.ownAccountLater", { name: "Mail" }) },
+        remember: { scopes: [], subject, mark: "mark" },
+        ...{ answer: { kind: "permission", decision: "allow" }, answeredBy: { type: "user", userId: "pat" }, answeredAt: s.time.now() },
+      });
+      const [tool] = await s.db.select().from(tools).where(eq(tools.id, s.toolIds.mail));
+      const signIn = await signInFor(s.db, tool!, { runId, agentId: s.agent.id });
+      if ("refused" in signIn) throw new Error(signIn.refused);
+      expect(signIn.asks).toBe(true);
+      const job = { runId, ownerId: "pat", workspaceId: s.owner.workspaceId, agentId: s.agent.id };
+      let taken: boolean | undefined;
+      const use = async () => (taken = await takeApproval(s.db, job, "mail_list", {}, { mark: "mark", signIn }));
+      const questionId = s.asked[`${s.pats} ${s.agent.id}`]!;
+      const others = {
+        "the removal": () => call(router.tools.removeAllowedAgent, { id: s.toolIds.mail, agentId: s.agent.id }, { context: s.pat }),
+        "the answer": () => call(router.questions.answer, { questionId, answer: { kind: "permission", decision: "allow" } }, { context: s.pat }),
+      };
+      const both = [use, others[other]];
+      const [a, b] = first === "the call" ? both : both.toReversed();
+      const hold = (tx: Tx) => tx.select().from(questions).where(eq(questions.id, questionId)).for("update");
+      const results = onPostgres ? await raced(s.db, hold, a!, b!) : [await settled(a!()), await settled(b!())];
+      const [used, ended] = first === "the call" ? results : results.toReversed();
+      expect(used, other).toBeNull();
+      const pair = and(eq(toolSignInAgents.signInId, s.pats), eq(toolSignInAgents.agentId, s.agent.id));
+      const pairs = await s.db.select().from(toolSignInAgents).where(pair);
+      if (other === "the removal") {
+        // Wholly before or wholly after: the agent isn't allowed once it is removed.
+        expect([ended, taken, pairs]).toEqual([null, first === "the call", first === "the call" ? [expect.objectContaining({ removed: true })] : []]);
+      } else {
+        // Used first, it answers what was asked apart: that one is over.
+        expect(ended).toEqual(first === "the call" ? expect.objectContaining({ code: expect.stringMatching(/^(NOT_FOUND|CONFLICT)$/) }) : null);
+        expect([taken, pairs]).toEqual([true, [expect.objectContaining({ removed: false, declined: false })]]);
+      }
+    }
   },
 );

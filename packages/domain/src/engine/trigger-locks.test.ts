@@ -252,6 +252,8 @@ const LISTED: Record<string, string[]> = {
   "pages/versions.ts": ["insert pageVersions"],
   // The Job's own run, alone in its transaction, so a conversation gets one setup card (`addSetupCard`).
   "platform/readiness.ts": ["lock runs update"],
+  // A first-use approval used up: its agent, before the person's sign-in, then the question (`useUp`).
+  "platform/approvals.ts": ["lockAgents"],
   // A manager's step's Approval, asked of the manager its person picked, after its `lockRun`.
   "platform/manager-steps.ts": ["insert questions"],
   // A connected app's Approval, asked of the conversation's person, after its `lockRun`.
