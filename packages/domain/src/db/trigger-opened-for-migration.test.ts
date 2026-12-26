@@ -159,7 +159,7 @@ test("0238 adds to what a trigger was opened for the private tools it uses now, 
   await trigger("e_closed", "clerk", null, { kind: "webhook" });
   await trigger("f_chat", "clerk", "ana", { kind: "manual", placement: "chat" });
 
-  await migrateDb(db);
+  await migrateTo(db, "0238_openings_name_tools");
 
   const { rows } = (await db.execute(sql`select id, private_opened_for as "for" from triggers order by id`)) as { rows: unknown[] };
   expect(rows).toEqual([
@@ -170,4 +170,36 @@ test("0238 adds to what a trigger was opened for the private tools it uses now, 
     { id: "e_closed", for: [] },
     { id: "f_chat", for: ["was"] },
   ]);
+});
+
+test("0239 ends what every trigger was opened for before its page named it, and leaves who opened it, its access and what they allowed the agent", async () => {
+  const db = await openDb("pglite://memory");
+  onTestFinished(() => closeDb(db));
+  await migrateTo(db, "0238_openings_name_tools");
+  await db.execute(sql`insert into organizations (id) values ('org')`);
+  await db.execute(sql`insert into workspaces (id, organization_id) values ('ws', 'org')`);
+  await db.execute(sql`insert into "user" (id, name, email) values ('ana', 'Ana', 'ana@example.com')`);
+  await db.execute(sql`insert into tools (id, workspace_id, name, kind, url, transport, auth, sign_in_mode)
+    values ('mail', 'ws', 'mail', 'http', 'https://mail.example/mcp', 'streamable-http', 'oauth', 'private')`);
+  await db.execute(sql`insert into tool_sign_ins (id, workspace_id, tool_id, user_id, oauth_sealed, oauth_status)
+    values ('ana_mail', 'ws', 'mail', 'ana', 'x', 'connected')`);
+  await db.execute(sql`insert into harnesses (id, workspace_id, name, type, kind) values ('h', 'ws', 'H', 'cloud', 'anthropic')`);
+  await db.execute(sql`insert into agents (id, workspace_id, name, harness_id, system_prompt) values ('clerk', 'ws', 'Clerk', 'h', '')`);
+  await db.execute(sql`insert into tool_sign_in_agents (sign_in_id, agent_id) values ('ana_mail', 'clerk')`);
+  await db.execute(sql`insert into triggers (id, agent_id, owner_id, kind, name, config, access, private_opened_by, private_opened_for)
+    select id, 'clerk', 'ana', 'webhook', id, '{"kind":"webhook"}', access, opener, opened::jsonb
+    from (values ('a_workspace', 'workspace', 'ana', '["mail", "ana_mail"]'), ('b_private', 'private', 'ana', '["mail"]'), ('c_never', 'workspace', null, '[]'))
+      v (id, access, opener, opened)`);
+
+  await migrateDb(db);
+
+  const { rows } = (await db.execute(sql`select id, access, private_opened_by as by, private_opened_for as "for" from triggers order by id`)) as {
+    rows: unknown[];
+  };
+  expect(rows).toEqual([
+    { id: "a_workspace", access: "workspace", by: "ana", for: [] },
+    { id: "b_private", access: "private", by: "ana", for: [] },
+    { id: "c_never", access: "workspace", by: null, for: [] },
+  ]);
+  expect((await db.execute(sql`select agent_id from tool_sign_in_agents`)) as { rows: unknown[] }).toMatchObject({ rows: [{ agent_id: "clerk" }] });
 });

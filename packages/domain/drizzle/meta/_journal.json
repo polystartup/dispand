@@ -1674,6 +1674,13 @@
       "when": 1798215698996,
       "tag": "0238_openings_name_tools",
       "breakpoints": true
+    },
+    {
+      "idx": 239,
+      "version": "7",
+      "when": 1798246174804,
+      "tag": "0239_end_unnamed_openings",
+      "breakpoints": true
     }
   ]
 }
