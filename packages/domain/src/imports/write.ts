@@ -7,7 +7,7 @@ import type { HistoryRecord, WorkspaceModel } from "../archive/history.ts";
 import { each, longTexts } from "../archive/parts.ts";
 import { syncPlatformSkill } from "../assistant/skill.ts";
 import type { Tx } from "../db/client.ts";
-import * as db from "../db/schema.ts";
+import * as schema from "../db/schema.ts";
 import { agentPrint } from "../engine/agent-print.ts";
 import { pollSource } from "../engine/kept-input.ts";
 import { apiKeyAad } from "../harnesses/cloud.ts";
@@ -37,7 +37,7 @@ import { GONE, jsonOf, kept } from "./values.ts";
 // row is made here of a parsed record, whose ids are this install's by then (`IdMap.record`): no column is ever copied.
 
 type Read<K extends Kind> = WorkspaceModel[K] extends AsyncIterable<infer R> ? R : never;
-type Tool = typeof db.tools.$inferSelect;
+type Tool = typeof schema.tools.$inferSelect;
 
 /** Everything an archive gives, and where it goes. */
 export type Loading = {
@@ -159,7 +159,7 @@ export class Writer {
     const { tx, into, archive, gitFileUrls, repair } = this.#at;
     const { workspaceId } = into;
     await this.#all("runners", async (r) =>
-      this.#add(db.runners, {
+      this.#add(schema.runners, {
         ...{ id: r.id, workspaceId, ownerId: await this.#owner("runners", r), name: r.name, lastSeq: r.lastSeq },
         planCaps: Object.fromEntries(Object.entries(r.planCaps).flatMap(([cli, caps]) => (caps.length > 0 ? [[cli, values.capsOf(caps)]] : []))),
         ...{ createdAt: r.createdAt, revokedAt: r.revokedAt },
@@ -168,14 +168,14 @@ export class Writer {
     await this.#all("harnesses", async (h) => {
       const { id, name, kind, model, effort, maxWorking } = h;
       const all = { id, workspaceId, ownerId: await this.#owner("harnesses", h), name, kind, model, effort, maxWorking };
-      if ("runnerId" in h) return this.#add(db.harnesses, { ...all, type: "cli", runnerId: h.runnerId, permissionMode: h.permissionMode });
+      if ("runnerId" in h) return this.#add(schema.harnesses, { ...all, type: "cli", runnerId: h.runnerId, permissionMode: h.permissionMode });
       const { baseUrl, systemPrompt, maxTokens, temperature, addressChangedAt } = h;
-      return this.#add(db.harnesses, { ...all, type: "cloud", baseUrl, systemPrompt, maxTokens, temperature, addressChangedAt });
+      return this.#add(schema.harnesses, { ...all, type: "cloud", baseUrl, systemPrompt, maxTokens, temperature, addressChangedAt });
     });
     const kinds = new Map<string, Read<"marketplaces">["kind"]>();
     await this.#all("marketplaces", async (m) => {
       kinds.set(m.id, m.kind);
-      await this.#add(db.marketplaces, { ...m, workspaceId, ownerId: await this.#owner("marketplaces", m) });
+      await this.#add(schema.marketplaces, { ...m, workspaceId, ownerId: await this.#owner("marketplaces", m) });
     });
     // By their ids in the archive: a file is read there.
     const files = new Map<string, SkillFile[]>();
@@ -209,7 +209,7 @@ export class Writer {
         ...{ layout: offered.layout, components: offered.components, definitions: offered.definitions, notImported: offered.notImported },
       };
       if (p.source === "generated") {
-        await tx.insert(db.plugins).values({ ...row, source: "generated" });
+        await tx.insert(schema.plugins).values({ ...row, source: "generated" });
         return;
       }
       const autoUpdateBy = await this.#by("plugins", p.id, "autoUpdateById", p.autoUpdateById, null);
@@ -217,7 +217,7 @@ export class Writer {
       const { marketplaceId, entryName, url, sha, version, community, contentDigest } = p;
       const updatedAt = sql`${p.updatedAt}::timestamptz`;
       await tx
-        .insert(db.plugins)
+        .insert(schema.plugins)
         .values({ ...row, source: "marketplace", marketplaceId, entryName, url, sha, version, community, contentDigest, autoUpdateBy, updatedAt });
       const pinned = p.source === "git" ? p.native : null;
       const digest = await storePluginFiles(tx, p.id, offered.files);
@@ -228,14 +228,14 @@ export class Writer {
         repair(say("import.repair.native", { name: p.name }));
       }
       await tx
-        .update(db.plugins)
+        .update(schema.plugins)
         .set({
           ...{ digest, nativeRoot: p.source === "git" ? p.root : null },
           ...(nativeDigest && { nativeDigest, nativeSha: pinned!.sha, nativeScanDigest: pinned!.scanDigest }),
         })
-        .where(eq(db.plugins.id, p.id));
+        .where(eq(schema.plugins.id, p.id));
     });
-    for (const [id, list] of entries) await tx.update(db.marketplaces).set({ entries: list }).where(eq(db.marketplaces.id, id));
+    for (const [id, list] of entries) await tx.update(schema.marketplaces).set({ entries: list }).where(eq(schema.marketplaces.id, id));
   }
 
   async #tables() {
@@ -251,13 +251,15 @@ export class Writer {
       const { id, name, primitive, parentFieldId, parentRequired } = t;
       const plugin = ofPlugin.get(id);
       if (parentFieldId) nested.push({ id, parentFieldId });
-      await this.#add(db.tables, {
+      await this.#add(schema.tables, {
         ...{ id, workspaceId: into.workspaceId, ownerId: await this.#owner("tables", t), name, primitive, parentRequired },
         ...(plugin && { pluginId: plugin.pluginId, pluginComponent: plugin.component, definition: plugin.definition as never }),
       });
     });
-    await this.#all("fields", async (f) => this.#add(db.fields, { ...f, ownerId: await this.#owner("fields", f), pluginField: fieldNames.get(f.id) ?? null }));
-    for (const { id, parentFieldId } of nested) await tx.update(db.tables).set({ parentFieldId }).where(eq(db.tables.id, id));
+    await this.#all("fields", async (f) =>
+      this.#add(schema.fields, { ...f, ownerId: await this.#owner("fields", f), pluginField: fieldNames.get(f.id) ?? null }),
+    );
+    for (const { id, parentFieldId } of nested) await tx.update(schema.tables).set({ parentFieldId }).where(eq(schema.tables.id, id));
   }
 
   async #toolsAndSkills() {
@@ -290,12 +292,12 @@ export class Writer {
           overridden: plugin?.overridden ?? [],
         },
       };
-      if (t.kind === "runner") return this.#add(db.tools, { ...all, runnerId: t.runnerId, runnerTool: t.runnerTool });
+      if (t.kind === "runner") return this.#add(schema.tools, { ...all, runnerId: t.runnerId, runnerTool: t.runnerTool });
       // Its sign-in sends its person back to the address it was made at, and two installs that refresh one end each other's.
       const oauthStatus = moves && t.oauthStatus === "connected" ? "reauthorize" : t.oauthStatus;
       const { url, transport, auth, signedInAt } = t;
       const signedInBy = await this.#by("tools", id, "signedInById", t.signedInById);
-      return this.#add(db.tools, { ...all, url, transport, auth, oauthStatus, signedInAt, signedInBy });
+      return this.#add(schema.tools, { ...all, url, transport, auth, oauthStatus, signedInAt, signedInBy });
     });
     // By their ids in the archive, as their files are read there.
     const files = new Map<string, Pick<Read<"skills">, "files" | "upstream">>();
@@ -307,7 +309,9 @@ export class Writer {
     };
     await this.#all("skills", async (s) => {
       const { id, name, description, pluginId, builtIn, community } = s;
-      await tx.insert(db.skillPackages).values({ id, workspaceId, ownerId: await this.#owner("skills", s), name, description, pluginId, builtIn, community });
+      await tx
+        .insert(schema.skillPackages)
+        .values({ id, workspaceId, ownerId: await this.#owner("skills", s), name, description, pluginId, builtIn, community });
       // Each install brings its own.
       if (builtIn) await syncPlatformSkill(tx, workspaceId, ownerId);
       else {
@@ -316,7 +320,7 @@ export class Writer {
         await store(tx, null, id, inEffect, validatePackage(inEffect).skills);
         await storeUpstream(tx, id, await read(its.upstream));
       }
-      for (const toolId of s.requiredToolIds) await this.#add(db.skillPackageTools, { packageId: id, toolId });
+      for (const toolId of s.requiredToolIds) await this.#add(schema.skillPackageTools, { packageId: id, toolId });
     });
   }
 
@@ -342,22 +346,22 @@ export class Writer {
         cliRules,
         builtIn,
       } = a;
-      await this.#add(db.agents, {
+      await this.#add(schema.agents, {
         ...{ id, workspaceId, ownerId: await this.#owner("agents", a), name, harnessId, systemPrompt, description, model, effort, bundles, selfLearning },
         ...{ consultMode, escalateMode, preferAgents, cliRules, builtIn, allTables: a.dataTables === "all", modelRule: values.ruleOf(a.modelRule) as never },
         ...{ pluginId: a.plugin?.pluginId ?? null, pluginComponent: a.plugin?.component ?? null },
         ...{ upstream: upstreamOf(a.plugin?.upstream ?? null), overridden: a.plugin?.overridden ?? [] },
       });
-      if (a.dataTables !== "all") for (const tableId of a.dataTables) await this.#add(db.agentTables, { agentId: id, tableId });
-      for (const packageId of a.skillPackageIds) await this.#add(db.agentSkills, { agentId: id, packageId });
-      for (const toolId of a.toolIds) await this.#add(db.agentTools, { agentId: id, toolId });
-      for (const pluginId of a.nativePluginIds) await this.#add(db.agentNativePlugins, { agentId: id, pluginId });
+      if (a.dataTables !== "all") for (const tableId of a.dataTables) await this.#add(schema.agentTables, { agentId: id, tableId });
+      for (const packageId of a.skillPackageIds) await this.#add(schema.agentSkills, { agentId: id, packageId });
+      for (const toolId of a.toolIds) await this.#add(schema.agentTools, { agentId: id, toolId });
+      for (const pluginId of a.nativePluginIds) await this.#add(schema.agentNativePlugins, { agentId: id, pluginId });
       for (const consultedId of a.consults) consulted.push({ agentId: id, consultedId });
       // It asks nobody in the place of someone who isn't here.
       for (const userId of a.escalations)
-        if (await this.#by("agents", id, "escalations[]", userId, null)) await this.#add(db.agentEscalations, { agentId: id, userId }, { again: true });
+        if (await this.#by("agents", id, "escalations[]", userId, null)) await this.#add(schema.agentEscalations, { agentId: id, userId }, { again: true });
     });
-    for (const row of consulted) await this.#add(db.agentConsults, row);
+    for (const row of consulted) await this.#add(schema.agentConsults, row);
     await this.#all("triggers", async (t) => {
       const { id, agentId, enabled, name, instructions, concurrency, rateCap, nextFireAt, lastCheckedAt, pollCursor, webhookUrlAt, webhookSignature } = t;
       const config = values.configOf(t.config);
@@ -365,7 +369,7 @@ export class Writer {
       this.#owners.set(id, ownerId);
       if (config.kind === "poll") this.#polls.set(id, pollSource(config));
       const { config: its, doneWhen, ...rest } = t.plugin?.upstream ?? {};
-      await this.#add(db.triggers, {
+      await this.#add(schema.triggers, {
         ...{ id, ownerId, agentId, kind: config.kind, enabled, name, instructions, concurrency, rateCap, config, doneWhen: values.checkOf(t.doneWhen) },
         ...{ nextFireAt, lastCheckedAt, webhookUrlAt, webhookSignature, workspaceKey: t.workspaceKey, createdAt: t.createdAt, updatedAt: t.updatedAt },
         pollCursor: pollCursor && {
@@ -387,37 +391,37 @@ export class Writer {
     const { workspaceId } = into;
     await this.#all("workflows", async (w) => {
       const { id, name, version, schedule, def } = w;
-      await this.#add(db.workflows, { id, workspaceId, ownerId: await this.#owner("workflows", w), name, currentVersion: version });
+      await this.#add(schema.workflows, { id, workspaceId, ownerId: await this.#owner("workflows", w), name, currentVersion: version });
       const savedBy = await this.#by("workflows", id, "savedById", w.savedById);
-      await this.#add(db.workflowVersions, { workflowId: id, version, ownerId: savedBy, def: values.definitionOf(def) });
+      await this.#add(schema.workflowVersions, { workflowId: id, version, ownerId: savedBy, def: values.definitionOf(def) });
       if (!schedule || def.trigger.type !== "schedule") return;
       const { cron, timezone } = def.trigger.field;
       const { enabled, workspaceKey, nextFireAt, lastCheckedAt } = schedule;
       const ownerId = await this.#by("workflows", id, "schedule.ownerId", schedule.ownerId);
-      await this.#add(db.schedules, { workflowId: id, ownerId, cron, timezone, enabled, workspaceKey, nextFireAt, lastCheckedAt });
+      await this.#add(schema.schedules, { workflowId: id, ownerId, cron, timezone, enabled, workspaceKey, nextFireAt, lastCheckedAt });
     });
     await this.#all("deletedWorkflows", async (w) => {
       const { id, name, version, createdAt, deletedAt } = w;
-      await this.#add(db.workflows, {
+      await this.#add(schema.workflows, {
         ...{ id, workspaceId, ownerId: await this.#owner("deletedWorkflows", w), name, currentVersion: version, createdAt, archivedAt: deletedAt },
       });
     });
     await this.#all("versions", async (v) => {
       const { workflowId, version, def, createdAt } = v;
       const ownerId = await this.#by("versions", `${workflowId} ${version}`, "savedById", v.savedById);
-      await this.#add(db.workflowVersions, { workflowId, version, ownerId, def: values.definitionOf(def), createdAt });
+      await this.#add(schema.workflowVersions, { workflowId, version, ownerId, def: values.definitionOf(def), createdAt });
     });
     await this.#all("pages", async (p) => {
-      await this.#add(db.pages, { id: p.id, workspaceId, title: p.title, createdAt: p.createdAt });
+      await this.#add(schema.pages, { id: p.id, workspaceId, title: p.title, createdAt: p.createdAt });
       for (const { version, code, powers, agentId, approvedById, approvedAt } of p.approvals) {
         const approvedBy = await this.#by("pages", `${p.id} ${version}`, "approvals[].approvedById", approvedById);
-        await this.#add(db.pageVersions, { pageId: p.id, version, code, powers, agentId, approvedBy, createdAt: approvedAt });
+        await this.#add(schema.pageVersions, { pageId: p.id, version, code, powers, agentId, approvedBy, createdAt: approvedAt });
       }
     });
     await this.#all("memories", async (m) => {
       const { id, tableId, agentId, path, name, description, type, body, acceptedAt, removedAt, updatedAt } = m;
       const scope = tableId ? "table" : agentId ? "agent" : "workspace";
-      await this.#add(db.memories, {
+      await this.#add(schema.memories, {
         ...{ id, workspaceId, ownerId: await this.#owner("memories", m), scope, tableId, agentId, path, name, description, type, body },
         ...{ author: agentWrote(m.writtenBy), acceptedAt, removedAt, updatedAt, revision: 1 },
       });
@@ -425,29 +429,29 @@ export class Writer {
     await this.#all("settings", async (s) => {
       const releaseNotesBy = await this.#by("settings", workspaceId, "releaseNotesById", s.releaseNotesById, null);
       const { checkpoint, strictPermissions, budgetTimeZone, budgetsSince } = s;
-      await this.#add(db.workspaceSettings, { workspaceId, checkpoint, strictPermissions, budgetTimeZone, releaseNotesBy });
+      await this.#add(schema.workspaceSettings, { workspaceId, checkpoint, strictPermissions, budgetTimeZone, releaseNotesBy });
       if (budgetsSince)
         await tx
-          .update(db.workspaces)
+          .update(schema.workspaces)
           .set({ budgetsSince: new Date(budgetsSince) })
-          .where(eq(db.workspaces.id, workspaceId));
+          .where(eq(schema.workspaces.id, workspaceId));
     });
     await this.#all("budgets", async (b) => {
       const { id, kind, agentId, triggerId, period, cents: amountCents } = b;
       const scope = agentId ? "agent" : triggerId ? "trigger" : "workspace";
-      await this.#add(db.spendingLimits, {
+      await this.#add(schema.spendingLimits, {
         ...{ id, workspaceId, kind, scope, agentId, triggerId, period, amountCents, setBy: await this.#by("budgets", id, "setById", b.setById) },
       });
     });
     await this.#all("endedBudgets", async (b) => {
       const { id, kind, triggerId, name, period, cents: amountCents, endsAt } = b;
       const setBy = await this.#by("endedBudgets", id, "setById", b.setById);
-      await this.#add(db.spendingLimits, { id, workspaceId, kind, scope: "trigger", triggerId, name, period, amountCents, setBy, endsAt });
+      await this.#add(schema.spendingLimits, { id, workspaceId, kind, scope: "trigger", triggerId, name, period, amountCents, setBy, endsAt });
     });
     await this.#all("prices", async ({ harnessId, model, rates, setById }) => {
       const setBy = await this.#by("prices", `${harnessId} ${model}`, "setById", setById);
       const { input: inputMicros, output: outputMicros, cacheRead: cacheReadMicros, cacheWrite: cacheWriteMicros } = rates ?? {};
-      await this.#add(db.modelPrices, { harnessId, model, free: rates === null, inputMicros, outputMicros, cacheReadMicros, cacheWriteMicros, setBy });
+      await this.#add(schema.modelPrices, { harnessId, model, free: rates === null, inputMicros, outputMicros, cacheReadMicros, cacheWriteMicros, setBy });
     });
   }
 
@@ -463,8 +467,8 @@ export class Writer {
         repair(await otherwise());
       }
     };
-    const toolOf = async (id: string) => (await tx.select().from(db.tools).where(eq(db.tools.id, id)))[0]!;
-    const setTool = (id: string, set: Partial<Tool>) => tx.update(db.tools).set(set).where(eq(db.tools.id, id));
+    const toolOf = async (id: string) => (await tx.select().from(schema.tools).where(eq(schema.tools.id, id)))[0]!;
+    const setTool = (id: string, set: Partial<Tool>) => tx.update(schema.tools).set(set).where(eq(schema.tools.id, id));
     const signIn = async (toolId: string, change: (state: OAuthState) => void) => {
       const state = openState(secrets, toolId, (await toolOf(toolId)).oauthSealed);
       change(state);
@@ -474,12 +478,12 @@ export class Writer {
       switch (s.field) {
         case "apiKey":
           await tx
-            .update(db.harnesses)
+            .update(schema.harnesses)
             .set({ apiKeySealed: secrets.seal(s.value, apiKeyAad(s.harnessId)) })
-            .where(eq(db.harnesses.id, s.harnessId));
+            .where(eq(schema.harnesses.id, s.harnessId));
           return;
         case "baseUrl":
-          await tx.update(db.harnesses).set({ baseUrl: s.value }).where(eq(db.harnesses.id, s.harnessId));
+          await tx.update(schema.harnesses).set({ baseUrl: s.value }).where(eq(schema.harnesses.id, s.harnessId));
           return;
         case "url":
           await setTool(s.toolId, { urlSealed: secrets.seal(JSON.stringify(s.value), urlAad(s.toolId)) });
@@ -509,27 +513,27 @@ export class Writer {
           return signIn(s.toolId, (state) => void (state.discovery = JSON.parse(s.value) as never));
         case "signingSecret":
           await tx
-            .update(db.triggers)
+            .update(schema.triggers)
             .set({ webhookSigningSecretSealed: secrets.seal(s.value, signingSecretAad(s.triggerId)) })
-            .where(eq(db.triggers.id, s.triggerId));
+            .where(eq(schema.triggers.id, s.triggerId));
           return;
         case "webhookUrlHash":
           return unlessTaken(
-            (inner) => inner.update(db.triggers).set({ webhookSecretHash: s.value }).where(eq(db.triggers.id, s.triggerId)),
+            (inner) => inner.update(schema.triggers).set({ webhookSecretHash: s.value }).where(eq(schema.triggers.id, s.triggerId)),
             async () => {
               const [row] = await tx
-                .update(db.triggers)
+                .update(schema.triggers)
                 .set({ webhookUrlAt: null })
-                .where(eq(db.triggers.id, s.triggerId))
-                .returning({ name: db.triggers.name });
+                .where(eq(schema.triggers.id, s.triggerId))
+                .returning({ name: schema.triggers.name });
               return say("import.repair.webhook", { name: row!.name });
             },
           );
         case "runnerTokenHash":
           return unlessTaken(
-            (inner) => inner.update(db.runners).set({ tokenHash: s.value }).where(eq(db.runners.id, s.runnerId)),
+            (inner) => inner.update(schema.runners).set({ tokenHash: s.value }).where(eq(schema.runners.id, s.runnerId)),
             async () => {
-              const [row] = await tx.select({ name: db.runners.name }).from(db.runners).where(eq(db.runners.id, s.runnerId));
+              const [row] = await tx.select({ name: schema.runners.name }).from(schema.runners).where(eq(schema.runners.id, s.runnerId));
               return say("import.repair.runner", { name: row!.name });
             },
           );
@@ -540,9 +544,9 @@ export class Writer {
   /** What each agent may do with its tools, bound to both as they are loaded. */
   async #permissions() {
     const { tx, into } = this.#at;
-    for (const tool of await tx.select().from(db.tools).where(eq(db.tools.workspaceId, into.workspaceId))) this.#tools.set(tool.id, tool);
+    for (const tool of await tx.select().from(schema.tools).where(eq(schema.tools.workspaceId, into.workspaceId))) this.#tools.set(tool.id, tool);
     await this.#all("decisions", async ({ agentId, toolId, action, decision, strict }) =>
-      this.#add(db.agentToolDecisions, { agentId, toolId, action, decision, strictTarget: strict ? await this.#strictTarget(agentId, toolId) : null }),
+      this.#add(schema.agentToolDecisions, { agentId, toolId, action, decision, strictTarget: strict ? await this.#strictTarget(agentId, toolId) : null }),
     );
   }
   /** Under strict permissions, what the tool is for the agent as both are; null without them. `revision`: a proposal's, which names no agent's. */
@@ -583,7 +587,7 @@ export class Writer {
     const linked = { conversation: false, rerun: false };
     await this.#all("roots", async (r) => {
       const { id, kind, jobId: runId, jobs, countedFrom, state, dontAsk, createdAt } = r;
-      await this.#add(db.roots, { id, workspaceId, ownerId: await this.#owner("roots", r), kind, runId, jobs, countedFrom, state, dontAsk, createdAt });
+      await this.#add(schema.roots, { id, workspaceId, ownerId: await this.#owner("roots", r), kind, runId, jobs, countedFrom, state, dontAsk, createdAt });
     });
     const prints = new Map<string, string | null>();
     /** The hash of the agent a conversation is with, as it is loaded: what its person knows, unless it was changed since. */
@@ -592,7 +596,7 @@ export class Writer {
       if (j.agentChanged) return GONE;
       let of = def;
       if (!of && j.workflowId) {
-        const { workflowVersions: v } = db;
+        const { workflowVersions: v } = schema;
         [{ def: of }] = (await tx
           .select({ def: v.def })
           .from(v)
@@ -616,7 +620,7 @@ export class Writer {
       for (const s of j.remembered.deny) deny.push(await this.#subjectOf(s));
       // Its session asks for one as it goes on; an ended chat's is made as it is opened again.
       const token = source === "agent" && (status === "running" || status === "waiting") ? issueJobToken(secrets, id) : null;
-      await this.#add(db.runs, {
+      await this.#add(schema.runs, {
         ...{ id, workspaceId, ownerId: await this.#owner("jobs", j), source, workflowId, version, agentId, agentName, triggerId },
         ...{ jobTriggerId: madeBy?.triggerId ?? null, jobTriggerName: madeBy?.name ?? null, jobLimitCents: madeBy?.limitCents ?? null, def },
         ...{ snapshot: j.agent && values.snapshotOf(j.agent, 0), remembered: { allow, deny } as never, cause: values.causeOf(j.cause), rootId, status },
@@ -632,8 +636,8 @@ export class Writer {
     const link = async () => {
       const rows = JSON.stringify(links);
       links = [];
-      await tx.execute(sql`update ${db.runs} set conversation_id = coalesce(l."conversationId", ${db.runs}.conversation_id), rerun_of = l."rerunOf"
-        from jsonb_to_recordset(${rows}::jsonb) as l(id text, "conversationId" text, "rerunOf" text) where ${db.runs}.id = l.id`);
+      await tx.execute(sql`update ${schema.runs} set conversation_id = coalesce(l."conversationId", ${schema.runs}.conversation_id), rerun_of = l."rerunOf"
+        from jsonb_to_recordset(${rows}::jsonb) as l(id text, "conversationId" text, "rerunOf" text) where ${schema.runs}.id = l.id`);
     };
     await each(model.jobs, async (j) => {
       const conversation = j.conversationId === j.id ? null : j.conversationId;
@@ -652,7 +656,7 @@ export class Writer {
       const { id, jobId: runId, nodeId, iteration, status, sessionId, startDeliveredAt, lastActivityAt, idleSince, shareVersion, eventSeq } = s;
       const { inputsNumbered, inputsReceived, startInput, carryFrom, error, startedAt, finishedAt, harnessId, matched, candidates, working, turnStatus } = s;
       interrupted ||= s.interruptedAfter !== null;
-      await this.#add(db.stepRuns, {
+      await this.#add(schema.stepRuns, {
         ...({ id, runId, nodeId, iteration, status, sessionId, startDeliveredAt, lastActivityAt, idleSince, shareVersion, eventSeq } as const),
         ...{ inputsNumbered, inputsReceived, startInput, carryFrom, error, startedAt, finishedAt, harnessId, matched, candidates, working, turnStatus },
         ...{ turnId: s.turnId, interruptible: s.interruptible, codexInputId: s.codexInputId, workerStartedFor: s.workerStartedForId },
@@ -661,7 +665,7 @@ export class Writer {
     });
     await this.#all("messages", async (m) => {
       const { id, jobId: runId, stepId: stepRunId, role, text, toolCall, createdAt, endedAt, doneAt, denied, deliveredAt, writtenAt, input, carriedIn } = m;
-      await this.#add(db.messages, {
+      await this.#add(schema.messages, {
         ...{
           id,
           ownerId: await this.#by("messages", id, "authorId", m.authorId),
@@ -683,27 +687,28 @@ export class Writer {
         // Where the messages are is made as they are written; before all of them, for one with none.
         const [at] = messageId
           ? await tx
-              .select({ position: db.messages.position })
-              .from(db.messages)
-              .where(eq(db.messages.id, ground.map.of(messageId)))
+              .select({ position: schema.messages.position })
+              .from(schema.messages)
+              .where(eq(schema.messages.id, ground.map.of(messageId)))
           : [];
         await tx
-          .update(db.stepRuns)
+          .update(schema.stepRuns)
           .set({ interruptAfterPosition: at?.position ?? 0 })
-          .where(eq(db.stepRuns.id, ground.map.of(s.id)));
+          .where(eq(schema.stepRuns.id, ground.map.of(s.id)));
       });
     await this.#all("artifacts", async (a) => {
       const { id, jobId: runId, stepId: stepRunId, messageId, title, format, code, replacesId: replaces, createdAt } = a;
-      await this.#add(db.artifacts, { id, runId, stepRunId, messageId, title, format, code, replaces, createdAt });
+      await this.#add(schema.artifacts, { id, runId, stepRunId, messageId, title, format, code, replaces, createdAt });
       for (const userId of a.runsForIds)
-        if (await this.#by("artifacts", id, "runsForIds[]", userId, null)) await this.#add(db.artifactConsents, { artifactId: id, userId }, { again: true });
+        if (await this.#by("artifacts", id, "runsForIds[]", userId, null))
+          await this.#add(schema.artifactConsents, { artifactId: id, userId }, { again: true });
     });
     await this.#all("queued", async (q) => {
       const { jobId: runId, stepId: stepRunId, state, text, skillId, error, steerTurn, acknowledgedAt: ackedAt, createdAt, updatedAt } = q;
       // Once sent, it has the id of the message it became.
       const id = q.messageId ?? q.id;
       const ownerId = await this.#by("queued", id, "authorId", q.authorId);
-      await this.#add(db.chatQueue, {
+      await this.#add(schema.chatQueue, {
         id,
         ownerId,
         runId,
@@ -720,11 +725,14 @@ export class Writer {
       });
     });
     await this.#all("reads", ({ conversationId, source: s }) =>
-      this.#add(db.conversationReads, { conversationId, source: s.kind === "conversation" ? s.jobId : s.kind === "ranOn" ? `ran-on:${s.runnerId}` : s.kind }),
+      this.#add(schema.conversationReads, {
+        conversationId,
+        source: s.kind === "conversation" ? s.jobId : s.kind === "ranOn" ? `ran-on:${s.runnerId}` : s.kind,
+      }),
     );
     await this.#all("sessions", async (s) => {
       const { id, stepId: stepRunId, harnessId, model: of, effort, status, turnId, pending, approved, running, reminded, seq, createdAt } = s;
-      await this.#add(db.cloudSessions, {
+      await this.#add(schema.cloudSessions, {
         ...{ id, stepRunId, harnessId, model: of, effort, start: values.startOf(s.start), status, turnId, reminded, seq, createdAt },
         queued: s.queued.map((q) => ({ text: q.text as string, ...kept({ files: values.filesOf(q.files), id: q.messageId }) })),
         pending: pending && {
@@ -738,7 +746,7 @@ export class Writer {
     let items: { sessionId: string; items: object[] } | undefined;
     const append = async () => {
       if (!items) return;
-      const { cloudSessions } = db;
+      const { cloudSessions } = schema;
       await tx
         .update(cloudSessions)
         .set({ items: sql`${cloudSessions.items} || ${JSON.stringify(items.items)}::jsonb` })
@@ -763,19 +771,19 @@ export class Writer {
     const { workspaceId } = this.#at.into;
     await this.#all("spending", async (s) => {
       const { toppedUpById, jobId: runId, ...rest } = s;
-      await this.#add(db.spending, { ...rest, workspaceId, runId, toppedUpBy: await this.#by("spending", s.id, "toppedUpById", toppedUpById) });
+      await this.#add(schema.spending, { ...rest, workspaceId, runId, toppedUpBy: await this.#by("spending", s.id, "toppedUpById", toppedUpById) });
     });
     await this.#all("calls", async (c) => {
       const { jobId: runId, stepId: stepRunId, personId, ...rest } = c;
       // Whose subscription it used, which is nobody else's.
-      await this.#add(db.spendingCalls, { ...rest, workspaceId, runId, stepRunId, userId: await this.#by("calls", c.id, "personId", personId, null) });
+      await this.#add(schema.spendingCalls, { ...rest, workspaceId, runId, stepRunId, userId: await this.#by("calls", c.id, "personId", personId, null) });
     });
     await this.#all("questions", async (q) => {
       const { id, jobId: runId, spendingId, pluginId, stepId: stepRunId, sessionId, sessionQuestion, placement, kind, remember, status, about, route } = q;
       const { outcome, createdAt, answeredAt, proposalId, consumedAt, deliveredAt, input, carriedIn, orphaned, rootId, addresseeAgentId, answerBy, grantId } =
         q;
       const subject = remember && (await this.#subjectOf(remember.subject));
-      await this.#add(db.questions, {
+      await this.#add(schema.questions, {
         ...{ id, ownerId: await this.#owner("questions", q), runId, spendingId, pluginId, stepRunId, sessionId, runnerQuestionId: sessionQuestion, placement },
         ...{ kind, payload: values.payloadOf(q.payload) as never, status, answer: values.answerOf(q.answer) as never, outcome, createdAt, answeredAt },
         remember: remember && {
@@ -805,12 +813,14 @@ export class Writer {
           ...{ ...Object.fromEntries(said), ...(i.toolPermissions && { toolPermissions }), ...(i.shown !== null && { shown: jsonOf(i.shown) }) },
         });
       }
-      await this.#add(db.proposals, {
+      await this.#add(schema.proposals, {
         ...{ id, ownerId: await this.#owner("proposals", p), runId, agentId, items: items as never, plugin, outcome, difference, groups },
         ...{ notes: values.notesOf(p.notes) as never, status, questionId, createdAt, settledAt },
       });
     });
-    await this.#all("setupSteps", ({ jobId: runId, manager, ...s }) => this.#add(db.setupSteps, { ...s, runId, manager: values.managerOf(manager) as never }));
+    await this.#all("setupSteps", ({ jobId: runId, manager, ...s }) =>
+      this.#add(schema.setupSteps, { ...s, runId, manager: values.managerOf(manager) as never }),
+    );
   }
 
   async #fired() {
@@ -820,13 +830,13 @@ export class Writer {
       const { id, pluginId, kind, field, status, createdAt } = c;
       const elementId =
         c.kind === "agent" ? c.agentId : c.kind === "tool" ? c.toolId : c.kind === "trigger" ? c.triggerId : c.kind === "table" ? c.tableId : c.skillId;
-      await this.#add(db.pluginConflicts, {
+      await this.#add(schema.pluginConflicts, {
         ...{ id, ownerId: await this.#owner("conflicts", c), pluginId, kind, elementId, field, status, createdAt, runId: c.jobId },
         ...{ old: jsonOf(c.old), mine: jsonOf(c.mine), next: jsonOf(c.next), merged: jsonOf(c.merged) },
       });
     });
     await this.#all("releaseNotes", ({ id, pluginId, sha, version, jobId, status, reason, createdAt, ...r }) =>
-      this.#add(db.pluginReadings, {
+      this.#add(schema.pluginReadings, {
         ...{ id, workspaceId, pluginId, sha, version, runId: jobId, status, reason, createdAt },
         facts: values.factsOf(r as HistoryRecord<"releaseNotes">),
       }),
@@ -834,7 +844,7 @@ export class Writer {
     await this.#all("fires", async (f) => {
       const { id, triggerId, workflowId, scheduledFor, status, jobId, message, createdAt } = f;
       const all = { id, ownerId: await this.#owner("fires", f), scheduledFor, status, runId: jobId, message, createdAt };
-      await (triggerId ? this.#add(db.triggerFires, { ...all, triggerId }) : this.#add(db.scheduleFires, { ...all, workflowId: workflowId! }));
+      await (triggerId ? this.#add(schema.triggerFires, { ...all, triggerId }) : this.#add(schema.scheduleFires, { ...all, workflowId: workflowId! }));
     });
     await this.#all("changes", async (c) => {
       const { id, tableId, operation, changedFieldIds, before, after, personId, jobId, stepId, rootId, createdAt } = c;
@@ -843,18 +853,18 @@ export class Writer {
         : stepId
           ? { type: "step" as const, runId: jobId, stepId }
           : { type: "job" as const, runId: jobId };
-      await this.#add(db.events, {
+      await this.#add(schema.events, {
         ...{ id, workspaceId, ownerId: await this.#owner("changes", c), tableId, rowId: c.rowId ?? GONE, operation, changedFieldIds, before, after, actor },
         ...{ rootId, createdAt, processedAt: c.matched ? createdAt : null },
       });
       for (const triggerId of c.waitingTriggerIds)
-        await this.#add(db.eventFires, {
+        await this.#add(schema.eventFires, {
           ...{ id: newId("fire"), ownerId: this.#owners.get(triggerId) ?? null, triggerId, eventId: id, status: "deferred", createdAt },
         });
     });
     await this.#all("events", async (e) => {
       const { id, operation, actor, rootId, createdAt, processedAt, contentRemovedAt } = e;
-      await this.#add(db.events, {
+      await this.#add(schema.events, {
         ...{
           id,
           workspaceId,
@@ -872,18 +882,18 @@ export class Writer {
     await this.#all("eventFires", async (f) => {
       const { id, triggerId, eventId, status, jobId, message, heldBy, createdAt, startedAt } = f;
       const ownerId = await this.#owner("eventFires", f);
-      await this.#add(db.eventFires, {
+      await this.#add(schema.eventFires, {
         ...{ id, ownerId, triggerId, eventId, status, runId: jobId, message, heldBy: heldBy && values.holderOf(heldBy), createdAt, startedAt },
       });
     });
     await this.#all("items", ({ id, triggerId, key, content, firstSeen, status, message, jobId, startedAt, contentRemovedAt }) =>
-      this.#add(db.pollItems, {
+      this.#add(schema.pollItems, {
         ...{ id, ownerId: this.#owners.get(triggerId) ?? null, triggerId, itemId: key, content, firstSeen, status, message, startedAt, contentRemovedAt },
         runId: jobId,
       }),
     );
-    await this.#all("polls", async (p) => this.#add(db.polls, { ...p, ownerId: await this.#owner("polls", p) }));
-    await this.#all("notes", ({ jobId: runId, ...n }) => this.#add(db.notes, { ...n, runId }));
+    await this.#all("polls", async (p) => this.#add(schema.polls, { ...p, ownerId: await this.#owner("polls", p) }));
+    await this.#all("notes", ({ jobId: runId, ...n }) => this.#add(schema.notes, { ...n, runId }));
     await this.#all("audit", async (a) => {
       const { id, at, agentId: actorAgentId, jobId, resource: resourceType, resourceId, result } = a;
       let { action, details } = a;
@@ -895,7 +905,7 @@ export class Writer {
       }
       const actor = values.auditActorOf(a.actor);
       const ownerId = await this.#owner("audit", a);
-      await this.#add(db.audit, { id, workspaceId, ownerId, at, actor, actorAgentId, jobId, action, resourceType, resourceId, result, details });
+      await this.#add(schema.audit, { id, workspaceId, ownerId, at, actor, actorAgentId, jobId, action, resourceType, resourceId, result, details });
     });
   }
 
@@ -912,19 +922,19 @@ export class Writer {
       for (let n = 2; taken?.has(`${agentId} ${personId} ${path}`); n++) path = m.path.replace(/(\.[a-z]+)?$/, `-${n}$1`);
       taken?.add(`${agentId} ${personId} ${path}`);
       if (path !== m.path) repair(say("import.repair.memory", { path }));
-      await this.#add(db.memories, {
+      await this.#add(schema.memories, {
         ...{ id, workspaceId, ownerId: await this.#owner("privateMemories", m), scope: "person", personId, agentId, path, name, description, type, body },
         ...{ author: agentWrote(writtenBy), acceptedAt, removedAt, updatedAt, revision: 1 },
       });
     });
     await this.#all("revisions", ({ author, ...r }) =>
-      this.#add(db.memoryRevisions, {
+      this.#add(schema.memoryRevisions, {
         ...r,
         author: author.type === "user" ? author : { type: author.type, agentId: author.agentId, runId: author.jobId, configure: author.configure },
       }),
     );
     // The latest is the entry: which revision it is, and the Job that wrote it.
-    const { memories, memoryRevisions } = db;
+    const { memories, memoryRevisions } = schema;
     await tx.execute(sql`update ${memories} set revision = r.revision, author = r.author
       from (select distinct on (memory_id) memory_id, revision, author from ${memoryRevisions}
         where memory_id in (select id from ${memories} where ${eq(memories.workspaceId, workspaceId)}) order by memory_id, revision desc) r
@@ -932,17 +942,17 @@ export class Writer {
     const owners = new Map<string, string>();
     await this.#all("ownPages", ({ id, ownerId, title, createdAt }) => {
       owners.set(id, ownerId);
-      return this.#add(db.pages, { id, workspaceId, ownerId, title, createdAt });
+      return this.#add(schema.pages, { id, workspaceId, ownerId, title, createdAt });
     });
     await this.#all("widgets", (w) => {
       const { id, pageId, type, title, layout, createdAt } = w;
-      return this.#add(db.widgets, {
+      return this.#add(schema.widgets, {
         ...{ id, ownerId: owners.get(pageId)!, pageId, type, title, layout, createdAt, config: values.widgetConfigOf(w) as never },
         ...{ workflowId: "workflowId" in w ? w.workflowId : null, triggerId: "triggerId" in w ? w.triggerId : null },
         tableId: "tableId" in w ? w.tableId : null,
       });
     });
-    await this.#all("pins", ({ pageId, personId: userId, createdAt }) => this.#add(db.pagePins, { pageId, userId, createdAt }, { again: true }));
+    await this.#all("pins", ({ pageId, personId: userId, createdAt }) => this.#add(schema.pagePins, { pageId, userId, createdAt }, { again: true }));
   }
 
   /** What the install ties to its people. How they sign in and what their apps hold is with their accounts (`people.ts`). */
@@ -952,7 +962,7 @@ export class Writer {
     await this.#all("enrollments", async (e) => {
       const { id, enrolledAs, runnerId, personId: userId, harness, identity, signInNeeded, createdAt, limits } = e;
       // Its runner keeps the sign-in by the id it had, whatever this one is.
-      await this.#add(db.subscriptionEnrollments, { id, enrolledAs, workspaceId, runnerId, userId, harness, identity, signInNeeded, createdAt });
+      await this.#add(schema.subscriptionEnrollments, { id, enrolledAs, workspaceId, runnerId, userId, harness, identity, signInNeeded, createdAt });
       if (!limits) return;
       const windows = limits.windows.map(({ minutes, usedPercent, resetsAt, model, reportedAt }) => ({
         minutes,
@@ -960,13 +970,13 @@ export class Writer {
         ...kept({ resetsAt, model, reportedAt }),
       }));
       const of = { enrollmentId: id, workspaceId, userId, limits: { windows, reached: limits.reached }, reportedAt: limits.reportedAt };
-      await this.#add(db.subscriptionLimits, of as Made<typeof db.subscriptionLimits>);
+      await this.#add(schema.subscriptionLimits, of as Made<typeof schema.subscriptionLimits>);
     });
     await this.#all("personalGrants", ({ stepId: stepRunId, personId: actorId, ...g }) =>
-      this.#add(db.personalGrants, { ...g, workspaceId, stepRunId, actorId }),
+      this.#add(schema.personalGrants, { ...g, workspaceId, stepRunId, actorId }),
     );
     await this.#all("planCaps", ({ personId: userId, harness, caps, updatedAt }) =>
-      this.#add(db.subscriptionPlanCaps, { workspaceId, userId, harness, caps: values.capsOf(caps), updatedAt }, { again: true }),
+      this.#add(schema.subscriptionPlanCaps, { workspaceId, userId, harness, caps: values.capsOf(caps), updatedAt }, { again: true }),
     );
     const absent = (id: string) => ground.people.get(id)?.is === "absent";
     const apps = new Map<string, string>();
@@ -976,7 +986,16 @@ export class Writer {
       "connections",
       ({ id, personId: userId, clientId, label, createdAt, endedAt, endReason }) => {
         const end = endedAt || keepsApps ? { endedAt, endReason } : { endedAt: now, endReason: "access-lost" as const };
-        return this.#add(db.connectorGrants, { id, userId, organizationId, workspaceId, clientId: apps.get(clientId) ?? clientId, label, createdAt, ...end });
+        return this.#add(schema.connectorGrants, {
+          id,
+          userId,
+          organizationId,
+          workspaceId,
+          clientId: apps.get(clientId) ?? clientId,
+          label,
+          createdAt,
+          ...end,
+        });
       },
       (c) => absent(c.personId),
     );
@@ -987,10 +1006,10 @@ export class Writer {
         async ({ id, personId: ownerId, endpoint, keys, label, language, createdAt }) => {
           const row = { ownerId, keys: secrets.seal(JSON.stringify(keys), subscriptionKeysAad(endpoint)), label, language };
           const [there] = await tx
-            .insert(db.pushSubscriptions)
+            .insert(schema.pushSubscriptions)
             .values({ id, endpoint, ...row, createdAt: sql`${createdAt}::timestamptz` })
-            .onConflictDoUpdate({ target: db.pushSubscriptions.endpoint, set: row })
-            .returning({ id: db.pushSubscriptions.id });
+            .onConflictDoUpdate({ target: schema.pushSubscriptions.endpoint, set: row })
+            .returning({ id: schema.pushSubscriptions.id });
           browsers.set(id, there!.id);
         },
         (s) => absent(s.personId),
@@ -999,9 +1018,9 @@ export class Writer {
         "pushDeliveries",
         ({ aboutId, subscriptionId: browser, sentAt }) => {
           const of = { subscriptionId: browsers.get(browser)!, sentAt };
-          if (aboutId.startsWith("q_")) return this.#add(db.pushDeliveries, { questionId: aboutId, ...of }, { again: true });
-          if (aboutId.startsWith("run_")) return this.#add(db.pushFailureDeliveries, { runId: aboutId, ...of }, { again: true });
-          return this.#add(db.notePushDeliveries, { noteId: aboutId, ...of }, { again: true });
+          if (aboutId.startsWith("q_")) return this.#add(schema.pushDeliveries, { questionId: aboutId, ...of }, { again: true });
+          if (aboutId.startsWith("run_")) return this.#add(schema.pushFailureDeliveries, { runId: aboutId, ...of }, { again: true });
+          return this.#add(schema.notePushDeliveries, { noteId: aboutId, ...of }, { again: true });
         },
         (d) => ground.isHeld(d.aboutId) || !browsers.has(ground.map.of(d.subscriptionId)),
       );
@@ -1009,20 +1028,20 @@ export class Writer {
     // Someone who had an account here keeps what they chose, or never did; whoever loads it has asked for theirs.
     await this.#all(
       "notificationSettings",
-      ({ personId: userId, ...s }) => this.#add(db.notificationSettings, { ...kept(s), userId, updatedAt: s.updatedAt }, { again: true }),
+      ({ personId: userId, ...s }) => this.#add(schema.notificationSettings, { ...kept(s), userId, updatedAt: s.updatedAt }, { again: true }),
       (s) => ground.people.get(s.personId)?.is === "here",
     );
     await this.#all(
       "emailSends",
-      ({ personId: userId, sentAt }) => this.#add(db.emailSends, { userId, workspaceId, sentAt }, { again: true }),
+      ({ personId: userId, sentAt }) => this.#add(schema.emailSends, { userId, workspaceId, sentAt }, { again: true }),
       (s) => absent(s.personId),
     );
     await this.#all(
       "emailDeliveries",
       ({ aboutId, personId: userId, sentAt }) =>
         aboutId.startsWith("q_")
-          ? this.#add(db.emailDeliveries, { questionId: aboutId, userId, sentAt }, { again: true })
-          : this.#add(db.emailFailureDeliveries, { runId: aboutId, userId, sentAt }, { again: true }),
+          ? this.#add(schema.emailDeliveries, { questionId: aboutId, userId, sentAt }, { again: true })
+          : this.#add(schema.emailFailureDeliveries, { runId: aboutId, userId, sentAt }, { again: true }),
       (d) => absent(d.personId) || ground.isHeld(d.aboutId),
     );
   }
@@ -1032,16 +1051,16 @@ export class Writer {
     const { into, model, ground } = this.#at;
     const { workspaceId, ownerId } = into;
     await this.#all("rows", async ({ id, tableId, cells, createdAt, updatedAt, ...r }) =>
-      this.#add(db.rows, { id, tableId, ownerId: await this.#owner("rows", { id, ...r }), values: cells, createdAt, updatedAt }),
+      this.#add(schema.rows, { id, tableId, ownerId: await this.#owner("rows", { id, ...r }), values: cells, createdAt, updatedAt }),
     );
-    await each(model.files, async ({ bytes: _, ...f }) => {
+    await each(model.files, async ({ bytes: _bytes, ...f }) => {
       if (ground.isPackaged(f)) return;
       const held = ground.holds("files", f as Read<"files">);
       const { name, mediaType: mime, size } = f;
       const id = ground.map.of(f.id);
       const jobId = held || !f.jobId || ground.isHeld(f.jobId) ? null : ground.map.of(f.jobId);
       if (!held && f.ownerId) await this.#by("files", id, "ownerId", ground.map.of(f.ownerId));
-      await this.#add(db.attachments, {
+      await this.#add(schema.attachments, {
         ...{ id, workspaceId, ownerId: fileOwner(ground, f, held !== undefined, ownerId), tableId: ground.tableOf(f.id) ?? null, jobId },
         ...{ name, mime, size, image: mime !== "application/octet-stream" },
       });

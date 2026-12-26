@@ -1,16 +1,14 @@
-import { mkdtemp, readdir, readFile, rm, stat, utimes } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { call } from "@orpc/server";
-import { eq, getTableName, is, sql } from "drizzle-orm";
-import { PgTable } from "drizzle-orm/pg-core";
+import { and, eq, sql } from "drizzle-orm";
 import { beforeEach, expect, onTestFinished, test } from "vitest";
 import type { MemoryArchive } from "../archive/entries.ts";
-import { moveKey, sealArchive } from "../archive/envelope.ts";
+import { moveKey } from "../archive/envelope.ts";
 import { KINDS, MANIFEST } from "../archive/format.ts";
 import { history, MARK, setup, withHistory } from "../archive/test-fixture.ts";
 import { all, decode, editManifest, forgeRecord } from "../archive/test-support.ts";
-import { closeDb, openDb } from "../db/client.ts";
+import { sweepAttachments } from "../data/files.ts";
 import * as db from "../db/schema.ts";
 import { setTenancy, shared } from "../db/scope.ts";
 import { startExport } from "../exports/start.ts";
@@ -18,69 +16,19 @@ import { newId } from "../ids.ts";
 import { english, type Message, rendered } from "../messages/index.ts";
 import { ALL_TOOLS } from "../platform/call.ts";
 import { router } from "../rpc/router.ts";
-import { ownerContext, personContext, setHeld } from "../runners/test-support.ts";
-import { onPostgres } from "../runners/test-tags.ts";
-import { ORGANIZATION_HEADER, WORKSPACE_HEADER } from "../workspace/authorize.ts";
+import { personContext, secondWorkspace, setHeld } from "../runners/test-support.ts";
 import { type ImportReview, type Receiving, reviewArchive } from "./review.ts";
 import { addPart, discard, MAX_PART_BYTES, receivedOf, roomFor, stagedArchive, sweepImports } from "./staged.ts";
+import { accepted, confirmed, everything, folder, naming, type Owner, PASSPHRASE, review, run, sealed, send, setUp, upload } from "./test-support.ts";
 
-const PASSPHRASE = "a passphrase of the owner's";
-type Owner = Awaited<ReturnType<typeof setUp>>;
-
-async function folder(name: string): Promise<string> {
-  const dir = await mkdtemp(join(tmpdir(), `${name}-`));
-  onTestFinished(() => rm(dir, { recursive: true, force: true }));
-  return dir;
-}
-async function setUp() {
-  const owner = await ownerContext();
-  const headers = new Headers({ cookie: owner.headers.get("cookie")!, [ORGANIZATION_HEADER]: owner.organizationId, [WORKSPACE_HEADER]: owner.workspaceId });
-  return { ...owner, headers, exportsDir: await folder("import-spool"), importsDir: await folder("import-staged") };
-}
 let context: Owner;
 beforeEach(async () => {
   context = await setUp();
 });
-
-/** An archive held in memory as one encrypted file. */
-async function sealed(archive: MemoryArchive, lock: Parameters<typeof sealArchive>[0] = { passphrase: PASSPHRASE }): Promise<Buffer> {
-  const dir = await folder("import-seal");
-  return Buffer.concat(
-    await all(
-      sealArchive(lock, dir, async (out) => {
-        for (const [name, bytes] of archive.bytes) await out.add(name, bytes);
-      }),
-    ),
-  );
-}
-const confirmed = (at: Owner = context) => call(router.organization.confirm, { password: "correct horse battery" }, { context: at });
-const send = (offset: number, bytes: Uint8Array, at: Owner = context) =>
-  call(router.organization.importPart, { workspaceId: at.workspaceId, offset, part: new File([new Uint8Array(bytes)], "part") }, { context: at });
+/** The files of the install's store. */
+const stored = async () =>
+  (await readdir(context.filesDir, { recursive: true, withFileTypes: true })).filter((f) => f.isFile()).map((f) => join(f.parentPath, f.name));
 const status = (at: Owner = context) => call(router.organization.importStatus, { workspaceId: at.workspaceId }, { context: at });
-async function upload(bytes: Uint8Array, at: Owner = context) {
-  for (let offset = 0; offset < bytes.length; offset += MAX_PART_BYTES) await send(offset, bytes.subarray(offset, offset + MAX_PART_BYTES), at);
-}
-async function review(at: Owner = context, passphrase = PASSPHRASE): Promise<ImportReview> {
-  const [answer] = await all(await call(router.organization.importReview, { workspaceId: at.workspaceId, passphrase }, { context: at }));
-  return answer!;
-}
-const accepted = (found: ImportReview) => {
-  if (!found.ok) throw new Error(JSON.stringify(found.refused));
-  return found;
-};
-
-/** Every row of the database but the session's own, as one text for each table. */
-async function everything(at: Owner): Promise<Record<string, string>> {
-  const found: Record<string, string> = {};
-  for (const table of Object.values(db)) {
-    if (!is(table, PgTable) || ["session", "verification"].includes(getTableName(table))) continue;
-    const { rows } = (await at.db.execute(sql`select coalesce(md5(string_agg(t::text, '|' order by t::text)), '') as held from ${table} t`)) as unknown as {
-      rows: { held: string }[];
-    };
-    found[getTableName(table)] = rows[0]!.held;
-  }
-  return found;
-}
 
 /** How many records of each kind the fixture has. */
 async function fixtureCounts(archive: MemoryArchive) {
@@ -96,29 +44,37 @@ async function fixtureCounts(archive: MemoryArchive) {
 }
 
 test("a file uploaded in parts, one sent again after a cut, is reviewed with the exact counts, and nothing is written", async () => {
-  await confirmed();
+  await confirmed(context);
   const archive = await withHistory();
   const bytes = await sealed(archive);
-  const before = await everything(context);
   const part = Math.ceil(bytes.length / 4);
   expect(await status()).toMatchObject({ received: 0, part: MAX_PART_BYTES });
-  await send(0, bytes.subarray(0, part));
+  await send(context, 0, bytes.subarray(0, part));
   // The answer to the second part was lost: sent again, it is refused and says where to go on.
-  await send(part, bytes.subarray(part, 2 * part));
-  await expect(send(part, bytes.subarray(part, 2 * part))).rejects.toMatchObject({
+  await send(context, part, bytes.subarray(part, 2 * part));
+  await expect(send(context, part, bytes.subarray(part, 2 * part))).rejects.toMatchObject({
     code: "CONFLICT",
     data: { key: "import.offset", values: { received: 2 * part } },
   });
-  await expect(send(3 * part, bytes.subarray(3 * part))).rejects.toMatchObject({ code: "CONFLICT" });
+  await expect(send(context, 3 * part, bytes.subarray(3 * part))).rejects.toMatchObject({ code: "CONFLICT" });
   const { received } = await status();
   expect(received).toBe(2 * part);
   // From there, in parts of another size.
-  await send(received, bytes.subarray(received));
+  await send(context, received, bytes.subarray(received));
   expect((await status()).received).toBe(bytes.length);
 
-  const found = accepted(await review());
+  const before = await everything(context);
+  const found = accepted(await review(context));
   expect(found.counts).toEqual(await fixtureCounts(archive));
-  expect(found).toMatchObject({ target: "empty", from: { workspace: expect.any(String) as string, purpose: "backup" }, repairs: { listed: [], more: 0 } });
+  expect(found).toMatchObject({
+    ...{
+      target: "empty",
+      from: { workspace: expect.any(String) as string, purpose: "backup" },
+      to: { workspace: "Main workspace", address: "https://dispand.test" },
+    },
+    // It comes from another address.
+    repairs: { listed: [{ key: "archive.repair.notifications" }], more: 0 },
+  });
   expect(await everything(context)).toEqual(before);
   expect(await readdir(context.exportsDir)).toEqual([]);
   if (process.env.SHOW_REVIEW) console.info(JSON.stringify(found, null, 1));
@@ -126,7 +82,7 @@ test("a file uploaded in parts, one sent again after a cut, is reviewed with the
   expect((await status()).received).toBe(bytes.length);
   await call(router.organization.importDiscard, { workspaceId: context.workspaceId }, { context });
   expect((await status()).received).toBe(0);
-  await expect(review()).rejects.toMatchObject({ code: "NOT_FOUND", data: { key: "import.nothing" } });
+  await expect(review(context)).rejects.toMatchObject({ code: "NOT_FOUND", data: { key: "import.nothing" } });
 });
 
 /** A workspace with a table, its rows and a member's private memory. */
@@ -155,64 +111,66 @@ const exported = async (purpose: "move" | "backup", at: Owner = context) => {
 
 test("a workspace's own export comes back to the workspace it was moved from, and to no other that holds something", async () => {
   await fill();
-  await confirmed();
+  await confirmed(context);
   const backup = await exported("backup");
-  await expect(send(0, backup)).rejects.toMatchObject({ code: "CONFLICT", data: { key: "import.notEmpty" } });
+  await expect(send(context, 0, backup)).rejects.toMatchObject({ code: "CONFLICT", data: { key: "import.notEmpty" } });
   const bytes = await exported("move");
+  await upload(context, bytes);
   const before = await everything(context);
-  await upload(bytes);
-  const found = accepted(await review());
+  const found = accepted(await review(context));
   expect(found).toMatchObject({
     ...{ target: "moved", from: { workspace: "Main workspace", address: "https://dispand.test", purpose: "move" } },
     counts: { people: 2, tables: 1, fields: 2, rows: 2000, agents: 1, harnesses: 1, privateMemories: 1, secrets: 1 },
-    ...{ accounts: { rule: "alone", accounts: 1 }, signInAgain: { tools: { listed: [], more: 0 }, apps: { listed: [], more: 0 } } },
+    ...{
+      accounts: { rule: "alone", accounts: 0, here: { listed: ["mia@example.com"], more: 0 } },
+      signInAgain: { tools: { listed: [], more: 0 }, apps: { listed: [], more: 0 } },
+    },
   });
   expect(await everything(context)).toEqual(before);
   // Released, it goes on by itself: nothing takes its place.
   await setHeld(context, false);
-  await expect(review()).rejects.toMatchObject({ data: { key: "import.notEmpty" } });
+  await expect(review(context)).rejects.toMatchObject({ data: { key: "import.notEmpty" } });
   // Held for another reason than a move, neither.
   await setHeld(context, true);
-  await expect(review()).rejects.toMatchObject({ data: { key: "workspace.held" } });
+  await expect(review(context)).rejects.toMatchObject({ data: { key: "workspace.held" } });
 });
 
 test("only the organization's owner uploads or reviews a file, confirmed again: not a manager, a member or a Job, nor for another's workspace", async () => {
   const { workspaceId } = context;
   const bytes = await sealed(await withHistory());
-  await expect(send(0, bytes)).rejects.toMatchObject({ code: "FORBIDDEN", data: { key: "export.notConfirmed" } });
-  await expect(review()).rejects.toMatchObject({ code: "FORBIDDEN", data: { key: "export.notConfirmed" } });
-  const as = async (id: string, role: "manager" | "member") => ({ ...context, headers: naming((await personContext(context, id, role)).headers) });
-  const naming = (headers: Headers) =>
-    new Headers({ cookie: headers.get("cookie")!, [ORGANIZATION_HEADER]: context.organizationId, [WORKSPACE_HEADER]: workspaceId });
+  await expect(send(context, 0, bytes)).rejects.toMatchObject({ code: "FORBIDDEN", data: { key: "export.notConfirmed" } });
+  for (const ask of [review, run]) await expect(ask(context)).rejects.toMatchObject({ code: "FORBIDDEN", data: { key: "export.notConfirmed" } });
+  const as = async (id: string, role: "manager" | "member") => ({ ...context, headers: naming((await personContext(context, id, role)).headers, context) });
   const job = { ...context, job: { runId: "run_none", ownerId: context.ownerId, workspaceId, agentId: "agent_none" } };
-  await confirmed();
+  await confirmed(context);
   const asked = (at: Owner, id: string): (() => Promise<unknown>)[] => [
-    () => send(0, bytes, { ...at, workspaceId: id }),
+    () => send({ ...at, workspaceId: id }, 0, bytes),
     () => status({ ...at, workspaceId: id }),
     () => review({ ...at, workspaceId: id }),
+    () => run({ ...at, workspaceId: id }),
     () => call(router.organization.importDiscard, { workspaceId: id }, { context: at }),
   ];
   for (const who of [await as("max", "manager"), await as("mia", "member"), job as Owner])
     for (const ask of asked(who, workspaceId)) await expect(ask()).rejects.toMatchObject({ code: "NOT_FOUND" });
   for (const id of ["ws_other", "../../etc"]) for (const ask of asked(context, id)) await expect(ask()).rejects.toMatchObject({ code: "NOT_FOUND" });
-  expect(await readdir(context.importsDir)).toEqual([]);
-  const mine = ["organization.importStatus", "organization.importPart", "organization.importDiscard", "organization.importReview"];
+  expect(await stored()).toEqual([]);
+  const mine = ["organization.importStatus", "organization.importPart", "organization.importDiscard", "organization.importReview", "organization.importRun"];
   expect(ALL_TOOLS.filter((t) => t.path && mine.includes(t.path))).toEqual([]);
   // An upload may last longer than its confirmation; what reads the file asks for another.
-  await send(0, bytes.subarray(0, 1000));
+  await send(context, 0, bytes.subarray(0, 1000));
   await context.db.delete(db.verification);
-  await send(1000, bytes.subarray(1000));
-  await expect(review()).rejects.toMatchObject({ data: { key: "export.notConfirmed" } });
+  await send(context, 1000, bytes.subarray(1000));
+  await expect(review(context)).rejects.toMatchObject({ data: { key: "export.notConfirmed" } });
 });
 
 test("while a file waits and is reviewed, nothing plain reaches the disk, and only the file stays there", async () => {
   await fill();
-  await confirmed();
+  await confirmed(context);
   const bytes = await exported("move");
-  await upload(bytes);
+  await upload(context, bytes);
   let seen = 0;
   const look = async () => {
-    for (const dir of [context.importsDir, context.exportsDir])
+    for (const dir of [context.filesDir, context.exportsDir])
       for (const file of await readdir(dir, { recursive: true, withFileTypes: true }).catch(() => [])) {
         if (!file.isFile()) continue;
         const held = await readFile(join(file.parentPath, file.name)).catch(() => Buffer.alloc(0));
@@ -224,23 +182,24 @@ test("while a file waits and is reviewed, nothing plain reaches the disk, and on
   };
   await look();
   let over = false;
-  const reviewing = review().finally(() => (over = true));
+  const reviewing = review(context).finally(() => (over = true));
   while (!over) await look();
   expect((await reviewing).ok).toBe(true);
   expect(seen).toBeGreaterThan(0);
   expect(await readdir(context.exportsDir)).toEqual([]);
-  const [upload_] = (await readdir(context.importsDir, { recursive: true, withFileTypes: true })).filter((f) => f.isFile());
-  expect(Buffer.compare(await readFile(join(upload_!.parentPath, upload_!.name)), bytes)).toBe(0);
+  const [part, ...more] = await stored();
+  expect(more).toEqual([]);
+  expect(Buffer.compare(await readFile(part!), bytes)).toBe(0);
   // A file that isn't encrypted is refused before a byte of it is written.
   await call(router.organization.importDiscard, { workspaceId: context.workspaceId }, { context });
-  await expect(send(0, Buffer.from(`{"plain":"${MARK}"}`))).rejects.toMatchObject({ data: { key: "archive.notArchive" } });
-  expect(await readdir(context.importsDir)).toEqual([]);
+  await expect(send(context, 0, Buffer.from(`{"plain":"${MARK}"}`))).rejects.toMatchObject({ data: { key: "archive.notArchive" } });
+  expect(await stored()).toEqual([]);
 });
 
 /** What this install says of itself where nothing else is asked for. */
 const HERE: Receiving = {
   into: { organizationId: "org_here", workspaceId: "ws_here", ownerId: "user_here" },
-  ...{ target: "empty", alone: true, adoptsPushKeys: true, address: "https://here.test", filesLeft: null },
+  ...{ workspace: "Here", target: "empty", alone: true, accountsOf: () => Promise.resolve(new Map()), address: "https://here.test", filesLeft: null },
 };
 /** The review of an archive under a move's key, as this install would receive it. */
 async function reviewed(archive: MemoryArchive, receiving: Partial<Receiving> = {}, cut?: (bytes: Buffer) => Buffer): Promise<ImportReview> {
@@ -252,6 +211,7 @@ async function reviewed(archive: MemoryArchive, receiving: Partial<Receiving> = 
   expect(await readdir(dir)).toEqual([]);
   return found;
 }
+const addressOf = (archive: MemoryArchive) => (JSON.parse(decode(archive.bytes.get(MANIFEST))) as { address: string }).address;
 async function* chunks(bytes: Buffer) {
   yield bytes;
 }
@@ -301,33 +261,36 @@ test("a file is refused with what is wrong and where: a newer format, a cut or a
 });
 
 test("a wrong passphrase, and a file over what the organization may keep, are refused by the procedure as its answer", async () => {
-  await confirmed();
-  await upload(await sealed(await withHistory()));
+  await confirmed(context);
+  await upload(context, await sealed(await withHistory()));
   expect(await review(context, "another passphrase")).toEqual({ ok: false, refused: [{ key: "archive.wrongPassphrase" }] });
   await context.db.update(db.organizations).set({ filesQuotaBytes: 10 }).where(eq(db.organizations.id, context.organizationId));
-  expect(await review()).toEqual({ ok: false, refused: [{ key: "import.filesLimit", values: { files: 1, left: 0 } }] });
+  expect(await review(context)).toEqual({ ok: false, refused: [{ key: "import.filesLimit", values: { files: 1, left: 0 } }] });
   // Neither keeps the next one out.
   await context.db.update(db.organizations).set({ filesQuotaBytes: null }).where(eq(db.organizations.id, context.organizationId));
-  expect((await review()).ok).toBe(true);
+  expect((await review(context)).ok).toBe(true);
 });
 
-test("each repair is listed: a browser whose notifications this install can't go on with, for want of the key pair or as several organizations share it", async () => {
+test("each repair is listed: a browser whose notifications this install can't go on with, for want of the key pair, at another address, or as it holds more than this workspace", async () => {
   const { pushSubscriptions } = history();
   const again = { listed: pushSubscriptions.map(({ id }) => ({ key: "archive.repair.notifications", values: { item: id } })), more: 0 };
   expect(again.listed.length).toBeGreaterThan(0);
   const whole = await withHistory();
-  expect(accepted(await reviewed(whole))).toMatchObject({ repairs: { listed: [], more: 0 }, turnNotificationsOn: 0 });
+  const without = await withHistory({ pushKeys: [] });
+  const address = addressOf(whole);
+  expect(accepted(await reviewed(whole, { address }))).toMatchObject({ repairs: { listed: [], more: 0 }, turnNotificationsOn: 0 });
   for (const found of [
-    await reviewed(whole, { adoptsPushKeys: false }),
-    await reviewed(await withHistory({ pushKeys: [] })),
-    await reviewed(await withHistory({ pushKeys: [] }), { adoptsPushKeys: false }),
+    await reviewed(whole),
+    await reviewed(whole, { address, alone: false }),
+    await reviewed(without, { address }),
+    await reviewed(without, { address, alone: false }),
   ])
     expect(accepted(found)).toMatchObject({ repairs: again, turnNotificationsOn: pushSubscriptions.length });
 });
 
 test("at another address, tools signed in by OAuth, apps and runners are said; at the same one, they go on", async () => {
   const archive = await withHistory();
-  const { address } = JSON.parse(decode(archive.bytes.get(MANIFEST))) as { address: string };
+  const address = addressOf(archive);
   const signedIn = setup().tools.flatMap((t) => ("auth" in t && t.auth === "oauth" && t.oauthStatus !== null ? [t.name] : []));
   const apps = history().connections.flatMap((c) => (c.endedAt === null ? [c.label] : []));
   const runners = setup().runners.filter((r) => r.revokedAt === null);
@@ -339,22 +302,27 @@ test("at another address, tools signed in by OAuth, apps and runners are said; a
   const here = accepted(await reviewed(archive, { address: `${address.replace(/\/$/, "")}/` }));
   expect(here.signInAgain).toEqual({ tools: { listed: [], more: 0 }, apps: { listed: [], more: 0 } });
   expect(here.runners.listed.filter((r) => r.reconnects).length).toBeGreaterThan(0);
+  // A backup's own workspace may still work there; one moved away is held.
+  expect([elsewhere.stopOldSide, here.stopOldSide]).toEqual([true, false]);
+  // With another workspace beside it, an app of the file is given nothing.
+  expect(accepted(await reviewed(archive, { address, alone: false })).signInAgain.apps.listed).toEqual(apps);
 });
 
 test("what this install holds decides the accounts, never the file: complete ones when it is alone, else invitations by address and what is private held", async () => {
-  await confirmed();
+  await confirmed(context);
   const people = setup().people;
   const zoe = { ...people[1]!, id: "p3", email: "zoe@example.com", name: "Zoe", role: "member" as const, organizationRole: "member" as const, archived: null };
-  await upload(await sealed(await withHistory({ people: [...people, zoe] })));
+  await upload(context, await sealed(await withHistory({ people: [...people, zoe] })));
   const here = [...people, zoe].filter((p) => p.archived === null && (p.role !== null || p.organizationRole !== null) && p.organizationRole !== "owner");
-  const accounts = async () => accepted(await review()).accounts;
+  const accounts = async () => accepted(await review(context)).accounts;
   expect(here.map((p) => p.email)).toContain(zoe.email);
-  expect(await accounts()).toEqual({ rule: "alone", accounts: here.length });
+  expect(await accounts()).toEqual({ rule: "alone", accounts: here.length, here: { listed: [], more: 0 } });
   const { jobs, privateMemories, ownPages } = history();
   const others = (id: string | null) => id !== null && id !== people.find((p) => p.organizationRole === "owner")!.id;
   const invited = {
     rule: "shared",
-    invitations: { listed: here.map((p) => p.email), more: 0 },
+    invitations: { listed: here.filter((p) => p.role !== null).map((p) => p.email), more: 0 },
+    here: { listed: [], more: 0 },
     held: {
       conversations: jobs.filter((j) => j.conversationId === j.id && j.sharedAt === null && others(j.ownerId)).length,
       memories: privateMemories.filter((m) => others(m.personId)).length,
@@ -375,82 +343,62 @@ test("what this install holds decides the accounts, never the file: complete one
 });
 
 test("uploads take no more of the disk than their ceiling and what must stay free, together, and each waits a day at most for its next part", async () => {
-  const dir = await folder("import-room");
-  const into = HERE.into;
+  await secondWorkspace(context);
+  const at = { db: context.db, files: context.files, dir: context.exportsDir };
+  const into = { organizationId: context.organizationId, workspaceId: context.workspaceId, ownerId: context.ownerId };
   const other = { ...into, workspaceId: "ws_b" };
   const age = Buffer.concat([Buffer.from("age-encryption.org/v1\n"), Buffer.alloc(78)]);
   const limits = { staged: 250, leftFree: 0 };
-  expect(await addPart(dir, into, 0, age, limits)).toBe(100);
-  expect(await addPart(dir, other, 0, age, limits)).toBe(100);
-  expect(await roomFor(dir, 100, limits)).toBe(50);
-  await expect(addPart(dir, into, 100, age, limits)).rejects.toMatchObject({ say: { key: "import.noRoom" } });
-  expect(await receivedOf(dir, into)).toBe(100);
-  expect(await addPart(dir, into, 100, age.subarray(0, 50), limits)).toBe(150);
+  expect(await addPart(at, into, 0, age, limits)).toBe(100);
+  expect(await addPart(at, other, 0, age, limits)).toBe(100);
+  expect(await roomFor(at, 100, limits)).toBe(50);
+  await expect(addPart(at, into, 100, age, limits)).rejects.toMatchObject({ say: { key: "import.noRoom" } });
+  expect(await receivedOf(at.db, into)).toBe(100);
+  expect(await addPart(at, into, 100, age.subarray(0, 50), limits)).toBe(150);
   // A disk too full, as a part comes or as the file is read.
   const full = { staged: 2 ** 50, leftFree: 2 ** 60 };
-  expect(await roomFor(dir, 100, full)).toBe(0);
-  await expect(addPart(dir, other, 100, age, full)).rejects.toMatchObject({ say: { key: "import.noRoom" } });
-  const staged = await stagedArchive(dir, into, full);
+  expect(await roomFor(at, 100, full)).toBe(0);
+  await expect(addPart(at, other, 100, age, full)).rejects.toMatchObject({ say: { key: "import.noRoom" } });
+  const staged = await stagedArchive(at, into, full);
   await expect(all(staged!.bytes)).rejects.toMatchObject({ say: { key: "import.noRoom" } });
-  // Two at once at one place: one is taken.
-  const twice = await Promise.allSettled([addPart(dir, other, 100, age.subarray(0, 10)), addPart(dir, other, 100, age.subarray(0, 10))]);
+  // Two at once at one place: one is taken, and the other leaves nothing in the store.
+  const twice = await Promise.allSettled([addPart(at, other, 100, age.subarray(0, 10)), addPart(at, other, 100, age.subarray(0, 10))]);
   expect(twice.map((t) => t.status).toSorted()).toEqual(["fulfilled", "rejected"]);
-  expect(await receivedOf(dir, other)).toBe(110);
-  for (const name of await readdir(dir)) {
-    expect(name).toMatch(/^[0-9a-f]{64}$/);
-    expect((await stat(join(dir, name, "archive.age"))).mode & 0o777).toBe(0o600);
-  }
-
+  expect(await receivedOf(at.db, other)).toBe(110);
+  expect(await stored()).toHaveLength(4);
+  // The attachments' sweep, which deletes a file without a row, leaves what waits.
   const now = new Date();
-  expect(await sweepImports(dir, now)).toEqual({ removed: 0 });
-  const [first] = await readdir(dir);
-  const yesterday = new Date(now.getTime() - 25 * 3600_000);
-  await utimes(join(dir, first!, "archive.age"), yesterday, yesterday);
-  expect(await sweepImports(dir, now)).toEqual({ removed: 1 });
-  expect(await readdir(dir)).not.toContain(first);
-  expect(await sweepImports(join(dir, "none"), now)).toEqual({ removed: 0 });
-  await discard(dir, into);
-  await discard(dir, other);
-  expect(await readdir(dir)).toEqual([]);
+  await sweepAttachments(at.db, at.files, new Date(now.getTime() + 3 * 24 * 3600_000));
+  expect(await stored()).toHaveLength(4);
+  // What a process reads is what every one of them sent, in its order.
+  expect(Buffer.concat(await all((await stagedArchive(at, into))!.bytes))).toEqual(Buffer.concat([age, age.subarray(0, 50)]));
+
+  expect(await sweepImports(at, now)).toEqual({ removed: 0 });
+  const old = (startsAt: number) =>
+    at.db
+      .update(db.importParts)
+      .set({ createdAt: new Date(now.getTime() - 25 * 3600_000) })
+      .where(and(eq(db.importParts.workspaceId, into.workspaceId), eq(db.importParts.startsAt, startsAt)));
+  // Its last part is what counts.
+  await old(0);
+  expect(await sweepImports(at, now)).toEqual({ removed: 0 });
+  await old(100);
+  expect(await sweepImports(at, now)).toEqual({ removed: 2 });
+  expect([await receivedOf(at.db, into), await receivedOf(at.db, other)]).toEqual([0, 110]);
+  await discard(at, other);
+  expect(await stored()).toEqual([]);
 });
 
 test("a review whose asker is gone ends, leaves nothing on the disk, and the next one starts", async () => {
-  await confirmed();
+  await confirmed(context);
   const bytes = await sealed(await withHistory());
-  await upload(bytes);
+  await upload(context, bytes);
   const gone = new AbortController();
   const asked = await call(router.organization.importReview, { workspaceId: context.workspaceId, passphrase: PASSPHRASE }, { context, signal: gone.signal });
   // One export, check or review at a time: a passphrase takes 256 MiB.
-  await expect(review()).rejects.toMatchObject({ code: "CONFLICT", data: { key: "export.underWay" } });
+  await expect(review(context)).rejects.toMatchObject({ code: "CONFLICT", data: { key: "export.underWay" } });
   gone.abort();
   await expect(all(asked)).rejects.toThrow();
   expect(await readdir(context.exportsDir)).toEqual([]);
-  expect((await review()).ok).toBe(true);
-});
-
-// A login of PostgreSQL's: PGlite has one.
-test.skipIf(!onPostgres)("a database login without the right to create temporary tables reviews a file", async () => {
-  const [{ name } = { name: "" }] = ((await context.db.execute(sql`select current_database() as name`)) as unknown as { rows: { name: string }[] }).rows;
-  const role = `import_${name}`;
-  const run = (text: string) => context.db.execute(sql.raw(text));
-  const drop = async () => {
-    await run(`grant temporary on database "${name}" to public`);
-    await run(`do $$ begin if exists (select 1 from pg_roles where rolname = '${role}') then drop owned by "${role}"; drop role "${role}"; end if; end $$`);
-  };
-  await drop();
-  await run(`create role "${role}" login password 'app'`);
-  await run(`revoke temporary on database "${name}" from public`);
-  await run(`grant select, insert, update, delete on all tables in schema public to "${role}"`);
-  await run(`grant usage on all sequences in schema public to "${role}"`);
-  const url = Object.assign(new URL(process.env.DISPAND_TEST_DATABASE_URL!), { pathname: `/${name}`, username: role, password: "app" });
-  const login = await openDb(url.toString());
-  onTestFinished(async () => {
-    await closeDb(login);
-    await drop();
-  });
-  await expect(login.execute(sql`create temporary table none (id text)`)).rejects.toThrow();
-  await confirmed();
-  const at = { ...context, db: login, authDb: login };
-  await upload(await sealed(await withHistory()), at);
-  expect(accepted(await review(at)).counts).toMatchObject({ people: setup().people.length });
+  expect((await review(context)).ok).toBe(true);
 });

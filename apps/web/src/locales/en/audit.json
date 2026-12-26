@@ -194,7 +194,8 @@
       "contentRemoved": "Content removed by retention",
       "releaseNotesOn": "Stem set to read release notes",
       "releaseNotesOff": "Stem no longer reads release notes",
-      "exported": "Workspace exported"
+      "exported": "Workspace exported",
+      "imported": "Workspace loaded from a copy"
     },
     "team": {
       "created": "Created the workspace team {{teamName}}",
@@ -232,7 +233,8 @@
     },
     "audit": {
       "downloaded_one": "Downloaded the Audit ({{n}} row)",
-      "downloaded_other": "Downloaded the Audit ({{n}} rows)"
+      "downloaded_other": "Downloaded the Audit ({{n}} rows)",
+      "earlier": "Recorded by another version"
     },
     "token": {
       "created": "Access token made",
@@ -476,7 +478,7 @@
     "profile": "Profile",
     "budget": "Budgets",
     "connector": "Connected apps",
-    "audit": "Audit downloads",
+    "audit": "Audit downloads and other versions",
     "token": "Access tokens"
   },
   "yes": "yes",

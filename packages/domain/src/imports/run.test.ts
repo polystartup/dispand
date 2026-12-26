@@ -12,6 +12,7 @@ import { BYTES, FILES, history, type History, setup, type Setup, withHistory } f
 import { each } from "../archive/test-support.ts";
 import { writeArchive } from "../archive/write.ts";
 import { openAttachment, sweepAttachments } from "../data/files.ts";
+import { closeDb, openDb } from "../db/client.ts";
 import * as db from "../db/schema.ts";
 import { withWorkspace } from "../exports/workspace.ts";
 import { readEntry } from "../plugins/marketplace-procedures.ts";
@@ -22,6 +23,7 @@ import { router } from "../rpc/router.ts";
 import { issueGrant } from "../runners/grants.ts";
 import { findRunnerByToken } from "../runners/pairing.ts";
 import { personContext, secondWorkspace, setHeld } from "../runners/test-support.ts";
+import { onPostgres } from "../runners/test-tags.ts";
 import { pastHold } from "../workspace/hold.ts";
 import { accepted, confirmed, everything, naming, type Owner, review, run, sealed, send, setUp, upload } from "./test-support.ts";
 import { type Contents, contentsOf, said } from "./test-support-compare.ts";
@@ -76,7 +78,7 @@ async function exported(at: Owner) {
 
 /** What an import changes by design, taken out of both sides. */
 function alike(contents: Contents): Contents {
-  const of = <K extends Kind>(kind: K) => (contents[kind] ?? []) as Record<string, any>[];
+  const of = <K extends Kind>(kind: K) => (contents[kind] ?? []) as Record<string, unknown>[];
   const owner = of("people").find((p) => p.organizationRole === "owner")!;
   // Whoever loads it keeps their own profile and their own sign-in.
   Object.assign(owner, {
@@ -94,7 +96,7 @@ function alike(contents: Contents): Contents {
   for (const i of of("invitations")) i.expiresAt = "";
   // Each install has its own platform skill.
   for (const s of of("skills")) if (s.builtIn) s.description = "";
-  for (const a of of("audit"))
+  for (const a of of("audit") as { action: string | { earlier: string }; details: object }[])
     if (typeof a.action !== "string") Object.assign(a, { details: { ...a.details, action: a.action.earlier }, action: "audit.earlier" });
   contents.audit = contents.audit?.filter((a) => !["workspace.imported", "workspace.invited"].includes(a.action as string));
   // An access token issued in a browser's session died with it; a refresh token outlives it.
@@ -122,6 +124,13 @@ const load = async (at: Owner, archive: MemoryArchive) => {
   await upload(at, await sealed(archive));
   return accepted(await run({ ...at, gitFileUrls: true } as Owner));
 };
+const mended = (at: Owner) => at.db.execute(sql`drop function if exists fail_import() cascade`).then(() => {});
+/** Has the database refuse the last kind of record an import writes, until `mended`. */
+async function failing(at: Owner) {
+  onTestFinished(() => mended(at));
+  await at.db.execute(sql`create function fail_import() returns trigger language plpgsql as $$ begin raise exception 'injected'; end $$`);
+  await at.db.execute(sql`create trigger fail_import before insert on attachments for each row execute function fail_import()`);
+}
 const people = (done: Awaited<ReturnType<typeof load>>) => done.people.listed;
 /** The rows of these tables as one text each. */
 const rowsOf = async (at: Owner, ...names: string[]) => {
@@ -304,17 +313,14 @@ test("a write that fails halfway leaves the workspace, the accounts and the file
   await confirmed(at);
   await upload(at, await sealed(await fixture()));
   const [before, files] = [await everything(at), await filesIn(at)];
-  // Its last kind of record: everything else was written by then, the files included.
+  // At its last kind of record: everything else was written by then, the files included.
   const put = vi.spyOn(at.files, "put");
-  await at.db.execute(sql`create function fail_import() returns trigger language plpgsql as $$ begin raise exception 'injected'; end $$`);
-  const mend = () => at.db.execute(sql`drop function if exists fail_import() cascade`).then(() => {});
-  onTestFinished(mend);
-  await at.db.execute(sql`create trigger fail_import before insert on attachments for each row execute function fail_import()`);
+  await failing(at);
   await expect(run({ ...at, gitFileUrls: true } as Owner)).rejects.toThrow();
   expect(put).toHaveBeenCalledTimes(2);
   expect(await everything(at)).toEqual(before);
   expect(await filesIn(at)).toEqual(files);
-  await mend();
+  await mended(at);
   accepted(await run({ ...at, gitFileUrls: true } as Owner));
 });
 
@@ -425,4 +431,41 @@ test("a second copy beside the first, which kept working at another address, say
       ["ws_b", false],
     ].toSorted(),
   );
+});
+
+// A login of PostgreSQL's: PGlite has one.
+test.skipIf(!onPostgres)("a database login without the right to create temporary tables loads one", async () => {
+  const at = await setUp();
+  const [{ name } = { name: "" }] = ((await at.db.execute(sql`select current_database() as name`)) as unknown as { rows: { name: string }[] }).rows;
+  const role = `import_${name}`;
+  const asOwner = (text: string) => at.db.execute(sql.raw(text));
+  const drop = async () => {
+    await asOwner(`grant temporary on database "${name}" to public`);
+    await asOwner(`do $$ begin if exists (select 1 from pg_roles where rolname = '${role}') then drop owned by "${role}"; drop role "${role}"; end if; end $$`);
+  };
+  await drop();
+  await asOwner(`create role "${role}" login password 'app'`);
+  await asOwner(`revoke temporary on database "${name}" from public`);
+  await asOwner(`grant select, insert, update, delete on all tables in schema public to "${role}"`);
+  await asOwner(`grant usage on all sequences in schema public to "${role}"`);
+  const url = Object.assign(new URL(process.env.DISPAND_TEST_DATABASE_URL!), { pathname: `/${name}`, username: role, password: "app" });
+  const login = await openDb(url.toString());
+  onTestFinished(async () => {
+    await closeDb(login);
+    await drop();
+  });
+  await expect(login.execute(sql`create temporary table none (id text)`)).rejects.toThrow();
+  const file = await fixture();
+  // Better Auth's tables on a login of their own: the accounts it made there first go with a write that fails.
+  const apart = { ...at, db: login } as Owner;
+  await confirmed(at);
+  await upload(apart, await sealed(file));
+  const before = await everything(at);
+  await failing(at);
+  await expect(run({ ...apart, gitFileUrls: true } as Owner)).rejects.toThrow();
+  expect(await everything(at)).toEqual(before);
+  await mended(at);
+  const done = accepted(await run({ ...at, db: login, authDb: login, gitFileUrls: true } as Owner));
+  expect(done.counts).toMatchObject({ people: setup().people.length });
+  expect(await at.db.select().from(db.workspaceMembers)).toHaveLength(2);
 });

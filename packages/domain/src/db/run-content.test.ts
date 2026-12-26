@@ -42,6 +42,9 @@ const COUNTS = "answers amounts, counts and ids, never a run's words";
 /** A workspace's export, whole: the organization's owner alone starts one, confirmed again, and it goes nowhere but into the encrypted file (`exports/start.ts`). */
 const EXPORT = "an export, which its owner alone starts and only its encrypted file holds";
 
+/** An import, which its organization's owner alone runs, confirmed again: it writes each private thing for its person, or holds it, and reads none back (`imports/run.test.ts`). */
+const IMPORT = "an import, which writes what is private for its person or holds it, and reads none back";
+
 /** [file, what keeps its reads right]. */
 const LISTED: [string, string][] = [
   ["packages/domain/src/agents/action-counts.ts", COUNTS],
@@ -67,7 +70,10 @@ const LISTED: [string, string][] = [
   ["packages/domain/src/exports/setup.ts", EXPORT],
   ["packages/domain/src/exports/workspace.ts", "counts the page requests still waiting, by their question's status alone"],
   ["packages/domain/src/harnesses/procedures.ts", COUNTS],
+  ["packages/domain/src/imports/people.ts", IMPORT],
+  ["packages/domain/src/imports/run.ts", IMPORT],
   ["packages/domain/src/imports/start.ts", "asks whether a workspace has one at all, for its organization's owner, and reads no value"],
+  ["packages/domain/src/imports/write.ts", IMPORT],
   ["packages/domain/src/jobs/case-runs.ts", RULE],
   ["packages/domain/src/jobs/cases.ts", RULE],
   ["packages/domain/src/jobs/consults.ts", RULE],

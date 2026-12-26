@@ -17,5 +17,7 @@ test("only tool-ask.ts reads or writes what an agent may do with its tools", () 
     "db/schema.ts",
     "engine/agent-print.ts",
     "exports/setup.ts",
+    // As the archive has it: the owner of the workspace decided it there.
+    "imports/write.ts",
   ]);
 });

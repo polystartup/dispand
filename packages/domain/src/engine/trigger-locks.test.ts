@@ -273,6 +273,11 @@ const LISTED: Record<string, string[]> = {
   "jobs/cases.ts": ["insert cases", "lockAgents", "lockAgents", "lockRuns"],
   // The triggers of an agent's cases, under its agent's lock (`Engine.startCases`), before their Jobs are made (`createJob`).
   "jobs/case-runs.ts": ["lockTriggers"],
+  // What a failed import takes back on Better Auth's own login: the accounts it had just made, whose workspace never came to be. The other
+  // table is the apps' tokens and consents.
+  "imports/people.ts": ["delete ?", "delete user"],
+  // Of the workspace it writes: every row there was made in this transaction, and is seen by no other. The other table is its cloud sessions.
+  "imports/write.ts": ["update ?", "update triggers", "update triggers"],
   // A failure's item, locked through `lockRuns` first.
   "jobs/failures.ts": ["lockRuns", "update runs"],
   // Running a failed Job again: its agent (shared, `lockAgents`), then its trigger, before the new Job is made (`createJob`);

@@ -85,6 +85,7 @@ test("only orgOwner procedures, workspace.contacts, workspace.setFilesLimit and 
     "organization.importPart",
     "organization.importDiscard",
     "organization.importReview",
+    "organization.importRun",
     "organization.rename",
     "organization.assign",
     "organization.unassign",

@@ -194,7 +194,8 @@
       "contentRemoved": "Contenu effacé par la conservation des données",
       "releaseNotesOn": "Stem lit désormais les notes de version",
       "releaseNotesOff": "Stem ne lit plus les notes de version",
-      "exported": "Espace de travail exporté"
+      "exported": "Espace de travail exporté",
+      "imported": "Espace de travail chargé depuis une copie"
     },
     "team": {
       "created": "Équipe de l’espace de travail {{teamName}} créée",
@@ -232,7 +233,8 @@
     },
     "audit": {
       "downloaded_one": "A téléchargé l’Audit ({{n}} ligne)",
-      "downloaded_other": "A téléchargé l’Audit ({{n}} lignes)"
+      "downloaded_other": "A téléchargé l’Audit ({{n}} lignes)",
+      "earlier": "Enregistré par une autre version"
     },
     "token": {
       "created": "Jeton d’accès créé",
@@ -476,7 +478,7 @@
     "profile": "Profil",
     "budget": "Budgets",
     "connector": "Applications connectées",
-    "audit": "Téléchargements de l’audit",
+    "audit": "Téléchargements de l’audit et autres versions",
     "token": "Jetons d’accès"
   },
   "yes": "oui",

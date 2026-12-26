@@ -91,3 +91,26 @@ To use the workspace here again, the owner selects **Release Acme** at the top o
 :::caution[Two copies at work]
 If the copy was already loaded elsewhere, both will run the same triggers and schedules.
 :::
+
+## Load a copy
+
+There is no screen to load a copy yet: it is coming. This is what loading one does.
+
+Only the organization's owner loads a copy, with its passphrase, and enters their password again first. It goes into a workspace with nothing in it yet, or into the one it was moved from, while that one is still read-only. Dispand first shows what is in the file and what loading it changes, with the name and address of the workspace it comes from, to compare with yours. Then it loads everything, or nothing if it fails.
+
+You are the owner of what you load. What happens to everyone else depends on the install:
+
+- **It has no other workspace**: everyone comes back as they were, with their password, their role and their private things.
+- **It has other workspaces**: nobody gets an account from the file. Each person is invited with their role, and you get a link to send each of them, good for 7 days. Their private conversations, pages and memory are kept apart: you see how many there are, never what they say. What they made for everyone is yours until they join.
+- **Someone has an account there already**, with the same e-mail address: their account and password stay as they are. They get their role and their private things.
+
+:::caution[Private things wait]
+Giving people their private things back as they join is coming too. Until then, what waits is deleted after the times set for conversations and for deleted people in [retention](retention.md).
+:::
+
+Then Dispand lists what is left to do:
+
+- **Runners** reconnect by themselves when the address is the same. At a new address, run the command it gives on each machine. Nobody signs in again to a subscription there.
+- **Tools you signed in to** need a new sign-in at a new address.
+- **Connected apps** and **browser notifications** go on only at the same address, on an install with no other workspace. Anywhere else, connect the apps and turn notifications on again.
+- **A backup loaded at a new address**: stop the workspace it comes from first, or both run the same triggers and schedules.
