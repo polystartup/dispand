@@ -93,11 +93,13 @@
     "catalogOnMachine": "{{name}} s’exécute sur la machine du propriétaire : il l’ajoute sous mcpServers dans le config.json de son runner, puis choisit le runner dans Plugins › Outils. {{snippet}}",
     "holder": {
       "agent": "L’agent « {{name}} » utilise cet outil.",
+      "anAgent": "Un agent utilise cet outil.",
       "skill": "La compétence « {{name}} » exige cet outil.",
       "workflow": "Le workflow « {{name}} » utilise cet outil.",
       "run": "Une exécution du workflow « {{name}} » utilise encore cet outil.",
       "stays": {
         "agent": "L’agent « {{name}} » utilise cet outil : il reste sur son runner.",
+        "anAgent": "Un agent utilise cet outil : il reste sur son runner.",
         "skill": "La compétence « {{name}} » exige cet outil : il reste sur son runner.",
         "workflow": "Le workflow « {{name}} » utilise cet outil : il reste sur son runner.",
         "run": "Une exécution du workflow « {{name}} » utilise encore cet outil : il reste sur son runner."

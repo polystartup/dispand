@@ -12,7 +12,7 @@ import { hasRole } from "../workspace/authorize.ts";
 export type TriggerReader = { db: Db | Tx; ownerId: string | Column; job?: { runId: string } | undefined; approvedBy?: string | undefined };
 
 /** A member procedure's caller, as who asks. */
-export const triggerReader = (c: { db: Db; actorId: string; job?: { runId: string } | undefined; approvedBy?: string }): TriggerReader => ({
+export const triggerReader = (c: { db: Db | Tx; actorId: string; job?: { runId: string } | undefined; approvedBy?: string }): TriggerReader => ({
   db: c.db,
   ownerId: c.actorId,
   job: c.job,

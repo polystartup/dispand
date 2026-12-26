@@ -290,8 +290,11 @@ test("agent access › what it uses of a plugin is told to who manages the works
   for (const context of [s.sam, s.mia]) expect(JSON.stringify(await preview(context))).not.toContain("Notes");
   expect(await preview(s.sam)).not.toHaveProperty("privateTriggers");
   expect(await preview(s.mia)).toMatchObject({ privateTriggers: { key: "plugins.reason.privateAgentUses" } });
-  // Who deletes a tool it has is told that one does, not which.
-  await expect(call(router.tools.delete, { id: s.toolIds.shared }, { context: s.mia })).rejects.toThrow("Private agent");
+  // Who deletes a tool it has is told that one does, not that it is private; by name, the one they may open.
+  const remove = () => call(router.tools.delete, { id: s.toolIds.shared }, { context: s.mia });
+  await expect(remove()).rejects.toMatchObject({ code: "CONFLICT", message: "An agent uses this tool." });
+  await s.db.insert(agentTools).values({ agentId: s.agent.id, toolId: s.toolIds.shared });
+  await expect(remove()).rejects.toMatchObject({ message: "The agent “Clerk” uses this tool." });
 });
 
 test("agent access › once its owner left, a private agent runs nothing and stays, for who manages the workspace to delete; back, it goes on", async () => {

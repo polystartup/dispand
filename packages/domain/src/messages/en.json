@@ -93,11 +93,13 @@
     "catalogOnMachine": "{{name}} runs on the owner's machine: they add this under mcpServers in their runner's config.json, then pick the runner in Plugins › Tools. {{snippet}}",
     "holder": {
       "agent": "The agent “{{name}}” uses this tool.",
+      "anAgent": "An agent uses this tool.",
       "skill": "The skill “{{name}}” requires this tool.",
       "workflow": "The workflow “{{name}}” uses this tool.",
       "run": "A run of the workflow “{{name}}” still uses this tool.",
       "stays": {
         "agent": "The agent “{{name}}” uses this tool: it stays on its runner.",
+        "anAgent": "An agent uses this tool: it stays on its runner.",
         "skill": "The skill “{{name}}” requires this tool: it stays on its runner.",
         "workflow": "The workflow “{{name}}” uses this tool: it stays on its runner.",
         "run": "A run of the workflow “{{name}}” still uses this tool: it stays on its runner."

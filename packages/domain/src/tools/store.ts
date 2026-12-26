@@ -75,6 +75,7 @@ export const Headers = z
 /** The key of a holder's message when the tool stays on its runner. */
 export const STAYS: Record<Holder["key"], MessageKey> = {
   "tools.holder.agent": "tools.holder.stays.agent",
+  "tools.holder.anAgent": "tools.holder.stays.anAgent",
   "tools.holder.skill": "tools.holder.stays.skill",
   "tools.holder.workflow": "tools.holder.stays.workflow",
   "tools.holder.run": "tools.holder.stays.run",

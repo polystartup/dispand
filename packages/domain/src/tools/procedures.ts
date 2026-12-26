@@ -392,7 +392,7 @@ async function updateRunnerTool(
     if (runnerId === null || (runnerTool === null && current.pluginComponent === null)) bad("tools.pickRunner");
     await requireRunnerTool(tx, context.access.workspaceId, runnerId, runnerTool);
     if (runnerId !== current.runnerId) {
-      const holder = await toolHolder(tx, context.access.workspaceId, current.id);
+      const holder = await toolHolder(triggerReader({ ...context, db: tx }), context.access.workspaceId, current.id);
       if (holder) throw new ORPCError("CONFLICT", message(STAYS[holder.key], holder.values));
     }
   }
@@ -1121,7 +1121,7 @@ async function deleteTool(tx: Tx, context: Pick<InitialContext, "job"> & Admitte
     .for("update");
   if (!row) throw new ORPCError("NOT_FOUND", message("tools.notFound"));
   await refuseOwnDelete(tx, row.pluginId);
-  const holder = await toolHolder(tx, context.access.workspaceId, row.id);
+  const holder = await toolHolder(triggerReader({ ...context, db: tx }), context.access.workspaceId, row.id);
   if (holder) throw new ORPCError("CONFLICT", message(holder.key, holder.values));
   await tx.delete(toolsTable).where(eq(toolsTable.id, row.id));
   await recordToolLife(tx, context, "tool.deleted", row);

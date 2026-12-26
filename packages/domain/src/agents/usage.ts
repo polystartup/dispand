@@ -1,17 +1,20 @@
 import { and, desc, eq, inArray, isNull, sql } from "drizzle-orm";
-import type { Db } from "../db/client.ts";
 import { agents, agentSkills, agentTools, runs, skillPackages, workflows, workflowVersions } from "../db/schema.ts";
 import { requiresTool } from "./skills-and-tools.ts";
-import { openAgent, recordedAgentNameSql, type TriggerReader } from "../triggers/access.ts";
+import { openAgent, type TriggerReader } from "../triggers/access.ts";
 import type { Message } from "../messages/index.ts";
 
-type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
+/** Whether `reader` may open an agent, to look for those first; and its name, for them alone. */
+const seenBy = (reader: TriggerReader) => {
+  const open = sql<boolean>`(${openAgent(reader)}) is true`;
+  return { open, name: sql<string | null>`case when ${open} then ${agents.name} end` };
+};
 
 /** An agent that uses the skill package, if any: its name when `reader` may open it, looked for first. */
 export async function agentUsingPackage(reader: TriggerReader, packageId: string): Promise<{ name: string | null } | undefined> {
-  const open = sql<boolean>`(${openAgent(reader)}) is true`;
+  const { open, name } = seenBy(reader);
   const [row] = await reader.db
-    .select({ name: sql<string | null>`case when ${open} then ${agents.name} end` })
+    .select({ name })
     .from(agentSkills)
     .innerJoin(agents, eq(agents.id, agentSkills.agentId))
     .where(eq(agentSkills.packageId, packageId))
@@ -20,21 +23,25 @@ export async function agentUsingPackage(reader: TriggerReader, packageId: string
   return row;
 }
 
-/** Why a tool is held: the message's key, one of four, and the holder's name. */
-export type Holder = Message & { key: "tools.holder.agent" | "tools.holder.skill" | "tools.holder.workflow" | "tools.holder.run" };
+/** Why a tool is held: the message's key, one of these, and the holder's name, but an agent's the reader can't open. */
+export type Holder = Message & { key: "tools.holder.agent" | "tools.holder.anAgent" | "tools.holder.skill" | "tools.holder.workflow" | "tools.holder.run" };
 
 /**
  * Why the tool can't go: an agent that has it explicitly, a skill package (of its owner) that
  * requires it, since every agent with that package gets it, or a Tool step of a workflow's current
- * version or of the version a run still going is on. Undefined when nothing holds it.
+ * version or of the version a run still going is on. Undefined when nothing holds it. An agent `reader` may open is looked for first.
  */
-export async function toolHolder(db: Db | Tx, workspaceId: string, toolId: string): Promise<Holder | undefined> {
+export async function toolHolder(reader: TriggerReader, workspaceId: string, toolId: string): Promise<Holder | undefined> {
+  const { db } = reader;
+  const { open, name } = seenBy(reader);
   const [agent] = await db
-    .select({ name: recordedAgentNameSql })
+    .select({ name })
     .from(agentTools)
     .innerJoin(agents, eq(agents.id, agentTools.agentId))
     .where(eq(agentTools.toolId, toolId))
+    .orderBy(desc(open))
     .limit(1);
+  if (agent?.name === null) return { key: "tools.holder.anAgent" };
   if (agent) return { key: "tools.holder.agent", values: { name: agent.name } };
   const [pkg] = await db
     .select({ name: skillPackages.name })
