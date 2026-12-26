@@ -614,7 +614,7 @@ const ROW_IN_TEXT = /(?<![A-Za-z0-9_])row_[0-9A-Z]{26}(?![A-Za-z0-9])/g;
  */
 function flagsIn(value: unknown, path: string[] = []): SetupExport["flags"] {
   if (typeof value === "string") {
-    if (path[4] === "choices" && path[6] === "id") return [];
+    if (path[0] === "tables" && path[4] === "choices" && path[6] === "id") return [];
     // A link to a row may be long enough to read as a key: what is left without the id tells.
     const rest = value.replace(ROW_IN_TEXT, "");
     const kind = looksLikeKey(rest) ? "key" : "row";

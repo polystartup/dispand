@@ -443,6 +443,20 @@ test("a key in base64 is flagged, and so is a row's id inside a text; a choice's
   ]);
 });
 
+test("a poll's arguments are a person's own: an id among them that looks like a key is flagged", async () => {
+  const { context, harnessId } = await workspace();
+  const key = `sk-${"abcDEF".repeat(6)}`;
+  const arguments_ = { query: "in:inbox", choices: [{ id: key }] };
+  await apply(
+    context,
+    { ...rich, triggers: rich.triggers.map((t) => (t.name === "Mail" ? { ...t, config: { ...t.config, arguments: arguments_ } } : t)) },
+    harnessId,
+  );
+  const { draft, flags } = await exported(context);
+  const at = draft.triggers.findIndex((t) => t.name === "Mail");
+  expect(flags).toEqual([{ path: `triggers.${at}.config.arguments.choices.0.id`, kind: "key" }]);
+});
+
 /** A workspace with an agent on every table, and what makes triggers, workflows and fields in it. */
 async function office() {
   const { context, harnessId } = await workspace();
