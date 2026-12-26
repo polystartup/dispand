@@ -19,7 +19,7 @@ import { sweepContent } from "../retention/sweep.ts";
 import { router } from "../rpc/router.ts";
 import { issueGrant } from "../runners/grants.ts";
 import { findRunnerByToken } from "../runners/pairing.ts";
-import { personContext, secondWorkspace, setHeld } from "../runners/test-support.ts";
+import { cookiesOf, personContext, secondWorkspace, setHeld, totpCode } from "../runners/test-support.ts";
 import { onPostgres } from "../runners/test-tags.ts";
 import { upgradeRunner } from "../runners/upgrade.ts";
 import { pastHold } from "../workspace/hold.ts";
@@ -80,7 +80,8 @@ test("a workspace loaded where nothing else is comes back whole: every record sa
   const password = await (await at.auth.$context).password.hash("bob's own password");
   const token = "a runner's token";
   const first = await fixture((given) => {
-    for (const a of given.accounts) if (a.providerId === "credential") a.password = password;
+    // His password alone signs him in here: his second factor has a test of its own.
+    for (const a of given.accounts) if (a.providerId === "credential") Object.assign(a, { password, twoFactor: null });
     for (const s of given.secrets) if (s.field === "runnerTokenHash") s.value = createHash("sha256").update(token).digest("hex");
   });
   const done = await load(at, first);
@@ -115,6 +116,32 @@ test("a workspace loaded where nothing else is comes back whole: every record sa
   // The file is gone from the store, and what is there is the workspace's.
   expect(await at.db.select().from(db.importParts)).toEqual([]);
   expect(await filesIn(at)).toHaveLength((await at.db.select().from(db.attachments)).length);
+});
+
+test("where nothing else is, a complete account that had two-factor on keeps it: its password alone doesn't sign in, its code does", async () => {
+  const at = answering(await setUp());
+  const password = await (await at.auth.$context).password.hash("bob's own password");
+  // An authenticator's secret as Better Auth reads one given in base32.
+  const secret = "JBSWY3DPEHPK3PXP";
+  const done = await load(
+    at,
+    await fixture((given) => {
+      for (const a of given.accounts)
+        if (a.providerId === "credential") Object.assign(a, { password, twoFactor: { secret: `base32:${secret}`, backupCodes: "[]", verified: true } });
+    }),
+  );
+  expect(people(done)).toContainEqual({ name: "Bob Example", email: "bob@example.com", is: "complete" });
+  const [bob] = await at.db.select().from(db.user).where(eq(db.user.email, "bob@example.com"));
+  expect(bob!.twoFactorEnabled).toBe(true);
+  // Sealed with this install's secret, never as the file had it.
+  const [kept] = await at.db.select().from(db.twoFactor).where(eq(db.twoFactor.userId, bob!.id));
+  expect(kept!.secret).not.toContain(secret);
+  const first = await at.auth.api.signInEmail({ body: { email: "bob@example.com", password: "bob's own password" }, returnHeaders: true });
+  expect(first.response).toMatchObject({ twoFactorRedirect: true });
+  const pending = new Headers({ cookie: cookiesOf(first.headers) });
+  await expect(at.auth.api.verifyTOTP({ headers: pending, body: { code: "000000" } })).rejects.toMatchObject({ statusCode: 401 });
+  const signed = await at.auth.api.verifyTOTP({ headers: pending, body: { code: totpCode(`otpauth://totp/Dispand?secret=${secret}`) } });
+  expect(signed.user.id).toBe(bob!.id);
 });
 
 test("the same file where another workspace is makes no account: its people are invited with their roles, what is private to one is held, and what they made is the owner's", async () => {

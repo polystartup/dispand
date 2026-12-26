@@ -1,5 +1,6 @@
 import { readFile } from "node:fs/promises";
 import { call } from "@orpc/server";
+import { symmetricEncrypt } from "better-auth/crypto";
 import { eq, getTableName, inArray, is, sql } from "drizzle-orm";
 import { PgTable } from "drizzle-orm/pg-core";
 import { expect, test, vi } from "vitest";
@@ -157,6 +158,28 @@ test("someone who has an account accepts with it: it stays as it is, and their c
   // Nothing is held for him, and what is known of him is his account's to say.
   expect(await at.db.select().from(db.heldRecords)).toEqual([]);
   expect((await at.db.select().from(db.workspaces).where(eq(db.workspaces.id, at.workspaceId)))[0]!.releasedAt).not.toBeNull();
+});
+
+test("someone whose account has two-factor on accepts with it: their second factor and password stay their own, never the file's", async () => {
+  const at = await withOthers();
+  const bob = (await withBob(at)) as unknown as Owner;
+  const key = (await at.auth.$context).secretConfig;
+  await at.db.insert(db.twoFactor).values({
+    ...{ id: "tf_bob", userId: "bob", verified: true },
+    ...{ secret: await symmetricEncrypt({ key, data: "his own secret" }), backupCodes: await symmetricEncrypt({ key, data: "his own codes" }) },
+  });
+  await at.db.update(db.user).set({ twoFactorEnabled: true }).where(eq(db.user.id, "bob"));
+  const signIn = async () => [
+    await at.db.select().from(db.account).where(eq(db.account.userId, "bob")),
+    await at.db.select().from(db.twoFactor),
+    await at.db.select({ on: db.user.twoFactorEnabled }).from(db.user).where(eq(db.user.id, "bob")),
+  ];
+  const before = await signIn();
+  const done = await load(at, await fixture(his));
+  await call(router.workspace.acceptInvitation, { token: linkOf(done, "bob@example.com") }, { context: bob });
+  expect(await signIn()).toEqual(before);
+  const asked = await at.auth.api.signInEmail({ body: { email: "bob@example.com", password: "bob's password" } });
+  expect(asked).toMatchObject({ twoFactorRedirect: true });
 });
 
 test("what is given back is all the file had of them, and nothing else changed: an export of the workspace says what the file did", async () => {

@@ -1,3 +1,4 @@
+import { symmetricEncrypt } from "better-auth/crypto";
 import { eq, sql } from "drizzle-orm";
 import { ORPCError } from "@orpc/server";
 import type { Kind } from "../archive/format.ts";
@@ -46,7 +47,7 @@ export type ImportDone = {
   stopOldSide: boolean;
 };
 
-type Context = Asked & Pick<InitialContext, "secrets" | "engine" | "hub" | "now" | "gitFileUrls" | "commit">;
+type Context = Asked & Pick<InitialContext, "auth" | "secrets" | "engine" | "hub" | "now" | "gitFileUrls" | "commit">;
 
 /** Stores the files the archive has, each under the id it gets here. `stored`: how many were begun, for `removeFiles`. */
 async function storeFiles(context: Context, { model, archive, ground }: Reviewed, ownerId: string, stored: { count: number }): Promise<void> {
@@ -101,7 +102,10 @@ async function load(context: Context, found: Reviewed, receiving: Receiving) {
     ...{ model, archive, ground, into, now, moves, takesPushKeys, secrets: context.secrets, gitFileUrls: !!context.gitFileUrls },
     ...{ keepsApps: alone && !moves, repair: (said) => add(repairs, said) },
   };
-  const accounts = (authTx: Tx) => (alone ? writeAccounts(authTx, at, (value) => textIn(archive, value)) : Promise.resolve());
+  // A person's two-factor is sealed again with this install's auth secret, as Better Auth reads it.
+  const authKey = (await context.auth.$context).secretConfig;
+  const seal = (data: string) => symmetricEncrypt({ key: authKey, data });
+  const accounts = (authTx: Tx) => (alone ? writeAccounts(authTx, at, (value) => textIn(archive, value), seal) : Promise.resolve());
   const links = new Map<string, string>();
   const stored = { count: 0 };
   // Better Auth's tables may be on a login of their own, whose rows commit before those that name them.
@@ -128,7 +132,7 @@ async function load(context: Context, found: Reviewed, receiving: Receiving) {
         }
         await new Writer({ ...at, tx }).write();
         // Its invitations nobody accepted, and everyone whose account doesn't come with it.
-        const invited: { email: string; role: "manager" | "member" }[] = [];
+        const invited: { email: string; role: (typeof schema.WORKSPACE_ROLES)[number] }[] = [];
         for (const person of ground.people.values()) if (person.is === "absent" && isIn(person)) invited.push(person);
         await each(model.invitations, (i) => void invited.push(i));
         for (const { email, role } of invited) {

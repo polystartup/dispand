@@ -34,6 +34,7 @@ export async function writeAccounts(
   authTx: Tx,
   { model, ground, into, keepsApps }: Omit<Loading, "tx">,
   textOf: (value: unknown) => Promise<string | null>,
+  seal: (data: string) => Promise<string>,
 ): Promise<void> {
   const { map, people } = ground;
   const rows = new Rows(authTx);
@@ -45,18 +46,29 @@ export async function writeAccounts(
       ...{ lastWorkspaceId: lastHere ? into.workspaceId : null, archivedAt: archived?.at ?? null, archivedBy: archived?.here ? into.organizationId : null },
     });
   });
-  await each(model.accounts, async ({ id, personId, accountId, ...a }) => {
+  const secondFactors: (typeof schema.twoFactor.$inferInsert)[] = [];
+  await each(model.accounts, async ({ id, personId, accountId, twoFactor, ...a }) => {
     const userId = map.of(personId);
+    if (!made(personId)) return;
     // A password's is the person's own id.
-    if (made(personId))
-      await rows.add(schema.account, {
-        ...(a as typeof a & Record<"accessToken" | "refreshToken" | "idToken", string | null>),
-        id: map.of(id),
-        userId,
-        accountId: accountId ?? userId,
-      });
+    await rows.add(schema.account, {
+      ...(a as typeof a & Record<"accessToken" | "refreshToken" | "idToken", string | null>),
+      id: map.of(id),
+      userId,
+      accountId: accountId ?? userId,
+    });
+    if (twoFactor) {
+      const { secret, backupCodes, verified } = twoFactor;
+      secondFactors.push({ id: newId("twoFactor"), userId, secret: await seal(secret), backupCodes: await seal(backupCodes), verified });
+    }
   });
   await rows.flush();
+  if (secondFactors.length > 0) {
+    await authTx.insert(schema.twoFactor).values(secondFactors);
+    // On as it was: once a code confirmed it.
+    const on = secondFactors.filter((t) => t.verified).map((t) => t.userId);
+    if (on.length > 0) await authTx.update(schema.user).set({ twoFactorEnabled: true }).where(inArray(schema.user.id, on));
+  }
   if (!keepsApps) return;
   const json = async (value: unknown) => {
     const text = await textOf(value);
