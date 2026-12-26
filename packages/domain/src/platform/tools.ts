@@ -1604,6 +1604,11 @@ export const NOT_TOOLS: string[] = [
   "organization.exportPlan",
   "organization.confirmation",
   "organization.confirm",
+  // Nor loading one: a person's own file, in place of a whole workspace.
+  "organization.importStatus",
+  "organization.importPart",
+  "organization.importDiscard",
+  "organization.importReview",
   "workspace.held",
   "organization.assign",
   "organization.unassign",

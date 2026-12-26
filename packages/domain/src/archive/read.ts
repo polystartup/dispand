@@ -54,8 +54,8 @@ const SCHEMAS = { ...SETUP, ...LATER };
 type Entry = { name: string; size: number; sha256: string };
 type Stream<T> = AsyncIterable<T>;
 
-/** A valid archive: its model, and what it doesn't have that a person must do again, a stream as every kind is. */
-type Read = { ok: true; model: WorkspaceModel; repairs: AsyncIterable<Repair> };
+/** A valid archive: its model, how many lines each kind has (a record is one, or several), and what it doesn't have that a person must do again, a stream as every kind is. */
+type Read = { ok: true; model: WorkspaceModel; counts: Manifest["counts"]; repairs: AsyncIterable<Repair> };
 
 /** What a problem calls a table or a field until its name is looked for, once the reading is over: no text of an archive starts so. */
 const UNNAMED = "\0";
@@ -219,7 +219,7 @@ export async function readArchive(archive: EntryReader): Promise<Read | { ok: fa
       ...(Object.fromEntries(SETUP_KINDS.map((kind) => [kind, again(kind)])) as unknown as { [K in SetupKind]: Stream<SetupRecord<K>> }),
       ...(Object.fromEntries(LATER_KINDS.map((kind) => [kind, every(kind, LATER[kind] as z.ZodType)])) as unknown as HistoryModel & InstallModel),
     };
-    return { ok: true, model, repairs: manifest.counts.pushKeys ? noRepairs : mapped(() => model.pushSubscriptions, turnOnAgain) };
+    return { ok: true, model, counts: manifest.counts, repairs: manifest.counts.pushKeys ? noRepairs : mapped(() => model.pushSubscriptions, turnOnAgain) };
   }
 
   try {

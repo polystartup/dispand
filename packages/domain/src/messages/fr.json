@@ -1187,6 +1187,14 @@
       "unopened": "Dans l’historique, ou dans quelque chose de privé : « {{at}} » est laissé de côté, car cette installation ne peut plus l’ouvrir."
     }
   },
+  "import": {
+    "offset": "Cette partie ne suit pas ce qui est déjà arrivé : {{received}} octets. Reprenez à cet endroit, ou supprimez le fichier et recommencez.",
+    "partTooLarge": "Une partie peut avoir au plus {{max}} Mio.",
+    "noRoom": "Cette installation n’a pas assez de place sur son disque pour le reste de ce fichier : {{room}} Mio de plus, au maximum. Libérez de la place, puis reprenez.",
+    "notEmpty": "Cet espace de travail contient déjà quelque chose. Chargez le fichier dans un espace de travail vide, ou dans celui d’où il a été déplacé, tant que personne n’a annulé ce déplacement.",
+    "nothing": "Aucun fichier n’est arrivé pour cet espace de travail, ou il a attendu plus d’un jour et a été supprimé. Envoyez-le à nouveau.",
+    "filesLimit": "Les fichiers contenus dans ce fichier prennent {{files}} Mio, et l’organisation peut encore en garder {{left}}. Son propriétaire peut augmenter cette limite dans les paramètres."
+  },
   "assistant": {
     "starterNotFound": "Aucune configuration prête à l’emploi ne porte ce nom : starters_get sans id les liste."
   },

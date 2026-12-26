@@ -574,7 +574,8 @@ export function dropRepeats(kind: Kind, record: unknown): void {
   }
 }
 
-const IN_CODE = /\{\{dispand:([a-z]{1,2}[1-9]\d{0,11})\}\}/g;
+/** A mark, as `inCode` writes one. */
+export const IN_CODE = /\{\{dispand:([a-z]{1,2}[1-9]\d{0,11})\}\}/g;
 /** How a page's code names a thing of the workspace, in place of its database id: the code calls tables and fields by their ids. */
 export const inCode = (id: string) => `{{dispand:${id}}}`;
 /** The kind a mark names. A long text is its record's alone: no mark names one, whatever ids an archive gives them. */

@@ -30,6 +30,7 @@ export { closeInterruptedItems } from "./platform/proposals.ts";
 export { setGuideEdition } from "./assistant/skill.ts";
 export type { Edition } from "./assistant/guide.ts";
 export { clearExports, exportsDirIn, startExport } from "./exports/start.ts";
+export { importsDirIn, sweepImports } from "./imports/staged.ts";
 export { openUpgradeNotices } from "./spending/items.ts";
 export { releaseReservationsOf } from "./spending/reservations.ts";
 export { sweepContent } from "./retention/sweep.ts";

@@ -35,9 +35,9 @@ export const MIN_PASSPHRASE = 12;
 const traces = tracer("workspace");
 const exported = meter("workspace").counter("dispand.workspace.exports", { description: "Exports of a workspace, by what each was for and how it ended" });
 
-/** One at a time in a process, a check included: each holds the ids of a whole workspace, and a passphrase's key takes 256 MiB. */
+/** One at a time in a process, a check and an import's review included: each holds the ids of a whole workspace, and a passphrase's key takes 256 MiB. */
 let under = false;
-function alone(): () => void {
+export function alone(): () => void {
   if (under) throw new ORPCError("CONFLICT", message("export.underWay"));
   under = true;
   return () => {

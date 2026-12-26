@@ -42,6 +42,8 @@ export const METRICS = {
   "dispand.workspace.confirmations": ["dispand.result"],
   // An export of a workspace (`exports/start.ts`): what for, and whether it was read to its end (ok), failed, or was left.
   "dispand.workspace.exports": ["dispand.export.purpose", "dispand.result"],
+  // An import of a workspace (`imports/start.ts`): a part that arrived or the review of the whole file, and whether it was taken (ok), refused or failed.
+  "dispand.workspace.imports": ["dispand.import.step", "dispand.result"],
   // Work on a step's place the engine's gate refused (`engine/places.ts`), by what it was.
   "dispand.engine.gate_refusals": ["dispand.gate.work"],
   // A step of a run that had ended, closed because nothing would let it go on (`Engine.closeEnded`).

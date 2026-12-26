@@ -1187,6 +1187,14 @@
       "unopened": "In the history, or something private: “{{at}}” is left out, as this install no longer opens it."
     }
   },
+  "import": {
+    "offset": "This part doesn't follow what already arrived: {{received}} bytes. Go on from there, or discard the file and start again.",
+    "partTooLarge": "One part may have at most {{max}} MiB.",
+    "noRoom": "This install has no room on its disk for the rest of this file: {{room}} MiB more, at most. Free some space, then go on.",
+    "notEmpty": "This workspace already holds something. Load the file into an empty workspace, or into the one it was moved from, as long as nobody released that one.",
+    "nothing": "No file has arrived for this workspace, or it waited more than a day and was deleted. Upload it again.",
+    "filesLimit": "The file's own files take {{files}} MiB, and the organization may keep {{left}} MiB more. Its owner can raise that limit in the settings."
+  },
   "assistant": {
     "starterNotFound": "There is no ready-made setup by that name: starters_get without an id lists them."
   },
