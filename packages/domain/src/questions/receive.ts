@@ -1,12 +1,12 @@
 import { and, eq, isNull, max, or, type SQL } from "drizzle-orm";
 import { TURN_LIMIT } from "../cloud/builtins.ts";
 import type { Db, Tx } from "../db/client.ts";
-import { audit, proposals, runs, stepRuns, triggers, user, workspaces } from "../db/schema.ts";
+import { agents, audit, proposals, runs, stepRuns, triggers, user, workspaces } from "../db/schema.ts";
 import type { QuestionRow, StoredQuestion } from "../engine/views.ts";
 import { type Message, say } from "../messages/index.ts";
 import { PLUGIN_UPDATE } from "../plugins/conflicts.ts";
 import { type OwnershipAsk, ownerAlone } from "../runners/grants.ts";
-import { openTrigger } from "../triggers/access.ts";
+import { openAgent, openTrigger } from "../triggers/access.ts";
 import { readableRun } from "../workspace/access.ts";
 import { authorize, hasRole, manages } from "../workspace/authorize.ts";
 
@@ -33,8 +33,8 @@ export async function managerOnly(tx: Db | Tx, q: Pick<Received, "proposalId" | 
 
 /**
  * Whether `userId` may have the item passed to them, or keep it, read live: a member of its run's workspace (never one who
- * only reads), who may read that run and open its trigger as it is now, someone's private one being theirs alone, and who
- * manages the workspace when only a manager may approve it (`managerOnly`).
+ * only reads), who may read that run and open its agent and its trigger as they are now, someone's private one being theirs
+ * alone, and who manages the workspace when only a manager may approve it (`managerOnly`).
  */
 export async function mayReceive(tx: Db | Tx, userId: string, q: Received): Promise<boolean> {
   const reader = { db: tx, ownerId: userId };
@@ -42,8 +42,9 @@ export async function mayReceive(tx: Db | Tx, userId: string, q: Received): Prom
     .select({ workspaceId: runs.workspaceId, organizationId: workspaces.organizationId })
     .from(runs)
     .innerJoin(workspaces, eq(workspaces.id, runs.workspaceId))
+    .leftJoin(agents, eq(agents.id, runs.agentId))
     .leftJoin(triggers, eq(triggers.id, runs.triggerId))
-    .where(and(eq(runs.id, q.runId), readableRun(reader), or(isNull(triggers.id), openTrigger(reader))));
+    .where(and(eq(runs.id, q.runId), readableRun(reader), or(isNull(agents.id), openAgent(reader)), or(isNull(triggers.id), openTrigger(reader))));
   if (!run || !(await authorize(tx, userId, run.organizationId, run.workspaceId))) return false;
   return !(await managerOnly(tx, q)) || manages(tx, run.workspaceId, userId);
 }

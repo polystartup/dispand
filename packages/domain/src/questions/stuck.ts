@@ -23,7 +23,7 @@ import { type RunReader, readableRun } from "../workspace/access.ts";
 import type { RunnerHub } from "../runners/hub.ts";
 import { errorKind } from "../log.ts";
 import { inSpan, tracer } from "../telemetry/index.ts";
-import { openTrigger } from "../triggers/access.ts";
+import { openAgent, openTrigger } from "../triggers/access.ts";
 import { type Access, hasRole } from "../workspace/authorize.ts";
 
 // The Inbox's Stuck group: work that can't go on by itself and won't fail on its own, worked out at each read, so an item
@@ -47,7 +47,10 @@ export function lostSignIns(db: Db, readerId: string, { workspaceId, role }: Pic
       .select({ agent_id: agentSkills.agentId })
       .from(agentSkills)
       .innerJoin(skillPackageTools, eq(skillPackageTools.packageId, agentSkills.packageId))
-      .where(eq(skillPackageTools.toolId, tools.id))}) a`;
+      .where(eq(skillPackageTools.toolId, tools.id))}) a where a.agent_id in (${db
+      .select({ id: agents.id })
+      .from(agents)
+      .where(openAgent({ db, ownerId: readerId }))})`;
     const triggersOf = db
       .select({ n: count() })
       .from(triggers)

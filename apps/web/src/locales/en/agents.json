@@ -645,6 +645,8 @@
     "short_month": "{{name}}'s monthly budget has too little left for the next call",
     "shortAt_day": "{{name}}'s daily budget has too little left for the next call, since {{time}}",
     "shortAt_month": "{{name}}'s monthly budget has too little left for the next call, since {{time}}",
+    "setBy_budget": "Budget set by {{person}}.",
+    "setBy_jobLimit": "Limit per Job set by {{person}}.",
     "alsoLimited": "Also limited by:",
     "otherLine": "{{name}}: {{state}}",
     "other_workspace_month": "This workspace's monthly budget",
@@ -913,5 +915,42 @@
       },
       "thenBare": "Then"
     }
+  },
+  "access": {
+    "label": "Who has access",
+    "private": "Private",
+    "workspace": "Workspace",
+    "privateText": "Only you see, change and use this agent, its triggers and its Jobs.",
+    "workspaceText": "Everyone in the workspace can see, change and use this agent.",
+    "failed": "Could not change who has access. Try again.",
+    "open": {
+      "title": "Open {{agent}} to the workspace?",
+      "text": "Everyone in the workspace will see its instructions, skills and tools, can change them, and can use it. Its triggers and past Jobs stay private.",
+      "triggers": "Colleagues' changes to it will apply to your private triggers too, with your accounts.",
+      "memory": "The workspace will also read what it has learned. <look>Look through and clear it first</look>",
+      "dropped_one": "{{count}} waiting request will be dropped.",
+      "dropped_other": "{{count}} waiting requests will be dropped.",
+      "confirm": "Open to the workspace",
+      "keep": "Keep it private"
+    },
+    "close": {
+      "title": "Make {{agent}} private?",
+      "text": "Only you will see, change and use it. Colleagues' consults end, their triggers on it stop, and it leaves its plugin.",
+      "skills": "It keeps using the workspace's shared skills (<skills></skills>): colleagues' changes to them still apply.",
+      "newTab": " (opens in a new tab)",
+      "harness": "Changes to its harness by a manager also apply.",
+      "confirm": "Make it private",
+      "keep": "Keep it open"
+    },
+    "someone": "someone",
+    "managerRow": "Private, {{person}}'s",
+    "budget_day": "Budget: {{amount}} per day",
+    "budget_month": "Budget: {{amount}} per month",
+    "jobLimit": "Limit per Job: {{amount}}",
+    "managerDelete": "Delete",
+    "managerDeleteNamed": "Delete {{person}}'s private agent",
+    "deleteTitle": "Delete {{person}}'s private agent?",
+    "deleteText": "Its triggers, its memory and its budget are deleted with it, and its Jobs still going stop. This can't be undone.",
+    "deleteCancel": "Cancel"
   }
 }

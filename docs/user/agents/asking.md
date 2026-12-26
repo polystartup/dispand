@@ -24,6 +24,7 @@ Rules:
 - The asking agent reads each agent's **Description** to know what it is for and when to consult it. Write a good one on every agent others may consult.
 - An agent that can change the workspace (**Change tables and fields**) can consult any agent. One that can't may consult only agents that can't either, because a question steers the agent that answers it. A pair that breaks this rule shows as **Inactive** in the list.
 - The question can steer the consulted agent, and its answer may quote what it reads in tables the asking agent can't read. Only add agents you trust with that.
+- A [private agent](agents.md#private-agents) is offered only in its owner's own private conversations.
 - After a consult from a private conversation, the consulted agent saves nothing to memory, since that would reveal the question.
 - When an agent that can't change the workspace answers one that can, the asking Job counts as steered: from then on, every change it makes asks a person first.
 

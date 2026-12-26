@@ -27,7 +27,7 @@ import { agentLimitsOf, type Budget, limitsOf, triggerLimitsOf } from "./limits.
 import { lockedZone, periodOf } from "./periods.ts";
 import { liveEnrollment } from "./plan-holds.ts";
 import { listPrice, type Rates } from "./prices.ts";
-import { recordedNameSql } from "../triggers/access.ts";
+import { recordedAgentNameSql, recordedNameSql } from "../triggers/access.ts";
 
 // What a workspace may spend, as people read and change it on Settings › Spending: its limits, its
 // month, and its models' prices. Only a person who manages the workspace writes them
@@ -218,7 +218,7 @@ export async function setJobLimit(tx: Tx, at: Setter, cents: number): Promise<Ch
 /** The workspace's agent `agentId`, whose limits `at.by` sets. */
 async function limitedAgent(tx: Tx, at: Setter, agentId: string) {
   const [agent] = await tx
-    .select({ id: agents.id, name: agents.name })
+    .select({ id: agents.id, name: recordedAgentNameSql })
     .from(agents)
     .where(and(eq(agents.id, agentId), eq(agents.workspaceId, at.workspaceId)))
     // Shared-locked until the write commits, as a trigger is: a deletion of the agent waits for it, or this waits for the deletion.
@@ -500,9 +500,9 @@ export async function setPlanLimit(tx: Tx, at: Setter, { enrollmentId, window, p
 
 /**
  * Each cloud harness of the workspace with its models' prices: the harness's model, those its
- * agents pick, and those priced. A model nobody priced counts at the dearest rates (`notSet`), and comes first.
+ * agents pick (those `open`, for who isn't told of the others), and those priced. A model nobody priced counts at the dearest rates (`notSet`), and comes first.
  */
-export async function harnessPrices(db: Db | Tx, workspaceId: string) {
+export async function harnessPrices(db: Db | Tx, workspaceId: string, open?: SQL) {
   const cloud = await db
     .select({ id: harnesses.id, name: harnesses.name, kind: harnesses.kind, model: harnesses.model })
     .from(harnesses)
@@ -513,7 +513,7 @@ export async function harnessPrices(db: Db | Tx, workspaceId: string) {
     ? await db
         .select({ harnessId: agents.harnessId, model: agents.model })
         .from(agents)
-        .where(and(inArray(agents.harnessId, ids), isNotNull(agents.model)))
+        .where(and(inArray(agents.harnessId, ids), isNotNull(agents.model), open))
     : [];
   const set = ids.length ? await db.select().from(modelPrices).where(inArray(modelPrices.harnessId, ids)) : [];
   return cloud.map((h) => {

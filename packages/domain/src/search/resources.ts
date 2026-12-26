@@ -1,8 +1,10 @@
-import { and, asc, eq, isNull, ne, notInArray, or, sql, type SQLWrapper } from "drizzle-orm";
+import { and, asc, eq, isNull, notInArray, or, sql, type SQLWrapper } from "drizzle-orm";
 import { z } from "zod";
 import { agents, fields, harnesses, memories, pages, plugins, runners, skillPackages, tables, tools, user, workflows } from "../db/schema.ts";
 import { hiddenTables, openTables, tableCaller } from "../data/table-access.ts";
 import { readerProcedure, notJob } from "../rpc/context.ts";
+import { readableMemory } from "../memory/store.ts";
+import { openAgent, triggerReader } from "../triggers/access.ts";
 import { StorableText } from "../text.ts";
 import { workspacePeopleRows } from "../workspace/people.ts";
 
@@ -55,7 +57,7 @@ export const searchResources = readerProcedure
             .select({ id: agents.id, name: agentLabel })
             .from(agents)
             .leftJoin(plugins, and(eq(plugins.id, agents.pluginId), eq(plugins.workspaceId, workspaceId)))
-            .where(and(eq(agents.workspaceId, workspaceId), matches(agentLabel, agents.name, agents.description)))
+            .where(and(eq(agents.workspaceId, workspaceId), openAgent({ ...triggerReader(context), db }), matches(agentLabel, agents.name, agents.description)))
             .orderBy(asc(agents.name), asc(agents.id))
             .limit(LIMIT),
           // Those the person may open: the workspace's, apart from the archived (as `workflows.get`).
@@ -72,8 +74,8 @@ export const searchResources = readerProcedure
               and(
                 eq(memories.workspaceId, workspaceId),
                 isNull(memories.removedAt),
-                // Another person's private memory is never found.
-                or(ne(memories.scope, "person"), eq(memories.personId, actorId)),
+                // Another person's private memory, or their private agent's, is never found.
+                readableMemory({ ...triggerReader(context), db }),
                 // Nor the memory of a table they may not open.
                 hidden.length ? or(isNull(memories.tableId), notInArray(memories.tableId, hidden)) : undefined,
                 matches(memories.name, memories.path, memories.description, memories.body),

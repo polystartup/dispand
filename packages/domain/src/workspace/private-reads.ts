@@ -12,10 +12,12 @@ const reads = meter("workspace").counter("dispand.conversation.reads", {
   description: "What a private conversation read for the first time of its person's other private things with its agent, by kind",
 });
 
-/** The sources that are no conversation's id: the person's private memory with the agent, their private triggers, and a conversation that began before its reads were kept (migration 0179). */
+/** The sources that are no conversation's id: the person's private memory with the agent, their private triggers and agents, and a conversation that began before its reads were kept (migration 0179). */
 export const MEMORY = "memory";
 /** The person's private triggers, as one thing: which ones is never kept. */
 export const TRIGGERS = "triggers";
+/** The person's private agents, as one thing, as their triggers. */
+export const AGENTS = "agents";
 const BEFORE = "before";
 /** Before the id of a runner it ran on (`workflows/conversation-runners.ts`). */
 export const RAN_ON = "ran-on:";
@@ -23,7 +25,7 @@ export const RAN_ON = "ran-on:";
 const ACCOUNT = "account:";
 
 /**
- * `read`'s value; for a Job, with the conversations (`from`, null for a run in none, `MEMORY` or `TRIGGERS`) whose content it holds
+ * `read`'s value; for a Job, with the conversations (`from`, null for a run in none, `MEMORY`, `TRIGGERS` or `AGENTS`) whose content it holds
  * recorded in the same transaction: what can't be recorded isn't given. `read` makes every query on the `db` it gets.
  */
 export async function recordingReads<T>(
@@ -61,11 +63,12 @@ async function record(tx: Tx, jobId: string, from: (string | null)[]): Promise<v
     .values(sources.map((source) => ({ conversationId: jobId, source })))
     .onConflictDoNothing()
     .returning({ source: conversationReads.source });
-  const conversations = added.filter((a) => a.source !== MEMORY && a.source !== TRIGGERS).length;
+  const conversations = added.filter((a) => a.source !== MEMORY && a.source !== TRIGGERS && a.source !== AGENTS).length;
   if (conversations) reads.add(conversations, { "dispand.read.kind": "conversation" });
   for (const [source, kind] of [
     [MEMORY, "memory"],
     [TRIGGERS, "trigger"],
+    [AGENTS, "agent"],
   ] as const)
     if (added.some((a) => a.source === source)) reads.add(1, { "dispand.read.kind": kind });
 }
@@ -86,19 +89,21 @@ export async function recordAccount(db: Db, runId: string, server: string): Prom
 }
 
 /**
- * What the conversation read, for its person alone: how many of their other conversations, whether their private memory or triggers, on which servers
+ * What the conversation read, for its person alone: how many of their other conversations, whether their private memory, triggers or agents, on which servers
  * their private account was used, and whether it began before this was kept.
  */
 export async function privateReadsOf(
   db: Db,
   conversationId: string,
-): Promise<{ conversations: number; memory: boolean; triggers: boolean; before: boolean; accounts: string[] }> {
+): Promise<{ conversations: number; memory: boolean; triggers: boolean; agents: boolean; before: boolean; accounts: string[] }> {
   const rows = await db.select({ source: conversationReads.source }).from(conversationReads).where(eq(conversationReads.conversationId, conversationId));
   const sources = rows.map((r) => r.source);
   return {
-    conversations: sources.filter((s) => s !== MEMORY && s !== TRIGGERS && s !== BEFORE && !s.startsWith(RAN_ON) && !s.startsWith(ACCOUNT)).length,
+    conversations: sources.filter((s) => s !== MEMORY && s !== TRIGGERS && s !== AGENTS && s !== BEFORE && !s.startsWith(RAN_ON) && !s.startsWith(ACCOUNT))
+      .length,
     memory: sources.includes(MEMORY),
     triggers: sources.includes(TRIGGERS),
+    agents: sources.includes(AGENTS),
     before: sources.includes(BEFORE),
     accounts: sources
       .filter((s) => s.startsWith(ACCOUNT))

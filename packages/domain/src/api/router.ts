@@ -11,6 +11,7 @@ import { listTables } from "../data/tables.ts";
 import { JOB_STEP } from "../engine/job-def.ts";
 import { visibleJobs } from "../jobs/procedures.ts";
 import type { Admitted } from "../rpc/context.ts";
+import { ofHiddenAgent } from "../spending/rows.ts";
 import { openTrigger, triggerReader } from "../triggers/access.ts";
 import { UsageRange, workspaceUsage } from "../spending/usage.ts";
 import { runNotFound } from "../workspace/access.ts";
@@ -199,7 +200,9 @@ const usage = api("usage")
       ),
     }),
   )
-  // The gate let in a manager only, who reads every harness.
-  .handler(({ input, context }) => workspaceUsage(context.db, context.access.workspaceId, true, input, new Date()));
+  // The gate let in a manager only, who reads every harness but those of private agents that aren't theirs (`spending.usage`).
+  .handler(({ input, context }) =>
+    workspaceUsage(context.db, context.access.workspaceId, { everyone: true, hidden: ofHiddenAgent(triggerReader(context)) }, input, new Date()),
+  );
 
 export const apiRouter = { jobs: { get: job, delivery }, tables: { list: tables, rows }, audit: { list: audit, daily }, usage };

@@ -1,6 +1,7 @@
 import { and, eq, isNull, sql, type SQL } from "drizzle-orm";
 import type { Db, Tx } from "../db/client.ts";
 import { agents, harnesses, runs, spending, stepRuns } from "../db/schema.ts";
+import { recordedAgentNameSql } from "../triggers/access.ts";
 import { stepAgentId } from "../engine/tooling.ts";
 import { newId } from "../ids.ts";
 import { appliedLimits, type Budget } from "./limits.ts";
@@ -62,7 +63,7 @@ export async function stepsWhere(db: Db | Tx, where: SQL | undefined) {
       status: stepRuns.status,
       working: stepRuns.working,
       queuedAt: stepRuns.queuedAt,
-      jobAgent: { name: agents.name },
+      jobAgent: { id: agents.id, name: recordedAgentNameSql },
     })
     .from(stepRuns)
     .innerJoin(runs, eq(runs.id, stepRuns.runId))
@@ -73,7 +74,11 @@ export async function stepsWhere(db: Db | Tx, where: SQL | undefined) {
   for (const { jobAgent, ...row } of rows) {
     const id = await stepAgentId(db, row.run, row.nodeId);
     const [agent] =
-      id === (row.run.agentId ?? undefined) ? [jobAgent ?? undefined] : id ? await db.select({ name: agents.name }).from(agents).where(eq(agents.id, id)) : [];
+      id === (row.run.agentId ?? undefined)
+        ? [jobAgent?.id ? jobAgent : undefined]
+        : id
+          ? await db.select({ name: recordedAgentNameSql }).from(agents).where(eq(agents.id, id))
+          : [];
     found.push({
       ...row,
       source: row.run.source,
@@ -185,6 +190,6 @@ export const exceeds = (b: Applying, need: number) => !(b.scope === "trigger" &&
 export async function agentNameOf(db: Db | Tx, b: Applying): Promise<{ name?: string }> {
   if (b.scope === "trigger") return b.name ? { name: b.name } : {};
   if (b.scope !== "agent") return {};
-  const [agent] = await db.select({ name: agents.name }).from(agents).where(eq(agents.id, b.agentId));
+  const [agent] = await db.select({ name: recordedAgentNameSql }).from(agents).where(eq(agents.id, b.agentId));
   return agent ? { name: agent.name } : {};
 }

@@ -4,7 +4,7 @@ import type { Db, Tx } from "../db/client.ts";
 import { agents, agentSkills, agentTables, fields, pages, pageVersions, tables, triggers, workflows, workflowVersions } from "../db/schema.ts";
 import { type MessageKey, message } from "../messages/index.ts";
 import { tableIdsOf as tablesOfPowers } from "../pages/powers.ts";
-import { openTrigger, type TriggerReader } from "../triggers/access.ts";
+import { openAgent, openTrigger, type TriggerReader } from "../triggers/access.ts";
 import type { DoneWhen, TriggerConfig } from "../triggers/model.ts";
 import { tableIdsOf } from "../workflows/data-steps.ts";
 import { agentIdsOf, type DataStep, type Source, type WorkflowDef } from "../workflows/model.ts";
@@ -99,7 +99,7 @@ export function shownDef(def: WorkflowDef, hidden: Set<string>): WorkflowDef {
 
 /**
  * What names the table now, for the manager who marks it: ids and names. People's own pages aren't told: they are theirs alone, as are the
- * private triggers `reader` may not open.
+ * private agents and triggers `reader` may not open.
  */
 export async function usesOf(reader: TriggerReader, workspaceId: string, tableId: string) {
   const { db } = reader;
@@ -107,7 +107,7 @@ export async function usesOf(reader: TriggerReader, workspaceId: string, tableId
     .select({ id: agents.id, name: agents.name })
     .from(agents)
     .innerJoin(agentTables, and(eq(agentTables.agentId, agents.id), eq(agentTables.tableId, tableId)))
-    .where(eq(agents.workspaceId, workspaceId))
+    .where(and(eq(agents.workspaceId, workspaceId), openAgent(reader)))
     .orderBy(agents.name, agents.id);
   const watching = await db
     .select({ id: triggers.id, name: triggers.name, agentId: triggers.agentId })

@@ -7,6 +7,7 @@ import type { Outputs } from "./fake-api.ts";
 export const agentRow = (given: Partial<Outputs["agents"]["list"][number]> = {}): Outputs["agents"]["list"][number] => ({
   id: "agent_1",
   ownerId: "user_1",
+  access: "workspace",
   name: "Clerk",
   description: "",
   harnessId: "harness_1",

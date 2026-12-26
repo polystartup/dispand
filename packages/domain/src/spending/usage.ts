@@ -288,21 +288,31 @@ const credentialOf = sql<Credential>`case when ${spendingCalls.personal} and ${s
  * `spending.usage`: the workspace's calls in the range by day, harness, model and credential: amounts, never whose. To a
  * reader who doesn't read everyone (`readsEveryone`), personal and unknown use come without their harness.
  */
-export async function workspaceUsage(db: Db | Tx, workspaceId: string, everyone: boolean, range: UsageRange, now: Date): Promise<WorkspaceUsage> {
+export async function workspaceUsage(
+  db: Db | Tx,
+  workspaceId: string,
+  { everyone, hidden }: { everyone: boolean; hidden: SQL },
+  range: UsageRange,
+  now: Date,
+): Promise<WorkspaceUsage> {
   const { cover, at, day, byDay } = await coverage(db, workspaceId, range, now);
   // A CLI harness is one runner's, which has one enrollment per CLI: to a reader who doesn't read everyone, a person's
   // use by harness would be that person's. Theirs (personal and unknown) is grouped and ordered without it.
   const masked = (column: typeof spendingCalls.harnessId | typeof harnesses.name) =>
-    everyone ? column : sql<string | null>`case when ${spendingCalls.personal} then null else ${column} end`;
-  const harnessId = masked(spendingCalls.harnessId);
-  const harnessName = masked(harnesses.name);
+    everyone ? sql<string | null>`${column}` : sql<string | null>`case when ${spendingCalls.personal} or ${hidden} then null else ${column} end`;
+  // Counted, by no model's name: which one a private agent runs on is its owner's to know (`ofHiddenAgent`), and that there is one, theirs and
+  // who manages the workspace's. To anyone else its use is "Other", on no harness.
+  const model = everyone
+    ? sql<string>`case when ${hidden} then 'Private agent' else ${spendingCalls.model} end`.as("told_model")
+    : sql<string>`case when ${hidden} then 'Other' else ${spendingCalls.model} end`.as("told_model");
   const grouped = await db
     .select({
       day,
-      harnessId,
-      harnessName,
+      // Grouped by these names: what a condition compares with is a parameter, which Postgres won't match across clauses.
+      harnessId: masked(spendingCalls.harnessId).as("told_harness"),
+      harnessName: masked(harnesses.name).as("told_harness_name"),
       provider: spendingCalls.provider,
-      model: spendingCalls.model,
+      model,
       credential: credentialOf,
       costMicros: sql<string>`sum(${spendingCalls.costMicros})`,
       estimatedCalls: sql<string>`count(*) filter (where ${spendingCalls.estimated})`,
@@ -311,8 +321,8 @@ export async function workspaceUsage(db: Db | Tx, workspaceId: string, everyone:
     .from(spendingCalls)
     .leftJoin(harnesses, eq(harnesses.id, spendingCalls.harnessId))
     .where(at)
-    .groupBy(byDay, harnessId, harnessName, spendingCalls.provider, spendingCalls.model, credentialOf)
-    .orderBy(byDay, spendingCalls.model, harnessId, credentialOf);
+    .groupBy(byDay, sql`told_harness`, sql`told_harness_name`, spendingCalls.provider, sql`told_model`, credentialOf)
+    .orderBy(byDay, sql`told_model`, sql`told_harness`, credentialOf);
   return {
     ...cover,
     rows: grouped.map((r) => {

@@ -18,6 +18,7 @@ import {
   user,
   workspaces,
 } from "../db/schema.ts";
+import { recordedAgentNameSql } from "../triggers/access.ts";
 import { eachScope, inScope, SYSTEM } from "../db/scope.ts";
 import { activeRun } from "../engine/discovery.ts";
 import type { StoredQuestion } from "../engine/views.ts";
@@ -25,7 +26,7 @@ import { newId } from "../ids.ts";
 import { message } from "../messages/index.ts";
 import { emitLog, meter, untraced } from "../telemetry/index.ts";
 import { readableRun } from "../workspace/access.ts";
-import { hasRole, isManager, manages } from "../workspace/authorize.ts";
+import { hasRole, isManager } from "../workspace/authorize.ts";
 import { workspaceMonth } from "./holds.ts";
 import { agentLimitsOf, type Budget, limitsOf, triggerLimitsOf } from "./limits.ts";
 import { lockedZone, periodOf } from "./periods.ts";
@@ -147,15 +148,50 @@ export type NoticeRow = Omit<StoredQuestion, "payload" | "answer"> & { kind: "no
 export const isNotice = (q: StoredQuestion): q is NoticeRow => q.kind === "notice";
 
 /**
+ * The private agent a notice is about, by the spending row it hangs on: whose budget it is, whose trigger's, or whose Job's. What limits do to
+ * it is its owner's to know, never a manager's, who only sets them.
+ */
+const privateAbout = (db: Db | Tx, spendingId: string | Column, also?: SQL) =>
+  db
+    .select({ id: agents.id, name: agents.name, ownerId: agents.ownerId, triggerName: triggers.name })
+    .from(spending)
+    .leftJoin(triggers, eq(triggers.id, spending.triggerId))
+    .leftJoin(runs, eq(runs.id, spending.runId))
+    .innerJoin(agents, and(ne(agents.access, "workspace"), or(eq(agents.id, spending.agentId), eq(agents.id, triggers.agentId), eq(agents.id, runs.agentId))))
+    .where(and(eq(spending.id, spendingId), also));
+
+/** Files an Audit row about a notice under the private agent it is about, if any, whose rows its owner alone reads (`openAgents`, `audit/list.ts`). */
+export async function filedUnder(db: Db | Tx, spendingId: string | null): Promise<{ agentId?: string }> {
+  const [about] = spendingId ? await privateAbout(db, spendingId) : [];
+  return about ? { agentId: about.id } : {};
+}
+
+/** A notice's words with the names its records leave out, for who reads it: about a private agent, its owner alone (`isFor`). */
+export async function withOwnNames<P extends NoticePayload>(db: Db | Tx, spendingId: string, p: P): Promise<P> {
+  const [about] = await privateAbout(db, spendingId);
+  if (!about || (p.notice !== "reached" && p.notice !== "jobLimit")) return p;
+  const trigger = about.triggerName === null ? {} : { name: about.triggerName };
+  if (p.notice === "jobLimit") return { ...p, agentName: about.name, source: p.source.kind === "trigger" ? { ...p.source, ...trigger } : p.source };
+  return p.scope === "agent" ? { ...p, name: about.name } : { ...p, agentName: about.name, ...trigger };
+}
+
+/**
  * Whether an Inbox item is `userId`'s, asked each time one is listed, counted, answered or pushed: the person a question is
  * addressed to; for a notice about the workspace's spending, whoever manages the workspace then, whatever addressee an older
  * version left on it. A workflow run's limit-per-Job item is its addressee's too, its starter's, who alone may stop it while they may
- * open the workspace, whatever their role. It reads what a notice is about, so in its workspace's scope only: `mayBeFor` is for a listing under SYSTEM.
+ * open the workspace, whatever their role. One about a private agent is its owner's alone, and no manager's
+ * (`privateAbout`). It reads what a notice is about, so in its workspace's scope only: `mayBeFor` is for a listing under SYSTEM.
  */
 export const isFor = (db: Db | Tx, userId: string | Column, workspaceId: string | Column) =>
   or(
     and(eq(questions.addresseeId, userId), or(ne(questions.kind, "notice"), sql`${questions.payload}->'source'->>'kind' = 'workflowRun'`)),
-    and(eq(questions.kind, "notice"), isManager(db, userId, workspaceId)),
+    and(
+      eq(questions.kind, "notice"),
+      or(
+        and(not(exists(privateAbout(db, questions.spendingId))), isManager(db, userId, workspaceId)),
+        and(exists(privateAbout(db, questions.spendingId, sql`${agents.ownerId} = ${userId}`)), hasRole(db, userId, workspaceId)),
+      ),
+    ),
   );
 
 /** Run-less items of the workspace: on its spending rows, or on its plugins (`pluginScan`). */
@@ -169,7 +205,7 @@ export const itemsOf = (db: Db | Tx, workspaceId: string) =>
 export const mayBeFor = (db: Db | Tx, userId: string | Column, workspaceId: string | Column) =>
   or(eq(questions.addresseeId, userId), and(eq(questions.kind, "notice"), isManager(db, userId, workspaceId)));
 
-/** Why a notice says nothing of the run it names: it is in a conversation its reader can't read, or was deleted since. */
+/** Why a notice says nothing of the run it names: it is in a conversation its reader can't read, or was deleted since, or is someone else's private agent's, of whose work nothing is said. */
 export type HiddenSource = "conversation" | "gone";
 
 /**
@@ -182,24 +218,31 @@ export type HiddenSource = "conversation" | "gone";
 export async function hiddenSource(db: Db | Tx, p: NoticePayload, readerId: string): Promise<HiddenSource | null> {
   if (p.notice === "jobLimit" && p.source.kind === "trigger") {
     const [closed] = await db
-      .select({ id: runs.id })
+      .select({ ofPrivateAgent })
       .from(runs)
+      .leftJoin(agents, eq(agents.id, runs.agentId))
       .where(
         and(eq(runs.jobTriggerId, p.source.triggerId), activeRun, isNotNull(runs.conversationId), sql`(${readableRun({ db, ownerId: readerId })}) is not true`),
       )
       .limit(1);
-    return closed ? "conversation" : null;
+    return closed ? (closed.ofPrivateAgent ? "gone" : "conversation") : null;
   }
   const named =
     p.notice === "jobLimit" && p.source.kind !== "trigger" ? p.source.runId : p.notice === "reached" && p.reopened ? (p.reopened.runId ?? "") : null;
   if (named === null) return null;
   const [run] = await db
-    .select({ open: sql<boolean>`(${or(and(isNull(runs.conversationId), not(runs.managersOnly)), readableRun({ db, ownerId: readerId }))}) is true` })
+    .select({
+      open: sql<boolean>`(${or(and(isNull(runs.conversationId), not(runs.managersOnly)), readableRun({ db, ownerId: readerId }))}) is true`,
+      ofPrivateAgent,
+    })
     .from(runs)
+    .leftJoin(agents, eq(agents.id, runs.agentId))
     .where(eq(runs.id, named));
-  if (!run) return "gone";
+  if (!run || (!run.open && run.ofPrivateAgent)) return "gone";
   return run.open ? null : "conversation";
 }
+/** Of a run left-joined to its agent, whether that agent is private. */
+const ofPrivateAgent = sql<boolean>`coalesce(${agents.access} <> 'workspace', false)`;
 
 /** A notice's words as a reader gets them: of a run hidden from them, no Job, no agent, and at most that a private conversation paused. */
 type NoticeWords =
@@ -268,16 +311,31 @@ export function subjectOf({ payload: p }: Pick<NoticeRow, "payload">): Subject {
 }
 
 /**
- * Opens `payload` as a notice on spending row `on` (or, given `{ pluginId }`, on that plugin): the workspace's (`isFor`), and a
+ * Opens `payload` as a notice on spending row `on` (or, given `{ pluginId }`, on that plugin): the workspace's (`isFor`), or a private agent's owner's, and a
  * workflow run's `starterId`'s.
  */
 export async function openNotice(tx: Tx | Db, on: string | { pluginId: string }, payload: NoticePayload, starterId: string | null = null): Promise<string> {
   const id = newId("q");
   const hangs = typeof on === "string" ? { spendingId: on } : on;
-  await tx.insert(questions).values({ id, addresseeId: starterId, ...hangs, placement: "notifications", kind: "notice", payload, status: "pending" });
+  // About a private agent, its owner's (`isFor`): on its row, so that a listing under SYSTEM finds them (`mayBeFor`).
+  const [about] = starterId || typeof on !== "string" ? [] : await privateAbout(tx, on);
+  await tx
+    .insert(questions)
+    .values({ id, addresseeId: starterId ?? about?.ownerId ?? null, ...hangs, placement: "notifications", kind: "notice", payload, status: "pending" });
   counts.counter("dispand.questions.opened").add(1, { "dispand.question.kind": "notice" });
   emitLog("spending", "info", "notice opened", { "dispand.question.id": id });
   return id;
+}
+
+/**
+ * The pending notices about agent `agentId`, just made private, become its owner's on their rows, as `openNotice` writes one since: `isFor` tells
+ * them of each already, and a listing under SYSTEM, which a push starts from, goes by the row alone (`mayBeFor`).
+ */
+export async function addressToOwner(tx: Tx, agentId: string): Promise<void> {
+  await tx
+    .update(questions)
+    .set({ addresseeId: sql`(select ${agents.ownerId} from ${agents} where ${agents.id} = ${agentId})` })
+    .where(and(eq(questions.kind, "notice"), eq(questions.status, "pending"), exists(privateAbout(tx, questions.spendingId, eq(agents.id, agentId)))));
 }
 
 /** A notice of `notice` on any spending row of the workspace. */
@@ -449,6 +507,15 @@ async function close(db: Db | Tx, id: string, answer: NoticeAnswer, by: Answered
   return !!closed;
 }
 
+/** Whether a notice is `userId`'s now (`isFor`). */
+const mayAnswer = async (tx: Tx, workspaceId: string, questionId: string, userId: string) =>
+  (
+    await tx
+      .select({ id: questions.id })
+      .from(questions)
+      .where(and(eq(questions.id, questionId), isFor(tx, userId, workspaceId)))
+  ).length > 0;
+
 /**
  * Closes a pending notice of `workspaceId` for everyone, `userId` as its Audit actor: an upgrade or 80% notice as
  * acknowledged, a reached budget's item as waited for its reset. Checked at use, its row locked: whoever manages the
@@ -458,7 +525,7 @@ export async function acknowledgeNotice(tx: Tx, workspaceId: string, questionId:
   const [q] = (await pendingOf(tx, workspaceId, undefined, eq(questions.id, questionId)).for("update")).filter(isNotice);
   // A limit-per-Job item is answered only by letting its Jobs go on or stopping them (`spending/job-items.ts`).
   if (!q || q.payload.notice === "jobLimit") return false;
-  if (!(await manages(tx, workspaceId, userId))) return false;
+  if (!(await mayAnswer(tx, workspaceId, q.id, userId))) return false;
   const p = q.payload;
   if (p.notice !== "reached") {
     await close(tx, q.id, { kind: "notice", action: "acknowledged" }, { type: "user", userId });
@@ -498,7 +565,11 @@ export async function budgetOf(db: Db | Tx, workspaceId: string, subject: Subjec
 
 /** A trigger's agent, by its name now, for its budget's item: none once the trigger is gone (its budget outlives it). */
 async function triggerAgentName(db: Db | Tx, triggerId: string): Promise<{ agentName?: string }> {
-  const [row] = await db.select({ name: agents.name }).from(triggers).innerJoin(agents, eq(agents.id, triggers.agentId)).where(eq(triggers.id, triggerId));
+  const [row] = await db
+    .select({ name: recordedAgentNameSql })
+    .from(triggers)
+    .innerJoin(agents, eq(agents.id, triggers.agentId))
+    .where(eq(triggers.id, triggerId));
   return row ? { agentName: row.name } : {};
 }
 
@@ -632,12 +703,14 @@ export async function reopenFor(
   // Only the period's figures, as it was first told: nothing of the run that reopened it but its line, hidden at each read.
   const id = await openReached(tx, workspaceId, b, { ...r, needMicros: null }, { now, reopened: { kind, since: now.toISOString(), for: person, runId } });
   if (!id) return null;
+  const filed = await filedUnder(tx, r.spendingId);
   // Not in the run's trace, which its other rows carry: it would say whose conversation paused.
   await untraced(() =>
     recordAudit(tx, {
       workspaceId,
       ownerId: null,
       actor: { type: "scheduler" },
+      ...filed,
       action: "question.asked",
       resource: { type: "question", id },
       details: { questionKind: "notice", scope: b.scope },
@@ -795,7 +868,7 @@ export async function muteNotice(tx: Tx, workspaceId: string, questionId: string
   if (!q) return "none";
   const p = q.payload;
   if (p.notice !== "reached" || (p.scope !== "agent" && p.scope !== "trigger")) return "notMutable";
-  if (!(await manages(tx, workspaceId, userId))) return "none";
+  if (!(await mayAnswer(tx, workspaceId, q.id, userId))) return "none";
   // The month of the item's own period, as its row has it now (a time-zone change moves it), not of the click: last month's item,
   // answered after its reset, mutes nothing new.
   const [row] = await tx.select({ start: spending.periodStart }).from(spending).where(eq(spending.id, q.spendingId!));

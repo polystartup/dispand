@@ -164,7 +164,9 @@ Under **Your account**, **Agents allowed to use it** lists the agents you allowe
 
 The first time an agent would use your account in your own chat, its Approval card reads "Gmail · read · with your account" and says you haven't allowed this agent on the account yet. Once you select **Allow**, it isn't asked again for that agent until you remove it. Removing an agent makes it ask again at its next use, and stops your polls of that account on it. It stays removed when you disconnect and connect again, until you allow it.
 
-Colleagues can edit a shared agent you allowed on your private account. It then acts differently in your own chats, and each action's Ask or Run still applies. To prevent this, make your own private agent.
+Colleagues can edit a shared agent you allowed on your private account. It then acts differently in your own chats, and each action's Ask or Run still applies. In your own [private agent](../agents/agents.md#private-agents), nobody else changes the instructions or the tools you chose, but it follows the workspace's shared skills and its harness: colleagues' changes to those skills, and a manager's changes to the harness, still apply.
+
+When a change to a shared skill adds a tool, an agent with that skill has the tool too, a private one included. It uses your private account on that tool only after you allow it: in your own chat, its first call asks you; in a trigger of yours, allow the account in the trigger's form with **Allow it to use my {tool} account**, then allow the agent when your Inbox asks.
 
 ### Who connected
 
@@ -340,7 +342,7 @@ In a conversation's work and a Job's transcript, a call of an action reads as th
 
 Open the tool and click **Delete**. Dispand refuses while something still uses it, and says what:
 
-- "The agent “`<name>`” uses this tool."
+- "The agent “`<name>`” uses this tool.", or "An agent uses this tool." when it is one you can't open
 - "The skill “`<name>`” requires this tool."
 - "The workflow “`<name>`” uses this tool."
 - "A run of the workflow “`<name>`” still uses this tool."

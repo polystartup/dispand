@@ -1,0 +1,2 @@
+ALTER TABLE "agents" ADD COLUMN "access" text DEFAULT 'workspace' NOT NULL;--> statement-breakpoint
+ALTER TABLE "agents" ADD CONSTRAINT "agents_access_check" CHECK ("agents"."access" in ('private', 'workspace'));

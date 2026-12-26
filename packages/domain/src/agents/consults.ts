@@ -1,4 +1,4 @@
-import { and, asc, eq, inArray, ne, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, ne, type SQL, sql } from "drizzle-orm";
 import type { Db, Tx } from "../db/client.ts";
 import { agentConsults, agents, type RoutingMode } from "../db/schema.ts";
 import { type Message, say } from "../messages/index.ts";
@@ -24,17 +24,19 @@ export const MAX_CONSULTS = 50;
 /**
  * Why `askerId` may not consult `consultedId`, or null when the pair is allowed: never itself,
  * both in this workspace, and never one with `configure` by one without, as the agents are now.
- * Checked when an entry is made, and again at each consult.
+ * Checked when an entry is made, and again at each consult. `listed`: as an entry of its list, which names a private agent only on a private
+ * one of the same owner's, so that who opens a list may open what it names.
  */
-export async function pairProblem(db: Db | Tx, workspaceId: string, askerId: string, consultedId: string): Promise<Message | null> {
+export async function pairProblem(db: Db | Tx, workspaceId: string, askerId: string, consultedId: string, listed = false): Promise<Message | null> {
   if (askerId === consultedId) return say("agent.consult.self");
   const rows = await db
-    .select({ id: agents.id, name: agents.name, bundles: agents.bundles })
+    .select({ id: agents.id, name: agents.name, bundles: agents.bundles, access: agents.access, ownerId: agents.ownerId })
     .from(agents)
     .where(and(inArray(agents.id, [askerId, consultedId]), eq(agents.workspaceId, workspaceId)));
   const asker = rows.find((r) => r.id === askerId);
   const consulted = rows.find((r) => r.id === consultedId);
-  if (!asker || !consulted) return say("agent.notFound");
+  const hidden = listed && consulted?.access !== "workspace" && (asker?.access !== "private" || asker.ownerId !== consulted?.ownerId);
+  if (!asker || !consulted || hidden) return say("agent.notFound");
   const configures = (a: { bundles: string[] }) => a.bundles.includes("configure");
   return configures(consulted) && !configures(asker) ? say("agent.consult.sides", { changes: consulted.name, keeps: asker.name }) : null;
 }
@@ -57,7 +59,7 @@ export async function setConsults(tx: Tx, workspaceId: string, agentId: string, 
   const kept = new Set((await consultsOf(tx, agentId)).map((e) => e.agentId));
   for (const entry of entries) {
     if (kept.has(entry.agentId)) continue;
-    const problem = await pairProblem(tx, workspaceId, agentId, entry.agentId);
+    const problem = await pairProblem(tx, workspaceId, agentId, entry.agentId, true);
     if (problem) return problem;
   }
   await tx.delete(agentConsults).where(eq(agentConsults.agentId, agentId));
@@ -69,6 +71,7 @@ export async function setConsults(tx: Tx, workspaceId: string, agentId: string, 
  * The agents `agentId` may consult now, as its mode says: those listed (whitelist), every agent
  * `pairProblem` allows it (auto), or none (disabled). By name, at most `MAX_CONSULTS`; with `only`, that agent if it may.
  * `sameSide`: on its own side of `configure` only (a Job whose session can't run steered: `takesSteering`).
+ * `open`: which of them its Job may see, its person's private ones in their own conversation alone (`openAgent`).
  * `shortcut: name order is arbitrary above 50; rank by use when a workspace hits it.`
  */
 export async function consultRights(
@@ -76,6 +79,7 @@ export async function consultRights(
   agentId: string,
   only?: string,
   sameSide = false,
+  open: SQL = eq(agents.access, "workspace"),
 ): Promise<{ id: string; name: string; description: string }[]> {
   const [asker] = await db.select().from(agents).where(eq(agents.id, agentId));
   if (!asker || asker.consultMode === "disabled") return [];
@@ -85,6 +89,7 @@ export async function consultRights(
   const allowed = and(
     eq(agents.workspaceId, asker.workspaceId),
     ne(agents.id, asker.id),
+    open,
     configures && !sameSide ? undefined : sql`(${agents.bundles} ? 'configure') = ${configures}`,
     // One agent's right is checked whatever the cap: an agent created or renamed elsewhere never takes it back.
     only === undefined ? undefined : eq(agents.id, only),

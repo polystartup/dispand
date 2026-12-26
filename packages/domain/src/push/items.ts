@@ -2,7 +2,7 @@ import { and, eq, ne, or, sql } from "drizzle-orm";
 import type { Db } from "../db/client.ts";
 import { questions, runs, spending, workspaces } from "../db/schema.ts";
 import { type Language, rendered } from "../messages/index.ts";
-import { hiddenSource } from "../spending/items.ts";
+import { hiddenSource, withOwnNames } from "../spending/items.ts";
 
 // What a notice tells of, by push (`push/sender.ts`) or by e-mail (`notifications/email.ts`).
 
@@ -16,6 +16,7 @@ export const ofItem = eq(workspaces.id, sql`coalesce(${runs.workspaceId}, ${spen
 type Item = {
   kind: string;
   payload: typeof questions.$inferSelect.payload;
+  spendingId?: string | null;
   ownerId: string;
   agentName: string | null;
   workflowName: string | null;
@@ -28,11 +29,12 @@ type Item = {
  */
 export async function itemText(
   db: Db,
-  { kind, payload, ownerId, agentName, workflowName, trial }: Item,
+  { kind, payload: stored, spendingId, ownerId, agentName, workflowName, trial }: Item,
   language: Language,
   count: number,
   label = (name: string) => name,
 ): Promise<string> {
+  const payload = stored.kind === "notice" && spendingId ? await withOwnNames(db, spendingId, stored) : stored;
   if (payload.kind === "notice" && payload.notice === "reached")
     return rendered(language, `inbox.budget.push.${payload.scope}`, {
       // By its agent's name then.

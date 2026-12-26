@@ -366,7 +366,7 @@ export async function draftFix(app: App, job: JobIdentity, input: unknown, tools
 /** A use's input for its tool, as it is now: an agent's whole fields, a trigger's id, a workflow's name and definition; null once gone, or someone's private one. */
 async function currentOf(db: App["db"], kind: (typeof EDITABLE)[number], id: string): Promise<{ input: Record<string, unknown> } | null> {
   if (kind === "agent") {
-    const [row] = await agentsWithTables(db).where(eq(agents.id, id));
+    const [row] = await agentsWithTables(db).where(and(eq(agents.id, id), eq(agents.access, "workspace")));
     return row ? { input: { id, ...(await agentValues(db, row)) } } : null;
   }
   if (kind === "trigger") {

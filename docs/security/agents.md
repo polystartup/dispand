@@ -416,12 +416,12 @@
   transaction, takes over one that reached its addressee 24 hours ago or more (`questions.takeOver`). Both go through
   `QuestionFlow.reassign`, which locks the item, checks at use the addressee who passes it, then checks who receives it with `mayReceive`
   (`questions/receive.ts`): a member or a manager of the workspace (never someone who only reads), who may read the run
-  (`readableRun`) and open its trigger as it is now (someone's private one is theirs alone), and who manages the workspace when only a
+  (`readableRun`) and open its agent and its trigger as they are now (someone's private one is theirs alone), and who manages the workspace when only a
   manager may approve it (a proposal holding a manager-only item, a plugin update). That same check, read live, is the rule of its hop from then on, so listing, answering and pushing it ask it
   again, whatever "May escalate" says: whoever fails it loses the item. A Question then goes on along its chain, as it does after
   their fresh 72 hours, past everyone asked, the passer and the receiver included; an Approval goes back to whom its Job's items
   go (`addresseeOf`). The answerer is still the addressee, and only them: the passer no longer lists or answers it. Only a routed Question or an Approval of a run in no conversation moves: what a
-  conversation asks (private or shared, a manager's setup step and a private trigger's Job included), a checkpoint, a notice, a consult and what a step on a
+  conversation asks (private or shared, a manager's setup step and a private trigger's or a private agent's Job included), a checkpoint, a notice, a consult and what a step on a
   personal subscription asks are refused, and so is a proposal only its addressee may approve: one that takes their schedule off
   the workspace's model key, onto their own subscription (`ownerAlone`, `runners/grants.ts`). So is an item about a person's own account on a tool, which they
   alone let an agent use, in a Job everyone reads too. An item the caller can't see is not found.

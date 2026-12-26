@@ -2,11 +2,11 @@ import { and, asc, eq, inArray, isNotNull, lte, sql } from "drizzle-orm";
 import type { Db } from "../db/client.ts";
 import { agents, questions, runs, triggers, workflows } from "../db/schema.ts";
 import { nextMove } from "../engine/routing.ts";
-import { jobAgentNameSql } from "../jobs/agent-name.ts";
+import { jobAgentNameFor } from "../jobs/agent-name.ts";
 import { jobCounts } from "../jobs/counts.ts";
 import { errorKind } from "../log.ts";
 import { inSpan, meter, tracer } from "../telemetry/index.ts";
-import { nameFor } from "../triggers/access.ts";
+import { agentNameFor, nameFor } from "../triggers/access.ts";
 import { readableRun } from "../workspace/access.ts";
 import type { Answerer } from "./answer.ts";
 import { waiting, waitingOf } from "./waiting.ts";
@@ -48,7 +48,7 @@ export function awaySummary(
         askedIn: runs.id,
         // As the Inbox links it: only a run they may open.
         runId: sql<string | null>`case when ${readable} then ${runs.id} end`,
-        agentName: jobAgentNameSql,
+        agentName: jobAgentNameFor({ db, ownerId: userId }),
         workflowName: workflows.name,
         answerBy: questions.answerBy,
         addresseeId: questions.addresseeId,
@@ -82,7 +82,7 @@ export function awaySummary(
       new Map(
         (
           await db
-            .select({ id: table.id, name: table === triggers ? nameFor({ db, ownerId: userId }) : table.name })
+            .select({ id: table.id, name: table === triggers ? nameFor({ db, ownerId: userId }) : agentNameFor({ db, ownerId: userId }) })
             .from(table)
             .where(
               inArray(

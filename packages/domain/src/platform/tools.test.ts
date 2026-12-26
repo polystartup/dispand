@@ -44,7 +44,9 @@ test("tool names are unique, at most 64 characters, and their input is the proce
     const own = (procedureOf(router, tool.path) as unknown as { "~orpc": { inputSchema?: unknown } })["~orpc"].inputSchema;
     // A procedure without input takes an empty object as a tool.
     // What a person's page names is no agent's to give.
-    const given = own instanceof z.ZodObject && "accounts" in own.shape ? own.omit({ accounts: true }) : own;
+    // Nor who may open an agent.
+    const kept = tool.path === "agents.create" ? "access" : "accounts";
+    const given = own instanceof z.ZodObject && kept in own.shape ? own.omit({ [kept]: true } as never) : own;
     // A write's, but that it refuses a field it doesn't have (`strictInput`).
     // The Audit's person filter is people's alone (`audit/download.test.ts`).
     if (tool.name === "audit_list") expect(tool.input).toBe(AuditListInput);

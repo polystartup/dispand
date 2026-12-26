@@ -7,7 +7,7 @@ import { STOPPED } from "../engine/errors.ts";
 import { lockRuns } from "../engine/step-rows.ts";
 import { readableRun, type RunReader } from "../workspace/access.ts";
 import { type Access, hasRole } from "../workspace/authorize.ts";
-import { jobAgentNameSql } from "./agent-name.ts";
+import { jobAgentNameFor } from "./agent-name.ts";
 import { keptOf } from "../engine/kept-input.ts";
 
 // Failures that need a person (the Inbox's Needs you): what counts, who may see to one, and how.
@@ -72,7 +72,7 @@ export async function failuresOf(reader: RunReader, workspaceId: string) {
       workflowId: workflows.id,
       workflowName: workflows.name,
       agentId: runs.agentId,
-      agentName: jobAgentNameSql,
+      agentName: jobAgentNameFor(reader),
       trigger: runs.trigger,
       cause: runs.cause,
       def: runs.def,

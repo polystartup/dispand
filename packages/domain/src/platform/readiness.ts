@@ -1,5 +1,6 @@
-import { and, asc, desc, eq, inArray, isNotNull, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNotNull, or, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
+import { openAgent } from "../triggers/access.ts";
 import {
   agents,
   agentSkills,
@@ -272,6 +273,18 @@ function appliedItems(applied: Pick<typeof proposals.$inferSelect, "id" | "items
   return { agentIds, toolIds, triggerIds, drafts, title: title ?? first, made, unmade, madeItems };
 }
 
+/** Leaves in these setups the agents that are open to one of these people, or to everyone. */
+async function keepOpen(db: ReadinessApp["db"], setups: { agentIds: Set<string> }[], personIds: string[]): Promise<void> {
+  const agentIds = setups.flatMap((s) => [...s.agentIds]);
+  if (!agentIds.length) return;
+  const open = or(eq(agents.access, "workspace"), ...personIds.map((ownerId) => openAgent({ db, ownerId })));
+  const rows = await db
+    .select({ id: agents.id })
+    .from(agents)
+    .where(and(inArray(agents.id, agentIds), open));
+  for (const s of setups) for (const id of s.agentIds) if (!rows.some((a) => a.id === id)) s.agentIds.delete(id);
+}
+
 /** What `runId`'s applied proposals made or changed, and what of it can't run yet, as `readerId` is told it (`readinessOf`). */
 export function setupReadiness(app: ReadinessApp, workspaceId: string, runId: string, readerId?: string): Promise<Readiness> {
   return inSpan(traces, "platform.setup_readiness", { "dispand.job.id": runId }, errorKind, async (span) => {
@@ -320,6 +333,20 @@ export async function readinessOf(
       const toolId = id((t.config as { toolId?: unknown } | null)?.toolId);
       if (toolId) s.toolIds.add(toolId);
     }
+  // On a tool of private accounts, the step is the conversation's person's: done once their own account is connected.
+  const conversation = alias(runs, "conversation");
+  const people = await db
+    .select({ runId: runs.id, ownerId: runs.ownerId, unshared: sql<boolean>`${conversation.id} is not null and ${conversation.sharedAt} is null` })
+    .from(runs)
+    .leftJoin(conversation, eq(conversation.id, runs.conversationId))
+    .where(inArray(runs.id, runIds));
+  const personOf = (runId: string) => people.find((p) => p.runId === runId && (p.unshared || p.ownerId === readerId))?.ownerId;
+  // Its agents, but one that someone made private since: neither it nor what it uses is told to anyone else.
+  await keepOpen(
+    db,
+    setups,
+    runIds.flatMap((runId) => personOf(runId) ?? []),
+  );
   // Its agents' tools: chosen, and those their skill packages bring.
   const agentIds = [...new Set(setups.flatMap((s) => [...s.agentIds]))];
   const held = agentIds.length
@@ -368,14 +395,6 @@ export async function readinessOf(
       : [],
     askedSteps(db, runIds),
   ]);
-  // On a tool of private accounts, the step is the conversation's person's: done once their own account is connected.
-  const conversation = alias(runs, "conversation");
-  const people = await db
-    .select({ runId: runs.id, ownerId: runs.ownerId, unshared: sql<boolean>`${conversation.id} is not null and ${conversation.sharedAt} is null` })
-    .from(runs)
-    .leftJoin(conversation, eq(conversation.id, runs.conversationId))
-    .where(inArray(runs.id, runIds));
-  const personOf = (runId: string) => people.find((p) => p.runId === runId && (p.unshared || p.ownerId === readerId))?.ownerId;
   const mine = await signInsOf(
     db,
     toolRows,

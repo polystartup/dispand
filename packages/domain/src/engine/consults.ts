@@ -1,9 +1,10 @@
 import { type Answer, TEXT } from "@dispand/runner-protocol";
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, type SQL, sql } from "drizzle-orm";
 import type { Db, Tx } from "../db/client.ts";
 import { agents, roots, runs, stepRuns } from "../db/schema.ts";
 import { consultRights, pairProblem } from "../agents/consults.ts";
 import { sentence, storedSentence } from "../messages/index.ts";
+import { closedToRun, openAgent, runReader } from "../triggers/access.ts";
 import { storableText } from "../text.ts";
 import { stoppedByHand } from "./errors.ts";
 import { JOB_STEP } from "./job-def.ts";
@@ -37,15 +38,24 @@ export const CONSULTED_STOPPED_AT_CHECKPOINT = "The consulted Job was stopped at
 export const CONSULTED_FAILED = "The consulted Job failed";
 
 /**
- * Why the asking Job may not consult `consultedId` as its rights are now: the agent must be in
+ * Why the asking Job may not consult `consultedId` as its rights are now: its own agent must be open to it still (`closedToRun`), the agent must be in
  * the Job's snapshot, the pair must pass `pairProblem`, the Job's snapshot must have
  * `configure` too if the consulted agent has it (and crosses to one without only where its session takes steering), and the
  * agent's mode must allow it now (`consultRights`). Checked at the call and again before the
  * answer reaches the asker, so a right taken back meanwhile, or a move to an older runner, turns the
  * answer into this reason.
  */
-async function rightsProblem(db: Db | Tx, run: Pick<RunRow, "id" | "workspaceId" | "agentId" | "snapshot">, consultedId: string): Promise<string | null> {
+async function rightsProblem(
+  db: Db | Tx,
+  run: Pick<RunRow, "id" | "ownerId" | "workspaceId" | "agentId" | "snapshot">,
+  consultedId: string,
+): Promise<string | null> {
   if (!run.agentId || !run.snapshot?.consults?.some((e) => e.agentId === consultedId)) return NOT_LISTED;
+  const closed = await closedToRun(db, run.id, run.agentId);
+  if (closed) return sentence(closed);
+  // Before anything that names it: someone else's private agent isn't there.
+  const open = openAgent(runReader(db, run));
+  if (await closedNow(db, consultedId, open)) return NOT_LISTED;
   const [consulted] = await db.select({ bundles: agents.bundles }).from(agents).where(eq(agents.id, consultedId));
   const pair = await pairProblem(db, run.workspaceId, run.agentId, consultedId);
   if (pair) return sentence(pair);
@@ -54,8 +64,17 @@ async function rightsProblem(db: Db | Tx, run: Pick<RunRow, "id" | "workspaceId"
   // The Job keeps the side of `configure` its snapshot took, as its inbox does (`ownInbox`): its agent crossing since doesn't move it.
   const configures = (run.snapshot.bundles ?? []).includes("configure");
   if (configures !== consulted!.bundles.includes("configure") && !(configures && steerable)) return NOT_LISTED;
-  return (await consultRights(db, run.agentId, consultedId, !steerable)).length ? null : NOT_LISTED;
+  return (await consultRights(db, run.agentId, consultedId, !steerable, open)).length ? null : NOT_LISTED;
 }
+
+/** Whether the agent is there, and not `open`. */
+const closedNow = async (db: Db | Tx, agentId: string, open: SQL) =>
+  (
+    await db
+      .select({ id: agents.id })
+      .from(agents)
+      .where(and(eq(agents.id, agentId), sql`(${open}) is not true`))
+  ).length > 0;
 
 /**
  * Takes the workspace's consult lock for the rest of `tx`: a consult is opened (rights read, Job made)
@@ -110,7 +129,7 @@ export async function deliveryProblem(
 ): Promise<string | null> {
   if (q.payload.kind !== "consult") return null;
   const [run] = await db
-    .select({ id: runs.id, workspaceId: runs.workspaceId, agentId: runs.agentId, snapshot: runs.snapshot, ownerId: runs.ownerId })
+    .select({ id: runs.id, ownerId: runs.ownerId, workspaceId: runs.workspaceId, agentId: runs.agentId, snapshot: runs.snapshot })
     .from(runs)
     .where(eq(runs.id, q.runId));
   if (!run) return NOT_LISTED;

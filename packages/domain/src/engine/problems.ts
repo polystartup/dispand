@@ -104,13 +104,13 @@ export async function runRefusal(
   return closed ? say("data.table.managersOnlyUse") : issue?.message;
 }
 
-/** Those of these agents that are the workspace's still. */
+/** Those of these agents that are the workspace's still: a workflow's runs are everyone's, so a private agent is in none. */
 async function presentAgents(db: Db | Tx, workspaceId: string, ids: string[]): Promise<Set<string>> {
   if (ids.length === 0) return new Set();
   const rows = await db
     .select({ id: agents.id })
     .from(agents)
-    .where(and(eq(agents.workspaceId, workspaceId), inArray(agents.id, ids)));
+    .where(and(eq(agents.workspaceId, workspaceId), inArray(agents.id, ids), eq(agents.access, "workspace")));
   return new Set(rows.map((r) => r.id));
 }
 

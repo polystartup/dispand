@@ -94,7 +94,15 @@ export async function workflowOf(db: Db | Tx, id: string) {
 
 /** The text of an edit's field as it is now: an agent's or a trigger's instructions, a workflow agent step's prompt; null once gone, or someone's private one. */
 async function textNow(tx: Tx, { use, field }: NotesDraft["edits"][number]): Promise<string | null> {
-  if (use.kind === "agent") return (await tx.select({ text: agents.systemPrompt }).from(agents).where(eq(agents.id, use.id)))[0]?.text ?? null;
+  if (use.kind === "agent")
+    return (
+      (
+        await tx
+          .select({ text: agents.systemPrompt })
+          .from(agents)
+          .where(and(eq(agents.id, use.id), eq(agents.access, "workspace")))
+      )[0]?.text ?? null
+    );
   if (use.kind === "trigger")
     return (
       (
@@ -189,15 +197,19 @@ export async function notesWait(db: Db, workspaceId: string, pluginId: string, s
   return draft ? "impact" : null;
 }
 
-/** The triggers the readings found that are someone's private ones now: named to nobody else. */
+/** The agents and triggers the readings found that are someone's private ones now: named to nobody else. */
 async function privateNow(db: Db, readings: (typeof pluginReadings.$inferSelect)[]): Promise<Set<string>> {
   const used = readings.flatMap((r) => r.facts.uses.map((u) => u.use.id));
   if (!used.length) return new Set();
-  const rows = await db
-    .select({ id: triggers.id })
-    .from(triggers)
-    .where(and(inArray(triggers.id, used), ne(triggers.access, "workspace")));
-  return new Set(rows.map((r) => r.id));
+  const rows = await Promise.all(
+    [agents, triggers].map((t) =>
+      db
+        .select({ id: t.id })
+        .from(t)
+        .where(and(inArray(t.id, used), ne(t.access, "workspace"))),
+    ),
+  );
+  return new Set(rows.flat().map((r) => r.id));
 }
 
 /**

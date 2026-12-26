@@ -1,6 +1,8 @@
 import { call } from "@orpc/server";
+import { eq } from "drizzle-orm";
 import { expect, test } from "vitest";
 import { memoryRateLimits } from "../connector/limits.ts";
+import { runs, spendingCalls } from "../db/schema.ts";
 import { router } from "../rpc/router.ts";
 import type { TokenGroup } from "../tokens/model.ts";
 import { privateMail, type PrivateMail } from "../triggers/test-support-private.ts";
@@ -9,6 +11,7 @@ import { handleApi } from "./http.ts";
 
 // An access token reads no more than its person may: what is private to someone else isn't there, a manager's token included.
 
+const WORD = "orchid";
 const NOT_FOUND = { status: 404, body: { error: "not_found" } };
 
 /** What a GET of the read API answers `by`'s own token, given every group their role may have. */
@@ -77,4 +80,32 @@ test("a delivery to a trigger made private since is found by its owner's token a
   await s.update(s.pat, hook.id, { access: "private" });
   for (const by of ["sam", "mia", "owner"] as const) expect(await get(by, pathOf(hook.id, "order-1")), by).toEqual(NOT_FOUND);
   expect(await get("pat", pathOf(hook.id, "order-1"))).toMatchObject({ status: 200, body: { id } });
+});
+
+test("a manager's token reads of a private agent what it cost alone: no Job, no Audit row, and not its name", async () => {
+  const s = await privateMail(["shared"]);
+  const get = await reads(s);
+  const fields = { name: WORD, harnessId: s.harnessId, systemPrompt: WORD, access: "private" as const, bundles: ["data" as const], dataTables: [s.table.id] };
+  const { id: agentId } = await call(router.agents.create, fields, { context: s.pat });
+  const { id } = await call(router.triggers.create, { agentId, name: WORD, instructions: WORD, config: s.CONFIGS.button }, { context: s.pat });
+  const job = await s.fire("button", id);
+  await s.db.update(runs).set({ status: "succeeded" }).where(eq(runs.id, job.id));
+  await s.db.insert(spendingCalls).values({
+    ...{ id: "call_1", workspaceId: s.owner.workspaceId, at: new Date("2026-01-01T12:00:00Z"), runId: job.id, stepRunId: "step_1", harnessId: s.harnessId },
+    ...{ agentId, agentName: "Private agent", provider: "anthropic", model: `model-${WORD}`, inputTokens: 10, outputTokens: 3, costMicros: 120 },
+    ...{ cacheReadTokens: 0, cacheWriteTokens: 0, cacheWrite1hTokens: 0 },
+  });
+  for (const by of ["pat", "sam", "mia", "owner"] as const) expect(await get(by, `/jobs/${job.id}`), by).toEqual(NOT_FOUND);
+  const range = "from=2026-01-01&to=2026-01-02";
+  for (const by of ["mia", "owner"] as const) {
+    const told = [await auditOf(get, by), JSON.stringify((await get(by, "/tables")).body), JSON.stringify((await get(by, `/tables/${s.table.id}/rows`)).body)];
+    const usage = await get(by, `/usage?${range}`);
+    expect(usage.body.rows).toMatchObject([{ day: "2026-01-01", calls: 1, costMicros: 120 }]);
+    for (const text of [...told, JSON.stringify(usage.body)]) for (const word of [WORD, agentId, id, job.id]) expect(text).not.toContain(word);
+    // As the app gives it to them.
+    const context = by === "mia" ? s.mia : s.owner;
+    expect(usage.body.rows).toEqual((await call(router.spending.usage, { from: "2026-01-01", to: "2026-01-02" }, { context })).rows);
+    const days = { from: "2026-11-12", to: "2026-11-13", timeZone: "UTC" };
+    expect((await get(by, `/audit/daily?from=${days.from}&to=${days.to}&timeZone=UTC`)).body).toEqual(await call(router.audit.daily, days, { context }));
+  }
 });

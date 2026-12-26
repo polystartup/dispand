@@ -1,7 +1,7 @@
 import { call } from "@orpc/server";
 import { eq } from "drizzle-orm";
 import { expect, test } from "vitest";
-import { questions, runs, toolSignIns } from "../db/schema.ts";
+import { agents, questions, runs, toolSignIns } from "../db/schema.ts";
 import { router } from "../rpc/router.ts";
 import { launchedStep } from "../runners/test-support.ts";
 import { privateMail, type PrivateMail } from "../triggers/test-support-private.ts";
@@ -101,4 +101,32 @@ test("in a Job everyone reads, an item about a person's own account on a tool st
   }
   await takeOver(other, s.mia);
   expect(await addressee(s, other)).toBe("mia");
+});
+
+test("an item of a private agent's Job stays with its owner, and so does one of what it consulted", async () => {
+  const s = await privateMail(["shared"]);
+  const fields = { name: "Notes", harnessId: s.harnessId, systemPrompt: "", access: "private" as const };
+  const { id: agentId } = await call(router.agents.create, fields, { context: s.pat });
+  const { id } = await call(router.triggers.create, { agentId, name: "Go", instructions: "Go.", config: s.CONFIGS.button }, { context: s.pat });
+  const job = await s.fire("button", id);
+  await stays(s, await ask(s, "q_private", job.id));
+  // A Job of a shared agent, consulted from it.
+  const shared = await s.make(s.pat, s.CONFIGS.button, { access: "workspace" });
+  const consulted = await s.fire("button", shared.id);
+  await s.db.update(runs).set({ conversationId: job.id }).where(eq(runs.id, consulted.id));
+  await stays(s, await ask(s, "q_consulted", consulted.id));
+});
+
+test("an item of a Job from before its agent was private goes to nobody who can't open the agent", async () => {
+  const s = await privateMail(["shared"]);
+  const trigger = await s.make(s.pat, s.CONFIGS.button, { access: "workspace" });
+  const job = await s.fire("button", trigger.id);
+  // As one consulted: of no trigger, which would be closed with its agent.
+  await s.db.update(runs).set({ triggerId: null }).where(eq(runs.id, job.id));
+  const id = await ask(s, "q_before", job.id);
+  expect(await receivers(id, s.pat)).toHaveLength(3);
+  await s.db.update(agents).set({ access: "private", ownerId: "pat" }).where(eq(agents.id, s.agent.id));
+  expect(await receivers(id, s.pat)).toEqual([]);
+  await expect(pass(id, "sam", s.pat)).rejects.toMatchObject(refused("questions.move.receiver"));
+  await expect(takeOver(id, s.mia)).rejects.toMatchObject(refused("questions.move.receiver"));
 });

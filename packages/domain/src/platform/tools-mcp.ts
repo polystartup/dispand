@@ -1,5 +1,5 @@
 import { TOOL_TEXTS } from "@dispand/runner-protocol";
-import { storedSentence } from "../messages/index.ts";
+import { sentence, storedSentence } from "../messages/index.ts";
 import { createMcpHandler, Server } from "@modelcontextprotocol/server";
 import { refusedText, unjudgedText } from "../agents/limits.ts";
 import { recordToolCall } from "../audit/tool-call.ts";
@@ -11,6 +11,7 @@ import { recordOwnItems } from "../tools/poll.ts";
 import { inJobTrace } from "../telemetry/index.ts";
 import { countLimit, InstalledTools } from "../tools/executor.ts";
 import { toolMark } from "../tools/store.ts";
+import { closedToRun } from "../triggers/access.ts";
 import { recordOutcome, takeApproval } from "./approvals.ts";
 import { askedName, exposedTools } from "./exposed.ts";
 import type { PlatformApp } from "./call.ts";
@@ -64,7 +65,10 @@ function toolsHandler(app: PlatformApp) {
           if (refused) return text(refused.message, true);
           // As it is now: a tool taken back from the agent, or an action it no longer lists, isn't called (and no approval is used).
           const item = job ? (await exposedTools(app.db, job)).find((l) => l.name === call.params.name) : undefined;
-          if (!job || !item) return text(GONE, true);
+          if (!job || !item) {
+            const closed = job && (await closedToRun(app.db, job.runId, job.agentId));
+            return text(closed ? sentence(closed) : GONE, true);
+          }
           // Whether it asks and where it goes, from that one read: the call is refused if the tool moved since (`sameTool`).
           const tool = item.row;
           const args = call.params.arguments ?? {};

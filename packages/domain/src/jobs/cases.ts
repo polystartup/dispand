@@ -2,11 +2,12 @@ import { ORPCError } from "@orpc/server";
 import { and, count, desc, eq, inArray, isNotNull, notExists, sql } from "drizzle-orm";
 import { z } from "zod";
 import { calledBy, recordAudit } from "../audit/record.ts";
+import { holdAgent } from "../agents/hold.ts";
 import { rowLabels } from "../data/rows.ts";
 import type { Tx } from "../db/client.ts";
 import { agents, type CaseInput, cases as casesTable, runs, stepRuns, user } from "../db/schema.ts";
 import { ACTIVE_RUN } from "../engine/discovery.ts";
-import { lockAgents, lockRuns } from "../engine/step-rows.ts";
+import { lockRuns } from "../engine/step-rows.ts";
 import { newId } from "../ids.ts";
 import { message } from "../messages/index.ts";
 import { lockContentPeriod } from "../retention/cases.ts";
@@ -14,6 +15,7 @@ import { runContentUntil, runOver } from "../retention/period.ts";
 import { runContentDue } from "../retention/runs.ts";
 import { type Admitted, type InitialContext, memberProcedure, notJob } from "../rpc/context.ts";
 import { oneLine, storableText, StorableText } from "../text.ts";
+import { openAgent, triggerReader } from "../triggers/access.ts";
 import { JOB } from "../triggers/model.ts";
 import { readableIds, readableRun, runNotFound } from "../workspace/access.ts";
 import { keptOf } from "../engine/kept-input.ts";
@@ -70,8 +72,7 @@ const keep = memberProcedure
       if (!agentId) throw agentNotFound();
       await lockContentPeriod(tx, organizationId, "keep");
       // The agent, so two people keeping at once are counted one after the other; then the Job, so no sweep empties it meanwhile.
-      const [agent] = await lockAgents(tx, and(eq(agents.id, agentId), eq(agents.workspaceId, workspaceId)), "no key update");
-      if (!agent) throw agentNotFound();
+      if (!(await holdAgent(tx, triggerReader(context), { id: agentId, workspaceId, lock: "no key update" }))) throw agentNotFound();
       const [existing] = await tx
         .select({ id: casesTable.id })
         .from(casesTable)
@@ -114,7 +115,7 @@ const list = memberProcedure
     const [agent] = await context.db
       .select({ id: agents.id })
       .from(agents)
-      .where(and(eq(agents.id, input.agentId), eq(agents.workspaceId, context.access.workspaceId)));
+      .where(and(eq(agents.id, input.agentId), eq(agents.workspaceId, context.access.workspaceId), openAgent(triggerReader(context))));
     if (!agent) throw agentNotFound();
     const rows = await context.db
       .select({
@@ -173,7 +174,8 @@ const remove = memberProcedure
       const [found] = await tx.select({ agentId: casesTable.agentId }).from(casesTable).where(own);
       if (!found) throw notFound();
       // The agent first, as a run of its cases takes it (`Engine.startCases`): one being made is seen here, or no longer finds the case.
-      await lockAgents(tx, eq(agents.id, found.agentId), "no key update");
+      const { workspaceId } = context.access;
+      if (!(await holdAgent(tx, triggerReader(context), { id: found.agentId, workspaceId, lock: "no key update" }))) throw notFound();
       const waiting = (ids?: string[]) =>
         tx
           .select({ id: runs.id })

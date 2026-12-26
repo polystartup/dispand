@@ -133,6 +133,23 @@ const ALLOWED: [string, string, string, number, Kind][] = [
     1,
     "caller",
   ],
+  // Which private agents a run's Job, or its person, may open now: never whose runs.
+  [
+    "triggers/access.ts",
+    "runReader",
+    'export const runReader = (db: Db | Tx, run: { id: string; ownerId: string | null }): TriggerReader => ({ db, ownerId: run.ownerId ?? "", job: { runId: run.id }, });',
+    1,
+    "caller",
+  ],
+  // Whose private agent it is: open to a run of its owner's alone, in their own conversation.
+  [
+    "triggers/access.ts",
+    "openToRun",
+    "const itsOwners = db .select({ id: run.id }) .from(run) .innerJoin(conversation, eq(conversation.id, run.conversationId)) .where(and(eq(run.id, runId), eq(run.ownerId, agents.ownerId), eq(conversation.ownerId, agents.ownerId), isNull(conversation.sharedAt)));",
+    1,
+    "identity",
+  ],
+  ["triggers/access.ts", "closedToRun", 'if (run?.sharedAt && run.ownerId === closed.ownerId) return say("engine.agentPrivateShared");', 1, "identity"],
   // The person a proposal goes to: what it shows is counted among what they may read.
   ["platform/tools.ts", "deletedTriggerBudget", "const person = job.ownerId;", 1, "identity"],
   ["platform/tools.ts", "deletedAgentHolds", "const person = job.ownerId;", 1, "identity"],
@@ -203,7 +220,7 @@ const ALLOWED: [string, string, string, number, Kind][] = [
   [
     "memory/tools.ts",
     "removeMemoryTool",
-    "if (await removeMemory(app.db, job.ownerId, job.workspaceId, where, input.path, authorOf(job, rights))) return { ok: true, output: { path: input.path, removed: true } };",
+    "const done = await removeMemory(app.db, job.ownerId, job.workspaceId, where, input.path, authorOf(job, rights));",
     1,
     "identity",
   ],
@@ -390,7 +407,7 @@ const ALLOWED: [string, string, string, number, Kind][] = [
   [
     "push/sender.ts",
     "failedItems",
-    "return db .select({ organizationId: workspaces.organizationId, workspaceId: workspaces.id, itemId: runs.id, agentName: jobAgentNameSql, workflowName: workflows.name, subscriptionId: pushSubscriptions.id, ownerId: pushSubscriptions.ownerId, endpoint: pushSubscriptions.endpoint, keys: pushSubscriptions.keys, language: pushSubscriptions.language, chosen: user.language, }) .from(runs) .innerJoin(workspaces, eq(workspaces.id, runs.workspaceId)) .innerJoin(pushSubscriptions, eq(pushSubscriptions.ownerId, runs.ownerId)) .innerJoin(user, eq(user.id, pushSubscriptions.ownerId)) .leftJoin(agents, eq(agents.id, runs.agentId)) .leftJoin(workflows, eq(workflows.id, runs.workflowId)) .where(failing) .orderBy(desc(runs.finishedAt), desc(runs.id));",
+    "return db .select({ organizationId: workspaces.organizationId, workspaceId: workspaces.id, itemId: runs.id, agentName: jobAgentNameFor({ db, ownerId: pushSubscriptions.ownerId }), workflowName: workflows.name, subscriptionId: pushSubscriptions.id, ownerId: pushSubscriptions.ownerId, endpoint: pushSubscriptions.endpoint, keys: pushSubscriptions.keys, language: pushSubscriptions.language, chosen: user.language, }) .from(runs) .innerJoin(workspaces, eq(workspaces.id, runs.workspaceId)) .innerJoin(pushSubscriptions, eq(pushSubscriptions.ownerId, runs.ownerId)) .innerJoin(user, eq(user.id, pushSubscriptions.ownerId)) .leftJoin(agents, eq(agents.id, runs.agentId)) .leftJoin(workflows, eq(workflows.id, runs.workflowId)) .where(failing) .orderBy(desc(runs.finishedAt), desc(runs.id));",
     1,
     "identity",
   ],
@@ -543,6 +560,7 @@ const ALLOWED: [string, string, string, number, Kind][] = [
   ["runners/grants.ts", "ownActor", "const person = run.ownerId;", 1, "identity"],
   // Whether a consult's asking Jobs are all the person's, and whose private account a tool's call may use.
   ["runners/grants.ts", "firstOf", "if (asker?.ownerId !== run.ownerId) return null;", 1, "identity"],
+  // The run's own person, whose private account it is.
   ["runners/grants.ts", "ownWork", "return { person: found.run.ownerId, shared: false, ...(by ? { openedFor: by.openedFor } : {}), ...fired };", 1, "identity"],
   // Whether the reader is the run's person, who alone is told what they were asked about their own account.
   ["workflows/procedures.ts", "snapshot", "const theirs = ownerId === run.ownerId && !reader.job;", 1, "identity"],

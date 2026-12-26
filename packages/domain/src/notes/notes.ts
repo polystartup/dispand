@@ -7,7 +7,7 @@ import { agents, notes, runs } from "../db/schema.ts";
 import { addresseeOf } from "../engine/addressee.ts";
 import { lockRun } from "../engine/step-rows.ts";
 import { newId } from "../ids.ts";
-import { jobAgentNameSql } from "../jobs/agent-name.ts";
+import { jobAgentNameFor } from "../jobs/agent-name.ts";
 import { errorKind } from "../log.ts";
 import { message } from "../messages/index.ts";
 import { isConversation } from "../platform/manager-items.ts";
@@ -80,7 +80,7 @@ const mine = (db: Db | Tx, userId: string, workspaceId: string) =>
 
 /**
  * The caller's notes in this workspace: every unread one, then the `READ_SHOWN` latest read, each newest first, with the
- * agent (by its name then, `jobAgentNameSql`) and the trigger of the Job that left it.
+ * agent (by its name then, `jobAgentNameFor`) and the trigger of the Job that left it.
  */
 const list = memberProcedure.use(notJob).handler(async ({ context }) => {
   // One statement, so a note marked read meanwhile is never listed twice.
@@ -98,7 +98,7 @@ const list = memberProcedure.use(notJob).handler(async ({ context }) => {
       createdAt: notes.createdAt,
       readAt: notes.readAt,
       runId: notes.runId,
-      agentName: jobAgentNameSql,
+      agentName: jobAgentNameFor({ db: context.db, ownerId: context.actorId }),
       triggerName: runs.jobTriggerName,
     })
     .from(notes)

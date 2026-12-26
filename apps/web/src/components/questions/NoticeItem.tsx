@@ -420,8 +420,10 @@ export function NoticeItem({ notice: askedNotice, onDone }: { notice: NoticeEntr
   // Shown with its hidden characters written out (`visibleText`).
   const notice = visibleDeep(askedNotice);
   const { t } = useTranslation("questions");
+  const { t: ts } = useTranslation("spending");
   const format = useFormat();
   const words = useNoticeWords()(notice);
+  const managersChange = ts("workspace.managersChange");
   const acknowledge = useMutation(
     orpc.questions.acknowledge.mutationOptions({
       onSuccess: () => onDone?.(words.acted),
@@ -436,8 +438,8 @@ export function NoticeItem({ notice: askedNotice, onDone }: { notice: NoticeEntr
   );
   const open = notice.status === "pending";
   const n = notice.notice;
-  // A budget's item goes to a manager, who may top it up.
-  const topUp = n.notice === "reached" && n.amounts ? { ...n, amounts: n.amounts } : null;
+  // A budget's item goes to a manager, who may top it up; a private agent's to its owner, who may not unless they manage the workspace.
+  const topUp = n.notice === "reached" && n.amounts && !notice.managersChange ? { ...n, amounts: n.amounts } : null;
   // What a reached budget holds, from its item.
   const waits =
     n.notice === "reached" ? { subject: waitsSubject(n.scope, n.scope === "agent" ? n.agentId : n.triggerId), period: n.period, about: words.title } : null;
@@ -474,13 +476,14 @@ export function NoticeItem({ notice: askedNotice, onDone }: { notice: NoticeEntr
         <div className="mt-4 flex flex-col gap-3">
           {topUp && <TopUp questionId={notice.id} notice={topUp} still={words.still} onDone={onDone} />}
           {n.notice === "jobLimit" && notice.jobLimit && <JobLimitItem questionId={notice.id} notice={n} {...notice.jobLimit} onDone={onDone} />}
+          {notice.managersChange && <p className="text-[13px] text-muted">{managersChange}</p>}
           <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
             {words.act && (
               <Button variant="outline" className={control} disabled={acknowledge.isPending} onClick={() => acknowledge.mutate({ questionId: notice.id })}>
                 {words.act}
               </Button>
             )}
-            {waits && <SeeWhatWaits budgets={[waits]} manages className={control} />}
+            {waits && <SeeWhatWaits budgets={[waits]} manages={!notice.managersChange} className={control} />}
             {words.mute && (
               <Button variant="outline" className={control} disabled={mute.isPending} onClick={() => mute.mutate({ questionId: notice.id })}>
                 {words.mute}

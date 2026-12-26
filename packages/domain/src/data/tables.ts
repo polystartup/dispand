@@ -20,7 +20,7 @@ import { calledBy, recordAudit } from "../audit/record.ts";
 import { newId } from "../ids.ts";
 import { type MessageKey, message } from "../messages/index.ts";
 import { managerProcedure, memberProcedure, readerProcedure } from "../rpc/context.ts";
-import { recordedNameSql, triggerReader } from "../triggers/access.ts";
+import { recordedAgentNameSql, recordedNameSql, triggerReader } from "../triggers/access.ts";
 import { tableIdsOf, type TableSchema } from "../workflows/data-steps.ts";
 import type { WorkflowDef } from "../workflows/model.ts";
 import { StorableText } from "../workflows/model.ts";
@@ -301,7 +301,7 @@ export const namedTriggers = (list: { name: string; agent: string | null }[]) =>
 /** The triggers that are on and match `where`, each with its agent's name; of a private one, neither (`recordedName`). */
 const triggersOn = (tx: Tx, where: SQL) =>
   tx
-    .select({ name: recordedNameSql, agent: sql<string | null>`case when ${triggers.access} = 'workspace' then ${agents.name} end` })
+    .select({ name: recordedNameSql, agent: sql<string | null>`case when ${triggers.access} = 'workspace' then ${recordedAgentNameSql} end` })
     .from(triggers)
     .innerJoin(agents, eq(agents.id, triggers.agentId))
     .where(and(eq(triggers.enabled, true), where))

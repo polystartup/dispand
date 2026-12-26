@@ -6,6 +6,7 @@ import { hiddenTables, tableCaller } from "../data/table-access.ts";
 import { agents, memories } from "../db/schema.ts";
 import { ID as MAX_ID } from "@dispand/runner-protocol";
 import { type InitialContext, memberProcedure, notJob } from "../rpc/context.ts";
+import { agentNameFor, triggerReader } from "../triggers/access.ts";
 import { readableIds } from "../workspace/access.ts";
 import { type MemoryAuthor, MemoryEntryShape, type MemoryScope } from "./model.ts";
 import {
@@ -54,13 +55,13 @@ function done<T extends { id: string }>(result: T | Refusal): T {
 }
 
 /** Each agent author's name, for the page (an agent deleted since has none). */
-async function authorNames(db: Parameters<typeof scopeExists>[0], workspaceId: string, authors: MemoryAuthor[]) {
+async function authorNames(context: Caller, authors: MemoryAuthor[]) {
   const ids = [...new Set(authors.flatMap((a) => (a.type === "agent" ? [a.agentId] : [])))];
   if (ids.length === 0) return new Map<string, string>();
-  const rows = await db
-    .select({ id: agents.id, name: agents.name })
+  const rows = await context.db
+    .select({ id: agents.id, name: agentNameFor(triggerReader(context)) })
     .from(agents)
-    .where(and(eq(agents.workspaceId, workspaceId), inArray(agents.id, ids)));
+    .where(and(eq(agents.workspaceId, context.access.workspaceId), inArray(agents.id, ids)));
   return new Map(rows.map((r) => [r.id, r.name]));
 }
 
@@ -108,8 +109,7 @@ async function refuseEntry(context: Caller, id: string) {
 /** A scope's index, its live entries and its removed ones. */
 async function shown(context: Caller, rows: MemoryEntry[]) {
   const names = await authorNames(
-    context.db,
-    context.access.workspaceId,
+    context,
     rows.map((r) => r.author),
   );
   const readable = await readableIds(
@@ -136,20 +136,20 @@ async function shown(context: Caller, rows: MemoryEntry[]) {
 const list = memberProcedure.input(Scope).handler(async ({ input, context }) => {
   const where = scopeOf(context, input);
   const workspaceId = context.access.workspaceId;
-  if (!(await scopeExists(context.db, workspaceId, where))) throw notFound();
+  if (!(await scopeExists(context.db, workspaceId, where, triggerReader(context)))) throw notFound();
   await refuseHidden(context, where);
   return shown(context, await context.db.select().from(memories).where(inScope(workspaceId, where)).orderBy(asc(memories.path)));
 });
 
-/** The agents the caller has private memory with, live or removed. */
-const mine = memberProcedure.use(notJob).handler(({ context }) =>
-  context.db
-    .selectDistinct({ id: agents.id, name: agents.name })
+/** The agents the caller has private memory with, live or removed; one someone made private since, without its name. */
+const mine = memberProcedure.use(notJob).handler(async ({ context }) => {
+  const rows = await context.db
+    .selectDistinct({ id: agents.id, name: agentNameFor(triggerReader(context)) })
     .from(memories)
     .innerJoin(agents, eq(agents.id, memories.agentId))
-    .where(and(eq(memories.workspaceId, context.access.workspaceId), eq(memories.scope, "person"), eq(memories.personId, context.actorId)))
-    .orderBy(asc(agents.name), asc(agents.id)),
-);
+    .where(and(eq(memories.workspaceId, context.access.workspaceId), eq(memories.scope, "person"), eq(memories.personId, context.actorId)));
+  return rows.sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
+});
 
 /** Adds an entry at a free path, or changes the one there as they read it (`revision`): the person becomes its author. */
 const write = memberProcedure.input(z.object({ where: Scope, entry: Entry, revision: z.int().positive().optional() })).handler(async ({ input, context }) => {

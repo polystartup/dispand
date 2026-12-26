@@ -200,3 +200,11 @@ test("a later read that is refused takes the section off the page", async () => 
   expect(screen.queryAllByRole("radio")).toHaveLength(0);
   expect(screen.getByRole("alert")).toBeTruthy();
 });
+
+test("a private agent's owner reads who set each of its limits", async () => {
+  workspace.role = "member";
+  fake.spending.agent.mockResolvedValue(read({ setBy: { budget: "Mia", jobLimit: null } }));
+  mount();
+  expect(await screen.findByText("Budget set by Mia.")).toBeTruthy();
+  expect(screen.queryByText(/^Limit per Job set by/)).toBeNull();
+});

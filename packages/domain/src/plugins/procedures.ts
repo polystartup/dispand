@@ -57,7 +57,7 @@ import { notesFound, notesHistory } from "./readings.ts";
 import { releaseNotes, setReleaseNotes } from "./release-notes-job.ts";
 import { forJob, type PluginScans, type ScanState } from "./scans.ts";
 import { atCommit, checkScan, Commit, ScanChoice, scannedVersion, shownScan } from "./scan-check.ts";
-import { openTrigger, type TriggerReader, triggerReader } from "../triggers/access.ts";
+import { openAgent, openTrigger, type TriggerReader, triggerReader } from "../triggers/access.ts";
 
 /**
  * What the owner reviewed of a plugin at that commit: its MCP servers as read (the marketplace's
@@ -334,7 +334,7 @@ type CreatedKind = (typeof CREATED_KINDS)[number];
 
 /**
  * For each plugin, what it lists as created as it is now, by kind: a row deleted since is left
- * out, as is a trigger `reader` may not open, and a field or trigger reads with its table or agent. So are a table in `hidden`, which the
+ * out, as is an agent or a trigger `reader` may not open, and a field or trigger reads with its table or agent. So are a table in `hidden`, which the
  * reader may not open, and its fields.
  */
 async function createdNames(db: Db, workspaceId: string, rows: PluginRow[], hidden: Set<string>, reader: TriggerReader) {
@@ -364,7 +364,7 @@ async function createdNames(db: Db, workspaceId: string, rows: PluginRow[], hidd
       db
         .select({ id: agentsTable.id, name: agentsTable.name })
         .from(agentsTable)
-        .where(and(inArray(agentsTable.id, ids), eq(agentsTable.workspaceId, workspaceId))),
+        .where(and(inArray(agentsTable.id, ids), eq(agentsTable.workspaceId, workspaceId), openAgent(reader))),
     ),
     trigger: await load(all("trigger"), (ids) =>
       db
@@ -647,7 +647,10 @@ const resetOverride = managerProcedure
                 ),
                 openTrigger(triggerReader(context)),
               )
-            : eq((table as typeof agentsTable | typeof toolsTable).workspaceId, context.access.workspaceId),
+            : and(
+                eq((table as typeof agentsTable | typeof toolsTable).workspaceId, context.access.workspaceId),
+                kind === "agent" ? openAgent(triggerReader(context)) : undefined,
+              ),
         ),
       );
     if (!row) throw new ORPCError("NOT_FOUND", message("plugins.override.notFound"));
