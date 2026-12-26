@@ -23,8 +23,7 @@ import {
 import { triggerHold } from "../spending/trigger-hold.ts";
 import { deleteTriggers } from "../spending/kept.ts";
 import { webhookEvent } from "../engine/job-def.ts";
-import { lockFires, lockTriggers } from "../engine/step-rows.ts";
-import { holdAgent } from "../agents/hold.ts";
+import { lockFires } from "../engine/step-rows.ts";
 import { newId } from "../ids.ts";
 import { type Message, message, type MessageKey, say, stored } from "../messages/index.ts";
 import { managerProcedure, memberProcedure, notJob, type Admitted, type InitialContext } from "../rpc/context.ts";
@@ -598,25 +597,6 @@ async function find(context: { db: Db | Tx } & Pick<InitialContext, "job" | "app
   return row;
 }
 
-/**
- * `find`, for a change: its agent held first (`holdAgent`), then the trigger, and only then whether it is open to the caller, or theirs to
- * delete (`toDelete`): made private since, it or its agent, it is changed by nobody else. `mode`: `lockTriggers`'; for a hold and a release,
- * one a webhook's delivery (`FOR KEY SHARE`) doesn't wait for.
- */
-async function holdTrigger(
-  tx: Tx,
-  context: Omit<Parameters<typeof find>[0], "db"> & { db: Db },
-  id: string,
-  { toDelete = false, mode }: { toDelete?: boolean; mode?: "update" | "no key update" } = {},
-) {
-  const caller = { ...context, db: tx };
-  const { agentId } = await find(caller, id, toDelete);
-  const how = { id: agentId, workspaceId: context.access.workspaceId, manages: toDelete && managing(context) };
-  if (!(await holdAgent(tx, triggerReader(context), how))) throw new ORPCError("NOT_FOUND", message("triggers.notFound"));
-  await lockTriggers(tx, eq(triggersTable.id, id), mode);
-  return find(caller, id, toDelete);
-}
-
 /** Who may open it: only its owner says otherwise, in their own name (`privateUseAfter`). */
 const Access = z
   .enum(TRIGGER_ACCESS)
@@ -653,9 +633,6 @@ const create = memberProcedure
     const row = await context.db.transaction(async (tx) => {
       // A plugin's trigger names its plugin: held before the agent, as the plugin's update and removal take them.
       if (context.pluginRecord) await holdPlugin(tx, context.pluginRecord.pluginId);
-      // Its agent held as it is, whose access decides the trigger's (`setAccess` takes it too): made private since, it takes nobody else's.
-      if (!(await holdAgent(tx, triggerReader(context), { id: agentId, workspaceId: context.access.workspaceId })))
-        throw new ORPCError("NOT_FOUND", message("triggers.agentNotFound"));
       // Its maker's (a Job's: its item's approver), on the workspace's key when no person approved it.
       const { ownerId, workspaceKey } = await ownershipAfter(tx, context, null, { workspaceKey: input.workspaceKey });
       const person = personOfCall(context);
@@ -752,8 +729,10 @@ const update = memberProcedure
   .handler(async ({ input, context }) => {
     const now = (context.now ?? (() => new Date()))();
     const { row, moves } = await context.db.transaction(async (tx) => {
+      const seen = and(eq(triggersTable.id, input.id), inWorkspace(tx, context.access.workspaceId), openTrigger({ ...triggerReader(context), db: tx }));
       // Locked: the scheduler moves a schedule's times under the same lock.
-      const previous = await holdTrigger(tx, context, input.id);
+      const [previous] = await tx.select().from(triggersTable).where(seen).for("update");
+      if (!previous) throw new ORPCError("NOT_FOUND", message("triggers.notFound"));
       // A write that holds only while a field is as it was read (a Stem decision): checked with the row locked.
       if (
         context.expectField &&
@@ -904,7 +883,9 @@ const allowAccount = memberProcedure
   .handler(async ({ input, context }) => {
     const now = (context.now ?? (() => new Date()))();
     const row = await context.db.transaction(async (tx) => {
-      const previous = await holdTrigger(tx, context, input.id);
+      const seen = and(eq(triggersTable.id, input.id), inWorkspace(tx, context.access.workspaceId), openTrigger({ ...triggerReader(context), db: tx }));
+      const [previous] = await tx.select().from(triggersTable).where(seen).for("update");
+      if (!previous) throw new ORPCError("NOT_FOUND", message("triggers.notFound"));
       if (previous.ownerId !== context.actorId || !(await usesPrivate(tx, previous.agentId, previous.config)))
         throw new ORPCError("FORBIDDEN", message("triggers.ownAccount"));
       const use = await openedNow(tx, previous.agentId, previous.config, context.actorId, input.accounts);
@@ -1007,6 +988,17 @@ async function dropLost(tx: Tx, context: InitialContext & Admitted, previous: Ro
 /** What waited on a trigger on hold says once a person dropped it: it starts no Job. */
 const DROPPED_ON_HOLD = stored("triggers.droppedOnHold");
 
+/** The trigger, locked against a tick's claims and an edit; a webhook's delivery (`FOR KEY SHARE`) doesn't wait for it. */
+async function lockForHold(tx: Tx, context: InitialContext & Admitted, id: string): Promise<Row> {
+  const [row] = await tx
+    .select()
+    .from(triggersTable)
+    .where(and(eq(triggersTable.id, id), inWorkspace(tx, context.access.workspaceId), openTrigger({ ...triggerReader(context), db: tx })))
+    .for("no key update");
+  if (!row) throw new ORPCError("NOT_FOUND", message("triggers.notFound"));
+  return row;
+}
+
 /**
  * Puts a trigger on hold, or releases it: it goes on listening, and what arrives waits (`Scheduler.room`) until the tick after its
  * release. Neither is an edit: its owner, who changed it last and `updatedAt` stay, as a Job that fails in passing hands its item
@@ -1015,7 +1007,7 @@ const DROPPED_ON_HOLD = stored("triggers.droppedOnHold");
  */
 async function setHold(context: InitialContext & Admitted, id: string, hold: boolean, expected?: number) {
   const row = await context.db.transaction(async (tx) => {
-    const current = await holdTrigger(tx, context, id, { mode: "no key update" });
+    const current = await lockForHold(tx, context, id);
     if (hold && current.kind === "manual") throw new ORPCError("BAD_REQUEST", message("triggers.cantHold"));
     if (hold && !current.enabled) throw new ORPCError("BAD_REQUEST", message("triggers.offNotHeld"));
     const unasked = !!context.job && !context.approvedBy;
@@ -1049,7 +1041,7 @@ const dropWaiting = memberProcedure
   .input(z.object({ id: z.string(), expected: Expected }))
   .handler(async ({ input, context }) => {
     const items = await context.db.transaction(async (tx) => {
-      const row = await holdTrigger(tx, context, input.id, { mode: "no key update" });
+      const row = await lockForHold(tx, context, input.id);
       // Released meanwhile, what waits is starting: a drop meant for a hold takes none of it.
       if (!row.heldAt) throw new ORPCError("CONFLICT", message("triggers.notHeld"));
       const { table, where } = waitingOn(row);
@@ -1066,13 +1058,14 @@ const dropWaiting = memberProcedure
 const remove = memberProcedure
   .input(z.object({ id: z.string(), expected: Expected.optional().describe("Leave it out: how many a person's dialog showed waiting.") }))
   .handler(async ({ input, context }) => {
+    // Its owner's, or a manager's, who may delete one they can't read.
+    const row = await find(context, input.id, true);
+    await refuseOwnDelete(context.db, row.pluginId);
     // Its budget goes on holding its Jobs until its period ends, and its limit per Job stays theirs (`deleteTriggers`).
     await context.db.transaction(async (tx) => {
-      // Its owner's, or a manager's, who may delete one they can't read.
-      const row = await holdTrigger(tx, context, input.id, { toDelete: true });
-      await refuseOwnDelete(tx, row.pluginId);
-      refuseDropOnPersonsHold(context, row);
-      if (input.expected !== undefined) await refuseMoreWaiting(tx, row, input.expected);
+      const [locked] = await tx.select().from(triggersTable).where(eq(triggersTable.id, row.id)).for("update");
+      if (locked) refuseDropOnPersonsHold(context, locked);
+      if (locked && input.expected !== undefined) await refuseMoreWaiting(tx, locked, input.expected);
       // What this call deleted: a concurrent delete or rename isn't recorded as this one's.
       const [gone] = await deleteTriggers(tx, context.access.workspaceId, [input.id]);
       if (gone) await recordTrigger(tx, context, "trigger.deleted", { ...row, ...gone });
@@ -1154,7 +1147,12 @@ const replaceUrl = memberProcedure
   .handler(async ({ input, context }) => {
     const now = (context.now ?? (() => new Date()))();
     const secret = await context.db.transaction(async (tx) => {
-      const row = await holdTrigger(tx, context, input.id);
+      const [row] = await tx
+        .select()
+        .from(triggersTable)
+        .where(and(eq(triggersTable.id, input.id), inWorkspace(tx, context.access.workspaceId), openTrigger({ ...triggerReader(context), db: tx })))
+        .for("update");
+      if (!row) throw new ORPCError("NOT_FOUND", message("triggers.notFound"));
       if (row.kind !== "webhook") throw new ORPCError("BAD_REQUEST", message("triggers.notWebhook"));
       const made = await replaceWebhookSecret(tx, row.id, now);
       await recordTrigger(tx, context, "trigger.urlReplaced", row);
@@ -1177,7 +1175,12 @@ const setSignature = memberProcedure
   )
   .handler(async ({ input, context }) => {
     await context.db.transaction(async (tx) => {
-      const row = await holdTrigger(tx, context, input.id);
+      const [row] = await tx
+        .select()
+        .from(triggersTable)
+        .where(and(eq(triggersTable.id, input.id), inWorkspace(tx, context.access.workspaceId), openTrigger({ ...triggerReader(context), db: tx })))
+        .for("update");
+      if (!row) throw new ORPCError("NOT_FOUND", message("triggers.notFound"));
       if (row.kind !== "webhook") throw new ORPCError("BAD_REQUEST", message("triggers.notWebhook"));
       if (input.preset === "standard" && !standardKey(input.secret)) throw new ORPCError("BAD_REQUEST", message("triggers.notStandardSecret"));
       await tx

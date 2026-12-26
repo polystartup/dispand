@@ -800,7 +800,7 @@ test("a version with no release notes is read from what changed alone, and the h
   ]);
 });
 
-test("an agent made private since a reading found it is named to nobody, nor read again", async () => {
+test("a private agent that a reading found is named to nobody, nor read again", async () => {
   const s = await setUp(say("Nothing to change."));
   await s.follow();
   await s.ended();

@@ -12,7 +12,7 @@ import type { JobIdentity, PlatformApp, ToolResult } from "../platform/call.ts";
 import type { Rights } from "../platform/rights.ts";
 import { overriddenAfter } from "../plugins/overrides.ts";
 import { inSpan, tracer } from "../telemetry/index.ts";
-import { closedToRun, openToRun } from "../triggers/access.ts";
+import { jobReader, openAgent } from "../triggers/access.ts";
 import { StorableText } from "../workflows/model.ts";
 import { MAX_DESCRIPTION, MAX_FILES, PackageError, PLATFORM_SKILL, SKILL_NAME, skillMd, type SkillFile, validatePackage } from "./package.ts";
 import { fingerprintOf, store } from "./procedures.ts";
@@ -123,13 +123,13 @@ async function ownSkill(db: Db | Tx, job: JobIdentity, rights: Rights, name: str
   return { pkg, files };
 }
 
-/** The agents that hold it, but someone's private one: told to nobody but the Jobs that may use it (`openToRun`). */
-async function holdersOf(db: Db | Tx, runId: string, packageId: string): Promise<{ holders: string[]; holderIds: string[] }> {
+/** The agents that hold it, but someone's private one: told to nobody but their own private work (`openAgent`). */
+async function holdersOf(db: Db | Tx, job: JobIdentity, packageId: string): Promise<{ holders: string[]; holderIds: string[] }> {
   const rows = await db
     .select({ id: agents.id, name: agents.name })
     .from(agentSkills)
     .innerJoin(agents, eq(agents.id, agentSkills.agentId))
-    .where(and(eq(agentSkills.packageId, packageId), openToRun(db, runId)))
+    .where(and(eq(agentSkills.packageId, packageId), openAgent(jobReader(db, job))))
     .orderBy(asc(agents.name), asc(agents.id));
   return { holders: rows.map((r) => r.name), holderIds: rows.map((r) => r.id) };
 }
@@ -183,7 +183,7 @@ export async function writeShown(app: PlatformApp, job: JobIdentity, input: unkn
   const problem = packageProblem(filesOf(given, found.files));
   if (problem) return problem;
   return {
-    ...(await holdersOf(app.db, job.runId, found.pkg.id)),
+    ...(await holdersOf(app.db, job, found.pkg.id)),
     steered,
     skillMd: mdOf(given),
     before: {
@@ -219,7 +219,7 @@ export function writeSkill(
         if (typeof found === "string") return { ok: false, error: found };
         if (!shown?.before || fingerprintOf(found.files) !== shown.before.fingerprint) return { ok: false, error: CHANGED_SINCE };
         // Every agent that follows it is one the card named: one given the skill since was never shown to the person.
-        if ((await holdersOf(tx, job.runId, found.pkg.id)).holderIds.join() !== shown.holderIds.join()) return { ok: false, error: HELD_SINCE };
+        if ((await holdersOf(tx, job, found.pkg.id)).holderIds.join() !== shown.holderIds.join()) return { ok: false, error: HELD_SINCE };
         const files = filesOf(given, found.files);
         const { skills } = validatePackage(files);
         await tx.update(skillPackages).set({ description: given.description, updatedAt: new Date() }).where(eq(skillPackages.id, found.pkg.id));
@@ -260,8 +260,6 @@ export function writeSkill(
 /** A new skill joins the Job's agent; on a plugin's agent, its skills become the owner's override, as a save of theirs would. */
 async function giveToAgent(tx: Tx, job: JobIdentity, by: Parameters<typeof recordAgentUpdated>[1], packageId: string, name: string) {
   const [agent] = await tx.select().from(agents).where(eq(agents.id, job.agentId)).for("update");
-  const closed = await closedToRun(tx, job.runId, job.agentId);
-  if (closed) throw new ORPCError("FORBIDDEN", message(closed.key, closed.values));
   const held = await tx.select({ id: agentSkills.packageId }).from(agentSkills).where(eq(agentSkills.agentId, job.agentId));
   // The most an agent's form takes: past it, its person could no longer save the agent.
   if (held.length >= MAX_AGENT_SKILLS) throw new ORPCError("BAD_REQUEST", message("skills.agentFull", { max: MAX_AGENT_SKILLS }));
@@ -301,7 +299,7 @@ export function readSkillTool(app: PlatformApp, job: JobIdentity, input: unknown
           .filter((f) => f !== md)
           .sort((a, b) => (a.path < b.path ? -1 : 1))
           .map((f) => ({ path: f.path.slice(pkg.name.length + 1), text: asText(f.content) })),
-        holders: (await holdersOf(app.db, job.runId, pkg.id)).holders,
+        holders: (await holdersOf(app.db, job, pkg.id)).holders,
       },
     };
   });
