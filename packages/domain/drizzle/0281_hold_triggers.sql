@@ -63,7 +63,7 @@ DECLARE
 BEGIN
   FOR p IN SELECT * FROM (VALUES
     ('workspace', 'workspace_id', 'k.workspace_id', '',
-      'agents attachments audit connector_grants directory_skills email_sends events harnesses marketplaces memories pages personal_grants plugin_readings plugins roots runner_pair_requests runners runs skill_packages spending spending_calls spending_limits spending_reservations subscription_challenges subscription_enrollments subscription_limits subscription_plan_caps tables tools workflows workspace_invitations workspace_members workspace_settings'),
+      'agents attachments audit cases connector_grants directory_skills email_sends events harnesses marketplaces memories morning_summaries pages personal_grants plugin_readings plugins roots runner_pair_requests runners runs skill_packages spending spending_calls spending_limits spending_reservations subscription_challenges subscription_enrollments subscription_limits subscription_plan_caps tables teams tools workflows workspace_invitations workspace_members workspace_settings'),
     ('run', 'run_id', 'r.workspace_id', 'JOIN public.runs r ON r.id = k.run_id', 'artifacts chat_queue email_failure_deliveries messages notes proposals setup_steps step_runs'),
     ('conversation', 'conversation_id', 'r.workspace_id', 'JOIN public.runs r ON r.id = k.conversation_id', 'conversation_reads'),
     ('step', 'step_run_id', 'r.workspace_id', 'JOIN public.step_runs s ON s.id = k.step_run_id JOIN public.runs r ON r.id = s.run_id', 'cloud_sessions'),
@@ -94,7 +94,8 @@ BEGIN
     ('package', 'package_id', 'g.workspace_id', 'JOIN public.skill_packages g ON g.id = k.package_id',
       'skill_file_upstream skill_files skill_package_tools skills'),
     ('harness', 'harness_id', 'h.workspace_id', 'JOIN public.harnesses h ON h.id = k.harness_id', 'model_prices'),
-    ('memory', 'memory_id', 'm.workspace_id', 'JOIN public.memories m ON m.id = k.memory_id', 'memory_revisions')
+    ('memory', 'memory_id', 'm.workspace_id', 'JOIN public.memories m ON m.id = k.memory_id', 'memory_revisions'),
+    ('team', 'team_id', 't.workspace_id', 'JOIN public.teams t ON t.id = k.team_id', 'team_members')
   ) AS v(path, keys, of, found, tables) LOOP
     EXECUTE pg_catalog.format($f$
       CREATE FUNCTION public.%1$I() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, public, pg_temp AS $$

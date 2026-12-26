@@ -27,6 +27,7 @@ const EXEMPT: Record<string, string> = {
   user: "a person's",
   account: "a person's sign-in",
   session: "a person's sign-in",
+  two_factor: "a person's sign-in",
   verification: "Better Auth's, of a person's session",
   organizations: "the organization's",
   organization_members: "the organization's: what changes who is in it asks the hold itself",
@@ -141,6 +142,8 @@ async function furnished(owner: Awaited<ReturnType<typeof ownerContext>>) {
   await db.insert(schema.modelPrices).values({ harnessId: (await harnessIn(db, workspaceId, ownerId)).harnessId, model: "m", free: true });
   await db.insert(schema.memories).values({ id: "me1", ...of, scope: "workspace", ...NOTE });
   await db.insert(schema.memoryRevisions).values({ id: "mr1", memoryId: "me1", ...NOTE });
+  await db.insert(schema.teams).values({ id: "tm1", workspaceId, name: "Ops" });
+  await db.insert(schema.teamMembers).values({ teamId: "tm1", userId: ownerId });
   return { runId, tableId: table.id };
 }
 
