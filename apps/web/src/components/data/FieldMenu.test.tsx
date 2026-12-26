@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import "../../test/jsdom-shims.ts";
 import { ORPCError } from "@orpc/client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, render, screen } from "@testing-library/react";
@@ -6,10 +7,11 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, expect, test, vi } from "vitest";
 
 vi.mock("../../lib/api.ts", async () => (await import("../../test/fake-api.ts")).apiModule());
-const { fake } = await import("../../test/fake-api.ts");
+const { fake, idleStream } = await import("../../test/fake-api.ts");
 const { orpc } = await import("../../lib/api.ts");
 const { createQueryClient } = await import("../../lib/query-client.ts");
 const { FieldMenu } = await import("./FieldMenu.tsx");
+const { Grid } = await import("./Grid.tsx");
 
 afterEach(() => {
   cleanup();
@@ -161,4 +163,33 @@ test("a save that fails for another reason doesn't read the table again: a faile
   expect((await screen.findByRole("alert")).textContent).toBe("Something went wrong. Try again.");
   expect(client.getQueryState(tableKey)?.isInvalidated).toBe(false);
   expect(screen.getByLabelText<HTMLInputElement>("Choice 1").value).toBe("Newer");
+});
+
+test("one click on a column's menu while a cell is edited opens it", async () => {
+  const row = { id: "row_1", tableId: "t_1", values: { f_name: "Acme" }, createdAt: new Date(), updatedAt: new Date() };
+  fake.rows.list.mockResolvedValue({ rows: [row], total: 1, attachments: {}, references: {} });
+  fake.rows.stream.mockImplementation(idleStream);
+  fake.rows.update.mockResolvedValue({ ...row, values: { f_name: "Brio" } });
+  render(
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <Grid
+        tableId="t_1"
+        personId="user_1"
+        name="Projects"
+        fields={[{ id: "f_name", name: "Name", type: "text", choices: [] }]}
+        onSchemaChanged={() => {}}
+        query={{ sort: [], filters: [] }}
+        onQueryChange={() => {}}
+        onOpenRow={() => {}}
+      />
+    </QueryClientProvider>,
+  );
+  const user = userEvent.setup({ pointerEventsCheck: 0 });
+  await user.dblClick(await screen.findByRole("rowheader", { name: "Acme" }));
+  const editor = screen.getByRole("textbox", { name: "Name" });
+  await user.clear(editor);
+  await user.type(editor, "Brio");
+  await user.click(screen.getByRole("button", { name: "Field menu: Name" }));
+  expect(await screen.findByRole("menuitem", { name: "Rename" })).toBeTruthy();
+  expect(fake.rows.update).toHaveBeenCalledExactlyOnceWith({ id: "row_1", values: { f_name: "Brio" } });
 });

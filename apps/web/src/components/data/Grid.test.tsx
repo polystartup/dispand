@@ -50,6 +50,7 @@ function setup(
       <Grid
         tableId="tbl_1"
         name="Projects"
+        personId="user_1"
         fields={fields}
         selectedField={selectedField}
         onSchemaChanged={() => {}}
@@ -308,6 +309,7 @@ describe("a value that doesn't fit, still in its editor", () => {
       return (
         <Grid
           tableId="tbl_1"
+          personId="user_1"
           name="Projects"
           fields={state.fields}
           onSchemaChanged={() => {}}
@@ -585,6 +587,7 @@ describe("from the keyboard and to a screen reader", () => {
       <QueryClientProvider client={new QueryClient()}>
         <Grid
           tableId="tbl_1"
+          personId="user_1"
           name="Projects"
           fields={[client]}
           onSchemaChanged={() => {}}

@@ -13,7 +13,7 @@ import { CellView } from "./CellView.tsx";
 import { useFormat } from "../../lib/format.ts";
 import { useTableWatch } from "../../lib/table-watch.ts";
 import { FIELD_TYPE_UI, useFieldTypeLabel } from "./field-types.ts";
-import { listCell, patchListRows, rowWrites, sameCell, setListCell } from "./row-writes.ts";
+import { listCell, patchListRows, rowQueue, rowWrites, sameCell, setListCell } from "./row-writes.ts";
 
 /** A field's value in full, as text, and its files open: a Read-only person's view of it. */
 function ReadOnlyValue({
@@ -64,7 +64,7 @@ export function RowDetail({
   // copy. Later reads (after this panel's own writes) are plain queries.
   const [ready, setReady] = useState(false);
   const getKey = orpc.rows.get.queryKey({ input: { id: rowId } });
-  const first = useMutation({ ...rowWrites(tableId), mutationFn: () => api.rows.get({ id: rowId }) });
+  const first = useMutation({ ...rowQueue(tableId), mutationFn: () => api.rows.get({ id: rowId }) });
   const started = useRef(false);
   useEffect(() => {
     if (started.current) return;

@@ -51,6 +51,14 @@ results are those of your own tools of the same name:
 
 - `rows_list`: `{ tableId, query, offset, limit }`, at most 500 rows a call. Its `total` counts them all.
 - `rows_get`: `{ id }`.
+- `rows_summary`: `{ tableId, query, measure, groupBy }`, a figure over every row the filters keep: use it for a
+  total, never the sum of the rows of `rows_list`. `measure` is `{ "op": "count" }`, or `sum`, `average`, `min` or
+  `max` with a number field's `fieldId`. `groupBy`, when wanted, is `{ fieldId }` of a single select, a checkbox or a
+  reference, `{ fieldId, step }` of a date, or `{ "createdAt": true, step }`, with `step` `day`, `week` or `month`.
+  It answers `{ value, decimals, rows }` and, grouped, `groups` (at most 200, the largest, with `truncated: true`
+  past them) and `references`, which names the rows a reference's keys are. Each `value` is an exact decimal as
+  text, or `null` when there is no number: show it with `new Intl.NumberFormat(…).format(value)`, never through
+  `Number`. `decimals` is the most any of the field's values has.
 - `tables_list`: `{}`, the tables the page reads. `tables_get`: `{ id }`, a table with its fields.
 
 A row's values are keyed by field id: write the ids in the code. A call that is refused or fails
@@ -103,7 +111,8 @@ an `id`. Give one for `tables_create` when the code uses the new table's fields:
 ```html
 <script type="application/json" id="examples">
   {
-    "rows_list": { "<tableId>": { "rows": [{ "id": "row_1", "tableId": "<tableId>", "values": { "<fieldId>": "Blue chair" }, "createdAt": "2026-01-05T09:00:00Z", "updatedAt": "2026-01-05T09:00:00Z" }], "total": 1, "attachments": {}, "references": {} } }
+    "rows_list": { "<tableId>": { "rows": [{ "id": "row_1", "tableId": "<tableId>", "values": { "<fieldId>": "Blue chair" }, "createdAt": "2026-01-05T09:00:00Z", "updatedAt": "2026-01-05T09:00:00Z" }], "total": 1, "attachments": {}, "references": {} } },
+    "rows_summary": { "<tableId>": { "value": "1540.5", "decimals": 1, "rows": 3, "groups": [{ "key": "<choiceId>", "label": "Paid", "value": "1200", "rows": 1 }, { "key": null, "value": "340.5", "rows": 2 }], "truncated": false, "references": {} } }
   }
 </script>
 ```

@@ -257,5 +257,24 @@
     "agent": "Agent",
     "noAgent": "Aucun agent ne peut encore lire cette table : dans les réglages d’un agent, activez Travailler sur les données pour elle.",
     "continue": "Continuer"
+  },
+  "total": {
+    "label": "Total",
+    "none": "Aucun",
+    "sum": "Somme",
+    "average": "Moyenne",
+    "min": "Minimum",
+    "max": "Maximum",
+    "cellLabel": "Total de {{name}} : {{measure}} {{value}}. Modifier.",
+    "cellNone": "Total de {{name}} : aucun. Choisir.",
+    "cellLoading": "Total de {{name}} : chargement"
+  },
+  "summary": {
+    "slow": "Calcul en cours…",
+    "failed": "Impossible de calculer ce chiffre. Réessayez.",
+    "stale": "Actualisation impossible. Dernier chiffre affiché.",
+    "offline": "Vous êtes hors connexion. Ce chiffre peut être dépassé.",
+    "noValue": "Aucune valeur",
+    "empty": "(vide)"
   }
 }

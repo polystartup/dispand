@@ -29,6 +29,7 @@ const READS = [
   "questions_list",
   "rows_get",
   "rows_list",
+  "rows_summary",
   "setup_readiness",
   "skills_search",
   "spending_agent",

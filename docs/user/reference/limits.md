@@ -116,6 +116,8 @@ See [Workflows](../automate/workflows.md).
 | Rows shown in the grid | 100 at a time, then **Load more** | Fixed |
 | Rows in a CSV download | 100,500 | Fixed |
 | Rows and size of a CSV import | 5,000 rows, 10 MiB | Fixed |
+| Time a table's total may take | 5 seconds, then it is refused: filter the table to total fewer rows | Fixed |
+| Groups in a total an agent or a page asks for | The 200 with the most rows | Fixed |
 | Rows offered when you edit a **Link to a row** cell | The first 100 of the table | Fixed |
 | Rows an API read returns per page | 500 at most | Fixed |
 | Memory entries per scope | 100 | Fixed |

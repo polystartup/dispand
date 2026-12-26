@@ -9,6 +9,7 @@ const READS = [
   "tables_get",
   "rows_list",
   "rows_get",
+  "rows_summary",
   "agents_list",
   "agents_get",
   "agents_tool_ask",

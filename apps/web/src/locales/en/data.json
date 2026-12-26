@@ -257,5 +257,24 @@
     "agent": "Agent",
     "noAgent": "No agent may read this table yet: in an agent's settings, turn on Work on data for it.",
     "continue": "Continue"
+  },
+  "total": {
+    "label": "Total",
+    "none": "None",
+    "sum": "Sum",
+    "average": "Average",
+    "min": "Smallest",
+    "max": "Largest",
+    "cellLabel": "Total of {{name}}: {{measure}} {{value}}. Change.",
+    "cellNone": "Total of {{name}}: none. Choose.",
+    "cellLoading": "Total of {{name}}: loading"
+  },
+  "summary": {
+    "slow": "Still working it out…",
+    "failed": "Could not work out the figure. Try again.",
+    "stale": "Could not refresh. Showing the last figure.",
+    "offline": "You're offline. This figure may be out of date.",
+    "noValue": "No value",
+    "empty": "(empty)"
   }
 }

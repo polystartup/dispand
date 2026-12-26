@@ -20,7 +20,7 @@ export const PAGE_POWERS = {
   changeRows: { calls: ["rows_update"], fires: ["updated"] },
   startAgents: { calls: ["jobs_start"] },
   startWorkflows: { calls: ["runs_start"] },
-  read: { calls: ["tables_list", "tables_get", "rows_list", "rows_get"] },
+  read: { calls: ["tables_list", "tables_get", "rows_list", "rows_get", "rows_summary"] },
 } as const satisfies Record<string, { calls: readonly string[]; destroys?: true; fires?: readonly (typeof ROW_OPERATIONS)[number][] }>;
 
 export type PagePower = keyof typeof PAGE_POWERS;

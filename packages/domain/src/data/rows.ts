@@ -4,9 +4,19 @@ import { and, asc, count, eq, inArray, type SQL, sql } from "drizzle-orm";
 import { monotonicFactory } from "ulid";
 import { z } from "zod";
 import type { Db, Tx } from "../db/client.ts";
-import { type EventActor, events, fields as fieldsTable, rows as rowsTable, runs, tables as tablesTable, triggers as triggersTable } from "../db/schema.ts";
+import {
+  type EventActor,
+  events,
+  fields as fieldsTable,
+  rows as rowsTable,
+  runs,
+  tables as tablesTable,
+  triggers as triggersTable,
+  workspaceSettings,
+} from "../db/schema.ts";
 import { newId } from "../ids.ts";
 import { calledBy, recordAudit, recordAudits } from "../audit/record.ts";
+import { errorCode } from "../log.ts";
 import { isMessageKey, type Message, message, say } from "../messages/index.ts";
 import { type InitialContext, inStreamScope, untilRefused, validationKey, memberProcedure, notJob, readerProcedure } from "../rpc/context.ts";
 import { uniqueConstraint } from "../db/unique.ts";
@@ -16,10 +26,11 @@ import { adoptAttachments, attachmentBytes, attachmentsById, lockAttachments, MA
 import { ColumnMap, type CsvFile, fieldNames, guessMap, mapProblem, readCsv, rowsOf } from "./import.ts";
 import { type Filter, filterValue, queryProblem, RowQuery, type Sort } from "./query.ts";
 import { MAX_FIELDS, publish } from "./tables.ts";
+import { DEFAULT_TIME_ZONE } from "../spending/limits.ts";
 import type { TableScope } from "../platform/bundles.ts";
 import { readableFiles } from "../platform/files-read.ts";
 import { rightsOf, tablesOfCaller } from "../platform/rights.ts";
-import { meter } from "../telemetry/index.ts";
+import { annotate, meter } from "../telemetry/index.ts";
 
 // Rows of a table. Every write goes through `writeRow`, which takes the table's row `FOR SHARE`:
 // a schema change (which locks it `FOR UPDATE`) finishes first, and the write is checked
@@ -53,6 +64,8 @@ const cell = (id: string) => sql`${rowsTable.values} -> ${id}::text`;
 const cellAsText = (id: string) => sql`${rowsTable.values} ->> ${id}::text`;
 /** The cell as a number; null when it holds anything else. */
 const cellAsNumber = (id: string) => sql`case when jsonb_typeof(${cell(id)}) = 'number' then (${cellAsText(id)})::double precision end`;
+/** The same, exact: what a total adds up, never through a floating-point number. */
+const cellAsNumeric = (id: string) => sql`case when jsonb_typeof(${cell(id)}) = 'number' then (${cellAsText(id)})::numeric end`;
 const isChecked = (id: string) => sql`coalesce(${cell(id)} = 'true'::jsonb, false)`;
 /** Empty: missing, null, "" or []. */
 const isEmpty = (id: string) => sql`coalesce(${cell(id)}, 'null'::jsonb) in ('null'::jsonb, '""'::jsonb, '[]'::jsonb)`;
@@ -366,12 +379,13 @@ function attachmentsOf(db: Db, workspaceId: string, fields: FieldSchema[], page:
 /** A row a reference cell names: its first field as text, and its table (a Job sees only its own tables' labels). */
 export type ReferenceLabel = { label: string; tableId: string };
 
-/** A label for each row the reference cells of these rows name: its first field, as text. */
+/** A label for each row the reference cells of these rows name: its first field, as text, of at most `longest` characters. */
 export async function referencesOf(
   db: Db | Tx,
   workspaceId: string,
   fields: Pick<FieldSchema, "id" | "type">[],
   page: { values: Record<string, Cell> }[],
+  longest: number = CELL_LIMITS["long-text"],
 ): Promise<Record<string, ReferenceLabel>> {
   const ids = [
     ...new Set(
@@ -381,7 +395,7 @@ export async function referencesOf(
         .filter((v): v is string => typeof v === "string"),
     ),
   ];
-  const labels = await rowLabels(db, workspaceId, ids, CELL_LIMITS["long-text"]);
+  const labels = await rowLabels(db, workspaceId, ids, longest);
   return Object.fromEntries(Object.entries(labels).map(([id, { label, tableId }]) => [id, { label, tableId }]));
 }
 
@@ -457,6 +471,143 @@ const list = readerProcedure
       total: total!.n,
       attachments: await attachmentsOf(context.db, context.access.workspaceId, fields, page),
       references: await referencesOf(context.db, context.access.workspaceId, fields, page),
+    };
+  });
+
+/** How long a summary may take before it is refused (`data.summary.tooSlow`). */
+const SUMMARY_TIMEOUT_MS = 5000;
+const MAX_GROUPS = 200;
+/** The most characters of a referenced row's name a group gives. */
+const GROUP_LABEL = 200;
+
+const Step = z.enum(["day", "week", "month"]).default("day");
+// `fieldId`: an agent may give a name, as in a filter.
+const Measure = z.union([z.object({ op: z.literal("count") }), z.object({ op: z.enum(["sum", "average", "min", "max"]), fieldId: z.string().max(100) })]);
+const GroupBy = z.union([
+  z.object({ fieldId: z.string().max(100), step: Step.describe("For a date field; a week starts on Monday") }),
+  z.object({ createdAt: z.literal(true).describe("When the rows were created, in the workspace's time zone"), step: Step }),
+]);
+type GroupBy = z.infer<typeof GroupBy>;
+
+/** What each measure makes of the numbers `n`: exact, as decimal text; null when there are none. */
+const MEASURES = {
+  count: sql`count(*)::text`,
+  sum: sql`trim_scale(sum(n))::text`,
+  average: sql`trim_scale(round(avg(n), 10))::text`,
+  min: sql`trim_scale(min(n))::text`,
+  max: sql`trim_scale(max(n))::text`,
+};
+
+/** A row's group as text, null for the empty one: a choice's id, `true` or `false`, a row's id, or a period's first day. */
+function groupKey(by: GroupBy, field: FieldSchema | undefined, timeZone: string): SQL {
+  const firstDay = (day: SQL) => sql`to_char(date_trunc(${by.step}::text, ${day}), 'YYYY-MM-DD')`;
+  if (!field) return firstDay(sql`${rowsTable.createdAt} at time zone ${timeZone}::text`);
+  const text = cellAsText(field.id);
+  if (field.type === "checkbox") return sql`${isChecked(field.id)}::text`;
+  // A date as written, in no zone; anything else is empty, never an error.
+  if (field.type === "date")
+    return sql`case when ${text} ~ '^\\d{4}-\\d{2}-\\d{2}$' and pg_input_is_valid(${text}, 'timestamp') then ${firstDay(sql`(${text})::timestamp`)} end`;
+  return sql`nullif(${text}, '')`;
+}
+
+/** Groups by their key, in the order they are shown: a choice's, a date's, checked first; a reference's stay as read, most rows first. */
+function groupOrder(field: FieldSchema | undefined): (a: string, b: string) => number {
+  if (field?.type === "reference") return () => 0;
+  if (field?.type === "checkbox") return (a, b) => (a < b ? 1 : -1);
+  if (field?.type === "single-select") {
+    const place = new Map(field.choices.map((c, i) => [c.id, i]));
+    return (a, b) => (place.get(a) ?? place.size) - (place.get(b) ?? place.size);
+  }
+  return (a, b) => (a < b ? -1 : 1);
+}
+
+/** One measure over every row the filters keep, and by group when asked. Every figure is a decimal string, never a number that rounds it. */
+const summary = readerProcedure
+  .input(
+    z.object({
+      tableId: z.string(),
+      query: RowQuery.pick({ filters: true }).optional(),
+      measure: Measure,
+      groupBy: GroupBy.optional(),
+    }),
+  )
+  .handler(async ({ input, context }) => {
+    const { db, access } = context;
+    const table = await requireTable(db, access.workspaceId, input.tableId);
+    const fields = await fieldSchemas(db, table.id);
+    const filters = input.query?.filters ?? [];
+    const problem = queryProblem({ filters, sort: [] }, fields);
+    if (problem) throw new ORPCError("BAD_REQUEST", message(problem.key, problem.values));
+    const fieldOf = (id: string) => {
+      const field = fields.find((f) => f.id === id);
+      if (!field) throw new ORPCError("BAD_REQUEST", message("data.field.notFound"));
+      return field;
+    };
+    const { measure, groupBy } = input;
+    const measured = measure.op === "count" ? undefined : fieldOf(measure.fieldId);
+    if (measured && measured.type !== "number") throw new ORPCError("BAD_REQUEST", message("data.summary.notNumber", { field: measured.name }));
+    const grouped = groupBy && "fieldId" in groupBy ? fieldOf(groupBy.fieldId) : undefined;
+    if (grouped && !["single-select", "checkbox", "reference", "date"].includes(grouped.type))
+      throw new ORPCError("BAD_REQUEST", message("data.summary.notGroupable", { field: grouped.name }));
+    annotate({
+      "dispand.table.id": table.id,
+      "dispand.summary.measure": measure.op,
+      "dispand.summary.grouping": groupBy ? (grouped?.type ?? "created-at") : "none",
+      "dispand.summary.too_slow": false,
+    });
+    const [settings] = await db
+      .select({ zone: workspaceSettings.budgetTimeZone })
+      .from(workspaceSettings)
+      .where(eq(workspaceSettings.workspaceId, access.workspaceId));
+    const n = measured ? cellAsNumeric(measured.id) : sql`null::numeric`;
+    const key = groupBy ? groupKey(groupBy, grouped, settings?.zone ?? DEFAULT_TIME_ZONE) : sql`null::text`;
+    // The whole and its groups in one pass. `offset 0` keeps each cell read once: a long row is read whole for each key.
+    const read = sql`
+      select ${groupBy ? sql`grouping(key) = 1` : sql`true`} as "whole", ${groupBy ? sql`key` : sql`null::text`} as "key",
+        count(*)::int as "rows", ${MEASURES[measure.op]} as "value", coalesce(max(scale(trim_scale(n))), 0)::int as "decimals"
+      from (select ${key} as key, ${n} as n from ${rowsTable} where ${eq(rowsTable.tableId, table.id)} and ${whereOf(fields, filters)} offset 0) cells
+      group by grouping sets (${groupBy ? sql`(), (key)` : sql`()`})
+      order by 1 desc, 3 desc, 2
+      limit ${MAX_GROUPS + 2}`;
+    type Read = { whole: boolean; key: string | null; rows: number; value: string | null; decimals: number };
+    const [whole, ...found] = await db
+      .transaction(async (tx) => {
+        await tx.execute(sql`select set_config('statement_timeout', ${String(context.summaryTimeoutMs ?? SUMMARY_TIMEOUT_MS)}, true)`);
+        return ((await tx.execute(read)) as unknown as { rows: Read[] }).rows;
+      })
+      .catch((err: unknown) => {
+        // `query_canceled`: past the timeout.
+        if (errorCode(err) !== "57014") throw err;
+        annotate({ "dispand.summary.too_slow": true });
+        throw new ORPCError("BAD_REQUEST", message("data.summary.tooSlow"));
+      });
+    const { value, decimals, rows } = whole!;
+    annotate({ "dispand.summary.rows": rows });
+    if (!groupBy) return { value, decimals, rows };
+    const order = groupOrder(grouped);
+    const groups = found
+      .slice(0, MAX_GROUPS)
+      .sort((a, b) => (a.key === null || b.key === null ? Number(a.key === null) - Number(b.key === null) : order(a.key, b.key)))
+      .map((g) => {
+        const label = grouped?.type === "single-select" ? grouped.choices.find((c) => c.id === g.key)?.label : undefined;
+        return { key: g.key, ...(label === undefined ? {} : { label }), value: g.value, rows: g.rows };
+      });
+    return {
+      value,
+      decimals,
+      rows,
+      groups,
+      truncated: found.length > MAX_GROUPS,
+      // The groups' names when they are other tables' rows, apart as `rows.list` gives them: a Job gets only its own tables'.
+      references: grouped
+        ? await referencesOf(
+            db,
+            access.workspaceId,
+            [grouped],
+            groups.map((g) => ({ values: { [grouped.id]: g.key } })),
+            GROUP_LABEL,
+          )
+        : {},
     };
   });
 
@@ -892,4 +1043,4 @@ const importNew = memberProcedure
     return { tableId: result.tableId, added: result.rowIds.length };
   });
 
-export const rows = { list, get, create, update, editFiles, delete: remove, stream, import: importRows, importFile, importNew };
+export const rows = { list, summary, get, create, update, editFiles, delete: remove, stream, import: importRows, importFile, importNew };

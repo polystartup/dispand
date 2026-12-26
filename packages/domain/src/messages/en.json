@@ -496,6 +496,11 @@
       "parentRequired": "Each row of this table needs its “{{field}}”, which an import can't set yet.",
       "unreadableNew": "“{{column}}” has {{count}} cells a text field can't hold (over 10,000 characters, or a character text can't store), first on row {{row}}: nothing was imported.",
       "wider": "Row {{row}} of the file has more cells than its {{count}} columns: check its separator and quotes."
+    },
+    "summary": {
+      "tooSlow": "Too many rows to total here. Filter the table to total fewer rows.",
+      "notNumber": "“{{field}}” doesn't hold numbers: only a number field can be totaled.",
+      "notGroupable": "Rows can't be grouped by “{{field}}”: only by a single select, a checkbox, a date, a link to a row or their creation time."
     }
   },
   "triggers": {

@@ -1,6 +1,6 @@
 ---
 title: Tables
-description: Store structured data your agents and people share. Create tables and fields, link rows, filter and sort the grid, and let a table start agents.
+description: Store structured data your agents and people share. Create tables and fields, link rows, filter, sort and total the grid, and let a table start agents.
 sidebar:
   order: 1
 ---
@@ -76,6 +76,19 @@ Use **Filter** and **Sort** above the grid.
 
 The filter and the sort live in the address of the page, and nowhere else. Copy the address to share the same view. There are no saved views.
 
+### Totals
+
+Under the last row, each **Number** column has a cell that reads **Total**. Select it and pick **Sum**, **Average**, **Smallest** or **Largest**. Pick **None** to take the figure away. A Read-only person can total a table too.
+
+- The figure covers every row that matches the filter, including the rows you haven't loaded yet. It changes with the filter, not with **Load more**.
+- Sums are exact: no cent is lost to rounding. An average shows at most two more decimals than the values of the field have. Empty cells don't count, and a dash means that no row has a number.
+- Your choice is kept for you in this browser, for this table and field. Other people don't see it.
+- Your own edits change the figure at once. Changes by other people or agents reach it within about 10 seconds, while the tab is visible.
+- If a figure can't be refreshed, the last one stays, with a line under the grid that says so, or says why when the figure can no longer be worked out.
+- With the keyboard, press the down arrow from a number cell of the last row to reach its total, then Enter to open the menu. The left and right arrows go to the other totals, and the up arrow goes back to the rows.
+
+A total that takes more than 5 seconds is refused with "Too many rows to total here. Filter the table to total fewer rows." It can happen on a table with a great many rows that hold long texts.
+
 ## Link tables together
 
 A **Link to a row** field holds one row of a table, the same table included. The cell shows the primary field of the row it points to. When you edit the cell, the list offers the first 100 rows of that table.
@@ -104,7 +117,7 @@ You cannot delete a table while a [trigger](../automate/triggers.md) that is on 
 
 An agent works on tables only when its settings say so (see [Create and edit agents](../agents/agents.md)):
 
-- **Work on data**: its Jobs can read, add, change and delete rows.
+- **Work on data**: its Jobs can read, total, add, change and delete rows. A total covers every row that matches, and can be split by a single select, a checkbox, a link to a row, a date or the time the row was created, by day, week (from Monday) or month. An agent gets at most 200 groups, those with the most rows, and doesn't see the names of linked rows in tables it can't read. Creation times follow the workspace's time zone, which is the **Budget time zone** in **Spending**, or UTC until a manager sets one.
 - **Change tables and fields**: its Jobs can create tables, rename them, and add, change and order fields. Deleting a table or a field, or changing a field's type, needs a proposal that a person approves in the [Inbox](../inbox/inbox.md).
 
 Both rights apply to the same tables: **All tables** or **Only these tables**, up to 100. Row writes and the other changes above do not ask for an approval: the right you gave is the permission.
@@ -173,6 +186,8 @@ Press **Download CSV** above the grid to save the rows the current filter and so
 | Rows shown per page in the grid | 100 |
 | Rows in a CSV download | 100,500 |
 | Rows and size of a CSV import | 5,000, 10 MiB |
+| Time a total may take | 5 seconds |
+| Groups in a total an agent or a page asks for | 200 |
 | Tables an agent may be limited to | 100 |
 
 See [Limits and defaults](../reference/limits.md) for all limits.

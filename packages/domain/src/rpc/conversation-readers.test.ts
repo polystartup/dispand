@@ -53,6 +53,7 @@ const OTHERS: Record<string, string[]> = {
   ],
   "a table's rows, which an agent writes there for the workspace, or for its person once they approved it": [
     "rows.list",
+    "rows.summary",
     "rows.get",
     "rows.stream",
     "jobs.tryChanges",

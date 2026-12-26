@@ -118,6 +118,20 @@
   every order ends with creation order. `contains` takes any text, even on a URL field; other
   filter values are parsed with the field's rules; files can't be sorted. Bounds: a page
   of rows is at most 500; at most 20 filters (ANDed) and 3 sorts.
+- **Totals (Data):** `rows.summary` gives one measure (`count`, or `sum`, `average`, `min`, `max`
+  of a number field) over every row the filters keep, and by group when asked, in one statement.
+  Numbers are added as `numeric` and travel as decimal strings, never through a JavaScript number;
+  a cell that holds no number is skipped. Groups (a single select, a checkbox, whose missing cell is
+  unchecked as in the filters, a reference, a date field as written, or the creation time in the
+  workspace's `budget_time_zone`) are at most 200, the largest, then `truncated`. A reference's group
+  holds the row's id; its name is in `references`, as in `rows.list`, so `referencesWithin` trims
+  both alike for a Job or a page. The statement runs under a `statement_timeout` of 5 seconds, local
+  to its transaction; past it the answer is `data.summary.tooSlow`. PGlite doesn't honour it. The
+  procedure's span carries `dispand.table.id` and `dispand.summary.*` (`measure`, `grouping`,
+  `rows`, `too_slow`), never a value or a label. The grid's footer (`TotalCell.tsx`,
+  `use-totals.ts`) reads it: every row write of the page refreshes it at once (`rowWrites`), and
+  changes from elsewhere at most every 10 seconds while the tab is visible (`useTableWatch`'s
+  `every`). `DISPAND_MEASURE_ROWS` times it on PostgreSQL (`data/summary.test.ts`).
 - **Data screens:** `/settings/data` lists the tables; `/settings/data/<tableId>` is the grid
   (`apps/web/src/components/data/Grid.tsx`, TanStack Table in manual mode, 100 rows a page). A
   cell edit shows at once and is sent as `rows.update` of that one cell. Every row write of a

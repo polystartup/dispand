@@ -22,6 +22,8 @@ export function formatters(language: string) {
     dayRange: (first: Date | number | string, last: Date | number | string, timeZone?: string) =>
       new Intl.DateTimeFormat(language, { month: "short", day: "numeric", timeZone }).formatRange(new Date(first), new Date(last)),
     number: (value: number, options?: Intl.NumberFormatOptions) => new Intl.NumberFormat(language, options).format(value),
+    /** A decimal as text (an exact total), every digit kept: a number would round the longest ones. */
+    decimal: (value: string, options?: Intl.NumberFormatOptions) => new Intl.NumberFormat(language, options).format(value as Intl.StringNumericLiteral),
     /** A time from now in words: "in 3 hours", "2 minutes ago". */
     relative: (value: number, unit: Intl.RelativeTimeFormatUnit) => new Intl.RelativeTimeFormat(language, { numeric: "auto" }).format(value, unit),
     /** US dollars, with cents only when the amount has some ("$10", "10 $US"), or always (`cents`). */

@@ -22,6 +22,8 @@ import { focusOnMount } from "../settings/parts.tsx";
 import { NewFieldPopover } from "./NewFieldPopover.tsx";
 import { NewRowDialog } from "./NewRowDialog.tsx";
 import { patchListRows, rowWrites, setListCell } from "./row-writes.ts";
+import { focusTotal, TotalRow, TotalsNotice } from "./TotalCell.tsx";
+import { useTotals } from "./use-totals.ts";
 import { ViewBar } from "./ViewBar.tsx";
 
 const PAGE = 100;
@@ -54,6 +56,8 @@ type Props = {
   tableId: string;
   /** The table's name, for the downloaded file and, for a reader, the label of its scrolling region. */
   name: string;
+  /** Who looks: their totals are kept under their id in the browser. */
+  personId: string;
   fields: FieldSchema[];
   selectedField?: string;
   onSchemaChanged: () => void;
@@ -275,6 +279,42 @@ function useRows(tableId: string, query: RowQuery, busy: boolean) {
   return { rowsQuery, rows, total, files, references };
 }
 
+/** Deletes rows, as many calls as it takes; `onDeleted` once all are gone. */
+function useDeleteRows(tableId: string, onDeleted: () => void) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    ...rowWrites(tableId),
+    mutationFn: async (ids: string[]) => {
+      for (let i = 0; i < ids.length; i += MAX_DELETE) {
+        const batch = ids.slice(i, i + MAX_DELETE);
+        await api.rows.delete({ ids: batch });
+        // Each batch leaves the grid once deleted, even when a later one is refused.
+        const gone = new Set(batch);
+        patchListRows(queryClient, tableId, (list) => list.filter((r) => !gone.has(r.id)), -batch.length);
+      }
+    },
+    onSuccess: onDeleted,
+  });
+}
+
+/**
+ * A new row is created with the values of its form, in one `rows.create`, and reaches the grid
+ * the way every row does: by reading the list again. The grid never holds a row the server
+ * doesn't have.
+ */
+function useCreateRow(tableId: string, onCreated: () => void) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    ...rowWrites(tableId),
+    mutationFn: (values: Record<string, Cell>) => api.rows.create({ tableId, values }),
+    // The form stays open until the list holds the row, so no cell can be active when it arrives.
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: orpc.rows.list.key({ input: { tableId } }) });
+      onCreated();
+    },
+  });
+}
+
 /** A deletion under way finishes in this dialog: closed meanwhile, it couldn't say why it was refused. */
 function DeleteRowsDialog({
   open,
@@ -330,7 +370,19 @@ function useReadWhenLeft(tableId: string, busy: boolean) {
   }, [busy, stale]);
 }
 
-export function Grid({ tableId, name, fields, selectedField, onSchemaChanged, query, onQueryChange, onOpenRow, requiredParent, readOnly = false }: Props) {
+export function Grid({
+  tableId,
+  personId,
+  name,
+  fields,
+  selectedField,
+  onSchemaChanged,
+  query,
+  onQueryChange,
+  onOpenRow,
+  requiredParent,
+  readOnly = false,
+}: Props) {
   const { t } = useTranslation(["data", "common"]);
   const [adding, setAdding] = useState(false);
   const queryClient = useQueryClient();
@@ -338,7 +390,6 @@ export function Grid({ tableId, name, fields, selectedField, onSchemaChanged, qu
   const [activeCell, setActiveCell] = useState<{ rowId: string; fieldId: string } | null>(null);
   const [editing, setEditing] = useState<{ initialText?: string } | null>(null);
   const busy = activeCell !== null || editing !== null;
-  const listKey = orpc.rows.list.key({ input: { tableId } });
   const { rowsQuery, rows, total, files, references } = useRows(tableId, query, busy);
   const filtered = query.filters.length > 0;
   // Every row, for "N of M rows" while a filter hides some.
@@ -360,8 +411,8 @@ export function Grid({ tableId, name, fields, selectedField, onSchemaChanged, qu
   useReadWhenLeft(tableId, busy);
 
   const tint = useConfirmedTint(tableId);
+  const totals = useTotals(personId, tableId, fields, query.filters);
 
-  const patchRows = (change: (rows: Row[], last: boolean) => Row[], totalBy = 0) => patchListRows(queryClient, tableId, change, totalBy);
   const setCell = (rowId: string, fieldId: string, value: Cell, unless?: (current: Cell | undefined) => boolean) =>
     setListCell(queryClient, tableId, rowId, fieldId, value, unless);
 
@@ -372,7 +423,7 @@ export function Grid({ tableId, name, fields, selectedField, onSchemaChanged, qu
     ...rowWrites(tableId),
     mutationFn: (input: { id: string; fieldId: string; value: Cell }) => api.rows.update({ id: input.id, values: { [input.fieldId]: input.value } }),
     onMutate: async (input) => {
-      await queryClient.cancelQueries({ queryKey: listKey });
+      await queryClient.cancelQueries({ queryKey: orpc.rows.list.key({ input: { tableId } }) });
       const before = rows.find((r) => r.id === input.id)?.values[input.fieldId] ?? null;
       setCell(input.id, input.fieldId, input.value);
       return { before, edit: tint.edited(input.id, input.fieldId) };
@@ -392,18 +443,7 @@ export function Grid({ tableId, name, fields, selectedField, onSchemaChanged, qu
     },
   });
 
-  // A new row is created with the values of its form, in one `rows.create`, and reaches the grid
-  // the way every row does: by reading the list again. The grid never holds a row the server
-  // doesn't have.
-  const create = useMutation({
-    ...rowWrites(tableId),
-    mutationFn: (values: Record<string, Cell>) => api.rows.create({ tableId, values }),
-    // The form stays open until the list holds the row, so no cell can be active when it arrives.
-    onSuccess: async () => {
-      await queryClient.invalidateQueries({ queryKey: listKey });
-      setAdding(false);
-    },
-  });
+  const create = useCreateRow(tableId, () => setAdding(false));
   const startAdding = () => {
     if (heldByEditor(gridRef.current)) return;
     create.reset();
@@ -412,23 +452,15 @@ export function Grid({ tableId, name, fields, selectedField, onSchemaChanged, qu
     setAdding(true);
   };
 
-  const remove = useMutation({
-    ...rowWrites(tableId),
-    mutationFn: async (ids: string[]) => {
-      for (let i = 0; i < ids.length; i += MAX_DELETE) {
-        const batch = ids.slice(i, i + MAX_DELETE);
-        await api.rows.delete({ ids: batch });
-        // Each batch leaves the grid once deleted, even when a later one is refused.
-        const gone = new Set(batch);
-        patchRows((list) => list.filter((r) => !gone.has(r.id)), -batch.length);
-      }
-    },
-    onSuccess: () => {
-      setSelection({});
-      setConfirmDelete(false);
-      // An editor held on a value that doesn't fit stays, on its own row.
-      if (!heldByEditor(gridRef.current)) setActive(null);
-    },
+  /** An editor held on a value that doesn't fit stays, on its own row. */
+  const leaveCell = () => {
+    if (!heldByEditor(gridRef.current)) setActive(null);
+  };
+
+  const remove = useDeleteRows(tableId, () => {
+    setSelection({});
+    setConfirmDelete(false);
+    leaveCell();
   });
 
   const columns = useMemo<ColumnDef<typeof features, Row>[]>(
@@ -468,10 +500,19 @@ export function Grid({ tableId, name, fields, selectedField, onSchemaChanged, qu
 
   const focusGrid = () => gridRef.current?.focus({ preventScroll: true });
 
-  const endEdit = (value: Cell | undefined, move?: CommitMove) => {
+  /** From the totals back up. */
+  const toLastRow = (col: number) => {
+    if (rows.length === 0 || heldByEditor(gridRef.current)) return;
+    setActive({ row: rows.length - 1, col });
+    focusGrid();
+  };
+
+  const endEdit = (value: Cell | undefined, how?: CommitMove | "blur") => {
     if (active && value !== undefined) commit(active, value);
     setEditing(null);
-    if (active && move) setActive(nextCell(active, move, { rows: rows.length, cols: fields.length }));
+    // What took the focus keeps it: a menu opened by the same click would close.
+    if (how === "blur") return;
+    if (active && how) setActive(nextCell(active, how, { rows: rows.length, cols: fields.length }));
     focusGrid();
   };
 
@@ -499,6 +540,8 @@ export function Grid({ tableId, name, fields, selectedField, onSchemaChanged, qu
     const key = e.key === "Tab" && e.shiftKey ? "ShiftTab" : e.ctrlKey && (e.key === "Home" || e.key === "End") ? `Ctrl${e.key}` : e.key;
     if (MOVES.has(e.key)) {
       e.preventDefault();
+      // Below the last row, a number column's total takes the focus itself.
+      if (e.key === "ArrowDown" && active.row === rows.length - 1 && fields[active.col]?.type === "number") return focusTotal(gridRef.current, active.col);
       setActive(nextCell(active, key as GridKey, { rows: rows.length, cols: fields.length }));
     } else if (e.key === "Enter" || e.key === "F2" || (e.key === " " && fields[active.col]?.type === "checkbox")) {
       e.preventDefault();
@@ -560,7 +603,7 @@ export function Grid({ tableId, name, fields, selectedField, onSchemaChanged, qu
           ref={gridRef}
           role="grid"
           aria-label={t("grid.rows")}
-          aria-rowcount={total + 1}
+          aria-rowcount={total + (totals.offered ? 2 : 1)}
           aria-activedescendant={activeCell && active ? cellId(activeCell.rowId, activeCell.fieldId) : undefined}
           aria-readonly={readOnly || undefined}
           tabIndex={0}
@@ -669,7 +712,7 @@ export function Grid({ tableId, name, fields, selectedField, onSchemaChanged, qu
                           field={field}
                           value={value}
                           initialText={editing.initialText}
-                          onCommit={(v, move) => endEdit(v, move)}
+                          onCommit={endEdit}
                           onCancel={() => endEdit(undefined)}
                         />
                       )}
@@ -680,9 +723,11 @@ export function Grid({ tableId, name, fields, selectedField, onSchemaChanged, qu
               </tr>
             ))}
           </tbody>
+          <TotalRow fields={fields} totals={totals} rowIndex={total + 2} readOnly={readOnly} onFocus={leaveCell} onUp={toLastRow} />
         </table>
         <RowsState pending={rowsQuery.isPending} failed={!!rowsQuery.error} empty={readOnly && rows.length === 0 && !filtered} />
       </div>
+      <TotalsNotice totals={totals} />
       <div className="flex flex-wrap items-center gap-2">
         {!readOnly && (
           <Button variant="ghost" size="sm" onClick={startAdding}>

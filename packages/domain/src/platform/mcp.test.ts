@@ -81,6 +81,7 @@ test("the endpoint lists the Job's tools and runs one", async () => {
     "rows_get",
     "rows_import_file",
     "rows_list",
+    "rows_summary",
     "rows_update",
     "skills_read",
     "skills_write",
