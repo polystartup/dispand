@@ -2,7 +2,21 @@ import { call } from "@orpc/server";
 import { and, eq } from "drizzle-orm";
 import { expect, vi } from "vitest";
 import type { Db, Tx } from "../db/client.ts";
-import { agents, pluginConflicts, plugins, pollItems, polls, proposals, questions, runs, tables, toolSignIns, tools, triggers } from "../db/schema.ts";
+import {
+  type AccountShown,
+  agents,
+  pluginConflicts,
+  plugins,
+  pollItems,
+  polls,
+  proposals,
+  questions,
+  runs,
+  tables,
+  toolSignIns,
+  tools,
+  triggers,
+} from "../db/schema.ts";
 import { settled, waitingSessions } from "../db/test-support.ts";
 import { Scheduler } from "../engine/scheduler.ts";
 import { storedSentence } from "../messages/index.ts";
@@ -16,6 +30,7 @@ import type { PollCall, PollCaller } from "../tools/poll.ts";
 import { keepAnswer } from "../tools/sign-in-for.ts";
 import { signInOwn } from "../tools/test-support-own.ts";
 import type { TriggerConfig } from "./model.ts";
+import { connectedOn } from "./private-use.ts";
 import { receiveDelivery } from "./webhooks.ts";
 
 // Triggers on an agent with a tool of private accounts, for the tests of who uses which.
@@ -72,16 +87,29 @@ export async function privateMail(holds: ("mail" | "shared")[] = ["mail", "share
     table: { kind: "primitive", tableId: table.id, operations: ["created"] },
     button: { kind: "manual", placement: "button" },
   } satisfies Record<string, TriggerConfig>;
-  /** What a page read just now names: every private account there may be, as a trigger is opened for those it uses. */
-  const named = async () => (await db.select({ id: tools.id }).from(tools).where(eq(tools.signInMode, "private"))).map((t) => t.id);
-  type Opens = { access?: "private" | "workspace"; accounts?: string[] };
-  /** As the page sends it: with the accounts it names (`named`, unless given), which a save that opens nothing ignores. */
-  const sent = async <T extends Opens>(change: T) => ({ accounts: await named(), ...change });
+  /** The accounts a page read just now shows the person: those they have connected, on every private tool unless given, as a trigger is opened for those it uses. */
+  const shown = async (by: Pick<Context, "ownerId">, toolIds?: string[]) =>
+    connectedOn(db, by.ownerId, toolIds ?? (await db.select({ id: tools.id }).from(tools).where(eq(tools.signInMode, "private"))).map((t) => t.id));
+  /** As a page sends them: a tool by its id alone is the account a page read just now shows there. */
+  const sentAs = async (by: Context, accounts?: (string | AccountShown)[]) =>
+    accounts
+      ? [
+          ...(await shown(
+            by,
+            accounts.filter((a) => typeof a === "string"),
+          )),
+          ...accounts.filter((a) => typeof a !== "string"),
+        ]
+      : shown(by);
+  type Opens = { access?: "private" | "workspace"; accounts?: (string | AccountShown)[] };
+  /** As the page sends it: with the accounts it shows (`shown`, unless given), which a save that opens nothing ignores. */
+  const sent = async <T extends Opens>(by: Context, change: T) => ({ ...change, accounts: await sentAs(by, change.accounts) });
   const make = async (by: Context, config: TriggerConfig, extra: Opens = {}) =>
-    call(router.triggers.create, { agentId: agent.id, name: "Morning", instructions: "Work.", config, ...(await sent(extra)) }, { context: by });
-  const update = async (by: Context, id: string, change: object) => call(router.triggers.update, { id, ...(await sent(change)) }, { context: by });
-  const allowAccount = async (by: Context, id: string, accounts?: string[]) =>
-    call(router.triggers.allowAccount, { id, accounts: accounts ?? (await named()) }, { context: by });
+    call(router.triggers.create, { agentId: agent.id, name: "Morning", instructions: "Work.", config, ...(await sent(by, extra)) }, { context: by });
+  const update = async (by: Context, id: string, change: Opens & Record<string, unknown>) =>
+    call(router.triggers.update, { id, ...(await sent(by, change)) }, { context: by });
+  const allowAccount = async (by: Context, id: string, accounts?: (string | AccountShown)[]) =>
+    call(router.triggers.allowAccount, { id, accounts: await sentAs(by, accounts) }, { context: by });
   const row = async (id: string) => (await db.select().from(triggers).where(eq(triggers.id, id)))[0]!;
 
   const mailbox: { id: string }[] = [];
@@ -122,7 +150,7 @@ export async function privateMail(holds: ("mail" | "shared")[] = ["mail", "share
     Object.fromEntries((await db.select().from(pollItems).where(eq(pollItems.triggerId, id))).map((i) => [i.itemId, i.status]));
   const lastPoll = async (id: string) => (await db.select().from(polls).where(eq(polls.triggerId, id)).orderBy(polls.at)).at(-1);
   return {
-    ...{ owner, db, pat, sam, mia, agent, clerk, toolIds, table, give, signIn, time, poll, CONFIGS, make, update, allowAccount, row },
+    ...{ owner, db, pat, sam, mia, agent, clerk, toolIds, table, give, signIn, time, poll, CONFIGS, make, update, allowAccount, shown, row },
     ...{ mailbox, calls, during, scheduler, jobsOf, deliver, fire, itemsOf, lastPoll, harnessId },
   };
 }
@@ -238,11 +266,16 @@ export async function proposed(s: PrivateMail, by: Context, items: { tool: strin
   await s.db.update(proposals).set({ status: "asked", questionId }).where(eq(proposals.id, proposalId));
   /** Its card, as its page has it. */
   const read = async () => (await call(router.questions.list, { status: "all" }, { context: by })).find((q) => q.id === questionId)!.proposal!;
-  /** As the page answers: with the private accounts the card names, unless given what it named earlier. */
+  /** The private accounts the card shows, by item, as its page sends them. */
+  const accounts = async () =>
+    (await read()).items.flatMap((i, item) =>
+      "accounts" in i && i.accounts ? [{ item, shown: i.accounts.map(({ tool, signIn }) => ({ tool, signIn })) }] : [],
+    );
+  /** As the page answers: with the private accounts the card shows, unless given what it showed earlier. */
   const answer = async (decision: "allow" | "deny", named: CardRead = {}) => {
-    const accounts = (await read()).items.flatMap((i, item) => ("accounts" in i && i.accounts ? [{ item, tools: i.accounts.map((a) => a.tool) }] : []));
-    return call(router.questions.answer, { questionId, answer: { kind: "permission", decision }, accounts, ...named }, { context: by });
+    const shown = await accounts();
+    return call(router.questions.answer, { questionId, answer: { kind: "permission", decision }, accounts: shown, ...named }, { context: by });
   };
   const status = async () => (await s.db.select().from(proposals).where(eq(proposals.id, proposalId)))[0]!.status;
-  return { job, proposalId, read, answer, status, apply: () => applyProposal(s.owner, job, proposalId) };
+  return { job, proposalId, read, accounts, answer, status, apply: () => applyProposal(s.owner, job, proposalId) };
 }

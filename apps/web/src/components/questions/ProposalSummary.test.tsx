@@ -730,7 +730,7 @@ test.each([
   [undefined, "Only you see this trigger and its Jobs, which may use your Mail account.", []],
 ])("the private accounts a trigger is opened with are named in view, alone or among several changes: access %s", (access, line, consequences) => {
   const input = { agentId: "agent_1", name: "Morning", ...(access ? { access } : {}), config: { kind: "webhook" } };
-  const opens = { tool: "triggers_create", input, refs: ["agentId"], used: false, accounts: [{ tool: "tool_mail", name: "Mail" }] };
+  const opens = { tool: "triggers_create", input, refs: ["agentId"], used: false, accounts: [{ tool: "tool_mail", signIn: "signin_mail", name: "Mail" }] };
   const other = { tool: "triggers_update", input: { id: "trigger_1", name: "Mail" }, refs: ["id"], used: false };
   const names = { agent_1: { kind: "agent", name: "Clerk" }, trigger_1: { kind: "trigger", name: "Noon" } };
   for (const items of [[opens], [opens, other]]) {

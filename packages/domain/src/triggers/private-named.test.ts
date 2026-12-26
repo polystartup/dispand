@@ -52,7 +52,7 @@ const OPENINGS: Record<string, (s: Setup) => Promise<{ save: () => Promise<strin
     const p = await proposed(s, s.pat, [{ tool: "triggers_update", input: { id: s.id, access: "workspace" } }]);
     expect((await p.read()).items[0]).toMatchObject({ accounts: [{ tool: s.mail, name: "Mail" }] });
     const save = async () => {
-      await p.answer("allow", { accounts: [{ item: 0, tools: [s.mail] }] });
+      await p.answer("allow", { accounts: [{ item: 0, shown: await s.shown(s.pat, [s.mail]) }] });
       expect(await p.apply()).toMatchObject({ ok: true, output: { items: [{ outcome: "made" }] } });
       return s.id;
     };
@@ -100,15 +100,19 @@ test("opening a trigger, or allowing it again, carries over nothing it was for b
   }
 });
 
-test("an opening that names no account is for none, from a page and from a card, and a trigger open already keeps its own when a save names none", async () => {
+test("an opening that names no account is for none, from a page and from a card, whatever it was for before; a save that sets no access keeps it", async () => {
   const s = await setup();
   await call(router.triggers.update, { id: s.id, access: "workspace" }, { context: s.pat });
   expect(await s.uses()).toEqual([expect.stringMatching(NOBODY), expect.stringMatching(NOBODY), [s.mail]]);
   await call(router.triggers.allowAccount, { id: s.id }, { context: s.pat });
   expect((await s.uses())[0]).toMatch(NOBODY);
   await s.allowAccount(s.pat, s.id, [s.mail]);
+  // With the access it has too.
   await call(router.triggers.update, { id: s.id, access: "workspace", name: "Noon" }, { context: s.pat });
-  // Nor does a colleague's save, whatever it names.
+  expect((await s.uses())[0]).toMatch(NOBODY);
+  await s.allowAccount(s.pat, s.id, [s.mail]);
+  await call(router.triggers.update, { id: s.id, name: "Night" }, { context: s.pat });
+  // A colleague's save changes nothing of it, whatever it names.
   await s.update(s.sam, s.id, { access: "workspace", accounts: [] });
   expect((await s.uses())[0]).toBe("read");
 
@@ -130,17 +134,19 @@ test("a proposal's card names the private accounts of each trigger it opens, as 
     { tool: "triggers_update", input: { id: s.id, access: "workspace" } },
     { tool: "triggers_update", input: { id: s.id, name: "Noon" } },
   ]);
+  const [mail] = await s.shown(s.pat, [s.mail]);
+  const [diary] = await s.shown(s.pat, [s.diary.id]);
   const both = [
-    { tool: s.diary.id, name: "Diary" },
-    { tool: s.mail, name: "Mail" },
+    { ...diary, name: "Diary" },
+    { ...mail, name: "Mail" },
   ];
   const { items } = await p.read();
   expect(items.map((i) => ("accounts" in i ? i.accounts : undefined))).toEqual([undefined, both, both, undefined]);
   expect(items[1]!.input).not.toHaveProperty("accounts");
   await p.answer("allow", {
     accounts: [
-      { item: 1, tools: [s.mail, s.diary.id] },
-      { item: 2, tools: [s.mail] },
+      { item: 1, shown: await s.shown(s.pat) },
+      { item: 2, shown: await s.shown(s.pat, [s.mail]) },
     ],
   });
   expect(await p.apply()).toMatchObject({ ok: true, output: { items: Array(4).fill({ outcome: "made" }) } });

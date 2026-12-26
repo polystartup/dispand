@@ -392,14 +392,18 @@ test("opening a private webhook names what waits and its polls even when none we
 test("an approval sends the private accounts its card named for each trigger it opens, and none for a card that named none", async () => {
   const opens = { tool: "triggers_update", used: false, refs: ["id"], input: { id: "trg_1", access: "workspace" } };
   const accounts = [
-    { tool: "tool_mail", name: "Mail" },
-    { tool: "tool_diary", name: "Diary" },
+    { tool: "tool_mail", signIn: "signin_mail", name: "Mail" },
+    { tool: "tool_diary", signIn: "signin_diary", name: "Diary" },
   ];
   mount({ ...approval, payload: asking, proposalId: "prop_1", proposal: { ...proposal, items: [opens, { ...opens, accounts }], names: {} } });
   expect(screen.getAllByText("Everyone in the workspace will read what its Jobs bring back from your Mail and Diary account.").length).toBeGreaterThan(0);
   fireEvent.click(screen.getByRole("button", { name: "Approve" }));
   await waitFor(() => expect(fake.questions.answer).toHaveBeenCalledTimes(1));
-  expect(fake.questions.answer.mock.calls[0]![0]).toMatchObject({ accounts: [{ item: 1, tools: ["tool_mail", "tool_diary"] }] });
+  const shown = [
+    { tool: "tool_mail", signIn: "signin_mail" },
+    { tool: "tool_diary", signIn: "signin_diary" },
+  ];
+  expect(fake.questions.answer.mock.calls[0]![0].accounts).toEqual([{ item: 1, shown }]);
   cleanup();
   mount({ ...approval, payload: asking, proposalId: "prop_1", proposal: { ...proposal, items: [opens], names: {} } });
   fireEvent.click(screen.getByRole("button", { name: "Approve" }));

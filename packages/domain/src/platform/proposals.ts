@@ -27,6 +27,7 @@ import {
   workspaceMembers,
   type ManagerStep,
   type PluginCreated,
+  type AccountShown,
   type ProposalItem,
 } from "../db/schema.ts";
 import { assistantGuard } from "../agents/builtin.ts";
@@ -51,7 +52,7 @@ import { serverName, splitSecretUrl } from "../tools/store.ts";
 import { jobReader, nameFor, openTrigger, recordedNameSql, type TriggerReader } from "../triggers/access.ts";
 import { type DropKinds, type Drops, dropsAny, itemDrops } from "../triggers/drops.ts";
 import { configChecked, needsPrimitive, type TriggerConfig } from "../triggers/model.ts";
-import { isChat, privateAmong, privateHeld } from "../triggers/private-use.ts";
+import { connectedOn, isChat, privateAmong, privateHeld } from "../triggers/private-use.ts";
 import { tableIdsOf } from "../workflows/data-steps.ts";
 import { agentIdsOf, type WorkflowDef, workflowEffects } from "../workflows/model.ts";
 import { toolIdsOf } from "../workflows/tool-steps.ts";
@@ -755,7 +756,7 @@ export type ItemAt = {
   toolPermissions?: { toolId: string; unasked: string[]; target: string; strictTarget?: string }[];
   shown?: unknown;
   /** The kinds its card named (`triggers/drops.ts`). */ dropKinds?: DropKinds;
-  /** The tools whose private account it named, of a trigger the item opens to them. */ accounts?: string[];
+  /** The private accounts it showed, of a trigger the item opens to them. */ accounts?: AccountShown[];
   /** For a row whose values are keyed by field names: the fields they stand for (`rowNames`). */ named?: Map<string, string | undefined>;
 };
 
@@ -1385,12 +1386,12 @@ async function thirdPartyItems(db: Db, items: ProposalItem[], workspaceId: strin
   );
 }
 
-/** A tool of private accounts as a card names it. */
-type Account = { tool: string; name: string };
+/** A private account as a card shows it, by its tool's name. */
+type Account = AccountShown & { name: string };
 
 /**
- * The items that open a trigger to its owner's private accounts (a new one, or one they give an access), with the tools of these: the one it
- * polls, and its agent's, as the workspace is now and as the items before it leave it. A new trigger's, or one of `person`'s, who alone opens it.
+ * The items that open a trigger to its owner's private accounts (a new one, or one they give an access), with those `person` has connected: on the tool it
+ * polls, and its agent's, as the workspace is now and as the items before it leave it. A new trigger's, or one of theirs, who alone opens it.
  */
 async function reachPrivate(db: Db, items: ProposalItem[], person?: string): Promise<Map<ProposalItem, Account[]>> {
   const found = new Map<ProposalItem, Account[]>();
@@ -1422,10 +1423,13 @@ async function reachPrivate(db: Db, items: ProposalItem[], person?: string): Pro
     const toolIds = [...(config.kind === "poll" ? [config.toolId as unknown] : []), ...agent.flatMap((i) => listed(given(i).toolIds))];
     const held = typeof agentId === "string" ? await privateHeld(db, agentId) : [];
     const skillPackageIds = agent.flatMap((i) => strings(listed(given(i).skillPackageIds)));
-    const accounts = (await privateAmong(db, { toolIds: [...strings(toolIds), ...held], skillPackageIds })).map((t) => ({ tool: t.id, name: serverName(t) }));
+    const reached = await privateAmong(db, { toolIds: [...strings(toolIds), ...held], skillPackageIds });
+    const ids = reached.map((t) => t.id);
+    const mine = person ? await connectedOn(db, person, ids) : [];
+    const accounts = reached.flatMap((t) => mine.filter((m) => m.tool === t.id).map((m) => ({ ...m, name: serverName(t) })));
     // One an item adds has no account to name yet: the trigger needs allowing once it is there.
     const adds = toolIds.some((id) => isRef(id) && !!items[id.$item] && given(items[id.$item]!).signInMode === "private");
-    if (accounts.length || adds) found.set(item, accounts);
+    if (reached.length || adds) found.set(item, accounts);
   }
   return found;
 }

@@ -93,8 +93,8 @@ const makesStale: Partial<Record<OrpcPath, OrpcPath[]>> = {
   // Stem's answer names its chat trigger, which its person may turn off, delete or make again.
   "triggers.create": ["triggers", "agents.assistant"],
   "triggers.update": ["triggers", "agents.assistant"],
-  // It covers the tools the page names, those its agent has: read again, a later one is named too.
-  "triggers.allowAccount": ["triggers", "agents.get"],
+  // It covers the accounts the page shows, on the tools its agent has: read again, a later tool, or the account connected in place of one, is shown too.
+  "triggers.allowAccount": ["triggers", "agents.get", "tools.list"],
   "triggers.delete": ["triggers", "agents.assistant"],
   // Stem's commands follow its agent.
   "agents.update": ["agents", "assistantCommands"],

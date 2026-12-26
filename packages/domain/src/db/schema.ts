@@ -1109,8 +1109,8 @@ export const triggers = pgTable(
     // Who opened its use of a private account (`privateUseAfter`, `triggers/private-use.ts`): its Jobs and polls use theirs, while they are
     // still its owner (`ownTrigger`, `runners/grants.ts`). Null: none is used.
     privateOpenedBy: text("private_opened_by").references(() => user.id, { onDelete: "set null" }),
-    // The private tools their page or card named as they opened it (`tools.id`), of those it used then, and the sign-ins they had on them (`tool_sign_ins.id`): it uses none on another
-    // tool, nor a later one that replaced another (`covers`).
+    // The private accounts their page or card showed as they opened it, of those still theirs on a tool it used then: each one's tool (`tools.id`) and
+    // sign-in (`tool_sign_ins.id`). It uses no other (`covers`).
     privateOpenedFor: jsonb("private_opened_for").$type<string[]>().notNull().default([]),
     // Added to the Job's prompt for this trigger.
     instructions: text("instructions").notNull().default(""),
@@ -1596,9 +1596,12 @@ export type ProposalItem = {
   /** What the owner reads of the item that its input doesn't hold, read by the server when it was proposed (a plugin install's agents' rights). */ shown?: unknown;
   /** The kinds of what waits or goes of its trigger that its card named to the person who approved it (`triggers/drops.ts`). */
   dropKinds?: ("waiting" | "polls" | "changes")[];
-  /** The tools whose private account its card named to them, as it opens a trigger: it is opened for no other (`privateUseAfter`). */
-  accounts?: string[];
+  /** The private accounts its card showed them, as it opens a trigger: it is opened for no other (`privateUseAfter`). */
+  accounts?: AccountShown[];
 };
+
+/** A person's private account as their page, or a card, showed it: its tool, and the sign-in there was (`tool_sign_ins.id`). */
+export type AccountShown = { tool: string; signIn: string };
 
 /** A group of a proposal's items, named after an outcome of the request. */
 export type ProposalGroup = { name: string; items: number[] };
@@ -2384,7 +2387,7 @@ export const toolSignIns = pgTable(
     oauthSealed: text("oauth_sealed"),
     oauthStatus: text("oauth_status", { enum: OAUTH_STATUSES }).notNull(),
     oauthStateHash: text("oauth_state_hash"),
-    // Whether one of theirs there ended before it: a trigger then uses it only if it was opened for this one (`covers`, `runners/grants.ts`).
+    // Whether one of theirs there ended before it. Nothing reads it: a trigger is opened for a sign-in by its id, a first one too (`covers`, `runners/grants.ts`).
     replaces: boolean("replaces").notNull().default(false),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),

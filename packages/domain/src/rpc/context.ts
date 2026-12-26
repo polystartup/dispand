@@ -1,7 +1,7 @@
 import { ORPCError, os, ValidationError } from "@orpc/server";
 import { storable } from "@dispand/runner-protocol";
 import { eq } from "drizzle-orm";
-import { runs } from "../db/schema.ts";
+import { type AccountShown, runs } from "../db/schema.ts";
 import { inScope, refusalOf, refuses } from "../db/scope.ts";
 import { organizationRefusal } from "../workspace/gate.ts";
 import { type Access, authorize, authorizeOrganization, ORGANIZATION_HEADER, placeOfRun, resolveWorkspace } from "../workspace/authorize.ts";
@@ -72,8 +72,8 @@ export type InitialContext = {
   approvedOver?: { version: number; name: string };
   /** The kinds the item's card named to its approver: it drops no other of its trigger (`triggers/drops.ts`). Server-owned. */
   approvedDropKinds?: DropKinds;
-  /** The tools whose private account the item's card named to its approver: it opens its trigger for no other (`privateUseAfter`). Server-owned. */
-  approvedAccounts?: string[];
+  /** The private accounts the item's card showed its approver: it opens its trigger for no other (`privateUseAfter`). Server-owned. */
+  approvedAccounts?: AccountShown[];
   /**
    * The person who approved the proposal item a Job's call makes (`platform/call.ts`), from the
    * approval's answer: `manager` re-checks their role. Server-owned; never built from request input.

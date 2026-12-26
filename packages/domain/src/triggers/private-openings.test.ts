@@ -52,23 +52,18 @@ test("an agent that has the tool through a skill package only: the opening ends 
   expect(await s.says(id)).toBe("read");
 });
 
-test("a trigger allowed before its owner connects uses the account they connect first, and no later one", async () => {
+test("a trigger allowed before its owner connects uses no account until they allow it there: not the first they connect, nor a later one", async () => {
   const s = await calling();
   const { id } = await s.make(s.sam, s.CONFIGS.schedule);
-  expect(await s.without(id, s.sam)).toBe(false);
-  await s.signIn("sam");
-  await s.allowAgent("sam");
-  expect(await s.says(id)).toBe("read");
-  // Allowed again between two accounts, it uses the next one.
-  await s.disconnect(s.sam);
-  expect(await s.without(id, s.sam)).toBe(true);
-  await s.allow(id, s.sam);
-  await s.signIn("sam");
-  await s.allowAgent("sam");
-  expect(await s.says(id)).toBe("read");
-  await s.signIn("sam");
-  await s.allowAgent("sam");
-  expect(await s.says(id)).toMatch(NOBODY);
+  for (const connect of [() => s.signIn("sam"), () => s.disconnect(s.sam).then(() => s.signIn("sam")), () => s.signIn("sam")]) {
+    // Allowed with none there, or with the last one, it isn't for the next.
+    await s.allow(id, s.sam);
+    await connect();
+    await s.allowAgent("sam");
+    expect([await s.says(id), await s.without(id, s.sam)]).toEqual([expect.stringMatching(NOBODY), true]);
+    await s.allow(id, s.sam);
+    expect([await s.says(id), await s.without(id, s.sam)]).toEqual(["read", false]);
+  }
 });
 
 test("someone back in the workspace, connected anew: a trigger they opened before leaving doesn't use the account", async () => {
@@ -254,14 +249,11 @@ test("a tool given to the agent after its trigger was opened isn't covered befor
   expect([await s.without(id), await s.says(id, diary.id)]).toEqual([false, "read"]);
 });
 
-test("the agents that use an account by a poll leave out one whose trigger was opened for other tools, though it is its owner's first there", async () => {
+test("the agents that use an account by a poll leave out one whose trigger wasn't opened for it, though it is its owner's first there", async () => {
   const s = await calling();
   const { id } = await s.make(s.sam, s.poll("mail"), { access: "workspace" });
   const listed = async () => (await call(router.tools.allowedAgents, { id: s.toolIds.mail }, { context: s.sam })).map((a) => a.id);
   await s.signIn("sam");
-  expect(await listed()).toEqual([s.agent.id]);
-  // As a trigger opened for other tools only.
-  await s.db.update(triggers).set({ privateOpenedFor: [] }).where(eq(triggers.id, id));
   expect([await listed(), await s.without(id, s.sam)]).toEqual([[], true]);
   await s.allow(id, s.sam);
   expect([await listed(), await s.without(id, s.sam)]).toEqual([[s.agent.id], false]);

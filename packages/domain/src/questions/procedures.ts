@@ -30,6 +30,7 @@ import { awaitingPersonalConsent } from "./consent.ts";
 import { answerItem, inbox, ofWorkspace } from "./answer.ts";
 import { nodesOf, type WorkflowDef } from "../workflows/model.ts";
 import { nameFor, triggerReader } from "../triggers/access.ts";
+import { AccountsShown } from "../triggers/private-use.ts";
 
 /**
  * Another person's answers to the caller's own personal actions, waiting for their consent
@@ -367,7 +368,7 @@ const stream = memberProcedure.handler(async function* ({ context, signal }) {
   }
 });
 
-/** The Inbox's answer, through the one answer path (`questions/answer.ts`). `dropKinds`: the kinds the proposal's card named of what its items drop; a page from before it sends none. `accounts`: the tools whose private account it named, of the triggers its items open. */
+/** The Inbox's answer, through the one answer path (`questions/answer.ts`). `dropKinds`: the kinds the proposal's card named of what its items drop; a page from before it sends none. `accounts`: the private accounts it showed, of the triggers its items open. */
 const answer = memberProcedure
   .input(
     z.object({
@@ -378,12 +379,7 @@ const answer = memberProcedure
         .max(MAX_ITEMS)
         .optional(),
       accounts: z
-        .array(
-          z.object({
-            item: z.int().nonnegative(),
-            tools: z.array(z.string().max(100)).max(1000),
-          }),
-        )
+        .array(z.object({ item: z.int().nonnegative(), shown: AccountsShown }))
         .max(MAX_ITEMS)
         .optional(),
     }),

@@ -43,8 +43,9 @@ export type ProposalView = {
       polls: boolean;
       changes?: number;
     };
-    /** The tools whose private account of the reader's it opens a trigger to the workspace with, while it waits for an answer. */ accounts?: {
+    /** The reader's private accounts it opens a trigger to, while it waits for an answer. */ accounts?: {
       tool: string;
+      signIn: string;
       name: string;
     }[];
     /** An agent update's fields as they are now. */ before?: Record<string, unknown>;
@@ -739,7 +740,9 @@ export function cardRead(proposal: ProposalView | null | undefined) {
     );
     return kinds.length ? [{ item, kinds }] : [];
   });
-  const accounts = (proposal?.items ?? []).flatMap((entry, item) => (entry.accounts ? [{ item, tools: entry.accounts.map((a) => a.tool) }] : []));
+  const accounts = (proposal?.items ?? []).flatMap((entry, item) =>
+    entry.accounts ? [{ item, shown: entry.accounts.map(({ tool, signIn }) => ({ tool, signIn })) }] : [],
+  );
   return { ...(dropKinds.length ? { dropKinds } : {}), ...(accounts.length ? { accounts } : {}) };
 }
 

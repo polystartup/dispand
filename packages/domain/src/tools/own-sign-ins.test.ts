@@ -3,6 +3,7 @@ import { and, asc, eq, isNotNull } from "drizzle-orm";
 import { afterEach, expect, onTestFinished, test } from "vitest";
 import { givePermissions } from "../agents/test-support.ts";
 import {
+  type AccountShown,
   agentToolDecisions,
   agents,
   agentTools,
@@ -24,7 +25,7 @@ import { harnessIn, ownerContext, personContext, secondWorkspace, stemOf } from 
 import { SecretError } from "../secrets.ts";
 import { stopTelemetry } from "../telemetry/index.ts";
 import { captureTelemetry } from "../telemetry/testing.ts";
-import { openedTo } from "../triggers/private-use.ts";
+import { connectedOn, openedTo } from "../triggers/private-use.ts";
 import { type Access, ORGANIZATION_HEADER } from "../workspace/authorize.ts";
 import { createMcpConnector, ToolError } from "./mcp.ts";
 import { finishToolAuthorization } from "./oauth.ts";
@@ -175,7 +176,11 @@ async function allowed() {
   const [clerk, scout] = [await agentOf("Clerk"), await agentOf("Scout")];
   await connect(pat, id);
   const config = { kind: "schedule" as const, cron: "0 9 * * 1", timezone: "UTC" };
-  const trigger = await call(router.triggers.create, { agentId: clerk.id, name: "Morning", instructions: "Work.", config, accounts: [id] }, { context: pat });
+  const trigger = await call(
+    router.triggers.create,
+    { agentId: clerk.id, name: "Morning", instructions: "Work.", config, accounts: await connectedOn(owner.db, "pat", [id]) },
+    { context: pat },
+  );
   const { id: signInId } = await mine(pat, id);
   await owner.db.insert(toolSignInAgents).values([
     { signInId, agentId: clerk.id },
@@ -267,23 +272,40 @@ test.each<[string, typeof KEPT | typeof ENDED, "kept" | "ended" | undefined, (s:
   expect(JSON.stringify([await get(s.owner, s.id), await get(s.sam, s.id)])).not.toContain("renewed");
 });
 
-test("a trigger allowed before its owner connects is opened to the account they connect next, the first one or one after another ended", async () => {
-  const { mcp } = await server();
-  const { owner, pat } = await people();
-  const { id } = await make(owner, mcp.url);
+/** Pat's trigger on an agent that has the tool, on which `accounts` were shown as it was made; whether it is opened to the account there is now, and how the page allows it. */
+async function triggerOf(owner: Ctx, pat: Ctx, id: string, accounts: AccountShown[]) {
   const { harnessId } = await harnessIn(owner.db, owner.workspaceId, owner.ownerId);
   const agent = await call(router.agents.create, { name: "Clerk", harnessId, systemPrompt: "", toolIds: [id] }, { context: owner });
   const config = { kind: "schedule" as const, cron: "0 9 * * 1", timezone: "UTC" };
-  const trigger = await call(router.triggers.create, { agentId: agent.id, name: "Morning", instructions: "Work.", config, accounts: [id] }, { context: pat });
-  const opened = async () => openedTo(owner.db, (await owner.db.select().from(triggers).where(eq(triggers.id, trigger.id)))[0]!, id);
-  // A flow begun and left, then the one that connects: neither replaces a sign-in.
+  const trigger = await call(router.triggers.create, { agentId: agent.id, name: "Morning", instructions: "Work.", config, accounts }, { context: pat });
+  return {
+    opened: async () => openedTo(owner.db, (await owner.db.select().from(triggers).where(eq(triggers.id, trigger.id)))[0]!, id),
+    without: async () => (await call(router.triggers.get, { id: trigger.id }, { context: pat })).withoutAccount,
+    allow: (accounts: AccountShown[]) => call(router.triggers.allowAccount, { id: trigger.id, accounts }, { context: pat }),
+    shown: () => connectedOn(owner.db, "pat", [id]),
+  };
+}
+
+test("a trigger allowed before its owner connects uses no account they connect next, the first one or one after another ended, until they allow it there", async () => {
+  const { mcp } = await server();
+  const { owner, pat } = await people();
+  const { id } = await make(owner, mcp.url);
+  // Its row as the flow begins, which the first account keeps: named before that is connected, it allows nothing.
   await start(pat, id);
+  const begun = [{ tool: id, signIn: (await mine(pat, id)).id }];
+  const { opened, without, allow, shown } = await triggerOf(owner, pat, id, begun);
   await connect(pat, id);
-  expect(await opened()).toBe(true);
+  expect(await shown()).toEqual(begun);
+  expect([await opened(), await without()]).toEqual([false, [id]]);
+  await allow(await shown());
+  expect([await opened(), await without()]).toEqual([true, undefined]);
   await call(router.tools.disconnectMine, { id }, { context: pat });
   expect(await opened()).toBe(false);
-  await call(router.triggers.allowAccount, { id: trigger.id, accounts: [id] }, { context: pat });
+  // Nor by a page still open on the one that ended.
   await connect(pat, id);
+  await allow(begun);
+  expect(await opened()).toBe(false);
+  await allow(await shown());
   expect(await opened()).toBe(true);
   await connect(pat, id);
   expect(await opened()).toBe(false);
@@ -302,7 +324,7 @@ test("signing in again to the same account keeps when it was made: an item that 
   const config = { kind: "poll" as const, toolId: s.id, action: "echo", arguments: {}, itemsPath: "items", idPath: "id", interval: 300 };
   const poll = await call(
     router.triggers.create,
-    { agentId: clerk!.id, name: "Mail", instructions: "Work.", config, rateCap: 1, accounts: [s.id] },
+    { agentId: clerk!.id, name: "Mail", instructions: "Work.", config, rateCap: 1, accounts: await connectedOn(db, "pat", [s.id]) },
     { context: s.pat },
   );
   const mailbox: { id: string }[] = [];
@@ -333,24 +355,16 @@ test("signing in again to the same account keeps when it was made: an item that 
   expect((await mine(s.pat, s.id)).createdAt.getTime()).toBeGreaterThan(createdAt.getTime());
 });
 
-test("a sign-in begun and never finished, then disconnected, ended no account: a trigger allowed before uses the first one made", async () => {
+test("a sign-in begun and never finished, then disconnected, is no account: a trigger that names it uses none, nor the first one made", async () => {
   const { mcp } = await server();
   const { owner, pat } = await people();
   const { id } = await make(owner, mcp.url);
-  const { harnessId } = await harnessIn(owner.db, owner.workspaceId, owner.ownerId);
-  const agent = await call(router.agents.create, { name: "Clerk", harnessId, systemPrompt: "", toolIds: [id] }, { context: owner });
-  const config = { kind: "schedule" as const, cron: "0 9 * * 1", timezone: "UTC" };
-  const trigger = await call(router.triggers.create, { agentId: agent.id, name: "Morning", instructions: "Work.", config, accounts: [id] }, { context: pat });
-  const opened = async () => openedTo(owner.db, (await owner.db.select().from(triggers).where(eq(triggers.id, trigger.id)))[0]!, id);
   const left = await start(pat, id);
+  const { opened } = await triggerOf(owner, pat, id, [{ tool: id, signIn: (await mine(pat, id)).id }]);
   await call(router.tools.disconnectMine, { id }, { context: pat });
   // The flow left is over: it connects nothing.
   expect(await finishToolAuthorization(pat, "pat", left)).toMatchObject({ ok: false });
-  expect(await opened()).toBe(true);
-  await connect(pat, id);
-  expect(await opened()).toBe(true);
-  // That one is an account: once it ended, the next is another.
-  await call(router.tools.disconnectMine, { id }, { context: pat });
+  expect(await opened()).toBe(false);
   await connect(pat, id);
   expect(await opened()).toBe(false);
 });

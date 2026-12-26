@@ -141,12 +141,11 @@ export async function ownTrigger(
 }
 
 /**
- * Whether a trigger opened for `openedFor` (`triggers.privateOpenedFor`) uses its owner's sign-in on this tool: on a tool it names alone, one
- * it names too, or the first they ever made there, which replaced none (`signIn` absent: they have none yet). On a tool its agent was given
- * later, first or not, or made since another ended, it is used only once they open the trigger again.
+ * Whether a trigger opened for `openedFor` (`triggers.privateOpenedFor`) uses its owner's sign-in on this tool: only one it names, with
+ * its tool. On a tool its agent was given later, or made since, the first there included, it is used only once they open the trigger again.
  */
-export const covers = (openedFor: string[], toolId: string, signIn: { id: string; replaces: boolean } | null | undefined): boolean =>
-  openedFor.includes(toolId) && (!signIn?.replaces || openedFor.includes(signIn.id));
+export const covers = (openedFor: string[], toolId: string, signIn: { id: string } | null | undefined): boolean =>
+  !!signIn && openedFor.includes(toolId) && openedFor.includes(signIn.id);
 
 /** What fires a trigger: itself, or its person by hand, never a page's code. */
 const FIRED: ReadonlySet<string | undefined> = new Set(["schedule", "poll", "webhook", "event", "user"]);

@@ -85,11 +85,15 @@ export function bad(key: MessageKey, values?: MessageValues): never {
 }
 
 /**
- * What a tool of private accounts shows besides: the caller's own sign-in (null: none started), with why it or their
+ * What a tool of private accounts shows besides: the caller's own sign-in (null: none started), with its id, which a page sends back as the
+ * account it showed (`AccountShown`; never in a Job's read), why it or their
  * last listing failed and whether what they allowed was kept as they signed in again (`ownState`), and, to a manager
  * only, who is connected, by name: never an account.
  */
-type OwnView = { mine?: { status: OAuthStatus; error: string | null; renewed?: "kept" | "ended" } | null; people?: { name: string; connected: boolean }[] };
+type OwnView = {
+  mine?: { id?: string; status: OAuthStatus; error: string | null; renewed?: "kept" | "ended" } | null;
+  people?: { name: string; connected: boolean }[];
+};
 type OAuthStatus = (typeof toolSignIns.$inferSelect)["oauthStatus"];
 
 type PluginRef = { id: string; name: string };
@@ -213,7 +217,6 @@ async function ownViews(db: Db, caller: OwnReader, rows: Row[]): Promise<Map<str
   const found = await db
     .select({
       id: toolSignIns.id,
-      replaces: toolSignIns.replaces,
       toolId: toolSignIns.toolId,
       userId: toolSignIns.userId,
       status: toolSignIns.oauthStatus,
@@ -234,7 +237,7 @@ async function ownViews(db: Db, caller: OwnReader, rows: Row[]): Promise<Map<str
       return [
         id,
         {
-          mine: mine?.sealed ? { status: mine.status, ...ownState(caller, id, mine.sealed) } : null,
+          mine: mine?.sealed ? { ...(job ? {} : { id: mine.id }), status: mine.status, ...ownState(caller, id, mine.sealed) } : null,
           ...(manages ? { people } : {}),
         },
       ];

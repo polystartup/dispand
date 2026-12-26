@@ -17,7 +17,7 @@ import { FormField } from "../settings/parts.tsx";
 import { ScheduleTriggerPanel } from "../workflow/panels/ScheduleTriggerPanel.tsx";
 import { type PollForm, PollTriggerPanel } from "./PollTriggerPanel.tsx";
 import { type ChangeConfig, PrimitiveTriggerPanel } from "./PrimitiveTriggerPanel.tsx";
-import { type Access, Drops, isYours, TriggerAccess, usePrivateTools } from "./TriggerAccess.tsx";
+import { type Access, accountsShown, Drops, isYours, TriggerAccess, usePrivateTools } from "./TriggerAccess.tsx";
 import { WebhookTriggerPanel } from "./WebhookTriggerPanel.tsx";
 import { firstChoice, type Ownership, ownershipAsk, RunsOn, type RunsOnChoice, useEnrolled } from "./RunsOn.tsx";
 import type { Trigger } from "./TriggerList.tsx";
@@ -170,7 +170,7 @@ export function TriggerSheet({ agentId, trigger: given, onClose }: Props) {
     };
     const ask = starts === "schedule" ? ownershipAsk(current, runsOn, takeOver, enrolled) : takeOver ? { takeOver: true as const } : {};
     // What the form shows: sent when picked, or when the save would choose it, with the accounts it names: the trigger is opened for no other.
-    const asked = usesPrivate && (picksAccess || startsUsing) ? { access, accounts: used.map((tool) => tool.id) } : {};
+    const asked = usesPrivate && (picksAccess || startsUsing) ? { access, accounts: accountsShown(used) } : {};
     if (trigger) update.mutate({ id: trigger.id, ...fields, enabled, ...ask, ...asked });
     else create.mutate({ agentId, ...fields, ...("workspaceKey" in ask ? { workspaceKey: ask.workspaceKey } : {}), ...asked });
   }

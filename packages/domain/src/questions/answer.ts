@@ -64,12 +64,12 @@ export function check(payload: QuestionPayload, answer: Answer): Answer {
 }
 
 /**
- * What a proposal's card named of its items, each by its index: the kinds one drops of a trigger (`triggers/drops.ts`), and the tools whose
- * private account a trigger uses that one opens to the workspace.
+ * What a proposal's card named of its items, each by its index: the kinds one drops of a trigger (`triggers/drops.ts`), and the
+ * private accounts one opens a trigger to.
  */
 export type CardRead = {
   dropKinds?: { item: number; kinds: NonNullable<ProposalItem["dropKinds"]> }[];
-  accounts?: { item: number; tools: NonNullable<ProposalItem["accounts"]> }[];
+  accounts?: { item: number; shown: NonNullable<ProposalItem["accounts"]> }[];
 };
 
 /** Who answers, and where: their Inbox in that workspace. */
@@ -143,15 +143,15 @@ async function managingAnswerer(tx: Tx, q: QuestionRow, answer: Answer, userId: 
   throw new EngineError("FORBIDDEN", message("questions.answer.managerOnly", { managers: (await managerNames(tx, q.runId)).join(", ") }));
 }
 
-/** Keeps with each item of an approved proposal what its card named (`read`), which its change checks with the trigger locked (`triggers.update`). */
+/** Keeps with each item of an approved proposal what its card named (`read`), and nothing else, which its change checks with the trigger locked (`triggers.update`). */
 async function keepRead(tx: Tx, q: QuestionRow, answer: Answer, { dropKinds = [], accounts = [] }: CardRead): Promise<void> {
-  if (!(dropKinds.length || accounts.length) || !q.proposalId || answer.kind !== "permission" || answer.decision === "deny") return;
+  if (!q.proposalId || answer.kind !== "permission" || answer.decision === "deny") return;
   const [asked] = await tx.select({ items: proposals.items }).from(proposals).where(eq(proposals.id, q.proposalId)).for("update");
   if (!asked) return;
-  const items = asked.items.map((item, index) => {
+  const items = asked.items.map(({ dropKinds: _dropKinds, accounts: _accounts, ...item }, index) => {
     const kinds = dropKinds.find((d) => d.item === index)?.kinds;
-    const tools = accounts.find((a) => a.item === index)?.tools;
-    return { ...item, ...(kinds ? { dropKinds: kinds } : {}), ...(tools ? { accounts: tools } : {}) };
+    const shown = accounts.find((a) => a.item === index)?.shown;
+    return { ...item, ...(kinds ? { dropKinds: kinds } : {}), ...(shown ? { accounts: shown } : {}) };
   });
   await tx.update(proposals).set({ items }).where(eq(proposals.id, q.proposalId));
 }

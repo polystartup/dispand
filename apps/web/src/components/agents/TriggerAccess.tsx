@@ -18,6 +18,11 @@ export function usePrivateTools(agentId: string, pollToolId?: string) {
   return { used: own.filter((tool) => held.has(tool.id)), polled: (id: string | undefined) => own.find((tool) => tool.id === id)?.id ?? null };
 }
 
+type PrivateTool = { id: string; serverName: string; mine?: { id?: string; status: string } | null };
+/** The reader's accounts a page names of these tools: those connected. Its yes is for these alone, each by its sign-in: one made since isn't it. */
+const connected = (used: PrivateTool[]) => used.filter((tool) => tool.mine?.id && tool.mine.status === "connected");
+export const accountsShown = (used: PrivateTool[]) => connected(used).map((tool) => ({ tool: tool.id, signIn: tool.mine!.id! }));
+
 const ownerOf = (trigger: Trigger | undefined) => (trigger && "owner" in trigger ? trigger.owner : null);
 
 /** Whether changing a trigger from `before` to `access` opens a private one to the workspace whose items and deliveries the Audit counted. */
@@ -38,11 +43,11 @@ export function DropLines({ drops, opens }: { drops?: Trigger["drops"] | false; 
   );
 }
 
-/** The private accounts a trigger's Jobs use, by their tools' names, and who reads what these bring back: the opening is for these alone. */
+/** The private accounts a trigger's Jobs use, by their tools' names (none: its person has none connected), and who reads what these bring back: the opening is for these alone. */
 export function AccountsLine({ names, access }: { names: string[]; access: Access }) {
   const { t } = useTranslation("tools");
   const format = useFormat();
-  return <>{t(`own.access.${access}Text`, { tool: format.list(names) })}</>;
+  return <>{names.length ? t(`own.access.${access}Text`, { tool: format.list(names) }) : t(`own.access.${access}None`)}</>;
 }
 
 /** What saving the form drops of the trigger: once it opens a private one to the workspace, or makes it the saver's (as any save does once its owner left). */
@@ -70,7 +75,7 @@ export function TriggerAccess({
   onChange,
 }: {
   /** The tools of the private accounts it uses. */
-  used: { id: string; serverName: string }[];
+  used: PrivateTool[];
   trigger?: Trigger;
   value: Access;
   onChange: (access: Access) => void;
@@ -78,7 +83,8 @@ export function TriggerAccess({
   const { t } = useTranslation("tools");
   const text = useText();
   const format = useFormat();
-  const names = used.map((u) => u.serverName);
+  const mine = connected(used);
+  const names = mine.map((u) => u.serverName);
   const named = (tools: typeof used) => format.list(tools.map((u) => u.serverName));
   const id = useId();
   const owner = ownerOf(trigger);
@@ -87,7 +93,8 @@ export function TriggerAccess({
   const line = useRef<HTMLDivElement>(null);
   // As the server has it once allowed, before the list is read again.
   const now = allow.data ?? trigger;
-  const without = used.filter((u) => now?.withoutAccount?.includes(u.id));
+  // One not connected is asked for once it is.
+  const without = mine.filter((u) => now?.withoutAccount?.includes(u.id));
   const options = [
     { key: "private" as const, hint: <AccountsLine names={names} access="private" /> },
     {
@@ -135,9 +142,9 @@ export function TriggerAccess({
               className="h-auto min-h-8 whitespace-normal"
               disabled={allow.isPending}
               // For every account it names, those the trigger is already allowed included: it is allowed no other.
-              onClick={() => allow.mutate({ id: now.id, accounts: used.map((u) => u.id) }, { onSuccess: () => line.current?.focus() })}
+              onClick={() => allow.mutate({ id: now.id, accounts: accountsShown(used) }, { onSuccess: () => line.current?.focus() })}
             >
-              {t("own.access.allow", { tool: named(used) })}
+              {t("own.access.allow", { tool: named(mine) })}
             </Button>
           </>
         )}

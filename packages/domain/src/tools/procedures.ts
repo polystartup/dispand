@@ -861,7 +861,7 @@ const openedPolls = (toolId: string, userId: string) =>
 const ownPolls = (db: InitialContext["db"] | Tx, toolId: string, userId: string) => {
   // As `covers`, in SQL.
   const names = (id: SQLWrapper) => sql`${triggers.privateOpenedFor} @> to_jsonb(${id})`;
-  const covered = and(names(toolSignIns.toolId), or(eq(toolSignIns.replaces, false), names(toolSignIns.id)));
+  const covered = and(names(toolSignIns.toolId), names(toolSignIns.id));
   const signIn = db
     .select({ id: toolSignIns.id })
     .from(toolSignIns)

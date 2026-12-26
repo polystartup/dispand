@@ -126,8 +126,8 @@ test("only a mutation made by oRPC has a key to read from", () => {
   expect(staleQueries(undefined)).toEqual([]);
   expect(staleQueries(["turn", "run_1", "stop"])).toEqual([]);
   expect(staleQueries([["tables", "rename"], { type: "mutation" }])).toEqual(["tables"]);
-  // The page names the tools the trigger's agent has: a later one, as the trigger is allowed, is named too.
-  expect(staleQueries([["triggers", "allowAccount"], { type: "mutation" }])).toEqual(["triggers", "agents.get"]);
+  // The page shows the accounts on the tools the trigger's agent has: a later one, as the trigger is allowed, is shown too.
+  expect(staleQueries([["triggers", "allowAccount"], { type: "mutation" }])).toEqual(["triggers", "agents.get", "tools.list"]);
   // The approval page waits on this read alone to say the runner is paired.
   expect(staleQueries([["runners", "approvePairing"], { type: "mutation" }])).toEqual(["runners.list"]);
   expect(staleQueries([["plugins", "install"], { type: "mutation" }])).toEqual(

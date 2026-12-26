@@ -1,8 +1,9 @@
 import { ORPCError } from "@orpc/server";
 import { and, eq, inArray, or, sql } from "drizzle-orm";
+import { z } from "zod";
 import { skillsAndTools } from "../agents/skills-and-tools.ts";
 import type { Db, Tx } from "../db/client.ts";
-import { skillPackageTools, tools, toolSignIns, type TriggerAccess, triggers } from "../db/schema.ts";
+import { type AccountShown, skillPackageTools, tools, toolSignIns, type TriggerAccess, triggers } from "../db/schema.ts";
 import { lockTriggers } from "../engine/step-rows.ts";
 import { type Message, message, say } from "../messages/index.ts";
 import { covers } from "../runners/grants.ts";
@@ -58,11 +59,11 @@ async function privateUsed(tx: Db | Tx, agentId: string, config: TriggerConfig):
 /** Whether a trigger uses a private account. */
 export const usesPrivate = async (tx: Db | Tx, agentId: string, config: TriggerConfig): Promise<boolean> => (await privateUsed(tx, agentId, config)).length > 0;
 
-/** Whether the trigger is opened to its owner's private account on the tool (`covers`): to the one they have there, or the first they will. */
+/** Whether the trigger is opened to the private account its owner has on the tool (`covers`). */
 export async function openedTo(tx: Db | Tx, t: Opened, toolId: string): Promise<boolean> {
   if (!t.ownerId || t.privateOpenedBy !== t.ownerId) return false;
   const [mine] = await tx
-    .select({ id: toolSignIns.id, replaces: toolSignIns.replaces })
+    .select({ id: toolSignIns.id })
     .from(toolSignIns)
     .where(and(eq(toolSignIns.toolId, toolId), eq(toolSignIns.userId, t.ownerId)));
   return covers(t.privateOpenedFor, toolId, mine);
@@ -77,21 +78,27 @@ export async function privateUse(tx: Db | Tx, t: Opened & { agentId: string; con
 }
 type Uses = { any: boolean; some: boolean; without: string[] };
 
-/** Of the private tools `named`, those the trigger uses now, and the person's sign-ins on them: what it is opened for as they open it. */
-async function usedNow(tx: Tx, agentId: string, config: TriggerConfig, person: string, named: string[]): Promise<string[]> {
-  const used = [...new Set(await privateUsed(tx, agentId, config))].filter((id) => named.includes(id));
-  const rows = await tx
-    .select({ id: toolSignIns.id })
+/** The private accounts a person's page showed them as they allowed a trigger, or that a proposal's card did (`AccountShown`). */
+export const AccountsShown = z.array(z.object({ tool: z.string().max(100), signIn: z.string().max(100) })).max(1000);
+
+/** The person's accounts on these tools, connected now: what a page may show them, and all that can be allowed. */
+export const connectedOn = (tx: Db | Tx, person: string, toolIds: string[]): Promise<AccountShown[]> =>
+  tx
+    .select({ tool: toolSignIns.toolId, signIn: toolSignIns.id })
     .from(toolSignIns)
-    .where(and(inArray(toolSignIns.toolId, used), eq(toolSignIns.userId, person)))
+    .where(and(inArray(toolSignIns.toolId, toolIds), eq(toolSignIns.userId, person), eq(toolSignIns.oauthStatus, "connected")))
     .orderBy(toolSignIns.id);
-  return [...used, ...rows.map((s) => s.id)];
+
+/** Of the accounts `shown`, those still the person's, on a tool the trigger uses now: each tool and its sign-in, what it is opened for as they open it. */
+async function usedNow(tx: Tx, agentId: string, config: TriggerConfig, person: string, shown: AccountShown[]): Promise<string[]> {
+  const mine = await connectedOn(tx, person, await privateUsed(tx, agentId, config));
+  return mine.filter((m) => shown.some((s) => s.tool === m.tool && s.signIn === m.signIn)).flatMap((m) => [m.tool, m.signIn]);
 }
 
-/** The columns that open a trigger, on the agent and with this config, to `person`'s private accounts, in their name: those their page or card `named` alone. */
-export const openedNow = async (tx: Tx, agentId: string, config: TriggerConfig, person: string, named: string[]) => ({
+/** The columns that open a trigger, on the agent and with this config, to `person`'s private accounts, in their name: those their page or card had `shown` alone. */
+export const openedNow = async (tx: Tx, agentId: string, config: TriggerConfig, person: string, shown: AccountShown[]) => ({
   privateOpenedBy: person,
-  privateOpenedFor: await usedNow(tx, agentId, config, person, named),
+  privateOpenedFor: await usedNow(tx, agentId, config, person, shown),
 });
 
 /**
@@ -117,8 +124,8 @@ type Opened = Omit<Use, "access"> & { ownerId: string | null };
  * A trigger's access and private use after a save, in the save's transaction (`previous`: as stored, null for a new one). It uses a
  * private account when it polls one or its agent has a tool of them. As it starts to, by its owner's own save (`person`: the caller, or
  * who approved a Job's item), the use is opened in their name and it is private, unless they ask for the workspace; asking for either
- * access opens it too, when it changes or their page named accounts. Opened, it is for the tools their page or card `named` alone, of those it
- * uses now, whatever it was for before: for none when it named none. It ends here as the owner changes or as it polls another account, and is for the tools it used and the sign-ins they had then (`covers`): never ended as its agent changes, whose
+ * access opens it too. Opened, it is for the accounts their page or card had `shown` alone, of those they still have on a tool it
+ * uses now, whatever it was for before: for none when it named none. It ends here as the owner changes or as it polls another account: never as its agent changes, whose
  * calls their owner allows apart (`tools/ask-later.ts`). Only its owner
  * changes its access, or points it at a private account: refused to anyone else, from every door.
  */
@@ -131,10 +138,10 @@ export async function privateUseAfter(
     ownerId: string | null;
     person: string | null;
     asked: TriggerAccess | undefined;
-    named: string[] | undefined;
+    shown: AccountShown[] | undefined;
   },
 ): Promise<Use> {
-  const { agentId, config, ownerId, person, asked, named } = next;
+  const { agentId, config, ownerId, person, asked, shown } = next;
   const owns = person !== null && person === ownerId;
   const polled = await privatePolled(tx, config);
   const moved = previous !== null && polled !== (await privatePolled(tx, previous.config));
@@ -144,8 +151,8 @@ export async function privateUseAfter(
   const now = previous?.access ?? (uses ? "private" : "workspace");
   if (asked !== undefined && asked !== now && !owns) throw new ORPCError("FORBIDDEN", message("triggers.ownAccess"));
   const access = asked ?? (starts && owns ? "private" : now);
-  const opening = owns && (starts || (asked !== undefined && (now !== asked || named !== undefined)));
-  if (opening && uses) return { access, ...(await openedNow(tx, agentId, config, person, named ?? [])) };
+  const opening = owns && (starts || asked !== undefined);
+  if (opening && uses) return { access, ...(await openedNow(tx, agentId, config, person, shown ?? [])) };
   const ended = previous && (ownerId !== previous.ownerId || moved || opening);
   if (!previous || ended) return { access, privateOpenedBy: null, privateOpenedFor: [] };
   return { access, privateOpenedBy: previous.privateOpenedBy, privateOpenedFor: previous.privateOpenedFor };

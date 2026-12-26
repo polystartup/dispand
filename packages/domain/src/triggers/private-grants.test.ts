@@ -1,12 +1,13 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join, relative, sep } from "node:path";
 import { call } from "@orpc/server";
-import { eq, sql } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import ts from "typescript";
 import { expect, test } from "vitest";
-import { questions, runs, toolSignInAgents, toolSignIns, triggers, workspaceMembers } from "../db/schema.ts";
+import { questions, runs, toolSignInAgents, toolSignIns, tools, triggers, workspaceMembers } from "../db/schema.ts";
 import { exposedTools } from "../platform/exposed.ts";
 import { router } from "../rpc/router.ts";
+import { covers } from "../runners/grants.ts";
 import { jobStepOf } from "../runners/test-support.ts";
 import { callOf, match, named, owner, parse, unwrap, where } from "../test-support-source.ts";
 import { installedToolCaller } from "../tools/cloud.ts";
@@ -35,26 +36,33 @@ const unopened = async (s: Setup, access: "private" | "workspace" = "private") =
 const opened = async (s: Setup, access: "private" | "workspace" = "workspace") => (await s.make(s.pat, s.CONFIGS.schedule, { access, accounts: [s.mail] })).id;
 const NEW = { name: "Evening", instructions: "Work.", config: { kind: "schedule", cron: "* * * * *", timezone: "UTC" } };
 
+/** The account a page read now shows the person on Mail. */
+const mailOf = (s: Setup, by: "pat" | "sam" = "pat") => s.shown(s[by], [s.mail]);
+
 /** What the person was shown as the path began, then how it ends, giving the trigger's id. */
 type Path = {
   begin: (s: Setup) => Promise<() => Promise<string>>;
-  /** Whether they said yes to Mail. */
+  /** Whether they said yes to Mail, to the account they have there as the path ends. */
   mail: boolean;
   by?: "sam";
   /** The colleague's gift comes once it ended: before, it would be another path. */
   giftLast?: true;
 };
-/** A proposal whose card is read before the gift, answered with what it named then, and applied. */
+/** A proposal whose card is read before the gift, answered with the account it showed then on Mail (`names`) or none, and applied once `between` is done. */
 const card =
-  (item: (s: Setup) => Promise<{ tool: string; input: object }>, names: boolean, by: "pat" | "sam" = "pat") =>
+  (
+    item: (s: Setup) => Promise<{ tool: string; input: object }>,
+    names: boolean,
+    { by = "pat", between }: { by?: "pat" | "sam"; between?: (s: Setup) => Promise<unknown> } = {},
+  ) =>
   async (s: Setup) => {
     const proposal = await item(s);
     const p = await proposed(s, s[by], [proposal]);
-    const { items } = await p.read();
-    const accounts = items.flatMap((i, n) => ("accounts" in i && i.accounts ? [{ item: n, tools: i.accounts.map((a) => a.tool) }] : []));
-    expect(accounts).toEqual(names ? [{ item: 0, tools: [s.mail] }] : []);
+    const accounts = await p.accounts();
+    expect(accounts).toEqual(names ? [{ item: 0, shown: await mailOf(s, by) }] : []);
     return async () => {
       await p.answer("allow", { accounts });
+      await between?.(s);
       expect(await p.apply()).toMatchObject({ ok: true, output: { items: [{ outcome: "made" }] } });
       const id = (proposal.input as { id?: string }).id;
       return id ?? (await s.db.select().from(triggers).where(eq(triggers.name, NEW.name)))[0]!.id;
@@ -64,32 +72,82 @@ const update =
   (from: (s: Setup) => Promise<string>, change: (s: Setup) => object, by: "pat" | "sam" = "pat") =>
   async (s: Setup) => {
     const id = await from(s);
-    const input = change(s);
+    const input = await change(s);
     return async () => (await call(router.triggers.update, { id, ...input }, { context: s[by] })).id;
   };
 const create = (input: (s: Setup) => object) => async (s: Setup) => {
-  const given = input(s);
+  const given = await input(s);
   return async () => (await call(router.triggers.create, { agentId: s.agent.id, ...NEW, ...given } as never, { context: s.pat })).id;
 };
+/** The same trigger, then what its owner's account goes through. */
+const then = (from: (s: Setup) => Promise<string>, change: (s: Setup) => Promise<unknown>) => async (s: Setup) => {
+  const id = await from(s);
+  return async () => {
+    await change(s);
+    return id;
+  };
+};
 
+/** Pat signs in on Mail, in place of the account they had, and allows Clerk on it: only a trigger is left to allow. */
+const another = async (s: Setup) => {
+  await s.signIn("pat");
+  await s.allowAgent();
+};
+const reconnect = async (s: Setup) => {
+  await s.disconnect();
+  await another(s);
+};
+/** A manager gives Mail another name and address, which ends the accounts there; Pat signs in at the new one. */
+const readdress = async (s: Setup) => {
+  const [mail] = await s.db.select().from(tools).where(eq(tools.id, s.mail));
+  await call(router.tools.update, { id: s.mail, name: "Post", url: "https://post.example.com/mcp" }, { context: s.mia });
+  await s.db.update(tools).set({ actions: mail!.actions }).where(eq(tools.id, s.mail));
+  await another(s);
+};
+const leave = async (s: Setup) => {
+  const { organizationId, workspaceId } = s.owner;
+  await call(router.workspace.removePerson, { organizationId, workspaceId, userId: "pat" }, { context: s.owner });
+  await s.db.insert(workspaceMembers).values({ workspaceId, userId: "pat", role: "member" });
+  await s.signIn("pat");
+  await signInOwn(s.owner, s.diary.id, "pat");
+  for (const tool of [s.mail, s.diary.id]) await s.allowAgent("pat", tool);
+};
+/** Pat never had an account on Mail. */
+const unconnected = (s: Setup) => s.db.delete(toolSignIns).where(and(eq(toolSignIns.toolId, s.mail), eq(toolSignIns.userId, "pat")));
+const chat = async (s: Setup) => (await s.make(s.pat, { kind: "manual", placement: "chat" })).id;
+
+const makes = async (s: Setup) => ({ tool: "triggers_create", input: { agentId: s.agent.id, ...NEW, access: "workspace" } });
 const PATHS: Record<string, Path> = {
   "the page's Allow": {
     mail: true,
     begin: async (s) => {
       const id = await unopened(s, "workspace");
-      return async () => (await s.allowAccount(s.pat, id, [s.mail])).id;
+      const accounts = await mailOf(s);
+      return async () => (await s.allowAccount(s.pat, id, accounts)).id;
     },
   },
-  "the form makes it, Workspace": { mail: true, begin: create((s) => ({ access: "workspace", accounts: [s.mail] })) },
-  "the form makes it, Private": { mail: true, begin: create((s) => ({ access: "private", accounts: [s.mail] })) },
+  "the page's Allow, once they have another account": {
+    mail: false,
+    begin: async (s) => {
+      const id = await unopened(s, "workspace");
+      const accounts = await mailOf(s);
+      return async () => {
+        await another(s);
+        return (await s.allowAccount(s.pat, id, accounts)).id;
+      };
+    },
+  },
+  "the form makes it, Workspace": { mail: true, begin: create(async (s) => ({ access: "workspace", accounts: await mailOf(s) })) },
+  "the form makes it, Private": { mail: true, begin: create(async (s) => ({ access: "private", accounts: await mailOf(s) })) },
   "made naming no account": { mail: false, begin: create(() => ({})) },
   "made Private naming no account": { mail: false, begin: create(() => ({ access: "private" })) },
-  "the form saves it, Workspace": { mail: true, begin: update(unopened, (s) => ({ access: "workspace", accounts: [s.mail] })) },
+  "made Private naming a colleague's account": { mail: false, begin: create(async (s) => ({ access: "private", accounts: await mailOf(s, "sam") })) },
+  "the form saves it, Workspace": { mail: true, begin: update(unopened, async (s) => ({ access: "workspace", accounts: await mailOf(s) })) },
   "the form saves it, Private": {
     mail: true,
     begin: update(
       (s) => unopened(s, "workspace"),
-      (s) => ({ access: "private", accounts: [s.mail] }),
+      async (s) => ({ access: "private", accounts: await mailOf(s) }),
     ),
   },
   "opened before, then made Private naming no account": { mail: false, begin: update(opened, () => ({ access: "private" })) },
@@ -100,24 +158,20 @@ const PATHS: Record<string, Path> = {
       () => ({ access: "workspace" }),
     ),
   },
+  "opened before, then saved with the access it has, naming no account": { mail: false, begin: update(opened, () => ({ access: "workspace" })) },
+  "opened before, then saved with no access": { mail: true, begin: update(opened, () => ({ name: "Noon" })) },
   "a chat made a button, as the form names it": {
     mail: true,
-    begin: update(
-      async (s) => (await s.make(s.pat, { kind: "manual", placement: "chat" })).id,
-      (s) => ({ config: s.CONFIGS.button, instructions: "Work.", access: "private", accounts: [s.mail] }),
-    ),
+    begin: update(chat, async (s) => ({ config: s.CONFIGS.button, instructions: "Work.", access: "private", accounts: await mailOf(s) })),
   },
-  "a chat made a button, naming no account": {
-    mail: false,
-    begin: update(
-      async (s) => (await s.make(s.pat, { kind: "manual", placement: "chat" })).id,
-      (s) => ({ config: s.CONFIGS.button, instructions: "Work." }),
-    ),
-  },
+  "a chat made a button, naming no account": { mail: false, begin: update(chat, (s) => ({ config: s.CONFIGS.button, instructions: "Work." })) },
   "a proposal makes it, open to the workspace": {
     mail: true,
     // What an agent names itself is left out.
-    begin: card(async (s) => ({ tool: "triggers_create", input: { agentId: s.agent.id, ...NEW, access: "workspace", accounts: [s.diary.id] } }), true),
+    begin: card(async (s) => {
+      const { tool, input } = await makes(s);
+      return { tool, input: { ...input, accounts: await s.shown(s.pat, [s.diary.id]) } };
+    }, true),
   },
   "a proposal makes it, private": { mail: true, begin: card(async (s) => ({ tool: "triggers_create", input: { agentId: s.agent.id, ...NEW } }), true) },
   "a proposal opens it to the workspace": {
@@ -128,24 +182,36 @@ const PATHS: Record<string, Path> = {
     mail: true,
     begin: card(async (s) => ({ tool: "triggers_update", input: { id: await unopened(s, "workspace"), access: "private" } }), true),
   },
+  "a proposal makes it, applied once they have another account": { mail: false, begin: card(makes, true, { between: another }) },
+  "a proposal opens it to the workspace, applied once a manager gave the tool another name and address and they signed in there": {
+    mail: false,
+    begin: card(async (s) => ({ tool: "triggers_update", input: { id: await unopened(s), access: "workspace" } }), true, { between: readdress }),
+  },
+  "a proposal makes it, applied once they left and are back": { mail: false, begin: card(makes, true, { between: leave }) },
+  "opened before, then a proposal whose card names no account": {
+    mail: false,
+    begin: async (s) => {
+      const id = await opened(s);
+      await s.diary.give();
+      return card(async () => ({ tool: "triggers_update", input: { id, access: "workspace" } }), false)(s);
+    },
+  },
   "a proposal takes it over, private": {
     mail: false,
     by: "sam",
-    begin: card(
-      async (s) => ({ tool: "triggers_update", input: { id: await opened(s), takeOver: true, workspaceKey: true, access: "private" } }),
-      false,
-      "sam",
-    ),
+    begin: card(async (s) => ({ tool: "triggers_update", input: { id: await opened(s), takeOver: true, workspaceKey: true, access: "private" } }), false, {
+      by: "sam",
+    }),
   },
   "a take-over": { mail: false, by: "sam", begin: update(opened, () => ({ takeOver: true }), "sam") },
   "a take-over, Private as the form names it": {
     mail: true,
     by: "sam",
-    begin: update(opened, (s) => ({ takeOver: true, access: "private", accounts: [s.mail] }), "sam"),
+    begin: update(opened, async (s) => ({ takeOver: true, access: "private", accounts: await mailOf(s, "sam") }), "sam"),
   },
   "a colleague's edit of one its owner opened, whatever it names": {
     mail: true,
-    begin: update(opened, (s) => ({ instructions: "By Sam.", accounts: [s.mail, s.diary.id] }), "sam"),
+    begin: update(opened, async (s) => ({ instructions: "By Sam.", accounts: await s.shown(s.sam) }), "sam"),
   },
   "its owner gives the agent its first private tool": {
     mail: false,
@@ -160,44 +226,16 @@ const PATHS: Record<string, Path> = {
       };
     },
   },
-  "its owner disconnects their account and connects one again": {
+  "made before its owner connects, who then does": {
     mail: false,
-    begin: async (s) => {
-      const id = await opened(s);
-      return async () => {
-        await s.disconnect();
-        await s.signIn("pat");
-        await s.allowAgent();
-        return id;
-      };
-    },
+    begin: then(async (s) => {
+      await unconnected(s);
+      return opened(s);
+    }, another),
   },
-  "its owner signs in again to another account": {
-    mail: false,
-    begin: async (s) => {
-      const id = await opened(s);
-      return async () => {
-        await s.signIn("pat");
-        await s.allowAgent();
-        return id;
-      };
-    },
-  },
-  "its owner leaves and is back": {
-    mail: false,
-    begin: async (s) => {
-      const id = await opened(s);
-      const { organizationId, workspaceId } = s.owner;
-      return async () => {
-        await call(router.workspace.removePerson, { organizationId, workspaceId, userId: "pat" }, { context: s.owner });
-        await s.db.insert(workspaceMembers).values({ workspaceId, userId: "pat", role: "member" });
-        await s.signIn("pat");
-        await signInOwn(s.owner, s.diary.id, "pat");
-        for (const tool of [s.mail, s.diary.id]) await s.allowAgent("pat", tool);
-        return id;
-      };
-    },
-  },
+  "its owner disconnects their account and connects one again": { mail: false, begin: then(opened, reconnect) },
+  "its owner signs in again to another account": { mail: false, begin: then(opened, another) },
+  "its owner leaves and is back": { mail: false, begin: then(opened, leave) },
 };
 
 test.each(Object.entries(PATHS))("%s: a tool the agent is given meanwhile isn't used, and nothing is once the agent loses it", async (_, path) => {
@@ -215,6 +253,9 @@ test.each(Object.entries(PATHS))("%s: a tool the agent is given meanwhile isn't 
   };
   const none = expect.stringMatching(NOBODY);
   expect(await uses()).toEqual([path.mail ? "read" : none, none]);
+  // The page asks for each account it isn't allowed.
+  const { withoutAccount } = await call(router.triggers.get, { id }, { context: by });
+  expect(withoutAccount?.toSorted()).toEqual([...(path.mail ? [] : [s.mail]), s.diary.id].toSorted());
   // Given back, it is what they allowed.
   await s.diary.give();
   expect(await uses()).toEqual([none, none]);
@@ -223,6 +264,13 @@ test.each(Object.entries(PATHS))("%s: a tool the agent is given meanwhile isn't 
   // Allowed on the page, it is used: only the trigger was left to allow.
   await s.allowAccount(by, id, [s.mail]);
   expect(await uses()).toEqual(["read", none]);
+});
+
+test("a tool stored with no account of it allows none, the first one connected there included", () => {
+  expect(covers(["tool_mail"], "tool_mail", { id: "signin_1" })).toBe(false);
+  expect(covers(["signin_1"], "tool_mail", { id: "signin_1" })).toBe(false);
+  expect(covers(["tool_mail"], "tool_mail", null)).toBe(false);
+  expect(covers(["tool_mail", "signin_1"], "tool_mail", { id: "signin_1" })).toBe(true);
 });
 
 /** Each yes to an agent on an account: what asks about Mail, then the answer, then what a call of a tool gives. */
@@ -337,7 +385,7 @@ function files(dir: string): string[] {
 
 const pathsOf = (...words: string[]) => Object.keys(PATHS).filter((name) => words.some((word) => name.includes(word)));
 /** Each writer, with the paths above that go through it, or why it allows nothing. */
-const CREATED = [...pathsOf("the form makes it, ", "a proposal makes it, "), "made naming no account", "made Private naming no account"];
+const CREATED = [...pathsOf("the form makes it, ", "a proposal makes it, "), ...pathsOf("made naming", "made Private naming", "made before its owner")];
 const SAVED = pathsOf("saves it", "opened before", "made a button", "opens it", "makes it private", "take", "edit");
 const ENDED = "Ends what was allowed.";
 const WRITERS: Record<string, string[] | string> = {
@@ -353,8 +401,8 @@ const WRITERS: Record<string, string[] | string> = {
   "tools/sign-in-for.ts | keepAnswer | insert toolSignInAgents": Object.keys(ANSWERS),
   "tools/sign-in-for.ts | keepApproved | keepAnswer()": ["in a chat, before its call"],
   "triggers/private-use.ts | privateUseAfter | openedNow()": [...CREATED, ...SAVED],
-  "triggers/procedures.ts | allowAccount | openedNow()": ["the page's Allow"],
-  "triggers/procedures.ts | allowAccount | update triggers": ["the page's Allow"],
+  "triggers/procedures.ts | allowAccount | openedNow()": pathsOf("the page's Allow"),
+  "triggers/procedures.ts | allowAccount | update triggers": pathsOf("the page's Allow"),
   "triggers/procedures.ts | create | insert triggers": CREATED,
   "triggers/procedures.ts | create | privateUseAfter()": CREATED,
   "triggers/procedures.ts | update | privateUseAfter()": SAVED,
