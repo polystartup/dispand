@@ -19,7 +19,7 @@ Dispand never answers for you. An Approval waits until a person answers it. A Qu
 
 The page is titled **Inbox**, with the subtitle "What your agents ask you, and what was answered." It shows:
 
-- First, what waits for you: Questions, Approvals, spending items and other notices, and setup items, newest first. You answer each one in place.
+- First, what waits for you: Questions, Approvals, spending items and other notices, and setup items, newest first. You answer each one in place. Approvals from one agent for the same action [stand together](#several-approvals-for-the-same-action), where the newest of them is.
 - **Stuck**: work that can't go on by itself and won't fail on its own. Each item leaves once its cause is fixed. A setup item doesn't list the same step again. The items:
   - A tool whose sign-in stopped working: "Gmail's sign-in stopped working.", how many agents and triggers use it, and who signed it in and when. **Sign in again** starts the tool's sign-in and brings you back to its page. The person who signed the tool in and the workspace's managers see it.
   - A runner gone for 15 minutes or more, offline or refused until it is updated, while open Jobs wait for it: "3 Jobs wait for the runner Office-mac." and since when. It counts only the Jobs you may open, and says "Work waits for the runner…" when only others' private conversations wait. A chat whose answer is finished doesn't count. **Open the runner** opens it in Settings. Managers see it.
@@ -62,11 +62,23 @@ Pick an option for each question (some take several), or type your own answer in
 
 ### A tool Approval
 
-The card reads "The agent wants to use *tool*: *action*", with the action's description and, below them, the input the agent will send. Select **Allow** or **Deny**. Outside a chat there is also an optional message box, "Optional message to the agent", which goes to the agent with your answer.
+The card reads "The agent wants to use *tool*: *action*", with the action's description and, below them, the input the agent will send. When that input is longer than its box, the box can be reached with the Tab key and scrolled with the arrow keys. Select **Allow** or **Deny**. Outside a chat there is also an optional message box, "Optional message to the agent", which goes to the agent with your answer.
 
 When it is offered, a group named **Remember this decision** lets you choose how long the answer holds. See [Tool permissions](permissions.md#remember-a-decision).
 
 One Approval allows exactly the call shown, once. If the agent asks again with other arguments, it asks again.
+
+### Several Approvals for the same action
+
+When two or more Approvals from the same agent for the same action of an installed tool wait for you, they stand together under a heading, such as "4 waiting: Gmail send_message, by Support agent". Each keeps its full card below it, with its own buttons.
+
+- **Allow these 4** and **Decline these 4** answer the ones shown in one go. They work once every card was on your screen, from its top to its end. When another one arrives, look at it first. When an input is longer than its box, scroll that box to its end too: the card counts as seen only then.
+- A card on which you typed a message or changed **Remember this decision** is left out of the group: the buttons don't answer it, the heading says "1 left for you to answer: you started a reply on it.", and it joins the group again once you clear the message and put the choice back.
+- Each one is still its own answer: it is checked and recorded in the [Audit](../workspace/audit.md) as if you had answered it alone. The Audit rows of one go share an id, **Answered together**.
+- With more than 10, the heading says "Showing 10 of 14", and the buttons answer only the 10 shown. The next ones show once those are answered.
+- A line then says what happened, such as "Allowed 3. 1 was already answered.", and lists each one that wasn't answered and why. The others stay answered.
+
+Nothing is remembered for later calls: to remember a decision, answer on a card. Different agents or actions are never answered together, nor are Approvals of a trial, proposals, checkpoints, an agent's own requests, or commands of Claude Code and Codex.
 
 ### An agent's own request
 

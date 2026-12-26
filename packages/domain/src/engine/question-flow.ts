@@ -241,8 +241,9 @@ export class QuestionFlow {
   /**
    * `atUse`: what else this answer needs, read in its transaction with the question locked and still the answerer's
    * (`questions/answer.ts`): what it throws refuses the answer, before anything is recorded.
+   * `batch`: the id its Audit row shares with the others answered in the same go.
    */
-  async answer(questionId: string, answer: Answer, by?: AnsweredBy, atUse?: AnswerCheck): Promise<void> {
+  async answer(questionId: string, answer: Answer, by?: AnsweredBy, atUse?: AnswerCheck, batch?: string): Promise<void> {
     await this.answerable(questionId, answer, by);
     const out: Out[] = [];
     const settled = await this.db.transaction(async (tx) => {
@@ -260,7 +261,7 @@ export class QuestionFlow {
         if (locked && (await this.checkLocked(tx, runBound(locked), { type: "user", userId: by.userId }, out)) !== by.userId) return { refused: true as const };
         if (locked && atUse) await atUse(tx, runBound(locked));
       }
-      const recorded = await this.recordAnswer(tx, questionId, answer, by);
+      const recorded = await this.recordAnswer(tx, questionId, answer, by, batch);
       if (!recorded) return undefined;
       const { q, actor } = recorded;
       // A checkpoint's Approval: no session waits on it, its root does.
@@ -362,7 +363,7 @@ export class QuestionFlow {
   }
 
   /** In `tx`, the question locked: the answer recorded once, with what it remembers; undefined when it is no longer pending. */
-  private async recordAnswer(tx: Tx, questionId: string, answer: Answer, by?: AnsweredBy) {
+  private async recordAnswer(tx: Tx, questionId: string, answer: Answer, by?: AnsweredBy, batch?: string) {
     const [row] = await tx
       .select()
       .from(questions)
@@ -409,7 +410,7 @@ export class QuestionFlow {
           : q.ownerId
             ? { type: "user", userId: q.ownerId }
             : { type: "job", runId: q.runId };
-    await recordInteraction(tx, q, "answered", actor);
+    await recordInteraction(tx, q, "answered", actor, batch);
     return { q, actor };
   }
 

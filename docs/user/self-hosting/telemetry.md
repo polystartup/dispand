@@ -76,6 +76,7 @@ and a duration in `_milliseconds` (`dispand.model.calls` is `dispand_model_calls
 | `dispand.runs.created`, `dispand.runs.finished`, `dispand.run.duration` | Jobs, by source, and by trigger or status. |
 | `dispand.polls`, `dispand.poll.duration` | Polls of poll triggers, by kind of tool and result. |
 | `dispand.questions.opened`, `dispand.questions.answered` | Questions. |
+| `dispand.questions.together` | Approvals answered several in one go, by decision and what came of each. |
 | `dispand.push.sent` | Browser push notifications, by result. |
 | `dispand.rpc.duration` | API calls, by method and result. |
 | `dispand.runner.connections`, `dispand.runner.disconnects` | Runner connections by result (`accepted`, `outdated`...), and disconnects. |

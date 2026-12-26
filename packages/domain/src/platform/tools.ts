@@ -1652,6 +1652,8 @@ export const NOT_TOOLS: string[] = [
   "questions.count",
   "questions.stream",
   "questions.answer",
+  // One answer to several Approvals: a person's, never a Job's.
+  "questions.answerTogether",
   // A subscriber's own consent to continue their personal action: a person's, never a Job's.
   "questions.consent",
   // Audit: the owner's page for now (an agent's read comes with its tool); where traces are opened;

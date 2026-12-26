@@ -262,6 +262,7 @@
     "consultedJobId": "Consulted Job",
     "rerunOfJobId": "Job run again",
     "noteId": "Note",
+    "batch": "Answered together",
     "proposalId": "Proposal",
     "toolId": "Tool id",
     "tableId": "Table id",

@@ -1,11 +1,12 @@
 import { type UseQueryResult, useQuery, useQueryClient } from "@tanstack/react-query";
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { lazy, Suspense, useEffect, useRef, useState } from "react";
+import { lazy, type ReactNode, Suspense, useEffect, useRef, useState } from "react";
 import { z } from "zod";
 import { Trans, useTranslation } from "react-i18next";
+import { type Answered, ApprovalGroup, GroupSummary, together } from "../components/questions/ApprovalGroup.tsx";
 import { type FailureEntry, FailureItem } from "../components/questions/FailureItem.tsx";
 import type { FailingPoll, HeldRunner, LostSignIn } from "../components/questions/StuckItem.tsx";
-import { InboxItem } from "../components/questions/InboxItem.tsx";
+import { type InboxEntry, InboxItem } from "../components/questions/InboxItem.tsx";
 import { NoticeItem } from "../components/questions/NoticeItem.tsx";
 import { type NoteEntry, NoteItem } from "../components/questions/NoteItem.tsx";
 import { Empty } from "../components/settings/parts.tsx";
@@ -51,8 +52,6 @@ function itemHeading(id: string) {
 function Inbox() {
   const { t } = useTranslation("questions");
   const { item, actor } = Route.useSearch();
-  const navigate = Route.useNavigate();
-  const agents = useQuery(orpc.agents.list.queryOptions());
   const items = useQuery(orpc.questions.list.queryOptions({ input: { status: "all", ...(actor ? { agentId: actor } : {}) } }));
   // An answer another person gave to the caller's personal action waits for them, with what is pending.
   const waiting = (q: NonNullable<typeof items.data>[number]) => q.status === "pending" || q.yoursToConsent === true;
@@ -70,11 +69,16 @@ function Inbox() {
   const updates = useQuery({ ...orpc.notes.list.queryOptions(), enabled: !actor });
   const setupList = useWaitingSetups(!actor);
   const setups = actor ? [] : (setupList.data ?? []);
-  const waitingNow = [
-    ...open.map((q) => ({
-      id: q.id,
-      at: q.createdAt,
-      show: () => <InboxItem item={q} {...noticesOf(q.id)} onActed={(text, stays) => acted(q.id, stays)(text)} />,
+  const show = (q: InboxEntry, onStarted?: (started: boolean) => void) => (
+    <InboxItem item={q} onStarted={onStarted} {...noticesOf(q.id)} onActed={(text, stays) => acted(q.id, stays)(text)} />
+  );
+  const waitingNow: { id: string; cards?: string[]; at: Date; show: () => ReactNode }[] = [
+    ...together(open).map(({ id, items: of, alone }) => ({
+      id,
+      // Its cards in the order shown: after an answer to one, the focus goes to the next.
+      cards: of.map((q) => q.id),
+      at: of[0]!.createdAt,
+      show: () => (alone ? show(of[0]!) : <ApprovalGroup items={of} target={item} show={show} onAnswered={toldAnswered} />),
     })),
     ...told.filter((n) => n.status === "pending").map((n) => ({ id: n.id, at: n.createdAt, show: () => <NoticeItem notice={n} onDone={acted(n.id)} /> })),
     ...setups.map((s) => ({
@@ -97,6 +101,9 @@ function Inbox() {
     notices: notices[id],
     onNotices: (said: string[]) => setNotices((prev) => ({ ...prev, [id]: [...(prev[id] ?? []), ...said] })),
   });
+  // What the last answer to a group did, `n` telling one from the next: kept here, as the group leaves once answered.
+  const [answered, setAnswered] = useState<(Answered & { n: number }) | null>(null);
+  const toldAnswered = (a: Answered) => setAnswered((last) => ({ ...a, n: (last?.n ?? 0) + 1 }));
   // Scrolled to once it shows, whichever list brings it (a notice comes with the notices).
   const scrolled = useRef<string | null>(null);
   useEffect(() => {
@@ -115,7 +122,7 @@ function Inbox() {
   const acted =
     (id: string, stays = false) =>
     (text: string, first = false) => {
-      const ids = [...waitingNow.map((e) => e.id), ...failed.map((f) => f.id)];
+      const ids = [...waitingNow.flatMap((e) => e.cards ?? [e.id]), ...failed.map((f) => f.id)];
       const at = ids.indexOf(id);
       const next = ids[at + 1] ?? ids[at - 1] ?? (failed.some((f) => f.id === id) && doneNow.length === 0 ? "title" : "done");
       focusTo.current = { from: id, to: stays ? id : next };
@@ -131,24 +138,11 @@ function Inbox() {
     <>
       <div className="mb-7 flex flex-wrap items-center justify-between gap-4 [&>header]:mb-0">
         <PageHeader title={t("inbox.title")} subtitle={t("inbox.subtitle")} />
-        <label className="flex max-w-full items-center gap-3 text-sm [&>span]:shrink-0">
-          <span className="text-muted">{t("inbox.actor")}</span>
-          <select
-            className="h-11 min-w-0 max-w-48 rounded-xl bg-soft px-3 font-medium"
-            value={actor ?? ""}
-            onChange={(e) => void navigate({ search: e.target.value ? { actor: e.target.value } : {} })}
-          >
-            <option value="">{t("inbox.me")}</option>
-            {agents.data?.map((a) => (
-              <option key={a.id} value={a.id}>
-                {a.name}
-              </option>
-            ))}
-          </select>
-        </label>
+        <InboxOf actor={actor} />
       </div>
       {!actor && waitingNow.length > 0 && <FirstWaitPrompt />}
       {items.error && !items.data && <NotLoaded>{t("inbox.failed")}</NotLoaded>}
+      {answered && !actor && <GroupSummary key={answered.n} answered={answered} />}
       {items.data &&
         waitingNow.length === 0 &&
         failed.length === 0 &&
@@ -203,6 +197,30 @@ function Inbox() {
         </p>
       )}
     </>
+  );
+}
+
+/** Whose inbox the page shows: yours, or an agent's. */
+function InboxOf({ actor }: { actor: string | undefined }) {
+  const { t } = useTranslation("questions");
+  const navigate = Route.useNavigate();
+  const agents = useQuery(orpc.agents.list.queryOptions());
+  return (
+    <label className="flex max-w-full items-center gap-3 text-sm [&>span]:shrink-0">
+      <span className="text-muted">{t("inbox.actor")}</span>
+      <select
+        className="h-11 min-w-0 max-w-48 rounded-xl bg-soft px-3 font-medium"
+        value={actor ?? ""}
+        onChange={(e) => void navigate({ search: e.target.value ? { actor: e.target.value } : {} })}
+      >
+        <option value="">{t("inbox.me")}</option>
+        {agents.data?.map((a) => (
+          <option key={a.id} value={a.id}>
+            {a.name}
+          </option>
+        ))}
+      </select>
+    </label>
   );
 }
 

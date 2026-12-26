@@ -1,7 +1,7 @@
 import type { Answer, QuestionPayload } from "@dispand/runner-protocol";
 import type { LimitAsked } from "@dispand/domain/agents/limits";
 import { visibleDeep } from "@dispand/domain/visible-text";
-import { useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { Trans, useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -39,10 +39,12 @@ export type QuestionFormProps = {
   error?: string | null;
   /** In a conversation: what to do instead of an approval is written there, not on the card. */
   inChat?: boolean;
+  /** Told whether the person started an answer on an Approval: a message typed, or Remember changed. */
+  onStarted?: (started: boolean) => void;
 };
 
 /** Renders what an agent asks and hands back the owner's answer. Presentational: sending is the caller's. */
-export function QuestionForm({ question, onAnswer, busy, error, inChat }: QuestionFormProps) {
+export function QuestionForm({ question, onAnswer, busy, error, inChat, onStarted }: QuestionFormProps) {
   const { t } = useTranslation("questions");
   // Shown with every hidden character written out; answered with what was asked, as it is.
   const shown = visibleDeep(question);
@@ -70,6 +72,7 @@ export function QuestionForm({ question, onAnswer, busy, error, inChat }: Questi
           busy={busy}
           inChat={inChat}
           trial={!!question.trial}
+          onStarted={onStarted}
         />
       )}
       {payload.kind === "confirm-outputs" && <Confirm payload={payload} onAnswer={onAnswer} busy={busy} />}
@@ -307,12 +310,14 @@ function Permission({
   busy,
   inChat,
   trial,
+  onStarted,
 }: Part<Extract<QuestionPayload, { kind: "permission" }>> & {
   about: About | null;
   proposalId: string | null;
   proposal: ProposalView | null;
   inChat?: boolean;
   trial?: boolean;
+  onStarted?: (started: boolean) => void;
   offer?: { scopes: ("run" | "always")[]; label: string; decisions?: ("allow" | "deny")[] };
 }) {
   const { t } = useTranslation("questions");
@@ -321,6 +326,8 @@ function Permission({
   const radio = useId();
   const trialNote = useId();
   const [message, setMessage] = useState("");
+  const started = message.trim() !== "" || (scope !== "" && offer?.scopes.includes(scope) === true);
+  useEffect(() => onStarted?.(started), [onStarted, started]);
   const send = (decision: "allow" | "allow-always" | "deny") =>
     onAnswer?.({
       kind: "permission",
@@ -404,11 +411,7 @@ function Permission({
               />
             </p>
           )}
-          {input && (
-            <pre aria-label={t("toolInput")} className="max-h-56 overflow-auto whitespace-pre-wrap break-words rounded-xl bg-hover p-3 font-mono text-[12.5px]">
-              {input}
-            </pre>
-          )}
+          {input && <ToolInput label={t("toolInput")}>{input}</ToolInput>}
         </>
       )}
       {onAnswer && offer && asked === null && !proposalId && (
@@ -499,5 +502,34 @@ function TrialNote({ id }: { id: string }) {
       <span className="rounded-full bg-surface px-2 py-0.5 text-[12px] font-medium">{t("trial.tag")}</span>
       <span>{t("trial.note")}</span>
     </p>
+  );
+}
+
+/** A call's input. When it is longer than its box, the box takes keyboard focus so it can be scrolled and read without a mouse. */
+function ToolInput({ label, children }: { label: string; children: string }) {
+  const ref = useRef<HTMLPreElement>(null);
+  const [overflows, setOverflows] = useState(false);
+  useEffect(() => {
+    const box = ref.current;
+    if (!box) return;
+    const measure = () => setOverflows(box.scrollHeight > box.clientHeight);
+    measure();
+    // A waiting call's input never changes: only the page's width can make it overflow.
+    window.addEventListener("resize", measure);
+    return () => window.removeEventListener("resize", measure);
+  }, [children]);
+  return (
+    <pre
+      ref={ref}
+      aria-label={label}
+      // A scrolling box must be reachable by keyboard to be read (axe: scrollable-region-focusable).
+      // oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex
+      tabIndex={overflows ? 0 : undefined}
+      className="max-h-56 overflow-auto whitespace-pre-wrap break-words rounded-xl bg-hover p-3 font-mono text-[12.5px] focus-visible:outline-2 focus-visible:outline-accent"
+    >
+      {children}
+      {/* Its end, for a group of Approvals to know it was scrolled to (`ApprovalGroup`): over the last line, so it takes no room. */}
+      <span aria-hidden data-edge className="-mt-px block h-px" />
+    </pre>
   );
 }

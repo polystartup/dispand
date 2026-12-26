@@ -426,8 +426,11 @@
   spending change), and a test enumerates the marks against the procedures. An approval of a proposal holding such an
   item passes only while its answerer manages the workspace: one who stopped since it was asked is refused, told the
   names of those who do, and nothing is recorded, so the Approval still waits and nothing is made. A decline makes
-  nothing and needs no role. At the write, a spending change reads its approver's role again; another manager-only
-  procedure passes for a Job whose person manages the workspace, or whose approver does (`manager`, `approvedBy`).
+  nothing and needs no role. Several Approvals answered in one go (`answerTogether`) are several answers, each through
+  that function: at most 10, all of one agent for one action of an installed tool, or the whole go is refused. One that
+  isn't the answerer's is told as not found, whatever it is about, and their Audit rows share an id. At the write, a
+  spending change reads its approver's role again; another manager-only procedure passes for a Job whose person manages
+  the workspace, or whose approver does (`manager`, `approvedBy`).
 - **An agent changes what the workspace may spend only as a person who manages it approved.** Its monthly budget, its limit per Job, each
   agent's (Stem's included) and trigger's budget and limit per Job, the budget time zone, its models' prices and the limit on a runner's own plan login are written by a person who manages the
   workspace, from their own session: every procedure of `spending/procedures.ts`, and `runners.setPlanLimit`, refuses a Job

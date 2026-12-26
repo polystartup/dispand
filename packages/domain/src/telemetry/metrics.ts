@@ -74,6 +74,8 @@ export const METRICS = {
   "dispand.cloud.gate_refusals": ["dispand.gate.work"],
   "dispand.questions.opened": ["dispand.question.kind"],
   "dispand.questions.answered": ["dispand.question.kind", "dispand.answer.decision", "dispand.answer.by"],
+  // Approvals a person answered in one go (`questions/answer.ts`, `answerTogether`), one point per item: answered, or why not.
+  "dispand.questions.together": ["dispand.answer.decision", "dispand.result"],
   "dispand.question.wait": ["dispand.question.kind"],
   // A routed question passed on (`QuestionFlow.moveOn`): its addressee no longer allowed, no answer in 72 h, or settled with nobody left.
   "dispand.questions.rerouted": ["dispand.question.reroute"],

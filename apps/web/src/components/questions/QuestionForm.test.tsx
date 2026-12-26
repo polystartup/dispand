@@ -292,3 +292,16 @@ test("a checkpoint is one whole French sentence per root kind, the generic one f
     cleanup();
   }
 });
+
+test("a call's input takes keyboard focus only when it is longer than its box", () => {
+  const payload: QuestionPayload = { kind: "permission", toolName: "Bash", input: { command: "ls" }, canAlwaysAllow: false };
+  setup(payload);
+  expect(screen.getByLabelText("Tool input").hasAttribute("tabindex")).toBe(false);
+  cleanup();
+  const tall = vi.spyOn(HTMLElement.prototype, "scrollHeight", "get").mockReturnValue(600);
+  const box = vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(224);
+  setup(payload);
+  expect(screen.getByLabelText("Tool input").getAttribute("tabindex")).toBe("0");
+  tall.mockRestore();
+  box.mockRestore();
+});
