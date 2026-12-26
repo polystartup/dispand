@@ -153,6 +153,17 @@ test("a runner's download of a refused organization's chat file answers 403 with
   expect(Buffer.from(await served.arrayBuffer())).toEqual(PNG);
 });
 
+test("a CLI message says how to read an attached Word or Excel file, which its worker can't open, and nothing more of any other", () => {
+  const line = (name: string) =>
+    chatFiles("hi", [{ id: "att_1", name }])
+      .text.split("\n")
+      .at(-1);
+  const read = "; where you have files_read, use files_read with att_1 for its text";
+  expect(line("offer.docx")).toBe(`- .dispand/attachments/att_1/file.docx (attached as “offer.docx”${read})`);
+  for (const name of ["Q3.XLSX", "macro.xlsm"]) expect(line(name)).toContain(read);
+  for (const name of ["old.doc", "old.xls", "docx", "a.docx.pdf"]) expect(line(name)).not.toContain("files_read");
+});
+
 test("a crafted target path naming a control file is refused by the server before any runner is told", () => {
   expect(chatFiles("hi", [{ id: "att_1", name: "CLAUDE.md" }]).files).toEqual([{ attachmentId: "att_1", path: ".dispand/attachments/att_1/file.md" }]);
   for (const id of ["../../.claude", "x/../../CLAUDE.md", ".codex", "a/b"]) expect(() => chatFiles("hi", [{ id, name: "AGENTS.md" }]), id).toThrow();

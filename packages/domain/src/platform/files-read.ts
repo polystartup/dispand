@@ -1,13 +1,13 @@
-import { and, desc, eq, inArray, isNotNull } from "drizzle-orm";
+import { and, desc, eq, inArray, isNotNull, sql } from "drizzle-orm";
 import { attachmentPath, FILES_FETCH_PROTOCOL, FILES_SEND_PROTOCOL } from "@dispand/runner-protocol";
 import { z } from "zod";
 import type { Db } from "../db/client.ts";
 import { attachments, runners, runs, stepRuns } from "../db/schema.ts";
 import { newId } from "../ids.ts";
 import { RunnerRequestFailed } from "../runners/hub.ts";
-import { attachmentBytes } from "../data/files.ts";
+import { attachmentBytes, inMessage } from "../data/files.ts";
 import type { FileStore } from "../data/file-store.ts";
-import { MAX_FILE_INPUT_BYTES } from "../cloud/model-client.ts";
+import { MAX_FILE_INPUT_BYTES, officeInput } from "../cloud/model-client.ts";
 import { onCloudHarness } from "../engine/steering.ts";
 import { meter, tracer } from "../telemetry/index.ts";
 import type { JobIdentity, PlatformApp, ToolResult } from "./call.ts";
@@ -16,7 +16,7 @@ import { rightsOf, type Rights } from "./rights.ts";
 // `files_read`: a Job reads a file by its attachment id (`att_…`), the id a Files cell holds and a
 // tool's result names. Its right is read at every use, here and again at each model call that
 // carries the file (`toolFileBytes`): a table's file while the Job works on that table's data, a
-// Job's file while it is this Job's. Any other file (another Job's, a table outside the Job's,
+// Job's file while it is this Job's or a message of it carries it. Any other file (another Job's, a table outside the Job's,
 // a private conversation's) gets the same answer as an id that names nothing.
 
 const traces = tracer("files");
@@ -25,7 +25,7 @@ const counts = meter("files");
 export const ReadFileInput = z.strictObject({ attachmentId: z.string().min(1).max(64) });
 
 export const READ_FILE_DESCRIPTION =
-  "Reads a file: an image, a PDF or a text file in a Files cell of a table you work on, or a file a tool gave this Job. Give its attachment id (att_…), as the cell or the tool's result names it. Its content comes with this tool's result; on Claude Code or Codex, the result gives the file's path in your working folder instead, read-only.";
+  "Reads a file: an image, a PDF, a Word (.docx) or Excel (.xlsx) file or a text file in a Files cell of a table you work on, a file attached to a message of this conversation, or a file a tool gave this Job. Give its attachment id (att_…), as the cell, the message or the tool's result names it. Its content comes with this tool's result; on Claude Code or Codex, the result gives the file's path in your working folder instead, read-only, with the text of a Word or Excel file.";
 
 /** What `files_read` was not given, as an id that names nothing would be answered. */
 export const FILE_NOT_FOUND = "Not found";
@@ -46,11 +46,15 @@ export async function readableFiles(db: Db, job: Pick<JobIdentity, "runId" | "wo
       size: attachments.size,
       tableId: attachments.tableId,
       jobId: attachments.jobId,
+      // The rule that gives a runner a chat's files (`attachmentForRunner`): a table that took the file since doesn't take it from the chat.
+      carried: sql<boolean>`${attachments.jobId} = ${job.runId} and ${inMessage}`,
     })
     .from(attachments)
     .where(and(inArray(attachments.id, [...new Set(ids)]), eq(attachments.workspaceId, job.workspaceId)));
   const data = rights.bundles.includes("data");
-  return found.filter((f) => (f.tableId === null ? f.jobId === job.runId : data && (rights.tables === "all" || rights.tables.includes(f.tableId))));
+  return found.filter(
+    (f) => f.carried || (f.tableId === null ? f.jobId === job.runId : data && (rights.tables === "all" || rights.tables.includes(f.tableId))),
+  );
 }
 
 export function readFileTool(app: PlatformApp, job: JobIdentity, input: z.infer<typeof ReadFileInput>, rights: Rights): Promise<ToolResult> {
@@ -69,7 +73,11 @@ export function readFileTool(app: PlatformApp, job: JobIdentity, input: z.infer<
       const fetched = await fetchToRunner(app, job.runId, file);
       result = "error" in fetched ? fetched.result : "cli";
       if ("error" in fetched) return { ok: false, error: fetched.error };
-      return { ok: true, output: { ...read, path: fetched.path, content: `The file is at ${fetched.path} in your working folder, read-only.` } };
+      // Its worker has nothing to open a Word or Excel file with: the text comes with the path.
+      const bytes = file.mime.startsWith("image/") ? undefined : (await attachmentBytes(app.db, app.files, job.workspaceId, [file.id])).get(file.id);
+      const text = bytes && (await officeInput({ id: file.id, name: file.name, bytes }));
+      const at = `The file is at ${fetched.path} in your working folder, read-only.`;
+      return { ok: true, output: { ...read, path: fetched.path, content: text ? `${at}\n\n${text}` : at } };
     } finally {
       span.setAttribute("dispand.result", result);
       counts.counter("dispand.files.read").add(1, { "dispand.result": result });
