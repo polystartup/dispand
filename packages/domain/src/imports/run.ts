@@ -10,7 +10,7 @@ import * as schema from "../db/schema.ts";
 import { errorCode, errorKind, logError } from "../log.ts";
 import { type Message, message, SayError } from "../messages/index.ts";
 import { type InitialContext, orgOwnerProcedure } from "../rpc/context.ts";
-import { runnerCommand } from "../runners/procedures.ts";
+import { tellImported } from "../spending/items.ts";
 import { emitLog, inSpan, tracer } from "../telemetry/index.ts";
 import { deleteWorkspaceIn } from "../workspace/deletion.ts";
 import { holding, lockHold, pastHold } from "../workspace/hold.ts";
@@ -20,7 +20,7 @@ import type { Into } from "./ids.ts";
 import { isIn, removeAccounts, takePushKeys, writeAccounts, writeMembers } from "./people.ts";
 import { add, list, type Listed, type Receiving, type Refused, type Reviewed, withReviewed } from "./review.ts";
 import { IMPORTS } from "./staged.ts";
-import { type Asked, counted, isAlone, Opening, reading, targetOf } from "./start.ts";
+import { type Asked, counted, isAlone, Opening, reading, targetOf, withCommands } from "./start.ts";
 import { bytesOf, fileOwner, type Loading, textIn, Writer } from "./write.ts";
 
 // Loads a file an organization's owner uploaded into its workspace, in place of anything there: reviewed again, its files stored first, then
@@ -42,8 +42,7 @@ export type ImportDone = {
   people: Listed<{ name: string; email: string } & ({ is: "complete" | "here" } | { is: "invited"; link: string; held: Held } | { is: "left"; held: Held })>;
   signInAgain: { tools: Listed<string>; apps: Listed<string> };
   turnNotificationsOn: number;
-  /** `command`: what points the machine at this install, run on it; null where this install has no address a runner may use, or for one that reconnects by itself. */
-  runners: Listed<{ name: string; reconnects: boolean; command: string | null }>;
+  runners: ReturnType<typeof withCommands>;
   stopOldSide: boolean;
 };
 
@@ -143,6 +142,7 @@ async function load(context: Context, found: Reviewed, receiving: Receiving) {
           ...{ ...by, action: "workspace.imported", resource: { type: "workspace", id: workspaceId } },
           details: { purpose: model.purpose, ...counts },
         });
+        await tellImported(tx, into, { by: ownerId, at: now });
         // What waited goes on, as after any release (`Engine.redrainReleased`).
         await tx.update(schema.workspaces).set({ releasedAt: now }).where(eq(schema.workspaces.id, workspaceId));
         return had;
@@ -186,10 +186,9 @@ function finished(context: Context, { accepted, ground }: Reviewed, receiving: R
   // Whoever was invited there already, and hadn't come.
   for (const [email, link] of links) if (!said.has(email)) add(people, { name: email, email, is: "invited", link, held: nothing });
   const { counts, signInAgain, turnNotificationsOn, stopOldSide, runners } = accepted;
-  const command = runnerCommand(context);
   return {
     ...{ ok: true, workspaceId: receiving.into.workspaceId, counts, repairs, people, signInAgain, turnNotificationsOn, stopOldSide },
-    runners: { ...runners, listed: runners.listed.map((r) => ({ ...r, command: r.reconnects ? null : command })) },
+    runners: withCommands(context, runners),
   };
 }
 

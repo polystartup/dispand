@@ -569,6 +569,8 @@ const Payload = oneOf("kind", [
     z.strictObject({ kind: z.literal("notice"), notice: z.literal("upgrade"), budgetCents: Cents, jobLimitCents: Cents }),
     /** An export of the workspace, told to each of its members. */
     z.strictObject({ kind: z.literal("notice"), notice: z.literal("exported"), personId: Named("people"), at: Time, purpose: z.enum(PURPOSES) }),
+    /** A copy loaded into the workspace, told alike. */
+    z.strictObject({ kind: z.literal("notice"), notice: z.literal("imported"), personId: Named("people"), at: Time }),
     z.strictObject({ kind: z.literal("notice"), notice: z.literal("warned"), ...period, limitCents: Count, ...spend }),
     z.strictObject({
       kind: z.literal("notice"),
