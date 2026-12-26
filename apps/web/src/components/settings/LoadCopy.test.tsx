@@ -313,8 +313,11 @@ test("the review of a move to the same address: runners reconnect by themselves,
   await focusedOn("5.Review");
   expect(screen.getByText("They reconnect by themselves:")).toBeTruthy();
   expect(screen.getByText("Office machine")).toBeTruthy();
-  expect(within(screen.getByRole("region", { name: "People" })).getByText("1 complete account: they sign in as before.")).toBeTruthy();
-  expect(screen.getByRole("region", { name: "People" }).textContent).toBe("People1 complete account: they sign in as before.");
+  // A provider's sign-in other than Google's may stay behind: the review promises only the password, and says where the rest is named.
+  const account =
+    "1 complete account: a password works as before. Someone who signed in with a provider may have to sign in with it again: once it is loaded, What is left to do names them.";
+  expect(within(screen.getByRole("region", { name: "People" })).getByText(account)).toBeTruthy();
+  expect(screen.getByRole("region", { name: "People" }).textContent).toBe(`People${account}`);
   expect(screen.queryByText(/kept working/)).toBeNull();
 });
 

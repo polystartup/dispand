@@ -141,7 +141,7 @@ test("StepPanel › a schedule that waits for its person says so, can't be resum
     </QueryClientProvider>,
   );
   expect(screen.getByText("Off until Bob accepts their invitation.")).toBeTruthy();
-  expect(screen.getByRole<HTMLInputElement>("switch", { name: "Paused" }).disabled).toBe(true);
+  expect(screen.getByRole<HTMLInputElement>("switch", { name: "Off" }).disabled).toBe(true);
   await userEvent.click(screen.getByRole("button", { name: "Make it mine" }));
   expect(apply).toHaveBeenCalledWith({ takeOver: true });
 });

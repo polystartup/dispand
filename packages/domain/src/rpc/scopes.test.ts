@@ -388,6 +388,8 @@ test("every use of a reader variant and every direct read of workspace_members i
     // An export, for the organization's owner alone: everyone in the workspace with their role, readers included, so a copy keeps them.
     "exports/scope.ts#present workspaceMembers",
     "exports/setup.ts#peopleKinds workspaceMembers",
+    // Not a read: an import, for the organization's owner alone, writes the members its file names.
+    "imports/people.ts#writeMembers workspaceMembers",
     // Whom a morning summary may go to: `authorize` drops a reader before one is claimed or sent (`push/sender.ts`).
     "notifications/summary.ts#dueSummaries workspaceMembers",
     // Managers only.
