@@ -44,18 +44,13 @@ export function copyAgent(context: Caller, { id: originalId, name, access }: { i
   return inSpan(traces, "agent.copy", { "dispand.agent.id": originalId }, errorKind, async () => {
     const id = newId("agent");
     await context.db.transaction(async (tx) => {
-      await lockConsults(tx, workspaceId);
-      // The plugins before the agent, as a plugin's removal takes them. A manager alone grants a native one: from anyone else, none comes along.
-      const granted = managing(context)
-        ? await tx
-            .select({ id: plugins.id })
-            .from(plugins)
-            .where(
-              inArray(plugins.id, tx.select({ id: agentNativePlugins.pluginId }).from(agentNativePlugins).where(eq(agentNativePlugins.agentId, originalId))),
-            )
-            .orderBy(asc(plugins.id))
-            .for("key share")
+      const natives = tx.select({ id: agentNativePlugins.pluginId }).from(agentNativePlugins).where(eq(agentNativePlugins.agentId, originalId));
+      // The plugins, then the consult lock, then the agent, as a plugin's removal and update take them. A manager alone grants a native one: from
+      // anyone else, none comes along.
+      const held = managing(context)
+        ? await tx.select({ id: plugins.id }).from(plugins).where(inArray(plugins.id, natives)).orderBy(asc(plugins.id)).for("key share")
         : [];
+      await lockConsults(tx, workspaceId);
       const [original] = await tx
         .select()
         .from(agents)
@@ -88,6 +83,9 @@ export function copyAgent(context: Caller, { id: originalId, name, access }: { i
         .for("key share");
       if (packages.length) await tx.insert(agentSkills).values(packages.map((p) => ({ agentId: id, packageId: p.id })));
       await copyTools(tx, originalId, id);
+      // Those it still has, now that it is held.
+      const kept = new Set(held.length ? (await natives).map((p) => p.id) : []);
+      const granted = held.filter((p) => kept.has(p.id));
       if (granted.length) {
         await tx.insert(agentNativePlugins).values(granted.map((p) => ({ agentId: id, pluginId: p.id })));
         const details = { agentId: id, items: granted.length, access: "changed" as const };

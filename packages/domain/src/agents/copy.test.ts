@@ -1,6 +1,7 @@
 import { call } from "@orpc/server";
 import { and, eq, isNotNull, sql } from "drizzle-orm";
 import { expect, test, vi } from "vitest";
+import type { Tx } from "../db/client.ts";
 import {
   agentConsults,
   agentEscalations,
@@ -16,13 +17,16 @@ import {
   plugins,
   questions,
   runs,
+  spendingLimits,
   stepRuns,
   toolSignInAgents,
   tools,
   triggers,
 } from "../db/schema.ts";
-import { waitingSessions } from "../db/test-support.ts";
+import { forced, waitingSessions } from "../db/test-support.ts";
+import { lockConsults } from "../engine/consults.ts";
 import { removeMemoryById } from "../memory/store.ts";
+import { removePlugin } from "../plugins/test-support.ts";
 import { router } from "../rpc/router.ts";
 import { secondWorkspace, stemOf } from "../runners/test-support.ts";
 import { onPostgres } from "../runners/test-tags.ts";
@@ -133,17 +137,104 @@ test("private copy › under strict permissions, a Run that holds on the origina
   expect([await list(s.agent.id), await list(await copy(s.pat, s.agent.id))]).toEqual(["ask", "ask"]);
 });
 
-test("private copy › its native plugins come along only for who may grant them", async () => {
-  const s = await privateMail();
+/** Clerk with the native plugin Forge, which Mia granted it. */
+async function withForge(s: PrivateMail) {
   const { workspaceId, ownerId } = s.owner;
   const components = { skills: [], mcpServers: [], agents: [] };
   await s.db.insert(plugins).values({ id: "plugin_1", ownerId, workspaceId, name: "Forge", description: "", sha: "a".repeat(40), components });
   await call(router.agents.setNativePlugins, { agentId: s.agent.id, pluginIds: ["plugin_1"] }, { context: s.mia });
-  const granted = async (id: string) => (await s.db.select().from(agentNativePlugins).where(eq(agentNativePlugins.agentId, id))).map((p) => p.pluginId);
+  return async (id: string) => (await s.db.select().from(agentNativePlugins).where(eq(agentNativePlugins.agentId, id))).map((p) => p.pluginId);
+}
+
+test("private copy › its native plugins come along only for who may grant them", async () => {
+  const s = await privateMail();
+  const granted = await withForge(s);
   const [pats, mias] = [await copy(s.pat, s.agent.id), await copy(s.mia, s.agent.id)];
   expect([await granted(pats), await granted(mias)]).toEqual([[], ["plugin_1"]]);
   const rows = await s.db.select().from(audit).where(eq(audit.action, "plugin.nativeGranted"));
   expect(rows.map((r) => r.resourceId).sort()).toEqual([s.agent.id, mias].sort());
+});
+
+test.skipIf(!onPostgres)("private copy › made as one of its native plugins is uninstalled, neither waits for the other for ever", async () => {
+  const s = await privateMail();
+  const granted = await withForge(s);
+  let id!: string;
+  const made = async () => void (id = await copy(s.mia, s.agent.id));
+  const hold = (tx: Tx) => lockConsults(tx, s.owner.workspaceId);
+  expect(await forced(s.db, hold, made, () => removePlugin(s.owner, "plugin_1"))).toEqual([null, null]);
+  expect([await granted(id), await s.db.$count(plugins)]).toEqual([[], 0]);
+});
+
+/** A copy by Mia begun once `change`, by a colleague, is made and not yet there for everyone, which it then is. */
+async function copiedDuring(s: PrivateMail, change: (tx: Tx) => Promise<unknown>) {
+  let made!: Promise<string>;
+  await s.db.transaction(async (tx) => {
+    await change(tx);
+    made = copy(s.mia, s.agent.id);
+    await vi.waitFor(async () => expect(await waitingSessions(s.db)).toBe(1), { timeout: 10_000 });
+  });
+  return made;
+}
+
+test.skipIf(!onPostgres)("private copy › a native plugin taken from the original as the copy waits for it isn't in it", async () => {
+  const s = await privateMail();
+  const granted = await withForge(s);
+  const none = { agentId: s.agent.id, pluginIds: [] };
+  const id = await copiedDuring(s, (tx) => call(router.agents.setNativePlugins, none, { context: { ...s.owner, db: tx as never } }));
+  expect(await granted(id)).toEqual([]);
+});
+
+test.skipIf(!onPostgres)("private copy › a save of the original that ends as the copy waits is in it whole", async () => {
+  const s = await privateMail();
+  const saved = { ...s.clerk, id: s.agent.id, systemPrompt: "As saved.", toolIds: [s.toolIds.shared], dataTables: [s.table.id] };
+  const id = await copiedDuring(s, (tx) => call(router.agents.update, saved, { context: { ...s.owner, db: tx as never } }));
+  const [original, copied] = [await configurationOf(s.db, s.agent.id), await configurationOf(s.db, id)];
+  expect(copied.row.systemPrompt).toBe("As saved.");
+  expect([shared(copied.row), copied.parts]).toEqual([shared(original.row), original.parts]);
+});
+
+test.skipIf(!onPostgres)("private copy › nobody changes the original while its copy is being made", async () => {
+  const s = await privateMail();
+  const rule = { cli: "codex" as const, rule: "ls" };
+  await s.db
+    .update(agents)
+    .set({ cliRules: [{ ...rule, decision: "allow" }] })
+    .where(eq(agents.id, s.agent.id));
+  let id!: string;
+  const made = async () => void (id = await copy(s.pat, s.agent.id));
+  // The copy waits for a tool it names, past the original's row.
+  const hold = (tx: Tx) => tx.select().from(tools).where(eq(tools.id, s.toolIds.shared)).for("update");
+  const change = () => call(router.agents.removeCliRule, { id: s.agent.id, ...rule }, { context: s.sam });
+  expect(await forced(s.db, hold, made, change)).toEqual([null, null]);
+  const rules = async (of: string) => (await configurationOf(s.db, of)).row.cliRules.length;
+  expect([await rules(id), await rules(s.agent.id)]).toEqual([1, 0]);
+});
+
+test("private copy › the original's budget and limit per Job stay its own", async () => {
+  const s = await privateMail();
+  const subject = { scope: "agent" as const, agentId: s.agent.id };
+  await call(router.spending.setBudget, { ...subject, budget: { period: "month", cents: 900 } }, { context: s.mia });
+  await call(router.spending.setJobLimit, { ...subject, cents: 90 }, { context: s.mia });
+  const limitsOf = (agentId: string) => s.db.select().from(spendingLimits).where(eq(spendingLimits.agentId, agentId));
+  const id = await copy(s.pat, s.agent.id);
+  expect([(await limitsOf(id)).length, (await limitsOf(s.agent.id)).length]).toEqual([0, 2]);
+  expect(await call(router.spending.agent, { agentId: id }, { context: s.pat })).toMatchObject({ budget: null, jobLimit: { cents: null } });
+});
+
+test("private copy › the Audit says who chose its model by tags, in counts, and nothing for a fixed one", async () => {
+  const s = await privateMail();
+  const chosen = async (id: string) =>
+    (
+      await s.db
+        .select()
+        .from(audit)
+        .where(and(eq(audit.action, "agent.updated"), eq(audit.resourceId, id)))
+    ).map((r) => [r.actor, r.details]);
+  expect(await chosen(await copy(s.pat, s.agent.id))).toEqual([]);
+  const modelRule = { v: 1 as const, effort: null, class: ["premium" as const], provider: ["openai" as const, "anthropic" as const], billing: [], harness: [] };
+  await s.db.update(agents).set({ modelRule }).where(eq(agents.id, s.agent.id));
+  const details = { modelMode: "tags", classTags: 1, providerTags: 2, billingTags: 0, harnessTags: 0 };
+  expect(await chosen(await copy(s.pat, s.agent.id))).toEqual([[{ type: "user", userId: "pat" }, details]]);
 });
 
 /** Notes on Clerk: its own, accepted, changed since it was first written; one removed; and Pat's and Sam's private ones. */

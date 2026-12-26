@@ -119,7 +119,7 @@ const LISTED: Record<string, string[]> = {
   // An agent's save names the agents it consults: an edit after the consult lock every agent's deletion takes first,
   // a creation after key-sharing them by id (`lockAgents`).
   "agents/consults.ts": ["insert agentConsults"],
-  // A copy: the consult lock, the native plugins, then the agent copied, alone, before the tables, packages and tools it names (shared); then rows of the
+  // A copy: the native plugins, the consult lock, then the agent copied, alone, before the tables, packages and tools it names (shared); then rows of the
   // agent it made, which nobody else knows yet.
   "agents/copy.ts": [
     "insert agentConsults",
