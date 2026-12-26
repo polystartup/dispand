@@ -272,6 +272,8 @@ test("a workflow run stays as it is while held, and goes on once released, whate
         .from(stepRuns)
         .where(and(eq(stepRuns.runId, run), eq(stepRuns.nodeId, nodeId)))
     )[0]!;
+  // Written, and recorded so: `startRun` waits only until its start is handed over, and a hold that refused the record would have it go again.
+  await vi.waitFor(async () => expect((await stepOf("n_a")).startDeliveredAt).not.toBeNull());
   expect(adapter.starts).toHaveLength(1);
 
   await hold(context);
