@@ -91,7 +91,7 @@ export const signInWithProvider = async (provider: string, callbackURL: string, 
   // Before the call: its answer already sends the browser away.
   noteProviderSignIn();
   try {
-    return await authCall(() => authClient.signIn.social({ provider: provider as "google", callbackURL, errorCallbackURL }));
+    return await authCall(() => authClient.signIn.social({ provider, callbackURL, errorCallbackURL }));
   } catch (error) {
     forgetProviderSignIn();
     throw error;
