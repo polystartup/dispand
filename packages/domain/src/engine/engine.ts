@@ -1253,7 +1253,8 @@ export class Engine {
   settled(out: Out[]): void {
     this.publish(out);
     // The queued messages of a chat that ended can't go any more: they fail, saying so.
-    for (const e of out) if (e.type === "end") for (const step of e.steps) if (step.start?.interactive) this.keep(this.chats.drainQueue(step.id));
+    const chats = out.flatMap((e) => (e.type === "end" ? e.steps.filter((step) => step.start?.interactive) : []));
+    for (const { id, runId } of chats) this.keep(inRunScope(this.db, runId, () => this.chats.drainQueue(id)));
   }
 
   /**

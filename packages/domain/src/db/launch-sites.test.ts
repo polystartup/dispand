@@ -113,6 +113,14 @@ const ALLOWED: [string, string, string, number, Kind, string?][] = [
   ],
   // Its read sets SYSTEM itself; what it then publishes does no database work.
   ["engine/engine.ts", "Engine.publish", "this.keep(told);", 1, "re-scoped"],
+  // The queue of each chat a transaction ended, in its run's scope.
+  [
+    "engine/engine.ts",
+    "Engine.settled",
+    "for (const { id, runId } of chats) this.keep(inRunScope(this.db, runId, () => this.chats.drainQueue(id)));",
+    1,
+    "re-scoped",
+  ],
   // A failed run's person, read in that run's own scope (`inRunScope`); what it publishes does no database work.
   ["engine/engine.ts", "Engine.publish", "this.keep(this.tellPerson(e.run.id));", 1, "re-scoped"],
   // The person whose setup has a step done, read the same way.
