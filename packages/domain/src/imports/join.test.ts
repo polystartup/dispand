@@ -67,7 +67,8 @@ test("a file that names one address with an account here and one without is answ
     JSON.stringify(answer)
       .replaceAll(bob, "<bob>")
       .replaceAll(bob === known ? unknown : known, "<cleo>")
-      .replaceAll(/invitation#[\w-]{43}/g, "invitation#");
+      .replaceAll(/invitation#[\w-]{43}/g, "invitation#")
+      .replaceAll(/runner_[0-9A-Z]{26}/g, "runner_");
   const before = (await everything(at))["account"];
   const answers: string[][] = [];
   for (const bob of [known, unknown]) {

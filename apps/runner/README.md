@@ -88,7 +88,13 @@ docker run -d --name dispand-runner --restart always -v dispand-runner:/var/lib/
 docker exec -it dispand-runner dispand-runner pair --server https://<server> --root /var/lib/dispand-runner/work
 ```
 
-Unpaired, `run` waits until `pair` has written the config, then connects without a restart.
+Unpaired, `run` waits until `pair` has written the config, then connects without a restart. A running one
+starts over in its place once `pair` or `move` has written it.
+
+`move --server https://<server>` takes a paired runner to the address its workspace was moved to, once a copy of
+that workspace is loaded there (`docs/architecture/workspace-archive.md`). It changes only `server` in
+`config.json`: the runner keeps its token, state and sign-ins, so it is the same runner there. A server that
+doesn't know its token changes nothing.
 `pair` shows a link where a manager approves the machine; nothing is typed on it. At each start, the image checks its host: gVisor
 (`runsc`) when Docker has it and a probe runs under it, otherwise runc, where only Claude Code
 and restricted Jobs run (`src/sandbox/verified.ts`). A probe worker then checks the sandbox's

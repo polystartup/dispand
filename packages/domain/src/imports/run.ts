@@ -1,5 +1,5 @@
 import { symmetricEncrypt } from "better-auth/crypto";
-import { eq, sql } from "drizzle-orm";
+import { and, asc, eq, isNull, sql } from "drizzle-orm";
 import { ORPCError } from "@orpc/server";
 import type { Kind } from "../archive/format.ts";
 import { each } from "../archive/parts.ts";
@@ -11,6 +11,7 @@ import * as schema from "../db/schema.ts";
 import { errorCode, errorKind, logError } from "../log.ts";
 import { type Message, message, SayError } from "../messages/index.ts";
 import { type InitialContext, orgOwnerProcedure } from "../rpc/context.ts";
+import { runnerCommand } from "../runners/procedures.ts";
 import { tellImported } from "../spending/items.ts";
 import { emitLog, inSpan, tracer } from "../telemetry/index.ts";
 import { deleteWorkspaceIn } from "../workspace/deletion.ts";
@@ -19,9 +20,9 @@ import { inviteIn } from "../workspace/invitations.ts";
 import type { Held } from "./ground.ts";
 import type { Into } from "./ids.ts";
 import { isIn, removeAccounts, takePushKeys, writeAccounts, writeMembers } from "./people.ts";
-import { add, list, type Listed, type Receiving, type Refused, type Reviewed, withReviewed } from "./review.ts";
+import { add, list, type Listed, MAX_LISTED, type Receiving, type Refused, type Reviewed, withReviewed } from "./review.ts";
 import { IMPORTS } from "./staged.ts";
-import { type Asked, counted, isAlone, Opening, reading, targetOf, withCommands } from "./start.ts";
+import { type Asked, counted, isAlone, Opening, reading, targetOf } from "./start.ts";
 import { bytesOf, fileOwner, type Loading, textIn, Writer } from "./write.ts";
 
 // Loads a file an organization's owner uploaded into its workspace, in place of anything there: reviewed again, its files stored first, then
@@ -43,7 +44,11 @@ export type ImportDone = {
   people: Listed<{ name: string; email: string } & ({ is: "complete" } | { is: "invited"; link: string; held: Held } | { is: "left"; held: Held })>;
   signInAgain: { tools: Listed<string>; apps: Listed<string> };
   turnNotificationsOn: number;
-  runners: ReturnType<typeof withCommands>;
+  /**
+   * `command`: what takes the runner to this install, run on its machine; null for one that `reconnects` by itself, and where this install has no
+   * address a runner may use. `again`: another workspace here has it already, so it is paired anew, as another runner.
+   */
+  runners: Listed<{ id: string; name: string; reconnects: boolean; again: boolean; command: string | null }>;
   stopOldSide: boolean;
 };
 
@@ -172,7 +177,25 @@ async function keepSettings(tx: Tx, { model, into }: Omit<Loading, "tx">): Promi
   });
 }
 
-function finished(context: Context, { accepted, ground }: Reviewed, receiving: Receiving, { repairs, links }: Awaited<ReturnType<typeof load>>): ImportDone {
+/** The runners as loaded. One is known here by its token's hash, which only its own machine has the token of. */
+async function runnersOf(context: Context, { accepted, moves }: Reviewed, { into }: Receiving): Promise<ImportDone["runners"]> {
+  const { runners: r } = schema;
+  const rows = await context.db
+    .select({ id: r.id, name: r.name, tokenHash: r.tokenHash })
+    .from(r)
+    .where(and(eq(r.workspaceId, into.workspaceId), isNull(r.revokedAt)))
+    .orderBy(asc(r.id))
+    .limit(MAX_LISTED);
+  const listed = rows.map(({ id, name, tokenHash }) => {
+    const again = tokenHash === null;
+    const reconnects = !again && !moves;
+    return { id, name, reconnects, again, command: reconnects ? null : runnerCommand(context, again ? "pair" : "move") };
+  });
+  return { listed, more: accepted.runners.more };
+}
+
+async function finished(context: Context, found: Reviewed, receiving: Receiving, { repairs, links }: Awaited<ReturnType<typeof load>>): Promise<ImportDone> {
+  const { accepted, ground } = found;
   const people: ImportDone["people"] = list();
   const nothing = { conversations: 0, memories: 0, pages: 0 };
   const said = new Set<string>();
@@ -189,10 +212,10 @@ function finished(context: Context, { accepted, ground }: Reviewed, receiving: R
   }
   // Whoever was invited there already, and hadn't come.
   for (const [email, link] of links) if (!said.has(email)) add(people, { name: email, email, is: "invited", link, held: nothing });
-  const { counts, signInAgain, turnNotificationsOn, stopOldSide, runners } = accepted;
+  const { counts, signInAgain, turnNotificationsOn, stopOldSide } = accepted;
   return {
     ...{ ok: true, workspaceId: receiving.into.workspaceId, counts, repairs, people, signInAgain, turnNotificationsOn, stopOldSide },
-    runners: withCommands(context, runners),
+    runners: await runnersOf(context, found, receiving),
   };
 }
 

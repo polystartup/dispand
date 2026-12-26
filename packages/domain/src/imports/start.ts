@@ -218,9 +218,9 @@ export async function reading<T>(
   })();
 }
 
-/** The file's runners as an owner is told of them. `command`: what points the machine at this install, run on it; null where this install has no address a runner may use, or for one that reconnects by itself. */
+/** The file's runners as an owner is told of them. `command`: what takes the runner to this install, run on its machine; null where this install has no address a runner may use, or for one that reconnects by itself. */
 export function withCommands(context: Parameters<typeof runnerCommand>[0], runners: Accepted["runners"]) {
-  const command = runnerCommand(context);
+  const command = runnerCommand(context, "move");
   return { ...runners, listed: runners.listed.map((r) => ({ ...r, command: r.reconnects ? null : command })) };
 }
 type Accepted = Extract<ImportReview, { ok: true }>;

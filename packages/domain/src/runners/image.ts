@@ -24,6 +24,12 @@ const CONTAINER = "docker exec -it dispand-runner dispand-runner";
 export const pairCommand = (server: string) => `${CONTAINER} pair --server ${server} --root /var/lib/dispand-runner/work`;
 
 /**
+ * The command that takes a container runner that is paired already to `server`, which has it from a loaded copy of its workspace:
+ * it keeps its pairing, so it is the same runner there (`move` in `apps/runner/src/main.ts`).
+ */
+export const moveCommand = (server: string) => `${CONTAINER} move --server ${server}`;
+
+/**
  * The commands that make a container runner run the image built from `commit`, on each setup
  * target, then recreate its container with the same volume: its pairing, sign-ins and model keys
  * stay. The image is given the way the target takes it (`DISPAND_RUNNER_IMAGE`) and also tagged

@@ -34,7 +34,7 @@ export type Receiving = {
 
 /** The first names of a list, and how many more it has: an archive may have a million. */
 export type Listed<T> = { listed: T[]; more: number };
-const MAX_LISTED = 1000;
+export const MAX_LISTED = 1000;
 export function add<T>(list: Listed<T>, item: T): void {
   if (list.listed.length < MAX_LISTED) list.listed.push(item);
   else list.more++;

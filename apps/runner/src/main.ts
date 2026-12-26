@@ -2,7 +2,7 @@ import "./dispatcher.ts";
 import { commandSources, discoverCommands } from "./commands.ts";
 import { stagedSources } from "./native-skills.ts";
 import { discoverModels } from "./models.ts";
-// The runner's command line: `pair` once (install.sh runs it), then `run` (the systemd user unit).
+// The runner's command line: `pair` once (install.sh runs it), then `run` (the systemd user unit), and `move` when its workspace is moved.
 import { startUpdates } from "./updates.ts";
 import { execFile, spawn } from "node:child_process";
 import { homedir } from "node:os";
@@ -13,7 +13,7 @@ import pkg from "../package.json" with { type: "json" };
 import { createInterface } from "node:readline/promises";
 import { canonicalEntry, contentDigest } from "@dispand/runner-protocol/digest";
 import { checkPluginFiles, type FetchedPlugin, fetchPlugin, launchPluginServer } from "./plugin-servers.ts";
-import { claudeEnv, codexEnv, configDir, loadConfig, PLUGIN_NAME, loadToken, machineConfigPaths, runnerStateDir, stateDir } from "./config.ts";
+import { claudeEnv, codexEnv, configDir, loadConfig, PLUGIN_NAME, loadToken, machineConfigPaths, runnerStateDir, serverUrl, stateDir } from "./config.ts";
 import { callTool, credentialValues, discoverTool } from "./mcp.ts";
 import { PROXY_SPEC, PROXY_TOKEN, ProxySpec, runProxy } from "./mcp-proxy.ts";
 import { codexDenied } from "./boundary.ts";
@@ -59,6 +59,8 @@ const USAGE = `Usage:
     (without DISPAND_MODEL_KEY, the key is read from stdin; an empty key removes it)
   [DISPAND_MACHINE_NAME=<name>] dispand-runner pair [--config <dir>] --server <url> --root <dir> [--root <dir>...]
     (shows a link where a manager approves this machine in Dispand, then waits for the approval)
+  dispand-runner move [--config <dir>] --server <url>
+    (takes this runner, as it is, to the address its workspace was moved to)
   dispand-runner run [--config <dir>]
   dispand-runner sign-in [--config <dir>] codex [-- <the CLI's login flags>]
     (Codex's own login, into the runner's supervisor-only store: run it on the machine, over SSH or its console)
@@ -120,6 +122,53 @@ async function ownImage(): Promise<string | undefined> {
 async function pair(args: string[]) {
   // The lines logged hold only what `pair.ts` checked: a code of its pattern, our registry's image.
   await pairCommand(args, { usage: USAGE, ownImage, log: (line) => console.log(line), stop: fail }); // NOSONAR
+  const { values } = parseArgs({ args, options: { config: { type: "string" } }, strict: false });
+  await reloadRunner(typeof values.config === "string" ? resolve(values.config) : configDir());
+}
+
+/** Stops a command that needs this machine's pairing, when it has none. */
+function requirePaired(dir: string): void {
+  if (!existsSync(join(dir, "config.json"))) fail("this runner isn't paired yet: run dispand-runner pair first");
+}
+
+/** Has the running runner, if any, start over with its config as it is now: whether one was there. */
+const reloadRunner = (dir: string): Promise<boolean> =>
+  askControl(controlSocket(dir), { kind: "reload", harness: "", challenge: "" }).then(
+    () => true,
+    () => false,
+  );
+
+/**
+ * `move`: takes this runner to `--server`, where a copy of its workspace was loaded: only the address in its config changes, so it is the
+ * same runner there, with its token, its sign-ins and its state. A Dispand that doesn't know that token changes nothing.
+ */
+async function move(args: string[]) {
+  const { values } = parseArgs({ args, options: { config: { type: "string" }, server: { type: "string" } } });
+  if (!values.server) fail(USAGE);
+  const dir = values.config ? resolve(values.config) : configDir();
+  requirePaired(dir);
+  let server: string;
+  try {
+    server = serverUrl(values.server);
+  } catch (err) {
+    fail((err as Error).message);
+  }
+  const token = loadToken(dir);
+  const config = loadConfig(join(dir, "config.json"), codexEnv(claudeEnv()));
+  // The runner's control channel, which needs no session protocol: 401 for a token it doesn't have, 400 for this ask, which names no build.
+  // the server is the Dispand address the operator gave `move`, on this machine (a Semgrep SSRF false positive)
+  // nosemgrep
+  const res = await fetch(new URL("/runner/update", server), {
+    method: "POST",
+    redirect: "error",
+    signal: AbortSignal.timeout(30_000),
+    headers: { authorization: `Bearer ${token}` },
+  }).catch((err: unknown) => fail(`can't reach ${server}: ${(err as Error).message}. Nothing was changed.`));
+  if (res.status === 401) fail(`the Dispand at ${server} doesn't know this runner: load the copy of its workspace there first. Nothing was changed.`);
+  if (!res.ok && res.status !== 400) fail(`the Dispand at ${server} answered HTTP ${res.status}. Nothing was changed.`);
+  writeDurable(join(dir, "config.json"), `${JSON.stringify({ ...config, server }, null, 2)}\n`, 0o600);
+  const running = await reloadRunner(dir);
+  console.log(running ? `This runner now connects to ${server}.` : `This runner connects to ${server} once it is started.`);
 }
 
 /**
@@ -137,6 +186,7 @@ async function allowPlugin(args: string[]) {
   const dir = values.config ? resolve(values.config) : configDir();
   const path = join(dir, "config.json");
   // The token first: an older runner's separate token file moves into config.json, which this command then rewrites.
+  requirePaired(dir);
   const token = loadToken(dir);
   const config = loadConfig(path, codexEnv(claudeEnv()));
   let parsed: FetchedPlugin;
@@ -216,6 +266,7 @@ async function modelKey(args: string[]) {
   const dir = values.config ? resolve(values.config) : configDir();
   const path = join(dir, "config.json");
   // Paired first: a config written before pairing would end the image's wait without a token.
+  requirePaired(dir);
   const config = loadConfig(path, codexEnv(claudeEnv()));
   const key = await secretInput("DISPAND_MODEL_KEY", `${provider} API key: `);
   const modelKeys = { ...config.modelKeys };
@@ -315,6 +366,9 @@ async function cleanUpDaily(sessions: Sessions, swept: () => void): Promise<neve
     await sleep(DAY_MS, undefined, { ref: false });
   }
 }
+
+/** Starts this process over in its place, with the config as it is now: what it is and where it connects are read once, at its start. */
+const startOver = () => process.execve!(process.execPath, [process.execPath, ...process.execArgv, ...process.argv.slice(1)]);
 
 async function run(args: string[]) {
   const { values } = parseArgs({ args, options: { config: { type: "string" } } });
@@ -583,13 +637,12 @@ async function run(args: string[]) {
   // Stopping (within 10 s, well inside systemd's stop timeout): live CLIs are
   // aborted without errors, so Dispand resumes them once the runner is back.
   let stopping = false;
-  for (const signal of ["SIGINT", "SIGTERM"] as const) {
-    process.on(signal, () => {
-      if (stopping) return;
-      stopping = true;
-      void shutdown(sessions, conn, 10_000).finally(() => process.exit(0));
-    });
-  }
+  const stop = (then: () => void) => {
+    if (stopping) return;
+    stopping = true;
+    void shutdown(sessions, conn, 10_000).finally(then);
+  };
+  for (const signal of ["SIGINT", "SIGTERM"] as const) process.on(signal, () => stop(() => process.exit(0)));
   // Printed once the handlers are in place: from this line on, a signal stops the runner cleanly.
   startUpdates(config.server, token, dir);
   // What a previous run left (killed with workers running): gone, as the runtime confirms, before
@@ -609,14 +662,17 @@ async function run(args: string[]) {
     );
   // `dispand-runner enroll` on this machine reaches Dispand through this runner's connection.
   await serveControl(controlSocket(dir), ({ kind, harness, challenge }) =>
-    personalHost()
-      ? kind === "report"
-        ? subscriptions.report((m) => conn.reply(m)).then(() => ({ ok: true, message: "Dispand was told." }))
-        : subscriptions.enroll(harness, challenge, (m) => conn.reply(m))
-      : Promise.resolve({
-          ok: false,
-          message: "this runner can't enroll a subscription: personal subscriptions run only in the container runner under gVisor",
-        }),
+    kind === "reload"
+      ? // Once the command that asked has its answer.
+        (setTimeout(() => stop(startOver), 100), Promise.resolve({ ok: true, message: "The runner starts over with its config." }))
+      : personalHost()
+        ? kind === "report"
+          ? subscriptions.report((m) => conn.reply(m)).then(() => ({ ok: true, message: "Dispand was told." }))
+          : subscriptions.enroll(harness, challenge, (m) => conn.reply(m))
+        : Promise.resolve({
+            ok: false,
+            message: "this runner can't enroll a subscription: personal subscriptions run only in the container runner under gVisor",
+          }),
   ).catch((err: unknown) => console.error(`dispand-runner: \`dispand-runner enroll\` can't reach this runner: ${(err as Error).message}`));
   // Connected once the check has settled: Dispand resumes lost sessions as soon as the runner says hello.
   await checked;
@@ -627,6 +683,7 @@ async function run(args: string[]) {
 
 const [command, ...rest] = process.argv.slice(2);
 if (command === "pair") await pair(rest);
+else if (command === "move") await move(rest);
 else if (command === "run") await run(rest);
 else if (command === "allow-plugin") await allowPlugin(rest);
 else if (command === "model-key") await modelKey(rest);
@@ -646,6 +703,7 @@ else if (command === "mcp-proxy") {
   const { values } = parseArgs({ args: rest, options: { config: { type: "string" } } });
   const dir = values.config ? resolve(values.config) : configDir();
   const path = join(dir, "config.json");
+  requirePaired(dir);
   const config = loadConfig(path, codexEnv(claudeEnv()));
   writeDurable(path, `${JSON.stringify({ ...config, pluginTargets: "managed" }, null, 2)}\n`);
   console.log("Native plugin support enabled; restart the runner to use it. Each installation requires approval in Dispand.");

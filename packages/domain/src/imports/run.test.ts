@@ -351,10 +351,17 @@ test("a second copy beside the first, which kept working at another address, say
   const first = await load(at, file);
   expect(first).toMatchObject({ stopOldSide: true, signInAgain: { tools: { listed: ["Calendar"] } } });
   expect(first.runners.listed).toEqual([
-    { name: "Office machine", reconnects: false, command: expect.stringContaining("dispand-runner pair --server https://dispand.test") },
+    {
+      ...{ id: expect.any(String), name: "Office machine", reconnects: false, again: false },
+      command: "docker exec -it dispand-runner dispand-runner move --server https://dispand.test",
+    },
   ]);
   const second = { ...at, workspaceId: "ws_b", headers: naming(at.headers, { organizationId: at.organizationId, workspaceId: "ws_b" }) } as Owner;
-  const { repairs } = await load(second, file);
+  const { repairs, runners: there } = await load(second, file);
+  // Its token is the first's here: moving it would take it there.
+  expect(there.listed).toMatchObject([
+    { reconnects: false, again: true, command: expect.stringContaining("dispand-runner pair --server https://dispand.test") },
+  ]);
   expect(repairs.listed).toContainEqual({ key: "import.repair.runner", values: { name: "Office machine" } });
   expect(repairs.listed).toContainEqual({ key: "import.repair.webhook", values: { name: "tr6" } });
   const runners = await at.db.select().from(db.runners);

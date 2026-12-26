@@ -9,7 +9,7 @@ import { managerProcedure, memberProcedure, notJob } from "../rpc/context.ts";
 import { newId } from "../ids.ts";
 import { isLoopback } from "../harnesses/model.ts";
 import { type RunnerHub, RunnerRequestFailed } from "./hub.ts";
-import { imageUpdate, pairCommand, runnerImage } from "./image.ts";
+import { imageUpdate, moveCommand, pairCommand, runnerImage } from "./image.ts";
 import { approvePairing, findPairing, refusePairing, revokeRunner } from "./pairing.ts";
 import { moveProcedures } from "./move.ts";
 import { subscriptionProcedures } from "./subscriptions.ts";
@@ -20,18 +20,21 @@ import { refuseHeld } from "../workspace/gate.ts";
 /** A runner's name. */
 export const Name = z.string().trim().min(1).max(100);
 
+/** What is run on a runner's machine to `pair` it with this server, or to `move` one it has already; null where no runner can reach it. */
+export function runnerCommand({ auth }: { auth: Auth }, kind: "pair" | "move"): string | null {
+  const server = new URL(auth.options.baseURL);
+  // Null without an https address others reach: a container's loopback is its own, and the runner refuses plain http elsewhere.
+  if (server.protocol !== "https:" || isLoopback(server)) return null;
+  return (kind === "pair" ? pairCommand : moveCommand)(auth.options.baseURL);
+}
 /**
  * How a manager sets up a machine for a runner: the command that pairs the container runner with this
  * server there (it shows a link to approve it in Dispand), and the runner image built from this server's
  * commit, which the clouds' templates take, with the commit of the setup files.
  */
-export const runnerCommand = (context: Parameters<typeof setupOf>[0]) => setupOf(context).pairCommand;
 function setupOf(context: { auth: Auth; commit?: string }) {
-  const server = new URL(context.auth.options.baseURL);
-  // Null without an https address others reach: a container's loopback is its own, and `pair` refuses plain http elsewhere.
-  const reachable = server.protocol === "https:" && !isLoopback(server);
   // `ref`: where the setup files are read, the same commit as the image, so neither moves with `main`.
-  return { pairCommand: reachable ? pairCommand(context.auth.options.baseURL) : null, image: runnerImage(context.commit), ref: context.commit ?? "main" };
+  return { pairCommand: runnerCommand(context, "pair"), image: runnerImage(context.commit), ref: context.commit ?? "main" };
 }
 
 const setup = managerProcedure.handler(({ context }) => setupOf(context));
