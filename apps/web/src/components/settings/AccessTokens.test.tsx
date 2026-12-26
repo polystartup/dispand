@@ -82,7 +82,7 @@ test("the dialog and its token survive the list turning from empty into one row,
   fake.accessTokens.list.mockResolvedValue({ mine: [{ ...row, id: "tok_2", name: "Weekly" }], others: null });
   await client.invalidateQueries();
   await waitFor(() => expect(fake.accessTokens.list).toHaveBeenCalledTimes(2));
-  expect(((await within(screen.getByRole("dialog")).findByLabelText("Your token")) as HTMLInputElement).value).toBe(made.token);
+  expect((await within(screen.getByRole("dialog")).findByLabelText<HTMLInputElement>("Your token")).value).toBe(made.token);
   fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Done" }));
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("button", { name: "New token" })));
@@ -166,9 +166,9 @@ test("the dialog offers Audit and Usage to a manager only, shows the workspace, 
   for (const label of ["Jobs: status and results", "Table rows", "Audit", "Usage"]) expect(within(dialog).getByRole("checkbox", { name: label })).toBeTruthy();
   expect(within(dialog).getByText("Only what you may see yourself. If your role changes, the token follows it.")).toBeTruthy();
   expect(within(dialog).getByText("So you know which script uses it, like Monthly report")).toBeTruthy();
-  expect((within(dialog).getByLabelText("Workspace") as HTMLInputElement).value).toBe("Operations");
-  expect((within(dialog).getByLabelText("Ends") as HTMLSelectElement).value).toBe("90");
-  expect((within(dialog).getByLabelText("Name") as HTMLInputElement).maxLength).toBe(100);
+  expect(within(dialog).getByLabelText<HTMLInputElement>("Workspace").value).toBe("Operations");
+  expect(within(dialog).getByLabelText<HTMLSelectElement>("Ends").value).toBe("90");
+  expect(within(dialog).getByLabelText<HTMLInputElement>("Name").maxLength).toBe(100);
   fireEvent.click(within(dialog).getByRole("button", { name: "Make token" }));
   expect(fake.accessTokens.create).not.toHaveBeenCalled();
   cleanup();
@@ -194,10 +194,10 @@ test("a failed make keeps the fields; a made token shows once and is gone after 
   fireEvent.change(within(dialog).getByLabelText("Ends"), { target: { value: "365" } });
   fireEvent.click(within(dialog).getByRole("button", { name: "Make token" }));
   expect((await within(dialog).findByRole("alert")).textContent).toBe("The token wasn't made. Try again.");
-  expect((within(dialog).getByLabelText("Name") as HTMLInputElement).value).toBe("Weekly");
-  expect((within(dialog).getByRole("checkbox", { name: "Jobs: status and results" }) as HTMLInputElement).checked).toBe(true);
+  expect(within(dialog).getByLabelText<HTMLInputElement>("Name").value).toBe("Weekly");
+  expect(within(dialog).getByRole<HTMLInputElement>("checkbox", { name: "Jobs: status and results" }).checked).toBe(true);
   fireEvent.click(within(dialog).getByRole("button", { name: "Make token" }));
-  expect(((await within(dialog).findByLabelText("Your token")) as HTMLInputElement).value).toBe(made.token);
+  expect((await within(dialog).findByLabelText<HTMLInputElement>("Your token")).value).toBe(made.token);
   expect(fake.accessTokens.create).toHaveBeenLastCalledWith({ name: "Weekly", days: 365, groups: ["jobs"] });
   expect(within(dialog).getByText("Copy your token now. You won't see it again.")).toBeTruthy();
   expect(within(dialog).getByText(/Authorization: Bearer <token>/)).toBeTruthy();

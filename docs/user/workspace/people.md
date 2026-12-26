@@ -66,7 +66,7 @@ If you are the owner and the organization has several workspaces, the dialog has
 
 ### What the invited person does
 
-A person invited as Read-only sees "You're invited as Read-only: you can read Data and Pages." They open on **Data**, and their sidebar holds **Data** and **Pages** only. A link to anything else says "Read-only access opens Data and Pages only." with **Go to Data**.
+A person invited as Read-only sees "You're invited as Read-only: you can read Data and Pages." They open on **Data**, and their sidebar holds **Data** and **Pages** only. Their account menu also leads to **Connected apps**, where they see and revoke the access tokens they made before. A link to anything else says "Read-only access opens Data and Pages only." with **Go to Data**.
 
 The person opens the link. Before they accept, the page shows who invited them, the organization, the workspace and the role. The account they sign in with must use the address you invited: with another address the page says "Invitation unavailable." and offers **Switch account**.
 
