@@ -153,7 +153,7 @@
       "notConnected": "{{name}} n’est pas encore connecté : connectez-le sur sa page, dans Plugins › Outils.",
       "ownShared": "Cette conversation est partagée : {{name}} n’y utilise plus votre compte. Arrêtez le partage pour utiliser de nouveau votre compte.",
       "ownSharedDuring": "Cette conversation a été partagée pendant un appel de {{name}} avec votre compte : son résultat n’est pas donné ici. L’action a peut-être été effectuée.",
-      "ownNobody": "{{name}} utilise le compte de chaque personne, seulement dans ses propres conversations, et ce travail n’en est pas une.",
+      "ownNobody": "{{name}} utilise le compte de chaque personne, seulement dans ses propres conversations et les déclencheurs où elle l’a autorisé, et ce travail n’en fait pas partie.",
       "ownAsks": "{{name}} utilise le compte d’une personne : cet agent lui demande avant son prochain appel.",
       "ownAskedLater": "{{name}} utilise le compte d’une personne, qui n’a pas autorisé cet agent à s’en servir. La demande lui est faite une seule fois, dans sa boîte de réception. Continuez ce Job sans {{name}}, sans attendre ni réessayer : une fois l’autorisation donnée, les Jobs suivants l’utiliseront.",
       "ownPollEnded": "Ce déclencheur ne lit pas {{name}} pour l’instant : il lui faut l’accord de la personne dont il lit le compte. S’il s’agit de vous, demandez à son agent d’utiliser {{name}} dans une discussion, et autorisez-le quand il le demande.",

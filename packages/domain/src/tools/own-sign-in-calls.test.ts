@@ -48,7 +48,7 @@ const at = new Date(0).toISOString();
 const SHARED = "This conversation is shared, so Mail no longer uses your account in it. Unshare it to use your account again.";
 const DURING =
   "This conversation was shared while Mail was being called with your account, so its result isn't given here. The action may have been carried out.";
-const NOBODY = "Mail uses each person's own account, only in their own conversations, and this work isn't one.";
+const NOBODY = "Mail uses each person's own account, only in their own conversations and the triggers they allowed it on, and this work isn't one of them.";
 const MISSING = "Mail needs your own sign-in: open Tools › Mail and select Connect my account.";
 const MISSING_PAT = "Mail needs pat's own sign-in: they open Tools › Mail and select Connect my account.";
 

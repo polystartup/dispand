@@ -153,7 +153,7 @@
       "notConnected": "{{name}} isn't connected yet: connect it on its page in Plugins › Tools.",
       "ownShared": "This conversation is shared, so {{name}} no longer uses your account in it. Unshare it to use your account again.",
       "ownSharedDuring": "This conversation was shared while {{name}} was being called with your account, so its result isn't given here. The action may have been carried out.",
-      "ownNobody": "{{name}} uses each person's own account, only in their own conversations, and this work isn't one.",
+      "ownNobody": "{{name}} uses each person's own account, only in their own conversations and the triggers they allowed it on, and this work isn't one of them.",
       "ownAsks": "{{name}} uses a person's own account: this agent asks them before its next call.",
       "ownAskedLater": "{{name}} uses a person's own account, which they haven't allowed this agent to use. They are asked once, in their Inbox. Go on without {{name}} in this Job, without waiting or trying again: once they allow it, later Jobs use it.",
       "ownPollEnded": "This trigger doesn't read {{name}} now: it needs the consent of the person whose account it reads. If that's you, ask its agent to use {{name}} in a chat, and allow it when it asks.",

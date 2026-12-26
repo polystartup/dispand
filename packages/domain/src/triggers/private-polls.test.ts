@@ -12,7 +12,7 @@ import { MINUTE, privateMail, type PrivateMail } from "./test-support-private.ts
 // Polls of a private account: they only read, with their trigger's owner's while the use they opened holds, which ends with the sign-in it
 // was opened for; opened again, they start from the present.
 
-const NOBODY = "Mail uses each person's own account, only in their own conversations, and this work isn't one.";
+const NOBODY = "Mail uses each person's own account, only in their own conversations and the triggers they allowed it on, and this work isn't one of them.";
 const MISSING = (person: string) => `Mail needs ${person}'s own sign-in: they open Tools › Mail and select Connect my account.`;
 
 /** Pat's poll of Mail past its baseline, one Job an hour: `m1` was there, `m2` started a Job and `m3` waits. */

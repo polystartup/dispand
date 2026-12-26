@@ -12,7 +12,7 @@ import { privateMail, type PrivateMail } from "./test-support-private.ts";
 // Whose private account a trigger's Jobs use: its owner's, only while the use they opened holds.
 
 const KINDS = ["schedule", "poll", "webhook", "table", "button"] as const;
-const NOBODY = "Mail uses each person's own account, only in their own conversations, and this work isn't one.";
+const NOBODY = "Mail uses each person's own account, only in their own conversations and the triggers they allowed it on, and this work isn't one of them.";
 
 /** The person whose private account on Mail the work uses now, or the sentence it is refused with. */
 async function account(s: PrivateMail, work: Work): Promise<string> {
