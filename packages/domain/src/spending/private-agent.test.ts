@@ -1,10 +1,13 @@
 import { call } from "@orpc/server";
 import { and, eq, inArray } from "drizzle-orm";
-import { expect, test } from "vitest";
-import { audit, eventFires, events, questions, runs, spending, stepRuns } from "../db/schema.ts";
+import { expect, test, vi } from "vitest";
+import { audit, eventFires, events, pushSubscriptions, questions, runs, spending, stepRuns } from "../db/schema.ts";
+import { rendered } from "../messages/index.ts";
+import { type PushPayload, PushSender, pushTargets } from "../push/sender.ts";
 import { router } from "../rpc/router.ts";
 import { launchedStep } from "../runners/test-support.ts";
 import { privateMail } from "../triggers/test-support-private.ts";
+import { hiddenSource } from "./items.ts";
 import { reconcileJobLimits } from "./job-items.ts";
 import { recordCall } from "./ledger.ts";
 
@@ -43,6 +46,24 @@ async function setup() {
   const setBudget = (context: typeof s.pat, cents: number) =>
     call(router.spending.setBudget, { scope: "agent", agentId: id, budget: { period: "month", cents } }, { context });
   return { ...s, db, workspaceId, id, button, watch, start, notices, spend, setBudget };
+}
+
+/** The devices of these people, there before anything was asked; gives what a push sends each. */
+async function pushing(s: Awaited<ReturnType<typeof setup>>, ...people: (typeof s.pat)[]) {
+  for (const context of people) {
+    const keys = { p256dh: "p256dh-key", auth: "auth-key" };
+    await call(router.push.subscribe, { endpoint: `https://push.example.com/${context.ownerId}`, keys, language: "en" }, { context });
+  }
+  await s.db.update(pushSubscriptions).set({ createdAt: new Date(0) });
+  return async () => {
+    const sent: [string, string][] = [];
+    const send = async (to: { endpoint: string }, payload: string) =>
+      void sent.push([to.endpoint.split("/").at(-1)!, (JSON.parse(payload) as PushPayload).text]);
+    const sender = new PushSender(s.db, s.owner.engine, s.owner.secrets, { subject: "mailto:push@example.com", send: send as never });
+    await sender.flush();
+    await sender.stop();
+    return sent;
+  };
 }
 
 /** What of it no manager is told. */
@@ -88,6 +109,7 @@ test("a private agent's budget › reached, it pauses its Jobs as any agent's, a
 
 test("a private agent's limit per Job › reached, its owner is told and may stop the Job; a manager gets no item, no Job's id and no Audit row", async () => {
   const s = await setup();
+  const push = await pushing(s, s.pat, s.mia);
   await call(router.spending.setJobLimit, { scope: "agent", agentId: s.id, cents: 1 }, { context: s.mia });
   const runId = await s.start();
   await s.spend(runId);
@@ -97,6 +119,8 @@ test("a private agent's limit per Job › reached, its owner is told and may sto
     notice: { notice: "jobLimit", agentName: "Orchid", source: { kind: "trigger", name: "Petal" } },
     jobLimit: { mayLetGoOn: false, jobs: [{ runId, mayStop: true }] },
   });
+  // Its record says "Private agent": its owner's push, its name.
+  expect(await push()).toEqual([["pat", rendered("en", "inbox.jobLimit.push", { agent: "Orchid", count: 1 })]]);
   for (const context of [s.mia, s.owner]) {
     expect(await s.notices(context)).toEqual([]);
     expect(tells(await call(router.spending.month, undefined, { context }), wordsOf(s, runId))).toEqual([]);
@@ -204,4 +228,63 @@ test("a private agent's budget › since when it is reached, and its trigger's, 
   const kept = async (context: typeof s.pat) =>
     (await call(router.spending.month, undefined, { context })).budgets.flatMap((b) => (b.scope === "trigger" ? [b.reachedAt !== null] : []));
   expect([await kept(s.pat), await kept(s.mia)]).toEqual([[true], [false]]);
+});
+
+test("a private agent's notices › made private, those that wait become its owner's, for a push too, and every open Inbox reads again, whatever else moved", async () => {
+  const s = await setup();
+  const fields = { name: "Fern", harnessId: s.harnessId, systemPrompt: "" };
+  const { id } = await call(router.agents.create, fields, { context: s.pat });
+  const button = { agentId: id, name: "Frond", instructions: "Go.", config: s.CONFIGS.button };
+  const { id: triggerId } = await call(router.triggers.create, { ...button, access: "private" }, { context: s.pat });
+  await call(router.spending.setBudget, { scope: "agent", agentId: id, budget: { period: "month", cents: 1 } }, { context: s.mia });
+  await call(router.spending.setJobLimit, { scope: "agent", agentId: id, cents: 1 }, { context: s.mia });
+  const start = async () => (await call(router.jobs.start, { triggerId }, { context: s.pat })).runId;
+  await s.spend(await start());
+  await reconcileJobLimits(s.db, s.workspaceId);
+  await start();
+  await s.owner.engine.idle();
+  const push = await pushing(s, s.pat, s.mia);
+  const kinds = async (context: typeof s.pat) => (await s.notices(context)).map((n) => n.notice.notice).sort();
+  const targets = async () => (await pushTargets(s.db)).map((t) => t.userId).sort();
+  const pending = () => s.db.select({ to: questions.addresseeId }).from(questions).where(eq(questions.status, "pending"));
+  expect([await kinds(s.mia), await kinds(s.pat)]).toEqual([["jobLimit", "reached"], []]);
+  expect([await targets(), await pending()]).toEqual([["mia"], [{ to: null }, { to: null }]]);
+
+  const told = vi.spyOn(s.pat.engine, "questionChanged");
+  await call(router.agents.setAccess, { id, access: "private" }, { context: s.pat });
+  expect(told).toHaveBeenCalledWith(s.workspaceId);
+  expect([await kinds(s.mia), await kinds(s.pat)]).toEqual([[], ["jobLimit", "reached"]]);
+  expect(await pending()).toEqual([{ to: "pat" }, { to: "pat" }]);
+  expect(await targets()).toContain("pat");
+  expect((await push()).map(([to]) => to)).toEqual(["pat"]);
+  // Opened, they are the workspace's again.
+  told.mockClear();
+  await call(router.agents.setAccess, { id, access: "workspace" }, { context: s.pat });
+  expect(told).toHaveBeenCalledWith(s.workspaceId);
+  expect([await kinds(s.mia), await kinds(s.pat)]).toEqual([["jobLimit", "reached"], []]);
+  // As it already is: nothing changed, nobody is told.
+  told.mockClear();
+  await call(router.agents.setAccess, { id, access: "workspace" }, { context: s.pat });
+  expect(told).not.toHaveBeenCalled();
+});
+
+test("a private agent's trigger › its budget reached, its owner's push says its agent's name, and nobody else is sent one", async () => {
+  const s = await setup();
+  const push = await pushing(s, s.pat, s.mia);
+  const own = { scope: "trigger" as const, triggerId: s.button.id, budget: { period: "month" as const, cents: 1 } };
+  await call(router.spending.setBudget, own, { context: s.mia });
+  await s.spend(await s.start());
+  await s.start();
+  await s.owner.engine.idle();
+  expect(await push()).toEqual([["pat", rendered("en", "inbox.budget.push.trigger", { agent: "Orchid", count: 1 })]]);
+});
+
+test("a private agent's Job › a notice says nothing of the run it names once that run is gone, to its owner either, nor to anyone else while it is there", async () => {
+  const s = await setup();
+  const runId = await s.start();
+  const named = { kind: "notice", notice: "jobLimit", source: { kind: "job", runId }, openedAt: "" } as const;
+  const told = () => Promise.all(["pat", "mia"].map((id) => hiddenSource(s.db, named, id)));
+  expect(await told()).toEqual([null, "gone"]);
+  await s.db.delete(runs).where(eq(runs.id, runId));
+  expect(await told()).toEqual(["gone", "gone"]);
 });

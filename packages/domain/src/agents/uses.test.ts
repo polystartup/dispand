@@ -206,7 +206,7 @@ const USES: Record<string, (w: World, c: Chat) => Promise<string>> = {
   "an answer to its session": async (w, c) => {
     const q = await c.ask({ kind: "permission", toolName: "Bash", input: { command: "ls" }, canAlwaysAllow: false });
     await w.close();
-    await w.engine.answer(q!.id, { kind: "permission", decision: "allow" }, c.by);
+    await refused(w.engine.answer(q!.id, { kind: "permission", decision: "allow" }, c.by));
     await w.engine.idle();
     return w.fake.answers.length ? USED : c.ended();
   },
@@ -218,13 +218,17 @@ const USES: Record<string, (w: World, c: Chat) => Promise<string>> = {
     const q = await c.ask(toolQuestion(w));
     expect(q!.remember!.scopes).toContain("always");
     await w.close();
-    return refused(w.engine.answer(q!.id, { kind: "permission", decision: "allow", remember: "always" }, c.by));
+    // Its Job stopped as it waited, the question with it.
+    const came = await refused(w.engine.answer(q!.id, { kind: "permission", decision: "allow", remember: "always" }, c.by));
+    return came === USED ? USED : c.ended();
   },
   "a command rule remembered": async (w, c) => {
     const q = await c.ask(ruleQuestion);
     expect(q!.remember!.scopes).toContain("always");
     await w.close();
-    return refused(w.engine.answer(q!.id, { kind: "permission", decision: "allow", remember: "always" }, c.by));
+    // Its Job stopped as it waited, the question with it.
+    const came = await refused(w.engine.answer(q!.id, { kind: "permission", decision: "allow", remember: "always" }, c.by));
+    return came === USED ? USED : c.ended();
   },
   "a tool of Dispand's": async (w, c) => {
     await w.close();
@@ -340,6 +344,22 @@ test("private agent uses › its owner's own Job that the workspace reads uses i
   expect(await read(c.runId)).toBe("This agent is private now: stop sharing this conversation to go on.");
   await call(router.runs.unshare, { runId: c.runId, version }, { context: w.pat });
   expect(await read(c.runId)).toBe(USED);
+});
+
+test("private agent uses › its owner's answer in a chat they share is remembered on it no more, until they stop sharing", async () => {
+  for (const about of [toolQuestion, () => ruleQuestion]) {
+    const w = await world();
+    const c = await chatOf(w, w.pat);
+    const { version } = await call(router.runs.share, { runId: c.runId, version: 0 }, { context: w.pat });
+    const q = await c.ask(about(w));
+    await w.close();
+    const before = await w.state();
+    const answer = () => refused(w.engine.answer(q!.id, { kind: "permission", decision: "allow", remember: "always" }, c.by));
+    expect(await answer()).toBe("This agent is private now: stop sharing this conversation to go on.");
+    expect(await w.state()).toEqual(before);
+    await call(router.runs.unshare, { runId: c.runId, version }, { context: w.pat });
+    expect(await answer()).toBe(USED);
+  }
 });
 
 test("private agent uses › a workflow's chat goes on with its agent only while the agent is open to it", async () => {
@@ -496,13 +516,13 @@ const NOT_USES: Record<string, string> = {
   "a type, a condition or a lock its caller uses":
     "agents/tool-ask.ts#DECISION agents/tool-ask.ts#Decision memory/store.ts#MemoryEntry memory/store.ts#MemoryRevision memory/store.ts#inScope engine/step-rows.ts#lockAgents db/same-workspace.ts#KINDS[3][0] engine/discovery.ts#agentWorkspace engine/discovery.ts#triggerWorkspace engine/discovery.ts#ofTriggers",
   "a person's or a Job's call of a procedure, which `private.test.ts` makes":
-    "agents/consults.ts#consultsOf agents/consults.ts#setConsults agents/escalations.ts#escalationsOf agents/escalations.ts#setEscalations agents/builtin.ts#assistantGuard agents/builtin.ts#findAssistant agents/builtin.ts#ensureAssistant agents/chat-trigger.ts#firstChatTrigger agents/chat-trigger.ts#ensureChat agents/usage.ts#agentUsingPackage agents/usage.ts#toolHolder agents/audit.ts#beforeRemoval agents/tool-ask.ts#heldTools agents/tool-ask.ts#unaskedByAgent agents/tool-ask.ts#decide agents/tool-ask.ts#saveChosenTools agents/tool-ask.ts#endRuns agents/tool-ask.ts#endLostRuns agents/tool-ask.ts#endRunsLostWith agents/tool-ask.ts#endRunsLostIn agents/tool-ask.ts#askAgain agents/tool-ask.ts#endUnlistedRuns assistant/commands.ts#assistantCommands assistant/review.ts#reviewSignals audit/list.ts#openAgents audit/list.ts#listAudit data/tables.ts#remove jobs/consults.ts#namesOf jobs/failures.ts#failuresOf memory/store.ts#moveMemory memory/store.ts#acceptMemory memory/store.ts#revertMemory memory/store.ts#restoreMemory memory/store.ts#forgetPast memory/store.ts#memoryRevisionsOf pages/build.ts#notStartable pages/versions.ts#startedBy platform/manager-items.ts#draftOf platform/proposals.ts#snapshotToolPermissions platform/proposals.ts#recordInPlugin platform/proposals.ts#recordCreated platform/proposals.ts#beforesOf platform/proposals.ts#itemsView platform/readiness.ts#draftPluginsOf platform/readiness.ts#readinessOf platform/setup-inbox.ts#setupCards platform/setup-propose.ts#harnessPicker platform/setup-propose.ts#clashes platform/spending-proposals.ts#shown platform/tools.ts#triggerTables platform/tools.ts#runsOnShown platform/tools.ts#pluginRights questions/own-inbox.ts#ownInbox search/resources.ts#searchResources tools/sign-in-for.ts#keepAnswer workflows/conversation-runners.ts#nextRunnerId runners/move-tools.ts#pollsOn runners/move-tools.ts#holds",
+    "agents/consults.ts#consultsOf agents/consults.ts#setConsults agents/escalations.ts#escalationsOf agents/escalations.ts#setEscalations agents/builtin.ts#assistantGuard agents/builtin.ts#findAssistant agents/builtin.ts#ensureAssistant agents/chat-trigger.ts#firstChatTrigger agents/chat-trigger.ts#ensureChat agents/usage.ts#agentUsingPackage agents/usage.ts#seenBy agents/usage.ts#toolHolder agents/audit.ts#beforeRemoval agents/tool-ask.ts#heldTools agents/tool-ask.ts#unaskedByAgent agents/tool-ask.ts#decide agents/tool-ask.ts#saveChosenTools agents/tool-ask.ts#endRuns agents/tool-ask.ts#endLostRuns agents/tool-ask.ts#endRunsLostWith agents/tool-ask.ts#endRunsLostIn agents/tool-ask.ts#askAgain agents/tool-ask.ts#endUnlistedRuns assistant/commands.ts#assistantCommands assistant/review.ts#reviewSignals audit/list.ts#openAgents audit/list.ts#listAudit data/tables.ts#remove jobs/consults.ts#namesOf jobs/failures.ts#failuresOf memory/store.ts#moveMemory memory/store.ts#acceptMemory memory/store.ts#revertMemory memory/store.ts#restoreMemory memory/store.ts#forgetPast memory/store.ts#memoryRevisionsOf pages/build.ts#notStartable pages/versions.ts#startedBy platform/manager-items.ts#draftOf platform/proposals.ts#snapshotToolPermissions platform/proposals.ts#recordInPlugin platform/proposals.ts#recordCreated platform/proposals.ts#beforesOf platform/proposals.ts#itemsView platform/readiness.ts#draftPluginsOf platform/readiness.ts#readinessOf platform/setup-inbox.ts#setupCards platform/setup-propose.ts#harnessPicker platform/setup-propose.ts#clashes platform/spending-proposals.ts#shown platform/tools.ts#triggerTables platform/tools.ts#runsOnShown platform/tools.ts#pluginRights questions/own-inbox.ts#ownInbox search/resources.ts#searchResources tools/sign-in-for.ts#keepAnswer workflows/conversation-runners.ts#nextRunnerId runners/move-tools.ts#pollsOn runners/move-tools.ts#holds",
   "a plugin's elements, which no private agent is of":
     "plugins/closure.ts#leavingRows plugins/closure.ts#inUse plugins/closure.ts#privatelyUsed plugins/conflicts.ts#keepAgent plugins/definitions.ts#parseAgent plugins/drafts.ts#DraftInput.systemPrompt plugins/resolve.ts#fieldNow plugins/resolve.ts#apply plugins/resolve.ts#elementTable plugins/setup-draft.ts#DraftAgent.systemPrompt plugins/setup-draft.ts#draftItems plugins/setup.ts#everyones plugins/setup.ts#agentSetup plugins/update.ts#agentValues plugins/update.ts#elementPlans plugins/write-field.ts#writeFields",
   "a trigger's own, before it has a run":
     "engine/scheduler.ts#workspaceOfAgent engine/scheduler.ts#claimAgentOf engine/scheduler.ts#agentNameOf engine/scheduler.ts#Scheduler.recordPoll engine/scheduler.ts#Scheduler.claimEvent engine/scheduler.ts#Scheduler.fireEvent tools/pollable.ts#pollableActions tools/pollable.ts#pollProblem triggers/drops.ts#itemDrops triggers/private-use.ts#privateHeld triggers/webhooks.ts#store retention/sweep.ts#contentSweepScopes retention/triggers.ts#itemWorkspace spending/holds.ts#triggerHold spending/waits.ts#triggersIn",
   "names it in a record, or finds whom to ask or what to charge, and gives a run nothing of it":
-    "engine/addressee.ts#addresseeOf engine/budget-holds.ts#BudgetHolds.budgetChanged engine/roots.ts#askCheckpoint engine/consulting.ts#consultedAgent engine/consults.ts#agentName engine/step-rows.ts#agentHarnesses platform/approvals.ts#useUp push/sender.ts#waitingItems spending/items.ts#triggerAgentName spending/ledger.ts#recordCall spending/reads.ts#monthReads spending/rows.ts#agentBudgets spending/rows.ts#triggerBudgets spending/rows.ts#jobLimitRows spending/rows.ts#agentSpending spending/rows.ts#triggerSpending spending/rows.ts#ofHiddenAgent spending/rows.ts#settersOf spending/items.ts#privateAbout spending/items.ts#isFor spending/items.ts#hiddenSource spending/items.ts#ofPrivateAgent spending/waits.ts#whatWaits spending/scopes.ts#stepsWhere spending/scopes.ts#agentNameOf spending/settings.ts#limitedAgent spending/settings.ts#limitedTrigger spending/settings.ts#harnessPrices workspace/system.ts#status",
+    "engine/addressee.ts#addresseeOf engine/budget-holds.ts#BudgetHolds.budgetChanged engine/roots.ts#askCheckpoint engine/consulting.ts#consultedAgent engine/consults.ts#agentName engine/step-rows.ts#agentHarnesses platform/approvals.ts#useUp push/sender.ts#waitingItems spending/items.ts#triggerAgentName spending/ledger.ts#recordCall spending/reads.ts#monthReads spending/rows.ts#agentBudgets spending/rows.ts#triggerBudgets spending/rows.ts#jobLimitRows spending/rows.ts#agentSpending spending/rows.ts#triggerSpending spending/rows.ts#ofHiddenAgent spending/rows.ts#settersOf spending/items.ts#privateAbout spending/items.ts#addressToOwner spending/items.ts#isFor spending/items.ts#hiddenSource spending/items.ts#ofPrivateAgent spending/waits.ts#whatWaits spending/scopes.ts#stepsWhere spending/scopes.ts#agentNameOf spending/settings.ts#limitedAgent spending/settings.ts#limitedTrigger spending/settings.ts#harnessPrices workspace/system.ts#status",
   "ends it, or what its sessions had":
     "engine/engine.ts#Engine.narrowWorkspaceSessions engine/engine.ts#Engine.deleteAgents workspace/deletion.ts#Deleted.counts workspace/deletion.ts#deleteWorkspaceIn workspace/people.ts#endPersonSignIns",
 };

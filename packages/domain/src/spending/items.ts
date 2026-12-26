@@ -295,6 +295,17 @@ export async function openNotice(tx: Tx, spendingId: string, payload: NoticePayl
   return id;
 }
 
+/**
+ * The pending notices about agent `agentId`, just made private, become its owner's on their rows, as `openNotice` writes one since: `isFor` tells
+ * them of each already, and a listing under SYSTEM, which a push starts from, goes by the row alone (`mayBeFor`).
+ */
+export async function addressToOwner(tx: Tx, agentId: string): Promise<void> {
+  await tx
+    .update(questions)
+    .set({ addresseeId: sql`(select ${agents.ownerId} from ${agents} where ${agents.id} = ${agentId})` })
+    .where(and(eq(questions.kind, "notice"), eq(questions.status, "pending"), exists(privateAbout(tx, questions.spendingId, eq(agents.id, agentId)))));
+}
+
 /** A notice of `notice` on any spending row of the workspace. */
 const noticeOf = (notice: NoticePayload["notice"], spendingId?: ReturnType<typeof sql>) =>
   and(

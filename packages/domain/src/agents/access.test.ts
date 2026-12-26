@@ -1,5 +1,5 @@
 import { call } from "@orpc/server";
-import { and, eq, isNotNull } from "drizzle-orm";
+import { and, eq, inArray, isNotNull } from "drizzle-orm";
 import { expect, test } from "vitest";
 import {
   agentConsults,
@@ -8,6 +8,7 @@ import {
   agentToolDecisions,
   agentTools,
   audit,
+  chatQueue,
   conversationReads,
   memories,
   memoryRevisions,
@@ -20,6 +21,7 @@ import {
   workspaceMembers,
 } from "../db/schema.ts";
 import { forced, settled } from "../db/test-support.ts";
+import { storedSentence } from "../messages/index.ts";
 import { callPlatformTool, type JobIdentity } from "../platform/call.ts";
 import { router } from "../rpc/router.ts";
 import { stemOf } from "../runners/test-support.ts";
@@ -154,6 +156,63 @@ test("agent access › made private, its triggers are private, a colleague's sto
   s.time.add(10 * MINUTE);
   await s.scheduler.tick();
   expect((await s.jobsOf(sams.id)).map((r) => r.ownerId)).toEqual(["sam"]);
+});
+
+test("agent access › made private, each Job of it that waits for an answer and isn't its owner's own stops then, saying why, and what it asked goes", async () => {
+  const s = await setup();
+  const { engine } = s.owner;
+  /** The Job's session asks its person whether it may run a command. */
+  const ask = async (runId: string) => {
+    const questionId = `ask_${runId}`;
+    const [step] = await s.db
+      .select()
+      .from(stepRuns)
+      .where(and(eq(stepRuns.runId, runId), isNotNull(stepRuns.sessionId)));
+    const payload = { kind: "permission" as const, toolName: "Bash", input: { command: "ls" }, canAlwaysAllow: false };
+    const at = { runnerId: step!.runnerId! };
+    await engine.onHarnessEvent(step!.sessionId!, { type: "turn-start", turnId: "turn", interruptible: true }, { ...at, seq: 1_000 });
+    await engine.onHarnessEvent(step!.sessionId!, { type: "question", questionId, payload }, { ...at, seq: 1_001 });
+    return async () => {
+      const [q] = await s.db.select().from(questions).where(eq(questions.runnerQuestionId, questionId));
+      const [run] = await s.db.select().from(runs).where(eq(runs.id, runId));
+      return [run!.status, q!.status, run!.error && storedSentence(run!.error)];
+    };
+  };
+  const button = await s.trigger(s.sam, s.CONFIGS.button);
+  const schedule = await s.trigger(s.pat, s.CONFIGS.schedule);
+  s.time.add(MINUTE);
+  await s.scheduler.tick();
+  await engine.idle();
+  const theirs = [await s.start(s.sam, button.id), await s.start(s.sam, await s.chat(s.sam)), (await s.jobsOf(schedule.id))[0]!.id];
+  const [own, shared] = [await s.start(s.pat, await s.chat(s.pat)), await s.start(s.pat, await s.chat(s.pat))];
+  await call(router.runs.share, { runId: shared, version: 0 }, { context: s.pat });
+  const waiting = ["waiting", "pending", null];
+  const [closed, kept] = [await Promise.all(theirs.map(ask)), await Promise.all([own, shared].map(ask))];
+  for (const read of [...closed, ...kept]) expect(await read()).toEqual(waiting);
+  // One that asks an agent, the Job made of that one included.
+  const notes = { id: s.made.id, name: "Notes", harnessId: s.harnessId, systemPrompt: "Be brief." };
+  await call(router.agents.update, { ...notes, consultMode: "auto" }, { context: s.pat });
+  const asking = await s.start(s.sam, button.id);
+  const consult = await s.consult(asking, s.agent.id);
+  expect(consult.consultRunId).not.toBeNull();
+  // And a message queued behind what its chat waits for.
+  const { queuedId } = await engine.sendChat(theirs[1]!, "And this.");
+  expect(queuedId).toBeDefined();
+
+  await s.set(s.pat, "private");
+  await engine.idle();
+  for (const read of closed) expect(await read()).toEqual(["failed", "expired", "Notes is private now: only its owner uses it."]);
+  expect((await consult.row()).status).toBe("expired");
+  const ended = await s.db
+    .select({ status: runs.status })
+    .from(runs)
+    .where(inArray(runs.id, [asking, consult.consultRunId!]));
+  expect(ended.map((r) => r.status)).toEqual(["failed", "failed"]);
+  expect(await s.db.select().from(chatQueue).where(eq(chatQueue.id, queuedId!))).toMatchObject([{ state: "failed" }]);
+  // Nothing left for a colleague to answer.
+  expect(await call(router.questions.list, { status: "pending" }, { context: s.sam })).toEqual([]);
+  // Its owner's own goes on, and the one they share once they stop.
+  for (const read of kept) expect(await read()).toEqual(waiting);
 });
 
 test("agent access › opened, it alone opens: its triggers and past Jobs stay its owner's, its memory stays without what they cleared, and no account is granted", async () => {

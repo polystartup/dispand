@@ -159,7 +159,7 @@ const LISTED: Record<string, string[]> = {
   "engine/consulting.ts": ["lockAgents", "lockRuns", "lockRuns"],
   // The helpers' calls: an agent's deletion (the agents, their triggers and any other deleted with them, their runs,
   // their fires, then the agents' delete), a consult's ask (the consulted agent before the asking run), and stops
-  // (`stopRuns`; `endConversation`, a conversation's runs after the chat's own lock). The rest: a Job's start
+  // (`stopRuns`; `endConversation`, a conversation's runs after the chat's own lock; `endClosed`, those of an agent its caller holds). The rest: a Job's start
   // takes its agent, then reads its trigger once (`createJob`), the writes after these locks, one run's own row after
   // its `lockRun`, its run's insert under its agent's share (a workflow's names none), and messages and questions (an
   // asked one names no agent yet).
@@ -173,6 +173,7 @@ const LISTED: Record<string, string[]> = {
     "lockAgents",
     "lockAgents",
     "lockFires",
+    "lockRuns",
     "lockRuns",
     "lockRuns",
     "lockRuns",

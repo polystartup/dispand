@@ -10,6 +10,7 @@ import { errorKind } from "../log.ts";
 import { forgetPast, listMemory } from "../memory/store.ts";
 import { message } from "../messages/index.ts";
 import { forgetConflicts, forgetCreated, keepAgent } from "../plugins/conflicts.ts";
+import { addressToOwner } from "../spending/items.ts";
 import { inSpan, meter, tracer } from "../telemetry/index.ts";
 import { openAgent, triggerReader } from "../triggers/access.ts";
 import { recordTrigger } from "../triggers/procedures.ts";
@@ -23,7 +24,7 @@ import { holdAgent } from "./hold.ts";
 const traces = tracer("agents");
 const changes = meter("agents").counter("dispand.agent.access", { description: "Agents their owner made private or opened to the workspace, by which" });
 
-type Caller = Parameters<typeof calledBy>[0] & { db: Db; engine: Pick<Engine, "endConsults" | "settled" | "questionChanged" | "narrowSessions"> };
+type Caller = Parameters<typeof calledBy>[0] & { db: Db; engine: Pick<Engine, "endClosed" | "endConsults" | "settled" | "questionChanged" | "narrowSessions"> };
 
 /** The consults that wait of an agent which leave with its list of private agents, as it is opened. */
 const dropped = (db: Db | Tx, agentId: string) =>
@@ -74,7 +75,7 @@ export async function openingOf(
 export function setAccess(context: Caller, id: string, access: AgentAccess): Promise<void> {
   const { workspaceId } = context.access;
   return inSpan(traces, "agent.access", { "dispand.agent.id": id }, errorKind, async (span) => {
-    const { out, triggersMoved } = await context.db.transaction(async (tx) => {
+    const { out, changed } = await context.db.transaction(async (tx) => {
       const seen = and(eq(agents.id, id), eq(agents.workspaceId, workspaceId), openAgent({ ...triggerReader(context), db: tx }));
       // Its plugin before the agent, as the plugin's removal and update take them.
       const [found] = await tx.select({ pluginId: agents.pluginId }).from(agents).where(seen);
@@ -83,11 +84,10 @@ export function setAccess(context: Caller, id: string, access: AgentAccess): Pro
       const held = await holdAgent(tx, triggerReader(context), { id, workspaceId, lock: "no key update" });
       const [agent] = held ? await tx.select().from(agents).where(eq(agents.id, id)) : [];
       if (!agent) throw new ORPCError("NOT_FOUND", message("agent.notFound"));
-      if (agent.access === access) return { out: [], triggersMoved: false };
+      if (agent.access === access) return { out: [], changed: false };
       if (agent.builtIn) throw new ORPCError("FORBIDDEN", message("agent.guard.private"));
       if (agent.ownerId !== context.actorId) throw new ORPCError("FORBIDDEN", message("agent.ownAccess"));
-      let triggersMoved = false;
-      if (access === "private") triggersMoved = await close(tx, context, agent);
+      if (access === "private") await close(tx, context, agent);
       else {
         // Its list names no agent the workspace can't open.
         await tx.delete(agentConsults).where(and(eq(agentConsults.agentId, id), inArray(agentConsults.consultedId, listsPrivate(tx, id))));
@@ -95,11 +95,16 @@ export function setAccess(context: Caller, id: string, access: AgentAccess): Pro
       }
       await tx.update(agents).set({ access }).where(eq(agents.id, id));
       await recordAgentUpdated(tx, calledBy(context), id, { status: access });
-      // Read with the access just written: those it no longer lets go on end now.
-      return { out: await context.engine.endConsults(tx, workspaceId, [id]), triggersMoved };
+      // Read with the access just written: what it no longer lets go on ends now.
+      const out = access === "private" ? await context.engine.endClosed(tx, id) : [];
+      out.push(...(await context.engine.endConsults(tx, workspaceId, [id])));
+      if (access === "private") await addressToOwner(tx, id);
+      return { out, changed: true };
     });
     context.engine.settled(out);
-    if (triggersMoved) context.engine.questionChanged(workspaceId);
+    if (!changed) return;
+    // Whose its items are changed with it: every open Inbox reads its own again.
+    context.engine.questionChanged(workspaceId);
     // The runner sessions it is no longer open to lose its tools now; what else they would use of it is refused at its use (`closedToRun`).
     if (access === "private") await context.engine.narrowSessions(id, context.db);
     span.setAttribute("dispand.agent.access", access);
@@ -109,9 +114,9 @@ export function setAccess(context: Caller, id: string, access: AgentAccess): Pro
 
 /**
  * What stands on an agent as it becomes private. Its triggers become private, each its own owner's: someone else's stops, as they can't open
- * the agent (`standing`), and stays. It leaves its plugin, whose updates no longer reach it, and the lists of the agents others can open. Whether triggers did change.
+ * the agent (`standing`), and stays. It leaves its plugin, whose updates no longer reach it, and the lists of the agents others can open.
  */
-async function close(tx: Tx, context: Caller, agent: typeof agents.$inferSelect): Promise<boolean> {
+async function close(tx: Tx, context: Caller, agent: typeof agents.$inferSelect): Promise<void> {
   const { workspaceId } = context.access;
   if (await agentInUse(tx, workspaceId, agent.id)) throw new ORPCError("CONFLICT", message("agent.workflowUses"));
   const held = (await lockTriggers(tx, eq(triggers.agentId, agent.id), "no key update")).map((t) => t.id);
@@ -136,5 +141,4 @@ async function close(tx: Tx, context: Caller, agent: typeof agents.$inferSelect)
     .where(and(eq(agentConsults.consultedId, agent.id), inArray(agentConsults.agentId, others)))
     .returning({ id: agentConsults.agentId });
   for (const { id } of lost) await recordAgentUpdated(tx, calledBy(context), id, { access: "changed" });
-  return moved.length > 0;
 }
