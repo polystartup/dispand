@@ -65,7 +65,7 @@ import { CLOUD_SOURCE, type HarnessAdapter, type InterruptOutcome, isCloud } fro
 import type { HeldSession } from "../runners/hub.ts";
 import { admitted, type PlaceGate, type PlaceWork } from "./places.ts";
 import { runDataStep } from "./data-step.ts";
-import { sessionTooling, type Tooling } from "./tooling.ts";
+import { closedToStep, sessionTooling, type Tooling } from "./tooling.ts";
 import { traceName } from "../platform/exposed.ts";
 import { annotate, currentTraceId, emitLog, inJobTrace, markSpan, meter, recordError, spanEvent, tracer, withJob } from "../telemetry/index.ts";
 import { REQUEST_APPROVAL } from "../cloud/builtins.ts";
@@ -381,6 +381,10 @@ export class Engine {
         publish: (out) => this.publish(out),
         turn: (tx, step, status, out) => this.turn(tx, step, status, out),
         steerSession: (step) => this.steerSession(step),
+        failSession: async (step, error) => {
+          await this.failNow(step, error);
+          this.endSessions([step]);
+        },
       },
     );
     this.starts = new SessionStarts(
@@ -462,7 +466,8 @@ export class Engine {
       // The connection first: one that drops before the grants are read takes no update of them (`narrowPermissions`).
       const on = (await this.adapter.connectionFor?.(step.sessionId!)) ?? null;
       const tooling = await sessionTooling(db, step.sessionId!);
-      if (tooling.agentId && agentIds.includes(tooling.agentId)) read.push([{ id: step.id, sessionId: step.sessionId! }, tooling, on]);
+      // The agent it works for, even one that gives it nothing any more (`holdings`).
+      if (tooling.work?.agentId && agentIds.includes(tooling.work.agentId)) read.push([{ id: step.id, sessionId: step.sessionId! }, tooling, on]);
     }
     // One session's failure leaves the others narrowed all the same.
     for (const [step, tooling, on] of read)
@@ -2196,6 +2201,13 @@ export class Engine {
     const [run] = await tx.select({ status: runs.status }).from(runs).where(eq(runs.id, step.runId));
     if (run && !ACTIVE_RUN.includes(run.status)) {
       await this.fail(tx, step, RUN_ENDED, out);
+      out.push({ type: "end", steps: [step] });
+      return null;
+    }
+    // Its agent was made private to someone else: it asks nobody anything more.
+    const closed = await closedToStep(tx, step);
+    if (closed) {
+      await this.fail(tx, step, stored(closed.key, closed.values), out);
       out.push({ type: "end", steps: [step] });
       return null;
     }

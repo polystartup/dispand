@@ -115,13 +115,15 @@ const ALLOWED: [string, string, string, number, Kind][] = [
     1,
     "caller",
   ],
+  // Whose private agent it is: open to a run of its owner's alone, in their own conversation.
   [
     "triggers/access.ts",
-    "personReader",
-    'export const personReader = (db: Db | Tx, run: { ownerId: string | null }): TriggerReader => ({ db, ownerId: run.ownerId ?? "" });',
+    "openToRun",
+    "const itsOwners = db .select({ id: run.id }) .from(run) .innerJoin(conversation, eq(conversation.id, run.conversationId)) .where(and(eq(run.id, runId), eq(run.ownerId, agents.ownerId), eq(conversation.ownerId, agents.ownerId), isNull(conversation.sharedAt)));",
     1,
-    "caller",
+    "identity",
   ],
+  ["triggers/access.ts", "closedToRun", 'if (run?.sharedAt && run.ownerId === closed.ownerId) return say("engine.agentPrivateShared");', 1, "identity"],
   // The person a proposal goes to: what it shows is counted among what they may read.
   ["platform/tools.ts", "deletedTriggerBudget", "const person = job.ownerId;", 1, "identity"],
   ["platform/tools.ts", "deletedAgentHolds", "const person = job.ownerId;", 1, "identity"],
@@ -180,7 +182,7 @@ const ALLOWED: [string, string, string, number, Kind][] = [
   [
     "memory/tools.ts",
     "removeMemoryTool",
-    "if (await removeMemory(app.db, job.ownerId, job.workspaceId, where, input.path, authorOf(job, rights))) return { ok: true, output: { path: input.path, removed: true } };",
+    "const done = await removeMemory(app.db, job.ownerId, job.workspaceId, where, input.path, authorOf(job, rights));",
     1,
     "identity",
   ],

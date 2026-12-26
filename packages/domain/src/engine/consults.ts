@@ -4,7 +4,7 @@ import type { Db, Tx } from "../db/client.ts";
 import { agents, roots, runs, stepRuns } from "../db/schema.ts";
 import { consultRights, pairProblem } from "../agents/consults.ts";
 import { sentence, storedSentence } from "../messages/index.ts";
-import { openAgent, runReader } from "../triggers/access.ts";
+import { closedToRun, openAgent, runReader } from "../triggers/access.ts";
 import { storableText } from "../text.ts";
 import { stoppedByHand } from "./errors.ts";
 import { JOB_STEP } from "./job-def.ts";
@@ -34,7 +34,7 @@ export const CONSULTED_STOPPED_AT_CHECKPOINT = "The consulted Job was stopped at
 export const CONSULTED_FAILED = "The consulted Job failed";
 
 /**
- * Why the asking Job may not consult `consultedId` as its rights are now: the agent must be in
+ * Why the asking Job may not consult `consultedId` as its rights are now: its own agent must be open to it still (`closedToRun`), the agent must be in
  * the Job's snapshot, the pair must pass `pairProblem`, the Job's snapshot must have
  * `configure` too if the consulted agent has it (and crosses to one without only where its session takes steering), and the
  * agent's mode must allow it now (`consultRights`). Checked at the call and again before the
@@ -47,6 +47,8 @@ async function rightsProblem(
   consultedId: string,
 ): Promise<string | null> {
   if (!run.agentId || !run.snapshot?.consults?.some((e) => e.agentId === consultedId)) return NOT_LISTED;
+  const closed = await closedToRun(db, run.id, run.agentId);
+  if (closed) return sentence(closed);
   // Before anything that names it: someone else's private agent isn't there.
   const open = openAgent(runReader(db, run));
   if (await closedNow(db, consultedId, open)) return NOT_LISTED;

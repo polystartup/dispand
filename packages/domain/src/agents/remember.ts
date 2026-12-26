@@ -11,6 +11,7 @@ import { meter, tracer } from "../telemetry/index.ts";
 import { ofToolKey } from "../tools/cloud.ts";
 import { signInMark, UNOPENED } from "../tools/oauth-store.ts";
 import { signInFor } from "../tools/sign-in-for.ts";
+import { openToRun } from "../triggers/access.ts";
 import { serverName, toolMark } from "../tools/store.ts";
 import { recordAgentUpdated } from "./audit.ts";
 import { packagesRequiring, rememberAllowedAction, setPermission, strictTargets, toolPermissionTarget } from "./tool-ask.ts";
@@ -309,7 +310,7 @@ async function nativeSubject(db: Db | Tx, sessionId: string, payload: QuestionPa
   const [agent] = await db
     .select({ id: agents.id })
     .from(agents)
-    .where(and(eq(agents.id, found.run.agentId), eq(agents.workspaceId, found.run.workspaceId)));
+    .where(and(eq(agents.id, found.run.agentId), eq(agents.workspaceId, found.run.workspaceId), openToRun(db, found.run.id)));
   return agent ? { kind: "cli", agentId: agent.id, cli, rule: payload.remembers } : null;
 }
 

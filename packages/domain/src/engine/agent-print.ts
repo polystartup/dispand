@@ -1,5 +1,5 @@
 import { and, eq, isNull, type SQL, type SQLWrapper, sql } from "drizzle-orm";
-import { openAgent, personReader } from "../triggers/access.ts";
+import { openToRun } from "../triggers/access.ts";
 import type { PgColumn } from "drizzle-orm/pg-core";
 import type { Db } from "../db/client.ts";
 import {
@@ -104,7 +104,7 @@ export async function agentPrint(db: Db, run: RunRow, def: WorkflowDef | null): 
   const agentId = run.agentId ?? (def && field?.type === "chat" ? nodesOf(def).find((n) => n.id === field.id)?.agentId : undefined);
   if (!agentId) return null;
   // Someone else's private agent tells their old conversation nothing, not even that it changed.
-  const [found] = await inSpan(traces, "agent.print", { "dispand.agent.id": agentId }, errorKind, () => printOf(db, agentId, openAgent(personReader(db, run))));
+  const [found] = await inSpan(traces, "agent.print", { "dispand.agent.id": agentId }, errorKind, () => printOf(db, agentId, openToRun(db, run.id)));
   return found?.print ?? null;
 }
 

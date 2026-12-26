@@ -7,7 +7,7 @@ import { takeChatFiles } from "../data/files.ts";
 import type { Db, Tx } from "../db/client.ts";
 import type { PendingAction } from "../db/jsonb.ts";
 import { inRunScope, inScope, SYSTEM } from "../db/scope.ts";
-import { agents, attachments, chatQueue, harnesses, messages, type MessageFile, questions, runners, runs, skillPackages, stepRuns } from "../db/schema.ts";
+import { attachments, chatQueue, harnesses, messages, type MessageFile, questions, runners, runs, skillPackages, stepRuns } from "../db/schema.ts";
 import { newId } from "../ids.ts";
 import { errorKind, logError } from "../log.ts";
 import { message } from "../messages/index.ts";
@@ -15,7 +15,6 @@ import { stepGrant } from "../runners/grants.ts";
 import type { SecretBox } from "../secrets.ts";
 import { budgetHolds, type Hold } from "../spending/holds.ts";
 import type { SetupEvent } from "../messages/record-result.ts";
-import { isPrivate, openAgent, personReader } from "../triggers/access.ts";
 import { hasRole } from "../workspace/authorize.ts";
 import { inJobTrace, inSpan, markSpan, meter, spanEvent, tracer } from "../telemetry/index.ts";
 import { ACTIVE_RUN, idleChat } from "./discovery.ts";
@@ -26,6 +25,7 @@ import { newRoot, rootGoing } from "./roots.ts";
 import { REFUSES_NONE, refusedOf, take, type Refused } from "./slots.ts";
 import { markSteered, runnerTakesSteering } from "./steering.ts";
 import { ACTIVE_STEP, followHarness, movedRunner, OPEN_STEP, owesAnswer, reopen, replaceSession } from "./step-lifecycle.ts";
+import { closedToStep } from "./tooling.ts";
 import { defOf, lockRun, oweSetupWake, personOf, pushStep, release, rootGoingLocked } from "./step-rows.ts";
 import { continuationNode, messageView, type Out, queuedView, type QuestionRow, type StepRow, stepView } from "./views.ts";
 
@@ -60,17 +60,13 @@ type Host = {
 export type ChatMessage = { text: string; skillId?: string; attachmentIds: string[]; continueChat: boolean; answers?: string[] };
 
 /**
- * Refuses the next message of a conversation with an agent made private since, but its owner's in one nobody else reads: what the agent then says
- * is theirs alone.
+ * Refuses what a person does in a conversation whose agent was made private since (`closedToRun`), but its owner in one nobody else reads: what
+ * the agent then says is theirs alone. A workflow's chat works as its chat field's agent. The agent is held until `tx` commits, so call it before
+ * the run's lock.
  */
-async function refusePrivate(tx: Tx, run: typeof runs.$inferSelect | undefined): Promise<void> {
-  if (!run?.agentId || !(await isPrivate(tx, run.agentId))) return;
-  const [mine] = await tx
-    .select({ id: agents.id })
-    .from(agents)
-    .where(and(eq(agents.id, run.agentId), openAgent(personReader(tx, run))));
-  if (!mine) throw new EngineError("CLOSED", message("engine.agentPrivate"));
-  if (run.sharedAt) throw new EngineError("CLOSED", message("engine.agentPrivateShared"));
+async function refusePrivate(tx: Tx, chat: { runId: string; nodeId: string }): Promise<void> {
+  const closed = await closedToStep(tx, chat, "share");
+  if (closed) throw new EngineError("CLOSED", message(closed.key, closed.values));
 }
 
 /** What the engine shares with its chats: its database, its harness adapter, its `SecretBox`, and its `keep`. */
@@ -198,6 +194,8 @@ export class Chats {
   async setChatSelection(runId: string, choice: ChatSelection, actorId: string) {
     const out: Out[] = [];
     await this.db.transaction(async (tx) => {
+      const [listed] = await tx.select().from(runs).where(eq(runs.id, runId));
+      if (listed?.ownerId === actorId) await refusePrivate(tx, { runId, nodeId: (await defOf(listed, tx)).trigger.field.id });
       const run = await lockRun(tx, runId);
       if (!run || run.ownerId !== actorId || run.contentRemovedAt) throw new EngineError("NOT_FOUND", message("workflows.runNotFound"));
       const def = await defOf(run, tx);
@@ -615,10 +613,10 @@ export class Chats {
       // Lock the root before the chat step, as checkpoint answers do. Completion and this
       // message serialize on the step: a message racing completion either sends or reopens.
       let going = await rootGoingLocked(tx, runId, this.refused, candidate.id);
+      await refusePrivate(tx, candidate);
       // Emptied by retention (`retention/runs.ts`, under this lock): nothing more goes into it.
       const locked = await lockRun(tx, runId);
       if (locked?.contentRemovedAt) throw new EngineError("CLOSED", message("engine.chatRemoved"));
-      await refusePrivate(tx, locked);
       let [chat] = await tx.select().from(stepRuns).where(eq(stepRuns.id, candidate.id)).for("update");
       if (!chat) throw new EngineError("CLOSED", message("engine.chatOver"));
       // Shared, or no longer, since its session began: this message starts a new one, told only what the conversation shows.
@@ -824,13 +822,14 @@ export class Chats {
    */
   async steerQueued(runId: string, queuedId: string): Promise<void> {
     const steps = await this.db
-      .select({ id: stepRuns.id, start: stepRuns.start, sessionId: stepRuns.sessionId })
+      .select({ id: stepRuns.id, runId: stepRuns.runId, nodeId: stepRuns.nodeId, start: stepRuns.start, sessionId: stepRuns.sessionId })
       .from(stepRuns)
       .where(eq(stepRuns.runId, runId));
     const candidate = steps.find((s) => s.start?.interactive && s.sessionId);
     const out: Out[] = [];
     const chat = await this.db.transaction(async (tx) => {
       const going = await rootGoingLocked(tx, runId, this.refused, candidate?.id);
+      if (candidate) await refusePrivate(tx, candidate);
       // Locked as sharing locks it, before the step as everywhere: no share lands between the check and the send.
       const run = await lockRun(tx, runId);
       const [chat] = candidate ? await tx.select().from(stepRuns).where(eq(stepRuns.id, candidate.id)).for("update") : [];

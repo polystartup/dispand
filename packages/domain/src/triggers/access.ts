@@ -1,6 +1,8 @@
-import { and, type Column, eq, exists, inArray, ne, or, type SQL, sql } from "drizzle-orm";
+import { and, type Column, eq, exists, inArray, isNull, ne, or, type SQL, sql } from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
 import type { Db, Tx } from "../db/client.ts";
-import { agents, type TriggerAccess, triggers } from "../db/schema.ts";
+import { agents, runs, type TriggerAccess, triggers } from "../db/schema.ts";
+import { type Message, say } from "../messages/index.ts";
 import { privatePerson } from "../workspace/access.ts";
 import { hasRole } from "../workspace/authorize.ts";
 
@@ -19,9 +21,6 @@ export const triggerReader = (c: { db: Db; actorId: string; job?: { runId: strin
 
 /** A Job, as who asks. */
 export const jobReader = (db: Db, job: { runId: string; ownerId: string }): TriggerReader => ({ db, ownerId: job.ownerId, job });
-
-/** A run's person, as who asks: what they may open now, wherever the run is. */
-export const personReader = (db: Db | Tx, run: { ownerId: string | null }): TriggerReader => ({ db, ownerId: run.ownerId ?? "" });
 
 /** The Job a run is, as who asks. */
 export const runReader = (db: Db | Tx, run: { id: string; ownerId: string | null }): TriggerReader => ({
@@ -135,3 +134,37 @@ export const isPrivate = async (db: Db | Tx, agentId: string): Promise<boolean> 
       .from(agents)
       .where(and(eq(agents.id, agentId), ne(agents.access, "workspace")))
   ).length > 0;
+
+/**
+ * Whether a run may use an agent now, as a condition on the agent's row: the workspace's, any run; a private one, its owner's run alone, in a
+ * conversation of theirs they haven't shared (their private trigger's Job is one), or consulted from it. Every use a run makes of its agent
+ * asks this as it is made, whatever the agent was as the run began (`agents/uses.test.ts` lists them).
+ */
+export function openToRun(db: Db | Tx, runId: string): SQL {
+  const [run, conversation] = [alias(runs, "using_run"), alias(runs, "using_conversation")];
+  const itsOwners = db
+    .select({ id: run.id })
+    .from(run)
+    .innerJoin(conversation, eq(conversation.id, run.conversationId))
+    .where(and(eq(run.id, runId), eq(run.ownerId, agents.ownerId), eq(conversation.ownerId, agents.ownerId), isNull(conversation.sharedAt)));
+  return or(eq(agents.access, "workspace"), and(eq(agents.access, "private"), exists(itsOwners)))!;
+}
+
+/**
+ * Why the run may not use the agent now (`openToRun`), for its person or its session; null when it may, or when the agent is gone. `lock`: the
+ * agent's row held first, for a write that follows: before the run's (`lockAgents`' order). The agent goes by the name the run began with.
+ */
+export async function closedToRun(db: Db | Tx, runId: string, agentId: string, lock?: "share" | "update"): Promise<Message | null> {
+  if (lock) await db.select({ id: agents.id }).from(agents).where(eq(agents.id, agentId)).for(lock);
+  const [closed] = await db
+    .select({ ownerId: agents.ownerId })
+    .from(agents)
+    .where(and(eq(agents.id, agentId), sql`(${openToRun(db, runId)}) is not true`));
+  if (!closed) return null;
+  const [run] = await db
+    .select({ name: sql<string | null>`${runs.snapshot} ->> 'name'`, ownerId: runs.ownerId, sharedAt: runs.sharedAt })
+    .from(runs)
+    .where(eq(runs.id, runId));
+  if (run?.sharedAt && run.ownerId === closed.ownerId) return say("engine.agentPrivateShared");
+  return say("engine.agentPrivate", { agent: run?.name ?? PRIVATE_AGENT });
+}

@@ -227,7 +227,7 @@ export async function writeMemoryTool(
 export async function removeMemoryTool(app: PlatformApp, job: JobIdentity, input: Remove, rights: Rights, proposed: boolean): Promise<ToolResult> {
   const where = await writable(app.db, job, input, rights, proposed);
   if (typeof where === "string") return { ok: false, error: (await refuseWrite(input.scope, "remove", where)).error };
-  if (await removeMemory(app.db, job.ownerId, job.workspaceId, where, input.path, authorOf(job, rights)))
-    return { ok: true, output: { path: input.path, removed: true } };
+  const done = await removeMemory(app.db, job.ownerId, job.workspaceId, where, input.path, authorOf(job, rights));
+  if (done) return done === true ? { ok: true, output: { path: input.path, removed: true } } : { ok: false, error: done.error };
   return { ok: false, error: (await refuseWrite(input.scope, "remove", `There is no entry ${input.path}.`)).error };
 }

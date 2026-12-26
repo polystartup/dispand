@@ -22,7 +22,7 @@ import { recordAgentUpdated } from "./audit.ts";
 const traces = tracer("agents");
 const changes = meter("agents").counter("dispand.agent.access", { description: "Agents their owner made private or opened to the workspace, by which" });
 
-type Caller = Parameters<typeof calledBy>[0] & { db: Db; engine: Pick<Engine, "endConsults" | "settled" | "questionChanged"> };
+type Caller = Parameters<typeof calledBy>[0] & { db: Db; engine: Pick<Engine, "endConsults" | "settled" | "questionChanged" | "narrowSessions"> };
 
 /** The consults that wait of an agent which leave with its list of private agents, as it is opened. */
 const dropped = (db: Db | Tx, agentId: string) =>
@@ -77,6 +77,8 @@ export function setAccess(context: Caller, id: string, access: AgentAccess): Pro
     });
     context.engine.settled(out);
     if (triggersMoved) context.engine.questionChanged(workspaceId);
+    // The runner sessions it is no longer open to lose its tools now; what else they would use of it is refused at its use (`closedToRun`).
+    if (access === "private") await context.engine.narrowSessions(id, context.db);
     span.setAttribute("dispand.agent.access", access);
     changes.add(1, { "dispand.agent.access": access });
   });

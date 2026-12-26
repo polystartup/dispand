@@ -693,7 +693,7 @@
       "changed": "Le déclencheur a été modifié : il lit autre chose maintenant.",
       "notWatching": "Le déclencheur ne surveille plus ce changement."
     },
-    "agentPrivate": "Cet agent est désormais privé : cette conversation ne peut pas continuer.",
+    "agentPrivate": "{{agent}} est privé désormais : seul son propriétaire l’utilise.",
     "agentPrivateShared": "Cet agent est désormais privé : arrêtez de partager cette conversation pour continuer."
   },
   "harness": {

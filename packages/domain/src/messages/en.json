@@ -693,7 +693,7 @@
       "changed": "The trigger was changed: it reads something else now.",
       "notWatching": "The trigger no longer watches this change."
     },
-    "agentPrivate": "This agent is private now: this conversation can't go on.",
+    "agentPrivate": "{{agent}} is private now: only its owner uses it.",
     "agentPrivateShared": "This agent is private now: stop sharing this conversation to go on."
   },
   "harness": {
