@@ -135,6 +135,7 @@ const AS_IS = "names, kinds and values of its own, as the record says them";
 const SAID_AGAIN = "its runner or its source says it again";
 const KEPT = "the database makes it of another column";
 const APP = "a text of an app's own document, or the address or the scope a token names";
+const NOT_YET = "not in an archive yet: a later piece carries it";
 
 /** Every column that may hold an id and refers to no table: JSON, lists, and what is called one. */
 const COLUMNS: Record<string, From> = {
@@ -177,6 +178,7 @@ const COLUMNS: Record<string, From> = {
   "runners.plan_limits": none(SAID_AGAIN),
   "runners.open_sessions": none(SAID_AGAIN),
   "runners.plan_caps": none(AS_IS),
+  "runners.disk": none(SAID_AGAIN),
   "subscription_limits.limits": none(AS_IS),
   "subscription_plan_caps.caps": none(AS_IS),
   "personal_grants.enrollment_id": from("personalGrants enrollmentId"),
@@ -208,12 +210,14 @@ const COLUMNS: Record<string, From> = {
   "runs.trigger": from("jobs trigger"),
   "runs.trace_id": none("a trace stays where it was made"),
   "runs.span_id": none("a trace stays where it was made"),
+  "runs.would_have": none(NOT_YET),
   "conversation_reads.source": from("reads source"),
   "triggers.config": from("triggers config"),
   "triggers.done_when": from("triggers doneWhen"),
   "triggers.poll_cursor": none(AS_IS),
   "triggers.upstream": from("triggers plugin.upstream"),
   "triggers.overridden": none(AS_IS),
+  "triggers.webhook_filtered": none(NOT_YET),
   "step_runs.node_id": none("a node's, its definition's own"),
   "step_runs.session_id": from("steps sessionId"),
   "step_runs.chat_selection": from("steps chatSelection"),
@@ -251,6 +255,7 @@ const COLUMNS: Record<string, From> = {
   "proposals.agent_id": from("proposals agentId"),
   "proposals.items": from("proposals items"),
   "proposals.groups": none(AS_IS),
+  "proposals.setup_notes": none(NOT_YET),
   "proposals.notes": from("proposals notes"),
   "proposals.question_id": from("proposals questionId"),
   "setup_steps.instructions": marks("setupSteps"),
