@@ -406,6 +406,8 @@ const StepRecord = only({
   .refine((s) => (s.queuedAt === null) === (s.queueClass === null), { path: ["queueClass"] });
 
 const shown = { fieldId: Named("fields"), name: Name };
+/** A harness, and the model it calls (null: its CLI's own default), by name. */
+const Side = only({ harness: Name, model: Name.nullable() });
 const OTHER_TYPES = FIELD_TYPES.filter((type) => type !== "reference" && type !== "attachment");
 /** What a message shows in place of words: a row as it was, or what its reader opens with their own rights. */
 const Shown = oneOf("kind", [
@@ -445,6 +447,8 @@ const Shown = oneOf("kind", [
   ...(["model-connected", "runner-connected"] as const).map((kind) => z.strictObject({ kind: z.literal(kind), harnessId: Named("harnesses"), name: Name })),
   z.strictObject({ kind: z.literal("agent-set-up"), agentId: Named("agents"), name: Name }),
   z.strictObject({ kind: z.literal("steps-changed") }),
+  /** Its person picked another harness or model: what it ran on and runs on next, by name. */
+  z.strictObject({ kind: z.literal("switch"), from: Side, to: Side }),
 ]);
 /** One of a conversation or a step, in their order. Its text is whole, with what was still streaming into it. */
 const MessageRecord = only({

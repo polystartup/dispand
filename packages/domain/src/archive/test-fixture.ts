@@ -1005,6 +1005,7 @@ const HISTORY: History = {
     message("m8", { role: "user", text: "", shown: { kind: "model-connected", harnessId: "h3", name: "Anthropic" } }),
     message("m9", { role: "user", text: "", shown: { kind: "agent-set-up", agentId: "ag1", name: "Greeter" } }),
     message("m10", { role: "user", text: "", shown: { kind: "steps-changed" } }),
+    message("m14", { role: "user", text: "", shown: { kind: "switch", from: { harness: "Claude Code", model: null }, to: { harness: "Codex", model: "gpt-5" } } }),
     message("m11", { jobId: "j2", stepId: "sr2", authorId: "p1", role: "user", text: "Everyone may read this" }),
     message("m13", { files: [photo], shown: { kind: "file", fileId: photo.fileId, name: photo.name, size: 4 }, denied: true }),
     message("m12", { jobId: "j11", stepId: null, role: "assistant", text: "From an AI app" }),
