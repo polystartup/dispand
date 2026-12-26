@@ -121,7 +121,7 @@
   own did or, with `scope` `agent`, when the chat its agent opens on now has others; `trigger.deleted` only
   for the row the call's delete removed, or one a plugin no longer has while its agent stays; and the "Chat" trigger `agents.chat` makes for an agent that has none
   (`ensureChat`), by the person who opened it. An edit of an agent, in its transaction
-  (`agents/audit.ts`): `agent.updated`, with the agent's id, for its page's save, a tool's
+  (`agents/audit.ts`): `agent.updated`, with the agent's id (and `status` `private` or `workspace` as its owner changes who it is open to), for its page's save, a tool's
   permission, a command rule removed, an answer remembered for its next Jobs and a table its Job made, and for what a removal takes
   from it (a table, an agent it may consult, a plugin's tools and skills). It says which kinds of settings changed, each as `changed`, never
   what they were or became: `instructions`, `access` (its skills, tools, tables and bundles, whom it may consult) and `permissions` (with the

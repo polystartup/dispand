@@ -41,7 +41,7 @@ A workflow with a button or a chat has no **Start** button of its own in the edi
 
 ### Agent
 
-Choose the **Agent** and write the **Prompt** (up to 100,000 characters). Type `{{` to pick a value from an earlier step in the list that opens. A value is written `{{key.field}}`, where `key` is the step's name in lowercase letters, digits and `_`. Renaming a step updates the references to it.
+Choose the **Agent** (a [private agent](../agents/agents.md#private-agents) can't be used in a workflow) and write the **Prompt** (up to 100,000 characters). Type `{{` to pick a value from an earlier step in the list that opens. A value is written `{{key.field}}`, where `key` is the step's name in lowercase letters, digits and `_`. Renaming a step updates the references to it.
 
 When a later prompt uses `{{step.name}}`, the agent of that step is asked to give a value called "name". These are its **Expected outputs**. A step may be asked for at most 100 values.
 

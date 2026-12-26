@@ -22,8 +22,10 @@ In the sidebar, your own conversations appear under **Yours**, with "Shared" on 
 ## Share a conversation
 
 1. Open the conversation and choose **Private** in its header. A conversation with no message yet has nothing to share.
-2. Read what sharing shows: the whole conversation from your first message and everything that comes next, its files, its proposals and your answers, and what it asked other agents and what they did. It also lists what the conversation quoted from your other private conversations or your private memory with that agent, and says when it read your private triggers. If it used your private account on a tool, it says "This chat used your private {tool} account. Once shared, everyone in the workspace reads what it brought back, and it stops using your account."
+2. Read what sharing shows: the whole conversation from your first message and everything that comes next, its files, its proposals and your answers, and what it asked other agents and what they did. It also lists what the conversation quoted from your other private conversations or your private memory with that agent, and says when it read your private triggers or your private agents. If it used your private account on a tool, it says "This chat used your private {tool} account. Once shared, everyone in the workspace reads what it brought back, and it stops using your account."
 3. Choose **Share with the workspace**, or **Keep it private**.
+
+A conversation in which a [private agent](agents.md#private-agents) worked can't be shared: "A private agent worked in this conversation, so it can't be shared."
 
 If sharing fails, the conversation is still private ("Couldn't share this conversation. It is still private.").
 

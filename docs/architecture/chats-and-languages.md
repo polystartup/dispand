@@ -15,7 +15,7 @@ guard (continuing a chat with its Audit row, span and stream events too); the en
 A chat is a conversation: its run points to itself (`runs.conversation_id`), and what it consults, at any
 depth, points to it. Its person alone reads it and writes in it ([People and workspaces](../security/workspaces.md)).
 Its agent may read that person's other private chats with it: each one read is kept once in `conversation_reads`
-(`recordingReads`, `workspace/private-reads.ts`), by its id, which stays once that chat is erased. Its person's private triggers are kept as one thing (`triggers`), as their private memory is. A chat that began before
+(`recordingReads`, `workspace/private-reads.ts`), by its id, which stays once that chat is erased. Its person's private triggers are kept as one thing (`triggers`), and their private agents as another (`agents`), as their private memory is. A chat that began before
 migration `0179` has the source `before` instead: what it read until then wasn't kept. The read's `platform.call` Audit row is the only one;
 `dispand.conversation.reads` counts what is kept, by kind (`dispand.read.kind`), never which.
 The same table keeps each runner the chat leaves (`ran-on:` and its id), in the transaction that replaces its session, since its step tells the last one alone (`workflows/conversation-runners.ts`).

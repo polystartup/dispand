@@ -71,4 +71,4 @@ To look a trace up in your tracing tool, set `DISPAND_TRACE_URL` to where a trac
 
 A manager who can't open a Job's private conversation sees its id without a link, with the words "a private conversation" beside it. See [Private and shared conversations](../agents/conversations.md).
 
-Rows about someone else's [private trigger](../automate/triggers.md#private-triggers) aren't listed, even to a manager.
+Rows about someone else's [private trigger](../automate/triggers.md#private-triggers) or [private agent](../agents/agents.md#private-agents) aren't listed, even to a manager.

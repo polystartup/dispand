@@ -5,7 +5,7 @@ sidebar:
   order: 2
 ---
 
-An agent is a system prompt on a harness, plus the tools, skills, tables and permissions it works with. Any member can create and edit agents. Only a manager can change an agent's native plugins and spending limits.
+An agent is a system prompt on a harness, plus the tools, skills, tables and permissions it works with. Any member can create agents, and edit those open to the workspace. Only a manager can change an agent's native plugins and spending limits.
 
 You need a harness first. See [Harnesses](harnesses.md). Without one, the empty **Agents** page offers **Add a harness first**, which opens **Harnesses**, and the **New agent** page says **Add a harness first** with a **Go to harnesses** button.
 
@@ -30,6 +30,7 @@ The **Settings** tab shows these fields in this order.
 | --- | --- | --- |
 | **Name** | The agent's name. | 100 characters |
 | **Description** | What it is for and when to consult it. Agents that may consult it read this. | 2,000 characters |
+| **Who has access** | **Private** or **Workspace**. Not on Stem's page. See [Private agents](#private-agents). | |
 | **Model** | The harness, model and reasoning effort that run it. See below. | |
 | **Skills** | Skill packages the agent can use. | |
 | **Tools** | The tools it may call. | |
@@ -43,7 +44,7 @@ The **Settings** tab shows these fields in this order.
 | **Prefer to ask agents over humans** | Shown only when it may both consult and escalate. | |
 | **System prompt** | What the agent is and how it works, sent at the start of every session. | 100,000 characters |
 
-Choose **Save** to apply your changes. Only what you changed is saved. If something you changed was also changed since you opened the page (by an approved proposal, for example), **Save** is refused and nothing is saved: open the agent again and redo your change.
+Choose **Save** to apply your changes. Only what you changed is saved. On an agent that exists, **Who has access** applies as you choose it, without **Save**. If something you changed was also changed since you opened the page (by an approved proposal, for example), **Save** is refused and nothing is saved: open the agent again and redo your change.
 
 :::note
 Proposals and plugin views call the system prompt **Instructions**. It is the same field.
@@ -103,13 +104,53 @@ See [Memory](memory.md).
 
 Each is **Disabled**, **Auto** or **Whitelist**. See [When agents ask agents or people](asking.md).
 
+## Private agents
+
+An agent is open to the workspace, or private to its owner: the person who created it.
+
+- **Workspace**, the default: "Everyone in the workspace can see, change and use this agent."
+- **Private**: "Only you see, change and use this agent, its triggers and its Jobs."
+
+Choose it under **Who has access** when you create the agent, or later on its page. Only the agent's owner can change it. For anyone else the choice is off. Stem is always open to the workspace, and so is an agent an agent's Job creates, until its owner makes it private.
+
+A private agent's Jobs are your private conversations, and only you are asked what it needs. You can consult it from your own private conversations, with other agents. A conversation in which it worked can't be shared. No workflow can use it, not even one of yours.
+
+### Make an agent private
+
+Choose **Private**. It applies at once, and:
+
+- its triggers become private, each to its own owner. A colleague's trigger on it stops and stays, and goes on if you open the agent again and they still have it;
+- it leaves the **May consult** lists of the agents others can open, and what those were waiting to hear from it ends without an answer;
+- if a plugin brought it, it leaves the plugin: updates no longer change it, removing the plugin leaves it, and opening it again doesn't bring it back in;
+- colleagues can no longer write to it in the conversations they had with it. They can still read them;
+- Jobs already going finish, and the Jobs it ran for the workspace before stay readable by the workspace.
+
+If you had shared a conversation with it, stop sharing it to go on. An agent that a workflow uses can't be made private ("A workflow uses this agent."): change the workflow first.
+
+### Open an agent to the workspace
+
+1. Choose **Workspace** under **Who has access**.
+2. Read what opening shows: "Everyone in the workspace will see its instructions, skills and tools, can change them, and can use it. Its triggers and past Jobs stay private."
+3. If the agent has memory, choose **Look through and clear it first** to open its **Memory** tab before you decide. The workspace will read every entry you leave. It never gets the entries you removed, nor the earlier versions of those you changed: opening deletes them.
+4. Choose **Open to the workspace**, or **Keep it private**.
+
+Each of its triggers stays private until its owner opens it on its own page (see [Private triggers](../automate/triggers.md#private-triggers)). What its past Jobs still wait for, your answers and approvals included, stays with them, and only you see it. Private agents leave its **May consult** list, since the workspace can't open them, and its requests that wait on those agents are dropped: the dialog says how many there are as you read it. If more wait by the time you confirm, they are dropped too.
+
+Opening an agent gives nobody your private accounts, and gives the agent none it didn't have. See [Private and shared accounts](../tools/tools.md#private-and-shared-accounts).
+
+### What managers see
+
+People who manage the workspace see other people's private agents under the list of **Agents**, each as "Private, {person}'s" with what it cost this month and **Delete**. They can't open one, and nothing else tells them its name, instructions or Jobs. **Delete** asks "Delete {person}'s private agent?": its triggers, its memory and its budget go with it, its Jobs still going stop, and this can't be undone. **Spending** counts it as "Private agent", where managers can set its budget.
+
+When its owner leaves the workspace, a private agent stops and stays, until the owner is back or a manager deletes it.
+
 ## Agents a plugin brought
 
 When a plugin update changes a field you edited yourself, the page lists it under **Plugin changes**. Open **Yours and the plugin's** to compare the two values, then choose **Keep mine**, **Take the plugin's** or **Let Stem deal with it**. A value Stem suggests waits for your Approval in the Inbox, where you choose **Accept Stem's** or **Keep mine**. See [Plugins](../tools/plugins.md).
 
 ## Delete an agent
 
-There is no delete button. An agent goes away in two ways:
+An agent open to the workspace has no delete button. It goes away in two ways:
 
 - Ask [Stem](stem.md) to delete it. Stem makes a proposal, and once a person approves it, the agent and its triggers are removed, other people's [private triggers](../automate/triggers.md#private-triggers) included. Its Jobs still going stop, its past Jobs stay, and the skills and tools it used stay. This can't be undone.
 - If a plugin brought the agent, remove the plugin. Such an agent can't be deleted on its own.
