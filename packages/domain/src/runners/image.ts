@@ -1,6 +1,6 @@
 /**
  * Where the runner image is published (`.github/workflows/runner-images.yml`): tagged `sha-<commit>` for
- * the head commit of each push to `main` (a merge queue batch is one push), whose app image names it, and
+ * the head commit of each push to `main` (each pull request the merge queue lands is its own push), whose app image names it, and
  * for each release's own commit, which its release names.
  */
 export const RUNNER_IMAGE = "ghcr.io/polystartup/dispand-runner";
