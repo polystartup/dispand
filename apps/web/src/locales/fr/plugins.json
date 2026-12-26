@@ -626,6 +626,7 @@
       "harnesses": "Harnais et runners",
       "renamedTools": "Noms donnés aux outils",
       "permissions": "Actions d’outils qui seraient plus libres là-bas",
+      "addresses": "Adresses complètes des outils ajoutés par URL",
       "urlTools": "Outils ajoutés par URL",
       "remake": "À refaire",
       "rowRefs": "Workflows et interrogations qui ont besoin d’une ligne choisie",
@@ -642,6 +643,7 @@
     "leftHints": {
       "renamedTools": "Ils arrivent sous le nom du catalogue : renommez-les là-bas.",
       "permissions": "Le fichier porte aussi ces lignes, pour la personne qui le charge.",
+      "addresses": "Le fichier ne garde que le début de chaque adresse, car la suite peut contenir une clé : dans l’autre espace de travail, saisissez l’adresse complète de chacun sur sa page, sous Outils.",
       "urlTools": "Ajoutez-les à nouveau dans l’autre espace de travail, avec leur adresse et leur clé, puis donnez-les à leurs agents et réglez leurs actions.",
       "skills": "Réécrivez-les là-bas, ou apportez-les dans un plugin.",
       "remake": "Refaites-les là-bas, une fois configurés les outils et les tables qu’ils utilisent. Pour une table et son parent, choisissez à nouveau le parent.",

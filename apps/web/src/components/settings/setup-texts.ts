@@ -30,6 +30,9 @@ export function textsOf(draft: Draft, flagged: ReadonlySet<string>, word: (key: 
   const walk = (value: unknown, path: string[], crumbs: string[], parent: unknown): SetupText[] => {
     // A poll's arguments are a person's own, under names of the tool's.
     const own = path[2] === "config" && path[3] === "arguments";
+    // A number, a yes or no, or null among them goes out too, as JSON.
+    if (own && path.length > 4 && (value === null || (typeof value !== "object" && typeof value !== "string")))
+      return walk(JSON.stringify(value), path, crumbs, parent);
     if (typeof value === "string") {
       const at = path.join(".");
       const key = path.findLast((k) => !/^\d+$/.test(k))!;

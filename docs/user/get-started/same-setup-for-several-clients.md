@@ -44,7 +44,7 @@ Do this once for each client. Nothing changes in a workspace until its manager a
 
 What the file brings is the shape of the work. Each client then sets up their own side:
 
-- Each client signs in to their own accounts on the tools. A tool arrives with its address and no sign-in, and needs its key. A tool whose address may hold a secret stays behind: add it again there with its own address and key.
+- Each client signs in to their own accounts on the tools. A tool from the catalog arrives with no sign-in, and needs its key. A tool you added by URL arrives with only the start of its address, such as `https://tools.example.com`: enter its full address on its page under **Tools**, then its key.
 - Each client connects their own runner or harness ([Add a runner](../runners/add.md), [Harnesses](../agents/harnesses.md)).
 - Set budgets and tool permissions for that workspace.
 - Add the people and their roles ([People and roles](../workspace/people.md)).

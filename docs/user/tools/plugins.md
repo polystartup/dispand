@@ -94,7 +94,7 @@ The dialog has these parts:
 
 - **Business name**: "It names the file." It starts as the name of the "Generated: …" plugin, or the workspace's name when there is none. It is at most 100 characters.
 - **What goes**: your **Tables**, **Tools**, **Agents**, **Triggers** and **Workflows**, each with a checkbox. Under the title is the sentence "Everything that starts by itself arrives off: turn each on once you've tried it." That covers triggers and workflow schedules. If you untick an item that another item needs, the dialog shows the problem under the item that needs it, and **Download** stays off until you fix it. A tool that nothing ticked uses stays in the workspace: "Stays here: nothing that goes uses it."
-- **Text that goes out**: every text the file holds, in full, under the item it belongs to: descriptions, instructions, prompts, schedules and the like. Ids the app made are folded under **Internal ids**. A value that looks like a key is highlighted with "Looks like a key: anyone with this file can read it." A text that names a row of this workspace is highlighted with "Names a row of this workspace, which another workspace doesn't have." Change the text in the workspace and export again, or export anyway.
+- **Text that goes out**: every text the file holds, in full, under the item it belongs to: descriptions, instructions, prompts, schedules and the like, and every value of a poll's arguments, numbers and yes-or-no values included. Ids the app made are folded under **Internal ids**. A value that looks like a key is highlighted with "Looks like a key: anyone with this file can read it." A text that names a row of this workspace is highlighted with "Names a row of this workspace, which another workspace doesn't have." Change the text in the workspace and export again, or export anyway.
 - **Stays behind**: what the file leaves out, one line per kind with its names, and for many kinds a line on what to do in the other workspace.
 
 A file holds at most 60 items and 64 KiB. Past that the dialog shows "Too large for one file: untick some items. Items that use each other must go in the same file." and **Download** stays off.
@@ -109,7 +109,8 @@ Each kind appears under **Stays behind** only when something of it is left. The 
 
 - **Tools' own names**: they arrive under the catalog's names. Rename them there.
 - **Tool actions that would be freer there**: see [Permissions](#permissions).
-- **Tools added by URL**: tools you added with an address that you didn't tick, or that nothing ticked uses, or whose address may hold a secret. Add them again in the other workspace, with their own address and key, then give them to their agents and set their actions.
+- **Full addresses of tools added by URL**: the file holds only the start of each address, such as `https://tools.example.com`, since the rest may hold a key. In the other workspace, enter each one's full address on its page under **Tools**. The file carries a line for each, for whoever loads it.
+- **Tools added by URL**: tools you added with an address that you didn't tick, or that nothing ticked uses. Add them again in the other workspace, with their own address and key, then give them to their agents and set their actions.
 - **Skills**: write them again there, or bring them in a plugin.
 - **To make again**: triggers and workflows whose tool or table wouldn't take them there. Make them again once the tools and tables they use are set up. For a table and its parent, choose the parent again.
 - **Workflows and polls that need a chosen row**: they stay behind. Make them again there, with a row of that workspace.

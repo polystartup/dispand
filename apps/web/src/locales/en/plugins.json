@@ -626,6 +626,7 @@
       "harnesses": "Harnesses and runners",
       "renamedTools": "Tools’ own names",
       "permissions": "Tool actions that would be freer there",
+      "addresses": "Full addresses of tools added by URL",
       "urlTools": "Tools added by URL",
       "remake": "To make again",
       "rowRefs": "Workflows and polls that need a chosen row",
@@ -642,6 +643,7 @@
     "leftHints": {
       "renamedTools": "They arrive under the catalog’s names: rename them there.",
       "permissions": "The file carries these lines too, for whoever loads it.",
+      "addresses": "The file holds only the start of each address, since the rest may hold a key: in the other workspace, enter each one’s full address on its page under Tools.",
       "urlTools": "Add them again in the other workspace, with their own address and key, then give them to their agents and set their actions.",
       "skills": "Write them again there, or bring them in a plugin.",
       "remake": "Make them again there, once the tools and tables they use are set up. For a table and its parent, choose the parent again.",

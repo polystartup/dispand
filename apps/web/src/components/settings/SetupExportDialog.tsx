@@ -19,7 +19,7 @@ const MAX_BUSINESS = 100;
 
 /** What stays behind and has a line on what to do in the other workspace. */
 const HINTED = [
-  ...(["renamedTools", "renamedTriggers", "permissions", "urlTools", "plugins", "skills", "remake", "rowConditions", "rowRefs"] as const),
+  ...(["renamedTools", "renamedTriggers", "permissions", "addresses", "urlTools", "plugins", "skills", "remake", "rowConditions", "rowRefs"] as const),
   ...(["nameField", "consults", "escalations", "models", "workspaceKeys", "workspaceSettings"] as const),
 ];
 
