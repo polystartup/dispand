@@ -86,7 +86,7 @@ Then every page says at its top: "Acme was exported to move on Mar 4, 2026. This
 
 ### Release it
 
-To use the workspace here again, the owner selects **Release Acme** at the top of any page, before or after the file is made, and confirms with their password. What waited starts again.
+To use the workspace here again, the owner selects **Release Acme** at the top of any page, before or after the file is made, and confirms with their password. What waited starts again. A Job you stopped for the move then says "Stopped while getting ready for a move that was cancelled: you can run it again here."
 
 :::caution[Two copies at work]
 If the copy was already loaded elsewhere, both will run the same triggers and schedules.
