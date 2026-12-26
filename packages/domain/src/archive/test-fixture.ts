@@ -1579,10 +1579,12 @@ const INSTALL: Install = {
     {
       ...{ id: "ac1", personId: "p1", providerId: "credential", accountId: null, password: `${MARK}:hash`, scope: null, createdAt: T(1), updatedAt: T(1) },
       ...{ accessToken: null, refreshToken: null, idToken: null, accessTokenExpiresAt: null, refreshTokenExpiresAt: null },
+      twoFactor: { secret: `${MARK}-totp`, backupCodes: `${MARK}-codes`, verified: true },
     },
     {
       ...{ id: "ac2", personId: "p1", providerId: "somewhere", accountId: "1234", password: null, scope: "email", createdAt: T(2), updatedAt: T(3) },
       ...{ accessToken: `${MARK}-a`, refreshToken: `${MARK}-r`, idToken: `${MARK}-i`, accessTokenExpiresAt: T(4), refreshTokenExpiresAt: T(9) },
+      twoFactor: null,
     },
   ],
   organizations: [{ id: "or1", name: "Acme", filesQuotaBytes: null, personRetentionDays: 30, auditRetentionDays: 365, contentRetentionDays: 60 }],

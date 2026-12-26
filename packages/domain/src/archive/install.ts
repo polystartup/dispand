@@ -38,6 +38,11 @@ const AccountRecord = only({
   scope: Short.nullable(),
   createdAt: Time,
   updatedAt: Time,
+  /**
+   * Their two-factor sign-in, on their password's account only: its secret and backup codes opened, as Better Auth seals
+   * them with its install's own secret (`two_factor`). The failed tries it counted start over.
+   */
+  twoFactor: only({ secret: Short.min(1), backupCodes: Short.min(1), verified: z.boolean() }).nullable(),
 });
 
 const Days = z.int32();
