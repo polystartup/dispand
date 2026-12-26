@@ -6,7 +6,7 @@ import { recordAudit } from "../audit/record.ts";
 import type { Db, Tx } from "../db/client.ts";
 import type { PendingAction } from "../db/jsonb.ts";
 import { inRunScope } from "../db/scope.ts";
-import { agents, type AnsweredBy, type EventActor, pushDeliveries, pushSubscriptions, questions, type Route, runs, stepRuns } from "../db/schema.ts";
+import { agents, type AnsweredBy, type EventActor, questions, type Route, runs, stepRuns } from "../db/schema.ts";
 import { logError } from "../log.ts";
 import { message } from "../messages/index.ts";
 import { settleProposal } from "../platform/proposals.ts";
@@ -210,15 +210,6 @@ export class QuestionFlow {
         .set({ ownerId: to, addresseeId: to, route, answerBy: q.kind === "approval" ? null : new Date(Date.now() + HOP_MS) })
         .where(eq(questions.id, q.id))
         .returning();
-      // Theirs again, if they had it before: their devices are told again.
-      await tx
-        .delete(pushDeliveries)
-        .where(
-          and(
-            eq(pushDeliveries.questionId, q.id),
-            inArray(pushDeliveries.subscriptionId, tx.select({ id: pushSubscriptions.id }).from(pushSubscriptions).where(eq(pushSubscriptions.ownerId, to))),
-          ),
-        );
       await recordAudit(tx, {
         ownerId: to,
         actor: { type: "user", userId: by },
