@@ -1,6 +1,7 @@
 import { call } from "@orpc/server";
 import { and, eq, isNotNull } from "drizzle-orm";
 import { expect, test, vi } from "vitest";
+import type { Tx } from "../db/client.ts";
 import {
   agentConsults,
   agentSkills,
@@ -15,7 +16,9 @@ import {
   questions,
   runs,
   skillPackages,
+  skillPackageTools,
   stepRuns,
+  tools,
   workspaceMembers,
 } from "../db/schema.ts";
 import { forced, settled, waitingSessions } from "../db/test-support.ts";
@@ -252,17 +255,67 @@ test("agent access › the Audit hides one deleted while private by its access, 
   expect(rows.map((r) => r.details)).toEqual([{ agentName: "Private agent", access: "private", ...memories }]);
 });
 
-test("agent access › who deletes a skill a private agent uses is told that an agent does, by its name only when they may open it", async () => {
+test("agent access › a private agent holds back no colleague's deletion of a skill or a tool it uses, and loses it; its owner is told, by its name", async () => {
   const s = await setup();
+  const has = async () => [
+    (await s.db.select().from(agentSkills).where(eq(agentSkills.agentId, s.made.id))).length,
+    (await s.db.select().from(agentTools).where(eq(agentTools.agentId, s.made.id))).length,
+  ];
+  const lost = async () => (await s.db.select().from(audit).where(eq(audit.resourceId, s.made.id))).filter((r) => r.action === "agent.updated").length;
   await s.db.insert(skillPackages).values({ id: "skill_notes", workspaceId: s.owner.workspaceId, ownerId: "pat", name: "notes", description: "Notes" });
   await s.db.insert(agentSkills).values({ agentId: s.made.id, packageId: "skill_notes" });
   const remove = (context: Context) => call(router.skills.delete, { packageId: "skill_notes" }, { context });
-  for (const context of [s.sam, s.mia]) await expect(remove(context)).rejects.toMatchObject({ code: "CONFLICT", message: "An agent uses this skill." });
+  await s.db.insert(skillPackageTools).values({ packageId: "skill_notes", toolId: s.toolIds.shared });
+  await s.db.insert(agentToolDecisions).values({ agentId: s.made.id, toolId: s.toolIds.shared, action: "list", decision: "run" });
   await expect(remove(s.pat)).rejects.toMatchObject({ message: "The agent “Notes” uses this skill." });
   // One the reader may open is named, whichever was given it first.
   await s.db.insert(agentSkills).values({ agentId: s.agent.id, packageId: "skill_notes" });
   await expect(remove(s.sam)).rejects.toMatchObject({ message: "The agent “Clerk” uses this skill." });
+  await s.db.delete(agentSkills).where(eq(agentSkills.agentId, s.agent.id));
+  await remove(s.sam);
+  expect([await has(), await lost()]).toEqual([[0, 0], 1]);
+  // The tool it brought is lost with it: given back, what ran asks.
+  const [run] = await s.db.select().from(agentToolDecisions).where(eq(agentToolDecisions.agentId, s.made.id));
+  expect(run!.decision).toBe("ask");
+
+  // A shared account Sam began to connect and never finished, theirs to delete.
+  const begun = { ownerId: "sam", oauthStatus: "authorize" as const, signedInAt: null };
+  await s.db.update(tools).set(begun).where(eq(tools.id, s.toolIds.shared));
+  await s.db.insert(agentTools).values({ agentId: s.made.id, toolId: s.toolIds.shared });
+  const removeMine = () => call(router.tools.deleteMine, { id: s.toolIds.shared }, { context: s.sam });
+  await expect(removeMine()).rejects.toMatchObject({ message: "The agent “Clerk” uses this tool." });
+  await s.db.delete(agentTools).where(eq(agentTools.agentId, s.agent.id));
+  await removeMine();
+  expect([await has(), await lost()]).toEqual([[0, 0], 2]);
 });
+
+test.skipIf(!onPostgres).each(["skill", "tool"] as const)(
+  "agent access › a colleague deletes a %s as the owner of a private agent that has it saves what it may do: neither waits for the other for ever",
+  async (kind) => {
+    const s = await setup();
+    const toolId = s.toolIds.shared;
+    const row = { id: "skill_notes", workspaceId: s.owner.workspaceId, ownerId: "sam", name: "notes", description: "Notes" };
+    await s.db.delete(agentTools).where(eq(agentTools.toolId, toolId));
+    if (kind === "skill") {
+      await s.db.insert(skillPackages).values(row);
+      await s.db.insert(skillPackageTools).values({ packageId: row.id, toolId });
+      await s.db.insert(agentSkills).values({ agentId: s.made.id, packageId: row.id });
+    } else {
+      await s.db.update(tools).set({ ownerId: "sam", oauthStatus: "authorize", signedInAt: null }).where(eq(tools.id, toolId));
+      await s.db.insert(agentTools).values({ agentId: s.made.id, toolId });
+    }
+    const removed = () =>
+      kind === "skill"
+        ? call(router.skills.delete, { packageId: row.id }, { context: s.sam })
+        : call(router.tools.deleteMine, { id: toolId }, { context: s.sam });
+    const permit = () => call(router.agents.setToolPermission, { agentId: s.made.id, toolId, action: "list", permission: "run" }, { context: s.pat });
+    const hold = (tx: Tx) =>
+      kind === "skill"
+        ? tx.select().from(skillPackages).where(eq(skillPackages.id, row.id)).for("update")
+        : tx.select().from(tools).where(eq(tools.id, toolId)).for("update");
+    expect(await forced(s.db, hold, removed, permit)).toEqual([null, expect.objectContaining(NOT_FOUND)]);
+  },
+);
 
 const entry = (name: string) => ({ path: `${name}.md`, name, description: name, type: "fact" as const, body: name });
 type On = { s: Awaited<ReturnType<typeof setup>>; by: { context: Context }; agentId: string; noteId: string; goneId: string; mineId: string };

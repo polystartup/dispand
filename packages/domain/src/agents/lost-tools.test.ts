@@ -30,8 +30,9 @@ const TAKES: Record<string, [tables: string, why: string]> = {
   "agents/procedures.ts#attach": ["agentSkills", "the agent's save, whose `saveChosenTools` comes after it"],
   "agents/tool-ask.ts#saveChosenTools": ["agentTools", "`endLostRuns` for the agent"],
   "plugins/uninstall-procedures.ts#removeElements": ["agentSkills agentTools skillPackageTools skillPackages", "`endRunsLostIn` the workspace, once all went"],
-  "skills/procedures.ts#remove": ["skillPackages", "refused while an agent has it"],
+  "skills/procedures.ts#remove": ["agentSkills skillPackages", "`endRunsLostIn` the workspace, for the private agents that lose it"],
   "skills/procedures.ts#setRequiredTools": ["skillPackageTools", "the package's save, whose `endRunsLostWith` comes after it"],
+  "tools/procedures.ts#deleteTool": ["agentTools", "the tool goes, and every decision about it by cascade"],
 };
 /** Each function that writes a tool's address or its listing without asking again (`askAgain`), and why its Runs are right. */
 const KEEPS: Record<string, string> = {

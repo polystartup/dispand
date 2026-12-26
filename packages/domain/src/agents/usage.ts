@@ -10,15 +10,13 @@ const seenBy = (reader: TriggerReader) => {
   return { open, name: sql<string | null>`case when ${open} then ${agents.name} end` };
 };
 
-/** An agent that uses the skill package, if any: its name when `reader` may open it, looked for first. */
-export async function agentUsingPackage(reader: TriggerReader, packageId: string): Promise<{ name: string | null } | undefined> {
-  const { open, name } = seenBy(reader);
+/** An agent `reader` may open that uses the skill package, if any. */
+export async function agentUsingPackage(reader: TriggerReader, packageId: string): Promise<{ name: string } | undefined> {
   const [row] = await reader.db
-    .select({ name })
+    .select({ name: agents.name })
     .from(agentSkills)
     .innerJoin(agents, eq(agents.id, agentSkills.agentId))
-    .where(eq(agentSkills.packageId, packageId))
-    .orderBy(desc(open))
+    .where(and(eq(agentSkills.packageId, packageId), openAgent(reader)))
     .limit(1);
   return row;
 }
@@ -30,15 +28,16 @@ export type Holder = Message & { key: "tools.holder.agent" | "tools.holder.anAge
  * Why the tool can't go: an agent that has it explicitly, a skill package (of its owner) that
  * requires it, since every agent with that package gets it, or a Tool step of a workflow's current
  * version or of the version a run still going is on. Undefined when nothing holds it. An agent `reader` may open is looked for first.
+ * `openOnly`: one they can't open doesn't hold it, for who isn't told that there is one.
  */
-export async function toolHolder(reader: TriggerReader, workspaceId: string, toolId: string): Promise<Holder | undefined> {
+export async function toolHolder(reader: TriggerReader, workspaceId: string, toolId: string, openOnly = false): Promise<Holder | undefined> {
   const { db } = reader;
   const { open, name } = seenBy(reader);
   const [agent] = await db
     .select({ name })
     .from(agentTools)
     .innerJoin(agents, eq(agents.id, agentTools.agentId))
-    .where(eq(agentTools.toolId, toolId))
+    .where(and(eq(agentTools.toolId, toolId), openOnly ? openAgent(reader) : undefined))
     .orderBy(desc(open))
     .limit(1);
   if (agent?.name === null) return { key: "tools.holder.anAgent" };

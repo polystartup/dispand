@@ -1,10 +1,12 @@
 import { ORPCError } from "@orpc/server";
 import { and, asc, eq, exists, inArray, isNull, ne, or, sql, type SQLWrapper } from "drizzle-orm";
 import { z } from "zod";
+import { beforeRemoval } from "../agents/audit.ts";
 import { askAgain } from "../agents/tool-ask.ts";
 import { toolHolder } from "../agents/usage.ts";
 import { McpServerName } from "@dispand/runner-protocol";
 import {
+  agentTools,
   agents,
   questions,
   runs,
@@ -1112,8 +1114,8 @@ const refresh = memberProcedure.input(z.object({ id: z.string() })).handler(asyn
   return { ...(await view(context, row)), ...(stored ? { storedFromMine: true as const } : {}) };
 });
 
-// Agents, skill packages and Tool steps hold a tool: `toolHolder`.
-async function deleteTool(tx: Tx, context: Pick<InitialContext, "job"> & Admitted, id: string) {
+// Agents, skill packages and Tool steps hold a tool: `toolHolder`. `openOnly`: a private agent the caller can't open loses it instead, and they aren't told.
+async function deleteTool(tx: Tx, context: Pick<InitialContext, "job"> & Admitted, id: string, openOnly = false) {
   const [row] = await tx
     .select({ id: toolsTable.id, name: toolsTable.name, pluginId: toolsTable.pluginId })
     .from(toolsTable)
@@ -1121,9 +1123,12 @@ async function deleteTool(tx: Tx, context: Pick<InitialContext, "job"> & Admitte
     .for("update");
   if (!row) throw new ORPCError("NOT_FOUND", message("tools.notFound"));
   await refuseOwnDelete(tx, row.pluginId);
-  const holder = await toolHolder(triggerReader({ ...context, db: tx }), context.access.workspaceId, row.id);
+  const holder = await toolHolder(triggerReader({ ...context, db: tx }), context.access.workspaceId, row.id, openOnly);
   if (holder) throw new ORPCError("CONFLICT", message(holder.key, holder.values));
+  const recordLoss = await beforeRemoval(tx, { tools: [row.id] });
+  await tx.delete(agentTools).where(eq(agentTools.toolId, row.id));
   await tx.delete(toolsTable).where(eq(toolsTable.id, row.id));
+  await recordLoss(calledBy(context));
   await recordToolLife(tx, context, "tool.deleted", row);
 }
 
@@ -1135,9 +1140,12 @@ const remove = managerProcedure
 const deleteMine = memberProcedure.input(z.object({ id: z.string() })).handler(({ input, context }) =>
   context.db.transaction(async (tx) => {
     const own = and(eq(toolsTable.id, input.id), eq(toolsTable.workspaceId, context.access.workspaceId), neverConnected(context.actorId));
+    // The agents that have it first, as their saves take them before their tools.
+    const having = tx.select({ id: agentTools.agentId }).from(agentTools).where(eq(agentTools.toolId, input.id));
+    await lockAgents(tx, and(eq(agents.workspaceId, context.access.workspaceId), inArray(agents.id, having)), "no key update");
     const [begun] = await tx.select({ id: toolsTable.id }).from(toolsTable).where(own).for("update");
     if (!begun) throw new ORPCError("FORBIDDEN", message("workspace.managerOnly"));
-    await deleteTool(tx, context, input.id);
+    await deleteTool(tx, context, input.id, true);
   }),
 );
 

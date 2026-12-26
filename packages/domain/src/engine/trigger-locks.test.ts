@@ -308,8 +308,8 @@ const LISTED: Record<string, string[]> = {
   "runners/test-support-runner.ts": ["insert agentConsults", "insert agentSkills", "insert questions", "update agents"],
   // One run's sealed token, or one trigger's signing secret, rewritten by id while it still holds the value read.
   "secrets-reseal.ts": ["update runs", "update triggers"],
-  // Another table: a skill package.
-  "skills/procedures.ts": ["lock ? update"],
+  // Another table: a skill package. Its deletion holds the agents that have it first (`lockAgents`).
+  "skills/procedures.ts": ["lock ? update", "lockAgents"],
   // Other tables: a budget's items and spending rows, and their Approvals, questions naming no agent.
   "spending/items.ts": ["insert questions", "lock ? update", "lock ? update", "lock ? update"],
   // A trigger's deletion: its triggers, runs and fires through the helpers, then its delete and the
@@ -334,7 +334,8 @@ const LISTED: Record<string, string[]> = {
   // A question about a person's sign-in, naming no agent, under the sign-in's row alone.
   "tools/ask-later.ts": ["insert questions"],
   // A person removes an agent from their sign-in: the agent, its polls of theirs through the helper, their sign-in, what it names, then those polls' write.
-  "tools/procedures.ts": ["insert toolSignInAgents", "lock ? no key update", "lockAgents", "lockTriggers", "update triggers"],
+  // A person's deletion of an account they never connected holds the agents that have it before the tool.
+  "tools/procedures.ts": ["insert toolSignInAgents", "lock ? no key update", "lockAgents", "lockAgents", "lockTriggers", "update triggers"],
   // An answer about a person's own sign-in names its agent, held first: with no run, or as `QuestionFlow.lockAsker` holds it before the question's.
   "tools/sign-in-for.ts": ["insert toolSignInAgents", "lock agents key share"],
   // Another table: a tool's row, held by its save.
