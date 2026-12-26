@@ -1,6 +1,6 @@
 import { execFile } from "node:child_process";
 import { detectImage, type ImageType } from "../data/files.ts";
-import { isOffice, officeRead, type OfficeReason, type OfficeRefusal, type OfficeText } from "../data/office.ts";
+import { isOffice, officeRead, readerFlags, WATCH_MEMORY, type OfficeReason, type OfficeRefusal, type OfficeText } from "../data/office.ts";
 import type { CloudHarnessConfig } from "../harnesses/cloud.ts";
 import { oneLine } from "../text.ts";
 
@@ -178,6 +178,47 @@ export async function pdfPages(bytes: Uint8Array): Promise<number | null> {
         const pages = Number(stdout);
         resolve(!err && Number.isSafeInteger(pages) && pages >= 0 ? pages : null);
       },
+    );
+    child.stdin?.on("error", () => undefined).end(bytes);
+  });
+}
+
+/** How long, and with how much heap, pdf.js may read one PDF's text, on how many of its pages; all its memory is bounded as an Office file's reader's. */
+const PDF_TEXT_MS = 20_000;
+const PDF_TEXT_HEAP_MB = 128;
+const PDF_TEXT_PAGES = 300;
+
+/** The child that reads a PDF's text, up to its last page read or past the characters asked: its bytes on stdin, the text and whether it was cut on stdout. */
+const PDF_TEXT_SCRIPT = `${WATCH_MEMORY}
+const [pdfjs, maxPages, maxChars] = process.argv.slice(1);
+await watchMemory();
+const chunks = [];
+for await (const c of process.stdin) chunks.push(c);
+const { getDocument } = await import(pdfjs);
+const doc = await getDocument({ data: new Uint8Array(Buffer.concat(chunks)), verbosity: 0 }).promise;
+let text = "";
+let page = 0;
+while (page < doc.numPages && page < maxPages && text.length <= maxChars) {
+  const { items } = await (await doc.getPage(++page)).getTextContent();
+  text += (page > 1 ? "\\n" : "") + items.map((i) => i.str + (i.hasEOL ? "\\n" : "")).join("");
+}
+const cut = page < doc.numPages || text.length > maxChars;
+process.stdout.write(JSON.stringify({ text: text.slice(0, maxChars), cut }), () => process.exit(0));`;
+
+/**
+ * The text of a PDF's first 300 pages, at most `maxChars` of it, and whether there is more; null for one it can't read. Read as
+ * `pdfPages` reads its pages, in a child process with no environment and no network, a 128 MB heap (512 MB of memory in all,
+ * since what a page inflates to is held outside the heap) and 20 seconds. `signal` ends it early, as null.
+ */
+export async function pdfText(bytes: Uint8Array, maxChars: number, signal?: AbortSignal): Promise<{ text: string; cut: boolean } | null> {
+  const pdfjs = import.meta.resolve("pdfjs-dist/legacy/build/pdf.mjs");
+  return new Promise((resolve) => {
+    const child = execFile(
+      process.execPath,
+      [...readerFlags(PDF_TEXT_HEAP_MB), "-e", PDF_TEXT_SCRIPT, pdfjs, String(PDF_TEXT_PAGES), String(maxChars)],
+      // A character takes at most 6 bytes in JSON; the rest leaves room for Node's warnings on stderr, which counts too.
+      { env: {}, timeout: PDF_TEXT_MS, killSignal: "SIGKILL", maxBuffer: 6 * maxChars + 16_384, signal },
+      (err, stdout) => resolve(err ? null : (JSON.parse(stdout) as { text: string; cut: boolean })),
     );
     child.stdin?.on("error", () => undefined).end(bytes);
   });

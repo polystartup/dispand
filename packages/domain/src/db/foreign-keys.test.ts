@@ -32,6 +32,7 @@ const LISTED: Record<string, [Kind, string]> = {
   "artifacts.message_id → messages": ["written", "artifacts/show.ts: the Job's own message"],
   "artifacts.run_id → runs": ["child", "the Job's artifacts"],
   "artifacts.step_run_id → step_runs": ["written", "artifacts/show.ts: the Job's own step"],
+  "attachment_texts.attachment_id → attachments": ["written", "readNewTexts: the file's workspace"],
   "attachments.job_id → runs": ["written", "keepJobFiles: the run's workspace"],
   "attachments.table_id → tables": ["checked", "lockAttachments"],
   "cases.agent_id → agents": ["written", "jobs/cases.ts: the Job's agent, locked in the caller's workspace"],
