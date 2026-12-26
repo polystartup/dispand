@@ -1,6 +1,7 @@
 import { betterAuth, type BetterAuthOptions, type BetterAuthRateLimitStorage } from "better-auth";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
 import { APIError, createAuthMiddleware, getSessionFromCtx, isAPIError } from "better-auth/api";
+import { deleteSessionCookie } from "better-auth/cookies";
 import { genericOAuth } from "better-auth/plugins/generic-oauth";
 import { twoFactor } from "better-auth/plugins/two-factor";
 import { eq } from "drizzle-orm";
@@ -60,7 +61,7 @@ function oidcProvider({ issuer, ...client }: NonNullable<SignInProviders["oidc"]
     scopes: ["openid", "email", "profile"],
     pkce: true,
     // A subject is unique only at its issuer. Without one, empty: Better Auth refuses it.
-    accountSubject: ({ profile }: { profile: { sub?: unknown } }) => (profile.sub ? `${issuer} ${String(profile.sub)}` : ""),
+    accountSubject: ({ profile }: { profile: { sub?: unknown } }) => (typeof profile.sub === "string" && profile.sub ? `${issuer} ${profile.sub}` : ""),
     ...noSignUp,
   };
   return { ...genericOAuth({ config: [config] }), init: () => ({ context: { genericOAuthPendingDiscovery: new Map([[config.providerId, config]]) } }) };
@@ -198,10 +199,19 @@ export function createAuth(db: Db, opts: AuthOptions) {
       // bring the ended session's back and sign the person out. The app caches nothing in it: it isn't sent.
       after: createAuthMiddleware(async (ctx) => {
         if (ctx.path === "/update-user") ctx.context.responseHeaders?.delete("set-cookie");
-        if (isAPIError(ctx.context.returned)) return;
         // `was` is who the request came signed in as, none at a sign-in; `made` whose session it made, if any.
         const was = ctx.context.session?.user;
         const made = ctx.context.newSession?.user;
+        // A provider's return answers with a redirect. It stands for the password, never for the code: a person with
+        // two-factor on is sent back to sign in with their password and code, the session it made ended at once.
+        if (made && (ctx.path?.startsWith("/callback/") || ctx.path?.startsWith("/oauth2/callback/"))) {
+          if (!made.twoFactorEnabled) return record(made.id, "profile.signedIn");
+          deleteSessionCookie(ctx, true);
+          await ctx.context.internalAdapter.deleteSession(ctx.context.newSession!.session.token);
+          ctx.context.setNewSession(null);
+          throw ctx.redirect("/login?error=two_factor_required");
+        }
+        if (isAPIError(ctx.context.returned)) return;
         // A sign-in is complete once it made a session that lasts. This runs before the two-factor plugin's own hook, which
         // ends the password step's session when a code is still to come: that step is no sign-in, the code's is.
         const byPassword = ctx.path === "/sign-in/email" && !made?.twoFactorEnabled;
