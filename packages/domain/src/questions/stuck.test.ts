@@ -71,6 +71,9 @@ test("a runner that holds open Jobs back for 15 minutes is stuck for managers, r
   const held = async (context: typeof owner) => (await call(router.questions.stuck, undefined, { context })).runners;
   // Just gone: a restart or a short loss isn't stuck yet.
   expect(await held(owner)).toEqual([]);
+  // The Job's own page says at once what it waits for, to anyone who may read it.
+  const access = (context: typeof owner) => call(router.runs.access, { runId: "run_a" }, { context });
+  for (const context of [owner, member]) expect(await access(context)).toMatchObject({ waitsForRunner: "Office-mac" });
   const since = new Date(Date.now() - 20 * 60_000);
   await owner.db.update(runners).set({ lastSeenAt: since }).where(eq(runners.id, runnerId));
   expect(await held(owner)).toEqual([{ id: runnerId, name: "Office-mac", since, jobs: 2, refused: false }]);
@@ -89,6 +92,7 @@ test("a runner that holds open Jobs back for 15 minutes is stuck for managers, r
     .insert(questions)
     .values({ id: "q_wait", runId: "run_a", stepRunId: "run_a_step", placement: "notifications", kind: "approval", payload, status: "pending" });
   expect(await held(owner)).toMatchObject([{ jobs: 1 }]);
+  expect(await access(owner)).not.toHaveProperty("waitsForRunner");
   await owner.db.delete(questions).where(eq(questions.id, "q_wait"));
   await owner.db.update(stepRuns).set({ status: "running" }).where(eq(stepRuns.id, "run_a_step"));
   // Another person's conversation of their own: held back too, but how much private work there is isn't said.
@@ -109,8 +113,11 @@ test("a runner that holds open Jobs back for 15 minutes is stuck for managers, r
   // A Job that ended holds nothing back.
   await owner.db.update(runs).set({ status: "succeeded" }).where(eq(runs.id, "run_a"));
   expect(await held(owner)).toMatchObject([{ jobs: 1 }]);
+  await owner.db.update(runs).set({ status: "running" }).where(eq(runs.id, "run_a"));
+  expect(await access(owner)).toMatchObject({ waitsForRunner: "Office-mac" });
   link.online = true;
   expect(await held(owner)).toEqual([]);
+  expect(await access(owner)).not.toHaveProperty("waitsForRunner");
 });
 
 test("a poll whose last 3 polls failed or were skipped is stuck for its person and managers, until one goes through or it is off", async () => {

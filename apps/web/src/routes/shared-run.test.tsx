@@ -120,6 +120,27 @@ test("someone else's Job opens read-only, says whose it is, and a denied refetch
   expect(document.title).toBe("Dispand");
 });
 
+test("a run whose runner is offline says what it waits for, until that runner is back", async () => {
+  const mine = { ...hers, canManage: true, canStop: true };
+  fake.runs.access.mockResolvedValue({ ...mine, waitsForRunner: "Office machine" });
+  fake.runs.conversations.mockResolvedValue([]);
+  fake.spending.job.mockRejectedValue(new Error("Not found"));
+  fake.jobs.def.mockResolvedValue({ trigger: { type: "manual", field: { id: "f", key: "mail", type: "button", label: "New mail" } }, steps: [], edges: [] });
+  streamJob();
+  const Page = Route.options.component as () => React.JSX.Element;
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  render(
+    <QueryClientProvider client={client}>
+      <Page />
+    </QueryClientProvider>,
+  );
+  expect(await screen.findByText("Work waits for the runner Office machine.")).toBeTruthy();
+  fake.runs.access.mockResolvedValue(mine);
+  await act(() => client.invalidateQueries({ queryKey: orpc.runs.access.key() }));
+  await waitFor(() => expect(screen.queryByText(/waits for the runner/)).toBeNull());
+  expect(screen.getByRole("heading", { name: "New mail" })).toBeTruthy();
+});
+
 test("one failed check keeps the run as it was: its page, its name in the tab, a Stop being confirmed and its stream; a first one that fails says so", async () => {
   fake.runs.access.mockResolvedValue({ ...hers, canManage: true, canStop: true });
   fake.runs.conversations.mockResolvedValue([]);

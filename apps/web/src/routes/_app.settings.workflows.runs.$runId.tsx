@@ -9,7 +9,7 @@ import { ConversationPerson } from "../components/chat/reader.ts";
 import { RunConsults } from "../components/runs/RunConsults.tsx";
 import { KeepCase } from "../components/cases/KeepCase.tsx";
 import { RunDid } from "../components/runs/RunDid.tsx";
-import { JobSpend } from "../components/runs/JobSpend.tsx";
+import { JobSpend, type JobSpending } from "../components/runs/JobSpend.tsx";
 import { RunAgain } from "../components/runs/RunAgain.tsx";
 import { RunFailure } from "../components/runs/RunFailure.tsx";
 import { RunFiles } from "../components/runs/RunFiles.tsx";
@@ -70,6 +70,21 @@ function useReadOnceFinished(finished: boolean | undefined, refetch: () => unkno
       void refetch();
     }
   }, [finished, refetch]);
+}
+
+/** What a run waits for, in the Inbox's words when it is an offline runner, and what it spent. */
+function Standing(p: Readonly<{ run: Run; waitsForRunner?: string | undefined; spending: JobSpending | undefined; manages: boolean }>) {
+  const { t } = useTranslation("questions");
+  return (
+    <>
+      {p.waitsForRunner && !p.run.finishedAt && (
+        <p role="status" className="mt-3 text-[14px]">
+          {t("stuck.runner.private", { runner: p.waitsForRunner })}
+        </p>
+      )}
+      {p.spending && <JobSpend spending={p.spending} manages={p.manages} holdsOnSteps={p.run.source !== "agent"} />}
+    </>
+  );
 }
 
 /** One run as it goes: each step's model, transcript, instructions, outputs, error and questions, to debug it. Someone else's is read-only, and says whose it is. */
@@ -184,7 +199,7 @@ function RunPage() {
             {t("page.theirs", { name: access.startedBy ?? t("formerMember") })}
           </p>
         )}
-        {spending.data && <JobSpend spending={spending.data} manages={manages} holdsOnSteps={run.source !== "agent"} />}
+        <Standing run={run} waitsForRunner={access.waitsForRunner} spending={spending.data} manages={manages} />
         {/* A manager stops a colleague's Job from a tab on its own workspace, as `runs.stop` checks: their own, from any. */}
         {access.canStop && (canManage || current?.workspaceId === access.workspaceId) && (
           <div className="mt-3">

@@ -50,6 +50,7 @@ import { message, type Message } from "../messages/index.ts";
 import { ended, isJob, RUN_ENDS } from "../jobs/counts.ts";
 import { acknowledgeFailure, failureOf, failuresOf, mayAcknowledge } from "../jobs/failures.ts";
 import { rerunLinks } from "../jobs/rerun.ts";
+import { awaitedRunner } from "../questions/stuck.ts";
 import { type InitialContext, inStreamScope, untilRefused, memberProcedure, signedInProcedure, notJob } from "../rpc/context.ts";
 import { prepared } from "../db/prepared.ts";
 import { inScope } from "../db/scope.ts";
@@ -738,7 +739,8 @@ const runInput = z.object({ runId: z.string() });
  * whether they may acknowledge it now (`mayAcknowledge`), and its links to its run again (`rerunLinks`). `startedBy`: the name of its person to anyone else,
  * null once they may no longer open its workspace.
  * With who reads the conversation it is in (`sharingOf`), and `consultPlan`, what a consult under it waits for at its
- * person's plan limit, as that consult's own step says it (`consultPlanHold`): no change of the run itself tells it. Polled by the run page and the chat page, so what changed
+ * person's plan limit, as that consult's own step says it (`consultPlanHold`), and `waitsForRunner`, the name of a runner that isn't connected which it needs to go on (`awaitedRunner`): no change of the run
+ * itself tells either. Polled by the run page and the chat page, so what changed
  * elsewhere shows there. `workspaceId`: the run's own, which the page that opened it may not be in.
  * `managersOnly`: it is a managers' record, which only they are answered.
  */
@@ -757,6 +759,7 @@ const access = signedInProcedure.input(runInput).handler(async ({ input, context
             .where(and(eq(user.id, run.ownerId), hasRole(context.db, run.ownerId, place.workspaceId)))
         : [];
     const consultPlan = await consultPlanHold(context.db, run);
+    const waitsForRunner = run.finishedAt ? null : await awaitedRunner(context.db, context.hub, run.id);
     return {
       workspaceId: place.workspaceId,
       managersOnly: run.managersOnly,
@@ -768,6 +771,7 @@ const access = signedInProcedure.input(runInput).handler(async ({ input, context
       rerun: await rerunLinks(context, run, may),
       conversation: await sharingOf(context.db, run, context.ownerId),
       ...(consultPlan ? { consultPlan } : {}),
+      ...(waitsForRunner === null ? {} : { waitsForRunner }),
     };
   });
 });

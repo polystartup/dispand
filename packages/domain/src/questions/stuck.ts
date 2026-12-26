@@ -102,6 +102,32 @@ export async function lostAmong(db: Db, readerId: string, access: Pick<Access, "
 /** How long a runner holds work back before it is stuck: a restart or a short network loss stays out of the Inbox. */
 export const HELD_FOR_MS = 15 * 60_000;
 
+/** A step's runner is its session's, or its harness's (joined) while it waits to start (a session it had before isn't reopened there). */
+const stepRunner = sql`case when ${stepRuns.status} = 'pending' then ${harnesses.runnerId} else coalesce(${stepRuns.runnerId}, ${harnesses.runnerId}) end`;
+/** A step of an open Job (joined) that goes on only with its runner: not a chat whose turn ended, which waits for nobody. */
+const needsRunner = and(
+  notInArray(runs.status, ["succeeded", "failed"]),
+  // Queued for one of its harness's slots too.
+  or(inArray(stepRuns.status, ACTIVE_STEP), queuedStep),
+  not(idleChat!),
+  // One that waits for a person's answer waits for them, not the runner (once answered, it does).
+  sql`not exists (select 1 from ${questions} where ${questions.stepRunId} = ${stepRuns.id} and ${questions.status} = 'pending')`,
+  isNull(runners.revokedAt),
+);
+
+/** The name of a runner that isn't connected while a step of the run needs it, as its page says; null for none. */
+export async function awaitedRunner(db: Db, hub: Pick<RunnerHub, "isOnline">, runId: string): Promise<string | null> {
+  const rows = await db
+    .selectDistinct({ id: runners.id, name: runners.name })
+    .from(stepRuns)
+    .innerJoin(runs, eq(runs.id, stepRuns.runId))
+    .leftJoin(harnesses, eq(harnesses.id, stepRuns.harnessId))
+    .innerJoin(runners, eq(runners.id, stepRunner))
+    .where(and(eq(runs.id, runId), needsRunner))
+    .orderBy(runners.name, runners.id);
+  return rows.find((r) => !hub.isOnline(r.id))?.name ?? null;
+}
+
 /**
  * For the workspace's managers, the runners that hold work back: not connected (offline, or refused for its protocol
  * version) for `HELD_FOR_MS` or more while open Jobs have a step on them (a chat whose turn ended waits for nobody), each with
@@ -113,8 +139,6 @@ export function heldRunners(reader: RunReader, hub: Pick<RunnerHub, "isOnline">,
   return inSpan(traces, "questions.held_runners", {}, errorKind, async (span) => {
     if (role !== "owner" && role !== "manager") return [];
     const since = sql<Date>`coalesce(${runners.lastSeenAt}, ${runners.createdAt})`.mapWith(runners.createdAt);
-    // A step's runner is its session's, or its harness's while it waits to start (a session it had before isn't reopened there).
-    const runner = sql`case when ${stepRuns.status} = 'pending' then ${harnesses.runnerId} else coalesce(${stepRuns.runnerId}, ${harnesses.runnerId}) end`;
     const rows = await db
       .select({
         id: runners.id,
@@ -126,21 +150,8 @@ export function heldRunners(reader: RunReader, hub: Pick<RunnerHub, "isOnline">,
       .from(stepRuns)
       .innerJoin(runs, eq(runs.id, stepRuns.runId))
       .leftJoin(harnesses, eq(harnesses.id, stepRuns.harnessId))
-      .innerJoin(runners, eq(runners.id, runner))
-      .where(
-        and(
-          eq(runs.workspaceId, workspaceId),
-          eq(runners.workspaceId, workspaceId),
-          notInArray(runs.status, ["succeeded", "failed"]),
-          // Queued for one of its harness's slots too.
-          or(inArray(stepRuns.status, ACTIVE_STEP), queuedStep),
-          not(idleChat!),
-          // One that waits for a person's answer waits for them, not the runner (once answered, it does).
-          sql`not exists (select 1 from ${questions} where ${questions.stepRunId} = ${stepRuns.id} and ${questions.status} = 'pending')`,
-          isNull(runners.revokedAt),
-          lt(since, new Date(Date.now() - HELD_FOR_MS)),
-        ),
-      )
+      .innerJoin(runners, eq(runners.id, stepRunner))
+      .where(and(eq(runs.workspaceId, workspaceId), eq(runners.workspaceId, workspaceId), needsRunner, lt(since, new Date(Date.now() - HELD_FOR_MS))))
       .groupBy(runners.id)
       .orderBy(runners.name, runners.id);
     const held = rows
