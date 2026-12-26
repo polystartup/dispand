@@ -384,7 +384,10 @@ those under `apps/runner/test/sandbox/` run in the Runner sandbox workflow, on r
   "%s while agents that asked about the account are deleted finishes, and so do they, whichever began first",
   "%s as its person answers what was asked about the account finishes, and so does the answer, %s first",
   "an agent that only polls is removed though its person disconnected just before, and stays so on their next account",
-  "a Job of a trigger its ended opening no longer covers isn't told how its owner's account stands";
+  "a Job of a trigger its ended opening no longer covers isn't told how its owner's account stands",
+  "a Job of a trigger whose owner has no account that works says to connect one, allowed or not; the general refusal is for one that works, or work not theirs";
+  [`private-named.test.ts`](packages/domain/src/triggers/private-named.test.ts): "an access saved (%s) while the agent lacks the tool ends its use: given back, it needs allowing",
+  "an approval that names no account keeps none, though the item carries some already";
   [`trigger-opened-for-migration.test.ts`](packages/domain/src/db/trigger-opened-for-migration.test.ts): "0238 adds to what a trigger was opened for the private tools it uses now, polled, its agent's or a skill's, and leaves one not opened";
   [`own-sign-ins.test.ts`](packages/domain/src/tools/own-sign-ins.test.ts): "%s what a person allowed on their private account" (kept by a token refresh and by signing in again to the same confirmed account; ended by another account, one the server doesn't name, a disconnection, leaving and a new address),
   "an account the server didn't name at the last sign-in can't be told to be the same: what was allowed ends, once",

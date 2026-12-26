@@ -155,7 +155,7 @@
 
   Everything else gets none: a shared conversation and what it consulted, a workflow at any step, a page's button or code, a Job or a poll of any
   other trigger, and someone else's work. With none to use, or none connected, nothing is sent and the call says why: it falls back neither to another person's
-  account nor to a shared one. Whether a person has an account there, and whether it works, is told to a Job only in that person's own work: any other Job reads how the tool
+  account nor to a shared one. Whether a person has an account there, and whether it works, is told to a Job only in that person's own work, but that a refused call or a skipped poll of a trigger they own, opened to it or not, says when they have none that works, and how to connect it: any other Job reads how the tool
   stands for the workspace, and so do the setup card and `setup_readiness` of a shared conversation, but for its person. A conversation shared while a call is under way gets neither the result nor the server's words. What the conversation already held is
   shared with it, as anything it says. Someone archived, removed from the workspace or out of the organization has none from the next call on.
 
