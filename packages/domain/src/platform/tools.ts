@@ -1201,6 +1201,8 @@ export const NOT_TOOLS: string[] = [
   // Who may open an agent: its owner's own act, on its form, never an agent's.
   "agents.setAccess",
   "agents.opening",
+  // A private agent, which none makes: a person's own.
+  "agents.privateCopy",
   // Its use of its owner's private account: opened by them, never by an agent.
   "triggers.allowAccount",
   // Its signature check: a person's only, so no agent turns it off.

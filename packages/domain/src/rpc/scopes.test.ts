@@ -123,6 +123,7 @@ test("a procedure refuses a Job only through notJob, and these are the procedure
     "agents.cliRules",
     "agents.closed",
     "agents.opening",
+    "agents.privateCopy",
     "agents.removeCliRule",
     "agents.setAccess",
     "agents.setNativePlugins",

@@ -393,6 +393,20 @@ export async function saveChosenTools(
 }
 
 /**
+ * The tools agent `from` chose and every decision about one, as they are, become agent `to`'s, just made with its skills and revision: what asks, runs
+ * or is Off does so there, a Run that no longer holds included, and no default is read. Each tool is held: one that goes meanwhile isn't copied.
+ */
+export async function copyTools(tx: Tx, from: string, to: string): Promise<void> {
+  const chosen = await tx.select({ toolId: agentTools.toolId }).from(agentTools).where(eq(agentTools.agentId, from));
+  const decided = await tx.select().from(agentToolDecisions).where(eq(agentToolDecisions.agentId, from));
+  const named = inArray(tools.id, [...new Set([...chosen, ...decided].map((r) => r.toolId))]);
+  const held = new Set((await tx.select({ id: tools.id }).from(tools).where(named).orderBy(tools.id).for("key share")).map((t) => t.id));
+  const theirs = <R extends { toolId: string }>(rows: R[]) => rows.filter((r) => held.has(r.toolId)).map((r) => ({ ...r, agentId: to }));
+  if (theirs(chosen).length) await tx.insert(agentTools).values(theirs(chosen));
+  await decide(tx, theirs(decided));
+}
+
+/**
  * Ends the Runs `of` picks, those of them `ended` still says once this holds them all: each becomes an Ask, so that what it was
  * given for, back again, asks, and no default makes it run. Two changes that each take one of the ways an agent has a tool wait
  * for each other here, in the rows' own order: the second sees neither is left.

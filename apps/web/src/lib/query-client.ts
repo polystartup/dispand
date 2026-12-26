@@ -34,6 +34,7 @@ const makesStale: Partial<Record<OrpcPath, OrpcPath[]>> = {
   "runners.move": ["runners", "harnesses"],
   // Its triggers and memory follow it.
   "agents.setAccess": ["agents", "triggers", "memories"],
+  "agents.privateCopy": ["agents", "memories"],
   "agents.delete": ["agents", "triggers", "spending"],
   // An agent lists its tools and what each allows.
   "tools.create": ["tools", "agents"],

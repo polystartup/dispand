@@ -28,7 +28,7 @@ import { ModelName } from "../harnesses/procedures.ts";
 import { newId } from "../ids.ts";
 import { managerProcedure, memberProcedure, notJob, type Admitted, type InitialContext } from "../rpc/context.ts";
 import { calledBy, recordAudit } from "../audit/record.ts";
-import { type AgentChanges, beforeRemoval, recordAgentUpdated } from "./audit.ts";
+import { type AgentChanges, beforeRemoval, recordAgentUpdated, ruleChange } from "./audit.ts";
 import { lockAgents, lockTables } from "../engine/step-rows.ts";
 import { MAX_SESSION_NATIVE_PLUGINS } from "../engine/tooling.ts";
 import { enabledActions } from "../tools/catalog.ts";
@@ -53,6 +53,7 @@ import { openAgent, privateAgents, triggerReader } from "../triggers/access.ts";
 import { hasRole } from "../workspace/authorize.ts";
 import { AGENTS, recordingReads } from "../workspace/private-reads.ts";
 import { openingOf, openToWorkspace } from "./access.ts";
+import { copyAgent } from "./copy.ts";
 
 type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
 
@@ -501,18 +502,6 @@ async function changesOf(tx: Tx, before: Settings, after: Settings): Promise<Age
   return [{ ...(instructions ? { instructions: "changed" as const } : {}), ...(access ? { access: "changed" as const } : {}), ...first }, ...others];
 }
 
-/** A model choice as its Audit row tells it: its mode, and how many tags each group holds. */
-const ruleChange = (rule: ModelRule | null): AgentChanges =>
-  rule
-    ? {
-        modelMode: "tags",
-        classTags: rule.class.length,
-        providerTags: rule.provider.length,
-        billingTags: rule.billing.length,
-        harnessTags: rule.harness.length,
-      }
-    : { modelMode: "fixed" };
-
 /** The settings a save may say it was made from (`read`): an agent's values as `agents.get` gives them. */
 const READ_FIELDS = [
   "name",
@@ -688,6 +677,12 @@ const access = memberProcedure
     await openToWorkspace(context, input.id);
     return { ok: true as const };
   });
+
+/** A private copy of an agent the caller may open, theirs, named as they choose (`copyAgent`): in place of making one of the workspace's private. */
+const privateCopy = memberProcedure
+  .use(notJob)
+  .input(z.object({ id: z.string().max(64), name: AgentFields.shape.name }))
+  .handler(({ input, context }) => copyAgent(context, { ...input, access: "private" }));
 
 /** What the owner of a private agent is told before they open it: whether it has memory, and how many requests that wait opening drops. */
 const opening = memberProcedure
@@ -901,6 +896,7 @@ export const agents = {
   update,
   delete: remove,
   setAccess: access,
+  privateCopy,
   opening,
   closed,
   list,

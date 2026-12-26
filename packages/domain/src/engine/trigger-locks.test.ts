@@ -119,6 +119,16 @@ const LISTED: Record<string, string[]> = {
   // An agent's save names the agents it consults: an edit after the consult lock every agent's deletion takes first,
   // a creation after key-sharing them by id (`lockAgents`).
   "agents/consults.ts": ["insert agentConsults"],
+  // A copy: the consult lock, the native plugins, then the agent copied, alone, before the tables, packages and tools it names (shared); then rows of the
+  // agent it made, which nobody else knows yet.
+  "agents/copy.ts": [
+    "insert agentConsults",
+    "insert agentEscalations",
+    "insert agentNativePlugins",
+    "insert agentSkills",
+    "insert agentTables",
+    "lock agents no key update",
+  ],
   // An agent's save: rows of the agent it holds.
   "agents/escalations.ts": ["insert agentEscalations"],
   // One agent each, its path's first wait among these rows: an edit, after the consult lock; a native grant, after its plugins; a CLI rule's removal, alone. A creation names the agents it
@@ -142,7 +152,7 @@ const LISTED: Record<string, string[]> = {
   // Tests only: one agent's permissions, set up alone.
   "agents/test-support.ts": ["insert agentToolDecisions", "insert agentTools"],
   // A tool permission: its agent first (`lockAgents`), then its entries. An agent's save: rows of the agent it holds or made.
-  "agents/tool-ask.ts": ["insert agentToolDecisions", "insert agentTools", "lockAgents"],
+  "agents/tool-ask.ts": ["insert agentToolDecisions", "insert agentTools", "insert agentTools", "lockAgents"],
   // Another table: an Audit row's batch.
   "audit/sweep.ts": ["delete ?"],
   // A conversation's hash of its agent: its run alone, in a statement of its own, once its message went.

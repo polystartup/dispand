@@ -45,7 +45,8 @@
     },
     "guard": {
       "delete": "Stem can't be deleted.",
-      "rename": "Stem can't be renamed."
+      "rename": "Stem can't be renamed.",
+      "copy": "Stem can't be copied."
     },
     "privateChat": "A private agent worked in this conversation, so it can't be shared."
   },

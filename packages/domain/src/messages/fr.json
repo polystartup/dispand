@@ -45,7 +45,8 @@
     },
     "guard": {
       "delete": "Stem ne peut pas être supprimé.",
-      "rename": "Stem ne peut pas être renommé."
+      "rename": "Stem ne peut pas être renommé.",
+      "copy": "Stem ne peut pas être copié."
     },
     "privateChat": "Un agent privé a travaillé dans cette conversation : elle ne peut pas être partagée."
   },

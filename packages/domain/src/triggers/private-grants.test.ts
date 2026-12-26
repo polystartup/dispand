@@ -588,6 +588,12 @@ const PIECE = "A piece of SQL, no statement:";
 const WRITERS: Record<string, string[] | string> = {
   "agents/access.ts | openToWorkspace | update agents": pathsOf("its agent, private, is opened"),
   "agents/builtin.ts | ensureAssistant | insert agents": "Stem, the workspace's, as it is made, when no trigger is on it.",
+  // A copy: its maker's own, private from the start, no trigger on it, and no yes to an account written (`agents/copy.test.ts`).
+  "agents/copy.ts | copyAgent | insert agents": "A new agent of its maker's, which no trigger is on yet, and nobody else can use.",
+  "agents/copy.ts | copyAgent | insert agentSkills":
+    "The skills of an agent its maker may open, who could give them to any new agent: each tool still asks for their own account.",
+  "agents/tool-ask.ts | copyTools | insert agentTools":
+    "The tools of an agent its maker may open, who could give them to any new agent: a private one still asks for their own account.",
   "agents/procedures.ts | create | insert agents": "A new agent, which no trigger is on yet.",
   "agents/procedures.ts | update | update agents": "Its settings: never whose it is, nor who may open it.",
   "plugins/procedures.ts | install | insert agents": "An agent the install makes, which no trigger is on yet.",

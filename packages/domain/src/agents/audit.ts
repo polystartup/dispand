@@ -2,6 +2,7 @@ import { and, asc, eq, inArray, notInArray, or } from "drizzle-orm";
 import type { AuditDetails } from "../audit/model.ts";
 import { type AuditEntry, recordAudit } from "../audit/record.ts";
 import type { Tx } from "../db/client.ts";
+import type { ModelRule } from "../models/match.ts";
 import { agentConsults, agentNativePlugins, agents, agentSkills, agentTables, agentTools, skillPackageTools } from "../db/schema.ts";
 
 /** Which kinds of settings a save of an agent changed; none when it changed none of them (its name, its model). */
@@ -30,6 +31,18 @@ type By = Pick<AuditEntry, "ownerId" | "actor"> & { workspaceId: string; jobId?:
 export async function recordAgentUpdated(tx: Tx, by: By, agentId: string, details: AgentChanges = {}): Promise<void> {
   await recordAudit(tx, { ...by, action: "agent.updated", resource: { type: "agent", id: agentId }, details });
 }
+
+/** A model choice as its Audit row tells it: its mode, and how many tags each group holds. */
+export const ruleChange = (rule: ModelRule | null): AgentChanges =>
+  rule
+    ? {
+        modelMode: "tags",
+        classTags: rule.class.length,
+        providerTags: rule.provider.length,
+        billingTags: rule.billing.length,
+        harnessTags: rule.harness.length,
+      }
+    : { modelMode: "fixed" };
 
 /**
  * What is about to be removed, by id, may be something agents that stay have. Called before the removal; what it returns, called

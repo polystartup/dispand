@@ -4,6 +4,7 @@ import { z } from "zod";
 import { useState } from "react";
 import { Tabs as TabsPrimitive } from "radix-ui";
 import { JobList } from "../components/agents/JobList.tsx";
+import { PrivateCopy } from "../components/agents/PrivateCopy.tsx";
 import { TriggerList } from "../components/agents/TriggerList.tsx";
 import { MemoryPanel } from "../components/memory/MemoryPanel.tsx";
 import { AgentEditor } from "../components/settings/AgentEditor.tsx";
@@ -41,11 +42,12 @@ function EditAgent() {
       )}
       {agent.data && (
         <>
-          <p className="mb-4 text-[14px]">
+          <div className="mb-4 flex flex-wrap items-center justify-between gap-2 text-[14px]">
             <Link to="/inbox" search={{ actor: agent.data.id }} className="inline-flex min-h-11 items-center text-accent hover:underline">
               {t("page.inbox")}
             </Link>
-          </p>
+            <PrivateCopy key={agent.data.id} agent={agent.data} />
+          </div>
           <StateTabs
             label={t("page.tabs")}
             tabs={TABS.map((tab) => [tab, t(`page.tab.${tab}`)] as const)}

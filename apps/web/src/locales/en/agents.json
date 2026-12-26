@@ -536,6 +536,18 @@
     "apply": "Apply",
     "failed": "Couldn't change it. Try again."
   },
+  "copy": {
+    "action": "Make a private copy",
+    "name": "{{name}} (private copy)",
+    "title": "Make a private copy of {{agent}}?",
+    "text": "You get a new agent that only you see, change and use, with the same instructions, skills, tools and permissions. This one stays as it is.",
+    "leaves": "Its triggers and Jobs, other people's private accounts and notes you can't read won't come along.",
+    "leavesNative": "Nor will its native plugins, which only a manager grants.",
+    "nameLabel": "Name of the copy",
+    "failed": "Could not make the copy. Try again.",
+    "cancel": "Cancel",
+    "confirm": "Make the copy"
+  },
   "access": {
     "label": "Who has access",
     "private": "Private",

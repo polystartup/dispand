@@ -177,6 +177,7 @@ async function commit(
     removed,
     op,
     by = author,
+    acceptedAt = null,
   }: {
     ownerId: string;
     workspaceId: string;
@@ -187,10 +188,12 @@ async function commit(
     removed: boolean;
     op: Op;
     by?: MemoryAuthor;
+    /** A copy's: its words are those a person accepted. */
+    acceptedAt?: Date | null;
   },
 ) {
   const now = new Date();
-  const state = { ...fields, author, acceptedAt: null, removedAt: removed ? now : null, updatedAt: now };
+  const state = { ...fields, author, acceptedAt, removedAt: removed ? now : null, updatedAt: now };
   let id: string;
   let revision: number;
   if (row) {
@@ -444,6 +447,29 @@ export function listMemory(db: Db | Tx, workspaceId: string, where: MemoryScope)
     .from(memories)
     .where(and(inScope(workspaceId, where), isNull(memories.removedAt)))
     .orderBy(asc(memories.path));
+}
+
+/**
+ * Gives agent `to`, just made for `personId`, what they may read now of what agent `from` remembers: its own memory, and their private memory with it.
+ * Each entry as it is, its author and acceptance included, and nothing of what it said before. Under each scope's lock, so an entry removed or moved
+ * before `tx` commits isn't copied. Their private memory first, as a move out of it takes the two (`moveMemory`).
+ */
+export async function copyMemory(tx: Tx, workspaceId: string, personId: string, from: string, to: string): Promise<void> {
+  const scopes = [
+    { scope: "person", personId, agentId: from },
+    { scope: "agent", agentId: from },
+  ] as const;
+  for (const scope of scopes) {
+    await lockScope(tx, workspaceId, scope);
+    const readable = and(inScope(workspaceId, scope), isNull(memories.removedAt), readableMemory({ db: tx, ownerId: personId }));
+    const where = { ...scope, agentId: to };
+    for (const { author, acceptedAt, ...row } of await tx.select().from(memories).where(readable).orderBy(asc(memories.path))) {
+      const fields = fieldsOf(row);
+      await recorded(scope.scope, "add", () =>
+        commit(tx, { ownerId: personId, workspaceId, where, row: null, fields, author, removed: false, op: "add", by: USER, acceptedAt }),
+      );
+    }
+  }
 }
 
 /** Leaves of a scope what its live entries say now: what was removed, and what they said before, can't be brought back. */
