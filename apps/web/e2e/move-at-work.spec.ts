@@ -1,7 +1,8 @@
+import { MIN_CLAUDE } from "@dispand/runner-protocol";
 import { expect as baseExpect, type Page, test } from "@playwright/test";
 import { axeViolations } from "./axe.ts";
 import { FakeRunner } from "./fake-runner.ts";
-import { rpc } from "./fixtures.ts";
+import { leftRunnersGone, rpc } from "./fixtures.ts";
 import { hydrated } from "./hydrated.ts";
 import { openApp } from "./session.ts";
 
@@ -30,12 +31,13 @@ async function move(page: Page, name: string) {
 }
 
 // It gives back what it takes: the workspace is released each time, its notices closed, and its agent deleted.
-test("a move waits for what is at work: it ends, is stopped, or the owner cancels, and an idle chat's session ends with its background", async ({ page }) => {
+test("a move ends every session and waits until their runner says they are gone: a turn ends, is stopped, or the owner cancels the move", async ({ page }) => {
   test.setTimeout(240_000);
   await openApp(page);
   const [scope] = await rpc<{ workspaceName: string }[]>(page, "workspace/managed");
   const name = scope!.workspaceName;
-  const runner = await FakeRunner.pair(page, "Move box");
+  await leftRunnersGone(page);
+  const runner = await FakeRunner.pair(page, "Move box", { claude: MIN_CLAUDE, sandboxed: true, modelKeys: ["anthropic"] });
   const harness = await rpc<{ id: string }>(page, "harnesses/create", {
     ...{ name: "Move CLI", runnerId: runner.runnerId, kind: "claude-code", permissionMode: "acceptEdits" },
   });
@@ -47,6 +49,7 @@ test("a move waits for what is at work: it ends, is stopped, or the owner cancel
     const { runId } = await rpc<{ runId: string }>(page, "jobs/start", { triggerId });
     return { runId, sessionId: (await runner.waitFor("session.start", 40_000)).start.sessionId };
   };
+  const ended = (sessionId: string) => runner.emit(sessionId, { type: "session-ended" });
   /** The saved copy, then the workspace released and its notices closed. */
   const movedThenReleased = async (dialog: Awaited<ReturnType<typeof move>>["dialog"]) => {
     await expect(dialog.getByText(`${name} is now read-only here`)).toBeVisible();
@@ -58,7 +61,8 @@ test("a move waits for what is at work: it ends, is stopped, or the owner cancel
     for (const { id } of await rpc<{ id: string }[]>(page, "questions/notices", { status: "pending" }))
       await rpc(page, "questions/acknowledge", { questionId: id });
   };
-  const job = `A Job of Mover`;
+  const session = "A session of Mover, on Move box";
+  const bare = await FakeRunner.pair(page, "Bare box");
 
   try {
     // An idle chat that left a server running, and a Job in its turn.
@@ -71,56 +75,82 @@ test("a move waits for what is at work: it ends, is stopped, or the owner cancel
     runner.emit(idle.sessionId, { type: "turn-end", turnId: "t1" });
     const first = await started(button.id);
 
-    // Wait: past its time, the list stays until the Job ends, and the move goes on by itself.
+    // Wait: past its time, the list stays until the Job's session is gone, and the move goes on by itself.
     await page.clock.install();
     const waiting = await move(page, name);
-    await expect(waiting.dialog.getByText(/^Getting ready ends the sessions of idle chats/)).toBeVisible();
-    const background = waiting.dialog.getByRole("list", { name: /idle chats may still have something running in the background:$/ });
-    await expect(background.getByText("A chat with Mover, on Move box")).toBeVisible();
+    await expect(waiting.dialog.getByText(/^Getting ready ends every session, each chat's and each Job's/)).toBeVisible();
+    const background = waiting.dialog.getByRole("list", { name: /^1 session may still have something running in the background/ });
+    await expect(background.getByText("Mover, on Move box")).toBeVisible();
     await waiting.start();
-    await expect(waiting.dialog.getByText(job, { exact: true })).toBeVisible();
+    await expect(waiting.dialog.getByText(session, { exact: true })).toHaveCount(2);
     await expect(waiting.dialog.getByText("Getting ready ends by itself in 30 minutes, and new Jobs start again then.")).toBeVisible();
+    // A runner that can't say what its sessions left is named, and marked gone.
+    await expect(
+      waiting.dialog.getByText(
+        "Bare box runs sessions without containers, so Dispand can't make sure what they started has ended. Stop it on its machine, with anything its chats started there, or mark it gone.",
+      ),
+    ).toBeVisible();
     expect(await axeViolations(page, "[role=dialog]")).toEqual([]);
+    await waiting.dialog.getByRole("button", { name: "Mark Bare box gone" }).click();
+    await expect(waiting.dialog.getByRole("heading", { name: "Mark Bare box gone?" })).toBeFocused();
+    await expect(waiting.dialog.getByText(/^This revokes the runner: it must be paired again to be used\./)).toBeVisible();
+    expect(await axeViolations(page, "[role=dialog]")).toEqual([]);
+    await waiting.dialog.getByRole("button", { name: "Mark it gone" }).click();
+    await page.clock.fastForward(5_000);
+    await expect(waiting.dialog.getByText(/^Bare box/)).toHaveCount(0);
     expect(await runner.waitFor("session.stop")).toMatchObject({ sessionId: idle.sessionId });
-    await expect(waiting.dialog.getByText("A session of Mover, still running on Move box")).toBeVisible();
-    runner.emit(idle.sessionId, { type: "session-ended" });
+    ended(idle.sessionId);
     await page.clock.fastForward("10:00");
-    const keep = waiting.dialog.getByRole("button", { name: "Keep waiting" });
-    await keep.click();
-    await expect(waiting.dialog.getByText(job, { exact: true })).toBeVisible();
+    await expect(waiting.dialog.getByText(/^Wait 10 minutes more, stop them now, or cancel the move\./)).toBeVisible();
+    for (const choice of ["Wait", "Stop it", "Cancel move"]) await expect(waiting.dialog.getByRole("button", { name: choice, exact: true })).toBeVisible();
+    await waiting.dialog.getByRole("button", { name: "Wait", exact: true }).click();
+    await expect(waiting.dialog.getByText(session, { exact: true })).toHaveCount(1);
+    // Its result isn't its end: it is told to, and the move waits for its runner's word.
     runner.emit(first.sessionId, { type: "result", text: "Done." });
+    expect(await runner.waitFor("session.stop")).toMatchObject({ sessionId: first.sessionId });
+    await page.clock.fastForward(5_000);
+    await expect(waiting.dialog.getByText(session, { exact: true })).toBeVisible();
+    ended(first.sessionId);
+    await page.clock.fastForward(5_000);
     await movedThenReleased(waiting.dialog);
 
-    // Stop: its Job is over at once, its session once its runner says so, and the move goes on.
+    // Stop: its Job is over at once and says that the move stopped it, its session is gone once its runner says so.
     const second = await started(button.id);
     const stopping = await move(page, name);
     await stopping.start();
-    await stopping.dialog.getByRole("button", { name: "Stop the Job" }).click();
+    await stopping.dialog.getByRole("button", { name: "Stop it" }).click();
     expect(await runner.waitFor("session.stop")).toMatchObject({ sessionId: second.sessionId });
-    await expect(stopping.dialog.getByText("A session of Mover, still running on Move box")).toBeVisible();
-    runner.emit(second.sessionId, { type: "session-ended" });
+    await expect(stopping.dialog.getByText(session, { exact: true })).toBeVisible();
+    ended(second.sessionId);
+    await page.clock.fastForward(5_000);
     await movedThenReleased(stopping.dialog);
 
     // Cancel: nothing is held, and the Job made meanwhile starts.
     const third = await started(button.id);
     const cancelled = await move(page, name);
     await cancelled.start();
-    await expect(cancelled.dialog.getByText(job, { exact: true })).toBeVisible();
+    await expect(cancelled.dialog.getByText(session, { exact: true })).toBeVisible();
     const { runId: late } = await rpc<{ runId: string }>(page, "jobs/start", { triggerId: button.id });
-    await cancelled.dialog.getByRole("button", { name: "Cancel" }).click();
+    await cancelled.dialog.getByRole("button", { name: "Cancel move" }).click();
     await expect(cancelled.download).toBeVisible();
     runner.emit(third.sessionId, { type: "result", text: "Done." });
+    ended(third.sessionId);
     const { start } = await runner.waitFor("session.start", 40_000);
     expect(start.cwd.runKey).toContain(late);
     runner.emit(start.sessionId, { type: "result", text: "Done." });
+    ended(start.sessionId);
     expect(await rpc(page, "workspace/held")).toMatchObject({ held: false, readying: false });
 
-    // The chat says what became of its session.
+    // The chat says what became of its session, and the stopped Job why.
     await page.goto(`/assistant?run=${idle.runId}`);
     await hydrated(page);
     await expect(page.getByText(/^This chat’s session was ended to get the workspace ready to move\./)).toBeVisible();
+    await page.goto(`/settings/workflows/runs/${second.runId}`);
+    await hydrated(page);
+    await expect(page.getByText("Stopped by the move: run it again there.").first()).toBeVisible();
   } finally {
     await rpc(page, "agents/delete", { id: agent.id }).catch(() => {});
     runner.close();
+    bare.close();
   }
 });

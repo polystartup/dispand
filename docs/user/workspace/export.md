@@ -46,23 +46,31 @@ An export refuses a skill whose `SKILL.md` frontmatter holds more than 50,000 va
 
 ## Move a workspace
 
-With **Move with this file**, the workspace gets ready first: no new Job starts, and what is at work has 10 minutes to end. The dialog lists it: Jobs, sessions still running on a runner, calls of a tool, triggers checking for new items, notices on their way. The move goes on by itself once nothing is left. You can also:
+With **Move with this file**, the workspace gets ready first: no new Job starts, and every session ends. What is at work has 10 minutes to end. The dialog lists it: sessions, Jobs, runners that hold the move up, calls of a tool, triggers checking for new items, notices on their way. The move goes on by itself once nothing is left. You can also:
 
-- select **Stop the Job** to end the Jobs, whoever's they are, or **Stop it** when a session is listed too. The rest ends by itself within minutes;
-- after 10 minutes, select **Keep waiting**;
-- select **Cancel**, or close the window: new Jobs start again.
+- select **Stop it**, or **Stop them**, to end the sessions and the Jobs now, whoever's they are. Each says "Stopped by the move: run it again there." The rest ends by itself within minutes;
+- after 10 minutes, select **Wait** for 10 more;
+- select **Cancel move**, or close the window: new Jobs start again.
 
 The dialog shows the time left: getting ready ends by itself after 30 minutes, and new Jobs start again.
 
-### Idle chats
+### Every session ends
 
-Getting ready ends the sessions that idle chats have on runners, and anything they left running in the background ends with them, such as a build or a server. Before you start, the dialog names the agents whose chats may still have something running, as far as their runners said. Each of these chats says in its history that its session was ended. The conversation stays: its next message goes on from there, in the copy or, if you cancel, here.
+Getting ready ends each session of every chat and Job. One between turns, or waiting for an answer, ends at once. One in its turn ends as soon as that turn does. Nothing a session had running in the background, such as a build or a server, gives a result after that. Before you start, the dialog names the sessions that may have something running, as far as their runners said.
 
-### A runner that is offline
+The conversations stay, and so do the Questions and Approvals that wait. A chat says in its history that its session was ended. Its next message, or your answer, goes on from there in a new session, in the copy or, if you cancel, here.
 
-A session on a runner that is offline may still be at work, so the move waits for it, even once its Job was stopped. It ends when the runner is back. If the machine is gone for good, [delete the runner](../runners/manage.md), or wait a day after it was last heard from.
+### A runner that holds the move up
 
-A Job that waits, for an answer, a consent or a budget, isn't listed, unless another of its tools still runs: it goes into the file as it waits. After a long wait, Dispand may ask for your password again.
+The move waits until every runner has said that its sessions are gone. The dialog names a runner that hasn't:
+
+- **It is offline**, with sessions that may still be at work, even once their Jobs were stopped. Start it again.
+- **It hasn't connected since Dispand was updated**, so Dispand doesn't know what runs on it. Start it.
+- **It runs sessions without containers**, so Dispand can't make sure that what they started has ended. Stop it on its machine, with anything its chats started there.
+
+If the machine is gone for good, select **Mark Laptop gone**, with your runner's name, then **Mark it gone**. This revokes the runner: it must be paired again to be used, and its Jobs and chats that aren't over fail. It doesn't end anything still running on that machine. Its harnesses stay: pick another runner for each [harness](../agents/harnesses.md) to use them again.
+
+A Job that waits, for an answer, a consent or a budget, goes into the file as it waits. After a long wait, Dispand may ask for your password again.
 
 Then the workspace is held, before anything is read, and nobody changes anything, as [while a workspace is being moved](being-moved.md). It stays so, whether a file was made or not: [release it](#release-it) if you change your mind. If a download was cut short, select **Download** again without releasing it. Everyone gets a notice for each copy.
 

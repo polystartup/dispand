@@ -14,6 +14,7 @@ import { List } from "./parts.tsx";
 
 const PURPOSES = ["move", "backup"] as const;
 type AtWork = Awaited<ReturnType<typeof api.organization.workLeft>>["atWork"];
+type Runner = Extract<AtWork[number], { kind: "runner" }>;
 /** What the server says is at work when it refuses the hold: something that began since it was asked. */
 const busyWith = (error: unknown): AtWork | undefined => (error as { data?: { atWork?: AtWork } } | null)?.data?.atWork;
 /** How often what is still at work is asked again. */
@@ -231,7 +232,7 @@ function ExportForm({ workspace, onCut }: { workspace: Space; onCut: () => void 
           </label>
         ))}
       </fieldset>
-      {purpose === "move" && <IdleChats workspaceId={workspaceId} />}
+      {purpose === "move" && <EndedSessions workspaceId={workspaceId} />}
       <PassphraseFields value={passphrase} onChange={setPassphrase} problem={asked ? problem : null} disabled={busy} />
       <ConfirmationField confirmation={confirmation} disabled={busy} />
       {download.isError && !busyWith(download.error) && (
@@ -256,17 +257,17 @@ function ExportForm({ workspace, onCut }: { workspace: Space; onCut: () => void 
   );
 }
 
-/** What getting ready does to idle chats, said before the owner starts it: which of them may lose something, as far as their runners said. */
-function IdleChats({ workspaceId }: { workspaceId: string }) {
+/** What getting ready does to every session, said before the owner starts it: which of them may lose something, as far as their runners said. */
+function EndedSessions({ workspaceId }: { workspaceId: string }) {
   const { t } = useTranslation("settings");
   const { data } = useQuery({ ...orpc.organization.workLeft.queryOptions({ input: { workspaceId } }), gcTime: 0 });
-  const background = data?.idle.background ?? [];
+  const background = data?.background ?? [];
   return (
     <div className="space-y-1 text-[13px] text-muted">
       <p>{t("exportCopy.idle.ends")}</p>
       {background.length > 0 && (
         <section aria-labelledby="idle-background">
-          <h3 id="idle-background">{t("exportCopy.idle.background", { count: background.length, idle: data!.idle.count })}</h3>
+          <h3 id="idle-background">{t("exportCopy.idle.background", { count: background.length })}</h3>
           {/* eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- a long list scrolls, by keyboard too */}
           <ul tabIndex={0} aria-labelledby="idle-background" className="max-h-40 list-disc overflow-y-auto pl-5 wrap-anywhere">
             {background.map((chat, i) => (
@@ -279,9 +280,41 @@ function IdleChats({ workspaceId }: { workspaceId: string }) {
   );
 }
 
+/** Asks before a runner that blocks the move is marked gone, in the dialog's place: what that does, and what it doesn't. */
+function MarkGone({ workspaceId, runner, onDone }: { workspaceId: string; runner: Runner; onDone: () => void }) {
+  const { t } = useTranslation("settings");
+  const heading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => heading.current?.focus(), []);
+  const mark = useMutation({ mutationFn: () => api.organization.markRunnerGone({ workspaceId, runnerId: runner.runnerId }), onSuccess: onDone });
+  return (
+    <>
+      <section aria-labelledby="mark-gone" className="space-y-2 text-[14px]">
+        <h3 id="mark-gone" ref={heading} tabIndex={-1} className="font-medium outline-none wrap-anywhere">
+          {t("exportCopy.gone.title", { name: runner.name })}
+        </h3>
+        <p>{t("exportCopy.gone.what")}</p>
+        <p>{t("exportCopy.gone.fails")}</p>
+      </section>
+      {mark.isError && (
+        <p role="alert" className="text-[13px] text-danger">
+          {refusal(mark.error, t("exportCopy.gone.failed"))}
+        </p>
+      )}
+      <div className={actions}>
+        <Button variant="destructive" className={control} disabled={mark.isPending} onClick={() => mark.mutate()}>
+          {t("exportCopy.gone.confirm")}
+        </Button>
+        <Button variant="outline" className={control} disabled={mark.isPending} onClick={onDone}>
+          {t("exportCopy.gone.keep")}
+        </Button>
+      </div>
+    </>
+  );
+}
+
 /**
  * What keeps the workspace from being held, asked again until nothing does: then the move goes on by itself. The owner waits,
- * stops it, or cancels; no new Job starts meanwhile.
+ * stops it, or cancels, and marks gone a runner that won't be back; no new Job starts meanwhile.
  */
 function StillAtWork({
   workspace,
@@ -312,8 +345,9 @@ function StillAtWork({
   const [late, setLate] = useState(false);
   const minutesLeft = () => Math.max(1, Math.ceil((endsAt.getTime() - Date.now()) / 60_000));
   const [left, setLeft] = useState(minutesLeft);
+  const [leaving, setLeaving] = useState<Runner | null>(null);
   const heading = useRef<HTMLHeadingElement>(null);
-  useEffect(() => heading.current?.focus(), []);
+  useEffect(() => heading.current?.focus(), [leaving]);
   const latest = useRef({ onWork, onOver, onLapsed, minutesLeft });
   useEffect(() => {
     latest.current = { onWork, onOver, onLapsed, minutesLeft };
@@ -339,8 +373,15 @@ function StillAtWork({
   }, [workspaceId, until, endsAt, moving]);
   const stop = useMutation({ mutationFn: () => api.organization.stopAtWork({ workspaceId }) });
   const wait = useMutation({ mutationFn: async () => (await getReady()) && onOver(), onSuccess: () => setLate(false) });
-  const jobs = atWork.filter((work) => work.kind === "job").length;
-  const sessions = atWork.filter((work) => work.kind === "session").length;
+  const stoppable = atWork.filter((work) => work.kind === "job" || work.kind === "session").length;
+  const said = (work: AtWork[number]) => {
+    if (work.kind === "delivery") return t("exportCopy.atWork.delivery", { count: work.count });
+    if (work.kind === "runner") return t(`exportCopy.atWork.${work.why}`, { name: work.name });
+    if (work.kind !== "session") return t(`exportCopy.atWork.${work.kind}`, { name: work.name });
+    if (work.runner === undefined) return t("exportCopy.atWork.sessionHere", { name: work.name });
+    return t(work.name ? "exportCopy.atWork.session" : "exportCopy.atWork.sessionUnnamed", { name: work.name, runner: work.runner });
+  };
+  if (leaving) return <MarkGone workspaceId={workspaceId} runner={leaving} onDone={() => setLeaving(null)} />;
   return (
     <>
       <section aria-labelledby="still-at-work" className="space-y-2 text-[14px]">
@@ -350,7 +391,14 @@ function StillAtWork({
         {/* eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- a long list scrolls, by keyboard too */}
         <ul tabIndex={0} aria-labelledby="still-at-work" className="max-h-40 list-disc overflow-y-auto pl-5 text-muted wrap-anywhere">
           {atWork.map((work, i) => (
-            <li key={i}>{work.kind === "delivery" ? t("exportCopy.atWork.delivery", { count: work.count }) : t(`exportCopy.atWork.${work.kind}`, work)}</li>
+            <li key={i}>
+              {said(work)}
+              {work.kind === "runner" && (
+                <Button variant="link" className="h-auto p-0 pl-1.5 text-[14px]" disabled={moving} onClick={() => setLeaving(work)}>
+                  {t("exportCopy.gone.mark", { name: work.name })}
+                </Button>
+              )}
+            </li>
           ))}
         </ul>
         <p role="status" className="text-[13px] text-muted">
@@ -369,13 +417,13 @@ function StillAtWork({
             {t("exportCopy.atWork.wait")}
           </Button>
         )}
-        {jobs + sessions > 0 && (
+        {stoppable > 0 && (
           <Button variant={late ? "outline" : "default"} className={control} disabled={stop.isPending || moving} onClick={() => stop.mutate()}>
-            {sessions > 0 ? t("exportCopy.atWork.stopAll", { count: jobs + sessions }) : t("exportCopy.atWork.stop", { count: jobs })}
+            {t("exportCopy.atWork.stop", { count: stoppable })}
           </Button>
         )}
         <Button variant="outline" className={control} disabled={moving} onClick={() => void cancel()}>
-          {t("common:actions.cancel")}
+          {t("exportCopy.atWork.cancel")}
         </Button>
       </div>
     </>
