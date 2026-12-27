@@ -9,7 +9,7 @@ person approves it, and then every member of the workspace can open it.
 2. Show it with `artifact_show` in the `html` format, finished, and let the person try it. Change
    it with them until it is right: send the whole code again, with `replaces`.
 3. Propose it alone: one `pages_build` item with the artifact's id, a short `title`, which is
-   its name in the sidebar, and its `powers` when it works on tables or starts something. Then call `request_approval`. The card lets them try the page and says
+   its name in the sidebar, and its `powers` when it works on tables, starts something or shows Jobs. Then call `request_approval`. The card lets them try the page and says
    what it can do, so say what it is for in the chat, not in the approval message.
 4. Once approved, call `proposal_apply`. The card then opens the page, and it is pinned in the
    sidebar of whoever approved it.
@@ -100,6 +100,17 @@ makes of it, so say in the page that it started. The run belongs to the person w
 A start carries no data. To have an agent work on something the person typed, add it as a row of a
 table that the agent watches.
 
+## Showing Jobs
+
+`seeJobs: true` lets the page list the workspace's Jobs, for a panel of what agents are doing. The code calls
+`jobs_list` with `{ agentId, triggerId, status }`, each optional, `status` being `running`, `waiting`,
+`succeeded` or `failed`. It answers the 50 latest, newest first, each as `{ id, agentId, agentName, triggerId,
+status, cause, createdAt, finishedAt, waiting }`: `cause` says what started it (`user`, `schedule`, `event`,
+`poll`, `webhook`, `consult`, `page`...), and `waiting` how many of its Questions and Approvals wait for a person.
+Unlike your own `jobs_list`, it never gives a conversation's Job (a chat, what a chat consulted, a private
+agent's or trigger's), nor what a Job was told, said or failed with: link to the Job in the app for that.
+A person with read-only access gets an error from it: catch it and show nothing.
+
 ## Examples
 
 Until it is approved the page has no table to read, in the chat or on the card, and each call gets the
@@ -112,6 +123,7 @@ an `id`. Give one for `tables_create` when the code uses the new table's fields:
 <script type="application/json" id="examples">
   {
     "rows_list": { "<tableId>": { "rows": [{ "id": "row_1", "tableId": "<tableId>", "values": { "<fieldId>": "Blue chair" }, "createdAt": "2026-01-05T09:00:00Z", "updatedAt": "2026-01-05T09:00:00Z" }], "total": 1, "attachments": {}, "references": {} } },
+    "jobs_list": { "all": [{ "id": "run_1", "agentId": "agent_1", "agentName": "Order drafter", "triggerId": "trg_1", "status": "running", "cause": "schedule", "createdAt": "2026-01-05T09:00:00Z", "finishedAt": null, "waiting": 1 }] },
     "rows_summary": { "<tableId>": { "value": "1540.5", "decimals": 1, "rows": 3, "groups": [{ "key": "<choiceId>", "label": "Paid", "value": "1200", "rows": 1 }, { "key": null, "value": "340.5", "rows": 2 }], "truncated": false, "references": {} } }
   }
 </script>

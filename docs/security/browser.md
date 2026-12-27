@@ -111,6 +111,9 @@
   A change answers an id (with the cells a new type converts and clears, and a table it made whole), as the rest may be data the page doesn't read, and each one it makes or
   is refused leaves a `page.used` Audit row with who made it. A change's row is written in the transaction that makes it (`auditCall`, which each procedure a page may call to change something calls, the engine's for a start): if that write fails, the change isn't made. A refused or failed call changed nothing, and its row is written after it (a failure to write that one is logged and counted, not retried). A read leaves none; a dry run of `fields_retype` (it changes nothing) still does. The card's preview and an artifact in the
   chat never reach `pages.use`: they get the examples in their own code.
+  A page's reads of Dispand itself (`pages/reads.ts`, today See Jobs) answer their output schema alone, as the read API does: never a run of a
+  conversation, the opener's own included (a chat, what it consulted, a private agent's or trigger's Job), never a run marked for managers, even
+  to a manager, and none of what a Job was told, said or failed with: ids, names, statuses, kinds, times and counts. A reader is refused them.
   An agent with `configure` reads a page's code and powers (`pages_get`) whatever its tables, as every member can: the code holds a row's value only
   if its builder wrote it in, and the guide for agents keeps the workspace's data out of the examples a page holds.
   **Accepted:** WebRTC stays open in Firefox and Safari, so there a page's approved code could itself send out what

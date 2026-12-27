@@ -6,7 +6,7 @@ import { PLATFORM_TOOLS } from "../platform/tools.ts";
 import { router } from "../rpc/router.ts";
 import { failingAudit, ownerContext, personContext, runnerWithClis, secondWorkspace } from "../runners/test-support.ts";
 import { buildPage } from "./build.ts";
-import { PAGE_POWERS, type Powers } from "./powers.ts";
+import { PAGE_POWERS, type PagePower, type Powers, reads } from "./powers.ts";
 import { START_CALLS } from "./use.ts";
 
 // `pages.use`: a page's code makes only the calls its approved version declares, on the tables it
@@ -33,13 +33,13 @@ async function setup() {
   return { owner, agent, stock: await table("Stock"), salaries: await table("Salaries"), page, use };
 }
 
-test("every power's calls are the platform's, each given by one power, and only the read power's change nothing", () => {
+test("every power's calls are the platform's, each given by one power, and only the reading powers' change nothing", () => {
   const calls = Object.entries(PAGE_POWERS).flatMap(([power, entry]) => entry.calls.map((name) => [power, name] as const));
   expect(new Set(calls.map(([, name]) => name)).size).toBe(calls.length);
   for (const [power, name] of calls) {
     const tool = [...START_CALLS, ...PLATFORM_TOOLS].find((t) => t.name === name);
     expect(tool, name).toMatchObject({ path: expect.stringMatching(/^\w+\.\w+$/) });
-    expect(Boolean(tool!.grant || tool!.write), name).toBe(power !== "read");
+    expect(Boolean(tool!.grant || tool!.write), name).toBe(!reads(power as PagePower));
   }
 });
 
@@ -365,7 +365,7 @@ test("a page's change whose Audit row can't be written isn't made, whichever cal
   // Every call of every power that changes something.
   expect(Object.keys(calls).sort()).toEqual(
     Object.entries(PAGE_POWERS)
-      .filter(([power]) => power !== "read")
+      .filter(([power]) => !reads(power as PagePower))
       .flatMap(([, power]) => power.calls)
       .sort(),
   );
