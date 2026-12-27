@@ -11,7 +11,7 @@ import { router } from "../rpc/router.ts";
 import { setHeld, signedInAs } from "../runners/test-support.ts";
 import { onPostgres } from "../runners/test-tags.ts";
 import { pastHold } from "../workspace/hold.ts";
-import { GIVEN_BACK } from "./join.ts";
+import { GIVEN_BACK, saidAs } from "./join.ts";
 import { accepted, confirmed, everything, fixture, load, marked, type Owner, PRIVATE, review, run, sealed, setUp, upload, withOthers } from "./test-support.ts";
 import { differences, exported } from "./test-support-compare.ts";
 
@@ -350,4 +350,14 @@ test("every place the import keeps for whoever made it is one giving back knows"
     ...[...code.matchAll(/#by\("(\w+)",[^;]*?"([\w.[\]]+)"/g)].map(([, kind, place]) => `${kind} ${place}`),
   ];
   expect([...new Set(written)].toSorted()).toEqual([...GIVEN_BACK].toSorted());
+});
+
+test("with twelve people or more, p1 and p12 each stay who they are in what is given back", () => {
+  const said = saidAs(new Map(Array.from({ length: 12 }, (_, i) => [`p${i + 1}`, `user_${i + 1}`])));
+  expect(said({ ownerId: "p12", personId: "p1", seen: ["p2", "p11"], note: "p120 isn't one" })).toEqual({
+    ownerId: "user_12",
+    personId: "user_1",
+    seen: ["user_2", "user_11"],
+    note: "p120 isn't one",
+  });
 });

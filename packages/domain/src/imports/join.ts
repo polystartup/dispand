@@ -124,6 +124,15 @@ export async function giveBack(context: Joining, tx: Tx, into: Omit<Into, "owner
   emitLog("workspace", "info", "held things given back", { "dispand.workspace.id": into.workspaceId });
 }
 
+/** A held record, with each id of the file's people it names as the account `accounts` says they are by now. */
+export function saidAs(accounts: Map<string, string>): (record: Record<string, unknown>) => Record<string, unknown> {
+  // Ids are a kind's prefix and digits, checked by the archive reader: no pattern can come from a file,
+  // and the word boundaries keep p1 from matching the start of p12.
+  // nosemgrep
+  const known = new RegExp(`\\b(?:${[...accounts.keys()].join("|")})\\b`, "g");
+  return (record) => JSON.parse(JSON.stringify(record).replace(known, (id) => JSON.stringify(accounts.get(id)).slice(1, -1))) as Record<string, unknown>;
+}
+
 type HeldPerson = Pick<typeof heldRecords.$inferSelect, "id" | "personId" | "email" | "name" | "record">;
 /** `people`: everyone the workspace holds something for, or did; `mine`: the one who accepts, among them. */
 async function give(
@@ -154,12 +163,7 @@ async function give(
         ...{ role: null, organizationRole: null, archived: null },
       });
   }
-  // Ids are a kind's prefix and digits, checked by the archive reader: no pattern can come from a file,
-  // and the word boundaries keep pe1 from matching the start of pe12.
-  // nosemgrep
-  const known = new RegExp(`\\b(?:${[...accounts.keys()].join("|")})\\b`, "g");
-  const said = (record: Record<string, unknown>) =>
-    JSON.parse(JSON.stringify(record).replace(known, (id) => JSON.stringify(accounts.get(id)).slice(1, -1))) as Record<string, unknown>;
+  const said = saidAs(accounts);
 
   const listed = async <K extends "authored" | "named">(kind: K) =>
     (
