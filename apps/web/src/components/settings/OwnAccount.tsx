@@ -380,7 +380,12 @@ function YourAccount({ tool, row, busy, onChanged }: { tool: Tool; row: Tool | u
             {t(status === "reauthorize" || mine?.error ? "own.again" : "own.connect")}
           </Button>
           {signedIn && row && (
-            <Button type="button" variant="outline" disabled={disconnect.isPending} onClick={() => disconnect.mutate({ id: row.id }, { onSuccess: changed })}>
+            <Button
+              type="button"
+              variant="outline"
+              disabled={disconnect.isPending}
+              onClick={() => disconnect.mutate({ id: row.id }, { onSuccess: () => void changed() })}
+            >
               {t("own.disconnect")}
             </Button>
           )}

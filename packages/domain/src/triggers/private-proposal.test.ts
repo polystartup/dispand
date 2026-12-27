@@ -77,7 +77,7 @@ test("a private trigger's table changes that wait are told to its owner, on its 
   expect(await told()).toEqual(drops);
   const p = await s.propose(s.pat, { id, access: "workspace" }, { id, name: "Rows" });
   expect(await p.card()).toEqual([drops, undefined]);
-  expect((await proposalView(s.db, "pat", p.proposalId))!.consequences!.filter((c) => c.kind === "loss")).toEqual([]);
+  expect((await proposalView(s.db, "pat", p.proposalId))!.consequences.filter((c) => c.kind === "loss")).toEqual([]);
   expect((await proposalView(s.db, p.job, p.proposalId))!.items.some((item) => "drops" in item)).toBe(false);
   // Table changes that wait refuse nothing, named or not: none goes.
   await change();

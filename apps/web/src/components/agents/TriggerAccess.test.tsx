@@ -52,7 +52,7 @@ test("a trigger of an agent that may use a private account is Private by default
   const user = mount();
   await user.click(screen.getByRole("radio", { name: "Button" }));
   const group = await screen.findByRole("group", { name: "Who has access" });
-  const priv = within(group).getByRole("radio", { name: "Private" }) as HTMLInputElement;
+  const priv = within(group).getByRole<HTMLInputElement>("radio", { name: "Private" });
   expect(priv.checked).toBe(true);
   expect(within(group).getByText("Only you see this trigger and its Jobs, which may use your Gmail account.")).toBeTruthy();
   await user.click(within(group).getByRole("radio", { name: "Workspace" }));
@@ -84,10 +84,10 @@ test("someone else's private account: both options are disabled, and say why", a
   fake.tools.list.mockResolvedValue([gmail("private")]);
   mount(scheduled({ access: "workspace", owner: { name: "Ana", you: false } }));
   const group = await screen.findByRole("group", { name: "Who has access" });
-  const workspaceOption = within(group).getByRole("radio", { name: "Workspace" }) as HTMLInputElement;
+  const workspaceOption = within(group).getByRole<HTMLInputElement>("radio", { name: "Workspace" });
   expect(workspaceOption.disabled).toBe(true);
   expect(workspaceOption.checked).toBe(true);
-  expect((within(group).getByRole("radio", { name: "Private" }) as HTMLInputElement).disabled).toBe(true);
+  expect(within(group).getByRole<HTMLInputElement>("radio", { name: "Private" }).disabled).toBe(true);
   const why = "Only Ana can make this trigger visible to the workspace, because it uses their private account.";
   expect(within(group).getByText(why)).toBeTruthy();
   expect(workspaceOption.getAttribute("aria-describedby")).toBe(within(group).getByText(why).id);

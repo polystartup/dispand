@@ -65,7 +65,7 @@ test("connecting: the status and the busy button", async () => {
   const { user } = accounts([gmail(), priv()]);
   await user.click(screen.getByRole("button", { name: "Connect my account" }));
   expect(within(screen.getByRole("group", { name: "Your account" })).getAllByRole("status")[0]!.textContent).toBe("Connecting…");
-  expect((screen.getByRole("button", { name: "Connect my account" }) as HTMLButtonElement).disabled).toBe(true);
+  expect(screen.getByRole<HTMLButtonElement>("button", { name: "Connect my account" }).disabled).toBe(true);
 });
 
 test("a sign-in that stopped working says so in words, with a warning icon, and offers Sign in again; the allowed agents are kept", async () => {

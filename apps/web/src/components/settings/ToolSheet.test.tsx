@@ -458,7 +458,7 @@ const sharedRow = (name: string, given: Record<string, unknown> = {}) =>
 test("a manager's client form stays on a tool of private accounts, with what changing it does; a member has none", () => {
   const each = { ...privateTool, enteredClientId: "given-id", oauthStatus: "authorize" as const };
   sheet(each);
-  expect((screen.getByLabelText("Client id") as HTMLInputElement).value).toBe("given-id");
+  expect(screen.getByLabelText<HTMLInputElement>("Client id").value).toBe("given-id");
   expect(screen.getByText(/Changing the client ends everyone.s sign-in\./)).toBeTruthy();
   expect(screen.getByRole("heading", { name: "Your account" })).toBeTruthy();
   cleanup();
@@ -516,7 +516,7 @@ test("Connect asks Private or shared?, preselecting private for mail, and a shar
   await user.click(screen.getByRole("button", { name: "Connect an account" }));
   const dialog = screen.getByRole("dialog", { name: "Connect Gmail" });
   const group = within(dialog).getByRole("group", { name: "Private or shared?" });
-  const priv = within(group).getByRole("radio", { name: /Private: only for your own work/ }) as HTMLInputElement;
+  const priv = within(group).getByRole<HTMLInputElement>("radio", { name: /Private: only for your own work/ });
   expect(priv.checked).toBe(true);
   expect(priv.getAttribute("aria-describedby")).toBeTruthy();
   expect(within(dialog).queryByLabelText("Name of this account")).toBeNull();
@@ -532,7 +532,7 @@ test("another kind of tool starts on shared, and private connects with no name",
   sheet(sharedRow("Wiki", { oauthStatus: "connected" }));
   await user.click(screen.getByRole("button", { name: "Connect an account" }));
   const dialog = screen.getByRole("dialog", { name: "Connect Wiki" });
-  expect((within(dialog).getByRole("radio", { name: /Shared with the workspace/ }) as HTMLInputElement).checked).toBe(true);
+  expect(within(dialog).getByRole<HTMLInputElement>("radio", { name: /Shared with the workspace/ }).checked).toBe(true);
   await user.click(within(dialog).getByRole("radio", { name: /Private: only/ }));
   await user.click(within(dialog).getByRole("button", { name: "Connect" }));
   expect(fake.tools.connect.mock.calls[0]![0]).toEqual({ id: "tool_Wiki", account: "private" });
@@ -584,7 +584,7 @@ test("a client typed for a tool never connected waits for Private or shared?, an
   sheet(fresh);
   const dialog = await typeClient(user, "given-id");
   expect(fake.tools.authorize).not.toHaveBeenCalled();
-  expect((within(dialog).getByRole("radio", { name: /Private: only/ }) as HTMLInputElement).checked).toBe(true);
+  expect(within(dialog).getByRole<HTMLInputElement>("radio", { name: /Private: only/ }).checked).toBe(true);
   await user.click(within(dialog).getByRole("button", { name: "Connect" }));
   expect(fake.tools.connect.mock.calls[0]![0]).toEqual({ id: "tool_Gmail", account: "private", client: { clientId: "given-id" }, reviewed: "as-opened" });
   expect(fake.tools.authorize).not.toHaveBeenCalled();

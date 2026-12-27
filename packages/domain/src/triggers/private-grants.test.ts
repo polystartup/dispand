@@ -13,7 +13,6 @@ import { callOf, match, named, owner, parse, unwrap, where } from "../test-suppo
 import { installedToolCaller } from "../tools/cloud.ts";
 import { InstalledTools } from "../tools/executor.ts";
 import { signInOwn } from "../tools/test-support-own.ts";
-import type { TriggerConfig } from "./model.ts";
 import { calling, NOBODY, proposed, withDiary } from "./test-support-private.ts";
 
 // A person's private account is used only for what they were shown as they allowed it. Every path that writes what allows it is listed
@@ -69,13 +68,13 @@ const card =
     };
   };
 const update =
-  (from: (s: Setup) => Promise<string>, change: (s: Setup) => object, by: "pat" | "sam" = "pat") =>
+  (from: (s: Setup) => Promise<string>, change: (s: Setup) => object | Promise<object>, by: "pat" | "sam" = "pat") =>
   async (s: Setup) => {
     const id = await from(s);
     const input = await change(s);
     return async () => (await call(router.triggers.update, { id, ...input }, { context: s[by] })).id;
   };
-const create = (input: (s: Setup) => object) => async (s: Setup) => {
+const create = (input: (s: Setup) => object | Promise<object>) => async (s: Setup) => {
   const given = await input(s);
   return async () => (await call(router.triggers.create, { agentId: s.agent.id, ...NEW, ...given } as never, { context: s.pat })).id;
 };
@@ -243,7 +242,7 @@ test.each(Object.entries(PATHS))("%s: a tool the agent is given meanwhile isn't 
   if (!path.giftLast) await gift();
   const id = await end();
   if (path.giftLast) await gift();
-  const button = ((await s.row(id)).config as TriggerConfig).kind === "manual";
+  const button = (await s.row(id)).config.kind === "manual";
   const uses = async () => {
     if (button) await call(router.jobs.start, { triggerId: id }, { context: by });
     return [await s.says(id), await s.says(id, s.diary.id)];
@@ -356,7 +355,7 @@ function plain(node: ts.Node | undefined, columns: string[]): boolean {
   if (ts.isConditionalExpression(value)) return plain(value.whenTrue, columns) && plain(value.whenFalse, columns);
   if (ts.isArrayLiteralExpression(value)) return value.elements.every((e) => plain(e, columns));
   if (!ts.isObjectLiteralExpression(value)) return false;
-  return value.properties.every((p) => (ts.isSpreadAssignment(p) ? plain(p, columns) : ts.isIdentifier(p.name!) && !columns.includes(p.name.text)));
+  return value.properties.every((p) => (ts.isSpreadAssignment(p) ? plain(p, columns) : ts.isIdentifier(p.name) && !columns.includes(p.name.text)));
 }
 
 /** The calls chained on `call`, by name: `.set(…)`, `.values(…)`, `.onConflictDoUpdate(…)`. */
@@ -478,7 +477,7 @@ function writers(texts: Map<string, string>): string[] {
       if (new RegExp(`${SQL_WRITE}"?${SQL_NAMES}\\b`, "i").test(text!.getText())) return [at(text!, "SQL")];
       // `update ${table}`: the expression after this part of the template.
       if (!new RegExp(`${SQL_WRITE}"?\\$\\{$`, "i").test(text!.getText())) return [];
-      const template = ts.findAncestor(text!, ts.isTemplateExpression)!;
+      const template = ts.findAncestor(text, ts.isTemplateExpression)!;
       const part = text === template.head ? 0 : template.templateSpans.findIndex((s) => s.literal === text) + 1;
       if (!ts.isTaggedTemplateExpression(template.parent)) return [];
       const tables = tablesOf(template.templateSpans[part]!.expression);
