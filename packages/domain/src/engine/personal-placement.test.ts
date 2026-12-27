@@ -1699,6 +1699,10 @@ describe.each(["codex", "claude-code"] as const)("%s: whose own work runs on her
     // A poll's item needs a tool this setup hasn't: its Job and its consults are read where they are placed (`ownActor`).
     const facts = async (runId: string) => (await o.context.db.select().from(runs).where(eq(runs.id, runId)))[0]!;
     for (const runId of [poll, await o.consult(poll)]) expect(await ownActor(o.context.db, await facts(runId), kind)).toBe("mia");
+    // Taken over, her trigger stops spending her subscription at once, its Jobs already made and what they consult included.
+    const takenConsult = await o.consult(poll);
+    await o.context.db.update(triggers).set({ ownerId: o.context.ownerId }).where(eq(triggers.id, pollTrigger));
+    for (const runId of [poll, takenConsult]) expect(await ownActor(o.context.db, await facts(runId), kind)).toBeNull();
   });
 
   test("a workflow run made before its start was recorded stays on the workspace credential", async () => {

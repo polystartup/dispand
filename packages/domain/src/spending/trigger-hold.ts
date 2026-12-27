@@ -12,11 +12,11 @@ import { type Applying, limitsFor, noRoom, type PeriodState, periodState } from 
  * The budgets that hold a trigger's new work now (`by`, in lock order: its Jobs would wait at their
  * start, a spent workspace's, agent's or trigger's period), and until when at most: the
  * latest of their ends. It makes no Job meanwhile, and its waiting items name the first (`Scheduler.room`).
- * None for a schedule whose Jobs run on its owner's own subscription, or for an agent whose model doesn't charge.
+ * None for a trigger whose Jobs run on its owner's own subscription, or for an agent whose model doesn't charge.
  */
 export async function triggerHold(
   db: Db | Tx,
-  trigger: Pick<typeof triggers.$inferSelect, "id" | "name" | "access" | "agentId" | "ownerId">,
+  trigger: Pick<typeof triggers.$inferSelect, "id" | "name" | "access" | "agentId" | "ownerId" | "kind">,
   now = new Date(),
 ): Promise<{ by: (Applying & { state: PeriodState })[]; until: Date } | null> {
   const { agentId } = trigger;
@@ -42,11 +42,11 @@ export async function triggerHold(
     if (noRoom(state, 0)) by.push({ ...b, state });
   }
   if (by.length === 0) return null;
-  // The Job it would make now, as its placement reads it: only a schedule's may be its owner's own work (`ownActor`).
+  // The Job it would make now, as its placement reads it (`ownActor`): fired as its kind fires it.
   const run: RunFacts = {
     source: "agent",
     cause: null,
-    trigger: { type: "schedule", scheduledFor: now.toISOString() },
+    trigger: firing(trigger, now),
     ownerId: trigger.ownerId,
     workspaceId: agent.workspaceId,
     triggerId: trigger.id,
@@ -64,4 +64,12 @@ export async function triggerHold(
       ? (await placementFor(db, run, { kind, runnerId })).kind === "workspace"
       : !(await chargesNothing(db, id, agent.model));
   return costs ? { by, until: new Date(Math.max(...by.map((b) => b.state.end.getTime()))) } : null;
+}
+
+/** What a Job of `trigger` would be fired with, as far as its placement reads it: its kind, never an item. */
+function firing(trigger: Pick<typeof triggers.$inferSelect, "id" | "kind">, now: Date): RunFacts["trigger"] {
+  if (trigger.kind === "primitive") return { type: "event", eventId: "", outputs: {} };
+  if (trigger.kind === "poll") return { type: "poll", triggerId: trigger.id, itemId: "", toolId: "", action: "", outputs: {} };
+  if (trigger.kind === "webhook") return { type: "webhook", triggerId: trigger.id, itemId: "", outputs: {} };
+  return { type: "schedule", scheduledFor: now.toISOString() };
 }

@@ -235,19 +235,20 @@ export async function ownActor(db: Db | Tx, run: RunFacts, kind: string, depth =
   return of && (await onSubscription(db, first, of)) ? person : null;
 }
 
-/** Whether the trigger (of kind `kind`) or schedule that made this run, read now, is still there and not kept on the workspace's model key. */
+/** Whether the trigger (of kind `kind`) or schedule that made this run, read now, is still there, still its person's and not kept on the workspace's model key. */
 async function onSubscription(db: Db | Tx, run: RunFacts, kind: TriggerKind): Promise<boolean> {
   const [s] =
     run.source === "workflow"
       ? await db
-          .select({ workspaceKey: schedules.workspaceKey })
+          .select({ workspaceKey: schedules.workspaceKey, ownerId: schedules.ownerId })
           .from(schedules)
           .where(eq(schedules.workflowId, run.workflowId ?? ""))
       : await db
-          .select({ workspaceKey: triggers.workspaceKey })
+          .select({ workspaceKey: triggers.workspaceKey, ownerId: triggers.ownerId })
           .from(triggers)
           .where(and(eq(triggers.id, run.triggerId ?? ""), eq(triggers.kind, kind)));
-  return !!s && !s.workspaceKey;
+  // Its owner still: once someone takes it over, even its Jobs already made stop spending the former owner's subscription.
+  return !!s && !s.workspaceKey && s.ownerId === run.ownerId;
 }
 
 /** What a save changed of its owner and key, for its Audit row: kinds only. */
