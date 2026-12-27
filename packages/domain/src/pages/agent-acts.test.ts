@@ -36,7 +36,13 @@ test("a page with manager rights lists the workspace's agents and changes one's 
   expect(overview.agents[0]).toMatchObject({ name: "Order drafter", instructions: "Draft orders.", harnessName: "Claude" });
   expect(overview.harnesses.map((h) => h.id)).toEqual([s.harness.id]);
   const before = await s.row(s.agent.id);
-  await s.use("agents_change", { agentId: s.agent.id, name: "Order writer", instructions: "Write orders." });
+  const was = { name: "Order drafter", model: null, instructions: "Draft orders." };
+  // What the page showed is checked: a change made since, here its instructions, is never written over.
+  await expect(s.use("agents_change", { agentId: s.agent.id, name: "Order writer", was: { ...was, name: "Drafter" } })).rejects.toMatchObject({
+    code: "CONFLICT",
+    data: { key: "agent.changedSinceRead" },
+  });
+  await s.use("agents_change", { agentId: s.agent.id, name: "Order writer", instructions: "Write orders.", was });
   const after = await s.row(s.agent.id);
   expect(after).toMatchObject({
     name: "Order writer",
@@ -45,14 +51,15 @@ test("a page with manager rights lists the workspace's agents and changes one's 
     allTables: before!.allTables,
     bundles: before!.bundles,
   });
-  await expect(s.use("agents_change", { agentId: mine.id, name: "Taken" })).rejects.toMatchObject({ code: "NOT_FOUND" });
-  // Its row, with what it changed, then the refusal's.
+  await expect(s.use("agents_change", { agentId: mine.id, name: "Taken", was })).rejects.toMatchObject({ code: "NOT_FOUND" });
+  // The stale change's refusal, its row with what it changed, then the private agent's refusal.
   const used = await s.owner.db
     .select({ actor: audit.actor, result: audit.result, details: audit.details })
     .from(audit)
     .where(and(eq(audit.resourceId, s.id), eq(audit.action, "page.used")))
     .orderBy(audit.at);
   expect(used).toMatchObject([
+    { result: "refused", details: { tool: "agents_change" } },
     { actor: { type: "user", userId: "mia" }, result: "ok", details: { tool: "agents_change", agentId: s.agent.id, fields: 2 } },
     { result: "refused", details: { tool: "agents_change" } },
   ]);

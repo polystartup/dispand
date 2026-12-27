@@ -4,7 +4,7 @@ import { z } from "zod";
 import type { Db, Tx } from "../db/client.ts";
 import { agents, harnesses } from "../db/schema.ts";
 import { message } from "../messages/index.ts";
-import type { PageAct } from "./acts.ts";
+import type { ActPage, PageAct } from "./acts.ts";
 import type { PageRead } from "./reads.ts";
 
 // What a page with manager rights does with the workspace's agents (`changeAgents`, `deleteAgents`): through the app's own
@@ -73,16 +73,34 @@ const Name = z.string().trim().min(1).max(100);
 const Instructions = z.string().max(100_000);
 const Model = z.string().trim().min(1).max(200).nullable();
 
-/** Its procedure's call, as the person who has the page open, with the page's check and Audit row in the procedure's transaction. */
+/**
+ * Its procedure's call, as the person who has the page open, with the page's check and Audit row in the procedure's transaction,
+ * its last statement; then the act is told committed. The agent's id, as the save wrote it.
+ */
 async function through(
   context: Parameters<PageAct["act"]>[0],
   path: ["agents", "create" | "update" | "delete"],
   input: object,
+  page: Pick<ActPage, "committed">,
   pageAct: (tx: Tx, id: string) => Promise<void>,
-): Promise<unknown> {
+): Promise<{ id: string }> {
   // Loaded here: the router holds `pages.use`, which loads this.
   const { router } = await import("../rpc/router.ts");
-  return (await call(router.agents[path[1]] as never, input as never, { context: { ...context, pageAct } as never, path })) as unknown;
+  let saved: string | undefined;
+  const act = async (tx: Tx, id: string) => {
+    await pageAct(tx, id);
+    saved = id;
+  };
+  try {
+    await call(router.agents[path[1]] as never, input as never, { context: { ...context, pageAct: act } as never, path });
+  } catch (err) {
+    // What the procedure does once its transaction committed (narrowing sessions, reading the agent back) can't undo the
+    // change, nor its ok row: never a second, failed row for it.
+    // shortcut: a commit that fails after the page's last statement is told as made; it is the database refusing nothing it checks.
+    if (saved === undefined) throw err;
+  }
+  page.committed();
+  return { id: saved! };
 }
 
 /** Makes an agent on one of the workspace's harnesses, open to everyone, with no table, tool, skill or right but its instructions. */
@@ -90,7 +108,7 @@ const agentsCreate: PageAct = {
   name: "agents_add",
   input: z.object({ name: Name, harnessId: z.string().max(64), instructions: Instructions, model: Model.optional() }),
   act: async (context, input: { name: string; harnessId: string; instructions: string; model?: string | null }, page) => {
-    const made = (await through(
+    const made = await through(
       context,
       ["agents", "create"],
       {
@@ -103,26 +121,38 @@ const agentsCreate: PageAct = {
         toolIds: [],
         dataTables: [],
       },
+      page,
       async (tx, id) => {
         await page.hold(tx);
         await page.ok(tx, null, { agentId: id, agentName: input.name });
       },
-    )) as { id: string };
-    page.committed();
+    );
     return { id: made.id };
   },
 };
 
 /**
- * Changes an agent's name, model or instructions, and nothing else: the rest is sent back as it is now, and the values the
- * page changes as it read them, so a save made meanwhile is refused (`agent.changedSinceRead`), never written over.
+ * Changes an agent's name, model or instructions, and nothing else. `was`: those three as the page read them (`agents_overview`).
+ * The rest is sent back as it was read just before, and every field sent with the value it was read at, checked by the save
+ * with the agent locked: a save made meanwhile, of what the page changes or of anything else (a tool or table taken away), is
+ * refused (`agent.changedSinceRead`), never written over.
  */
 const agentsChange: PageAct = {
   name: "agents_change",
   input: z
-    .object({ agentId: z.string().max(64), name: Name.optional(), model: Model.optional(), instructions: Instructions.optional() })
+    .object({
+      agentId: z.string().max(64),
+      name: Name.optional(),
+      model: Model.optional(),
+      instructions: Instructions.optional(),
+      was: z.object({ name: z.string().max(100), model: z.string().max(200).nullable(), instructions: Instructions }),
+    })
     .refine((i) => i.name !== undefined || i.model !== undefined || i.instructions !== undefined, "Give a name, a model or instructions"),
-  act: async (context, input: { agentId: string; name?: string; model?: string | null; instructions?: string }, page) => {
+  act: async (
+    context,
+    input: { agentId: string; name?: string; model?: string | null; instructions?: string; was: { name: string; model: string | null; instructions: string } },
+    page,
+  ) => {
     const { workspaceId } = context.access;
     await inReach(context.db, workspaceId, input.agentId);
     const { router } = await import("../rpc/router.ts");
@@ -140,29 +170,24 @@ const agentsChange: PageAct = {
       ...(input.model === undefined ? {} : { model: input.model }),
       ...(input.instructions === undefined ? {} : { systemPrompt: input.instructions }),
     };
-    await through(
-      context,
-      ["agents", "update"],
-      {
-        id: input.agentId,
-        name: now.name,
-        harnessId: now.harnessId,
-        systemPrompt: now.systemPrompt,
-        // As the agent's editor sends them: its packages, and only the tools chosen for it, not those its packages bring.
-        skillPackageIds: now.skills.map((s) => s.packageId),
-        toolIds: now.tools.filter((t) => t.explicit).map((t) => t.toolId),
-        dataTables: now.dataTables,
-        ...changes,
-        read: Object.fromEntries(Object.keys(changes).map((field) => [field, now[field as keyof typeof now]])),
-      },
-      async (tx, id) => {
-        await page.hold(tx);
-        // Read with its row locked by the save: one made private or given to a plugin meanwhile is out of reach.
-        await inReach(tx, workspaceId, id);
-        await page.ok(tx, null, { agentId: id, fields: Object.keys(changes).length });
-      },
-    );
-    page.committed();
+    const kept = {
+      name: now.name,
+      harnessId: now.harnessId,
+      systemPrompt: now.systemPrompt,
+      // As the agent's editor sends them: its packages, and only the tools chosen for it, not those its packages bring.
+      skillPackageIds: now.skills.map((s) => s.packageId),
+      toolIds: now.tools.filter((t) => t.explicit).map((t) => t.toolId),
+      dataTables: now.dataTables,
+    };
+    // What the page changes, as it showed it; every other field sent, as read above.
+    const shown = { name: input.was.name, model: input.was.model, systemPrompt: input.was.instructions };
+    const read = { ...kept, ...Object.fromEntries(Object.keys(changes).map((field) => [field, shown[field as keyof typeof shown]])) };
+    await through(context, ["agents", "update"], { id: input.agentId, ...kept, ...changes, read }, page, async (tx, id) => {
+      await page.hold(tx);
+      // Read with its row locked by the save: one made private or given to a plugin meanwhile is out of reach.
+      await inReach(tx, workspaceId, id);
+      await page.ok(tx, null, { agentId: id, fields: Object.keys(changes).length });
+    });
     return { id: input.agentId };
   },
 };
@@ -174,11 +199,10 @@ const agentsDelete: PageAct = {
   act: async (context, { agentId }: { agentId: string }, page) => {
     const { workspaceId } = context.access;
     await inReach(context.db, workspaceId, agentId);
-    await through(context, ["agents", "delete"], { id: agentId }, async (tx, id) => {
+    await through(context, ["agents", "delete"], { id: agentId }, page, async (tx, id) => {
       await page.hold(tx);
       await page.ok(tx, null, { agentId: id });
     });
-    page.committed();
     return { id: agentId };
   },
 };

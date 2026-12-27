@@ -151,8 +151,9 @@ are never in it.
 agents (never a private one, Stem or a plugin's) with `id`, `name`, `description`, `instructions`, `model` (null: its
 harness's), `harnessId` and `harnessName`, and the harnesses with `id`, `name` and `model`. On the person's click,
 `agents_add` with `{ name, harnessId, instructions, model? }` makes an agent open to everyone with no table, tool or skill,
-and answers `{ id }`; `agents_change` with `{ agentId, name?, model?, instructions? }` changes only those, and is refused
-when someone saved the agent since the page read it ("This agent changed since you opened it"): read it again.
+and answers `{ id }`; `agents_change` with `{ agentId, name?, model?, instructions?, was }` changes only those, `was` being
+the agent's `{ name, model, instructions }` as the page read them; it is refused when someone saved the agent since ("This
+agent changed since you opened it"): read it again.
 `deleteAgents: true` adds `agents_remove` with `{ agentId }`, refused while a workflow uses the agent; give `changeAgents` too
 to list them.
 
