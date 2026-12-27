@@ -51,5 +51,5 @@ export const WORDS = `
 /** How many words a suggested passphrase has. */
 const SUGGESTED = 5;
 
-/** Five words, each drawn alike from the browser's own random source: there are a power of two of them, so that no word is likelier. */
-export const suggestPassphrase = (): string => [...crypto.getRandomValues(new Uint16Array(SUGGESTED))].map((n) => WORDS[n % WORDS.length]).join(" ");
+/** Five words, each drawn alike from the browser's own random source: there are a power of two of them, a mask of the low bits, so that no word is likelier. */
+export const suggestPassphrase = (): string => [...crypto.getRandomValues(new Uint16Array(SUGGESTED))].map((n) => WORDS[n & (WORDS.length - 1)]).join(" ");
