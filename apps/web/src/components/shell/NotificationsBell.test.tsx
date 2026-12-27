@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { QueryClient, QueryClientProvider, useQuery } from "@tanstack/react-query";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { afterEach, expect, onTestFinished, test, vi } from "vitest";
+import { afterEach, beforeEach, expect, onTestFinished, test, vi } from "vitest";
 
 vi.mock("../../lib/api.ts", async () => (await import("../../test/fake-api.ts")).apiModule());
 const { fake } = await import("../../test/fake-api.ts");
@@ -24,6 +24,9 @@ vi.mock("@tanstack/react-router", () => ({
 const { InboxRow, usePendingQuestionsStream } = await import("./NotificationsBell.tsx");
 const { orpc } = await import("../../lib/api.ts");
 
+beforeEach(() => {
+  fake.questions.pageRequests.mockResolvedValue([]);
+});
 afterEach(() => {
   cleanup();
   vi.resetAllMocks();
@@ -179,6 +182,11 @@ test("the open tab's notification names the newest item's agent and kind, under 
   fake.questions.list.mockResolvedValue([questionRow({ id: "q2", kind: "approval", agent: { id: "a1", name: "Drafting" } })]);
   push(1);
   await waitFor(() => expect(shown).toEqual([["Dispand", { body: "Drafting needs your decision.", tag: "dispand-inbox" }]]));
+  // A page's request names nobody, as its push doesn't.
+  fake.questions.pageRequests.mockResolvedValue([{ id: "q_req", askedAt: new Date() } as never]);
+  push(1);
+  await waitFor(() => expect(shown[1]).toEqual(["Dispand", { body: "A page asks for your approval.", tag: "dispand-inbox" }]));
+  shown.splice(1, 1);
   // A trial's says that what is approved happens for real.
   fake.questions.list.mockResolvedValue([questionRow({ id: "q3", kind: "approval", trial: true, agent: { id: "a1", name: "Drafting" } })]);
   push(2);
@@ -202,7 +210,7 @@ test("the open tab's notification names the newest item's agent and kind, under 
   });
   fake.questions.list.mockResolvedValue([questionRow({ id: "q3", kind: "question", agent: { id: "a1", name: "Drafting" } })]);
   push(2);
-  await waitFor(() => expect(fake.notifications.get).toHaveBeenCalledTimes(2));
+  await waitFor(() => expect(fake.notifications.get).toHaveBeenCalledTimes(3));
   await new Promise((resolve) => setTimeout(resolve, 20));
   expect(shown).toHaveLength(2);
 });

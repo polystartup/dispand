@@ -26,6 +26,8 @@ export const NOTE = 300;
 /** Open requests one person may have on a page, and a page in all. */
 export const OPEN_PER_PERSON = 10;
 export const OPEN_PER_PAGE = 50;
+/** Rows one request deletes at most: each is shown to its approver, as it stands then. */
+export const DELETE_ROWS = 10;
 
 /** What `askApproval` names. */
 export type Asking = NonNullable<Powers["askApproval"]>;
@@ -46,7 +48,10 @@ async function askable(changes: Asking["changes"], asked: PageCall) {
     const { key, values } = validationKey(parsed.error.issues[0] as Parameters<typeof validationKey>[0]);
     throw new ORPCError("BAD_REQUEST", message(key, values));
   }
-  return { tool, scope, input: parsed.data as Record<string, unknown>, procedure: procedureOf(router, tool.path) };
+  const input = parsed.data as Record<string, unknown>;
+  if (asked.call === "rows_delete" && new Set(input.ids as string[]).size > DELETE_ROWS)
+    throw new ORPCError("BAD_REQUEST", message("pages.requestTooManyRows", { count: DELETE_ROWS }));
+  return { tool, scope, input, procedure: procedureOf(router, tool.path) };
 }
 
 /** Whether `caller` may make `asked` on the tables `changes` names: the tables it touches are within them and theirs to open. */
@@ -264,7 +269,9 @@ export async function requestsFor(db: Db, caller: Parameters<typeof hiddenTables
   const out = [];
   for (const row of rows) {
     const hidden = await hiddenFrom(db, caller, [row.yes, ...(row.no ? [row.no] : [])]);
-    out.push(hidden ? { ...row, yes: null, no: null, note: null, hidden: true as const } : row);
+    // Whether a no changes anything is told even when hidden: never what, but that it can't be declined by who can't make it.
+    const declineChanges = row.no !== null;
+    out.push(hidden ? { ...row, yes: null, no: null, note: null, declineChanges, hidden: true as const } : { ...row, declineChanges, hidden: false as const });
   }
   return out;
 }

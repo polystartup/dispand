@@ -1,12 +1,13 @@
 import { call } from "@orpc/server";
 import { and, eq } from "drizzle-orm";
-import { expect, test } from "vitest";
+import { expect, onTestFinished, test, vi } from "vitest";
 import { audit, questions, rows as rowsTable } from "../db/schema.ts";
+import { PushSender, type Send } from "../push/sender.ts";
 import { router } from "../rpc/router.ts";
 import { ownerContext, personContext, runnerWithClis } from "../runners/test-support.ts";
 import { buildPage } from "./build.ts";
 import { Powers } from "./powers.ts";
-import { OPEN_PER_PERSON } from "./requests.ts";
+import { DELETE_ROWS, OPEN_PER_PERSON } from "./requests.ts";
 import { addVersion } from "./versions.ts";
 
 // A page asks a person it names to approve a change of rows (`askApproval`): the change is made on yes, as the approver.
@@ -167,4 +168,39 @@ test("a request answered stays in its addressee's history and the asker's, and i
   expect(await s.inbox(s.ben)).toEqual([]);
   expect(await s.inbox(s.ben, "all")).toMatchObject([{ id: item!.id, status: "answered", answer: { kind: "permission", decision: "deny" } }]);
   expect(await s.use("approvals_mine", {}, s.pat, false)).toMatchObject([{ state: "declined" }]);
+});
+
+test("its addressee hears of a request by push, never who asked, the page, what it changes nor the note", async () => {
+  const s = await setup();
+  await call(
+    router.push.subscribe,
+    { endpoint: "https://push.example.com/ben", keys: { p256dh: "p256dh-key", auth: "auth-key" }, language: "en" },
+    { context: s.ben },
+  );
+  // PGlite's clock ticks in milliseconds: a request asked in the subscription's millisecond would tie with it.
+  await new Promise((resolve) => setTimeout(resolve, 3));
+  await s.use("approvals_ask", { to: "ben", yes: s.set("Approved by the secret rule"), note: "Taxi, 12/22" });
+  const sent: { endpoint: string; text: string }[] = [];
+  const send = vi.fn<Send>(
+    async (subscription, payload) => void sent.push({ endpoint: subscription.endpoint, text: (JSON.parse(payload) as { text: string }).text }),
+  );
+  const sender = new PushSender(s.owner.db, s.owner.engine, s.owner.secrets, { subject: "mailto:push@example.com", send, windowMs: 10_000, retryMs: 60_000 });
+  onTestFinished(() => sender.stop());
+  await sender.flush();
+  const [item] = await s.inbox(s.ben);
+  expect(sent).toEqual([{ endpoint: "https://push.example.com/ben", text: "A page asks for your approval." }]);
+  for (const word of ["secret rule", "Taxi", "Expenses", item!.requesterName!]) expect(JSON.stringify(sent)).not.toContain(word);
+});
+
+test("a request deletes a few rows at most, so its approver reads each", async () => {
+  const s = await setup(({ ben, table }) => ({ to: [ben], changes: { deleteRows: [table] } }));
+  const ids = [s.row.id];
+  for (let i = 0; i < DELETE_ROWS; i++)
+    ids.push((await call(router.rows.create, { tableId: s.table, values: { [s.status]: `Row ${i}` } }, { context: s.owner })).id);
+  await expect(s.use("approvals_ask", { to: "ben", yes: { call: "rows_delete", input: { ids } } })).rejects.toMatchObject({
+    code: "BAD_REQUEST",
+    data: { key: "pages.requestTooManyRows" },
+  });
+  await s.use("approvals_ask", { to: "ben", yes: { call: "rows_delete", input: { ids: ids.slice(0, DELETE_ROWS) } } });
+  expect(await s.inbox(s.ben)).toHaveLength(1);
 });

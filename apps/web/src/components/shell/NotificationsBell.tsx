@@ -42,10 +42,16 @@ async function notify(i18n: I18n, fresh: Fresh[]) {
     if (!settings.waiting || !settings.push) return;
     const newest = fresh[0]!;
     const agent = (newest.workflow ?? newest.agent)?.name ?? "";
-    const body = i18n.t(newest.kind === "approval" ? (newest.trial ? "messages:push.trialApproval" : "messages:push.approval") : "messages:push.question", {
-      agent,
-      count: fresh.length,
-    });
+    // A page's request names nobody, as its push doesn't (`push/items.ts`).
+    const key =
+      newest.kind === "pageRequest"
+        ? "messages:push.pageRequest"
+        : newest.kind === "approval"
+          ? newest.trial
+            ? "messages:push.trialApproval"
+            : "messages:push.approval"
+          : "messages:push.question";
+    const body = i18n.t(key, { agent, count: fresh.length });
     new Notification("Dispand", { body, tag: "dispand-inbox" });
   } catch {
     // A browser that refuses (some mobile ones need a service worker): the badge still tells.
@@ -68,7 +74,19 @@ export function usePendingQuestionsStream(enabled = true) {
         try {
           for await (const { count } of await api.questions.stream(undefined, { signal: stop.signal })) {
             // A notification per new question id (a count can stay the same when one is answered and another asked).
-            const items = await api.questions.list({ status: "pending" });
+            // With what pages asked, which have no run to be listed with, newest first as the list is: read only where this
+            // browser may alert, and a failed read tries the whole snapshot again (the loop below), so none is missed.
+            const alerts = notificationPermission() === "granted" && !turnedOff();
+            const asked = (alerts ? await api.questions.pageRequests({ status: "pending" }) : []).map((r) => ({
+              id: r.id,
+              kind: "pageRequest",
+              createdAt: r.askedAt,
+              agent: null,
+              workflow: null,
+            }));
+            const items = [...(await api.questions.list({ status: "pending" })), ...asked].sort(
+              (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime(),
+            );
             const taken: { seen: Set<string>; fresh: Fresh[] } = takeNew(seen, items);
             seen = taken.seen;
             if (taken.fresh.length > 0) void notify(i18n, taken.fresh);
@@ -82,6 +100,8 @@ export function usePendingQuestionsStream(enabled = true) {
             // And their setups (`questions.setups`), which send none either.
             void queryClient.invalidateQueries({ queryKey: orpc.questions.setups.key() });
             void queryClient.invalidateQueries({ queryKey: orpc.questions.stuck.key() });
+            // And what pages asked of them (`questions.pageRequests`), which has no run to be listed with.
+            void queryClient.invalidateQueries({ queryKey: orpc.questions.pageRequests.key() });
             // And the setup cards on screen: a manager's step sent reads again once its manager answered (`platform/manager-steps.ts`).
             void queryClient.invalidateQueries({ queryKey: orpc.tools.setupReadiness.key() });
             // What needs the person counts their failures too (`runs.failures`).

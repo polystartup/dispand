@@ -1609,6 +1609,84 @@ test("a generated artifact becomes a page that stops Jobs only on a click in it:
   expect(said.sort()).toEqual(["click: went", "on load: needs a click", "script click: needs a click", "timer: needs a click"]);
 });
 
+/** A page that asks its person to approve an expense: the call on a click, its answer said in the page. */
+const askPage = (to: string, rowId: string, status: string) => `<h3>Expenses</h3><button id="ask" type="button">Send for approval</button><p id="said"></p>
+<script type="application/json" id="examples">{}</script>
+<script>
+  const said = (text) => (document.getElementById("said").textContent = text);
+  document.getElementById("ask").addEventListener("click", () =>
+    genframe
+      .callTool("approvals_ask", { to: ${JSON.stringify(to)}, yes: { call: "rows_update", input: { id: ${JSON.stringify(rowId)}, values: { ${JSON.stringify(status)}: "Approved" } } }, note: "Taxi to the airport, 12/22." })
+      .then(() => said("Waiting"), (err) => said(err.message)),
+  );
+</script>`;
+
+test("a page's request waits in its addressee's Inbox, says what their yes changes, and their yes makes it", async ({ page }, testInfo) => {
+  await page.setViewportSize({ width: 1024, height: 900 });
+  await signIn(page);
+  const { ownerId } = await rpc<{ ownerId: string }>(page, "auth/me");
+  const table = await rpc<{ id: string; fields: { id: string }[] }>(page, "tables/create", { name: "Expenses" });
+  const status = await rpc<{ id: string }>(page, "fields/create", { tableId: table.id, name: "Status", type: "text" });
+  const row = await rpc<{ id: string }>(page, "rows/create", { tableId: table.id, values: { [table.fields[0]!.id]: "Taxi 12/22", [status.id]: "Pending" } });
+  model!.script(
+    use("artifact_show", { title: "Expenses", format: "html", code: askPage(ownerId, row.id, status.id) }, "Here is the page."),
+    (m) => ({
+      call: {
+        name: "propose",
+        args: {
+          outcome: "A page that sends expenses for approval",
+          difference: "Everyone can open it.",
+          items: [
+            {
+              tool: "pages_build",
+              input: {
+                artifactId: lastResult<{ artifactId: string }>(m).artifactId,
+                title: "Expenses",
+                powers: { read: [table.id], askApproval: { to: [ownerId], changes: { changeRows: [table.id] } } },
+              },
+            },
+          ],
+        },
+      },
+    }),
+    ask("Shall I make this page?"),
+    (m) => ({ call: { name: "proposal_apply", args: { proposalId: proposalOf(m) } } }),
+    () => ({ text: "The page is made." }),
+  );
+  await page.goto("/assistant?run=new");
+  const chat = page.getByRole("region", { name: "Stem", exact: true });
+  await chat.getByLabel("Message", { exact: true }).fill("Make me an expenses page.");
+  await chat.getByRole("button", { name: "Send", exact: true }).click();
+  const card = chat.getByRole("region", { name: "Proposal" }).last();
+  await expect(card).toContainText("Whoever approves makes the change with their own rights");
+  await card.getByRole("button", { name: "Approve", exact: true }).click();
+  await chat.getByRole("link", { name: "Open page", exact: true }).click();
+  await expect(page).toHaveURL(/\/p\/page_/);
+  // A click in the page, once the app's own click is old.
+  await page.waitForTimeout(5_500);
+  const frame = page.frameLocator("iframe");
+  await frame.locator("#ask").click();
+  await expect(frame.locator("#said")).toHaveText("Waiting");
+
+  await page.goto("/inbox");
+  const request = page.getByRole("article", { name: /asks for an approval from the page Expenses$/ });
+  await expect(request).toContainText("Change a row in Expenses (Taxi 12/22)");
+  await expect(request).toContainText("Status: Pending → Approved");
+  await expect(request.locator("blockquote")).toHaveText("Taxi to the airport, 12/22.");
+  for (const scheme of ["light", "dark"] as const) {
+    await page.emulateMedia({ colorScheme: scheme });
+    await request.screenshot({ path: testInfo.outputPath(`page-request-inbox-${scheme}.png`), animations: "disabled" });
+  }
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.emulateMedia({ colorScheme: "light" });
+  await request.screenshot({ path: testInfo.outputPath("page-request-inbox-phone.png"), animations: "disabled" });
+  await page.setViewportSize({ width: 1024, height: 900 });
+  await request.getByRole("button", { name: "Approve", exact: true }).click();
+  await expect(page.getByRole("article", { name: /asks for an approval from the page Expenses$/ })).toContainText("Approved.");
+  const after = await rpc<{ values: Record<string, unknown> }>(page, "rows/get", { id: row.id });
+  expect(after.values[status.id]).toBe("Approved");
+});
+
 test("a Job shown twice in the chat shows one live state in both cards, follows it as it ends, and opens its page", async ({ page }, testInfo) => {
   await page.setViewportSize({ width: 1280, height: 1000 });
   await page.emulateMedia({ colorScheme: "light" });

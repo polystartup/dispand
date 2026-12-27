@@ -1,6 +1,6 @@
 import { and, eq, ne, or, sql } from "drizzle-orm";
 import type { Db } from "../db/client.ts";
-import { questions, runs, spending, workspaces } from "../db/schema.ts";
+import { pageRequests, questions, runs, spending, workspaces } from "../db/schema.ts";
 import { type Language, rendered } from "../messages/index.ts";
 import { hiddenSource, withOwnNames } from "../spending/items.ts";
 
@@ -9,14 +9,15 @@ import { hiddenSource, withOwnNames } from "../spending/items.ts";
 /** A pending Inbox item, never a consult: of the notices, only a reached budget's item and a limit-per-Job item. */
 export const asked = and(eq(questions.status, "pending"), ne(questions.kind, "consult"));
 export const toldKinds = or(ne(questions.kind, "notice"), sql`${questions.payload}->>'notice' in ('reached', 'jobLimit')`);
-/** An item's workspace: its run's, or, for a notice, its spending row's. */
-export const ofItem = eq(workspaces.id, sql`coalesce(${runs.workspaceId}, ${spending.workspaceId})`);
+/** An item's workspace: its run's, for a notice its spending row's, or for a page's request its page's (each joined by its query). */
+export const ofItem = eq(workspaces.id, sql`coalesce(${runs.workspaceId}, ${spending.workspaceId}, ${pageRequests.workspaceId})`);
 
 /** A waiting Inbox item as a push or an e-mail names it. */
 type Item = {
   kind: string;
   payload: typeof questions.$inferSelect.payload;
   spendingId?: string | null;
+  pageRequestId?: string | null;
   ownerId: string;
   agentName: string | null;
   workflowName: string | null;
@@ -29,11 +30,13 @@ type Item = {
  */
 export async function itemText(
   db: Db,
-  { kind, payload: stored, spendingId, ownerId, agentName, workflowName, trial }: Item,
+  { kind, payload: stored, spendingId, pageRequestId, ownerId, agentName, workflowName, trial }: Item,
   language: Language,
   count: number,
   label = (name: string) => name,
 ): Promise<string> {
+  // A page's request: never who asked, the page's title nor what it changes, which a person or an agent wrote; the Inbox shows them.
+  if (pageRequestId) return rendered(language, "push.pageRequest", { count });
   const payload = stored.kind === "notice" && spendingId ? await withOwnNames(db, spendingId, stored) : stored;
   if (payload.kind === "notice" && payload.notice === "reached")
     return rendered(language, `inbox.budget.push.${payload.scope}`, {

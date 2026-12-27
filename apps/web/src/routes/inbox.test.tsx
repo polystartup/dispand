@@ -26,6 +26,7 @@ const { Route } = await import("./_app.inbox.tsx");
 
 beforeEach(() => {
   fake.questions.setups.mockResolvedValue([]);
+  fake.questions.pageRequests.mockResolvedValue([]);
   fake.questions.stuck.mockResolvedValue({ signIns: [], runners: [], polls: [] });
   fake.notes.list.mockResolvedValue([]);
 });

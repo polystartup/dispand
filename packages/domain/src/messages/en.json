@@ -716,6 +716,8 @@
     "choicesDifferent": "Choices must be different."
   },
   "push": {
+    "pageRequest_one": "A page asks for your approval.",
+    "pageRequest_other": "A page asks for your approval, and {{count}} items wait in all.",
     "question_one": "{{agent}} has a question for you.",
     "question_other": "{{agent}} has a question for you, and {{count}} items wait in all.",
     "approval_one": "{{agent}} needs your decision.",
@@ -995,7 +997,8 @@
     "requestNotFound": "This request doesn't exist, or doesn't wait anymore.",
     "requestPageChanged": "The page changed since it asked. Ask again from the page.",
     "requestApproverCant": "You can't make this change yourself, so you can't approve it.",
-    "requestReceiverCant": "{{receiver}} can't make this change, so can't approve it."
+    "requestReceiverCant": "{{receiver}} can't make this change, so can't approve it.",
+    "requestTooManyRows": "A request deletes at most {{count}} rows."
   },
   "git": {
     "url": "Use an https:// Git URL.",

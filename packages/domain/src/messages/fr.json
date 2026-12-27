@@ -716,6 +716,8 @@
     "choicesDifferent": "Les choix doivent être différents."
   },
   "push": {
+    "pageRequest_one": "Une page demande votre approbation.",
+    "pageRequest_other": "Une page demande votre approbation, et {{count}} éléments attendent en tout.",
     "question_one": "{{agent}} a une question pour vous.",
     "question_other": "{{agent}} a une question pour vous, et {{count}} éléments attendent en tout.",
     "approval_one": "{{agent}} attend votre décision.",
@@ -995,7 +997,8 @@
     "requestNotFound": "Cette demande n'existe pas, ou n'attend plus.",
     "requestPageChanged": "La page a changé depuis sa demande. Demandez à nouveau depuis la page.",
     "requestApproverCant": "Vous ne pouvez pas faire ce changement vous-même, donc vous ne pouvez pas l'approuver.",
-    "requestReceiverCant": "{{receiver}} ne peut pas faire ce changement, donc ne peut pas l'approuver."
+    "requestReceiverCant": "{{receiver}} ne peut pas faire ce changement, donc ne peut pas l'approuver.",
+    "requestTooManyRows": "Une demande supprime au plus {{count}} lignes."
   },
   "git": {
     "url": "Utilisez une URL Git en https://.",

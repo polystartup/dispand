@@ -166,7 +166,7 @@ test.each([
   ],
   [
     ["questions", "answer"],
-    ["questions", "runs.conversations", "tools.setupReadiness"],
+    ["questions", "runs.conversations", "tools.setupReadiness", "rows"],
   ],
   [
     ["questions", "answerTogether"],

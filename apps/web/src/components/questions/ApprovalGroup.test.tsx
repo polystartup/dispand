@@ -40,6 +40,7 @@ beforeEach(() => {
   fake.runs.failures.mockResolvedValue([]);
   fake.questions.notices.mockResolvedValue([]);
   fake.questions.setups.mockResolvedValue([]);
+  fake.questions.pageRequests.mockResolvedValue([]);
   fake.questions.stuck.mockResolvedValue({ signIns: [], runners: [], polls: [] });
   fake.notes.list.mockResolvedValue([]);
   fake.push.list.mockResolvedValue({ devices: [] } as never);
