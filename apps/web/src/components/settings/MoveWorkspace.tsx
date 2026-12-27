@@ -143,7 +143,10 @@ function ExportForm({ workspace, onCut }: { workspace: Space; onCut: () => void 
   const [lapsed, setLapsed] = useState(false);
   const readying = useRef(false);
   const endsAt = useRef<Date | null>(null);
+  /** Counts the cancels: an answer to getting ready asked before one is late, and comes to nothing. */
+  const cancels = useRef(0);
   const cancel = async () => {
+    cancels.current++;
     setWaiting(null);
     if (!readying.current) return;
     readying.current = false;
@@ -163,8 +166,9 @@ function ExportForm({ workspace, onCut }: { workspace: Space; onCut: () => void 
     const { signal } = leaving.current;
     if (signal.aborted) return false;
     readying.current = true;
+    const round = cancels.current;
     const { atWork, ...times } = await api.organization.readyWorkspace({ workspaceId });
-    if (signal.aborted) {
+    if (signal.aborted || round !== cancels.current) {
       readying.current = false;
       await api.organization.cancelReadying({ workspaceId });
       return false;

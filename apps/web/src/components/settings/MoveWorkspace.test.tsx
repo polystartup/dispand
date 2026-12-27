@@ -210,6 +210,31 @@ test("once its time is up, the owner waits again, stops the Jobs, or cancels, wh
   expect(downloadExport).not.toHaveBeenCalled();
 });
 
+test.each([
+  ["still at work", [JOB]],
+  ["nothing left", []],
+] as const)("Wait, then Cancel move before it is answered: a late answer (%s) brings nothing back and gets ready no longer", async (_, atWork) => {
+  vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+  onTestFinished(() => void vi.useRealTimers());
+  const { user, dialog } = await moving(new Date(Date.now() - 1), [JOB]);
+  await dialog.findByText("A Job of Clerk");
+  fake.organization.workLeft.mockResolvedValue({ atWork: [JOB], background: [] });
+  vi.advanceTimersByTime(5_000);
+  let answer!: (ready: { until: Date; endsAt: Date; atWork: typeof atWork }) => void;
+  fake.organization.readyWorkspace.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)) as never);
+  await user.click(await dialog.findByRole("button", { name: "Wait" }));
+  await user.click(dialog.getByRole("button", { name: "Cancel move" }));
+  expect(await dialog.findByRole("button", { name: "Download" })).toBeTruthy();
+  answer({ until: endsIn(10), endsAt: endsIn(30), atWork });
+  // Nothing in the page changes: waitFor asks again on its interval, a real one.
+  vi.useRealTimers();
+  // The server may have taken it after the cancel: it is cancelled again.
+  await waitFor(() => expect(fake.organization.cancelReadying).toHaveBeenCalledTimes(2));
+  expect(dialog.queryByText("A Job of Clerk")).toBeNull();
+  expect(dialog.getByRole("button", { name: "Download" })).toBeTruthy();
+  expect(downloadExport).not.toHaveBeenCalled();
+});
+
 test("sessions are listed with their runner, and Stop them ends them, which says what they will say", async () => {
   const { user, dialog } = await moving(new Date(Date.now() - 1), [
     { kind: "session", name: "Clerk", runner: "Laptop" },
