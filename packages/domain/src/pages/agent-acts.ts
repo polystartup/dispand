@@ -91,14 +91,9 @@ async function through(
     await pageAct(tx, id);
     saved = id;
   };
-  try {
-    await call(router.agents[path[1]] as never, input as never, { context: { ...context, pageAct: act } as never, path });
-  } catch (err) {
-    // What the procedure does once its transaction committed (narrowing sessions, reading the agent back) can't undo the
-    // change, nor its ok row: never a second, failed row for it.
-    // shortcut: a commit that fails after the page's last statement is told as made; it is the database refusing nothing it checks.
-    if (saved === undefined) throw err;
-  }
+  // shortcut: told committed once the procedure returns, as a trigger's switch is; a failure of what it does after its commit
+  // (narrowing sessions, reading the agent back) adds a failed row after the ok one; mark it once those fail in use.
+  await call(router.agents[path[1]] as never, input as never, { context: { ...context, pageAct: act } as never, path });
   page.committed();
   return { id: saved! };
 }
@@ -179,9 +174,8 @@ const agentsChange: PageAct = {
       toolIds: now.tools.filter((t) => t.explicit).map((t) => t.toolId),
       dataTables: now.dataTables,
     };
-    // What the page changes, as it showed it; every other field sent, as read above.
-    const shown = { name: input.was.name, model: input.was.model, systemPrompt: input.was.instructions };
-    const read = { ...kept, ...Object.fromEntries(Object.keys(changes).map((field) => [field, shown[field as keyof typeof shown]])) };
+    // What the page showed, all three; every other field sent, as read above.
+    const read = { ...kept, name: input.was.name, model: input.was.model, systemPrompt: input.was.instructions };
     await through(context, ["agents", "update"], { id: input.agentId, ...kept, ...changes, read }, page, async (tx, id) => {
       await page.hold(tx);
       // Read with its row locked by the save: one made private or given to a plugin meanwhile is out of reach.
