@@ -120,9 +120,9 @@ When Stem merges values for a plugin update, the Inbox lists each value. Answer 
 
 ### A page's request
 
-A [page](../data/pages.md#pages-that-ask-for-approval) can ask you to approve a change of rows. The card says who asks and from which page: "Ana Diaz asks you to approve, from the page Expenses". Under **If you approve** it shows the change, read with your rights, such as "Change a row in Expenses (Taxi 12/22)" with "Status: Pending → Approved". Under **If you decline** it shows the change the page gave for a no, or "Nothing changes.". When the row changed after they asked, the card says "This row changed after Ana Diaz asked." A note the page wrote comes last, quoted under **Note from the page**: it's the page's text, not Dispand's.
+A [page](../data/pages.md#pages-that-ask-for-approval) can ask you to approve a change of rows. The card says who asks and from which page: "Ana Diaz asks you to approve, from the page Expenses". Under **If you approve** it shows the change, read with your rights, such as "Change a row in Expenses (Taxi 12/22)", every row a deletion names, with "Status: Pending → Approved". Under **If you decline** it shows the change the page gave for a no, or "Nothing changes.". When the row changed after they asked, the card says "This row changed after Ana Diaz asked." A note the page wrote comes last, quoted under **Note from the page**: it's the page's text, not Dispand's.
 
-**Approve** makes the change with your rights, even if the page is closed, and **Decline** makes the change for a no, if any. If you can't open the table the change is about, the card shows none of it and you can only decline. **Open page** opens the page. A request can't be passed to a colleague or taken over.
+**Approve** makes the change with your rights, even if the page is closed, and **Decline** makes the change for a no, if any. Each button works only once what it changes has been read. If you can't open the table the change is about, the card shows none of it: you can only decline, and not at all when declining would change something too. **Open page** opens the page. A request can't be passed to a colleague or taken over.
 
 ### Other items
 

@@ -66,9 +66,7 @@ function Inbox() {
   const stuckCount = actor ? 0 : (stuckList.data?.signIns.length ?? 0) + (stuckList.data?.runners.length ?? 0) + (stuckList.data?.polls.length ?? 0);
   const toldList = useQuery({ ...orpc.questions.notices.queryOptions({ input: { status: "all" } }), enabled: !actor });
   const told = actor ? [] : (toldList.data ?? []);
-  // What pages asked of you: no run, so listed apart (`pages/requests.ts`).
-  const requestList = useQuery({ ...orpc.questions.pageRequests.queryOptions({ input: { status: "all" } }), enabled: !actor });
-  const requests = actor ? [] : (requestList.data ?? []);
+  const { list: requestList, requests } = usePageRequests(!actor);
   // The notes agents left you: below what waits, as nothing waits on them.
   const updates = useQuery({ ...orpc.notes.list.queryOptions(), enabled: !actor });
   const setupList = useWaitingSetups(!actor);
@@ -161,7 +159,7 @@ function Inbox() {
         waitingNow.length === 0 &&
         failed.length === 0 &&
         stuckCount === 0 &&
-        (actor || (failures.data && toldList.data && setupList.data && stuckList.data)) && (
+        (actor || (failures.data && toldList.data && requestList.data && setupList.data && stuckList.data)) && (
           <Empty
             illustration={doneNow.length === 0 ? "inbox" : undefined}
             title={t(actor ? "inbox.agentEmptyTitle" : "inbox.emptyTitle")}
@@ -169,6 +167,7 @@ function Inbox() {
           />
         )}
       {!actor && toldList.error && !toldList.data && <NotLoaded>{t("notice.loadFailed")}</NotLoaded>}
+      {!actor && requestList.error && !requestList.data && <NotLoaded>{t("pageRequest.loadFailed")}</NotLoaded>}
       {!actor && setupList.error && !setupList.data && <NotLoaded>{t("setup.loadFailed")}</NotLoaded>}
       {waitingNow.length > 0 && (
         <section aria-labelledby="inbox-waiting">
@@ -212,6 +211,12 @@ function Inbox() {
       )}
     </>
   );
+}
+
+/** What pages asked of you: no run, so listed apart from the other items (`pages/requests.ts`). */
+function usePageRequests(enabled: boolean) {
+  const list = useQuery({ ...orpc.questions.pageRequests.queryOptions({ input: { status: "all" } }), enabled });
+  return { list, requests: enabled ? (list.data ?? []) : [] };
 }
 
 /** Whose inbox the page shows: yours, or an agent's. */

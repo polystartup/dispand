@@ -169,9 +169,8 @@ test("a request answered stays in its addressee's history and the asker's, and i
   expect(await s.inbox(s.ben, "all")).toMatchObject([{ id: item!.id, status: "answered", answer: { kind: "permission", decision: "deny" } }]);
   expect(await s.use("approvals_mine", {}, s.pat, false)).toMatchObject([{ state: "declined" }]);
 });
-||||||| parent of 2d8067652 (feat: a page's request in its addressee's Inbox, and its push)
 
-test("its addressee hears of a request by push: who asked and from which page, never what it changes nor the note", async () => {
+test("its addressee hears of a request by push, never who asked, the page, what it changes nor the note", async () => {
   const s = await setup();
   await call(
     router.push.subscribe,
@@ -189,6 +188,6 @@ test("its addressee hears of a request by push: who asked and from which page, n
   onTestFinished(() => sender.stop());
   await sender.flush();
   const [item] = await s.inbox(s.ben);
-  expect(sent).toEqual([{ endpoint: "https://push.example.com/ben", text: `${item!.requesterName} asks you to approve, from the page Expenses.` }]);
-  expect(JSON.stringify(sent)).not.toMatch(/secret rule|Taxi/);
+  expect(sent).toEqual([{ endpoint: "https://push.example.com/ben", text: "A page asks for your approval." }]);
+  expect(JSON.stringify(sent)).not.toMatch(new RegExp(`secret rule|Taxi|Expenses|${item!.requesterName}`));
 });

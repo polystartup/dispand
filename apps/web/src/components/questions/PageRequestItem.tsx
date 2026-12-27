@@ -1,8 +1,8 @@
 import { type Cell, cellText, type FieldSchema } from "@dispand/domain/data/fields";
 import { visibleText } from "@dispand/domain/visible-text";
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useMutation, useQueries } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { useId } from "react";
+import { type ReactNode, useId } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import { type api, orpc } from "../../lib/api.ts";
@@ -16,67 +16,86 @@ type Input = { id?: string; ids?: string[]; tableId?: string; values?: Record<st
 /** Each control full width on a phone, stacked, and at least 44 px tall there. */
 const control = "min-h-11 w-full sm:min-h-0 sm:w-auto";
 
-/** The row a change names, when it names one: an update's, or the first a delete names. */
-const rowOf = (call: Call) => {
-  const input = call.input as Input;
-  return call.call === "rows_update" ? input.id : call.call === "rows_delete" ? input.ids?.[0] : undefined;
+/** The rows a change names: an update's, or every one a delete names. */
+const rowsOf = (call: Call | null) => {
+  const input = (call?.input ?? {}) as Input;
+  return call?.call === "rows_update" && input.id ? [input.id] : call?.call === "rows_delete" ? [...new Set(input.ids ?? [])] : [];
 };
 
 /**
- * One call a page asked for, as a line: the change, its table and row, and each value it writes, read with the reader's rights.
- * Every word is Dispand's, from the stored call; a row or table they can't read says so and is never guessed (`hidden`).
+ * What a call a page asked for changes, as lines read with the reader's rights: its table, each row it names with how it stands
+ * now, and each value it writes. `ready` once every row and table it names is read: until then, and when one is gone or
+ * refused, nothing that makes the call may be pressed. Every word is Dispand's, hidden characters written out (`visibleText`).
  */
-function Change({ call, askedAt, requester }: { call: Call; askedAt: Date; requester: string }) {
+function usePreview(call: Call | null, askedAt: Date, requester: string): { ready: boolean; lines: ReactNode } {
   const { t } = useTranslation("questions");
-  const input = call.input as Input;
-  const rowId = rowOf(call);
-  const row = useQuery({ ...orpc.rows.get.queryOptions({ input: { id: rowId ?? "" } }), enabled: !!rowId, retry: false });
-  const tableId = input.tableId ?? row.data?.tableId;
-  const table = useQuery({ ...orpc.tables.get.queryOptions({ input: { id: tableId ?? "" } }), enabled: !!tableId, retry: false });
-  if (rowId && isNotFound(row.error)) return <li>{t("pageRequest.rowGone")}</li>;
+  const input = (call?.input ?? {}) as Input;
+  const ids = rowsOf(call);
+  const rows = useQueries({ queries: ids.map((id) => ({ ...orpc.rows.get.queryOptions({ input: { id } }), retry: false })) });
+  const tableIds = [...new Set([...(input.tableId ? [input.tableId] : []), ...rows.flatMap((r) => (r.data ? [r.data.tableId] : []))])];
+  const tables = useQueries({ queries: tableIds.map((id) => ({ ...orpc.tables.get.queryOptions({ input: { id } }), retry: false })) });
+  if (!call) return { ready: true, lines: null };
+  if (rows.some((r) => isNotFound(r.error))) return { ready: false, lines: <li>{t("pageRequest.rowGone")}</li> };
   // A row or table refused to the reader is named as such, never guessed.
-  if (row.error || table.error) return <li>{t("pageRequest.unreadable")}</li>;
-  if (!table.data || (rowId && !row.data)) return <li className="text-muted">{t("pageRequest.loading")}</li>;
-  const fields = table.data.fields as FieldSchema[];
-  const field = (key: string) => fields.find((f) => f.id === key) ?? fields.find((f) => f.name === key);
+  if (rows.some((r) => r.error) || tables.some((r) => r.error)) return { ready: false, lines: <li>{t("pageRequest.unreadable")}</li> };
+  if (rows.some((r) => !r.data) || tables.some((r) => !r.data) || tableIds.length === 0)
+    return { ready: false, lines: <li className="text-muted">{t("pageRequest.loading")}</li> };
+  const tableOf = (id: string) => tables[tableIds.indexOf(id)]!.data!;
+  const fieldsOf = (id: string) => tableOf(id).fields as FieldSchema[];
   const text = (f: FieldSchema | undefined, value: Cell | undefined) =>
-    value == null || value === "" ? t("pageRequest.empty") : f ? cellText(f, value) : String(value);
-  const primary = fields[0];
-  const title = (primary && row.data && text(primary, row.data.values[primary.id] as Cell)) || t("pageRequest.untitled");
-  const what =
-    call.call === "rows_create"
-      ? t("pageRequest.add", { table: table.data.name })
-      : call.call === "rows_update"
-        ? t("pageRequest.change", { table: table.data.name, row: title })
-        : t("pageRequest.delete", { table: table.data.name, row: title, count: input.ids?.length ?? 1 });
-  const changed = row.data && new Date(row.data.updatedAt) > new Date(askedAt);
-  return (
-    <li>
-      {changed && <p className="text-[13px] text-warning">{t("pageRequest.rowChanged", { name: requester })}</p>}
-      <p>{what}</p>
-      {Object.entries(input.values ?? {}).length > 0 && (
-        <ul className="ml-4 list-disc">
-          {Object.entries(input.values ?? {}).map(([key, value]) => {
-            const f = field(key);
-            const now = row.data && f ? (row.data.values[f.id] as Cell | undefined) : undefined;
-            return (
-              <li key={key}>
-                {row.data
-                  ? t("pageRequest.valueFromTo", { field: f?.name ?? key, from: text(f, now), to: text(f, value) })
-                  : t("pageRequest.value", { field: f?.name ?? key, to: text(f, value) })}
-              </li>
-            );
-          })}
-        </ul>
-      )}
-    </li>
-  );
+    visibleText(value == null || value === "" ? t("pageRequest.empty") : f ? cellText(f, value) : String(value));
+  const titleOf = (row: (typeof rows)[number]["data"] & object) => {
+    const primary = fieldsOf(row.tableId)[0];
+    return (primary && text(primary, row.values[primary.id])) || t("pageRequest.untitled");
+  };
+  const changed = (row: { updatedAt: Date }) =>
+    new Date(row.updatedAt) > new Date(askedAt) && <p className="text-[13px] text-warning">{t("pageRequest.rowChanged", { name: requester })}</p>;
+  if (call.call === "rows_delete")
+    return {
+      ready: true,
+      lines: rows.map(({ data: row }) => (
+        <li key={row!.id}>
+          {changed(row!)}
+          <p>{t("pageRequest.delete", { table: visibleText(tableOf(row!.tableId).name), row: titleOf(row!) })}</p>
+        </li>
+      )),
+    };
+  const row = rows[0]?.data;
+  const tableId = row?.tableId ?? input.tableId!;
+  const fields = fieldsOf(tableId);
+  const field = (key: string) => fields.find((f) => f.id === key) ?? fields.find((f) => f.name === key);
+  const table = visibleText(tableOf(tableId).name);
+  return {
+    ready: true,
+    lines: (
+      <li>
+        {row && changed(row)}
+        <p>{row ? t("pageRequest.change", { table, row: titleOf(row) }) : t("pageRequest.add", { table })}</p>
+        {Object.keys(input.values ?? {}).length > 0 && (
+          <ul className="ml-4 list-disc">
+            {Object.entries(input.values ?? {}).map(([key, value]) => {
+              const f = field(key);
+              const name = visibleText(f?.name ?? key);
+              return (
+                <li key={key}>
+                  {row
+                    ? t("pageRequest.valueFromTo", { field: name, from: text(f, f ? row.values[f.id] : undefined), to: text(f, value) })
+                    : t("pageRequest.value", { field: name, to: text(f, value) })}
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </li>
+    ),
+  };
 }
 
 /**
  * A page's request in its addressee's Inbox (`questions.pageRequests`): who asked, from which page, what their yes and their no
  * change, the page's note quoted after Dispand's lines, and Approve and Decline. The change is made with the reader's rights when
- * they answer, even with the page closed. A request whose calls they can't read shows none of it, and only Decline (`hidden`).
+ * they answer, even with the page closed. A request whose calls they can't read shows none of it: only a decline that changes
+ * nothing is offered then (`hidden`). Once settled, it says how it ended, and reads no row again.
  */
 export function PageRequestItem({ request, onDone }: { request: PageRequestEntry; onDone?: OnDone }) {
   const { t } = useTranslation("questions");
@@ -85,6 +104,8 @@ export function PageRequestItem({ request, onDone }: { request: PageRequestEntry
   const requester = visibleText(request.requesterName ?? t("pageRequest.someone"));
   const page = visibleText(request.pageTitle);
   const pending = request.status === "pending";
+  const yes = usePreview(pending ? request.yes : null, request.askedAt, requester);
+  const no = usePreview(pending ? request.no : null, request.askedAt, requester);
   const answer = useMutation(
     orpc.questions.answer.mutationOptions({
       onSuccess: (_done, input) =>
@@ -96,14 +117,16 @@ export function PageRequestItem({ request, onDone }: { request: PageRequestEntry
     }),
   );
   const decide = (decision: "allow" | "deny") => answer.mutate({ questionId: request.id, answer: { kind: "permission", decision } });
+  // Hidden: a yes is never theirs to make, nor a no that changes anything.
+  const mayApprove = !request.hidden && yes.ready;
+  const mayDecline = request.hidden ? !request.declineChanges : no.ready;
+  const why = request.hidden ? (request.declineChanges ? t("pageRequest.hiddenNoAnswer") : t("pageRequest.hiddenWhy")) : null;
   const state =
-    request.status === "pending"
-      ? null
-      : request.status === "expired"
-        ? t("pageRequest.state.withdrawn")
-        : request.answer?.kind === "permission" && request.answer.decision === "allow"
-          ? t("pageRequest.state.approved")
-          : t("pageRequest.state.declined");
+    request.status === "expired"
+      ? t("pageRequest.state.withdrawn")
+      : request.answer?.kind === "permission" && request.answer.decision === "allow"
+        ? t("pageRequest.state.approved")
+        : t("pageRequest.state.declined");
   return (
     <article aria-label={t("pageRequest.label", { requester, page })} className="rounded-3xl bg-paper p-4 sm:p-6 shadow-card">
       <p className="mb-3 flex flex-wrap items-center gap-x-2 gap-y-1 text-[13px] text-muted">
@@ -113,44 +136,48 @@ export function PageRequestItem({ request, onDone }: { request: PageRequestEntry
       <h3 tabIndex={-1} className="text-[15px] font-medium">
         {t("pageRequest.title", { requester, page })}
       </h3>
-      {request.hidden ? (
-        <p className="mt-2 text-[14px]">{t("pageRequest.hidden")}</p>
+      {!pending ? (
+        <p className="mt-3 text-[13px] text-muted">{state}</p>
       ) : (
         <>
-          <h4 className="mt-3 text-[14px] font-medium">{t("pageRequest.ifApprove")}</h4>
-          <ul className="mt-1 flex flex-col gap-1 text-[14px]">
-            <Change call={request.yes!} askedAt={request.askedAt} requester={requester} />
-          </ul>
-          <h4 className="mt-3 text-[14px] font-medium">{t("pageRequest.ifDecline")}</h4>
-          {request.no ? (
-            <ul className="mt-1 flex flex-col gap-1 text-[14px]">
-              <Change call={request.no} askedAt={request.askedAt} requester={requester} />
-            </ul>
+          {request.hidden ? (
+            <p className="mt-2 text-[14px]">{t("pageRequest.hidden")}</p>
           ) : (
-            <p className="mt-1 text-[14px]">{t("pageRequest.nothing")}</p>
+            <>
+              <h4 className="mt-3 text-[14px] font-medium">{t("pageRequest.ifApprove")}</h4>
+              <ul className="mt-1 flex flex-col gap-1 text-[14px]">{yes.lines}</ul>
+              <h4 className="mt-3 text-[14px] font-medium">{t("pageRequest.ifDecline")}</h4>
+              {request.no ? (
+                <ul className="mt-1 flex flex-col gap-1 text-[14px]">{no.lines}</ul>
+              ) : (
+                <p className="mt-1 text-[14px]">{t("pageRequest.nothing")}</p>
+              )}
+              {request.note && (
+                <figure className="mt-3">
+                  <figcaption className="text-[13px] text-muted">{t("pageRequest.note")}</figcaption>
+                  {/* The page's own words: plain, quoted, after Dispand's lines. */}
+                  <blockquote className="mt-1 whitespace-pre-wrap break-words border-l-2 border-line pl-3 text-[14px]">{visibleText(request.note)}</blockquote>
+                </figure>
+              )}
+            </>
           )}
-          {request.note && (
-            <figure className="mt-3">
-              <figcaption className="text-[13px] text-muted">{t("pageRequest.note")}</figcaption>
-              {/* The page's own words: plain, quoted, after Dispand's lines. */}
-              <blockquote className="mt-1 whitespace-pre-wrap break-words border-l-2 border-line pl-3 text-[14px]">{visibleText(request.note)}</blockquote>
-            </figure>
-          )}
-        </>
-      )}
-      {pending ? (
-        <>
           <p className="mt-3 text-[13px] text-muted">{t("pageRequest.rights")}</p>
           <div className="mt-3 flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
             <Button
               className={control}
-              disabled={request.hidden || answer.isPending}
-              aria-describedby={request.hidden ? `${id}-why` : undefined}
+              disabled={!mayApprove || answer.isPending}
+              aria-describedby={why ? `${id}-why` : undefined}
               onClick={() => decide("allow")}
             >
               {t("pageRequest.approve")}
             </Button>
-            <Button variant="outline" className={control} disabled={answer.isPending} onClick={() => decide("deny")}>
+            <Button
+              variant="outline"
+              className={control}
+              disabled={!mayDecline || answer.isPending}
+              aria-describedby={why && !mayDecline ? `${id}-why` : undefined}
+              onClick={() => decide("deny")}
+            >
               {t("pageRequest.decline")}
             </Button>
             <Button variant="ghost" asChild className={control}>
@@ -159,9 +186,9 @@ export function PageRequestItem({ request, onDone }: { request: PageRequestEntry
               </Link>
             </Button>
           </div>
-          {request.hidden && (
+          {why && (
             <p id={`${id}-why`} className="mt-2 text-[13px] text-muted">
-              {t("pageRequest.hiddenWhy")}
+              {why}
             </p>
           )}
           {answer.isError && !answeredFirst(answer.error) && (
@@ -170,8 +197,6 @@ export function PageRequestItem({ request, onDone }: { request: PageRequestEntry
             </p>
           )}
         </>
-      ) : (
-        <p className="mt-3 text-[13px] text-muted">{state}</p>
       )}
     </article>
   );

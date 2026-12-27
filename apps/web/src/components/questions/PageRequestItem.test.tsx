@@ -33,6 +33,7 @@ const request = (over: Partial<Request> = {}): Request =>
     yes: { call: "rows_update", input: { id: "row_taxi", values: { fld_status: "Approved" } } },
     no: null,
     note: "Taxi to the airport.",
+    declineChanges: false,
     hidden: false,
     ...over,
   }) as Request;
@@ -110,12 +111,46 @@ test("PageRequestItem › a refusal is said in the card, and the request still w
   fake.tables.get.mockResolvedValue(table as never);
   fake.questions.answer.mockRejectedValue(Object.assign(new Error("The page changed since this was asked. Ask again from the page."), { code: "CONFLICT" }));
   render(ui(request()));
+  await screen.findByText("Status: Pending → Approved");
   await userEvent.click(screen.getByRole("button", { name: "Approve" }));
   expect((await screen.findByRole("alert")).textContent).toBe("The page changed since this was asked. Ask again from the page.");
 });
 
-test("PageRequestItem › an answered one says how it ended, with no buttons", () => {
+test("PageRequestItem › an answered one says how it ended, with no buttons, and reads no row again", () => {
   render(ui(request({ status: "expired" })));
   expect(screen.getByText("Withdrawn.")).toBeTruthy();
   expect(screen.queryByRole("button")).toBeNull();
+  expect(fake.rows.get).not.toHaveBeenCalled();
+});
+
+test("PageRequestItem › nothing that makes a change may be pressed until what it changes is read", async () => {
+  fake.rows.get.mockReturnValue(new Promise(() => {}) as never);
+  render(ui(request({ no: { call: "rows_update", input: { id: "row_taxi", values: { fld_status: "Declined" } } }, declineChanges: true })));
+  expect(screen.getAllByText("Reading the row…")).toHaveLength(2);
+  expect((screen.getByRole("button", { name: "Approve" }) as HTMLButtonElement).disabled).toBe(true);
+  expect((screen.getByRole("button", { name: "Decline" }) as HTMLButtonElement).disabled).toBe(true);
+});
+
+test("PageRequestItem › a delete names every row it deletes, each as it stands now", async () => {
+  fake.rows.get.mockImplementation((async ({ id }: { id: string }) => ({
+    ...row(askedAt),
+    id,
+    values: { fld_title: id === "row_taxi" ? "Taxi 12/22" : "Hotel 12/23", fld_status: "Pending" },
+  })) as never);
+  fake.tables.get.mockResolvedValue(table as never);
+  render(ui(request({ yes: { call: "rows_delete", input: { ids: ["row_taxi", "row_hotel", "row_taxi"] } } })));
+  expect(await screen.findByText("Delete a row in Expenses (Taxi 12/22)")).toBeTruthy();
+  expect(screen.getByText("Delete a row in Expenses (Hotel 12/23)")).toBeTruthy();
+  expect(fake.rows.get).toHaveBeenCalledTimes(2);
+  expect((screen.getByRole("button", { name: "Approve" }) as HTMLButtonElement).disabled).toBe(false);
+});
+
+test("PageRequestItem › a hidden request whose no changes something can't be answered by its reader, saying why", () => {
+  render(ui(request({ yes: null, no: null, note: null, hidden: true, declineChanges: true } as Partial<Request>)));
+  expect((screen.getByRole("button", { name: "Approve" }) as HTMLButtonElement).disabled).toBe(true);
+  const decline = screen.getByRole("button", { name: "Decline" }) as HTMLButtonElement;
+  expect(decline.disabled).toBe(true);
+  expect(document.getElementById(decline.getAttribute("aria-describedby")!)?.textContent).toBe(
+    "You can’t open what either answer would change, so you can’t answer it. Ask for a change of the page.",
+  );
 });

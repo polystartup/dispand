@@ -1,7 +1,6 @@
 import { and, eq, ne, or, sql } from "drizzle-orm";
-import { alias } from "drizzle-orm/pg-core";
 import type { Db } from "../db/client.ts";
-import { pageRequests, pages, questions, runs, spending, user, workspaces } from "../db/schema.ts";
+import { pageRequests, questions, runs, spending, workspaces } from "../db/schema.ts";
 import { type Language, rendered } from "../messages/index.ts";
 import { hiddenSource, withOwnNames } from "../spending/items.ts";
 
@@ -36,17 +35,8 @@ export async function itemText(
   count: number,
   label = (name: string) => name,
 ): Promise<string> {
-  // A page's request: by who asked and from which page, as its card says, never what it changes.
-  if (pageRequestId) {
-    const requester = alias(user, "requester");
-    const [asked] = await db
-      .select({ requester: requester.name, page: pages.title })
-      .from(pageRequests)
-      .innerJoin(pages, eq(pages.id, pageRequests.pageId))
-      .leftJoin(requester, eq(requester.id, pageRequests.requesterId))
-      .where(eq(pageRequests.id, pageRequestId));
-    return rendered(language, "push.pageRequest", { requester: label(asked?.requester ?? ""), page: label(asked?.page ?? ""), count });
-  }
+  // A page's request: never who asked, the page's title nor what it changes, which a person or an agent wrote; the Inbox shows them.
+  if (pageRequestId) return rendered(language, "push.pageRequest", { count });
   const payload = stored.kind === "notice" && spendingId ? await withOwnNames(db, spendingId, stored) : stored;
   if (payload.kind === "notice" && payload.notice === "reached")
     return rendered(language, `inbox.budget.push.${payload.scope}`, {

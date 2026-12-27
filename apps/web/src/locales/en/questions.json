@@ -930,6 +930,7 @@
     }
   },
   "pageRequest": {
+    "loadFailed": "What pages asked of you couldn’t be loaded. Reload the page to try again.",
     "tag": "Approval",
     "label": "{{requester}} asks for an approval from the page {{page}}",
     "title": "{{requester}} asks you to approve, from the page {{page}}",
@@ -939,8 +940,7 @@
     "nothing": "Nothing changes.",
     "add": "Add a row to {{table}}",
     "change": "Change a row in {{table}} ({{row}})",
-    "delete_one": "Delete a row in {{table}} ({{row}})",
-    "delete_other": "Delete {{count}} rows in {{table}}, starting with {{row}}",
+    "delete": "Delete a row in {{table}} ({{row}})",
     "value": "{{field}}: {{to}}",
     "valueFromTo": "{{field}}: {{from}} → {{to}}",
     "empty": "(empty)",
@@ -953,6 +953,7 @@
     "rights": "Applied with your rights, even if the page is closed.",
     "hidden": "This asks for a change of a table you can’t open, so it isn’t shown.",
     "hiddenWhy": "You can’t open what this would change, so you can only decline it.",
+    "hiddenNoAnswer": "You can’t open what either answer would change, so you can’t answer it. Ask for a change of the page.",
     "approve": "Approve",
     "decline": "Decline",
     "open": "Open page",

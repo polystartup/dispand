@@ -930,6 +930,7 @@
     }
   },
   "pageRequest": {
+    "loadFailed": "Les demandes des pages n’ont pas pu être chargées. Rechargez la page pour réessayer.",
     "tag": "Approbation",
     "label": "{{requester}} demande une approbation depuis la page {{page}}",
     "title": "{{requester}} vous demande d’approuver, depuis la page {{page}}",
@@ -939,8 +940,7 @@
     "nothing": "Rien ne change.",
     "add": "Ajouter une ligne à {{table}}",
     "change": "Modifier une ligne de {{table}} ({{row}})",
-    "delete_one": "Supprimer une ligne de {{table}} ({{row}})",
-    "delete_other": "Supprimer {{count}} lignes de {{table}}, dont {{row}}",
+    "delete": "Supprimer une ligne de {{table}} ({{row}})",
     "value": "{{field}} : {{to}}",
     "valueFromTo": "{{field}} : {{from}} → {{to}}",
     "empty": "(vide)",
@@ -953,6 +953,7 @@
     "rights": "Appliqué avec vos droits, même si la page est fermée.",
     "hidden": "Ceci demande une modification d’une table que vous ne pouvez pas ouvrir : elle n’est pas affichée.",
     "hiddenWhy": "Vous ne pouvez pas ouvrir ce que ceci modifierait : vous pouvez seulement refuser.",
+    "hiddenNoAnswer": "Vous ne pouvez pas ouvrir ce que l’une ou l’autre réponse modifierait : vous ne pouvez pas y répondre. Demandez une modification de la page.",
     "approve": "Approuver",
     "decline": "Refuser",
     "open": "Ouvrir la page",

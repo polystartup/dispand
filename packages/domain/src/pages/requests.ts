@@ -264,7 +264,9 @@ export async function requestsFor(db: Db, caller: Parameters<typeof hiddenTables
   const out = [];
   for (const row of rows) {
     const hidden = await hiddenFrom(db, caller, [row.yes, ...(row.no ? [row.no] : [])]);
-    out.push(hidden ? { ...row, yes: null, no: null, note: null, hidden: true as const } : { ...row, hidden: false as const });
+    // Whether a no changes anything is told even when hidden: never what, but that it can't be declined by who can't make it.
+    const declineChanges = row.no !== null;
+    out.push(hidden ? { ...row, yes: null, no: null, note: null, declineChanges, hidden: true as const } : { ...row, declineChanges, hidden: false as const });
   }
   return out;
 }
