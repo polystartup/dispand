@@ -212,6 +212,7 @@ const ACTS: Record<string, (s: Setup) => object[] | Promise<object[]>> = {
   "triggers.release": (s) => [{ id: s.schedule.id }],
   "triggers.dropWaiting": (s) => [{ id: s.schedule.id, expected: 0 }],
   "triggers.checkPoll": (s) => [{ agentId: s.id, config: s.CONFIGS.poll }],
+  "triggers.workList": (s) => [{ id: s.button.id }],
   "jobs.start": (s) => [{ triggerId: s.button.id }],
   "jobs.try": (s) => [{ triggerId: s.schedule.id }],
   "jobs.tryChanges": (s) => [{ triggerId: s.schedule.id }],
