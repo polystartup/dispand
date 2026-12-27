@@ -44,6 +44,7 @@ const LISTED: Record<string, [Kind, string]> = {
   "event_fires.event_id → events": ["checked", "Scheduler: events of the trigger's agent's workspace"],
   "event_fires.run_id → runs": ["written", "Engine.createJob: the trigger's agent's workspace"],
   "event_fires.trigger_id → triggers": ["child", "the trigger's fires"],
+  "take_decisions.trigger_id → triggers": ["child", "the trigger's last pick"],
   "take_rows.event_id → events": ["written", "takeOne: the latest change of the row its Job was taken for, of the trigger's table"],
   "take_rows.run_id → runs": ["written", "takeOn: the Job its trigger's agent made for the row"],
   "take_rows.trigger_id → triggers": ["child", "the trigger's work list"],

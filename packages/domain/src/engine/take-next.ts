@@ -4,6 +4,8 @@ import {
   agents,
   eventFires,
   roots,
+  takeDecisions,
+  type TakeOutcome,
   events,
   type JobCause,
   harnesses,
@@ -241,7 +243,20 @@ function carriesMark(tableId: string, rowId: string): SQL {
 /** The row's latest change, by version: the one whose chain its Job goes on. */
 const latestFirst = [sql`${events.rowVersion} desc nulls last`, desc(events.createdAt), desc(events.id)];
 
-async function bestOf(tx: Tx, trigger: TriggerRow, billing: Billing, skip: string[]): Promise<Task | null> {
+/** A waiting row of a list, in the pick's order. */
+export type Waiting = { rowId: string; waitingSince: Date; rank: number | null };
+
+/**
+ * The list's waiting rows that may be taken now, in the order the pick takes them: those that wait and match its
+ * conditions (`waitingWhere`), whose chain isn't paused, by priority (lowest rank first, empty last), then the longest
+ * waiting, then the row id. The one ordering the pick and the shown list both read. Null when its conditions no longer
+ * fit its table.
+ */
+export async function waitingInOrder(
+  tx: Db | Tx,
+  trigger: ListOf,
+  { skip = [], limit, settledOnly = false }: { skip?: string[]; limit: number; settledOnly?: boolean },
+): Promise<{ rows: Waiting[]; priorityFieldId: string | null } | null> {
   const config = trigger.config;
   if (config.kind !== "primitive" || !config.take) return null;
   const of = await waitingWhere(tx, trigger);
@@ -250,14 +265,15 @@ async function bestOf(tx: Tx, trigger: TriggerRow, billing: Billing, skip: strin
   const rank = rankOf(priority);
   const since = waitingSinceOf(trigger.agentId);
   const rowId = sql`${rowsTable.id}`;
-  const [row] = await tx
+  const rows = await tx
     .select({ rowId: rowsTable.id, waitingSince: since, rank: sql<string | null>`${rank}` })
     .from(rowsTable)
     .leftJoin(takeRows, entryOn(trigger.id))
     .where(
       and(
         of.where,
-        settled(of.tableId, rowId),
+        // The pick passes over a row with a change still to match; the shown list keeps its place.
+        settledOnly ? settled(of.tableId, rowId) : undefined,
         // A row whose latest change's chain is paused waits for its Approval, and holds no place in the pick; so does one
         // holding a value a paused Job wrote: passed over at each pick, it would keep the rows behind it waiting.
         sql`coalesce((select r.state from ${events} e left join ${runs} w on w.id = e.actor_run_id
@@ -274,17 +290,18 @@ async function bestOf(tx: Tx, trigger: TriggerRow, billing: Billing, skip: strin
       ),
     )
     .orderBy(sql`${rank} asc nulls last`, sql`${since} asc nulls last`, asc(rowsTable.id))
-    .limit(1);
-  if (!row) return null;
+    .limit(limit);
   return {
-    triggerId: trigger.id,
-    tableId: config.tableId,
     priorityFieldId: priority?.id ?? null,
-    billing,
-    rowId: row.rowId,
-    rank: row.rank === null ? null : Number(row.rank),
-    waitingSince: new Date(row.waitingSince),
+    rows: rows.map((r) => ({ rowId: r.rowId, waitingSince: new Date(r.waitingSince), rank: r.rank === null ? null : Number(r.rank) })),
   };
+}
+
+async function bestOf(tx: Tx, trigger: TriggerRow, billing: Billing, skip: string[]): Promise<Task | null> {
+  const found = await waitingInOrder(tx, trigger, { skip, limit: 1, settledOnly: true });
+  const row = found?.rows[0];
+  if (!found || !row || trigger.config.kind !== "primitive") return null;
+  return { triggerId: trigger.id, tableId: trigger.config.tableId, priorityFieldId: found.priorityFieldId, billing, ...row };
 }
 
 /**
@@ -437,9 +454,27 @@ export async function takeOn(
   const taken: string[] = [];
   // Each list's best task, and the rows of it passed over in this pick (locked elsewhere, refused).
   const candidates = new Map<string, Candidate>();
-  // No free place: nothing is read of any list (each read ranks its rows).
-  for (const trigger of free > 0 ? listed : []) {
-    if (trigger.heldAt || (await hourRoom(tx, trigger, now)) <= 0 || (await triggerHold(tx, trigger, now))) continue;
+  // What this pick decided for each list, for its list to say why its rows wait (`take_decisions`).
+  const decided = new Map<string, { outcome: TakeOutcome; until?: Date }>();
+  for (const trigger of listed) {
+    if (trigger.heldAt) {
+      decided.set(trigger.id, { outcome: "held" });
+      continue;
+    }
+    if ((await hourRoom(tx, trigger, now)) <= 0) {
+      decided.set(trigger.id, { outcome: "cap" });
+      continue;
+    }
+    const hold = await triggerHold(tx, trigger, now);
+    if (hold) {
+      decided.set(trigger.id, { outcome: "budget", until: hold.until });
+      continue;
+    }
+    // No free place: nothing is read of any list (each read ranks its rows); a list that has none waiting says nothing of it.
+    if (free <= 0) {
+      decided.set(trigger.id, { outcome: use.queued > 0 ? "queued" : "full" });
+      continue;
+    }
     const billing = await billingOf(tx, trigger, harness, harness.workspaceId);
     candidates.set(trigger.id, { trigger, billing, skip: [], task: await bestOf(tx, trigger, billing, []) });
   }
@@ -449,15 +484,43 @@ export async function takeOn(
     const result = await takeOne(tx, best.trigger, best.task, { harnessId, createJob, now });
     // Nothing of this list can go now (its room, its scope): it waits for the next pick; and a few rows passed over at most.
     if (result === "trigger" || (result === "row" && best.skip.push(best.task.rowId) >= MAX_PASSED)) {
+      if (!decided.has(best.trigger.id)) decided.set(best.trigger.id, { outcome: "refused" });
       candidates.delete(best.trigger.id);
       continue;
     }
     if (result !== "row") {
       taken.push(result.runId);
+      decided.set(best.trigger.id, { outcome: "took" });
       free--;
     }
     if (free > 0) best.task = await bestOf(tx, best.trigger, best.billing, best.skip);
   }
+  for (const c of candidates.values())
+    if (!decided.has(c.trigger.id)) decided.set(c.trigger.id, { outcome: !c.task ? "empty" : use && use.queued > 0 ? "queued" : "full" });
+  if (decided.size > 0)
+    await tx
+      .insert(takeDecisions)
+      .values(
+        [...decided].map(([triggerId, d]) => ({
+          triggerId,
+          workspaceId: harness.workspaceId,
+          outcome: d.outcome,
+          until: d.until ?? null,
+          places: harness.maxWorking,
+          working: use?.working ?? 0,
+          decidedAt: now,
+        })),
+      )
+      .onConflictDoUpdate({
+        target: takeDecisions.triggerId,
+        set: {
+          outcome: sql`excluded.outcome`,
+          until: sql`excluded.until`,
+          places: sql`excluded.places`,
+          working: sql`excluded.working`,
+          decidedAt: sql`excluded.decided_at`,
+        },
+      });
   spanEvent("engine.take", { "dispand.harness.id": harnessId, "dispand.take.lists": listed.length, "dispand.take.picked": taken.length });
   return taken;
 }

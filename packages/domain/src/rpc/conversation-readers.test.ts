@@ -40,6 +40,7 @@ const OTHERS: Record<string, string[]> = {
       "workflows.get",
       "pages.get",
       "pages.use",
+      "triggers.workList",
     ],
     ...["plugins.updatePreview", "plugins.setupPreview", "plugins.tableChanges", "plugins.releaseNotes"],
     ...["plugins.nativePreview", "plugins.scanOf", "plugins.exportSetup", "marketplaces.list", "tools.catalog"],

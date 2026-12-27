@@ -69,6 +69,7 @@ export const TABLES: Record<string, Place[]> = {
   held_deliveries: setup("items"),
   // A row its Job did stays done where the workspace goes on: taken again, it would be done and paid for twice.
   take_rows: setup("takes"),
+  take_decisions: stays("Rewritten by the next pick: why a list waits is read of the install it waits on"),
   events: [
     { to: "setup", as: ["changes"], which: "A row's change, not yet matched with the triggers or still waiting for a Job" },
     { to: "history", as: ["events"], which: "Every other: those already processed, and a question's or a Job's" },

@@ -1,0 +1,55 @@
+import { and, desc, eq, inArray } from "drizzle-orm";
+import { z } from "zod";
+import { refuseNaming } from "../data/managers-only.ts";
+import { takeDecisions, takeRows } from "../db/schema.ts";
+import { waitingInOrder } from "../engine/take-next.ts";
+import { memberProcedure } from "../rpc/context.ts";
+import { annotate } from "../telemetry/index.ts";
+import { find } from "./procedures.ts";
+
+/** Rows of a list it shows: waiting, then the latest that ended. */
+export const SHOWN_WAITING = 100;
+export const SHOWN_ENDED = 20;
+
+/**
+ * A Take next trigger's list, to whoever may open the trigger (`find`: a private one is its owner's) and its table (a
+ * managers-only one refuses anyone else, naming nothing): the waiting rows in the order the pick takes them, the taken
+ * ones, the latest that ended, and what its last pick decided. Ids, states, times, a position and the pick's kind and
+ * counts: never a value of a row, nor a Job's id (a Job is opened from the Job list, to who may read it), nor another
+ * list's. It reads what the pick decided; it decides nothing.
+ */
+export const workList = memberProcedure.input(z.object({ id: z.string() })).handler(async ({ input, context }) => {
+  const { db } = context;
+  const trigger = await find(context, input.id);
+  const config = trigger.config;
+  if (config.kind === "primitive") await refuseNaming(db, context, [config.tableId], "data.table.managersOnlyTrigger");
+  if (config.kind !== "primitive" || !config.take) return { on: false as const };
+  const waiting = (await waitingInOrder(db, trigger, { limit: SHOWN_WAITING }))?.rows ?? [];
+  const others = await db
+    .select({ rowId: takeRows.rowId, state: takeRows.state, takenAt: takeRows.takenAt })
+    .from(takeRows)
+    .where(and(eq(takeRows.triggerId, trigger.id), inArray(takeRows.state, ["taken", "done", "failed", "stopped"])))
+    .orderBy(desc(takeRows.takenAt))
+    .limit(SHOWN_ENDED + SHOWN_WAITING);
+  const [decision] = await db
+    .select({
+      outcome: takeDecisions.outcome,
+      until: takeDecisions.until,
+      places: takeDecisions.places,
+      working: takeDecisions.working,
+      decidedAt: takeDecisions.decidedAt,
+    })
+    .from(takeDecisions)
+    .where(eq(takeDecisions.triggerId, trigger.id));
+  annotate({ "dispand.trigger.id": trigger.id, "dispand.take.waiting": waiting.length });
+  return {
+    on: true as const,
+    decision: decision ?? null,
+    waiting: waiting.map((w, i) => ({ rowId: w.rowId, position: i + 1, waitingSince: w.waitingSince })),
+    taken: others.filter((o) => o.state === "taken").map((o) => ({ rowId: o.rowId, takenAt: o.takenAt })),
+    ended: others
+      .filter((o) => o.state !== "taken")
+      .slice(0, SHOWN_ENDED)
+      .map((o) => ({ rowId: o.rowId, state: o.state, takenAt: o.takenAt })),
+  };
+});

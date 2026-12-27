@@ -1,0 +1,73 @@
+import { call } from "@orpc/server";
+import { eq } from "drizzle-orm";
+import { expect, onTestFinished, test } from "vitest";
+import { harnesses } from "../db/schema.ts";
+import { Engine } from "../engine/engine.ts";
+import { Scheduler } from "../engine/scheduler.ts";
+import { FakeAdapter } from "../engine/test-support.ts";
+import { router } from "../rpc/router.ts";
+import { asCli, ownerContext, personContext, runnerWithClis } from "../runners/test-support.ts";
+
+/** Leads (primitive, Priority a number), an agent with one place, a Take next trigger on it, and a scheduler. */
+async function setup(access: "workspace" | "private" = "workspace") {
+  const context = await ownerContext();
+  const { runnerId } = await runnerWithClis(context);
+  const harness = asCli(await call(router.harnesses.create, { name: "Claude", runnerId, kind: "claude-code", permissionMode: "default" }, { context }));
+  await context.db.update(harnesses).set({ maxWorking: 1 }).where(eq(harnesses.id, harness.id));
+  const agent = await call(router.agents.create, { name: "Researcher", harnessId: harness.id, systemPrompt: "", bundles: ["data"] }, { context });
+  const leads = await call(router.tables.create, { name: "Leads" }, { context });
+  const name = (await call(router.tables.get, { id: leads.id }, { context })).fields[0]!;
+  const priority = await call(router.fields.create, { tableId: leads.id, name: "Priority", type: "number" }, { context });
+  await call(router.tables.setPrimitive, { id: leads.id, primitive: true }, { context });
+  const create = (n: string, p: number) => call(router.rows.create, { tableId: leads.id, values: { [name.id]: n, [priority.id]: p } as never }, { context });
+  const rows = [await create("Low", 1), await create("High", 3), await create("Mid", 2)];
+  const trigger = await call(
+    router.triggers.create,
+    {
+      agentId: agent.id,
+      name: "Research",
+      instructions: "Research the lead.",
+      access,
+      config: { kind: "primitive", tableId: leads.id, operations: ["created", "updated"], take: { priorityFieldId: priority.id } },
+    },
+    { context },
+  );
+  const engine = new Engine(context.db, new FakeAdapter());
+  onTestFinished(() => engine.stop());
+  return { context, trigger, rows, scheduler: new Scheduler(context.db, engine) };
+}
+
+test("the list shows waiting rows in the pick's order, the taken one, and why the rest wait: the one place is in use", async () => {
+  const s = await setup();
+  const [low, high, mid] = s.rows;
+  const before = await call(router.triggers.workList, { id: s.trigger.id }, { context: s.context });
+  expect(before.on && before.waiting.map((w) => [w.rowId, w.position])).toEqual([
+    [high!.id, 1],
+    [mid!.id, 2],
+    [low!.id, 3],
+  ]);
+  expect(before.on && before.decision).toBeNull();
+  await s.scheduler.tick();
+  // The next tick finds the place taken: the list says so, with the counts and no Job id.
+  await s.scheduler.tick();
+  const after = await call(router.triggers.workList, { id: s.trigger.id }, { context: s.context });
+  if (!after.on) throw new Error("not a list");
+  expect(after.taken.map((t) => t.rowId)).toEqual([high!.id]);
+  expect(after.waiting.map((w) => w.rowId)).toEqual([mid!.id, low!.id]);
+  expect(after.decision).toMatchObject({ outcome: "full", places: 1, working: 1 });
+  expect(JSON.stringify(after)).not.toMatch(/run_/);
+});
+
+test("a private trigger's list is its owner's: another member, a manager included, is told it doesn't exist", async () => {
+  const s = await setup("private");
+  for (const role of ["member", "manager"] as const) {
+    const other = await personContext(s.context, `other-${role}`, role);
+    await expect(call(router.triggers.workList, { id: s.trigger.id }, { context: other })).rejects.toMatchObject({ code: "NOT_FOUND" });
+  }
+});
+
+test("a Read-only person, who sees no trigger, is refused its list as every trigger read refuses them", async () => {
+  const s = await setup();
+  const reader = await personContext(s.context, "reader", "reader");
+  await expect(call(router.triggers.workList, { id: s.trigger.id }, { context: reader })).rejects.toMatchObject({ code: "FORBIDDEN" });
+});

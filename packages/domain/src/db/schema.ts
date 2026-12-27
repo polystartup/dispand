@@ -2367,6 +2367,32 @@ export const takeRows = pgTable(
   ],
 );
 
+export const TAKE_OUTCOMES = ["took", "full", "queued", "held", "cap", "budget", "refused", "empty"] as const;
+export type TakeOutcome = (typeof TAKE_OUTCOMES)[number];
+
+/**
+ * What a Take next trigger's last pick decided (`engine/take-next.ts`), for its list to say why its rows wait: it reads
+ * this, never decides. `took` a row; or none, as its harness was full (`full`), had work queued (`queued`), or the trigger
+ * was on hold, past its cap, held by a budget (until `until`), refused, or had no row that matches. Ids, a kind, numbers and times.
+ */
+export const takeDecisions = pgTable(
+  "take_decisions",
+  {
+    triggerId: text("trigger_id")
+      .primaryKey()
+      .references(() => triggers.id, { onDelete: "cascade" }),
+    workspaceId: text("workspace_id")
+      .notNull()
+      .references(() => workspaces.id, { onDelete: "cascade" }),
+    outcome: text("outcome", { enum: TAKE_OUTCOMES }).notNull(),
+    until: timestamp("until", { withTimezone: true }),
+    places: integer("places").notNull(),
+    working: integer("working").notNull(),
+    decidedAt: timestamp("decided_at", { withTimezone: true }).notNull(),
+  },
+  (t) => [oneOf(t.outcome, TAKE_OUTCOMES)],
+);
+
 export const POLL_STATUSES = ["calling", "baseline", "polled", "skipped", "failed"] as const;
 export type PollStatus = (typeof POLL_STATUSES)[number];
 
