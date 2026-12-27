@@ -396,8 +396,8 @@ const LISTED: Record<string, string[]> = {
     "update triggers",
   ],
   // A webhook's delivery: its trigger held from changing (`key share`), then its item inserted. A filtered one: its trigger's counts,
-  // alone. A URL's new hash: the caller holds the row.
-  "triggers/webhooks.ts": ["lock triggers key share", "update triggers", "update triggers"],
+  // alone. A URL's new hash: the caller holds the row. A delivery kept while its workspace was held: handed over as one that comes now.
+  "triggers/webhooks.ts": ["lock triggers key share", "lock triggers key share", "update triggers", "update triggers"],
   // A conversation shared or no longer: its own row, after its `lockRun`.
   "workflows/sharing.ts": ["update runs"],
   // A workflow's save: the agents it names, shared, before its schedule's row and its own.
