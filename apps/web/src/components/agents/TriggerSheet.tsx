@@ -276,14 +276,19 @@ export function TriggerSheet({ agentId, trigger: given, tableId, onClose }: Prop
   const runsOn = picked ?? firstChoice(current, enrolled);
   const [takeOver, setTakeOver] = useState(false);
   const theirs = !!current?.owner && !current.owner.you;
+  // A choice "Make it mine" made, which "Keep it theirs" undoes; one picked by hand stays.
+  const [pickedByTakeOver, setPickedByTakeOver] = useState(false);
+  const takingOver = takeOver || (runsOn === "mine" && theirs);
   // Taking it over and "Runs on" say the same: keeping it theirs undoes picking yours, and making it yours leaves their subscription.
   const takeItOver = (on: boolean) => {
     setTakeOver(on);
-    if (!on && runsOn === "mine" && theirs) setPicked(null);
+    if (!on && theirs && (runsOn === "mine" || pickedByTakeOver)) setPicked(null);
+    setPickedByTakeOver(on && followsOwner && runsOn === "owner");
     if (on && followsOwner && runsOn === "owner") setPicked(enrolled ? "mine" : "key");
   };
   const pick = (choice: RunsOnChoice) => {
     setPicked(choice);
+    setPickedByTakeOver(false);
     if (choice === "owner") setTakeOver(false);
   };
   const [switched, setEnabled] = useState<boolean | null>(null); // until switched, as the trigger is: one made off stays off
@@ -498,10 +503,8 @@ export function TriggerSheet({ agentId, trigger: given, tableId, onClose }: Prop
             </p>
           )}
           {asksAccess && <TriggerAccess used={used} usedBefore={usedBefore} saves={savesAccess} trigger={trigger} value={access} onChange={setAccess} />}
-          {starts !== "chat" && starts !== "button" && (
-            <Recipient trigger={trigger} takeOver={takeOver || (runsOn === "mine" && theirs)} onTakeOver={takeItOver} />
-          )}
-          <Drops trigger={trigger} opening={asksAccess && access === "workspace"} takeOver={takeOver} />
+          {starts !== "chat" && starts !== "button" && <Recipient trigger={trigger} takeOver={takingOver} onTakeOver={takeItOver} />}
+          <Drops trigger={trigger} opening={asksAccess && access === "workspace"} takeOver={takingOver} />
           {!trigger && starts !== "chat" && starts !== "button" && (
             <p id="trigger-create-off-hint" className="text-[13px] text-muted">
               {t("sheet.createOffHint")}

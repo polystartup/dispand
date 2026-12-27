@@ -1417,6 +1417,19 @@ test("TriggerSheet › Keep it theirs undoes picking your subscription, and Make
   expect(fake.triggers.update.mock.calls[0]![0]).not.toHaveProperty("takeOver");
 });
 
+test("TriggerSheet › without a subscription, Keep it theirs after Make it mine leaves it on its owner's", async () => {
+  fake.triggers.update.mockResolvedValue(triggerRow());
+  const webhook = { kind: "webhook" as const, config: { kind: "webhook" } as never, webhookUrlAt: null, lastDeliveries: [], webhookSignature: null };
+  const { user } = mount(triggerRow({ ...webhook, owner: { name: "Ada", you: false }, workspaceKey: false } as never));
+  const field = screen.getByRole("combobox", { name: "Runs on" });
+  await user.click(screen.getByRole("button", { name: "Make it mine" }));
+  expect(field.textContent).toBe("Workspace model key");
+  await user.click(screen.getByRole("button", { name: "Keep it theirs" }));
+  expect(field.textContent).toBe("Ada's subscription");
+  await user.click(screen.getByRole("button", { name: "Save" }));
+  expect(fake.triggers.update.mock.calls[0]![0]).not.toHaveProperty("workspaceKey");
+});
+
 test("replacing a webhook's URL asks from the keyboard too: the question gets the focus, and gives it back", async () => {
   mount(triggerRow({ id: "trigger_w", kind: "webhook", config: { kind: "webhook" }, webhookUrlAt: new Date("2026-12-01T10:00:00Z") }));
   await keyboardConfirm("Replace URL", "Keep it");

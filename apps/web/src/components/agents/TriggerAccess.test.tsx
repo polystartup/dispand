@@ -208,6 +208,7 @@ test("opening a private poll or webhook to the workspace says that the Audit kee
 });
 
 test("taking over a poll of a private account says first how many waiting items go, and keeping it theirs takes that back", async () => {
+  fake.runners.subscriptions.mockResolvedValue([{ id: "enr_1", runnerId: "r1", harness: "codex", mine: true, createdAt: new Date() }] as never);
   fake.tools.list.mockResolvedValue([gmail("private")]);
   fake.tools.pollable.mockResolvedValue([{ name: "list", pollable: true }] as never);
   const user = mount(pollOf({ access: "workspace", owner: { name: "Ana", you: false }, drops: { waiting: 1, polls: false } }));
@@ -218,6 +219,10 @@ test("taking over a poll of a private account says first how many waiting items 
   expect(screen.queryByText(/Everything it collected/)).toBeNull();
   await user.click(screen.getByRole("button", { name: "Keep it theirs" }));
   expect(screen.queryByText(/will be dropped/)).toBeNull();
+  // Picking your subscription takes it over too, and says so.
+  await user.click(screen.getByRole("combobox", { name: "Runs on" }));
+  await user.click(await screen.findByRole("option", { name: "Your subscription" }));
+  expect(screen.getByText("1 waiting item will be dropped.")).toBeTruthy();
   cleanup();
   // Its owner left: any save makes it the saver's.
   mount(pollOf({ access: "workspace", owner: null, drops: { waiting: 1, polls: false } }));
