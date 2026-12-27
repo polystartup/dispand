@@ -76,6 +76,8 @@
       "notFound": "{{plugin}} n’a pas de modèle d’agent « {{template}} ».",
       "malware": "{{plugin}} a été reconnu comme un logiciel malveillant : aucun agent n’en est créé tant qu’un gestionnaire ne l’a pas mis à jour ou retiré.",
       "notMade": "Aucun agent n’a été créé à partir de « {{template}} » : regardez ce qu’il attend.",
+      "copyChanged": "{{agent}} a changé depuis que cette copie a été proposée : proposez-la de nouveau.",
+      "toolsChanged": "Ce que les outils de cet agent peuvent faire a changé depuis que cette copie a été proposée : proposez-la de nouveau.",
       "pending": "Une mise à jour n’a pas encore atteint chaque agent de « {{template}} » : aucun agent n’en est créé tant qu’un gestionnaire n’a pas de nouveau mis à jour son plugin.",
       "changed": "{{plugin}} a été mis à jour entre-temps : regardez de nouveau son modèle."
     }

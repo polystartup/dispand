@@ -780,10 +780,7 @@ const access = memberProcedure
   });
 
 /** Unlinks an agent the caller may edit from the plugin whose template it follows (`unlinkAgent`); a Job proposes it instead. */
-const unlink = memberProcedure
-  .use(notJob)
-  .input(z.object({ id: z.string().max(64) }))
-  .handler(({ input, context }) => unlinkAgent(context, input.id));
+const unlink = memberProcedure.input(z.object({ id: z.string().max(64) })).handler(({ input, context }) => unlinkAgent(context, input.id));
 
 /** A private copy of an agent the caller may open, theirs, named as they choose (`copyAgent`): in place of making one of the workspace's private. */
 const privateCopy = memberProcedure
@@ -791,9 +788,8 @@ const privateCopy = memberProcedure
   .input(z.object({ id: z.string().max(64), name: AgentFields.shape.name }))
   .handler(({ input, context }) => copyAgent(context, { ...input, access: "private" }));
 
-/** A copy of an agent the caller may open, theirs, with its "Who has access" (`copyAgent`); a Job proposes it instead. */
+/** A copy of an agent the caller may open, theirs, with its "Who has access" (`copyAgent`); a Job's once a person approved it, never a private one. */
 const duplicate = memberProcedure
-  .use(notJob)
   .input(z.object({ id: z.string().max(64), name: AgentFields.shape.name }))
   .handler(({ input, context }) => copyAgent(context, { ...input, access: "same" }));
 

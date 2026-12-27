@@ -4,7 +4,8 @@ import { expect, test } from "vitest";
 import { agents as agentsTable, plugins as pluginsTable, tables as tablesTable } from "../db/schema.ts";
 import { say } from "../messages/index.ts";
 import { router } from "../rpc/router.ts";
-import { ownerContext, personContext } from "../runners/test-support.ts";
+import { type JobIdentity, callPlatformTool } from "../platform/call.ts";
+import { approveAs, asCli, ownerContext, personContext, runnerWithClis } from "../runners/test-support.ts";
 import { startFakeMcp } from "../tools/test-server.ts";
 import type { PluginScans } from "./scans.ts";
 import { installReviewed, lawFirmMarket } from "./test-support.ts";
@@ -179,6 +180,96 @@ test("one refusal undoes the whole creation, the tables made for it included; a 
       code: "FORBIDDEN",
       data: { key: "agent.template.malware", values: { plugin: "law-firm" } },
     });
+    expect(await owner.db.select().from(agentsTable).where(eq(agentsTable.pluginId, pluginId))).toEqual([]);
+  } finally {
+    remove();
+  }
+});
+
+test("a Job proposes an agent from a template, a copy of it and its unlinking; each is made once a person approves, and none by itself", async () => {
+  const { owner, pluginId, row, remove } = await installed();
+  try {
+    const { runnerId } = await runnerWithClis(owner);
+    const cli = asCli(await call(router.harnesses.create, { name: "Claude", runnerId, kind: "claude-code", permissionMode: "default" }, { context: owner }));
+    const builder = await call(router.agents.create, { name: "Builder", harnessId: cli.id, systemPrompt: "", bundles: ["configure"] }, { context: owner });
+    const trigger = await call(
+      router.triggers.create,
+      { agentId: builder.id, name: "Go", instructions: "Work.", config: { kind: "manual", placement: "button" } },
+      { context: owner },
+    );
+    const { runId } = await call(router.jobs.start, { triggerId: trigger.id }, { context: owner });
+    const job: JobIdentity = { runId, ownerId: owner.ownerId, workspaceId: owner.workspaceId, agentId: builder.id };
+    const tool = (name: string, input: unknown) => callPlatformTool(owner, job, name, input);
+    const make = { pluginId, template: "Matter upkeep", name: "Upkeep", harnessId: cli.id };
+    // Asked of a person first: not made by the Job alone.
+    expect(await tool("agents_create_from_template", make)).toMatchObject({ ok: false });
+    // A private agent is a person's own: never one a Job makes.
+    const privately = await tool("propose", {
+      outcome: "Mine",
+      difference: "None.",
+      items: [{ tool: "agents_create_from_template", input: { ...make, name: "Mine", access: "private" } }],
+    });
+    const asked = (privately as { output: { proposalId: string } }).output.proposalId;
+    await approveAs(owner.db, asked, owner.ownerId);
+    expect(await tool("proposal_apply", { proposalId: asked })).toMatchObject({ output: { items: [{ outcome: "refused" }] } });
+
+    const made = await tool("propose", {
+      outcome: "An upkeep agent, and a copy of it of our own",
+      difference: "Today none.",
+      items: [
+        { tool: "agents_create_from_template", input: make },
+        { tool: "agents_duplicate", input: { id: { $item: 0 }, name: "Upkeep, ours" } },
+        { tool: "agents_unlink", input: { id: { $item: 1 } } },
+      ],
+    });
+    expect(made).toMatchObject({ ok: true });
+    const { proposalId } = (made as { output: { proposalId: string } }).output;
+    await approveAs(owner.db, proposalId, owner.ownerId);
+    const applied = await tool("proposal_apply", { proposalId });
+    expect(applied).toMatchObject({ ok: true, output: { items: [{ outcome: "made" }, { outcome: "made" }, { outcome: "made" }] } });
+    const [upkeep, ours] = (await owner.db.select().from(agentsTable).where(eq(agentsTable.pluginId, pluginId))).concat(
+      await owner.db.select().from(agentsTable).where(eq(agentsTable.name, "Upkeep, ours")),
+    );
+    expect(await row(upkeep!.id)).toMatchObject({ name: "Upkeep", access: "workspace", pluginComponent: "Matter upkeep" });
+    // The copy followed the template, then was unlinked: its instructions are its own.
+    expect(ours).toMatchObject({ access: "workspace", pluginId: null, systemPrompt: "Keep each matter's conclusions up to date." });
+  } finally {
+    remove();
+  }
+});
+
+test("a copy or a template's agent a Job proposed is refused once the original changed, or the plugin moved to another version, while the Approval waited", async () => {
+  const { owner, pluginId, remove } = await installed();
+  try {
+    const { runnerId } = await runnerWithClis(owner);
+    const cli = asCli(await call(router.harnesses.create, { name: "Claude", runnerId, kind: "claude-code", permissionMode: "default" }, { context: owner }));
+    const builder = await call(router.agents.create, { name: "Builder", harnessId: cli.id, systemPrompt: "", bundles: ["configure"] }, { context: owner });
+    const original = await call(router.agents.create, { name: "Intake", harnessId: cli.id, systemPrompt: "Sort the mail." }, { context: owner });
+    const trigger = await call(
+      router.triggers.create,
+      { agentId: builder.id, name: "Go", instructions: "Work.", config: { kind: "manual", placement: "button" } },
+      { context: owner },
+    );
+    const { runId } = await call(router.jobs.start, { triggerId: trigger.id }, { context: owner });
+    const job: JobIdentity = { runId, ownerId: owner.ownerId, workspaceId: owner.workspaceId, agentId: builder.id };
+    const tool = (name: string, input: unknown) => callPlatformTool(owner, job, name, input);
+    const proposed = async (item: { tool: string; input: unknown }) => {
+      const made = await tool("propose", { outcome: "Another agent", difference: "Today none.", items: [item] });
+      const { proposalId } = (made as { output: { proposalId: string } }).output;
+      await approveAs(owner.db, proposalId, owner.ownerId);
+      return proposalId;
+    };
+    // The copy is approved as the original was when proposed: its revision and what its tools may do.
+    const copy = await proposed({ tool: "agents_duplicate", input: { id: original.id, name: "Intake, again" } });
+    await owner.db.update(agentsTable).set({ revision: 99 }).where(eq(agentsTable.id, original.id));
+    expect(await tool("proposal_apply", { proposalId: copy })).toMatchObject({ output: { items: [{ outcome: "refused" }] } });
+    const made = await proposed({ tool: "agents_create_from_template", input: { pluginId, template: "Matter upkeep", name: "Upkeep", harnessId: cli.id } });
+    await owner.db
+      .update(pluginsTable)
+      .set({ sha: "f".repeat(40) })
+      .where(eq(pluginsTable.id, pluginId));
+    expect(await tool("proposal_apply", { proposalId: made })).toMatchObject({ output: { items: [{ outcome: "refused" }] } });
+    expect(await owner.db.select().from(agentsTable).where(eq(agentsTable.name, "Intake, again"))).toEqual([]);
     expect(await owner.db.select().from(agentsTable).where(eq(agentsTable.pluginId, pluginId))).toEqual([]);
   } finally {
     remove();

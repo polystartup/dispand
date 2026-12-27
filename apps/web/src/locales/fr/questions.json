@@ -408,7 +408,10 @@
       "memory_remove": "Retirer une entrée d’une mémoire : les Jobs suivants n’en partent plus",
       "pages_build": "Créer une page",
       "workflows_save": "Enregistrer un workflow : ses étapes s’exécutent sans rien demander",
-      "skills_write": "Enregistrer une compétence"
+      "skills_write": "Enregistrer une compétence",
+      "agents_create_from_template": "Créer un agent à partir du modèle d’un plugin",
+      "agents_duplicate": "Copier un agent",
+      "agents_unlink": "Détacher un agent de son plugin"
     },
     "labelsOf": {
       "tables_create": {
@@ -570,6 +573,18 @@
         "id": "Workflow",
         "name": "Nom",
         "def": "Définition"
+      },
+      "agents_create_from_template": {
+        "pluginId": "Plugin",
+        "template": "Modèle",
+        "harnessId": "Harnais",
+        "extraInstructions": "Instructions supplémentaires"
+      },
+      "agents_duplicate": {
+        "id": "Agent"
+      },
+      "agents_unlink": {
+        "id": "Agent"
       }
     },
     "labels": {
@@ -656,7 +671,10 @@
       "workflows_save": "Créer le workflow {{name}}.",
       "workflows_save_version": "Enregistrer une nouvelle version du workflow <0/>, nommée {{name}}.",
       "skills_write_create": "Enregistrer la nouvelle compétence {{name}}.",
-      "skills_write_change": "Modifier la compétence {{name}}."
+      "skills_write_change": "Modifier la compétence {{name}}.",
+      "agents_create_from_template": "Créer un agent nommé {{name}} à partir du modèle {{template}} de <0/>, sur <1/>.",
+      "agents_duplicate": "Faire une copie de l’agent <0/>, nommée {{name}}.",
+      "agents_unlink": "Détacher l’agent <0/> de son plugin : ses instructions deviennent les siennes, et les mises à jour du plugin ne l’atteignent plus."
     },
     "was": "Avant :",
     "becomes": "Après :",
