@@ -149,6 +149,12 @@ test("the owner exports a workspace, then loads the file into an empty one: an u
     expect(await axeViolations(page, "[role=dialog]")).toEqual([]);
     await confirmed(dialog, "Load");
     await expect(page.getByRole("heading", { name: "Engineering has arrived" })).toBeFocused({ timeout: 60_000 });
+    // The people other tests added to the workspace come first: the invitation still pending may be past the first five.
+    const more = page
+      .getByRole("region", { name: "What is left to do" })
+      .getByRole("button", { name: /^and \d+ more$/ })
+      .first();
+    if (await more.isVisible()) await more.click();
     await expect(page.getByText("zoe@example.test: invitation not e-mailed. Send them the link.")).toBeVisible();
     await expect(page.getByRole("button", { name: "Copy link for zoe@example.test" })).toBeVisible();
     await expect(page.getByText("Yan (yan@example.test): invitation not e-mailed. Send them the link.")).toBeVisible();
