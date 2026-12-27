@@ -96,6 +96,8 @@ export const IDS: Record<Kind, Record<string, Kind>> = {
     "approvals[].powers.changeRows[]": "tables",
     "approvals[].powers.startAgents[]": "triggers",
     "approvals[].powers.startWorkflows[]": "workflows",
+    "approvals[].powers.switchTriggers.triggers[]": "triggers",
+    "approvals[].powers.switchTriggers.agents[]": "agents",
     "approvals[].powers.read[]": "tables",
     "approvals[].agentId": "agents",
     "approvals[].approvedById": "people",

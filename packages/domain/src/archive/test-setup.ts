@@ -444,7 +444,14 @@ const RECORDS: Omit<SetupModel, "items" | "changes"> & { items: SetupRecord<"ite
         {
           version: 1,
           code: `<script>list("${inCode("t1")}", "${inCode("f1")}", "${inCode("r1")}")</script>`,
-          powers: { read: "all", addRows: ["t1"], startAgents: ["tr1"], startWorkflows: ["w1"], createTables: true },
+          powers: {
+            read: "all",
+            addRows: ["t1"],
+            startAgents: ["tr1"],
+            startWorkflows: ["w1"],
+            switchTriggers: { triggers: ["tr1"], agents: ["ag1"] },
+            createTables: true,
+          },
           agentId: "ag1",
           approvedById: "p1",
           approvedAt: T(2),
