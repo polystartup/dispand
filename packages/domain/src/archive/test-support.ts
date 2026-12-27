@@ -29,6 +29,14 @@ export function editManifest(archive: MemoryArchive, edit: (manifest: Manifest) 
   archive.bytes.set("manifest.json", encode(JSON.stringify(manifest)));
 }
 
+/** The text with the first line of the record `id` replaced by what `change` makes of it. */
+export function onLine(text: string, id: string, change: (line: string) => string) {
+  const lines = text.split("\n");
+  const at = lines.findIndex((line) => line.startsWith(`{"id":"${id}",`));
+  if (at >= 0) lines[at] = change(lines[at]!);
+  return lines.join("\n");
+}
+
 /** Changes an entry's text and makes the manifest agree with it, as someone building a hostile archive would. */
 export function forge(archive: MemoryArchive, name: string, edit: (text: string) => string) {
   const bytes = encode(edit(decode(archive.bytes.get(name))));
@@ -36,9 +44,7 @@ export function forge(archive: MemoryArchive, name: string, edit: (text: string)
   const sum = { size: bytes.length, sha256: createHash("sha256").update(bytes).digest("hex") };
   const [folder, id] = name.split("/");
   if (folder === "files" || folder === "texts")
-    return forge(archive, `workspace/${folder}.jsonl`, (text) =>
-      text.replace(new RegExp(`^{"id":"${id}",.*$`, "m"), (line) => JSON.stringify({ ...(JSON.parse(line) as object), ...sum })),
-    );
+    return forge(archive, `workspace/${folder}.jsonl`, (text) => onLine(text, id!, (line) => JSON.stringify({ ...(JSON.parse(line) as object), ...sum })));
   editManifest(archive, (m) => {
     Object.assign(
       m.entries.find((e) => e.name === name)!,
@@ -56,7 +62,7 @@ export const forgeRecord = (
   edit: (record: Record<string, unknown> & { cells: Record<string, unknown> }) => void,
 ) =>
   forge(archive, recordsEntry(kind), (text) =>
-    text.replace(new RegExp(`^{"id":"${id}",.*$`, "m"), (line) => {
+    onLine(text, id, (line) => {
       const record = JSON.parse(line) as Parameters<typeof edit>[0];
       edit(record);
       return JSON.stringify(record);

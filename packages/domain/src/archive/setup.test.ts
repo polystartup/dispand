@@ -38,7 +38,7 @@ import { joined, partsOf } from "./parts.ts";
 import { readArchive } from "./read.ts";
 import type { Repair } from "./repairs.ts";
 import { DATA as DATA_RECORDS, SETUP, type SetupRecord } from "./setup.ts";
-import { all, decode, each, editManifest, encode, forge, forgeRecord, manifestOf, problems } from "./test-support.ts";
+import { all, decode, each, editManifest, encode, forge, forgeRecord, manifestOf, onLine, problems } from "./test-support.ts";
 import { DATA, FILES, forged, type Forged, HASH, MARK, put, readBack, refusal, ROWS, type Setup, setup, T, written } from "./test-setup.ts";
 import { writeArchive } from "./write.ts";
 
@@ -192,7 +192,7 @@ test("each id a record holds is checked: every place of the map, set to one that
       };
       const found = (model[kind] as { id: string }[]).map((r) => [r.id, places(r, at.split("."))[0]] as const).find(([, path]) => path !== undefined);
       if (!found) throw new Error(`the fixture holds no id at ${kind} ${at}`);
-      const missing = ID[to].source.slice(1, 3).replace("[", "") + "99";
+      const missing = ID[to].source.slice(1, 3).replaceAll("[", "") + "99";
       // An edit of a table leaves the ids of a field that is gone where they are.
       expect(await forged(kind, found[0], (r) => put(r, found[1]!, missing), to === "fields"), `${kind} ${at}`).toContainEqual(
         to === "tables"
@@ -839,7 +839,7 @@ test("what the setup caps by its size is counted in bytes, with room for what th
 /** The problems once the line of a record is these parts. */
 async function inParts(kind: SetupKind, id: string, ...parts: object[]) {
   const archive = await written();
-  forge(archive, recordsEntry(kind), (text) => text.replace(new RegExp(`^{"id":"${id}",.*$`, "m"), () => parts.map((part) => JSON.stringify(part)).join("\n")));
+  forge(archive, recordsEntry(kind), (text) => onLine(text, id, () => parts.map((part) => JSON.stringify(part)).join("\n")));
   return archive;
 }
 
@@ -953,7 +953,7 @@ test("a record of more values than one may have is refused before its parts are 
   const key = { changes: "waitingTriggerIds", tools: "actions", rows: "cells" };
   for (const kind of ["changes", "tools", "rows"] as const) {
     const archive = await written();
-    const id = ID[kind].source.slice(1, 3).replace("[", "") + "1";
+    const id = ID[kind].source.slice(1, 3).replaceAll("[", "") + "1";
     const head = kind === "rows" ? `"id":"${id}","tableId":"t1"` : `"id":"${id}"`;
     // A row's lists are fewer: flat keys.
     const value = (i: number) => (kind === "rows" ? `{${Array.from({ length: 35_000 }, (_, n) => `"k${i}_${n}":0`).join()}}` : list);
@@ -1149,9 +1149,7 @@ test("a plugin's address is held to what the product reads before it is parsed, 
   /** The problems once the record of a kind is this one, in its parts. */
   const refused = async (kind: Kind, record: { id: string }) => {
     const archive = await written();
-    forge(archive, recordsEntry(kind), (text) =>
-      text.replace(new RegExp(`^{"id":"${record.id}",.*$`, "m"), () => [...partsOf(kind, record)].map((part) => JSON.stringify(part)).join("\n")),
-    );
+    forge(archive, recordsEntry(kind), (text) => onLine(text, record.id, () => [...partsOf(kind, record)].map((part) => JSON.stringify(part)).join("\n")));
     return problems(archive);
   };
   Object.assign(whole(most), { value: long(MAX_JSON_BYTES + 1) });
