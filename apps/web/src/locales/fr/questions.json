@@ -854,6 +854,7 @@
         "changeRows": "Modifier des lignes dans {{tables}}",
         "startAgents": "Lancer {{names}}. Cela peut entraîner des frais",
         "startWorkflows": "Lancer des workflows : {{names}}. Cela peut entraîner des frais",
+        "seeJobs": "Voir les Jobs de l’espace de travail et leur avancement, jamais ceux d’une conversation",
         "read": "Lire {{tables}}"
       },
       "destroys": "Cette page peut détruire des données",

@@ -6,10 +6,10 @@ import type { ROW_OPERATIONS } from "../triggers/model.ts";
 
 /**
  * Every power a page may declare, with the calls it gives: each an existing platform tool
- * (`platform/tools.ts`) or one of `START_CALLS` (`pages/use.ts`), run as the person who has the page open. A power here needs its line on
+ * (`platform/tools.ts`), one of `START_CALLS` (`pages/use.ts`) or one of `PAGE_READS` (`pages/reads.ts`), run as the person who has the page open. A power here needs its line on
  * the approval card, in each language (`questions:proposal.page.powers`): a test fails without it.
  * In the card's order. `destroys`: it can lose data, so the card opens on it, in red. `fires`: the
- * changes of rows it makes, which start the agents that wait for them.
+ * changes of rows it makes, which start the agents that wait for them. `reads`: it changes nothing.
  */
 export const PAGE_POWERS = {
   deleteTables: { calls: ["tables_delete"], destroys: true },
@@ -20,8 +20,9 @@ export const PAGE_POWERS = {
   changeRows: { calls: ["rows_update"], fires: ["updated"] },
   startAgents: { calls: ["jobs_start"] },
   startWorkflows: { calls: ["runs_start"] },
-  read: { calls: ["tables_list", "tables_get", "rows_list", "rows_get", "rows_summary"] },
-} as const satisfies Record<string, { calls: readonly string[]; destroys?: true; fires?: readonly (typeof ROW_OPERATIONS)[number][] }>;
+  seeJobs: { calls: ["jobs_list"], reads: true },
+  read: { calls: ["tables_list", "tables_get", "rows_list", "rows_get", "rows_summary"], reads: true },
+} as const satisfies Record<string, { calls: readonly string[]; destroys?: true; reads?: true; fires?: readonly (typeof ROW_OPERATIONS)[number][] }>;
 
 export type PagePower = keyof typeof PAGE_POWERS;
 
@@ -39,6 +40,10 @@ export const Powers = z.strictObject({
   // Never "all": what can cost money is named, one by one.
   startAgents: Ids.optional().describe("The agents' buttons it presses: ids of manual triggers placed as a button"),
   startWorkflows: Ids.optional().describe("The workflows it starts, by id"),
+  seeJobs: z
+    .literal(true)
+    .optional()
+    .describe("It lists the workspace's Jobs with how each goes, never a conversation's, and never what a Job was told or said"),
   read: Tables.optional().describe('The tables it reads, by id, or "all": every table of the workspace, those made later included'),
 } satisfies Record<PagePower, z.ZodType>);
 export type Powers = z.infer<typeof Powers>;
@@ -53,6 +58,9 @@ export const tableIdsOf = ({ startAgents: _agents, startWorkflows: _workflows, .
 /** Whether these powers reach the table, by id or as one of all. */
 export const reachesTable = (powers: Powers, tableId: string): boolean =>
   tableIdsOf(powers).includes(tableId) || Object.values(powers).some((on) => on === "all");
+
+/** Whether a power changes nothing. */
+export const reads = (power: PagePower): boolean => "reads" in PAGE_POWERS[power];
 
 /** Whether a power can lose data. */
 export const destroys = (power: PagePower): boolean => "destroys" in PAGE_POWERS[power];

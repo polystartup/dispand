@@ -42,6 +42,9 @@ A page is approved with a list of powers. A page has only the powers on the card
 | Create tables   | Make new tables                                                                                                          |
 | Start agents    | Press named buttons of agents, but no [private trigger](../automate/triggers.md#private-triggers). "This can cost money" |
 | Start workflows | Start named workflows. "This can cost money"                                                                             |
+| See Jobs | List the workspace's Jobs: their agent, status, what started them, when, and how many Questions and Approvals wait. "See the workspace's Jobs and how they go, never a conversation's" |
+
+See Jobs never gives a page a chat, a Job a chat consulted, or a Job of a [private agent](../agents/agents.md#private-agents) or [private trigger](../automate/triggers.md#private-triggers), the opener's own included, nor a Job that used a table only managers open, even to a manager. It never gives what a Job was told, what it answered or why it failed: the page can only link to the Job. A Read-only person gets nothing from it.
 
 Powers that can lose data (delete rows, change tables, delete tables) show first, in red, under "This page can destroy data" and "This can't be undone." The card also says which agents will start when the page changes rows they wait for, as in "Start Billing agent, when rows change in Refunds. This can cost money".
 

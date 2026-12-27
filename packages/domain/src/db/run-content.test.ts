@@ -68,6 +68,7 @@ const LISTED: [string, string][] = [
   ["packages/domain/src/jobs/show.ts", RULE],
   ["packages/domain/src/models/resolve.ts", COUNTS],
   ["packages/domain/src/pages/build.ts", OWN_JOB],
+  ["packages/domain/src/pages/reads.ts", "`readableRun` (`visibleJobs`), and no run of a conversation at all; counts of Questions"],
   ["packages/domain/src/platform/call.ts", OWN_JOB],
   ["packages/domain/src/platform/approvals.ts", OWN_JOB],
   ["packages/domain/src/platform/cloud.ts", RUNNER],

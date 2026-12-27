@@ -4,7 +4,7 @@ import { Link } from "@tanstack/react-router";
 import { Code, Play, TriangleAlert } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import { declared, destroys, type PagePower, type PageShown, type Powers } from "@dispand/domain/pages/powers";
+import { declared, destroys, type PagePower, type PageShown, type Powers, reads } from "@dispand/domain/pages/powers";
 import { orpc } from "../../lib/api.ts";
 import { useFormat } from "../../lib/format.ts";
 import { useText } from "../../lib/message.ts";
@@ -56,7 +56,7 @@ export function PagePowers({ page, names }: { page: Item; names: ProposalView["n
   };
   const losing = powers.filter(destroys);
   const others = powers.filter((power) => !destroys(power));
-  const onlyReads = powers.every((power) => power === "read");
+  const onlyReads = powers.every(reads);
   return (
     <div className="flex flex-col gap-2 text-[14px] [overflow-wrap:anywhere]">
       {losing.length > 0 && (

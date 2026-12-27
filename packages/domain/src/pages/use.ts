@@ -10,6 +10,7 @@ import { hiddenTables, reachOf, tableCaller } from "../data/table-access.ts";
 import { message } from "../messages/index.ts";
 import type { PlatformTool } from "../platform/tools.ts";
 import { readerProcedure, validationKey } from "../rpc/context.ts";
+import { inSpan, tracer } from "../telemetry/index.ts";
 import { powerOf, tableIdsOf } from "./powers.ts";
 
 type Call = Pick<PlatformTool, "name" | "path" | "input" | "tables" | "filter" | "write" | "grant">;
@@ -40,7 +41,11 @@ export const use = readerProcedure
   .handler(async ({ input, context }): Promise<unknown> => {
     const { db, access } = context;
     // Loaded here: the tools are read from the router, which holds this procedure.
-    const [{ PLATFORM_TOOLS, procedureOf }, { router }] = await Promise.all([import("../platform/tools.ts"), import("../rpc/router.ts")]);
+    const [{ PLATFORM_TOOLS, procedureOf }, { router }, { PAGE_READS }] = await Promise.all([
+      import("../platform/tools.ts"),
+      import("../rpc/router.ts"),
+      import("./reads.ts"),
+    ]);
     const [latest] = await db
       .select({ version: pageVersions.version, powers: pageVersions.powers })
       .from(pageVersions)
@@ -73,12 +78,24 @@ export const use = readerProcedure
       // Creating tables names none of them.
       const scope = given === true ? [] : given;
       const starts = START_CALLS.includes(tool);
+      // A read of Dispand itself answers what a page may hold of it, not what its tool gives an agent.
+      const read = PAGE_READS.find((r) => r.name === tool.name);
       // By the procedure's own input, never the tool's stricter one (`strictInput`): a published page may send fields it ignores.
-      const own = starts ? undefined : procedureOf(router, tool.path)["~orpc"].inputSchema;
-      const parsed = (own ?? tool.input).safeParse(input.input);
+      const own = starts || read ? undefined : procedureOf(router, tool.path)["~orpc"].inputSchema;
+      const parsed = (own ?? read?.input ?? tool.input).safeParse(input.input);
       if (!parsed.success) {
         const { key, values } = validationKey(parsed.error.issues[0] as Parameters<typeof validationKey>[0]);
         throw new ORPCError("BAD_REQUEST", message(key, values));
+      }
+      if (read) {
+        // A member's read, as its tool's procedure is: a person who only reads the workspace is told so.
+        const { role } = access;
+        if (role === "reader") throw new ORPCError("FORBIDDEN", message("workspace.readOnly"));
+        const reader = { db, actorId: context.actorId, access: { ...access, role } };
+        // Its own span, as a procedure's call is: the call's name, never what it was given or answers.
+        return await inSpan(tracer("pages"), "page.read", { "dispand.page.call": read.name }, errorKind, async () =>
+          read.output.parse(await read.read(reader, parsed.data as never)),
+        );
       }
       const touched = await tool.tables(db, access.workspaceId, parsed.data);
       // A table that is gone, one the page doesn't declare and one the person may not open: the same answer. What a start names is no table.
@@ -126,3 +143,6 @@ function changedBy(tool: PlatformTool, input: unknown, made: string | undefined,
     ...(ids ? { items: ids.length } : {}),
   };
 }
+
+/** A failed read's kind for its span: an oRPC code, never the error's words. */
+const errorKind = (err: unknown): string => (err instanceof ORPCError ? String(err.code) : "error");

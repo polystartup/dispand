@@ -1,4 +1,4 @@
-import { powerOf } from "@dispand/domain/pages/powers";
+import { powerOf, reads } from "@dispand/domain/pages/powers";
 
 /** A call a page's code makes: `genframe.callTool(name, args)`. */
 export type PageCall = { name: string; arguments?: Record<string, unknown> };
@@ -35,7 +35,7 @@ export function exampleCalls(code: string) {
     const example = examples[call.name]?.[key];
     const power = powerOf(call.name);
     if (!power) throw new Error(`A page has no call named ${call.name}`);
-    if (example === undefined && power !== "read") return call.name === "rows_delete" ? {} : { id: id ?? "example" };
+    if (example === undefined && !reads(power)) return call.name === "rows_delete" ? {} : { id: id ?? "example" };
     if (example === undefined) throw new Error(`The examples hold no ${call.name} for ${key}`);
     return example;
   };
