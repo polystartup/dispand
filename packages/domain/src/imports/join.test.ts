@@ -13,7 +13,7 @@ import { onPostgres } from "../runners/test-tags.ts";
 import { pastHold } from "../workspace/hold.ts";
 import { GIVEN_BACK, saidAs } from "./join.ts";
 import { accepted, confirmed, everything, fixture, load, marked, type Owner, PRIVATE, review, run, sealed, setUp, upload, withOthers } from "./test-support.ts";
-import { differences, exported } from "./test-support-compare.ts";
+import { differences, exported, unasked } from "./test-support-compare.ts";
 
 /** Bob's too: a schedule, a poll, a webhook with a delivery that waits, a trigger that is off, and what others' things say of him. */
 function his(given: Setup & History) {
@@ -201,6 +201,7 @@ test("what is given back is all the file had of them, and nothing else changed: 
     for (const tool of contents.tools!) tool.oauthStatus = null;
     // By this install's period.
     for (const c of contents.cases!) c.contentUntil = "";
+    unasked(contents);
     contents.audit = contents.audit!.filter(
       (a) => !["workspace.invitationAccepted", "trigger.updated", "trigger.workflowSchedule"].includes(a.action as string),
     );

@@ -17,6 +17,10 @@ function parsed(text: string): unknown {
 }
 type Item = { id: string } & Record<string, unknown>;
 export type Contents = Partial<Record<Kind, Item[]>>;
+/** A page asks only who was here as it loaded: its ask of someone who wasn't isn't given back (workspace-archive.md, given back). */
+export function unasked(contents: Contents) {
+  for (const page of contents.pages ?? []) for (const a of (page.approvals ?? []) as { powers: Record<string, unknown> }[]) delete a.powers.askApproval;
+}
 
 /** Everything an archive holds, but the bytes of its files, which their records have the digest of. */
 export async function contentsOf(archive: MemoryArchive): Promise<Contents> {

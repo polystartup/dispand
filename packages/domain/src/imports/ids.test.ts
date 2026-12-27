@@ -341,7 +341,8 @@ test("every column of a table an archive holds that may have an id says which pl
       if (to !== undefined) {
         // Which record it names, the archive's own references say; a session stays in its install.
         const kinds = TABLES[to]!.flatMap((place) => ("as" in place && place.as !== "manifest" ? place.as : []));
-        if (!["workspaces", "organizations", "session"].includes(to))
+        // A page request stays (`archive/tables.ts`), and so does each question that hangs on one.
+        if (!["workspaces", "organizations", "session", "page_requests"].includes(to))
           expect(
             kinds.some((kind) => NEW_IDS[kind] !== null),
             `${name}.${column.name}`,

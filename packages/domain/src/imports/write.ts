@@ -223,6 +223,12 @@ export class Writer {
     await this.#holder.authored(absent, kind, at, id, orElse);
     return orElse;
   }
+  /** Whom a page may ask, of those here: one who isn't yet isn't given back, and a power that asks nobody goes (it does less, never more). */
+  #asking<P extends { askApproval?: { to: string[] } }>(powers: P): P {
+    const { askApproval, ...rest } = powers;
+    const to = askApproval?.to.filter((person) => !this.#at.ground.absent(person)) ?? [];
+    return (to.length > 0 ? { ...rest, askApproval: { ...askApproval, to } } : rest) as P;
+  }
   #owner = (kind: Kind, r: { id: string; ownerId: string | null }) => this.#by(kind, r.id, "ownerId", r.ownerId);
   /** A private one's owner: until someone the file names accepts, nobody's, so that nobody else opens it (`openAgent`). */
   #privateOwner = (kind: "agents" | "triggers", r: { id: string; ownerId: string | null; access: "private" | "workspace" }) =>
@@ -516,7 +522,7 @@ export class Writer {
       await this.#add(schema.pages, { id: p.id, workspaceId, title: p.title, createdAt: p.createdAt });
       for (const { version, code, powers, agentId, approvedById, approvedAt } of p.approvals) {
         const approvedBy = await this.#by("pages", `${p.id} ${version}`, "approvals[].approvedById", approvedById);
-        await this.#add(schema.pageVersions, { pageId: p.id, version, code, powers, agentId, approvedBy, createdAt: approvedAt });
+        await this.#add(schema.pageVersions, { pageId: p.id, version, code, powers: this.#asking(powers), agentId, approvedBy, createdAt: approvedAt });
       }
     });
     await this.#all("memories", async (m) => {

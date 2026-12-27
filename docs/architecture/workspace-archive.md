@@ -735,6 +735,7 @@ is `authored`, as anything they made for everyone: it stays on, as whoever start
 5. their files' bytes are copied to their place in the store, where the old ones go once it commits, or the copies if it fails.
 
 What names someone who still hasn't accepted is held for them in turn, so the order they come in changes nothing. Then what waited goes on, as after a release.
+One place isn't held: a page's power to ask someone for an Approval (`askApproval`) loads asking only people who are here, and goes if it names none. Once they accept, a person who manages the workspace approves the page again to have it ask them: a power does less on the way, never more.
 
 `importRun` answers, as a stream of one, with what is left to do:
 

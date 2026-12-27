@@ -5,7 +5,7 @@ import { INSTALL_KINDS } from "../archive/format.ts";
 import type { History, Setup } from "../archive/test-fixture.ts";
 import * as db from "../db/schema.ts";
 import { fixture, load, marked, type Owner, PRIVATE, setUp, withOthers } from "../imports/test-support.ts";
-import { type Contents, contentsOf, differences, exported } from "../imports/test-support-compare.ts";
+import { type Contents, contentsOf, differences, exported, unasked } from "../imports/test-support-compare.ts";
 import { sweepContent } from "../retention/sweep.ts";
 import { router } from "../rpc/router.ts";
 import { signedInAs } from "../runners/test-support.ts";
@@ -39,6 +39,7 @@ function moved(contents: Contents) {
   for (const tool of contents.tools!) tool.oauthStatus = null;
   // A case goes with its Job's content, by the period of the install it is on.
   for (const c of contents.cases!) c.contentUntil = "";
+  unasked(contents);
 }
 /** The same, where he accepted with the account he has there. */
 function accepted(contents: Contents) {
