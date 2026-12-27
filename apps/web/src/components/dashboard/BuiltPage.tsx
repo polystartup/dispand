@@ -54,8 +54,8 @@ export function BuiltPage({
   const wentBack = useRef(false);
   const { version } = built;
   // A page's change of Dispand needs a click in the page, not the app's own (`trackOwnInputs`, from the app's first render).
-  const needsClick = t("chat:pageNeedsClick");
-  const onClick = useMemo(() => clickedOnly(() => navigator.userActivation?.isActive ?? false, lastOwnInput, needsClick), [needsClick]);
+  const [click, wait] = [t("chat:pageNeedsClick"), t("chat:pageClickAgain")];
+  const onClick = useMemo(() => clickedOnly(() => navigator.userActivation?.isActive ?? false, lastOwnInput, { click, wait }), [click, wait]);
   // The server allows only what this version was approved for, as the person who has it open.
   const ask = useCallback(
     async (call: PageCall) => {

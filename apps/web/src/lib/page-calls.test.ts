@@ -31,6 +31,7 @@ test("before its approval a page gets the examples its code holds, and says whic
   expect(await ask({ name: "rows_create", arguments: { tableId: "table_1", values } })).toEqual({ id: "example" });
   expect(await ask({ name: "rows_update", arguments: { id: "row_1", values } })).toEqual({ id: "row_1" });
   expect(await ask({ name: "rows_delete", arguments: { ids: ["row_1"] } })).toEqual({});
+  expect(await ask({ name: "jobs_stop", arguments: { runId: "run_1" } })).toEqual({ id: "run_1" });
   await expect(ask({ name: "rows_udpate", arguments: { id: "row_1", values } })).rejects.toThrow("no call named rows_udpate");
   await expect(exampleCalls("<p>Stock</p>")({ name: "tables_list" })).rejects.toThrow("The examples hold no tables_list for all");
 });
@@ -43,7 +44,7 @@ test("a page stops a Job only on its person's click in it, not on the app's own,
   const gate = clickedOnly(
     () => active,
     () => ownInput,
-    "Click",
+    { click: "Click", wait: "Wait" },
   );
   const stop = { name: "jobs_stop", arguments: { runId: "run_1" } };
   // Reads and table changes keep their rule: any time, as approved.
@@ -54,10 +55,10 @@ test("a page stops a Job only on its person's click in it, not on the app's own,
   // The app's own click (its pin, its bar) a moment ago activates the window too: refused until it is old.
   active = true;
   ownInput = Date.now() - 1_000;
-  expect(() => gate(stop)).toThrow("Click");
+  expect(() => gate(stop)).toThrow("Wait");
   vi.setSystemTime(ownInput + CLICK_WINDOW);
   for (let n = 0; n < CLICK_CHANGES; n++) expect(() => gate(stop)).not.toThrow();
-  expect(() => gate(stop)).toThrow("Click");
+  expect(() => gate(stop)).toThrow("Wait");
   vi.setSystemTime(Date.now() + CLICK_WINDOW + 1);
   expect(() => gate(stop)).not.toThrow();
 });

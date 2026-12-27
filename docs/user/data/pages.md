@@ -50,7 +50,7 @@ See Jobs never gives a page a chat, a Job a chat consulted, or a Job of a [priva
 
 See spending shows what a member sees: your own [private agents](../agents/agents.md#private-agents)' work as one line with no name, and another person's only in the month's total, even when a manager opens the page. It shows nothing by person.
 
-Stop your Jobs never stops another person's Job or a conversation's, even when a manager has the page open. A page can't stop anything by itself: only in the few seconds after you click or press a key in it, at most 10 times. Otherwise it is told "This needs a click on the page".
+Stop your Jobs never stops another person's Job or a conversation's, even when a manager has the page open. A page can't stop anything by itself: only in the few seconds after you click or press a key in it, at most 10 times. Otherwise it is told "This needs a click on the page". A click within a few seconds of one elsewhere in Dispand (its menus, its bar) counts as that one, so the page asks you to wait a few seconds and click again.
 
 A page that sees Jobs or spending, or stops Jobs, runs closed: it can't open a link, write in your chat, hold another page or make a call of its own to another computer, so it can't send what it reads anywhere itself. What it writes in a table, if it may, goes where that table's rows go: to the agents its triggers start, for one.
 

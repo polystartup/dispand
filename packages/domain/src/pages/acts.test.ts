@@ -1,7 +1,7 @@
 import { call } from "@orpc/server";
 import { and, eq } from "drizzle-orm";
-import { expect, onTestFinished, test } from "vitest";
-import { audit, runs } from "../db/schema.ts";
+import { expect, onTestFinished, test, vi } from "vitest";
+import { audit, pages, pageVersions, runs } from "../db/schema.ts";
 import { router } from "../rpc/router.ts";
 import { failingAudit, ownerContext, personContext, runnerWithClis } from "../runners/test-support.ts";
 import { buildPage } from "./build.ts";
@@ -114,5 +114,30 @@ test("a stop whose Audit row can't be written isn't made", async () => {
   const failing = failingAudit(s.owner.db, "page.used");
   onTestFinished(() => failing.mockRestore());
   await expect(s.stop(id, s.pat, mine)).rejects.toThrow("page.used not written");
+  expect(await s.status(mine)).toBe("running");
+});
+
+test("a stop is refused once the page version that allowed it is replaced or deleted before it is made", async () => {
+  const s = await setup();
+  const mine = await s.press(s.pat);
+  const { db } = s.owner;
+  const transaction = db.transaction.bind(db);
+  // What a teammate does between the page's check and the stop's transaction.
+  const meanwhile = (change: (id: string) => Promise<unknown>, id: string) => {
+    const spy = vi.spyOn(db, "transaction").mockImplementationOnce(async (...args) => {
+      await change(id);
+      return transaction(...args);
+    });
+    onTestFinished(() => spy.mockRestore());
+  };
+  const replaced = await s.page({ stopJobs: true });
+  meanwhile(async (id) => {
+    const [first] = await db.select().from(pageVersions).where(eq(pageVersions.pageId, id));
+    await db.insert(pageVersions).values({ ...first!, version: 2, powers: {} });
+  }, replaced);
+  await expect(s.stop(replaced, s.pat, mine)).rejects.toMatchObject({ code: "CONFLICT", data: { key: "pages.newVersion" } });
+  const deleted = await s.page({ stopJobs: true });
+  meanwhile((id) => db.delete(pages).where(eq(pages.id, id)), deleted);
+  await expect(s.stop(deleted, s.pat, mine)).rejects.toMatchObject({ code: "NOT_FOUND" });
   expect(await s.status(mine)).toBe("running");
 });

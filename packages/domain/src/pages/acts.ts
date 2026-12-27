@@ -23,11 +23,17 @@ export const startedBy = (actorId: string): SQL<boolean> =>
   // False, never null, for a Job whose person was deleted.
   sql<boolean>`coalesce(${runs.ownerId} = ${actorId} and ${runs.cause}->>'kind' in ('user', 'stem', 'page') and ${runs.trigger}->>'byOther' is null, false)`;
 
-/** An act a page makes: its input, and what it does, with `ok` writing its Audit row in the transaction that makes it. */
+/**
+ * What an act's transaction does for its page: `hold` it first, refusing the act once the version that allowed it is no
+ * longer the page's, and holding it so until the act is made; `ok` writes its Audit row in that transaction.
+ */
+export type ActPage = { hold: (tx: Tx) => Promise<void>; ok: (tx: Tx, jobId: string) => Promise<void> };
+
+/** An act a page makes: its input, and what it does. */
 export type PageAct = {
   name: string;
   input: z.ZodType;
-  act: (context: Actor & { db: Db; engine: Engine }, input: never, ok: (tx: Tx, jobId: string) => Promise<void>) => Promise<unknown>;
+  act: (context: Actor & { db: Db; engine: Engine }, input: never, page: ActPage) => Promise<unknown>;
 };
 
 /** Of `ids`, the Jobs still going that `context`'s person started in the workspace: never a conversation's or one marked for managers. */
@@ -52,12 +58,13 @@ const stoppable = async (context: Actor, ids: string[]) =>
 const jobsStop: PageAct = {
   name: "jobs_stop",
   input: z.object({ runId: z.string().max(64) }),
-  act: async (context, { runId }: { runId: string }, ok) => {
+  act: async (context, { runId }: { runId: string }, page) => {
     const out = await context.db.transaction(async (tx) => {
+      await page.hold(tx);
       const at = { ...context, db: tx };
       const done = await context.engine.stopRuns(tx, await stoppable(at, [runId]), (locked) => stoppable(at, locked));
       if (!done.stopped.length) throw runNotFound();
-      await ok(tx, runId);
+      await page.ok(tx, runId);
       return done.out;
     });
     context.engine.settled(out);

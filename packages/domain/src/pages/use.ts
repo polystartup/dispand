@@ -4,7 +4,7 @@ import { z } from "zod";
 import type { AuditDetails } from "../audit/model.ts";
 import { type AuditEntry, calledBy, recordAudit, recordAuditAfter } from "../audit/record.ts";
 import { auditResource } from "../audit/resource.ts";
-import type { Tx } from "../db/client.ts";
+import type { Db, Tx } from "../db/client.ts";
 import { pages, pageVersions } from "../db/schema.ts";
 import { hiddenTables, reachOf, tableCaller } from "../data/table-access.ts";
 import { message } from "../messages/index.ts";
@@ -56,13 +56,7 @@ export const use = readerProcedure
       import("./reads.ts"),
       import("./acts.ts"),
     ]);
-    const [latest] = await db
-      .select({ version: pageVersions.version, powers: pageVersions.powers })
-      .from(pageVersions)
-      .innerJoin(pages, eq(pages.id, pageVersions.pageId))
-      .where(and(eq(pages.id, input.id), eq(pages.workspaceId, access.workspaceId)))
-      .orderBy(desc(pageVersions.version))
-      .limit(1);
+    const [latest] = await latestOf(db, input.id, access.workspaceId);
     // One that names a table the person may not open answers them as if it weren't there.
     if (!latest || (await hiddenTables(db, tableCaller(context), tableIdsOf(latest.powers))).size > 0)
       throw new ORPCError("NOT_FOUND", message("pages.notFound"));
@@ -99,9 +93,17 @@ export const use = readerProcedure
         if (!input.clicked) throw new ORPCError("FORBIDDEN", message("pages.needsClick"));
         // Its row is written in the transaction that makes the change: once the act returns, both stand.
         const ok = (tx: Tx, jobId: string) => recordAudit(tx, entry("ok", {}, jobId));
+        // A new version or a deletion takes the page's row for update (`holdPage`): one waits for the act, or the act sees it and is refused.
+        const hold = async (tx: Tx) => {
+          const [now] = await latestOf(tx, input.id, access.workspaceId).for("share", { of: pages });
+          if (!now) throw new ORPCError("NOT_FOUND", message("pages.notFound"));
+          if (now.version !== input.version) throw new ORPCError("CONFLICT", message("pages.newVersion"));
+        };
         const actor = { db, engine: context.engine, actorId: context.actorId, access: { ...access, role } };
         // Its own span, as a read's: the call's name, never what it was given.
-        const done = await inSpan(tracer("pages"), "page.act", { "dispand.page.call": act.name }, errorKind, () => act.act(actor, parsedAct.data as never, ok));
+        const done = await inSpan(tracer("pages"), "page.act", { "dispand.page.call": act.name }, errorKind, () =>
+          act.act(actor, parsedAct.data as never, { hold, ok }),
+        );
         written = true;
         return done;
       }
@@ -173,6 +175,16 @@ function changedBy(tool: PlatformTool, input: unknown, made: string | undefined,
     ...(ids ? { items: ids.length } : {}),
   };
 }
+
+/** A page's latest version, which is the page, with what it was approved for. */
+const latestOf = (db: Db | Tx, id: string, workspaceId: string) =>
+  db
+    .select({ version: pageVersions.version, powers: pageVersions.powers })
+    .from(pageVersions)
+    .innerJoin(pages, eq(pages.id, pageVersions.pageId))
+    .where(and(eq(pages.id, id), eq(pages.workspaceId, workspaceId)))
+    .orderBy(desc(pageVersions.version))
+    .limit(1);
 
 /** A failed read's kind for its span: an oRPC code, never the error's words. */
 const errorKind = (err: unknown): string => (err instanceof ORPCError ? String(err.code) : "error");
