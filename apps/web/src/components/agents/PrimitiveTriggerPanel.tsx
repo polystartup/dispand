@@ -38,7 +38,7 @@ export function useChangeWords(held = false) {
 }
 
 export type Operation = "created" | "updated" | "deleted" | "finished" | "failed";
-export type ChangeConfig = { tableId: string; operations: Operation[]; fields?: string[]; conditions?: Filter[] };
+export type ChangeConfig = { tableId: string; operations: Operation[]; fields?: string[]; conditions?: Filter[]; take?: { priorityFieldId?: string } };
 export type EventFire = { eventId: string; at: Date; status: string; runId?: string; message?: string };
 
 /** The most conditions a trigger holds (`MAX_CONDITIONS` on the server, which refuses more). */
@@ -121,28 +121,31 @@ export function PrimitiveTriggerPanel({
           ))}
         </select>
       </FormField>
-      <fieldset>
-        <legend className="mb-1.5 text-[13px] font-medium text-muted">{t("change.startsWhen")}</legend>
-        <div className="grid gap-1.5">
-          {operationsOf(config.tableId).map((op) => (
-            <label key={op} className="flex items-center gap-2 text-[14px]">
-              <input
-                type="checkbox"
-                checked={config.operations.includes(op)}
-                onChange={(e) => {
-                  const operations = toggle(config.operations, op, e.target.checked);
-                  // The field filter is for changed rows: it goes with them.
-                  const { fields: _fields, ...rest } = config;
-                  onChange(operations.includes("updated") ? { ...config, operations } : { ...rest, operations });
-                }}
-                className="size-4 accent-[var(--color-accent)]"
-              />
-              {operationLabel(op)}
-            </label>
-          ))}
-        </div>
-      </fieldset>
-      {!builtIn && config.operations.includes("updated") && table.data && !isNotFound(table.error) && (
+      {!builtIn && config.tableId && <TakeChoice config={config} fields={table.data?.fields ?? []} onChange={onChange} />}
+      {!config.take && (
+        <fieldset>
+          <legend className="mb-1.5 text-[13px] font-medium text-muted">{t("change.startsWhen")}</legend>
+          <div className="grid gap-1.5">
+            {operationsOf(config.tableId).map((op) => (
+              <label key={op} className="flex items-center gap-2 text-[14px]">
+                <input
+                  type="checkbox"
+                  checked={config.operations.includes(op)}
+                  onChange={(e) => {
+                    const operations = toggle(config.operations, op, e.target.checked);
+                    // The field filter is for changed rows: it goes with them.
+                    const { fields: _fields, ...rest } = config;
+                    onChange(operations.includes("updated") ? { ...config, operations } : { ...rest, operations });
+                  }}
+                  className="size-4 accent-[var(--color-accent)]"
+                />
+                {operationLabel(op)}
+              </label>
+            ))}
+          </div>
+        </fieldset>
+      )}
+      {!builtIn && !config.take && config.operations.includes("updated") && table.data && !isNotFound(table.error) && (
         <fieldset>
           <legend className="mb-1.5 text-[13px] font-medium text-muted">{t("change.changeTo")}</legend>
           <div className="grid gap-1.5">
@@ -218,6 +221,12 @@ export function StartsWhen({ config, table, fields }: { config: ChangeConfig; ta
         ),
       })
     : "";
+  if (config.take) {
+    const priority = config.take.priorityFieldId
+      ? t("change.take.sentenceBy", { field: nameOf(config.take.priorityFieldId) })
+      : t("change.take.sentenceOldest");
+    return <p className="rounded-lg bg-hover px-3 py-2 text-[14px]">{t("change.take.sentence", { table, only, priority })}</p>;
+  }
   return <p className="rounded-lg bg-hover px-3 py-2 text-[14px]">{t("change.sentence.starts", { table, what, touched, only })}</p>;
 }
 
@@ -258,5 +267,61 @@ function Conditions({
         </p>
       )}
     </fieldset>
+  );
+}
+
+/** The Take next fields a list's priority may be read from: numbers, highest first, or a single choice, the first listed first. */
+const ranks = (fields: FieldSchema[]) => fields.filter((f) => f.type === "number" || f.type === "single-select");
+
+/**
+ * How rows start Jobs: one Job per change (as every trigger did), or Take next, the table as a work list whose best row
+ * is taken whenever the agent has room, by the priority column picked here.
+ */
+function TakeChoice({ config, fields, onChange }: { config: ChangeConfig; fields: FieldSchema[]; onChange: (config: ChangeConfig) => void }) {
+  const { t } = useTranslation("agents");
+  const modes = ["each", "take"] as const;
+  const mode = config.take ? "take" : "each";
+  const set = (m: (typeof modes)[number]) => {
+    const { take: _take, ...rest } = config;
+    // Take next lists created and changed rows; switched back, the trigger watches what it watched before.
+    onChange(m === "take" ? { ...rest, operations: ["created", "updated"], take: {} } : rest);
+  };
+  return (
+    <>
+      <fieldset>
+        <legend id="trigger-take-mode" className="mb-1.5 text-[13px] font-medium text-muted">
+          {t("change.take.mode")}
+        </legend>
+        <div role="radiogroup" aria-labelledby="trigger-take-mode" className="grid grid-cols-2 gap-1 rounded-xl bg-active p-1">
+          {modes.map((m) => (
+            <label
+              key={m}
+              className={`flex min-h-11 cursor-pointer flex-col justify-center rounded-lg px-2 py-1.5 text-[13px] has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-3 has-[:focus-visible]:outline-accent ${mode === m ? "bg-surface font-medium shadow-card" : "text-muted"}`}
+            >
+              <input type="radio" name="trigger-take-mode" value={m} checked={mode === m} onChange={() => set(m)} className="sr-only" />
+              <span>{t(`change.take.${m}.label`)}</span>
+              <span className="text-[12px] font-normal text-faint">{t(`change.take.${m}.text`)}</span>
+            </label>
+          ))}
+        </div>
+      </fieldset>
+      {config.take && (
+        <FormField label={t("change.take.priority")} htmlFor="trigger-priority" hint={t("change.take.priorityHint")}>
+          <select
+            id="trigger-priority"
+            className={selectClass}
+            value={config.take.priorityFieldId ?? ""}
+            onChange={(e) => onChange({ ...config, take: e.target.value ? { priorityFieldId: e.target.value } : {} })}
+          >
+            <option value="">{t("change.take.noPriority")}</option>
+            {ranks(fields).map((f) => (
+              <option key={f.id} value={f.id}>
+                {f.name}
+              </option>
+            ))}
+          </select>
+        </FormField>
+      )}
+    </>
   );
 }

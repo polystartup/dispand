@@ -420,7 +420,9 @@ test("TriggerSheet edits a table-change trigger as one, and shows what its lates
     ],
   };
   const { user } = mount(trigger);
-  expect(screen.getAllByRole("radio").map((r) => r.textContent)).toEqual(["Table change"]);
+  // The kinds of trigger, not the Take next choice of how its rows start Jobs.
+  const kinds = screen.getAllByRole("radio").filter((r) => r.getAttribute("name") !== "trigger-take-mode");
+  expect(kinds.map((r) => r.textContent)).toEqual(["Table change"]);
   const recent = screen.getByRole("list", { name: "Recent" }).textContent;
   expect(recent).toContain("Stopped: its work was declined at a checkpoint");
   // One a person dropped while a budget held it says so instead.

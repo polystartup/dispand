@@ -45,3 +45,38 @@ test("a trigger's table refused since its fields were read shows them no more", 
   });
   expect(screen.queryByRole("checkbox", { name: "Pay" })).toBeNull();
 });
+
+test("Take next lists created and changed rows, and its priority is a number or a choice field", async () => {
+  fake.tables.list.mockResolvedValue([]);
+  fake.tables.get.mockResolvedValue({
+    id: "t",
+    name: "Tickets",
+    fields: [
+      { id: "f_name", name: "Name", type: "text" },
+      { id: "f_score", name: "Score", type: "number" },
+      { id: "f_level", name: "Level", type: "single-select", options: [] },
+    ],
+  } as never);
+  const onChange = vi.fn();
+  const { rerender } = render(
+    <QueryClientProvider client={createQueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <PrimitiveTriggerPanel config={{ tableId: "t", operations: ["updated"] }} rateCap={5} events={[]} onChange={onChange} onRateCap={() => {}} />
+    </QueryClientProvider>,
+  );
+  (await screen.findByRole("radio", { name: /Take next/ })).click();
+  expect(onChange).toHaveBeenLastCalledWith({ tableId: "t", operations: ["created", "updated"], take: {} });
+  rerender(
+    <QueryClientProvider client={createQueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <PrimitiveTriggerPanel
+        config={{ tableId: "t", operations: ["created", "updated"], take: {} }}
+        rateCap={5}
+        events={[]}
+        onChange={onChange}
+        onRateCap={() => {}}
+      />
+    </QueryClientProvider>,
+  );
+  const priority = await screen.findByRole<HTMLSelectElement>("combobox", { name: /Priority/ });
+  expect([...priority.options].map((o) => o.textContent)).toEqual(["None: oldest first", "Score", "Level"]);
+  expect(screen.queryByRole("checkbox", { name: /Row created/i })).toBeNull();
+});
