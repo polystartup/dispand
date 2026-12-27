@@ -147,6 +147,15 @@ manager opens the page.
 `resourceType`, `resourceId` and `details`; give `next` as `cursor` for the next page. People's sign-ins and password changes
 are never in it.
 
+`changeAgents: true` uses manager rights too. `agents_overview` with `{}` answers `{ agents, harnesses }`: the workspace's
+agents (never a private one, Stem or a plugin's) with `id`, `name`, `description`, `instructions`, `model` (null: its
+harness's), `harnessId` and `harnessName`, and the harnesses with `id`, `name` and `model`. On the person's click,
+`agents_add` with `{ name, harnessId, instructions, model? }` makes an agent open to everyone with no table, tool or skill,
+and answers `{ id }`; `agents_change` with `{ agentId, name?, model?, instructions? }` changes only those, and is refused
+when someone saved the agent since the page read it ("This agent changed since you opened it"): read it again.
+`deleteAgents: true` adds `agents_remove` with `{ agentId }`, refused while a workflow uses the agent; give `changeAgents` too
+to list them.
+
 ## Turning triggers on and off
 
 `switchTriggers: { triggers: [ids], agents: [ids] }` (either or both) lets the page turn on and off the workspace triggers
