@@ -173,6 +173,8 @@ test("a resume of its CLI session skips what a finished turn answered; a message
   expect(fresh.start.prompt).toContain("The owner wrote: First");
   expect(fresh.start.prompt).toContain("The owner wrote: Second");
   expect(fresh.start.prompt).toContain("The owner wrote: Third");
+  // The fresh session numbers from 1 again: the old session's marks are gone with its numbers.
+  expect((await message("First")).transcriptInput).toBeNull();
 });
 
 test("a lost chat's resume carries its message's files in its start (protocol 44), and goes again with them under its number", async () => {

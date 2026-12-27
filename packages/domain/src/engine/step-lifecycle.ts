@@ -61,8 +61,9 @@ const NEW_SESSION = {
 async function forgetInputs(tx: Tx, stepId: string) {
   await tx
     .update(messages)
-    .set({ input: null, carriedIn: null })
-    .where(and(eq(messages.stepRunId, stepId), or(isNotNull(messages.input), isNotNull(messages.carriedIn))));
+    // What an old session's turns answered, under its numbers: a new session's same numbers aren't those.
+    .set({ input: null, carriedIn: null, transcriptInput: null })
+    .where(and(eq(messages.stepRunId, stepId), or(isNotNull(messages.input), isNotNull(messages.carriedIn), isNotNull(messages.transcriptInput))));
 }
 
 /** Session `sessionId` takes over from `former`, resuming its transcript once that one has ended. */
