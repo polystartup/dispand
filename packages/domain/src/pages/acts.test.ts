@@ -2,10 +2,13 @@ import { call } from "@orpc/server";
 import { and, eq } from "drizzle-orm";
 import { expect, onTestFinished, test, vi } from "vitest";
 import { audit, pages, pageVersions, runs } from "../db/schema.ts";
+import { settled, waitingSessions } from "../db/test-support.ts";
 import { router } from "../rpc/router.ts";
+import { onPostgres } from "../runners/test-tags.ts";
 import { failingAudit, ownerContext, personContext, runnerWithClis } from "../runners/test-support.ts";
 import { buildPage } from "./build.ts";
 import type { Powers } from "./powers.ts";
+import { addVersion, holdPage } from "./versions.ts";
 
 // What a page does in Dispand itself: as the person who has it open, with no more than a member's reach.
 
@@ -139,5 +142,32 @@ test("a stop is refused once the page version that allowed it is replaced or del
   const deleted = await s.page({ stopJobs: true });
   meanwhile((id) => db.delete(pages).where(eq(pages.id, id)), deleted);
   await expect(s.stop(deleted, s.pat, mine)).rejects.toMatchObject({ code: "NOT_FOUND" });
+  expect(await s.status(mine)).toBe("running");
+});
+
+// PGlite's one connection never waits on another.
+test.skipIf(!onPostgres)("a stop waiting on a page being replaced is refused once the replacement takes its power away", async () => {
+  const s = await setup();
+  const mine = await s.press(s.pat);
+  const { db } = s.owner;
+  const id = await s.page({ stopJobs: true });
+  const [first] = await db.select().from(pageVersions).where(eq(pageVersions.pageId, id));
+  let held!: () => void;
+  let release!: () => void;
+  const holding = new Promise<void>((r) => (held = r));
+  const released = new Promise<void>((r) => (release = r));
+  const replacing = db.transaction(async (tx) => {
+    await holdPage(tx, s.owner.workspaceId, id);
+    held();
+    await released;
+    await addVersion(tx, { ...first!, version: 2, powers: {} });
+  });
+  await holding;
+  const stopping = settled(s.stop(id, s.pat, mine));
+  // The stop passed the page's check and waits for its row.
+  await vi.waitFor(async () => expect(await waitingSessions(db)).toBe(1));
+  release();
+  await replacing;
+  expect(await stopping).toMatchObject({ code: "CONFLICT", data: { key: "pages.newVersion" } });
   expect(await s.status(mine)).toBe("running");
 });

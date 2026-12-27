@@ -94,8 +94,11 @@ export const use = readerProcedure
         // Its row is written in the transaction that makes the change: once the act returns, both stand.
         const ok = (tx: Tx, jobId: string) => recordAudit(tx, entry("ok", {}, jobId));
         // A new version or a deletion takes the page's row for update (`holdPage`): one waits for the act, or the act sees it and is refused.
+        // Its version read in a statement of its own, after the lock: one that waited for it sees what committed meanwhile.
         const hold = async (tx: Tx) => {
-          const [now] = await latestOf(tx, input.id, access.workspaceId).for("share", { of: pages });
+          const page = and(eq(pages.id, input.id), eq(pages.workspaceId, access.workspaceId));
+          const [held] = await tx.select({ id: pages.id }).from(pages).where(page).for("share");
+          const [now] = held ? await latestOf(tx, input.id, access.workspaceId) : [];
           if (!now) throw new ORPCError("NOT_FOUND", message("pages.notFound"));
           if (now.version !== input.version) throw new ORPCError("CONFLICT", message("pages.newVersion"));
         };
