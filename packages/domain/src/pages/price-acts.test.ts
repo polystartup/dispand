@@ -30,21 +30,30 @@ test("a page reads and sets cloud models' prices, never a private agent's model,
   );
   const use = (name: string, input: Record<string, unknown>, context = mia, clicked = true) =>
     call(router.pages.use, { id, version: 1, call: name, input, ...(clicked ? { clicked: true as const } : {}) }, { context });
-  const read = async () => (await use("prices_overview", {}, mia, false)) as { id: string; models: { model: string; free: boolean; set: boolean }[] }[];
+  const read = async () =>
+    (await use("prices_overview", {}, mia, false)) as { id: string; endpoint: string; models: { model: string; free: boolean; set: boolean }[] }[];
   // Its opener's own private agent's model included, never.
-  expect((await read())[0]!.models.map((m) => m.model).sort()).toEqual(["m", "open-model"]);
-  await expect(use("prices_set", { harnessId: harness.id, model: "m", price: { free: true }, before: null }, pat)).rejects.toMatchObject({
-    code: "FORBIDDEN",
-    data: { key: "pages.managersOnly" },
-  });
-  await use("prices_set", { harnessId: harness.id, model: "m", price: { free: true }, before: null });
-  expect((await read())[0]!.models.find((m) => m.model === "m")).toMatchObject({ set: true, free: true });
-  const rates = { input: 1_000_000, output: 2_000_000, cacheRead: 0, cacheWrite: 0 };
-  await expect(use("prices_set", { harnessId: harness.id, model: "m", price: rates, before: null })).rejects.toMatchObject({
+  const [api] = await read();
+  expect(api!.models.map((m) => m.model).sort()).toEqual(["m", "open-model"]);
+  const endpoint = api!.endpoint;
+  // Its address only as a digest, checked at the write: a harness pointed elsewhere since is refused.
+  expect(JSON.stringify(api)).not.toContain("llm.test");
+  await expect(use("prices_set", { harnessId: harness.id, model: "m", price: { free: true }, before: null, endpoint: "elsewhere" })).rejects.toMatchObject({
     code: "CONFLICT",
     data: { key: "pages.spendingMoved" },
   });
-  await use("prices_set", { harnessId: harness.id, model: "m", price: null, before: { free: true } });
+  await expect(use("prices_set", { harnessId: harness.id, model: "m", price: { free: true }, before: null, endpoint }, pat)).rejects.toMatchObject({
+    code: "FORBIDDEN",
+    data: { key: "pages.managersOnly" },
+  });
+  await use("prices_set", { harnessId: harness.id, model: "m", price: { free: true }, before: null, endpoint });
+  expect((await read())[0]!.models.find((m) => m.model === "m")).toMatchObject({ set: true, free: true });
+  const rates = { input: 1_000_000, output: 2_000_000, cacheRead: 0, cacheWrite: 0 };
+  await expect(use("prices_set", { harnessId: harness.id, model: "m", price: rates, before: null, endpoint })).rejects.toMatchObject({
+    code: "CONFLICT",
+    data: { key: "pages.spendingMoved" },
+  });
+  await use("prices_set", { harnessId: harness.id, model: "m", price: null, before: { free: true }, endpoint });
   expect((await read())[0]!.models.find((m) => m.model === "m")).toMatchObject({ set: false });
   const used = await owner.db
     .select({ result: audit.result, details: audit.details })
@@ -52,6 +61,7 @@ test("a page reads and sets cloud models' prices, never a private agent's model,
     .where(and(eq(audit.resourceId, id), eq(audit.action, "page.used")))
     .orderBy(audit.at);
   expect(used).toMatchObject([
+    { result: "refused" },
     { result: "refused" },
     { result: "ok", details: { tool: "prices_set", setting: "price" } },
     { result: "refused" },

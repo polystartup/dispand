@@ -161,7 +161,7 @@ async function inheritedOf(db: Db | Tx, workspaceId: string, made: Change): Prom
  * whatever the harness is pointed at by then. Shared-locked in `tx`, so a change of its address
  * waits for the price, and drops it.
  */
-async function endpointOf(db: Db | Tx, harnessId: string, lock = false) {
+export async function endpointOf(db: Db | Tx, harnessId: string, lock = false) {
   const query = db.select({ name: harnesses.name, kind: harnesses.kind, baseUrl: harnesses.baseUrl }).from(harnesses).where(eq(harnesses.id, harnessId));
   const [row] = lock ? await query.for("share") : await query;
   if (!row) return null;

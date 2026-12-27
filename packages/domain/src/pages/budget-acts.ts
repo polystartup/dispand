@@ -4,6 +4,7 @@ import { z } from "zod";
 import { agents, spendingLimits } from "../db/schema.ts";
 import { message } from "../messages/index.ts";
 import { canonical } from "../platform/canonical.ts";
+import { endpointOf } from "../platform/spending-proposals.ts";
 import { type Budget, limitsOf } from "../spending/limits.ts";
 import { harnessPrices } from "../spending/settings.ts";
 import {
@@ -81,6 +82,7 @@ async function setting(
   page: Pick<ActPage, "hold" | "ok" | "committed">,
   before: unknown,
   write: (w: Writer) => Promise<Change>,
+  first?: Writer["first"],
 ): Promise<Record<string, never>> {
   const { workspaceId } = context.access;
   await write({
@@ -88,6 +90,7 @@ async function setting(
     engine: context.engine,
     now: context.now,
     at: { workspaceId, by: context.actorId },
+    first,
     check: async (tx, made) => {
       await page.hold(tx);
       if (!(await manages(tx, workspaceId, context.actorId))) throw new ORPCError("FORBIDDEN", message("pages.managersOnly"));
@@ -143,7 +146,8 @@ export const BUDGET_ACTS: PageAct[] = [budgetsSet, jobLimitsSet, timeZoneSet];
 /**
  * The workspace's cloud harnesses with the models their agents open to everyone pick and those priced, each with its price per
  * million tokens in millionths of a dollar: the one a manager set (`set`), else the list price (`notSet`: none known). Never a
- * private agent's model, nor the harness's address.
+ * model only a private agent picks unless a manager priced it, as every member reads in Settings › Spending, nor the harness's
+ * address but as a digest.
  */
 export const pricesOverview: PageRead = {
   name: "prices_overview",
@@ -153,6 +157,7 @@ export const pricesOverview: PageRead = {
       id: z.string(),
       name: z.string(),
       kind: z.string(),
+      endpoint: z.string().describe("Its provider and address, as an opaque digest: give it back to prices_set"),
       models: z.array(
         z.object({
           model: z.string(),
@@ -164,15 +169,28 @@ export const pricesOverview: PageRead = {
       ),
     }),
   ),
-  read: (context) => harnessPrices(context.db, context.access.workspaceId, sql`${agents.access} = 'workspace'`, false),
+  read: async (context) => {
+    const cloud = await harnessPrices(context.db, context.access.workspaceId, sql`${agents.access} = 'workspace'`, false);
+    return Promise.all(cloud.map(async (h) => ({ ...h, endpoint: (await endpointOf(context.db, h.id))?.endpoint ?? "" })));
+  },
 };
 
 /** A model's prices on a cloud harness (null: its list price). `before`: the price a manager set, as the page read it (null: none). */
 const pricesSet: PageAct = {
   name: "prices_set",
-  input: PriceInput.extend({ before: PriceOf }),
-  act: (context, { before, ...change }: z.infer<typeof PriceInput> & { before: unknown }, page) =>
-    setting(context, page, before, (w) => changePrice(w, change)),
+  input: PriceInput.extend({ before: PriceOf, endpoint: z.string().max(128) }),
+  act: (context, { before, endpoint, ...change }: z.infer<typeof PriceInput> & { before: unknown; endpoint: string }, page) =>
+    setting(
+      context,
+      page,
+      before,
+      (w) => changePrice(w, change),
+      // The harness share-locked before its price is written, at the provider and address the page read: a repoint, which drops
+      // its prices, comes wholly before (refused) or after (dropping this one), as for a proposed price.
+      async (tx) => {
+        if ((await endpointOf(tx, change.harnessId, true))?.endpoint !== endpoint) throw new ORPCError("CONFLICT", message("pages.spendingMoved"));
+      },
+    ),
 };
 
 export const PRICE_ACTS: PageAct[] = [pricesSet];

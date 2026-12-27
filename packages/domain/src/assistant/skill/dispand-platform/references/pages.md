@@ -167,9 +167,9 @@ workspace's). Never what anything spent. On the person's click, `budgets_set` wi
 changed since ("This setting changed since the page read it"): read it again.
 
 `setPrices: true` uses manager rights too. `prices_overview` with `{}` answers the workspace's cloud harnesses with `id`,
-`name`, `kind` and `models`: each `{ model, rates: { input, output, cacheRead, cacheWrite }, set, free, notSet }`, in
+`name`, `kind`, `endpoint` (an opaque digest of its address) and `models`: each `{ model, rates: { input, output, cacheRead, cacheWrite }, set, free, notSet }`, in
 millionths of a dollar per million tokens; `set`: a manager set it, else the list price (`notSet`: none known). On the
-person's click, `prices_set` with `{ harnessId, model, price, before }` sets it: `price` the four rates, `{ free: true }` (an
+person's click, `prices_set` with `{ harnessId, model, price, before, endpoint }` sets it, refused when the harness was pointed elsewhere since: `price` the four rates, `{ free: true }` (an
 OpenAI-compatible harness only) or null for the list price; `before` the price a manager set as the page read it (null: none).
 
 ## Turning triggers on and off
