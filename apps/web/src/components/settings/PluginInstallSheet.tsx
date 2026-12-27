@@ -404,7 +404,7 @@ function InstallForm({
         </p>
       )}
       <div className="flex items-center gap-2">
-        <SaveButton pending={install.isPending} disabled={!complete || !scanAllows(scan)}>
+        <SaveButton pending={install.isPending} disabled={!complete || definitionPicks.blank || !scanAllows(scan)}>
           {install.isPending ? t("install.installing") : t("install.submit")}
         </SaveButton>
         <Button type="button" variant="ghost" onClick={onClose}>

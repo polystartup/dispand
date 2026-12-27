@@ -17,8 +17,9 @@ You can also ask [Stem](stem.md) to set an agent up. It proposes the agent, its 
 
 1. Open the account menu, then **Agents**.
 2. Choose **New agent**.
-3. Fill in the fields below. Only **Name** and a harness are required.
-4. Choose **Create agent**. **Agents** opens, says **Agent saved.** and offers **Configure a manual workflow** as the next step. If the agent has more skills or runner tools than a CLI session takes, its own page opens instead and lists what is left out.
+3. Under **Start**, choose **From scratch** for an empty agent, **From a template** for one of an installed plugin's agents (see [Agents a plugin brought](#agents-a-plugin-brought)), or **From an existing agent** for a copy of an agent you can read (see [Duplicate an agent](#duplicate-an-agent)).
+4. Fill in the fields below. Only **Name** and a harness are required.
+5. Choose **Create agent**. **Agents** opens, says **Agent saved.** and offers **Configure a manual workflow** as the next step. If the agent has more skills or runner tools than a CLI session takes, its own page opens instead and lists what is left out.
 
 The agent page has five tabs: **Settings**, **Triggers**, **Jobs**, **Record** and **Memory**. The **Inbox** link on the page opens the Inbox filtered on this agent. Triggers are covered in [Triggers](../automate/triggers.md), Jobs and the **Record** tab in [Jobs](../automate/jobs.md).
 
@@ -152,6 +153,8 @@ It runs as any new agent of yours does, never on the subscription of the origina
 
 ### Duplicate an agent
 
+**Duplicate** on an agent's page opens **New agent** with **From an existing agent** chosen and that agent picked; you can also pick any agent you can read there, except Stem. The name starts as "Copy of `<name>`". **Not copied** lists what stays behind: memory, Jobs and conversations, remembered approvals, budget, triggers, and native plugins unless a manager makes the copy. Nothing is made until **Create agent**.
+
 **Duplicate** makes a copy that keeps the original's **Who has access**: a copy of an agent of the workspace is the workspace's, a copy of your private agent is private. It works on any agent you can open, but not on Stem, and on a private agent only for its owner. The copy is yours, holds what [a private copy](#make-a-private-copy) holds, and runs on your subscription. A copy of an agent of the workspace made from a plugin's template still follows that template, with the original's additional instructions: the plugin's updates reach it as they reach the original. The original's triggers don't come along.
 
 [Stem](stem.md) and agents allowed to change the workspace's configuration can propose making an agent from a template, duplicating an agent or unlinking one from its plugin. Nothing happens until a person who could do it themselves approves; an agent a Job makes is the workspace's, so these proposals never make a private agent.
@@ -183,7 +186,9 @@ An installed plugin's agents are templates. Any member makes agents from them, a
 
 An agent made from a plugin's agent follows it: the plugin alone writes its instructions and the skills it brings, and each update of the plugin brings them up to date. Everything else is yours: its name, harness, model, the other skills and tools you give it, and its **Additional instructions**, which the agent reads after the plugin's own. Changing the plugin's instructions, or taking away a skill it brings, is refused ("This comes from `<plugin>`: change it in Additional instructions, or unlink the agent from `<plugin>`.").
 
-To make it fully yours, unlink it from the plugin. Its instructions become the plugin's followed by your additional instructions, in one text you can edit, and the plugin's updates no longer change it. Unlinking can't be undone. See [Plugins](../tools/plugins.md).
+Its page says "Made from the template `<plugin>/<template>`. `<plugin>` keeps its instructions, skills and what it asks for up to date.", with **Unlink from `<plugin>`** and **Duplicate**. The plugin's instructions are shown read-only, folded to five lines with **Show all**; **Additional instructions** is the text you edit.
+
+To make it fully yours, unlink it from the plugin: **Unlink from `<plugin>`**, then confirm in the dialog (**Keep it linked** closes it). Save your changes first: the button waits while the form has unsaved changes. Its instructions become the plugin's followed by your additional instructions, in one text you can edit, and the plugin's updates no longer change it. Unlinking can't be undone. See [Plugins](../tools/plugins.md).
 
 ## Delete an agent
 

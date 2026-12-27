@@ -27,7 +27,7 @@ import { tools } from "../tools/procedures.ts";
 import { pollProblem, toolPollProblem } from "../tools/pollable.ts";
 import { triggers as triggerProcedures } from "../triggers/procedures.ts";
 import { type AgentDefinition, isPending, type PluginDefinitions, type PrimitiveDefinition, type TriggerDefinition } from "./definitions.ts";
-import { unreadTable } from "./fs.ts";
+import { namesOwnTable, unreadTable } from "./fs.ts";
 import { fieldNamed } from "./table-merge.ts";
 import { definedConsultMode } from "../agents/consults.ts";
 import { definedEscalateMode } from "../agents/escalations.ts";
@@ -210,6 +210,11 @@ export async function setupItems(
   }
   const pluginTable = (name: string, by: PrimitiveDefinition): Ref =>
     tableOf.get(name.toLowerCase()) ?? refuse("plugins.setup.pickTable", { table: by.name, name });
+  // Making an agent from a template: a plugin table it names that is gone, or only managers open, is as if not there.
+  const shownTable = (name: string): Ref | undefined => {
+    const ref = tableOf.get(name.toLowerCase());
+    return typeof ref === "string" && template?.unseen?.has(ref) ? undefined : ref;
+  };
 
   // Tables of the workspace a field names, by name: those that aren't the plugin's own.
   const outside = [
@@ -235,7 +240,11 @@ export async function setupItems(
       let references: Ref | undefined;
       if (f.references !== undefined) {
         if (primitives.some((d) => same(d.name, f.references!))) {
-          references = pluginTable(f.references, p);
+          references = template ? shownTable(f.references) : pluginTable(f.references, p);
+          if (!references) {
+            waiting.push({ definition: key, reason: say("plugins.setup.waiting.noTable", { table: f.references }) });
+            continue;
+          }
         } else {
           const why = unread(f.references);
           references = why ? undefined : workspace.find((t) => same(t.name, f.references!))?.id;
@@ -264,7 +273,12 @@ export async function setupItems(
     let parent: { tableId: Ref; required: boolean } | undefined;
     if (p.parent) {
       const field = p.fields.find((f) => same(f.name, p.parent!.field))!;
-      parent = { tableId: pluginTable(field.references!, p), required: p.parent.required };
+      const to = template ? shownTable(field.references!) : pluginTable(field.references!, p);
+      if (!to) {
+        waiting.push({ definition: `primitive:${p.name}`, reason: say("plugins.setup.waiting.noTable", { table: field.references! }) });
+        continue;
+      }
+      parent = { tableId: to, required: p.parent.required };
     }
     items.push({ tool: "tables_set_primitive", input: { id: tableOf.get(p.name.toLowerCase())!, primitive: p.primitive, ...(parent ? { parent } : {}) } });
   }
@@ -274,6 +288,7 @@ export async function setupItems(
     pluginId,
     definitions: plugin.definitions,
     unread,
+    ownName: (table: string) => namesOwnTable(plugin, table),
     servers: plugin.components.mcpServers,
     digest: plugin.digest,
     from,
@@ -342,6 +357,7 @@ async function agentSetup(
     pluginId,
     definitions: { agents: definitions, triggers: triggerDefinitions, pending: updating },
     unread,
+    ownName,
     servers,
     digest,
     from,
@@ -356,6 +372,8 @@ async function agentSetup(
     pluginId: string;
     definitions: PluginDefinitions;
     unread: (table: string) => Text | undefined;
+    /** For a template's agent: whether a table it names may be the workspace's own, never one the plugin defines or an unread file may. */
+    ownName: (table: string) => boolean;
     servers: PluginComponents["mcpServers"];
     /** The digest of the plugin's kept files: what a stdio server's runner tool is added with. */
     digest: string | null;
@@ -413,7 +431,8 @@ async function agentSetup(
     .where(and(eq(skillPackages.pluginId, pluginId), eq(skillPackages.workspaceId, workspaceId)));
   const installed = pkg ? (await db.select({ name: skillsTable.name }).from(skillsTable).where(eq(skillsTable.packageId, pkg.id))).map((s) => s.name) : [];
 
-  // The tables named that are neither the plugin's set up nor made now: the workspace's, by name.
+  // The tables named that are neither the plugin's set up nor made now: the workspace's, by name. From a template, which makes none
+  // for a Job, never in place of one the plugin defines.
   const named = [
     ...picked.flatMap((a) => (Array.isArray(a.definition.tables) ? a.definition.tables : [])),
     ...triggers.flatMap((t) => (t.config.kind === "primitive" ? [t.config.table] : [])),
@@ -422,7 +441,7 @@ async function agentSetup(
   const outside = [...new Set(named.map((n) => n.toLowerCase()).filter((n) => !tableOf.has(n)))];
   const workspace = await ownTables(db, workspaceId, outside, template?.unseen);
   const tableNamed = (name: string): Ref | undefined =>
-    tableOf.get(name.toLowerCase()) ?? (unread(name) ? undefined : workspace.find((t) => same(t.name, name))?.id);
+    tableOf.get(name.toLowerCase()) ?? ((template ? ownName(name) : !unread(name)) ? workspace.find((t) => same(t.name, name))?.id : undefined);
   const noTable = (table: string) => unread(table) ?? say("plugins.setup.waiting.noTable", { table });
 
   // An agent comes after the ones it consults, so it can name them; in a loop, the first one placed waits for its consult.

@@ -605,6 +605,16 @@ const setUp = managerProcedure
       : [];
     const setup = await setupItems(context.db, context.access.workspaceId, input.id, input.pick);
     if (setupReview(setup.items) !== input.reviewed) throw new ORPCError("CONFLICT", message("plugins.setup.changed"));
+    // No agent is made from a template of a plugin whose installed version was found to be malware (`templateOf`).
+    if (setup.items.some((i) => i.tool === "agents_create") && context.pluginScans) {
+      const [row] = await context.db
+        .select({ name: pluginsTable.name, contentDigest: pluginsTable.contentDigest })
+        .from(pluginsTable)
+        .where(and(eq(pluginsTable.id, input.id), eq(pluginsTable.workspaceId, context.access.workspaceId)));
+      const scan = row?.contentDigest ? await context.pluginScans.scanOf(row.contentDigest) : null;
+      if (scan?.status === "scanned" && scan.verdict === "malicious")
+        throw new ORPCError("FORBIDDEN", message("agent.template.malware", { plugin: row!.name }));
+    }
     const offers = await toolOffers(context.db, context.access.workspaceId, input.id, setup.items);
     // Given only to an agent the sheet offered it to, refused before anything is made.
     const offered = new Set(offers.flatMap((o) => o.agents.map((a) => `${o.tool}\n${a.id}`)));

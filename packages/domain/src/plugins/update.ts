@@ -125,7 +125,11 @@ export type ElementPlan = {
   /** The plugin's values kept underneath before this update. */ previous: Upstream | null;
   /** What its definition names that only arrives at a later update: said on the screen. */ later: Text[];
   /** An agent's: the template it follows, by its definition's name. */ template?: string;
-  /** An agent's: the tables its template gives it in this version, by id; none when they wait or the template gives every table. */ templateTables?: string[];
+  /** An agent's: the tables its template gives it in this version, by id with its name for each; none when they wait or it gives every table. */ templateTables?: Record<
+    string,
+    string
+  >;
+  /** An agent's: a table its template names waits, so its tables keep what they had until a later update. */ tablesWait?: true;
 };
 
 /** An agent's values as `agents.update` takes them, read now. */
@@ -228,37 +232,24 @@ function followTemplate(previous: Upstream, next: Upstream, current: Record<(typ
 }
 
 /**
- * An agent's tables for `names`, as found now. A name the installed version named too (`was`) that finds nothing may be the owner's
- * table they renamed: the owner's tables the plugin's value held, still there and still on the agent, that none of the installed
- * version's names finds now, stay with it. One the owner took off the agent, or the new version stops naming, doesn't come back.
+ * An agent's tables from its template, by id with the template's name for each: the one it has under that name (`agent_tables.template_name`),
+ * which a rename of the table keeps, else the one the name finds now. One its owner took off it, which has no row left, is found by
+ * its name, so it stays the template's and doesn't come back.
  */
-function tablesOf(
-  names: string[],
-  at: { tableNamed: (name: string) => string | undefined; ownTable: (name: string) => string | undefined; local: { id: string }[] },
-  was: unknown,
-  upstream: Upstream | null,
-  now: unknown,
-): string[] {
-  const named = found(names.map(at.tableNamed));
-  const before = list(was).filter((n): n is string => typeof n === "string");
-  if (!names.some((n) => !at.tableNamed(n) && before.some((b) => lower(b) === lower(n)))) return named;
-  const stillNamed = found(before.map((n) => at.tableNamed(n) ?? at.ownTable(n)));
-  const kept = list(upstream?.dataTables).filter(
-    (id): id is string =>
-      typeof id === "string" && !stillNamed.includes(id) && !named.includes(id) && at.local.some((t) => t.id === id) && list(now).includes(id),
-  );
-  return [...named, ...kept];
+async function givenTables(db: Db | Tx, agentId: string, tableNamed: (name: string) => string | undefined) {
+  const marked = await db
+    .select({ id: agentTables.tableId, name: agentTables.templateName })
+    .from(agentTables)
+    .where(and(eq(agentTables.agentId, agentId), isNotNull(agentTables.templateName)))
+    .orderBy(asc(agentTables.tableId));
+  return (names: string[]): Record<string, string> =>
+    Object.fromEntries(
+      names.flatMap((n) => {
+        const id = marked.find((m) => lower(m.name!) === lower(n))?.id ?? tableNamed(n);
+        return id ? [[id, n]] : [];
+      }),
+    );
 }
-
-/** An agent's tables from its template, by id, as it found them (`agent_tables.template_name`): one renamed since is still the template's. */
-const givenTables = async (db: Db | Tx, agentId: string) =>
-  (
-    await db
-      .select({ id: agentTables.tableId })
-      .from(agentTables)
-      .where(and(eq(agentTables.agentId, agentId), isNotNull(agentTables.templateName)))
-      .orderBy(asc(agentTables.tableId))
-  ).map((t) => t.id);
 
 /** A table's fields, for `fieldNamed`. */
 const fieldsOf = (db: Db | Tx, tableId: string) =>
@@ -416,28 +407,26 @@ export async function elementPlans(
     ...tableNames.filter((n) => !tableNamed(n) && adds.has(`primitive:${lower(n)}`)).map((name) => say("plugins.update.laterAdded", { element, name })),
   ];
 
-  const at = { tableNamed, ownTable, local };
   const names = { skillPackageId: pkg?.id, installed, toolNamed, agentNamed };
   // What the agents of each template have: its version they last all took.
   const base = { agents: lastTaken(plugin.definitions) };
-  const was = (name: string) => base.agents.find((a) => lower(a.name) === lower(name))?.tables;
   const templateOf = (definitions: Pick<PluginDefinitions, "agents">, name: string | null) =>
     definitions.agents.find((a) => name !== null && lower(a.name) === lower(name));
   for (const agent of agentRows) {
     const current = await agentValues(db, agent);
     const imported = contents.agents.find((a) => a.name === agent.pluginComponent);
     const d = templateOf(contents.definitions, agent.pluginComponent);
-    // What the installed version gave it, worked out from its template as the new one is: an agent keeps no copy. Its instructions are
-    // locked, so they are the installed version's.
+    // What the installed version gave it, from its template as the new one is: an agent keeps no copy, and its instructions are locked.
     const o = templateOf(base, agent.pluginComponent);
+    const given = await givenTables(db, agent.id, tableNamed);
     const previous: Upstream = {
-      ...(o ? { ...templateGrants(o, names), dataTables: Array.isArray(o.tables) ? await givenTables(db, agent.id) : "all" } : {}),
+      ...(o ? { ...templateGrants(o, names), dataTables: Array.isArray(o.tables) ? Object.keys(given(o.tables)) : "all" } : {}),
       systemPrompt: agent.systemPrompt,
     };
     const waiting = !!d && Array.isArray(d.tables) && d.tables.some((n) => waits(n, current.dataTables));
-    const templateTables = d && Array.isArray(d.tables) && !waiting ? tablesOf(d.tables, at, was(d.name), previous, current.dataTables) : undefined;
+    const templateTables = d && Array.isArray(d.tables) && !waiting ? given(d.tables) : undefined;
     const next: Upstream | null = d
-      ? { ...templateGrants(d, names), systemPrompt: d.systemPrompt, ...(waiting ? {} : { dataTables: templateTables ?? "all" }) }
+      ? { ...templateGrants(d, names), systemPrompt: d.systemPrompt, ...(waiting ? {} : { dataTables: templateTables ? Object.keys(templateTables) : "all" }) }
       : imported
         ? { systemPrompt: imported.systemPrompt }
         : null;
@@ -454,6 +443,7 @@ export async function elementPlans(
         name: agent.name,
         ...(agent.pluginComponent ? { template: agent.pluginComponent } : {}),
         ...(templateTables ? { templateTables } : {}),
+        ...(waiting ? { tablesWait: true as const } : {}),
         current,
         previous,
         later: later(agent.name, d?.tools ?? [], d?.consults.map((c) => c.agent) ?? [], d && Array.isArray(d.tables) ? d.tables : []),

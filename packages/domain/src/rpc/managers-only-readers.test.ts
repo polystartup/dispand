@@ -140,6 +140,7 @@ const OTHERS: Record<string, string[]> = {
   "an agent made from a plugin's template, which answers its id and, never by name, a table it was made without (`plugins/from-template.test.ts`)": [
     "agents.createFromTemplate",
   ],
+  "a plugin's agent templates, and what one would make: names, tools and tables by id alone": ["agents.templates", "agents.templatePreview"],
   "the values of a plugin's element, a table among them by id alone": ["plugins.conflicts"],
   "what a marketplace publishes, not what the workspace made of it": ["plugins.discover", "plugins.preview", "plugins.nativePreview", "marketplaces.list"],
   "a run's record, or what a person says in one: what a Job was given of a table stays in it": [

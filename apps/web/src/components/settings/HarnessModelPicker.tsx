@@ -513,8 +513,11 @@ export function HarnessModelPicker({
   onEffortChange,
   agentPicker,
   oneColumn,
+  noEffort = false,
 }: {
   oneColumn?: OneColumn;
+  /** No effort to pick: a form that doesn't send one. */
+  noEffort?: boolean;
   harnessId: string;
   model: string;
   effort: Effort | null;
@@ -545,7 +548,7 @@ export function HarnessModelPicker({
       model={model}
       effort={effort}
       disabled={disabledModelSelection || !harness}
-      showEffort={!!harness && harness.kind !== "openai-compatible"}
+      showEffort={!noEffort && !!harness && harness.kind !== "openai-compatible"}
       onModelChange={(id, level) => onChange(harnessId, id, level)}
       onEffortChange={onEffortChange}
       defaultModelLabel={harness ? (harness.model ?? t("model.cliDefault")) : undefined}

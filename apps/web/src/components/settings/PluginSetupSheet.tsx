@@ -159,7 +159,7 @@ export function PluginSetupSheet({ plugin, runId, onClose }: { plugin: Plugin; r
                 </p>
               )}
               <div className="flex items-center gap-2">
-                <Button type="button" disabled={setUp.isPending || preview.isFetching || items.length === 0} onClick={() => void submit()}>
+                <Button type="button" disabled={setUp.isPending || preview.isFetching || items.length === 0 || definitions.blank} onClick={() => void submit()}>
                   {setUp.isPending ? t("setup.settingUp") : t("setup.submit")}
                 </Button>
                 <Button type="button" variant="ghost" onClick={onClose}>

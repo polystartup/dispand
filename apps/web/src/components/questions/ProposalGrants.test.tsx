@@ -1,0 +1,101 @@
+// @vitest-environment jsdom
+import { cleanup, render, screen } from "@testing-library/react";
+import { I18nextProvider } from "react-i18next";
+import { afterEach, expect, test } from "vitest";
+import { createI18n } from "../../lib/i18n.ts";
+import { ProposalGrants } from "./ProposalGrants.tsx";
+
+afterEach(cleanup);
+
+const show = (tool: string, grants: object) =>
+  render(
+    <I18nextProvider i18n={createI18n("en")}>
+      <ProposalGrants item={{ tool, shown: { grants } }} />
+    </I18nextProvider>,
+  );
+
+test("a copy's card names each of its grants: tables, tools, who it consults and escalates to, what it learns and runs unasked", () => {
+  show("agents_duplicate", {
+    bundles: ["data"],
+    tables: ["Clients"],
+    missingTables: ["Research"],
+    tools: ["Case law"],
+    consultMode: "whitelist",
+    consults: 2,
+    escalateMode: "whitelist",
+    preferAgents: true,
+    selfLearning: ["data"],
+    unasked: ["Case law › lookup"],
+    unaskedWhen: ["Case law › search"],
+  });
+  const lines = screen.getAllByRole("listitem").map((li) => li.textContent);
+  expect(lines).toEqual([
+    expect.stringMatching(/^What its Jobs may do: /),
+    "Tables: Clients",
+    "Made without, as not set up or not open to this Job: Research",
+    "Tools: Case law",
+    "May consult 2 agents",
+    "May escalate: only the people picked here once installed",
+    "Prefers to ask agents over humans",
+    expect.stringMatching(/^Learns: /),
+    "Runs without asking, as on the original: Case law › lookup",
+    "Runs without asking when its arguments match a rule, as on the original: Case law › search",
+  ]);
+});
+
+test("none of a list is said as none, and a card that grants nothing of the kind, or isn't a copy's, shows nothing", () => {
+  // A copy's: the tables and agents the approver may not know of are counted, never named.
+  show("agents_duplicate", { bundles: [], tables: [], managersOnlyTables: 1, consultMode: "whitelist", consults: ["Drafting"], privateConsults: 2 });
+  expect(screen.getAllByRole("listitem").map((li) => li.textContent)).toEqual([
+    "What its Jobs may do: nothing through Dispand's own tools",
+    "Tables: none",
+    "Also opens 1 table only managers open, not named here",
+    "May consult: Drafting",
+    "May consult 2 private agents, not named here",
+  ]);
+  cleanup();
+  show("agents_create", { bundles: ["data"] });
+  expect(screen.queryAllByRole("listitem")).toEqual([]);
+});
+
+test("a copy that may consult only agents it can't name, or none, says only what it may", () => {
+  show("agents_duplicate", { consultMode: "whitelist", consults: [], privateConsults: 0, tools: ["Case law"] });
+  expect(screen.getAllByRole("listitem").map((li) => li.textContent)).toEqual(["Tools: Case law"]);
+  cleanup();
+  show("agents_duplicate", { consultMode: "whitelist", consults: [], privateConsults: 1, tools: ["Case law"] });
+  expect(screen.getAllByRole("listitem").map((li) => li.textContent)).toEqual(["Tools: Case law", "May consult 1 private agent, not named here"]);
+});
+
+test("one that escalates to every member says so, a right without a word of its own is named as it is, and what it is told folds away", () => {
+  show("agents_duplicate", { bundles: ["custom"], escalateMode: "auto", instructions: "Read the file." });
+  expect(screen.getAllByRole("listitem").map((li) => li.textContent)).toEqual(["What its Jobs may do: custom", "May escalate: every member with a profile"]);
+  expect(screen.getByText("What it is told")).toBeTruthy();
+  expect(screen.getByText("Read the file.")).toBeTruthy();
+  cleanup();
+  render(
+    <I18nextProvider i18n={createI18n("en")}>
+      <ProposalGrants item={{ tool: "agents_duplicate" }} />
+    </I18nextProvider>,
+  );
+  expect(screen.queryByRole("list")).toBeNull();
+});
+
+test("an unlink's card names the triggers it detaches and counts the decisions that go, or says none follows", () => {
+  const unlink = (detaches?: object) =>
+    render(
+      <I18nextProvider i18n={createI18n("en")}>
+        <ProposalGrants item={{ tool: "agents_unlink", shown: detaches && { detaches } }} />
+      </I18nextProvider>,
+    );
+  unlink({ triggers: ["Matter changed", "Weekly"], decisions: 2 });
+  expect(screen.getAllByRole("listitem").map((li) => li.textContent)).toEqual([
+    "Its triggers from the plugin stop following it too: Matter changed and Weekly",
+    "2 decisions waiting on the plugin go with them",
+  ]);
+  cleanup();
+  unlink({ triggers: [], decisions: 0 });
+  expect(screen.getAllByRole("listitem").map((li) => li.textContent)).toEqual(["No trigger of it follows the plugin"]);
+  cleanup();
+  unlink();
+  expect(screen.queryByRole("list")).toBeNull();
+});

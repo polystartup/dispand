@@ -78,6 +78,8 @@
       "notMade": "Aucun agent n’a été créé à partir de « {{template}} » : regardez ce qu’il attend.",
       "copyChanged": "{{agent}} a changé depuis que cette copie a été proposée : proposez-la de nouveau.",
       "toolsChanged": "Ce que les outils de cet agent peuvent faire a changé depuis que cette copie a été proposée : proposez-la de nouveau.",
+      "unlinkChanged": "Les déclencheurs que cet agent tient de son plugin, ou les décisions qui les attendent, ont changé depuis qu’on a proposé de le délier : proposez-le de nouveau.",
+      "extraNotLinked": "Les instructions supplémentaires sont pour un agent créé à partir d’un modèle : écrivez-les dans ses instructions.",
       "pending": "Une mise à jour n’a pas encore atteint chaque agent de « {{template}} » : aucun agent n’en est créé tant qu’un gestionnaire n’a pas de nouveau mis à jour son plugin.",
       "changed": "{{plugin}} a été mis à jour entre-temps : regardez de nouveau son modèle."
     }

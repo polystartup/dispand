@@ -11,7 +11,40 @@
   },
   "new": {
     "title": "Nouvel agent",
-    "subtitle": "Donnez-lui une tâche et un harnais sur lequel tourner."
+    "subtitle": "Donnez-lui une tâche et un harnais sur lequel tourner.",
+    "start": "Départ",
+    "scratch": "De zéro",
+    "scratchText": "Un agent vide que vous remplissez.",
+    "template": "À partir d’un modèle",
+    "templateText": "L’agent d’un plugin. Le plugin le tient à jour.",
+    "existing": "À partir d’un agent existant",
+    "existingText": "Une copie d’un agent que vous pouvez lire.",
+    "templatesFailed": "Impossible de charger les modèles.",
+    "noTemplate": "Aucun modèle pour l’instant. Les plugins en apportent : <0>ouvrez Découvrir</0>.",
+    "usedBy_one": "Utilisé par {{count}} agent",
+    "usedBy_other": "Utilisé par {{count}} agents",
+    "pending": "Indisponible tant qu’un manager n’a pas de nouveau mis à jour son plugin.",
+    "fromTemplate": "Du modèle",
+    "skills": "Compétences apportées : {{names}}",
+    "tools": "Demande : {{names}}",
+    "alsoTables": "Crée aussi les tables {{names}}.",
+    "failed": "Impossible de créer l’agent. Réessayez.",
+    "create": "Créer l’agent",
+    "source": "Agent à copier",
+    "pickSource": "Choisissez un agent",
+    "sourceGone": "Cet agent n’existe plus, ou vous ne pouvez pas le lire.",
+    "copyName": "Copie de {{name}}",
+    "keepsFollowing": "La copie continue de suivre le modèle {{template}}.",
+    "notCopied": "Non copié",
+    "left": {
+      "memory": "La mémoire",
+      "jobs": "Les Jobs et les conversations",
+      "approvals": "Les approbations retenues",
+      "budget": "Le budget",
+      "triggers": "Les déclencheurs",
+      "native": "Les plugins natifs, sauf si un manager fait la copie"
+    },
+    "previewFailed": "Impossible de lire ce que ce modèle créerait. Réessayez."
   },
   "page": {
     "fallbackTitle": "Agent",
@@ -1018,5 +1051,22 @@
     "noIdle": "Aucune place libre",
     "checked": "vérifié {{when}}",
     "row": "Ligne {{id}}"
+  },
+  "template": {
+    "theirs": "De {{plugin}}",
+    "locked": "Défini par {{plugin}}, ne peut pas être modifié ici",
+    "fold": "Afficher moins",
+    "showAll": "Tout afficher",
+    "label": "Modèle",
+    "well": "Créé à partir du modèle <0>{{template}}</0>. {{plugin}} tient à jour ses instructions, ses compétences et ce qu’il demande.",
+    "duplicate": "Dupliquer",
+    "unlink": "Délier de {{plugin}}",
+    "unlinkTitle": "Délier {{agent}} de {{plugin}} ?",
+    "unlinkText": "{{agent}} continue de fonctionner avec tout ce qu’il a, ses instructions deviennent un seul texte modifiable, et {{plugin}} cesse de le mettre à jour. Cette action est définitive.",
+    "keepLinked": "Le garder lié",
+    "unlinkFailed": "Il n’a pas été délié : réessayez.",
+    "unlinked": "{{name}} est délié de {{plugin}}. Ses instructions sont à vous.",
+    "extra": "Instructions supplémentaires",
+    "extraHint": "Envoyées après les instructions de {{plugin}}. Les mises à jour ne les changent jamais."
   }
 }

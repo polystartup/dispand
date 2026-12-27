@@ -23,21 +23,57 @@ export type TemplateChange = { template: string; field: string; class: UpdateCha
 /** A template's definition field as an agent's form names it. */
 const TEMPLATE_FIELD: Record<string, string> = { tables: "dataTables", skills: "skillPackageIds", tools: "toolIds" };
 
-/** Template changes shown as changes, under the template's name; tables left out are all of them. */
-export const templateRows = (t: TFunction<"plugins">, templates: TemplateChange[]): UpdateChange[] =>
+/** Template changes shown as changes, under the template's name and the agents it reaches (`reaches`); tables left out are all of them. */
+export const templateRows = (
+  t: TFunction<"plugins">,
+  templates: TemplateChange[],
+  reaches: { template: string | null; name: string }[] = [],
+  list: (items: string[]) => string = (items) => items.join(", "),
+): UpdateChange[] =>
   templates.map((c) => {
     const value = (v: unknown) => (c.field === "tables" && v === null ? t("update.allOf") : v);
+    const names = reaches.filter((r) => r.template?.toLowerCase() === c.template.toLowerCase()).map((r) => r.name);
     return {
       key: `template:${c.template}:${c.field}`,
       kind: "agent",
       id: "",
-      name: t("update.template", { name: c.template }),
+      name: names.length ? t("update.templateReaches", { name: c.template, agents: list(names) }) : t("update.template", { name: c.template }),
       field: TEMPLATE_FIELD[c.field] ?? c.field,
       class: c.class,
       before: value(c.before),
       after: value(c.after),
     };
   });
+
+/**
+ * The changes to show beside the templates' (`templateRows`): an agent's own change of a field its template's row already shows,
+ * for every agent it reaches, is left out, so one change of a template reads once.
+ */
+export const besideTemplates = (changes: UpdateChange[], templates: TemplateChange[], reaches: { id: string; template: string | null }[] = []) =>
+  changes.filter((c) => {
+    const template = c.kind === "agent" ? reaches.find((r) => r.id === c.id)?.template?.toLowerCase() : undefined;
+    return !template || !templates.some((tc) => tc.template.toLowerCase() === template && (TEMPLATE_FIELD[tc.field] ?? tc.field) === c.field);
+  });
+
+/**
+ * The changes an update shows: the elements' own (`besideTemplates`), then the templates' (`templateRows`). A skill's files an agent's own
+ * change brought (`gained`) go on its template's row, so that what newly reaches its agents is read before the update.
+ */
+export const withTemplates = (
+  t: TFunction<"plugins">,
+  preview: { changes: UpdateChange[]; templates: TemplateChange[]; reaches?: { id: string; template: string | null; name: string }[] },
+  list: (items: string[]) => string,
+): UpdateChange[] => {
+  const kept = besideTemplates(preview.changes, preview.templates, preview.reaches);
+  const left = preview.changes.filter((c) => !kept.includes(c));
+  const rows = templateRows(t, preview.templates, preview.reaches, list).map((row, i) => {
+    const template = preview.templates[i]!.template.toLowerCase();
+    const of = left.filter((c) => c.field === row.field && preview.reaches?.find((r) => r.id === c.id)?.template?.toLowerCase() === template);
+    const gained = [...new Map(of.flatMap((c) => c.gained ?? []).map((g) => [g.name, g])).values()];
+    return gained.length ? { ...row, gained } : row;
+  });
+  return [...kept, ...rows];
+};
 
 /** Whether an update stops on its screen: a field of the owner's the plugin changed, a change that gives more, a change of wording, or a name that only arrives later. */
 export const needsReview = (plan: {

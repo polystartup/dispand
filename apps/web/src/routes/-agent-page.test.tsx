@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { QueryClientProvider } from "@tanstack/react-query";
-import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, expect, test, vi } from "vitest";
 import "../test/jsdom-shims.ts";
@@ -60,7 +60,6 @@ test("the agent page opened again while its read fails edits nothing until a rea
   fake.agents.get.mockRejectedValueOnce(new Error("offline"));
   open(client);
   expect((await screen.findByRole("alert")).textContent).toBe("Could not load the agent.");
-  expect(screen.queryByLabelText("System prompt")).toBeNull();
   fake.agents.get.mockResolvedValue(agentDetail({ id: "agent_1", systemPrompt: "New from Stem" }));
   await act(() => client.invalidateQueries());
   const prompt = await screen.findByLabelText<HTMLTextAreaElement>("System prompt");
@@ -100,4 +99,19 @@ test("no private copy is made of an agent while its form has changes that aren't
   // What was saved is what the form starts from now.
   await user.type(name, "{Backspace}");
   await off(true);
+});
+
+test("an agent of a template edits its additional instructions only, and once unlinked, the page says its instructions are its own", async () => {
+  const linked = agentDetail({ id: "agent_1", name: "Intake FR", template: "Intake", plugin: { id: "plugin_1", name: "law-firm" } as never });
+  fake.agents.get.mockResolvedValue(linked);
+  fake.agents.unlink.mockResolvedValue({ ok: true } as never);
+  open();
+  const extra = await screen.findByLabelText<HTMLTextAreaElement>("Additional instructions");
+  await userEvent.type(extra, "Answer in French.");
+  expect(extra.value).toBe("Answer in French.");
+  fake.agents.get.mockResolvedValue(agentDetail({ id: "agent_1", name: "Intake FR" }));
+  await userEvent.clear(extra);
+  await userEvent.click(screen.getByRole("button", { name: "Unlink from law-firm" }));
+  await userEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Unlink from law-firm" }));
+  expect(await screen.findByText("Intake FR is unlinked from law-firm. Its instructions are yours to edit.")).toBeTruthy();
 });

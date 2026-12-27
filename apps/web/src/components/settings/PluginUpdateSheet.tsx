@@ -7,10 +7,11 @@ import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "
 import { api } from "../../lib/api.ts";
 import { type RemovalChoice, RemovalChoices, removalPlan } from "./PluginRemoval.tsx";
 import { RunsNatively, useRun } from "./PluginNative.tsx";
-import { startingTicks, TableChanges, templateRows, UpdatePlan } from "./PluginUpdate.tsx";
+import { startingTicks, TableChanges, UpdatePlan, withTemplates } from "./PluginUpdate.tsx";
 import { acceptedScan, asScan, asScanned, PluginScan, restartScanPolls, scanAllows, useLiveScan } from "./PluginScan.tsx";
 import { scanChanged } from "./PluginInstallSheet.tsx";
 import { useWorkspaces } from "../../lib/workspace.tsx";
+import { formatters } from "../../lib/format.ts";
 import { FoundAndNotes } from "./StemFound.tsx";
 
 export type UpdatePreview = Awaited<ReturnType<typeof api.plugins.updatePreview>>;
@@ -37,7 +38,7 @@ export function PluginUpdateSheet({
   /** With the preview it applied, which a reread may have replaced. */
   onUpdated: (result: Awaited<ReturnType<typeof api.plugins.update>>, applied: UpdatePreview) => void;
 }) {
-  const { t } = useTranslation(["plugins", "messages"]);
+  const { t, i18n } = useTranslation(["plugins", "messages"]);
   // Read again by Scan again, or when its scan finished under a press: the same plan with its scan now.
   const [preview, setPreview] = useState(shownFirst);
   const queryClient = useQueryClient();
@@ -116,7 +117,7 @@ export function PluginUpdateSheet({
               <FoundAndNotes id={id} preview={preview} />
               <UpdatePlan
                 conflicts={preview.conflicts}
-                changes={[...preview.changes, ...templateRows(t, preview.templates)]}
+                changes={withTemplates(t, preview, formatters(i18n.language).list)}
                 names={preview.names}
                 take={take}
                 busy={busy}

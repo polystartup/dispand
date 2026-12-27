@@ -45,6 +45,7 @@ import {
   MAKING_MS,
   proposable,
   proposalView,
+  snapshotToolPermissions,
   recordOutcome,
   takeItem,
 } from "./proposals.ts";
@@ -184,6 +185,9 @@ test("every write a proposal may list has its consequences classified", () => {
   expect(at("agents_set_tool_permission", { permission: "run" })).toEqual(["access"]);
   expect(at("agents_set_tool_permission", { permission: "ask" })).toEqual([]);
   expect(at("agents_update", { consultMode: "auto" })).toEqual(["access", "information"]);
+  // One made from a template or as a copy: read from what the server read when it was proposed.
+  expect(CONSEQUENCES.agents_duplicate!({}, { consultMode: "auto" })).toEqual(["access", "information"]);
+  expect(CONSEQUENCES.agents_create_from_template!({}, { escalateMode: "disabled", consultMode: "disabled" })).toEqual(["access"]);
   expect(at("memory_add", { scope: "workspace" })).toEqual(["information"]);
   expect(at("plugins_install", { setup: { triggers: ["Nightly"] } })).toEqual(["access"]);
   expect(at("plugins_install", { setup: {} })).toEqual(["access"]);
@@ -407,6 +411,21 @@ test.each([
   }
   expect(await s.tool(toolName, input)).toMatchObject({ ok: false, error: expect.stringContaining("changed") });
   expect((await permissionsNow(s.context, existing.id, tool.id)).unasked).toEqual([]);
+});
+
+test("an update of an agent an earlier item copies asks for each tool it lists, never takes the tool's defaults", async () => {
+  const s = await setup();
+  const mcp = await startFakeMcp([{ name: "read_email", description: "Read", annotations: { readOnlyHint: true } }]);
+  onTestFinished(() => mcp.close());
+  const tool = await call(router.tools.create, { name: "Mail", url: mcp.url, transport: "streamable-http", headers: {} }, { context: s.context });
+  const { workspaceId } = s.context;
+  const update = { tool: "agents_update", input: { id: { $item: 0 }, toolIds: [tool.id] } };
+  const unasked = async (prior: { tool: string; input: unknown }) =>
+    ((await snapshotToolPermissions(s.context.db, workspaceId, [prior], update)) as { toolPermissions: { unasked: string[] }[] }).toolPermissions[0]!.unasked;
+  // A new agent takes the tool's defaults; a copy, or one made from a template, has what that holds, which asks here.
+  expect(await unasked({ tool: "agents_create", input: s.newAgent })).toEqual(["read_email"]);
+  expect(await unasked({ tool: "agents_duplicate", input: { id: "agent_x", name: "Copy" } })).toEqual([]);
+  expect(await unasked({ tool: "agents_create_from_template", input: { pluginId: "p", template: "t", name: "n", harnessId: s.harness.id } })).toEqual([]);
 });
 
 test("agent updates show retained permissions and reject permissions for tools outside the chosen list", async () => {

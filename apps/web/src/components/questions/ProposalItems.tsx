@@ -1,4 +1,5 @@
 import { visibleDeep } from "@dispand/domain/visible-text";
+import { ProposalGrants } from "./ProposalGrants.tsx";
 import type { Text } from "@dispand/domain";
 import { type FilterOp, takesValue } from "@dispand/domain/data/query";
 import { Link } from "@tanstack/react-router";
@@ -848,7 +849,7 @@ export function SpendingLine({ item }: { item: Items[number] }) {
   );
 }
 
-/** What a deletion or a type change takes with it (work a budget holds, forms, files), as the server read it when it was proposed. */
+/** What a deletion or a type change takes with it (work a budget holds, forms, files), as the server read it when it was proposed; and what a new agent would be given (`ProposalGrants`). */
 export function Losses({ item }: { item: Items[number] }) {
   const { t } = useTranslation(["questions", "data"]);
   const say = (key: string, values?: Record<string, unknown>) => t(`proposal.spending.${key}` as never, values as never) as unknown as string;
@@ -874,11 +875,16 @@ export function Losses({ item }: { item: Items[number] }) {
   }
   if (item.tool === "agents_delete" && shown.pausedJobs) lines.push(say("agentPaused", { count: shown.pausedJobs }));
   if (item.tool === "fields_retype" && shown.files) lines.push(t("data:retype.files", { count: shown.files }));
-  return lines.map((line, i) => (
-    <p key={i} className="mt-1 text-[13px] font-medium text-danger">
-      {line}
-    </p>
-  ));
+  return (
+    <>
+      {lines.map((line, i) => (
+        <p key={i} className="mt-1 text-[13px] font-medium text-danger">
+          {line}
+        </p>
+      ))}
+      <ProposalGrants item={item} />
+    </>
+  );
 }
 
 /** What a change of a trigger on hold drops of what waits, in the words of the person's own dialogs (`DropWaiting`, `DeleteTrigger`, `DropsWaiting`). */

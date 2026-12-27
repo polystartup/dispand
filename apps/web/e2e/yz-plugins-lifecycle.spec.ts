@@ -225,7 +225,7 @@ test("install a plugin with its definitions, give an agent additional instructio
   const update = page.getByRole("dialog");
   await expect(update.getByRole("group", { name: "Drafting: Instructions" })).toHaveCount(0);
   await expect(update.getByRole("list", { name: "Changes that give more" })).toHaveText(
-    "Matter upkeep · Tools: none → GmailTemplate “Matter upkeep”, for agents made from it next · Tools: none → catalog:gmail",
+    "Template “Matter upkeep”: reaches Matter upkeep, and the agents made from it next · Tools: none → Gmail",
   );
   await expect(update.getByRole("group", { name: "Clients" }).getByRole("checkbox", { name: "Add the field Phone" })).toBeChecked();
   const wording = update.getByText(/^\d+ wording changes?$/);

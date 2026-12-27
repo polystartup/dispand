@@ -338,6 +338,9 @@ export async function snapshotToolPermissions(db: Db, workspaceId: string, prior
   // freeze an old Run grant over a preceding Off/Ask item in the same setup.
   const kept = new Map<string, { unasked: string[]; denied: string[] }>();
   if (item.tool === "agents_update") {
+    // An agent an earlier item makes from a template or as a copy has what that holds, which this can't read yet: each tool listed
+    // without its own permissions asks, never takes its defaults, which could run what the template or the original asks for.
+    if (isRef(input.id) && COPIES.has(prior[input.id.$item]?.tool ?? "")) for (const id of ids) kept.set(key(id), { unasked: [], denied: [] });
     if (typeof input.id === "string") {
       // Only the grants that still hold: a frozen list is written as a fresh choice on approval.
       const saved = await savedPermissions(db, { workspaceId, agentId: input.id, toolRows: found });
@@ -957,7 +960,7 @@ export async function recordOutcome(
 }
 
 /** The writes whose Audit row, naming the item, commits with the change (`InitialContext.auditCall`): without it, nothing was made. */
-const ROW_WITH_CHANGE = /^(tables|fields|rows)_/;
+const ROW_WITH_CHANGE = /^(tables|fields|rows)_|^agents_(create_from_template|duplicate)$/;
 
 /**
  * Longer than any item's call takes: the longest wait one can meet is a tool server's call (`CALL_TIMEOUT_MS`, 5 minutes),
@@ -1365,6 +1368,10 @@ export const CREATES: Record<string, (typeof CREATED_KINDS)[number]> = {
   plugins_add_server: "tool",
 };
 const createsOf = (tool: string): (typeof CREATED_KINDS)[number] | undefined => CREATES[tool];
+/** The tools that make an agent with what something else holds: a template, or the original. */
+const COPIES = new Set(["agents_create_from_template", "agents_duplicate"]);
+/** What such an item's agent is given, as the server read it when it was proposed: none read, nothing. */
+const grantsOf = (item: ProposalItem): Input => (item.shown as { grants?: Input } | undefined)?.grants ?? {};
 
 const strings = (value: unknown): string[] =>
   Array.isArray(value) ? value.filter((v): v is string => typeof v === "string") : typeof value === "string" ? [value] : [];
@@ -1589,8 +1596,9 @@ export const CONSEQUENCES: Record<string, (input: Input, before: Input) => (Cons
   agents_set_tool_permission: (input) => (input.permission === "run" ? ["access"] : []),
   agents_delete: () => ["loss"],
   // An agent with what its template, or the original, gives: never more than that holds.
-  agents_create_from_template: () => ["access"],
-  agents_duplicate: () => ["access"],
+  // What it asks of others is read from what the server read when it was proposed (`shown.grants`), as the card shows it.
+  agents_create_from_template: (_, grants) => ["access", ...(asksOthers(grants) ? (["information"] as const) : [])],
+  agents_duplicate: (_, grants) => ["access", ...(asksOthers(grants) ? (["information"] as const) : [])],
   // It keeps what it has; only the plugin's updates stop.
   agents_unlink: () => [],
   // A draft runs nothing and holds no right.
@@ -1681,7 +1689,11 @@ export function consequencesOf(
  */
 async function thirdPartyItems(db: Db, items: ProposalItem[], workspaceId: string): Promise<Set<number>> {
   const packagesOf = (item: ProposalItem) =>
-    item.tool === "agents_create" || item.tool === "agents_update" ? strings((item.input as { skillPackageIds?: unknown } | null)?.skillPackageIds) : [];
+    item.tool === "agents_create" || item.tool === "agents_update"
+      ? strings((item.input as { skillPackageIds?: unknown } | null)?.skillPackageIds)
+      : COPIES.has(item.tool)
+        ? strings(grantsOf(item).skillPackageIds)
+        : [];
   const ids = [...new Set(items.flatMap(packagesOf))];
   const community = new Set(
     ids.length
@@ -1841,6 +1853,9 @@ function pointsAt(item: ProposalItem, before: Record<string, unknown> | undefine
     // A `{ "$item": n }` among them is named by its item.
     points.push(["agent", agentIdsOf(def).flatMap(strings)], ["tool", toolIdsOf(def).flatMap(strings)], ["table", tableIdsOf(def).flatMap(strings)]);
   }
+  // A copy's tables and the triggers an unlink detaches, stored by id: named for each reader (`namedFor`).
+  if (tool === "agents_duplicate") points.push(["table", strings(grantsOf(item).tableIds)]);
+  if (tool === "agents_unlink") points.push(["trigger", strings((item.shown as { detaches?: { triggerIds?: unknown } } | undefined)?.detaches?.triggerIds)]);
   // A primitive table's parent is a table too.
   if (tool === "tables_set_primitive") points.push(["table", strings(input.parent?.tableId)]);
   // What a used item created, named as it is now: a table's Name field too.
@@ -2013,6 +2028,23 @@ async function cellsOf(
  * An item as `itemsView` returns it, `before` being what it changes as it is now, `cells` the values of its row, and
  * `fieldNames` the names the fields it names by id have once the items before it are made, where they aren't their names now.
  */
+/** A copy's tables and an unlink's triggers, stored by id, by the names this reader is told: a table they may not open is counted, never named. */
+function namedFor<T extends { tool: string; shown?: unknown }>(view: T, names: Record<string, ProposalName>): T {
+  const named = (ids: unknown) => strings(ids).flatMap((id) => (names[id] ? [names[id].name] : []));
+  const byName = (list: string[]) => list.sort((a, b) => a.localeCompare(b));
+  const shown = view.shown as { grants?: { tableIds?: unknown }; detaches?: { triggerIds?: unknown } } | undefined;
+  if (view.tool === "agents_duplicate" && shown?.grants?.tableIds) {
+    const { tableIds, ...grants } = shown.grants;
+    const tables = byName(named(tableIds));
+    return { ...view, shown: { ...shown, grants: { ...grants, tables, managersOnlyTables: strings(tableIds).length - tables.length } } };
+  }
+  if (view.tool === "agents_unlink" && shown?.detaches?.triggerIds) {
+    const { triggerIds, ...detaches } = shown.detaches;
+    return { ...view, shown: { ...shown, detaches: { ...detaches, triggers: byName(named(triggerIds)) } } };
+  }
+  return view;
+}
+
 function itemView(item: ProposalItem, before: Record<string, unknown> | undefined, cells: ProposalCell[] | undefined, fieldNames?: Record<string, string>) {
   const { tool, usedAt, createdId, nameFieldId, failed, toolPermissions, shown } = item;
   // An agent update's before may name a field it clears without giving it (its model, on another harness): shown as null.
@@ -2302,12 +2334,12 @@ export async function itemsView(
   );
   const reaching = await reachPrivate(db, items);
   return {
-    items: items.map((item, n) => closed(itemView(item, beforeOf(item), card?.cells(item), card?.fieldNames(item)), n)),
+    items: items.map((item, n) => namedFor(closed(itemView(item, beforeOf(item), card?.cells(item), card?.fieldNames(item)), n), names)),
     names,
     // What approving does, read from the items and, where they leave it, from what they change as it is now.
     consequences: consequencesOf(
       items,
-      (item) => (reaching.has(item) ? { reachesPrivate: true } : beforeOf(item)),
+      (item) => (reaching.has(item) ? { reachesPrivate: true } : COPIES.has(item.tool) ? grantsOf(item) : beforeOf(item)),
       await thirdPartyItems(db, items, workspaceId),
     ),
   };

@@ -11,7 +11,40 @@
   },
   "new": {
     "title": "New agent",
-    "subtitle": "Give it a job and a harness to run on."
+    "subtitle": "Give it a job and a harness to run on.",
+    "start": "Start",
+    "scratch": "From scratch",
+    "scratchText": "An empty agent you fill in.",
+    "template": "From a template",
+    "templateText": "A plugin's agent. The plugin keeps it up to date.",
+    "existing": "From an existing agent",
+    "existingText": "A copy of an agent you can read.",
+    "templatesFailed": "Could not load the templates.",
+    "noTemplate": "No template yet. Plugins bring them: <0>open Discover</0>.",
+    "usedBy_one": "Used by {{count}} agent",
+    "usedBy_other": "Used by {{count}} agents",
+    "pending": "Not available until a manager updates its plugin again.",
+    "fromTemplate": "From the template",
+    "skills": "Skills it brings: {{names}}",
+    "tools": "Asks for: {{names}}",
+    "alsoTables": "Also creates the tables {{names}}.",
+    "failed": "Could not make the agent. Try again.",
+    "create": "Create agent",
+    "source": "Agent to copy",
+    "pickSource": "Pick an agent",
+    "sourceGone": "That agent no longer exists, or you can't read it.",
+    "copyName": "Copy of {{name}}",
+    "keepsFollowing": "The copy keeps following the template {{template}}.",
+    "notCopied": "Not copied",
+    "left": {
+      "memory": "Memory",
+      "jobs": "Jobs and conversations",
+      "approvals": "Remembered approvals",
+      "budget": "Budget",
+      "triggers": "Triggers",
+      "native": "Native plugins, unless a manager makes the copy"
+    },
+    "previewFailed": "Could not read what this template would make. Try again."
   },
   "page": {
     "fallbackTitle": "Agent",
@@ -1018,5 +1051,22 @@
     "noIdle": "No free place",
     "checked": "checked {{when}}",
     "row": "Row {{id}}"
+  },
+  "template": {
+    "theirs": "{{plugin}}'s",
+    "locked": "Set by {{plugin}}, can't be changed here",
+    "fold": "Show less",
+    "showAll": "Show all",
+    "label": "Template",
+    "well": "Made from the template <0>{{template}}</0>. {{plugin}} keeps its instructions, skills and what it asks for up to date.",
+    "duplicate": "Duplicate",
+    "unlink": "Unlink from {{plugin}}",
+    "unlinkTitle": "Unlink {{agent}} from {{plugin}}?",
+    "unlinkText": "{{agent}} keeps working with everything it has, its instructions become one text you can edit, and {{plugin}} stops updating it. This can't be undone.",
+    "keepLinked": "Keep it linked",
+    "unlinkFailed": "It wasn't unlinked: try again.",
+    "unlinked": "{{name}} is unlinked from {{plugin}}. Its instructions are yours to edit.",
+    "extra": "Additional instructions",
+    "extraHint": "Sent after {{plugin}}'s instructions. Updates never change them."
   }
 }

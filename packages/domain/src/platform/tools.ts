@@ -3,19 +3,27 @@ import { LEAVE_NOTE_DESCRIPTION, LeaveNoteInput, leaveNote, leaveNoteDetails } f
 import { definedConsultMode } from "../agents/consults.ts";
 import { AgentFields } from "../agents/procedures.ts";
 import { definedEscalateMode } from "../agents/escalations.ts";
-import { toolsPrintOf } from "../agents/tool-ask.ts";
-import { and, countDistinct, eq, inArray, sql, type SQL } from "drizzle-orm";
+import { copyPrint, requiredBy } from "../agents/copy.ts";
+import { toolsNow, toolTargets } from "../agents/tool-ask.ts";
+import { unlinkPrint } from "../agents/template.ts";
+import { templateGrants } from "../plugins/from-template.ts";
+import { and, countDistinct, eq, inArray, isNotNull, sql, type SQL } from "drizzle-orm";
 import { z } from "zod";
 import type { Db } from "../db/client.ts";
 import {
+  agentConsults,
   agents,
+  agentSkills,
+  agentTables,
   fields,
+  pluginConflicts,
   plugins as pluginsTable,
   rows,
   runs,
   schedules,
   stepRuns,
   tables,
+  tools as toolsTable,
   triggers,
   user,
   workflows as workflowsTable,
@@ -34,7 +42,7 @@ import { router } from "../rpc/router.ts";
 import { ownerAlone } from "../runners/grants.ts";
 import type { ReferenceLabel } from "../data/rows.ts";
 import type { Bundle, TableScope } from "./bundles.ts";
-import { closedTriggers, jobReader, openTrigger, type TriggerReader } from "../triggers/access.ts";
+import { closedTriggers, jobReader, openAgent, openTrigger, type TriggerReader } from "../triggers/access.ts";
 import { JOB } from "../triggers/model.ts";
 import { triggerForms } from "../triggers/procedures.ts";
 import { checkpointOf } from "../engine/roots.ts";
@@ -319,22 +327,130 @@ async function deletedAgentHolds(app: PlatformApp, job: JobIdentity, input: unkn
 async function copiedAgentNow(app: PlatformApp, job: JobIdentity, input: unknown): Promise<unknown> {
   const { id } = input as { id: unknown };
   if (typeof id !== "string") return undefined;
-  const [current] = await app.db
-    .select({ version: agents.revision, name: agents.name })
+  const [found] = await app.db
+    .select({
+      version: agents.revision,
+      name: agents.name,
+      bundles: agents.bundles,
+      allTables: agents.allTables,
+      consultMode: agents.consultMode,
+      escalateMode: agents.escalateMode,
+      preferAgents: agents.preferAgents,
+      selfLearning: agents.selfLearning,
+      systemPrompt: agents.systemPrompt,
+      extraInstructions: agents.extraInstructions,
+    })
     .from(agents)
     // A Job copies a workspace agent alone: a private one's name never goes in a proposal.
     .where(and(eq(agents.id, id), eq(agents.workspaceId, job.workspaceId), eq(agents.access, "workspace")));
-  return current ? { current: { ...current, digest: await toolsPrintOf(app.db, id) } } : undefined;
+  if (!found) return undefined;
+  const { version, name, allTables, systemPrompt, extraInstructions, ...access } = found;
+  // What the copy is told, as the original is now: its revision binds it.
+  const instructions = extraInstructions ? `${systemPrompt}\n\n${extraInstructions}` : systemPrompt;
+  // What else it has comes along, each by name: the tables it names, which the copy compares too, since a table joins it without a new
+  // revision (one only managers open counted, never named: the approver may not open it); the agents it may consult (a private one counted,
+  // its name its owner's); its skills, a community one flagged.
+  const [named, consulted, skills] = await Promise.all([
+    app.db
+      .select({ id: agentTables.tableId, name: tables.name })
+      .from(agentTables)
+      .innerJoin(tables, eq(tables.id, agentTables.tableId))
+      .where(eq(agentTables.agentId, id)),
+    app.db
+      .select({ name: agents.name, access: agents.access })
+      .from(agentConsults)
+      .innerJoin(agents, eq(agents.id, agentConsults.consultedId))
+      .where(eq(agentConsults.agentId, id)),
+    app.db.select({ id: agentSkills.packageId }).from(agentSkills).where(eq(agentSkills.agentId, id)),
+  ]);
+  const byName = (list: string[]) => list.sort((a, b) => a.localeCompare(b));
+  // Its tools, every one, those whose every action asks included; and what runs on it unasked, always or when its arguments match: the
+  // approver reads which, as the approval binds it.
+  const tools = await toolsNow(app.db, id);
+  // With those its skills require, which the copy gets as their packages are copied.
+  const required = await requiredBy(
+    app.db,
+    skills.map((s) => s.id),
+  );
+  const ids = [...new Set([...tools.toolIds, ...required, ...tools.unasked.map((u) => u.toolId)])];
+  const names = new Map(
+    ids.length
+      ? (await app.db.select({ id: toolsTable.id, name: toolsTable.name }).from(toolsTable).where(inArray(toolsTable.id, ids))).map((t) => [t.id, t.name])
+      : [],
+  );
+  const unasked = (conditional: boolean) =>
+    tools.unasked
+      .filter((u) => u.conditional === conditional)
+      .map((u) => `${names.get(u.toolId) ?? u.toolId} › ${u.action}`)
+      .sort((a, b) => a.localeCompare(b));
+  const scope = allTables
+    ? { tables: "all" as const }
+    : // By id: each reader of the card is told the names of those they may open, and how many others (`itemsView`).
+      { tableIds: named.map((t) => t.id).sort((a, b) => (a < b ? -1 : a > b ? 1 : 0)) };
+  const consults = {
+    consults: byName(consulted.filter((a) => a.access === "workspace").map((a) => a.name)),
+    privateConsults: consulted.filter((a) => a.access !== "workspace").length,
+  };
+  const skillPackageIds = skills.map((s) => s.id).sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+  const toolNames = byName([...new Set([...tools.toolIds, ...required])].map((toolId) => names.get(toolId) ?? toolId));
+  const grants = { ...access, ...scope, ...consults, tools: toolNames, skillPackageIds, instructions, unasked: unasked(false), unaskedWhen: unasked(true) };
+  const digest = copyPrint(
+    tools.digest,
+    allTables,
+    named.map((t) => t.id),
+    required,
+    await toolTargets(app.db, [...new Set([...tools.toolIds, ...required])]),
+  );
+  return { current: { version, name, digest }, grants };
 }
 
-/** The plugin an agent is proposed from, at the commit it is now, which the create compares (`approvedOver`): another version is another proposal. */
+/**
+ * What unlinking an agent detaches, as it is now: its plugin's triggers the Job opens, by id, and how many decisions wait on them, which
+ * go. The unlink compares them (`approvedOver`): another trigger, or another decision, is another proposal.
+ */
+async function unlinkedNow(app: PlatformApp, job: JobIdentity, input: unknown): Promise<unknown> {
+  const { id } = input as { id: unknown };
+  if (typeof id !== "string") return undefined;
+  const reader = jobReader(app.db, job);
+  const [found] = await app.db
+    .select({ version: agents.revision, name: agents.name })
+    .from(agents)
+    .where(and(eq(agents.id, id), eq(agents.workspaceId, job.workspaceId), isNotNull(agents.pluginId), openAgent(reader)));
+  if (!found) return undefined;
+  const linked = await app.db
+    .select({ id: triggers.id, name: triggers.name })
+    .from(triggers)
+    .where(and(eq(triggers.agentId, id), isNotNull(triggers.pluginId), openTrigger(reader)));
+  const waiting = linked.length
+    ? await app.db
+        .select({ id: pluginConflicts.id })
+        .from(pluginConflicts)
+        .where(
+          inArray(
+            pluginConflicts.elementId,
+            linked.map((t) => t.id),
+          ),
+        )
+    : [];
+  const digest = unlinkPrint(
+    linked.map((t) => t.id),
+    waiting.map((c) => c.id),
+  );
+  // By id: each reader of the card is told their names as they may read them (`itemsView`).
+  const triggerIds = linked.map((t) => t.id).sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+  return { current: { version: found.version, name: found.name, digest }, detaches: { triggerIds, decisions: waiting.length } };
+}
+
+/** The plugin an agent is proposed from, at the commit it is now, and what the agent would be given, which the create compares (`approvedOver`): another version, or more given, is another proposal. */
 async function templateNow(app: PlatformApp, job: JobIdentity, input: unknown): Promise<unknown> {
   const { pluginId } = input as { pluginId: string };
   const [plugin] = await app.db
     .select({ name: pluginsTable.sha })
     .from(pluginsTable)
     .where(and(eq(pluginsTable.id, pluginId), eq(pluginsTable.workspaceId, job.workspaceId)));
-  return plugin ? { current: { version: 0, name: plugin.name } } : undefined;
+  if (!plugin) return undefined;
+  const given = await templateGrants(app.db, job, input);
+  return { current: { version: 0, name: plugin.name, digest: given?.digest }, ...(given ? { grants: given.grants } : {}) };
 }
 
 /** The tables of these rows; `null` for each id that isn't a row of the workspace's. */
@@ -1019,8 +1135,8 @@ export const PLATFORM_TOOLS: PlatformTool[] = [
   tool(
     "agents.unlink",
     "configure",
-    `Unlinks an agent from the plugin whose template it follows: it keeps everything it has, the plugin's instructions and its additional instructions become one text it may change, and the plugin's updates no longer reach it. ${NEEDS_PROPOSAL}`,
-    { tables: none, grant: true },
+    `Unlinks an agent from the plugin whose template it follows: it keeps everything it has, the plugin's instructions and its additional instructions become one text it may change, and the plugin's updates no longer reach it, nor its triggers from the plugin, whose decisions waiting on the plugin go. ${NEEDS_PROPOSAL}`,
+    { tables: none, grant: true, shown: unlinkedNow },
   ),
   tool(
     "agents.update",
@@ -1544,6 +1660,9 @@ export const NOT_TOOLS: string[] = [
   "agents.opening",
   // A private agent, which none makes: a person's own.
   "agents.privateCopy",
+  // The New agent form's templates and what one would make: a person's form; plugins_list gives agents each plugin's templates.
+  "agents.templates",
+  "agents.templatePreview",
   // Its use of its owner's private account: opened by them, never by an agent.
   "triggers.allowAccount",
   // Its signature check: a person's only, so no agent turns it off.

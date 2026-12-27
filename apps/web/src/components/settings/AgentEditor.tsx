@@ -33,6 +33,7 @@ import { AgentSpending } from "./AgentSpending.tsx";
 import { JobRights, type Rights } from "./JobRights.tsx";
 import { SelfLearning } from "./SelfLearning.tsx";
 import { qualifiedName } from "@dispand/domain/plugins/names";
+import { LockedInstructions } from "../agents/AgentTemplate.tsx";
 import { BannerSlot, Empty, FormField, NextStep } from "./parts.tsx";
 import { Switch } from "@/components/ui/switch";
 
@@ -69,7 +70,12 @@ const ErrorLine = ({ children }: { children: ReactNode }) => (
 const reason = (e: unknown, fallback: string) => refusal(e, fallback, ["FORBIDDEN", "BAD_REQUEST"]);
 
 /** The text fields as `agents.create` and `agents.update` check them; a blank name or no harness keeps the save disabled instead. */
-const Texts = z.object({ name: StorableText(100), description: StorableText(2000), systemPrompt: StorableText(100_000) });
+const Texts = z.object({
+  name: StorableText(100),
+  description: StorableText(2000),
+  systemPrompt: StorableText(100_000),
+  extraInstructions: StorableText(100_000),
+});
 type Texts = z.input<typeof Texts>;
 
 /** The text fields `Texts` refuses, each with the server's own message for its rule, naming the field by its label. */
@@ -85,6 +91,15 @@ function textErrors(value: Texts, labels: Record<keyof Texts, string>, i18n: i18
   });
 }
 
+/**
+ * The values a save says it was read at: those of the fields it sends, and the template the form started with, so a save from a
+ * page read before an unlink elsewhere is refused, its fields being laid out otherwise then.
+ */
+const readOf = (sent: object, was: Record<string, unknown>, template: string | null) => ({
+  ...Object.fromEntries(Object.keys(sent).flatMap((key) => (key in READ_KEYS ? [[key, was[key]]] : []))),
+  template,
+});
+
 /** What an update always takes, and its effort whenever the form gives it (`fieldsOf`). */
 const ALWAYS_SENT = new Set(["name", "harnessId", "systemPrompt", "skillPackageIds", "toolIds", "effort"]);
 /** The fields whose value as read an update checks (`agents.update`'s `read`). */
@@ -93,6 +108,7 @@ const READ_KEYS = {
   description: 1,
   harnessId: 1,
   systemPrompt: 1,
+  extraInstructions: 1,
   model: 1,
   bundles: 1,
   dataTables: 1,
@@ -123,6 +139,8 @@ function initialValues(agent: Agent | undefined, defaultHarnessId: string | unde
     // Null: Fixed, on the harness and model above.
     modelRule: agent?.modelRule ?? null,
     systemPrompt: agent?.systemPrompt ?? "",
+    // Sent after its plugin's instructions, for an agent made from a template: what its owner adds.
+    extraInstructions: agent?.extraInstructions ?? "",
     skillPackageIds: agent?.skills.map((s) => s.packageId) ?? [],
     // Explicit tools only: the ones the skills require come with them.
     toolIds: agent?.tools.filter((t) => t.explicit).map((t) => t.toolId) ?? [],
@@ -182,7 +200,15 @@ export function AgentEditor({ agent, defaultHarnessId, onUnsaved }: EditorProps)
   const [held, setHeld] = useState(defaultValues);
   const [saved, setSaved] = useState(false);
   const assistant = agent?.builtIn === "assistant";
-  const labels = { name: t("editor.name"), description: t("editor.description"), systemPrompt: t("editor.systemPrompt") };
+  const labels = {
+    name: t("editor.name"),
+    description: t("editor.description"),
+    systemPrompt: t("editor.systemPrompt"),
+    extraInstructions: t("template.extra"),
+  };
+  // Made from a template: its instructions are its plugin's, the owner's words go after them.
+  // As read when the form started: an unlink made elsewhere meanwhile doesn't change the fields under a draft (the page starts it again on its own).
+  const [template] = useState(() => (agent?.template && agent.plugin ? { plugin: agent.plugin.name, name: agent.template } : null));
   const form = useForm({
     defaultValues,
     // Checked on the first save, then as the fields change, so an error goes as its field is put right.
@@ -253,7 +279,7 @@ export function AgentEditor({ agent, defaultHarnessId, onUnsaved }: EditorProps)
             ALWAYS_SENT.has(key) || (key === "model" && fields.harnessId !== was.harnessId) || JSON.stringify(value) !== JSON.stringify(was[key]),
         ),
       ) as typeof fields;
-      const read = Object.fromEntries(Object.keys(sent).flatMap((key) => (key in READ_KEYS ? [[key, was[key]]] : [])));
+      const read = readOf(sent, was, template?.name ?? null);
       await update.mutateAsync({ ...sent, id: agent.id, read });
       setHeld(values);
       setSaved(true);
@@ -477,20 +503,45 @@ export function AgentEditor({ agent, defaultHarnessId, onUnsaved }: EditorProps)
         {consultMode !== "disabled" && escalateMode !== "disabled" && (
           <PreferAgents checked={values.preferAgents} onChange={(next) => form.setFieldValue("preferAgents", next)} />
         )}
-        <form.Field name="systemPrompt">
-          {(field) => (
-            <FormField label={labels.systemPrompt} htmlFor="agent-prompt" hint={t("editor.systemPromptHint")} error={field.state.meta.errors[0]}>
-              <Textarea
-                id="agent-prompt"
-                value={field.state.value}
-                onChange={(e) => field.handleChange(e.target.value)}
-                maxLength={100_000}
-                rows={10}
-                className="min-h-48 rounded-xl font-mono text-[13px]"
-              />
-            </FormField>
-          )}
-        </form.Field>
+        {template ? (
+          <>
+            <LockedInstructions plugin={template.plugin} text={values.systemPrompt} />
+            <form.Field name="extraInstructions">
+              {(field) => (
+                <FormField
+                  label={labels.extraInstructions}
+                  htmlFor="agent-extra"
+                  hint={t("template.extraHint", { plugin: template.plugin })}
+                  error={field.state.meta.errors[0]}
+                >
+                  <Textarea
+                    id="agent-extra"
+                    value={field.state.value}
+                    onChange={(e) => field.handleChange(e.target.value)}
+                    maxLength={100_000}
+                    rows={6}
+                    className="min-h-32 rounded-xl font-mono text-[13px]"
+                  />
+                </FormField>
+              )}
+            </form.Field>
+          </>
+        ) : (
+          <form.Field name="systemPrompt">
+            {(field) => (
+              <FormField label={labels.systemPrompt} htmlFor="agent-prompt" hint={t("editor.systemPromptHint")} error={field.state.meta.errors[0]}>
+                <Textarea
+                  id="agent-prompt"
+                  value={field.state.value}
+                  onChange={(e) => field.handleChange(e.target.value)}
+                  maxLength={100_000}
+                  rows={10}
+                  className="min-h-48 rounded-xl font-mono text-[13px]"
+                />
+              </FormField>
+            )}
+          </form.Field>
+        )}
         {leftOut &&
           LEFT_OUT_KINDS.map(
             (kind) =>
@@ -589,7 +640,7 @@ function WhoHasAccess(props: {
 }
 
 /** The agent's harness, model and effort: a button saying them, which opens the chat's lists. */
-function ModelSetting({
+export function ModelSetting({
   labelHidden,
   ...picker
 }: Omit<ComponentProps<typeof HarnessModelPicker>, "oneColumn" | "agentPicker" | "disabledModelSelection"> & { labelHidden?: boolean }) {

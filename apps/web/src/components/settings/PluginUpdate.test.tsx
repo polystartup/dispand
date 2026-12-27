@@ -2,8 +2,18 @@
 import { cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, expect, test, vi } from "vitest";
-import { needsReview, UpdatePlan, type UpdateAddition, type UpdateChange, type UpdateConflict } from "./PluginUpdate.tsx";
+import {
+  besideTemplates,
+  needsReview,
+  templateRows,
+  UpdatePlan,
+  withTemplates,
+  type UpdateAddition,
+  type UpdateChange,
+  type UpdateConflict,
+} from "./PluginUpdate.tsx";
 import { say } from "@dispand/domain/messages/index.ts";
+import { createI18n } from "../../lib/i18n.ts";
 
 afterEach(cleanup);
 
@@ -244,4 +254,53 @@ test("a changed file of a skill the owner removed says the skill stays removed, 
   await userEvent.click(screen.getByText(/1 wording change/));
   expect(screen.getByText("You removed this skill, and it stays removed. Resetting this file would bring in its new text.")).toBeTruthy();
   expect(screen.queryByText("No agent uses this skill yet")).toBeNull();
+});
+
+test("a template's change reads once: its agents' own rows of the same field are left out, their other changes kept", () => {
+  const change = (name: string, field: string) => ({ ...at("agent", name, field), class: "wording" as const, before: "a", after: "b" });
+  const template = { template: "Intake", field: "systemPrompt", class: "wording" as const, before: "a", after: "b" };
+  const reaches = [
+    { id: "a1", template: "intake" },
+    { id: "a2", template: null },
+  ];
+  const kept = besideTemplates([change("a1", "systemPrompt"), change("a1", "name"), change("a2", "systemPrompt")], [template], reaches);
+  expect(kept.map((c) => c.key)).toEqual(["agent:a1:name", "agent:a2:systemPrompt"]);
+});
+
+test("a template's change reads under its name, with the agents it reaches when there are some; all tables are said as all", () => {
+  const t = createI18n("en").getFixedT("en", "plugins");
+  const change = { template: "Intake", field: "tables", class: "widening" as const, before: ["Clients"], after: null };
+  const [none] = templateRows(t, [change]);
+  expect(none).toMatchObject({ name: "Template “Intake”, for agents made from it next", field: "dataTables", before: ["Clients"] });
+  expect(none!.after).not.toBeNull();
+  const [some] = templateRows(
+    t,
+    [change],
+    [
+      { template: "intake", name: "Intake, Paris" },
+      { template: "Intake", name: "Intake, Lyon" },
+      { template: null, name: "Mine" },
+    ],
+  );
+  expect(some!.name).toBe("Template “Intake”: reaches Intake, Paris, Intake, Lyon, and the agents made from it next");
+});
+
+test("a skill a template newly gives its agents keeps its files on the template's row, read before the update", () => {
+  const t = createI18n("en").getFixedT("en", "plugins");
+  const files = [{ path: "legal/SKILL.md", text: "Cite the case." }];
+  const own = (id: string) => ({
+    ...at("agent", id, "skillPackageIds"),
+    class: "widening" as const,
+    before: [],
+    after: ["pkg"],
+    gained: [{ name: "legal", files }],
+  });
+  const template = { template: "Intake", field: "skills", class: "widening" as const, before: [], after: ["legal"] };
+  const reaches = [
+    { id: "a1", template: "intake", name: "Intake, Paris" },
+    { id: "a2", template: "Intake", name: "Intake, Lyon" },
+  ];
+  const rows = withTemplates(t, { changes: [own("a1"), own("a2")], templates: [template], reaches }, (items) => items.join(", "));
+  expect(rows).toHaveLength(1);
+  expect(rows[0]).toMatchObject({ key: "template:Intake:skills", gained: [{ name: "legal", files }] });
 });

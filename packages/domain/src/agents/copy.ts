@@ -2,7 +2,7 @@ import { ORPCError } from "@orpc/server";
 import { and, asc, eq, inArray, isNotNull } from "drizzle-orm";
 import { calledBy, recordAudit } from "../audit/record.ts";
 import { refuseNaming } from "../data/managers-only.ts";
-import type { Db } from "../db/client.ts";
+import type { Db, Tx } from "../db/client.ts";
 import {
   type AgentAccess,
   agentConsults,
@@ -11,6 +11,7 @@ import {
   agents,
   agentSkills,
   agentTables,
+  agentTools,
   plugins,
   skillPackages,
   tables,
@@ -25,12 +26,27 @@ import { inSpan, meter, tracer } from "../telemetry/index.ts";
 import { openAgent, triggerReader } from "../triggers/access.ts";
 import { managing } from "../triggers/procedures.ts";
 import { recordAgentUpdated, ruleChange } from "./audit.ts";
-import { copyTools } from "./tool-ask.ts";
+import { canonicalHash } from "../platform/canonical.ts";
+import { requiredToolIds } from "./skills-and-tools.ts";
+import { copyTools, toolTargets } from "./tool-ask.ts";
+
+/** What a copy is given that its revision doesn't bind, as one hash: its tools (`toolsPrint`) and the tables it names. */
+export const copyPrint = (tools: string, allTables: boolean, tableIds: string[], required: string[], targets: [string, string][]) =>
+  canonicalHash({ tools, tables: allTables ? "all" : [...tableIds].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0)), required, targets });
+
+/** The tools these skill packages require, by id, sorted: what a copy given them gets too. Read in a statement that locks nothing (`requiredToolIds`). */
+export async function requiredBy(db: Db | Tx, packageIds: string[]): Promise<string[]> {
+  if (!packageIds.length) return [];
+  const rows = await db.select({ ids: requiredToolIds }).from(skillPackages).where(inArray(skillPackages.id, packageIds));
+  return [...new Set(rows.flatMap((r) => r.ids))].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+}
 
 const traces = tracer("agents");
 const copies = meter("agents").counter("dispand.agent.copies", { description: "Agents made from another's configuration" });
 
-type Caller = Parameters<typeof calledBy>[0] & Pick<Admitted, "access" | "actorId"> & Pick<InitialContext, "approvedOver"> & { db: Db };
+type Caller = Parameters<typeof calledBy>[0] &
+  Pick<Admitted, "access" | "actorId"> &
+  Pick<InitialContext, "approvedOver" | "auditCall" | "pluginScans"> & { db: Db };
 
 /**
  * Makes a new agent of the caller's from the configuration of agent `id`, which stays as it is: its instructions, skills, tools, harness, model,
@@ -92,8 +108,9 @@ export function copyAgent(
       const access = asked === "same" ? original.access : asked;
       // An agent a Job makes is the workspace's: a private copy is a person's own.
       if (context.job && access === "private") throw new ORPCError("FORBIDDEN", message("auth.personOnly"));
-      // Approved as the original was then: one changed since is proposed again, never copied unseen (`copiedAgentNow`).
-      if (context.job && context.approvedOver && context.approvedOver.version !== original.revision)
+      // Approved as the original was then: one changed since is proposed again, never copied unseen (`copiedAgentNow`). One the proposal
+      // couldn't show as it was (an agent an earlier item makes, a private one) is never copied by a Job.
+      if (context.job && (!context.approvedOver || context.approvedOver.version !== original.revision))
         throw new ORPCError("CONFLICT", message("agent.template.copyChanged", { agent: original.name }));
       const { harnessId, description, model, effort, modelRule, bundles, allTables, selfLearning } = original;
       // A private agent follows no template: it has the instructions an unlinked agent keeps (`UNLINKED`).
@@ -106,6 +123,19 @@ export function copyAgent(
             extraInstructions: original.extraInstructions,
           }
         : { systemPrompt: original.extraInstructions ? `${original.systemPrompt}\n\n${original.extraInstructions}` : original.systemPrompt };
+      // A template its plugin's installed version was found to be malware in gets no new agent, a copy included, private or not; nor one
+      // an update hasn't reached every agent of yet, whose next update works from the version its agents have (`templateOf`).
+      if (original.pluginId !== null) {
+        const [plugin] = await tx
+          .select({ name: plugins.name, contentDigest: plugins.contentDigest, definitions: plugins.definitions })
+          .from(plugins)
+          .where(eq(plugins.id, original.pluginId));
+        const scan = plugin?.contentDigest && context.pluginScans ? await context.pluginScans.scanOf(plugin.contentDigest) : null;
+        if (scan?.status === "scanned" && scan.verdict === "malicious")
+          throw new ORPCError("FORBIDDEN", message("agent.template.malware", { plugin: plugin!.name }));
+        if (follows && plugin && original.pluginComponent !== null && Object.hasOwn(plugin.definitions.pending ?? {}, original.pluginComponent.toLowerCase()))
+          throw new ORPCError("CONFLICT", message("agent.template.pending", { template: original.pluginComponent }));
+      }
       const { consultMode, escalateMode, preferAgents, revision } = original;
       await tx.insert(agents).values({
         ...{ id, workspaceId, ownerId, access, name, ...template },
@@ -135,7 +165,29 @@ export function copyAgent(
         .orderBy(asc(skillPackages.id))
         .for("key share");
       if (packages.length) await tx.insert(agentSkills).values(packages.map((p) => ({ agentId: id, packageId: p.id })));
-      await copyTools(tx, originalId, id, context.job ? context.approvedOver?.digest : undefined);
+      const tools = await copyTools(tx, originalId, id);
+      // Where the tools it was given and those its skills require send their calls, as the approver read it: one retargeted meanwhile is another proposal.
+      const chosen = await tx.select({ id: agentTools.toolId }).from(agentTools).where(eq(agentTools.agentId, id));
+      const required = await requiredBy(
+        tx,
+        packages.map((p) => p.id),
+      );
+      const targets = await toolTargets(tx, [...new Set([...chosen.map((t) => t.id), ...required])]);
+      // A Run given, or a table joined, while a proposed copy waited is never copied unseen (`copiedAgentNow`): all of it is undone.
+      if (
+        context.job &&
+        context.approvedOver?.digest !==
+          copyPrint(
+            tools,
+            allTables,
+            scope.map((t) => t.id),
+            required,
+            targets,
+          )
+      )
+        throw new ORPCError("CONFLICT", message("agent.template.toolsChanged"));
+      // Made through an approved proposal: its Audit row commits with it, so a call cut short is known made (`closedItem`).
+      await context.auditCall?.(tx, id);
       // Those it still has, now that it is held.
       const kept = new Set(held.length ? (await natives).map((p) => p.id) : []);
       const granted = held.filter((p) => kept.has(p.id));
