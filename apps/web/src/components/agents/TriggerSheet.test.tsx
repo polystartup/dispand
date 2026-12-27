@@ -712,6 +712,21 @@ test("TriggerSheet › on hold, a table change that watches less says what waits
   expect(fake.triggers.update.mock.lastCall![0]).toMatchObject({ config: { operations: ["deleted"] }, expected: 3 });
 });
 
+test("TriggerSheet › on hold, a change trigger switched to Take next says the changes waiting go and sends the number shown", async () => {
+  fake.tables.list.mockResolvedValue([clients]);
+  fake.tables.get.mockResolvedValue(clientFields);
+  fake.triggers.listCount.mockResolvedValue({ rows: 3 });
+  fake.triggers.update.mockRejectedValue(new Error("More arrived"));
+  const { user } = mount(
+    triggerRow({ kind: "primitive", config: { kind: "primitive", tableId: "tbl_1", operations: ["created", "updated"] }, heldAt: new Date(), waiting: 2 }),
+  );
+  expect(screen.queryByText(/saving drops/)).toBeNull();
+  await user.click(screen.getByText("Take next", { exact: true }));
+  expect(screen.getByText(/^2 changes wait: saving drops/)).toBeTruthy();
+  await user.click(screen.getByRole("button", { name: "Save" }));
+  expect(fake.triggers.update.mock.lastCall![0]).toMatchObject({ expected: 2 });
+});
+
 test("TriggerSheet › on hold, a Take next list switched back to each change says its waiting rows go and sends the number shown", async () => {
   fake.tables.list.mockResolvedValue([clients]);
   fake.tables.get.mockResolvedValue(clientFields);
