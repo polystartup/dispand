@@ -22,6 +22,8 @@ test("each id has its number again, whatever its form, and one that is gone the 
   const named = gone.map((id) => names.named("jobs", id));
   expect(new Set(named).size).toBe(gone.length);
   expect(gone.map((id) => names.named(["roots", "jobs"], id))).toEqual(named);
+  // Built from the test's own ids.
+  // nosemgrep
   expect(names.text(`See ${first}, not ${gone[0]}.`)).toMatch(new RegExp(`^See \\S*j1\\S*, not ${gone[0]}\\.$`));
 });
 

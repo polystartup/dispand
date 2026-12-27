@@ -13,6 +13,8 @@ export type Raw<T extends PgTable> = { [K in keyof T["$inferSelect"]]: Timed<T["
 export const utc = (time: PgColumn | SQL) => sql`regexp_replace(to_char(${time} at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"'), '000Z$', 'Z')`;
 
 /** A stream read again from its start each time it is gone through, as the archive's writer does. */
+// A well-known symbol, not data.
+// nosemgrep
 export const again = <T>(read: () => AsyncIterable<T>): AsyncIterable<T> => ({ [Symbol.asyncIterator]: () => read()[Symbol.asyncIterator]() });
 
 export async function all<T>(items: AsyncIterable<T>): Promise<T[]> {

@@ -189,6 +189,8 @@ export async function each<T>(items: AsyncIterable<T> | Iterable<T>, use: (item:
 export const mapped = <T, U>(items: () => AsyncIterable<T> | Iterable<T>, make: (item: T) => U): AsyncIterable<U> => ({
   async *[Symbol.asyncIterator]() {
     const given = items();
+    // Well-known symbols, not data.
+    // nosemgrep
     const from = Symbol.asyncIterator in given ? given[Symbol.asyncIterator]() : given[Symbol.iterator]();
     for (;;) {
       let next: IteratorResult<T, unknown> | undefined = await from.next();

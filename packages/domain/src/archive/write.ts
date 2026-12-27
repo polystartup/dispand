@@ -443,6 +443,8 @@ async function writeChecked(
   };
   for (const text of long) await addText(text);
   for (const kind of withTexts)
+    // `kind` is one of the format's own kinds, and `history` holds a reader for each.
+    // nosemgrep
     await each(history[kind](), async ({ long }) => {
       for (const text of long) await addText(text);
     });
@@ -623,6 +625,8 @@ function steady<T extends { id: string }>(
 
 /** Stops on a generator before anything is written: it gives its records once, so they would be checked and none written. */
 function readAgain(stream: Iterable<unknown> | AsyncIterable<unknown> | undefined) {
+  // A well-known symbol, not data: whether the stream is a generator.
+  // nosemgrep
   if (stream && Symbol.asyncIterator in stream && (stream[Symbol.asyncIterator]() as unknown) === stream)
     throw new TypeError("The archive's writer reads this stream more than once");
 }

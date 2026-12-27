@@ -47,10 +47,14 @@ test("the owner moves the workspace with an encrypted file: read-only here, told
   await expect(dialog.getByRole("status")).toContainText(`${name} is now read-only here`);
   await dialog.getByRole("button", { name: "Close" }).click();
 
+  // Built from the test's own workspace name.
+  // nosemgrep
   const banner = page.getByText(new RegExp(`^${name} was exported to move on .+\\. This copy is read-only\\.$`));
   await expect(banner).toBeVisible();
   await page.goto("/inbox");
   await hydrated(page);
+  // Built from the test's own workspace name.
+  // nosemgrep
   const notice = page.getByRole("article", { name: new RegExp(`exported ${name} on .+, including your private conversations`) });
   await expect(notice.getByRole("link", { name: "What an export holds" })).toBeVisible();
   expect(await axeViolations(page)).toEqual([]);
