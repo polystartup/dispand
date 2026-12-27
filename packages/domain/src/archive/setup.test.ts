@@ -14,6 +14,7 @@ import { MAX_REQUIRED_TOOLS, rebaseFiles } from "../skills/procedures.ts";
 import { CELL_LIMITS } from "../data/fields.ts";
 import { TRIGGER_KINDS } from "../db/schema.ts";
 import { english, type Message, SayError } from "../messages/index.ts";
+import { MAX_ACTIONS } from "../tools/inbound.ts";
 import { MAX_ITEM_BYTES } from "../tools/poll.ts";
 import { splitSecretUrl } from "../tools/store.ts";
 import { MAX_POLL_ARGUMENTS } from "../triggers/model.ts";
@@ -58,6 +59,14 @@ test("a workspace's setup reads back as written, every kind and form of it", asy
     expect(new Set(model[kind].map((r) => (r as unknown as Record<string, string>)[key])), kind).toEqual(new Set(forms));
   }
   expect(await readBack(await written())).toEqual(model);
+});
+
+test("a tool keeps every action switched off or allowed to poll, past as many as a server may list", async () => {
+  const names = Array.from({ length: MAX_ACTIONS + 50 }, (_, i) => `gone_${i}`);
+  const tools = setup().tools.map((t) => (t.id === "tl1" ? { ...t, disabled: names, pollable: names } : t));
+  const tool = (await readBack(await written({ tools }))).tools.find((t) => t.id === "tl1")!;
+  expect(tool.disabled).toEqual(names);
+  expect(tool.pollable).toEqual(names);
 });
 
 test("each trigger keeps its times: what was on, where a poll was and what still waits", async () => {

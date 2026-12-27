@@ -65,7 +65,6 @@ import { freeName } from "../plugins/names.ts";
 import {
   Row,
   headerAad,
-  keptNames,
   MAX_HEADERS,
   originOf,
   Name,
@@ -1194,7 +1193,7 @@ const setPollable = memberProcedure
       const others = was.filter((name) => name !== input.action);
       await tx
         .update(toolsTable)
-        .set({ pollable: keptNames(input.allowed ? [...others, input.action] : others, row) })
+        .set({ pollable: input.allowed ? [...others, input.action] : others })
         .where(eq(toolsTable.id, row.id));
       // What is stored changes when the choice flips, and when it first replaces the server's own read-only defaults with a list.
       if (row.pollable === null || was.includes(input.action) !== input.allowed)
@@ -1221,7 +1220,7 @@ const setActionEnabled = memberProcedure
       if (!input.enabled) disabled.push(input.action);
       const [updated] = await tx
         .update(toolsTable)
-        .set({ disabled: keptNames(disabled, tool), permissionRevision: sql`${toolsTable.permissionRevision} + 1` })
+        .set({ disabled, permissionRevision: sql`${toolsTable.permissionRevision} + 1` })
         .where(eq(toolsTable.id, tool.id))
         .returning();
       await recordToolUpdated(tx, context, tool.id, { permissions: "changed" });
