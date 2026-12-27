@@ -496,20 +496,21 @@ test("deliveries sent around a release never go past what an export takes: it pa
   expect(await context.db.select().from(db.pollItems).where(eq(db.pollItems.status, "deferred"))).toHaveLength(MAX_WAITING_DELIVERIES);
 });
 
-test("a delivery that comes after a move's file was made is kept here and counted, and starts its Job after a release", async () => {
+test("a delivery that comes after a move's file was read is kept here and counted, whatever time it was received at, and starts its Job after a release", async () => {
   await confirmed(context);
   const send = await webhook();
   const held = () => call(router.workspace.held, undefined, { context: context.member });
   await setHeld(context, true);
   expect(await send("in the file")).toBe("stored");
   expect(await held()).toMatchObject({ exportedAt: null, late: 0 });
-  const later = { ...context, now: () => new Date(Date.now() + 5) };
+  // The export says it was made a minute from now: what comes after its read is received before that, as one whose write
+  // committed after the read began but was received before.
+  const later = { ...context, now: () => new Date(Date.now() + 60_000) };
   const read = await opened(
     await bytesOf((await call(startExport, { workspaceId: context.workspaceId, purpose: "move", passphrase: PASSPHRASE }, { context: later })).body),
   );
   if (!read.ok) throw new Error(JSON.stringify(read.problems));
   expect(await held()).toMatchObject({ exportedAt: expect.any(Date) as Date, late: 0 });
-  await new Promise((resolve) => setTimeout(resolve, 10));
   for (const key of ["late 1", "late 2", "late 1"]) await send(key);
   expect(await held()).toMatchObject({ held: true, late: 2 });
   expect((await context.db.select().from(db.heldDeliveries)).map((d) => d.itemId)).toEqual(["key:in the file", "key:late 1", "key:late 2"]);
@@ -518,6 +519,34 @@ test("a delivery that comes after a move's file was made is kept here and counte
   expect(await held()).toMatchObject({ exportedAt: null, late: 0 });
   await replayDeliveries(context.db);
   expect((await context.db.select().from(db.pollItems)).map((d) => d.itemId)).toEqual(["key:in the file", "key:late 1", "key:late 2"]);
+});
+
+// PGlite's one connection is the export's meanwhile.
+test.runIf(onPostgres)("a delivery whose write commits once the move's file is being read is counted, though it was received before", async () => {
+  await confirmed(context);
+  const send = await webhook();
+  await call(router.files.upload, { tableId: context.tableId, file: new File(["contents"], "notes.txt") }, { context });
+  await setHeld(context, true);
+  expect(await send("in the file")).toBe("stored");
+  // The workspace is being read: its files are checked once its deliveries were numbered, before the export is told.
+  const stream = context.files.stream.bind(context.files);
+  let sent = false;
+  const files = {
+    ...context.files,
+    stream: async (owner: string, id: string) => {
+      if (!sent) expect(await send("during")).toBe("stored");
+      sent = true;
+      return stream(owner, id);
+    },
+  };
+  // Received before the time the export says it was made.
+  const later = { ...context, files, now: () => new Date(Date.now() + 60_000) };
+  const read = await opened(
+    await bytesOf((await call(startExport, { workspaceId: context.workspaceId, purpose: "move", passphrase: PASSPHRASE }, { context: later })).body),
+  );
+  if (!read.ok) throw new Error(JSON.stringify(read.problems));
+  expect((await all(read.model.items)).map((i) => i.key)).toEqual(["key:in the file"]);
+  expect(await call(router.workspace.held, undefined, { context: context.member })).toMatchObject({ held: true, late: 1 });
 });
 
 test("one export at a time, and one nobody reads any more ends by itself", async () => {

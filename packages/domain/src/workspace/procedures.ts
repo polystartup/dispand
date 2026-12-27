@@ -1,6 +1,6 @@
 import { ORPCError } from "@orpc/server";
 import { message } from "../messages/index.ts";
-import { and, count, eq, gte, sql } from "drizzle-orm";
+import { and, count, eq, sql } from "drizzle-orm";
 import { z } from "zod";
 import {
   acceptInvitation,
@@ -147,21 +147,21 @@ const setStrictPermissions = managerProcedure.input(z.object({ strict: z.boolean
   return { strict };
 });
 
-/** Whether the workspace is held (`workspace/gate.ts`), since which export when it was exported to move, or gets ready to be held (`workspace/readying.ts`): what every page of it says at its top. `late`: how many webhook deliveries came since that export, which its file lacks. */
+/** Whether the workspace is held (`workspace/gate.ts`), since which export when it was exported to move, or gets ready to be held (`workspace/readying.ts`): what every page of it says at its top. `late`: how many webhook deliveries its file lacks, which came since. */
 const held = memberProcedure.handler(async ({ context }) => {
   const [row] = await context.db
     .select({ heldAt: workspaces.heldAt, exportedAt: workspaces.exportedAt, readying: sql<boolean>`${readying(workspaces.id)}` })
     .from(workspaces)
     .where(eq(workspaces.id, context.access.workspaceId));
   const exportedAt = (row?.heldAt && row.exportedAt) ?? null;
-  // Since the export was asked for: one that came as it began to be read may be in the file too, never the other way.
+  // Those the export's own read didn't find (`exports/start.ts`), whatever time each was received at.
   const [late] = exportedAt
     ? await context.db
         .select({ n: count() })
         .from(heldDeliveries)
         .innerJoin(triggers, eq(triggers.id, heldDeliveries.triggerId))
         .innerJoin(agents, eq(agents.id, triggers.agentId))
-        .where(and(eq(agents.workspaceId, context.access.workspaceId), gte(heldDeliveries.receivedAt, exportedAt)))
+        .where(and(eq(agents.workspaceId, context.access.workspaceId), eq(heldDeliveries.exported, false)))
     : [];
   return { held: !!row?.heldAt, readying: !!row?.readying, exportedAt, late: late?.n ?? 0 };
 });

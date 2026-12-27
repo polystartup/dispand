@@ -2415,6 +2415,8 @@ export const heldDeliveries = pgTable(
     content: text("content").notNull(),
     bytes: integer("bytes").notNull(),
     receivedAt: timestamp("received_at", { withTimezone: true }).notNull(),
+    /** In the file of the move it is held for, as that file's own read found it (`exports/start.ts`): the others came too late for it. */
+    exported: boolean("exported").notNull().default(false),
   },
   (t) => [unique().on(t.triggerId, t.itemId)],
 );

@@ -2,7 +2,7 @@ import { mkdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ORPCError } from "@orpc/server";
-import { and, eq } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import { z } from "zod";
 import { sealArchive } from "../archive/envelope.ts";
 import type { EntryWriter } from "../archive/entries.ts";
@@ -10,7 +10,7 @@ import { type Kind, PURPOSES } from "../archive/format.ts";
 import { planArchive } from "../archive/write.ts";
 import { recordAudit } from "../audit/record.ts";
 import { type Db, hasOneConnection } from "../db/client.ts";
-import { workspaces } from "../db/schema.ts";
+import { agents, heldDeliveries, triggers, workspaces } from "../db/schema.ts";
 import { inScope } from "../db/scope.ts";
 import { errorKind, logError } from "../log.ts";
 import { type Message, message, say } from "../messages/index.ts";
@@ -169,6 +169,16 @@ export const startExport = orgOwnerProcedure.input(ExportInput).handler(async ({
               .where(and(eq(workspaces.id, workspaceId), eq(workspaces.heldAt, heldAt)))
               .returning({ id: workspaces.id });
             if (!still) throw released();
+            // The held deliveries the file holds, by the read that found them (`names`): any other came too late for it, whatever
+            // time it was received at (`workspace.held`'s `late`). With one connection, the file's own read comes after.
+            const kept = await tx
+              .select({ id: heldDeliveries.id })
+              .from(heldDeliveries)
+              .innerJoin(triggers, eq(triggers.id, heldDeliveries.triggerId))
+              .innerJoin(agents, eq(agents.id, triggers.agentId))
+              .where(eq(agents.workspaceId, workspaceId));
+            const written = kept.map((d) => d.id).filter((id) => names.has("items", id));
+            if (written.length) await tx.update(heldDeliveries).set({ exported: true }).where(inArray(heldDeliveries.id, written));
           }
           await tellExported(tx, { workspaceId, organizationId }, { by: context.ownerId, at: now, purpose });
           await recordAudit(tx, { ...by, action: "workspace.exported", details: { purpose, ...counts } });
