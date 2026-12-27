@@ -38,6 +38,21 @@ test("a workspace's history reads back as written, private and shared, every kin
   expect(files.find((f) => f.id === "a3")).toMatchObject({ jobId: "j1", ownerId: "p2", mediaType: "image/png" });
 });
 
+test("a text the writer is given already named as an archive's own is refused, as no row of the product holds one", async () => {
+  const messages = history().messages.map((m, i) => (i === 0 ? { ...m, text: { textId: "tx1" } } : m)) as unknown as History["messages"];
+  await expect(withHistory({ messages })).rejects.toMatchObject({ say: { key: "archive.record", values: { record: history().messages[0]!.id, at: "text" } } });
+});
+
+test("a page that names a Job the archive holds keeps its mark as it is", async () => {
+  const { pages } = setup();
+  const code = `{{dispand:${history().jobs[0]!.id}}}`;
+  const marked = pages.with(0, { ...pages[0]!, approvals: pages[0]!.approvals.with(1, { ...pages[0]!.approvals[1]!, code }) });
+  const repairs: Repair[] = [];
+  const read = await readModel(await withHistory({ pages: marked }, memoryArchive(), repairs));
+  expect((await all(read.pages)).find((p) => p.id === pages[0]!.id)!.approvals[1]!.code).toBe(code);
+  expect(repairs.filter((r) => r.kind === "pages")).toEqual([]);
+});
+
 test("a picture of a conversation is checked as any other: its bytes must be that image", async () => {
   const archive = await withHistory();
   forge(archive, fileEntry("a3"), () => "<script></script>");

@@ -223,11 +223,6 @@ export async function planArchive(given: Model, signal?: AbortSignal): Promise<P
   const tableOfRow: TableOfRow = { get: (id) => (ids.rows.get(id) ? ids.tables.at(ids.rows.get(id)! - 1) : undefined) };
   if ([...fields.values()].some((field) => field.type === "reference")) for await (const row of rows) checkReferences(row, schema, tableOfRow);
 
-  for (const page of held.pages.values()) {
-    const before = structuredClone(page);
-    for (const approval of page.approvals) approval.code = withoutMarks(approval.code, has);
-    repairs.push(...repairsOf("pages", before, page));
-  }
   const changes = {
     async *[Symbol.asyncIterator]() {
       for await (const change of waiting) yield fitChange(change, fields, files, tableOfRow);
@@ -240,6 +235,12 @@ export async function planArchive(given: Model, signal?: AbortSignal): Promise<P
   for await (const item of items) ids.items.add(item.id);
   for (const kind of HISTORY_KINDS) for await (const { id } of past[kind]) ids[kind].add(id);
   for (const kind of NUMBERED) ids[kind].check(stop);
+  // Once every id of the history is held: a mark of a Job the archive has stays.
+  for (const page of held.pages.values()) {
+    const before = structuredClone(page);
+    for (const approval of page.approvals) approval.code = withoutMarks(approval.code, has);
+    repairs.push(...repairsOf("pages", before, page));
+  }
   for (const file of files.values()) checkIds("files", file, has);
 
   const { check, checkConversations } = recordChecker(known, has, ids, (id) => ids.jobs.place(files.get(id)!.jobId ?? "") + 1);
@@ -567,6 +568,9 @@ function finished(kind: HistoryKind, made: { id: string }, before: number, has: 
 
 /** A record whose texts too long for it are given to `take`, whose ids it names in their places (`LONG`): what stays is within a record's ceiling. */
 function takenApart(kind: Kind, record: { id: string }, take: (text: string) => string): { id: string } {
+  // The product stores a text whole: a place that already names a text of an archive names none this one has.
+  for (const { at, of, key } of longTexts(kind, record))
+    if (typeof of[key] === "object" && of[key] !== null && "textId" in of[key]) refuse("archive.record", { record: record.id, at });
   const places = [...longTexts(kind, record)].filter(({ at, of, key }) => LONG[kind]![at]!.apart && typeof of[key] === "string");
   /** Those taken, by their places: the longest go first, and are named in the order of their places all the same. */
   const taken = new Map<number, string>();
