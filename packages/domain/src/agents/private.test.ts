@@ -57,6 +57,8 @@ const OTHERS: Record<string, string> = {
     "organization.readyWorkspace organization.workLeft organization.stopAtWork organization.cancelReadying organization.holdWorkspace organization.releaseWorkspace organization.markRunnerGone workspace.held",
   "an organization's owner confirming who they are, and checking their export, a copy of everything of the workspace, private things included, encrypted for them alone":
     "organization.confirmation organization.confirm organization.exportPlan",
+  "an organization's owner loading a workspace's copy, whose private agents and triggers stay their person's alone (`imports/readers.test.ts`)":
+    "organization.importPart organization.importReview organization.importStatus organization.importRun organization.importDiscard",
 };
 /** The tools that are no procedure and change something, or read outside: none names another agent. */
 const TOOL_OTHERS =
