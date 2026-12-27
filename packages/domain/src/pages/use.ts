@@ -91,8 +91,12 @@ export const use = readerProcedure
         // A member's act: a person who only reads the workspace is told so.
         if (role === "reader") throw new ORPCError("FORBIDDEN", message("workspace.readOnly"));
         if (!input.clicked) throw new ORPCError("FORBIDDEN", message("pages.needsClick"));
-        // Its row is written in the transaction that makes the change: once the act returns, both stand.
-        const ok = (tx: Tx, jobId: string) => recordAudit(tx, entry("ok", {}, jobId));
+        // Its row is written in the transaction that makes the change, as its last statement: what fails after it (reading back
+        // what changed) gets no second row.
+        const ok = async (tx: Tx, jobId: string) => {
+          await recordAudit(tx, entry("ok", {}, jobId));
+          written = true;
+        };
         // A new version or a deletion takes the page's row for update (`holdPage`): one waits for the act, or the act sees it and is refused.
         // Its version read in a statement of its own, after the lock: one that waited for it sees what committed meanwhile.
         const hold = async (tx: Tx) => {
@@ -104,11 +108,9 @@ export const use = readerProcedure
         };
         const actor = { db, engine: context.engine, actorId: context.actorId, access: { ...access, role } };
         // Its own span, as a read's: the call's name, never what it was given.
-        const done = await inSpan(tracer("pages"), "page.act", { "dispand.page.call": act.name }, errorKind, () =>
+        return await inSpan(tracer("pages"), "page.act", { "dispand.page.call": act.name }, errorKind, () =>
           act.act(actor, parsedAct.data as never, { hold, ok }),
         );
-        written = true;
-        return done;
       }
       if (!tool) throw notAllowed();
       // Creating tables names none of them.
