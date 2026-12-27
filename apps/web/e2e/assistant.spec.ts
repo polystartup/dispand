@@ -1555,7 +1555,8 @@ const CLICK_PROBE = `<h3>Stop</h3><ul id="out"></ul><button id="stop" type="butt
   const say = (line) => out.append(Object.assign(document.createElement("li"), { textContent: line }));
   const stop = (how) => genframe.callTool("jobs_stop", { runId: "run_none" }).then(
     () => say(how + ": went"),
-    (err) => say(how + ": " + (/click/i.test(err.message) ? "needs a click" : "went")),
+    // A real click reaches the server, which has no such Job: any other refusal is said as it is.
+    (err) => say(how + ": " + (/click/i.test(err.message) ? "needs a click" : /doesn't exist/.test(err.message) ? "went" : err.message)),
   );
   let synthetic = false;
   document.getElementById("stop").addEventListener("click", () => stop(synthetic ? "script click" : "click"));

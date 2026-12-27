@@ -87,6 +87,9 @@ test("a page stops no Job of another person, a conversation's or one marked for 
     .where(and(eq(audit.action, "page.used"), eq(audit.result, "refused")));
   expect(refused).toEqual(Array(6).fill({ jobId: null }));
   expect(await s.status("run_rerun")).toBe("running");
+  // The scheduled one Mia ran again herself, which keeps its cause: hers to stop.
+  await s.job("run_again", "mia", { cause: { kind: "schedule", scheduledFor: "2026-03-01T10:00:00Z", depth: 0 }, rerunOf: "run_scheduled" });
+  expect(await s.stop(id, s.mia, "run_again")).toEqual({ id: "run_again" });
 });
 
 test("a stop the app didn't say was clicked in the page is refused, as from an app that doesn't check", async () => {

@@ -121,6 +121,7 @@
   lets 10 through in five seconds. The end-to-end test "a generated artifact becomes a page that stops Jobs only on a click in it" checks a call on load, in a timer,
   from a script's `click()` and right after the app's own click, in each browser.
   **Accepted:** this proves the person was acting in the page a moment ago, not which button they meant; the server can't check it, as the page's code runs in their browser.
+  A browser set to keep its activation longer than five seconds (Firefox's `dom.user_activation.transient.timeout`) lets the app's own click count past that time: the person's own setting.
   An agent with `configure` reads a page's code and powers (`pages_get`) whatever its tables, as every member can: the code holds a row's value only
   if its builder wrote it in, and the guide for agents keeps the workspace's data out of the examples a page holds.
   A page that declares one of these reads (`dispand` in `PAGE_POWERS`) runs with its exits closed (`apps/web/src/lib/closed-exits.ts`):

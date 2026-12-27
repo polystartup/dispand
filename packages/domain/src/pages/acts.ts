@@ -15,13 +15,13 @@ import { runNotFound } from "../workspace/access.ts";
 type Actor = { db: Db | Tx } & Pick<Admitted, "actorId" | "access">;
 
 /**
- * A Job `actorId` started themselves: by hand, through Stem, or from a page they had open (`startedByHand`, `starterOf`).
- * Not one that only runs for them, as a schedule's Job runs for its trigger's person, nor one another person ran again
- * for them (`byOther`, `jobs/rerun.ts`).
+ * A Job `actorId` started themselves: by hand, through Stem, from a page they had open (`startedByHand`, `starterOf`), or
+ * by running one of theirs again, which keeps the first one's cause (`jobs/rerun.ts`). Not one that only runs for them, as a
+ * schedule's Job runs for its trigger's person, nor one another person ran again for them (`byOther`).
  */
 export const startedBy = (actorId: string): SQL<boolean> =>
   // False, never null, for a Job whose person was deleted.
-  sql<boolean>`coalesce(${runs.ownerId} = ${actorId} and ${runs.cause}->>'kind' in ('user', 'stem', 'page') and ${runs.trigger}->>'byOther' is null, false)`;
+  sql<boolean>`coalesce(${runs.ownerId} = ${actorId} and (${runs.cause}->>'kind' in ('user', 'stem', 'page') or ${runs.rerunOf} is not null) and ${runs.trigger}->>'byOther' is null, false)`;
 
 /**
  * What an act's transaction does for its page: `hold` it first, refusing the act once the version that allowed it is no
