@@ -1,14 +1,20 @@
 import { createInterface } from "node:readline";
-import type { Readable, Writable } from "node:stream";
+import { Writable, type Readable } from "node:stream";
 
-/** The first line typed on `input` after `prompt`, trimmed, or what came before `input` ended without one. */
-export async function typedLine(prompt: string, input: Readable = process.stdin, output: Writable = process.stderr): Promise<string> {
-  const rl = createInterface({ input, output });
-  rl.setPrompt(prompt);
-  rl.prompt();
+/**
+ * The first line typed on `input` after `prompt`, trimmed, or what came before `input` ended without one. On a terminal
+ * nothing typed or pasted is echoed: it is a secret.
+ */
+export async function typedLine(prompt: string, input: Readable & { isTTY?: boolean } = process.stdin, output: Writable = process.stderr): Promise<string> {
+  // Readline echoes what it reads to its own output: this one drops it, and the prompt is all that shows. It takes the
+  // terminal first, so nothing typed once the prompt is up is echoed by the terminal itself.
+  const silent = new Writable({ write: (_chunk, _encoding, done) => done() });
+  const rl = createInterface({ input, output: silent, terminal: input.isTTY === true });
+  output.write(prompt);
   // `question` would never settle on an input that ends without a newline.
   const typed = await new Promise<string>((done) => rl.once("line", done).once("close", () => done("")));
   rl.close();
+  output.write("\n");
   return typed.trim();
 }
 
