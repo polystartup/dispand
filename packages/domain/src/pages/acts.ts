@@ -3,7 +3,7 @@ import { and, eq, inArray, isNull, not, or, type SQL, sql } from "drizzle-orm";
 import { z } from "zod";
 import type { AuditDetails } from "../audit/model.ts";
 import type { Db, Tx } from "../db/client.ts";
-import { agents, runs, triggers } from "../db/schema.ts";
+import { agents, runs, tables, triggers } from "../db/schema.ts";
 import { tablesOfAgents, triggerTables } from "../data/managers-only.ts";
 import { marksOf } from "../data/table-access.ts";
 import { message } from "../messages/index.ts";
@@ -116,7 +116,7 @@ const triggersSwitch: PageAct = {
     // Loaded here: the router holds `pages.use`, which loads this.
     const { router } = await import("../rpc/router.ts");
     const { workspaceId } = context.access;
-    const inReach = async (db: Db | Tx) => {
+    const inReach = async (db: Db | Tx, lock = false) => {
       const [named] = await db
         .select({
           agentId: triggers.agentId,
@@ -130,6 +130,8 @@ const triggersSwitch: PageAct = {
         .innerJoin(agents, eq(agents.id, triggers.agentId))
         .where(and(eq(triggers.id, triggerId), switchable(workspaceId, context.given as Switched)));
       const tableIds = named ? [...triggerTables(named.config, named.doneWhen), ...(await tablesOfAgents(db, workspaceId, [named.agentId]))] : [];
+      // In the save's transaction, its tables held: one made managers-only meanwhile waits for the switch, or is read as it is now.
+      if (lock && tableIds.length) await db.select({ id: tables.id }).from(tables).where(inArray(tables.id, tableIds)).for("share");
       if (!named || (await marksOf(db, workspaceId, tableIds)).some((t) => t.managersOnly)) throw new ORPCError("FORBIDDEN", message("pages.notAllowed"));
       if (named.heldAt) throw new ORPCError("CONFLICT", message("pages.triggerHeld"));
       return named;
@@ -144,7 +146,7 @@ const triggersSwitch: PageAct = {
       // The page held first: what it checks next is read with nothing more to wait for before the save commits.
       await page.hold(tx);
       // Read after the save, with it locked: an owner it replaced is one it would have taken over.
-      if ((await inReach(tx)).ownerId !== owner) throw new ORPCError("CONFLICT", message("pages.triggerOwnerGone"));
+      if ((await inReach(tx, true)).ownerId !== owner) throw new ORPCError("CONFLICT", message("pages.triggerOwnerGone"));
       await page.ok(tx, null, { triggerId, status: enabled ? "on" : "off" });
     };
     await call(router.triggers.update as never, { id: triggerId, enabled, expected: 0 } as never, {
