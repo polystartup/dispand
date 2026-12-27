@@ -21,8 +21,8 @@ import { type Ids, readBy, readByJob, READERS, telling, TOOL_READERS } from "./t
 // Each test reads every procedure and tool, as each of three people and four Jobs, again after every change of what is shared: about
 // 270 calls of 15 ms each time, and the first test does it 16 times. It takes 50 s and 30 s on a development machine with another suite running; a slower runner or a
 // PostgreSQL server is a few times that, past the 60 s default. No call is slow on its own, so there is nothing to cut without
-// dropping a reader, a person or a state: this is three times the measure.
-const SLOW = 180_000;
+// dropping a reader, a person or a state. A busy CI machine took one phase past 180 s with every call passing: this is ten times the measure.
+const SLOW = 600_000;
 
 type Context = Awaited<ReturnType<typeof ownerContext>>;
 /** These read something, never of a run: by why. */
