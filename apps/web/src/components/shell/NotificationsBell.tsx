@@ -74,8 +74,10 @@ export function usePendingQuestionsStream(enabled = true) {
         try {
           for await (const { count } of await api.questions.stream(undefined, { signal: stop.signal })) {
             // A notification per new question id (a count can stay the same when one is answered and another asked).
-            // With what pages asked, which have no run to be listed with: newest first, as the list is.
-            const asked = (await api.questions.pageRequests({ status: "pending" }).catch(() => [])).map((r) => ({
+            // With what pages asked, which have no run to be listed with, newest first as the list is: read only where this
+            // browser may alert, and a failed read tries the whole snapshot again (the loop below), so none is missed.
+            const alerts = notificationPermission() === "granted" && !turnedOff();
+            const asked = (alerts ? await api.questions.pageRequests({ status: "pending" }) : []).map((r) => ({
               id: r.id,
               kind: "pageRequest",
               createdAt: r.askedAt,
