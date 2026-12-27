@@ -93,11 +93,11 @@ test("PageRequestItem › a row changed since the ask says so", async () => {
 
 test("PageRequestItem › a request whose change the reader can't open shows none of it, and may only be declined, saying why", async () => {
   fake.questions.answer.mockResolvedValue(undefined as never);
-  render(ui(request({ yes: null, no: null, note: null, hidden: true } as Partial<Request>)));
+  render(ui(request({ yes: null, no: null, note: null, hidden: true })));
   expect(screen.getByText("This asks for a change of a table you can’t open, so it isn’t shown.")).toBeTruthy();
   expect(screen.queryByText("Note from the page")).toBeNull();
   expect(fake.rows.get).not.toHaveBeenCalled();
-  const approve = screen.getByRole("button", { name: "Approve" }) as HTMLButtonElement;
+  const approve = screen.getByRole<HTMLButtonElement>("button", { name: "Approve" });
   expect(approve.disabled).toBe(true);
   expect(document.getElementById(approve.getAttribute("aria-describedby")!)?.textContent).toBe(
     "You can’t open what this would change, so you can only decline it.",
@@ -127,8 +127,8 @@ test("PageRequestItem › nothing that makes a change may be pressed until what 
   fake.rows.get.mockReturnValue(new Promise(() => {}) as never);
   render(ui(request({ no: { call: "rows_update", input: { id: "row_taxi", values: { fld_status: "Declined" } } }, declineChanges: true })));
   expect(screen.getAllByText("Reading the row…")).toHaveLength(2);
-  expect((screen.getByRole("button", { name: "Approve" }) as HTMLButtonElement).disabled).toBe(true);
-  expect((screen.getByRole("button", { name: "Decline" }) as HTMLButtonElement).disabled).toBe(true);
+  expect(screen.getByRole<HTMLButtonElement>("button", { name: "Approve" }).disabled).toBe(true);
+  expect(screen.getByRole<HTMLButtonElement>("button", { name: "Decline" }).disabled).toBe(true);
 });
 
 test("PageRequestItem › a delete names every row it deletes, each as it stands now", async () => {
@@ -142,13 +142,13 @@ test("PageRequestItem › a delete names every row it deletes, each as it stands
   expect(await screen.findByText("Delete a row in Expenses (Taxi 12/22)")).toBeTruthy();
   expect(screen.getByText("Delete a row in Expenses (Hotel 12/23)")).toBeTruthy();
   expect(fake.rows.get).toHaveBeenCalledTimes(2);
-  expect((screen.getByRole("button", { name: "Approve" }) as HTMLButtonElement).disabled).toBe(false);
+  expect(screen.getByRole<HTMLButtonElement>("button", { name: "Approve" }).disabled).toBe(false);
 });
 
 test("PageRequestItem › a hidden request whose no changes something can't be answered by its reader, saying why", () => {
-  render(ui(request({ yes: null, no: null, note: null, hidden: true, declineChanges: true } as Partial<Request>)));
-  expect((screen.getByRole("button", { name: "Approve" }) as HTMLButtonElement).disabled).toBe(true);
-  const decline = screen.getByRole("button", { name: "Decline" }) as HTMLButtonElement;
+  render(ui(request({ yes: null, no: null, note: null, hidden: true, declineChanges: true })));
+  expect(screen.getByRole<HTMLButtonElement>("button", { name: "Approve" }).disabled).toBe(true);
+  const decline = screen.getByRole<HTMLButtonElement>("button", { name: "Decline" });
   expect(decline.disabled).toBe(true);
   expect(document.getElementById(decline.getAttribute("aria-describedby")!)?.textContent).toBe(
     "You can’t open what either answer would change, so you can’t answer it. Ask for a change of the page.",

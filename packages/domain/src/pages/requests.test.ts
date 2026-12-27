@@ -189,7 +189,7 @@ test("its addressee hears of a request by push, never who asked, the page, what 
   await sender.flush();
   const [item] = await s.inbox(s.ben);
   expect(sent).toEqual([{ endpoint: "https://push.example.com/ben", text: "A page asks for your approval." }]);
-  expect(JSON.stringify(sent)).not.toMatch(new RegExp(`secret rule|Taxi|Expenses|${item!.requesterName}`));
+  for (const word of ["secret rule", "Taxi", "Expenses", item!.requesterName!]) expect(JSON.stringify(sent)).not.toContain(word);
 });
 
 test("a request deletes a few rows at most, so its approver reads each", async () => {
