@@ -168,7 +168,9 @@ test("an install that row-secures memberships without its own way to read them e
   await personContext(context, "max", "member");
   await confirmed(context);
   await context.db.execute(sql`alter table organization_members enable row level security`);
-  onTestFinished(() => context.db.execute(sql`alter table organization_members disable row level security`));
+  onTestFinished(async () => {
+    await context.db.execute(sql`alter table organization_members disable row level security`);
+  });
   await expect(planOf(context)).rejects.toThrow();
   await expect(start(context).then((answer) => bytesOf(answer.body))).rejects.toThrow();
   const exported = await context.db.select().from(db.audit).where(eq(db.audit.action, "workspace.exported"));
