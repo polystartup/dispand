@@ -91,7 +91,7 @@ export async function fieldNow(db: Db | Tx, c: Conflict): Promise<{ value: unkno
 
 /** Whether a decided value may apply without the owner's Approval: one of the two values. */
 function within(kind: Conflict["kind"], field: string, value: unknown, mine: unknown, next: unknown): boolean {
-  return sameValue(kind as ElementKind, field, value, mine) || sameValue(kind as ElementKind, field, value, next);
+  return sameValue(kind, field, value, mine) || sameValue(kind, field, value, next);
 }
 
 /** Who a decided file's save is by, as the decision's own row says (`audit`). */
