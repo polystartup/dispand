@@ -221,7 +221,13 @@ test("a page turns on and off, on a click, the workspace triggers it names, neve
     .select({ result: audit.result, details: audit.details })
     .from(audit)
     .where(and(eq(audit.action, "page.used"), eq(audit.result, "ok")));
-  expect(rows.map((r) => (r.details as { triggerId?: string }).triggerId).sort()).toEqual([other.id, s.button.id].sort());
+  expect(rows.map((r) => r.details)).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({ triggerId: s.button.id, status: "off" }),
+      expect.objectContaining({ triggerId: other.id, status: "off" }),
+    ]),
+  );
+  expect(rows).toHaveLength(2);
   // One on hold, whose missed run turning it off would lose, and one whose owner left, which the click would take over: as they are.
   await s.owner.db.update(triggers).set({ heldAt: new Date() }).where(eq(triggers.id, s.button.id));
   await expect(use(byId, s.pat, "triggers_switch", { triggerId: s.button.id, enabled: true })).rejects.toMatchObject({ data: { key: "pages.triggerHeld" } });

@@ -141,10 +141,11 @@ const triggersSwitch: PageAct = {
     if (!owner || !(await authorize(context.db, owner, context.access.organizationId, workspaceId)))
       throw new ORPCError("CONFLICT", message("pages.triggerOwnerGone"));
     const pageAct = async (tx: Tx) => {
+      // The page held first: what it checks next is read with nothing more to wait for before the save commits.
+      await page.hold(tx);
       // Read after the save, with it locked: an owner it replaced is one it would have taken over.
       if ((await inReach(tx)).ownerId !== owner) throw new ORPCError("CONFLICT", message("pages.triggerOwnerGone"));
-      await page.hold(tx);
-      await page.ok(tx, null, { triggerId });
+      await page.ok(tx, null, { triggerId, status: enabled ? "on" : "off" });
     };
     await call(router.triggers.update as never, { id: triggerId, enabled, expected: 0 } as never, {
       context: { ...context, pageAct } as never,
