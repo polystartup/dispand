@@ -105,6 +105,7 @@ const CLASSIFIED: Record<string, [Kind, string]> = {
   "session-resumes.ts#SessionResumes.resume": ["gated", "resume, before its decision in the session's write turn"],
   "session-resumes.ts#SessionResumes.resumeHere": ["holder", "runs in the session's write turn, for resume, handOver and reconcile, past their gates"],
   "delivery.ts#Delivery.unconfirm": ["holder", "a lost session, found by its holder"],
+  "delivery.ts#Delivery.reported": ["holder", "a session's own report of its inputs (received, answered), from its holder: an event's"],
   "delivery.ts#Delivery.receipt": ["holder", "a session's own receipt, from its holder: an event's, or what its runner's hello lists"],
   "delivery.ts#Delivery.receivedAtHello": ["holder", "reconcile's, for a step its gate admitted"],
   "session-starts.ts#SessionStarts.carrying": [
