@@ -1,6 +1,14 @@
 {
+<<<<<<<< HEAD:packages/domain/drizzle/meta/0290_snapshot.json
   "id": "d70e4cc2-2a3a-4770-bd0e-a3869a4935ba",
   "prevId": "828da974-fd9a-487b-a896-1ee6889e474d",
+|||||||| parent of 6d62fa2f8 (chore(domain): keep the hold's snapshot of the schema with main's newest columns):packages/domain/drizzle/meta/0271_snapshot.json
+  "id": "e5d8b34d-8c7b-48a7-a88c-c5276c00e274",
+  "prevId": "b4882711-33ad-4c67-ab92-4b9b9092ee01",
+========
+  "id": "828da974-fd9a-487b-a896-1ee6889e474d",
+  "prevId": "e5d8b34d-8c7b-48a7-a88c-c5276c00e274",
+>>>>>>>> 6d62fa2f8 (chore(domain): keep the hold's snapshot of the schema with main's newest columns):packages/domain/drizzle/meta/0272_snapshot.json
   "version": "7",
   "dialect": "postgresql",
   "tables": {

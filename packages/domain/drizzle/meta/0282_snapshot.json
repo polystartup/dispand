@@ -4498,6 +4498,12 @@
           "type": "integer",
           "primaryKey": false,
           "notNull": false
+        },
+        "transcript_input": {
+          "name": "transcript_input",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
         }
       },
       "indexes": {
@@ -8348,6 +8354,12 @@
           "primaryKey": false,
           "notNull": false
         },
+        "transcript_input": {
+          "name": "transcript_input",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
         "apart": {
           "name": "apart",
           "type": "boolean",
@@ -11597,6 +11609,13 @@
           "primaryKey": false,
           "notNull": false
         },
+        "transcript_lost": {
+          "name": "transcript_lost",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
         "outputs": {
           "name": "outputs",
           "type": "jsonb",
@@ -14737,8 +14756,8 @@
   "policies": {},
   "views": {},
   "_meta": {
-    "columns": {},
     "schemas": {},
-    "tables": {}
+    "tables": {},
+    "columns": {}
   }
 }
