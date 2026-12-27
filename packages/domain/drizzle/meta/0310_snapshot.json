@@ -1,5 +1,5 @@
 {
-  "id": "d3f28f66-0227-4131-b221-b42c2fed79ec",
+  "id": "bdb4c98a-0efd-4931-93d4-9314ec707070",
   "prevId": "990e3781-b322-46e3-95a8-c49d10b8ed5c",
   "version": "7",
   "dialect": "postgresql",
@@ -14987,6 +14987,10 @@
         "waits_kind_check": {
           "name": "waits_kind_check",
           "value": "\"waits\".\"kind\" in ('time', 'linked')"
+        },
+        "waits_match_check": {
+          "name": "waits_match_check",
+          "value": "\"waits\".\"match\" in ('all', 'any')"
         },
         "waits_state_check": {
           "name": "waits_state_check",

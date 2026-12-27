@@ -1741,7 +1741,9 @@ export class Engine {
 
   /** The run `endedId` ended: the open linked waits that name it are settled if they may be now (the tick's sweep catches one missed). */
   private async settleLinked(endedId: string): Promise<void> {
-    for (const { id, runId } of await waitsOn(this.db, endedId)) await inRunScope(this.db, runId, () => this.settleWait(id, runId, new Date()));
+    // Read in the ended run's scope: a wait names only Jobs its own Job may read, of its workspace.
+    const on = await inRunScope(this.db, endedId, () => waitsOn(this.db, endedId));
+    for (const { id, runId } of on) await inRunScope(this.db, runId, () => this.settleWait(id, runId, new Date()));
   }
 
   /** Its person lets a run they started by hand go on past their own plan limit (`BudgetHolds.continuePastPlanLimit`). */

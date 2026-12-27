@@ -1944,6 +1944,8 @@ export type WaitKind = (typeof WAIT_KINDS)[number];
  * `met` and `timedOut` settle it; `unmet`: a linked Job its Job may no longer read; `ended`: its Job stopped; `cancelled`: a
  * later wait of its step replaced it.
  */
+/** A linked wait's: met once all its Jobs are over, or any one. */
+export const WAIT_MATCHES = ["all", "any"] as const;
 export const WAIT_STATES = ["waiting", "met", "timedOut", "unmet", "ended", "cancelled"] as const;
 export type WaitState = (typeof WAIT_STATES)[number];
 
@@ -1967,7 +1969,7 @@ export const waits = pgTable(
     kind: text("kind", { enum: WAIT_KINDS }).notNull(),
     // A linked wait's Jobs, and whether all of them or any one must end.
     runIds: text("run_ids").array(),
-    match: text("match", { enum: ["all", "any"] }),
+    match: text("match", { enum: WAIT_MATCHES }),
     // The version above which what happens counts; none for a time or a linked wait.
     floor: text("floor"),
     // Its deadline: a time wait's moment, or when it times out.
@@ -1993,6 +1995,7 @@ export const waits = pgTable(
       .where(sql`${t.state} = 'waiting'`),
     index("waits_run_idx").on(t.runId),
     oneOf(t.kind, WAIT_KINDS),
+    oneOf(t.match, WAIT_MATCHES),
     oneOf(t.state, WAIT_STATES),
   ],
 );

@@ -15,6 +15,7 @@ CREATE TABLE "waits" (
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
 	"settled_at" timestamp with time zone,
 	CONSTRAINT "waits_kind_check" CHECK ("waits"."kind" in ('time', 'linked')),
+	CONSTRAINT "waits_match_check" CHECK ("waits"."match" in ('all', 'any')),
 	CONSTRAINT "waits_state_check" CHECK ("waits"."state" in ('waiting', 'met', 'timedOut', 'unmet', 'ended', 'cancelled'))
 );
 --> statement-breakpoint
