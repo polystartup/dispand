@@ -875,6 +875,8 @@
         "deleteRows": "supprimer des lignes de {{tables}}"
       },
       "manager": "Utilise des droits de gestionnaire",
+      "managerOnlyNote": "Seule une personne qui gère l'espace de travail peut approuver cette page. Ce qui utilise des droits de gestionnaire n'affiche rien pour les autres.",
+      "managerPart": "{{power}} (utilise des droits de gestionnaire)",
       "managerNote": "Seule une personne qui gère l'espace de travail peut approuver cette page. Pour les autres, ces parties n'affichent rien.",
       "allTables": "toutes les tables de cet espace de travail, y compris celles créées plus tard",
       "onlyReads": "Elle ne peut rien modifier, supprimer ni lancer.",

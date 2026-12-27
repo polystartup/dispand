@@ -67,7 +67,9 @@ export function PagePowers({ page, names }: { page: Item; names: ProposalView["n
       : switched
         ? format.list([...(switched.triggers ?? []).map(named), ...(switched.agents ?? []).map((id) => t("proposal.page.everyTrigger", { agent: nameOf(id) }))])
         : "";
-    return <li key={power}>{t(`proposal.page.powers.${power}`, { tables, names: started })}</li>;
+    const said = t(`proposal.page.powers.${power}`, { tables, names: started });
+    // One that destroys with manager rights says so on its own line, apart from what members may destroy.
+    return <li key={power}>{destroys(power) && manager(power) ? t("proposal.page.managerPart", { power: said }) : said}</li>;
   };
   const losing = powers.filter(destroys);
   // After the ones that destroy, those that use the opener's manager rights, under their own heading.
@@ -95,7 +97,7 @@ export function PagePowers({ page, names }: { page: Item; names: ProposalView["n
           <p>{t("proposal.page.managerNote")}</p>
         </div>
       )}
-      {managing.length === 0 && usesManager && <p>{t("proposal.page.managerNote")}</p>}
+      {managing.length === 0 && usesManager && <p>{t("proposal.page.managerOnlyNote")}</p>}
       {others.length + starts.length > 0 && (
         <div className="flex flex-col gap-1">
           <p>{t(losing.length > 0 ? "proposal.page.also" : "proposal.page.can")}</p>

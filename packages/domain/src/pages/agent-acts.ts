@@ -180,7 +180,14 @@ const agentsChange: PageAct = {
       dataTables: now.dataTables,
     };
     // What the page showed, all three; every other field sent, as read above.
-    const read = { ...kept, name: input.was.name, model: input.was.model, systemPrompt: input.was.instructions };
+    // A model written only while none is matched by tags, checked under the save's lock too.
+    const read = {
+      ...kept,
+      name: input.was.name,
+      model: input.was.model,
+      systemPrompt: input.was.instructions,
+      ...(input.model === undefined ? {} : { modelRule: null }),
+    };
     await through(context, ["agents", "update"], { id: input.agentId, ...kept, ...changes, read }, page, async (tx, id) => {
       await page.hold(tx);
       // Read with its row locked by the save: one made private or given to a plugin meanwhile is out of reach.

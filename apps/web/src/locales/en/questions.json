@@ -876,6 +876,8 @@
       },
       "manager": "Uses manager rights",
       "managerNote": "Only a manager can approve this page. For people who don't manage this workspace, these parts show nothing.",
+      "managerOnlyNote": "Only a manager can approve this page. What uses manager rights shows nothing for people who don't manage this workspace.",
+      "managerPart": "{{power}} (uses manager rights)",
       "allTables": "every table in this workspace, tables made later included",
       "onlyReads": "It can't change, delete or start anything.",
       "examples": "This preview uses examples. The page works on your tables once approved.",

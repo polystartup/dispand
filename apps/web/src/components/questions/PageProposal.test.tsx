@@ -118,8 +118,8 @@ test("a page that reads says which tables, by name, and that its preview uses ex
 
 test("a page whose only manager power destroys still says only a manager approves it, and that each does what their rights allow", () => {
   show(<ProposalSummary proposal={proposal([build("<p>Agents</p>", { deleteAgents: true })])} />);
-  expect(screen.getByText("Delete the workspace's agents, on your click in the page")).toBeTruthy();
-  expect(screen.getByText(/^Only a manager can approve this page/)).toBeTruthy();
+  expect(screen.getByText("Delete the workspace's agents, on your click in the page (uses manager rights)")).toBeTruthy();
+  expect(screen.getByText(/^Only a manager can approve this page\. What uses manager rights/)).toBeTruthy();
   expect(screen.getByText(/do all of this that their own rights allow/)).toBeTruthy();
 });
 
