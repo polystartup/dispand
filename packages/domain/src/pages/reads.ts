@@ -14,6 +14,7 @@ import { add, NONE, type Spend, spendColumns, spendOf, total } from "../spending
 import { workspaceSpending } from "../spending/settings.ts";
 import { PRIVATE_AGENT, triggerReader } from "../triggers/access.ts";
 import { agentsOverview } from "./agent-acts.ts";
+import { budgetsOverview } from "./budget-acts.ts";
 import { approvalsMine } from "./requests.ts";
 
 // What a page reads of Dispand itself, beyond its tables. A page's code is someone else's, approved by someone else, and
@@ -260,4 +261,4 @@ const auditList: PageRead = {
 };
 
 /** Every read a page makes of Dispand itself, by its call's name: each given by one power (`pages/powers.ts`). */
-export const PAGE_READS: PageRead[] = [jobsList, spendingMonth, triggersStatus, auditList, approvalsMine, agentsOverview];
+export const PAGE_READS: PageRead[] = [jobsList, spendingMonth, triggersStatus, auditList, approvalsMine, agentsOverview, budgetsOverview];

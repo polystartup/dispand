@@ -39,6 +39,12 @@ export const PAGE_POWERS = {
     manager: true,
     clicks: ["agents_add", "agents_change"],
   },
+  setBudgets: {
+    calls: ["budgets_overview", "budgets_set", "job_limits_set", "time_zone_set"],
+    dispand: true,
+    manager: true,
+    clicks: ["budgets_set", "job_limits_set", "time_zone_set"],
+  },
   read: { calls: ["tables_list", "tables_get", "rows_list", "rows_get", "rows_summary"], reads: true },
 } as const satisfies Record<
   string,
@@ -124,6 +130,12 @@ export const Powers = z.strictObject({
     .optional()
     .describe(
       "Manager rights: it lists the workspace's agents (never a private one, Stem or a plugin's), makes new ones with no table, tool or skill, and changes their name, model and instructions, only on its person's click and when they manage the workspace. Only a manager approves it",
+    ),
+  setBudgets: z
+    .literal(true)
+    .optional()
+    .describe(
+      "Manager rights: it reads and sets the workspace's monthly budget, limit per Job and time zone, and the budgets and limits per Job of the workspace's own agents (never a private one's, Stem's or a plugin's, nor a trigger's), only on its person's click and when they manage the workspace; never what anything spent. Only a manager approves it",
     ),
   read: Tables.optional().describe('The tables it reads, by id, or "all": every table of the workspace, those made later included'),
 } satisfies Record<PagePower, z.ZodType>);

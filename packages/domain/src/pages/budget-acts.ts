@@ -1,0 +1,123 @@
+import { ORPCError } from "@orpc/server";
+import { asc } from "drizzle-orm";
+import { z } from "zod";
+import { agents } from "../db/schema.ts";
+import { message } from "../messages/index.ts";
+import { canonical } from "../platform/canonical.ts";
+import { agentLimitsOf, limitsOf } from "../spending/limits.ts";
+import {
+  BudgetInput,
+  Cents,
+  changeBudget,
+  changeJobLimit,
+  changeTimeZone,
+  JobLimitInput,
+  OwnBudget,
+  TimeZoneInput,
+  type Writer,
+} from "../spending/procedures.ts";
+import type { Change } from "../spending/settings.ts";
+import { manages } from "../workspace/authorize.ts";
+import type { ActPage, PageAct } from "./acts.ts";
+import { inReach, manageable } from "./agent-acts.ts";
+import type { PageRead } from "./reads.ts";
+
+// What a page with manager rights sets of what the workspace may spend (`setBudgets`): the workspace's budget, limit per Job and
+// time zone, and those of the agents a page may manage (`agent-acts.ts`), never a private agent's nor a trigger's. Settings ›
+// Spending's own writes, as the manager who has the page open, on their click, checked in the write's transaction: they still
+// manage the workspace, and the setting is still what the page read (`before`), never written over.
+
+/** The workspace's limits and those of the agents a page may manage: settings only, never what anything spent. */
+export const budgetsOverview: PageRead = {
+  name: "budgets_overview",
+  input: z.object({}),
+  output: z.object({
+    timeZone: z.string(),
+    budget: OwnBudget.describe("The workspace's monthly budget; null: none"),
+    jobLimitCents: z.number().describe("The workspace's limit per Job, for the Jobs whose agent sets none"),
+    agents: z.array(
+      z.object({
+        id: z.string(),
+        name: z.string(),
+        budget: OwnBudget.describe("Null: none"),
+        jobLimitCents: z.number().nullable().describe("Null: it inherits the workspace's"),
+      }),
+    ),
+  }),
+  read: async (context) => {
+    const { workspaceId } = context.access;
+    const limits = await limitsOf(context.db, workspaceId);
+    const found = await context.db
+      .select({ id: agents.id, name: agents.name })
+      .from(agents)
+      .where(manageable(workspaceId))
+      .orderBy(asc(agents.name), asc(agents.id));
+    // shortcut: one read per agent, as each agent's page does; one query once a workspace has hundreds.
+    const own = await Promise.all(found.map(async (a) => ({ ...a, ...(await agentLimitsOf(context.db, workspaceId, a.id)) })));
+    return { timeZone: limits.timeZone, budget: limits.budget, jobLimitCents: limits.jobLimitCents, agents: own };
+  },
+};
+
+type Context = Parameters<PageAct["act"]>[0];
+
+/**
+ * Makes `write` as the person who has the page open, with the page's check and Audit row in its transaction once the change is
+ * made, before it commits: they still manage the workspace, an agent's is still within reach (its row locked by the write), and
+ * the setting was `before`. Then the act is told committed.
+ */
+async function setting(
+  context: Context,
+  page: Pick<ActPage, "hold" | "ok" | "committed">,
+  before: unknown,
+  write: (w: Writer) => Promise<Change>,
+): Promise<Record<string, never>> {
+  const { workspaceId } = context.access;
+  await write({
+    db: context.db,
+    engine: context.engine,
+    now: context.now,
+    at: { workspaceId, by: context.actorId },
+    check: async (tx, made) => {
+      await page.hold(tx);
+      if (!(await manages(tx, workspaceId, context.actorId))) throw new ORPCError("FORBIDDEN", message("pages.managersOnly"));
+      if ("agentId" in made) await inReach(tx, workspaceId, made.agentId);
+      if (canonical(made.before) !== canonical(before)) throw new ORPCError("CONFLICT", message("pages.spendingMoved"));
+      const kind = made.setting === "timeZone" ? "time-zone" : made.setting === "budget" || made.setting === "agentBudget" ? "budget" : "job-limit";
+      await page.ok(tx, null, { setting: kind, ...("agentId" in made ? { agentId: made.agentId } : {}) });
+    },
+  });
+  // shortcut: told committed once the write returns; a failure of what it does after its commit (counting held Jobs again) adds a
+  // failed row after the ok one, as an agent's change does (`agent-acts.ts`).
+  page.committed();
+  return {};
+}
+
+// The workspace's and an agent's: never a trigger's (`BudgetInput`, `JobLimitInput`'s third).
+const PageBudget = z.discriminatedUnion("scope", [BudgetInput.options[0], BudgetInput.options[1]]);
+const PageJobLimit = z.discriminatedUnion("scope", [JobLimitInput.options[0], JobLimitInput.options[1]]);
+
+/** The workspace's monthly budget, or an agent's per day or per month; null: none. `before`: as the page read it. */
+const budgetsSet: PageAct = {
+  name: "budgets_set",
+  input: z.object({ change: PageBudget, before: OwnBudget }),
+  act: (context, input: { change: z.infer<typeof PageBudget>; before: unknown }, page) =>
+    setting(context, page, input.before, (w) => changeBudget(w, input.change)),
+};
+
+/** The workspace's limit per Job, or an agent's own (null: it inherits). `before`: as the page read it. */
+const jobLimitsSet: PageAct = {
+  name: "job_limits_set",
+  input: z.object({ change: PageJobLimit, before: Cents.nullable() }),
+  act: (context, input: { change: z.infer<typeof PageJobLimit>; before: unknown }, page) =>
+    setting(context, page, input.before, (w) => changeJobLimit(w, input.change)),
+};
+
+/** The time zone the budgets' days and months are counted in. `before`: as the page read it. */
+const timeZoneSet: PageAct = {
+  name: "time_zone_set",
+  input: TimeZoneInput.extend({ before: z.string().max(64) }),
+  act: (context, input: { timeZone: string; before: string }, page) =>
+    setting(context, page, input.before, (w) => changeTimeZone(w, { timeZone: input.timeZone }, context.now?.() ?? new Date())),
+};
+
+export const BUDGET_ACTS: PageAct[] = [budgetsSet, jobLimitsSet, timeZoneSet];
