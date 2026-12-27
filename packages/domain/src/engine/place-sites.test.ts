@@ -130,6 +130,7 @@ const CLASSIFIED: Record<string, [Kind, string]> = {
   "delivery.ts#Delivery.unconfirmNow": ["holder", "a lost session, found by its holder"],
   "session-resumes.ts#SessionResumes.retired": ["holder", "a session-ended event or a runner's report, both from the holder"],
   "engine.ts#Engine.apply": ["holder", "applies a session's own event, which comes from its holder"],
+  "engine.ts#Engine.sessionEnded": ["holder", "applies a session's own end without its turn's, which comes from its holder"],
   "engine.ts#Engine.turnOver": ["holder", "apply's, for a session's own turn-end, which comes from its holder"],
   "engine.ts#Engine.turnEnded": ["holder", "turnOver's, for a session's own turn-end, which comes from its holder"],
   "engine.ts#Engine.applyEvent": ["holder", "applies a session's own event, which comes from its holder"],
