@@ -106,7 +106,7 @@ test("a no makes the page's change for a no, or nothing; a yes the approver can'
   const [third] = await s.inbox(s.ben);
   await call(router.tables.setManagersOnly, { id: s.table, managersOnly: true }, { context: s.owner });
   // Its changes are no longer shown to him: only that he can't see them.
-  expect(await s.inbox(s.ben)).toMatchObject([{ id: third!.id, yes: null, no: null, hidden: true }]);
+  expect(await s.inbox(s.ben)).toMatchObject([{ id: third!.id, yes: null, no: null, note: null, hidden: true }]);
   await expect(s.answer(s.ben, third!.id, "allow")).rejects.toMatchObject({ code: "FORBIDDEN", data: { key: "pages.requestApproverCant" } });
   expect(await s.valueNow()).toBe("Declined");
   expect(await s.owner.db.select({ status: questions.status }).from(questions).where(eq(questions.id, third!.id))).toEqual([{ status: "pending" }]);

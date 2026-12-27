@@ -191,6 +191,8 @@ export const approvalsMine: PageRead = {
       // Every one that waits (10 at most), so the page can always withdraw it, then the latest done.
       .orderBy(desc(sql`${questions.status} = 'pending'`), desc(pageRequests.createdAt), desc(pageRequests.id))
       .limit(OPEN_PER_PERSON + OPEN_PER_PAGE);
+    // Newest first, once every one that waits is in.
+    rows.sort((a, b) => b.askedAt.getTime() - a.askedAt.getTime() || (a.id < b.id ? 1 : -1));
     return rows.map(({ status, answer, to, ...r }) => ({
       ...r,
       to: to ?? "",
@@ -206,11 +208,12 @@ export const approvalsMine: PageRead = {
   },
 };
 
-/** The tables a call asked of a page touches, by id: none for a call no change gives. */
-async function touchedBy(db: Db | Tx, workspaceId: string, asked: PageCall): Promise<string[]> {
+/** The tables a call asked of a page touches, by id; null when one of them can't be told (a row deleted since), or for a call no change gives. */
+async function touchedBy(db: Db | Tx, workspaceId: string, asked: PageCall): Promise<string[] | null> {
   const { PLATFORM_TOOLS } = await import("../platform/tools.ts");
   const tool = ASKABLE.some((p) => (PAGE_POWERS[p].calls as readonly string[]).includes(asked.call)) && PLATFORM_TOOLS.find((t) => t.name === asked.call);
-  return tool ? (await tool.tables(db, workspaceId, asked.input)).filter((id): id is string => !!id) : [];
+  const touched = tool ? await tool.tables(db, workspaceId, asked.input) : [];
+  return touched.length > 0 && touched.every((id): id is string => !!id) ? touched : null;
 }
 
 /**
@@ -244,9 +247,19 @@ export async function requestsFor(db: Db, caller: Parameters<typeof hiddenTables
   const rows = [...(await select(true)), ...(status === "all" ? await select(false).limit(done) : [])];
   const out = [];
   for (const row of rows) {
-    const touched = (await Promise.all([row.yes, ...(row.no ? [row.no] : [])].map((asked) => touchedBy(db, caller.workspaceId, asked)))).flat();
-    const hidden = (await hiddenTables(db, caller, touched)).size > 0;
-    out.push(hidden ? { ...row, yes: null, no: null, hidden: true as const } : row);
+    // shortcut: a few reads per request listed; batch them if a person's Inbox ever holds many.
+    const touched = await Promise.all([row.yes, ...(row.no ? [row.no] : [])].map((asked) => touchedBy(db, caller.workspaceId, asked)));
+    // One whose tables can't be told any more (its row deleted) is hidden too: its table may be one they may not open.
+    const hidden =
+      touched.some((ids) => ids === null) ||
+      (
+        await hiddenTables(
+          db,
+          caller,
+          touched.flatMap((ids) => ids ?? []),
+        )
+      ).size > 0;
+    out.push(hidden ? { ...row, yes: null, no: null, note: null, hidden: true as const } : row);
   }
   return out;
 }
