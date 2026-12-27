@@ -20,6 +20,7 @@ import {
   spendingCalls,
   spendingReservations,
   stepRuns,
+  waits,
 } from "../db/schema.ts";
 import { createEngine } from "../engine/cli-harness.ts";
 import { CliHarnessAdapter } from "../engine/cli-harness.ts";
@@ -40,7 +41,8 @@ import { createModelClient, MAX_RETRY_WAIT_MS, MODEL_RETRIES } from "./clients.t
 import { fakeFetch, fixture } from "./fake-fetch.ts";
 import { OMITTED_TEXT, type ChatItem, type TurnInput } from "./model-client.ts";
 import { fakeModel, say, use, type Script } from "./test-model.ts";
-import { CloudRunner, textStream, type ToolCaller } from "./runner.ts";
+import { CloudRunner, combineToolCallers, textStream, type ToolCaller } from "./runner.ts";
+import { platformToolCaller } from "../platform/cloud.ts";
 import { stored } from "../messages/index.ts";
 
 /** Two MCP-like tools; `hold` keeps calls of `create_repo` running. */
@@ -2456,4 +2458,50 @@ test("on boot, a reopened chat's resume still being decided when the cloud sessi
   const [session] = await engine.db.select().from(cloudSessions).where(eq(cloudSessions.id, sessionId!));
   const told = [...session!.items.flatMap((i) => (i.role === "user" ? [i.text] : [])), ...session!.queued.map((q) => (typeof q === "string" ? q : q.text))];
   expect(told.filter((text) => text.includes("One more thing."))).toHaveLength(1);
+});
+
+test("a call after jobs_wait in the same answer isn't run: the Job waits, and goes on after the wake, told it wasn't", async () => {
+  const fake = fakeTools();
+  const due = new Date(Date.now() + 60 * 60 * 1000).toISOString();
+  const model = fakeModel(
+    () => ({
+      toolCalls: [
+        { id: "w1", name: "jobs_wait", args: { until: due } },
+        { id: "c2", name: "GitHub_list_repos", args: {} },
+      ],
+    }),
+    say("Done."),
+  );
+  // Read at call time: the engine it holds is built after the caller.
+  const app: { current?: ReturnType<Parameters<typeof platformToolCaller>[0]> } = {};
+  const { context, engine, agent } = await setup(buttonStep, {
+    client: model.client,
+    tools: combineToolCallers(
+      platformToolCaller(() => app.current!),
+      fake.tools,
+    ),
+  });
+  app.current = { ...context, engine };
+  const trigger = await call(
+    router.triggers.create,
+    { agentId: agent.id, name: "Go", instructions: "Write a note.", config: { kind: "manual", placement: "button" } },
+    { context },
+  );
+  const runId = await engine.startJob(trigger.id, context.ownerId);
+  // The run waits once jobs_wait commits; the loop answers the next call after, then lets go before its model call.
+  const [session] = await engine.db.select().from(cloudSessions);
+  await vi.waitFor(async () => expect(toolResults((await engine.db.select().from(cloudSessions))[0]!.items, "c2")).toHaveLength(1));
+  const runner = (engine as unknown as { cloud: { driving: Map<string, unknown> } }).cloud;
+  await vi.waitFor(() => expect(runner.driving.has(session!.id)).toBe(false));
+  expect((await runStatus(engine, runId)).status).toBe("waiting");
+  expect(fake.calls).toEqual([]);
+  expect(model.inputs).toHaveLength(1);
+  const [wait] = await engine.db.select().from(waits).where(eq(waits.runId, runId));
+  expect(wait).toMatchObject({ kind: "time", state: "waiting" });
+
+  await engine.settleWaits(new Date(Date.now() + 2 * 60 * 60 * 1000));
+  await until(engine, runId, "succeeded");
+  expect(fake.calls).toEqual([]);
+  expect(toolResults(model.inputs[1]!.items, "c2")).toEqual([{ role: "tool", callId: "c2", name: "GitHub_list_repos", result: TEXTS.waiting, isError: true }]);
+  expect(model.inputs[1]!.items.at(-1)).toMatchObject({ role: "user", text: expect.stringContaining("jobs_wait") });
 });

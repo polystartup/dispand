@@ -234,6 +234,18 @@ function StepCard({
           {pausedText}
         </p>
       )}
+      {step.wait && (
+        <p role="status" className="mt-1 text-[13px] text-fg">
+          {step.wait.jobs
+            ? `${t("wait.jobs", { count: step.wait.jobs })} · ${t("wait.until", { date: format.dateTime(step.wait.until) })}`
+            : t("wait.time", { date: format.dateTime(step.wait.until) })}
+        </p>
+      )}
+      {step.waitOver && (
+        <p role="status" className="mt-1 text-[13px] text-fg">
+          {t("wait.over")}
+        </p>
+      )}
       {step.credential && (
         <p className="mt-1 text-[13px] text-muted">
           {t(`credential.${step.credential}`)}

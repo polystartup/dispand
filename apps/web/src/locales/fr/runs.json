@@ -80,6 +80,13 @@
     "personal": "Abonnement personnel",
     "workspace": "Clé de l’espace de travail"
   },
+  "wait": {
+    "jobs_one": "En attente de {{count}} Job lié",
+    "jobs_other": "En attente de {{count}} Jobs liés",
+    "until": "Jusqu’au {{date}}",
+    "time": "En attente jusqu’au {{date}}",
+    "over": "L’attente est terminée. En file d’attente pour une place où continuer."
+  },
   "paused": {
     "off": "En pause : les abonnements personnels sont désactivés",
     "actor": "En pause : elle n’agit plus pour son titulaire",

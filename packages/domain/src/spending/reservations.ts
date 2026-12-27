@@ -54,7 +54,9 @@ export type HeldCall = NonNullable<PendingAction["call"]>;
  * time it settles; wait for other calls to settle; or be held, by its limit per Job or by a budget
  * (`by`: the first, in lock order, with no room for it).
  */
-export type Gate = { kind: "go"; ids: string[]; at: Date; price?: Price } | { kind: "wait" } | { kind: "held"; hold: Hold; need: number; by?: Applying };
+/** `paused`: its step waits (`engine/waits.ts`), so its turn lets go as when held, holding nothing. */
+export type Gate =
+  { kind: "go"; ids: string[]; at: Date; price?: Price } | { kind: "wait" } | { kind: "held"; hold: Hold; need: number; by?: Applying } | { kind: "paused" };
 
 /** A step's call priced now: its harness's price for the call's model, and its worst case. None for a step that makes no cloud call. */
 async function priced(db: Db | Tx, s: Pick<StepSubject, "harnessId" | "kind">, call: HeldCall): Promise<{ price: Price; worst: number } | null> {

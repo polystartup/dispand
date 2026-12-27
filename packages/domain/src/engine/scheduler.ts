@@ -489,6 +489,8 @@ export class Scheduler {
     await eachScope(this.db, waitingScopes, async () => {
       await this.engine.wakeWaiting();
     }).catch((err: unknown) => logError("engine.wakeWaiting failed", err));
+    // Jobs' waits whose time or deadline came, or one of whose linked Jobs ended (`engine/waits.ts`).
+    await this.engine.settleWaits(now).catch((err: unknown) => logError("engine.settleWaits failed", err));
     // Jobs held at their limit per Job each sit on their source's Approval (`spending/job-items.ts`).
     await eachScope(this.db, heldScopes, async () => {
       for (const workspaceId of await reconcileHeldJobLimits(this.db, now)) this.engine.questionChanged(workspaceId);

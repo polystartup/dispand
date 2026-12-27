@@ -50,9 +50,10 @@ export type JobIdentity = {
 /** Bundles, the tables they apply to, and where the Job may write memory. */
 /**
  * `only`: the only tools of Dispand's the Job may call, whatever its bundles (a Stem Job). `stem`: its agent is the
- * workspace's Stem, whose tools a connected AI app holds too.
+ * workspace's Stem, whose tools a connected AI app holds too. `host`: a connected AI app runs it (a connector conversation, or
+ * the listing a connector shows), with no session of Dispand's.
  */
-export type Rights = { bundles: string[]; tables: TableScope; selfLearning: MemoryTarget[]; only?: string[]; stem?: true };
+export type Rights = { bundles: string[]; tables: TableScope; selfLearning: MemoryTarget[]; only?: string[]; stem?: true; host?: true };
 
 /** Both lists narrowed to what is in each: "all" only when both are. `marked`: the tables only managers open, which no "all" holds. */
 export function narrow(a: TableScope, b: TableScope, marked: string[]): TableScope {
@@ -76,6 +77,7 @@ export async function rightsOf(db: Db | Tx, job: Pick<JobIdentity, "runId" | "wo
       dataTables: tableScope,
       selfLearning: agents.selfLearning,
       builtIn: agents.builtIn,
+      host: sql<boolean>`${runs.trigger}->>'type' = 'connector'`,
       marked: markedIn(runs.workspaceId),
     })
     .from(runs)
@@ -90,6 +92,7 @@ export async function rightsOf(db: Db | Tx, job: Pick<JobIdentity, "runId" | "wo
     selfLearning: (snapshot?.selfLearning ?? []).filter((t) => row.selfLearning.includes(t)),
     ...(snapshot?.only ? { only: snapshot.only } : {}),
     ...(row.builtIn === "assistant" ? { stem: true as const } : {}),
+    ...(row.host ? { host: true as const } : {}),
   };
 }
 
@@ -97,7 +100,13 @@ export async function rightsOf(db: Db | Tx, job: Pick<JobIdentity, "runId" | "wo
 export async function agentRights(db: Db | Tx, agentId: string): Promise<Rights | null> {
   const [agent] = await agentsWithTables(db).where(eq(agents.id, agentId));
   return agent
-    ? { bundles: agent.bundles, tables: agent.dataTables, selfLearning: agent.selfLearning, ...(agent.builtIn === "assistant" ? { stem: true as const } : {}) }
+    ? {
+        bundles: agent.bundles,
+        tables: agent.dataTables,
+        selfLearning: agent.selfLearning,
+        ...(agent.builtIn === "assistant" ? { stem: true as const } : {}),
+        host: true as const,
+      }
     : null;
 }
 

@@ -90,6 +90,7 @@ import { DirectoryError, MAX_QUERIES, searchDirectory, type SearchResult } from 
 import { ID } from "@dispand/runner-protocol";
 import { FIX_TOOLS, NotesProposeInput } from "../plugins/notes-input.ts";
 import { NOTES_PROPOSE_NAME } from "../engine/job-def.ts";
+import { WAIT_DESCRIPTION, WaitInput, waitTool } from "./jobs-wait.ts";
 
 // Which of Dispand's procedures a Job's session gets as tools. By declaration, never by
 // omission: a procedure is a tool only when it is listed here under a bundle, every other one is
@@ -1541,6 +1542,21 @@ export const JOBS_SHOW: PlatformTool = {
   input: ShowJobInput,
   tables: none,
   run: (app, job, input) => showJob(app, job, input as never),
+};
+
+/**
+ * Every Job's agent waits for a time or for Jobs it may read to end, holding nothing (`platform/jobs-wait.ts`), Stem's too.
+ * Not in a connected AI app (`host`): it has no session of ours to end and resume.
+ */
+export const JOBS_WAIT: PlatformTool = {
+  path: "",
+  name: "jobs_wait",
+  bundle: null,
+  available: (rights) => !rights.host,
+  description: WAIT_DESCRIPTION,
+  input: WaitInput,
+  tables: none,
+  run: (app, job, input) => waitTool(app, job, input as never),
 };
 
 /**

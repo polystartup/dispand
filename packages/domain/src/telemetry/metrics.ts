@@ -207,6 +207,11 @@ export const METRICS = {
   "dispand.checkpoints.reached": [],
   "dispand.checkpoints.answered": ["dispand.checkpoint.answer"],
   "dispand.roots.paused": [],
+  // Jobs' waits (`engine/waits.ts`): those open now, by kind, and how long each waited until met, timed out or ended.
+  "dispand.waits.open": ["dispand.wait.kind"],
+  "dispand.waits.duration": ["dispand.wait.kind", "dispand.wait.outcome"],
+  // A Job's `jobs_wait` (`platform/jobs-wait.ts`): waiting, met at once, or refused (not-found, full, invalid, not-here).
+  "dispand.waits.calls": ["dispand.result"],
   "dispand.sessions.started": ["dispand.harness.kind", "dispand.result"],
   // Ids are the owner's few harnesses, never user content.
   "dispand.harness.working": ["dispand.harness.id", "dispand.harness.kind"],

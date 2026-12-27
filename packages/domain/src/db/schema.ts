@@ -1937,6 +1937,66 @@ export const setupSteps = pgTable(
   (t) => [index("setup_steps_run_idx").on(t.runId, t.position), oneOf(t.state, SETUP_STEP_STATES)],
 );
 
+/** What a wait waits for (`engine/conditions.ts`): a moment, or given Jobs ending. */
+export const WAIT_KINDS = ["time", "linked"] as const;
+export type WaitKind = (typeof WAIT_KINDS)[number];
+/**
+ * `met` and `timedOut` settle it; `unmet`: a linked Job its Job may no longer read; `ended`: its Job stopped; `cancelled`: a
+ * later wait of its step replaced it.
+ */
+export const WAIT_STATES = ["waiting", "met", "timedOut", "unmet", "ended", "cancelled"] as const;
+export type WaitState = (typeof WAIT_STATES)[number];
+
+/**
+ * A Job's step waiting for something without holding a place or a session (`engine/waits.ts`): ids, kinds and times
+ * only. At most one of a step's is `waiting`: it holds the step until it settles.
+ */
+export const waits = pgTable(
+  "waits",
+  {
+    id: text("id").primaryKey(),
+    stepRunId: text("step_run_id")
+      .notNull()
+      .references(() => stepRuns.id, { onDelete: "cascade" }),
+    runId: text("run_id")
+      .notNull()
+      .references(() => runs.id, { onDelete: "cascade" }),
+    workspaceId: text("workspace_id")
+      .notNull()
+      .references(() => workspaces.id, { onDelete: "cascade" }),
+    kind: text("kind", { enum: WAIT_KINDS }).notNull(),
+    // A linked wait's Jobs, and whether all of them or any one must end.
+    runIds: text("run_ids").array(),
+    match: text("match", { enum: ["all", "any"] }),
+    // The version above which what happens counts; none for a time or a linked wait.
+    floor: text("floor"),
+    // Its deadline: a time wait's moment, or when it times out.
+    dueAt: timestamp("due_at", { withTimezone: true }).notNull(),
+    state: text("state", { enum: WAIT_STATES }).notNull().default("waiting"),
+    // What met it: a linked Job's id, or none.
+    metBy: text("met_by"),
+    // The CLI session its call cut (none on a cloud session): what that session hands back until its resume is ignored (`cutByWait`).
+    sessionId: text("session_id"),
+    checkedAt: timestamp("checked_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    settledAt: timestamp("settled_at", { withTimezone: true }),
+  },
+  (t) => [
+    uniqueIndex("waits_open_step_idx")
+      .on(t.stepRunId)
+      .where(sql`${t.state} = 'waiting'`),
+    index("waits_due_idx")
+      .on(t.dueAt)
+      .where(sql`${t.state} = 'waiting'`),
+    index("waits_workspace_idx")
+      .on(t.workspaceId)
+      .where(sql`${t.state} = 'waiting'`),
+    index("waits_run_idx").on(t.runId),
+    oneOf(t.kind, WAIT_KINDS),
+    oneOf(t.state, WAIT_STATES),
+  ],
+);
+
 /**
  * Who answered a question: a person, or an agent's Job with the `inbox` bundle (under the name
  * the agent had then, as the asking Job is told it).

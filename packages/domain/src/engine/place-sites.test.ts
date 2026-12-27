@@ -67,6 +67,10 @@ const CLASSIFIED: Record<string, [Kind, string]> = {
     "a stop goes out through the hub's send (the CLI adapter), which a process sharing the database wraps to reach the runner's holder, or through the cloud runner's entries",
   ],
   "engine.ts#Engine.sendHold": ["forwarded", "a hold goes out through the hub's send (the CLI adapter), wrapped as a stop is"],
+  "engine.ts#Engine.waitFor": [
+    "row",
+    "a waiting step's rows: its session's stop goes through stopSession (forwarded), its resume once the wait is over through handOver or resume (gated)",
+  ],
   "engine.ts#Engine.holdCli": ["row", "a held step's rows: its session's stop goes through stopSession (forwarded), its resume through resume (gated)"],
   "engine.ts#Engine.endStepAtRest": [
     "row",
@@ -148,6 +152,10 @@ const CLASSIFIED: Record<string, [Kind, string]> = {
   "step-lifecycle.ts#NEW_SESSION": ["row", "a new session's rows: its start goes through launch (gated)"],
   "step-lifecycle.ts#replacement": ["row", "a new session's rows: its start goes through resume (gated)"],
   "step-lifecycle.ts#freshSession": ["row", "a fresh session's rows: its start goes through openSession's launch (gated)"],
+  "step-lifecycle.ts#freshAfterWake": [
+    "row",
+    "the transcript's line of a fresh session after a wait, sent to no one as itself: its session's start goes through openSession's launch (gated)",
+  ],
   "step-lifecycle.ts#retell": ["row", "which messages a fresh session is told and sent: they go after its launch (gated)"],
   "step-lifecycle.ts#forgetInputs": ["row", "a new session id's: its messages keep no number of the former one, and go through the delivery claim (gated)"],
 };

@@ -18,6 +18,7 @@ import {
   runs,
   setupSteps,
   stepRuns,
+  waits,
   workspaces,
 } from "../db/schema.ts";
 import { inScope, setTenancy, shared, SYSTEM } from "../db/scope.ts";
@@ -55,6 +56,7 @@ const OUTSIDE: Record<string, string> = {
   email_deliveries: "ids and times of a notice e-mail",
   email_failure_deliveries: "ids and times of a failed Job's notice e-mail",
   note_push_deliveries: "ids and times of a note's push",
+  waits: "ids, kinds and times of a Job's waits; one still open holds its run out of the sweep, its step waiting",
 };
 
 test("every column of a run's rows is either its record or its content, and every table pointing at them is listed", () => {
@@ -359,6 +361,10 @@ test("a run keeps its content while a step of it still goes on; a checkpoint sti
   await pastRun(db, "run_stopped", { workspaceId, ownerId }, daysAgo(91));
   await db.update(runs).set({ error: STOPPED }).where(eq(runs.id, "run_stopped"));
   await db.insert(stepRuns).values({ id: "run_stopped_next", runId: "run_stopped", nodeId: "next", status: "pending" });
+  // A branch that waits (`jobs_wait`) goes on too.
+  await pastRun(db, "run_waits", { workspaceId, ownerId }, daysAgo(91));
+  await db.insert(stepRuns).values({ id: "run_waits_other", runId: "run_waits", nodeId: "other", status: "waiting" });
+  await db.insert(waits).values({ id: "wait_1", stepRunId: "run_waits_other", runId: "run_waits", workspaceId, kind: "time", dueAt: now });
   expect(await sweepContent(db, now)).toEqual({ runs: 2, events: 0, items: 0, records: 0 });
   expect(
     (await db.select({ id: runs.id, error: runs.error, at: runs.contentRemovedAt }).from(runs).orderBy(runs.id)).map((r) => [r.id, r.error, r.at]),
@@ -367,6 +373,7 @@ test("a run keeps its content while a step of it still goes on; a checkpoint sti
     ["run_branch", "The tool said: account 42 is overdrawn", null],
     // A stop keeps its marker: nobody needs to see to it.
     ["run_stopped", STOPPED, now],
+    ["run_waits", "The tool said: account 42 is overdrawn", null],
   ]);
   expect((await db.select({ payload: questions.payload }).from(questions).where(eq(questions.id, "run_asked_permission")))[0]!.payload).toEqual(checkpoint);
   await db.update(stepRuns).set({ status: "failed" }).where(eq(stepRuns.id, "run_branch_other"));

@@ -1,0 +1,226 @@
+import { and, count, desc, eq, gt, inArray, lte, not, or, type SQL, sql } from "drizzle-orm";
+import { recordAudit } from "../audit/record.ts";
+import type { Db, Tx } from "../db/client.ts";
+import { agents, messages, runs, waits, type WaitKind } from "../db/schema.ts";
+import { inScope, SYSTEM } from "../db/scope.ts";
+import { dataBlock, dataRule, dataTag } from "@dispand/runner-protocol";
+import { newId } from "../ids.ts";
+import { jobAgentNameSql } from "../jobs/agent-name.ts";
+import type { JobIdentity } from "../platform/call.ts";
+import { meter } from "../telemetry/index.ts";
+import { type Outcome, outcomes, readableOf, readerOf } from "./conditions.ts";
+import { ACTIVE_RUN } from "./discovery.ts";
+import { messageView, type Out, type StepRow } from "./views.ts";
+
+// A Job's step waiting for a time or for linked Jobs to end, holding no place and no session
+// (`Engine.waitFor`): what the tool, the settles and the stop share. The wait is a row; while it is
+// `waiting`, no path resumes its step (`rootGoing` reads `waitOpen`).
+
+const counts = meter("engine");
+
+/** The most open waits a workspace has at once: past it, `jobs_wait` is refused. */
+export const MAX_OPEN_WAITS = 1000;
+/** A wait's deadline when its call names none, and the furthest one it may name. */
+export const DEFAULT_WAIT_DAYS = 7;
+export const MAX_WAIT_DAYS = 90;
+export const DAY_MS = 24 * 60 * 60 * 1000;
+
+/** What `jobs_wait` tells the agent once the wait is made: its turn ends there. */
+export const WAITING_TEXT = "Waiting. You will be told when it happens.";
+
+/** Whether the step has a wait still `waiting`: the hold every resume and start of it checks, read at use. */
+export async function waitOpen(db: Db | Tx, stepId: string): Promise<boolean> {
+  // The waits table is the truth (one `waiting` per step, `waits_open_step_idx`): no write of `pending_action` lifts the hold.
+  const [row] = await db
+    .select({ id: waits.id })
+    .from(waits)
+    .where(and(eq(waits.stepRunId, stepId), eq(waits.state, "waiting")))
+    .limit(1);
+  return !!row;
+}
+
+/** How many waits of the workspace are open now. */
+export async function openWaits(db: Db | Tx, workspaceId: string): Promise<number> {
+  const [row] = await db
+    .select({ n: count() })
+    .from(waits)
+    .where(and(eq(waits.workspaceId, workspaceId), eq(waits.state, "waiting")));
+  return row?.n ?? 0;
+}
+
+/** The open waits across workspaces, by kind (`dispand.waits.open`), read under SYSTEM. */
+export async function openGauge(db: Db) {
+  const rows = await inScope(SYSTEM, () => db.select({ kind: waits.kind, n: count() }).from(waits).where(eq(waits.state, "waiting")).groupBy(waits.kind));
+  const gauge = counts.gauge("dispand.waits.open", { description: "Waits of Jobs open now" });
+  for (const kind of ["time", "linked"] as const) gauge.record(rows.find((r) => r.kind === kind)?.n ?? 0, { "dispand.wait.kind": kind });
+}
+
+/**
+ * The waits the tick settles, each of which settles once read: a deadline or a time due, or a linked wait whose Jobs are, as they
+ * are now, deleted (one), over (one for any, all for all). Decided from their state only, never from when they ended: an end whose
+ * own check (`settleLinked`) was lost is met here. The open waits (`waits_due_idx`), each linked id by its run's key. Ids only, read under SYSTEM.
+ */
+export function dueWaits(db: Db, now: Date): Promise<{ id: string; runId: string }[]> {
+  const going = sql.join(
+    ACTIVE_RUN.map((s) => sql`${s}`),
+    sql`, `,
+  );
+  const linked = (where: SQL) => sql`exists (select 1 from unnest(${waits.runIds}) as linked(id) left join ${runs} on ${runs.id} = linked.id where ${where})`;
+  const over = or(
+    linked(sql`${runs.id} is null`),
+    and(eq(waits.match, "any"), linked(sql`${runs.status} not in (${going})`)),
+    and(eq(waits.match, "all"), not(linked(sql`${runs.status} in (${going})`))),
+  );
+  return inScope(SYSTEM, () =>
+    db
+      .select({ id: waits.id, runId: waits.runId })
+      .from(waits)
+      .where(and(eq(waits.state, "waiting"), or(lte(waits.dueAt, now), and(eq(waits.kind, "linked"), over)))),
+  );
+}
+
+/** The open linked waits that name the run `runId`: its end may meet them. */
+export function waitsOn(db: Db | Tx, runId: string): Promise<{ id: string; runId: string }[]> {
+  return db
+    .select({ id: waits.id, runId: waits.runId })
+    .from(waits)
+    .where(and(eq(waits.state, "waiting"), eq(waits.kind, "linked"), sql`${runId} = any(${waits.runIds})`));
+}
+
+/** The Audit row of a wait's life, on its Job: ids, kinds and times only. */
+export async function recordWait(
+  tx: Tx,
+  wait: { id: string; kind: WaitKind; runId: string },
+  action: "job.waiting" | "job.waitMet" | "job.waitTimedOut" | "job.waitUnmet" | "job.waitEnded",
+  actor: { type: "job"; runId: string } | { type: "scheduler" },
+  replaces?: string,
+) {
+  const [run] = await tx.select({ workspaceId: runs.workspaceId, ownerId: runs.ownerId, agentId: runs.agentId }).from(runs).where(eq(runs.id, wait.runId));
+  if (!run) return;
+  await recordAudit(tx, {
+    workspaceId: run.workspaceId,
+    ownerId: run.ownerId,
+    actor,
+    agentId: run.agentId,
+    jobId: wait.runId,
+    action,
+    resource: { type: "job", id: wait.runId },
+    details: { waitId: wait.id, waitKind: wait.kind, ...(replaces ? { replaces } : {}) },
+  });
+}
+
+/** Ends the run's open wait as it ends (stopped, failed or done), in its transaction: nothing resumes it. */
+export async function endWaits(tx: Tx, runId: string): Promise<void> {
+  const ended = await tx
+    .update(waits)
+    .set({ state: "ended", settledAt: new Date() })
+    .where(and(eq(waits.runId, runId), eq(waits.state, "waiting")))
+    .returning();
+  for (const w of ended) {
+    await recordWait(tx, w, "job.waitEnded", { type: "job", runId });
+    settledCount(w, "ended");
+  }
+}
+
+/** A wait settled: counted, with how long it waited. */
+export function settledCount(wait: { kind: WaitKind; createdAt: Date }, outcome: "met" | "timedOut" | "unmet" | "ended") {
+  counts
+    .histogram("dispand.waits.duration", { unit: "ms", description: "From a wait's start to its settling" })
+    .record(Date.now() - wait.createdAt.getTime(), { "dispand.wait.kind": wait.kind, "dispand.wait.outcome": outcome });
+}
+
+const OUTCOME_WORDS: Record<Exclude<Outcome, "ended">, string> = { done: "done", failed: "failed", stopped: "stopped", going: "still going" };
+
+/**
+ * What the agent is told when its wait settles: Dispand's words, never the person's, with the linked Jobs' ids, their agents'
+ * names and how they ended, of those its Job may still read (`readableRun`, read at use as `jobs_wait` read it). Nothing of what
+ * those Jobs did.
+ */
+export async function waitOverText(
+  tx: Tx,
+  wait: { kind: WaitKind; dueAt: Date; runIds: string[] | null; match: "all" | "any" | null },
+  state: "met" | "timedOut" | "unmet",
+  runId: string,
+): Promise<string> {
+  // The CLI's own transcript tells the stop that ended its turn as an interruption: this says it was jobs_wait's.
+  const head = "[Dispand, not the person] You called jobs_wait, which ended your turn so the Job could wait.";
+  const jobs = wait.runIds ?? [];
+  const { list, names } = jobs.length ? await linkedLines(tx, jobs, await readerOf(tx, runId)) : { list: "", names: "" };
+  if (state === "unmet") return `${head} It can't be met. The linked Jobs now: ${list}. Decide what to do next.${names}`;
+  if (wait.kind === "time" && state === "met") return `${head} The time you waited for has come (${wait.dueAt.toISOString()}). Go on with your work.`;
+  if (state === "timedOut")
+    return `${head} Its deadline passed (${wait.dueAt.toISOString()}) before what you waited for happened.${list ? ` The linked Jobs now: ${list}.` : ""} Decide what to do next.${names}`;
+  return `${head} What you waited for happened: ${wait.match === "any" ? "one of the linked Jobs ended" : "the linked Jobs ended"}. The linked Jobs now: ${list}. Go on with your work.${names}`;
+}
+
+/**
+ * The linked Jobs' ids and outcomes, Dispand's words; their agents' names, which a person who may rename an agent writes, go
+ * apart in a data block (`dataBlock`), as an unasked Question's words do.
+ */
+async function linkedLines(tx: Tx, runIds: string[], reader: JobIdentity | null): Promise<{ list: string; names: string }> {
+  const readable = await readableOf(tx, runIds, reader);
+  const named = await tx
+    .select({ id: runs.id, name: jobAgentNameSql() })
+    .from(runs)
+    .leftJoin(agents, eq(agents.id, runs.agentId))
+    .where(inArray(runs.id, [...readable]));
+  const shown: string[] = [];
+  const list = (await outcomes(tx, runIds))
+    .map(({ id, outcome }) => {
+      // Deleted, or no longer this Job's to read (a Job that used a table only managers open): told alike, as `jobs_wait` refuses them.
+      if (!readable.has(id) || outcome === "ended") return `Job ${id}: not shown (deleted, or you may no longer read it)`;
+      const name = named.find((n) => n.id === id)?.name;
+      if (name) shown.push(`Job ${id}: ${name}`);
+      return `Job ${id}: ${OUTCOME_WORDS[outcome]}`;
+    })
+    .join("; ");
+  if (!shown.length) return { list, names: "" };
+  const tag = dataTag();
+  return { list, names: `\nTheir agents' names:\n${dataBlock(tag, shown.join("\n"))}\n\n${dataRule(tag)}` };
+}
+
+/** The event message that tells the agent its wait settled: owed to its session, carried by its resume. */
+export async function writeWaitOver(tx: Tx, step: { id: string; runId: string }, waitId: string, text: string, out: Out[]): Promise<void> {
+  const [row] = await tx
+    .insert(messages)
+    .values({
+      id: newId("msg"),
+      ownerId: null,
+      runId: step.runId,
+      stepRunId: step.id,
+      role: "user",
+      text,
+      result: { kind: "event", event: "wait-over", waitId },
+    })
+    .returning();
+  out.push({ type: "message", message: messageView(row!) });
+}
+
+/**
+ * Whether the step's resume now is a wake from a wait: its latest wait settled met or timed out, and its agent wrote nothing
+ * since. A transcript gone then starts a fresh session told the conversation, rather than failing the step.
+ */
+export async function wokenFromWait(db: Db | Tx, stepId: string): Promise<boolean> {
+  const [last] = await db.select().from(waits).where(eq(waits.stepRunId, stepId)).orderBy(desc(waits.createdAt)).limit(1);
+  if (!last || (last.state !== "met" && last.state !== "timedOut" && last.state !== "unmet") || !last.settledAt) return false;
+  const [said] = await db
+    .select({ id: messages.id })
+    .from(messages)
+    .where(and(eq(messages.stepRunId, stepId), eq(messages.role, "assistant"), gt(messages.createdAt, last.settledAt)))
+    .limit(1);
+  return !said;
+}
+
+/** The turn that made a wait was cut there (`Engine.waitFor`): the outputs or result it hands back after complete nothing. */
+export async function cutByWait(tx: Tx, step: Pick<StepRow, "id" | "sessionId" | "startDeliveredAt">, event: { type: string }): Promise<boolean> {
+  if (event.type !== "result" && event.type !== "outputs-accepted") return false;
+  // While it waits; once settled, while the session the wait cut still runs: its resume keeps the session's id, with a start
+  // delivered after the wait was made.
+  const cut = step.sessionId && step.startDeliveredAt ? and(eq(waits.sessionId, step.sessionId), gt(waits.createdAt, step.startDeliveredAt)) : undefined;
+  const [found] = await tx
+    .select({ id: waits.id })
+    .from(waits)
+    .where(and(eq(waits.stepRunId, step.id), or(eq(waits.state, "waiting"), cut)))
+    .limit(1);
+  return !!found;
+}

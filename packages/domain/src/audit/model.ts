@@ -23,6 +23,11 @@ export const AUDIT_ACTIONS = [
   "job.steered",
   "job.managersOnly",
   "job.waiting",
+  // A Job's wait (`engine/waits.ts`): met, past its deadline, or ended with its Job.
+  "job.waitMet",
+  "job.waitTimedOut",
+  "job.waitUnmet",
+  "job.waitEnded",
   "job.finished",
   "job.failed",
   "job.skipped",
@@ -266,6 +271,11 @@ export const AuditDetails = z
     triggerId: id,
     rootId: id,
     questionId: id,
+    /** A Job's wait and its kind (`engine/waits.ts`): `time` or `linked`. */
+    waitId: id,
+    waitKind: kind,
+    // The wait a new one replaced, in the same turn.
+    replaces: id,
     consultedJobId: id,
     /** The failed Job a Job runs again (`job.rerun`). */
     rerunOfJobId: id,

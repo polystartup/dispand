@@ -321,6 +321,8 @@ export class BudgetHolds {
       .set({
         pendingAction: {
           kind: step.pendingAction?.kind === "resume" ? "resume" : action.kind,
+          // An open wait stays named: only its settling, which reads it, lets the step go (`engine/waits.ts`).
+          ...(step.pendingAction?.wait ? { wait: step.pendingAction.wait } : {}),
           ...(budget
             ? {
                 paused: budget,

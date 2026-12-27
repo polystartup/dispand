@@ -76,6 +76,9 @@ const ALSO = new Set([
   "notification_settings.summary_time_zone", // the zone that hour is read in
   "morning_summaries.summarized_on", // a day
   "morning_summaries.summarized_from", // a time
+  "waits.state", // a status
+  "waits.run_ids", // the ids of the Jobs a wait waits for
+  "waits.match", // all or any, a kind
 ]);
 /** Whether SYSTEM may read `table.column`. */
 const allowed = (table: string, column: string) => ALLOWED.test(column) || ALSO.has(`${table}.${column}`);
