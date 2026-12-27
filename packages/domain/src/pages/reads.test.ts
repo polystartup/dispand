@@ -186,4 +186,5 @@ test("a page with manager rights reads the Audit as its manager does, never peop
   expect(rows.map((r) => r.action)).not.toContain("profile.signedIn");
   expect(rows.find((r) => r.action === "page.used")).toMatchObject({ actorName: expect.any(String), details: { tool: "jobs_stop" } });
   await expect(read(s.pat)).rejects.toMatchObject({ code: "FORBIDDEN", data: { key: "pages.managersOnly" } });
+  await expect(read(s.mia, { cursor: "invalid" })).rejects.toMatchObject({ code: "BAD_REQUEST", data: { key: "audit.badCursor" } });
 });

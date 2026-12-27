@@ -7,7 +7,9 @@ import { startedBy, switchable, type Switched } from "./acts.ts";
 import { JOBS_PAGE, visibleJobs } from "../jobs/procedures.ts";
 import type { Admitted } from "../rpc/context.ts";
 import { AuditDetails } from "../audit/model.ts";
-import { AuditListInput, listAudit } from "../audit/list.ts";
+import { AuditCursorError, AuditListInput, listAudit } from "../audit/list.ts";
+import { ORPCError } from "@orpc/server";
+import { message } from "../messages/index.ts";
 import { add, NONE, type Spend, spendColumns, spendOf, total } from "../spending/rows.ts";
 import { workspaceSpending } from "../spending/settings.ts";
 import { PRIVATE_AGENT, triggerReader } from "../triggers/access.ts";
@@ -229,7 +231,12 @@ const auditList: PageRead = {
     next: z.string().nullable().describe("Give it as cursor for the next page"),
   }),
   read: async (context, { cursor, ...filter }: z.infer<typeof AuditListInput>) => {
-    const { rows, next } = await listAudit(context.db, { id: context.actorId, noAccounts: true }, context.access.workspaceId, filter, cursor);
+    const listed = await listAudit(context.db, { id: context.actorId, noAccounts: true }, context.access.workspaceId, filter, cursor).catch((err: unknown) => {
+      // As the app's own list says it (`auditPage`).
+      if (err instanceof AuditCursorError) throw new ORPCError("BAD_REQUEST", message("audit.badCursor"));
+      throw err;
+    });
+    const { rows, next } = listed;
     return {
       rows: rows.map((r) => ({
         id: r.id,
