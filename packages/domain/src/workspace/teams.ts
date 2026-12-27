@@ -41,16 +41,16 @@ export function teamPeople(db: Db, workspaceId: string) {
  * Ends the person's team memberships in these workspaces: every path that ends their access to one calls it, in the same
  * transaction, so being added back later restores none (`teams.test.ts` checks the files that do).
  */
-export async function leaveTeams(tx: Tx, workspaceIds: SQLWrapper | string[], userId: string): Promise<void> {
+export async function leaveTeams(tx: Tx, workspaceIds: SQLWrapper | string[], userId: string, by: string): Promise<void> {
   const theirs = tx.select({ id: teamsTable.id }).from(teamsTable).where(inArray(teamsTable.workspaceId, workspaceIds));
   await tx.delete(teamMembers).where(and(eq(teamMembers.userId, userId), inArray(teamMembers.teamId, theirs)));
-  await leaveTeamRequests(tx, theirs, [userId]);
+  await leaveTeamRequests(tx, theirs, [userId], by);
 }
 
 /** What pages' requests to these teams wait on from people out of them, closed (`pages/requests.ts`), loaded when used: the pages' modules load this one. */
-async function leaveTeamRequests(tx: Tx, teamIds: SQLWrapper | string[], userIds?: string[]): Promise<void> {
+async function leaveTeamRequests(tx: Tx, teamIds: SQLWrapper | string[], userIds: string[] | undefined, by: string): Promise<void> {
   const { leaveTeamRequests: leave } = await import("../pages/requests.ts");
-  await leave(tx, teamIds, userIds);
+  await leave(tx, teamIds, userIds, by);
 }
 
 /** The workspace's teams with their people, never their e-mails. */
@@ -161,7 +161,7 @@ export const updateTeam = managerProcedure
           .where(and(eq(teamMembers.teamId, id), inArray(teamMembers.userId, leaving)))
           .returning({ userId: teamMembers.userId })
       ).map((r) => r.userId);
-      await leaveTeamRequests(tx, [id], removed);
+      await leaveTeamRequests(tx, [id], removed, context.actorId);
       if (name === was.name && description === was.description && !added.length && !removed.length) return { id };
       await tx.update(teamsTable).set({ name, description, updatedAt: new Date() }).where(eq(teamsTable.id, id));
       await audited(tx, context, "team.updated", id, {
@@ -184,7 +184,7 @@ export const deleteTeam = managerProcedure.input(z.object({ id: z.string() })).h
   const done = await change(context, undefined, async (tx) => {
     const [was] = await tx.delete(teamsTable).where(ofWorkspace(context, id)).returning({ name: teamsTable.name });
     if (!was) throw missing();
-    await leaveTeamRequests(tx, [id]);
+    await leaveTeamRequests(tx, [id], undefined, context.actorId);
     await audited(tx, context, "team.deleted", id, { teamName: was.name });
     return { id };
   });

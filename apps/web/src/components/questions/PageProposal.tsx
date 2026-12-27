@@ -59,7 +59,9 @@ export function PagePowers({ page, names }: { page: Item; names: ProposalView["n
         const onTables = changes[change]!;
         return t(`proposal.page.asked.${change}`, { tables: Array.isArray(onTables) ? format.list(onTables.map(nameOf)) : t("proposal.page.allTables") });
       });
-      return <li key={power}>{t("proposal.page.powers.askApproval", { names: format.list(to.map(nameOf)), tables: format.list(asked) })}</li>;
+      // A team said as one, never mistaken for a person of the same name.
+      const whom = (id: string) => (names[id]?.kind === "team" ? t("proposal.page.team", { name: nameOf(id) }) : nameOf(id));
+      return <li key={power}>{t("proposal.page.powers.askApproval", { names: format.list(to.map(whom)), tables: format.list(asked) })}</li>;
     }
     if (power === "installPlugins") {
       // Each entry as it was read when proposed: its marketplace and commit, which its token binds, and the skills it installs.

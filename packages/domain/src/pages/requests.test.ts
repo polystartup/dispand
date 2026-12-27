@@ -311,6 +311,10 @@ test("a team nobody can answer for is refused; withdrawing, leaving it and delet
   await call(router.workspace.deleteTeam, { id: t.ids.Finance! }, { context: s.owner });
   expect(await s.inbox(s.ben)).toEqual([]);
   expect((await t.mine()).map((r) => r.state)).toEqual(["withdrawn", "withdrawn"]);
+  // Each question the deletion closed, Ben's and the one Cleo was left with, has its row, by whoever deleted the team.
+  const left = await s.owner.db.select({ actor: audit.actor, details: audit.details }).from(audit).where(eq(audit.action, "page.requestWithdrawn"));
+  const byLeaving = { actor: { type: "user", userId: s.owner.ownerId }, details: { questionId: expect.any(String), reason: "left_team" } };
+  expect(left.filter((r) => (r.details as { reason?: string }).reason === "left_team")).toEqual([byLeaving, byLeaving]);
   await expect(t.ask(t.ids.Finance!)).rejects.toMatchObject({ code: "BAD_REQUEST", data: { key: "pages.requestReceiverGone" } });
   expect(await s.valueNow()).toBe("Asked");
 });

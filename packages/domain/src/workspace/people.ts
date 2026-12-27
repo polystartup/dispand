@@ -176,7 +176,7 @@ export async function removeAssignments(tx: Tx, organizationId: string, workspac
     .where(and(inArray(workspaceMembers.workspaceId, workspaceIds), eq(workspaceMembers.userId, userId), inArray(workspaceMembers.userId, ordinaryMembers)))
     .returning({ workspaceId: workspaceMembers.workspaceId });
   const left = removed.map((r) => r.workspaceId);
-  await leaveTeams(tx, workspaceIds, userId);
+  await leaveTeams(tx, workspaceIds, userId, by);
   // Their own accounts, personal subscriptions and access tokens there end with their access: being added back later restores none.
   await endPersonSignIns(tx, left, userId);
   await endPersonSubscriptions(tx, left, userId, by);

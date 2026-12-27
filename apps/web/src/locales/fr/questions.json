@@ -898,6 +898,7 @@
       "also": "Elle peut aussi :",
       "starts": "Lancer {{agent}}, quand des lignes changent dans {{tables}}. Cela peut entraîner des frais",
       "everyTrigger": "tous les déclencheurs de {{agent}}",
+      "team": "l’équipe {{name}} (la première personne de l’équipe qui répond)",
       "asked": {
         "addRows": "ajouter des lignes à {{tables}}",
         "changeRows": "modifier des lignes de {{tables}}",

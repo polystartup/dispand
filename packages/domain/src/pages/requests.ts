@@ -122,13 +122,16 @@ export const approvalsAsk: PageAct = {
       let to: string[] = [input.to];
       let team: string | null = null;
       if (isTeam(input.to)) {
+        // The team and its people held until the questions are in: a removal under way ends first and is read here, a later
+        // one finds the questions made here and closes them (`leaveTeamRequests`).
         const [found] = await tx
           .select({ name: teams.name })
           .from(teams)
-          .where(and(eq(teams.id, input.to), eq(teams.workspaceId, workspaceId)));
+          .where(and(eq(teams.id, input.to), eq(teams.workspaceId, workspaceId)))
+          .for("share");
         if (!found) throw new ORPCError("BAD_REQUEST", message("pages.requestReceiverGone", { receiver: input.to }));
         team = found.name;
-        const people = await tx.select({ userId: teamMembers.userId }).from(teamMembers).where(eq(teamMembers.teamId, input.to));
+        const people = await tx.select({ userId: teamMembers.userId }).from(teamMembers).where(eq(teamMembers.teamId, input.to)).for("share");
         to = [];
         for (const { userId } of people) if (!(await unaskable(tx, onPage, userId, calls))) to.push(userId);
         if (!to.length) throw new ORPCError("BAD_REQUEST", message("pages.requestTeamNobody", { team }));
@@ -519,15 +522,33 @@ export async function withdrawOpen(tx: Tx, workspaceId: string, pageId: string, 
 
 /**
  * Closes what pages' requests to these teams wait on from these people (every one, without `userIds`), once they are out of it
- * (`workspace/teams.ts`): a request asked of a team stays with its other people, and is answered by none who left.
+ * (`workspace/teams.ts`), each with its `page.requestWithdrawn` row by `by`: a request asked of a team stays with its other
+ * people, and is answered by none who left.
  */
-export async function leaveTeamRequests(tx: Tx, teamIds: SQLWrapper | string[], userIds?: string[]): Promise<void> {
+export async function leaveTeamRequests(tx: Tx, teamIds: SQLWrapper | string[], userIds: string[] | undefined, by: string): Promise<void> {
   if (userIds && !userIds.length) return;
   const asked = tx.select({ id: pageRequests.id }).from(pageRequests).where(inArray(pageRequests.teamId, teamIds));
-  await tx
+  const closed = await tx
     .update(questions)
     .set({ status: "expired", answeredAt: new Date(), answeredBy: { type: "nobody" } })
-    .where(and(eq(questions.status, "pending"), inArray(questions.pageRequestId, asked), userIds ? inArray(questions.addresseeId, userIds) : undefined));
+    .where(and(eq(questions.status, "pending"), inArray(questions.pageRequestId, asked), userIds ? inArray(questions.addresseeId, userIds) : undefined))
+    .returning({ id: questions.id, requestId: questions.pageRequestId });
+  if (!closed.length) return;
+  const of = await tx
+    .select({ id: pageRequests.id, pageId: pageRequests.pageId, workspaceId: pageRequests.workspaceId })
+    .from(pageRequests)
+    .where(inArray(pageRequests.id, [...new Set(closed.map((q) => q.requestId!))]));
+  for (const q of closed) {
+    const request = of.find((r) => r.id === q.requestId)!;
+    await recordAudit(tx, {
+      workspaceId: request.workspaceId,
+      ownerId: by,
+      actor: { type: "user", userId: by },
+      action: "page.requestWithdrawn",
+      resource: { type: "page", id: request.pageId },
+      details: { questionId: q.id, reason: "left_team" },
+    });
+  }
 }
 
 /**

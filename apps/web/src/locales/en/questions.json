@@ -898,6 +898,7 @@
       "also": "It can also:",
       "starts": "Start {{agent}}, when rows change in {{tables}}. This can cost money",
       "everyTrigger": "every trigger of {{agent}}",
+      "team": "the team {{name}} (whoever in it answers first)",
       "asked": {
         "addRows": "add rows to {{tables}}",
         "changeRows": "change rows in {{tables}}",
