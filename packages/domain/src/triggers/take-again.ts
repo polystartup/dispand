@@ -29,7 +29,7 @@ export const takeAgain = memberProcedure
   });
 
 /**
- * How many rows of a table a trigger switched to Take next would put on its list now (`startList`), for its sheet to say before
+ * How many rows of a table a trigger switched to Take next would put on its list now (each that matches, as it is then), for its sheet to say before
  * it is saved: to whoever may open the table, a count and nothing of a row.
  */
 export const listCount = memberProcedure
