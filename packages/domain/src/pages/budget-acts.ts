@@ -1,10 +1,10 @@
 import { ORPCError } from "@orpc/server";
-import { asc } from "drizzle-orm";
+import { and, asc, eq } from "drizzle-orm";
 import { z } from "zod";
-import { agents } from "../db/schema.ts";
+import { agents, spendingLimits } from "../db/schema.ts";
 import { message } from "../messages/index.ts";
 import { canonical } from "../platform/canonical.ts";
-import { agentLimitsOf, limitsOf } from "../spending/limits.ts";
+import { type Budget, limitsOf } from "../spending/limits.ts";
 import {
   BudgetInput,
   Cents,
@@ -47,14 +47,21 @@ export const budgetsOverview: PageRead = {
   read: async (context) => {
     const { workspaceId } = context.access;
     const limits = await limitsOf(context.db, workspaceId);
-    const found = await context.db
-      .select({ id: agents.id, name: agents.name })
+    // The agents and their own limits in one statement: a budget and a limit per Job each at most one row.
+    const rows = await context.db
+      .select({ id: agents.id, name: agents.name, kind: spendingLimits.kind, period: spendingLimits.period, cents: spendingLimits.amountCents })
       .from(agents)
+      .leftJoin(spendingLimits, and(eq(spendingLimits.workspaceId, workspaceId), eq(spendingLimits.scope, "agent"), eq(spendingLimits.agentId, agents.id)))
       .where(manageable(workspaceId))
       .orderBy(asc(agents.name), asc(agents.id));
-    // shortcut: one read per agent, as each agent's page does; one query once a workspace has hundreds.
-    const own = await Promise.all(found.map(async (a) => ({ ...a, ...(await agentLimitsOf(context.db, workspaceId, a.id)) })));
-    return { timeZone: limits.timeZone, budget: limits.budget, jobLimitCents: limits.jobLimitCents, agents: own };
+    const own = new Map<string, { id: string; name: string; budget: Budget | null; jobLimitCents: number | null }>();
+    for (const r of rows) {
+      const a = own.get(r.id) ?? { id: r.id, name: r.name, budget: null, jobLimitCents: null };
+      if (r.kind === "budget" && r.period && r.cents != null) a.budget = { period: r.period, cents: r.cents };
+      if (r.kind === "jobLimit") a.jobLimitCents = r.cents;
+      own.set(r.id, a);
+    }
+    return { timeZone: limits.timeZone, budget: limits.budget, jobLimitCents: limits.jobLimitCents, agents: [...own.values()] };
   },
 };
 
