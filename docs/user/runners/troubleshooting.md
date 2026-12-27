@@ -103,6 +103,8 @@ When a session is lost (its runner restarted, or its sandbox ended) after you an
 
 What the lost session had finished answering stays out of the new one: it resumes with its history and isn't told those messages or answers again. A message it had received but not finished answering goes again, and the agent is told it may already have it and to check before doing it again. If its history can't be resumed, the next session starts fresh and is told the whole conversation.
 
+A question or approval the lost session was still waiting on when it was lost doesn't hold up the new one. The agent is told that nobody answered it and to do the same again if it still needs to, which opens a new question or approval for you. The old one closes when the new one opens. If you answer the old one first, your answer reaches the agent as a message. An answer from another agent the lost session consulted still comes, and the agent waits for it.
+
 ## A conversation cannot resume
 
 `can't resume: this runner no longer has the run's folder: the runner's log says why`. The run's folder was removed on the machine, and the step fails. In a chat, your next message starts a fresh session, which is told the conversation so far.

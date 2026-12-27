@@ -2542,8 +2542,10 @@ export class Engine {
         if (row.proposalId) await tx.update(questions).set({ proposalId: row.proposalId }).where(eq(questions.id, row.id));
       }
       out.push({ type: "question", question: questionView(row) });
-      // The resumed session asks for itself now: questions of the session it replaced expire.
-      await this.consults.expire(tx, and(eq(questions.stepRunId, step.id), eq(questions.orphaned, true))!, out);
+      // The resumed session asks for itself now: requests of the session it replaced expire. A consult's answer still
+      // comes, unless it consults again (`resumePrompt` tells it to wait for that answer).
+      const replaced = and(eq(questions.stepRunId, step.id), eq(questions.orphaned, true));
+      await this.consults.expire(tx, (row.kind === "consult" ? replaced : and(replaced, ne(questions.kind, "consult")))!, out);
       await this.consults.recordAsk(tx, row, routed, out);
     }
     await this.syncWaiting(tx, step.id, step.runId, out);
@@ -2587,7 +2589,7 @@ export class Engine {
     await recordToolCall(tx, { ownerId, runId: step.runId }, tool, action, { refusedBy: index });
     countLimit("refused");
     out.push(await addLimitNote(tx, step.runId, `${tool.name} ${action}`, { kind: "limit", outcome: "refused", rule }, step.id));
-    await this.consults.expire(tx, and(eq(questions.stepRunId, step.id), eq(questions.orphaned, true))!, out);
+    await this.consults.expire(tx, and(eq(questions.stepRunId, step.id), eq(questions.orphaned, true), ne(questions.kind, "consult"))!, out);
     await this.consults.sendAnswer(tx, runBound(made), out);
   }
 
