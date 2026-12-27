@@ -7,7 +7,6 @@ import { agents, runs, tables, triggers } from "../db/schema.ts";
 import { tablesOfAgents, triggerTables } from "../data/managers-only.ts";
 import { marksOf } from "../data/table-access.ts";
 import { message } from "../messages/index.ts";
-import type { Engine } from "../engine/engine.ts";
 import { ACTIVE_RUN } from "../engine/discovery.ts";
 import { visibleJobs } from "../jobs/procedures.ts";
 import type { Admitted, InitialContext } from "../rpc/context.ts";
