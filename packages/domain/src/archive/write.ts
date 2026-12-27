@@ -365,6 +365,8 @@ async function writeChecked(out: EntryWriter, writtenBy: string, { workspace, fi
     texts.push({ id, size, sha256 });
   };
   for (const text of long) await addText(text);
+  // `kind` is one of the format's own kinds, and `history` holds a reader for each.
+  // nosemgrep
   for (const kind of withTexts) for await (const { long } of history[kind]()) for (const text of long) await addText(text);
   await addRecords("texts", texts);
   for (const kind of SETUP_KINDS) await addRecords(kind, records[kind]);
@@ -372,6 +374,8 @@ async function writeChecked(out: EntryWriter, writtenBy: string, { workspace, fi
     await addRecords(
       kind,
       (async function* () {
+        // `kind` is one of the format's own kinds, and `history` holds a reader for each.
+        // nosemgrep
         for await (const { record } of history[kind]()) yield record;
       })(),
     );
