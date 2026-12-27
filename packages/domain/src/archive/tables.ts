@@ -138,7 +138,11 @@ export const TABLES: Record<string, Place[]> = {
   oauth_client: install("clients"),
   oauth_resource: install("resources"),
   oauth_client_resource: install("clientResources"),
+  // A table's name, not a token.
+  // nosemgrep
   oauth_refresh_token: install("refreshTokens"),
+  // A table's name, not a token.
+  // nosemgrep
   oauth_access_token: install("accessTokens"),
   oauth_consent: install("consents"),
   oauth_client_assertion: install("assertions"),

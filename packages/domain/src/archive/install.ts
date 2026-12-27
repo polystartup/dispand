@@ -216,6 +216,8 @@ const ConsentRecord = only({
 /** An app's signed proof of itself, by its digest, until it expires: it is taken once. */
 const AssertionRecord = only({ id: Id("assertions"), digest: Name.min(1), expiresAt: Time });
 
+// Built from a constant count of characters, never from input.
+// nosemgrep
 const key = (characters: number) => z.string().regex(new RegExp(`^[A-Za-z0-9_-]{${characters}}$`));
 /** The install's one pair, which every browser's subscription was made with: the private one opened. */
 const PushKeyRecord = only({ id: Id("pushKeys"), publicKey: key(87), privateKey: key(43), createdAt: Time });
