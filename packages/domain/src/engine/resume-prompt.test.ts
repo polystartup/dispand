@@ -1,6 +1,6 @@
 import { dataBlock, dataRule, MAX_RESULT_FILES, TEXT } from "@dispand/runner-protocol";
 import { expect, test } from "vitest";
-import { answerText, earlierConversation, MAY_HAVE_RUN, resumePrompt } from "./answers.ts";
+import { answerText, ASK_AGAIN, earlierConversation, MAY_HAVE_RUN, resumePrompt, UNASKED } from "./answers.ts";
 
 test("a restarted chat with no instructions carries only what it missed, and nothing when it missed nothing", () => {
   const unsent = [{ id: "msg_1", text: "Hi" }] as Parameters<typeof resumePrompt>[2];
@@ -14,6 +14,22 @@ test("a resumed native slash invocation stays at the start and later messages re
     { id: "m2", text: "Then summarize" },
   ] as Parameters<typeof resumePrompt>[2];
   expect(resumePrompt(null, [], unsent, [])).toMatchObject({ prompt: "/office:tidy these rows", messages: [unsent[0]], laterMessages: [unsent[1]] });
+});
+
+test("a resume tells its session to ask again what its lost session asked the owner, and to wait for a consulted agent's answer", () => {
+  const waiting = [
+    { id: "q1", payload: { kind: "permission", toolName: "Bash", input: {}, canAlwaysAllow: false } },
+    { id: "q2", payload: { kind: "choice", questions: [{ question: "Which file?", header: "File", options: [], multiSelect: false }] } },
+    { id: "q3", payload: { kind: "consult", agentId: "a", question: "Go ahead?" } },
+  ] as Parameters<typeof resumePrompt>[3];
+  const { prompt } = resumePrompt("", [], [], waiting);
+  // The requests' words (a Question's are the agent's) sit in a data block, Dispand's outside it.
+  const tag = /<(data-[0-9a-f]{32})>/.exec(prompt)![1]!;
+  expect(prompt).toBe(
+    "Still waiting for the answer of the agent you consulted. It will come as a message.\n\n" +
+      `${UNASKED}\n${dataBlock(tag, "permission to use Bash\n“Which file?”")}\n${ASK_AGAIN}\n\n${dataRule(tag)}`,
+  );
+  expect(prompt).not.toContain("Their answer will come");
 });
 
 test("a cloud session's resume never folds a message with files into its prompt: it and those after it follow as messages", () => {

@@ -53,7 +53,7 @@ import { packageForRunner } from "../skills/runner-access.ts";
 import { Engine } from "./engine.ts";
 import type { Db } from "../db/client.ts";
 import type { QuestionRow, StepRow } from "./views.ts";
-import { REPLIED, RESUME_PROMPT, resumePrompt } from "./answers.ts";
+import { ASK_AGAIN, REPLIED, RESUME_PROMPT, resumePrompt, UNASKED } from "./answers.ts";
 import { STATE_UNREADABLE, STOPPED, TOOL_RESTARTED } from "./errors.ts";
 import type { PendingAction } from "../db/jsonb.ts";
 import { CLOUD_SOURCE, type CliHarness, type Harness, type StartParams } from "./harness.ts";
@@ -1351,7 +1351,10 @@ test("runner restart while the app runs: steps resume, and a pending question's 
   await engine.reconcile(runnerId, []);
   await engine.idle();
   expect(adapter.starts).toHaveLength(3);
-  expect(adapter.starts[2]!.start.prompt).toContain("Still waiting for the owner: permission to use Bash");
+  const resumed = adapter.starts[2]!.start.prompt;
+  expect(resumed).toContain(`${UNASKED}\n<data-`);
+  expect(resumed).toContain(`>\npermission to use Bash\n</data-`);
+  expect(resumed).toContain(ASK_AGAIN);
   const [question] = await context.db.select().from(questions).where(eq(questions.runId, runId));
   expect(question).toMatchObject({ status: "pending", orphaned: true });
 
@@ -1499,6 +1502,17 @@ test("a resumed session's new question replaces the orphaned ones", async () => 
   ]);
   expect(rows.find((q) => q.id === question.id)!.status).toBe("expired");
   expect((await runOf(engine, runId)).run.status).toBe("waiting");
+});
+
+test("a resumed session's new question leaves an orphaned consult pending: the consulted agent's answer still comes", async () => {
+  const { context, engine, emit, sessionId, question } = await orphanedQuestion(buttonThenStep);
+  await context.db
+    .update(questions)
+    .set({ kind: "consult", payload: { kind: "consult", agentId: "a", question: "Go ahead?" } })
+    .where(eq(questions.id, question.id));
+  await emit(sessionId, { type: "question", questionId: "rq_2", payload: { kind: "confirm-outputs", values: {} } });
+  const [row] = await engine.db.select().from(questions).where(eq(questions.id, question.id));
+  expect(row!.status).toBe("pending");
 });
 
 test("an answer racing a reconcile reaches the resumed session, never the lost one", async () => {

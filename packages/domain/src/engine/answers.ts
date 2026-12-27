@@ -118,6 +118,17 @@ export function answerText(q: Pick<QuestionRow, "payload" | "answer"> & Partial<
     : `The owner did not confirm your values${a.feedback ? `: ${a.feedback}` : "."}`;
 }
 
+/** A resume's words for the requests its lost session left unanswered: the new session asks again (`resumePrompt`). */
+export const UNASKED = "[Dispand, not the person] Your previous session was lost before the owner answered:";
+export const ASK_AGAIN =
+  "Your new session doesn't hold that request, so don't wait for it: if you still need it, do the same again, and the owner is asked anew.";
+
+/** The requests themselves (a Question's words are the agent's, maybe quoted from data) go in a block, Dispand's words outside it. */
+function unaskedLine(asked: QuestionRow[]): string {
+  const tag = dataTag();
+  return `${UNASKED}\n${dataBlock(tag, asked.map(questionText).join("\n"))}\n${ASK_AGAIN}\n\n${dataRule(tag)}`;
+}
+
 function questionText(q: QuestionRow): string {
   const p = q.payload;
   if (p.kind === "choice") return p.questions.map((x) => `“${x.question}”`).join(", ");
@@ -200,10 +211,18 @@ export function resumePrompt(
       : undefined;
   if (command && command.text.length <= TEXT && (command.files?.length ?? 0) <= MAX_RESULT_FILES)
     return { prompt: command.text, files: command.files ?? [], answers: [], messages: [first!], laterAnswers: [], laterMessages: unsent.slice(1) };
+  // A consulted agent's answer still comes; a person's request went with the lost session, which held its call.
+  const consulted = waiting.filter((q) => q.payload.kind === "consult");
+  const asked = waiting.filter((q) => q.payload.kind !== "consult");
   // An empty original (a chat whose trigger has no instructions) adds nothing.
   const parts = original === "" ? [] : [original ?? RESUME_PROMPT];
   let length = parts[0]?.length ?? 0;
-  const waitingLine = waiting.length > 0 ? `Still waiting for the owner: ${waiting.map(questionText).join("; ")}. Their answer will come as a message.` : "";
+  const waitingLine = [
+    consulted.length ? `Still waiting for ${consulted.map(questionText).join("; ")}. It will come as a message.` : "",
+    asked.length ? unaskedLine(asked) : "",
+  ]
+    .filter(Boolean)
+    .join("\n\n");
   const room = TEXT - (waitingLine ? waitingLine.length + 2 : 0);
   let full = false;
   const fits = (text: string) => {
