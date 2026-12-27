@@ -182,6 +182,8 @@ async function load(context: Context, found: Reviewed, receiving: Receiving, sig
     for (const id of done.runnerIds) context.hub.disconnect(id);
     await Promise.allSettled([...done.files, ...done.parts.map(({ id }) => ({ ownerId: IMPORTS, id }))].map((f) => context.files.delete(f.ownerId, f.id)));
   } catch (err) {
+    // A closed request ends the reading, but not what takes back the files and accounts it made.
+    found.readOn();
     await removeFiles(context, found, ownerId, stored).catch((left: unknown) => logError("files of a failed import not removed", left));
     if (made) await removeAccounts(context.authDb, at).catch((left: unknown) => logError("accounts of a failed import not removed", left));
     // Taken by the organization's other workspaces since the review.

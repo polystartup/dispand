@@ -75,15 +75,16 @@ export const list = <T>(): Listed<T> => ({ listed: [], more: 0 });
 /** The address connected apps' tokens name and tools send a sign-in back to: two installs with the same take each other's. */
 const reachedAt = (address: string) => new URL("/mcp", address).href;
 
-/** `archive`, whose reading ends once whoever asked is gone. */
-function until<A extends EntryReader>(signal: AbortSignal | undefined, archive: A): A {
+/** `archive`, whose reading ends once whoever asked is gone, unless `readOn` was called. */
+function until<A extends EntryReader>(signal: AbortSignal | undefined, archive: A): A & { readOn: () => void } {
+  let checking = true;
   async function* checked<T>(items: AsyncIterable<T>): AsyncGenerator<T> {
     for await (const item of items) {
-      signal?.throwIfAborted();
+      if (checking) signal?.throwIfAborted();
       yield item;
     }
   }
-  return { ...archive, entries: () => checked(archive.entries()), open: (name) => checked(archive.open(name)) };
+  return { ...archive, entries: () => checked(archive.entries()), open: (name) => checked(archive.open(name)), readOn: () => void (checking = false) };
 }
 
 /** What an accepted archive is, read: what an import writes. */
@@ -95,6 +96,8 @@ export type Reviewed = {
   /** The file's address isn't this install's. */
   moves: boolean;
   takesPushKeys: boolean;
+  /** Lets the file be read whatever the request: what a failed load takes back is read from it. */
+  readOn: () => void;
 };
 type Asked = [source: { bytes: AsyncIterable<Uint8Array>; size: number }, key: ArchiveKey, dir: string, receiving: Receiving, signal?: AbortSignal];
 
@@ -109,7 +112,7 @@ export async function withReviewed<T>([{ bytes, size }, key, dir, receiving, sig
     const read = await readArchive(archive);
     if (!read.ok) return { ok: false, refused: read.problems };
     const found = await reviewed(read, receiving);
-    return "refused" in found ? found : await work({ ...found, model: read.model, archive });
+    return "refused" in found ? found : await work({ ...found, model: read.model, archive, readOn: archive.readOn });
   } catch (err) {
     if ((err as NodeJS.ErrnoException).code === "ENOSPC") return { ok: false, refused: [new SayError("import.noRoom", { room: 0 }).say] };
     throw err;
@@ -121,7 +124,7 @@ export async function withReviewed<T>([{ bytes, size }, key, dir, receiving, sig
 async function reviewed(
   { model, counts, repairs }: Extract<Awaited<ReturnType<typeof readArchive>>, { ok: true }>,
   receiving: Receiving,
-): Promise<Refused | Omit<Reviewed, "model" | "archive">> {
+): Promise<Refused | Omit<Reviewed, "model" | "archive" | "readOn">> {
   const ground = new Ground(receiving.into, counts);
   const moves = reachedAt(model.address) !== reachedAt(receiving.address);
   const kinds: Accepted["counts"] = {};

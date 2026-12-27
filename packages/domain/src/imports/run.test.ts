@@ -286,6 +286,7 @@ test("a load whose request closed as it wrote commits nothing, and leaves the fi
   const at = await setUp();
   await confirmed(at);
   await upload(at, await sealed(await fixture()));
+  const files = await filesIn(at);
   // Closed at the load's last write, once nothing more is read of the file, which ends a load closed before.
   const closed = new AbortController();
   const transaction = at.db.transaction.bind(at.db);
@@ -304,7 +305,8 @@ test("a load whose request closed as it wrote commits nothing, and leaves the fi
   await expect(all(await call(router.organization.importRun, asked, { context: { ...at, gitFileUrls: true }, signal: closed.signal }))).rejects.toThrow();
   opening.mockRestore();
   expect(closed.signal.aborted).toBe(true);
-  // One load at a time: this one waits for the closed one to end, which found the workspace still empty and the file still there.
+  // One load at a time: this one waits for the closed one to end, which took back the files it stored and left the workspace empty and the file there.
+  await vi.waitFor(async () => expect(await filesIn(at)).toEqual(files), { timeout: 30_000, interval: 200 });
   accepted(await run({ ...at, gitFileUrls: true } as Owner));
 });
 
