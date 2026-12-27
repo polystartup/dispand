@@ -104,7 +104,10 @@ export function* pieces(text: string) {
 /** The records a checked one is written as: itself, or as few parts as hold it in order when it would pass the ceiling of a line. */
 export function* partsOf(kind: Kind, record: { id: string }): Generator<object> {
   // With its line feed.
-  if (bytesOf(record) < MAX_LINE_BYTES) return yield record;
+  if (bytesOf(record) < MAX_LINE_BYTES) {
+    yield record;
+    return;
+  }
   const head = headOf(kind, record);
   type Node = Record<string, unknown> | unknown[];
   /** What the current part is being added to: the record, then each object or list open in it. */

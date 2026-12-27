@@ -449,8 +449,9 @@ function textChecker(archive: EntryReader, texts: Stream<{ id: string; size: num
   /** Undefined for one named after a later one. */
   async function find(id: string): Promise<Entry | undefined> {
     for (;;) {
-      const { value, done } = await next.next();
-      if (done) return undefined;
+      const step = await next.next();
+      if (step.done) return undefined;
+      const { value } = step;
       if (value.id === id) return { name: textEntry(id), size: value.size, sha256: value.sha256 };
     }
   }

@@ -407,7 +407,7 @@ function* placesOf(schema: z.core.$ZodType, path = ""): Generator<{ path: string
   if (schema instanceof z.core.$ZodUnion) for (const option of schema._zod.def.options) yield* placesOf(option, path);
   if (schema instanceof z.core.$ZodArray) yield* placesOf(schema._zod.def.element, `${path}[]`);
   if (schema instanceof z.core.$ZodObject)
-    for (const [key, value] of Object.entries(schema._zod.def.shape)) yield* placesOf(value as z.core.$ZodType, path === "" ? key : `${path}.${key}`);
+    for (const [key, value] of Object.entries(schema._zod.def.shape)) yield* placesOf(value, path === "" ? key : `${path}.${key}`);
 }
 const patternsOf = (schema: z.core.$ZodType) => (schema._zod.def.checks ?? []).flatMap((c) => ("pattern" in c._zod.def ? [String(c._zod.def.pattern)] : []));
 
@@ -1053,7 +1053,7 @@ test("every value the writer changes is said, by its record, its place and what 
         pages: pages.with(0, { ...pages[0]!, approvals: pages[0]!.approvals.with(1, { ...pages[0]!.approvals[1]!, code: "{{dispand:t9}}" }) }),
         tools: [...tools, { ...tools[0]!, id: "tl9", name: "MAIL" }],
         changes: changes.with(0, { ...changes[0]!, after: { f1: "Acme", f2: "r9" }, changedFieldIds: ["f1", "f9"] }),
-        plugins: plugins.with(0, { ...plugins[0]!, created: { ...plugins[0]!.created, fields: [{ fieldId: "f9", from: null }] } } as (typeof plugins)[number]),
+        plugins: plugins.with(0, { ...plugins[0]!, created: { ...plugins[0]!.created, fields: [{ fieldId: "f9", from: null }] } }),
         pluginTables: [{ ...pluginTables[0]!, fields: [{ fieldId: "f9", name: "Gone" }] }],
       },
       [],

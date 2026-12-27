@@ -82,7 +82,7 @@ The ids are the archive's own. It holds no one's account, password to Dispand or
 /** A workspace as the writer takes it. */
 export type Model = ArchiveModel & Partial<SetupModel>;
 /** A model that was read whole and checked: what was changed in it, and what writes it. */
-export type Plan = { repairs: Repair[]; write(out: EntryWriter, writtenBy: string): Promise<void> };
+export type Plan = { repairs: Repair[]; write: (out: EntryWriter, writtenBy: string) => Promise<void> };
 
 /** Writes the model as an archive (`planArchive`), and gives what was changed in it. */
 export async function writeArchive(out: EntryWriter, given: Model, writtenBy: string, signal?: AbortSignal): Promise<{ repairs: Repair[] }> {
@@ -271,7 +271,7 @@ async function writeChecked(out: EntryWriter, writtenBy: string, { workspace, fi
       counts[kind] = 0;
       for await (const record of from instanceof Map ? from.values() : from)
         for (const part of partsOf(kind, record)) {
-          counts[kind]!++;
+          counts[kind]++;
           yield encode(`${JSON.stringify(part)}\n`);
         }
     }
