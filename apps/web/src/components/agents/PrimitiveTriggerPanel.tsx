@@ -121,7 +121,7 @@ export function PrimitiveTriggerPanel({
           ))}
         </select>
       </FormField>
-      {!builtIn && config.tableId && <TakeChoice config={config} fields={table.data?.fields ?? []} onChange={onChange} />}
+      {!builtIn && config.tableId && <TakeChoice config={config} fields={isNotFound(table.error) ? [] : (table.data?.fields ?? [])} onChange={onChange} />}
       {!config.take && (
         <fieldset>
           <legend className="mb-1.5 text-[13px] font-medium text-muted">{t("change.startsWhen")}</legend>

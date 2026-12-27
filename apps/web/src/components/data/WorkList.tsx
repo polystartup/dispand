@@ -24,11 +24,12 @@ export function WorkList({ triggerId, tableId, fields }: { triggerId: string; ta
   // The primary field: the table lists its fields in order, the primary first.
   const first = fields[0];
   const nameOf = (rowId: string) => {
-    const row = rows.data?.rows.find((r) => r.id === rowId);
+    const row = rows.error ? undefined : rows.data?.rows.find((r) => r.id === rowId);
     const label = row && first ? cellLabel(first, row.values[first.id] ?? null, rows.data!.references, t("data:cell.hiddenRow")) : "";
     return label || t("data:cell.untitledRow");
   };
-  if (!list.data) return list.isPending ? <p className="text-[13px] text-muted">{t("workList.loading")}</p> : null;
+  // A refusal after an earlier read (the trigger made private, access taken away) hides what was read before.
+  if (list.error || !list.data) return list.isPending ? <p className="text-[13px] text-muted">{t("workList.loading")}</p> : null;
   if (!list.data.on) return null;
   const { decision, waiting, taken, ended } = list.data;
   const free = decision ? Math.max(0, decision.places - decision.working) : 0;
