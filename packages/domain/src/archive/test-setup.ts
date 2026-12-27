@@ -57,6 +57,7 @@ const configured = {
 const agent: SetupRecord<"agents"> = {
   id: "ag1",
   ownerId: "p1",
+  access: "workspace",
   builtIn: null,
   ...configured,
   harnessId: "h1",
@@ -71,6 +72,7 @@ const agent: SetupRecord<"agents"> = {
 const trigger = (id: string, over: Partial<SetupRecord<"triggers">>): SetupRecord<"triggers"> => ({
   id,
   ownerId: "p1",
+  access: "workspace",
   agentId: "ag1",
   enabled: true,
   name: id,
@@ -118,7 +120,7 @@ const tool = {
   catalog: null,
   plugin: null,
 };
-const http = { ...tool, kind: "http" as const, transport: "streamable-http" as const, oauthStatus: null, signedInAt: null, signedInById: null };
+const http = { ...tool, kind: "http" as const, transport: "streamable-http" as const, oauthStatus: null, signedInAt: null, signedInById: null, signInMode: "shared" as const, connectedById: null };
 const cli = { ownerId: "p1", effort: null, maxWorking: 5, runnerId: "rn1", model: null };
 const cloud = {
   ownerId: null,
@@ -235,6 +237,7 @@ const RECORDS: Omit<SetupModel, "items" | "changes"> & { items: SetupRecord<"ite
       oauthStatus: "connected",
       signedInAt: T(2),
       signedInById: "p2",
+      connectedById: "p2",
     },
     { ...http, id: "tl4", name: "Search", url: "https://search.example.com/mcp?key=${key}", auth: "none" },
     {

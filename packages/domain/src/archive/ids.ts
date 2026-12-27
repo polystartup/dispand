@@ -31,7 +31,7 @@ export const IDS: Record<Kind, Record<string, Kind>> = {
     "native.files[].fileId": "files",
   },
   pluginTables: { pluginId: "plugins", tableId: "tables", "fields[].fieldId": "fields" },
-  tools: { ownerId: "people", runnerId: "runners", signedInById: "people", "plugin.pluginId": "plugins" },
+  tools: { ownerId: "people", runnerId: "runners", signedInById: "people", connectedById: "people", "plugin.pluginId": "plugins" },
   skills: { ownerId: "people", pluginId: "plugins", "requiredToolIds[]": "tools", "files[].fileId": "files", "upstream[].fileId": "files" },
   agents: {
     ownerId: "people",

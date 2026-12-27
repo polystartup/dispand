@@ -163,6 +163,9 @@ export const TABLES: Record<string, Place[]> = {
   morning_summaries: stays("When each person's morning summary last went: the next one starts over"),
   // Its address changes with the move, and a token in a file would let whoever has it read the workspace: its person makes it again.
   access_tokens: stays("Bound to the old address, and a risk in a file: each is named to make again"),
+  // Sealed for this install and its person, and a key to their own account elsewhere: no file holds one, nor a yes to it without it.
+  tool_sign_ins: stays("A person's own account on a tool, sealed for them: each connects theirs again"),
+  tool_sign_in_agents: stays("Which agents a person let use their own account: asked again once they connect it"),
   runner_pair_requests: stays(BRIEF),
   subscription_challenges: stays(BRIEF),
   spending_reservations: stays(BRIEF),

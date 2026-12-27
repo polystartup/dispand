@@ -20,7 +20,19 @@ import { Permission } from "../agents/tool-ask.ts";
 import { ShowInput } from "../artifacts/show.ts";
 import { MAX_FIELDS } from "../data/fields.ts";
 import { Filter } from "../data/query.ts";
-import { AUTHS, BUDGET_PERIODS, MARKETPLACE_KINDS, OAUTH_STATUSES, POLL_ITEM_STATUSES, TRANSPORTS, WEBHOOK_SIGNATURES, WORKSPACE_ROLES } from "../db/schema.ts";
+import {
+  AGENT_ACCESS,
+  AUTHS,
+  BUDGET_PERIODS,
+  MARKETPLACE_KINDS,
+  OAUTH_STATUSES,
+  POLL_ITEM_STATUSES,
+  SIGN_IN_MODES,
+  TRANSPORTS,
+  TRIGGER_ACCESS,
+  WEBHOOK_SIGNATURES,
+  WORKSPACE_ROLES,
+} from "../db/schema.ts";
 import { MAX_SESSION_NATIVE_PLUGINS } from "../engine/tooling.ts";
 import { CloudFields, EFFORTS, Name as HarnessName } from "../harnesses/model.ts";
 import { MaxWorking, ModelName } from "../harnesses/procedures.ts";
@@ -345,6 +357,10 @@ const ToolRecord = oneOf("kind", [
     signedInAt: Time.nullable(),
     /** Who signed it in last. */
     signedInById: Person,
+    /** `private`: each person connects their own account, which no archive holds (`tool_sign_ins`); its client stays the tool's. */
+    signInMode: z.enum(SIGN_IN_MODES),
+    /** Who connected the shared account, or shared theirs: they may disconnect it. */
+    connectedById: Person,
   }),
   /** `runnerTool`: the server's name in the runner's own config; null for its plugin's. */
   z.strictObject({ ...tool, kind: z.literal("runner"), runnerId: Id("runners").nullable(), runnerTool: McpServerName.nullable() }),
@@ -387,6 +403,8 @@ const rule = ModelRule.shape;
 const AgentRecord = only({
   id: Id("agents"),
   ownerId: Person,
+  /** `private`: its owner's alone, and its triggers with it. */
+  access: z.enum(AGENT_ACCESS),
   /** `assistant`: Stem. */
   builtIn: z.literal("assistant").nullable(),
   ...configured,
@@ -466,6 +484,8 @@ const fires = {
 const TriggerRecord = only({
   id: Id("triggers"),
   ownerId: Person,
+  /** `private`: its owner's alone. Which private account it uses is none once moved: its owner opens that use again. */
+  access: z.enum(TRIGGER_ACCESS),
   agentId: Id("agents"),
   enabled: z.boolean(),
   ...fires,
