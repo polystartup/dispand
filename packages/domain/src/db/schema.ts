@@ -10,6 +10,7 @@ import {
   type ExtraConfigColumn,
   bigint,
   boolean,
+  pgSequence,
   check,
   customType,
   date,
@@ -2238,6 +2239,9 @@ export const events = pgTable(
     actorRunId: text("actor_run_id").generatedAlwaysAs(sql`"actor"->>'runId'`),
     // The root cause of the Job that wrote it, as it was then; null: the write is a root of its own.
     rootId: text("root_id").references(() => roots.id),
+    // The row's version this change made (`events_row_version`, a database trigger, from the row as written in its transaction):
+    // the order of a row's changes, whatever order their transactions began in. None for a deleted row's, and before it was kept.
+    rowVersion: bigint("row_version", { mode: "number" }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     processedAt: timestamp("processed_at", { withTimezone: true }),
     // When retention removed its values (`before`, `after`), its record staying.
@@ -2419,9 +2423,16 @@ export const rows = pgTable(
     values: jsonb("values").$type<Record<string, Cell>>().notNull().default({}),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+    // Grows each time its values change, given under its row lock (`rows_version`, a database trigger): its changes' order.
+    version: bigint("version", { mode: "number" })
+      .notNull()
+      .default(sql`nextval('rows_version_seq')`),
   },
   (t) => [index("rows_table_idx").on(t.tableId, t.createdAt, t.id)],
 );
+
+/** Where rows' versions come from: one sequence, so a row's next version is above every one it had. */
+export const rowsVersionSeq = pgSequence("rows_version_seq");
 
 // Files uploaded to a table's attachment cells. The file's bytes are in the file store under its
 // owner id and its id (`data/file-store.ts`): nothing in its key comes from the upload.
