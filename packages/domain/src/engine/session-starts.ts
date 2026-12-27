@@ -20,6 +20,7 @@ import { deriveExpectedOutputs } from "../workflows/derive.ts";
 import { dataSources, type WorkflowDef, type WorkflowNode } from "../workflows/model.ts";
 import { toolIdsOf } from "../workflows/tool-steps.ts";
 import { earlierConversation, RECAP_END, recapPrompt, RESUME_PROMPT, resumePrompt, withRecap } from "./answers.ts";
+import { withWarnings } from "./may-have-run.ts";
 import type { Delivery } from "./delivery.ts";
 import { STATE_UNREADABLE, STEERED_ON_CLI } from "./errors.ts";
 import { CLOUD_SOURCE, type Harness, type HarnessAdapter, isCloud, type Renumber, type StartParams } from "./harness.ts";
@@ -609,7 +610,7 @@ export class SessionStarts {
           : start.recap
             ? recapPrompt(start.prompt, answers.length + carried.length > 0, (await undeliveredMessages(this.db, step.id))[0])
             : start.prompt,
-        await Promise.all(answers.map((q) => this.delivery.checkedAnswer(q))),
+        await withWarnings(this.db, step.id, await Promise.all(answers.map((q) => this.delivery.checkedAnswer(q)))),
         carried,
         waiting,
         true,

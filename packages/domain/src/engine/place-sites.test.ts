@@ -90,6 +90,10 @@ const CLASSIFIED: Record<string, [Kind, string]> = {
   ],
   "delivery.ts#Delivery.writeAnswer": ["holder", "runs in inputs, in the session's write turn, past its gate"],
   "delivery.ts#Delivery.writeMessage": ["holder", "runs in inputs, in the session's write turn, past its gate"],
+  "may-have-run.ts#noteMayHaveRun": [
+    "row",
+    "the transcript's display-only line, written delivered: it never goes to a session as itself (its words follow its answer)",
+  ],
   "engine.ts#Engine.carried.interrupt": [
     "holder",
     "public code never calls it; a process sharing the database calls it for a cloud session it drives, for an interrupt carried to it",

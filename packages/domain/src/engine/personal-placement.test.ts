@@ -1,5 +1,5 @@
 import { call } from "@orpc/server";
-import { and, eq, isNotNull } from "drizzle-orm";
+import { and, eq, isNotNull, sql } from "drizzle-orm";
 import { afterEach, describe, expect, onTestFinished, test, vi } from "vitest";
 import {
   agents,
@@ -30,6 +30,7 @@ import { FakeAdapter } from "./test-support.ts";
 import { newId } from "../ids.ts";
 import type { MessageRow, StepRow } from "./views.ts";
 import { JOB_STEP } from "./job-def.ts";
+import { MAY_HAVE_RUN } from "./answers.ts";
 import { captureTelemetry } from "../telemetry/testing.ts";
 
 // Personal placement (`runners/grants.ts`): Mia enrolled her Codex subscription on the runner,
@@ -1382,42 +1383,12 @@ describe("personal-approvals", () => {
     await engine.idle();
     expect(adapter.starts).toHaveLength(starts);
     expect(adapter.answers).toEqual([]);
-  });
-
-  test("the subscriber's own answer to a request in a lost worker isn't carried into a replacement: the action pauses", async () => {
-    const { context, mia, runnerId, adapter, engine, job, startOf, paused } = await approvals();
-    const runId = await job("mia");
-    const sessionId = startOf(runId)!.start.sessionId;
-    await engine.onHarnessEvent(sessionId, { type: "question", questionId: "rq_own", payload: choice }, { runnerId, seq: 500 });
-    const [q] = await context.db.select().from(questions).where(eq(questions.runId, runId));
-    await call(router.questions.answer, { questionId: q!.id, answer: { kind: "choice", answers: { "Which?": "A" } } }, { context: mia });
-    // The worker that asked is lost before the answer is confirmed there: no replacement restores the request.
-    const starts = adapter.starts.length;
-    await engine.onHarnessEvent(sessionId, { type: "error", kind: "not-running", message: "gone" }, { runnerId, seq: 501 });
-    await vi.waitFor(async () => expect(await paused(runId)).toEqual([{ reason: "worker" }]));
-    await engine.idle();
-    expect(adapter.starts).toHaveLength(starts);
-  });
-
-  test("the subscriber's own answer, given after her lost worker was replaced, reaches no worker: the action pauses", async () => {
-    const { context, mia, runnerId, adapter, engine, job, startOf, paused } = await approvals();
-    const runId = await job("mia");
-    const sessionId = startOf(runId)!.start.sessionId;
-    await engine.onHarnessEvent(sessionId, { type: "question", questionId: "rq_late", payload: choice }, { runnerId, seq: 600 });
-    // Lost while the request waits: a replacement starts, without it.
-    const starts = adapter.starts.length;
-    await engine.onHarnessEvent(sessionId, { type: "error", kind: "not-running", message: "gone" }, { runnerId, seq: 601 });
-    await vi.waitFor(() => expect(adapter.starts.length).toBe(starts + 1));
-    const [q] = await context.db.select().from(questions).where(eq(questions.runId, runId));
-    await call(router.questions.answer, { questionId: q!.id, answer: { kind: "choice", answers: { "Which?": "A" } } }, { context: mia });
-    await vi.waitFor(async () => expect(await paused(runId)).toEqual([{ reason: "worker" }]));
-    expect(adapter.answers).toEqual([]);
-    expect(adapter.sent).toEqual([]);
-    // The pause ended the replacement's grant mid-turn: what its stopped worker reports leaves the step paused, not failed.
-    await engine.onHarnessEvent(sessionId, { type: "error", message: "this action's personal grant ended" }, { runnerId, seq: 602 });
+    // The pause ended the first worker's grant mid-turn: what that stopped worker reports leaves the step paused, not failed.
+    const sessionId = startOf(expired.runId)!.start.sessionId;
+    await engine.onHarnessEvent(sessionId, { type: "error", message: "this action's personal grant ended" }, { runnerId, seq: 990 });
     const [now] = await context.db.select().from(stepRuns).where(eq(stepRuns.sessionId, sessionId));
     expect(now).toMatchObject({ status: "running", error: null, pendingAction: { paused: "worker" } });
-    // A replacement started on its recovery holds a grant of its own: its errors count again.
+    // A worker started on its recovery holds a grant of its own: its errors count again.
     await context.db.insert(personalGrants).values({
       id: "grant_next",
       workspaceId: context.workspaceId,
@@ -1427,8 +1398,105 @@ describe("personal-approvals", () => {
       actorId: "mia",
       expiresAt: new Date(Date.now() + 60_000),
     });
-    await engine.onHarnessEvent(sessionId, { type: "error", message: "the CLI failed" }, { runnerId, seq: 603 });
+    await engine.onHarnessEvent(sessionId, { type: "error", message: "the CLI failed" }, { runnerId, seq: 991 });
     expect((await context.db.select().from(stepRuns).where(eq(stepRuns.sessionId, sessionId)))[0]).toMatchObject({ status: "failed" });
+  });
+
+  test("the subscriber's own answer to a request in a lost worker goes into the replacement, told it may already have run", async () => {
+    const { context, mia, runnerId, adapter, engine, job, startOf, paused } = await approvals();
+    const runId = await job("mia");
+    const sessionId = startOf(runId)!.start.sessionId;
+    await engine.onHarnessEvent(sessionId, { type: "question", questionId: "rq_own", payload: choice }, { runnerId, seq: 500 });
+    const [q] = await context.db.select().from(questions).where(eq(questions.runId, runId));
+    await call(router.questions.answer, { questionId: q!.id, answer: { kind: "choice", answers: { "Which?": "A" } } }, { context: { ...mia, engine } });
+    await vi.waitFor(() => expect(adapter.answers.map(([, id]) => id)).toEqual(["rq_own"]));
+    // The worker that asked is lost before it confirmed the answer: it may have acted on it.
+    const starts = adapter.starts.length;
+    await engine.onHarnessEvent(sessionId, { type: "error", kind: "not-running", message: "gone" }, { runnerId, seq: 501 });
+    await vi.waitFor(() => expect(adapter.starts.length).toBe(starts + 1));
+    expect(await paused(runId)).toEqual([]);
+    const prompt = adapter.starts.at(-1)!.start.prompt;
+    expect(prompt).toContain("The owner answered: “Which?”: A.");
+    expect(prompt).toContain(`The owner answered: “Which?”: A.\n\n${MAY_HAVE_RUN}`);
+    // One Dispand line, shown in the transcript as Dispand's, never twice for the same answer.
+    const lines = await context.db
+      .select()
+      .from(messages)
+      .where(and(eq(messages.runId, runId), sql`${messages.result}->>'event' = 'answer-may-have-run'`));
+    expect(lines).toMatchObject([{ role: "user", ownerId: null, result: { kind: "event", event: "answer-may-have-run", questionId: q!.id } }]);
+    // The transcript's line, never sent as itself: its words go with the answer.
+    expect(adapter.sent.map(([, text]) => text)).not.toContain(MAY_HAVE_RUN);
+  });
+
+  test("the subscriber's own answer, given after her lost worker was replaced, goes to the replacement as words", async () => {
+    const { context, mia, runnerId, adapter, engine, job, startOf, paused } = await approvals();
+    const runId = await job("mia");
+    const sessionId = startOf(runId)!.start.sessionId;
+    await engine.onHarnessEvent(sessionId, { type: "question", questionId: "rq_late", payload: choice }, { runnerId, seq: 600 });
+    // Lost while the request waits: a replacement starts, without it.
+    const starts = adapter.starts.length;
+    await engine.onHarnessEvent(sessionId, { type: "error", kind: "not-running", message: "gone" }, { runnerId, seq: 601 });
+    await vi.waitFor(() => expect(adapter.starts.length).toBe(starts + 1));
+    const [q] = await context.db.select().from(questions).where(eq(questions.runId, runId));
+    await call(router.questions.answer, { questionId: q!.id, answer: { kind: "choice", answers: { "Which?": "A" } } }, { context: { ...mia, engine } });
+    await vi.waitFor(() => expect(adapter.sent.map(([, text]) => text)).toContain("The owner answered: “Which?”: A."));
+    expect(adapter.answers).toEqual([]);
+    expect(await paused(runId)).toEqual([]);
+    // Never written to the lost worker: nothing to warn about.
+    expect(
+      await context.db
+        .select()
+        .from(messages)
+        .where(and(eq(messages.runId, runId), sql`${messages.result}->>'event' = 'answer-may-have-run'`)),
+    ).toEqual([]);
+  });
+
+  test("a Job an earlier version paused for its lost worker resumes at boot, carrying her answer", async () => {
+    const { context, mia, runnerId, adapter, engine, job, startOf, paused } = await approvals();
+    const runId = await job("mia");
+    const sessionId = startOf(runId)!.start.sessionId;
+    await engine.onHarnessEvent(sessionId, { type: "question", questionId: "rq_old", payload: choice }, { runnerId, seq: 700 });
+    const starts = adapter.starts.length;
+    await engine.onHarnessEvent(sessionId, { type: "error", kind: "not-running", message: "gone" }, { runnerId, seq: 701 });
+    await vi.waitFor(() => expect(adapter.starts.length).toBe(starts + 1));
+    // As that version left it: her answer recorded, the step paused "worker", its replacement's grant gone.
+    const [q] = await context.db.select().from(questions).where(eq(questions.runId, runId));
+    await call(router.questions.answer, { questionId: q!.id, answer: { kind: "choice", answers: { "Which?": "A" } } }, { context: mia });
+    const [held] = await context.db
+      .update(stepRuns)
+      .set({ pendingAction: { kind: "deliver", paused: "worker" }, working: false })
+      .where(eq(stepRuns.sessionId, sessionId))
+      .returning();
+    await context.db.delete(personalGrants).where(eq(personalGrants.stepRunId, held!.id));
+    const resumed = adapter.starts.length;
+    await engine.recover();
+    await vi.waitFor(() => expect(adapter.starts.length).toBe(resumed + 1));
+    expect(adapter.starts.at(-1)!.start.prompt).toContain("The owner answered: “Which?”: A.");
+    expect((await context.db.select().from(stepRuns).where(eq(stepRuns.id, held!.id)))[0]!.pendingAction?.paused).toBeUndefined();
+    expect(await paused(runId)).toEqual([]);
+  });
+
+  test("a chat an earlier version paused for its lost worker goes on with her next message, carrying her answer", async () => {
+    const { context, mia, runnerId, adapter, engine } = await approvals();
+    const { runId, chat } = await startTalk({ context, mia, engine });
+    await vi.waitFor(async () => expect((await chat())?.startDeliveredAt).toBeTruthy());
+    const sessionId = (await chat()).sessionId!;
+    await engine.onHarnessEvent(sessionId, { type: "question", questionId: "rq_chat", payload: choice }, { runnerId, seq: 800 });
+    const [q] = await context.db.select().from(questions).where(eq(questions.runId, runId));
+    // As that version left it: her answer recorded, its worker gone, the chat paused "worker".
+    await call(router.questions.answer, { questionId: q!.id, answer: { kind: "choice", answers: { "Which?": "A" } } }, { context: mia });
+    await context.db.delete(personalGrants).where(eq(personalGrants.stepRunId, (await chat()).id));
+    await context.db
+      .update(stepRuns)
+      .set({ pendingAction: { kind: "resume", paused: "worker" }, working: false })
+      .where(eq(stepRuns.id, (await chat()).id));
+    const starts = adapter.starts.length;
+    await call(router.runs.sendChat, { runId, text: "Next" }, { context: { ...mia, engine } });
+    await vi.waitFor(() => expect(adapter.starts.length).toBe(starts + 1));
+    const prompt = adapter.starts.at(-1)!.start.prompt;
+    expect(prompt).toContain("The owner answered: “Which?”: A.");
+    expect(prompt).toContain("Next");
+    expect((await chat()).pendingAction?.paused).toBeUndefined();
   });
 
   test("a consent under a replaced enrollment continues nothing, nor one whose answerer may no longer answer", async () => {

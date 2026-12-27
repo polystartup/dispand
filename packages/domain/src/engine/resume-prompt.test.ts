@@ -1,6 +1,6 @@
 import { dataBlock, dataRule, MAX_RESULT_FILES, TEXT } from "@dispand/runner-protocol";
 import { expect, test } from "vitest";
-import { earlierConversation, resumePrompt } from "./answers.ts";
+import { answerText, earlierConversation, MAY_HAVE_RUN, resumePrompt } from "./answers.ts";
 
 test("a restarted chat with no instructions carries only what it missed, and nothing when it missed nothing", () => {
   const unsent = [{ id: "msg_1", text: "Hi" }] as Parameters<typeof resumePrompt>[2];
@@ -96,4 +96,17 @@ test("a fresh chat session's context keeps the newest turns that fit and skips t
       10_000,
     ),
   ).toBe("");
+});
+
+test("an answer its lost session may have acted on goes with its warning, in one text: both fit, or both follow", () => {
+  const q = { id: "q_1", payload: { kind: "permission", toolName: "Bash" }, answer: { kind: "permission", decision: "allow" } };
+  const answered = [{ ...q, warned: true }] as Parameters<typeof resumePrompt>[1];
+  const words = `${answerText(answered[0]!)}\n\n${MAY_HAVE_RUN}`;
+  expect(resumePrompt("", answered, [], []).prompt).toBe(words);
+  // Room for the answer alone, not its warning: the answer follows, never sent without it.
+  const original = "x".repeat(TEXT - 2 - words.length + 1);
+  expect(resumePrompt(original, answered, [], [])).toMatchObject({ answers: [], laterAnswers: answered });
+  // Without a warning, the same room holds it.
+  const plain = [q] as Parameters<typeof resumePrompt>[1];
+  expect(resumePrompt(original, plain, [], []).answers).toEqual(plain);
 });

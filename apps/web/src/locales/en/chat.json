@@ -315,6 +315,7 @@
   "event": {
     "signed-in": "{{tool}} is signed in",
     "steps-changed": "Setup steps updated",
+    "answer-may-have-run": "The agent’s session was lost after it got your answer: what you allowed may already have been done",
     "settings-saved": "{{tool}}’s settings are saved",
     "model-connected": "{{tool}} is connected",
     "runner-connected": "{{tool}} is connected on its runner",

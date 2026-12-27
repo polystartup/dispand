@@ -93,10 +93,12 @@ Before each model request Dispand checks that the grant, the person and the enro
 | **Paused: its enrollment ended or was replaced** | The enrollment was stopped or another person enrolled. |
 | **Paused: its subscriber no longer has access** | The person left the workspace or lost access. |
 | **Paused: its subscription needs a new sign-in on its runner** | The provider refused the sign-in, or its renewal stopped. It goes on by itself once you sign in again. |
-| **Paused: its worker is gone** | The sandbox that ran it ended. |
+| **Paused: its worker is gone** | Someone else answered a question in your step, and the sandbox that asked it ended before you chose **Continue with this answer**. |
 | **Paused: its grant ended mid-turn; it goes on once its worker is gone** | The grant ended during a turn. |
 
 If someone else answers a question in your personal step, the step goes on with your subscription only once you choose **Continue with this answer**. An agent's answer never continues it.
+
+If the sandbox ends while the step waits for your own answer, or after you answered, the step goes on in a new sandbox with your answer, as any step does when its session is lost (see [An answer may already have been acted on](troubleshooting.md#an-answer-may-already-have-been-acted-on)). Steps an earlier version paused with **Paused: its worker is gone** for this reason go on too: a chat with your next message, a Job when Dispand restarts.
 
 ## See your usage
 

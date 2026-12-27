@@ -456,7 +456,6 @@ export class Engine {
         workerSpent: (step) => this.workerSpent(step),
         ask: (stepId) => this.ask(stepId),
         publish: (out) => this.publish(out),
-        pausePersonal: (stepId, action, reason) => this.personal.pausePersonal(stepId, action, reason),
         personalUse: (stepId, answers, action) => this.personal.personalUse(stepId, answers, action),
       },
     );
@@ -1822,6 +1821,14 @@ export class Engine {
       .innerJoin(roots, eq(roots.id, runs.rootId))
       .where(heldStep);
     for (const { step } of held) await inRunScope(this.db, step.runId, () => this.wake(step));
+    // Personal steps an earlier version paused for their lost worker: a new worker resumes them, carrying their subscriber's
+    // answers as words (`resumeHere`).
+    const lostWorker = await this.db
+      .update(stepRuns)
+      .set({ pendingAction: { kind: "resume" } })
+      .where(and(eq(stepRuns.pendingPaused, "worker"), eq(stepRuns.working, false), inArray(stepRuns.status, ACTIVE_STEP)))
+      .returning();
+    for (const step of lostWorker) await inRunScope(this.db, step.runId, () => this.wake(step));
     // Consults whose consulted run ended before the process could answer them, and consults of a
     // root that went on before the process could open them.
     const unanswered = await this.db.select({ run: runs }).from(questions).innerJoin(runs, eq(runs.id, questions.consultRunId)).where(unansweredConsult);

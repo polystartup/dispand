@@ -105,7 +105,7 @@ const HELD_CODEX_ANSWER =
 const LOST_MESSAGES =
   'await tx.update(messages).set({ deliveredAt: null }).where(and(eq(messages.stepRunId, step.id), eq(messages.role, "user"), gte(messages.deliveredAt, since), step.harness?.kind === "codex" ? eq(messages.id, step.codexInputId ?? "") : undefined));';
 const LOST_ANSWERS =
-  'await tx.update(questions).set({ deliveredAt: null, orphaned: true }).where(and(eq(questions.sessionId, step.sessionId!), eq(questions.status, "answered"), gte(questions.deliveredAt, since)));';
+  'const unconfirmed = await tx.update(questions).set({ deliveredAt: null, orphaned: true }).where(and(eq(questions.sessionId, step.sessionId!), eq(questions.status, "answered"), gte(questions.deliveredAt, since))).returning();';
 const DROPPED_STEERS =
   'if (dropped.length && step.harness?.kind === "codex") await tx.update(messages).set({ deliveredAt: null, input: null, carriedIn: null }).where(inArray(messages.id, dropped.map((d) => d.id)));';
 const RECEIVED_MESSAGES =

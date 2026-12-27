@@ -315,6 +315,7 @@
   "event": {
     "signed-in": "{{tool}} est connecté",
     "steps-changed": "Étapes de la mise en place mises à jour",
+    "answer-may-have-run": "La session de l’agent a été perdue après avoir reçu votre réponse : ce que vous avez permis a peut-être déjà été fait",
     "settings-saved": "Les réglages de {{tool}} sont enregistrés",
     "model-connected": "{{tool}} est connecté",
     "runner-connected": "{{tool}} est connecté sur son runner",

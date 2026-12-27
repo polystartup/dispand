@@ -8,7 +8,7 @@ import { errorKind, logError } from "../log.ts";
 import { runnerGrantCurrent } from "../platform/exposed.ts";
 import { stepGrant } from "../runners/grants.ts";
 import { inJobTrace, meter, recordError, spanEvent, tracer, withJob } from "../telemetry/index.ts";
-import { answerText } from "./answers.ts";
+import { answerWords } from "./answers.ts";
 import { takeBackAnswer } from "./consulting.ts";
 import { deliveryProblem, failed } from "./consults.ts";
 import { type HarnessAdapter, steering } from "./harness.ts";
@@ -18,6 +18,7 @@ import { owesSteeredStart } from "./steering.ts";
 import { refusedOf, type Refused } from "./slots.ts";
 import { undeliveredMessages } from "./step-rows.ts";
 import { ACTIVE_STEP, holdsSlot } from "./step-status.ts";
+import { noteMayHaveRun, warnedAnswers } from "./may-have-run.ts";
 import { isRunBound, type MessageRow, type Out, type QuestionRow, runBound, type StepRow } from "./views.ts";
 
 const traces = tracer("engine");
@@ -313,7 +314,7 @@ export class Delivery {
     const lost = this.lostCount(sessionId);
     // Who answered goes with the answer itself: an agent's is never shown as the owner's.
     const written = checked.orphaned
-      ? await this.adapter.send(sessionId, answerText(checked), [], input)
+      ? await this.adapter.send(sessionId, answerWords(checked, (await warnedAnswers(this.db, step.id, [checked.id])).has(checked.id)), [], input)
       : await this.adapter.answer(
           sessionId,
           checked.runnerQuestionId!,
@@ -600,10 +601,13 @@ export class Delivery {
           step.harness?.kind === "codex" ? eq(messages.id, step.codexInputId ?? "") : undefined,
         ),
       );
-    await tx
+    const unconfirmed = await tx
       .update(questions)
       .set({ deliveredAt: null, orphaned: true })
-      .where(and(eq(questions.sessionId, step.sessionId!), eq(questions.status, "answered"), gte(questions.deliveredAt, since)));
+      .where(and(eq(questions.sessionId, step.sessionId!), eq(questions.status, "answered"), gte(questions.deliveredAt, since)))
+      .returning();
+    // Written to the lost session: it may have acted on them before it was lost.
+    await noteMayHaveRun(tx, step, unconfirmed.filter(isRunBound), out);
   }
 
   /**
