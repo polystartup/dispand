@@ -585,7 +585,7 @@
         "text": "Les lignes attendent ; la meilleure est prise quand l’agent a de la place."
       },
       "priority": "Priorité",
-      "priorityHint": "Les nombres les plus hauts, ou le premier choix de la liste, passent en premier. Les cellules vides passent en dernier.",
+      "priorityHint": "Les nombres les plus hauts, ou le premier choix de la liste, passent en premier. Les cellules vides passent en dernier. Seulement dans cette table : entre deux tables, le travail sur un abonnement passe en premier, puis celui qui attend depuis le plus longtemps.",
       "noPriority": "Aucune : la plus ancienne d’abord",
       "joining_one": "{{count}} ligne correspondante sera dans la liste une fois enregistré.",
       "joining_other": "{{count}} lignes correspondantes seront dans la liste une fois enregistré.",

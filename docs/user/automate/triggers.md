@@ -221,6 +221,10 @@ that moment, checks its conditions again, and starts one Job for it.
   Job that would run on a person's own subscription goes before one that spends the workspace's API money; a lower
   priority never goes first because it is cheaper. Then the row that has waited longest. Priority is read when the
   row is taken, so changing it on a waiting row changes the order.
+- **Two tables, one place.** Priority orders the rows of one table only: it is never compared with another table's.
+  When lists on two tables wait for the same free place (on the same runner), a Job that would run on a person's own
+  subscription goes first, then the row that has waited longest, whatever its priority. To have one order across all
+  your work, put it in one table, with one priority column.
 - **Room.** A row is taken only when the agent's runner has a free place and nothing else waits for one there:
   conversations and other Jobs go first. The hourly cap, budgets and a trigger on hold still apply.
 - **After its Job.** A finished Job leaves its row **Done**; a failed or stopped one leaves it **Failed** or

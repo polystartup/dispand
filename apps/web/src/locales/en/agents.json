@@ -585,7 +585,7 @@
         "text": "Rows wait; the best one is taken when the agent has room."
       },
       "priority": "Priority",
-      "priorityHint": "Higher numbers, or the choice listed first, go first. Empty cells go last.",
+      "priorityHint": "Higher numbers, or the choice listed first, go first. Empty cells go last. Only within this table: between tables, work on a subscription goes first, then the longest waiting.",
       "noPriority": "None: oldest first",
       "joining_one": "{{count}} matching row will be on the list once saved.",
       "joining_other": "{{count}} matching rows will be on the list once saved.",
