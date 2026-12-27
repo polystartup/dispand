@@ -53,6 +53,7 @@
     "askChange": "Demander une modification",
     "changeDraft": "Modifie la page « {{title}} » : ",
     "newVersion": "Une nouvelle version est prête",
+    "usesManagerRights": "Cette page utilise vos droits de gestionnaire.",
     "reload": "Recharger",
     "versions": "Versions",
     "tableGone": "Cette page utilise une table qui a été supprimée.",
@@ -82,6 +83,7 @@
     "failed": "Impossible de charger les versions. Fermez cette fenêtre et réessayez.",
     "useTitle": "Utiliser la version du {{date}} ?",
     "useText": "Elle remplace la page pour tout le monde. Les lignes de vos tables restent telles quelles.",
+    "managersOnly": "Seule une personne qui gère cet espace de travail peut reprendre cette version : elle utilise des droits de gestionnaire.",
     "useFailed": "Impossible d’utiliser cette version. La page a peut-être changé : réessayez."
   },
   "addTo": {

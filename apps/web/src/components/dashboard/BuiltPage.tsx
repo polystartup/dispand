@@ -7,7 +7,7 @@ import { useAskForPage } from "../../lib/ask-agent.ts";
 import { lastOwnInput } from "../../lib/own-inputs.ts";
 import { clickedCall, clickedOnly, type PageCall } from "../../lib/page-calls.ts";
 import { isReadOnlyRefusal } from "../../lib/role-change.ts";
-import { isReader } from "../../lib/roles.ts";
+import { isReader, managesWorkspace } from "../../lib/roles.ts";
 import { useWorkspaces } from "../../lib/workspace.tsx";
 import { ArtifactFrame } from "../ArtifactFrame.tsx";
 import { PageVersions } from "./PageVersions.tsx";
@@ -32,7 +32,8 @@ export function BuiltPage({
   const { t } = useTranslation(["dashboard", "common", "chat"]);
   const queryClient = useQueryClient();
   const [failed, setFailed] = useState(false);
-  const reader = isReader(useWorkspaces().current?.role);
+  const role = useWorkspaces().current?.role;
+  const reader = isReader(role);
   // The server refused a reader's write: said above the page, whose code may not show it.
   const [refused, setRefused] = useState(false);
   const [built, setBuilt] = useState(latest);
@@ -77,6 +78,12 @@ export function BuiltPage({
       <header ref={header} tabIndex={-1} data-focus-inset className="outline-none md:px-4 md:py-0.5">
         {heading(restored)}
       </header>
+      {/* It informs, never asks: a member opening the same page sees its manager parts refused. */}
+      {managesWorkspace(role) && "manager" in built && (
+        <p role="note" className="bg-soft px-4 py-2 text-[14px]">
+          {t("page.usesManagerRights")}
+        </p>
+      )}
       {reader && refused && (
         <p role="status" className="bg-soft px-4 py-3 text-[14px]">
           {t("common:readOnlyRefused")}

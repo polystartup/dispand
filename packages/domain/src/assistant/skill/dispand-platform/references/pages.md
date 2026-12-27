@@ -134,6 +134,14 @@ in the few seconds after the person clicks or presses a key in the page, at most
 Pair it with `seeJobs` to list the Jobs, and show the button only on those with `mine: true`. It runs closed, as a
 page that sees Jobs.
 
+## Manager rights
+
+`stopAnyJobs: true` lets the page stop any of the workspace's Jobs but a conversation's, with `jobs_stop_any` and `{ runId }`,
+on the person's click as `jobs_stop`. It uses manager rights: propose it only to someone who manages the workspace (the
+proposal is refused otherwise), and know that for a person who doesn't manage it, its calls are refused with "Only someone who
+manages this workspace can do this.": hide those parts for them. Every other power runs with a member's rights, even when a
+manager opens the page.
+
 ## Turning triggers on and off
 
 `switchTriggers: { triggers: [ids], agents: [ids] }` (either or both) lets the page turn on and off the workspace triggers

@@ -253,3 +253,22 @@ test("a page turns on and off, on a click, the workspace triggers it names, neve
     data: { key: "pages.needsClick" },
   });
 });
+
+test("a page with manager rights stops anyone's Job, one marked for managers too, only for an opener who manages the workspace", async () => {
+  const s = await setup();
+  // Real Jobs, so that the engine can stop them; one marked for managers afterwards.
+  const pats = await s.press(s.pat);
+  const marked = await s.press(s.pat);
+  await s.owner.db.update(runs).set({ managersOnly: true }).where(eq(runs.id, marked));
+  await s.job("run_chat", "pat", { cause: { kind: "user", depth: 0 }, conversationId: "run_chat" });
+  const id = await s.page({ stopAnyJobs: true });
+  const stopAny = (context: typeof s.owner, runId: string) =>
+    call(router.pages.use, { id, version: 1, call: "jobs_stop_any", input: { runId }, clicked: true }, { context });
+  // A member opening it: its manager parts are refused, whatever the Job.
+  await expect(stopAny(s.pat, pats)).rejects.toMatchObject({ code: "FORBIDDEN", data: { key: "pages.managersOnly" } });
+  expect(await stopAny(s.mia, pats)).toEqual({ id: pats });
+  expect(await stopAny(s.mia, marked)).toEqual({ id: marked });
+  // Never a conversation's, a private agent's or trigger's included.
+  await expect(stopAny(s.mia, "run_chat")).rejects.toMatchObject({ code: "NOT_FOUND" });
+  expect([await s.status(pats), await s.status(marked), await s.status("run_chat")]).toEqual(["failed", "failed", "running"]);
+});

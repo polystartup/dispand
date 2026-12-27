@@ -11,7 +11,8 @@ import { message, say, sentence } from "../messages/index.ts";
 import type { JobIdentity, PlatformApp, ToolResult } from "../platform/call.ts";
 import { inSpan, tracer } from "../telemetry/index.ts";
 import { hiddenTables } from "../data/table-access.ts";
-import { type PageShown, Powers, tableIdsOf } from "./powers.ts";
+import { managerPage, type PageShown, Powers, tableIdsOf } from "./powers.ts";
+import { manages } from "../workspace/authorize.ts";
 import { MAX_PAGES, PageTitle } from "./procedures.ts";
 import { addVersion, holdPage, missingTable, startedBy } from "./versions.ts";
 import { jobReader, openTrigger } from "../triggers/access.ts";
@@ -191,6 +192,9 @@ export function buildPageTool(app: PlatformApp, job: JobIdentity, input: unknown
       const found = await pageCode(tx, job, artifactId);
       if ("refused" in found) return { ok: false, error: found.refused };
       if (!approvedBy) return { ok: false, error: "Nobody approved this page: propose it again" };
+      // A page that uses manager rights stands only on the approval of someone who manages the workspace now, read in this transaction.
+      if (managerPage(powers) && !(await manages(tx, job.workspaceId, approvedBy)))
+        return { ok: false, error: "Only someone who manages this workspace approves a page that uses manager rights: propose it again to a manager" };
       const { workspaceId, agentId } = job;
       // To name a table only managers open is a manager's act: its approver's.
       const hidden = await hiddenTables(tx, { type: "user", userId: approvedBy, workspaceId }, tableIdsOf(powers));

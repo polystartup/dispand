@@ -10,7 +10,8 @@ import { inScope, type TableMark, tableMark } from "../data/table-access.ts";
 import { itemsView } from "../platform/proposals.ts";
 import { memberProcedure } from "../rpc/context.ts";
 import { JOB } from "../triggers/model.ts";
-import { declared, PAGE_POWERS, type PageShown, type Powers, tableIdsOf } from "./powers.ts";
+import { declared, managerPage, PAGE_POWERS, type PageShown, type Powers, tableIdsOf } from "./powers.ts";
+import { manages } from "../workspace/authorize.ts";
 
 // The versions of a page agents built: one per approval. The latest is the page, for everyone.
 
@@ -118,6 +119,9 @@ export const restore = memberProcedure.input(z.object({ id: z.string(), version:
       .where(and(eq(pageVersions.pageId, id), eq(pageVersions.version, input.version)));
     if (!old) throw new ORPCError("NOT_FOUND", message("pages.notFound"));
     await refuseNaming(tx, context, tableIdsOf(old.powers), "data.table.managersOnlyPage");
+    // One that uses manager rights is a manager's to bring back, read in this transaction.
+    if (managerPage(old.powers) && !(await manages(tx, context.access.workspaceId, context.actorId)))
+      throw new ORPCError("FORBIDDEN", message("pages.managersOnly"));
     const version = page.version + 1;
     await addVersion(tx, { ...old, pageId: id, version, approvedBy: context.actorId });
     await recordAudit(tx, { ...calledBy(context), action: "page.restored", resource: { type: "page", id } });

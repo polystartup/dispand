@@ -973,6 +973,7 @@
     "notFound": "This page doesn't exist.",
     "newVersion": "This page changed. Reload it to go on.",
     "needsClick": "This needs a click on the page.",
+    "managersOnly": "Only someone who manages this workspace can do this.",
     "triggerHeld": "This trigger is on hold: change it in Dispand.",
     "triggerOwnerGone": "This trigger's owner has left: take it over in Dispand first.",
     "notAllowed": "This page wasn't approved to do that.",

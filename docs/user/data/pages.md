@@ -24,7 +24,7 @@ Only an agent with **Change tables and fields**, such as Stem, builds pages (see
 Once approved, the card says "Refund tracker is ready" with **Open page**. The page is pinned in the sidebar of the person who approved it. Other people pin it with **Pin** in the list of pages.
 
 :::caution[No second confirmation]
-Anyone in the workspace can open an approved page and do everything it was approved to do, without being asked again. The card says so: "Anyone in this workspace can open this page and do all of this. It won't ask again." Read the list of powers before you approve.
+Anyone in the workspace can open an approved page and do everything it was approved to do, without being asked again. The card says so: "Anyone in this workspace can open this page and do all of this. It won't ask again." For a page with [manager rights](#pages-with-manager-rights), each person does what their own rights allow: "Anyone in this workspace can open this page and do all of this that their own rights allow. It won't ask again." Read the list of powers before you approve.
 :::
 
 ### What a page can do
@@ -46,6 +46,7 @@ A page is approved with a list of powers. A page has only the powers on the card
 | See Jobs | List the workspace's Jobs: their agent, status, what started them, when, and how many Questions and Approvals wait. "See the workspace's Jobs and how they go, never a conversation's" |
 | See spending | Read what the workspace spent this month, in total against its budget and by agent. "See what the workspace spent this month, by agent, your private agents in one unnamed line" |
 | Stop your Jobs | Stop a Job you started yourself, only when you click or press a key in the page. "Stop Jobs you started yourself, on your click in the page" |
+| Stop anyone's Jobs | Manager rights: stop any of the workspace's Jobs but a conversation's, only when you click or press a key in the page. "Stop anyone's Jobs, on your click in the page" |
 
 See Jobs never gives a page a chat, a Job a chat consulted, or a Job of a [private agent](../agents/agents.md#private-agents) or [private trigger](../automate/triggers.md#private-triggers), the opener's own included, nor a Job that used a table only managers open, even to a manager. It never gives what a Job was told, what it answered or why it failed: open the Job in Dispand for that. A Read-only person gets nothing from it.
 
@@ -54,6 +55,10 @@ See spending shows what a member sees: your own [private agents](../agents/agent
 Stop your Jobs never stops another person's Job or a conversation's, even when a manager has the page open. A page can't stop anything by itself: only in the few seconds after you click or press a key in it, at most 10 times. Otherwise it is told "This needs a click on the page". A click within a few seconds of one elsewhere in Dispand (its menus, its bar) counts as that one, so the page asks you to wait a few seconds and click again.
 
 Turn triggers on and off only reaches the workspace's triggers: never a [private trigger](../automate/triggers.md#private-triggers) or a private agent's, the opener's own included. The page turns one on or off as you would on the trigger itself, with the same checks: turning one on that can't run is refused with the same words. It changes nothing else of it, and never a trigger that uses a table only managers open, even when a manager has the page open. A trigger with work waiting on it, one on hold, or one whose owner left is refused, so nothing waiting is dropped and nobody takes a trigger over by a click: change it on the trigger itself. Like Stop your Jobs, it needs your click in the page. The [Audit](../workspace/audit.md) shows who turned it on or off, and from which page.
+
+### Pages with manager rights
+
+A power marked "Uses manager rights" on the card, such as Stop anyone's Jobs, acts with the rights of a person who manages the workspace. Only someone who manages the workspace can approve such a page or bring back a version of it, and its manager parts work only for people who manage the workspace when they use it: for everyone else, they're refused and the page shows nothing of them. A manager who opens such a page sees "This page uses your manager rights." above it. Every other power works with the rights of the person who opens the page, within what the card names: a table only managers open is read or changed only when someone who manages the workspace opens it, while the Jobs, spending and triggers a page sees or changes stay those a member reaches, even for a manager.
 
 A page that sees Jobs or spending, stops Jobs or turns triggers on and off runs closed: it can't open a link, write in your chat, hold another page or make a call of its own to another computer, so it can't send what it reads anywhere itself. What it writes in a table, if it may, goes where that table's rows go: to the agents its triggers start, for one.
 
@@ -77,7 +82,7 @@ People who have the page open see "A new version is ready" and click **Reload**.
 
 Page menu, **Versions**. Each version was approved by a person, and the list says who ("Approved by" and the person's name). The list keeps the last 20 and marks the one **In use**.
 
-**Use this version** shows what that version can do, then puts it back for everyone: "It replaces the page for everyone. The rows in your tables stay as they are." It becomes a new version, approved by you.
+**Use this version** shows what that version can do, then puts it back for everyone: "It replaces the page for everyone. The rows in your tables stay as they are." It becomes a new version, approved by you. A version with manager rights only someone who manages the workspace can bring back: for others, the button is off and the dialog says why.
 
 ## Other actions
 

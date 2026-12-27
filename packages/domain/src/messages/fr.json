@@ -973,6 +973,7 @@
     "notFound": "Cette page n’existe pas.",
     "newVersion": "Cette page a changé. Rechargez-la pour continuer.",
     "needsClick": "Il faut un clic sur la page.",
+    "managersOnly": "Seule une personne qui gère cet espace de travail peut faire cela.",
     "triggerHeld": "Ce déclencheur est en pause : modifiez-le dans Dispand.",
     "triggerOwnerGone": "La personne propriétaire de ce déclencheur est partie : reprenez-le d'abord dans Dispand.",
     "notAllowed": "Cette page n’a pas été approuvée pour faire cela.",

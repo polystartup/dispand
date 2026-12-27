@@ -4,7 +4,7 @@ import { Link } from "@tanstack/react-router";
 import { Code, Play, TriangleAlert } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import { closesExits, declared, destroys, type PagePower, type PageShown, type Powers, reads } from "@dispand/domain/pages/powers";
+import { closesExits, declared, destroys, manager, type PagePower, type PageShown, type Powers, reads } from "@dispand/domain/pages/powers";
 import { orpc } from "../../lib/api.ts";
 import { useFormat } from "../../lib/format.ts";
 import { useText } from "../../lib/message.ts";
@@ -61,7 +61,9 @@ export function PagePowers({ page, names }: { page: Item; names: ProposalView["n
     return <li key={power}>{t(`proposal.page.powers.${power}`, { tables, names: started })}</li>;
   };
   const losing = powers.filter(destroys);
-  const others = powers.filter((power) => !destroys(power));
+  // After the ones that destroy, those that use the opener's manager rights, under their own heading.
+  const managing = powers.filter((power) => !destroys(power) && manager(power));
+  const others = powers.filter((power) => !destroys(power) && !manager(power));
   const onlyReads = powers.every(reads);
   return (
     <div className="flex flex-col gap-2 text-[14px] [overflow-wrap:anywhere]">
@@ -73,6 +75,13 @@ export function PagePowers({ page, names }: { page: Item; names: ProposalView["n
             <ul className="list-disc pl-5">{losing.map(line)}</ul>
             <p>{t("proposal.page.undone")}</p>
           </div>
+        </div>
+      )}
+      {managing.length > 0 && (
+        <div className="flex flex-col gap-1">
+          <p className="font-semibold">{t("proposal.page.manager")}</p>
+          <ul className="list-disc pl-5">{managing.map(line)}</ul>
+          <p>{t("proposal.page.managerNote")}</p>
         </div>
       )}
       {others.length + starts.length > 0 && (
@@ -88,7 +97,7 @@ export function PagePowers({ page, names }: { page: Item; names: ProposalView["n
         </div>
       )}
       {onlyReads && <p>{t(powers.length > 0 ? "proposal.page.onlyReads" : "proposal.page.noPowers")}</p>}
-      <p>{t(onlyReads ? "proposal.page.who" : "proposal.page.whoDoes")}</p>
+      <p>{t(onlyReads ? "proposal.page.who" : managing.length > 0 ? "proposal.page.whoManager" : "proposal.page.whoDoes")}</p>
     </div>
   );
 }
