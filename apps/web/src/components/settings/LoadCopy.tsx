@@ -48,6 +48,8 @@ const needsAnother = ({ kind, at }: Failure) => kind === "damaged" || kind === "
 
 /** The one answer of a check or a load, which may take minutes. */
 async function answerOf<T>(stream: Promise<AsyncIterable<T>>): Promise<T> {
+  // Symbol.asyncIterator is a fixed well-known symbol, not a name from input.
+  // nosemgrep
   const answers = (await stream)[Symbol.asyncIterator]();
   const first = await answers.next();
   await answers.return?.();

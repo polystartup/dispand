@@ -128,6 +128,8 @@ export class Ground {
     this.map.add(kind, record);
     const at = this.#seen[kind] ?? 0;
     this.#seen[kind] = at + 1;
+    // The kind is one of the archive's fixed kinds, looked up in a fixed table.
+    // nosemgrep
     this.#see[kind]?.(record, at);
   }
 
@@ -233,6 +235,8 @@ export class Ground {
    * conversation it is part of, when it is of one. Undefined for any other record.
    */
   holds<K extends Kind>(kind: K, record: Read<K>): HeldFor | undefined {
+    // The kind is one of the archive's fixed kinds, looked up in a fixed table.
+    // nosemgrep
     return this.#holds[kind]?.(record);
   }
   #ofPageId(id: string) {

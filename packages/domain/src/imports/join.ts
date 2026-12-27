@@ -154,7 +154,10 @@ async function give(
         ...{ role: null, organizationRole: null, archived: null },
       });
   }
-  const known = new RegExp([...accounts.keys()].join("|"), "g");
+  // Ids are a kind's prefix and digits, checked by the archive reader: no pattern can come from a file,
+  // and the word boundaries keep pe1 from matching the start of pe12.
+  // nosemgrep
+  const known = new RegExp(`\\b(?:${[...accounts.keys()].join("|")})\\b`, "g");
   const said = (record: Record<string, unknown>) =>
     JSON.parse(JSON.stringify(record).replace(known, (id) => JSON.stringify(accounts.get(id)).slice(1, -1))) as Record<string, unknown>;
 
@@ -274,6 +277,8 @@ async function credit(tx: Tx, workspaceId: string, { kind, at, ids, by }: Author
       .where(and(eq(s.workspaceId, workspaceId), isNull(s.releaseNotesBy)));
     return;
   }
+  // The place is one the code built from an archive kind and field it names, looked up in a fixed table.
+  // nosemgrep
   const list = LISTS[place];
   if (list) {
     const rows = new Rows(tx, { late: true });

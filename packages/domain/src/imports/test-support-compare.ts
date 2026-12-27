@@ -72,8 +72,8 @@ export const ADDRESS = "https://dispand.example.com";
 /** The workspace's own export. */
 export async function exported(at: Owner) {
   const archive = memoryArchive();
-  const { db, authDb, files, secrets, auth, workspaceId, organizationId } = at;
-  await withWorkspace({ db, authDb, files, secrets, auth, workspaceId, organizationId, address: ADDRESS }, (model) =>
+  const { db, authDb, files, secrets, auth, workspaceId, organizationId, ownerId } = at;
+  await withWorkspace({ db, authDb, files, secrets, auth, workspaceId, organizationId, ownerId, address: ADDRESS }, (model) =>
     writeArchive(archive, { ...model, purpose: "backup" }, "test"),
   );
   return archive;
