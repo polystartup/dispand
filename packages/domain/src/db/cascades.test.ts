@@ -86,6 +86,8 @@ const PERSONAL = [
   "oauth_consent",
   // Their access tokens (`tokens/`).
   "access_tokens",
+  // Their own sign-ins on tools of private accounts.
+  "tool_sign_ins",
 ];
 test("deleting a person reaches only their personal rows", async () => {
   const { db } = await ownerContext();

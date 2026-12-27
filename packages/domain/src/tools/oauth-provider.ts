@@ -35,6 +35,8 @@ export type OAuthState = {
   /** `userId`: who started the flow; only they may finish it. `runId`: their conversation it started from (a setup card), which the callback returns to. */
   /** `provided`: the id of the install's provided client the flow was started with, which alone may finish it. */
   pending?: { state: string; verifier?: string; discovery?: OAuthDiscoveryState; expiresAt: number; userId?: string; runId?: string; provided?: string };
+  /** A person's own sign-in only: why their last sign-in or listing failed (`stored`), theirs to read, until one works. */
+  failed?: string;
 };
 
 /** Reads and changes a tool's sealed state; `change` runs on the row locked, so two connections never lose a write. */
@@ -87,8 +89,8 @@ export function setRefreshLock(lock: RefreshLock | undefined): void {
   refreshLock = lock;
 }
 
-/** Waits for the tool's refresh under way, if any, and holds the tool's turn; the function returned gives it back. */
-async function turn(key: string): Promise<() => void> {
+/** Waits for the refresh under way of the sign-in `key` (`OAuthStore.key`), if any, and holds its turn; the function returned gives it back. */
+export async function refreshTurn(key: string): Promise<() => void> {
   const before = refreshes.get(key);
   let done!: () => void;
   const mine = new Promise<void>((resolve) => (done = resolve));
@@ -137,7 +139,7 @@ function connectionTurn(key: string) {
     /** Waits for the turn; one that comes after the connection ended is given back at once, and that SDK attempt stops there. */
     async take() {
       if (held) return;
-      const mine = await turn(key);
+      const mine = await refreshTurn(key);
       if (ended) {
         mine();
         throw new ToolError("tools.fail.callEnded");
