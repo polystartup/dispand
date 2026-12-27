@@ -372,7 +372,10 @@ test("every column of a table an archive holds that may have an id says which pl
         }
     }
   }
-  expect(missing).toEqual([]);
+  expect(
+    missing,
+    `a column that names something: say in COLUMNS here what it names, and carry it in archive/ids.ts $(see docs/architecture/workspace-archive.md#adding-a-table-or-a-field)`,
+  ).toEqual([]);
   expect(Object.keys(COLUMNS).filter((place) => !seen.has(place))).toEqual([]);
 });
 

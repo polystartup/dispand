@@ -684,7 +684,9 @@ test("every writer of what allows a person's private account is listed, with the
     const n = found.filter((w) => w === writer).length;
     return n > 1 ? `${writer} (${n})` : writer;
   });
-  expect(times.sort()).toEqual(Object.keys(WRITERS).sort());
+  expect(times.sort(), "a new writer of what allows a private account: list it in WRITERS with the paths that go through it").toEqual(
+    Object.keys(WRITERS).sort(),
+  );
   for (const [writer, paths] of Object.entries(WRITERS)) {
     expect(paths.length, writer).toBeGreaterThan(0);
     if (typeof paths !== "string") for (const path of paths) expect([...Object.keys(PATHS), ...Object.keys(ANSWERS)], writer).toContain(path);

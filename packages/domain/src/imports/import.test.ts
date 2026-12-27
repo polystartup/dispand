@@ -150,14 +150,10 @@ test("what a new workspace may hold is told apart from the rest in every table t
   const named = WORKSPACE_TABLES.map(({ table }) => getTableName(table));
   expect(named.toSorted()).toEqual(rows.map((r) => r.table_name));
   // Each is something the load deletes unasked: a table joins this list only for what every new workspace has.
-  expect([...NEW_HOLDS.keys()].map(getTableName).toSorted()).toEqual([
-    "audit",
-    "import_parts",
-    "marketplaces",
-    "morning_summaries",
-    "skill_packages",
-    "workspace_members",
-  ]);
+  expect(
+    [...NEW_HOLDS.keys()].map(getTableName).toSorted(),
+    `NEW_HOLDS (imports/start.ts) holds only what every new workspace is made with $(see docs/architecture/workspace-archive.md#adding-a-table-or-a-field)`,
+  ).toEqual(["audit", "import_parts", "marketplaces", "morning_summaries", "skill_packages", "workspace_members"]);
 });
 
 test("a workspace's own export comes back to the workspace it was moved from, and to no other that holds something", async () => {

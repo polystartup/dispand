@@ -769,6 +769,23 @@ neither the setup's entries nor their counts reads as a workspace with none.
 - **Bound to the install:** `account`, `two_factor` (with the password's account), `organizations`, `organization_members` (a person's role, with each), `subscription_enrollments`, `subscription_limits` (with its enrollment), `subscription_plan_caps`, `personal_grants`, `oauth_client`, `oauth_resource`, `oauth_client_resource`, `oauth_refresh_token`, `oauth_access_token`, `oauth_consent`, `oauth_client_assertion`, `connector_grants`, `push_keys`, `push_subscriptions`, `push_deliveries`, `push_failure_deliveries`, `note_push_deliveries`, `notification_settings`, `morning_summaries`, `email_sends`, `email_deliveries`, `email_failure_deliveries`.
 - **Stay in the install:** `directory_skills` (a cache, read again by the next search: the community mark travels on each plugin and skill); `session`, `verification` (signed per install: everyone signs in again); `page_requests` and the Approvals that hang on them (an open request's `yes` and `no` are page calls whose inputs name rows and fields: the file counts those it leaves out, the load says how many, and each page asks again on the new install); `runner_pair_requests`, `subscription_challenges`, `spending_reservations` (they last minutes, and die with their request or process); `attachment_texts` (rebuilt from its file by the install that gets it: the pass that reads every table's file without a text reads it there); `access_tokens` (bound to the old address, and a risk in a file: each is named to make again, by its person's `tokens`); `import_parts` (an uploaded archive, which waits a day at most); `tool_sign_ins`, `tool_sign_in_agents` (a person's own account on a tool is sealed for them and this install, and a key to that account elsewhere: each connects theirs again, and is asked again which agents may use it; a trigger that used one uses none until its owner opens that use again).
 
+## Adding a table or a field
+
+A new table, or a new column that names something, fails a test until each list below says what becomes of it. Each is a
+decision, so each place says why:
+
+- **Where it goes:** `TABLES` (`tables.ts`) and its line above: carried with the setup, the history or what is bound to the
+  install, or staying in the install, with why.
+- **What the archive carries:** its record's schema (`setup.ts`, `history.ts`, `install.ts`), its writer (`exports/`) and its
+  loader (`imports/write.ts`). A column that names something is in `COLUMNS` (`imports/ids.test.ts`) with what it names, and
+  in `ids.ts` with its kind.
+- **The hold:** a table that names a workspace gets the hold's triggers in a migration, or a line in `EXEMPT`
+  (`workspace/hold-write.test.ts`) with whose it is.
+- **An empty workspace:** `NEW_HOLDS` (`imports/start.ts`) takes only what every new workspace is made with; any other row
+  that names the workspace makes it not empty.
+- **Who sees it:** a new procedure is listed in `agents/private.test.ts` and `rpc/conversation-readers.test.ts`, and a new
+  writer of what allows a private account in `triggers/private-grants.test.ts`.
+
 ## What it never holds
 
 It does hold the workspace's secrets, and what its people and apps sign in with, in the `secrets/` folder only, which is why it is

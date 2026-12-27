@@ -22,7 +22,10 @@ test("every table the schema declares has its place in the map, and the map name
   const made = Object.values(schema).flatMap((value) => (is(value, PgTable) ? [getTableName(value)] : []));
   expect(declared.toSorted()).toEqual(made.toSorted());
 
-  expect(missing(declared)).toEqual([]);
+  expect(
+    missing(declared),
+    `a table without its place: give it one in TABLES (archive/tables.ts), carried or staying with why $(see docs/architecture/workspace-archive.md#adding-a-table-or-a-field)`,
+  ).toEqual([]);
   expect(Object.keys(TABLES).filter((name) => !declared.includes(name))).toEqual([]);
   // One added later has none.
   expect(missing([...declared, ...declaredIn('export const later = pgTable(\n  "added_later",').names])).toEqual(["added_later"]);
@@ -56,6 +59,9 @@ test("the document lists each table where the map puts it", () => {
     const item = section.split(`\n${head}`)[1]!.split("\n- **")[0]!;
     const named = new Set([...item.matchAll(/`([a-z_]+)`/g)].map((m) => m[1]!).filter((name) => Object.hasOwn(TABLES, name)));
     const placed = Object.entries(TABLES).flatMap(([name, places]) => (places.some((p) => p.to === to) ? [name] : []));
-    expect([...named].sort(), to).toEqual(placed.sort());
+    expect(
+      [...named].sort(),
+      `${to}: list each table where TABLES puts it, in "Where each table goes" $(see docs/architecture/workspace-archive.md#adding-a-table-or-a-field)`,
+    ).toEqual(placed.sort());
   }
 });

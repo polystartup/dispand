@@ -332,7 +332,7 @@ test("private agent › every procedure and tool is listed: called below, or wit
   const others = Object.values(OTHERS).flatMap((paths) => paths.split(" "));
   const listed = [...Object.keys(READERS), ...Object.keys(CALLS), ...others];
   expect(listed.filter((path, i) => listed.indexOf(path) !== i)).toEqual([]);
-  expect(procedurePaths(router).sort()).toEqual(listed.sort());
+  expect(procedurePaths(router).sort(), "a new procedure: list it here, called below or with why it neither reads nor uses an agent").toEqual(listed.sort());
   const own = ALL_TOOLS.filter((t) => !PLATFORM_TOOLS.includes(t)).map((t) => t.name);
   expect(own.sort()).toEqual([...Object.keys(TOOL_READERS), ...TOOL_OTHERS.split(" ")].sort());
 });

@@ -65,7 +65,10 @@ const uncovered = (found: Map<string, string[]>) => [
 
 test("every table that belongs to a workspace refuses a held one's writes, or is listed here with whose it is", async () => {
   const { db } = await ownerContext();
-  expect(uncovered(await triggersOf(db))).toEqual([]);
+  expect(
+    uncovered(await triggersOf(db)),
+    `a table without the hold's triggers: give it them in a migration, or list it in EXEMPT with whose it is $(see docs/architecture/workspace-archive.md#adding-a-table-or-a-field)`,
+  ).toEqual([]);
   // A new table fails the line above until it has its triggers, or its reason.
   onTestFinished(() => db.execute(sql`drop table if exists hold_new`).then(() => {}));
   await db.execute(sql`create table hold_new (workspace_id text)`);

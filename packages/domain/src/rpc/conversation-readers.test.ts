@@ -128,7 +128,9 @@ const TOOL_CHANGES = [
 
 test("conversation readers › every procedure and tool is listed: called below, or with why it shows nothing of a conversation", () => {
   const rest = procedurePaths(router).filter((path) => !CHANGES.has(path.split(".").at(-1)!) && path !== "questions.consent");
-  expect(rest.sort()).toEqual([...Object.keys(READERS), ...Object.values(OTHERS).flat()].sort());
+  expect(rest.sort(), "a new procedure: list it here, called below or with why it shows nothing of a conversation").toEqual(
+    [...Object.keys(READERS), ...Object.values(OTHERS).flat()].sort(),
+  );
   const own = ALL_TOOLS.filter((t) => !PLATFORM_TOOLS.includes(t) && !t.spending && !t.steers).map((t) => t.name);
   expect(own.sort()).toEqual([...Object.keys(TOOL_READERS), ...TOOL_CHANGES].sort());
 });
