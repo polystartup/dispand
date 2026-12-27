@@ -412,6 +412,15 @@ async function workKinds(g: Ground) {
                 const named = Object.fromEntries(Object.entries(kept).filter(([, ids]) => ids.length > 0));
                 return Object.keys(named).length > 0 ? [[power, named]] : [];
               }
+              if (power === "askApproval" && typeof on === "object" && !Array.isArray(on)) {
+                const { to, changes } = on as { to: string[]; changes: Record<string, "all" | string[]> };
+                const asked = Object.entries(changes).flatMap(([change, tables]): [string, unknown][] => {
+                  const kept = tables === "all" ? tables : those("tables", tables);
+                  return kept.length === 0 ? [] : [[change, kept]];
+                });
+                const people = those("people", to);
+                return people.length > 0 && asked.length > 0 ? [[power, { to: people, changes: Object.fromEntries(asked) }]] : [];
+              }
               const kind = power === "startAgents" ? "triggers" : power === "startWorkflows" ? "workflows" : "tables";
               const mapped = Array.isArray(on) ? those(kind, on) : on;
               return Array.isArray(mapped) && mapped.length === 0 ? [] : [[power, mapped]];
