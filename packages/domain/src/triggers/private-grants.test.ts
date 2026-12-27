@@ -602,6 +602,8 @@ const WRITERS: Record<string, string[] | string> = {
   "data/tables.ts | renameInConditions | update triggers": "The names of a field's choices in its conditions.",
   "db/schema.ts | oneOf | sql.raw()": `${PIECE} the values a column's check lists, from the schema's own constants.`,
   "db/upgrade-fixture.ts | seedPreUpgrade | SQL (5)": "The upgrade test's rows, from before private accounts.",
+  "engine/delivery.ts | Delivery.reported | update questions":
+    "Which turn of its session answered a question (`transcriptInput`): it names no account and allows none.",
   "engine/engine.ts | Engine.asked | insert questions":
     "What a session asks its person, never apart: it names the agent and the account its card shows, and only their yes allows them (`keepApproved`).",
   "engine/engine.ts | Engine.createJob | insert runs":

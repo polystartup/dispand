@@ -1464,6 +1464,9 @@ export const stepRuns = pgTable(
     // A lost runner session's start (`Delivery.unconfirm`): its resume carries again what that start carried
     // and every input numbered after it, received or not. Null once the resume's start is numbered.
     carryFrom: integer("carry_from"),
+    // Its runner couldn't resume its CLI session (`cannot-resume`): its next session starts fresh, told the
+    // conversation so far, until one starts (a resume after a lost runner keeps no `start.resumeCliSessionId` to tell).
+    transcriptLost: boolean("transcript_lost").notNull().default(false),
     outputs: jsonb("outputs").$type<Record<string, string>>(),
     error: text("error"),
     startedAt: timestamp("started_at", { withTimezone: true }),
@@ -1585,6 +1588,9 @@ export const messages = pgTable(
     // kept while it isn't received; and the start whose prompt carried it (a resume's). Both of its step's session.
     input: integer("input"),
     carriedIn: integer("carried_in"),
+    // The number above (`input` or `carriedIn`) under which a turn of its session's CLI that finished answered it
+    // (protocol 62): it is in that CLI session's transcript. Stale once it is numbered anew.
+    transcriptInput: integer("transcript_input"),
   },
   (t) => [
     index("messages_step_idx").on(t.stepRunId, t.position),
@@ -1989,6 +1995,8 @@ export const questions = pgTable(
     // As a message's (`messages.input`, `carried_in`), in its session.
     input: integer("input"),
     carriedIn: integer("carried_in"),
+    // As a message's (`messages.transcript_input`).
+    transcriptInput: integer("transcript_input"),
     // The first use of its person's own account by an agent in a trigger's Job (`tools/ask-later.ts`): asked beside the run, whose
     // steps, status and end neither wait for it nor close it.
     apart: boolean("apart").notNull().default(false),

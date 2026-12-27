@@ -473,10 +473,12 @@ export class SessionResumes {
       const owed = await this.toCarry(messages, step);
       // One turn: up to a slash command, which goes as its own input after it (`withRecap`); one first is the prompt's own.
       const unsent = owed[0]?.text.startsWith("/") ? owed : withRecap(owed);
+      // Received by the CLI session it resumes, and answered by none of its finished turns: maybe in its transcript.
+      const doubtful = step.cliSessionId ? unsent.map((m) => (m.deliveredAt ? { ...m, doubtful: true } : m)) : unsent;
       const built = resumePrompt(
         step.cliSessionId ? null : step.start!.recap ? recapPrompt(step.start!.prompt, answered.length + unsent.length > 0, undefined) : step.start!.prompt,
         await withWarnings(this.db, step.id, answered),
-        unsent,
+        doubtful,
         waiting,
         // A cloud session's start takes the prompt's words only: its files follow, as messages.
         !isCloud(step.harness!),
@@ -584,7 +586,14 @@ export class SessionResumes {
   private async toCarry(table: typeof messages, step: StepRow): Promise<MessageRow[]>;
   private async toCarry(table: typeof messages | typeof questions, step: StepRow): Promise<QuestionRow[] | MessageRow[]> {
     // As the step is now: its loss may have been recorded since its caller read it (`unconfirm`).
-    const [now] = await this.db.select({ from: stepRuns.carryFrom, admitted: stepRuns.codexInputId }).from(stepRuns).where(eq(stepRuns.id, step.id));
+    const [now] = await this.db
+      .select({ from: stepRuns.carryFrom, admitted: stepRuns.codexInputId, cli: stepRuns.cliSessionId })
+      .from(stepRuns)
+      .where(eq(stepRuns.id, step.id));
+    // Resuming its CLI session, which has its transcript: what a turn of it that finished answered, under the number it
+    // still has, is there and goes no more (protocol 62). A fresh session (no CLI session, or `cannot-resume`) gets all.
+    const owed = <T extends Pick<MessageRow, "input" | "carriedIn" | "transcriptInput">>(rows: T[]) =>
+      now?.cli ? rows.filter((r) => r.transcriptInput === null || (r.transcriptInput !== r.input && r.transcriptInput !== r.carriedIn)) : rows;
     const from = now?.from ?? null;
     const admitted = now?.admitted ? eq(table.id, now.admitted) : undefined;
     // A Codex session's completed turns never go again: only its turn in flight, its admitted input, or every
@@ -604,11 +613,13 @@ export class SessionResumes {
         ? undefined
         : or(codexMessages ? (startTurn ? eq(table.carriedIn, from) : undefined) : or(eq(table.carriedIn, from), gt(table.input, from)), admitted);
     if (table === messages)
-      return this.db
-        .select()
-        .from(messages)
-        .where(and(eq(messages.stepRunId, step.id), eq(messages.role, "user"), or(isNull(messages.deliveredAt), again)))
-        .orderBy(asc(messages.position));
+      return owed(
+        await this.db
+          .select()
+          .from(messages)
+          .where(and(eq(messages.stepRunId, step.id), eq(messages.role, "user"), or(isNull(messages.deliveredAt), again)))
+          .orderBy(asc(messages.position)),
+      );
     // For update: a revocation rewriting one (`endConsults`) is waited for, then checked.
     const rows = await this.db
       .select()
@@ -616,6 +627,6 @@ export class SessionResumes {
       .where(and(eq(questions.sessionId, step.sessionId!), eq(questions.status, "answered"), or(isNull(questions.deliveredAt), again)))
       .orderBy(asc(questions.answeredAt))
       .for("update");
-    return Promise.all(rows.filter(isRunBound).map((q) => this.delivery.checkedAnswer(q)));
+    return Promise.all(owed(rows.filter(isRunBound)).map((q) => this.delivery.checkedAnswer(q)));
   }
 }

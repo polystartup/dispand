@@ -642,6 +642,24 @@ export class Delivery {
    */
   async reported(tx: Tx, step: StepRow, event: Extract<HarnessEvent, { type: "received" | "answered" }>): Promise<null> {
     if (event.type === "received") await this.receipt(tx, step, event.n, "receipt");
+    else {
+      // Under the number it was answered by, which a later numbering leaves behind (`toCarry` checks it at use).
+      const answered = (table: typeof messages | typeof questions) => ({
+        set: { transcriptInput: sql`case when ${inArray(table.input, event.n)} then ${table.input} else ${table.carriedIn} end` },
+        where: and(isNotNull(table.deliveredAt), or(inArray(table.input, event.n), inArray(table.carriedIn, event.n))),
+      });
+      const m = answered(messages);
+      await tx
+        .update(messages)
+        .set(m.set)
+        .where(and(eq(messages.stepRunId, step.id), m.where));
+      const q = answered(questions);
+      await tx
+        .update(questions)
+        .set(q.set)
+        .where(and(eq(questions.sessionId, step.sessionId!), q.where));
+      spanEvent("engine.answered", { "dispand.step.id": step.id, "dispand.session.id": step.sessionId!, "dispand.count": event.n.length });
+    }
     return null;
   }
 

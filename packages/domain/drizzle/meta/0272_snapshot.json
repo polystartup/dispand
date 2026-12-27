@@ -1,6 +1,6 @@
 {
-  "id": "b4882711-33ad-4c67-ab92-4b9b9092ee01",
-  "prevId": "c6211b47-63c1-4d45-b802-1492fcc7d0ec",
+  "id": "828da974-fd9a-487b-a896-1ee6889e474d",
+  "prevId": "e5d8b34d-8c7b-48a7-a88c-c5276c00e274",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -839,6 +839,13 @@
           "primaryKey": false,
           "notNull": false
         },
+        "access": {
+          "name": "access",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'workspace'"
+        },
         "name": {
           "name": "name",
           "type": "text",
@@ -1053,6 +1060,10 @@
       "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {
+        "agents_access_check": {
+          "name": "agents_access_check",
+          "value": "\"agents\".\"access\" in ('private', 'workspace')"
+        },
         "agents_consult_mode_check": {
           "name": "agents_consult_mode_check",
           "value": "\"agents\".\"consult_mode\" in ('disabled', 'auto', 'whitelist')"
@@ -4389,6 +4400,12 @@
         },
         "carried_in": {
           "name": "carried_in",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "transcript_input": {
+          "name": "transcript_input",
           "type": "integer",
           "primaryKey": false,
           "notNull": false
@@ -8173,6 +8190,12 @@
           "primaryKey": false,
           "notNull": false
         },
+        "transcript_input": {
+          "name": "transcript_input",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
         "apart": {
           "name": "apart",
           "type": "boolean",
@@ -11415,6 +11438,13 @@
           "type": "integer",
           "primaryKey": false,
           "notNull": false
+        },
+        "transcript_lost": {
+          "name": "transcript_lost",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
         },
         "outputs": {
           "name": "outputs",
