@@ -15,6 +15,7 @@ import { type PageShown, Powers, tableIdsOf } from "./powers.ts";
 import { MAX_PAGES, PageTitle } from "./procedures.ts";
 import { addVersion, holdPage, missingTable, startedBy } from "./versions.ts";
 import { jobReader, openTrigger } from "../triggers/access.ts";
+import { switchable, type Switched } from "./acts.ts";
 
 // `pages_build`: an agent proposes a page it showed in its conversation, and once a person
 // approves it, its code is the workspace's page. The approval is the consent: what they approved
@@ -119,6 +120,8 @@ export async function pageShown(app: PlatformApp, job: JobIdentity, input: unkno
   if (missing) return `powers names ${missing}, which is no table of this workspace: make its tables first, and give the ids they have`;
   const unstartable = await notStartable(app.db, job, powers.startAgents ?? [], powers.startWorkflows ?? []);
   if (unstartable) return unstartable;
+  const unswitchable = powers.switchTriggers && (await notSwitchable(app.db, job.workspaceId, powers.switchTriggers));
+  if (unswitchable) return unswitchable;
   const { deleteRows } = powers;
   if (Array.isArray(deleteRows)) {
     const referring = await app.db
@@ -162,6 +165,23 @@ async function notStartable(db: Db, job: JobIdentity, triggerIds: string[], work
     : [];
   const workflow = workflowIds.find((id) => !found.some((w) => w.id === id && w.def.trigger.field.type !== "chat"));
   return workflow && `powers.startWorkflows names ${workflow}, which is no workflow a page can start: give ids of workflows_list, and none that opens a chat`;
+}
+
+/** Why a page can't turn these on and off: one isn't a trigger or an agent of the workspace open to everyone. */
+async function notSwitchable(db: Db, workspaceId: string, on: Switched): Promise<string | undefined> {
+  const found = await db
+    .select({ id: triggers.id, agentId: triggers.agentId })
+    .from(triggers)
+    .innerJoin(agents, eq(agents.id, triggers.agentId))
+    .where(switchable(workspaceId, on));
+  const trigger = on.triggers?.find((id) => !found.some((t) => t.id === id));
+  if (trigger)
+    return `powers.switchTriggers.triggers names ${trigger}, which is no trigger of this workspace open to everyone: give ids of triggers_list, never a private one`;
+  const agent = on.agents?.find((id) => !found.some((t) => t.agentId === id));
+  return (
+    agent &&
+    `powers.switchTriggers.agents names ${agent}, which is no agent of this workspace open to everyone with a trigger: give ids of agents_list, never a private one`
+  );
 }
 
 export function buildPageTool(app: PlatformApp, job: JobIdentity, input: unknown, approvedBy: string | undefined): Promise<ToolResult> {

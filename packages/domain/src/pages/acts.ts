@@ -1,12 +1,17 @@
-import { and, inArray, isNull, not, type SQL, sql } from "drizzle-orm";
+import { call, ORPCError } from "@orpc/server";
+import { and, eq, inArray, isNull, not, or, type SQL, sql } from "drizzle-orm";
 import { z } from "zod";
+import type { AuditDetails } from "../audit/model.ts";
 import type { Db, Tx } from "../db/client.ts";
-import { runs } from "../db/schema.ts";
+import { agents, runs, triggers } from "../db/schema.ts";
+import { refuseChange, triggerTables } from "../data/managers-only.ts";
+import { message } from "../messages/index.ts";
 import type { Engine } from "../engine/engine.ts";
 import { ACTIVE_RUN } from "../engine/discovery.ts";
 import { visibleJobs } from "../jobs/procedures.ts";
-import type { Admitted } from "../rpc/context.ts";
+import type { Admitted, InitialContext } from "../rpc/context.ts";
 import { runNotFound } from "../workspace/access.ts";
+import type { Powers } from "./powers.ts";
 
 // What a page does in Dispand itself, beyond its tables and starts: as the person who has it open, with no more than a member's
 // reach, even for a manager (a manager's reach is a power of its own, which only a manager approves), and only on their click,
@@ -24,17 +29,21 @@ export const startedBy = (actorId: string): SQL<boolean> =>
   sql<boolean>`coalesce(${runs.ownerId} = ${actorId} and (${runs.cause}->>'kind' in ('user', 'stem', 'page') or ${runs.rerunOf} is not null or ${runs.trigger}->>'trial' = 'true') and ${runs.trigger}->>'byOther' is null, false)`;
 
 /**
- * What an act's transaction does for its page: `hold` it first, refusing the act once the version that allowed it is no
- * longer the page's, and holding it so until the act is made; `ok` writes its Audit row in that transaction, and `committed`
- * says it committed.
+ * What an act's transaction does for its page: `hold` it, refusing the act once the version that allowed it is no longer
+ * the page's, and holding it so until the act is made; `ok` writes its Audit row in that transaction, with what it changed,
+ * and `committed` says it committed.
  */
-export type ActPage = { hold: (tx: Tx) => Promise<void>; ok: (tx: Tx, jobId: string) => Promise<void>; committed: () => void };
+export type ActPage = {
+  hold: (tx: Tx) => Promise<void>;
+  ok: (tx: Tx, jobId: string | null, changed?: AuditDetails) => Promise<void>;
+  committed: () => void;
+};
 
-/** An act a page makes: its input, and what it does. */
+/** An act a page makes: its input, and what it does, as the person who has the page open, with what its power names (`given`). */
 export type PageAct = {
   name: string;
   input: z.ZodType;
-  act: (context: Actor & { db: Db; engine: Engine }, input: never, page: ActPage) => Promise<unknown>;
+  act: (context: InitialContext & Admitted & { given: unknown }, input: never, page: ActPage) => Promise<unknown>;
 };
 
 /** Of `ids`, the Jobs still going that `context`'s person started in the workspace: never a conversation's or one marked for managers. */
@@ -74,5 +83,51 @@ const jobsStop: PageAct = {
   },
 };
 
+/** What `switchTriggers` names. */
+export type Switched = NonNullable<Powers["switchTriggers"]>;
+
+/**
+ * Of the triggers `on` names, by id and by agent, those open to everyone in the workspace: never a private one, nor one of a
+ * private agent, its owner's own included.
+ */
+export const switchable = (workspaceId: string, on: Switched): SQL =>
+  and(
+    eq(agents.workspaceId, workspaceId),
+    eq(agents.access, "workspace"),
+    eq(triggers.access, "workspace"),
+    or(on.triggers ? inArray(triggers.id, on.triggers) : undefined, on.agents ? inArray(triggers.agentId, on.agents) : undefined) ?? sql`false`,
+  )!;
+
+/**
+ * Turns a trigger on or off, through the app's own procedure and its checks (turning one on checks what it runs on, and its
+ * subscription): with that trigger locked, in the transaction that changes it, it must be one the power names, open to everyone,
+ * and one a member may change (`refuseChange`), whatever the person's role.
+ */
+const triggersSwitch: PageAct = {
+  name: "triggers_switch",
+  input: z.object({ triggerId: z.string().max(64), enabled: z.boolean() }),
+  act: async (context, { triggerId, enabled }: { triggerId: string; enabled: boolean }, page) => {
+    // Loaded here: the router holds `pages.use`, which loads this.
+    const { router } = await import("../rpc/router.ts");
+    const member = { ...context, access: { ...context.access, role: "member" as const } };
+    const pageAct = async (tx: Tx, id: string) => {
+      const [named] = await tx
+        .select({ agentId: triggers.agentId, config: triggers.config, doneWhen: triggers.doneWhen })
+        .from(triggers)
+        .innerJoin(agents, eq(agents.id, triggers.agentId))
+        .where(and(eq(triggers.id, id), switchable(context.access.workspaceId, context.given as Switched)));
+      if (!named) throw new ORPCError("FORBIDDEN", message("pages.notAllowed"));
+      await refuseChange(tx, member, { agentIds: [named.agentId], tableIds: triggerTables(named.config, named.doneWhen) });
+      await page.hold(tx);
+      await page.ok(tx, null, { triggerId: id });
+    };
+    await call(router.triggers.update as never, { id: triggerId, enabled } as never, {
+      context: { ...context, pageAct } as never,
+      path: ["triggers", "update"],
+    });
+    return { id: triggerId };
+  },
+};
+
 /** Every act a page makes in Dispand itself, by its call's name: each given by one power (`pages/powers.ts`). */
-export const PAGE_ACTS: PageAct[] = [jobsStop];
+export const PAGE_ACTS: PageAct[] = [jobsStop, triggersSwitch];

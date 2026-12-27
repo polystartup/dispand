@@ -182,6 +182,11 @@ export type InitialContext = {
    * row, and each start a page may make, calls it as its transaction's last statement. Server-owned.
    */
   auditCall?: (tx: Tx, id?: string, counts?: { items: number }) => Promise<void>;
+  /**
+   * A page's act through a procedure (`pages/acts.ts`): what it checks, with the item it changes (`id`) locked, and its Audit row,
+   * in the transaction that changes it, as its last statement: refused, nothing changes. Server-owned.
+   */
+  pageAct?: (tx: Tx, id: string) => Promise<void>;
   headers: Headers;
   /** Headers the web server adds to the response (refreshed session cookies). */
   resHeaders: Headers;

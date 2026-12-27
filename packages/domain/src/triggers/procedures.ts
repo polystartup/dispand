@@ -901,6 +901,7 @@ const update = memberProcedure
       // What its plugin's update left to decide of it ends as who may open it changes: a private trigger is in nobody's Approval.
       const moves = access !== previous.access;
       if (moves) await forgetConflicts(tx, [previous.id]);
+      await context.pageAct?.(tx, previous.id);
       return { row: updated!, moves };
     });
     if (moves) context.engine.questionChanged(context.access.workspaceId);

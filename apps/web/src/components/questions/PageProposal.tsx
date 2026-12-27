@@ -50,8 +50,14 @@ export function PagePowers({ page, names }: { page: Item; names: ProposalView["n
   const line = (power: PagePower) => {
     const on = given[power]!;
     const tables = Array.isArray(on) ? format.list(on.map(nameOf)) : t("proposal.page.allTables");
-    // An agent's button, with whose it is; a workflow has its name alone.
-    const started = Array.isArray(on) ? format.list(on.map((id) => [nameOf(id), names[id]?.detail && text(names[id].detail)].filter(Boolean).join(" "))) : "";
+    // An agent's button or trigger, with whose it is; a workflow has its name alone; a whole agent, every trigger of it.
+    const named = (id: string) => [nameOf(id), names[id]?.detail && text(names[id].detail)].filter(Boolean).join(" ");
+    const switched = typeof on === "object" && !Array.isArray(on) ? on : undefined;
+    const started = Array.isArray(on)
+      ? format.list(on.map(named))
+      : switched
+        ? format.list([...(switched.triggers ?? []).map(named), ...(switched.agents ?? []).map((id) => t("proposal.page.everyTrigger", { agent: nameOf(id) }))])
+        : "";
     return <li key={power}>{t(`proposal.page.powers.${power}`, { tables, names: started })}</li>;
   };
   const losing = powers.filter(destroys);

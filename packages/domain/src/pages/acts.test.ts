@@ -1,7 +1,7 @@
 import { call } from "@orpc/server";
 import { and, eq } from "drizzle-orm";
 import { expect, onTestFinished, test, vi } from "vitest";
-import { audit, pages, pageVersions, runs } from "../db/schema.ts";
+import { audit, pages, pageVersions, runs, triggers } from "../db/schema.ts";
 import { settled, waitingSessions } from "../db/test-support.ts";
 import { router } from "../rpc/router.ts";
 import { onPostgres } from "../runners/test-tags.ts";
@@ -39,7 +39,7 @@ async function setup() {
     { context: owner },
   );
   const press = async (as: typeof owner) => (await call(router.jobs.start, { triggerId: button.id }, { context: as })).runId;
-  return { owner, page, pat, mia, rae, job, stop, status, press };
+  return { owner, agent, button, page, pat, mia, rae, job, stop, status, press };
 }
 
 test("a page stops a Job its person started, and leaves a page.used row with it", async () => {
@@ -185,4 +185,46 @@ test.skipIf(!onPostgres)("a stop waiting on a page being replaced is refused onc
   await replacing;
   expect(await stopping).toMatchObject({ code: "CONFLICT", data: { key: "pages.newVersion" } });
   expect(await s.status(mine)).toBe("running");
+});
+
+test("a page turns on and off, on a click, the workspace triggers it names, never a private one, and leaves a page.used row", async () => {
+  const s = await setup();
+  const other = await call(
+    router.triggers.create,
+    { agentId: s.agent.id, name: "Recount", instructions: "Count again.", config: { kind: "manual", placement: "button" } },
+    { context: s.owner },
+  );
+  const own = await call(
+    router.triggers.create,
+    { agentId: s.agent.id, name: "Mine", instructions: "Mine.", config: { kind: "manual", placement: "button" }, access: "private" },
+    { context: s.pat },
+  );
+  const use = (id: string, as: typeof s.owner, name: string, input: object) =>
+    call(router.pages.use, { id, version: 1, call: name, input, clicked: true }, { context: as });
+  const enabled = async (id: string) => (await s.owner.db.select({ on: triggers.enabled }).from(triggers).where(eq(triggers.id, id)))[0]?.on;
+  const byId = await s.page({ switchTriggers: { triggers: [s.button.id] } });
+  expect(await use(byId, s.pat, "triggers_status", {})).toEqual([
+    { id: s.button.id, name: "Draft", agentId: s.agent.id, agentName: "Order drafter", kind: "manual", enabled: true },
+  ]);
+  expect(await use(byId, s.pat, "triggers_switch", { triggerId: s.button.id, enabled: false })).toEqual({ id: s.button.id });
+  expect(await enabled(s.button.id)).toBe(false);
+  // One it doesn't name, one that is someone's own: refused, as they were.
+  await expect(use(byId, s.pat, "triggers_switch", { triggerId: other.id, enabled: false })).rejects.toMatchObject({ code: "FORBIDDEN" });
+  const byAgent = await s.page({ switchTriggers: { agents: [s.agent.id] } });
+  expect(((await use(byAgent, s.pat, "triggers_status", {})) as { name: string }[]).map((t) => t.name)).toEqual(["Draft", "Recount"]);
+  await expect(use(byAgent, s.pat, "triggers_switch", { triggerId: own.id, enabled: false })).rejects.toMatchObject({ code: "FORBIDDEN" });
+  expect(await use(byAgent, s.mia, "triggers_switch", { triggerId: other.id, enabled: false })).toEqual({ id: other.id });
+  expect([await enabled(other.id), await enabled(own.id)]).toEqual([false, true]);
+  const rows = await s.owner.db
+    .select({ result: audit.result, details: audit.details })
+    .from(audit)
+    .where(and(eq(audit.action, "page.used"), eq(audit.result, "ok")));
+  expect(rows.map((r) => (r.details as { triggerId?: string }).triggerId).sort()).toEqual([other.id, s.button.id].sort());
+  // A reader is told so, and the list needs no click.
+  await expect(use(byId, s.rae, "triggers_status", {})).rejects.toMatchObject({ data: { key: "workspace.readOnly" } });
+  await expect(
+    call(router.pages.use, { id: byId, version: 1, call: "triggers_switch", input: { triggerId: s.button.id, enabled: true } }, { context: s.pat }),
+  ).rejects.toMatchObject({
+    data: { key: "pages.needsClick" },
+  });
 });
