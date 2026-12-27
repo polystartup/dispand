@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { call } from "@orpc/server";
 import { and, eq, getTableName, sql } from "drizzle-orm";
 import type { PgTable } from "drizzle-orm/pg-core";
-import { beforeEach, expect, onTestFinished, test } from "vitest";
+import { beforeEach, expect, onTestFinished, test, vi } from "vitest";
 import type { MemoryArchive } from "../archive/entries.ts";
 import { moveKey } from "../archive/envelope.ts";
 import { KINDS, MANIFEST } from "../archive/format.ts";
@@ -415,6 +415,26 @@ test("on an install that holds another workspace no address of the file is looke
   expect(asked).toEqual([]);
   await reviewed(archive, { alone: true, accountsOf });
   expect(asked).toEqual([["bob@example.com"]]);
+});
+
+test("parts of several uploads that arrive together pass the ceiling no more than one after the other, and a part not kept gives its room back", async () => {
+  await secondWorkspace(context);
+  await personContext(context, "mia", "member");
+  const at = { db: context.db, files: context.files, dir: context.exportsDir };
+  const into = { organizationId: context.organizationId, workspaceId: context.workspaceId, ownerId: context.ownerId };
+  const age = Buffer.concat([Buffer.from("age-encryption.org/v1\n"), Buffer.alloc(78)]);
+  const limits = { staged: 250, leftFree: 0 };
+  // Three uploads: two workspaces' and another person's.
+  const uploads = [into, { ...into, workspaceId: "ws_b" }, { ...into, ownerId: "mia" }];
+  const together = await Promise.allSettled(uploads.map((upload) => stagePart(at, upload, 0, age, limits)));
+  expect(together.map((t) => t.status).toSorted()).toEqual(["fulfilled", "fulfilled", "rejected"]);
+  expect(together.find((t) => t.status === "rejected")).toMatchObject({ reason: { say: { key: "import.noRoom" } } });
+  expect(await roomFor(at, 0, limits)).toBe(50);
+  const failed = uploads[together.findIndex((t) => t.status === "rejected")]!;
+  vi.spyOn(context.files, "put").mockRejectedValueOnce(new Error("the store is down"));
+  await expect(stagePart(at, failed, 0, age.subarray(0, 50), limits)).rejects.toThrow("the store is down");
+  expect(await roomFor(at, 0, limits)).toBe(50);
+  expect(await stagePart(at, failed, 0, age.subarray(0, 50), limits)).toBe(50);
 });
 
 test("uploads take no more of the disk than their ceiling and what must stay free, together, and each waits a day at most for its next part", async () => {

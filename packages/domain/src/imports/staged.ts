@@ -59,7 +59,17 @@ export async function receivedOf(db: Db | Tx, into: Into): Promise<number> {
 export async function roomFor({ db, dir }: Pick<Staging, "db" | "dir">, received: number, limits = LIMITS): Promise<number> {
   const [staged] = await inScope(SYSTEM, () => db.select({ bytes: sum(importParts.size).mapWith(Number) }).from(importParts));
   const free = (await freeOf(dir)) - limits.leftFree - received;
-  return Math.max(0, Math.min(limits.staged - (staged?.bytes ?? 0), Math.floor(free / 2)));
+  return Math.max(0, Math.min(limits.staged - (staged?.bytes ?? 0), Math.floor(free / 2)) - reserved);
+}
+
+/** The bytes of the parts this process is writing, which no row counts yet. */
+let reserved = 0;
+let turn: Promise<unknown> = Promise.resolve();
+/** One look at `reserved` at a time, its room's included: parts that arrive together are counted together. */
+function inTurn<T>(work: () => Promise<T> | T): Promise<T> {
+  const done = turn.then(work);
+  turn = done.catch(() => {});
+  return done;
 }
 
 export class PartOutOfPlace extends SayError {
@@ -74,22 +84,30 @@ export async function stagePart(at: Staging, into: Into, offset: number, part: U
   const received = await receivedOf(at.db, into);
   inPlace(received);
   if (received === 0 && !AGE.equals(part.subarray(0, AGE.length))) throw new SayError("archive.notArchive");
-  // shortcut: parts of several uploads that arrive at the same moment may pass the ceiling together, by 8 MiB each. Lock the sum if many ever do.
-  const room = await roomFor(at, received, limits);
-  if (part.length > room) throw new SayError("import.noRoom", { room: Math.floor(room / MIB) });
+  // shortcut: reserved in this process only; parts sent to several processes at the same moment may pass the ceiling together, by 8 MiB each.
+  await inTurn(async () => {
+    const room = await roomFor(at, received, limits);
+    if (part.length > room) throw new SayError("import.noRoom", { room: Math.floor(room / MIB) });
+    reserved += part.length;
+  });
   const id = newId("part");
-  // Its bytes first: a row says they are there.
-  await at.files.put(IMPORTS, id, part);
   try {
-    return await at.db.transaction(async (tx) => {
-      await lock(tx, into);
-      inPlace(await receivedOf(tx, into));
-      await tx.insert(importParts).values({ id, workspaceId: into.workspaceId, ownerId: into.ownerId, startsAt: offset, size: part.length });
-      return offset + part.length;
-    });
-  } catch (err) {
-    await at.files.delete(IMPORTS, id);
-    throw err;
+    // Its bytes first: a row says they are there.
+    await at.files.put(IMPORTS, id, part);
+    try {
+      return await at.db.transaction(async (tx) => {
+        await lock(tx, into);
+        inPlace(await receivedOf(tx, into));
+        await tx.insert(importParts).values({ id, workspaceId: into.workspaceId, ownerId: into.ownerId, startsAt: offset, size: part.length });
+        return offset + part.length;
+      });
+    } catch (err) {
+      await at.files.delete(IMPORTS, id);
+      throw err;
+    }
+  } finally {
+    // Its row counts it now, or nothing was kept.
+    await inTurn(() => (reserved -= part.length));
   }
 }
 
