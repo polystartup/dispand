@@ -227,7 +227,7 @@ test("while its workspace is held no provider is asked for tokens it couldn't ke
   const paths = as.paths.length;
   const before = tokensOf(ctx, await row(ctx, tool.id));
   const installed = new InstalledTools(ctx.db, ctx.secrets, ctx.tools);
-  const echo = async () => installed.call(await row(ctx, tool.id), "echo", { text: "again" }, new AbortController().signal);
+  const echo = async () => installed.call(await row(ctx, tool.id), { runId: "run_held", agentId: null }, "echo", { text: "again" }, { signal: new AbortController().signal });
   await setHeld(ctx, true);
   await expect(echo()).rejects.toMatchObject({ cause: { code: "P0D03" } });
   await expect(call(router.tools.authorize, { id: tool.id }, { context: ctx })).rejects.toMatchObject({ data: { key: "workspace.held" } });

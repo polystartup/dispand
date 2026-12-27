@@ -114,7 +114,7 @@ export const shown = (working: Working[], connected: (runnerId: string) => boole
 export async function liveSessions(db: Db | Tx, workspaceId: string): Promise<Session[]> {
   const active = sql<boolean>`coalesce(${inArray(stepRuns.status, ACTIVE_STEP)}, false)`;
   const of = {
-    ...{ runId: runs.id, conversationId: runs.conversationId, agentName: jobAgentNameSql, workflowName: workflows.name },
+    ...{ runId: runs.id, conversationId: runs.conversationId, agentName: jobAgentNameSql(), workflowName: workflows.name },
     ...{ status: stepRuns.status, finishedAt: stepRuns.finishedAt },
     ...{
       active,
@@ -181,7 +181,7 @@ export async function atWork(db: Db | Tx, workspaceId: string, now: Date): Promi
       ),
     );
   const jobs = await db
-    .selectDistinct({ runId: runs.id, conversationId: runs.conversationId, agentName: jobAgentNameSql, workflowName: workflows.name })
+    .selectDistinct({ runId: runs.id, conversationId: runs.conversationId, agentName: jobAgentNameSql(), workflowName: workflows.name })
     .from(runs)
     .leftJoin(agents, eq(agents.id, runs.agentId))
     .leftJoin(workflows, eq(workflows.id, runs.workflowId))
