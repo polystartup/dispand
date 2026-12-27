@@ -1350,7 +1350,7 @@ export function startClaudeSession(start: ClaudeSessionStart, cwd: string, sessi
     emit,
     finish,
     turnStarted,
-    turnEnded: (msg) => turnEnded(msg, { state, input, outcome, answered: answeredInputs.report }),
+    turnEnded: (msg) => turnEnded(msg, { state, input, outcome, answered: (n) => answeredInputs.report(n) }),
     input,
     usage: metering.usage,
     keySource: metering.keySource,
