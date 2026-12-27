@@ -137,6 +137,8 @@ export const PREFIX = {
   secrets: "s",
 } satisfies Record<Kind, string>;
 /** What an id of each kind looks like: its prefix says which. */
+// Built from the format's own constant prefixes, never from input.
+// nosemgrep
 export const ID = Object.fromEntries(Object.entries(PREFIX).map(([kind, prefix]) => [kind, new RegExp(`^${prefix}[1-9]\\d{0,11}$`)])) as Record<Kind, RegExp>;
 const KIND_OF = new Map<string, Kind>(Object.entries(PREFIX).map(([kind, prefix]) => [prefix, kind as Kind]));
 /** The kind an id is of, by its prefix; undefined for what isn't an id as the format writes it. */

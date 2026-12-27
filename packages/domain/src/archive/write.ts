@@ -438,6 +438,8 @@ function steady<T extends { id: string }>(
 
 /** Stops on a generator before anything is written: it gives its records once, so they would be checked and none written. */
 function readAgain(stream: AsyncIterable<unknown> | undefined) {
+  // A well-known symbol, not data: whether the stream is a generator.
+  // nosemgrep
   if (stream && (stream[Symbol.asyncIterator]() as unknown) === stream) throw new TypeError("The archive's writer reads this stream more than once");
 }
 
@@ -446,6 +448,8 @@ function madeOf(kind: Kind, schema: z.ZodType, raw: unknown, fields: Fields): [b
   const picked = () => shownOf(kind, pick(schema, raw)) as object;
   const [before, record] = [picked(), picked()];
   dropRepeats(kind, record);
+  // `kind` is one of the format's own kinds, and REPAIRS a constant table of them.
+  // nosemgrep
   return [before, (REPAIRS[kind as SetupKind] as ((record: unknown, fields: Fields) => object) | undefined)?.(record, fields) ?? record];
 }
 

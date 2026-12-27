@@ -147,7 +147,11 @@ export const TABLES: Record<string, Place[]> = {
   oauth_client: stays(APPS),
   oauth_resource: stays(APPS),
   oauth_client_resource: stays(APPS),
+  // A table's name, not a token.
+  // nosemgrep
   oauth_refresh_token: stays(APPS),
+  // A table's name, not a token.
+  // nosemgrep
   oauth_access_token: stays(APPS),
   oauth_consent: stays(APPS),
   oauth_client_assertion: stays(APPS),

@@ -167,6 +167,8 @@ export function* partsOf(kind: Kind, record: { id: string }): Generator<object> 
  * there, and an ended loop's for as long as its function runs, each of them a record of the largest size. The reader has no other loop over records.
  */
 export async function each<T>(items: AsyncIterable<T> | Iterable<T>, use: (item: T) => void | Promise<void>): Promise<void> {
+  // Well-known symbols, not data.
+  // nosemgrep
   const from = Symbol.asyncIterator in items ? items[Symbol.asyncIterator]() : items[Symbol.iterator]();
   for (;;) {
     let next: IteratorResult<T, unknown> | undefined = await from.next();
@@ -178,6 +180,8 @@ export async function each<T>(items: AsyncIterable<T> | Iterable<T>, use: (item:
 /** A stream of what `make` makes of each item of another, of which it holds none meanwhile. */
 export const mapped = <T, U>(items: () => AsyncIterable<T>, make: (item: T) => U): AsyncIterable<U> => ({
   async *[Symbol.asyncIterator]() {
+    // A well-known symbol, not data.
+    // nosemgrep
     const from = items()[Symbol.asyncIterator]();
     for (;;) {
       let next: IteratorResult<T, unknown> | undefined = await from.next();

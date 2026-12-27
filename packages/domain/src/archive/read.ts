@@ -445,6 +445,8 @@ function textChecker(archive: EntryReader, texts: Stream<{ id: string; size: num
   /** Those of the record just read. */
   let waiting: { record: string; at: string; id: string }[] = [];
   /** The records of texts, gone through once: the writer names them in their order. Reading them again for one named out of it took hours. */
+  // A well-known symbol, not data.
+  // nosemgrep
   const next = texts[Symbol.asyncIterator]();
   /** Undefined for one named after a later one. */
   async function find(id: string): Promise<Entry | undefined> {
