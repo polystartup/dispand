@@ -90,6 +90,12 @@ test("a page stops no Job of another person, a conversation's or one marked for 
   // The scheduled one Mia ran again herself, which keeps its cause: hers to stop.
   await s.job("run_again", "mia", { cause: { kind: "schedule", scheduledFor: "2026-03-01T10:00:00Z", depth: 0 }, rerunOf: "run_scheduled" });
   expect(await s.stop(id, s.mia, "run_again")).toEqual({ id: "run_again" });
+  // One she started with Try, which keeps the trigger's cause: hers too.
+  await s.job("run_tried", "mia", {
+    cause: { kind: "schedule", scheduledFor: "2026-03-01T10:00:00Z", depth: 0 },
+    trigger: { type: "schedule", trial: true } as never,
+  });
+  expect(await s.stop(id, s.mia, "run_tried")).toEqual({ id: "run_tried" });
 });
 
 test("a stop the app didn't say was clicked in the page is refused, as from an app that doesn't check", async () => {
