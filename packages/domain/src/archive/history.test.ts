@@ -39,7 +39,7 @@ test("a workspace's history reads back as written, private and shared, every kin
 });
 
 test("a text the writer is given already named as an archive's own is refused, as no row of the product holds one", async () => {
-  const messages = history().messages.map((m, i) => (i === 0 ? { ...m, text: { textId: "tx1" } } : m)) as unknown as History["messages"];
+  const messages = history().messages.map((m, i) => (i === 0 ? { ...m, text: { textId: "tx1" } } : m));
   await expect(withHistory({ messages })).rejects.toMatchObject({ say: { key: "archive.record", values: { record: history().messages[0]!.id, at: "text" } } });
 });
 
