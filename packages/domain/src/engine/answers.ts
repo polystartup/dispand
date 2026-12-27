@@ -79,6 +79,10 @@ export const MAY_HAVE_RUN =
   "[Dispand, not the person] Your previous session was lost after it was given this answer: what it allowed or asked for may already have been done. Check before doing it again.";
 
 /** An answer in words, with `MAY_HAVE_RUN` after it when its lost session may have acted on it (`warned`). */
+/** After an owner's message a lost session received and none of its finished turns answered (`doubtful`). */
+export const MAY_HAVE_GOT =
+  "[Dispand, not the person] Your previous session was lost after it received this message, before it finished answering it: it may already be in your history, and what it asks may already be done. Check before doing it again.";
+
 export function answerWords(q: Pick<QuestionRow, "payload" | "answer"> & Partial<Pick<QuestionRow, "answeredBy">>, warned: boolean): string {
   return warned ? `${answerText(q)}\n\n${MAY_HAVE_RUN}` : answerText(q);
 }
@@ -182,7 +186,8 @@ export function resumePrompt(
   original: string | null,
   // `warned`: its words carry `MAY_HAVE_RUN` (`warnedAnswers`).
   answered: (QuestionRow & { warned?: boolean })[],
-  unsent: MessageRow[],
+  // `doubtful`: its words carry `MAY_HAVE_GOT`.
+  unsent: (MessageRow & { doubtful?: boolean })[],
   waiting: QuestionRow[],
   withFiles = false,
 ): { prompt: string; files: SessionFile[]; answers: QuestionRow[]; messages: MessageRow[]; laterAnswers: QuestionRow[]; laterMessages: MessageRow[] } {
@@ -216,11 +221,13 @@ export function resumePrompt(
   const files: SessionFile[] = [];
   const messages = unsent.filter((m) => {
     // A setup's event that woke the agent carries its own words ("[Dispand, not the person] …"): never the owner's.
-    if (!m.files?.length) return fits(m.result && "kind" in m.result && m.result.kind === "event" ? m.text : `The owner wrote: ${m.text}`);
+    // shortcut: a doubtful message that doesn't fit follows as itself, unmarked; mark it there too if long ones get lost.
+    const doubt = m.doubtful ? `\n\n${MAY_HAVE_GOT}` : "";
+    if (!m.files?.length) return fits(m.result && "kind" in m.result && m.result.kind === "event" ? m.text : `The owner wrote: ${m.text}${doubt}`);
     // Without `withFiles`, or past the files a start holds, a message with files goes as itself, which carries them: it and the rest follow.
     if (!withFiles || full || files.length + m.files.length > MAX_RESULT_FILES) return ((full = true), false);
     const sent = chatFiles(m.text, m.files);
-    if (!fits(`The owner wrote: ${sent.text}`)) return false;
+    if (!fits(`The owner wrote: ${sent.text}${doubt}`)) return false;
     files.push(...sent.files!);
     return true;
   });

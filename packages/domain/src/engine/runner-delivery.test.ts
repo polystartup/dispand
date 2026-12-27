@@ -19,7 +19,7 @@ import {
 import { pendingQuestion } from "../runners/test-support.ts";
 import { type Numbered, type ScriptedRunner, startedJob, waitFor } from "../runners/test-support-runner.ts";
 import { packageForRunner } from "../skills/runner-access.ts";
-import { answerText, MAY_HAVE_RUN, RESUME_PROMPT } from "./answers.ts";
+import { answerText, MAY_HAVE_GOT, MAY_HAVE_RUN, RESUME_PROMPT } from "./answers.ts";
 import type { CliHarness, HarnessAdapter } from "./harness.ts";
 
 // A session's start, chat messages and answers reach a runner numbered, over a real WebSocket, and are
@@ -131,6 +131,48 @@ test("a package that became a community one after its session's start went unste
   await waitFor(() => expect(starts()).toHaveLength(2));
   expect(starts()[1]!.start).toMatchObject({ steered: true, skills: [{ packageId: "skillpkg_1" }] });
   expect(await fetched()).toMatchObject({ name: "review-code" });
+});
+
+test("a resume of its CLI session skips what a finished turn answered; a message sent mid-turn goes again, marked doubtful", async () => {
+  const s = await startedJob({ chat: true });
+  const message = async (text: string) =>
+    (
+      await s.context.db
+        .select()
+        .from(messages)
+        .where(and(eq(messages.stepRunId, s.stepId), eq(messages.text, text)))
+    )[0]!;
+  await s.context.engine.sendChat(s.runId, "First");
+  await waitFor(async () => expect(await s.row()).toMatchObject({ inputsReceived: 2 }));
+  const allowed = await s.allow();
+  await waitFor(async () => expect((await s.question(allowed)).deliveredAt).not.toBeNull());
+  // Its turn ended: the start, the message and the answer are in the CLI's transcript.
+  s.runner().emit(s.sessionId, { type: "text", delta: "Done with the first" });
+  s.runner().emit(s.sessionId, { type: "answered", n: [1, 2, 3] });
+  await waitFor(async () => expect((await message("First")).transcriptInput).toBe(2));
+  // Sent while the next turn runs, received, and lost before any turn answered it.
+  await s.context.engine.sendChat(s.runId, "Second");
+  await waitFor(async () => expect(await s.row()).toMatchObject({ inputsReceived: 4 }));
+  await s.reconnect([]);
+  await waitFor(() => expect(s.machine.took.filter((m) => m.type === "session.start")).toHaveLength(2));
+  const resumed = s.machine.took.at(-1) as Extract<Numbered, { type: "session.start" }>;
+  expect(resumed.start).toMatchObject({ resumeCliSessionId: "cli-1" });
+  expect(resumed.start.prompt).not.toContain("First");
+  expect(resumed.start.prompt).not.toContain("The owner allowed Bash");
+  expect(resumed.start.prompt).toContain(`The owner wrote: Second\n\n${MAY_HAVE_GOT}`);
+  // Its transcript turns out missing: the next message starts a fresh session, which is told everything.
+  await waitFor(async () => expect((await s.row()).startDeliveredAt).not.toBeNull());
+  s.runner().emit(resumed.start.sessionId, { type: "error", kind: "cannot-resume", message: "can't resume" });
+  await waitFor(async () => expect((await s.row()).cliSessionId).toBeNull());
+  await s.context.engine.sendChat(s.runId, "Third", undefined, [], true);
+  // Its process ended: the fresh session no longer waits for it.
+  s.runner().emit(resumed.start.sessionId, { type: "session-ended" });
+  await waitFor(() => expect(s.machine.took.filter((m) => m.type === "session.start")).toHaveLength(3));
+  const fresh = s.machine.took.at(-1) as Extract<Numbered, { type: "session.start" }>;
+  expect(fresh.start).not.toHaveProperty("resumeCliSessionId");
+  expect(fresh.start.prompt).toContain("The owner wrote: First");
+  expect(fresh.start.prompt).toContain("The owner wrote: Second");
+  expect(fresh.start.prompt).toContain("The owner wrote: Third");
 });
 
 test("a lost chat's resume carries its message's files in its start (protocol 44), and goes again with them under its number", async () => {

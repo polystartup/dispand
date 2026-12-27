@@ -46,6 +46,7 @@ const NEW_SESSION = {
   inputsReceived: 0,
   startInput: null,
   carryFrom: null,
+  transcriptLost: false,
   // A new session's workers start for what it owes, never against what a former one's left owed.
   workerStartedFor: null,
   // So do its permissions: its start sets them again.
@@ -272,7 +273,7 @@ export async function followUnseen(tx: Tx, step: StepRow, runnerId: string, out:
 
 /** The harness said the step's transcript can't resume: its next session starts fresh (`reopen`). */
 export async function transcriptGone(tx: Tx, step: StepRow) {
-  await tx.update(stepRuns).set({ cliSessionId: null }).where(eq(stepRuns.id, step.id));
+  await tx.update(stepRuns).set({ cliSessionId: null, transcriptLost: true }).where(eq(stepRuns.id, step.id));
 }
 
 /** Ends an open step, succeeded with its outputs or failed with its error; undefined if it had ended already. */
@@ -380,7 +381,7 @@ export async function reopen(
   const sessionId = newId("ses");
   // A resume the harness said it couldn't take (`cannot-resume` cleared the transcript's id):
   // the next send starts fresh, told the conversation so far (`openSession`).
-  const missingTranscript = step.start?.resumeCliSessionId && !step.cliSessionId;
+  const missingTranscript = (step.start?.resumeCliSessionId && !step.cliSessionId) || step.transcriptLost;
   const next =
     sameHarness && !missingTranscript && harness && step.sessionId && step.start
       ? {
