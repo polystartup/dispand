@@ -156,6 +156,9 @@ const OTHERS: Record<string, string[]> = {
     ...paths("organization", "holdWorkspace releaseWorkspace readyWorkspace stopAtWork cancelReadying markRunnerGone workLeft"),
     "workspace.held",
   ],
+  "a move's export, for the organization's owner, who reads every table: their confirmation, and what the copy will hold, by kind": [
+    ...paths("organization", "confirm confirmation exportPlan"),
+  ],
   "a Job's import of a file, which it reads as the table's rows (`readableFiles`, checked with the tools)": ["rows.importFile"],
   "whom the caller has private memory with": ["memories.mine"],
   "amounts, counts and the names of agents and triggers": paths(

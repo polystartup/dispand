@@ -84,6 +84,9 @@ const EXCUSED: Record<string, string> = {
   "data/file-text.ts": "reads a table's files to keep their text for search, which `files_search` scopes",
   "engine/done-when.ts": "a Job's own check, read with its run: a Job that opened such a table is a managers' record",
   "engine/watch.ts": "whether a trigger watches a change, for the scheduler, which checks the table first",
+  "exports/history.ts": "a workspace's whole copy, each table with its mark, for the organization's owner alone",
+  "exports/scope.ts": "a workspace's whole copy, each table with its mark, for the organization's owner alone",
+  "exports/setup.ts": "a workspace's whole copy, each table with its mark, for the organization's owner alone",
   "jobs/did.ts": "what a Job wrote, read with its run: a Job that opened such a table is a managers' record",
   "engine/step-rows.ts": "locks tables by id, for callers that check",
   "memory/store.ts": "whether a scope exists: `memories.*` and a Job's tools check its table first",
@@ -140,6 +143,9 @@ test('table readers › a scope of tables is compared with "all" in inScope alon
   // Any other: ask `inScope`, or `namedTables` for the tables it names.
   expect(comparisons()).toEqual([
     "data/table-access.ts#inScope scope",
+    // A scope copied as it is into a workspace's whole copy.
+    "exports/history.ts#jobWords s.tables",
+    "exports/setup.ts#groundOf list",
     // A rerun's first look at the agent's tables: `checkEventInput` then asks the table's mark.
     "jobs/rerun.ts#inputRefused agent.dataTables",
     // How much of a scope a memory's closing line leaves out.
