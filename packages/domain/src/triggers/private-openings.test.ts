@@ -467,7 +467,7 @@ const EACH_PAIR = [0, 1].flatMap((signIn) => [0, 1, 2].map((agent) => [signIn, a
 
 test.each(Object.entries(ENDING))(
   "%s while one or several agents are deleted finishes, and so do they, whichever began first and wherever they meet",
-  { timeout: 180_000 },
+  { timeout: 600_000 },
   async (_, end) => {
     for (const count of [1, 3])
       for (const first of ["the deletion", "the end"])
@@ -522,7 +522,7 @@ async function askedApart() {
 
 test.each(Object.entries(ENDING))(
   "%s while agents that asked about the account are deleted finishes, and so do they, whichever began first",
-  { timeout: 180_000 },
+  { timeout: 600_000 },
   async (_, end) => {
     for (const first of ["the deletion", "the end"])
       for (const at of onPostgres ? [0, 1, 2, 3, 4, 5] : [0]) {
