@@ -262,96 +262,108 @@ async function setup() {
   return { owner, db, engine, ana, bo, mia, clerk, expert, start, tool, all, lantern, memory, trigger, privates, given, files };
 }
 
-test(
-  "conversation readers › nobody else reads a private conversation by any of them; shared, that one alone opens; no longer shared, none again",
-  { timeout: SLOW },
-  async () => {
-    const s = await setup();
-    const { lantern, all, memory } = s;
-    const jobs = [
-      await s.start(s.bo, s.clerk.id, s.clerk.chat),
-      await s.start(s.bo, s.clerk.id, s.clerk.button),
-      await s.start(s.mia, s.clerk.id, s.clerk.button),
-      // Ana's own Job in no conversation, whose transcript the workspace reads.
-      await s.start(s.ana, s.clerk.id, s.clerk.button),
-    ];
-    await s.engine.idle();
-    const people = [s.bo, s.mia, s.owner];
-    const others = all.filter((c) => c !== lantern);
+/**
+ * A private conversation of Ana's among others, with Jobs of everyone: what each phase of its life is checked against. In three tests,
+ * one per phase, so that each reads every reader within its time.
+ */
+async function lifecycle() {
+  const s = await setup();
+  const { lantern, all, memory } = s;
+  const jobs = [
+    await s.start(s.bo, s.clerk.id, s.clerk.chat),
+    await s.start(s.bo, s.clerk.id, s.clerk.button),
+    await s.start(s.mia, s.clerk.id, s.clerk.button),
+    // Ana's own Job in no conversation, whose transcript the workspace reads.
+    await s.start(s.ana, s.clerk.id, s.clerk.button),
+  ];
+  await s.engine.idle();
+  const people = [s.bo, s.mia, s.owner];
+  const others = all.filter((c) => c !== lantern);
 
-    // Each is there to be found: its person finds every word, with every reader of a run by its id.
-    const hers = await readBy(s, s.ana);
-    for (const word of s.given.words) expect(telling(hers, [word]), word).not.toEqual([]);
-    for (const path of ["runs.get", "runs.stream", "jobs.get"])
-      for (const c of all)
-        expect(
-          telling(hers, [c.word]).filter((name) => name.startsWith(path)),
-          `${path} ${c.word}`,
-        ).toHaveLength(2);
-    for (const c of all) expect(c.files.map((id) => hers.get(`file ${id}`))).toEqual([c.word, `unsent-${c.word}`]);
-    // The unsent one too: only here.
-    expect(telling(hers, ["unsent-lantern"])).not.toEqual([]);
-
-    /** No word of `hidden`, nor of the private memory, and no id of theirs but in the Audit of those who manage the workspace. */
-    const closed = async (hidden: typeof all) => {
-      const words = [...hidden.map((c) => c.word), memory, s.trigger, ...all.map((c) => `unsent-${c.word}`)];
-      const ids = hidden.flatMap((c) => c.ids);
-      for (const person of people) {
-        const read = await readBy(s, person);
-        expect(telling(read, words), person.ownerId).toEqual([]);
-        expect(
-          telling(read, ids).filter((name) => !/^audit\.(list|download) /.test(name)),
-          person.ownerId,
-        ).toEqual([]);
-        // Who manages the workspace is told that her triggers are there, and what each costs.
-        expect(
-          telling(read, s.privates).filter((name) => person === s.bo || !/^triggers\.closed /.test(name)),
-          person.ownerId,
-        ).toEqual([]);
-      }
-      for (const job of jobs) {
-        const read = await readByJob(s, job);
-        expect(telling(read, words), `a Job of ${job.ownerId}`).toEqual([]);
-        expect(telling(read, [...ids, ...s.privates]), `a Job of ${job.ownerId}`).toEqual([]);
-      }
-    };
-    // The commands of a message field, read through the runner its session is on: only its person writes there, shared or not.
-    const commands = { agentId: s.clerk.id, runId: lantern.job.runId };
-    expect(hers.has(`assistantCommands ${JSON.stringify(commands)}`)).toBe(true);
-    const noCommands = async () => {
-      for (const person of people) await expect(call(router.assistantCommands, commands, { context: person })).rejects.toMatchObject({ code: "NOT_FOUND" });
-    };
-    await closed(all);
-    await noCommands();
-
-    const { version } = await call(router.runs.share, { runId: lantern.job.runId, version: 0 }, { context: s.ana });
-    await closed(others);
-    await noCommands();
+  /** No word of `hidden`, nor of the private memory, and no id of theirs but in the Audit of those who manage the workspace. */
+  const closed = async (hidden: typeof all) => {
+    const words = [...hidden.map((c) => c.word), memory, s.trigger, ...all.map((c) => `unsent-${c.word}`)];
+    const ids = hidden.flatMap((c) => c.ids);
     for (const person of people) {
       const read = await readBy(s, person);
-      for (const path of ["runs.get", "runs.stream", "jobs.get"])
-        expect(
-          telling(read, [lantern.word]).filter((name) => name.startsWith(path)),
-          `${path} as ${person.ownerId}`,
-        ).toHaveLength(2);
-      expect(lantern.files.map((id) => read.get(`file ${id}`))).toEqual([lantern.word, undefined]);
-      expect(telling(read, [lantern.word]).some((name) => name.startsWith("artifacts.get"))).toBe(true);
-      expect(telling(read, [lantern.job.runId]).some((name) => name.startsWith("runs.conversations"))).toBe(true);
+      expect(telling(read, words), person.ownerId).toEqual([]);
+      expect(
+        telling(read, ids).filter((name) => !/^audit\.(list|download) /.test(name)),
+        person.ownerId,
+      ).toEqual([]);
+      // Who manages the workspace is told that her triggers are there, and what each costs.
+      expect(
+        telling(read, s.privates).filter((name) => person === s.bo || !/^triggers\.closed /.test(name)),
+        person.ownerId,
+      ).toEqual([]);
     }
-    // Nor does it read the others itself any more: what it says now, everyone reads.
-    const own = await readByJob(s, lantern.job);
-    expect(telling(own, [lantern.word])).not.toEqual([]);
-    expect(telling(own, [...others.flatMap((c) => [c.word, ...c.ids]), memory, s.trigger, ...s.privates])).toEqual([]);
+    for (const job of jobs) {
+      const read = await readByJob(s, job);
+      expect(telling(read, words), `a Job of ${job.ownerId}`).toEqual([]);
+      expect(telling(read, [...ids, ...s.privates]), `a Job of ${job.ownerId}`).toEqual([]);
+    }
+  };
+  // The commands of a message field, read through the runner its session is on: only its person writes there, shared or not.
+  const commands = { agentId: s.clerk.id, runId: lantern.job.runId };
+  const noCommands = async () => {
+    for (const person of people) await expect(call(router.assistantCommands, commands, { context: person })).rejects.toMatchObject({ code: "NOT_FOUND" });
+  };
+  const share = () => call(router.runs.share, { runId: lantern.job.runId, version: 0 }, { context: s.ana });
+  return { s, lantern, all, memory, people, others, closed, commands, noCommands, share };
+}
 
-    await call(router.runs.unshare, { runId: lantern.job.runId, version }, { context: s.ana });
-    await closed(all);
-    // What the sharing itself recorded tells who, when and which, never what.
-    // In the order they were written: Audit ids rise with it (PostgreSQL returns an unordered select in any order).
-    const rows = await s.db.select().from(audit).where(eq(audit.resourceId, lantern.job.runId)).orderBy(audit.id);
-    expect(rows.filter((r) => r.action.startsWith("conversation.")).map((r) => r.action)).toEqual(["conversation.shared", "conversation.unshared"]);
-    expect(JSON.stringify(rows)).not.toContain(lantern.word);
-  },
-);
+test("conversation readers › nobody else reads a private conversation by any of them", { timeout: SLOW }, async () => {
+  const { s, all, closed, commands, noCommands } = await lifecycle();
+  // Each is there to be found: its person finds every word, with every reader of a run by its id.
+  const hers = await readBy(s, s.ana);
+  for (const word of s.given.words) expect(telling(hers, [word]), word).not.toEqual([]);
+  for (const path of ["runs.get", "runs.stream", "jobs.get"])
+    for (const c of all)
+      expect(
+        telling(hers, [c.word]).filter((name) => name.startsWith(path)),
+        `${path} ${c.word}`,
+      ).toHaveLength(2);
+  for (const c of all) expect(c.files.map((id) => hers.get(`file ${id}`))).toEqual([c.word, `unsent-${c.word}`]);
+  // The unsent one too: only here.
+  expect(telling(hers, ["unsent-lantern"])).not.toEqual([]);
+  expect(hers.has(`assistantCommands ${JSON.stringify(commands)}`)).toBe(true);
+  await closed(all);
+  await noCommands();
+});
+
+test("conversation readers › shared, that private conversation alone opens", { timeout: SLOW }, async () => {
+  const { s, lantern, memory, people, others, closed, noCommands, share } = await lifecycle();
+  await share();
+  await closed(others);
+  await noCommands();
+  for (const person of people) {
+    const read = await readBy(s, person);
+    for (const path of ["runs.get", "runs.stream", "jobs.get"])
+      expect(
+        telling(read, [lantern.word]).filter((name) => name.startsWith(path)),
+        `${path} as ${person.ownerId}`,
+      ).toHaveLength(2);
+    expect(lantern.files.map((id) => read.get(`file ${id}`))).toEqual([lantern.word, undefined]);
+    expect(telling(read, [lantern.word]).some((name) => name.startsWith("artifacts.get"))).toBe(true);
+    expect(telling(read, [lantern.job.runId]).some((name) => name.startsWith("runs.conversations"))).toBe(true);
+  }
+  // Nor does it read the others itself any more: what it says now, everyone reads.
+  const own = await readByJob(s, lantern.job);
+  expect(telling(own, [lantern.word])).not.toEqual([]);
+  expect(telling(own, [...others.flatMap((c) => [c.word, ...c.ids]), memory, s.trigger, ...s.privates])).toEqual([]);
+});
+
+test("conversation readers › no longer shared, nobody else reads it again", { timeout: SLOW }, async () => {
+  const { s, lantern, all, closed, share } = await lifecycle();
+  const { version } = await share();
+  await call(router.runs.unshare, { runId: lantern.job.runId, version }, { context: s.ana });
+  await closed(all);
+  // What the sharing itself recorded tells who, when and which, never what.
+  // In the order they were written: Audit ids rise with it (PostgreSQL returns an unordered select in any order).
+  const rows = await s.db.select().from(audit).where(eq(audit.resourceId, lantern.job.runId)).orderBy(audit.id);
+  expect(rows.filter((r) => r.action.startsWith("conversation.")).map((r) => r.action)).toEqual(["conversation.shared", "conversation.unshared"]);
+  expect(JSON.stringify(rows)).not.toContain(lantern.word);
+});
 
 // A read is several statements, and the access check is one of them: between any two, its person may stop sharing and go on.
 test(
