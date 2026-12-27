@@ -23,17 +23,17 @@ import { Told } from "./failure.ts";
 
 /** A running CLI session, as `Sessions` drives it. */
 export type HarnessSession = {
-  /** Sends the owner's next message. */
-  send(text: string): void;
+  /** Sends the owner's next message; `n`: its input number (protocol 43). */
+  send(text: string, n?: number): void;
   /**
    * Steers: `text` joins turn `turnId` if it runs and the CLI takes it, else it is sent as the next
    * message, exactly once. Settles once the CLI showed which. Absent: the CLI can't steer.
    */
-  steer?(turnId: string, text: string): Promise<"steered" | "queued">;
+  steer?(turnId: string, text: string, n?: number): Promise<"steered" | "queued">;
   commands?(): Promise<import("@dispand/runner-protocol").HarnessCommand[]>;
   narrowPermissions?(servers: SessionToolPermissions[]): void;
   /** Answers a question the session emitted. */
-  answer(questionId: string, answer: Answer): void;
+  answer(questionId: string, answer: Answer, n?: number): void;
   interrupt(turnId?: string): Promise<"requested" | "stale" | "failed" | void>;
   /**
    * The server holds the session (protocol 42): its running turn is cut, no other turn starts,
@@ -87,10 +87,12 @@ export function ownerQuestions(emit: (e: HarnessEvent) => void) {
         emit({ type: "question", questionId, payload });
       });
     },
-    answer: (questionId: string, answer: Answer) => {
+    /** Whether the answer reached its question, still open. */
+    answer: (questionId: string, answer: Answer): boolean => {
       const resolve = pending.get(questionId);
       pending.delete(questionId);
       resolve?.(answer);
+      return resolve !== undefined;
     },
     /** How many questions wait for their answer. */
     waiting: () => pending.size,

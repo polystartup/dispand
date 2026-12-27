@@ -124,6 +124,9 @@ function clean(e: HarnessEvent, maxBytes: number): HarnessEvent {
     case "session-ended":
     case "received":
       return e;
+    // At most the protocol's count: a CLI that answered more in one result reports the latest of them.
+    case "answered":
+      return { type: e.type, n: e.n.slice(-1000) };
     case "turn-start":
       return { type: e.type, turnId: protocolString(e.turnId, ID), interruptible: e.interruptible };
     case "turn-end":
