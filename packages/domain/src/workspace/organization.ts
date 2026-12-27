@@ -184,7 +184,7 @@ const removeMember = orgOwnerProcedure.input(UserId).handler(({ context, input }
  */
 async function removeFromOrganization(tx: Tx, organizationId: string, userId: string, by: string) {
   await shareHoldsOf(tx, organizationId);
-  await refuseHeld(tx, eq(workspaces.organizationId, organizationId));
+  await refuseHeld(tx, eq(workspaces.organizationId, organizationId), "workspace.heldCancelMove");
   await removeAssignments(
     tx,
     organizationId,

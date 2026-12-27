@@ -60,19 +60,21 @@ export function heldRefusal(err: unknown): ORPCError<"FORBIDDEN", unknown> | und
   return undefined;
 }
 
-const heldError = (workspace: string) => new ORPCError("FORBIDDEN", message("workspace.held", { workspace }));
+const heldError = (workspace: string, key: "workspace.held" | "workspace.heldCancelMove" = "workspace.held") =>
+  new ORPCError("FORBIDDEN", message(key, { workspace }));
 
 /**
  * Throws while a workspace `where` names is held, where the database wouldn't say so in time: before an effect outside it
  * that no write comes before, or for a change that writes no row of the workspace. Ask only once the caller is admitted there.
+ * `key`: its words, when the caller must cancel the move first.
  */
-export async function refuseHeld(db: Db | Tx, where: SQL | undefined): Promise<void> {
+export async function refuseHeld(db: Db | Tx, where: SQL | undefined, key?: "workspace.heldCancelMove"): Promise<void> {
   const [row] = await db
     .select({ name: workspaces.name })
     .from(workspaces)
     .where(and(where, isNotNull(workspaces.heldAt)))
     .limit(1);
-  if (row) throw heldError(row.name);
+  if (row) throw heldError(row.name, key);
 }
 
 /** A row whose workspace (`of`) isn't held: asked by all that writes in several workspaces at once. */

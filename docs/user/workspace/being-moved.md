@@ -16,7 +16,7 @@ Then every page says: "Acme is being moved. Work starts again in a few minutes. 
 - Read everything: tables, pages, Jobs, chats, the Inbox.
 - Change your own profile and this device's notifications.
 
-Anything else you try to change, a new chat message, an answer or stopping a Job included, answers with the same sentence and changes nothing. [Connected apps](connected-apps.md) can read in a conversation they already have, and change nothing.
+Anything else you try to change, a new chat message, an answer or stopping a Job included, answers with the same sentence and changes nothing. Removing or deleting a person of the organization answers instead: "Acme is being moved: cancel the move first, then try again." [Connected apps](connected-apps.md) can read in a conversation they already have, and change nothing.
 
 ## What happens to the work
 

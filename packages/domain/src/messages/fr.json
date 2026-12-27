@@ -19,6 +19,7 @@
     "otherOrganization": "Cette personne appartient aussi à une autre organisation.",
     "twoFactorOtherOrganization": "Cette personne appartient aussi à une autre organisation : vous ne pouvez pas désactiver sa connexion en deux étapes.",
     "held": "{{workspace}} est en cours de déplacement. Le travail reprend dans quelques minutes. Vous pouvez tout lire, mais rien modifier.",
+    "heldCancelMove": "{{workspace}} est en cours de déplacement : annulez d’abord le déplacement, puis réessayez.",
     "holdBusy": "Une écriture est encore en cours dans cet espace de travail. Réessayez dans un instant.",
     "readying": "{{workspace}} se prépare à être déplacé. Les nouveaux Jobs attendent, ceux en cours continuent.",
     "atWork": "{{workspace}} travaille encore. Attendez la fin du travail en cours, ou arrêtez-le."

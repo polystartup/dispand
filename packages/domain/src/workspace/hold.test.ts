@@ -617,7 +617,9 @@ test("while held, what a person changes is refused with the sentence, whichever 
   const before = await rows();
   const answers = [];
   for (const [path, procedure, input] of changes) answers.push([path, await said(procedure, input, { ...owner, resHeaders: new Headers() })]);
-  expect(answers).toEqual(changes.map(([path]) => [path, HELD]));
+  // Taking a person out of the organization changes every workspace: the owner is told to cancel the move first.
+  const removal = "Main workspace is being moved: cancel the move first, then try again.";
+  expect(answers).toEqual(changes.map(([path]) => [path, /^organization\.(removeMember|archiveMember)$/.test(path) ? removal : HELD]));
   expect(await rows()).toBe(before);
   expect(await db.select({ id: user.id }).from(user).where(eq(user.email, "grace@example.com"))).toEqual([]);
   // And every page still opens, the Inbox, which may move an item on as it is read, included.
