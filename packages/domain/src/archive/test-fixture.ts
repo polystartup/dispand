@@ -764,6 +764,7 @@ const question = (id: string, over: Partial<HistoryRecord<"questions">>): Histor
   input: null,
   carriedIn: null,
   orphaned: false,
+  apart: false,
   rootId: null,
   consultJobId: null,
   addresseeAgentId: null,

@@ -789,6 +789,8 @@ const QuestionRecord = only({
   input: Count32.nullable(),
   carriedIn: Count32.nullable(),
   orphaned: z.boolean(),
+  /** Asked beside its Job, of its person alone, about their own account (`tools/ask-later.ts`): nobody takes it over. */
+  apart: z.boolean(),
   rootId: Id("roots").nullable(),
   consultJobId: Id("jobs").nullable(),
   addresseeAgentId: Id("agents").nullable(),

@@ -604,6 +604,7 @@ async function historyOf(
       },
       ...{
         orphaned: q.orphaned,
+        apart: q.apart,
         rootId: its("roots", q.rootId),
         consultJobId: its("jobs", q.consultRunId),
         addresseeAgentId: its("agents", q.addresseeAgentId),
@@ -1013,6 +1014,7 @@ async function modelOf(context: Context) {
           ...{ ...t, id: its("tools", t.id), ownerId: to("people", t.ownerId), runnerId: to("runners", t.runnerId), catalog: t.catalogId },
           actions: t.actions.map(({ inputSchema, ...action }) => ({ ...action, inputSchema: JSON.stringify(inputSchema) })),
           ...{ refreshedAt: iso(t.refreshedAt), signedInAt: iso(t.signedInAt), signedInById: to("people", t.signedInBy), plugin: kept(t) },
+          connectedById: to("people", t.connectedBy),
         }) as never,
     ),
     skills: await Promise.all(
