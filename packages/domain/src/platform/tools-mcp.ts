@@ -5,7 +5,7 @@ import { refusedText, unjudgedText } from "../agents/limits.ts";
 import { recordToolCall } from "../audit/tool-call.ts";
 import { keepJobFiles } from "../data/files.ts";
 import { addLimitNote } from "../engine/limit-notes.ts";
-import { judgeCall } from "../engine/tooling.ts";
+import { goesOn, judgeCall } from "../engine/tooling.ts";
 import { logError } from "../log.ts";
 import { recordOwnItems } from "../tools/poll.ts";
 import { inJobTrace } from "../telemetry/index.ts";
@@ -41,7 +41,7 @@ const handlers = new WeakMap<PlatformApp, ReturnType<typeof createMcpHandler>>()
 function toolsHandler(app: PlatformApp) {
   let handler = handlers.get(app);
   if (!handler) {
-    const installed = new InstalledTools(app.db, app.secrets, app.tools);
+    const installed = new InstalledTools(app.db, app.secrets, app.tools, (workspaceId) => app.engine.questionChanged(workspaceId));
     handler = createMcpHandler(
       (ctx) => {
         // The low-level server: a tool's own JSON Schema is shown as it is and never compiled here
@@ -81,7 +81,7 @@ function toolsHandler(app: PlatformApp) {
           }
           // One with no sign-in to use isn't the approval's to allow: the call says why.
           const signIn = "refused" in tool.signIn ? null : tool.signIn;
-          const asks = signIn && (item.ask || verdict.do === "ask");
+          const asks = signIn && !goesOn(tool) && (item.ask || verdict.do === "ask");
           const approved = asks && (await takeApproval(app.db, job, askedName(item.name), args, { mark, signIn }));
           if (asks && !approved) {
             await recordToolCall(app.db, job, tool, item.action, "not-approved");

@@ -12,6 +12,7 @@ import { catalogEntry } from "./catalog.ts";
 import type { InstalledTools } from "./executor.ts";
 import type { ToolResult } from "./mcp.ts";
 import type { Work } from "./sign-in-for.ts";
+import { recordedNameSql } from "../triggers/access.ts";
 
 // A poll trigger's call: one action of a tool, outside any Job, and the items of its result.
 
@@ -195,7 +196,7 @@ export async function recordOwnItems(
   const read = called.result.structured ? { ok: true as const, data: called.result.structured } : parse(called.result.text, false);
   if (!read.ok) return;
   const started = await db
-    .selectDistinct({ id: triggers.id, ownerId: triggers.ownerId, agentId: triggers.agentId, name: triggers.name, config: triggers.config })
+    .selectDistinct({ id: triggers.id, ownerId: triggers.ownerId, agentId: triggers.agentId, name: recordedNameSql, config: triggers.config })
     .from(pollItems)
     .innerJoin(triggers, eq(triggers.id, pollItems.triggerId))
     .where(eq(pollItems.runId, runId));

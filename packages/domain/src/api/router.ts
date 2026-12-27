@@ -3,7 +3,7 @@ import { z } from "zod";
 import { DailyRange } from "../audit/daily.ts";
 import { auditDays, AuditPageInput, auditPage } from "../audit/procedures.ts";
 import type { Db } from "../db/client.ts";
-import { pollItems, RUN_STATUSES, runs, stepRuns } from "../db/schema.ts";
+import { pollItems, RUN_STATUSES, runs, stepRuns, triggers } from "../db/schema.ts";
 import { FIELD_TYPES } from "../data/fields.ts";
 import { listRows, MAX_PAGE } from "../data/rows.ts";
 import { tableCaller } from "../data/table-access.ts";
@@ -11,6 +11,7 @@ import { listTables } from "../data/tables.ts";
 import { JOB_STEP } from "../engine/job-def.ts";
 import { visibleJobs } from "../jobs/procedures.ts";
 import type { Admitted } from "../rpc/context.ts";
+import { openTrigger, triggerReader } from "../triggers/access.ts";
 import { UsageRange, workspaceUsage } from "../spending/usage.ts";
 import { runNotFound } from "../workspace/access.ts";
 import { api } from "./gate.ts";
@@ -63,9 +64,10 @@ const delivery = api("jobs")
   .input(z.object({ triggerId: Id, key: Id }))
   .output(Job)
   .handler(({ input, context }) => {
-    // The delivery as it is stored (`triggers/webhooks.ts`), found by its unique key: `runs.cause_item_id` names it too, with no index.
+    // The delivery as it is stored (`triggers/webhooks.ts`), of a trigger its person may open, found by its unique key: `runs.cause_item_id` names it too, with no index.
     const stored = and(eq(pollItems.triggerId, input.triggerId), eq(pollItems.itemId, `key:${input.key}`));
-    return readJob(context, inArray(runs.id, context.db.select({ id: pollItems.runId }).from(pollItems).where(stored)));
+    const found = context.db.select({ id: pollItems.runId }).from(pollItems).innerJoin(triggers, eq(triggers.id, pollItems.triggerId));
+    return readJob(context, inArray(runs.id, found.where(and(stored, openTrigger(triggerReader(context))))));
   });
 
 const tables = api("rows")

@@ -456,9 +456,13 @@ test("webhook events › on hold, a new list drops only the waiting deliveries i
   expect(await s.event("issues", "guid-2")).toBe("stored");
   await call(router.triggers.hold, { id: s.trigger.id }, { context: s.context });
   const config = { kind: "webhook" as const, events: ["issues"] };
-  expect(await wouldDrop(s.context.db, s.context.workspaceId, s.trigger.id, { config })).toBe(1);
+  expect(await wouldDrop({ db: s.context.db, ownerId: s.context.ownerId }, s.context.workspaceId, s.trigger.id, { config })).toBe(1);
   // The same events in another order, or a list that takes them all: nothing goes.
-  expect(await wouldDrop(s.context.db, s.context.workspaceId, s.trigger.id, { config: { ...config, events: ["push", "issues"] } })).toBe(0);
+  expect(
+    await wouldDrop({ db: s.context.db, ownerId: s.context.ownerId }, s.context.workspaceId, s.trigger.id, {
+      config: { ...config, events: ["push", "issues"] },
+    }),
+  ).toBe(0);
   await s.only(["issues"]);
   expect((await s.items()).map((i) => [i.itemId, i.status]).sort()).toEqual([
     ["key:guid-1", "refused"],

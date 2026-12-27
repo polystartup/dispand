@@ -122,6 +122,7 @@ const OTHERS: Record<string, string[]> = {
     ...paths("harnesses", "create update delete setLimit"),
     ...paths("spending", "setBudget setJobLimit setTimeZone setPrice dropItems topUp"),
     "agents.setNativePlugins",
+    "triggers.closed",
     "questions.letGoOn",
     ...paths("workspace", "setCheckpoint setStrictPermissions"),
   ],

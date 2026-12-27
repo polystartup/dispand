@@ -69,7 +69,7 @@ curl -H "Authorization: Bearer $DISPAND_TOKEN" \
 
 `status` is `running`, `waiting`, `succeeded` or `failed`. `startedAt` is when the Job was created. `outputs` is `null` until the agent has finished, when it failed, and once [data retention](limits.md#data-retention) removed it. `result` is the agent's last message.
 
-A chat is never found, your own and shared ones included, and neither is a Job that a chat's agent consulted. A workflow's run isn't found either.
+A chat is never found, your own and shared ones included, and neither is a Job that a chat's agent consulted. A workflow's run isn't found either, nor is a Job of a [private trigger](../automate/triggers.md#private-triggers), your own included.
 
 ### Read the Job a webhook delivery started
 

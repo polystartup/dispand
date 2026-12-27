@@ -1,4 +1,4 @@
-import { and, asc, eq, gte, inArray, isNull, lt, ne } from "drizzle-orm";
+import { and, asc, eq, gte, inArray, isNull, lt, ne, sql } from "drizzle-orm";
 import type { Db } from "../db/client.ts";
 import { agents, questions, runs, tables, tools, triggers } from "../db/schema.ts";
 import { errorKind } from "../log.ts";
@@ -6,6 +6,7 @@ import type { TableScope } from "../platform/bundles.ts";
 import { inScope, openTables, type TableCaller, tableMark, tellTables } from "../data/table-access.ts";
 import { tableScope } from "../platform/rights.ts";
 import { inSpan, tracer } from "../telemetry/index.ts";
+import { openTrigger } from "../triggers/access.ts";
 import { type ProvidesClient, signInOf } from "../tools/catalog.ts";
 import { isRunBound } from "../engine/views.ts";
 import { readableRun, type RunReader } from "../workspace/access.ts";
@@ -75,7 +76,13 @@ export async function reviewSignals(
         .orderBy(asc(tables.name), asc(tables.id)),
       db.select().from(tools).where(eq(tools.workspaceId, workspaceId)).orderBy(asc(tools.name), asc(tools.id)),
       db
-        .select({ id: triggers.id, agentId: triggers.agentId, name: triggers.name, config: triggers.config })
+        .select({
+          id: triggers.id,
+          agentId: triggers.agentId,
+          name: triggers.name,
+          config: triggers.config,
+          open: sql<boolean>`${openTrigger({ db, ownerId: personId, job })}`,
+        })
         .from(triggers)
         .innerJoin(agents, eq(agents.id, triggers.agentId))
         .where(eq(agents.workspaceId, workspaceId)),
@@ -99,7 +106,14 @@ export async function reviewSignals(
           signInPath: `/settings/tools?tool=${encodeURIComponent(t.id)}`,
         });
     }
-    const buttons = await recurringButtons(db, workspaceId, personId, ownTriggers, now, timezone);
+    const buttons = await recurringButtons(
+      db,
+      workspaceId,
+      personId,
+      ownTriggers.filter((t) => t.open),
+      now,
+      timezone,
+    );
     // Of the runs the reader may read: what a conversation's review tells of its person's others is recorded.
     const kept = await recordingReads({ db, job }, async (tx) => {
       const readable = readableRun({ db: tx, ownerId: personId, job });

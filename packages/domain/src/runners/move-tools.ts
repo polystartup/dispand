@@ -11,6 +11,7 @@ import { lockFires, lockTriggers } from "../engine/step-rows.ts";
 import { runnerServers, sessionTooling } from "../engine/tooling.ts";
 import { refreshRunnerActions } from "../tools/store.ts";
 import type { RunnerHub } from "./hub.ts";
+import { recordedNameSql } from "../triggers/access.ts";
 
 /** Why a runner tool stays on its runner for now: each is bound to it until it ends. */
 export type ToolLeft = "harnessElsewhere" | "session" | "question" | "job" | "poll";
@@ -82,7 +83,7 @@ export async function moveRunnerTools(context: Context, source: { id: string }, 
           .update(triggers)
           .set({ pollCursor: null, lastCheckedAt: null })
           .where(pollsOn(tx, tool.id, workspaceId))
-          .returning({ id: triggers.id, name: triggers.name });
+          .returning({ id: triggers.id, name: recordedNameSql });
         if (reset.length) {
           const resetItems = inArray(
             pollItems.triggerId,

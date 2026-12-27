@@ -47,7 +47,7 @@ export async function passItem(app: PlatformApp, { userId, workspaceId }: Answer
   await reassign(app, questionId, { by: userId, to, reason: "passed" });
 }
 
-/** `userId`, who manages the workspace, takes over an item of a run they may read. */
+/** `userId`, who manages the workspace, takes over an item of a run they may read, but one asked apart, which its person alone is told of (`tools/ask-later.ts`). */
 export async function takeOverItem(app: PlatformApp, { userId, workspaceId }: Answerer, questionId: string): Promise<void> {
   const { db } = app;
   const readable = inArray(
@@ -57,7 +57,7 @@ export async function takeOverItem(app: PlatformApp, { userId, workspaceId }: An
       .from(runs)
       .where(readableRun({ db, ownerId: userId })),
   );
-  await itemOf(app, questionId, and(ofWorkspace(db, workspaceId), or(readable, inbox(db, userId, workspaceId))));
+  await itemOf(app, questionId, and(ofWorkspace(db, workspaceId), or(and(readable, eq(questions.apart, false)), inbox(db, userId, workspaceId))));
   await reassign(app, questionId, { by: userId, to: userId, reason: "taken" });
 }
 

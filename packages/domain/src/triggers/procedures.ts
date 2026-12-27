@@ -18,6 +18,7 @@ import {
   tables,
   tools,
   triggerFires,
+  TRIGGER_ACCESS,
   triggers as triggersTable,
   WEBHOOK_SIGNATURES,
 } from "../db/schema.ts";
@@ -27,7 +28,7 @@ import { webhookEvent } from "../engine/job-def.ts";
 import { lockFires } from "../engine/step-rows.ts";
 import { newId } from "../ids.ts";
 import { type Message, message, type MessageKey, say, stored } from "../messages/index.ts";
-import { memberProcedure, notJob, type Admitted, type InitialContext } from "../rpc/context.ts";
+import { managerProcedure, memberProcedure, notJob, type Admitted, type InitialContext } from "../rpc/context.ts";
 import { readableIds } from "../workspace/access.ts";
 import { tableScope } from "../platform/rights.ts";
 import { pollProblem } from "../tools/pollable.ts";
@@ -60,6 +61,8 @@ import {
   TriggerFields,
   webhookEvents,
 } from "./model.ts";
+import { closedTriggers, openTrigger, recordedName, type TriggerReader, triggerReader } from "./access.ts";
+import { privatePolled, privateUseAfter, sharedUse } from "./private-use.ts";
 import { doneWhenProblem } from "../engine/done-when.ts";
 import { watches } from "../engine/watch.ts";
 import { markWaiting } from "../spending/waits.ts";
@@ -277,12 +280,9 @@ function refuseDropOnPersonsHold(context: Pick<InitialContext, "job" | "approved
 /** Since when a person holds the trigger, as a proposal's item keeps it; none while nobody or only its agent does. */
 const personsHold = (row: Pick<Row, "heldAt" | "heldByAgent">) => (row.heldAt && !row.heldByAgent ? row.heldAt.toISOString() : undefined);
 
-/** `personsHold` of a trigger of the workspace, for the item that proposes its change, its deletion or its release. */
-export async function personsHoldOf(db: Db, workspaceId: string, id: string): Promise<string | undefined> {
-  const [row] = await db
-    .select({ heldAt: triggersTable.heldAt, heldByAgent: triggersTable.heldByAgent })
-    .from(triggersTable)
-    .where(and(eq(triggersTable.id, id), inWorkspace(db, workspaceId)));
+/** `personsHold` of a trigger open to `reader`, for the item that proposes its change, its deletion or its release. */
+export async function personsHoldOf(reader: TriggerReader, workspaceId: string, id: string): Promise<string | undefined> {
+  const row = await rowOf(reader, workspaceId, id);
   return row && personsHold(row);
 }
 
@@ -427,6 +427,7 @@ async function view(context: Caller, row: Row) {
   const open = await opens(context, [...events, ...fires]);
   const { id, agentId, name, kind, enabled, instructions, concurrency, rateCap, config, nextFireAt, overridden } = row;
   const hidden = await hiddenTables(db, tableCaller(context), triggerTables(config, row.doneWhen));
+  const shared = await sharedUse(db, { ownerId: context.actorId, job: context.job }, row);
   return {
     id,
     /** The plugin it is a trigger of, and the fields its owner changed. */
@@ -436,6 +437,10 @@ async function view(context: Caller, row: Row) {
     name,
     kind,
     enabled,
+    // Whose it is to see: its owner's alone, or everyone's here (`openTrigger`).
+    ...({ access: row.access } as { access?: Row["access"] }),
+    // To its owner: that people here can change what it reads with their account.
+    ...(shared ? { information: shared } : {}),
     instructions,
     concurrency,
     rateCap,
@@ -504,20 +509,21 @@ async function view(context: Caller, row: Row) {
 }
 
 /**
- * A trigger's Audit row, in its change's transaction: its agent, name and kind, never its config or instructions, only that a
- * manual trigger's `instructions` changed.
+ * A trigger's Audit row, in its change's transaction: its agent, name (`recordedName`: never a private one's) and kind, never its
+ * config or instructions, only that a manual trigger's `instructions` changed; and, as it is made or changed, who it is open to (`status`).
  */
 export async function recordTrigger(
   tx: Tx,
   context: Parameters<typeof calledBy>[0],
   action: Extract<AuditAction, `trigger.${string}`>,
-  row: Pick<Row, "id" | "agentId" | "name" | "kind">,
+  row: Pick<Row, "id" | "agentId" | "name" | "kind" | "access">,
   {
     instructions = false,
     fields,
     items,
     owned = {},
-  }: { instructions?: boolean; fields?: number; items?: number; owned?: ReturnType<typeof ownershipChanges> } = {},
+    access,
+  }: { instructions?: boolean; fields?: number; items?: number; owned?: ReturnType<typeof ownershipChanges>; access?: Row["access"] } = {},
 ) {
   await recordAudit(tx, {
     ...calledBy(context),
@@ -525,29 +531,52 @@ export async function recordTrigger(
     resource: { type: "trigger", id: row.id },
     details: {
       agentId: row.agentId,
-      triggerName: row.name,
+      triggerName: recordedName(row),
       triggerKind: row.kind,
       ...(instructions ? { instructions: "changed" as const } : {}),
       ...(fields === undefined ? {} : { fields }),
       ...(items === undefined ? {} : { items }),
+      ...(access ? { status: access } : {}),
       ...owned,
     },
   });
 }
 
-async function rowOf(db: Db, workspaceId: string, id: string) {
+/** Whether the caller manages the workspace themselves: a Job never does. */
+export const managing = ({ access, job }: Pick<Admitted, "access"> & { job?: unknown }) => !job && (access.role === "owner" || access.role === "manager");
+
+/** The trigger, open to `reader` (`openTrigger`). */
+async function rowOf(reader: TriggerReader, workspaceId: string, id: string) {
+  const { db } = reader;
   const [row] = await db
     .select()
     .from(triggersTable)
-    .where(and(eq(triggersTable.id, id), inWorkspace(db, workspaceId)));
+    .where(and(eq(triggersTable.id, id), inWorkspace(db, workspaceId), openTrigger(reader)));
   return row;
 }
 
-async function find(db: Db, workspaceId: string, id: string) {
-  const row = await rowOf(db, workspaceId, id);
+/** The trigger, open to the caller (`openTrigger`), or one a manager may delete (`toDelete`). */
+async function find(context: Pick<InitialContext, "db" | "job" | "approvedBy"> & Admitted, id: string, toDelete = false) {
+  const { db } = context;
+  const [row] = await db
+    .select()
+    .from(triggersTable)
+    .where(
+      and(
+        eq(triggersTable.id, id),
+        inWorkspace(db, context.access.workspaceId),
+        toDelete && managing(context) ? undefined : openTrigger(triggerReader(context)),
+      ),
+    );
   if (!row) throw new ORPCError("NOT_FOUND", message("triggers.notFound"));
   return row;
 }
+
+/** Who may open it: only its owner says otherwise, in their own name (`privateUseAfter`). */
+const Access = z
+  .enum(TRIGGER_ACCESS)
+  .optional()
+  .describe("private: only its owner sees, runs or edits it, and its Jobs are theirs alone. workspace: everyone in the workspace. Only its owner changes it");
 
 /** The explicit acts on its owner and key (`ownershipAfter`): only a schedule is kept on the workspace's key. */
 const Ownership = {
@@ -566,7 +595,7 @@ const Ownership = {
 };
 
 const create = memberProcedure
-  .input(TriggerFields.extend({ agentId: z.string(), workspaceKey: Ownership.workspaceKey }))
+  .input(TriggerFields.extend({ agentId: z.string(), access: Access, workspaceKey: Ownership.workspaceKey }))
   .handler(async ({ input, context }) => {
     const now = (context.now ?? (() => new Date()))();
     const { agentId, name, instructions, concurrency, rateCap, config } = input;
@@ -583,15 +612,18 @@ const create = memberProcedure
       checkInstructions(config, instructions);
       // Its maker's (a Job's: its item's approver), on the workspace's key when no person approved it.
       const { ownerId, workspaceKey } = await ownershipAfter(tx, context, null, { workspaceKey: input.workspaceKey });
+      const person = personOfCall(context);
+      const use = await privateUseAfter(tx, null, { agentId, config, ownerId, person, asked: input.access });
       const [created] = await tx
         .insert(triggersTable)
         .values({
           id: newId("trigger"),
           ownerId,
           workspaceKey,
-          changedBy: personOfCall(context) ?? context.actorId,
+          changedBy: person ?? context.actorId,
           agentId,
           kind: config.kind,
+          ...use,
           name,
           instructions,
           concurrency,
@@ -611,7 +643,10 @@ const create = memberProcedure
         })
         .returning();
       if (context.pluginRecord) await recordCreated(tx, context.pluginRecord.pluginId, "trigger", created!.id, context.pluginRecord.from);
-      await recordTrigger(tx, context, "trigger.created", created!, { instructions: config.kind === "manual" && instructions !== "" });
+      await recordTrigger(tx, context, "trigger.created", created!, {
+        instructions: config.kind === "manual" && instructions !== "",
+        ...(created!.access === "private" ? { access: created!.access } : {}),
+      });
       return created!;
     });
     return view(context, row);
@@ -631,6 +666,7 @@ const update = memberProcedure
       rateCap: RateCap.optional(),
       config: TriggerConfig.optional(),
       expected: Expected.optional().describe("Leave it out: how many waiting items a person was told this change drops."),
+      access: Access,
       ...Ownership,
       /** Its check; null removes it. */
       doneWhen: DoneWhen.nullable().optional(),
@@ -639,7 +675,7 @@ const update = memberProcedure
   .handler(async ({ input, context }) => {
     const now = (context.now ?? (() => new Date()))();
     const row = await context.db.transaction(async (tx) => {
-      const seen = and(eq(triggersTable.id, input.id), inWorkspace(tx, context.access.workspaceId));
+      const seen = and(eq(triggersTable.id, input.id), inWorkspace(tx, context.access.workspaceId), openTrigger({ ...triggerReader(context), db: tx }));
       // Locked: the scheduler moves a schedule's times under the same lock.
       const [previous] = await tx.select().from(triggersTable).where(seen).for("update");
       if (!previous) throw new ORPCError("NOT_FOUND", message("triggers.notFound"));
@@ -676,8 +712,15 @@ const update = memberProcedure
       const enabled = input.enabled ?? previous.enabled;
       // Whoever saves it, it stays its owner's, but for the explicit acts (`ownershipAfter`).
       const owned = await ownershipAfter(tx, context, previous, { takeOver: input.takeOver, workspaceKey: input.workspaceKey });
-      // Another owner's poll starts from the present, as one that reads something else.
-      const pollTaken = config.kind === "poll" && owned.ownerId !== previous.ownerId;
+      const { access, privateOpenedBy } = await privateUseAfter(tx, previous, {
+        agentId: previous.agentId,
+        config,
+        ownerId: owned.ownerId,
+        person: personOfCall(context),
+        asked: input.access,
+      });
+      // A poll of a private account starts from the present once whose it reads changes, as one that reads something else.
+      const pollTaken = (owned.ownerId !== previous.ownerId || privateOpenedBy !== previous.privateOpenedBy) && (await privatePolled(tx, config)) !== null;
       const drops = pollTaken || dropsWaiting(previous, config, enabled);
       if (drops) refuseDropOnPersonsHold(context, previous);
       if (input.expected !== undefined) await refuseMoreWaiting(tx, previous, input.expected);
@@ -705,7 +748,7 @@ const update = memberProcedure
               result: "refused",
               details: {
                 triggerId: previous.id,
-                triggerName: previous.name,
+                triggerName: recordedName(previous),
                 agentId: previous.agentId,
                 firing: "webhook",
                 reason: "refused",
@@ -731,6 +774,8 @@ const update = memberProcedure
           concurrency: input.concurrency ?? previous.concurrency,
           rateCap: input.rateCap ?? previous.rateCap,
           enabled,
+          access,
+          privateOpenedBy,
           config,
           doneWhen,
           // A plugin's trigger: what now differs from the plugin's values is the owner's override; on or off is their setting.
@@ -762,6 +807,7 @@ const update = memberProcedure
         instructions: config.kind === "manual" && updated!.instructions !== previous.instructions,
         fields: Object.keys(input).filter((k) => k !== "id" && k !== "expected" && input[k as keyof typeof input] !== undefined).length,
         owned: ownershipChanges(previous, owned),
+        ...(access === previous.access ? {} : { access }),
       });
       return updated!;
     });
@@ -787,16 +833,17 @@ async function refuseMoreWaiting(tx: Tx, row: Pick<Row, "id" | "kind">, expected
 
 /**
  * How many of the items that wait on a trigger on hold a proposed change (its `triggers.update` input), or its deletion
- * (`change` null), would drop now, for the proposal's card. A table change that still watches what waits drops none of it, nor
- * an event list that names it.
+ * (`change` null), would drop now, for the proposal's card, none of one closed to `reader`. A table change that still watches what waits
+ * drops none of it, nor an event list that names it.
  */
 export async function wouldDrop(
-  db: Db,
+  reader: TriggerReader,
   workspaceId: string,
   id: string,
   change: { enabled?: boolean | undefined; config?: TriggerConfig | undefined } | null,
 ): Promise<number> {
-  const row = await rowOf(db, workspaceId, id);
+  const { db } = reader;
+  const row = await rowOf(reader, workspaceId, id);
   if (!row?.heldAt || !row.enabled) return 0;
   const { enabled = true, config = row.config } = change ?? { enabled: false };
   if (!dropsWaiting(row, config, enabled)) return 0;
@@ -846,11 +893,11 @@ async function dropLost(tx: Tx, context: InitialContext & Admitted, previous: Ro
 const DROPPED_ON_HOLD = stored("triggers.droppedOnHold");
 
 /** The trigger, locked against a tick's claims and an edit; a webhook's delivery (`FOR KEY SHARE`) doesn't wait for it. */
-async function lockForHold(tx: Tx, workspaceId: string, id: string): Promise<Row> {
+async function lockForHold(tx: Tx, context: InitialContext & Admitted, id: string): Promise<Row> {
   const [row] = await tx
     .select()
     .from(triggersTable)
-    .where(and(eq(triggersTable.id, id), inWorkspace(tx, workspaceId)))
+    .where(and(eq(triggersTable.id, id), inWorkspace(tx, context.access.workspaceId), openTrigger({ ...triggerReader(context), db: tx })))
     .for("no key update");
   if (!row) throw new ORPCError("NOT_FOUND", message("triggers.notFound"));
   return row;
@@ -864,7 +911,7 @@ async function lockForHold(tx: Tx, workspaceId: string, id: string): Promise<Row
  */
 async function setHold(context: InitialContext & Admitted, id: string, hold: boolean, expected?: number) {
   const row = await context.db.transaction(async (tx) => {
-    const current = await lockForHold(tx, context.access.workspaceId, id);
+    const current = await lockForHold(tx, context, id);
     // A person's word on what names a table only managers open is a manager's; an agent holds its own trigger unasked.
     if (!context.job || context.approvedBy)
       await refuseChange(tx, context, { agentIds: [current.agentId], tableIds: triggerTables(current.config, current.doneWhen) });
@@ -901,7 +948,7 @@ const dropWaiting = memberProcedure
   .input(z.object({ id: z.string(), expected: Expected }))
   .handler(async ({ input, context }) => {
     const items = await context.db.transaction(async (tx) => {
-      const row = await lockForHold(tx, context.access.workspaceId, input.id);
+      const row = await lockForHold(tx, context, input.id);
       await refuseChange(tx, context, { agentIds: [row.agentId], tableIds: triggerTables(row.config, row.doneWhen) });
       // Released meanwhile, what waits is starting: a drop meant for a hold takes none of it.
       if (!row.heldAt) throw new ORPCError("CONFLICT", message("triggers.notHeld"));
@@ -919,7 +966,8 @@ const dropWaiting = memberProcedure
 const remove = memberProcedure
   .input(z.object({ id: z.string(), expected: Expected.optional().describe("Leave it out: how many a person's dialog showed waiting.") }))
   .handler(async ({ input, context }) => {
-    const row = await find(context.db, context.access.workspaceId, input.id);
+    // Its owner's, or a manager's, who may delete one they can't read.
+    const row = await find(context, input.id, true);
     await refuseOwnDelete(context.db, row.pluginId);
     // Its budget goes on holding its Jobs until its period ends, and its limit per Job stays theirs (`deleteTriggers`).
     await context.db.transaction(async (tx) => {
@@ -929,7 +977,7 @@ const remove = memberProcedure
       if (locked && input.expected !== undefined) await refuseMoreWaiting(tx, locked, input.expected);
       // What this call deleted: a concurrent delete or rename isn't recorded as this one's.
       const [gone] = await deleteTriggers(tx, context.access.workspaceId, [input.id]);
-      if (gone) await recordTrigger(tx, context, "trigger.deleted", { ...row, name: gone.name });
+      if (gone) await recordTrigger(tx, context, "trigger.deleted", { ...row, ...gone });
     });
   });
 
@@ -959,16 +1007,31 @@ const list = memberProcedure
       .select()
       .from(triggersTable)
       .where(
-        input.agentId !== undefined
-          ? eq(triggersTable.agentId, input.agentId)
-          : and(inWorkspace(db, workspaceId), eq(triggersTable.kind, "primitive"), sql`${triggersTable.config}->>'tableId' = ${input.tableId}`),
+        and(
+          input.agentId !== undefined
+            ? eq(triggersTable.agentId, input.agentId)
+            : and(inWorkspace(db, workspaceId), eq(triggersTable.kind, "primitive"), sql`${triggersTable.config}->>'tableId' = ${input.tableId}`),
+          openTrigger(triggerReader(context)),
+        ),
       )
       .orderBy(asc(triggersTable.createdAt), asc(triggersTable.id));
     return Promise.all(rows.map((row) => view(context, row)));
   });
 
 const get = memberProcedure.input(z.object({ id: z.string() })).handler(async ({ input, context }) => {
-  return view(context, await find(context.db, context.access.workspaceId, input.id));
+  return view(context, await find(context, input.id));
+});
+
+/**
+ * To who manages the workspace, the triggers they can't open, other people's private ones: that each is there, on which agent, and
+ * whose (`owner` null once they may no longer open the workspace). What it costs is in `spending.month`, by its id; they may delete it. Never a Job's read.
+ */
+const closed = managerProcedure.use(notJob).handler(async ({ context }) => {
+  const { db, access } = context;
+  const ids = [...(await closedTriggers(triggerReader(context), access.workspaceId))];
+  if (!ids.length) return [];
+  const rows = await db.select().from(triggersTable).where(inArray(triggersTable.id, ids)).orderBy(asc(triggersTable.createdAt), asc(triggersTable.id));
+  return Promise.all(rows.map(async (row) => ({ id: row.id, agentId: row.agentId, owner: await ownerOf(context, row) })));
 });
 
 /**
@@ -984,7 +1047,7 @@ const replaceUrl = memberProcedure
       const [row] = await tx
         .select()
         .from(triggersTable)
-        .where(and(eq(triggersTable.id, input.id), inWorkspace(tx, context.access.workspaceId)))
+        .where(and(eq(triggersTable.id, input.id), inWorkspace(tx, context.access.workspaceId), openTrigger({ ...triggerReader(context), db: tx })))
         .for("update");
       if (!row) throw new ORPCError("NOT_FOUND", message("triggers.notFound"));
       await refuseChange(tx, context, { agentIds: [row.agentId], tableIds: triggerTables(row.config, row.doneWhen) });
@@ -1013,7 +1076,7 @@ const setSignature = memberProcedure
       const [row] = await tx
         .select()
         .from(triggersTable)
-        .where(and(eq(triggersTable.id, input.id), inWorkspace(tx, context.access.workspaceId)))
+        .where(and(eq(triggersTable.id, input.id), inWorkspace(tx, context.access.workspaceId), openTrigger({ ...triggerReader(context), db: tx })))
         .for("update");
       if (!row) throw new ORPCError("NOT_FOUND", message("triggers.notFound"));
       await refuseChange(tx, context, { agentIds: [row.agentId], tableIds: triggerTables(row.config, row.doneWhen) });
@@ -1049,21 +1112,22 @@ export async function triggerForms(db: Db | Tx, workspaceId: string, triggerId: 
 
 /** What deleting the trigger takes with it, for its confirmation. */
 const forms = memberProcedure.input(z.object({ id: z.string() })).handler(async ({ input, context }) => {
-  await find(context.db, context.access.workspaceId, input.id);
+  await find(context, input.id, true);
   return triggerForms(context.db, context.access.workspaceId, input.id, context.actorId);
 });
 
 /**
  * One read of a poll's first page, as a real poll reads it (`pollProblem`, a tool waiting for its sign-in calls nothing,
  * `pollCaller`, `itemsOf`), for items since `since`: what a check shows and what a trial starts from. Stores nothing.
- * `triggerId` is the trigger it reads for, null for one not saved yet: whose account it reads with is that trigger's (`signInFor`).
+ * `trigger` is the one it reads for, null for one not saved yet. A private account is read only for its own person, who asks and owns the
+ * trigger that uses it (`signInFor`): anyone else is shown nothing of it.
  */
 export async function readPoll(
-  context: Pick<InitialContext, "db" | "secrets" | "tools" | "hub">,
+  context: Pick<InitialContext, "db" | "secrets" | "tools" | "hub"> & Pick<Admitted, "actorId">,
   agent: { id: string; workspaceId: string },
   config: PollConfig,
   since: Date,
-  triggerId: string | null,
+  trigger: Pick<Row, "id" | "ownerId"> | null,
 ) {
   const { db } = context;
   const { toolId, action, arguments: args, itemsPath, idPath, continuation } = config;
@@ -1073,7 +1137,7 @@ export async function readPoll(
     .where(and(eq(tools.id, toolId), eq(tools.workspaceId, agent.workspaceId)));
   const problem = await pollProblem(db, agent.id, toolId, action);
   // No trigger has an empty id.
-  const work = { triggerId: triggerId ?? "" };
+  const work = { triggerId: trigger?.ownerId === context.actorId ? trigger.id : "" };
   const chosen = tool && (await signInFor(db, tool, work));
   const refused = problem
     ? stored(problem.key, problem.values)
@@ -1148,13 +1212,14 @@ const checkPoll = memberProcedure
     countCheck(actorId, now);
     const agent = await requireAgent(db, context.access.workspaceId, input.agentId);
     // The check is recorded on the trigger only when it is this agent's poll trigger.
+    let trigger: Row | null = null;
     if (input.triggerId) {
-      const trigger = await find(db, context.access.workspaceId, input.triggerId);
+      trigger = await find(context, input.triggerId);
       if (trigger.agentId !== agent.id || trigger.kind !== "poll") throw new ORPCError("NOT_FOUND", message("triggers.notFound"));
     }
     const { toolId, action } = input.config;
     const since = new Date(now.getTime() - CHECK_SINCE_MS);
-    const read = await readPoll(context, agent, input.config, since, input.triggerId ?? null);
+    const read = await readPoll(context, agent, input.config, since, trigger);
     const { tool, refused } = read;
     const first = read.ok ? read.items.find((i) => !i.tooLarge) : undefined;
     const outcome = read.ok
@@ -1186,4 +1251,4 @@ const checkPoll = memberProcedure
     return { since, ...outcome };
   });
 
-export const triggers = { checkPoll, create, update, delete: remove, list, get, replaceUrl, setSignature, forms, hold, release, dropWaiting };
+export const triggers = { checkPoll, create, update, delete: remove, list, get, replaceUrl, setSignature, forms, closed, hold, release, dropWaiting };

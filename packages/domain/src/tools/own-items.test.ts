@@ -1,7 +1,7 @@
 import { call } from "@orpc/server";
 import { asc, eq } from "drizzle-orm";
 import { expect, onTestFinished, test } from "vitest";
-import { pollItems, runs, tools, triggers } from "../db/schema.ts";
+import { audit, pollItems, runs, tools, triggers } from "../db/schema.ts";
 import { Engine } from "../engine/engine.ts";
 import { Scheduler } from "../engine/scheduler.ts";
 import { FakeAdapter } from "../engine/test-support.ts";
@@ -147,4 +147,16 @@ test("a poll keyed by anything but the preset's file id records no file of its J
     result: { text: JSON.stringify({ id: "f", name: "Report" }), isError: false },
   });
   expect(await s.items()).toEqual([["human-1", "started"]]);
+});
+
+test("a file a private trigger's Job made is recorded without the trigger's name", async () => {
+  const s = await setup();
+  await s.scheduler.tick();
+  s.time.add(5 * MINUTE);
+  s.add("human-1");
+  const [runId] = await s.scheduler.tick();
+  await s.context.db.update(triggers).set({ access: "private" }).where(eq(triggers.id, s.trigger.id));
+  await s.summarize(runId!, 1);
+  const [row] = await s.context.db.select().from(audit).where(eq(audit.action, "job.skipped"));
+  expect(row!.details).toMatchObject({ triggerId: s.trigger.id, triggerName: "Private trigger", reason: "own" });
 });

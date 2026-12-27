@@ -27,7 +27,7 @@ import { message, reasonOf, say, type Text } from "../messages/index.ts";
 import { rebaseFiles, store, storeUpstream, type Tx } from "../skills/procedures.ts";
 import { triggerTables } from "../data/managers-only.ts";
 import { hiddenTables, marksOf, type TableCaller, tableCaller } from "../data/table-access.ts";
-import { type After, checkChoices, inUse } from "./closure.ts";
+import { type After, checkChoices, inUse, privatelyUsed } from "./closure.ts";
 import { changelogSection } from "./release-notes.ts";
 import { applyTable, type TablePlan, tablePlan, tablesOf } from "./table-apply.ts";
 import { type PrimitiveDefinition } from "./definitions.ts";
@@ -36,7 +36,7 @@ import { sameValue, withoutGone } from "./overrides.ts";
 import { agents as agentProcedures } from "../agents/procedures.ts";
 import { recordToolUpdated, tools as toolProcedures } from "../tools/procedures.ts";
 import type { DoneWhen, TriggerConfig } from "../triggers/model.ts";
-import { triggers as triggerProcedures } from "../triggers/procedures.ts";
+import { managing, triggers as triggerProcedures } from "../triggers/procedures.ts";
 import { canonical, canonicalHash } from "../platform/approvals.ts";
 import { fileValue, forgetConflicts, type HandedTable, partsOf, reopenChanged, settleApprovals, TABLE_FIELD } from "./resolve.ts";
 import { STEM_PROMPT } from "../engine/job-def.ts";
@@ -289,7 +289,7 @@ async function tablePlans(db: Db | Tx, workspaceId: string, row: PluginRow, cont
  * What an update to the plugin's current commit (or the offered `sha`) would do, for the owner to see: `reviewed` binds the update to it. A
  * table the reader may not open is left out of the changes, and is listed among what leaves without its name.
  */
-export async function updatePlan(context: UpdateContext & Parameters<typeof tableCaller>[0], row: PluginRow, sha?: string) {
+export async function updatePlan(context: UpdateContext & Parameters<typeof tableCaller>[0], row: PluginRow, manages: boolean, sha?: string) {
   const { market, entry, read, where } = await latest(context, row, sha);
   const additions = additionsOf(row, read.contents);
   const elements = await elementPlans(
@@ -336,7 +336,7 @@ export async function updatePlan(context: UpdateContext & Parameters<typeof tabl
   const leaving = await leavingOf(context.db, context.access.workspaceId, row, read.contents);
   const after = afterOf(elements);
   const hidden = await hiddenTables(context.db, tableCaller(context));
-  const removals = leaving.size ? await inUse(context.db, context.access.workspaceId, row.id, { leaving, after, hidden }) : [];
+  const removals = leaving.size ? await inUse(context.db, context.access.workspaceId, row.id, manages, { leaving, after, hidden }) : [];
   const tables = await tablePlans(context.db, context.access.workspaceId, row, read.contents, leaving);
   const shownTables = tables.filter((t) => t.changes.length && !hidden.has(t.tableId)).map(({ tableId, name, changes }) => ({ tableId, name, changes }));
   // The screen cuts a long file: the token also covers every skill file in full, those the update writes and those an agent gains.
@@ -486,10 +486,12 @@ export const updatePreview = memberProcedure
   .input(Id.extend({ scanAgain: z.boolean().default(false), /** The latest scanned version's commit, as a preview offered it. */ sha: Commit.optional() }))
   .handler(async ({ input, context }) => {
     const row = await findPlugin(context.db, context.access.workspaceId, input.id);
-    const plan = await updatePlan(context, row, input.sha);
+    const plan = await updatePlan(context, row, managing(context), input.sha);
     const { sha, conflicts, changes, additions, later, removals, shownTables, reviewed, releaseNotes, runsNatively } = plan;
     const shown = await shownScan(context, plan.read, { ...plan.where, ...(input.scanAgain ? { again: true } : {}) });
+    const used = managing(context) ? await privatelyUsed(context.db, context.access.workspaceId, removals) : null;
     return {
+      ...(used ? { privateTriggers: used } : {}),
       ...shown,
       ...(input.sha ? {} : await scannedVersion(context, plan.market, plan.entry, { sha: plan.read.sha, ...shown }, installedOf(row))),
       sha,
@@ -602,7 +604,7 @@ export const update = managerProcedure
   .handler(({ input, context }) =>
     acted("update", input.id, async () => {
       const row = await findPlugin(context.db, context.access.workspaceId, input.id);
-      const shown = await updatePlan(context, row, input.sha);
+      const shown = await updatePlan(context, row, true, input.sha);
       const { contents, files, nativeFiles, url, sha, nativeRoot } = shown;
       if (
         (shown.runsNatively.changed ||
@@ -638,7 +640,7 @@ export const update = managerProcedure
         let out: Awaited<ReturnType<typeof removeElements>> = [];
         if (shown.leaving.size) {
           await lockElements(tx, row.workspaceId, row.id, (key) => shown.leaving.has(key));
-          const removals = await inUse(tx, context.access.workspaceId, row.id, { leaving: shown.leaving, after: shown.after });
+          const removals = await inUse(tx, context.access.workspaceId, row.id, true, { leaving: shown.leaving, after: shown.after });
           if (canonical(removals) !== canonical(shown.removals)) throw new ORPCError("CONFLICT", message("plugins.update.changed", { plugin: row.name }));
           checkChoices(removals, input.choices);
           out = await removeElements(tx, context, row, removals, input.choices);

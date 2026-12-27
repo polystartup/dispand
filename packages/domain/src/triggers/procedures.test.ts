@@ -38,6 +38,7 @@ test("creates a manual chat trigger on the owner's agent", async () => {
     name: "Ask the clerk",
     kind: "manual",
     enabled: true,
+    access: "workspace",
     instructions: "",
     concurrency: "parallel",
     rateCap: 60,

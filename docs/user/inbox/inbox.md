@@ -66,7 +66,9 @@ The card reads "The agent wants to use *tool*: *action*", with the action's desc
 
 When it is offered, a group named **Remember this decision** lets you choose how long the answer holds. See [Tool permissions](permissions.md#remember-a-decision).
 
-The first time an agent would use your own account on a tool, the card also says so. Selecting **Allow** then lets the agent use that account from now on, in your own conversations.
+The first time an agent would use your own account on a tool, the card also says so. Selecting **Allow** then lets the agent use that account from now on, in your own conversations and in the Jobs of [your triggers that use it](../automate/triggers.md#private-triggers).
+
+When a trigger's Job is the one that tried, the card shows no input, because the Job already went on without the tool. Your answer is for its later Jobs, and you are asked once.
 
 One Approval allows exactly the call shown, once. If the agent asks again with other arguments, it asks again.
 
@@ -139,7 +141,7 @@ An item asked in a chat shows both in the chat and in the Inbox. Answering in on
 
 **Outside a chat**, a Question goes to one person at a time, each with 72 hours to answer. The person who started the run by hand is asked first, whatever the agent's settings. Beyond that, it goes on only while the agent's **May escalate** isn't **Disabled**: to a person the agent picks (when nobody started the run by hand), then the agent's creator, then the organization owner. An item that reached you this way says why, such as "*name* didn't answer in 72 h". [When agents ask agents or people](../agents/asking.md) gives the full order, the settings and what the agent is told when nobody answers.
 
-**Passed or taken over**, an item from outside a chat waits for someone else. The person it waits on can pass it to a colleague, and a manager can take over one that has waited 24 hours for the same person. The new person must be a member or a manager who can open the run, and must be a manager when only a manager can approve the item. They answer it, and the person before them no longer can, though any manager can still resolve a plugin update from the plugin's page. A Question gives them a fresh 72 hours. **Remember this decision** isn't offered on such an item. What a chat asks, a checkpoint, a spending item, an item of an action that runs on a personal subscription and a proposal to move a schedule onto its owner's own subscription can't be passed or taken over.
+**Passed or taken over**, an item from outside a chat waits for someone else. The person it waits on can pass it to a colleague, and a manager can take over one that has waited 24 hours for the same person. The new person must be a member or a manager who can open the run, and must be a manager when only a manager can approve the item. They answer it, and the person before them no longer can, though any manager can still resolve a plugin update from the plugin's page. A Question gives them a fresh 72 hours. **Remember this decision** isn't offered on such an item. What a chat or a private trigger's Job asks, an item about someone's own private account, a checkpoint, a spending item, an item of an action that runs on a personal subscription and a proposal to move a schedule onto its owner's own subscription can't be passed or taken over.
 
 Consults between agents never reach a person's Inbox.
 

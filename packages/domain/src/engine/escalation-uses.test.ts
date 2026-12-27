@@ -63,6 +63,7 @@ const NOT_USES: Record<string, string> = {
   "plugins/resolve.ts": "writes a plugin update's Approval, which is no escalation",
   "plugins/readings.ts": "writes the Approvals of Stem's release-notes fixes, each to the owner of the use it edits, which is no escalation",
   "questions/away.ts": "reads whom a waiting question was asked to, for whether its next hop is the last: its callers check the person's escalations first",
+  "tools/ask-later.ts": "writes the question about a person's own account to that person, which is no escalation: it has no route and goes to nobody else",
   "spending/items.ts":
     "whose an Inbox item is: the first condition of the listings, and a workflow run's limit per Job, which is no escalation: it has no route",
   "assistant/review.ts": "counts stale items for the Assistant's review: never shows, answers or notifies one",

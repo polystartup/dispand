@@ -1,6 +1,6 @@
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
 import { call, ORPCError } from "@orpc/server";
-import { desc, eq } from "drizzle-orm";
+import { desc, eq, sql } from "drizzle-orm";
 import { afterEach, expect, onTestFinished, test, vi } from "vitest";
 import { givePermissions } from "../agents/test-support.ts";
 import { seenPrint } from "../agents/tool-ask.ts";
@@ -17,6 +17,7 @@ import {
   tools,
   toolSignInAgents,
   toolSignIns,
+  triggers,
   user,
   workspaceMembers,
 } from "../db/schema.ts";
@@ -78,16 +79,25 @@ async function setup({ unasked = true, known = true } = {}) {
   await givePermissions(db, agent.id, toolId, { unasked: unasked ? ["echo"] : [], denied: [], chosen: true });
   const button = await call(
     router.triggers.create,
-    { agentId: agent.id, name: "Go", instructions: "Work.", config: { kind: "manual", placement: "button" } },
+    { agentId: agent.id, name: "Go", instructions: "Work.", config: { kind: "manual", placement: "button" }, access: "workspace" },
     { context },
   );
   const start = async (by: typeof context = pat) => {
     const { runId } = await call(router.jobs.start, { triggerId: button.id }, { context: by });
-    await db.update(runs).set({ conversationId: runId }).where(eq(runs.id, runId));
+    // A chat's own Job, but for its first message.
+    await db
+      .update(runs)
+      .set({ conversationId: runId, def: sql`jsonb_set(${runs.def}, '{trigger,field,type}', '"chat"')` })
+      .where(eq(runs.id, runId));
     return runId;
   };
   const runId = await start();
-  const change = (values: Partial<typeof runs.$inferInsert>, id = runId) => db.update(runs).set(values).where(eq(runs.id, id));
+  const change = (values: Partial<typeof runs.$inferInsert>, id = runId) =>
+    db
+      .update(runs)
+      // In no conversation, it is no chat's.
+      .set({ ...values, ...(values.conversationId === null ? { def: sql`jsonb_set(${runs.def}, '{trigger,field,type}', '"manual"')` } : {}) })
+      .where(eq(runs.id, id));
   const installed = new InstalledTools(db, secrets, context.tools);
 
   const endpoint = async (id = runId, args = {}) => {
@@ -354,7 +364,7 @@ test.each(Object.entries(ENDS).flatMap(([how, end]) => MODES.map((mode) => [mode
   },
 );
 
-test("a poll of a tool of private accounts is skipped with why, whoever is connected", async () => {
+test("a poll of a tool of private accounts reads with its trigger's owner's while the use they opened holds; else it is skipped with why, whoever is connected", async () => {
   const s = await setup();
   const { context, pat, toolId, agent } = s;
   await s.signIn("pat");
@@ -364,6 +374,19 @@ test("a poll of a tool of private accounts is skipped with why, whoever is conne
     now: () => new Date(Date.now() + 600_000),
     polls: pollCaller(s.installed, { call: () => Promise.reject(new Error("no runner")) }),
   });
+  const due = () =>
+    context.db
+      .update(triggers)
+      .set({ nextFireAt: new Date(0) })
+      .where(eq(triggers.id, trigger.id));
+  await scheduler.poll();
+  const [first] = await context.db.select().from(polls).where(eq(polls.triggerId, trigger.id));
+  expect([first!.status, s.accounts()]).toEqual(["baseline", ["pat"]]);
+  await context.db.delete(polls);
+  // Someone else's now: the use Pat opened ended with it.
+  await context.db.update(triggers).set({ ownerId: "sam" }).where(eq(triggers.id, trigger.id));
+  await s.signIn("sam");
+  await due();
   await scheduler.poll();
   const [last] = await context.db.select().from(polls).where(eq(polls.triggerId, trigger.id)).orderBy(desc(polls.at)).limit(1);
   expect([last!.status, storedSentence(last!.message!)]).toEqual(["skipped", NOBODY]);
@@ -466,7 +489,7 @@ const listed = async (s: Setup, runId = s.runId) => {
   const [spec] = await s.caller.specs(sessionId!);
   return { asks: spec!.ask !== false, always: spec!.always === true };
 };
-const allowed = (s: Setup) => s.context.db.select().from(toolSignInAgents);
+const allowed = (s: Setup) => s.context.db.select().from(toolSignInAgents).where(eq(toolSignInAgents.removed, false));
 
 test("an agent's first call with a person's private account asks them, whatever its settings, with no always; approved, it asks no more", async () => {
   const s = await setup({ known: false });

@@ -159,6 +159,7 @@ export const RUN_ROWS = [
       "input",
       "carriedIn",
       "orphaned",
+      "apart",
       "rootId",
       "consultRunId",
       "addresseeAgentId",

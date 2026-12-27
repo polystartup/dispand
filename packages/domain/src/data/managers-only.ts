@@ -4,6 +4,7 @@ import type { Db, Tx } from "../db/client.ts";
 import { agents, agentSkills, agentTables, fields, pages, pageVersions, tables, triggers, workflows, workflowVersions } from "../db/schema.ts";
 import { type MessageKey, message } from "../messages/index.ts";
 import { tableIdsOf as tablesOfPowers } from "../pages/powers.ts";
+import { openTrigger, type TriggerReader } from "../triggers/access.ts";
 import type { DoneWhen, TriggerConfig } from "../triggers/model.ts";
 import { tableIdsOf } from "../workflows/data-steps.ts";
 import { agentIdsOf, type DataStep, type Source, type WorkflowDef } from "../workflows/model.ts";
@@ -96,8 +97,12 @@ export function shownDef(def: WorkflowDef, hidden: Set<string>): WorkflowDef {
   return { ...def, steps: def.steps.map((s) => (s.type === "data" && hidden.has(s.tableId) ? shown(s) : s)) };
 }
 
-/** What names the table now, for the manager who marks it: ids and names. People's own pages aren't told: they are theirs alone. */
-export async function usesOf(db: Db | Tx, workspaceId: string, tableId: string) {
+/**
+ * What names the table now, for the manager who marks it: ids and names. People's own pages aren't told: they are theirs alone, as are the
+ * private triggers `reader` may not open.
+ */
+export async function usesOf(reader: TriggerReader, workspaceId: string, tableId: string) {
+  const { db } = reader;
   const naming = await db
     .select({ id: agents.id, name: agents.name })
     .from(agents)
@@ -108,7 +113,14 @@ export async function usesOf(db: Db | Tx, workspaceId: string, tableId: string) 
     .select({ id: triggers.id, name: triggers.name, agentId: triggers.agentId })
     .from(triggers)
     .innerJoin(agents, eq(agents.id, triggers.agentId))
-    .where(and(eq(agents.workspaceId, workspaceId), sql`${triggers.config}->>'kind' = 'primitive'`, sql`${triggers.config}->>'tableId' = ${tableId}`))
+    .where(
+      and(
+        eq(agents.workspaceId, workspaceId),
+        sql`${triggers.config}->>'kind' = 'primitive'`,
+        sql`${triggers.config}->>'tableId' = ${tableId}`,
+        openTrigger(reader),
+      ),
+    )
     .orderBy(triggers.name, triggers.id);
   const current = await db
     .select({ id: workflows.id, name: workflows.name, def: workflowVersions.def })

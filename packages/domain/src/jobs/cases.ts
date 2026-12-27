@@ -29,8 +29,9 @@ const asReader = (c: Pick<InitialContext, "db" | "job"> & Pick<Admitted, "actorI
 const agentNotFound = () => new ORPCError("NOT_FOUND", message("agent.notFound"));
 const notFound = () => new ORPCError("NOT_FOUND", message("cases.notFound"));
 
-/** The input a case may copy from the Job; null for any other. A Job's event is no table change. */
+/** The input a case may copy from the Job; null for any other. A Job's event is no table change, and a private trigger's Job is its owner's alone, as a case never is. */
 function caseInput(run: typeof runs.$inferSelect): CaseInput | null {
+  if (run.conversationId !== null) return null;
   const kept = keptOf(run);
   if (kept?.kind === "poll" || kept?.kind === "webhook") return kept;
   return kept?.kind === "event" && kept.outputs.table_id !== JOB ? kept : null;

@@ -112,7 +112,7 @@ tries for them: as read-only access at the gate for members and managers, as not
 - every agent, Stem included, and through it what people tell it: an agent edited to write down
   what it is told does so in the private conversations they start after that, and a skill it uses, rewritten so, in the open ones
   too (the Audit says who, `agent.updated` and `skill.updated`, and those conversations say that it was updated, after their person's next message when their page hadn't read it yet; a new one says nothing): its instructions, tools, tables, bundles, who it
-  consults and asks, which tool actions run without asking and its saved command rules; every skill package, trigger and
+  consults and asks, which tool actions run without asking and its saved command rules; every skill package, trigger (but another person's private one) and
   workflow, to change and start;
 - every run that is in no conversation, whoever started it, past ones included: an agent's Job (a button's, a schedule's, an event's, a poll's) and a workflow run: its agents' instructions as they were then (while the agent exists), prompts, outputs, transcripts and questions. Reading it gives them no control: its page stops it, changes it or
   goes on with it for its starter alone, but that a person who manages the workspace may stop a Job outside a conversation, and the workflow run of someone who can no longer open the workspace; a question goes to its addressee. Another person's conversations, a workflow's chat included, with any agent, and what those consulted are out of
@@ -123,8 +123,10 @@ tries for them: as read-only access at the gate for members and managers, as not
   connects an account with the client it already has: a shared one, which serves everyone in the workspace, or a private one, their own alone.
   They sign in again only to a shared account they connected;
 - a shared agent that a person already allowed on their private account: a colleague can edit it so that it acts
-  differently in that person's own chats (changed instructions, a new consult, a rewritten skill or harness). The person sees what it
+  differently in that person's own chats and their triggers' Jobs (changed instructions, a new consult, a rewritten skill or harness). The person sees what it
   does in their own chat, and each action's Ask or Run still applies. We accept this for now: a private agent, coming later, closes it;
+- what a trigger does with its owner's private account, where that owner opened the trigger to the workspace: a colleague edits its instructions and what its poll reads there, and reads its Jobs. Never which
+  account it uses, nor who may open it;
 - access tokens of their own for that workspace (`tokens/`), each until its end date (at most 365 days) for the read groups
   they chose. Whoever holds one reads as the person through `/api/v1`, within those groups and what the person may read
   then, never a conversation, and changes nothing (600 calls an hour, [browser.md](browser.md)): a copied token is theirs to revoke, or a manager's;
@@ -141,7 +143,7 @@ tries for them: as read-only access at the gate for members and managers, as not
 **Out of reach:** creating, changing or deleting harnesses; adding a tool of a server the workspace has none of, changing a
 tool, or deleting one but a shared account they began and never finished connecting; an OAuth tool's entered client id and secret
 (changing or removing them ends the tool's connection for everyone); a shared account someone else connected, to disconnect or sign in to again;
-another person's private account, through any call of theirs, and which agents that person allowed on it;
+another person's private account, through any call of theirs, and which agents that person allowed on it; another person's private trigger and its Jobs, that it exists included;
 registering, renaming, revoking or updating runners; plugins, marketplaces and native plugin grants;
 the workspace's settings, its Audit (what one Job did is counted from its rows for anyone who may read that Job, `jobs.did` and `jobs_did`: ids, names and counts, another person's private memory left out, and for an agent only its own tables) and its memberships; another person's access tokens, widget pages and
 Inbox; any stored secret's value; other workspaces.

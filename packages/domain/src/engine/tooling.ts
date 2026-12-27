@@ -180,6 +180,8 @@ async function permittedTooling(
     // A person's private account they haven't allowed the agent to use, or haven't connected yet (a CLI session gets its list once, and may
     // still be there when they do): asked as a steered Job's (`asksAlways`), for this tool alone.
     const asks = "refused" in signIn ? signIn.kind === "missing" : signIn.asks === true;
+    // A trigger's Job waits for nobody to allow it: the call goes, and is told that the account's person is asked apart (`tools/ask-later.ts`).
+    const unanswered = asks && signIn.later === true;
     const target = toolPermissionTarget(tool);
     const own = saved.get(tool.id)!;
     const matches = (s: RememberedPermissions["allow"][number]): s is Extract<RememberedPermissions["allow"][number], { kind: "tool" }> =>
@@ -194,7 +196,11 @@ async function permittedTooling(
     return {
       ...tool,
       actions: tool.actions.filter((a) => !denied.includes(a.name)),
-      unasked: asks ? [] : [...new Set([...own.unasked, ...runUnasked])].filter((name) => !denied.includes(name)),
+      unasked: unanswered
+        ? tool.actions.map((a) => a.name).filter((name) => !denied.includes(name))
+        : asks
+          ? []
+          : [...new Set([...own.unasked, ...runUnasked])].filter((name) => !denied.includes(name)),
       denied,
       runUnasked,
       chosen: own.chosen && !asks,
@@ -456,6 +462,10 @@ export async function steerByCommunity(db: Db, runId: string, nodeId?: string): 
 export const judgeCall = (tool: Pick<Tooling["httpTools"][number], "actions" | "unasked" | "limits">, action: string, args: unknown) =>
   judge(tool.limits.get(action), tool.unasked.includes(action), tool.actions.find((a) => a.name === action)?.inputSchema ?? {}, args);
 
+/** Whether a call of the tool only tells the Job to go on without it (`permittedTooling`): it asks nobody, not even where a limit can't judge it. */
+export const goesOn = ({ signIn }: Pick<Tooling["httpTools"][number], "signIn">): boolean =>
+  signIn.later === true && ("refused" in signIn || signIn.asks === true);
+
 /** `limits` with only what they refuse: no call runs unasked within them. */
 const neverOnly = (limits: Map<string, LimitsNow>) => new Map([...limits].map(([action, l]) => [action, { ...l, runWhen: [] }]));
 
@@ -463,12 +473,8 @@ const neverOnly = (limits: Map<string, LimitsNow>) => new Map([...limits].map(([
 function asksAlways(tooling: Tooling): Tooling {
   return {
     ...tooling,
-    httpTools: tooling.httpTools.map((t) => ({
-      ...t,
-      unasked: [],
-      chosen: false,
-      limits: neverOnly(t.limits),
-    })),
+    // But one whose call only tells the Job to go on without it (`permittedTooling`).
+    httpTools: tooling.httpTools.map((t) => (goesOn(t) ? t : { ...t, unasked: [], chosen: false, limits: neverOnly(t.limits) })),
     runnerTools: tooling.runnerTools.map((t) => ({ ...t, unasked: [], runUnasked: [] })),
   };
 }

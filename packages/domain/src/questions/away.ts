@@ -6,6 +6,7 @@ import { jobAgentNameSql } from "../jobs/agent-name.ts";
 import { jobCounts } from "../jobs/counts.ts";
 import { errorKind } from "../log.ts";
 import { inSpan, meter, tracer } from "../telemetry/index.ts";
+import { nameFor } from "../triggers/access.ts";
 import { readableRun } from "../workspace/access.ts";
 import type { Answerer } from "./answer.ts";
 import { waiting, waitingOf } from "./waiting.ts";
@@ -81,7 +82,7 @@ export function awaySummary(
       new Map(
         (
           await db
-            .select({ id: table.id, name: table.name })
+            .select({ id: table.id, name: table === triggers ? nameFor({ db, ownerId: userId }) : table.name })
             .from(table)
             .where(
               inArray(

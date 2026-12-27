@@ -21,7 +21,7 @@ export const RECORD_BATCH = 100;
  * active before it (`runPast`), no Audit row about it left (a row written since it ended, as its
  * content's removal or a failure seen to, goes with the Audit's own sweep first), and nothing else
  * of it live. No question still to answer (a checkpoint's Approval,
- * which its root waits on); no row change it wrote still to match or with a fire deferred (the
+ * which its root waits on; nothing waits on one asked apart, `tools/ask-later.ts`, which goes with its run); no row change it wrote still to match or with a fire deferred (the
  * scheduler reads its writer: never a Job of the agent whose own write it was); no chat root it
  * started with a Job still going, a change still to match or a fire deferred (a checkpoint of that
  * root asks in this chat, `roots.ts`; other roots ask in the Job that reaches it); and no polled
@@ -33,7 +33,7 @@ export const runRecordDue = (now: Date) =>
   and(
     runPast(pastRecordPeriod, now),
     notExists(sql`(select 1 from ${audit} where ${audit.workspaceId} = ${runs.workspaceId} and ${audit.jobId} = ${runs.id})`),
-    notExists(sql`(select 1 from ${questions} where ${questions.runId} = ${runs.id} and ${questions.status} = 'pending')`),
+    notExists(sql`(select 1 from ${questions} where ${questions.runId} = ${runs.id} and ${questions.status} = 'pending' and not ${questions.apart})`),
     // The run itself left out: a chat points to itself.
     notExists(sql`(select 1 from runs inside where inside.conversation_id = ${runs.id} and inside.id <> ${runs.id})`),
     notExists(sql`(select 1 from ${events} where ${events.processedAt} is null and ${events.actorRunId} = ${runs.id})`),
