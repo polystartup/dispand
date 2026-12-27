@@ -29,7 +29,10 @@ export async function listSessions(tx: Tx, runnerId: string, sessionIds: string[
     .select({ sessionId: stepRuns.sessionId, runId: stepRuns.runId })
     .from(stepRuns)
     .where(and(eq(stepRuns.runnerId, runnerId), inArray(stepRuns.sessionId, sessionIds)));
-  const said = { ...Object.fromEntries(sessionIds.map((id) => [id, {}])), ...Object.fromEntries(steps.map(({ sessionId, runId }) => [sessionId, { runId }])) };
+  const said: Record<string, { runId?: string }> = {
+    ...Object.fromEntries(sessionIds.map((id) => [id, {}] as const)),
+    ...Object.fromEntries(steps.map(({ sessionId, runId }) => [sessionId!, { runId }] as const)),
+  };
   const openSessions = open && settled ? Object.fromEntries(Object.entries(open).filter(([id]) => id in said)) : { ...said, ...open };
   await tx.update(runners).set({ openSessions }).where(eq(runners.id, runnerId));
 }

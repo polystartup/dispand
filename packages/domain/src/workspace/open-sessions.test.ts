@@ -37,7 +37,7 @@ async function setup() {
   const hub = Object.assign(recordingHub(sent, online), { disconnect: () => (runner.online = false) });
   const engine = new Engine(db, new CliHarnessAdapter(db, hub, owner.secrets), undefined, undefined, undefined, owner.secrets);
   onTestFinished(() => engine.stop());
-  const context = naming({ ...owner, engine, hub } as unknown as Owner);
+  const context = naming({ ...owner, engine, hub });
   const { runnerId } = await runnerWithClis(context, "Laptop");
   await contained(db, runnerId);
   const harness = asCli(await call(router.harnesses.create, { name: "Claude", runnerId, kind: "claude-code", permissionMode: "acceptEdits" }, { context }));
@@ -597,7 +597,7 @@ test("a session whose runner is connected to another process is ended by getting
   adapter.stop = async (...of) => (await stop.apply(adapter, of)) || there.stop(...of);
   const engine = new Engine(db, adapter, undefined, undefined, undefined, secrets);
   onTestFinished(() => engine.stop());
-  const context = naming({ ...s.context, hub, engine } as Owner);
+  const context = naming({ ...s.context, hub, engine });
   const told = () => s.machine.frames.filter((type) => type === "session.stop").length;
 
   await call(router.organization.readyWorkspace, { workspaceId }, { context });

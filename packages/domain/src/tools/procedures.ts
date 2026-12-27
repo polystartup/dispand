@@ -677,7 +677,12 @@ async function startSignIn(context: Pick<InitialContext, "db" | "secrets" | "too
   return oauthStep("authorize", row.id, async () => {
     // Before its server registers Dispand.
     const close = await store.claim();
-    const started = await context.tools.authorize({ ...toolTarget(row, context.secrets), oauth: store }).finally(close);
+    let started;
+    try {
+      started = await context.tools.authorize({ ...toolTarget(row, context.secrets), oauth: store });
+    } finally {
+      await close();
+    }
     if (!started) bad("tools.noSignIn", { host: new URL(row.url!).host });
     // The person who started it: the callback takes it only from their session.
     const pending = { ...started.pending, userId: context.actorId, ...(runId ? { runId } : {}) };

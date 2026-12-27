@@ -136,7 +136,7 @@ export async function decide(tx: Tx, stepId: string, call: HeldCall, connection?
     .where(inArray(spendingReservations.spendingId, ids))
     .groupBy(spendingReservations.spendingId);
   const others = new Map(reserved.map((r) => [r.id, Number(r.micros)]));
-  if (rows.some((r) => r.settledMicros + (others.get(r.id!) ?? 0) + worst > r.limitMicros)) {
+  if (rows.some((r) => r.settledMicros + (others.get(r.id) ?? 0) + worst > r.limitMicros)) {
     counts.counter("dispand.spending.waits", { description: "Model calls that waited for other calls' reservations to settle" }).add(1);
     return { kind: "wait" };
   }

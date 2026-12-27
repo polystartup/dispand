@@ -92,7 +92,8 @@ test("this build's guide: every page found, every Help link names a page, and St
   expect(skills).toHaveLength(1);
   // What the guide adds to every conversation of Stem's: one line of the skills' listing. The index is read on demand.
   expect(`- ${skills[0]!.name}: ${skills[0]!.description}`.length).toBeLessThan(220);
-  expect(files[0]!.content.byteLength).toBeLessThan(16_000);
+  // Its index, read once when asked: a line for each page, the move's two pages included.
+  expect(files[0]!.content.byteLength).toBeLessThan(16_500);
 });
 
 test("search finds pages by title first, then by description, then by their text", () => {

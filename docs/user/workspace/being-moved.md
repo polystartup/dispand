@@ -1,6 +1,6 @@
 ---
 title: A workspace being moved
-description: What a workspace shows while it is being moved to another server, what you can still do, and what happens to its Jobs and to work that comes in meanwhile.
+description: What waits, and what you can still do, during a move.
 sidebar:
   order: 7
 ---

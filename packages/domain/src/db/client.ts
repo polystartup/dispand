@@ -155,7 +155,8 @@ function pastHolds(db: Db): Db {
       await tx.execute(sql`select set_config('dispand.past_hold', 'migrate', true)`);
       return work(tx);
     }, config);
-  return Object.create(db, { session: { value: Object.create(session, { transaction: { value: transaction } }) } }) as Db;
+  const inner: unknown = Object.create(session, { transaction: { value: transaction } });
+  return Object.create(db, { session: { value: inner } }) as Db;
 }
 
 /** `url`'s database held for this process's engine (`lockDatabase`). */

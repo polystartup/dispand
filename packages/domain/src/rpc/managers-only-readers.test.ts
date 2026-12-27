@@ -152,6 +152,10 @@ const OTHERS: Record<string, string[]> = {
     "triggers.forms",
   ],
   "a file held for a chat, of no table": ["files.hold"],
+  "a move's hold, for the organization's owner, who manages every workspace: what is at work by kind and name, and the hold itself": [
+    ...paths("organization", "holdWorkspace releaseWorkspace readyWorkspace stopAtWork cancelReadying markRunnerGone workLeft"),
+    "workspace.held",
+  ],
   "a Job's import of a file, which it reads as the table's rows (`readableFiles`, checked with the tools)": ["rows.importFile"],
   "whom the caller has private memory with": ["memories.mine"],
   "amounts, counts and the names of agents and triggers": paths(

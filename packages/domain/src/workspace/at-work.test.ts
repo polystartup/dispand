@@ -50,7 +50,7 @@ async function setup() {
   const engine = new Engine(owner.db, adapter);
   onTestFinished(() => engine.stop());
   const headers = new Headers({ cookie: owner.headers.get("cookie")!, [ORGANIZATION_HEADER]: owner.organizationId, [WORKSPACE_HEADER]: owner.workspaceId });
-  const context = { ...owner, engine, headers } as unknown as Owner;
+  const context = { ...owner, engine, headers };
   const { runnerId } = await runnerWithClis(context);
   await contained(owner.db, runnerId);
   const harness = asCli(await call(router.harnesses.create, { name: "Claude", runnerId, kind: "claude-code", permissionMode: "acceptEdits" }, { context }));
