@@ -146,7 +146,7 @@ test("every kind of the setup and the history is checked against the product, or
     const record = records()[kind].find((r) => r.id === id)!;
     put(record, at, value);
     // The place it says is the one changed, or what holds it.
-    const problem = check(record, known()) as { at: string } | undefined;
+    const problem = check(record, known());
     expect(problem && (at.startsWith(problem.at) || problem.at.startsWith(at)), `${kind} ${problem?.at}`).toBe(true);
   }
 });

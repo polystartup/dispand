@@ -15,7 +15,7 @@ import { readArchive } from "./read.ts";
 import type { Repair } from "./repairs.ts";
 import { DATA, FILES, forged, handmade, type History, history, put, readHistory, readModel, refusal, ROWS, setup, withHistory } from "./test-fixture.ts";
 import { all, decode, each, forge, manifestOf, problems } from "./test-support.ts";
-import { type Model, writeArchive } from "./write.ts";
+import { writeArchive } from "./write.ts";
 
 test("a workspace's history reads back as written, private and shared, every kind and form of it", async () => {
   const archive = await withHistory();
@@ -345,7 +345,7 @@ test("whatever the product stores travels whole, however long: a row twice, a mo
         .with(1, { ...past.transcript[1]!, raw: long.raw } as (typeof past.transcript)[number])
         .with(2, { ...past.transcript[2]!, result: long.result } as (typeof past.transcript)[number]),
       sessions: past.sessions.with(0, { ...past.sessions[0]!, lastEvent: long.lastEvent }),
-      conflicts: past.conflicts.with(0, { ...past.conflicts[0]!, merged: long.merged } as (typeof past.conflicts)[number]),
+      conflicts: past.conflicts.with(0, { ...past.conflicts[0]!, merged: long.merged }),
     },
     memoryArchive(),
     repairs,
@@ -458,7 +458,7 @@ test("the reader's memory doesn't grow with what the history says, only by its i
         roots: each(past.roots.slice(0, 1)),
         jobs: each(past.jobs.slice(0, 1)),
         steps: each(past.steps.slice(-1)),
-      } as unknown as Model,
+      },
       "dispand 0.1.0",
     );
     const before = now();

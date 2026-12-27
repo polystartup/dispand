@@ -596,6 +596,6 @@ export function idsInTexts(value: unknown): ReturnType<typeof idsInCode> {
 export function unmarked<T>(value: T, has: Has): T {
   if (idsInTexts(value).every(({ id, kind }) => kind && has(kind, id))) return value;
   if (typeof value === "string") return withoutMarks(value, has) as T;
-  if (Array.isArray(value)) return value.map((item) => unmarked(item, has)) as T;
+  if (Array.isArray(value)) return (value as unknown[]).map((item) => unmarked(item, has)) as T;
   return Object.fromEntries(Object.entries(value as object).map(([key, item]) => [key, key === SIGNED ? item : unmarked(item, has)])) as T;
 }

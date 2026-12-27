@@ -342,7 +342,7 @@ export function recordChecker(known: Known, has: Has, ids: Record<Numbered, Ids>
     if (kind !== current) begin(kind);
     checkIds(kind, record, has);
     checkRepeats(kind, record);
-    for (const [at, valuesOf] of Object.entries(ONE[kind] ?? {}) as [string, (record: RecordOf<K>) => unknown[] | null][]) {
+    for (const [at, valuesOf] of Object.entries<(record: RecordOf<K>) => unknown[] | null>(ONE[kind] ?? {})) {
       const values = valuesOf(record);
       if (values === null) continue;
       if (!taken.get(at)!.add(values)) refuse("archive.oneOnly", { record: record.id, at });
