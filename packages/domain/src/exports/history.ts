@@ -153,7 +153,8 @@ function marksOf({ secrets }: Source, tools: SetupRows["toolRows"], { named }: N
           strict: s.strictTarget !== undefined,
         };
   /** Whether it was asked of the tool with the address and account it has now. */
-  const marked = (s: AskedSubject, mark: string | undefined) => tools.some((t) => s.kind === "tool" && t.id === s.toolId && toolMark(secrets, { tool: t, mine: null }) === mark);
+  const marked = (s: AskedSubject, mark: string | undefined) =>
+    tools.some((t) => s.kind === "tool" && t.id === s.toolId && toolMark(secrets, { tool: t, mine: null }) === mark);
   return { toolKey, targets, subject, marked };
 }
 
