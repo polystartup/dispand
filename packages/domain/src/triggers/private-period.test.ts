@@ -287,6 +287,8 @@ test.each(Object.keys(INTAKES).flatMap((intake) => (["the opening", "the intake"
   "%s as the trigger is opened, %s first: dropped with the rest, or the workspace's",
   async (intake, first) => {
     const s = await privateMail();
+    // the key is one of the test's own cases, from INTAKES itself (a Semgrep false positive)
+    // nosemgrep
     const { id, end, hold: held } = await INTAKES[intake as keyof typeof INTAKES](s);
     const opening = () => s.update(s.pat, id, { access: "workspace", rateCap: 60 });
     const [a, b] = first === "the opening" ? [opening, end] : [end, opening];
