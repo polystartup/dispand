@@ -106,7 +106,7 @@ export async function endTokens(tx: Tx, where: SQL | undefined, end: End, actorI
     })
     .catch((err: unknown) => {
       // A held workspace takes no Audit row, but a leaked token must still end at once: it goes without one (`hold_triggers`).
-      if (!heldRefusal(err)) throw err;
+      if (end.action !== "token.revoked" || !heldRefusal(err)) throw err;
       emitLog("audit", "warn", "audit row not kept, its workspace held", { "dispand.audit.action": end.action });
     });
   return ended.length;

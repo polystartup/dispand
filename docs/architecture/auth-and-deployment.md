@@ -203,7 +203,9 @@
   - **People** read it and get "is being moved" (`workspace.held`) for any change: `heldRefusal` turns the database's refusal into it, for
     every procedure at once (`rpc/context.ts`) and for what is no procedure. What reading moves on, an item of the Inbox or
     an Audit row of a use, is left as it is (`unlessHeld`). `refuseHeld` asks first only where no write would say so in time: an update asked of a runner, a new
-    person's identity, which may be in another database, and who is in the organization, which changes who may do what in each workspace.
+    person's identity, which may be in another database, and who is in the organization, which changes who may do what in each workspace:
+    taking a person out of it answers that the move must be cancelled first (`workspace.heldCancelMove`). A script's token is
+    still revoked, its deletion passing the hold, without its Audit row (`endTokens`).
   - **What spans workspaces** leaves held ones out (`notHeld`), in the predicates its listings and its statements share: the
     tick's claims and sweeps, recovery, retention, the Audit's and the files' sweeps, phone notices, connected apps' sweeps. One held after a pass
     read it is refused with the whole batch, which runs once more, without it (`againUnlessHeld`). So one
