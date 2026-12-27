@@ -1,13 +1,16 @@
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { CircleAlert, CircleCheck, CircleStop, Clock, Play } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import type { FieldSchema } from "@dispand/domain/data/fields";
+import { Button } from "@/components/ui/button";
 import { orpc } from "../../lib/api.ts";
 import { useFormat } from "../../lib/format.ts";
 import { cellLabel } from "./CellView.tsx";
 
 /** How often the list reads the pick again: the scheduler decides every few seconds. */
 const REFRESH_MS = 15_000;
+/** From how long the oldest waiting row has waited the reason line says so: a list behind a steady stream of other work. */
+const LONG_WAIT_MS = 15 * 60_000;
 /** Rows of the table read to name the list's rows by their first field. */
 const NAMED = 500;
 
@@ -19,7 +22,10 @@ const NAMED = 500;
 export function WorkList({ triggerId, tableId, fields }: { triggerId: string; tableId: string; fields: FieldSchema[] }) {
   const { t } = useTranslation(["agents", "data"]);
   const format = useFormat();
-  const list = useQuery({ ...orpc.triggers.workList.queryOptions({ input: { id: triggerId } }), refetchInterval: REFRESH_MS });
+  const listOptions = orpc.triggers.workList.queryOptions({ input: { id: triggerId } });
+  const list = useQuery({ ...listOptions, refetchInterval: REFRESH_MS });
+  const queryClient = useQueryClient();
+  const again = useMutation(orpc.triggers.takeAgain.mutationOptions({ onSettled: () => queryClient.invalidateQueries({ queryKey: listOptions.queryKey }) }));
   const rows = useQuery({ ...orpc.rows.list.queryOptions({ input: { tableId, limit: NAMED } }), refetchInterval: REFRESH_MS });
   // The primary field: the table lists its fields in order, the primary first.
   const first = fields[0];
@@ -40,6 +46,10 @@ export function WorkList({ triggerId, tableId, fields }: { triggerId: string; ta
         ? t("workList.reason.budget", { until: format.dateTime(decision.until, { dateStyle: "medium", timeStyle: "short" }) })
         : t("workList.reason.budgetNoEnd")
       : t(`workList.reason.${decision.outcome}`, { working: decision.working, places: decision.places }));
+  // The longest a row has waited, whatever its place: one passed over again and again behind other work shows here.
+  const oldest = waiting.reduce<Date | null>((o, w) => (!o || w.waitingSince < o ? w.waitingSince : o), null);
+  // As of the last pick, as the rest of the line.
+  const long = oldest && decision && decision.decidedAt.getTime() - oldest.getTime() >= LONG_WAIT_MS ? format.duration(oldest, decision.decidedAt) : null;
   return (
     // Above the line's own button, which covers the line: the list is read, not opened.
     <section aria-label={t("workList.title")} className="relative z-10 mt-2 grid gap-2 rounded-xl bg-stripe p-3">
@@ -47,6 +57,7 @@ export function WorkList({ triggerId, tableId, fields }: { triggerId: string; ta
       {decision && (
         <p className="text-[13px]">
           {waiting.length > 0 && decision.outcome !== "took" && <span>{reason}. </span>}
+          {long && <span>{t("workList.longWait", { duration: long })} </span>}
           <span className="text-muted">
             {free > 0 ? t("workList.idle", { count: free }) : t("workList.noIdle")} ·{" "}
             {t("workList.checked", { when: format.dateTime(decision.decidedAt, { timeStyle: "short" }) })}
@@ -82,20 +93,53 @@ export function WorkList({ triggerId, tableId, fields }: { triggerId: string; ta
             name={nameOf(r.rowId)}
             state={t(`workList.${r.state as "done" | "failed" | "stopped"}`)}
             muted
+            action={
+              r.state !== "done" && (
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  disabled={again.isPending}
+                  aria-label={t("workList.takeAgainRow", { row: nameOf(r.rowId) })}
+                  onClick={() => again.mutate({ id: triggerId, rowId: r.rowId })}
+                >
+                  {t("workList.takeAgain")}
+                </Button>
+              )
+            }
           />
         ))}
       </ol>
+      {again.error && (
+        <p role="alert" className="text-[13px] text-danger">
+          {again.error.message}
+        </p>
+      )}
     </section>
   );
 }
 
-function Line({ icon, position, name, state, muted }: { icon: React.ReactNode; position?: number; name: string; state: string; muted?: boolean }) {
+function Line({
+  icon,
+  position,
+  name,
+  state,
+  muted,
+  action,
+}: {
+  icon: React.ReactNode;
+  position?: number;
+  name: string;
+  state: string;
+  muted?: boolean;
+  action?: React.ReactNode;
+}) {
   return (
     <li className={`flex min-h-9 flex-wrap items-center gap-x-3 gap-y-0.5 rounded-lg bg-surface px-3 py-1.5 text-[14px] ${muted ? "text-muted" : ""}`}>
       {icon}
       {position !== undefined && <span className="w-6 text-right tabular-nums text-muted">{position}</span>}
       <span className="min-w-0 flex-1 truncate">{name}</span>
       <span className="text-[13px] text-muted">{state}</span>
+      {action}
     </li>
   );
 }

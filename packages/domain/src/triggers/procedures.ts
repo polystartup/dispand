@@ -660,7 +660,7 @@ export async function find(context: { db: Db | Tx } & Pick<InitialContext, "job"
  * `find`, for a change: the trigger locked, and only then whether it is open to the caller, or theirs to delete (`toDelete`): made private
  * since, it is changed by nobody else. `mode`: `lockTriggers`'; for a hold and a release, one a webhook's delivery (`FOR KEY SHARE`) doesn't wait for.
  */
-async function holdTrigger(
+export async function holdTrigger(
   tx: Tx,
   context: Omit<Parameters<typeof find>[0], "db">,
   id: string,

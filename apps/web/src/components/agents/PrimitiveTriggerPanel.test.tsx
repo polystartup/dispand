@@ -57,6 +57,7 @@ test("Take next lists created and changed rows, and its priority is a number or 
       { id: "f_level", name: "Level", type: "single-select", options: [] },
     ],
   } as never);
+  fake.triggers.listCount.mockResolvedValue({ rows: 12 });
   const onChange = vi.fn();
   const { rerender } = render(
     <QueryClientProvider client={createQueryClient({ defaultOptions: { queries: { retry: false } } })}>
@@ -77,6 +78,8 @@ test("Take next lists created and changed rows, and its priority is a number or 
     </QueryClientProvider>,
   );
   const priority = await screen.findByRole<HTMLSelectElement>("combobox", { name: /Priority/ });
+  // Said before saving: how many rows will be on the list.
+  expect(await screen.findByText("12 matching rows will be on the list once saved.")).toBeTruthy();
   expect([...priority.options].map((o) => o.textContent)).toEqual(["None: oldest first", "Score", "Level"]);
   expect(screen.queryByRole("checkbox", { name: /Row created/i })).toBeNull();
 });

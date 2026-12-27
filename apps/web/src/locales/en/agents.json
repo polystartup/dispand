@@ -587,6 +587,8 @@
       "priority": "Priority",
       "priorityHint": "Higher numbers, or the choice listed first, go first. Empty cells go last.",
       "noPriority": "None: oldest first",
+      "joining_one": "{{count}} matching row will be on the list once saved.",
+      "joining_other": "{{count}} matching rows will be on the list once saved.",
       "goneField": "A column that can no longer be a priority",
       "sentence": "Takes the next row of {{table}}{{only}}, {{priority}}, whenever the agent has room.",
       "sentenceBy": "highest {{field}} first",
@@ -983,14 +985,17 @@
     "deleteCancel": "Cancel"
   },
   "workList": {
+    "takeAgain": "Take again",
+    "takeAgainRow": "Take {{row}} again",
+    "longWait": "The longest has waited {{duration}}.",
     "title": "Work list",
     "next": "Next",
     "ahead_one": "{{count}} ahead",
     "ahead_other": "{{count}} ahead",
     "taken": "Being worked on",
     "done": "Done",
-    "failed": "Its last Job failed. Change the row to try again.",
-    "stopped": "Its last Job was stopped. Change the row to try again.",
+    "failed": "Its last Job failed",
+    "stopped": "Its last Job was stopped",
     "empty": "No row waits.",
     "loading": "Loading the list…",
     "reason": {

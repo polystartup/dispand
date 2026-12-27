@@ -326,6 +326,19 @@ function TakeChoice({ config, fields, onChange }: { config: ChangeConfig; fields
           </select>
         </FormField>
       )}
+      {config.take && <ListCount tableId={config.tableId} conditions={config.conditions} />}
     </>
+  );
+}
+
+/** How many rows match now and so will be on the list once the trigger is saved: said before saving. */
+function ListCount({ tableId, conditions }: { tableId: string; conditions: ChangeConfig["conditions"] }) {
+  const { t } = useTranslation("agents");
+  const count = useQuery(orpc.triggers.listCount.queryOptions({ input: { tableId, ...(conditions ? { conditions } : {}) } }));
+  if (count.data === undefined || count.error) return null;
+  return (
+    <p role="status" className="text-[13px] text-muted">
+      {t("change.take.joining", { count: count.data.rows })}
+    </p>
   );
 }
