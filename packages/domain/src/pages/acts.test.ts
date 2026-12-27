@@ -199,7 +199,7 @@ test("a page turns on and off, on a click, the workspace triggers it names, neve
     { agentId: s.agent.id, name: "Mine", instructions: "Mine.", config: { kind: "manual", placement: "button" }, access: "private" },
     { context: s.pat },
   );
-  const use = (id: string, as: typeof s.owner, name: string, input: object) =>
+  const use = (id: string, as: typeof s.owner, name: string, input: Record<string, unknown>) =>
     call(router.pages.use, { id, version: 1, call: name, input, clicked: true }, { context: as });
   const enabled = async (id: string) => (await s.owner.db.select({ on: triggers.enabled }).from(triggers).where(eq(triggers.id, id)))[0]?.on;
   const byId = await s.page({ switchTriggers: { triggers: [s.button.id] } });
