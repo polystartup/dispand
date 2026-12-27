@@ -27,7 +27,9 @@ export async function lockHold(tx: Tx, workspaceId: string): Promise<void> {
  * it reads of their holds next stays so until it ends, and two such transactions never wait for each other.
  */
 export async function shareHolds(tx: Tx, workspaceIds: Iterable<string>): Promise<void> {
-  for (const id of [...new Set(workspaceIds)].sort()) await tx.execute(sql`select pg_advisory_xact_lock_shared(hashtext('dispand.hold'), hashtext(${id}))`);
+  // By code unit, as the database's own order (`COLLATE "C"`, `dispand_refuse_held`): each id is there once.
+  for (const id of [...new Set(workspaceIds)].sort((a, b) => (a < b ? -1 : 1)))
+    await tx.execute(sql`select pg_advisory_xact_lock_shared(hashtext('dispand.hold'), hashtext(${id}))`);
 }
 
 /** `shareHolds` of every workspace of the organization, held ones too. */

@@ -16,7 +16,7 @@ BEGIN
     RAISE EXCEPTION 'a workspace is written in a READ COMMITTED transaction only' USING ERRCODE = 'invalid_transaction_state';
   END IF;
   -- Always in one order: two transactions that write in the same workspaces never wait for each other through a hold's lock.
-  FOREACH v_id IN ARRAY ARRAY(SELECT DISTINCT i FROM pg_catalog.unnest(p_ids) i ORDER BY i) LOOP
+  FOREACH v_id IN ARRAY ARRAY(SELECT DISTINCT i COLLATE "C" FROM pg_catalog.unnest(p_ids) i ORDER BY 1) LOOP
     PERFORM pg_catalog.pg_advisory_xact_lock_shared(pg_catalog.hashtext('dispand.hold'), pg_catalog.hashtext(v_id));
   END LOOP;
   -- A statement of its own, after the lock: it sees what committed while the lock was waited for.
