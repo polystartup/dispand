@@ -140,7 +140,7 @@ async function historyOf(
     if (!key.startsWith("tool:")) return key;
     const { toolId, mark, action } = ofToolKey(key);
     const tool = tools.find((t) => t.id === toolId);
-    return { toolId: named("tools", toolId!), action, current: !!tool && toolMark(secrets, tool) === mark };
+    return { toolId: named("tools", toolId!), action, current: !!tool && toolMark(secrets, { tool, mine: null }) === mark };
   };
   const targets = (toolId: string, target: string) => {
     const tool = tools.find((t) => t.id === toolId);
@@ -584,7 +584,7 @@ async function historyOf(
       },
       remember: q.remember && {
         ...{ scopes: q.remember.scopes, subject: subject(q.remember.subject), decisions: q.remember.decisions ?? null },
-        marked: tools.some((t) => q.remember!.subject.kind === "tool" && t.id === q.remember!.subject.toolId && toolMark(secrets, t) === q.remember!.mark),
+        marked: tools.some((t) => q.remember!.subject.kind === "tool" && t.id === q.remember!.subject.toolId && toolMark(secrets, { tool: t, mine: null }) === q.remember!.mark),
       },
       ...{ status: q.status, answer: q.answer && answer(q.answer), outcome: q.outcome, createdAt: iso(q.createdAt), answeredAt: when(q.answeredAt) },
       answeredBy:
