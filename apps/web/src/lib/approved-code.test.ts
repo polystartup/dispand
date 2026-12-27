@@ -60,4 +60,5 @@ test("a closed page loses its frames and links before it runs, and Dispand's scr
   ).code;
   expect(held).not.toMatch(/<(link|iframe)|shadowrootmode/i);
   expect(held).toContain("<p>Jobs</p>");
+  expect(approvedOnly("<svg><template></template></svg><p>Jobs</p>", true).code).toContain("<p>Jobs</p>");
 });

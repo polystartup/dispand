@@ -27,6 +27,8 @@ export function approvedOnly(code: string, closed = false): { code: string; csp:
     const clean = (root: ParentNode) => {
       for (const node of root.querySelectorAll(NO_EXIT)) node.remove();
       for (const template of root.querySelectorAll("template")) {
+        // One in SVG or MathML is no template: it holds no content.
+        if (!(template instanceof HTMLTemplateElement)) continue;
         template.removeAttribute("shadowrootmode");
         template.removeAttribute("shadowroot");
         clean(template.content);

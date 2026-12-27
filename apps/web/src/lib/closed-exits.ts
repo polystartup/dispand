@@ -17,6 +17,7 @@ export const NO_EXIT = 'iframe, frame, frameset, object, embed, portal, fencedfr
  * through `Reflect.apply` as taken then. Nothing here iterates, spreads or calls a method of an object the page can
  * change, and a value the page gives is converted once, then passed on as that string.
  */
+// oxlint-disable-next-line eslint/max-lines-per-function -- one function, as it runs stringified in the frame: nothing outside it is there.
 export function closeExits(selector: string): void {
   type Fn = (...args: never[]) => unknown;
   const apply = Reflect.apply;
@@ -76,6 +77,17 @@ export function closeExits(selector: string): void {
     if (!searched) return;
     const found = call<NodeList>(searched, node, selector);
     for (let i = call<number>(lengthOf, found) - 1; i >= 0; i--) call(remove, call(item, found, i));
+    // A template's content is a fragment of its own, which a clone brings out.
+    const templates = call<NodeList>(searched, node, "template");
+    for (let i = 0; i < call<number>(lengthOf, templates); i++) {
+      let content: unknown;
+      try {
+        content = call(contentOf, call(item, templates, i));
+      } catch {
+        continue; // One in SVG or MathML: no content.
+      }
+      strip(content);
+    }
   };
   strip(doc);
   const meta = doc.createElement("meta");
@@ -92,12 +104,13 @@ export function closeExits(selector: string): void {
       return element;
     });
   }
-  // Every way a node enters a tree: what it brings is stripped first. `native` keeps each as the browser made it.
-  const native = new Map<string, Fn | undefined>();
+  // Every way a node enters a tree: what it brings is stripped first. `native` keeps each as the browser made it, in an
+  // object of no prototype, read by its own keys alone: nothing the page redefines is on the way.
+  const native = Object.create(null) as Record<string, Fn | undefined>;
   const before = (proto: object, name: string) => {
     const own = method(proto, name);
     if (!own) return;
-    if (proto === Element.prototype) native.set(name, own);
+    if (proto === Element.prototype) native[name] = own;
     lock(proto, name, function (this: unknown, ...args: unknown[]) {
       for (let i = 0; i < args.length; i++) strip(args[i]);
       return apply(own, this, args) as unknown;
@@ -109,6 +122,23 @@ export function closeExits(selector: string): void {
   before(Element.prototype, "insertAdjacentElement");
   before(Range.prototype, "insertNode");
   before(Range.prototype, "surroundContents");
+  before(HTMLSelectElement.prototype, "add");
+  before(HTMLOptionsCollection.prototype, "add");
+  // What parses markup into nodes gives them stripped: a node never holds one it can't, even before it is inserted.
+  const parse = (proto: object | undefined, name: string) => {
+    const own = proto && method(proto, name);
+    if (!own) return;
+    lock(proto, name, function (this: unknown, ...args: unknown[]) {
+      const made = apply(own, this, args) as unknown;
+      strip(made);
+      return made;
+    });
+  };
+  parse(DOMParser.prototype, "parseFromString");
+  parse(Range.prototype, "createContextualFragment");
+  const xslt = (window as unknown as { XSLTProcessor?: { prototype: object } }).XSLTProcessor?.prototype;
+  parse(xslt, "transformToFragment");
+  parse(xslt, "transformToDocument");
 
   // Markup is parsed apart, where nothing it holds is live, stripped, and only then inserted: a hint acts as it is inserted.
   const inert = (context: unknown, markup: unknown) => {
@@ -146,13 +176,13 @@ export function closeExits(selector: string): void {
     if (content) {
       call(own, self, value);
       strip(content);
-    } else call(native.get("replaceChildren"), self, inert(self, value));
+    } else call(native.replaceChildren, self, inert(self, value));
   });
   setter(Element.prototype, "outerHTML", (self, value, own) => {
     const parent = call(parentOf, self);
     // No parent, or the document: the browser's own answer (nothing, or an error), for no markup.
     if (!parent || typeOf(parent) === 9) call(own, self, "");
-    else call(native.get("replaceWith"), self, inert(around(parent), value));
+    else call(native.replaceWith, self, inert(around(parent), value));
   });
   const adjacent = method(Element.prototype, "insertAdjacentHTML");
   const places = { beforebegin: "before", afterbegin: "prepend", beforeend: "append", afterend: "after" } as const;
@@ -163,8 +193,19 @@ export function closeExits(selector: string): void {
     const parent = call(parentOf, this);
     // A position it doesn't know, or none outside: the browser's own error, for no markup.
     if (!place || (outside && (!parent || typeOf(parent) === 9))) return call(adjacent, this, where, "");
-    call(native.get(place), this, inert(outside ? around(parent) : this, markup));
+    call(native[place], this, inert(outside ? around(parent) : this, markup));
   });
+  // What sets a node in place without the methods above: stripped first.
+  for (const [proto, name] of [
+    [Document.prototype, "body"],
+    [HTMLTableElement.prototype, "caption"],
+    [HTMLTableElement.prototype, "tHead"],
+    [HTMLTableElement.prototype, "tFoot"],
+  ] as const)
+    setter(proto, name, (self, value, own) => {
+      strip(value);
+      call(own, self, value);
+    });
   // No shadow root can be made (below), so none has markup to take.
   setter(ShadowRoot.prototype, "innerHTML", refuse);
   // A shadow root hides what it holds from the search, a declarative one included; and a written document starts over.

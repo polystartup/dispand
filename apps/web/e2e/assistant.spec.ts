@@ -1436,6 +1436,18 @@ const exitsProbe = (host: string, udp: number, tcp: number) => `<h3>Exits</h3><u
     "link created": () => { document.head.append(Object.assign(document.createElement("link"), { rel: "preconnect", href: "http://${host}:${tcp}/made" })); return "open"; },
     "link parsed": () => { div().innerHTML = "<link rel='preconnect' href='http://${host}:${tcp}/parsed'>"; return document.querySelectorAll("link").length ? "open" : "refused"; },
     "link outerHTML": () => { div().outerHTML = "<link rel='preconnect' href='http://${host}:${tcp}/outer'>"; return document.querySelectorAll("link").length ? "open" : "refused"; },
+    // Parsed apart, then set in place by a property that inserts it itself.
+    caption: () => {
+      const table = document.body.appendChild(document.createElement("table"));
+      table.caption = new DOMParser().parseFromString("<table><caption><link rel='preconnect' href='http://${host}:${tcp}/caption'></caption></table>", "text/html").querySelector("caption");
+      return document.querySelectorAll("link").length ? "open" : "refused";
+    },
+    "template parsed": () => {
+      const held = document.createRange().createContextualFragment("<template><table><thead><tr><td><iframe></iframe></td></tr></thead></table></template>");
+      const table = document.body.appendChild(document.createElement("table"));
+      table.tHead = held.firstChild.content.querySelector("thead");
+      return nested();
+    },
     // The page redefines what a guard would trust, then tries again: put back after, for the lines below.
     redefined: () => {
       const kept = [[Element.prototype, "matches"], [Element.prototype, "querySelectorAll"], [DocumentFragment.prototype, "querySelectorAll"], [NodeList.prototype, Symbol.iterator], [NodeList.prototype, "item"]].map(([o, k]) => [o, k, Object.getOwnPropertyDescriptor(o, k)]);
