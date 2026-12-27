@@ -146,6 +146,8 @@ test('table readers › a scope of tables is compared with "all" in inScope alon
     "memory/read.ts#leftOutItem n",
     // A table's id among the ids an item names.
     "pages/powers.ts#reachesTable on",
+    // Which of a person's page requests to list.
+    "pages/requests.ts#requestsFor status",
     // A Job's scope by id, under `openTables`.
     "platform/files-search.ts#inTables rights.tables",
     "platform/proposals.ts#pointsAt id",

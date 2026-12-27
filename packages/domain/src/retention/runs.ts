@@ -190,6 +190,8 @@ export const RUN_ROWS = [
       "spendingId",
       // A plugin scan's notice: its plugin.
       "pluginId",
+      // A page's request: its request row.
+      "pageRequestId",
     ],
   ),
   // The agent's words leading its card go. Of its items, the workspace's configuration stays, and a row's or a memory's

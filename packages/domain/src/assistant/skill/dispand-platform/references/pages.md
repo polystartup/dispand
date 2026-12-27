@@ -157,6 +157,24 @@ with the app's own checks: show the error it gives, such as why one can't be tur
 the person then handles on the trigger itself. As `jobs_stop`, it goes through
 only on the person's click in the page. It runs closed, as a page that sees Jobs.
 
+## Asking for approval
+
+`askApproval: { to: [person ids], changes: { addRows, changeRows, deleteRows } }` lets the page ask the people named to
+approve a change of rows: each change named as the power of the same name names its tables (ids, or `"all"`). The page
+needs no power of its own for that change, and its person never gains it: whoever approves makes it, with their own rights.
+Name only members of the workspace who answer Approvals, never a read-only person (the proposal is refused otherwise); give
+ids of the people `workspace_teams` lists, or ask the person whom to name.
+
+`approvals_ask` with `{ to, yes: { call, input }, no?: { call, input }, note? }` asks `to`, one of the people named, to
+approve `yes`, a call of a change the power names (`rows_create`, `rows_update` or `rows_delete`, with the input it takes);
+`no`, if given, is made when they decline, as "Declined" in a status field. `note`, at most 300 characters, shows quoted under
+the card Dispand writes from the calls. It answers `{ id }`. It goes through only on the person's click in the page, as
+`jobs_stop`, and is refused when the person asked can't approve, can't make that change, or when 10 of the person's requests
+already wait on the page (50 in all). `approvals_withdraw` with `{ id }` withdraws one of theirs that waits, on a click too.
+`approvals_mine` with `{}` lists the person's own requests from the page, newest first: `id`, `to`, `toName`, `state`
+(`waiting`, `approved`, `declined`, `withdrawn`), `askedAt`, `answeredAt`. A new version of the page withdraws the
+requests that wait. It runs closed, as a page that sees Jobs.
+
 ## Examples
 
 Until it is approved the page has no table to read, in the chat or on the card, and each call gets the

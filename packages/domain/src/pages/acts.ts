@@ -13,6 +13,7 @@ import type { Admitted, InitialContext } from "../rpc/context.ts";
 import { runNotFound } from "../workspace/access.ts";
 import { authorize } from "../workspace/authorize.ts";
 import type { Powers } from "./powers.ts";
+import { approvalsAsk, approvalsWithdraw } from "./requests.ts";
 
 // What a page does in Dispand itself, beyond its tables and starts: as the person who has it open, with no more than a member's
 // reach, even for a manager (a manager's reach is a power of its own, which only a manager approves), and only on their click,
@@ -35,6 +36,9 @@ export const startedBy = (actorId: string): SQL<boolean> =>
  * and `committed` says it committed.
  */
 export type ActPage = {
+  /** The page and the version whose power allows the act. */
+  id: string;
+  version: number;
   hold: (tx: Tx) => Promise<void>;
   ok: (tx: Tx, jobId: string | null, changed?: AuditDetails) => Promise<void>;
   committed: () => void;
@@ -164,4 +168,4 @@ const triggersSwitch: PageAct = {
 };
 
 /** Every act a page makes in Dispand itself, by its call's name: each given by one power (`pages/powers.ts`). */
-export const PAGE_ACTS: PageAct[] = [jobsStop, jobsStopAny, triggersSwitch];
+export const PAGE_ACTS: PageAct[] = [jobsStop, jobsStopAny, triggersSwitch, approvalsAsk, approvalsWithdraw];

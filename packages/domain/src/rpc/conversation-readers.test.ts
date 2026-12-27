@@ -84,6 +84,7 @@ const OTHERS: Record<string, string[]> = {
     ...["workspace.people", "workspace.teams", "workspace.checkpoint", "workspace.filesLimit", "workspace.strictPermissions"],
     ...["organization.directory", "organization.archived", "organization.retention", "organization.workspaceDeletion"],
   ],
+  "what a page asked of the caller or for them, a click of its person that no run writes into: `pages/requests.ts`": ["questions.pageRequests"],
   "the setups Dispand ships, the same for everyone": ["starters.get"],
   "the user guide this build ships, the same for everyone": ["help.pages", "help.page"],
   "what a provider or a source outside answers": ["harnesses.models", "harnesses.detect", "plugins.discover", "plugins.preview", "triggers.checkPoll"],

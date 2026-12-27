@@ -129,6 +129,17 @@
   subscription: the owner read before the save must be the one after it. A switch to how it already is saves nothing. Then it holds the page and
   writes the `page.used` row. The power's ids are checked when the page is proposed, and its list (`triggers_status`) gives name, agent,
   kind and on or off only.
+  Asking for approval (`askApproval`, `pages/requests.ts`) asks one of the people the power names (`to`, members who answer
+  Approvals when the page is proposed and when it asks, never a read-only person) to approve a call of a change of rows the power
+  names (`changes`): its tables, checked then for both the person who asks and the one asked, so a request never names a table
+  its addressee may not open. Asking and withdrawing go through only on a click, as the acts above, each with its `page.used`
+  row. The request is an Approval with no run (`questions.page_request_id`, its `page_requests` row): listed only to its
+  addressee (`questions.pageRequests`), the page's note shown quoted, never as Dispand's words. On yes, the change is made through
+  the app's own procedure as the approver (`pageApprover`, set by the server on their own answer's context), with their rights
+  read in the transaction that records the answer, while the page is still at the version that asked: one they may not make
+  refuses the answer, and the request still waits. On no, the change the page gave for a no, if any, the same way. A Job never
+  answers one. The page gains no right, and its person neither. A new version withdraws the requests that wait
+  (`page.requestWithdrawn`); a person has at most 10 waiting on a page, and a page 50.
   A power marked `manager` (`pages/powers.ts`: Stop anyone's Jobs, `jobs_stop_any`, and Read the Audit, `audit_list`) uses the opener's manager rights: a version
   holding one is approved only by someone who manages the workspace, read in the transaction that writes it (`buildPageTool`), its
   Approval goes only to a manager (`managerOnly`) and the proposal is refused up front otherwise; bringing it back (`pages.restore`)

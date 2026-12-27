@@ -1,0 +1,389 @@
+import { call, ORPCError } from "@orpc/server";
+import { type Answer, type QuestionPayload } from "@dispand/runner-protocol";
+import { and, count, desc, eq, inArray, ne, type SQL, sql } from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
+import { z } from "zod";
+import { calledBy, recordAudit } from "../audit/record.ts";
+import type { Db, Tx } from "../db/client.ts";
+import { type PageCall, pageRequests, pages, pageVersions, questions, user } from "../db/schema.ts";
+import { hiddenTables, reachOf, tableCaller } from "../data/table-access.ts";
+import { newId } from "../ids.ts";
+import { message } from "../messages/index.ts";
+import { check } from "../questions/answer.ts";
+import type { Admitted, InitialContext } from "../rpc/context.ts";
+import { validationKey } from "../rpc/context.ts";
+import { roleIn } from "../workspace/authorize.ts";
+import type { PageAct } from "./acts.ts";
+import { ASKABLE, PAGE_POWERS, type Powers } from "./powers.ts";
+import type { PageRead } from "./reads.ts";
+
+// A page asks a person it names to approve a change (`askApproval`): an Approval in their Inbox, with no run, hanging on its
+// `page_requests` row. On yes, Dispand makes the change as the approver, with their rights read then, in the transaction that
+// records the answer; on no, the change the page gave for a no, if any. The page never gains a right, and its person neither.
+
+/** The page's own words under the card, quoted: never a title, a button or a name. */
+export const NOTE = 300;
+/** Open requests one person may have on a page, and a page in all. */
+export const OPEN_PER_PERSON = 10;
+export const OPEN_PER_PAGE = 50;
+
+/** What `askApproval` names. */
+export type Asking = NonNullable<Powers["askApproval"]>;
+
+const Asked = z.strictObject({ call: z.string().max(64), input: z.record(z.string(), z.unknown()) });
+
+/** The tool an asked call is and the tables `changes` lets it touch; refused unless a change the power names gives it. */
+async function askable(changes: Asking["changes"], asked: PageCall) {
+  const power = ASKABLE.find((p) => (PAGE_POWERS[p].calls as readonly string[]).includes(asked.call));
+  const scope = power && changes[power];
+  // Loaded here: the tools are read from the router, which holds the page's procedures.
+  const [{ PLATFORM_TOOLS, procedureOf }, { router }] = await Promise.all([import("../platform/tools.ts"), import("../rpc/router.ts")]);
+  const tool = scope && PLATFORM_TOOLS.find((t) => t.name === asked.call);
+  if (!tool || !scope) throw new ORPCError("FORBIDDEN", message("pages.requestNotAllowed"));
+  // By the procedure's own input, as a page's own call is (`use.ts`).
+  const parsed = procedureOf(router, tool.path)["~orpc"].inputSchema!.safeParse(asked.input);
+  if (!parsed.success) {
+    const { key, values } = validationKey(parsed.error.issues[0] as Parameters<typeof validationKey>[0]);
+    throw new ORPCError("BAD_REQUEST", message(key, values));
+  }
+  return { tool, scope, input: parsed.data as Record<string, unknown>, procedure: procedureOf(router, tool.path) };
+}
+
+/** Whether `caller` may make `asked` on the tables `changes` names: the tables it touches are within them and theirs to open. */
+async function reaches(db: Db | Tx, caller: Parameters<typeof reachOf>[1], workspaceId: string, changes: Asking["changes"], asked: PageCall) {
+  const found = await askable(changes, asked);
+  const touched = await found.tool.tables(db, workspaceId, found.input);
+  const { within, known } = await reachOf(db, caller, found.scope, touched);
+  return { ...found, touched, ok: within && known };
+}
+
+/** The pending requests of a page, of one person's if given. */
+const openOf = (db: Db | Tx, pageId: string, requesterId?: string) =>
+  db
+    .select({ n: count() })
+    .from(questions)
+    .innerJoin(pageRequests, eq(pageRequests.id, questions.pageRequestId))
+    .where(and(eq(pageRequests.pageId, pageId), eq(questions.status, "pending"), requesterId ? eq(pageRequests.requesterId, requesterId) : undefined));
+
+/**
+ * Asks `to`, one of the people the power names, to approve the change `yes` (and, on a no, to make `no`): each a call of a change
+ * the power names, checked now as it would be made. `to` must answer Approvals in the workspace now (never a read-only person).
+ */
+export const approvalsAsk: PageAct = {
+  name: "approvals_ask",
+  input: z.object({ to: z.string().max(64), yes: Asked, no: Asked.optional(), note: z.string().trim().max(NOTE).optional() }),
+  act: async (context, input: { to: string; yes: PageCall; no?: PageCall; note?: string }, page) => {
+    const asking = context.given as Asking;
+    const { workspaceId } = context.access;
+    if (!asking.to.includes(input.to)) throw new ORPCError("FORBIDDEN", message("pages.requestNotDeclared"));
+    const caller = tableCaller(context);
+    for (const asked of [input.yes, ...(input.no ? [input.no] : [])])
+      if (!(await reaches(context.db, caller, workspaceId, asking.changes, asked)).ok) throw new ORPCError("FORBIDDEN", message("pages.requestNotAllowed"));
+    const yes = await askable(asking.changes, input.yes);
+    const no = input.no && (await askable(asking.changes, input.no));
+    const requestId = newId("preq");
+    const questionId = newId("q");
+    await context.db.transaction(async (tx) => {
+      // One request at a time per page, so the counts below hold until it is added; then the page held as any act holds it.
+      await tx.select({ id: pages.id }).from(pages).where(eq(pages.id, page.id)).for("update");
+      await page.hold(tx);
+      const receiver = async () => (await tx.select({ name: user.name }).from(user).where(eq(user.id, input.to)))[0]?.name ?? input.to;
+      if (!(await roleIn(tx, workspaceId, input.to))) throw new ORPCError("BAD_REQUEST", message("pages.requestReceiverGone", { receiver: await receiver() }));
+      // Never a change on a table they may not open: they could make none of it, and the request would name it to them.
+      const theirs = { type: "user" as const, userId: input.to, workspaceId };
+      for (const asked of [input.yes, ...(input.no ? [input.no] : [])])
+        if (!(await reaches(tx, theirs, workspaceId, asking.changes, asked)).ok)
+          throw new ORPCError("BAD_REQUEST", message("pages.requestReceiverCant", { receiver: await receiver() }));
+      const [[mine], [all]] = await Promise.all([openOf(tx, page.id, context.actorId), openOf(tx, page.id)]);
+      if ((mine?.n ?? 0) >= OPEN_PER_PERSON || (all?.n ?? 0) >= OPEN_PER_PAGE) throw new ORPCError("TOO_MANY_REQUESTS", message("pages.tooManyRequests"));
+      await tx.insert(pageRequests).values({
+        id: requestId,
+        workspaceId,
+        pageId: page.id,
+        version: page.version,
+        requesterId: context.actorId,
+        yes: { call: input.yes.call, input: yes.input },
+        no: no ? { call: input.no!.call, input: no.input } : null,
+        note: input.note || null,
+      });
+      // As an Approval of a tool's call reads, for whatever lists it: what the yes makes. Its card is written from the request.
+      const payload: QuestionPayload = { kind: "permission", toolName: input.yes.call, input: yes.input as never, canAlwaysAllow: false };
+      await tx.insert(questions).values({
+        id: questionId,
+        addresseeId: input.to,
+        pageRequestId: requestId,
+        placement: "notifications",
+        kind: "approval",
+        payload,
+        status: "pending",
+      });
+      await page.ok(tx, null, { questionId, userId: input.to });
+    });
+    page.committed();
+    context.engine.questionChanged(workspaceId);
+    return { id: requestId };
+  },
+};
+
+/** Withdraws a request its person made from this page that still waits. */
+export const approvalsWithdraw: PageAct = {
+  name: "approvals_withdraw",
+  input: z.object({ id: z.string().max(64) }),
+  act: async (context, { id }: { id: string }, page) => {
+    await context.db.transaction(async (tx) => {
+      await page.hold(tx);
+      const [q] = await tx
+        .select({ id: questions.id })
+        .from(questions)
+        .innerJoin(pageRequests, eq(pageRequests.id, questions.pageRequestId))
+        .where(and(eq(pageRequests.id, id), eq(pageRequests.pageId, page.id), eq(pageRequests.requesterId, context.actorId), eq(questions.status, "pending")))
+        .for("update", { of: questions });
+      if (!q) throw new ORPCError("NOT_FOUND", message("pages.requestNotFound"));
+      await closeWithdrawn(tx, q.id, { type: "user", userId: context.actorId });
+      await page.ok(tx, null, { questionId: q.id });
+    });
+    page.committed();
+    context.engine.questionChanged(context.access.workspaceId);
+    return { id };
+  },
+};
+
+const closeWithdrawn = (tx: Tx, id: string, by: { type: "user"; userId: string } | { type: "nobody" }) =>
+  tx
+    .update(questions)
+    .set({ status: "expired", answeredAt: new Date(), answeredBy: by })
+    .where(and(eq(questions.id, id), eq(questions.status, "pending")));
+
+/** How a request stands, as its person reads it on the page. */
+const REQUEST_STATES = ["waiting", "approved", "declined", "withdrawn"] as const;
+
+/** The requests the person who has the page open made from it, newest first: whom each asks, how it stands and when. Never another's. */
+export const approvalsMine: PageRead = {
+  name: "approvals_mine",
+  input: z.object({}),
+  output: z.array(
+    z.object({
+      id: z.string(),
+      to: z.string(),
+      toName: z.string().nullable(),
+      state: z.enum(REQUEST_STATES),
+      askedAt: z.date(),
+      answeredAt: z.date().nullable(),
+    }),
+  ),
+  read: async (context) => {
+    const rows = await context.db
+      .select({
+        id: pageRequests.id,
+        to: questions.addresseeId,
+        toName: user.name,
+        status: questions.status,
+        answer: questions.answer,
+        askedAt: pageRequests.createdAt,
+        answeredAt: questions.answeredAt,
+      })
+      .from(pageRequests)
+      .innerJoin(questions, eq(questions.pageRequestId, pageRequests.id))
+      .leftJoin(user, eq(user.id, questions.addresseeId))
+      .where(
+        and(eq(pageRequests.pageId, context.pageId), eq(pageRequests.workspaceId, context.access.workspaceId), eq(pageRequests.requesterId, context.actorId)),
+      )
+      // Every one that waits (10 at most), so the page can always withdraw it, then the latest done.
+      .orderBy(desc(sql`${questions.status} = 'pending'`), desc(pageRequests.createdAt), desc(pageRequests.id))
+      .limit(OPEN_PER_PERSON + OPEN_PER_PAGE);
+    // Newest first, once every one that waits is in.
+    rows.sort((a, b) => b.askedAt.getTime() - a.askedAt.getTime() || (a.id < b.id ? 1 : -1));
+    return rows.map(({ status, answer, to, ...r }) => ({
+      ...r,
+      to: to ?? "",
+      state:
+        status === "pending"
+          ? ("waiting" as const)
+          : status === "expired"
+            ? ("withdrawn" as const)
+            : (answer as Answer | null)?.kind === "permission" && (answer as Extract<Answer, { kind: "permission" }>).decision !== "deny"
+              ? ("approved" as const)
+              : ("declined" as const),
+    }));
+  },
+};
+
+/** The tables a call asked of a page touches, by id; null when one of them can't be told (a row deleted since), or for a call no change gives. */
+async function touchedBy(db: Db | Tx, workspaceId: string, asked: PageCall): Promise<string[] | null> {
+  const { PLATFORM_TOOLS } = await import("../platform/tools.ts");
+  const tool = ASKABLE.some((p) => (PAGE_POWERS[p].calls as readonly string[]).includes(asked.call)) && PLATFORM_TOOLS.find((t) => t.name === asked.call);
+  const touched = tool ? await tool.tables(db, workspaceId, asked.input) : [];
+  return touched.length > 0 && touched.every((id): id is string => !!id) ? touched : null;
+}
+
+/** Whether `caller` may not see what a request asks: a change on a table they may not open now, or one whose table can't be told (its row deleted). */
+async function hiddenFrom(db: Db | Tx, caller: Parameters<typeof hiddenTables>[1], asked: PageCall[]): Promise<boolean> {
+  // shortcut: a few reads per request; batch them if a person's Inbox ever holds many.
+  const touched = await Promise.all(asked.map((call) => touchedBy(db, caller.workspaceId, call)));
+  return (
+    touched.some((ids) => ids === null) ||
+    (
+      await hiddenTables(
+        db,
+        caller,
+        touched.flatMap((ids) => ids ?? []),
+      )
+    ).size > 0
+  );
+}
+
+/**
+ * What the Inbox shows `caller` of the requests `of` selects: who asked, from which page as it is named now, what and with which
+ * note. Of one whose changes touch a table they may not open now, not the changes: only that they can't see them (`hidden`).
+ */
+export async function requestsFor(db: Db, caller: Parameters<typeof hiddenTables>[1], of: SQL | undefined, status: "pending" | "all", done: number) {
+  const requester = alias(user, "requester");
+  const select = (pending: boolean) =>
+    db
+      .select({
+        id: questions.id,
+        status: questions.status,
+        answer: questions.answer,
+        askedAt: questions.createdAt,
+        answeredAt: questions.answeredAt,
+        requesterId: pageRequests.requesterId,
+        requesterName: requester.name,
+        pageId: pageRequests.pageId,
+        pageTitle: pages.title,
+        yes: pageRequests.yes,
+        no: pageRequests.no,
+        note: pageRequests.note,
+      })
+      .from(questions)
+      .innerJoin(pageRequests, eq(pageRequests.id, questions.pageRequestId))
+      .innerJoin(pages, eq(pages.id, pageRequests.pageId))
+      .leftJoin(requester, eq(requester.id, pageRequests.requesterId))
+      .where(and(of, pending ? eq(questions.status, "pending") : ne(questions.status, "pending")))
+      .orderBy(desc(sql`coalesce(${questions.answeredAt}, ${questions.createdAt})`), desc(questions.id));
+  const rows = [...(await select(true)), ...(status === "all" ? await select(false).limit(done) : [])];
+  const out = [];
+  for (const row of rows) {
+    const hidden = await hiddenFrom(db, caller, [row.yes, ...(row.no ? [row.no] : [])]);
+    out.push(hidden ? { ...row, yes: null, no: null, note: null, hidden: true as const } : row);
+  }
+  return out;
+}
+
+/** The approver's context: their request's, its person read as the answer is. */
+type Approver = InitialContext & Admitted;
+
+/**
+ * `answer` to a page's request, by its addressee: on yes the request's change, on no its change for a no if any, made as the
+ * approver in the transaction that records the answer, only while the page is at the version that asked. A change they can't
+ * make refuses the answer, and the request still waits. Throws an ORPCError for a refusal.
+ */
+export async function answerPageRequest(context: Approver, questionId: string, answer: Answer): Promise<void> {
+  const { workspaceId } = context.access;
+  // What the change tells the app's open views goes once it committed.
+  const told: Parameters<Approver["dataEvents"]["publish"]>[0][] = [];
+  const dataEvents: Approver["dataEvents"] = Object.assign(Object.create(context.dataEvents) as Approver["dataEvents"], {
+    publish: (event: (typeof told)[number]) => void told.push(event),
+  });
+  await context.db.transaction(async (tx) => {
+    const [request] = await tx
+      .select({ request: pageRequests })
+      .from(questions)
+      .innerJoin(pageRequests, eq(pageRequests.id, questions.pageRequestId))
+      .where(and(eq(questions.id, questionId), eq(questions.addresseeId, context.actorId), eq(pageRequests.workspaceId, workspaceId)))
+      .then((found) => found.map((r) => r.request));
+    if (!request) throw new ORPCError("NOT_FOUND", message("questions.notFound"));
+    // The page held first, then the question, the order a new version takes them in (`withdrawOpen`): one waits for the other.
+    const [held] = await tx.select({ id: pages.id }).from(pages).where(eq(pages.id, request.pageId)).for("share");
+    const [q] = await tx
+      .select()
+      .from(questions)
+      .where(and(eq(questions.id, questionId), eq(questions.addresseeId, context.actorId)))
+      .for("update");
+    if (!q) throw new ORPCError("NOT_FOUND", message("questions.notFound"));
+    if (q.status !== "pending") throw new ORPCError("CONFLICT", message("questions.answer.notPending"));
+    const delivered = check(q.payload as QuestionPayload, answer);
+    // Its version read in a statement of its own, after the lock: a new version that committed meanwhile is seen.
+    const [now] = held
+      ? await tx
+          .select({ version: pageVersions.version, powers: pageVersions.powers })
+          .from(pageVersions)
+          .where(eq(pageVersions.pageId, request.pageId))
+          .orderBy(desc(pageVersions.version))
+          .limit(1)
+      : [];
+    if (!now?.powers.askApproval || now.version !== request.version) throw new ORPCError("CONFLICT", message("pages.requestPageChanged"));
+    const made = delivered.kind === "permission" && delivered.decision === "deny" ? request.no : request.yes;
+    // Never a change they can't see on the card (`requestsFor`): what they answer is what they read.
+    if (made && (await hiddenFrom(tx, tableCaller(context), [request.yes, ...(request.no ? [request.no] : [])])))
+      throw new ORPCError("FORBIDDEN", message("pages.requestApproverCant"));
+    if (made)
+      await makeAsApprover(
+        { ...context, db: tx, dataEvents },
+        { pageId: request.pageId, changes: now.powers.askApproval.changes, asked: made, questionId: q.id },
+      );
+    await tx
+      .update(questions)
+      .set({ status: "answered", answer: delivered, answeredAt: new Date(), answeredBy: { type: "user", userId: context.actorId } })
+      .where(eq(questions.id, q.id));
+    await recordAudit(tx, {
+      ...calledBy(context),
+      action: "question.answered",
+      resource: { type: "question", id: q.id },
+      details: { questionKind: "approval", decision: delivered.kind === "permission" ? delivered.decision : "answered", answeredBy: "person" },
+    });
+  });
+  for (const event of told) context.dataEvents.publish(event);
+  context.engine.questionChanged(workspaceId);
+}
+
+/** Makes `asked` as the approver, through the app's own procedure and its checks, with its `page.used` row naming the request's question. */
+async function makeAsApprover(
+  context: Approver & { db: Tx },
+  { pageId, changes, asked, questionId }: { pageId: string; changes: Asking["changes"]; asked: PageCall; questionId: string },
+) {
+  const tx = context.db;
+  const found = await reaches(tx, tableCaller(context), context.access.workspaceId, changes, asked);
+  if (!found.ok) throw new ORPCError("FORBIDDEN", message("pages.requestApproverCant"));
+  const { changedBy } = await import("./use.ts");
+  const auditCall = async (at: Tx, id?: string) =>
+    recordAudit(at, {
+      ...calledBy(context),
+      action: "page.used",
+      resource: { type: "page", id: pageId },
+      result: "ok",
+      details: { tool: found.tool.name, questionId, ...changedBy(found.tool, found.input, id, found.touched[0]) },
+    });
+  await call(found.procedure as never, found.input as never, {
+    context: { ...context, db: tx, pageApprover: { by: context.actorId }, fromPage: pageId, pageTables: found.scope, auditCall } as never,
+    path: found.tool.path.split("."),
+  });
+}
+
+/**
+ * Closes the requests of `pageId` that still wait, once a new version is the page (`reason`): what they asked may no longer be
+ * what the page asks. Each leaves its `page.requestWithdrawn` row. Whether any did, to tell the Inbox once committed.
+ */
+export async function withdrawOpen(tx: Tx, workspaceId: string, pageId: string, actorId: string, reason: "new_version"): Promise<boolean> {
+  const open = await tx
+    .select({ id: questions.id })
+    .from(questions)
+    .innerJoin(pageRequests, eq(pageRequests.id, questions.pageRequestId))
+    .where(and(eq(pageRequests.pageId, pageId), eq(questions.status, "pending")))
+    .for("update", { of: questions });
+  if (!open.length) return false;
+  const ids = open.map((q) => q.id);
+  await tx
+    .update(questions)
+    .set({ status: "expired", answeredAt: new Date(), answeredBy: { type: "nobody" } })
+    .where(and(inArray(questions.id, ids), eq(questions.status, "pending")));
+  for (const questionId of ids)
+    await recordAudit(tx, {
+      workspaceId,
+      ownerId: actorId,
+      actor: { type: "user", userId: actorId },
+      action: "page.requestWithdrawn",
+      resource: { type: "page", id: pageId },
+      details: { questionId, reason },
+    });
+  return true;
+}

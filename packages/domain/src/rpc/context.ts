@@ -127,6 +127,12 @@ export type InitialContext = {
    * there live, as for their own edit. Never a person's own act (`notJob` refuses it). Server-owned; never built from request input.
    */
   approvedFix?: { by: string };
+  /**
+   * The change a page asked, made as `by` when they approve it (`pages/requests.ts`): set on the context of their own answer, whose
+   * session the gate read already, so the change's call reads their rights in the workspace `headers` name, in the answer's
+   * transaction, without reading the session again. Server-owned; never built from request input.
+   */
+  pageApprover?: { by: string };
   /** Server-owned bindings of a reviewed agent grant; never built from request input. */
   approvedToolTargets?: { toolId: string; target: string; strictTarget?: string }[];
   /** The workflow as it was when the item that saves it was proposed (`workflows_save`): the save refuses one changed since. Server-owned. */
@@ -395,6 +401,10 @@ async function identify(context: InitialContext): Promise<{ ownerId: string; job
   if (context.approvedFix) {
     annotate({ "dispand.owner.id": context.approvedFix.by });
     return { ownerId: context.approvedFix.by, jobPlace: undefined };
+  }
+  if (context.pageApprover) {
+    annotate({ "dispand.owner.id": context.pageApprover.by });
+    return { ownerId: context.pageApprover.by, jobPlace: undefined };
   }
   const { headers, response: session } = await context.auth.api.getSession({
     headers: context.headers,

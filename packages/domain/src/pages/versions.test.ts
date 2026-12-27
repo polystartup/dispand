@@ -23,7 +23,7 @@ async function setup() {
   const by = { agentId: agent.id, approvedBy: owner.ownerId };
   const powers = { addRows: [orders.id], read: [orders.id] };
   const { id } = await owner.db.transaction((tx) => buildPage(tx, { workspaceId: owner.workspaceId, title: "Orders", code: "<p>One</p>", powers, ...by }));
-  await owner.db.transaction((tx) => addVersion(tx, { pageId: id, version: 2, code: "<p>Two</p>", powers: {}, ...by }));
+  await owner.db.transaction((tx) => addVersion(tx, owner.workspaceId, { pageId: id, version: 2, code: "<p>Two</p>", powers: {}, ...by }));
   const pat = await personContext(owner, "pat", "member");
   return { owner, pat, agent, orders, id, powers };
 }
@@ -99,8 +99,10 @@ test("pages versions › a page says when a table it names was deleted", async (
 test("pages versions › only a manager brings back a version that uses manager rights", async () => {
   const s = await setup();
   const by = { agentId: s.agent.id, approvedBy: s.owner.ownerId };
-  await s.owner.db.transaction((tx) => addVersion(tx, { pageId: s.id, version: 3, code: "<p>Three</p>", powers: { stopAnyJobs: true }, ...by }));
-  await s.owner.db.transaction((tx) => addVersion(tx, { pageId: s.id, version: 4, code: "<p>Four</p>", powers: {}, ...by }));
+  await s.owner.db.transaction((tx) =>
+    addVersion(tx, s.owner.workspaceId, { pageId: s.id, version: 3, code: "<p>Three</p>", powers: { stopAnyJobs: true }, ...by }),
+  );
+  await s.owner.db.transaction((tx) => addVersion(tx, s.owner.workspaceId, { pageId: s.id, version: 4, code: "<p>Four</p>", powers: {}, ...by }));
   await expect(call(router.pages.restore, { id: s.id, version: 3, latest: 4 }, { context: s.pat })).rejects.toMatchObject({
     code: "FORBIDDEN",
     data: { key: "pages.managersOnly" },

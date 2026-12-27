@@ -1810,8 +1810,11 @@ function pointsAt(item: ProposalItem, before: Record<string, unknown> | undefine
   // The tables a page may work on, by power, and the agents its changes start.
   if (tool === "pages_build") {
     const starts = (item.shown as PageShown | undefined)?.starts ?? [];
-    const { startAgents, startWorkflows, switchTriggers, ...onTables } = (input.powers as Powers | undefined) ?? {};
-    points.push(["table", [...Object.values(onTables).flatMap(strings), ...starts.flatMap((s) => s.tableIds)]]);
+    const { startAgents, startWorkflows, switchTriggers, askApproval, ...onTables } = (input.powers as Powers | undefined) ?? {};
+    const asked = Object.values(askApproval?.changes ?? {}).flatMap(strings);
+    points.push(["table", [...Object.values(onTables).flatMap(strings), ...asked, ...starts.flatMap((s) => s.tableIds)]]);
+    // The people it may ask to approve.
+    points.push(["person", strings(askApproval?.to)]);
     points.push(["agent", [...starts.map((s) => s.agentId), ...strings(switchTriggers?.agents)]]);
     points.push(["trigger", strings(switchTriggers?.triggers)]);
     points.push(["trigger", startAgents ?? []], ["workflow", startWorkflows ?? []], ["page", strings(input.changes?.pageId)]);

@@ -73,6 +73,8 @@ export async function staysPut(
   q: Pick<QuestionRow, "kind" | "rootId" | "runId" | "stepRunId" | "grantId" | "route" | "proposalId" | "payload" | "remember">,
 ): Promise<Message | null> {
   if (q.rootId) return say("questions.move.checkpoint");
+  // What a page asked stays with the people its version names (`pages/requests.ts`).
+  if (!q.runId) return say("questions.move.kind");
   if (q.kind !== "approval" && (q.kind !== "question" || !q.route)) return say("questions.move.kind");
   if (q.payload.kind === "permission" && q.payload.toolName === TURN_LIMIT) return say("questions.move.kind");
   const [run] = await tx.select({ conversationId: runs.conversationId }).from(runs).where(eq(runs.id, q.runId));

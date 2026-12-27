@@ -141,7 +141,7 @@ const OTHERS: Record<string, string[]> = {
     ...paths("cases", "keep list forJob delete run results"),
     ...paths("notes", "list markRead"),
     ...paths("artifacts", "get consent setConsent"),
-    ...paths("questions", "notices setups count stream answer answerTogether receivers pass takeOver consent acknowledge mute stopJobLimit"),
+    ...paths("questions", "notices pageRequests setups count stream answer answerTogether receivers pass takeOver consent acknowledge mute stopJobLimit"),
     ...paths("tools", "setupReadiness tickSetupStep sendSetupStep postponeSetup"),
     "assistantCommands",
   ],

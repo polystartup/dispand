@@ -457,6 +457,17 @@ const notices = memberProcedure.input(z.object({ status: z.enum(["pending", "all
   return out;
 });
 
+/**
+ * The Approvals the workspace's pages asked of the caller (`pages/requests.ts`), which have no run for `list` to join: what waits,
+ * newest first, then, with `all`, the latest done. Each with who asked, from which page (its name now), the changes asked and the
+ * page's note, which the app shows quoted.
+ */
+const pageRequests = memberProcedure.input(z.object({ status: z.enum(["pending", "all"]) })).handler(async ({ input, context }) => {
+  await checkListed(context);
+  const { requestsFor } = await import("../pages/requests.ts");
+  return requestsFor(context.db, tableCaller(context), inbox(context.db, context.actorId, context.access.workspaceId), input.status, MAX_DONE);
+});
+
 /** The caller's setups that wait for them, one per conversation: no Question, so none is listed as one or sent as a push. */
 const setups = memberProcedure.use(notJob).handler(({ context }) => setupsWaiting(context, context.actorId, context.access));
 
@@ -545,9 +556,20 @@ const answer = memberProcedure
         .optional(),
     }),
   )
-  .handler(({ input, context }) =>
-    answerItem(context, { userId: context.actorId, workspaceId: context.access.workspaceId }, input.questionId, input.answer, input),
-  );
+  .handler(async ({ input, context }) => {
+    // An Approval a page asked has no run: Dispand makes its change as the person who answers (`pages/requests.ts`).
+    const [asked] = await context.db
+      .select({ id: questionsTable.id })
+      .from(questionsTable)
+      .where(and(eq(questionsTable.id, input.questionId), isNotNull(questionsTable.pageRequestId)));
+    // A person's own answer: a Job never approves what a page asked of its person.
+    if (asked && context.job) throw new ORPCError("FORBIDDEN", message("questions.notFound"));
+    if (asked) {
+      const { answerPageRequest } = await import("../pages/requests.ts");
+      return answerPageRequest(context, input.questionId, input.answer);
+    }
+    return answerItem(context, { userId: context.actorId, workspaceId: context.access.workspaceId }, input.questionId, input.answer, input);
+  });
 
 /** The people the caller may pass an item of theirs to, for its picker: ids, names and roles only. */
 const receivers = memberProcedure
@@ -748,6 +770,7 @@ const stopJobLimit = memberProcedure
 export const questions = {
   list,
   notices,
+  pageRequests,
   setups,
   stuck,
   away,

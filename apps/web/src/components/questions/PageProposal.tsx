@@ -4,7 +4,7 @@ import { Link } from "@tanstack/react-router";
 import { Code, Play, TriangleAlert } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import { closesExits, declared, destroys, manager, type PagePower, type PageShown, type Powers, reads } from "@dispand/domain/pages/powers";
+import { ASKABLE, closesExits, declared, destroys, manager, type PagePower, type PageShown, type Powers, reads } from "@dispand/domain/pages/powers";
 import { orpc } from "../../lib/api.ts";
 import { useFormat } from "../../lib/format.ts";
 import { useText } from "../../lib/message.ts";
@@ -52,7 +52,16 @@ export function PagePowers({ page, names }: { page: Item; names: ProposalView["n
     const tables = Array.isArray(on) ? format.list(on.map(nameOf)) : t("proposal.page.allTables");
     // An agent's button or trigger, with whose it is; a workflow has its name alone; a whole agent, every trigger of it.
     const named = (id: string) => [nameOf(id), names[id]?.detail && text(names[id].detail)].filter(Boolean).join(" ");
-    const switched = typeof on === "object" && !Array.isArray(on) ? on : undefined;
+    if (power === "askApproval") {
+      // Whom it may ask, and each change it may ask them for, on its tables.
+      const { to, changes } = on as NonNullable<Powers["askApproval"]>;
+      const asked = ASKABLE.filter((change) => changes[change]).map((change) => {
+        const onTables = changes[change]!;
+        return t(`proposal.page.asked.${change}`, { tables: Array.isArray(onTables) ? format.list(onTables.map(nameOf)) : t("proposal.page.allTables") });
+      });
+      return <li key={power}>{t("proposal.page.powers.askApproval", { names: format.list(to.map(nameOf)), tables: format.list(asked) })}</li>;
+    }
+    const switched = power === "switchTriggers" ? (on as NonNullable<Powers["switchTriggers"]>) : undefined;
     const started = Array.isArray(on)
       ? format.list(on.map(named))
       : switched

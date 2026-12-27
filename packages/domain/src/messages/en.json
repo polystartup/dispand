@@ -987,7 +987,15 @@
     "formNoFields": "A form has no fields to choose.",
     "lineNeedsDate": "A line needs a date or creation time grouping.",
     "otherSettings": "These settings are for another type of widget.",
-    "widgetTooWide": "A widget is wider than the {{grid}} grid."
+    "widgetTooWide": "A widget is wider than the {{grid}} grid.",
+    "requestNotAllowed": "This page may not ask for this change.",
+    "requestNotDeclared": "This page may not ask this person.",
+    "requestReceiverGone": "{{receiver}} can't approve in this workspace anymore. Ask for a change of the page.",
+    "tooManyRequests": "Too many requests are waiting on this page.",
+    "requestNotFound": "This request doesn't exist, or doesn't wait anymore.",
+    "requestPageChanged": "The page changed since it asked. Ask again from the page.",
+    "requestApproverCant": "You can't make this change yourself, so you can't approve it.",
+    "requestReceiverCant": "{{receiver}} can't make this change, so can't approve it."
   },
   "git": {
     "url": "Use an https:// Git URL.",

@@ -175,7 +175,7 @@ test.skipIf(!onPostgres)("a stop waiting on a page being replaced is refused onc
     await holdPage(tx, s.owner.workspaceId, id);
     held();
     await released;
-    await addVersion(tx, { ...first!, version: 2, powers: {} });
+    await addVersion(tx, s.owner.workspaceId, { ...first!, version: 2, powers: {}, approvedBy: s.owner.ownerId });
   });
   await holding;
   const stopping = settled(s.stop(id, s.pat, mine));

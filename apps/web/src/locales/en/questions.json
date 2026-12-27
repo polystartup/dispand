@@ -855,6 +855,7 @@
         "startAgents": "Start {{names}}. This can cost money",
         "startWorkflows": "Start workflows: {{names}}. This can cost money",
         "switchTriggers": "Turn on and off, on your click in the page: {{names}}. Turning on can cost money",
+        "askApproval": "Ask {{names}} to approve, on your click in the page: {{tables}}. Whoever approves makes the change with their own rights",
         "seeJobs": "See the workspace's Jobs and how they go, never a conversation's",
         "seeSpending": "See what the workspace spent this month, by agent, your private agents in one unnamed line",
         "stopJobs": "Stop Jobs you started yourself, on your click in the page",
@@ -867,6 +868,11 @@
       "also": "It can also:",
       "starts": "Start {{agent}}, when rows change in {{tables}}. This can cost money",
       "everyTrigger": "every trigger of {{agent}}",
+      "asked": {
+        "addRows": "add rows to {{tables}}",
+        "changeRows": "change rows in {{tables}}",
+        "deleteRows": "delete rows in {{tables}}"
+      },
       "manager": "Uses manager rights",
       "managerNote": "Only a manager can approve this page. For people who don't manage this workspace, these parts show nothing.",
       "allTables": "every table in this workspace, tables made later included",

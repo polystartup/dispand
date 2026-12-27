@@ -13,6 +13,7 @@ import { message } from "../messages/index.ts";
 import { add, NONE, type Spend, spendColumns, spendOf, total } from "../spending/rows.ts";
 import { workspaceSpending } from "../spending/settings.ts";
 import { PRIVATE_AGENT, triggerReader } from "../triggers/access.ts";
+import { approvalsMine } from "./requests.ts";
 
 // What a page reads of Dispand itself, beyond its tables. A page's code is someone else's, approved by someone else, and
 // it may send what it holds anywhere: so, as the read API's (`api/router.ts`), each read answers its output schema alone,
@@ -42,7 +43,8 @@ export type PageRead = {
   name: string;
   input: z.ZodType;
   output: z.ZodType;
-  read: (context: { db: Db; given: unknown } & Pick<Admitted, "actorId" | "access">, input: never) => Promise<unknown>;
+  /** `pageId`: the page whose power allows the read. */
+  read: (context: { db: Db; given: unknown; pageId: string } & Pick<Admitted, "actorId" | "access">, input: never) => Promise<unknown>;
 };
 
 /**
@@ -257,4 +259,4 @@ const auditList: PageRead = {
 };
 
 /** Every read a page makes of Dispand itself, by its call's name: each given by one power (`pages/powers.ts`). */
-export const PAGE_READS: PageRead[] = [jobsList, spendingMonth, triggersStatus, auditList];
+export const PAGE_READS: PageRead[] = [jobsList, spendingMonth, triggersStatus, auditList, approvalsMine];
