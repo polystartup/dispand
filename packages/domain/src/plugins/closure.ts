@@ -76,6 +76,7 @@ export const REFERENCES: Record<string, "part" | "history" | "content" | "needs"
   "held_deliveries.trigger_id": "history",
   // A Take next trigger's list: its own, gone with it.
   "take_rows.trigger_id": "part",
+  "take_decisions.trigger_id": "part",
   // A consult asked of the agent: its record, set to null with it.
   "questions.addressee_agent_id": "history",
   "polls.trigger_id": "history",
