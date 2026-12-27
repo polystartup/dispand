@@ -275,7 +275,7 @@ function withoutTo(payload: QuestionPayload): QuestionPayload {
 export const ANY_WORKSPACE: unique symbol = Symbol("any workspace");
 
 /** What a Job is made from (`Engine.createJob`); `ownerId`: the person it is started for, null when its trigger's creator was deleted. */
-type JobInput = {
+export type JobInput = {
   ownerId: string | null;
   agentId: string;
   triggerId?: string;

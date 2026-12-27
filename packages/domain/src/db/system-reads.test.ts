@@ -51,6 +51,7 @@ const ALSO = new Set([
   "cases.content_until", // a time
   "schedules.enabled", // a flag
   "triggers.enabled", // a flag
+  "triggers.takes", // a flag, whether `config` keeps a Take next list
   "triggers.access", // who it is open to: a kind
   "agents.access", // the same
   "step_runs.working", // a flag
@@ -58,6 +59,7 @@ const ALSO = new Set([
   "audit.action", // a kind: an item's last hand-over, for the push flush
   "roots.state", // a status
   "chat_queue.state", // a status
+  "take_rows.state", // a status
   "harnesses.max_working", // a count
   "agents.built_in", // a kind
   "workspaces.budgets_since", // a time

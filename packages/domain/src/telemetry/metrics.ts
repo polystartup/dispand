@@ -208,6 +208,9 @@ export const METRICS = {
   "dispand.harness.queued": ["dispand.harness.id", "dispand.harness.kind"],
   // `dispand.queue.rule`: a "Match tags" step, handed one of the harnesses it waited on.
   "dispand.harness.queue_wait": ["dispand.queue.class", "dispand.queue.rule"],
+  // A row taken from a Take next list (`engine/take-next.ts`), and how long it waited, by how its Job is paid for.
+  "dispand.take.picked": ["dispand.billing.kind"],
+  "dispand.take.wait": ["dispand.billing.kind"],
   "dispand.runner.connections": ["dispand.result"],
   "dispand.runner.messages": ["dispand.message.type"],
   "dispand.runner.disconnects": [],

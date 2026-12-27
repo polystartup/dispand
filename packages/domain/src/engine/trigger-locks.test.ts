@@ -250,6 +250,8 @@ const LISTED: Record<string, string[]> = {
     "update triggers",
     "update triggers",
   ],
+  // A take: the agent shared, then its trigger, as an event's claim takes them, before the Job is made (`takeOn`).
+  "engine/take-next.ts": ["lock agents share", "lock triggers no key update skip locked"],
   // The asking run's own row, marked steered as its consult is settled, after its `lockRun` (`Consulting`).
   "engine/steering.ts": ["update runs"],
   // One run's own row, after its `lockRun`.

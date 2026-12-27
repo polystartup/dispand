@@ -1,7 +1,8 @@
 import { hourRoom, notTrial, pollSource } from "./kept-input.ts";
 import { and, asc, type Column, count, desc, eq, inArray, isNull, max, ne, notInArray, type SQL, sql } from "drizzle-orm";
 import type { Db, Tx } from "../db/client.ts";
-import { meetsConditions, watches } from "./watch.ts";
+import { lists, meetsConditions, watches } from "./watch.ts";
+import { harnessesWithLists, takeOn } from "./take-next.ts";
 import { againUnlessHeld, detached, eachScope, inRunScope, inScope, refuses, type Scope, SYSTEM } from "../db/scope.ts";
 import {
   agents,
@@ -61,6 +62,7 @@ import {
   eventFireWithin,
   eventWithin,
   eventScopes,
+  takeScopes,
   heldScopes,
   waitingScopes,
   leftScopes,
@@ -494,7 +496,8 @@ export class Scheduler {
     // whose walks run at once, after all of them. One pass, as is, on a single-tenant database.
     const started: string[] = [];
     const allowed = await this.allowedOrganizations(now);
-    const claimScopes = async (db: Db) => unique([...(await scheduledScopes(db, now)), ...(await eventScopes(db)), ...(await pollScopes(db, now))]);
+    const claimScopes = async (db: Db) =>
+      unique([...(await scheduledScopes(db, now)), ...(await eventScopes(db)), ...(await pollScopes(db, now)), ...(await takeScopes(db))]);
     const claims: Claims = { started, failed: 0, backlogs: new Set() };
     let walks: Promise<string[]>;
     try {
@@ -604,7 +607,14 @@ export class Scheduler {
     for (const { id } of due) await this.unit(claims, (tx) => this.claimScheduleTrigger(tx, id, now, allowed));
     await this.claimEvents(now, allowed, claims);
     await this.claimDeferredItems(now, allowed, claims);
+    await this.claimTakes(now, allowed, claims);
     return claims.started;
+  }
+
+  /** Each harness serving a Take next list takes its next rows, in a transaction of its own (`takeOn`). */
+  private async claimTakes(now: Date, allowed: Allowed, claims: Claims): Promise<void> {
+    for (const harnessId of await harnessesWithLists(this.db, allowed))
+      await this.unit(claims, (tx) => takeOn(tx, harnessId, (sp, input) => this.engine.createJob(sp, input), now, claims.started));
   }
 
   /** One claim in a transaction of its own: its runs to `claims` once it commits. One that fails is rolled back, logged, and tried again on the next tick. */
@@ -1358,7 +1368,7 @@ export class Scheduler {
         .innerJoin(agents, eq(agents.id, triggers.agentId))
         .where(and(eq(agents.workspaceId, workspaceId), eq(triggers.kind, "primitive"), eq(triggers.enabled, true), standing(tx)));
       watching = rows.map((r) => r.trigger);
-      const none = due.filter((e) => !watching.some((t) => watches(t, e)));
+      const none = due.filter((e) => !watching.some((t) => watches(t, e) || lists(t, e)));
       if (none.length > 0)
         await tx
           .update(events)
@@ -1407,20 +1417,25 @@ export class Scheduler {
     const row = {};
     // Its conditions are read below, as saved once the trigger is locked: this batch's copy may hold an old one (a choice renamed since).
     const matching = watching.filter((t) => watches(t, event));
+    // Take next triggers of its table: the change goes on their lists, whatever its root (no Job is made here).
+    const listing = watching.filter((t) => lists(t, event));
     const started: string[] = [];
-    if (matching.length > 0) {
+    if (matching.length > 0 || listing.length > 0) {
       // Its root's state is read once, here: every Job its triggers call for is made, even past
-      // the checkpoint, and the pause holds from the next event.
+      // the checkpoint, and the pause holds from the next event. A listed change gets its root too, so the Jobs
+      // lists take for it share one chain with each other and with those it started.
       const root = await this.lockRoot(tx, event);
-      if (!root) return [];
-      if (root.state !== "stopped") {
+      if (root === null) return [];
+      const firing = root && root.state !== "stopped" ? matching : [];
+      const all = [...firing, ...listing];
+      if (all.length > 0) {
         // Their agents first, shared together by id (`lockAgents`), then the triggers: those deleted since they
         // were read are gone from the lock, and get no fire.
         await lockAgents(
           tx,
           oneOf(
             agents.id,
-            matching.map((t) => t.agentId),
+            all.map((t) => t.agentId),
           ),
           "share",
         );
@@ -1429,13 +1444,17 @@ export class Scheduler {
             tx,
             oneOf(
               triggers.id,
-              matching.map((t) => t.id),
+              all.map((t) => t.id),
             ),
             "no key update",
           )
-        ).map(({ id }) => matching.find((t) => t.id === id)!);
+        ).map(({ id }) => all.find((t) => t.id === id)!);
         for (const trigger of locked) {
           const triggerId = trigger.id;
+          if (listing.includes(trigger)) {
+            // A list reads its rows as they are at its pick (`takeOn`): the change itself starts nothing.
+            continue;
+          }
           // Its conditions as saved now that it is locked: one saved since this batch read the triggers decides.
           const [current] = await tx.select().from(triggers).where(eq(triggers.id, triggerId));
           if (!current || !(await meetsConditions(tx, current, event, row))) continue;

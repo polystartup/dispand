@@ -13,8 +13,16 @@ type TriggerRow = typeof triggers.$inferSelect;
 /** Whether a primitive trigger watches this event: its table, its operation and, for an update, one of its fields. */
 export function watches(trigger: TriggerRow, event: Pick<EventRow, "tableId" | "operation" | "changedFieldIds">): boolean {
   const config = trigger.config;
-  if (config.kind !== "primitive" || config.tableId !== event.tableId || !(config.operations as string[]).includes(event.operation)) return false;
+  // A Take next trigger starts no Job per change: its changes go on its list (`listens`, `engine/take-next.ts`).
+  if (config.kind !== "primitive" || config.take || config.tableId !== event.tableId || !(config.operations as string[]).includes(event.operation))
+    return false;
   return event.operation !== "updated" || !config.fields || config.fields.some((f) => event.changedFieldIds.includes(f));
+}
+
+/** Whether a Take next trigger watches this event's table: the change starts nothing; its list reads the row at its pick (`takeOn`). */
+export function lists(trigger: TriggerRow, event: Pick<EventRow, "tableId">): boolean {
+  const config = trigger.config;
+  return config.kind === "primitive" && !!config.take && config.tableId === event.tableId;
 }
 
 /**

@@ -85,11 +85,13 @@ export async function refuseWorkflow(db: Db | Tx, context: Context, now: Workflo
   await refuseChange(db, context, { agentIds: agentIdsOf(next) });
 }
 
-/** A trigger's config as its reader sees it: a table they may not open is `HIDDEN_TABLE`, and its fields left out. */
+/** A trigger's config as its reader sees it: a table they may not open is `HIDDEN_TABLE`, and its fields and conditions left out. */
 export function shownConfig(config: TriggerConfig, hidden: Set<string>): TriggerConfig {
   if (config.kind !== "primitive" || !hidden.has(config.tableId)) return config;
-  const { fields: _fields, ...rest } = config;
-  return { ...rest, tableId: HIDDEN_TABLE };
+  // A condition names a field and the value it is compared with: both the table's.
+  const { fields: _fields, conditions: _conditions, take, ...rest } = config;
+  // Take next shows, but not which of the table's fields orders it.
+  return { ...rest, tableId: HIDDEN_TABLE, ...(take ? { take: {} } : {}) };
 }
 
 /** A workflow as its reader sees it: a data step on a table they may not open names `HIDDEN_TABLE`, without the values it holds. */

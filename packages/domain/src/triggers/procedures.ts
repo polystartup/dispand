@@ -1,9 +1,9 @@
 import { ORPCError } from "@orpc/server";
-import { and, asc, count, desc, eq, inArray, isNull, min, ne, or, sql } from "drizzle-orm";
+import { and, asc, count, desc, eq, inArray, isNull, min, ne, notInArray, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import type { Db, Tx } from "../db/client.ts";
 import { refuseChange, refuseNaming, shownConfig, shownDoneWhen, triggerTables } from "../data/managers-only.ts";
-import { hiddenTables, inScope, type TableMark, tableCaller, tableMark } from "../data/table-access.ts";
+import { hiddenTables, inScope, type TableCaller, type TableMark, tableCaller, tableMark } from "../data/table-access.ts";
 import {
   agents,
   eventFires,
@@ -63,6 +63,7 @@ import {
   TriggerFields,
   webhookEvents,
 } from "./model.ts";
+import { clearList, dropTakeWaiting, priorityProblem, takes, takeWaiting } from "../engine/take-next.ts";
 import { closedTriggers, openAgent, openTrigger, recordedName, type TriggerReader, triggerReader } from "./access.ts";
 import { dropsOf, dropsUnnamed, endedPolls } from "./drops.ts";
 import {
@@ -194,6 +195,13 @@ export async function checkConfig(db: Db | Tx, agent: Awaited<ReturnType<typeof 
     const problem = queryProblem({ filters: config.conditions, sort: [] }, await fieldSchemas(db, config.tableId));
     if (problem) throw new ORPCError("BAD_REQUEST", message(problem.key, problem.values));
   }
+  const priority = config.take && priorityProblem(await fieldSchemas(db, config.tableId), config.take.priorityFieldId);
+  if (priority) throw new ORPCError("BAD_REQUEST", message(priority));
+  // A list's places are its agent's harness's: an agent a model rule places elsewhere at each start can't take rows yet.
+  if (config.take) {
+    const [placed] = await db.select({ rule: agents.modelRule }).from(agents).where(eq(agents.id, agent.id));
+    if (placed?.rule) throw new ORPCError("BAD_REQUEST", message("triggers.invalid.takeFixedModel"));
+  }
   // A managers-only table is read only by an agent that names it.
   if (!watched || !inScope(agent.dataTables, watched)) {
     throw new ORPCError("BAD_REQUEST", message("triggers.cantReadTable"));
@@ -201,6 +209,8 @@ export async function checkConfig(db: Db | Tx, agent: Awaited<ReturnType<typeof 
   const problem = tableProblem(agent.bundles, agent.dataTables, config.tableId);
   if (problem) throw new ORPCError("BAD_REQUEST", message(problem.key, problem.values));
 }
+
+const tableOf = (config: TriggerConfig) => (config.kind === "primitive" ? config.tableId : null);
 
 /**
  * When a trigger next fires. A manual trigger has no times. A schedule keeps its times unless
@@ -414,30 +424,58 @@ async function changedByOf(db: Db | Tx, row: Row) {
 }
 
 /** A trigger's hold, and what waits to start its Jobs (a budget's and the hour's cap's included): how many, since when the oldest. */
-async function holdView(db: Db, row: Row) {
+async function holdView(
+  db: Db,
+  row: Row,
+  hidden: Set<string>,
+): Promise<{ heldAt: Date | null; heldBy: string | null; waiting?: number; oldestWaiting?: Date | null }> {
   const [by] = row.heldBy ? await db.select({ name: user.name }).from(user).where(eq(user.id, row.heldBy)) : [];
-  const [waiting] = takesItems(row.kind)
-    ? await db
-        .select({ n: count(), oldest: min(pollItems.firstSeen) })
-        .from(pollItems)
-        .where(and(eq(pollItems.triggerId, row.id), eq(pollItems.status, "deferred")))
-    : await db
-        .select({ n: count(), oldest: min(eventFires.createdAt) })
-        .from(eventFires)
-        .where(and(eq(eventFires.triggerId, row.id), eq(eventFires.status, "deferred")));
+  // A list's rows are its table's: to someone who can't open the table, nothing of them, not even how many wait.
+  if (takes(row) && hidden.has(tableOf(row.config)!)) return { heldAt: row.heldAt, heldBy: by?.name ?? null };
+  const [waiting] = takes(row)
+    ? [await takeWaiting(db, row)]
+    : takesItems(row.kind)
+      ? await db
+          .select({ n: count(), oldest: min(pollItems.firstSeen) })
+          .from(pollItems)
+          .where(and(eq(pollItems.triggerId, row.id), eq(pollItems.status, "deferred")))
+      : await db
+          .select({ n: count(), oldest: min(eventFires.createdAt) })
+          .from(eventFires)
+          .where(and(eq(eventFires.triggerId, row.id), eq(eventFires.status, "deferred")));
   return { heldAt: row.heldAt, heldBy: by?.name ?? null, waiting: waiting!.n, oldestWaiting: waiting!.oldest };
 }
 
 async function view(context: Caller, row: Row) {
   const { db } = context;
-  const events =
-    row.kind === "primitive"
+  // A list's changes are its table's rows': to someone who can't open the table, none of them.
+  const listHidden = takes(row) && (await hiddenTables(db, tableCaller(context), [tableOf(row.config)!])).size > 0;
+  // A trigger moved off a table keeps that table's events: each is shown only to one who may open the table it came from.
+  const pastTables =
+    row.kind === "primitive" && !listHidden
+      ? await db
+          .selectDistinct({ id: events.tableId })
+          .from(eventFires)
+          .innerJoin(events, eq(events.id, eventFires.eventId))
+          .where(eq(eventFires.triggerId, row.id))
+      : [];
+  const pastHidden = [
+    ...(await hiddenTables(
+      db,
+      tableCaller(context),
+      pastTables.map((t) => t.id),
+    )),
+  ];
+  const lastFires =
+    row.kind === "primitive" && !listHidden
       ? await db
           // The Job each started, how it is now: read in the same statement.
           .select({ fire: eventFires, runStatus: runs.status })
           .from(eventFires)
           .leftJoin(runs, eq(runs.id, eventFires.runId))
-          .where(eq(eventFires.triggerId, row.id))
+          // One whose event is gone, its table unknown, goes too when any is hidden.
+          .leftJoin(events, eq(events.id, eventFires.eventId))
+          .where(and(eq(eventFires.triggerId, row.id), pastHidden.length ? notInArray(events.tableId, pastHidden) : undefined))
           .orderBy(desc(eventFires.createdAt), desc(eventFires.id))
           .limit(5)
           .then((found) => found.map(({ fire, runStatus }) => ({ ...fire, runStatus })))
@@ -446,7 +484,7 @@ async function view(context: Caller, row: Row) {
     row.kind === "schedule"
       ? await db.select().from(triggerFires).where(eq(triggerFires.triggerId, row.id)).orderBy(desc(triggerFires.scheduledFor)).limit(5)
       : [];
-  const open = await opens(context, [...events, ...fires]);
+  const open = await opens(context, [...lastFires, ...fires]);
   const { id, agentId, name, kind, enabled, instructions, concurrency, rateCap, config, nextFireAt, overridden } = row;
   const hidden = await hiddenTables(db, tableCaller(context), triggerTables(config, row.doneWhen));
   const uses = await privateUse(db, row);
@@ -488,7 +526,7 @@ async function view(context: Caller, row: Row) {
         ? {}
         : { owner: await ownerOf(context, row) }),
     // A chat or a button is never held: nothing starts it but a person.
-    ...(kind === "manual" ? {} : await holdView(db, row)),
+    ...(kind === "manual" ? {} : await holdView(db, row, hidden)),
     // A trigger that starts by itself, kept on the workspace's model key: its Jobs never use its owner's subscription (`ownActor`).
     ...(kind === "manual" ? {} : { workspaceKey: row.workspaceKey }),
     // Someone other than its owner changed it last: who, and when.
@@ -533,7 +571,7 @@ async function view(context: Caller, row: Row) {
         }
       : {}),
     // A primitive trigger's latest events: what each did.
-    lastEvents: events.map((f) => ({
+    lastEvents: lastFires.map((f) => ({
       eventId: f.eventId,
       at: f.createdAt,
       status: f.status,
@@ -905,6 +943,8 @@ const update = memberProcedure
         })
         .where(eq(triggersTable.id, input.id))
         .returning();
+      // Leaving Take next or its table, its decisions go: back on Take next, its table's rows wait as they are then.
+      if (takes(previous) && (!takes(updated!) || tableOf(updated!.config) !== tableOf(previous.config))) await clearList(tx, previous.id);
       // How many settings the call gave, never their values.
       await recordTrigger(tx, context, "trigger.updated", updated!, {
         instructions: config.kind === "manual" && updated!.instructions !== previous.instructions,
@@ -964,14 +1004,15 @@ function waitingOn(row: Pick<Row, "id" | "kind">) {
   return { table, where: and(eq(table.triggerId, row.id), eq(table.status, "deferred")) };
 }
 
-async function countWaiting(db: Db | Tx, row: Pick<Row, "id" | "kind">): Promise<number> {
+async function countWaiting(db: Db | Tx, row: Pick<Row, "id" | "kind" | "config" | "agentId">): Promise<number> {
+  if (takes(row)) return (await takeWaiting(db, row)).n;
   const { table, where } = waitingOn(row);
   const [waiting] = await db.select({ n: count() }).from(table).where(where);
   return waiting!.n;
 }
 
 /** Refuses an answer about fewer than wait now, the trigger locked. */
-async function refuseMoreWaiting(tx: Tx, row: Pick<Row, "id" | "kind">, expected: number) {
+async function refuseMoreWaiting(tx: Tx, row: Pick<Row, "id" | "kind" | "config" | "agentId">, expected: number) {
   if ((await countWaiting(tx, row)) > expected) throw new ORPCError("CONFLICT", message("triggers.moreWaiting"));
 }
 
@@ -990,6 +1031,17 @@ export async function wouldDrop(
   const row = await rowOf(reader, workspaceId, id);
   if (!row?.heldAt || !row.enabled) return 0;
   const { enabled = true, config = row.config } = change ?? { enabled: false };
+  // A list's rows go when it leaves Take next or its table; a change of its conditions or priority keeps them.
+  // Turned off, they wait still: turned on again, it takes them as they are then. Deleted, they all go.
+  if (takes(row)) {
+    if (change && takes({ config }) && tableOf(config) === tableOf(row.config)) return 0;
+    // A list's rows are its table's: to a reader who can't open the table, nothing of them, not even how many.
+    if (typeof reader.ownerId === "string") {
+      const caller: TableCaller = reader.job ? { type: "job", runId: reader.job.runId, workspaceId } : { type: "user", userId: reader.ownerId, workspaceId };
+      if ((await hiddenTables(db, caller, [tableOf(row.config)!])).size > 0) return 0;
+    }
+    return (await takeWaiting(db, row)).n;
+  }
   if (!dropsWaiting(row, config, enabled)) return 0;
   if (enabled && config.kind === "webhook") return (await leftWaiting(db, row.id, config)).length;
   if (!enabled || config.kind !== "primitive") return countWaiting(db, row);
@@ -1009,6 +1061,12 @@ export async function wouldDrop(
  */
 async function dropLost(tx: Tx, context: InitialContext & Admitted, previous: Row, config: TriggerConfig, enabled: boolean) {
   const off = previous.enabled && !enabled;
+  if (takes(previous)) {
+    // As `wouldDrop` counts: leaving Take next or its table, its waiting rows go (`clearList` forgets them as it leaves).
+    const dropped = !takes({ config }) || tableOf(config) !== tableOf(previous.config) ? await dropTakeWaiting(tx, previous, context.access.workspaceId) : 0;
+    if (dropped) await recordTrigger(tx, context, "trigger.dropped", previous, { items: dropped });
+    return;
+  }
   if (!off && !(previous.heldAt && config.kind === "primitive")) return;
   const { table, where } = waitingOn(previous);
   await lockFires(tx, takesItems(previous.kind) ? { items: where } : { fires: where }, "no key update");
@@ -1085,6 +1143,12 @@ const dropWaiting = memberProcedure
       await refuseChange(tx, context, { agentIds: [row.agentId], tableIds: triggerTables(row.config, row.doneWhen) });
       // Released meanwhile, what waits is starting: a drop meant for a hold takes none of it.
       if (!row.heldAt) throw new ORPCError("CONFLICT", message("triggers.notHeld"));
+      if (takes(row)) {
+        const dropped = await dropTakeWaiting(tx, row, context.access.workspaceId);
+        if (dropped > input.expected) throw new ORPCError("CONFLICT", message("triggers.moreWaiting"));
+        if (dropped) await recordTrigger(tx, context, "trigger.dropped", row, { items: dropped });
+        return dropped;
+      }
       const { table, where } = waitingOn(row);
       await lockFires(tx, takesItems(row.kind) ? { items: where } : { fires: where }, "no key update");
       const dropped = await tx.update(table).set({ status: "stopped", message: DROPPED_ON_HOLD }).where(where).returning({ id: table.id });
