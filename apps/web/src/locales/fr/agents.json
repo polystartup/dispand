@@ -587,6 +587,7 @@
       "priority": "Priorité",
       "priorityHint": "Les nombres les plus hauts, ou le premier choix de la liste, passent en premier. Les cellules vides passent en dernier.",
       "noPriority": "Aucune : la plus ancienne d’abord",
+      "goneField": "Une colonne qui ne peut plus être une priorité",
       "sentence": "Prend la ligne suivante de {{table}}{{only}}, {{priority}}, dès que l’agent a de la place.",
       "sentenceBy": "{{field}} la plus haute d’abord",
       "sentenceOldest": "celle qui attend depuis le plus longtemps d’abord"

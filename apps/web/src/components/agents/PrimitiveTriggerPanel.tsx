@@ -314,6 +314,10 @@ function TakeChoice({ config, fields, onChange }: { config: ChangeConfig; fields
             onChange={(e) => onChange({ ...config, take: e.target.value ? { priorityFieldId: e.target.value } : {} })}
           >
             <option value="">{t("change.take.noPriority")}</option>
+            {/* A column deleted, retyped or not readable stays chosen, so it shows, and can be cleared. */}
+            {config.take.priorityFieldId && !ranks(fields).some((f) => f.id === config.take?.priorityFieldId) && (
+              <option value={config.take.priorityFieldId}>{t("change.take.goneField")}</option>
+            )}
             {ranks(fields).map((f) => (
               <option key={f.id} value={f.id}>
                 {f.name}

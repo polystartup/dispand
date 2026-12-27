@@ -587,6 +587,7 @@
       "priority": "Priority",
       "priorityHint": "Higher numbers, or the choice listed first, go first. Empty cells go last.",
       "noPriority": "None: oldest first",
+      "goneField": "A column that can no longer be a priority",
       "sentence": "Takes the next row of {{table}}{{only}}, {{priority}}, whenever the agent has room.",
       "sentenceBy": "highest {{field}} first",
       "sentenceOldest": "the longest waiting first"
