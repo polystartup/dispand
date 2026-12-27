@@ -282,8 +282,8 @@ function TakeChoice({ config, fields, onChange }: { config: ChangeConfig; fields
   const modes = ["each", "take"] as const;
   const mode = config.take ? "take" : "each";
   const set = (m: (typeof modes)[number]) => {
-    const { take: _take, ...rest } = config;
-    // Take next lists created and changed rows; switched back, the trigger watches what it watched before.
+    const { take: _take, fields: _fields, ...rest } = config;
+    // Take next lists created and changed rows, whichever field changed; switched back, any field's change starts a Job.
     onChange(m === "take" ? { ...rest, operations: ["created", "updated"], take: {} } : rest);
   };
   return (

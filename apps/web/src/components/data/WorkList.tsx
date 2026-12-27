@@ -20,7 +20,7 @@ export function WorkList({ triggerId, tableId, fields }: { triggerId: string; ta
   const { t } = useTranslation(["agents", "data"]);
   const format = useFormat();
   const list = useQuery({ ...orpc.triggers.workList.queryOptions({ input: { id: triggerId } }), refetchInterval: REFRESH_MS });
-  const rows = useQuery(orpc.rows.list.queryOptions({ input: { tableId, limit: NAMED } }));
+  const rows = useQuery({ ...orpc.rows.list.queryOptions({ input: { tableId, limit: NAMED } }), refetchInterval: REFRESH_MS });
   // The primary field: the table lists its fields in order, the primary first.
   const first = fields[0];
   const nameOf = (rowId: string) => {
