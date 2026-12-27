@@ -158,7 +158,7 @@ A bare install has no `dispand-runner` command on the path. By default the servi
 | `allow-plugin <tool id> <name>@<digest>` | Allows a plugin's server on this machine. |
 | `native-plugins` | Bare install: sets `pluginTargets` to `"managed"`, which installs nothing new. |
 
-Every command takes `--config <dir>` to name the configuration folder. Secrets are never accepted on the command line, only from stdin or the environment variable.
+Every command takes `--config <dir>` to name the configuration folder. Secrets are never accepted on the command line, only from stdin or the environment variable. A secret typed or pasted in a terminal the command is attached to (`docker exec -it`) is not shown on screen; one you pipe in is shown by the terminal where you type it, so hide it there (`read -s`).
 
 ## Environment variables around a container runner
 
