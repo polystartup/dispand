@@ -82,9 +82,6 @@ import { newRoot, ROOT_STOPPED } from "./roots.ts";
 import { lockAgents, lockRoot, lockTriggers, lockFires } from "./step-rows.ts";
 import { eventOutputs, jobOutputs, pollOutputs, webhookEvent, webhookOutputs } from "./job-def.ts";
 import { refusedOf } from "./slots.ts";
-
-/** Rounds of Take next picks in one tick, at most (`claimTakes`). */
-const TAKE_PASSES = 3;
 import { staleReservationScopes } from "../spending/holds.ts";
 import { triggerHold } from "../spending/trigger-hold.ts";
 import { reconcileHeldJobLimits } from "../spending/job-items.ts";
@@ -619,15 +616,10 @@ export class Scheduler {
   private async claimTakes(now: Date, allowed: Allowed, claims: Claims): Promise<void> {
     // A rule list's harnesses are those whose runner this process sees, as its rule steps' are.
     const { online } = refusedOf(this.db);
-    const harnessIds = await harnessesWithLists(this.db, allowed);
-    // A rule list skipped by a harness its rule ranks lower, while a preferred one was free, is that harness's again once
-    // the preferred ones filled: passes go on while one takes a row, a few at most.
-    for (let pass = 0; pass < TAKE_PASSES; pass++) {
-      const before = claims.started.length;
-      for (const harnessId of harnessIds)
-        await this.unit(claims, (tx) => takeOn(tx, harnessId, (sp, input) => this.engine.createJob(sp, input), now, { madeThisTick: claims.started, online }));
-      if (claims.started.length === before) break;
-    }
+    // Jobs this tick made before its picks, once: one a pick takes is counted as taken (`placesOf`), never twice.
+    const madeThisTick = [...claims.started];
+    for (const harnessId of await harnessesWithLists(this.db, allowed))
+      await this.unit(claims, (tx) => takeOn(tx, harnessId, (sp, input) => this.engine.createJob(sp, input), now, { madeThisTick, online }));
   }
 
   /** One claim in a transaction of its own: its runs to `claims` once it commits. One that fails is rolled back, logged, and tried again on the next tick. */

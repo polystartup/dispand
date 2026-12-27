@@ -146,7 +146,9 @@ test("busy subscriptions: a rule that takes the API too puts the next row there,
     ["Three", 1],
   ] as const)
     await s.create(n, p);
-  const jobs = await s.jobsOf(await s.scheduler.tick());
+  // A harness the rule ranks lower, picked before the preferred ones filled, takes its turn at the next tick.
+  const jobs = await s.jobsOf([...(await s.scheduler.tick()), ...(await s.scheduler.tick())]);
+  expect(jobs).toHaveLength(3);
   const byRow = Object.fromEntries(jobs.map((j) => [j.row, j]));
   expect(byRow.One?.billing).toBe("user");
   expect(byRow.Two?.billing).toBe("user");
