@@ -1,7 +1,8 @@
 import { call } from "@orpc/server";
 import { and, eq } from "drizzle-orm";
-import { expect, test } from "vitest";
+import { expect, onTestFinished, test, vi } from "vitest";
 import { audit, questions, rows as rowsTable } from "../db/schema.ts";
+import { PushSender, type Send } from "../push/sender.ts";
 import { router } from "../rpc/router.ts";
 import { ownerContext, personContext, runnerWithClis } from "../runners/test-support.ts";
 import { buildPage } from "./build.ts";
@@ -167,4 +168,27 @@ test("a request answered stays in its addressee's history and the asker's, and i
   expect(await s.inbox(s.ben)).toEqual([]);
   expect(await s.inbox(s.ben, "all")).toMatchObject([{ id: item!.id, status: "answered", answer: { kind: "permission", decision: "deny" } }]);
   expect(await s.use("approvals_mine", {}, s.pat, false)).toMatchObject([{ state: "declined" }]);
+});
+||||||| parent of 2d8067652 (feat: a page's request in its addressee's Inbox, and its push)
+
+test("its addressee hears of a request by push: who asked and from which page, never what it changes nor the note", async () => {
+  const s = await setup();
+  await call(
+    router.push.subscribe,
+    { endpoint: "https://push.example.com/ben", keys: { p256dh: "p256dh-key", auth: "auth-key" }, language: "en" },
+    { context: s.ben },
+  );
+  // PGlite's clock ticks in milliseconds: a request asked in the subscription's millisecond would tie with it.
+  await new Promise((resolve) => setTimeout(resolve, 3));
+  await s.use("approvals_ask", { to: "ben", yes: s.set("Approved by the secret rule"), note: "Taxi, 12/22" });
+  const sent: { endpoint: string; text: string }[] = [];
+  const send = vi.fn<Send>(
+    async (subscription, payload) => void sent.push({ endpoint: subscription.endpoint, text: (JSON.parse(payload) as { text: string }).text }),
+  );
+  const sender = new PushSender(s.owner.db, s.owner.engine, s.owner.secrets, { subject: "mailto:push@example.com", send, windowMs: 10_000, retryMs: 60_000 });
+  onTestFinished(() => sender.stop());
+  await sender.flush();
+  const [item] = await s.inbox(s.ben);
+  expect(sent).toEqual([{ endpoint: "https://push.example.com/ben", text: `${item!.requesterName} asks you to approve, from the page Expenses.` }]);
+  expect(JSON.stringify(sent)).not.toMatch(/secret rule|Taxi/);
 });

@@ -9,6 +9,7 @@ import type { FailingPoll, HeldRunner, LostSignIn } from "../components/question
 import { type InboxEntry, InboxItem } from "../components/questions/InboxItem.tsx";
 import { NoticeItem } from "../components/questions/NoticeItem.tsx";
 import { type NoteEntry, NoteItem } from "../components/questions/NoteItem.tsx";
+import { PageRequestItem } from "../components/questions/PageRequestItem.tsx";
 import { Empty } from "../components/settings/parts.tsx";
 import { PageHeader } from "../components/Placeholder.tsx";
 import { NotifyPrompt } from "../components/shell/NotifyPrompt.tsx";
@@ -65,6 +66,9 @@ function Inbox() {
   const stuckCount = actor ? 0 : (stuckList.data?.signIns.length ?? 0) + (stuckList.data?.runners.length ?? 0) + (stuckList.data?.polls.length ?? 0);
   const toldList = useQuery({ ...orpc.questions.notices.queryOptions({ input: { status: "all" } }), enabled: !actor });
   const told = actor ? [] : (toldList.data ?? []);
+  // What pages asked of you: no run, so listed apart (`pages/requests.ts`).
+  const requestList = useQuery({ ...orpc.questions.pageRequests.queryOptions({ input: { status: "all" } }), enabled: !actor });
+  const requests = actor ? [] : (requestList.data ?? []);
   // The notes agents left you: below what waits, as nothing waits on them.
   const updates = useQuery({ ...orpc.notes.list.queryOptions(), enabled: !actor });
   const setupList = useWaitingSetups(!actor);
@@ -87,6 +91,9 @@ function Inbox() {
       show: () => (alone ? show(of[0]!) : <ApprovalGroup items={of} target={item} show={show} onAnswered={toldAnswered} />),
     })),
     ...told.filter((n) => n.status === "pending").map((n) => ({ id: n.id, at: n.createdAt, show: () => <NoticeItem notice={n} onDone={acted(n.id)} /> })),
+    ...requests
+      .filter((r) => r.status === "pending")
+      .map((r) => ({ id: r.id, at: r.askedAt, show: () => <PageRequestItem request={r} onDone={acted(r.id)} /> })),
     ...setups.map((s) => ({
       id: s.runId,
       at: s.at,
@@ -98,8 +105,9 @@ function Inbox() {
     })),
   ].sort(newest);
   const doneNow = [
-    ...done.map((q) => ({ at: q.answeredAt ?? q.createdAt, q, n: undefined })),
-    ...told.filter((n) => n.status !== "pending").map((n) => ({ at: n.answeredAt ?? n.createdAt, q: undefined, n })),
+    ...done.map((q) => ({ id: q.id, at: q.answeredAt ?? q.createdAt, show: () => <InboxItem item={q} {...noticesOf(q.id)} /> })),
+    ...told.filter((n) => n.status !== "pending").map((n) => ({ id: n.id, at: n.answeredAt ?? n.createdAt, show: () => <NoticeItem notice={n} /> })),
+    ...requests.filter((r) => r.status !== "pending").map((r) => ({ id: r.id, at: r.answeredAt ?? r.askedAt, show: () => <PageRequestItem request={r} /> })),
   ].sort(newest);
   // What answers to a plugin update's items couldn't make, by question: kept here, as an answered Approval moves from Waiting to Done.
   const [notices, setNotices] = useState<Record<string, string[]>>({});
@@ -117,7 +125,7 @@ function Inbox() {
     if (!shown) return;
     shown.scrollIntoView({ block: "center" });
     scrolled.current = item ?? null;
-  }, [item, items.data, toldList.data, failures.data, updates.data]);
+  }, [item, items.data, toldList.data, requestList.data, failures.data, updates.data]);
   // After an action on an item: what it did, said as a polite status (shown when another person had
   // answered it `first`, as nothing the reader did says it), and focus on the next waiting
   // item's heading (its own while it `stays`), or on Done's once none is left (there once the lists are read again;
@@ -190,8 +198,8 @@ function Inbox() {
           </h2>
           <ul className="flex flex-col gap-4">
             {doneNow.map((e) => (
-              <li key={(e.q ?? e.n).id} id={`item-${(e.q ?? e.n).id}`}>
-                {e.q ? <InboxItem item={e.q} {...noticesOf(e.q.id)} /> : <NoticeItem notice={e.n} />}
+              <li key={e.id} id={`item-${e.id}`}>
+                {e.show()}
               </li>
             ))}
           </ul>

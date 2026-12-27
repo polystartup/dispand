@@ -118,6 +118,12 @@ After 100 Jobs from one cause by default, work pauses and the Inbox asks whether
 
 When Stem merges values for a plugin update, the Inbox lists each value. Answer each one: until you accept a value, yours stays. A change to a **Managers only** table shows, to someone who is no longer a manager, only that a manager can change it. See [Plugins](../tools/plugins.md).
 
+### A page's request
+
+A [page](../data/pages.md#pages-that-ask-for-approval) can ask you to approve a change of rows. The card says who asks and from which page: "Ana Diaz asks you to approve, from the page Expenses". Under **If you approve** it shows the change, read with your rights, such as "Change a row in Expenses (Taxi 12/22)" with "Status: Pending → Approved". Under **If you decline** it shows the change the page gave for a no, or "Nothing changes.". When the row changed after they asked, the card says "This row changed after Ana Diaz asked." A note the page wrote comes last, quoted under **Note from the page**: it's the page's text, not Dispand's.
+
+**Approve** makes the change with your rights, even if the page is closed, and **Decline** makes the change for a no, if any. If you can't open the table the change is about, the card shows none of it and you can only decline. **Open page** opens the page. A request can't be passed to a colleague or taken over.
+
 ### Other items
 
 - A spending item, about a budget or a limit per Job that was reached, goes to every manager, and the first answer settles it for all. One about a [private agent](../agents/agents.md#what-managers-see) goes to its owner alone ([Budgets and spending](../automate/budgets.md)).

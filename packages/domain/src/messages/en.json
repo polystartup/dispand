@@ -716,6 +716,8 @@
     "choicesDifferent": "Choices must be different."
   },
   "push": {
+    "pageRequest_one": "{{requester}} asks you to approve, from the page {{page}}.",
+    "pageRequest_other": "{{requester}} asks you to approve, from the page {{page}}, and {{count}} items wait in all.",
     "question_one": "{{agent}} has a question for you.",
     "question_other": "{{agent}} has a question for you, and {{count}} items wait in all.",
     "approval_one": "{{agent}} needs your decision.",

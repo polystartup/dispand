@@ -82,6 +82,8 @@ export function usePendingQuestionsStream(enabled = true) {
             // And their setups (`questions.setups`), which send none either.
             void queryClient.invalidateQueries({ queryKey: orpc.questions.setups.key() });
             void queryClient.invalidateQueries({ queryKey: orpc.questions.stuck.key() });
+            // And what pages asked of them (`questions.pageRequests`), which has no run to be listed with.
+            void queryClient.invalidateQueries({ queryKey: orpc.questions.pageRequests.key() });
             // And the setup cards on screen: a manager's step sent reads again once its manager answered (`platform/manager-steps.ts`).
             void queryClient.invalidateQueries({ queryKey: orpc.tools.setupReadiness.key() });
             // What needs the person counts their failures too (`runs.failures`).

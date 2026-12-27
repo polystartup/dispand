@@ -8,6 +8,7 @@ import {
   emailFailureDeliveries,
   notes,
   notificationSettings,
+  pageRequests,
   questions,
   runs,
   spending,
@@ -108,6 +109,7 @@ export function emailTargets(db: Db): Promise<Scope[]> {
       .from(questions)
       .leftJoin(runs, eq(runs.id, questions.runId))
       .leftJoin(spending, eq(spending.id, questions.spendingId))
+      .leftJoin(pageRequests, eq(pageRequests.id, questions.pageRequestId))
       .innerJoin(workspaces, ofItem)
       .innerJoin(
         notificationSettings,
@@ -160,6 +162,7 @@ async function emailItems(db: Db) {
       kind: questions.kind,
       payload: questions.payload,
       spendingId: questions.spendingId,
+      pageRequestId: questions.pageRequestId,
       trial: sql<boolean>`(${runs.trigger}->>'trial') is not null`,
       agentName: jobAgentNameFor({ db, ownerId: notificationSettings.userId }),
       workflowName: workflows.name,
@@ -167,6 +170,7 @@ async function emailItems(db: Db) {
     .from(questions)
     .leftJoin(runs, eq(runs.id, questions.runId))
     .leftJoin(spending, eq(spending.id, questions.spendingId))
+    .leftJoin(pageRequests, eq(pageRequests.id, questions.pageRequestId))
     .innerJoin(workspaces, ofItem)
     .innerJoin(notificationSettings, and(mailing("waiting"), isFor(db, notificationSettings.userId, spending.workspaceId)))
     .innerJoin(user, and(eq(user.id, notificationSettings.userId), eq(user.emailVerified, true)))

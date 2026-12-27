@@ -264,7 +264,7 @@ export async function requestsFor(db: Db, caller: Parameters<typeof hiddenTables
   const out = [];
   for (const row of rows) {
     const hidden = await hiddenFrom(db, caller, [row.yes, ...(row.no ? [row.no] : [])]);
-    out.push(hidden ? { ...row, yes: null, no: null, note: null, hidden: true as const } : row);
+    out.push(hidden ? { ...row, yes: null, no: null, note: null, hidden: true as const } : { ...row, hidden: false as const });
   }
   return out;
 }

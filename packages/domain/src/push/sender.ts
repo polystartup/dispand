@@ -7,6 +7,7 @@ import {
   audit,
   notePushDeliveries,
   notes,
+  pageRequests,
   pushDeliveries,
   pushFailureDeliveries,
   pushSubscriptions,
@@ -191,6 +192,7 @@ export function pushTargets(db: Db): Promise<Scope[]> {
       .from(questions)
       .leftJoin(runs, eq(runs.id, questions.runId))
       .leftJoin(spending, eq(spending.id, questions.spendingId))
+      .leftJoin(pageRequests, eq(pageRequests.id, questions.pageRequestId))
       .innerJoin(workspaces, ofItem)
       .innerJoin(pushSubscriptions, reaching(db, mayBeFor))
       .leftJoin(pushDeliveries, reached)
@@ -241,6 +243,7 @@ function waitingItems(db: Db) {
       kind: questions.kind,
       payload: questions.payload,
       spendingId: questions.spendingId,
+      pageRequestId: questions.pageRequestId,
       route: questions.route,
       trial: sql<boolean>`(${runs.trigger}->>'trial') is not null`,
       managersOnly: runs.managersOnly,
@@ -256,6 +259,7 @@ function waitingItems(db: Db) {
     .from(questions)
     .leftJoin(runs, eq(runs.id, questions.runId))
     .leftJoin(spending, eq(spending.id, questions.spendingId))
+    .leftJoin(pageRequests, eq(pageRequests.id, questions.pageRequestId))
     .innerJoin(workspaces, ofItem)
     .innerJoin(pushSubscriptions, reaching(db))
     .innerJoin(user, eq(user.id, pushSubscriptions.ownerId))
