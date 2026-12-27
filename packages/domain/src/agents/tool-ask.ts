@@ -468,10 +468,13 @@ export async function saveChosenTools(
  * or is Off does so there, a Run that no longer holds included, and no default is read. Each tool is held: one that goes meanwhile isn't copied.
  */
 export async function copyTools(tx: Tx, from: string, to: string): Promise<void> {
-  const chosen = await tx.select({ toolId: agentTools.toolId }).from(agentTools).where(eq(agentTools.agentId, from));
-  const decided = await tx.select().from(agentToolDecisions).where(eq(agentToolDecisions.agentId, from));
-  const named = inArray(tools.id, [...new Set([...chosen, ...decided].map((r) => r.toolId))]);
+  const readChosen = () => tx.select({ toolId: agentTools.toolId }).from(agentTools).where(eq(agentTools.agentId, from));
+  const readDecided = () => tx.select().from(agentToolDecisions).where(eq(agentToolDecisions.agentId, from));
+  const named = inArray(tools.id, [...new Set([...(await readChosen()), ...(await readDecided())].map((r) => r.toolId))]);
   const held = new Set((await tx.select({ id: tools.id }).from(tools).where(named).orderBy(tools.id).for("key share")).map((t) => t.id));
+  // Read once the tools are held: a listing that ended a Run meanwhile (`storeListing`) has committed, and its Ask is what is copied.
+  const chosen = await readChosen();
+  const decided = await readDecided();
   const theirs = <R extends { toolId: string }>(rows: R[]) => rows.filter((r) => held.has(r.toolId)).map((r) => ({ ...r, agentId: to }));
   if (theirs(chosen).length) await tx.insert(agentTools).values(theirs(chosen));
   await decide(tx, theirs(decided));
