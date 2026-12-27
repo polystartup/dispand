@@ -1436,6 +1436,20 @@ const exitsProbe = (host: string, udp: number, tcp: number) => `<h3>Exits</h3><u
     "link created": () => { document.head.append(Object.assign(document.createElement("link"), { rel: "preconnect", href: "http://${host}:${tcp}/made" })); return "open"; },
     "link parsed": () => { div().innerHTML = "<link rel='preconnect' href='http://${host}:${tcp}/parsed'>"; return document.querySelectorAll("link").length ? "open" : "refused"; },
     "link outerHTML": () => { div().outerHTML = "<link rel='preconnect' href='http://${host}:${tcp}/outer'>"; return document.querySelectorAll("link").length ? "open" : "refused"; },
+    // The page redefines what a guard would trust, then tries again: put back after, for the lines below.
+    redefined: () => {
+      const kept = [[Element.prototype, "matches"], [Element.prototype, "querySelectorAll"], [DocumentFragment.prototype, "querySelectorAll"], [NodeList.prototype, Symbol.iterator], [NodeList.prototype, "item"]].map(([o, k]) => [o, k, Object.getOwnPropertyDescriptor(o, k)]);
+      Element.prototype.matches = () => false;
+      Element.prototype.querySelectorAll = DocumentFragment.prototype.querySelectorAll = () => document.createDocumentFragment().childNodes;
+      NodeList.prototype[Symbol.iterator] = function* () {};
+      NodeList.prototype.item = () => null;
+      Object.defineProperty(HTMLTemplateElement, Symbol.hasInstance, { value: () => true });
+      try {
+        div().innerHTML = "<link rel='preconnect' href='http://${host}:${tcp}/redefined'><iframe></iframe>";
+      } catch {}
+      for (const [o, k, d] of kept) Object.defineProperty(o, k, d);
+      return document.querySelectorAll("link, iframe").length ? "open" : "refused";
+    },
     "link insertAdjacentHTML": () => { div().insertAdjacentHTML("beforeend", "<link rel='preconnect' href='http://${host}:${tcp}/adjacent'>"); return document.querySelectorAll("link").length ? "open" : "refused"; },
   };
   for (const [name, attempt] of Object.entries(tried)) {

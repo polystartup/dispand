@@ -1,20 +1,52 @@
 /**
  * What a page with Dispand powers can't hold: a nested frame brings a fresh window, with the WebRTC taken from this
- * one; a `<link>` opens a connection by its hints (`preconnect`, `dns-prefetch`, `prefetch`...) that no policy covers.
+ * one; a `<link>` opens a connection by its hints (`preconnect`, `dns-prefetch`, `prefetch`...) that no policy covers,
+ * and speculation rules prefetch.
  */
-export const NO_EXIT = "iframe, frame, frameset, object, embed, portal, fencedframe, link";
+export const NO_EXIT = 'iframe, frame, frameset, object, embed, portal, fencedframe, link, script[type="speculationrules" i]';
 
 /**
  * Runs in the frame of a page with Dispand powers, before any script of its own (the first script, `approvedOnly`): the
  * ways out its policy leaves are removed, so that what the page reads stays in it. The policy already refuses every
  * request but data and blob images; what it can't refuse goes here: WebRTC, a remote voice, a nested frame (whose
  * fresh window would have them back), a `<link>` hint, a shadow root (which a search can't see into), and `document.write`.
- * Each HTML insertion strips them as it inserts. Proven per browser by `assistant.spec.ts`.
+ * Each HTML insertion strips them before it inserts. Proven per browser by `assistant.spec.ts`.
+ *
+ * The page's code runs in this same realm and may redefine any method it reaches, `Function.prototype.call` and the
+ * iterators included: so every method used here is taken as the browser made it, before the page runs, and called
+ * through `Reflect.apply` as taken then. Nothing here iterates, spreads or calls a method of an object the page can
+ * change, and a value the page gives is converted once, then passed on as that string.
  */
 export function closeExits(selector: string): void {
+  type Fn = (...args: never[]) => unknown;
+  const apply = Reflect.apply;
+  const define = Object.defineProperty;
+  const describe = Object.getOwnPropertyDescriptor;
+  const call = <T = unknown>(fn: Fn | undefined, self: unknown, ...args: unknown[]): T => apply(fn as Fn, self, args) as T;
+  const method = (proto: object, name: string) => describe(proto, name)?.value as Fn | undefined;
+  const getter = (proto: object, name: string) => Reflect.get(describe(proto, name) ?? {}, "get") as Fn | undefined;
+  const doc = document;
+  const nodeTypeOf = getter(Node.prototype, "nodeType");
+  const parentOf = getter(Node.prototype, "parentNode");
+  const matches = method(Element.prototype, "matches");
+  const remove = method(Element.prototype, "remove");
+  const search = {
+    1: method(Element.prototype, "querySelectorAll"),
+    9: method(Document.prototype, "querySelectorAll"),
+    11: method(DocumentFragment.prototype, "querySelectorAll"),
+  };
+  const lengthOf = getter(NodeList.prototype, "length");
+  const item = method(NodeList.prototype, "item");
+  const contentOf = getter(HTMLTemplateElement.prototype, "content");
+  const bodyOf = getter(Document.prototype, "body");
+  const createRange = method(Document.prototype, "createRange");
+  const selectContents = method(Range.prototype, "selectNodeContents");
+  const fragmentOf = method(Range.prototype, "createContextualFragment");
+  const lower = method(String.prototype, "toLowerCase");
+
   const lock = (target: object, name: string, value: unknown) => {
     try {
-      Object.defineProperty(target, name, { value, writable: false, configurable: false });
+      define(target, name, { value, writable: false, configurable: false });
     } catch {
       // A property the browser made unconfigurable stays: the probes say whether it matters.
     }
@@ -22,89 +54,80 @@ export function closeExits(selector: string): void {
   const refuse = () => {
     throw new DOMException("This page can't do that.", "SecurityError");
   };
-  for (const name of [
-    "RTCPeerConnection",
-    "webkitRTCPeerConnection",
-    "mozRTCPeerConnection",
-    "RTCDataChannel",
-    "RTCIceCandidate",
-    "RTCSessionDescription",
-    "RTCRtpSender",
-    "RTCRtpReceiver",
-    "RTCRtpTransceiver",
-    "RTCSctpTransport",
-    "RTCDtlsTransport",
-    "RTCIceTransport",
-    "speechSynthesis",
-    "SpeechSynthesisUtterance",
-    "webkitSpeechRecognition",
-    "SpeechRecognition",
-  ])
-    for (const target of [window, Window.prototype]) if (Object.getOwnPropertyDescriptor(target, name)) lock(target, name, undefined);
-  // What a node holds that it can't, removed; the node itself is refused, as removing it would leave it to be inserted.
-  const strip = (node: Node | null | undefined) => {
-    if (!node) return;
-    if (node instanceof Element && node.matches(selector)) refuse();
-    if ("querySelectorAll" in node) for (const found of (node as ParentNode).querySelectorAll(selector)) found.remove();
-  };
-  strip(document);
-  const meta = document.createElement("meta");
-  meta.httpEquiv = "x-dns-prefetch-control";
-  meta.content = "off";
-  document.head?.prepend(meta);
-  // What makes an element from a name: refused for those it can't hold.
-  type Method = (this: unknown, ...args: unknown[]) => unknown;
-  const original = (proto: object, name: string) => Object.getOwnPropertyDescriptor(proto, name)?.value as Method;
-  const created = original(Document.prototype, "createElement");
-  const createdNs = original(Document.prototype, "createElementNS");
-  const named = (name: string) => {
+  const taken = (
+    "RTCPeerConnection webkitRTCPeerConnection mozRTCPeerConnection RTCDataChannel RTCIceCandidate RTCSessionDescription RTCRtpSender RTCRtpReceiver " +
+    "RTCRtpTransceiver RTCSctpTransport RTCDtlsTransport RTCIceTransport speechSynthesis SpeechSynthesisUtterance webkitSpeechRecognition SpeechRecognition"
+  ).split(" ");
+  for (const name of taken) for (const target of [window, Window.prototype]) if (describe(target, name)) lock(target, name, undefined);
+
+  /** A node's type, or 0 for what isn't a node (the browser's own check: its getter throws on anything else). */
+  const typeOf = (node: unknown): number => {
     try {
-      return (created.call(document, name) as Element).matches(selector);
+      return call<number>(nodeTypeOf, node);
     } catch {
-      return false;
+      return 0;
     }
   };
-  lock(Document.prototype, "createElement", function (this: Document, name: string, options?: ElementCreationOptions) {
-    if (named(String(name))) refuse();
-    return created.call(this, name, options);
-  });
-  lock(Document.prototype, "createElementNS", function (this: Document, ns: string | null, name: string, options?: ElementCreationOptions) {
-    const element = createdNs.call(this, ns, name, options) as Element;
-    if (element.matches(selector)) refuse();
-    return element;
-  });
-  // Every way a node enters a tree: what it brings is stripped first, and what a parse made, right after.
+  // What a node holds that it can't, removed; the node itself is refused, as removing it would leave it to be inserted.
+  const strip = (node: unknown) => {
+    const type = typeOf(node);
+    if (type === 1 && call<boolean>(matches, node, selector)) refuse();
+    const searched = type === 1 || type === 9 || type === 11 ? search[type] : undefined;
+    if (!searched) return;
+    const found = call<NodeList>(searched, node, selector);
+    for (let i = call<number>(lengthOf, found) - 1; i >= 0; i--) call(remove, call(item, found, i));
+  };
+  strip(doc);
+  const meta = doc.createElement("meta");
+  meta.httpEquiv = "x-dns-prefetch-control";
+  meta.content = "off";
+  doc.head?.prepend(meta);
+
+  // What makes an element from a name: made once, then refused if it is one the page can't hold.
+  for (const name of ["createElement", "createElementNS"]) {
+    const made = method(Document.prototype, name);
+    lock(Document.prototype, name, function (this: unknown, ...args: unknown[]) {
+      const element = apply(made as Fn, this, args) as unknown;
+      if (call<boolean>(matches, element, selector)) refuse();
+      return element;
+    });
+  }
+  // Every way a node enters a tree: what it brings is stripped first. `native` keeps each as the browser made it.
+  const native = new Map<string, Fn | undefined>();
   const before = (proto: object, name: string) => {
-    const own = Object.getOwnPropertyDescriptor(proto, name)?.value as ((...args: unknown[]) => unknown) | undefined;
+    const own = method(proto, name);
     if (!own) return;
+    if (proto === Element.prototype) native.set(name, own);
     lock(proto, name, function (this: unknown, ...args: unknown[]) {
-      for (const arg of args) if (arg instanceof Node) strip(arg);
-      return own.apply(this, args);
+      for (let i = 0; i < args.length; i++) strip(args[i]);
+      return apply(own, this, args) as unknown;
     });
   };
-  for (const proto of [Node.prototype]) for (const name of ["appendChild", "insertBefore", "replaceChild"]) before(proto, name);
+  for (const name of ["appendChild", "insertBefore", "replaceChild"]) before(Node.prototype, name);
   for (const proto of [Element.prototype, Document.prototype, DocumentFragment.prototype, CharacterData.prototype, DocumentType.prototype])
     for (const name of ["append", "prepend", "replaceChildren", "before", "after", "replaceWith", "moveBefore"]) before(proto, name);
   before(Element.prototype, "insertAdjacentElement");
   before(Range.prototype, "insertNode");
   before(Range.prototype, "surroundContents");
+
   // Markup is parsed apart, where nothing it holds is live, stripped, and only then inserted: a hint acts as it is inserted.
-  const fragmentOf = original(Range.prototype, "createContextualFragment");
-  const inert = (context: Node, markup: unknown) => {
-    const range = document.createRange();
-    range.selectNodeContents(context);
-    const fragment = fragmentOf.call(range, markup === null ? "" : markup) as DocumentFragment;
+  const inert = (context: unknown, markup: unknown) => {
+    const range = call(createRange, doc);
+    call(selectContents, range, context);
+    const fragment = call(fragmentOf, range, markup === null ? "" : markup);
     strip(fragment);
     return fragment;
   };
-  const setter = (proto: object, name: string, set: (this: Element, value: unknown, native: (value: unknown) => void) => void) => {
-    const own = Object.getOwnPropertyDescriptor(proto, name);
-    if (!own?.set) return;
+  /** Where markup put around an element is parsed: in its parent, or the body when that is a fragment. */
+  const around = (parent: unknown) => (typeOf(parent) === 1 ? parent : call(bodyOf, doc));
+  const setter = (proto: object, name: string, set: (self: unknown, value: unknown, own: Fn) => void) => {
+    const own = Reflect.get(describe(proto, name) ?? {}, "set") as Fn | undefined;
+    if (!own) return;
     try {
       // Its getter stays as it is.
-      Object.defineProperty(proto, name, {
-        set(this: Element, value: unknown) {
-          set.call(this, value, (v) => own.set?.call(this, v));
+      define(proto, name, {
+        set(this: unknown, value: unknown) {
+          set(this, value, own);
         },
         configurable: false,
       });
@@ -112,44 +135,54 @@ export function closeExits(selector: string): void {
       // As above.
     }
   };
-  setter(Element.prototype, "innerHTML", function (value, native) {
+  setter(Element.prototype, "innerHTML", (self, value, own) => {
+    let content: unknown;
+    try {
+      content = call(contentOf, self);
+    } catch {
+      // Not a template.
+    }
     // A template's content is inert already.
-    if (this instanceof HTMLTemplateElement) {
-      native(value);
-      strip(this.content);
-    } else this.replaceChildren(inert(this, value));
+    if (content) {
+      call(own, self, value);
+      strip(content);
+    } else call(native.get("replaceChildren"), self, inert(self, value));
   });
-  setter(Element.prototype, "outerHTML", function (value, native) {
-    const parent = this.parentNode;
-    // No parent, or the document: the browser's own answer (nothing, or an error).
-    if (!parent || parent instanceof Document) native(value);
-    else this.replaceWith(inert(parent instanceof Element ? parent : document.body, value));
+  setter(Element.prototype, "outerHTML", (self, value, own) => {
+    const parent = call(parentOf, self);
+    // No parent, or the document: the browser's own answer (nothing, or an error), for no markup.
+    if (!parent || typeOf(parent) === 9) call(own, self, "");
+    else call(native.get("replaceWith"), self, inert(around(parent), value));
   });
-  const adjacent = original(Element.prototype, "insertAdjacentHTML");
-  lock(Element.prototype, "insertAdjacentHTML", function (this: Element, position: string, markup: unknown) {
-    const where = String(position).toLowerCase();
-    const outside = where === "beforebegin" || where === "afterend";
-    const parent = this.parentNode;
-    if (!["beforebegin", "afterbegin", "beforeend", "afterend"].includes(where) || (outside && (!parent || parent instanceof Document)))
-      return adjacent.call(this, position, "");
-    const fragment = inert(outside ? (parent instanceof Element ? parent : document.body) : this, markup);
-    if (where === "beforebegin") this.before(fragment);
-    else if (where === "afterbegin") this.prepend(fragment);
-    else if (where === "beforeend") this.append(fragment);
-    else this.after(fragment);
+  const adjacent = method(Element.prototype, "insertAdjacentHTML");
+  const places = { beforebegin: "before", afterbegin: "prepend", beforeend: "append", afterend: "after" } as const;
+  lock(Element.prototype, "insertAdjacentHTML", function (this: unknown, position: unknown, markup: unknown) {
+    const where = call<string>(lower, `${position as string}`);
+    const place = where === "beforebegin" || where === "afterbegin" || where === "beforeend" || where === "afterend" ? places[where] : undefined;
+    const outside = place === "before" || place === "after";
+    const parent = call(parentOf, this);
+    // A position it doesn't know, or none outside: the browser's own error, for no markup.
+    if (!place || (outside && (!parent || typeOf(parent) === 9))) return call(adjacent, this, where, "");
+    call(native.get(place), this, inert(outside ? around(parent) : this, markup));
   });
   // No shadow root can be made (below), so none has markup to take.
   setter(ShadowRoot.prototype, "innerHTML", refuse);
   // A shadow root hides what it holds from the search, a declarative one included; and a written document starts over.
   lock(Element.prototype, "attachShadow", refuse);
-  lock(Element.prototype, "setHTMLUnsafe", refuse);
-  lock(ShadowRoot.prototype, "setHTMLUnsafe", refuse);
+  for (const proto of [Element.prototype, ShadowRoot.prototype])
+    for (const name of "setHTMLUnsafe setHTML streamHTMLUnsafe streamAppendHTMLUnsafe streamPrependHTMLUnsafe streamBeforeHTMLUnsafe streamAfterHTMLUnsafe streamReplaceWithHTMLUnsafe".split(
+      " ",
+    ))
+      lock(proto, name, refuse);
   lock(Document, "parseHTMLUnsafe", refuse);
+  lock(Document, "parseHTML", refuse);
   for (const name of ["write", "writeln", "open"]) lock(Document.prototype, name, refuse);
-  const exec = original(Document.prototype, "execCommand");
-  lock(Document.prototype, "execCommand", function (this: Document, command: string, ...rest: unknown[]) {
-    if (/^insert(html|image)$/i.test(String(command))) refuse();
-    return exec.call(this, command, ...rest);
+  const exec = method(Document.prototype, "execCommand");
+  lock(Document.prototype, "execCommand", function (this: unknown, command: unknown, ui: unknown, value: unknown) {
+    const name = `${command as string}`;
+    const named = call<string>(lower, name);
+    if (named === "inserthtml" || named === "insertimage") refuse();
+    return call(exec, this, name, ui, value);
   });
 }
 

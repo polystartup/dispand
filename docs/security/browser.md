@@ -119,7 +119,7 @@
   A page that declares one of these reads (`dispand` in `PAGE_POWERS`) runs with its exits closed (`apps/web/src/lib/closed-exits.ts`):
   its nested frames, objects and `<link>`s are taken out of its code before it runs, and a nonced script of Dispand runs before
   any of the page's own. It removes WebRTC and speech, and refuses a nested frame or `<link>` however the page adds one: created, parsed
-  from markup, moved in from a template or another document, or in a shadow root. Markup it assigns is parsed apart and stripped before it is inserted, as a hint acts the moment it is inserted, and the frame's policy adds `webrtc 'block'`. `document.write` is refused too. It also refuses links out
+  from markup, moved in from a template or another document, or in a shadow root. Markup it assigns is parsed apart and stripped before it is inserted, as a hint acts the moment it is inserted, and the frame's policy adds `webrtc 'block'`. The page's code shares the script's realm: each method the script uses is taken before the page runs and called as taken then, so redefining one (`matches`, an iterator, `Function.prototype.call`) changes nothing it does. `document.write` is refused too. It also refuses links out
   and prompts to the chat. The end-to-end test "a generated artifact becomes a page with Dispand powers, its exits closed" tries each of
   these ways in each browser. It also checks that a STUN server and a TCP listener of the test never hear from the page.
   **Accepted:** the script refuses what it knows of: a way to open a connection that a browser adds later goes through until it is listed.
