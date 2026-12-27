@@ -5,7 +5,7 @@ import { MAX_MARKETPLACE_BYTES } from "../plugins/marketplace.ts";
 import { MAX_RESPONSE_BYTES } from "../tools/inbound.ts";
 import { MAX_ITEM_BYTES } from "../tools/poll.ts";
 import { MAX_WEBHOOK_BODY_BYTES } from "../triggers/webhooks.ts";
-import { type Kind, MAX_INLINE } from "./format.ts";
+import type { Kind } from "./format.ts";
 import { maxOf } from "./max.ts";
 
 /** A text that may pass the ceiling of a line alone. */
@@ -34,8 +34,6 @@ const START = {
   "start.initialContext": FREE,
   "start.askTargets[].description": TOLD,
 };
-/** What a sign-in's provider gave: in its record, as every secret is. */
-const GIVEN: Long = { max: MAX_INLINE };
 /** What a session asks, under `at`. */
 const asked = (at: string): Record<string, Long> => ({ [`${at}.input`]: MADE, [`${at}.values[].value`]: FREE, [`${at}.question`]: TOLD });
 
@@ -70,7 +68,6 @@ export const LONG: Partial<Record<Kind, Record<string, Long>>> = {
   fires: { message: TOLD },
   eventFires: { message: TOLD },
   polls: { message: TOLD },
-  accounts: { accessToken: GIVEN, refreshToken: GIVEN, idToken: GIVEN },
   clients: { jwks: FREE, metadata: MADE },
   resources: { customClaims: MADE, metadata: MADE },
   clientResources: { metadata: MADE },

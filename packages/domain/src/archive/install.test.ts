@@ -1,11 +1,26 @@
-import { isDeepStrictEqual } from "node:util";
 import { expect, test } from "vitest";
 import { heldBytes } from "./checks.ts";
 import { memoryArchive } from "./entries.ts";
 import { holdsSecrets, INSTALL_KINDS, type InstallKind, KINDS, recordsEntry } from "./format.ts";
 import { readArchive } from "./read.ts";
 import { repairsOf } from "./repairs.ts";
-import { DATA, forged, type Forged, HASH, hashOf, history, MARK, put, readBack, readHistory, readModel, refusal, setup, withHistory } from "./test-fixture.ts";
+import {
+  DATA,
+  forged,
+  type Forged,
+  HASH,
+  hashOf,
+  history,
+  MARK,
+  put,
+  readBack,
+  readHistory,
+  readModel,
+  refusal,
+  setup,
+  T,
+  withHistory,
+} from "./test-fixture.ts";
 import { all, decode, editManifest, forge, forgeRecord, manifestOf, problems } from "./test-support.ts";
 
 test("what an install ties to its people and its address reads back as written, every kind of it", async () => {
@@ -52,7 +67,7 @@ test("an archive without the notifications' key pair is read, and says of each b
 
 /** For each kind: a record, a place whose id then names nothing, and a value over a limit. */
 const HOSTILE: Record<InstallKind, { id: string; named?: [at: string, id: string]; over?: [at: string, value: unknown, max: number] }> = {
-  accounts: { id: "ac2", named: ["personId", "p9"], over: ["accessToken", "x".repeat(1_000_001), 1_000_000] },
+  accounts: { id: "ac2", named: ["personId", "p9"], over: ["scope", "x".repeat(4001), 4000] },
   organizations: { id: "or1", over: ["contentRetentionDays", 3651, 3650] },
   enrollments: { id: "en1", named: ["runnerId", "rn9"], over: ["limits.windows", Array(11).fill({}), 10] },
   personalGrants: { id: "ps1", named: ["enrollmentId", "en9"] },
@@ -203,14 +218,14 @@ test("a person's picture and what an app says of itself travel whole, however lo
   expect(decode(archive.bytes.get(`texts/${named.textId}`)) === image).toBe(true);
 });
 
-test("a provider's tokens as long as they may be are written in parts, in the secrets' folder alone", async () => {
+test("no access, refresh or ID token a provider gave a sign-in is in the archive: the next sign-in there gets new ones", async () => {
   const [password, provider] = history().accounts;
-  const token = "\u0001".repeat(1_000_000);
-  const accounts = [password!, { ...provider!, accessToken: token, refreshToken: token, idToken: token }];
+  const tokens = { accessToken: `${MARK}-access`, refreshToken: `${MARK}-refresh`, idToken: `${MARK}-id` };
+  const accounts = [password!, { ...provider!, ...tokens, accessTokenExpiresAt: T(4), refreshTokenExpiresAt: T(9) }];
   const archive = await withHistory({ accounts });
-  expect(manifestOf(archive).counts).toMatchObject({ texts: 0 });
-  expect(manifestOf(archive).counts.accounts).toBeGreaterThan(2);
-  expect(isDeepStrictEqual((await readHistory(archive)).accounts, accounts)).toBe(true);
+  const everything = [...archive.bytes.values()].map((bytes) => decode(bytes)).join("\n");
+  for (const token of Object.values(tokens)) expect(everything).not.toContain(token);
+  expect((await readHistory(archive)).accounts).toEqual([password, provider]);
 });
 
 test("each of these takes an id of what the reader holds, and as many again as there is one of while it is checked", () => {

@@ -917,7 +917,6 @@ async function installOf(
   const model: { [K in InstallKind]: InstallRecord<K>[] } = {
     accounts: rows.accounts.map((a) => ({
       ...{ ...a, id: named("accounts", a.id), personId: person(a.userId), accountId: a.accountId === a.userId ? null : a.accountId },
-      ...{ accessTokenExpiresAt: when(a.accessTokenExpiresAt), refreshTokenExpiresAt: when(a.refreshTokenExpiresAt) },
       ...{ createdAt: iso(a.createdAt), updatedAt: iso(a.updatedAt) },
       twoFactor: null,
     })),

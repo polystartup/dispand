@@ -18,8 +18,6 @@ const Json = Apart(JsonText(MAX_INLINE, false));
 const Said = StorableText(6 * 1024);
 const Listed = z.array(Said).max(MAX_LISTED);
 const Whether = z.boolean().nullable();
-/** What a provider gave: no limit of the product's, which asks none. */
-const Token = StorableText(MAX_INLINE).nullable();
 
 /** A way a person signs in: a password, or a provider's account. */
 const AccountRecord = only({
@@ -30,11 +28,6 @@ const AccountRecord = only({
   accountId: Short.nullable(),
   /** The hash of their password, as it is stored. */
   password: Short.nullable(),
-  accessToken: Token,
-  refreshToken: Token,
-  idToken: Token,
-  accessTokenExpiresAt: Time.nullable(),
-  refreshTokenExpiresAt: Time.nullable(),
   scope: Short.nullable(),
   createdAt: Time,
   updatedAt: Time,

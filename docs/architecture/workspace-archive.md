@@ -117,7 +117,6 @@ These kinds may pass it, each character counted at six bytes:
 | `skills` | 1.6 MB | The paths of 500 files, twice |
 | `events` | 246 MB | A row's cells before and after |
 | `people` | 7.2 MB | A picture |
-| `accounts` | 18 MB | The three tokens a provider gave |
 | Any other of the history, or bound to the install, with a text or JSON | 246 MB, a record's ceiling | What it holds of a row, a step's outputs, a session's prompt: any over 1,000,000 characters is an entry of its own |
 
 Any other fits a line. They are split rather than moved to files, as what a page's code names is checked with its record.
@@ -277,7 +276,7 @@ import writes depends on what the receiving install already holds, and isn't sai
 
 | Kind | Ids | A record holds |
 | --- | --- | --- |
-| `accounts` ° | `ac1` | A way a person signs in: the hash of their password, or a provider's account with the tokens it gave. `accountId` is `null` where the product keeps the person's own id there |
+| `accounts` ° | `ac1` | A way a person signs in: the hash of their password, or a provider's account, without the tokens it gave (nothing reads them, and the next sign-in there gets new ones). `accountId` is `null` where the product keeps the person's own id there |
 | `organizations` | `or1` | At most one: its name, its limit on files (`null` for none) and the three retention periods. Who is in it is with each person |
 | `enrollments` | `en1` | A person's own subscription on a runner's CLI, with its plan's limits as last reported. `enrolledAs` is its id in the install it comes from: the runner keeps the sign-in by it and refuses any other, so an import can reuse it |
 | `personalGrants` | `ps1` | What lets a step spend one, for minutes |
@@ -449,7 +448,6 @@ own, and no kind has a number of records: what the reader keeps of them all is o
 | A file | 11 MiB | 11 MiB for a plugin's native files together, 10 for an upload |
 | Values in a `SKILL.md`'s frontmatter | 50,000 of the marks that part them | None but the file's 2 MiB: a million of them take 1 GB as YAML |
 | A list the product sets no limit to | 100,000 items | None |
-| A provider's token of a person's account | 1,000,000 characters | None: the product asks no provider |
 | A person's picture | 1,000,000 characters in its record, an entry of its own past that | None |
 | A text of an app's document, an address or a scope a token names | 6,144 characters | 5 KiB for the whole document |
 | An app's address (`identifier`) | 512 characters | The same (`MAX_FIELD`) |
