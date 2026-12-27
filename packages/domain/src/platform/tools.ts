@@ -413,7 +413,7 @@ async function definitionChecked(app: PlatformApp, job: JobIdentity, input: unkn
 }
 
 /**
- * What a proposed change of whose a schedule is or what it runs on changes, read now for its card: its owner (null once they left)
+ * What a proposed change of whose a trigger that starts by itself (or a workflow's schedule) is, or what it runs on, changes, read now for its card: its owner (null once they left)
  * and whether it is on the workspace's model key. Refused when only its owner may approve it: taking it off the key for their
  * subscription. Applying it checks again, with the person who approved it (`runners/grants.ts`).
  */
@@ -431,7 +431,8 @@ async function runsOnShown(app: PlatformApp, job: JobIdentity, input: unknown, o
             workspaceKey: triggers.workspaceKey,
             name: user.name,
             organizationId: workspaces.organizationId,
-            schedule: sql<boolean>`${triggers.kind} = 'schedule'`,
+            // One that starts by itself: its Jobs may use its owner's subscription (`ownActor`).
+            selfStarting: sql<boolean>`${triggers.kind} <> 'manual'`,
           })
           .from(triggers)
           .innerJoin(agents, eq(agents.id, triggers.agentId))
@@ -444,7 +445,7 @@ async function runsOnShown(app: PlatformApp, job: JobIdentity, input: unknown, o
             workspaceKey: schedules.workspaceKey,
             name: user.name,
             organizationId: workspaces.organizationId,
-            schedule: sql<boolean>`true`,
+            selfStarting: sql<boolean>`true`,
           })
           .from(schedules)
           .innerJoin(workflowsTable, eq(workflowsTable.id, schedules.workflowId))
@@ -454,13 +455,13 @@ async function runsOnShown(app: PlatformApp, job: JobIdentity, input: unknown, o
   if (!row) return scheduled ? { newSchedule: true } : undefined;
   if (takeOver === undefined && workspaceKey === undefined) return undefined;
   const owner = row.ownerId && row.name && (await authorize(app.db, row.ownerId, row.organizationId, job.workspaceId)) ? row.name : null;
-  // Only a schedule's Jobs use a subscription: another trigger taken over changes whose its Jobs are, nothing else.
-  if (!row.schedule) return { owner };
-  // What a schedule taken over runs on is said, not read from the schedule when it is applied: what the card shows is what is approved.
+  // Only the Jobs of a trigger that starts by itself use a subscription: a chat's or a button's taken over changes whose its Jobs are, nothing else.
+  if (!row.selfStarting) return { owner };
+  // What a trigger taken over runs on is said, not read from the trigger when it is applied: what the card shows is what is approved.
   if (takeOver && workspaceKey === undefined)
-    return "taking a schedule over says what it runs on then: workspaceKey: false for the approver's subscription, or true for the workspace's model key.";
+    return "taking over a trigger that starts by itself says what it runs on then: workspaceKey: false for the approver's subscription, or true for the workspace's model key.";
   if (ownerAlone({ takeOver, workspaceKey }, owner) && row.ownerId !== (await addresseeOf(app.db, job.runId)))
-    return `only ${owner} may take this schedule off the workspace's model key, for their own subscription, by approving it themselves. With takeOver: true it becomes the approver's instead, on their subscription.`;
+    return `only ${owner} may take this trigger off the workspace's model key, for their own subscription, by approving it themselves. With takeOver: true it becomes the approver's instead, on their subscription.`;
   return { runsOn: { owner, workspaceKey: row.workspaceKey } };
 }
 

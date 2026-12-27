@@ -130,13 +130,13 @@ test("a proposal that takes over a poll of a private account says what waits goe
   await s.more();
   const waiting = await s.waiting();
   expect(waiting).toBeGreaterThan(0);
-  const p = await s.propose(s.sam, { id: s.id, takeOver: true }, { id: s.id, name: "Mail" });
+  const p = await s.propose(s.sam, { id: s.id, takeOver: true, workspaceKey: true }, { id: s.id, name: "Mail" });
   expect(await p.card()).toEqual([{ waiting, polls: false }, undefined]);
   await p.answer("allow", { item: 0, kinds: ["waiting"] });
   await p.apply();
   expect([(await s.row(s.id)).ownerId, await s.waiting()]).toEqual(["sam", 0]);
   // Its owner's own takes nothing over.
-  const own = await s.propose(s.sam, { id: s.id, takeOver: true });
+  const own = await s.propose(s.sam, { id: s.id, takeOver: true, workspaceKey: true });
   expect(await own.card()).toEqual([undefined]);
 });
 
@@ -161,7 +161,7 @@ test("a take-over whose card named nothing that waits is refused once items do: 
   // Opened, it has nothing that waits.
   await s.update(s.pat, s.id, { access: "workspace" });
   expect(await s.waiting()).toBe(0);
-  const p = await s.propose(s.sam, { id: s.id, takeOver: true });
+  const p = await s.propose(s.sam, { id: s.id, takeOver: true, workspaceKey: true });
   expect(await p.card()).toEqual([undefined]);
   await p.answer("allow");
   await s.more();

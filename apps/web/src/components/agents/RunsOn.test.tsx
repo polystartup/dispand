@@ -33,7 +33,7 @@ test("a workflow's schedule: Make it mine takes it over; a picked Runs on waits 
   expect(screen.queryByRole("button", { name: "Apply" })).toBeNull();
   await user.click(screen.getByRole("combobox", { name: "Runs on" }));
   await user.click(await screen.findByRole("option", { name: "Your subscription" }));
-  expect(screen.getByText(/makes this schedule yours, not Ada's/)).toBeTruthy();
+  expect(screen.getByText(/makes it yours, not Ada's/)).toBeTruthy();
   await user.click(screen.getByRole("button", { name: "Apply" }));
   expect(onApply).toHaveBeenLastCalledWith({ takeOver: true });
 });

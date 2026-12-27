@@ -479,8 +479,8 @@ async function view(context: Caller, row: Row) {
     ...(kind === "manual" && !uses.any && !(isChat(config) && (await holdsPrivate(db, agentId))) ? {} : { owner: await ownerOf(context, row) }),
     // A chat or a button is never held: nothing starts it but a person.
     ...(kind === "manual" ? {} : await holdView(db, row)),
-    // A schedule kept on the workspace's model key: its Jobs never use its owner's subscription.
-    ...(kind === "schedule" ? { workspaceKey: row.workspaceKey } : {}),
+    // A trigger that starts by itself, kept on the workspace's model key: its Jobs never use its owner's subscription (`ownActor`).
+    ...(kind === "manual" ? {} : { workspaceKey: row.workspaceKey }),
     // Someone other than its owner changed it last: who, and when.
     ...(kind !== "manual" && row.changedBy && row.changedBy !== row.ownerId ? { changedBy: await changedByOf(db, row) } : {}),
     // A budget holds its new Jobs now, read at use (`triggerHold`): its list row says it waits for a budget.
@@ -634,13 +634,13 @@ const Ownership = {
     .literal(true)
     .optional()
     .describe(
-      "Makes the trigger the approver's: its Jobs, and a schedule's subscription unless kept on the workspace's model key. Left out, it stays its owner's",
+      "Makes the trigger the approver's: its Jobs, and, for one that starts by itself, their subscription unless kept on the workspace's model key. Left out, it stays its owner's",
     ),
   workspaceKey: z
     .boolean()
     .optional()
     .describe(
-      "A schedule's. true: its Jobs use the workspace's model key. false: its owner's subscription, set only when they approve it. Left out, unchanged",
+      "A trigger that starts by itself (schedule, table change, poll, webhook). true: its Jobs use the workspace's model key. false: its owner's subscription, set only when they approve it. Left out, unchanged",
     ),
 };
 

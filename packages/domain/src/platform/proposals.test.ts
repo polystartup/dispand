@@ -256,7 +256,7 @@ test("Runs on in a proposal: its owner approves their own subscription; someone 
   const janes: JobIdentity = { ...s.job, runId: (await call(router.jobs.start, { triggerId: s.trigger.id }, { context: jane })).runId, ownerId: "jane" };
   expect(await s.propose([{ tool: "triggers_update", input: { id: daily.id, workspaceKey: false } }], janes)).toMatchObject({
     ok: false,
-    error: expect.stringMatching(/only .+ may take this schedule off the workspace's model key/),
+    error: expect.stringMatching(/only .+ may take this trigger off the workspace's model key/),
   });
   // Approved by Jane all the same, applying it is refused: the approver is read as it writes.
   const asked = s.idOf(await s.propose([{ tool: "triggers_update", input: { id: daily.id, workspaceKey: false } }]));
@@ -266,13 +266,29 @@ test("Runs on in a proposal: its owner approves their own subscription; someone 
   // Taking it over says what it runs on then, so the card shows what is approved.
   expect(await s.propose([{ tool: "triggers_update", input: { id: daily.id, takeOver: true } }], janes)).toMatchObject({
     ok: false,
-    error: expect.stringMatching(/taking a schedule over says what it runs on/),
+    error: expect.stringMatching(/taking over a trigger that starts by itself says what it runs on/),
   });
   // Taking it over is hers to approve: it becomes Jane's, on her subscription.
   const mine = s.idOf(await s.propose([{ tool: "triggers_update", input: { id: daily.id, takeOver: true, workspaceKey: false } }], janes));
   await approveAs(db, mine, "jane");
   expect(await s.tool("proposal_apply", { proposalId: mine }, janes)).toMatchObject({ ok: true });
   expect(await row()).toMatchObject({ ownerId: "jane", workspaceKey: false });
+});
+
+test("Runs on in a proposal: a webhook, like a schedule, shows it and asks for it when taken over", async () => {
+  const s = await setup();
+  const { context } = s;
+  const hook = await call(
+    router.triggers.create,
+    { agentId: s.agent.id, name: "Hook", instructions: "Work.", config: { kind: "webhook" }, workspaceKey: true },
+    { context },
+  );
+  const own = s.idOf(await s.propose([{ tool: "triggers_update", input: { id: hook.id, workspaceKey: false } }]));
+  expect((await proposalView(context.db, context.ownerId, own))!.items[0]!.shown).toEqual({ runsOn: { owner: expect.any(String), workspaceKey: true } });
+  expect(await s.propose([{ tool: "triggers_update", input: { id: hook.id, takeOver: true } }])).toMatchObject({
+    ok: false,
+    error: expect.stringMatching(/taking over a trigger that starts by itself says what it runs on/),
+  });
 });
 
 test("the card gets the fields of the tables it changes as they are now, until it is decided", async () => {
