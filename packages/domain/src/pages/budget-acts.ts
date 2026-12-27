@@ -1,18 +1,22 @@
 import { ORPCError } from "@orpc/server";
-import { and, asc, eq } from "drizzle-orm";
+import { and, asc, eq, sql } from "drizzle-orm";
 import { z } from "zod";
 import { agents, spendingLimits } from "../db/schema.ts";
 import { message } from "../messages/index.ts";
 import { canonical } from "../platform/canonical.ts";
 import { type Budget, limitsOf } from "../spending/limits.ts";
+import { harnessPrices } from "../spending/settings.ts";
 import {
   BudgetInput,
   Cents,
   changeBudget,
   changeJobLimit,
+  changePrice,
   changeTimeZone,
   JobLimitInput,
   OwnBudget,
+  PriceInput,
+  PriceOf,
   TimeZoneInput,
   type Writer,
 } from "../spending/procedures.ts";
@@ -89,7 +93,14 @@ async function setting(
       if (!(await manages(tx, workspaceId, context.actorId))) throw new ORPCError("FORBIDDEN", message("pages.managersOnly"));
       if ("agentId" in made) await inReach(tx, workspaceId, made.agentId);
       if (canonical(made.before) !== canonical(before)) throw new ORPCError("CONFLICT", message("pages.spendingMoved"));
-      const kind = made.setting === "timeZone" ? "time-zone" : made.setting === "budget" || made.setting === "agentBudget" ? "budget" : "job-limit";
+      const kind =
+        made.setting === "price"
+          ? "price"
+          : made.setting === "timeZone"
+            ? "time-zone"
+            : made.setting === "budget" || made.setting === "agentBudget"
+              ? "budget"
+              : "job-limit";
       await page.ok(tx, null, { setting: kind, ...("agentId" in made ? { agentId: made.agentId } : {}) });
     },
   });
@@ -128,3 +139,40 @@ const timeZoneSet: PageAct = {
 };
 
 export const BUDGET_ACTS: PageAct[] = [budgetsSet, jobLimitsSet, timeZoneSet];
+
+/**
+ * The workspace's cloud harnesses with the models their agents open to everyone pick and those priced, each with its price per
+ * million tokens in millionths of a dollar: the one a manager set (`set`), else the list price (`notSet`: none known). Never a
+ * private agent's model, nor the harness's address.
+ */
+export const pricesOverview: PageRead = {
+  name: "prices_overview",
+  input: z.object({}),
+  output: z.array(
+    z.object({
+      id: z.string(),
+      name: z.string(),
+      kind: z.string(),
+      models: z.array(
+        z.object({
+          model: z.string(),
+          rates: z.object({ input: z.number(), output: z.number(), cacheRead: z.number(), cacheWrite: z.number() }),
+          set: z.boolean(),
+          free: z.boolean(),
+          notSet: z.boolean(),
+        }),
+      ),
+    }),
+  ),
+  read: (context) => harnessPrices(context.db, context.access.workspaceId, sql`${agents.access} = 'workspace'`, false),
+};
+
+/** A model's prices on a cloud harness (null: its list price). `before`: the price a manager set, as the page read it (null: none). */
+const pricesSet: PageAct = {
+  name: "prices_set",
+  input: PriceInput.extend({ before: PriceOf }),
+  act: (context, { before, ...change }: z.infer<typeof PriceInput> & { before: unknown }, page) =>
+    setting(context, page, before, (w) => changePrice(w, change)),
+};
+
+export const PRICE_ACTS: PageAct[] = [pricesSet];

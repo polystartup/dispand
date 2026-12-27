@@ -166,6 +166,12 @@ workspace's). Never what anything spent. On the person's click, `budgets_set` wi
 `time_zone_set` with `{ timeZone, before }`; `before` is the setting as the page read it, and the call is refused when it
 changed since ("This setting changed since the page read it"): read it again.
 
+`setPrices: true` uses manager rights too. `prices_overview` with `{}` answers the workspace's cloud harnesses with `id`,
+`name`, `kind` and `models`: each `{ model, rates: { input, output, cacheRead, cacheWrite }, set, free, notSet }`, in
+millionths of a dollar per million tokens; `set`: a manager set it, else the list price (`notSet`: none known). On the
+person's click, `prices_set` with `{ harnessId, model, price, before }` sets it: `price` the four rates, `{ free: true }` (an
+OpenAI-compatible harness only) or null for the list price; `before` the price a manager set as the page read it (null: none).
+
 ## Turning triggers on and off
 
 `switchTriggers: { triggers: [ids], agents: [ids] }` (either or both) lets the page turn on and off the workspace triggers
