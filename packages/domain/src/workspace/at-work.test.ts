@@ -298,7 +298,13 @@ test("a tool's call is open until it answers, however it is made, and a token re
   const [tool] = await db.select().from(schema.tools);
   const answers: (() => void)[] = [];
   const connector = { callAction: () => new Promise((resolve) => answers.push(() => resolve({ text: "Sent.", isError: false }))) } as never;
-  const calling = new InstalledTools(db, context.secrets, connector).call(tool!, { runId: "run_held", agentId: null }, "send", {}, { signal: new AbortController().signal });
+  const calling = new InstalledTools(db, context.secrets, connector).call(
+    tool!,
+    { runId: "run_held", agentId: null },
+    "send",
+    {},
+    { signal: new AbortController().signal },
+  );
   await vi.waitFor(() => expect(answers).toHaveLength(1));
   await expect(hold(context)).rejects.toMatchObject(refusedBy([{ kind: "tool", name: "Mail" }]));
   answers[0]!();
@@ -328,7 +334,13 @@ test("a tool's call is open until it answers, however it is made, and a token re
 
   // Held, neither goes.
   expect(await hold(context)).toEqual({ held: true });
-  const second = new InstalledTools(db, context.secrets, connector).call(tool!, { runId: "run_held", agentId: null }, "send", {}, { signal: new AbortController().signal });
+  const second = new InstalledTools(db, context.secrets, connector).call(
+    tool!,
+    { runId: "run_held", agentId: null },
+    "send",
+    {},
+    { signal: new AbortController().signal },
+  );
   await expect(second).rejects.toMatchObject({ cause: { code: "P0D03" } });
   expect(answers).toHaveLength(1);
 });
