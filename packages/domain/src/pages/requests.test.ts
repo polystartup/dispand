@@ -1,7 +1,7 @@
 import { call } from "@orpc/server";
 import { and, eq } from "drizzle-orm";
 import { expect, onTestFinished, test, vi } from "vitest";
-import { audit, questions, rows as rowsTable } from "../db/schema.ts";
+import { audit, questions, rows as rowsTable, workspaceMembers } from "../db/schema.ts";
 import { PushSender, type Send } from "../push/sender.ts";
 import { router } from "../rpc/router.ts";
 import { ownerContext, personContext, runnerWithClis } from "../runners/test-support.ts";
@@ -203,4 +203,16 @@ test("a request deletes a few rows at most, so its approver reads each", async (
   });
   await s.use("approvals_ask", { to: "ben", yes: { call: "rows_delete", input: { ids: ids.slice(0, DELETE_ROWS) } } });
   expect(await s.inbox(s.ben)).toHaveLength(1);
+});
+
+test("a request waiting on someone who became read-only or left says nobody can answer it, and its asker withdraws it", async () => {
+  const s = await setup();
+  const asked = (await s.use("approvals_ask", { to: "ben", yes: s.set("Approved") })) as { id: string };
+  expect(await s.use("approvals_mine", {}, s.pat, false)).toMatchObject([{ id: asked.id, state: "waiting" }]);
+  await s.owner.db.update(workspaceMembers).set({ role: "reader" }).where(eq(workspaceMembers.userId, "ben"));
+  expect(await s.use("approvals_mine", {}, s.pat, false)).toMatchObject([{ id: asked.id, state: "unanswerable" }]);
+  await s.owner.db.delete(workspaceMembers).where(eq(workspaceMembers.userId, "ben"));
+  expect(await s.use("approvals_mine", {}, s.pat, false)).toMatchObject([{ id: asked.id, state: "unanswerable" }]);
+  await s.use("approvals_withdraw", { id: asked.id });
+  expect(await s.use("approvals_mine", {}, s.pat, false)).toMatchObject([{ id: asked.id, state: "withdrawn" }]);
 });

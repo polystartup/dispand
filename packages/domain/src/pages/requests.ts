@@ -159,8 +159,8 @@ const closeWithdrawn = (tx: Tx, id: string, by: { type: "user"; userId: string }
     .set({ status: "expired", answeredAt: new Date(), answeredBy: by })
     .where(and(eq(questions.id, id), eq(questions.status, "pending")));
 
-/** How a request stands, as its person reads it on the page. */
-const REQUEST_STATES = ["waiting", "approved", "declined", "withdrawn"] as const;
+/** How a request stands, as its person reads it on the page: `unanswerable` waits on someone who may no longer answer it (they left, or read only). */
+const REQUEST_STATES = ["waiting", "unanswerable", "approved", "declined", "withdrawn"] as const;
 
 /** The requests the person who has the page open made from it, newest first: whom each asks, how it stands and when. Never another's. */
 export const approvalsMine: PageRead = {
@@ -198,12 +198,18 @@ export const approvalsMine: PageRead = {
       .limit(OPEN_PER_PERSON + OPEN_PER_PAGE);
     // Newest first, once every one that waits is in.
     rows.sort((a, b) => b.askedAt.getTime() - a.askedAt.getTime() || (a.id < b.id ? 1 : -1));
+    // Read now, as the answer is: whoever it waits on may have left or become read-only since, and the page then says so.
+    const answers = new Map<string, boolean>();
+    for (const { status, to } of rows)
+      if (status === "pending" && to && !answers.has(to)) answers.set(to, !!(await roleIn(context.db, context.access.workspaceId, to)));
     return rows.map(({ status, answer, to, ...r }) => ({
       ...r,
       to: to ?? "",
       state:
         status === "pending"
-          ? ("waiting" as const)
+          ? to && answers.get(to)
+            ? ("waiting" as const)
+            : ("unanswerable" as const)
           : status === "expired"
             ? ("withdrawn" as const)
             : (answer as Answer | null)?.kind === "permission" && (answer as Extract<Answer, { kind: "permission" }>).decision !== "deny"

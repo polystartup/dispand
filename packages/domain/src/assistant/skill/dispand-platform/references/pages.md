@@ -172,8 +172,9 @@ the card Dispand writes from the calls. It answers `{ id }`. It goes through onl
 `jobs_stop`, and is refused when the person asked can't approve, can't make that change, or when 10 of the person's requests
 already wait on the page (50 in all). `approvals_withdraw` with `{ id }` withdraws one of theirs that waits, on a click too.
 `approvals_mine` with `{}` lists the person's own requests from the page, newest first: `id`, `to`, `toName`, `state`
-(`waiting`, `approved`, `declined`, `withdrawn`), `askedAt`, `answeredAt`. A new version of the page withdraws the
-requests that wait. It runs closed, as a page that sees Jobs.
+(`waiting`, `unanswerable`, `approved`, `declined`, `withdrawn`), `askedAt`, `answeredAt`. `unanswerable` waits on someone
+who left the workspace or became read-only: show "Nobody can answer this" and offer to withdraw it, which frees its place
+for another. A new version of the page withdraws the requests that wait. It runs closed, as a page that sees Jobs.
 
 ## Examples
 

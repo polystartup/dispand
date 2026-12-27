@@ -347,3 +347,45 @@ test("no badge on the app icon where notifications aren't allowed", async () => 
   await waitFor(() => expect(badge()).toBe("2"));
   expect(set).not.toHaveBeenCalled();
 });
+
+test("the open tab tells a page's request only from when it may alert, and a failed read of them holds no count back", async () => {
+  const shown: string[] = [];
+  vi.stubGlobal(
+    "Notification",
+    class {
+      static permission = "granted";
+      constructor(_title: string, options?: NotificationOptions) {
+        shown.push(options?.body ?? "");
+      }
+    },
+  );
+  vi.stubGlobal("isSecureContext", true);
+  onTestFinished(() => {
+    vi.unstubAllGlobals();
+  });
+  fake.questions.count.mockResolvedValue({ count: 0 });
+  fake.questions.list.mockResolvedValue([]);
+  fake.notifications.get.mockResolvedValue({
+    waiting: true,
+    jobFailed: true,
+    note: false,
+    push: true,
+    email: false,
+    summaryHour: null,
+    summaryTimeZone: null,
+    mail: "noMail",
+    address: "ada@example.com",
+  });
+  fake.questions.pageRequests.mockRejectedValue(new Error("offline"));
+  const push = streamed();
+  renderBell();
+  push(1);
+  await waitFor(() => expect(badge()).toBe("1"));
+  // What waited before the first read that worked isn't new.
+  fake.questions.pageRequests.mockResolvedValue([{ id: "q_old", askedAt: new Date() } as never]);
+  push(2);
+  await waitFor(() => expect(badge()).toBe("2"));
+  fake.questions.pageRequests.mockResolvedValue([{ id: "q_old", askedAt: new Date() } as never, { id: "q_new", askedAt: new Date() } as never]);
+  push(3);
+  await waitFor(() => expect(shown).toEqual(["A page asks for your approval."]));
+});

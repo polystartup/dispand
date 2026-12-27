@@ -68,28 +68,30 @@ export function usePendingQuestionsStream(enabled = true) {
     if (!enabled) return;
     const stop = new AbortController();
     let seen: Set<string> | null = null;
+    let seenAsked: Set<string> | null = null;
     void (async () => {
       // The stream ends when the connection drops: reconnect until the shell unmounts.
       while (!stop.signal.aborted) {
         try {
           for await (const { count } of await api.questions.stream(undefined, { signal: stop.signal })) {
             // A notification per new question id (a count can stay the same when one is answered and another asked).
-            // With what pages asked, which have no run to be listed with, newest first as the list is: read only where this
-            // browser may alert, and a failed read tries the whole snapshot again (the loop below), so none is missed.
-            const alerts = notificationPermission() === "granted" && !turnedOff();
-            const asked = (alerts ? await api.questions.pageRequests({ status: "pending" }) : []).map((r) => ({
-              id: r.id,
-              kind: "pageRequest",
-              createdAt: r.askedAt,
-              agent: null,
-              workflow: null,
-            }));
-            const items = [...(await api.questions.list({ status: "pending" })), ...asked].sort(
-              (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime(),
-            );
-            const taken: { seen: Set<string>; fresh: Fresh[] } = takeNew(seen, items);
+            const taken: { seen: Set<string>; fresh: Fresh[] } = takeNew(seen, await api.questions.list({ status: "pending" }));
             seen = taken.seen;
-            if (taken.fresh.length > 0) void notify(i18n, taken.fresh);
+            // What pages asked has no run to be listed with: read only where this browser may alert, from when it may (so what
+            // waited before isn't told as new). A failed read tells none this time and keeps what it knew: the next read tells them.
+            let asked: Fresh[] = [];
+            if (notificationPermission() !== "granted" || turnedOff()) seenAsked = null;
+            else {
+              const pending = await api.questions.pageRequests({ status: "pending" }).catch(() => null);
+              if (pending) {
+                const told: { seen: Set<string>; fresh: unknown[] } = takeNew(seenAsked, pending);
+                seenAsked = told.seen;
+                asked = told.fresh.map(() => ({ kind: "pageRequest", agent: null, workflow: null }));
+              }
+            }
+            // A page's request leads: its sentence names nobody, so one alert never names the wrong item's agent.
+            const fresh: Fresh[] = [...asked, ...taken.fresh];
+            if (fresh.length > 0) void notify(i18n, fresh);
             // A count request still in flight read the database earlier: it must not land after this.
             await queryClient.cancelQueries({ queryKey: orpc.questions.count.queryKey() });
             queryClient.setQueryData(orpc.questions.count.queryKey(), { count });
