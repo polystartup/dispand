@@ -6,7 +6,7 @@ import { and, eq } from "drizzle-orm";
 import { afterEach, expect, onTestFinished, test } from "vitest";
 import { type ChatItem } from "../cloud/model-client.ts";
 import { fakeModel, say, type Script, use } from "../cloud/test-model.ts";
-import { agentToolDecisions, audit, messages, questions, runs, stepRuns, tools as toolsTable, workspaceSettings } from "../db/schema.ts";
+import { agentToolDecisions, audit, messages, questions, runs, tools as toolsTable, workspaceSettings } from "../db/schema.ts";
 import { createEngine } from "../engine/cli-harness.ts";
 import { platformToolCaller } from "../platform/cloud.ts";
 import { exposedName } from "../platform/exposed.ts";
@@ -548,7 +548,8 @@ async function cli() {
   );
   const { runId } = await call(router.jobs.start, { triggerId: trigger.id }, { context });
   const [run] = await context.db.select().from(runs).where(eq(runs.id, runId));
-  const [step] = await context.db.select().from(stepRuns).where(eq(stepRuns.runId, runId));
+  // A button's Job has its trigger's step too, with no session: the agent's is the one with a session.
+  const step = await launchedStep(context.db, runId);
   const name = exposedName(s.tool, "pay");
   const client = new Client({ name: "test", version: "1.0.0" });
   await client.connect(
@@ -562,7 +563,7 @@ async function cli() {
   /** The runner's prompt for a call, as its question's row. */
   const prompt = async (input: unknown) => {
     const payload = { kind: "permission" as const, toolName: `mcp__job_tools__${name}`, input, canAlwaysAllow: false };
-    await context.engine.onHarnessEvent(step!.sessionId!, { type: "question", questionId: `rq_${++seq}`, payload }, { runnerId, seq });
+    await context.engine.onHarnessEvent(step.sessionId, { type: "question", questionId: `rq_${++seq}`, payload }, { runnerId, seq });
     return (
       await context.db
         .select()
