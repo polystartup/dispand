@@ -17,6 +17,9 @@ type AtWork = Awaited<ReturnType<typeof api.organization.workLeft>>["atWork"];
 type Runner = Extract<AtWork[number], { kind: "runner" }>;
 /** What the server says is at work when it refuses the hold: something that began since it was asked. */
 const busyWith = (error: unknown): AtWork | undefined => (error as { data?: { atWork?: AtWork } } | null)?.data?.atWork;
+const keyOf = (error: unknown) => (error as { data?: { key?: string } } | null)?.data?.key;
+/** Whether the server refused it as the owner's confirmation ran out, as it may during a long wait: they confirm again. */
+const unconfirmed = (error: unknown) => ["export.notConfirmed", "export.signInAgain"].includes(keyOf(error) ?? "");
 /** How often what is still at work is asked again. */
 const ASK_AGAIN_MS = 5_000;
 type Space = { workspaceId: string; name: string };
@@ -190,6 +193,8 @@ function ExportForm({ workspace, onCut }: { workspace: Space; onCut: () => void 
     onError: async (error) => {
       const atWork = busyWith(error);
       if (atWork) return setWaiting({ until: new Date(), endsAt: endsAt.current ?? new Date(), atWork });
+      // Asked again for the confirmation, the workspace still getting ready: its Jobs stay ended.
+      if (unconfirmed(error)) return setWaiting(null);
       await cancel().catch(() => {});
       if (!(error instanceof ORPCError) && !leaving.current.signal.aborted) onCut();
     },
@@ -250,7 +255,9 @@ function ExportForm({ workspace, onCut }: { workspace: Space; onCut: () => void 
       <ConfirmationField confirmation={confirmation} disabled={busy} />
       {download.isError && !busyWith(download.error) && (
         <p role="alert" className="text-[13px] text-danger">
-          {refusal(download.error, t("exportCopy.failed"), ["BAD_REQUEST", "CONFLICT", "FORBIDDEN", "NOT_FOUND", "TOO_MANY_REQUESTS"])}
+          {purpose === "move" && keyOf(download.error) === "export.notConfirmed"
+            ? t("exportCopy.confirmAgain")
+            : refusal(download.error, t("exportCopy.failed"), ["BAD_REQUEST", "CONFLICT", "FORBIDDEN", "NOT_FOUND", "TOO_MANY_REQUESTS"])}
         </p>
       )}
       <p role="status" className="text-[13px] text-muted empty:hidden">

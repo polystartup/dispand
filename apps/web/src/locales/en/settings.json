@@ -374,6 +374,7 @@
     "download": "Download",
     "downloading": "Making the file. Keep this window open until it is saved.",
     "failed": "The download stopped before its end, and nothing was saved. Try again.",
+    "confirmAgain": "Your confirmation ran out while the workspace got ready. Confirm it's you again, then select Download. No new Job starts meanwhile.",
     "done": {
       "move": "The file is saved. {{workspace}} is now read-only here. Keep the file and its passphrase apart.",
       "backup": "The file is saved. {{workspace}} keeps working here. Keep the file and its passphrase apart."

@@ -52,7 +52,7 @@ With **Move with this file**, the workspace gets ready first: no new Job starts,
 - after 10 minutes, select **Wait** for 10 more;
 - select **Cancel move**, or close the window: new Jobs start again. A Job you stopped then says "Stopped while getting ready for a move that was cancelled: you can run it again here."
 
-The dialog shows the time left: getting ready ends by itself after 30 minutes, and new Jobs start again.
+The dialog shows the time left: getting ready ends by itself after 30 minutes, and new Jobs start again. If your confirmation runs out while it waits, the dialog asks for your password again, and the workspace stays getting ready meanwhile.
 
 ### Every session ends
 

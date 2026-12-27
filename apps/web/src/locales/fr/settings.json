@@ -374,6 +374,7 @@
     "download": "Télécharger",
     "downloading": "Création du fichier. Gardez cette fenêtre ouverte jusqu’à son enregistrement.",
     "failed": "Le téléchargement s’est arrêté avant la fin et rien n’a été enregistré. Réessayez.",
+    "confirmAgain": "Votre confirmation a expiré pendant la préparation. Confirmez de nouveau que c’est bien vous, puis sélectionnez Télécharger. Aucun nouveau Job ne démarre en attendant.",
     "done": {
       "move": "Le fichier est enregistré. {{workspace}} est maintenant en lecture seule ici. Gardez le fichier et sa phrase secrète séparément.",
       "backup": "Le fichier est enregistré. {{workspace}} continue de fonctionner ici. Gardez le fichier et sa phrase secrète séparément."

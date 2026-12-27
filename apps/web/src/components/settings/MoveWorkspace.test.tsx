@@ -191,6 +191,27 @@ test("to move while something is at work, the dialog lists it and goes on by its
   expect(fake.organization.cancelReadying).not.toHaveBeenCalled();
 });
 
+test("a confirmation that ran out during the wait is asked again, and the workspace stays getting ready meanwhile", async () => {
+  vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+  onTestFinished(() => void vi.useRealTimers());
+  const { user, dialog } = await moving(new Date(Date.now() + 600_000), [JOB]);
+  await dialog.findByText("A Job of Clerk");
+  downloadExport.mockRejectedValueOnce(
+    Object.assign(refused("Confirm it's you, then try again. A confirmation lasts five minutes."), { data: { key: "export.notConfirmed" } }),
+  );
+  vi.advanceTimersByTime(5_000);
+  expect((await dialog.findByRole("alert")).textContent).toBe(
+    "Your confirmation ran out while the workspace got ready. Confirm it's you again, then select Download. No new Job starts meanwhile.",
+  );
+  expect(fake.organization.cancelReadying).not.toHaveBeenCalled();
+  vi.useRealTimers();
+  await user.type(dialog.getByLabelText("Enter your password to continue"), "her password");
+  await user.click(dialog.getByRole("button", { name: "Download" }));
+  expect(await dialog.findByText(/The file is saved\. Engineering is now read-only here/)).toBeTruthy();
+  expect(downloadExport).toHaveBeenCalledTimes(2);
+  expect(fake.organization.cancelReadying).not.toHaveBeenCalled();
+});
+
 test("once its time is up, the owner waits again, stops the Jobs, or cancels, which lets new Jobs start again", async () => {
   vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
   onTestFinished(() => void vi.useRealTimers());
