@@ -5,12 +5,14 @@ import type { JobIdentity } from "../platform/rights.ts";
 import { readableRun } from "../workspace/access.ts";
 import { ACTIVE_RUN } from "./discovery.ts";
 import { stoppedByHand } from "./errors.ts";
+import { type Found, sourceMatch } from "./source-waits.ts";
 
 // What something waits for, and why it can't go yet. One model for a Job's wait (`waits.ts`) and,
-// later, a task's dependencies: `whyNot` answers both, by kind. Read at use, never kept in sync.
+// later, a task's dependencies: `verdict` answers both, by kind. Read at use, never kept in sync.
 
-/** A wait as `whyNot` reads it: its kind and what that kind names. */
-export type Condition = Pick<typeof waits.$inferSelect, "kind" | "dueAt" | "runIds" | "match">;
+/** A wait as `verdict` reads it: its kind and what that kind names (an event's or a row's source, filters and floor, `source-waits.ts`). */
+export type Condition = Pick<typeof waits.$inferSelect, "kind" | "dueAt" | "runIds" | "match"> &
+  Partial<Pick<typeof waits.$inferSelect, "tableId" | "rowId" | "triggerId" | "operation" | "filters" | "floor" | "snapshot" | "systemId" | "delivered">>;
 
 /** Why a condition isn't met yet: not yet, or (for the kinds that watch a source) what it watched is gone or can't be read. */
 export type WhyNot = "notYet" | "gone" | "noAccess" | "sourceGone";
@@ -47,19 +49,27 @@ export async function readableOf(db: Db | Tx, runIds: string[], reader: JobIdent
 }
 
 /**
- * Null when the condition is met now; otherwise why not. `now`: the moment it is checked at; `runId`: the waiting Job, whose
- * access to a linked Job is read again at every check: one it may no longer read (or deleted) can't meet it (`noAccess`).
+ * Why the condition isn't met now (`why`, null when it is) and, when met, what met it (`by`), from the one reading: the first
+ * linked Job that ended, or the change, item or row version that met it; none for a time. `now`: the moment it is checked at;
+ * `runId`: the waiting Job, whose access to a linked Job is read again at every check: one it may no longer read (or deleted)
+ * can't meet it (`noAccess`); so is its access to an event's or a row's source (`sourceMatch`). A settle takes both from here,
+ * so what it says met it, and what it tells of it (`found`), is what it found met.
  */
-export async function whyNot(db: Db | Tx, condition: Condition, now: Date, runId: string): Promise<WhyNot | null> {
+export async function verdict(db: Db | Tx, condition: Condition, now: Date, runId: string): Promise<{ why: WhyNot | null; by: string | null; found?: Found }> {
   switch (condition.kind) {
     case "time":
-      return condition.dueAt.getTime() <= now.getTime() ? null : "notYet";
+      return { why: condition.dueAt.getTime() <= now.getTime() ? null : "notYet", by: null };
     case "linked": {
       const ids = condition.runIds ?? [];
-      if ((await readableOf(db, ids, await readerOf(db, runId))).size < new Set(ids).size) return "noAccess";
-      const ended = (await outcomes(db, ids)).map((o) => o.outcome !== "going");
-      const met = condition.match === "any" ? ended.some(Boolean) : ended.every(Boolean);
-      return met ? null : "notYet";
+      if ((await readableOf(db, ids, await readerOf(db, runId))).size < new Set(ids).size) return { why: "noAccess", by: null };
+      const ended = (await outcomes(db, ids)).filter((o) => o.outcome !== "going");
+      const met = condition.match === "any" ? ended.length > 0 : ended.length === ids.length;
+      return met ? { why: null, by: ended[0]?.id ?? null } : { why: "notYet", by: null };
+    }
+    case "event":
+    case "row": {
+      const found = await sourceMatch(db, condition, runId);
+      return typeof found === "object" ? { why: null, by: found.by, found } : { why: found, by: null };
     }
   }
 }

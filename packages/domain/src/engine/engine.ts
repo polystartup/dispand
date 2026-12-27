@@ -152,7 +152,8 @@ import { sessionSource } from "./session-harness.ts";
 import { addresseeOf } from "./addressee.ts";
 import { answerBy, firstHop, startedByHand } from "./routing.ts";
 import { ACTIVE_STEP, endStep, followHarness, freshAfterWake, OPEN_STEP, transcriptGone } from "./step-lifecycle.ts";
-import { type Condition, outcomes, whyNot } from "./conditions.ts";
+import { type Condition, verdict } from "./conditions.ts";
+import { floorNow, type Found } from "./source-waits.ts";
 import {
   cutByWait,
   DAY_MS,
@@ -1679,60 +1680,92 @@ export class Engine {
    * `MAX_OPEN_WAITS` open; "none": no step of the Job may wait (over, or with no session). A chat waits too: its person's next
    * message ends the wait (`endChatWait`).
    */
-  waitFor(runId: string, condition: Condition): Promise<"waiting" | "met" | "full" | "none"> {
+  waitFor(runId: string, condition: Condition): Promise<Waited> {
     return traces.startActiveSpan("engine.wait", { attributes: { "dispand.job.id": runId, "dispand.wait.kind": condition.kind } }, async (span) => {
       try {
         const out: Out[] = [];
-        const made = await this.runTx(runId, async (tx) => {
-          const [run] = await tx.select({ workspaceId: runs.workspaceId }).from(runs).where(eq(runs.id, runId));
-          const [step] = await tx
-            .select()
-            .from(stepRuns)
-            .where(and(eq(stepRuns.runId, runId), isNotNull(stepRuns.sessionId), inArray(stepRuns.status, ACTIVE_STEP)))
-            .for("update");
-          if (!run || !step?.sessionId) return "none" as const;
-          const now = new Date();
-          if (!(await whyNot(tx, condition, now, runId))) return "met" as const;
-          const replaced = await tx
-            .update(waits)
-            .set({ state: "cancelled", settledAt: now })
-            .where(and(eq(waits.stepRunId, step.id), eq(waits.state, "waiting")))
-            .returning({ id: waits.id });
-          if (!replaced.length && (await openWaits(tx, run.workspaceId)) >= MAX_OPEN_WAITS) return "full" as const;
-          const id = newId("wait");
-          const cloud = step.runnerId === CLOUD_SOURCE;
-          // The CLI session cut here: what it hands back after is ignored (`cutByWait`); a cloud session goes on, uncut.
-          await tx
-            .insert(waits)
-            .values({ id, stepRunId: step.id, runId, workspaceId: run.workspaceId, ...condition, sessionId: cloud ? null : step.sessionId });
-          // Every wait its own row, whatever the run waited on already (`syncWaiting` writes none for it).
-          await recordWait(tx, { id, kind: condition.kind, runId }, "job.waiting", { type: "job", runId }, replaced[0]?.id);
-          await release(tx, step, out, this.refused);
-          await tx
-            .update(stepRuns)
-            .set({
-              // A cloud session's turn goes on where it let go, told by its delivery; a runner session's resumes its transcript.
-              pendingAction: {
-                kind: cloud ? "deliver" : "resume",
-                wait: {
+        const made = await this.runTx(
+          runId,
+          async (tx): Promise<"none" | "met" | "full" | { id: string; step?: typeof stepRuns.$inferSelect; text?: string }> => {
+            const [run] = await tx.select({ workspaceId: runs.workspaceId }).from(runs).where(eq(runs.id, runId));
+            const [step] = await tx
+              .select()
+              .from(stepRuns)
+              .where(and(eq(stepRuns.runId, runId), isNotNull(stepRuns.sessionId), inArray(stepRuns.status, ACTIVE_STEP)))
+              .for("update");
+            if (!run || !step?.sessionId) return "none" as const;
+            const now = new Date();
+            // An event's floor before its first check; a row's first check reads it with none, the version it read its floor after.
+            const floor = await floorNow(tx, condition);
+            const checked = condition.kind === "event" ? { ...condition, ...floor } : condition;
+            const found = await verdict(tx, checked, now, runId);
+            if (!found.why) {
+              // Only a wait naming an earlier one (`since`) can be: kept, met, so the next can name it and never count that change again.
+              if (condition.kind === "event") {
+                const id = newId("wait");
+                await tx.insert(waits).values({
                   id,
-                  ...(condition.runIds ? { jobs: condition.runIds.length } : {}),
-                  until: condition.dueAt.toISOString(),
-                  made: now.toISOString(),
+                  stepRunId: step.id,
+                  runId,
+                  workspaceId: run.workspaceId,
+                  ...checked,
+                  state: "met",
+                  metBy: found.by,
+                  checkedAt: now,
+                  settledAt: now,
+                });
+                await recordWait(tx, { id, kind: condition.kind, runId }, "job.waitMet", { type: "job", runId });
+                // Told what met it as this reading found it, under the access it was checked with.
+                return {
+                  id,
+                  text: await waitOverText(tx, { ...checked, id, metBy: found.by, found: found.found }, "met", runId, "[Dispand] Already happened."),
+                };
+              }
+              return "met" as const;
+            }
+            const replaced = await tx
+              .update(waits)
+              .set({ state: "cancelled", settledAt: now })
+              .where(and(eq(waits.stepRunId, step.id), eq(waits.state, "waiting")))
+              .returning({ id: waits.id });
+            if (!replaced.length && (await openWaits(tx, run.workspaceId)) >= MAX_OPEN_WAITS) return "full" as const;
+            const id = newId("wait");
+            const cloud = step.runnerId === CLOUD_SOURCE;
+            // The CLI session cut here: what it hands back after is ignored (`cutByWait`); a cloud session goes on, uncut.
+            await tx
+              .insert(waits)
+              .values({ id, stepRunId: step.id, runId, workspaceId: run.workspaceId, ...condition, ...floor, sessionId: cloud ? null : step.sessionId });
+            // Every wait its own row, whatever the run waited on already (`syncWaiting` writes none for it).
+            await recordWait(tx, { id, kind: condition.kind, runId }, "job.waiting", { type: "job", runId }, replaced[0]?.id);
+            await release(tx, step, out, this.refused);
+            await tx
+              .update(stepRuns)
+              .set({
+                // A cloud session's turn goes on where it let go, told by its delivery; a runner session's resumes its transcript.
+                pendingAction: {
+                  kind: cloud ? "deliver" : "resume",
+                  wait: {
+                    id,
+                    ...(condition.runIds ? { jobs: condition.runIds.length } : {}),
+                    ...(condition.kind === "event" || condition.kind === "row" ? { kind: condition.kind } : {}),
+                    until: condition.dueAt.toISOString(),
+                    made: now.toISOString(),
+                  },
                 },
-              },
-              ...(cloud ? {} : { resumeAfterSession: { sessionId: step.sessionId, ended: false } }),
-            })
-            .where(eq(stepRuns.id, step.id));
-          await this.syncWaiting(tx, step.id, runId, out);
-          return { step };
-        });
-        const outcome = typeof made === "object" ? "waiting" : (made ?? "none");
+                ...(cloud ? {} : { resumeAfterSession: { sessionId: step.sessionId, ended: false } }),
+              })
+              .where(eq(stepRuns.id, step.id));
+            await this.syncWaiting(tx, step.id, runId, out);
+            return { step, id };
+          },
+        );
+        const outcome: Waited["outcome"] = typeof made === "object" ? (made.step ? "waiting" : "met") : (made ?? "none");
         span.setAttribute("dispand.wait.outcome", outcome);
         this.publish(out);
-        if (typeof made === "object" && made.step.runnerId && made.step.runnerId !== CLOUD_SOURCE) this.stopSession(made.step.sessionId!, made.step.runnerId);
+        const step = typeof made === "object" ? made.step : undefined;
+        if (step?.runnerId && step.runnerId !== CLOUD_SOURCE) this.stopSession(step.sessionId!, step.runnerId);
         if (outcome === "waiting") await openGauge(this.db);
-        return outcome;
+        return typeof made === "object" ? { outcome, id: made.id, ...(made.text ? { text: made.text } : {}) } : { outcome };
       } catch (err) {
         recordError(span, errorKind(err));
         throw err;
@@ -1772,18 +1805,22 @@ export class Engine {
   private async settleHere(tx: Tx, wait: typeof waits.$inferSelect, step: StepRow, now: Date, out: Out[], by?: EndedBy) {
     const runId = wait.runId;
     let state: "met" | "timedOut" | "unmet" | "ended" = "ended";
+    let metBy: string | null = null;
+    let found: Found | undefined;
     if (!by) {
-      const why = await whyNot(tx, wait, now, runId);
+      const { why, by: met, found: what } = await verdict(tx, wait, now, runId);
       if (why === "notYet" && wait.dueAt > now) {
         await tx.update(waits).set({ checkedAt: now }).where(eq(waits.id, wait.id));
         return null;
       }
-      // A linked Job it may no longer read can't meet it, whenever it ends: told as hidden and missing ones are.
-      state = why === null ? "met" : why === "noAccess" ? "unmet" : "timedOut";
+      // A linked Job or a source it may no longer read can't meet it, whenever it ends: told as hidden and missing ones are, and as
+      // a source gone. A watched row deleted meets it, told so.
+      state = why === null || why === "gone" ? "met" : why === "notYet" ? "timedOut" : "unmet";
+      metBy = met;
+      found = what;
     }
-    const metBy = state === "met" && wait.kind === "linked" ? ((await outcomes(tx, wait.runIds ?? [])).find((o) => o.outcome !== "going")?.id ?? null) : null;
     await tx.update(waits).set({ state, metBy, checkedAt: now, settledAt: now }).where(eq(waits.id, wait.id));
-    await writeWaitOver(tx, step, state === "ended" ? waitEndedText(by!.why) : await waitOverText(tx, wait, state, runId), out);
+    await writeWaitOver(tx, step, state === "ended" ? waitEndedText(wait, by!.why) : await waitOverText(tx, { ...wait, metBy, found }, state, runId), out);
     await recordWait(
       tx,
       wait,
@@ -3588,3 +3625,5 @@ function cliStep(step: StepRow): CliStep | null {
     ...(p?.kind === "personal" ? { personal: { userId: p.actorId, enrollmentId: p.enrollmentId } } : {}),
   };
 }
+/** What `waitFor` did: made a wait (its id), met at once (an event wait kept as met: its id, and what the agent is told), or none. */
+export type Waited = { outcome: "waiting" | "met" | "full" | "none"; id?: string; text?: string };

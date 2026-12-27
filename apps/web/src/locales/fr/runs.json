@@ -84,6 +84,8 @@
     "jobs_one": "En attente de {{count}} Job lié",
     "jobs_other": "En attente de {{count}} Jobs liés",
     "until": "Jusqu’au <0>{{date}}</0>",
+    "event": "En attente d’un événement",
+    "row": "En attente qu’une ligne change",
     "time": "En attente jusqu’au <0>{{date}}</0>",
     "over": "L’attente est terminée. En file d’attente pour une place où continuer.",
     "overDeadline": "L’échéance est passée. En file d’attente pour une place où continuer.",

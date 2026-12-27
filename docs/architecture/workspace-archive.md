@@ -798,6 +798,8 @@ only ever written inside an encrypted container. It never holds:
 
 - a password itself, a token of a runner, a Job or a connected app, only the hashes the product keeps, or a browser's session;
 - pairing codes and invitations' tokens, or a sign-in to Dispand or to a tool that is still under way;
+- the transaction ids of changes, events and poll items (`xid`), and a wait's snapshot and database (`snapshot`, `system_id`): they mean
+  nothing in another database. Loaded with none, an event or an item counts by its version alone, an item's numbered as it is loaded;
 - the ids of the database, of users and of workspaces, but those below. Cells, files and other texts hold what people put in them, and are
   exported as they are.
 

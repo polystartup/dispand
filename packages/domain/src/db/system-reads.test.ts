@@ -48,6 +48,12 @@ const ALSO = new Set([
   "questions.answer_by", // a time
   "questions.apart", // whether its run waits for it
   "poll_items.first_seen", // a time
+  "poll_items.version", // a number, from a sequence
+  "events.row_version", // the same
+  "events.xid", // a transaction's id
+  "poll_items.xid", // the same
+  "waits.snapshot", // a snapshot's transaction ids
+  "waits.delivered", // the ids of the changes and items that met a wait's chain
   "cases.content_until", // a time
   "schedules.enabled", // a flag
   "triggers.enabled", // a flag
@@ -79,6 +85,7 @@ const ALSO = new Set([
   "waits.state", // a status
   "waits.run_ids", // the ids of the Jobs a wait waits for
   "waits.match", // all or any, a kind
+  "waits.floor", // a version, from a sequence
 ]);
 /** Whether SYSTEM may read `table.column`. */
 const allowed = (table: string, column: string) => ALLOWED.test(column) || ALSO.has(`${table}.${column}`);

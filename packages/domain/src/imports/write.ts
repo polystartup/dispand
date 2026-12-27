@@ -1060,6 +1060,8 @@ export class Writer {
       const all = { id, ownerId: await this.#owner("fires", f), scheduledFor, status, runId: jobId, message, createdAt };
       await (triggerId ? this.#add(schema.triggerFires, { ...all, triggerId }) : this.#add(schema.scheduleFires, { ...all, workflowId: workflowId! }));
     });
+    // A change's or an event's transaction id (`xid`) never travels: it means nothing in another database. Loaded with none, each
+    // counts by its version alone (`aboveFloor`).
     await this.#all("changes", async (c) => {
       const { id, tableId, operation, rowVersion, changedFieldIds, before, after, personId, jobId, stepId, rootId, createdAt } = c;
       if (rowVersion !== null) this.#rowVersions.set(id, rowVersion);
@@ -1070,7 +1072,7 @@ export class Writer {
           : { type: "job" as const, runId: jobId };
       await this.#add(schema.events, {
         ...{ id, workspaceId, ownerId: await this.#owner("changes", c), tableId, rowId: c.rowId ?? GONE, operation, changedFieldIds, before, after, actor },
-        ...{ rootId, createdAt, processedAt: c.matched ? createdAt : null },
+        ...{ rootId, createdAt, processedAt: c.matched ? createdAt : null, xid: null },
       });
       for (const triggerId of c.waitingTriggerIds) {
         const fire = { id: newId("fire"), triggerId, eventId: id, status: "deferred" as const, createdAt };
@@ -1094,6 +1096,7 @@ export class Writer {
           createdAt,
           processedAt,
           contentRemovedAt,
+          xid: null,
         },
         ...(values.eventValues(e) as ReturnType<typeof values.eventValues> & { before: never; after: never }),
       });
@@ -1111,7 +1114,8 @@ export class Writer {
       if (await this.#waits("items", i)) return;
       await this.#add(schema.pollItems, {
         ...{ id, ownerId: this.#owners.get(triggerId) ?? null, triggerId, itemId: key, content, firstSeen, status, message, startedAt, contentRemovedAt },
-        runId: jobId,
+        // Numbered here as it is loaded (`version`), and of no transaction: a transaction's id means nothing in another database.
+        ...{ runId: jobId, xid: null },
       });
     });
     await this.#all("takes", ({ jobId: runId, ...t }) => this.#add(schema.takeRows, { ...t, workspaceId, runId }));

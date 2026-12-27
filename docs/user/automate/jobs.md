@@ -73,7 +73,7 @@ When your [retention](../workspace/retention.md) settings remove a Job's content
 | State | Meaning |
 | --- | --- |
 | running | The agent is working. |
-| waiting | The Job waits for an answer from a person or an agent (a [Question or Approval](../inbox/inbox.md) is open), or for a time or other Jobs. See [When a Job waits for a time or other Jobs](#when-a-job-waits-for-a-time-or-other-jobs). |
+| waiting | The Job waits for an answer from a person or an agent (a [Question or Approval](../inbox/inbox.md) is open), or for a time, other Jobs, an event or a row. See [When a Job waits](#when-a-job-waits). |
 | queued | It waits for a free session on its harness. See [Harnesses](../agents/harnesses.md). |
 | paused | A budget, a limit per Job or a [checkpoint](checkpoints.md) holds it. The page says which. |
 | succeeded | It finished. |
@@ -85,15 +85,24 @@ In the sidebar's **Conversations**, chats show finer states, such as **Needs app
 
 A chat Job completes by itself after 30 minutes without activity. Writing in the chat again reopens it.
 
-## When a Job waits for a time or other Jobs
+## When a Job waits
 
-An agent can pause its own Job with the `jobs_wait` tool: until a time, or until other Jobs end (all of them, or the first one), with a deadline of 7 days by default and 90 days at most. While it waits, the Job holds no session of its harness and no place in its queue, so other Jobs can run.
+An agent can pause its own Job with the `jobs_wait` tool, with a deadline of 7 days by default and 90 days at most:
 
-- The step says "Waiting until {date}", or "Waiting for 2 linked Jobs" and "Until {date}", the deadline.
-- When the time comes, the Jobs end or the deadline passes, the agent is told in its transcript and its session goes on where it was. Until a place is free on its harness, the step says "The wait is over. Waiting in the queue for a place to go on."
+- until a time;
+- until other Jobs end (all of them, or the first one);
+- until an event: a row of a table is created or changed, optionally only with given values, or a new item arrives on a webhook or poll trigger of the Job's own agent (for a poll, while the agent may still use its tool), one the trigger would start a Job for;
+- until a row has given values.
+
+While it waits, the Job holds no session of its harness and no place in its queue, so other Jobs can run.
+
+- The step says "Waiting until {date}", "Waiting for 2 linked Jobs", "Waiting for an event" or "Waiting for a row to change", with "Until {date}", the deadline.
+- When the time comes, the Jobs end, the event happens, the row has the values or the deadline passes, the agent is told in its transcript and its session goes on where it was. For an event or a row, it is told the row's values as that change left them, or the item. If retention already removed the change's or the item's values, it is told what happened, without them. Only a Job that trigger started is told an item's content: another Job or a chat of the agent is told only that an item arrived on the trigger, when, and its kind, and checks the result with its own tools. For an event, it is also told the wait's id, to pass as `since` in its next wait. Until a place is free on its harness, the step says "The wait is over. Waiting in the queue for a place to go on."
+- Only what happens after the wait counts, and not what the Job itself changed. A row that already has the values doesn't wait at all. An agent can ask a new event wait to count also what came after an earlier one of the same Job, so nothing in between is missed and nothing is told twice.
+- A deleted row ends a row wait: the agent is told so. Changes that delete rows don't count as events.
 - If the earlier session can't be resumed by then, a new one goes on, told the conversation so far, and the transcript says so.
-- The agent can wait only for Jobs it may read. If, when the wait is checked, one of them can no longer be read (or was deleted), the wait can't be met: the agent is told so, without how that Job ended.
-- A workspace holds at most 1,000 waits at once. Stem in a connected AI app never waits.
+- The agent can wait only for Jobs, tables, rows and triggers it may read. If, when the wait is checked, one of them can no longer be read, was deleted or turned off, or a field its values name was deleted or changed so that its values no longer fit it, the wait can't be met: the agent is told so, without what happened to it.
+- A workspace holds at most 1,000 waits at once. Stem in a connected AI app never waits, and a conversation's messages are no event to wait for.
 - Whoever may stop the Job sees two buttons beside the line, except that a Job running on a person's own subscription shows them to that person only:
   - **Go on now** ends the wait at once, with no confirmation: the agent is told that a person had it go on, and decides what to do.
   - **Change deadline** opens a dialog to pick a **New deadline**, between now and 90 days after the wait began. Choose **Save deadline**. For a wait until a time, that time is the deadline.

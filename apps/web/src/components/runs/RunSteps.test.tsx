@@ -243,6 +243,15 @@ test("a step waiting for linked Jobs or a time says so and until when, in a <tim
   expect(time!.querySelector("time")!.getAttribute("datetime")).toBe(until);
   // Nobody here may stop it: the line, no buttons.
   expect(screen.queryByRole("button", { name: "Go on now" })).toBeNull();
+  // An event or a row: no table, row or trigger named, which the reader may not be able to open.
+  cleanup();
+  show([
+    row("s0", "n_brief", 0, { wait: { id: "wait_e", kind: "event", until }, status: "waiting", finishedAt: null }),
+    row("s1", "n_wrap", 0, { wait: { id: "wait_r", kind: "row", until }, status: "waiting", finishedAt: null }),
+  ]);
+  const [event, changed] = screen.getAllByRole("region", { name: /./ });
+  expect(event!.querySelector("time")!.closest("span")!.textContent).toMatch(/^Waiting for an event · Until /);
+  expect(changed!.querySelector("time")!.closest("span")!.textContent).toMatch(/^Waiting for a row to change · Until /);
   cleanup();
   show([row("s0", "n_brief", 0, { waitOver: true, queuedAt: new Date(), status: "waiting", finishedAt: null })]);
   expect(screen.getByText("The wait is over. Waiting in the queue for a place to go on.")).toBeTruthy();

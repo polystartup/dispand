@@ -1545,7 +1545,8 @@ export const JOBS_SHOW: PlatformTool = {
 };
 
 /**
- * Every Job's agent waits for a time or for Jobs it may read to end, holding nothing (`platform/jobs-wait.ts`), Stem's too.
+ * Every Job's agent waits for a time, for Jobs it may read to end, or for an event or a row of what it may read, holding nothing
+ * (`platform/jobs-wait.ts`), Stem's too.
  * Not in a connected AI app (`host`): it has no session of ours to end and resume; nor for an agent a manager turned it off for
  * (`noWait`, "Can wait before going on").
  */
@@ -1556,7 +1557,12 @@ export const JOBS_WAIT: PlatformTool = {
   available: (rights) => !rights.host && !rights.noWait,
   description: WAIT_DESCRIPTION,
   input: WaitInput,
-  tables: none,
+  // A row's or an event's table, checked as any call's (`reachOf`): one it may not read is refused as one that isn't there.
+  tables: async (db, workspaceId, input) => {
+    const { row, event } = input as { row?: { id?: string }; event?: { table?: string } };
+    if (row?.id) return tablesOfRows(db, workspaceId, [row.id]);
+    return event?.table ? [event.table] : [];
+  },
   run: (app, job, input) => waitTool(app, job, input as never),
 };
 

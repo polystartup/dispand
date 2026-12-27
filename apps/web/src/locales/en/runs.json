@@ -84,6 +84,8 @@
     "jobs_one": "Waiting for {{count}} linked Job",
     "jobs_other": "Waiting for {{count}} linked Jobs",
     "until": "Until <0>{{date}}</0>",
+    "event": "Waiting for an event",
+    "row": "Waiting for a row to change",
     "time": "Waiting until <0>{{date}}</0>",
     "over": "The wait is over. Waiting in the queue for a place to go on.",
     "overDeadline": "The deadline passed. Waiting in the queue for a place to go on.",
