@@ -213,6 +213,8 @@ test("a page turns on and off, on a click, the workspace triggers it names, neve
   const byAgent = await s.page({ switchTriggers: { agents: [s.agent.id] } });
   expect(((await use(byAgent, s.pat, "triggers_status", {})) as { name: string }[]).map((t) => t.name)).toEqual(["Draft", "Recount"]);
   await expect(use(byAgent, s.pat, "triggers_switch", { triggerId: own.id, enabled: false })).rejects.toMatchObject({ code: "FORBIDDEN" });
+  // Already on: nothing is saved, nor written.
+  expect(await use(byAgent, s.mia, "triggers_switch", { triggerId: other.id, enabled: true })).toEqual({ id: other.id });
   expect(await use(byAgent, s.mia, "triggers_switch", { triggerId: other.id, enabled: false })).toEqual({ id: other.id });
   expect([await enabled(other.id), await enabled(own.id)]).toEqual([false, true]);
   const rows = await s.owner.db

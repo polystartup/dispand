@@ -118,21 +118,31 @@ const triggersSwitch: PageAct = {
     const { workspaceId } = context.access;
     const inReach = async (db: Db | Tx) => {
       const [named] = await db
-        .select({ agentId: triggers.agentId, config: triggers.config, doneWhen: triggers.doneWhen, ownerId: triggers.ownerId, heldAt: triggers.heldAt })
+        .select({
+          agentId: triggers.agentId,
+          config: triggers.config,
+          doneWhen: triggers.doneWhen,
+          ownerId: triggers.ownerId,
+          heldAt: triggers.heldAt,
+          enabled: triggers.enabled,
+        })
         .from(triggers)
         .innerJoin(agents, eq(agents.id, triggers.agentId))
         .where(and(eq(triggers.id, triggerId), switchable(workspaceId, context.given as Switched)));
       const tableIds = named ? [...triggerTables(named.config, named.doneWhen), ...(await tablesOfAgents(db, workspaceId, [named.agentId]))] : [];
       if (!named || (await marksOf(db, workspaceId, tableIds)).some((t) => t.managersOnly)) throw new ORPCError("FORBIDDEN", message("pages.notAllowed"));
       if (named.heldAt) throw new ORPCError("CONFLICT", message("pages.triggerHeld"));
-      return named.ownerId;
+      return named;
     };
-    const owner = await inReach(context.db);
+    const before = await inReach(context.db);
+    // Already so: nothing to save, which would count as an edit of the trigger (a poll's retry skips one edited since).
+    if (before.enabled === enabled) return { id: triggerId };
+    const owner = before.ownerId;
     if (!owner || !(await authorize(context.db, owner, context.access.organizationId, workspaceId)))
       throw new ORPCError("CONFLICT", message("pages.triggerOwnerGone"));
     const pageAct = async (tx: Tx) => {
       // Read after the save, with it locked: an owner it replaced is one it would have taken over.
-      if ((await inReach(tx)) !== owner) throw new ORPCError("CONFLICT", message("pages.triggerOwnerGone"));
+      if ((await inReach(tx)).ownerId !== owner) throw new ORPCError("CONFLICT", message("pages.triggerOwnerGone"));
       await page.hold(tx);
       await page.ok(tx, null, { triggerId });
     };
@@ -140,6 +150,7 @@ const triggersSwitch: PageAct = {
       context: { ...context, pageAct } as never,
       path: ["triggers", "update"],
     });
+    page.committed();
     return { id: triggerId };
   },
 };
