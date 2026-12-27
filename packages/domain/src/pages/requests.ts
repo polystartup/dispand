@@ -279,8 +279,6 @@ type Approver = InitialContext & Admitted;
  */
 export async function answerPageRequest(context: Approver, questionId: string, answer: Answer): Promise<void> {
   const { workspaceId } = context.access;
-  // A person's own answer: a Job never approves what a page asked of its person.
-  if (context.job) throw new ORPCError("FORBIDDEN", message("questions.notFound"));
   // What the change tells the app's open views goes once it committed.
   const told: Parameters<Approver["dataEvents"]["publish"]>[0][] = [];
   const dataEvents: Approver["dataEvents"] = Object.assign(Object.create(context.dataEvents) as Approver["dataEvents"], {

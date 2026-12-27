@@ -562,6 +562,8 @@ const answer = memberProcedure
       .select({ id: questionsTable.id })
       .from(questionsTable)
       .where(and(eq(questionsTable.id, input.questionId), isNotNull(questionsTable.pageRequestId)));
+    // A person's own answer: a Job never approves what a page asked of its person.
+    if (asked && context.job) throw new ORPCError("FORBIDDEN", message("questions.notFound"));
     if (asked) {
       const { answerPageRequest } = await import("../pages/requests.ts");
       return answerPageRequest(context, input.questionId, input.answer);

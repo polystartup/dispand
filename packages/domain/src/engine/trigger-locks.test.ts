@@ -284,6 +284,8 @@ const LISTED: Record<string, string[]> = {
   "pages/build.ts": ["insert pageVersions"],
   // Its next version, naming that agent too, after the page's own row only (`holdPage`).
   "pages/versions.ts": ["insert pageVersions"],
+  // A page's Approval: a question naming no agent, after its page's own row (`approvalsAsk`).
+  "pages/requests.ts": ["insert questions"],
   // The Job's own run, alone in its transaction, so a conversation gets one setup card (`addSetupCard`).
   "platform/readiness.ts": ["lock runs update"],
   // A first-use approval used up: its agent, before the person's sign-in, then the question (`useUp`).

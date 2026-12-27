@@ -56,6 +56,8 @@ const NOT_USES: Record<string, string> = {
   "workflows/procedures.ts": "tells whoever reads the run whom a pending question waits for: never answers or notifies one",
   "runners/test-support.ts": "a test helper's insert",
   "engine/roots.ts": "writes a checkpoint's Approval, which is no escalation",
+  "pages/requests.ts":
+    "writes a page's Approval to a person its version names, which is no escalation: it has no route and never moves (`staysPut`); its answer, withdrawal and lists are its addressee's or requester's own",
   "platform/proposals.ts":
     "shows a proposal to its Approval's addressee, whose reader the procedure admitted to the workspace first; an Approval is no escalation: it has no route",
   "platform/manager-steps.ts": "writes a manager's step's Approval to the manager its person picked, which is no escalation: it has no route",
