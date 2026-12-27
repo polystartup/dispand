@@ -1,8 +1,8 @@
 import { mkdir } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { ORPCError } from "@orpc/server";
-import { and, eq, ne, not, type SQL, sum } from "drizzle-orm";
-import type { PgColumn, PgTable } from "drizzle-orm/pg-core";
+import { and, eq, exists, is, ne, not, or, type SQL, sum } from "drizzle-orm";
+import { getTableConfig, PgTable } from "drizzle-orm/pg-core";
 import { z } from "zod";
 import * as schema from "../db/schema.ts";
 import type { Db, Tx } from "../db/client.ts";
@@ -64,42 +64,57 @@ export async function intoOf(context: Asked, workspaceId: string): Promise<Into>
   return { organizationId, workspaceId, ownerId: context.ownerId };
 }
 
-/** What a person puts in a workspace, by where each says which it is in. One just made has a built-in skill and marketplaces, and its owner's settings. */
-const HELD_IN: { table: PgTable; workspaceId: PgColumn; but?: SQL }[] = [
-  schema.tables,
-  schema.harnesses,
-  schema.runners,
-  schema.tools,
-  schema.plugins,
-  schema.agents,
-  schema.workflows,
-  schema.runs,
-  schema.pages,
-  schema.memories,
-  schema.attachments,
-  { table: schema.skillPackages, workspaceId: schema.skillPackages.workspaceId, but: not(schema.skillPackages.builtIn) },
-  { table: schema.marketplaces, workspaceId: schema.marketplaces.workspaceId, but: not(schema.marketplaces.builtIn) },
-].map((of) => ("table" in of ? of : { table: of, workspaceId: of.workspaceId }));
+/** The skill and the marketplaces every workspace is made with. */
+const MADE_WITH = { skill: () => eq(schema.skillPackages.builtIn, true), marketplace: () => eq(schema.marketplaces.builtIn, true) };
+
+/**
+ * What a workspace just made may hold, by table: the rows a condition matches, or all of the table's. A row of any other table that names a
+ * workspace is something the load would delete, so a table added later counts unless it is listed here.
+ */
+export const NEW_HOLDS = new Map<PgTable, true | ((ownerId: string) => SQL)>([
+  // The file itself, as it arrives.
+  [schema.importParts, true],
+  // What was done there, not something in it: creating the workspace and confirming who loads the file write some.
+  [schema.audit, true],
+  [schema.marketplaces, MADE_WITH.marketplace],
+  [schema.skillPackages, MADE_WITH.skill],
+  [schema.workspaceMembers, (ownerId) => eq(schema.workspaceMembers.userId, ownerId)],
+  [schema.morningSummaries, (ownerId) => eq(schema.morningSummaries.userId, ownerId)],
+]);
+
+/** Every table with a `workspace_id`, with that column. */
+export const WORKSPACE_TABLES = Object.values(schema as Record<string, unknown>).flatMap((table) => {
+  if (!is(table, PgTable)) return [];
+  const workspaceId = getTableConfig(table).columns.find((c) => c.name === "workspace_id");
+  return workspaceId ? [{ table, workspaceId }] : [];
+});
+
+/** Whether the workspace holds anything a new one doesn't, its owner's own being `ownerId`. */
+const holdsMore = (db: Db | Tx, workspaceId: string, ownerId: string) =>
+  or(
+    ...WORKSPACE_TABLES.flatMap(({ table, workspaceId: of }) => {
+      const allowed = NEW_HOLDS.get(table);
+      if (allowed === true) return [];
+      return [
+        exists(
+          db
+            .select({ of })
+            .from(table)
+            .where(and(eq(of, workspaceId), allowed && not(allowed(ownerId)))),
+        ),
+      ];
+    }),
+  )!;
 
 /** Refuses a workspace that isn't empty, but one moved away: it is held, and what it holds is in the copy that went on. */
-export async function targetOf(db: Db | Tx, { workspaceId }: Into): Promise<Receiving["target"]> {
+export async function targetOf(db: Db | Tx, { workspaceId, ownerId }: Into): Promise<Receiving["target"]> {
   const [row] = await db
-    .select({ heldAt: schema.workspaces.heldAt, exportedAt: schema.workspaces.exportedAt })
+    .select({ heldAt: schema.workspaces.heldAt, exportedAt: schema.workspaces.exportedAt, more: holdsMore(db, workspaceId, ownerId) })
     .from(schema.workspaces)
     .where(eq(schema.workspaces.id, workspaceId));
   if (row?.heldAt && row.exportedAt) return "moved";
   await refuseHeld(db, eq(schema.workspaces.id, workspaceId));
-  for (const { table, workspaceId: of, but } of HELD_IN)
-    if (
-      (
-        await db
-          .select({ of })
-          .from(table)
-          .where(and(eq(of, workspaceId), but))
-          .limit(1)
-      ).length > 0
-    )
-      throw new ORPCError("CONFLICT", message("import.notEmpty"));
+  if (row?.more) throw new ORPCError("CONFLICT", message("import.notEmpty"));
   return "empty";
 }
 

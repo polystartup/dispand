@@ -1,7 +1,8 @@
 import { readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { call } from "@orpc/server";
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, getTableName, sql } from "drizzle-orm";
+import type { PgTable } from "drizzle-orm/pg-core";
 import { beforeEach, expect, onTestFinished, test } from "vitest";
 import type { MemoryArchive } from "../archive/entries.ts";
 import { moveKey } from "../archive/envelope.ts";
@@ -18,6 +19,7 @@ import { ALL_TOOLS } from "../platform/call.ts";
 import { router } from "../rpc/router.ts";
 import { personContext, secondWorkspace, setHeld } from "../runners/test-support.ts";
 import { type ImportReview, type Receiving, reviewArchive } from "./review.ts";
+import { NEW_HOLDS, WORKSPACE_TABLES } from "./start.ts";
 import { stagePart, discard, MAX_PART_BYTES, receivedOf, roomFor, stagedArchive, sweepImports } from "./staged.ts";
 import { accepted, confirmed, everything, folder, naming, type Owner, PASSPHRASE, review, run, sealed, send, setUp, upload } from "./test-support.ts";
 
@@ -109,6 +111,55 @@ const exported = async (purpose: "move" | "backup", at: Owner = context) => {
   return Buffer.concat(await all(body as AsyncIterable<Uint8Array>));
 };
 
+test("a workspace just made takes a file, and one that holds anything a new one doesn't is refused: another person, an invitation, a team, a table, an agent", async () => {
+  const { workspaceId } = await call(router.workspace.create, { name: "Finance" }, { context });
+  const at = { ...context, workspaceId, headers: naming(context.headers, { organizationId: context.organizationId, workspaceId }) };
+  await confirmed(at);
+  await send(at, 0, (await sealed(await withHistory())).subarray(0, 100));
+  expect((await status(at)).refused).toBeNull();
+  await personContext(context, "mia", "member");
+  const some: [PgTable, Record<string, unknown>][] = [
+    [db.workspaceMembers, { workspaceId, userId: "mia", role: "member" }],
+    [
+      db.workspaceInvitations,
+      { id: "inv_1", workspaceId, inviterId: context.ownerId, email: "sam@example.com", role: "member", tokenHash: "x", expiresAt: new Date() },
+    ],
+    [db.teams, { id: "team_1", workspaceId, name: "Sales" }],
+    [db.tables, { id: "tbl_1", workspaceId, name: "Deals" }],
+  ];
+  for (const [table, row] of some) {
+    await context.db.insert(table).values(row as never);
+    expect((await status(at)).refused, getTableName(table)).toEqual({ key: "import.notEmpty" });
+    await context.db.delete(table);
+    expect((await status(at)).refused, getTableName(table)).toBeNull();
+  }
+  const harness = await call(
+    router.harnesses.create,
+    { type: "cloud", name: "Claude", kind: "anthropic", model: "some-model", systemPrompt: "", apiKey: "key" },
+    { context: at },
+  );
+  expect((await status(at)).refused).toEqual({ key: "import.notEmpty" });
+  await call(router.agents.create, { name: "Clerk", harnessId: harness.id, systemPrompt: "" }, { context: at });
+  expect((await status(at)).refused).toEqual({ key: "import.notEmpty" });
+});
+
+test("what a new workspace may hold is told apart from the rest in every table that names a workspace, the migrated database's included", async () => {
+  const { rows } = (await context.db.execute(
+    sql`select table_name from information_schema.columns where table_schema = 'public' and column_name = 'workspace_id' order by 1`,
+  )) as unknown as { rows: { table_name: string }[] };
+  const named = WORKSPACE_TABLES.map(({ table }) => getTableName(table));
+  expect(named.toSorted()).toEqual(rows.map((r) => r.table_name));
+  // Each is something the load deletes unasked: a table joins this list only for what every new workspace has.
+  expect([...NEW_HOLDS.keys()].map(getTableName).toSorted()).toEqual([
+    "audit",
+    "import_parts",
+    "marketplaces",
+    "morning_summaries",
+    "skill_packages",
+    "workspace_members",
+  ]);
+});
+
 test("a workspace's own export comes back to the workspace it was moved from, and to no other that holds something", async () => {
   await fill();
   await confirmed(context);
@@ -159,7 +210,8 @@ test("only the organization's owner uploads or reviews a file, confirmed again: 
   expect(await stored()).toEqual([]);
   const mine = ["organization.importStatus", "organization.importPart", "organization.importDiscard", "organization.importReview", "organization.importRun"];
   expect(ALL_TOOLS.filter((t) => t.path && mine.includes(t.path))).toEqual([]);
-  // An upload may last longer than its confirmation; what reads the file asks for another.
+  // An upload may last longer than its confirmation; what reads the file asks for another. Without the people above, the workspace is empty again.
+  await context.db.delete(db.workspaceMembers);
   await send(context, 0, bytes.subarray(0, 1000));
   await context.db.delete(db.verification);
   await send(context, 1000, bytes.subarray(1000));

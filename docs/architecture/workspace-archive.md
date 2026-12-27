@@ -628,7 +628,7 @@ workspace, with its Audit row (`workspace.imported`: what the file was for, and 
 screen is a page of steps (`LoadCopy.tsx`, `/settings/people/load`), which sends the file with `uploadCopy` (`lib/import-file.ts`): the browser keeps the name, the size and the date of the
 file it began to send, and goes on with that one alone.
 
-- **Where it may go.** Into an empty workspace, one with nothing but what every new one is made with (`HELD_IN`), or into one that was moved away:
+- **Where it may go.** Into an empty workspace, one with nothing but what every new one is made with (`NEW_HOLDS`): a row of any other table that names a workspace, another person, an invitation or a team included, makes it not empty. Or into one that was moved away:
   exported to move, and held since. Nothing in the file says which workspace it is of, as an id of one is refused, so the review gives the name and the address the
   file has and the owner compares them. A workspace held for any other reason is refused.
 - **Confirmed again**, as for an export: as an upload begins, for each review, and for the load. The parts in between ask for the owner's session alone, as an upload
