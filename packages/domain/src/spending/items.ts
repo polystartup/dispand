@@ -8,6 +8,7 @@ import {
   type AnsweredBy,
   type BudgetPeriod,
   organizations,
+  pageRequests,
   plugins,
   questions,
   runs,
@@ -194,11 +195,12 @@ export const isFor = (db: Db | Tx, userId: string | Column, workspaceId: string 
     ),
   );
 
-/** Run-less items of the workspace: on its spending rows, or on its plugins (`pluginScan`). */
+/** Run-less items of the workspace: on its spending rows, on its plugins (`pluginScan`), or asked by its pages (`pages/requests.ts`). */
 export const itemsOf = (db: Db | Tx, workspaceId: string) =>
   or(
     inArray(questions.spendingId, db.select({ id: spending.id }).from(spending).where(eq(spending.workspaceId, workspaceId))),
     inArray(questions.pluginId, db.select({ id: plugins.id }).from(plugins).where(eq(plugins.workspaceId, workspaceId))),
+    inArray(questions.pageRequestId, db.select({ id: pageRequests.id }).from(pageRequests).where(eq(pageRequests.workspaceId, workspaceId))),
   );
 
 /** Every item `isFor` gives `userId`, and any other they are the addressee of: ids, kinds and roles only, so a listing may read it under SYSTEM. */

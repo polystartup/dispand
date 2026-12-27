@@ -11,6 +11,7 @@ import { itemsView } from "../platform/proposals.ts";
 import { memberProcedure } from "../rpc/context.ts";
 import { JOB } from "../triggers/model.ts";
 import { declared, managerPage, PAGE_POWERS, type PageShown, type Powers, tableIdsOf } from "./powers.ts";
+import { withdrawOpen } from "./requests.ts";
 import { manages } from "../workspace/authorize.ts";
 
 // The versions of a page agents built: one per approval. The latest is the page, for everyone.
@@ -35,10 +36,14 @@ export async function holdPage(tx: Tx, workspaceId: string, id: string): Promise
   return { title: row.title, version: now!.version };
 }
 
-/** Adds a page's next version, which becomes the page, and drops the oldest past those kept. */
-export async function addVersion(tx: Tx, next: typeof pageVersions.$inferInsert) {
+/**
+ * Adds a page's next version, which becomes the page, and drops the oldest past those kept. The requests it asked that still
+ * wait are withdrawn (`withdrawOpen`): whether any were, to tell the Inbox once it commits.
+ */
+export async function addVersion(tx: Tx, workspaceId: string, next: typeof pageVersions.$inferInsert & { approvedBy: string }): Promise<boolean> {
   await tx.insert(pageVersions).values(next);
   await tx.delete(pageVersions).where(and(eq(pageVersions.pageId, next.pageId), lte(pageVersions.version, next.version - KEPT_VERSIONS)));
+  return withdrawOpen(tx, workspaceId, next.pageId, next.approvedBy, "new_version");
 }
 
 /** The first table these powers name that the workspace doesn't have, if any. */
@@ -107,24 +112,28 @@ export const versions = memberProcedure.input(z.object({ id: z.string() })).hand
  * Makes an earlier version of a built page the page again, for everyone: a copy of it becomes the next version, approved by
  * whoever chose it, who was told what it may do; answers its number. `latest` is the version they saw in use: refused once there is another.
  */
-export const restore = memberProcedure.input(z.object({ id: z.string(), version: z.number().int(), latest: z.number().int() })).handler(({ input, context }) =>
-  context.db.transaction(async (tx) => {
-    const { id } = input;
-    const page = await holdPage(tx, context.access.workspaceId, id);
-    if (!page) throw new ORPCError("NOT_FOUND", message("pages.notFound"));
-    if (page.version !== input.latest) throw new ORPCError("CONFLICT", message("pages.newVersion"));
-    const [old] = await tx
-      .select({ code: pageVersions.code, powers: pageVersions.powers, agentId: pageVersions.agentId })
-      .from(pageVersions)
-      .where(and(eq(pageVersions.pageId, id), eq(pageVersions.version, input.version)));
-    if (!old) throw new ORPCError("NOT_FOUND", message("pages.notFound"));
-    await refuseNaming(tx, context, tableIdsOf(old.powers), "data.table.managersOnlyPage");
-    // One that uses manager rights is a manager's to bring back, read in this transaction.
-    if (managerPage(old.powers) && !(await manages(tx, context.access.workspaceId, context.actorId)))
-      throw new ORPCError("FORBIDDEN", message("pages.managersOnly"));
-    const version = page.version + 1;
-    await addVersion(tx, { ...old, pageId: id, version, approvedBy: context.actorId });
-    await recordAudit(tx, { ...calledBy(context), action: "page.restored", resource: { type: "page", id } });
-    return { version };
-  }),
-);
+export const restore = memberProcedure
+  .input(z.object({ id: z.string(), version: z.number().int(), latest: z.number().int() }))
+  .handler(async ({ input, context }) => {
+    const out = await context.db.transaction(async (tx) => {
+      const { id } = input;
+      const page = await holdPage(tx, context.access.workspaceId, id);
+      if (!page) throw new ORPCError("NOT_FOUND", message("pages.notFound"));
+      if (page.version !== input.latest) throw new ORPCError("CONFLICT", message("pages.newVersion"));
+      const [old] = await tx
+        .select({ code: pageVersions.code, powers: pageVersions.powers, agentId: pageVersions.agentId })
+        .from(pageVersions)
+        .where(and(eq(pageVersions.pageId, id), eq(pageVersions.version, input.version)));
+      if (!old) throw new ORPCError("NOT_FOUND", message("pages.notFound"));
+      await refuseNaming(tx, context, tableIdsOf(old.powers), "data.table.managersOnlyPage");
+      // One that uses manager rights is a manager's to bring back, read in this transaction.
+      if (managerPage(old.powers) && !(await manages(tx, context.access.workspaceId, context.actorId)))
+        throw new ORPCError("FORBIDDEN", message("pages.managersOnly"));
+      const version = page.version + 1;
+      const withdrew = await addVersion(tx, context.access.workspaceId, { ...old, pageId: id, version, approvedBy: context.actorId });
+      await recordAudit(tx, { ...calledBy(context), action: "page.restored", resource: { type: "page", id } });
+      return { version, withdrew };
+    });
+    if (out.withdrew) context.engine.questionChanged(context.access.workspaceId);
+    return { version: out.version };
+  });

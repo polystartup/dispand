@@ -987,7 +987,15 @@
     "formNoFields": "Un formulaire n’a pas de champs à choisir.",
     "lineNeedsDate": "Une courbe demande un regroupement par date ou par date de création.",
     "otherSettings": "Ces paramètres sont ceux d’un autre type de widget.",
-    "widgetTooWide": "Un widget est plus large que la grille {{grid}}."
+    "widgetTooWide": "Un widget est plus large que la grille {{grid}}.",
+    "requestNotAllowed": "Cette page ne peut pas demander ce changement.",
+    "requestNotDeclared": "Cette page ne peut pas faire de demande à cette personne.",
+    "requestReceiverGone": "{{receiver}} ne peut plus approuver dans cet espace de travail. Demandez une modification de la page.",
+    "tooManyRequests": "Trop de demandes attendent sur cette page.",
+    "requestNotFound": "Cette demande n'existe pas, ou n'attend plus.",
+    "requestPageChanged": "La page a changé depuis sa demande. Demandez à nouveau depuis la page.",
+    "requestApproverCant": "Vous ne pouvez pas faire ce changement vous-même, donc vous ne pouvez pas l'approuver.",
+    "requestReceiverCant": "{{receiver}} ne peut pas faire ce changement, donc ne peut pas l'approuver."
   },
   "git": {
     "url": "Utilisez une URL Git en https://.",

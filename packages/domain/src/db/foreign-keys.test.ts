@@ -119,6 +119,8 @@ const LISTED: Record<string, [Kind, string]> = {
   "triggers.agent_id → agents": ["child", "the agent's triggers"],
   "triggers.plugin_id → plugins": ["one workspace", "plugins/setup.ts"],
   "page_pins.page_id → pages": ["child", "the page's pins"],
+  "page_requests.page_id → pages": ["written", "approvalsAsk: the page whose version asks, read in its workspace"],
+  "questions.page_request_id → page_requests": ["child", "a page request's Approval"],
   "page_versions.agent_id → agents": ["written", "buildPage: the agent of the Job that proposed it"],
   "page_versions.page_id → pages": ["child", "the page's versions"],
   "widgets.page_id → pages": ["child", "the page's widgets"],

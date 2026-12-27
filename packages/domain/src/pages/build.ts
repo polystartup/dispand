@@ -12,7 +12,7 @@ import type { JobIdentity, PlatformApp, ToolResult } from "../platform/call.ts";
 import { inSpan, tracer } from "../telemetry/index.ts";
 import { hiddenTables } from "../data/table-access.ts";
 import { managerPage, type PageShown, Powers, tableIdsOf } from "./powers.ts";
-import { manages } from "../workspace/authorize.ts";
+import { manages, roleIn } from "../workspace/authorize.ts";
 import { MAX_PAGES, PageTitle } from "./procedures.ts";
 import { addVersion, holdPage, missingTable, startedBy } from "./versions.ts";
 import { jobReader, openTrigger } from "../triggers/access.ts";
@@ -123,8 +123,12 @@ export async function pageShown(app: PlatformApp, job: JobIdentity, input: unkno
   if (unstartable) return unstartable;
   const unswitchable = powers.switchTriggers && (await notSwitchable(app.db, job.workspaceId, powers.switchTriggers));
   if (unswitchable) return unswitchable;
-  const { deleteRows } = powers;
-  if (Array.isArray(deleteRows)) {
+  // Whom it asks answers Approvals in the workspace now: never a read-only person, nor one who left.
+  for (const person of powers.askApproval?.to ?? [])
+    if (!(await roleIn(app.db, job.workspaceId, person)))
+      return `powers.askApproval.to names ${person}, who doesn't approve in this workspace: give ids of its members, as workspace_teams lists the people of each team, or ask the person whom to name; never a read-only person`;
+  for (const deleteRows of [powers.deleteRows, powers.askApproval?.changes.deleteRows]) {
+    if (!Array.isArray(deleteRows)) continue;
     const referring = await app.db
       .select({ id: tables.id })
       .from(fields)
@@ -132,7 +136,7 @@ export async function pageShown(app: PlatformApp, job: JobIdentity, input: unkno
       .where(and(inArray(fields.referencesTableId, deleteRows), eq(tables.workspaceId, job.workspaceId)));
     // Which one isn't said: the agent may not work on that table.
     if (referring.some((table) => !deleteRows.includes(table.id)))
-      return "Deleting these rows clears the cells of another table that name them: add to powers.deleteRows each table with a reference field to one of these (look at your other tables with tables_get, and ask the person when you find none)";
+      return "Deleting these rows clears the cells of another table that name them: add to powers.deleteRows (or powers.askApproval.changes.deleteRows) each table with a reference field to one of these (look at your other tables with tables_get, and ask the person when you find none)";
   }
   const [shown] = await startedBy(app.db, job.workspaceId, [powers]);
   return shown!.starts.length || shown!.privateStarts ? shown : undefined;
@@ -187,8 +191,8 @@ async function notSwitchable(db: Db, workspaceId: string, on: Switched): Promise
 
 export function buildPageTool(app: PlatformApp, job: JobIdentity, input: unknown, approvedBy: string | undefined): Promise<ToolResult> {
   const { artifactId, title, powers, changes } = input as z.infer<typeof BuildInput>;
-  return inSpan(traces, "pages.build", { "dispand.job.id": job.runId }, errorKind, () =>
-    app.db.transaction(async (tx): Promise<ToolResult> => {
+  return inSpan(traces, "pages.build", { "dispand.job.id": job.runId }, errorKind, async () => {
+    const result = await app.db.transaction(async (tx): Promise<ToolResult> => {
       const found = await pageCode(tx, job, artifactId);
       if ("refused" in found) return { ok: false, error: found.refused };
       if (!approvedBy) return { ok: false, error: "Nobody approved this page: propose it again" };
@@ -201,8 +205,11 @@ export function buildPageTool(app: PlatformApp, job: JobIdentity, input: unknown
       if (hidden.size > 0) return { ok: false, error: sentence(say("data.table.managersOnlyPage")) };
       if (changes) return changePage(tx, { ...changes, workspaceId, code: found.code, powers, agentId, approvedBy });
       return { ok: true, output: await buildPage(tx, { workspaceId, title, code: found.code, powers, agentId, approvedBy }) };
-    }),
-  );
+    });
+    // A new version withdrew the requests of the page that still waited (`addVersion`): the Inbox counts again.
+    if (changes && result.ok) app.engine.questionChanged(job.workspaceId);
+    return result;
+  });
 }
 
 /** Tells the open chat that the page its card proposed is made, once the proposal says so: the card then opens it. */
@@ -240,6 +247,6 @@ async function changePage(
   const now = await holdPage(tx, workspaceId, pageId);
   if (!now) return { ok: false, error: "The page was deleted since: propose it as a new one if the person still wants it" };
   if (now.version !== page.version) return { ok: false, error: CHANGED_SINCE };
-  await addVersion(tx, { pageId, version: now.version + 1, code, powers, agentId, approvedBy });
+  await addVersion(tx, workspaceId, { pageId, version: now.version + 1, code, powers, agentId, approvedBy });
   return { ok: true, output: { id: pageId, title: now.title } };
 }

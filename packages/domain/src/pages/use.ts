@@ -115,7 +115,7 @@ export const use = readerProcedure
         const actor = { ...context, access: { ...access, role }, given };
         // Its own span, as a read's: the call's name, never what it was given.
         return await inSpan(tracer("pages"), "page.act", { "dispand.page.call": act.name }, errorKind, () =>
-          act.act(actor, parsedAct.data as never, { hold, ok, committed }),
+          act.act(actor, parsedAct.data as never, { id: input.id, version: input.version, hold, ok, committed }),
         );
       }
       if (read) {
@@ -126,7 +126,7 @@ export const use = readerProcedure
         }
         // A member's read: a person who only reads the workspace is told so.
         if (role === "reader") throw new ORPCError("FORBIDDEN", message("workspace.readOnly"));
-        const reader = { db, actorId: context.actorId, access: { ...access, role }, given };
+        const reader = { db, actorId: context.actorId, access: { ...access, role }, given, pageId: input.id };
         // Its own span, as a procedure's call is: the call's name, never what it was given or answers.
         return await inSpan(tracer("pages"), "page.read", { "dispand.page.call": read.name }, errorKind, async () =>
           read.output.parse(await read.read(reader, parsedRead.data as never)),
@@ -180,7 +180,7 @@ function answerOf(name: string, input: unknown, output: unknown): unknown {
  * What a call that went through changed, by id (`made`: the id its procedure gave, of what it made or changed). Only
  * then: what the page's code sends may be any text, and the Audit holds none.
  */
-function changedBy(tool: PlatformTool, input: unknown, made: string | undefined, tableId: string | null | undefined): AuditDetails {
+export function changedBy(tool: PlatformTool, input: unknown, made: string | undefined, tableId: string | null | undefined): AuditDetails {
   const { type, id } = auditResource(tool, input, made === undefined ? undefined : { id: made });
   const { ids } = input as { ids?: string[] };
   return {

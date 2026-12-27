@@ -568,6 +568,7 @@ test("on upgrade one Stem stays, the organization owner's, and every person read
       "oauth_refresh_token": 0,
       "oauth_resource": 0,
       "page_pins": 2,
+      "page_requests": 0,
       "page_versions": 0,
       "personal_grants": -1,
       "plugin_conflicts": -1,

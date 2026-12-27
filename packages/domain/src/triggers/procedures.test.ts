@@ -90,7 +90,7 @@ test("forms counts the built pages whose latest version starts the trigger", asy
   await build([trigger.id]);
   await build(["trigger_other"]);
   expect(await call(router.triggers.forms, { id: trigger.id }, { context })).toEqual({ forms: 0, others: 0, built: 2 });
-  await context.db.transaction((tx) => addVersion(tx, { pageId: page.id, version: 2, powers: {}, ...by }));
+  await context.db.transaction((tx) => addVersion(tx, context.workspaceId, { pageId: page.id, version: 2, powers: {}, ...by }));
   expect(await call(router.triggers.forms, { id: trigger.id }, { context })).toEqual({ forms: 0, others: 0, built: 1 });
 });
 

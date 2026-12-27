@@ -1961,6 +1961,8 @@ export const questions = pgTable(
     spendingId: text("spending_id").references(() => spending.id, { onDelete: "cascade" }),
     // A notice about an installed plugin's scan hangs on its plugin instead, and goes with it.
     pluginId: text("plugin_id").references((): AnyPgColumn => plugins.id, { onDelete: "cascade" }),
+    // An Approval a page asked (`pages/requests.ts`) hangs on its request instead, and goes with it.
+    pageRequestId: text("page_request_id").references((): AnyPgColumn => pageRequests.id, { onDelete: "cascade" }),
     // A checkpoint's Approval has no session (and, outside a chat, no step).
     stepRunId: text("step_run_id").references(() => stepRuns.id, { onDelete: "cascade" }),
     sessionId: text("session_id"),
@@ -2034,10 +2036,13 @@ export const questions = pgTable(
     index("questions_plugin_idx")
       .on(t.pluginId)
       .where(sql`${t.pluginId} is not null`),
+    index("questions_page_request_idx")
+      .on(t.pageRequestId)
+      .where(sql`${t.pageRequestId} is not null`),
     // A notice is never a run's.
     check(
       "questions_run_or_spending",
-      sql`(${t.runId} is not null or ${t.spendingId} is not null or ${t.pluginId} is not null) and (${t.kind} <> 'notice' or ${t.runId} is null)`,
+      sql`(${t.runId} is not null or ${t.spendingId} is not null or ${t.pluginId} is not null or ${t.pageRequestId} is not null) and (${t.kind} <> 'notice' or ${t.runId} is null)`,
     ),
     index("questions_consult_run_idx").on(t.consultRunId),
     index("questions_addressee_agent_idx").on(t.addresseeAgentId),
@@ -2084,6 +2089,39 @@ export const pageVersions = pgTable(
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [primaryKey({ columns: [t.pageId, t.version] }), index("page_versions_agent_idx").on(t.agentId)],
+);
+
+/** A call a page asks a person to approve (`pages/requests.ts`): its Approval is the `questions` row that hangs on it, in their Inbox. */
+export type PageCall = { call: string; input: Record<string, unknown> };
+
+/**
+ * What a page asked a person to approve, from the version that asked: the call made on yes, as the person who approves, and the
+ * one made on no, if any. `note`: the page's own words, shown quoted. Its addressee, status and answer are its question's.
+ */
+export const pageRequests = pgTable(
+  "page_requests",
+  {
+    id: text("id").primaryKey(),
+    workspaceId: text("workspace_id")
+      .notNull()
+      .references(() => workspaces.id, { onDelete: "cascade" }),
+    pageId: text("page_id")
+      .notNull()
+      .references(() => pages.id, { onDelete: "cascade" }),
+    version: integer("version").notNull(),
+    requesterId: text("requester_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    yes: jsonb("yes").$type<PageCall>().notNull(),
+    no: jsonb("no").$type<PageCall>(),
+    note: text("note"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    index("page_requests_page_idx").on(t.pageId, t.requesterId),
+    index("page_requests_workspace_idx").on(t.workspaceId),
+    index("page_requests_requester_idx").on(t.requesterId),
+  ],
 );
 
 /** The pages each person keeps in their sidebar, in the order they pinned them. */

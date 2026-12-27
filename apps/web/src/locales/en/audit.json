@@ -137,7 +137,8 @@
       "renamed": "Page renamed",
       "deleted": "Page deleted",
       "used": "Change from a page",
-      "restored": "Page put back to an earlier version"
+      "restored": "Page put back to an earlier version",
+      "requestWithdrawn": "Page's request withdrawn"
     },
     "plugin": {
       "installed": "Plugin installed",

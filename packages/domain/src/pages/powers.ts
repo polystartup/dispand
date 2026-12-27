@@ -26,6 +26,7 @@ export const PAGE_POWERS = {
   startAgents: { calls: ["jobs_start"] },
   startWorkflows: { calls: ["runs_start"] },
   switchTriggers: { calls: ["triggers_status", "triggers_switch"], dispand: true, clicks: ["triggers_switch"] },
+  askApproval: { calls: ["approvals_ask", "approvals_withdraw", "approvals_mine"], dispand: true, clicks: ["approvals_ask", "approvals_withdraw"] },
   seeJobs: { calls: ["jobs_list"], reads: true, dispand: true },
   seeSpending: { calls: ["spending_month"], reads: true, dispand: true },
   stopJobs: { calls: ["jobs_stop"], dispand: true, clicks: ["jobs_stop"] },
@@ -50,6 +51,13 @@ export type PagePower = keyof typeof PAGE_POWERS;
 const Ids = z.array(z.string().min(1).max(64)).min(1).max(MAX_AGENT_TABLES);
 const Tables = z.union([z.literal("all"), Ids]);
 
+/** The changes a page may ask a person to approve (`askApproval`): rows only, as the powers of the same names name them. */
+// shortcut: rows only, as the design's first example; other powers join once their card lines say what an approver makes.
+export const ASKABLE = ["addRows", "changeRows", "deleteRows"] as const;
+const AskedChanges = z
+  .strictObject({ addRows: Tables.optional(), changeRows: Tables.optional(), deleteRows: Tables.optional() })
+  .refine((on) => ASKABLE.some((power) => on[power]), "Name the changes it may ask for");
+
 /** What a version of a page may do, as a person approved it. A power left out is one it doesn't have. */
 export const Powers = z.strictObject({
   deleteTables: Tables.optional().describe('The tables it can delete with all their rows, by id, or "all"'),
@@ -67,6 +75,17 @@ export const Powers = z.strictObject({
     .optional()
     .describe(
       "The workspace's triggers it turns on and off, on its person's click: by id (`triggers`), and every trigger of the agents named (`agents`). Never a private one. Turning one on can cost money",
+    ),
+  askApproval: z
+    .strictObject({
+      to: Ids.describe("The people it may ask, by id: members of the workspace who answer Approvals, never a read-only person"),
+      changes: AskedChanges.describe(
+        "What it may ask them to approve, as its own powers would name it: made with the rights of whoever approves, never the page's",
+      ),
+    })
+    .optional()
+    .describe(
+      "It asks the people named to approve a change of rows, on its person's click: each sees it in their Inbox, and the change is made with the approver's rights if they approve. The page itself needs no power for that change",
     ),
   seeJobs: z
     .literal(true)
@@ -95,12 +114,12 @@ export type Powers = z.infer<typeof Powers>;
 export const declared = (powers: Powers): PagePower[] => (Object.keys(PAGE_POWERS) as PagePower[]).filter((power) => powers[power] !== undefined);
 
 /** The tables these powers name, by id. */
-export const tableIdsOf = ({ startAgents: _agents, startWorkflows: _workflows, switchTriggers: _switched, ...onTables }: Powers): string[] =>
-  Object.values(onTables).flatMap((on) => (Array.isArray(on) ? on : []));
+export const tableIdsOf = ({ startAgents: _agents, startWorkflows: _workflows, switchTriggers: _switched, askApproval, ...onTables }: Powers): string[] =>
+  [...Object.values(onTables), ...Object.values(askApproval?.changes ?? {})].flatMap((on) => (Array.isArray(on) ? on : []));
 
 /** Whether these powers reach the table, by id or as one of all. */
 export const reachesTable = (powers: Powers, tableId: string): boolean =>
-  tableIdsOf(powers).includes(tableId) || Object.values(powers).some((on) => on === "all");
+  tableIdsOf(powers).includes(tableId) || [...Object.values(powers), ...Object.values(powers.askApproval?.changes ?? {})].some((on) => on === "all");
 
 /** Whether a page with these powers runs with its exits closed: it holds one that reaches Dispand itself. */
 export const closesExits = (powers: Powers): boolean => declared(powers).some((power) => "dispand" in PAGE_POWERS[power]);

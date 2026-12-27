@@ -855,6 +855,7 @@
         "startAgents": "Lancer {{names}}. Cela peut entraîner des frais",
         "startWorkflows": "Lancer des workflows : {{names}}. Cela peut entraîner des frais",
         "switchTriggers": "Activer et désactiver, sur votre clic dans la page : {{names}}. Activer peut entraîner des frais",
+        "askApproval": "Demander à {{names}} d'approuver, sur votre clic dans la page : {{tables}}. Qui approuve fait le changement avec ses propres droits",
         "seeJobs": "Voir les Jobs de l’espace de travail et leur avancement, jamais ceux d’une conversation",
         "seeSpending": "Voir ce que l’espace de travail a dépensé ce mois-ci, par agent, vos agents privés en une seule ligne sans nom",
         "stopJobs": "Arrêter les Jobs que vous avez lancés vous-même, sur votre clic dans la page",
@@ -867,6 +868,11 @@
       "also": "Elle peut aussi :",
       "starts": "Lancer {{agent}}, quand des lignes changent dans {{tables}}. Cela peut entraîner des frais",
       "everyTrigger": "tous les déclencheurs de {{agent}}",
+      "asked": {
+        "addRows": "ajouter des lignes à {{tables}}",
+        "changeRows": "modifier des lignes de {{tables}}",
+        "deleteRows": "supprimer des lignes de {{tables}}"
+      },
       "manager": "Utilise des droits de gestionnaire",
       "managerNote": "Seule une personne qui gère l'espace de travail peut approuver cette page. Pour les autres, ces parties n'affichent rien.",
       "allTables": "toutes les tables de cet espace de travail, y compris celles créées plus tard",

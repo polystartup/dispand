@@ -290,7 +290,14 @@ test("a built page that reads a plugin's table or presses its agent's button is 
 
     // Its next version uses neither.
     await ctx.db.transaction((tx) =>
-      addVersion(tx, { pageId: page.id, version: 2, code: "<p>Desk</p>", powers: { addRows: [clients.id] }, agentId: null, approvedBy: ctx.ownerId }),
+      addVersion(tx, ctx.workspaceId, {
+        pageId: page.id,
+        version: 2,
+        code: "<p>Desk</p>",
+        powers: { addRows: [clients.id] },
+        agentId: null,
+        approvedBy: ctx.ownerId,
+      }),
     );
     expect((await named("Matter upkeep")).reasons).toEqual([]);
     expect((await named("Matters")).reasons).toEqual([]);

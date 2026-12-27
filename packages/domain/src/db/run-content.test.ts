@@ -69,6 +69,7 @@ const LISTED: [string, string][] = [
   ["packages/domain/src/models/resolve.ts", COUNTS],
   ["packages/domain/src/pages/build.ts", OWN_JOB],
   ["packages/domain/src/pages/acts.ts", "`readableRun` (`visibleJobs`), and no run of a conversation at all: what started a Job, to tell whose it is"],
+  ["packages/domain/src/pages/requests.ts", "only the Approvals pages asked, which hang on their request and have no run: never a run's question"],
   ["packages/domain/src/pages/reads.ts", "`readableRun` (`visibleJobs`), and no run of a conversation at all; counts of Questions"],
   ["packages/domain/src/platform/call.ts", OWN_JOB],
   ["packages/domain/src/platform/approvals.ts", OWN_JOB],

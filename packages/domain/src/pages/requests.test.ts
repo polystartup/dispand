@@ -1,0 +1,141 @@
+import { call } from "@orpc/server";
+import { and, eq } from "drizzle-orm";
+import { expect, test } from "vitest";
+import { audit, questions, rows as rowsTable } from "../db/schema.ts";
+import { router } from "../rpc/router.ts";
+import { ownerContext, personContext, runnerWithClis } from "../runners/test-support.ts";
+import { buildPage } from "./build.ts";
+import type { Powers } from "./powers.ts";
+import { OPEN_PER_PERSON } from "./requests.ts";
+import { addVersion } from "./versions.ts";
+
+// A page asks a person it names to approve a change of rows (`askApproval`): the change is made on yes, as the approver.
+
+async function setup(asking?: (s: { ben: string; table: string }) => Powers["askApproval"]) {
+  const owner = await ownerContext();
+  const { runnerId } = await runnerWithClis(owner);
+  const harness = await call(router.harnesses.create, { name: "Claude", runnerId, kind: "claude-code", permissionMode: "default" }, { context: owner });
+  const agent = await call(router.agents.create, { name: "Builder", harnessId: harness.id, systemPrompt: "" }, { context: owner });
+  const [pat, ben, rae] = [
+    await personContext(owner, "pat", "member"),
+    await personContext(owner, "ben", "member"),
+    await personContext(owner, "rae", "reader"),
+  ];
+  const { id: table, fields } = await call(router.tables.create, { name: "Expenses" }, { context: owner });
+  const status = fields[0]!.id;
+  const row = await call(router.rows.create, { tableId: table, values: { [status]: "Asked" } }, { context: owner });
+  const powers: Powers = {
+    read: [table],
+    askApproval: asking?.({ ben: "ben", table }) ?? { to: ["ben", "rae"], changes: { changeRows: [table] } },
+  };
+  const { id } = await owner.db.transaction((tx) =>
+    buildPage(tx, { workspaceId: owner.workspaceId, title: "Expenses", code: "<p>Expenses</p>", powers, agentId: agent.id, approvedBy: owner.ownerId }),
+  );
+  const use = (name: string, input: Record<string, unknown>, context = pat, clicked = true, version = 1) =>
+    call(router.pages.use, { id, version, call: name, input, ...(clicked ? { clicked: true as const } : {}) }, { context });
+  const set = (value: string) => ({ call: "rows_update", input: { id: row.id, values: { [status]: value } } });
+  const valueNow = async () => (await owner.db.select({ values: rowsTable.values }).from(rowsTable).where(eq(rowsTable.id, row.id)))[0]!.values[status];
+  const inbox = async (as: typeof owner, status: "pending" | "all" = "pending") => call(router.questions.pageRequests, { status }, { context: as });
+  const answer = (as: typeof owner, questionId: string, decision: "allow" | "deny") =>
+    call(router.questions.answer, { questionId, answer: { kind: "permission", decision } }, { context: as });
+  return { owner, agent, pat, ben, rae, id, table, status, row, powers, use, set, valueNow, inbox, answer };
+}
+
+test("a page asks a person it names; on their yes the change is made as them, and the asker reads how it stands", async () => {
+  const s = await setup();
+  const asked = (await s.use("approvals_ask", { to: "ben", yes: s.set("Approved"), note: "Taxi, 12/22" })) as { id: string };
+  // In Ben's Inbox, with who asked, from which page, what and the note: in nobody else's.
+  const [item] = await s.inbox(s.ben);
+  expect(item).toMatchObject({ requesterName: expect.any(String), pageTitle: "Expenses", yes: s.set("Approved"), no: null, note: "Taxi, 12/22" });
+  expect(await s.inbox(s.owner)).toEqual([]);
+  expect(await s.inbox(s.pat)).toEqual([]);
+  expect(await s.use("approvals_mine", {}, s.pat, false)).toMatchObject([{ id: asked.id, to: "ben", state: "waiting" }]);
+  // Another person opening the page reads none of Pat's.
+  expect(await s.use("approvals_mine", {}, s.ben, false)).toEqual([]);
+  // Nothing is changed by asking: only Ben's yes changes the row.
+  expect(await s.valueNow()).toBe("Asked");
+  await s.answer(s.ben, item!.id, "allow");
+  expect(await s.valueNow()).toBe("Approved");
+  expect(await s.use("approvals_mine", {}, s.pat, false)).toMatchObject([{ id: asked.id, state: "approved", answeredAt: expect.any(Date) }]);
+  // One answer settles it.
+  await expect(s.answer(s.ben, item!.id, "deny")).rejects.toMatchObject({ code: "CONFLICT" });
+  // Its rows: Pat's ask, then Ben's change, naming the request's Approval.
+  const rows = await s.owner.db
+    .select({ actor: audit.actor, action: audit.action, details: audit.details })
+    .from(audit)
+    .where(and(eq(audit.resourceId, s.id), eq(audit.action, "page.used")))
+    .orderBy(audit.at);
+  expect(rows).toMatchObject([
+    { actor: { type: "user", userId: "pat" }, details: { tool: "approvals_ask", questionId: item!.id, userId: "ben" } },
+    { actor: { type: "user", userId: "ben" }, details: { tool: "rows_update", questionId: item!.id, rowId: s.row.id } },
+  ]);
+});
+
+test("a page asks only whom it names, for what it names, on a click, and never a person who can't make the change", async () => {
+  const s = await setup();
+  const ask = (input: Record<string, unknown>, clicked = true) => s.use("approvals_ask", { yes: s.set("Approved"), ...input }, s.pat, clicked);
+  await expect(ask({ to: "ben" }, false)).rejects.toMatchObject({ code: "FORBIDDEN", data: { key: "pages.needsClick" } });
+  await expect(ask({ to: s.owner.ownerId })).rejects.toMatchObject({ code: "FORBIDDEN", data: { key: "pages.requestNotDeclared" } });
+  // A change the power doesn't name, and one on a row of no table it names.
+  await expect(ask({ to: "ben", yes: { call: "rows_delete", input: { ids: [s.row.id] } } })).rejects.toMatchObject({
+    code: "FORBIDDEN",
+    data: { key: "pages.requestNotAllowed" },
+  });
+  const other = await call(router.tables.create, { name: "Salaries" }, { context: s.owner });
+  const salary = await call(router.rows.create, { tableId: other.id, values: { [other.fields[0]!.id]: "1" } }, { context: s.owner });
+  await expect(ask({ to: "ben", yes: { call: "rows_update", input: { id: salary.id, values: {} } } })).rejects.toMatchObject({
+    code: "FORBIDDEN",
+  });
+  // A read-only person approves nothing.
+  await expect(ask({ to: "rae" })).rejects.toMatchObject({ code: "BAD_REQUEST", data: { key: "pages.requestReceiverGone" } });
+  expect(await s.owner.db.select().from(questions).where(eq(questions.kind, "approval"))).toEqual([]);
+});
+
+test("a no makes the page's change for a no, or nothing; a yes the approver can't make is refused, and the request still waits", async () => {
+  const s = await setup();
+  await s.use("approvals_ask", { to: "ben", yes: s.set("Approved"), no: s.set("Declined") });
+  const [first] = await s.inbox(s.ben);
+  await s.answer(s.ben, first!.id, "deny");
+  expect(await s.valueNow()).toBe("Declined");
+  await s.use("approvals_ask", { to: "ben", yes: s.set("Approved") });
+  const [second] = await s.inbox(s.ben);
+  await s.answer(s.ben, second!.id, "deny");
+  expect(await s.valueNow()).toBe("Declined");
+  // Once the table is for managers only, Ben may no longer change it: his yes is refused, and he may still decline.
+  await s.use("approvals_ask", { to: "ben", yes: s.set("Approved") });
+  const [third] = await s.inbox(s.ben);
+  await call(router.tables.setManagersOnly, { id: s.table, managersOnly: true }, { context: s.owner });
+  await expect(s.answer(s.ben, third!.id, "allow")).rejects.toMatchObject({ code: "FORBIDDEN", data: { key: "pages.requestApproverCant" } });
+  expect(await s.valueNow()).toBe("Declined");
+  expect(await s.owner.db.select({ status: questions.status }).from(questions).where(eq(questions.id, third!.id))).toEqual([{ status: "pending" }]);
+});
+
+test("a new version withdraws the requests that wait, and the asker withdraws their own", async () => {
+  const s = await setup();
+  await s.use("approvals_ask", { to: "ben", yes: s.set("Approved") });
+  const [waiting] = await s.inbox(s.ben);
+  await s.owner.db.transaction((tx) =>
+    addVersion(tx, s.owner.workspaceId, { pageId: s.id, version: 2, code: "<p>Two</p>", powers: s.powers, agentId: s.agent.id, approvedBy: s.owner.ownerId }),
+  );
+  expect(await s.inbox(s.ben)).toEqual([]);
+  await expect(s.answer(s.ben, waiting!.id, "allow")).rejects.toMatchObject({ code: "CONFLICT" });
+  expect(await s.valueNow()).toBe("Asked");
+  expect(await s.use("approvals_mine", {}, s.pat, false, 2)).toMatchObject([{ state: "withdrawn" }]);
+  const [withdrawn] = await s.owner.db.select({ details: audit.details }).from(audit).where(eq(audit.action, "page.requestWithdrawn"));
+  expect(withdrawn).toEqual({ details: { questionId: waiting!.id, reason: "new_version" } });
+  // Pat's own, from version 2: only Pat withdraws it.
+  const asked = (await s.use("approvals_ask", { to: "ben", yes: s.set("Approved") }, s.pat, true, 2)) as { id: string };
+  await expect(s.use("approvals_withdraw", { id: asked.id }, s.ben, true, 2)).rejects.toMatchObject({ code: "NOT_FOUND" });
+  await s.use("approvals_withdraw", { id: asked.id }, s.pat, true, 2);
+  expect(await s.inbox(s.ben)).toEqual([]);
+});
+
+test("a person has at most a few requests waiting on a page", async () => {
+  const s = await setup();
+  for (let i = 0; i < OPEN_PER_PERSON; i++) await s.use("approvals_ask", { to: "ben", yes: s.set(`Approved ${i}`) });
+  await expect(s.use("approvals_ask", { to: "ben", yes: s.set("One more") })).rejects.toMatchObject({
+    code: "TOO_MANY_REQUESTS",
+    data: { key: "pages.tooManyRequests" },
+  });
+  expect(await s.inbox(s.ben)).toHaveLength(OPEN_PER_PERSON);
+});

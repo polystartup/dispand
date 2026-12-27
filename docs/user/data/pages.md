@@ -43,6 +43,7 @@ A page is approved with a list of powers. A page has only the powers on the card
 | Start agents    | Press named buttons of agents, but no [private trigger](../automate/triggers.md#private-triggers). "This can cost money" |
 | Start workflows | Start named workflows. "This can cost money"                                                                             |
 | Turn triggers on and off | Turn named triggers on and off, or every trigger of named agents, only when you click or press a key in the page. "Turn on and off, on your click in the page: Daily report of Order drafter, every trigger of Mail sorter. Turning on can cost money" |
+| Ask for approval | Ask named people to approve a change of rows, only when you click or press a key in the page. "Ask Ben Ruiz to approve, on your click in the page: change rows in Expenses. Whoever approves makes the change with their own rights" |
 | See Jobs | List the workspace's Jobs: their agent, status, what started them, when, and how many Questions and Approvals wait. "See the workspace's Jobs and how they go, never a conversation's" |
 | See spending | Read what the workspace spent this month, in total against its budget and by agent. "See what the workspace spent this month, by agent, your private agents in one unnamed line" |
 | Stop your Jobs | Stop a Job you started yourself, only when you click or press a key in the page. "Stop Jobs you started yourself, on your click in the page" |
@@ -57,11 +58,17 @@ Stop your Jobs never stops another person's Job or a conversation's, even when a
 
 Turn triggers on and off only reaches the workspace's triggers: never a [private trigger](../automate/triggers.md#private-triggers) or a private agent's, the opener's own included. The page turns one on or off as you would on the trigger itself, with the same checks: turning one on that can't run is refused with the same words. It changes nothing else of it, and never a trigger that uses a table only managers open, even when a manager has the page open. A trigger with work waiting on it, one on hold, or one whose owner left is refused, so nothing waiting is dropped and nobody takes a trigger over by a click: change it on the trigger itself. Like Stop your Jobs, it needs your click in the page. The [Audit](../workspace/audit.md) shows who turned it on or off, and from which page.
 
+### Pages that ask for approval
+
+A page with Ask for approval asks one of the people its card names to approve a change of rows: setting an expense to Approved, for one. The page needs no right of its own for that change, and the person who asks never gets it. The request waits in the Inbox of the person asked, page open or not. When they approve, Dispand makes the change with their rights, read then; when they decline, it makes the change the page gave for a no, if any, or nothing. One answer settles it. A person who can't make the change themselves can't approve it: they can still decline. A read-only person is never asked.
+
+A person has at most 10 requests waiting on a page, and a page 50. The person who asked can withdraw one that waits from the page, and a new version of the page withdraws them all: "The page changed since it asked. Ask again from the page." The [Audit](../workspace/audit.md) shows who asked whom, from which page, and who made the change.
+
 ### Pages with manager rights
 
 A power marked "Uses manager rights" on the card, such as Stop anyone's Jobs, acts with the rights of a person who manages the workspace. Only someone who manages the workspace can approve such a page or bring back a version of it, and its manager parts work only for people who manage the workspace when they use it: for everyone else, they're refused and the page shows nothing of them. A manager who opens such a page sees "This page uses your manager rights." above it. Every other power works with the rights of the person who opens the page, within what the card names: a table only managers open is read or changed only when someone who manages the workspace opens it, while the Jobs, spending and triggers a page sees or changes stay those a member reaches, even for a manager.
 
-A page that sees Jobs or spending, stops Jobs or turns triggers on and off runs closed: it can't open a link, write in your chat, hold another page or make a call of its own to another computer, so it can't send what it reads anywhere itself. What it writes in a table, if it may, goes where that table's rows go: to the agents its triggers start, for one.
+A page that sees Jobs or spending, stops Jobs, turns triggers on and off or asks for approval runs closed: it can't open a link, write in your chat, hold another page or make a call of its own to another computer, so it can't send what it reads anywhere itself. What it writes in a table, if it may, goes where that table's rows go: to the agents its triggers start, for one.
 
 Powers that can lose data (delete rows, change tables, delete tables) show first, in red, under "This page can destroy data" and "This can't be undone." The card also says which agents will start when the page changes rows they wait for, as in "Start Billing agent, when rows change in Refunds. This can cost money".
 
