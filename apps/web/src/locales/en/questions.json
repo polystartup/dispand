@@ -873,6 +873,7 @@
       "examples": "This preview uses examples. The page works on your tables once approved.",
       "who": "Anyone in this workspace can open this page.",
       "whoDoes": "Anyone in this workspace can open this page and do all of this. It won't ask again.",
+      "whoManager": "Anyone in this workspace can open this page and do all of this that their own rights allow. It won't ask again.",
       "preview": "Preview of the page",
       "try": "Try the page",
       "tryWarning": "The agent wrote its code, which may send anything it holds outside Dispand.",

@@ -97,7 +97,7 @@ export function PagePowers({ page, names }: { page: Item; names: ProposalView["n
         </div>
       )}
       {onlyReads && <p>{t(powers.length > 0 ? "proposal.page.onlyReads" : "proposal.page.noPowers")}</p>}
-      <p>{t(onlyReads ? "proposal.page.who" : "proposal.page.whoDoes")}</p>
+      <p>{t(onlyReads ? "proposal.page.who" : managing.length > 0 ? "proposal.page.whoManager" : "proposal.page.whoDoes")}</p>
     </div>
   );
 }

@@ -83,6 +83,7 @@
     "failed": "Impossible de charger les versions. Fermez cette fenêtre et réessayez.",
     "useTitle": "Utiliser la version du {{date}} ?",
     "useText": "Elle remplace la page pour tout le monde. Les lignes de vos tables restent telles quelles.",
+    "managersOnly": "Seule une personne qui gère cet espace de travail peut reprendre cette version : elle utilise des droits de gestionnaire.",
     "useFailed": "Impossible d’utiliser cette version. La page a peut-être changé : réessayez."
   },
   "addTo": {

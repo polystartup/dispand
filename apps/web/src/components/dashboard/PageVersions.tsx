@@ -1,11 +1,13 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { tableIdsOf, type Powers } from "@dispand/domain/pages/powers";
+import { managerPage, tableIdsOf, type Powers } from "@dispand/domain/pages/powers";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { orpc } from "../../lib/api.ts";
 import { useFormat } from "../../lib/format.ts";
+import { managesWorkspace } from "../../lib/roles.ts";
+import { useWorkspaces } from "../../lib/workspace.tsx";
 import { PagePowers } from "../questions/PageProposal.tsx";
 
 /**
@@ -51,6 +53,9 @@ export function PageVersions({
   );
   const names = read.data?.names ?? {};
   const tableGone = chosen && tableIdsOf((chosen.page.input as { powers: Powers }).powers).some((id) => !names[id]);
+  // One with manager rights is a manager's to bring back: the server refuses anyone else.
+  const managing = managesWorkspace(useWorkspaces().current?.role);
+  const managersOnly = !!chosen && managerPage((chosen.page.input as { powers: Powers }).powers) && !managing;
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
       <DialogContent onCloseAutoFocus={onCloseAutoFocus}>
@@ -60,11 +65,12 @@ export function PageVersions({
             <DialogDescription>{t("versions.useText")}</DialogDescription>
             <PagePowers page={chosen.page} names={names} />
             {tableGone && <p className="text-[14px]">{t("page.tableGone")}</p>}
+            {managersOnly && <p className="text-[14px]">{t("versions.managersOnly")}</p>}
             <div className="flex flex-wrap justify-end gap-2">
               <DialogClose asChild>
                 <Button variant="outline">{t("common:actions.cancel")}</Button>
               </DialogClose>
-              <Button disabled={restore.isPending} onClick={() => restore.mutate({ id: page.id, ...picked! })}>
+              <Button disabled={restore.isPending || managersOnly} onClick={() => restore.mutate({ id: page.id, ...picked! })}>
                 {t("versions.use")}
               </Button>
             </div>
