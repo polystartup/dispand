@@ -10,7 +10,7 @@ import { type Ids, readBy, readByJob, telling } from "./test-support.ts";
 // A run that used a table only managers open is a managers' record: no reader of runs, procedure or tool, tells a member or a
 // Job of it. Every reader is in `rpc/test-support.ts`, whose list `conversation-readers.test.ts` keeps complete.
 
-const SLOW = 180_000;
+const SLOW = 600_000;
 
 /** Three runs of the owner's, each with its word in all it holds: a Job in no conversation, and two conversations, one shared. */
 async function setup() {

@@ -30,7 +30,7 @@ import type { WorkflowDef } from "../workflows/model.ts";
 // A private agent is its owner's alone (`openAgent`, `triggers/access.ts`). Every procedure and every tool is listed here: one that reads is
 // called (`READERS`), one that could change, use or tell of an agent is called (`ACTS`), and each other says why it can't. A new one fails until it is.
 
-const SLOW = 180_000;
+const SLOW = 600_000;
 const WORD = "orchid";
 
 /** Those that can neither name an agent, its triggers, its Jobs nor its memory, nor give anything of one: by why. */

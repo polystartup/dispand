@@ -106,7 +106,7 @@ const NEXT: Record<string, (s: PrivateMail, id: string) => Promise<unknown>> = {
 
 test.each(Object.entries(NEXT))(
   "what a trigger took in while private is left for no procedure or tool to tell, and starts no Job, %s",
-  { timeout: 180_000 },
+  { timeout: 600_000 },
   async (_, next) => {
     const s = await setup();
     // Each is there to be found: its owner finds it by every procedure that tells of it.

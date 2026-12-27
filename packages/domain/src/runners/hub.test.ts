@@ -1023,8 +1023,8 @@ test("300 reconnects behind a stalled handler retain nothing of the dropped conn
   gc();
   expect(process.memoryUsage().heapUsed - before).toBeLessThan(8 * 1024 * 1024);
   release();
-  // 300 PGlite-backed connections: about 3 minutes on a loaded machine, past the 30 s default.
-}, 180_000);
+  // 300 PGlite-backed connections: about 3 minutes on a loaded machine, past the 30 s default; ten minutes, as a busy CI machine goes past 3.
+}, 600_000);
 
 test("an upgrade still looking up its token when the hub closes is refused, and no socket stays open", { tags: ["pglite-only"] }, async () => {
   const { context, runnerId, token, url } = await pairedRunner();

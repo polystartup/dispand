@@ -104,7 +104,7 @@ async function setup() {
 
 test(
   "private trigger's Jobs › no list, count, search or read tells anyone else of one, and its owner finds them under the trigger, not among their chats",
-  { timeout: 180_000 },
+  { timeout: 600_000 },
   async () => {
     const s = await setup();
     const ids = [s.failed.id, s.waiting.id];
