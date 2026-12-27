@@ -4,7 +4,8 @@ import { z } from "zod";
 import type { AuditDetails } from "../audit/model.ts";
 import type { Db, Tx } from "../db/client.ts";
 import { agents, runs, triggers } from "../db/schema.ts";
-import { refuseChange, triggerTables } from "../data/managers-only.ts";
+import { tablesOfAgents, triggerTables } from "../data/managers-only.ts";
+import { marksOf } from "../data/table-access.ts";
 import { message } from "../messages/index.ts";
 import type { Engine } from "../engine/engine.ts";
 import { ACTIVE_RUN } from "../engine/discovery.ts";
@@ -100,8 +101,10 @@ export const switchable = (workspaceId: string, on: Switched): SQL =>
 
 /**
  * Turns a trigger on or off, through the app's own procedure and its checks (turning one on checks what it runs on, and its
- * subscription): with that trigger locked, in the transaction that changes it, it must be one the power names, open to everyone,
- * and one a member may change (`refuseChange`), whatever the person's role.
+ * subscription). It must be one the power names, open to everyone, and name no table only managers open, itself or through its
+ * agent, whatever the person's role: checked before the procedure reads it, so one out of reach gets one answer whatever it is,
+ * and again with it locked, in the transaction that changes it. It drops nothing that waits (`expected: 0`): the person was
+ * shown none of it, so a trigger with waiting work is refused, to be changed in Dispand.
  */
 const triggersSwitch: PageAct = {
   name: "triggers_switch",
@@ -109,19 +112,23 @@ const triggersSwitch: PageAct = {
   act: async (context, { triggerId, enabled }: { triggerId: string; enabled: boolean }, page) => {
     // Loaded here: the router holds `pages.use`, which loads this.
     const { router } = await import("../rpc/router.ts");
-    const member = { ...context, access: { ...context.access, role: "member" as const } };
-    const pageAct = async (tx: Tx, id: string) => {
-      const [named] = await tx
+    const { workspaceId } = context.access;
+    const inReach = async (db: Db | Tx) => {
+      const [named] = await db
         .select({ agentId: triggers.agentId, config: triggers.config, doneWhen: triggers.doneWhen })
         .from(triggers)
         .innerJoin(agents, eq(agents.id, triggers.agentId))
-        .where(and(eq(triggers.id, id), switchable(context.access.workspaceId, context.given as Switched)));
-      if (!named) throw new ORPCError("FORBIDDEN", message("pages.notAllowed"));
-      await refuseChange(tx, member, { agentIds: [named.agentId], tableIds: triggerTables(named.config, named.doneWhen) });
-      await page.hold(tx);
-      await page.ok(tx, null, { triggerId: id });
+        .where(and(eq(triggers.id, triggerId), switchable(workspaceId, context.given as Switched)));
+      const tableIds = named ? [...triggerTables(named.config, named.doneWhen), ...(await tablesOfAgents(db, workspaceId, [named.agentId]))] : [];
+      if (!named || (await marksOf(db, workspaceId, tableIds)).some((t) => t.managersOnly)) throw new ORPCError("FORBIDDEN", message("pages.notAllowed"));
     };
-    await call(router.triggers.update as never, { id: triggerId, enabled } as never, {
+    await inReach(context.db);
+    const pageAct = async (tx: Tx) => {
+      await inReach(tx);
+      await page.hold(tx);
+      await page.ok(tx, null, { triggerId });
+    };
+    await call(router.triggers.update as never, { id: triggerId, enabled, expected: 0 } as never, {
       context: { ...context, pageAct } as never,
       path: ["triggers", "update"],
     });

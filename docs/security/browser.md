@@ -121,10 +121,12 @@
   lets 10 through in five seconds. The end-to-end test "a generated artifact becomes a page that stops Jobs only on a click in it" checks a call on load, in a timer,
   from a script's `click()` and right after the app's own click, in each browser.
   Turning triggers on and off (`switchTriggers`, `triggers_switch`) goes through the app's own `triggers.update` with `{ id, enabled }`
-  alone, so its checks hold (what a trigger turned on runs on, its subscription). In that procedure's transaction, with the trigger
-  locked, the act's `pageAct` checks it is one the power names, a workspace trigger of a workspace agent, never a private one, and one
-  a member may change (`refuseChange`, with a member's role whatever the opener's), then holds the page and writes the `page.used` row.
-  The power's ids are checked when the page is proposed, and its list (`triggers_status`) gives name, agent, kind and on or off only.
+  and `expected: 0`, so its checks hold (what a trigger turned on runs on, its subscription) and nothing waiting on it is dropped: one with
+  waiting work is refused. Before the procedure reads the trigger, and again in its transaction with the trigger locked (`pageAct`), the act
+  checks it is one the power names, a workspace trigger of a workspace agent, never a private one, and that neither it nor its agent names a
+  table only managers open, whatever the opener's role; one out of reach gets the same refusal whatever it is. Then it holds the page and
+  writes the `page.used` row. The power's ids are checked when the page is proposed, and its list (`triggers_status`) gives name, agent,
+  kind and on or off only.
   **Accepted:** this proves the person was acting in the page a moment ago, not which button they meant; the server can't check it, as the page's code runs in their browser.
   A browser set to keep its activation longer than five seconds (Firefox's `dom.user_activation.transient.timeout`) lets the app's own click count past that time: the person's own setting.
   An agent with `configure` reads a page's code and powers (`pages_get`) whatever its tables, as every member can: the code holds a row's value only

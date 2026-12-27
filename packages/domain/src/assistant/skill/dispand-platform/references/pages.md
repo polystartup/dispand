@@ -140,7 +140,8 @@ page that sees Jobs.
 named, and every trigger of the agents named: never a private one, so name none (give ids of `triggers_list` and
 `agents_list`). `triggers_status` with `{}` lists them: `id`, `name`, `agentId`, `agentName`, `kind`, `enabled`, never
 their instructions or settings. `triggers_switch` with `{ triggerId, enabled }` turns one on or off and answers `{ id }`,
-with the app's own checks: show the error it gives, such as why one can't be turned on. As `jobs_stop`, it goes through
+with the app's own checks: show the error it gives, such as why one can't be turned on, or that work waits on it, which
+the person then handles on the trigger itself. As `jobs_stop`, it goes through
 only on the person's click in the page. It runs closed, as a page that sees Jobs.
 
 ## Examples

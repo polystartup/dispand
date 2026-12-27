@@ -1,7 +1,7 @@
 import { call } from "@orpc/server";
 import { and, eq } from "drizzle-orm";
 import { expect, onTestFinished, test, vi } from "vitest";
-import { audit, pages, pageVersions, runs, triggers } from "../db/schema.ts";
+import { agentTables, audit, pages, pageVersions, runs, tables, triggers } from "../db/schema.ts";
 import { settled, waitingSessions } from "../db/test-support.ts";
 import { router } from "../rpc/router.ts";
 import { onPostgres } from "../runners/test-tags.ts";
@@ -220,6 +220,15 @@ test("a page turns on and off, on a click, the workspace triggers it names, neve
     .from(audit)
     .where(and(eq(audit.action, "page.used"), eq(audit.result, "ok")));
   expect(rows.map((r) => (r.details as { triggerId?: string }).triggerId).sort()).toEqual([other.id, s.button.id].sort());
+  // One whose agent names a table only managers open stays as it is, even on a manager's click: a page reaches what a member does.
+  const { id: salaries } = await call(router.tables.create, { name: "Salaries" }, { context: s.owner });
+  await s.owner.db.update(tables).set({ managersOnly: true }).where(eq(tables.id, salaries));
+  await s.owner.db.insert(agentTables).values({ agentId: s.agent.id, tableId: salaries });
+  await expect(use(byAgent, s.mia, "triggers_switch", { triggerId: other.id, enabled: true })).rejects.toMatchObject({
+    code: "FORBIDDEN",
+    data: { key: "pages.notAllowed" },
+  });
+  expect(await enabled(other.id)).toBe(false);
   // A reader is told so, and the list needs no click.
   await expect(use(byId, s.rae, "triggers_status", {})).rejects.toMatchObject({ data: { key: "workspace.readOnly" } });
   await expect(
