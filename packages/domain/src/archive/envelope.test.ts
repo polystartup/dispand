@@ -510,7 +510,8 @@ test.for([
   expect(read).toBeLessThan(5_005 + 500);
 });
 
-test("100,000 rows and some files go through a file on disk with bounded memory", { timeout: 180_000 }, async () => {
+// Its bound is on memory, not time: 200 MB through the cipher, with a collection every 10,000 rows, takes minutes on a busy runner.
+test("100,000 rows and some files go through a file on disk with bounded memory", { timeout: 600_000 }, async () => {
   const gc = (globalThis as { gc?: () => void }).gc!;
   const used = () => {
     gc();
