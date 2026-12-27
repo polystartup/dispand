@@ -148,8 +148,10 @@ export class Writer {
       );
       await tx.execute(sql`update events set row_version = v.version from (values ${given}) as v(id, version) where events.id = v.id`);
     }
+    // A login may have only `usage` on the sequence, which `setval` needs more than: it takes each version up to the highest.
+    // shortcut: one `nextval` per version between, seconds per million; use `setval` once every login may.
     await tx.execute(
-      sql`select setval('public.rows_version_seq', greatest((select max("version") from rows), (select last_value from public.rows_version_seq)))`,
+      sql`select count(nextval('public.rows_version_seq')) from generate_series(nextval('public.rows_version_seq') + 1, (select max("version") from rows))`,
     );
   }
 

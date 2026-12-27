@@ -149,10 +149,11 @@ test('table readers › a scope of tables is compared with "all" in inScope alon
     // A scope copied as it is into a workspace's whole copy, and back out of it.
     "exports/history.ts#jobWords s.tables",
     "exports/setup.ts#groundOf list",
-    "imports/write.ts#Writer.#agents a.dataTables",
-    "imports/write.ts#Writer.#agents a.dataTables",
     // A page's power to ask for an Approval, copied with each table it names numbered.
     "exports/setup.ts#workKinds tables",
+    // An agent's scope, back out of a copy.
+    "imports/write.ts#Writer.#agents a.dataTables",
+    "imports/write.ts#Writer.#agents a.dataTables",
     // A rerun's first look at the agent's tables: `checkEventInput` then asks the table's mark.
     "jobs/rerun.ts#inputRefused agent.dataTables",
     // How much of a scope a memory's closing line leaves out.
