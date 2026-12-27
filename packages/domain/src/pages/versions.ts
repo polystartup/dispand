@@ -64,7 +64,7 @@ export async function startedBy(db: Db, workspaceId: string, given: Powers[]): P
       declared(powers).some((power) => {
         const entry = PAGE_POWERS[power];
         const on = powers[power];
-        return "fires" in entry && entry.fires.some((o) => operations.includes(o)) && (on === "all" || Array.isArray(on)) && inScope(on, table);
+        return "fires" in entry && entry.fires.some((o) => operations.includes(o)) && (typeof on === "string" || Array.isArray(on)) && inScope(on, table);
       });
     const starts = new Map<string, Set<string>>();
     let privateStarts = false;
