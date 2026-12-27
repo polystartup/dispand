@@ -1029,7 +1029,8 @@ export function turnEnded(
   const wasInterrupted = state.interrupted;
   state.interrupted = false;
   const done = input.answered(msg);
-  ctx.answered?.(done);
+  // A failed result that ran no turn (`--resume` of a missing transcript) put nothing in the transcript.
+  if (!msg.is_error || msg.num_turns !== 0) ctx.answered?.(done);
   input.steersTaken(msg.user_message_uuids ?? []);
   const aborted = msg.terminal_reason === "aborted_streaming" || msg.terminal_reason === "aborted_tools";
   // Cut by a steer, not by an interrupt: the turn goes on with it, in the CLI's next turn.
