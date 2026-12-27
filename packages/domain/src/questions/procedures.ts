@@ -465,7 +465,7 @@ const notices = memberProcedure.input(z.object({ status: z.enum(["pending", "all
 const pageRequests = memberProcedure.input(z.object({ status: z.enum(["pending", "all"]) })).handler(async ({ input, context }) => {
   await checkListed(context);
   const { requestsFor } = await import("../pages/requests.ts");
-  return requestsFor(context.db, inbox(context.db, context.actorId, context.access.workspaceId), input.status, MAX_DONE);
+  return requestsFor(context.db, tableCaller(context), inbox(context.db, context.actorId, context.access.workspaceId), input.status, MAX_DONE);
 });
 
 /** The caller's setups that wait for them, one per conversation: no Question, so none is listed as one or sent as a push. */

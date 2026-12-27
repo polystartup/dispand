@@ -6,7 +6,7 @@ import { z } from "zod";
 import { calledBy, recordAudit } from "../audit/record.ts";
 import type { Db, Tx } from "../db/client.ts";
 import { type PageCall, pageRequests, pages, pageVersions, questions, user } from "../db/schema.ts";
-import { reachOf, tableCaller } from "../data/table-access.ts";
+import { hiddenTables, reachOf, tableCaller } from "../data/table-access.ts";
 import { newId } from "../ids.ts";
 import { message } from "../messages/index.ts";
 import { check } from "../questions/answer.ts";
@@ -84,6 +84,8 @@ export const approvalsAsk: PageAct = {
     const requestId = newId("preq");
     const questionId = newId("q");
     await context.db.transaction(async (tx) => {
+      // One request at a time per page, so the counts below hold until it is added; then the page held as any act holds it.
+      await tx.select({ id: pages.id }).from(pages).where(eq(pages.id, page.id)).for("update");
       await page.hold(tx);
       const receiver = async () => (await tx.select({ name: user.name }).from(user).where(eq(user.id, input.to)))[0]?.name ?? input.to;
       if (!(await roleIn(tx, workspaceId, input.to))) throw new ORPCError("BAD_REQUEST", message("pages.requestReceiverGone", { receiver: await receiver() }));
@@ -186,8 +188,9 @@ export const approvalsMine: PageRead = {
       .where(
         and(eq(pageRequests.pageId, context.pageId), eq(pageRequests.workspaceId, context.access.workspaceId), eq(pageRequests.requesterId, context.actorId)),
       )
-      .orderBy(desc(pageRequests.createdAt), desc(pageRequests.id))
-      .limit(OPEN_PER_PAGE);
+      // Every one that waits (10 at most), so the page can always withdraw it, then the latest done.
+      .orderBy(desc(sql`${questions.status} = 'pending'`), desc(pageRequests.createdAt), desc(pageRequests.id))
+      .limit(OPEN_PER_PERSON + OPEN_PER_PAGE);
     return rows.map(({ status, answer, to, ...r }) => ({
       ...r,
       to: to ?? "",
@@ -203,8 +206,18 @@ export const approvalsMine: PageRead = {
   },
 };
 
-/** What the Inbox shows of the requests `of` selects: who asked, from which page as it is named now, what and with which note. */
-export async function requestsFor(db: Db, of: SQL | undefined, status: "pending" | "all", done: number) {
+/** The tables a call asked of a page touches, by id: none for a call no change gives. */
+async function touchedBy(db: Db | Tx, workspaceId: string, asked: PageCall): Promise<string[]> {
+  const { PLATFORM_TOOLS } = await import("../platform/tools.ts");
+  const tool = ASKABLE.some((p) => (PAGE_POWERS[p].calls as readonly string[]).includes(asked.call)) && PLATFORM_TOOLS.find((t) => t.name === asked.call);
+  return tool ? (await tool.tables(db, workspaceId, asked.input)).filter((id): id is string => !!id) : [];
+}
+
+/**
+ * What the Inbox shows `caller` of the requests `of` selects: who asked, from which page as it is named now, what and with which
+ * note. Of one whose changes touch a table they may not open now, not the changes: only that they can't see them (`hidden`).
+ */
+export async function requestsFor(db: Db, caller: Parameters<typeof hiddenTables>[1], of: SQL | undefined, status: "pending" | "all", done: number) {
   const requester = alias(user, "requester");
   const select = (pending: boolean) =>
     db
@@ -228,7 +241,14 @@ export async function requestsFor(db: Db, of: SQL | undefined, status: "pending"
       .leftJoin(requester, eq(requester.id, pageRequests.requesterId))
       .where(and(of, pending ? eq(questions.status, "pending") : ne(questions.status, "pending")))
       .orderBy(desc(sql`coalesce(${questions.answeredAt}, ${questions.createdAt})`), desc(questions.id));
-  return [...(await select(true)), ...(status === "all" ? await select(false).limit(done) : [])];
+  const rows = [...(await select(true)), ...(status === "all" ? await select(false).limit(done) : [])];
+  const out = [];
+  for (const row of rows) {
+    const touched = (await Promise.all([row.yes, ...(row.no ? [row.no] : [])].map((asked) => touchedBy(db, caller.workspaceId, asked)))).flat();
+    const hidden = (await hiddenTables(db, caller, touched)).size > 0;
+    out.push(hidden ? { ...row, yes: null, no: null, hidden: true as const } : row);
+  }
+  return out;
 }
 
 /** The approver's context: their request's, its person read as the answer is. */
@@ -249,22 +269,24 @@ export async function answerPageRequest(context: Approver, questionId: string, a
     publish: (event: (typeof told)[number]) => void told.push(event),
   });
   await context.db.transaction(async (tx) => {
+    const [request] = await tx
+      .select({ request: pageRequests })
+      .from(questions)
+      .innerJoin(pageRequests, eq(pageRequests.id, questions.pageRequestId))
+      .where(and(eq(questions.id, questionId), eq(questions.addresseeId, context.actorId), eq(pageRequests.workspaceId, workspaceId)))
+      .then((found) => found.map((r) => r.request));
+    if (!request) throw new ORPCError("NOT_FOUND", message("questions.notFound"));
+    // The page held first, then the question, the order a new version takes them in (`withdrawOpen`): one waits for the other.
+    const [held] = await tx.select({ id: pages.id }).from(pages).where(eq(pages.id, request.pageId)).for("share");
     const [q] = await tx
       .select()
       .from(questions)
       .where(and(eq(questions.id, questionId), eq(questions.addresseeId, context.actorId)))
       .for("update");
-    const [request] = q?.pageRequestId
-      ? await tx
-          .select()
-          .from(pageRequests)
-          .where(and(eq(pageRequests.id, q.pageRequestId), eq(pageRequests.workspaceId, workspaceId)))
-      : [];
-    if (!q || !request) throw new ORPCError("NOT_FOUND", message("questions.notFound"));
+    if (!q) throw new ORPCError("NOT_FOUND", message("questions.notFound"));
     if (q.status !== "pending") throw new ORPCError("CONFLICT", message("questions.answer.notPending"));
     const delivered = check(q.payload as QuestionPayload, answer);
-    // The page held, then its version read in a statement of its own: a new version waits for the answer, or the answer sees it.
-    const [held] = await tx.select({ id: pages.id }).from(pages).where(eq(pages.id, request.pageId)).for("share");
+    // Its version read in a statement of its own, after the lock: a new version that committed meanwhile is seen.
     const [now] = held
       ? await tx
           .select({ version: pageVersions.version, powers: pageVersions.powers })
