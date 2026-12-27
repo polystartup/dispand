@@ -19,7 +19,7 @@ import {
   type RunTrigger,
 } from "../db/schema.ts";
 import { router } from "../rpc/router.ts";
-import { checkGrant, GRANT_TTL_MS, onGrantEnd, personalSwitch } from "../runners/grants.ts";
+import { checkGrant, GRANT_TTL_MS, onGrantEnd, ownActor, personalSwitch } from "../runners/grants.ts";
 import { attachmentPath, GRANT_ENDED, TEXT } from "@dispand/runner-protocol";
 import { jobOfToken, jobTokenOf } from "../platform/token.ts";
 import { asCli, ownerContext, personContext, runnerWithClis } from "../runners/test-support.ts";
@@ -1603,46 +1603,102 @@ async function origins(kind: "codex" | "claude-code") {
     await engine.continueRun(runId);
     return runId;
   };
-  return { ...s, workflow, trigger: trigger!, agent: agent!, created, consult, asJob, start, pick, placed, schedule, fired, scheduled, nightly, nightlyRun };
+  /** A trigger of `kind` owned by `ownerId` (her, unless said), as its save makes it: what fires it needs no tool here. */
+  const owned = async (kind: "primitive" | "poll" | "webhook", ownerId = "mia", workspaceKey = false) => {
+    const [row] = await context.db.select().from(triggers).where(eq(triggers.id, trigger!.id));
+    const id = newId("trg");
+    await context.db.insert(triggers).values({ ...row!, id, kind, ownerId, workspaceKey, name: `${kind} ${id}` });
+    return id;
+  };
+  /** A Job its trigger fired, for the trigger's owner, as the scheduler, the poller or the webhook makes it. */
+  const firedBy = async (triggerId: string, cause: JobCause, firing: RunTrigger) => {
+    const [t] = await context.db.select({ ownerId: triggers.ownerId }).from(triggers).where(eq(triggers.id, triggerId));
+    return created({ ownerId: t!.ownerId, agentId: agent!.id, triggerId, cause, firing });
+  };
+  return {
+    ...s,
+    workflow,
+    trigger: trigger!,
+    agent: agent!,
+    created,
+    consult,
+    asJob,
+    start,
+    pick,
+    placed,
+    schedule,
+    fired,
+    scheduled,
+    nightly,
+    nightlyRun,
+    owned,
+    firedBy,
+  };
 }
 
 describe.each(["codex", "claude-code"] as const)("%s: whose own work runs on her subscription", (kind) => {
   test("each origin is placed by whose work it is and who started it", async () => {
     const o = await origins(kind);
     const hers = await o.job("mia");
+    const somebody = await o.job(o.context.ownerId);
     const schedule = await o.fired((await o.schedule()).id);
     const page = await o.pick({ kind: "page", pageId: "page_x", depth: 0 }, { type: "manual" });
-    const event = await o.pick({ kind: "event", eventId: "ev_1", jobId: hers, rootJobId: hers, depth: 1 }, { type: "event", eventId: "ev_1", outputs: {} });
-    const poll = await o.pick(
-      { kind: "poll", triggerId: o.trigger.id, itemId: "m1", depth: 0 },
-      { type: "poll", triggerId: o.trigger.id, itemId: "m1", toolId: "t", action: "a", outputs: {} },
+    // Whoever or whatever sets off her trigger: a colleague's table change, another Job's write, a poll item, a webhook.
+    const eventOf = (triggerId: string, jobId?: string) =>
+      o.firedBy(
+        triggerId,
+        { kind: "event", eventId: "ev_1", ...(jobId ? { jobId, rootJobId: jobId } : {}), depth: jobId ? 1 : 0 },
+        { type: "event", eventId: "ev_1", outputs: { table_id: "job" } },
+      );
+    const onTable = await o.owned("primitive");
+    const colleagues = await eventOf(onTable);
+    const anotherJobs = await eventOf(onTable, somebody);
+    const pollTrigger = await o.owned("poll");
+    const poll = await o.firedBy(
+      pollTrigger,
+      { kind: "poll", triggerId: pollTrigger, itemId: "m1", depth: 0 },
+      { type: "poll", triggerId: pollTrigger, itemId: "m1", toolId: "t", action: "a", outputs: {} },
     );
-    const somebody = await o.job(o.context.ownerId);
+    const webhookOf = async (triggerId: string) =>
+      o.firedBy(triggerId, { kind: "webhook", triggerId, itemId: "d1", depth: 0 }, { type: "webhook", triggerId, itemId: "d1", outputs: {} });
+    const webhook = await webhookOf(await o.owned("webhook"));
     const table: [string, string, string][] = [
       ["her Job started by hand", hers, "personal"],
       ["a workflow run she started", await o.start(), "personal"],
-      ["a workflow run a page's code started for her", await o.start({ fromPage: "page_x" }), "workspace"],
-      ["a workflow run her Job started", await o.start({ job: o.asJob(hers).job }), "workspace"],
+      ["a workflow run she started from a page", await o.start({ fromPage: "page_x" }), "personal"],
+      ["a workflow run her Job started", await o.start({ job: o.asJob(hers).job }), "personal"],
+      ["a workflow run her schedule's Job started", await o.start({ job: o.asJob(schedule).job }), "personal"],
+      ["a workflow run someone else's Job started for her", await o.start({ job: o.asJob(somebody).job }), "workspace"],
       ["her consult under her Job", await o.consult(hers), "personal"],
       ["her consult two levels under her Job", await o.consult(await o.consult(hers)), "personal"],
-      ["her consult under her schedule's Job", await o.consult(schedule), "workspace"],
-      ["her consult under a page's Job", await o.consult(page), "workspace"],
-      ["her consult under an event's Job", await o.consult(event), "workspace"],
-      ["her consult under a poll's Job", await o.consult(poll), "workspace"],
+      ["her consult under her schedule's Job", await o.consult(schedule), "personal"],
+      ["her consult under her page's Job", await o.consult(page), "personal"],
+      ["her consult under her event's Job", await o.consult(colleagues), "personal"],
       ["her consult under someone else's Job", await o.consult(somebody), "workspace"],
       ["someone else's consult under her Job", await o.consult(hers, o.context.ownerId), "workspace"],
       ["her schedule's Job", schedule, "personal"],
       ["her workflow schedule's run", await o.nightlyRun(), "personal"],
       ["someone else's schedule's Job", await o.fired((await o.schedule(o.context)).id), "workspace"],
       ["a manual trigger's Job marked as a schedule's", await o.job("mia", { type: "schedule", scheduledFor: "2026-11-11T09:00:00.000Z" }), "workspace"],
-      ["an event's Job", event, "workspace"],
-      ["a poll's Job", poll, "workspace"],
-      ["a page's Job", page, "workspace"],
+      [
+        "a manual trigger's Job marked as an event's",
+        await o.pick({ kind: "event", eventId: "ev_2", depth: 0 }, { type: "event", eventId: "ev_2", outputs: {} }),
+        "workspace",
+      ],
+      ["her table trigger's Job, set off by a colleague's change", colleagues, "personal"],
+      ["her table trigger's Job, set off by someone else's Job", anotherJobs, "personal"],
+      ["her webhook trigger's Job", webhook, "personal"],
+      ["her table trigger's Job, kept on the workspace key", await eventOf(await o.owned("primitive", "mia", true)), "workspace"],
+      ["someone else's webhook trigger's Job", await webhookOf(await o.owned("webhook", o.context.ownerId)), "workspace"],
+      ["her page's Job", page, "personal"],
       ["someone else's Job", somebody, "workspace"],
     ];
     const seen = [];
     for (const [origin, runId] of table) seen.push([origin, runId, await o.placed(runId)]);
     expect(seen).toEqual(table);
+    // A poll's item needs a tool this setup hasn't: its Job and its consults are read where they are placed (`ownActor`).
+    const facts = async (runId: string) => (await o.context.db.select().from(runs).where(eq(runs.id, runId)))[0]!;
+    for (const runId of [poll, await o.consult(poll)]) expect(await ownActor(o.context.db, await facts(runId), kind)).toBe("mia");
   });
 
   test("a workflow run made before its start was recorded stays on the workspace credential", async () => {

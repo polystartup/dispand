@@ -531,17 +531,17 @@ export class Engine {
 
   /**
    * Starts a run of the workflow's current version, as `startedBy` (the workflow's creator by default), and returns its id.
-   * From a page, `auditCall` writes its `page.used` row in the run's transaction. `own`: its person started it themselves.
+   * From a page, `auditCall` writes its `page.used` row in the run's transaction. `by`: its person started it themselves or from a page (`own`), or the Job `job` did.
    */
   async startRun(
     workflowId: string,
     startedBy?: string,
     chatSelection?: ChatSelection,
     auditCall?: (tx: Tx, runId: string) => Promise<void>,
-    own = false,
+    by: { own: true } | { job: string } | Record<string, never> = {},
   ): Promise<string> {
     const runId = await this.db.transaction(async (tx) => {
-      const id = await this.createRun(tx, workflowId, own ? { type: "manual", own } : { type: "manual" }, startedBy, chatSelection);
+      const id = await this.createRun(tx, workflowId, { type: "manual", ...by }, startedBy, chatSelection);
       await auditCall?.(tx, id);
       return id;
     });

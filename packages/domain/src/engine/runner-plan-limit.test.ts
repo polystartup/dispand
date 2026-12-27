@@ -220,7 +220,7 @@ test("a workflow's step waits, whoever pressed its button; a workflow opened by 
   const run = async (def: object) => {
     const flow = await call(router.workflows.create, { name: "Ship" }, { context: s.context });
     await call(router.workflows.update, { id: flow.id, name: "Ship", def } as never, { context: s.context });
-    const runId = await s.engine.startRun(flow.id, "mia", undefined, undefined, true);
+    const runId = await s.engine.startRun(flow.id, "mia", undefined, undefined, { own: true });
     await s.engine.idle();
     return s.step(runId);
   };

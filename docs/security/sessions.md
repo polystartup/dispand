@@ -145,11 +145,12 @@
   `packages/domain/src/runners/grants.ts`). It must never happen that a subscription credential
   (login, refresh token, bearer, setup token, account id) reaches a worker, its environment, mounts or retained
   storage; that a model request goes out without a live grant checked at use; that someone else's
-  work, or work its subscriber didn't start themselves, spends a subscription (their own work: a Job or chat they
-  start by hand, a workflow run they start themselves, not a page's code or a Job, recorded on the run as it is
-  made, a consult whose every Job up its chain is theirs, the first one started by hand, and the Jobs and runs of a
-  schedule they own while it isn't kept on the workspace's model key, read again at each use); that anyone but the
-  person themselves makes a schedule theirs or takes it off the workspace key; or that an action switches implicitly
+  work spends a subscription (their own work: a Job or chat they start by hand or from a page they have open, a
+  workflow run they start themselves or from a page, the Jobs and runs of a trigger or schedule they own (a schedule,
+  a table change, a poll item or a webhook, whoever or whatever sets it off) while it isn't kept on the workspace's
+  model key, a workflow run one of these Jobs starts (recorded on the run as it is made), and a consult whose every
+  Job up its chain is theirs, from one of these; read again at each use, `ownActor`); that anyone but the person
+  themselves makes a trigger theirs or takes it off the workspace key; or that an action switches implicitly
   to another credential. What
   keeps it so: the person signs the CLI in on the supervisor, over SSH or the console, into a
   store only the supervisor reads (`dispand-runner sign-in`: Codex's own login, or a Claude

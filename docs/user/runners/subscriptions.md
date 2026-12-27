@@ -18,17 +18,20 @@ Any member can enroll their own subscription. You do not need to be a manager.
 
 Your subscription runs your own work on that runner, with that CLI's harness:
 
-- the Jobs and chats you start by hand,
-- the workflow runs you start yourself. Runs started on an older version of Dispand, which did not record who started them, stay on the model key,
-- the consults your own Jobs make, and the consults those make in turn, when every Job of the chain is yours and the first one is a Job or chat you started by hand,
-- the Jobs and workflow runs of your own schedules: a schedule you created or took over, or the schedule of a workflow you created, unless it is kept on the workspace's model key.
+- the Jobs and chats you start by hand, or from a page you have open,
+- the workflow runs you start yourself, or from a page. Runs started on an older version of Dispand, which did not record who started them, stay on the model key,
+- the Jobs and workflow runs of your own triggers that start by themselves: a schedule, a table change, a poll or a webhook you created or took over, or the schedule of a workflow you created, unless it is kept on the workspace's model key,
+- the workflow runs those Jobs start,
+- the consults your own Jobs make, and the consults those make in turn, when every Job of the chain is yours.
 
-Your schedules run on your subscription even after someone else edits them, their agent or their workflow: anyone who may edit them can change what runs on your subscription, and you aren't told (the schedule's sheet names who changed it last). It moves off your subscription only when someone puts it on the workspace's model key, which anyone who may edit it can do, or takes it over, which makes it theirs, Jobs included. Only you take it back off the model key. An agent can propose either change; putting a schedule on your subscription is applied only when you approve it yourself. A schedule an agent creates is the subscription of the person who approved it, and on the model key when no one did.
+Your triggers run on your subscription whoever or whatever sets them off: a colleague's change to a table, another Job's write, a webhook someone calls, a new item a poll finds. Other people's events can therefore use up part of your plan. What limits it: your own limit on the subscription (**Your usage**), the trigger's **At most, Jobs an hour** and **One at a time**, and putting the trigger on the workspace's model key. Table-change, poll and webhook triggers saved before this version, which were on the model key, now run on their owner's subscription where the owner enrolled that CLI on that runner, with no notice.
+
+Your triggers run on your subscription even after someone else edits them, their agent or their workflow: anyone who may edit them can change what runs on your subscription, and you aren't told (the trigger's sheet names who changed it last). A trigger moves off your subscription only when someone puts it on the workspace's model key, which anyone who may edit it can do, or takes it over, which makes it theirs, Jobs included. Only you take it back off the model key. An agent can propose either change; putting a trigger on your subscription is applied only when you approve it yourself. A trigger an agent creates is the subscription of the person who approved it, and on the model key when no one did.
 
 It is never used for:
 
-- Jobs started by a table change or a poll, other people's schedules, schedules kept on the workspace's model key, and the consults any schedule's Jobs make,
-- Jobs and workflow runs started by a page, and workflow runs started by a Job,
+- other people's triggers, triggers kept on the workspace's model key, and trials (**Try it now**),
+- a failed Job someone else runs again, and workflow runs another person's Job starts,
 - other people's work.
 
 On Claude Code and Codex harnesses, all of those use the runner's model key and fail without one. Cloud harnesses use their own key. The credential is chosen once when a step is authorized and never switched, except to your own new enrollment of the same CLI on the same runner (see [When a fresh sign-in is needed](#when-a-fresh-sign-in-is-needed)). If your subscription cannot be used at that moment, the step pauses. It does not fall back to the workspace's key.

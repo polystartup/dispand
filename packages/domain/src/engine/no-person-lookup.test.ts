@@ -549,6 +549,8 @@ const ALLOWED: [string, string, string, number, Kind][] = [
   ],
   // Who a personal action acts for (its actor, `runners/grants.ts`), and its Audit rows.
   ["runners/grants.ts", "ownActor", "const person = run.ownerId;", 1, "identity"],
+  // A run a Job started follows that Job only when it is the same person's.
+  ["runners/grants.ts", "ownActor", "return job?.ownerId === person && (await ownActor(db, job, kind, depth + 1)) === person ? person : null;", 1, "identity"],
   // Whether a consult's asking Jobs are all the person's, and whose private account a tool's call may use.
   ["runners/grants.ts", "firstOf", "if (asker?.ownerId !== run.ownerId) return null;", 1, "identity"],
   // The run's own person, whose private account it is.
