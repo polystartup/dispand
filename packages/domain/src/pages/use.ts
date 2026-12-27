@@ -145,4 +145,4 @@ function changedBy(tool: PlatformTool, input: unknown, made: string | undefined,
 }
 
 /** A failed read's kind for its span: an oRPC code, never the error's words. */
-const errorKind = (err: unknown): string => (err instanceof ORPCError ? err.code : "error");
+const errorKind = (err: unknown): string => (err instanceof ORPCError ? String(err.code) : "error");
