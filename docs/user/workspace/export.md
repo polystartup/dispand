@@ -58,7 +58,7 @@ The dialog shows the time left: getting ready ends by itself after 30 minutes, a
 
 Getting ready ends each session of every chat and Job. One between turns, or waiting for an answer, ends at once. One in its turn ends as soon as that turn does. Nothing a session had running in the background, such as a build or a server, gives a result after that. Before you start, the dialog names the sessions that may have something running, as far as their runners said.
 
-The conversations stay, and so do the Questions and Approvals that wait. A chat says in its history that its session was ended. Its next message, or your answer, goes on from there in a new session, in the copy or, if you cancel, here.
+The conversations stay, and so do the Questions and Approvals that wait. An Approval a [page](../data/pages.md) asked for doesn't go into the file: the copy says how many stayed here, and the page can ask again there. A chat says in its history that its session was ended. Its next message, or your answer, goes on from there in a new session, in the copy or, if you cancel, here.
 
 ### A runner that holds the move up
 
@@ -114,7 +114,7 @@ The page says why, and nothing is loaded:
 
 - **That passphrase doesn't open this copy.** Enter it again: the file isn't sent again.
 - **This file isn't an encrypted Dispand copy.** Choose the file the export saved.
-- **Update this install**: a newer version of Dispand made the copy.
+- **Update this install**: a newer version of Dispand made the copy, or something in it, such as a permission of a page, that this version doesn't know. A copy loads only on an install at least as new as the one that made it: update this one first, then load the copy again.
 - **This copy is damaged**: download or copy the file again.
 - **Not enough room on this install**: free some space on its disk, then select **Try again**.
 - **This copy is over a limit**: for example, its files take more than the organization may keep.

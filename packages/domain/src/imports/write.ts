@@ -101,6 +101,8 @@ export class Writer {
   readonly #strict = new Map<string, StrictTargets | null>();
   /** The triggers that wait for whom they belong to. */
   readonly #waiting = new Map<string, Person>();
+  /** Each change's row version as stored, by its id: the database's trigger numbers it from the row at insert, before any row is in. */
+  readonly #rowVersions = new Map<string, number>();
   /** The first node of a trigger's Jobs, by the id the trigger had in its install: that node has its trigger's (`jobDef`). */
   readonly #nodes = new Map<string, string>();
   constructor(at: Writing) {
@@ -130,6 +132,23 @@ export class Writer {
     await this.#data();
     await this.#holder.end();
     await this.#rows.flush();
+    await this.#versions();
+  }
+
+  /** Each change's row version as the file gives it, then the sequence past every row's: a later write numbers above them. */
+  async #versions(): Promise<void> {
+    const { tx } = this.#at;
+    const all = [...this.#rowVersions];
+    for (let i = 0; i < all.length; i += 1000) {
+      const given = sql.join(
+        all.slice(i, i + 1000).map(([id, version]) => sql`(${id}, ${version}::bigint)`),
+        sql`, `,
+      );
+      await tx.execute(sql`update events set row_version = v.version from (values ${given}) as v(id, version) where events.id = v.id`);
+    }
+    await tx.execute(
+      sql`select setval('public.rows_version_seq', greatest((select max("version") from rows), (select last_value from public.rows_version_seq)))`,
+    );
   }
 
   /**
@@ -988,7 +1007,8 @@ export class Writer {
       await (triggerId ? this.#add(schema.triggerFires, { ...all, triggerId }) : this.#add(schema.scheduleFires, { ...all, workflowId: workflowId! }));
     });
     await this.#all("changes", async (c) => {
-      const { id, tableId, operation, changedFieldIds, before, after, personId, jobId, stepId, rootId, createdAt } = c;
+      const { id, tableId, operation, rowVersion, changedFieldIds, before, after, personId, jobId, stepId, rootId, createdAt } = c;
+      if (rowVersion !== null) this.#rowVersions.set(id, rowVersion);
       const actor = !jobId
         ? { type: "user" as const, userId: personId ?? GONE }
         : stepId
@@ -1008,6 +1028,7 @@ export class Writer {
     });
     await this.#all("events", async (e) => {
       const { id, operation, actor, rootId, createdAt, processedAt, contentRemovedAt } = e;
+      if (e.about.kind === "row" && e.about.rowVersion !== null) this.#rowVersions.set(id, e.about.rowVersion);
       await this.#add(schema.events, {
         ...{
           id,
@@ -1209,8 +1230,8 @@ export class Writer {
   async #data() {
     const { into, model, ground } = this.#at;
     const { workspaceId, ownerId } = into;
-    await this.#all("rows", async ({ id, tableId, cells, createdAt, updatedAt, ...r }) =>
-      this.#add(schema.rows, { id, tableId, ownerId: await this.#owner("rows", { id, ...r }), values: cells, createdAt, updatedAt }),
+    await this.#all("rows", async ({ id, tableId, cells, createdAt, updatedAt, version, ...r }) =>
+      this.#add(schema.rows, { id, tableId, ownerId: await this.#owner("rows", { id, ...r }), values: cells, createdAt, updatedAt, version }),
     );
     await each(model.files, async ({ bytes: _bytes, ...f }) => {
       if (ground.isPackaged(f)) return;

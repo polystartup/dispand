@@ -1264,7 +1264,7 @@
     "tooManyLists": "{{record}} contient plus de {{max}} listes et objets, le maximum d’un enregistrement.",
     "notJson": "{{record}} n’est pas un enregistrement JSON.",
     "record": "{{record}} : « {{at}} » n’est pas une valeur que ce format accepte.",
-    "unknownKey": "{{record}} a une clé que ce format n’a pas : « {{key}} ».",
+    "unknownKey": "{{record}} a une clé que cette installation ne connaît pas : « {{key}} ». Un fichier ne se charge que sur une installation au moins aussi récente que celle qui l’a fait : mettez à jour cette installation, puis chargez-le de nouveau.",
     "limit": "{{record}} : « {{at}} » dépasse sa limite de {{max}}.",
     "cell": "{{record}} : « {{field}} » contient une valeur que son type n’accepte pas.",
     "noTable": "{{record}} nomme la table {{id}}, qui n’est pas dans l’archive.",
@@ -1322,7 +1322,9 @@
       "webhook": "L'adresse de webhook de « {{name}} » sert déjà sur cette installation : créez-en une nouvelle.",
       "runner": "Le runner « {{name}} » est déjà appairé à un autre espace de travail de cette installation : appairez-le à nouveau pour celui-ci.",
       "action": "L'Audit a des lignes d'une action que cette version ne connaît pas, « {{action}} » : elles sont gardées comme celles d'une version antérieure.",
-      "memory": "Deux personnes du fichier n'en sont qu'une ici, et avaient chacune une mémoire privée du même nom : l'une s'appelle désormais « {{path}} »."
+      "memory": "Deux personnes du fichier n'en sont qu'une ici, et avaient chacune une mémoire privée du même nom : l'une s'appelle désormais « {{path}} ».",
+      "pageRequests_one": "{{count}} demande d'approbation en attente d'une page est restée là où le fichier a été fait : la page peut la refaire ici.",
+      "pageRequests_other": "{{count}} demandes d'approbation en attente de pages sont restées là où le fichier a été fait : les pages peuvent les refaire ici."
     },
     "changed": "Un autre espace de travail a été créé sur cette installation pendant le chargement, ce qui change ce que le fichier peut apporter. Rien n'a été chargé : vérifiez à nouveau le fichier.",
     "noFiles": "Entre-temps, les fichiers des autres espaces de travail de cette organisation ont pris la place dont ce fichier a besoin. Rien n'a été chargé. Son propriétaire peut relever la limite dans les paramètres."

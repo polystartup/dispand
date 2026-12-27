@@ -87,6 +87,8 @@ test("a workspace loaded where nothing else is comes back whole: every record sa
     for (const s of given.secrets) if (s.field === "runnerTokenHash") s.value = createHash("sha256").update(token).digest("hex");
     // Signed in where it comes from, which doesn't sign it in here.
     for (const e of given.enrollments) e.signInNeeded = false;
+    // Open page requests stayed where it was made: the file says how many.
+    Object.assign(given, { pageRequestsLeft: 2 });
   });
   const done = await load(at, first);
   if (process.env.SHOW_DONE) console.info(JSON.stringify(done, null, 1));
@@ -95,8 +97,17 @@ test("a workspace loaded where nothing else is comes back whole: every record sa
     ...{ signInAgain: { tools: { listed: [] }, apps: { listed: [] } }, turnNotificationsOn: 0, stopOldSide: false },
     tokens: { listed: [{ person: "Ada Example", name: "Monthly report" }], more: 0 },
     runners: { listed: [{ name: "Office machine", reconnects: true, command: null }], more: 0 },
-    repairs: { listed: [{ key: "import.repair.action", values: { action: "job.retired" } }], more: 0 },
+    repairs: {
+      listed: [
+        { key: "import.repair.action", values: { action: "job.retired" } },
+        { key: "import.repair.pageRequests", values: { count: 2 } },
+      ],
+      more: 0,
+    },
   });
+  // Each row keeps its version and each change the version it wrote (the export above compares them), and the next write numbers above them.
+  const { rows: sequence } = (await at.db.execute(sql`select nextval('rows_version_seq')::int as next`)) as unknown as { rows: { next: number }[] };
+  expect(sequence[0]!.next).toBeGreaterThan(7);
   expect(people(done)).toEqual([
     { name: "Bob Example", email: "bob@example.com", is: "complete" },
     {

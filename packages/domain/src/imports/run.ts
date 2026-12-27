@@ -9,7 +9,7 @@ import { importsFiles } from "../data/files.ts";
 import type { Tx } from "../db/client.ts";
 import * as schema from "../db/schema.ts";
 import { errorCode, errorKind, logError } from "../log.ts";
-import { type Message, message, SayError } from "../messages/index.ts";
+import { type Message, message, say, SayError } from "../messages/index.ts";
 import { type InitialContext, orgOwnerProcedure } from "../rpc/context.ts";
 import { followJobs } from "../retention/cases.ts";
 import { runnerCommand } from "../runners/procedures.ts";
@@ -157,6 +157,8 @@ async function load(context: Context, found: Reviewed, receiving: Receiving, sig
           for (const id of await takePushKeys(tx, at)) at.repair(turnOnAgain({ id }).say);
         }
         await new Writer({ ...at, tx }).write();
+        // Said by their number alone: what they asked stays where they were made (`archive/tables.ts`).
+        if (model.pageRequestsLeft > 0) at.repair(say("import.repair.pageRequests", { count: model.pageRequestsLeft }));
         // Its invitations nobody accepted, and everyone whose account doesn't come with it.
         const invited: { email: string; role: (typeof schema.WORKSPACE_ROLES)[number] }[] = [];
         for (const person of ground.people.values()) if (person.is === "absent" && isIn(person)) invited.push(person);
