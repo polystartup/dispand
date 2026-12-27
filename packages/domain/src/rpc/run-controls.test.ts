@@ -111,6 +111,7 @@ const ADDRESSEES = [
   "questions.mute",
   "questions.letGoOn",
   "questions.stopJobLimit",
+  "questions.stopPageRequests",
   "spending.topUp",
 ];
 /** What a manager may do to a Job they read, never to another person's workflow run: see to its failure, run it again, stop it at a budget; and drop a trigger's waiting items. */
@@ -379,8 +380,10 @@ test("run controls › only its person sends in a chat, changes its model or its
     ["runs.stop", { runId: s.consultedId }],
     ["runs.stop", { runId }],
   ];
-  // Every one of the lists, but a top-up: it names a budget's item, never a run (`spending/budget-item.test.ts`).
-  expect([...new Set(controls.map(([path]) => path))].sort()).toEqual([...STARTERS, ...ADDRESSEES].filter((path) => path !== "spending.topUp").sort());
+  // Every one of the lists, but a top-up, which names a budget's item, and a stop of a page's requests, which names one of those:
+  // never a run (`spending/budget-item.test.ts`, `pages/requests.test.ts`).
+  const runless = ["spending.topUp", "questions.stopPageRequests"];
+  expect([...new Set(controls.map(([path]) => path))].sort()).toEqual([...STARTERS, ...ADDRESSEES].filter((path) => !runless.includes(path)).sort());
   const before = await state(s.owner.db);
   const refusals = new Map<string, object>();
   for (const [path, input] of controls) {

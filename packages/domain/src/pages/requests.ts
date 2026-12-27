@@ -254,6 +254,8 @@ async function hiddenFrom(db: Db | Tx, caller: Parameters<typeof hiddenTables>[1
 /**
  * What the Inbox shows `caller` of the requests `of` selects: who asked, from which page as it is named now, what and with which
  * note. Of one whose changes touch a table they may not open now, not the changes: only that they can't see them (`hidden`).
+ * With `all`, every one that waits, then the `done` latest settled, and past those the latest of each page the caller stopped:
+ * its card is the only place to take that page's requests again.
  */
 export async function requestsFor(db: Db, caller: Parameters<typeof hiddenTables>[1], of: SQL | undefined, status: "pending" | "all", done: number) {
   const requester = alias(user, "requester");
