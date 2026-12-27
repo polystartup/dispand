@@ -8,12 +8,12 @@ import { CopyValue, type Done, LongList, RunnerToRun, useSignIns } from "./LoadP
 
 type Person = Done["people"]["listed"][number];
 
-/** Someone to bring in, by the link their owner sends them. */
-function Invitation({ person, link }: { person: string; link: string }) {
+/** Someone to bring in, by the link this install e-mailed them, or their owner sends them. */
+function Invitation({ person, link, emailed }: { person: string; link: string; emailed: boolean }) {
   const { t } = useTranslation("settings");
   return (
     <>
-      {t("transfer.done.invitation.notEmailed", { person })}
+      {t(emailed ? "transfer.done.invitation.emailed" : "transfer.done.invitation.notEmailed", { person })}
       <CopyValue hidden value={link} label={t("transfer.done.invitation.copy")} named={t("transfer.done.invitation.copyNamed", { person })} />
     </>
   );
@@ -31,7 +31,7 @@ export function LoadDone({ done, workspace, invites }: { done: Done; workspace: 
   const title = useRef<HTMLHeadingElement>(null);
   useEffect(() => title.current?.focus(), []);
   const named = ({ name, email }: Person) => (name === email ? name : `${name} (${email})`);
-  const { people, runners, repairs } = done;
+  const { people, runners, repairs, tokens } = done;
   const invited = people.listed.flatMap((p) => (p.is === "invited" ? [p] : []));
   const waiting = people.listed.flatMap((p) => {
     const count = "held" in p ? p.held.conversations + p.held.memories + p.held.pages : 0;
@@ -46,7 +46,7 @@ export function LoadDone({ done, workspace, invites }: { done: Done; workspace: 
     }),
   ).data;
   const away = toRun.filter((r) => !connected(here, r));
-  const left = done.stopOldSide || invited.length + waiting.length + signIns.listed.length + away.length + done.turnNotificationsOn > 0;
+  const left = done.stopOldSide || invited.length + waiting.length + tokens.listed.length + signIns.listed.length + away.length + done.turnNotificationsOn > 0;
   // Those their command brings back, with their agents.
   const back = away.flatMap((r) => (r.command === null || r.again ? [] : [r.name]));
   return (
@@ -69,12 +69,13 @@ export function LoadDone({ done, workspace, invites }: { done: Done; workspace: 
           {done.stopOldSide && <p className="rounded-2xl bg-stripe p-4 text-[14px] font-medium">{t("transfer.done.stopOld")}</p>}
           {invited.length > 0 && (
             <div className="space-y-2">
-              <LongList of={{ listed: invited, more: people.more }} item={(p) => <Invitation person={named(p)} link={p.link} />} />
+              <LongList of={{ listed: invited, more: people.more }} item={(p) => <Invitation person={named(p)} link={p.link} emailed={p.emailed} />} />
               <p className="text-[13px] text-muted">{t("transfer.done.links")}</p>
               {invites && <p className="text-[14px]">{t("transfer.done.off")}</p>}
             </div>
           )}
           {waiting.length > 0 && <LongList of={{ listed: waiting, more: 0 }} item={(held) => t("transfer.done.held", held)} />}
+          {tokens.listed.length > 0 && <LongList of={tokens} item={(token) => t("transfer.done.token", token)} />}
           {signIns.listed.length > 0 && <LongList of={signIns} item={(line) => line} />}
           {toRun.length > 0 && <LongList of={{ listed: toRun, more: runners.more }} item={(r) => <RunnerToRun runner={r} connected={connected(here, r)} />} />}
           {done.turnNotificationsOn > 0 && <p className="text-[14px]">{t("transfer.done.notifications", { count: done.turnNotificationsOn })}</p>}

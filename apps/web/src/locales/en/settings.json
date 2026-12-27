@@ -588,11 +588,13 @@
       "stopOld": "Stop the old install first, or both will run the same triggers and schedules.",
       "invitation": {
         "notEmailed": "{{person}}: invitation not e-mailed. Send them the link.",
+        "emailed": "{{person}}: invitation e-mailed.",
         "copy": "Copy link",
         "copyNamed": "Copy link for {{person}}"
       },
       "links": "These links are shown only here, and work for 7 days. For a new one, invite the person again in People.",
       "off": "Their schedules, and their triggers that start by themselves, stay off until they accept. Their chats and buttons work.",
+      "token": "{{person}}: make the access token {{name}} again.",
       "held_one": "{{person}}: {{count}} private item waiting",
       "held_other": "{{person}}: {{count}} private items waiting",
       "notifications_one": "Turn notifications on again in {{count}} browser.",

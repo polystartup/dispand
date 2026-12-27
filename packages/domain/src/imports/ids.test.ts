@@ -178,6 +178,7 @@ const COLUMNS: Record<string, From> = {
   "runners.open_sessions": none(SAID_AGAIN),
   "runners.plan_caps": none(AS_IS),
   "runners.disk": none(SAID_AGAIN),
+  "agent_tool_decisions.limits": none("rules on an action's arguments, and fingerprints made again here"),
   "subscription_limits.limits": none(AS_IS),
   "subscription_plan_caps.caps": none(AS_IS),
   "personal_grants.enrollment_id": from("personalGrants enrollmentId"),

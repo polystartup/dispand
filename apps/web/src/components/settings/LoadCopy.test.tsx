@@ -25,7 +25,7 @@ const review: Review = {
 };
 const done: Done = {
   ...{ ok: true, workspaceId: "w", stopOldSide: false, turnNotificationsOn: 0 },
-  ...{ counts: {}, repairs: none, people: none, signInAgain: { tools: none, apps: none, people: none }, runners: none },
+  ...{ counts: {}, repairs: none, people: none, tokens: none, signInAgain: { tools: none, apps: none, people: none }, runners: none },
 };
 const runner = (id: string, name: string, over: Partial<Done["runners"]["listed"][number]> = {}) => ({
   ...{ id, name, reconnects: false, again: false, command: "dispand-runner move" },
@@ -335,12 +335,28 @@ test("Load asks who the owner is, says what it replaces, then loads and lists wh
     runners: { listed: [runner("r1", "Office machine")], more: 0 },
     people: {
       listed: [
-        { name: "Bob Example", email: "bob@example.com", is: "invited", link: `${HERE}/invitation#abc`, held: { conversations: 2, memories: 1, pages: 1 } },
+        {
+          name: "Bob Example",
+          email: "bob@example.com",
+          is: "invited",
+          link: `${HERE}/invitation#abc`,
+          emailed: false,
+          held: { conversations: 2, memories: 1, pages: 1 },
+        },
+        {
+          name: "Ann",
+          email: "ann@example.com",
+          is: "invited",
+          link: `${HERE}/invitation#def`,
+          emailed: true,
+          held: { conversations: 0, memories: 0, pages: 0 },
+        },
         { name: "Eve", email: "eve@example.com", is: "left", held: { conversations: 1, memories: 0, pages: 0 } },
         { name: "Kim", email: "kim@example.com", is: "complete" },
       ],
       more: 0,
     },
+    tokens: { listed: [{ person: "Kim", name: "Monthly report" }], more: 0 },
     repairs: { listed: [{ key: "import.repair.runner", values: { name: "Laptop" } }], more: 0 },
   });
   const user = open();
@@ -361,6 +377,8 @@ test("Load asks who the owner is, says what it replaces, then loads and lists wh
     "Agents on Office machine start working once you run its command there.",
     "Stop the old install first, or both will run the same triggers and schedules.",
     "Bob Example (bob@example.com): invitation not e-mailed. Send them the link.",
+    "Ann (ann@example.com): invitation e-mailed.",
+    "Kim: make the access token Monthly report again.",
     "Their schedules, and their triggers that start by themselves, stay off until they accept. Their chats and buttons work.",
     "Bob Example (bob@example.com): 4 private items waiting",
     "Eve (eve@example.com): 1 private item waiting",
@@ -373,7 +391,7 @@ test("Load asks who the owner is, says what it replaces, then loads and lists wh
     "Each person signs in once. At a new address, they also connect Claude or ChatGPT and allow notifications again.",
   ])
     expect(words).toContain(line);
-  expect(words).not.toContain("Kim");
+  expect(words).not.toContain("Kim (kim@example.com)");
   await user.click(button("Copy link for Bob Example (bob@example.com)"));
   expect(await navigator.clipboard.readText()).toBe(`${HERE}/invitation#abc`);
   // It is loaded: the page offers nothing to go on with.

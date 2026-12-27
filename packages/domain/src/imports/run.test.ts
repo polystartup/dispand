@@ -6,11 +6,12 @@ import type { AddressInfo } from "node:net";
 import { join } from "node:path";
 import { PROTOCOL_VERSION } from "@dispand/runner-protocol";
 import { call } from "@orpc/server";
-import { and, eq, getTableName, is, sql } from "drizzle-orm";
+import { and, eq, getTableName, is, isNotNull, sql } from "drizzle-orm";
 import { PgTable } from "drizzle-orm/pg-core";
 import { expect, onTestFinished, test, vi } from "vitest";
 import { WebSocket } from "ws";
 import { history, setup } from "../archive/test-fixture.ts";
+import { readNewTexts } from "../data/file-text.ts";
 import { openAttachment, sweepAttachments } from "../data/files.ts";
 import { closeDb, openDb } from "../db/client.ts";
 import * as db from "../db/schema.ts";
@@ -91,12 +92,20 @@ test("a workspace loaded where nothing else is comes back whole: every record sa
   expect(await differences(first, await exported(at))).toEqual({});
   expect(done).toMatchObject({
     ...{ signInAgain: { tools: { listed: [] }, apps: { listed: [] } }, turnNotificationsOn: 0, stopOldSide: false },
+    tokens: { listed: [{ person: "Ada Example", name: "Monthly report" }], more: 0 },
     runners: { listed: [{ name: "Office machine", reconnects: true, command: null }], more: 0 },
     repairs: { listed: [{ key: "import.repair.action", values: { action: "job.retired" } }], more: 0 },
   });
   expect(people(done)).toEqual([
     { name: "Bob Example", email: "bob@example.com", is: "complete" },
-    { name: "eve@example.com", email: "eve@example.com", is: "invited", link: expect.stringMatching(`^${ADDRESS}/invitation#[\\w-]{43}$`), held: NONE },
+    {
+      name: "eve@example.com",
+      email: "eve@example.com",
+      is: "invited",
+      link: expect.stringMatching(`^${ADDRESS}/invitation#[\\w-]{43}$`),
+      emailed: false,
+      held: NONE,
+    },
   ]);
   const signedIn = await at.auth.api.signInEmail({ body: { email: "bob@example.com", password: "bob's own password" } });
   const [bob] = await at.db.select().from(db.user).where(eq(db.user.email, "bob@example.com"));
@@ -118,6 +127,12 @@ test("a workspace loaded where nothing else is comes back whole: every record sa
   // The file is gone from the store, and what is there is the workspace's.
   expect(await at.db.select().from(db.importParts)).toEqual([]);
   expect(await filesIn(at)).toHaveLength((await at.db.select().from(db.attachments)).length);
+  // A table's files have no text yet: the pass that reads every file without one reads them here.
+  const tableFiles = (await at.db.select().from(db.attachments).where(isNotNull(db.attachments.tableId))).map((a) => a.id);
+  expect(tableFiles.length).toBeGreaterThan(0);
+  expect(await at.db.select().from(db.attachmentTexts)).toEqual([]);
+  await readNewTexts(at.db, at.files);
+  expect((await at.db.select().from(db.attachmentTexts)).map((t) => t.attachmentId).sort()).toEqual(tableFiles.sort());
 });
 
 test("where nothing else is, a complete account that had two-factor on keeps it: its password alone doesn't sign in, its code does", async () => {
@@ -147,19 +162,27 @@ test("where nothing else is, a complete account that had two-factor on keeps it:
 });
 
 test("the same file where another workspace is makes no account: its people are invited with their roles, what is private to one is held, and what they made is the owner's", async () => {
-  const at = await withOthers();
+  // The install e-mails invitations, on the move's own allowance: one it can't send is said.
+  const inviteEmail = vi.fn(async ({ email }: { email: string }, _allowance?: "inviter" | "move") =>
+    email === "bob@example.com" ? ("sent" as const) : ("limited" as const),
+  );
+  const at = Object.assign(await withOthers(), { inviteEmail });
   await confirmed(at);
   const before = await rowsOf(at, ...IDENTITY);
   const done = await load(at, await fixture(marked));
+  expect(inviteEmail.mock.calls.map(([invitation, allowance]) => [invitation.email, allowance]).sort()).toEqual([
+    ["bob@example.com", "move"],
+    ["eve@example.com", "move"],
+  ]);
   if (process.env.SHOW_DONE) console.info(JSON.stringify(done, null, 1));
   expect(await rowsOf(at, ...IDENTITY)).toEqual(before);
   expect((await at.db.select().from(db.notificationSettings)).map((s) => s.userId)).toEqual([at.ownerId]);
   expect(people(done)).toEqual([
     {
       ...{ name: "Bob Example", email: "bob@example.com", is: "invited", link: expect.stringMatching(/^https:\/\/dispand\.test\/invitation#[\w-]{43}$/) },
-      held: { conversations: 2, memories: 1, pages: 1 },
+      ...{ emailed: true, held: { conversations: 2, memories: 1, pages: 1 } },
     },
-    { name: "eve@example.com", email: "eve@example.com", is: "invited", link: expect.any(String), held: NONE },
+    { name: "eve@example.com", email: "eve@example.com", is: "invited", link: expect.any(String), emailed: false, held: NONE },
   ]);
   const members = await at.db.select().from(db.workspaceMembers).where(eq(db.workspaceMembers.workspaceId, at.workspaceId));
   expect(members.map((m) => m.userId)).toEqual([at.ownerId]);

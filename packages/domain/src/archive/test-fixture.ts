@@ -583,7 +583,11 @@ const SETUP: Omit<SetupModel, "items" | "changes"> & { items: SetupRecord<"items
     { id: "pr2", harnessId: "h5", model: "free-model", rates: null, setById: "p1" },
   ],
   decisions: [
-    { id: "d1", agentId: "ag1", toolId: "tl1", action: "search", decision: "run", strict: true, limits: null },
+    // Limits that hold: bound to the action's input and its strict target as they are where it loads.
+    {
+      ...{ id: "d1", agentId: "ag1", toolId: "tl1", action: "search", decision: "run", strict: true },
+      limits: { runWhen: [{ argument: "query", operator: "endsWith", value: "@example.com" }], neverWhen: [], ended: null },
+    },
     {
       id: "d2",
       agentId: "ag1",

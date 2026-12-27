@@ -588,11 +588,13 @@
       "stopOld": "Arrêtez d’abord l’ancienne installation, sinon les deux exécuteront les mêmes déclencheurs et planifications.",
       "invitation": {
         "notEmailed": "{{person}} : invitation non envoyée par e-mail. Envoyez-lui le lien.",
+        "emailed": "{{person}} : invitation envoyée par e-mail.",
         "copy": "Copier le lien",
         "copyNamed": "Copier le lien pour {{person}}"
       },
       "links": "Ces liens ne sont affichés qu’ici, et fonctionnent 7 jours. Pour en avoir un nouveau, invitez à nouveau la personne dans Personnes.",
       "off": "Leurs planifications, et leurs déclencheurs qui démarrent d’eux-mêmes, restent désactivés jusqu’à ce qu’elles acceptent. Leurs chats et leurs boutons fonctionnent.",
+      "token": "{{person}} : refaites le jeton d’accès {{name}}.",
       "held_one": "{{person}} : {{count}} élément privé en attente",
       "held_other": "{{person}} : {{count}} éléments privés en attente",
       "notifications_one": "Réactivez les notifications dans {{count}} navigateur.",

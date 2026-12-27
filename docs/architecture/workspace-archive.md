@@ -737,7 +737,8 @@ What names someone who still hasn't accepted is held for them in turn, so the or
 | | What it says |
 | --- | --- |
 | `counts`, `repairs` | As the review, with what only the load can tell |
-| `people` | Each `complete`, `invited` with the link to send them and what is held for them, or `left` with what is held |
+| `people` | Each `complete`, `invited` with the link to send them, whether this install e-mailed it (`emailed`: through the install's invitation e-mail, on the move's own allowance, once the load committed) and what is held for them, or `left` with what is held |
+| `tokens` | Each access token of someone in the workspace, by its name and whose it is: none comes with the file, each is made again |
 | `signInAgain`, `turnNotificationsOn` | As the review |
 | `runners` | Whether each reconnects by itself, else the command that takes it to this install as itself (`dispand-runner move`); none where this install has no address a runner may use. `again`: another workspace here has its token, so its machine is paired anew, as another runner. The page asks `runners.list` until each is online |
 | `stopOldSide` | As the review |

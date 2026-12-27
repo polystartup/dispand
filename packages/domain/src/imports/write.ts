@@ -1,6 +1,6 @@
 import { and, eq, getTableName, sql } from "drizzle-orm";
 import type { PgTable } from "drizzle-orm/pg-core";
-import { FROZEN_REVISION, type StrictTargets, strictTargets, toolPermissionTarget } from "../agents/tool-ask.ts";
+import { FROZEN_REVISION, schemaPrint, type StrictTargets, strictTargets, toolPermissionTarget } from "../agents/tool-ask.ts";
 import type { EntryReader } from "../archive/entries.ts";
 import { fileEntry, type Kind, textEntry } from "../archive/format.ts";
 import type { HistoryRecord, WorkspaceModel } from "../archive/history.ts";
@@ -299,11 +299,11 @@ export class Writer {
     });
     const nested: { id: string; parentFieldId: string }[] = [];
     await this.#all("tables", async (t) => {
-      const { id, name, primitive, parentFieldId, parentRequired } = t;
+      const { id, name, primitive, parentFieldId, parentRequired, managersOnly } = t;
       const plugin = ofPlugin.get(id);
       if (parentFieldId) nested.push({ id, parentFieldId });
       await this.#add(schema.tables, {
-        ...{ id, workspaceId: into.workspaceId, ownerId: await this.#owner("tables", t), name, primitive, parentRequired },
+        ...{ id, workspaceId: into.workspaceId, ownerId: await this.#owner("tables", t), name, primitive, parentRequired, managersOnly },
         ...(plugin && { pluginId: plugin.pluginId, pluginComponent: plugin.component, definition: plugin.definition as never }),
       });
     });
@@ -619,9 +619,25 @@ export class Writer {
   async #permissions() {
     const { tx, into } = this.#at;
     for (const tool of await tx.select().from(schema.tools).where(eq(schema.tools.workspaceId, into.workspaceId))) this.#tools.set(tool.id, tool);
-    await this.#all("decisions", async ({ agentId, toolId, action, decision, strict }) =>
-      this.#add(schema.agentToolDecisions, { agentId, toolId, action, decision, strictTarget: strict ? await this.#strictTarget(agentId, toolId) : null }),
-    );
+    await this.#all("decisions", async ({ agentId, toolId, action, decision, strict, limits }) => {
+      const strictTarget = strict || limits?.ended === null ? await this.#strictTarget(agentId, toolId) : null;
+      await this.#add(schema.agentToolDecisions, {
+        ...{ agentId, toolId, action, decision, strictTarget: strict ? strictTarget : null },
+        limits: limits && this.#limitsOf(toolId, action, limits, strictTarget),
+      });
+    });
+  }
+  /**
+   * An action's limits as they are saved here: bound to the input the action takes here and to the tool as strict permissions
+   * review it, while they held; ended, for the same reason (strict: by a target that matches nothing, as `endedLimits` reads it).
+   */
+  #limitsOf(toolId: string, action: string, limits: NonNullable<Read<"decisions">["limits"]>, strictTarget: string | null) {
+    const { runWhen, neverWhen, ended } = limits;
+    const listed = this.#tools.get(toolId)?.actions?.find((a) => a.name === action);
+    const schema = listed ? schemaPrint(listed.inputSchema) : GONE;
+    if (ended === "strict") return { runWhen, neverWhen, schema, strictTarget: GONE };
+    if (ended || !listed) return { runWhen, neverWhen, schema, strictTarget: null, ended: ended ?? ("tool" as const) };
+    return { runWhen, neverWhen, schema, strictTarget };
   }
   /** Under strict permissions, what the tool is for the agent as both are; null without them. `revision`: a proposal's, which names no agent's. */
   async #strictTarget(agentId: string, toolId: string, revision?: number): Promise<string | null> {
@@ -699,7 +715,7 @@ export class Writer {
     };
     await this.#all("jobs", async (j) => {
       const { id, source, workflowId, version, agentId, agentName, triggerId, madeBy, rootId, status, error, createdAt, finishedAt } = j;
-      const { contentRemovedAt, steeredAt, conversationId, sharedAt, shareVersion, setupWakeAt, setupPostponedAt, planOverrideUntil } = j;
+      const { contentRemovedAt, steeredAt, managersOnly, conversationId, sharedAt, shareVersion, setupWakeAt, setupPostponedAt, planOverrideUntil } = j;
       const def = j.def && this.#withTrigger(values.definitionOf(j.def), triggerId);
       const itself = conversationId === id;
       if (conversationId && !itself) linked.conversation = true;
@@ -714,7 +730,7 @@ export class Writer {
         ...{ jobTriggerId: madeBy?.triggerId ?? null, jobTriggerName: madeBy?.name ?? null, jobLimitCents: madeBy?.limitCents ?? null, def },
         ...{ snapshot: j.agent && values.snapshotOf(j.agent, 0), remembered: { allow, deny } as never, cause: values.causeOf(j.cause), rootId, status },
         ...{ tokenHash: token?.hash ?? null, tokenSealed: token?.sealed ?? null, trigger: values.firingOf(j, (t) => this.#polls.get(t) ?? GONE), error },
-        ...{ createdAt, finishedAt, failureAcknowledgedAt: j.failureSeenAt, contentRemovedAt, steeredAt, sharedAt, shareVersion },
+        ...{ createdAt, finishedAt, failureAcknowledgedAt: j.failureSeenAt, contentRemovedAt, steeredAt, managersOnly, sharedAt, shareVersion },
         failureAcknowledgedBy: await this.#by("jobs", id, "failureSeenById", j.failureSeenById),
         ...{ conversationId: itself ? id : null, agentPrint: await printOf(j, def), setupWakeAt, setupPostponedAt, planOverrideUntil },
         wouldHave: values.wouldHaveOf(j.wouldHave),
@@ -897,9 +913,9 @@ export class Writer {
           ...(remember.subject.kind === "tool" && { mark: this.#markOf(remember.subject.toolId, remember.marked) }),
         },
         ...{ answeredBy: values.answeredByOf(q.answeredBy), proposalId, consumedAt, deliveredAt, input, carriedIn, orphaned, rootId },
-        about: about && { tool: about.tool, action: about.action, description: about.description, ...kept({ toolId: about.toolId }) },
+        about: about && { tool: about.tool, action: about.action, description: about.description, ...kept({ toolId: about.toolId, limit: about.limit }) },
         ...{ consultRunId: q.consultJobId, addresseeAgentId, addresseeId: await this.#by("questions", id, "addresseeId", q.addresseeId) },
-        route: route && ({ hop: route.hop, reason: route.reason, tried: route.triedIds, ...kept({ left: route.left }) } as never),
+        route: route && ({ hop: route.hop, reason: route.reason, tried: route.triedIds, ...kept({ by: route.byId, left: route.left }) } as never),
         ...{ answerBy, grantId, consent: values.consentOf(q.consent) },
       });
     });

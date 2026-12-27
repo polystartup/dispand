@@ -17,7 +17,7 @@ import { tellImported } from "../spending/items.ts";
 import { emitLog, inSpan, tracer } from "../telemetry/index.ts";
 import { deleteWorkspaceIn } from "../workspace/deletion.ts";
 import { holding, lockHold, pastHold } from "../workspace/hold.ts";
-import { inviteIn } from "../workspace/invitations.ts";
+import { emailInvitation, inviteIn } from "../workspace/invitations.ts";
 import type { Held } from "./ground.ts";
 import type { Into } from "./ids.ts";
 import { isIn, removeAccounts, takePushKeys, writeAccounts, writeMembers } from "./people.ts";
@@ -40,9 +40,13 @@ export type ImportDone = {
   repairs: Listed<Message>;
   /**
    * `complete`: they sign in as before, on an install that holds nothing else. `invited`: by the link to send them, for a week, whether or not they have an account
-   * here; `held`, how much waits for them. `left`: someone who isn't in the workspace any more, of whom something is held.
+   * here; `emailed`, whether this install e-mailed it to them already; `held`, how much waits for them. `left`: someone who isn't in the workspace any more, of whom something is held.
    */
-  people: Listed<{ name: string; email: string } & ({ is: "complete" } | { is: "invited"; link: string; held: Held } | { is: "left"; held: Held })>;
+  people: Listed<
+    { name: string; email: string } & ({ is: "complete" } | { is: "invited"; link: string; emailed: boolean; held: Held } | { is: "left"; held: Held })
+  >;
+  /** The access tokens that stayed behind, by their name and whose they are: each is made again by its person. */
+  tokens: Listed<{ person: string; name: string }>;
   /** `people`: whose provider's sign-in didn't come with their account. */
   signInAgain: { tools: Listed<string>; apps: Listed<string>; people: Listed<{ person: string; provider: string }> };
   turnNotificationsOn: number;
@@ -54,7 +58,7 @@ export type ImportDone = {
   stopOldSide: boolean;
 };
 
-type Context = Asked & Pick<InitialContext, "auth" | "secrets" | "engine" | "hub" | "now" | "gitFileUrls" | "commit">;
+type Context = Asked & Pick<InitialContext, "auth" | "secrets" | "engine" | "hub" | "now" | "gitFileUrls" | "commit" | "inviteEmail">;
 
 /** Stores the files the archive has, each under the id it gets here. `stored`: how many were begun, for `removeFiles`. */
 async function storeFiles(context: Context, { model, archive, ground }: Reviewed, ownerId: string, stored: { count: number }): Promise<void> {
@@ -96,6 +100,9 @@ async function emptied(context: Context, tx: Tx, { workspaceId, organizationId }
   return { ...had, parts };
 }
 
+/** The invitations one load e-mails at most: a file names whom it likes, and the rest get their link from its owner. */
+export const MAX_MOVE_EMAILS = 100;
+
 const COUNTED = ["people", "tables", "rows", "files", "agents", "triggers", "workflows", "tools", "jobs", "messages"] as const satisfies Kind[];
 
 /** Writes the whole archive, or nothing. */
@@ -119,6 +126,7 @@ async function load(context: Context, found: Reviewed, receiving: Receiving) {
       if (isIn(person)) add(signIns, { person: person.name, provider: providerId.charAt(0).toUpperCase() + providerId.slice(1) });
   };
   const links = new Map<string, string>();
+  const sent: Parameters<typeof emailInvitation>[1][] = [];
   const stored = { count: 0 };
   // Better Auth's tables may be on a login of their own, whose rows commit before those that name them.
   const apart = context.authDb !== context.db;
@@ -148,8 +156,10 @@ async function load(context: Context, found: Reviewed, receiving: Receiving) {
         for (const person of ground.people.values()) if (person.is === "absent" && isIn(person)) invited.push(person);
         await each(model.invitations, (i) => void invited.push(i));
         for (const { email, role } of invited) {
-          const { token } = await inviteIn(tx, into, { email, workspaces: [{ workspaceId, role }] });
+          const workspaces = [{ workspaceId, role }];
+          const { token, expiresAt } = await inviteIn(tx, into, { email, workspaces });
           links.set(email, new URL(`/invitation#${token}`, receiving.address).href);
+          sent.push({ email, token, expiresAt, workspaces });
         }
         // Whose periods are the file's too, or its own.
         if (alone) await keepSettings(tx, at);
@@ -176,7 +186,10 @@ async function load(context: Context, found: Reviewed, receiving: Receiving) {
     if (errorCode(err) === "P0D02") throw new SayError("import.noFiles");
     throw err;
   }
-  return { repairs, links, signIns };
+  // Once they are made, on the move's own allowance, which the sender leaves to its caller: one not sent is said, and its link handed over.
+  const emailed = new Set<string>();
+  for (const invitation of sent.slice(0, MAX_MOVE_EMAILS)) if ((await emailInvitation(context, invitation, "move")) === "sent") emailed.add(invitation.email);
+  return { repairs, links, emailed, signIns };
 }
 
 /** The organization's own settings, on an install that holds nothing else. */
@@ -207,7 +220,7 @@ async function finished(
   context: Context,
   found: Reviewed,
   receiving: Receiving,
-  { repairs, links, signIns }: Awaited<ReturnType<typeof load>>,
+  { repairs, links, emailed, signIns }: Awaited<ReturnType<typeof load>>,
 ): Promise<ImportDone> {
   const { accepted, ground } = found;
   const people: ImportDone["people"] = list();
@@ -220,12 +233,16 @@ async function finished(
     if (is === "absent") {
       const link = links.get(email);
       if (link && isIn(person)) said.add(email);
-      if (link && isIn(person)) add(people, { name, email, is: "invited", link, held: held ?? nothing });
+      if (link && isIn(person)) add(people, { name, email, is: "invited", link, emailed: emailed.has(email), held: held ?? nothing });
       else if (held) add(people, { name, email, is: "left", held });
     } else if (isIn(person)) add(people, { name, email, is: "complete" });
   }
   // Whoever was invited there already, and hadn't come.
-  for (const [email, link] of links) if (!said.has(email)) add(people, { name: email, email, is: "invited", link, held: nothing });
+  for (const [email, link] of links) if (!said.has(email)) add(people, { name: email, email, is: "invited", link, emailed: emailed.has(email), held: nothing });
+  const tokens: ImportDone["tokens"] = list();
+  await each(found.model.people, ({ name: person, role, tokens: names }) => {
+    if (role) for (const name of names) add(tokens, { person, name });
+  });
   const { counts, signInAgain, turnNotificationsOn, stopOldSide } = accepted;
   return {
     ...{
@@ -234,6 +251,7 @@ async function finished(
       counts,
       repairs,
       people,
+      tokens,
       signInAgain: { ...signInAgain, people: signIns },
       turnNotificationsOn,
       stopOldSide,

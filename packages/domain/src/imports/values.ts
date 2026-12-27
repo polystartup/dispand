@@ -194,6 +194,8 @@ export function resultOf(shown: HistoryRecord<"messages">["shown"], jobId: strin
       return { kind: shown.kind, attachmentId: shown.fileId, name: shown.name, size: shown.size };
     case "switch":
       return { kind: shown.kind, from: shown.from, to: shown.to };
+    case "limit":
+      return { kind: shown.kind, outcome: shown.outcome, ...kept({ rule: shown.rule }) };
     default: {
       const { kind, ...of } = shown;
       return { kind: "event", event: kind, ...of };
@@ -293,6 +295,14 @@ export const auditActorOf = (a: HistoryRecord<"audit">["actor"]): AuditActor =>
 
 /** What a widget shows; null for a form's. */
 export function widgetConfigOf(w: HistoryRecord<"widgets">) {
+  // A field since deleted is one the product no longer has, as after a deletion there.
+  if (w.type === "number" || w.type === "chart") {
+    const filters = w.filters.map((f) => ({ fieldId: f.fieldId ?? GONE, op: f.op, ...kept({ value: f.value }) }));
+    const measure = "fieldId" in w.measure ? { ...w.measure, fieldId: w.measure.fieldId ?? GONE } : w.measure;
+    if (w.type === "number") return { filters, measure };
+    const groupBy = "fieldId" in w.groupBy ? { ...w.groupBy, fieldId: w.groupBy.fieldId ?? GONE } : w.groupBy;
+    return { filters, measure, groupBy, showAs: w.showAs };
+  }
   if (w.type === "grid") return { fieldIds: w.fieldIds, ...kept({ coverFieldId: w.coverFieldId }) };
   return w.type === "table" ? { fieldIds: w.fieldIds, ...kept({ sort: w.sort }) } : null;
 }

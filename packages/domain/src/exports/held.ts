@@ -313,7 +313,7 @@ export function withHeld(model: Model, held: Awaited<ReturnType<typeof numberHel
     // Past the retention, only who they are is left.
     const { archived = null, ...profile } = (profiles.get(personId) ?? {}) as Partial<SetupRecord<"people">>;
     all.people!.push({
-      ...{ description: null, emailVerified: false, image: null, language: null, lastHere: false, createdAt: since, updatedAt: since, ...profile },
+      ...{ description: null, emailVerified: false, image: null, language: null, lastHere: false, tokens: [], createdAt: since, updatedAt: since, ...profile },
       ...{ id, name, email, role, organizationRole: inOrganization, archived: role ? null : archived },
     });
   }

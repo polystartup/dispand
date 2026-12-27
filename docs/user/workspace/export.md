@@ -151,6 +151,8 @@ The list on the page has what applies to your copy:
   - If it only lists the commands the runner has, the runner is too old to move: update it first, as **Harnesses › Runners** says on the old install.
   - If another workspace of this install already has the runner, the page gives a command that pairs it as another runner. Pick that one for your [harnesses](../agents/harnesses.md).
 - **People who signed in with a provider**, Microsoft for example, are listed when that sign-in couldn't come with them: "Bob: sign in with Microsoft again".
+- **Invitations** say whether Dispand e-mailed them: "Bob: invitation e-mailed." When it didn't, the line says "Bob: invitation not e-mailed. Send them the link." with **Copy link**.
+- **Access tokens** never come with a copy: each person makes theirs again in **Connected apps**, and the list names each one: "Ada: make the access token Monthly report again."
 - **Tools you signed in to** need a new sign-in at a new address.
 - **Connected apps** and **browser notifications** go on only at the same address, on an install with no other workspace. Anywhere else, connect the apps and turn notifications on again.
 - **A backup loaded at a new address**: stop the workspace it comes from first, or both run the same triggers and schedules.

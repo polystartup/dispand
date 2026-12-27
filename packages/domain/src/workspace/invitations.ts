@@ -55,9 +55,14 @@ type Made = { email: string; token: string; expiresAt: Date; workspaces: { works
 
 /**
  * Sends the invitation by e-mail where the install does (`inviteEmail`), and says how it went. Call it after the
- * transaction that made the invitation: whatever happens here, the invitation stays as made.
+ * transaction that made the invitation: whatever happens here, the invitation stays as made. `allowance`: whose
+ * sending limit it counts against, the inviter's unless a move sends it (`imports/run.ts`).
  */
-async function emailInvitation(context: InitialContext & { ownerId: string }, made: Made) {
+export async function emailInvitation(
+  context: Pick<InitialContext, "db" | "auth" | "inviteEmail"> & { ownerId: string },
+  made: Made,
+  allowance?: "inviter" | "move",
+) {
   if (!context.inviteEmail) return "off" as const;
   let emailed: "sent" | "limited" | "failed" = "failed";
   try {
@@ -72,15 +77,18 @@ async function emailInvitation(context: InitialContext & { ownerId: string }, ma
           made.workspaces.map((w) => w.workspaceId),
         ),
       );
-    emailed = await context.inviteEmail({
-      email: made.email,
-      organizationName: named[0]!.organizationName,
-      workspaces: made.workspaces.map((w) => ({ workspaceName: named.find((n) => n.id === w.workspaceId)!.name, role: w.role })),
-      inviter: inviter!,
-      // The link the People page shows (`WorkspaceInvitations.tsx`).
-      link: new URL(`/invitation#${made.token}`, context.auth.options.baseURL).href,
-      expiresAt: made.expiresAt,
-    });
+    emailed = await context.inviteEmail(
+      {
+        email: made.email,
+        organizationName: named[0]!.organizationName,
+        workspaces: made.workspaces.map((w) => ({ workspaceName: named.find((n) => n.id === w.workspaceId)!.name, role: w.role })),
+        inviter: inviter!,
+        // The link the People page shows (`WorkspaceInvitations.tsx`).
+        link: new URL(`/invitation#${made.token}`, context.auth.options.baseURL).href,
+        expiresAt: made.expiresAt,
+      },
+      allowance,
+    );
   } catch (err) {
     logError("invitation e-mail failed", err);
   }
@@ -130,12 +138,10 @@ const Picked = z
  * row per workspace, all with the same token, written in one transaction in the organization's
  * scope. A workspace's pending invitation to the same address is replaced, as `invite` does.
  */
-export const inviteToWorkspaces = orgOwnerProcedure
-  .input(z.object({ email: Email, workspaces: Picked }))
-  .handler(async ({ context, input }) => {
-    const made = await context.db.transaction((tx) => inviteIn(tx, { ownerId: context.ownerId, organizationId: context.access.organizationId }, input));
-    return { ...made, emailed: await emailInvitation(context, { ...made, email: input.email, workspaces: input.workspaces }) };
-  });
+export const inviteToWorkspaces = orgOwnerProcedure.input(z.object({ email: Email, workspaces: Picked })).handler(async ({ context, input }) => {
+  const made = await context.db.transaction((tx) => inviteIn(tx, { ownerId: context.ownerId, organizationId: context.access.organizationId }, input));
+  return { ...made, emailed: await emailInvitation(context, { ...made, email: input.email, workspaces: input.workspaces }) };
+});
 
 /** `inviteToWorkspaces` in a transaction of its caller's: an import's, which invites who it can't give an account (`imports/`). */
 export async function inviteIn(
@@ -586,7 +592,7 @@ export const registerInvitation = base
                 });
             return joined;
           },
-      ),
+        ),
       ),
     );
     if (identity) {
