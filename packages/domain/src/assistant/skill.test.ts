@@ -9,6 +9,7 @@ import { CliHarnessAdapter, createEngine } from "../engine/cli-harness.ts";
 import { Engine } from "../engine/engine.ts";
 import { toolingOf } from "../engine/tooling.ts";
 import { START_CALLS } from "../pages/use.ts";
+import { PAGE_ACTS } from "../pages/acts.ts";
 import { ALL_TOOLS } from "../platform/call.ts";
 import { router } from "../rpc/router.ts";
 import { runnerWithClis, asCli, ownerContext, recordingHub, stemOf } from "../runners/test-support.ts";
@@ -49,7 +50,7 @@ test("the build's files are the platform skill and the user guide, and the platf
   expect(Object.keys(build).every((path) => path.startsWith(`${PLATFORM_SKILL}/`) || path.startsWith(`${GUIDE_SKILL}/`))).toBe(true);
   // A tool the skill names in code (`rows_list`) is one an agent can be given; a page's own calls are named only where its code is taught.
   const names = new Set(ALL_TOOLS.map((t) => t.name).concat([ASK_USER, REQUEST_APPROVAL, READ_SKILL, SUBMIT_OUTPUTS]));
-  const pageCalls = START_CALLS.map((c) => c.name);
+  const pageCalls = [...START_CALLS, ...PAGE_ACTS].map((c) => c.name);
   const named = Object.entries(build)
     .filter(([path]) => path.startsWith(`${PLATFORM_SKILL}/`))
     .flatMap(([path, md]) => [...md.matchAll(/`([a-z]+(?:_[a-z]+)+|propose)`/g)].map((m) => ({ path, name: m[1]! })));

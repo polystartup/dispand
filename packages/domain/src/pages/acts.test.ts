@@ -87,15 +87,21 @@ test("a page stops no Job of another person, a conversation's or one marked for 
     .where(and(eq(audit.action, "page.used"), eq(audit.result, "refused")));
   expect(refused).toEqual(Array(6).fill({ jobId: null }));
   expect(await s.status("run_rerun")).toBe("running");
-  // The scheduled one Mia ran again herself, which keeps its cause: hers to stop.
-  await s.job("run_again", "mia", { cause: { kind: "schedule", scheduledFor: "2026-03-01T10:00:00Z", depth: 0 }, rerunOf: "run_scheduled" });
-  expect(await s.stop(id, s.mia, "run_again")).toEqual({ id: "run_again" });
-  // One she started with Try, which keeps the trigger's cause: hers too.
-  await s.job("run_tried", "mia", {
-    cause: { kind: "schedule", scheduledFor: "2026-03-01T10:00:00Z", depth: 0 },
-    trigger: { type: "schedule", trial: true } as never,
-  });
-  expect(await s.stop(id, s.mia, "run_tried")).toEqual({ id: "run_tried" });
+  // The scheduled one Mia ran again herself, and one she started with Try, both keeping the trigger's cause: hers.
+  const schedule = { kind: "schedule" as const, scheduledFor: "2026-03-01T10:00:00Z", depth: 0 };
+  await s.job("run_again", "mia", { cause: schedule, rerunOf: "run_scheduled" });
+  await s.job("run_tried", "mia", { cause: schedule, trigger: { type: "schedule", trial: true } as never });
+  const listing = await s.page({ seeJobs: true });
+  const listed = (await call(router.pages.use, { id: listing, version: 1, call: "jobs_list", input: {} }, { context: s.mia })) as {
+    id: string;
+    mine: boolean;
+  }[];
+  expect(
+    listed
+      .filter((j) => j.mine)
+      .map((j) => j.id)
+      .sort(),
+  ).toEqual(["run_again", "run_tried"]);
 });
 
 test("a stop the app didn't say was clicked in the page is refused, as from an app that doesn't check", async () => {
