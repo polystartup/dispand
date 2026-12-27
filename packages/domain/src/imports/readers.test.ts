@@ -84,7 +84,7 @@ function shaped(given: Setup & History) {
 const withBob = async (at: Owner) => {
   await at.db.insert(db.user).values({ id: "bob", name: "Robert", email: "bob@example.com", emailVerified: true });
   const bob = await signedInAs(at, "bob");
-  return { ...at, ownerId: "bob", headers: naming(bob.headers, at) } as Owner;
+  return { ...at, ownerId: "bob", headers: naming(bob.headers, at) };
 };
 const linkOf = (done: Awaited<ReturnType<typeof load>>, email: string) => {
   const person = done.people.listed.find((p) => p.email === email);

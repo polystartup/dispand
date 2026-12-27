@@ -118,8 +118,7 @@ test("every kind another record names has ids of its own, and every place for wh
       return walk(kind, of._zod.def.innerType, at);
     if (of instanceof z.core.$ZodUnion) for (const option of of._zod.def.options) walk(kind, option, at);
     if (of instanceof z.core.$ZodArray) walk(kind, of._zod.def.element, `${at}[]`);
-    if (of instanceof z.core.$ZodObject)
-      for (const [key, value] of Object.entries(of._zod.def.shape)) walk(kind, value as z.core.$ZodType, at === "" ? key : `${at}.${key}`);
+    if (of instanceof z.core.$ZodObject) for (const [key, value] of Object.entries(of._zod.def.shape)) walk(kind, value, at === "" ? key : `${at}.${key}`);
     if (patternsOf(of).includes(String(GONE)) && !IDS[kind][at]) (found[kind] ??= []).push(at);
   };
   for (const kind of KINDS) walk(kind, RECORDS[kind], "");

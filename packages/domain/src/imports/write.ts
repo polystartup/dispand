@@ -535,7 +535,7 @@ export class Writer {
     /** Writes a hash the install finds its thing by: taken by another workspace's, as a second copy of a file has it, it stays theirs. */
     const unlessTaken = async (write: (inner: Tx) => Promise<unknown>, otherwise: () => Promise<Message>) => {
       try {
-        await tx.transaction((inner) => write(inner as Tx));
+        await tx.transaction((inner) => write(inner));
       } catch (err) {
         if (errorCode(err) !== "23505") throw err;
         repair(await otherwise());
@@ -1117,7 +1117,7 @@ export class Writer {
         ...kept({ resetsAt, model, reportedAt }),
       }));
       const of = { enrollmentId: id, workspaceId, userId, limits: { windows, reached: limits.reached }, reportedAt: limits.reportedAt };
-      await this.#add(schema.subscriptionLimits, of as Made<typeof schema.subscriptionLimits>);
+      await this.#add(schema.subscriptionLimits, of);
     });
     await this.#all("personalGrants", ({ stepId: stepRunId, personId: actorId, ...g }) =>
       this.#add(schema.personalGrants, { ...g, workspaceId, stepRunId, actorId }),

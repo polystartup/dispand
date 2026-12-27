@@ -30,7 +30,7 @@ const jobCheckOf = (check: HistoryRecord<"jobs">["doneWhen"]): DoneWhen | null =
   check && (kept({ wroteIn: check.wroteInId, rowMeets: conditionsOf(check.rowMeets) }) as DoneWhen);
 
 export function configOf(config: SetupRecord<"triggers">["config"]): TriggerConfig {
-  if (config.kind === "job") return { kind: "primitive", tableId: JOB, operations: config.operations } as TriggerConfig;
+  if (config.kind === "job") return { kind: "primitive", tableId: JOB, operations: config.operations };
   if (config.kind === "primitive") {
     const { kind, tableId, operations, fieldIds, conditions } = config;
     // One whose fields are all gone watches none; without the list, it would watch any.
@@ -130,14 +130,13 @@ export function stepValues(s: HistoryRecord<"steps">) {
 }
 
 /** The agent as it was. `revision`: that of the agent as it is loaded, for one made from it. */
-export const snapshotOf = (a: NonNullable<HistoryRecord<"jobs">["agent"]>, revision: number): db.AgentSnapshot =>
-  ({
-    ...{ id: a.agentId, name: a.name, harnessId: a.harnessId, systemPrompt: a.systemPrompt, revision: a.current ? revision : revision - 1 },
-    ...kept({ model: a.model, effort: a.effort, modelRule: ruleOf(a.modelRule), catalog: a.catalog, bundles: a.bundles, tables: a.dataTables }),
-    ...kept({ selfLearning: a.selfLearning, only: a.only, invokedSkills: a.invokedSkillIds }),
-    ...{ skills: a.skills.map((s) => ({ packageId: s.skillId, name: s.name })), tools: a.tools },
-    ...kept({ consults: a.consults?.map((agentId) => ({ agentId })), escalations: a.escalations?.map((userId) => ({ userId })) }),
-  }) as db.AgentSnapshot;
+export const snapshotOf = (a: NonNullable<HistoryRecord<"jobs">["agent"]>, revision: number): db.AgentSnapshot => ({
+  ...{ id: a.agentId, name: a.name, harnessId: a.harnessId, systemPrompt: a.systemPrompt, revision: a.current ? revision : revision - 1 },
+  ...kept({ model: a.model, effort: a.effort, modelRule: ruleOf(a.modelRule), catalog: a.catalog, bundles: a.bundles, tables: a.dataTables }),
+  ...kept({ selfLearning: a.selfLearning, only: a.only, invokedSkills: a.invokedSkillIds }),
+  ...{ skills: a.skills.map((s) => ({ packageId: s.skillId, name: s.name })), tools: a.tools },
+  ...kept({ consults: a.consults?.map((agentId) => ({ agentId })), escalations: a.escalations?.map((userId) => ({ userId })) }),
+});
 
 export const causeOf = (cause: HistoryRecord<"jobs">["cause"]) => cause && (kept(cause) as unknown as db.JobCause);
 
@@ -148,13 +147,13 @@ export function firingOf(
 ): db.RunTrigger {
   const { trigger: t } = job;
   const and = { ...flag("trial", job.trial), ...flag("byOther", job.byOther), ...kept({ case: job.caseId, doneWhen: jobCheckOf(job.doneWhen) }) };
-  if (t.type === "manual") return { type: t.type, ...kept({ timezone: t.timezone }), ...flag("own", t.own), ...and } as db.RunTrigger;
-  if (!("outputs" in t)) return { ...t, ...and } as db.RunTrigger;
+  if (t.type === "manual") return { type: t.type, ...kept({ timezone: t.timezone }), ...flag("own", t.own), ...and };
+  if (!("outputs" in t)) return { ...t, ...and };
   const outputs = valuesOf(t.outputs);
-  if (t.type !== "poll") return { ...t, outputs, ...and } as db.RunTrigger;
+  if (t.type !== "poll") return { ...t, outputs, ...and };
   const { current, ...poll } = t;
   // One read by another call than its trigger makes now is of none it could make.
-  return { ...poll, ...(current === null ? {} : { source: current ? source(t.triggerId) : GONE }), outputs, ...and } as db.RunTrigger;
+  return { ...poll, ...(current === null ? {} : { source: current ? source(t.triggerId) : GONE }), outputs, ...and };
 }
 
 export const wouldHaveOf = (w: HistoryRecord<"jobs">["wouldHave"]): db.WouldHave | null =>

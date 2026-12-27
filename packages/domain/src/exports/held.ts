@@ -114,13 +114,13 @@ class Places {
       else if (value !== undefined) record.jobId ??= `${PREFIX.jobs}${value}`;
     }
     if (this.#keyed.size > 0) {
-      const { id, version } = record;
+      const { id, version, workflowId, harnessId, model } = record as Record<string, string | number>;
       if (kind === "settings") this.#put(record, "releaseNotesById", this.#keyed.get(kind));
       if (kind === "workflows") this.#put(record, "savedById", this.#keyed.get(`versions ${id} ${version}`));
-      if (kind === "versions") this.#put(record, "savedById", this.#keyed.get(`versions ${record.workflowId} ${version}`));
-      if (kind === "prices") this.#put(record, "setById", this.#keyed.get(`prices ${record.harnessId} ${record.model}`));
+      if (kind === "versions") this.#put(record, "savedById", this.#keyed.get(`versions ${workflowId} ${version}`));
+      if (kind === "prices") this.#put(record, "setById", this.#keyed.get(`prices ${harnessId} ${model}`));
       if (kind === "pages")
-        for (const a of record.approvals as Record<string, unknown>[]) this.#put(a, "approvedById", this.#keyed.get(`pages ${id} ${a.version}`));
+        for (const a of record.approvals as { version: number }[]) this.#put(a, "approvedById", this.#keyed.get(`pages ${id} ${a.version}`));
     }
     // One released since is held by nobody.
     if (kind === "triggers" && record.heldAt === null) record.heldById = null;
@@ -170,7 +170,8 @@ function recordOf(kind: Kind, record: Record<string, unknown>, names: Names): He
   for (const { holder, key } of gone) holder[key] = null;
   if (gone.length > 0) gone = refused();
   for (const { holder, key, of } of gone) if (of === "fields") holder[key] = names.field("");
-  for (const list of new Set(gone.map((spot) => spot.holder))) if (Array.isArray(list)) list.splice(0, list.length, ...list.filter((id) => id !== null));
+  for (const list of new Set(gone.map((spot) => spot.holder)))
+    if (Array.isArray(list)) list.splice(0, list.length, ...(list as unknown[]).filter((id) => id !== null));
   return (isHistory(kind) ? texts(record, names.text) : record) as Held;
 }
 

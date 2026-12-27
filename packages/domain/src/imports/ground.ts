@@ -125,7 +125,7 @@ export class Ground {
     this.map.add(kind, record);
     const at = this.#seen[kind] ?? 0;
     this.#seen[kind] = at + 1;
-    (this.#see[kind] as ((record: Read<K>, at: number) => void) | undefined)?.(record, at);
+    this.#see[kind]?.(record, at);
   }
 
   /**
@@ -228,7 +228,7 @@ export class Ground {
    * conversation it is part of, when it is of one. Undefined for any other record.
    */
   holds<K extends Kind>(kind: K, record: Read<K>): HeldFor | undefined {
-    return (this.#holds[kind] as ((record: Read<K>) => HeldFor | undefined) | undefined)?.(record);
+    return this.#holds[kind]?.(record);
   }
   #ofPageId(id: string) {
     const person = id.startsWith("op") ? this.#person(this.#ofPage[this.map.place(id)!]!) : undefined;

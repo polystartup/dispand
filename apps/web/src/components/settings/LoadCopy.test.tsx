@@ -53,7 +53,7 @@ beforeEach(() => {
   fake.organization.confirm.mockResolvedValue({ confirmed: true });
   fake.organization.importStatus.mockImplementation(async () => ({ received, room: 1000, part: PART, refused: null }));
   fake.organization.importPart.mockImplementation(async ({ offset, part }) => ({ received: (received = offset + part.size) }));
-  fake.organization.importDiscard.mockImplementation(async () => ({ received: (received = 0) as 0 }));
+  fake.organization.importDiscard.mockImplementation(async () => ({ received: (received = 0) }));
   fake.runners.list.mockResolvedValue([]);
   reviewed({});
   loaded({});

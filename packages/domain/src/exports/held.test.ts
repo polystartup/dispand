@@ -27,7 +27,7 @@ const linkOf = (done: Awaited<ReturnType<typeof load>>, email: string) => {
 /** Someone with an account here, signed in. */
 const arrives = async (at: Owner, id: string) => {
   await at.db.insert(db.user).values({ id, name: id, email: `${id}@example.com`, emailVerified: true });
-  return (await signedInAs(at, id)) as unknown as Owner;
+  return await signedInAs(at, id);
 };
 const accept = async (at: Owner, done: Awaited<ReturnType<typeof load>>, id = "bob") =>
   call(router.workspace.acceptInvitation, { token: linkOf(done, `${id}@example.com`) }, { context: await arrives(at, id) });

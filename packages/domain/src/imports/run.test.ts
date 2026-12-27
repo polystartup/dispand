@@ -46,7 +46,7 @@ import { ADDRESS, contentsOf, differences, exported } from "./test-support-compa
 
 const NONE = { conversations: 0, memories: 0, pages: 0 };
 /** `at`, whose install answers at the file's address. */
-const answering = (at: Owner): Owner => ({ ...at, auth: { ...at.auth, options: { ...at.auth.options, baseURL: ADDRESS } } }) as Owner;
+const answering = (at: Owner): Owner => ({ ...at, auth: { ...at.auth, options: { ...at.auth.options, baseURL: ADDRESS } } });
 
 const mended = (at: Owner) => at.db.execute(sql`drop function if exists fail_import() cascade`).then(() => {});
 /** Has the database refuse the last kind of record an import writes, until `mended`. */
@@ -319,7 +319,7 @@ test("another organization's owner, a plain member of this one, can do nothing w
   await at.db.insert(db.organizationMembers).values({ organizationId: "org_mia", userId: "mia", role: "owner" });
   await at.db.insert(db.workspaces).values({ id: "ws_mia", name: "Hers", organizationId: "org_mia" });
   // She confirmed who she is, as the owner of hers.
-  const hers = { ...at, ownerId: "mia", headers: naming(mia.headers, { organizationId: "org_mia", workspaceId: "ws_mia" }) } as Owner;
+  const hers = { ...at, ownerId: "mia", headers: naming(mia.headers, { organizationId: "org_mia", workspaceId: "ws_mia" }) };
   await call(router.organization.confirm, { password: "mia's password" }, { context: hers });
   const before = await everything(at);
   const files = await filesIn(at);
@@ -327,7 +327,7 @@ test("another organization's owner, a plain member of this one, can do nothing w
   const { workspaceId } = at;
   // Named as this organization's, and as her own with this one's workspace.
   for (const organizationId of [at.organizationId, "org_mia"]) {
-    const context = { ...at, ownerId: "mia", headers: naming(mia.headers, { organizationId, workspaceId }) } as Owner;
+    const context = { ...at, ownerId: "mia", headers: naming(mia.headers, { organizationId, workspaceId }) };
     const asked: [string, () => Promise<unknown>][] = [
       ["status", () => call(router.organization.importStatus, { workspaceId }, { context })],
       ["part", () => send(context, 0, bytes)],
@@ -379,7 +379,7 @@ test("a second copy beside the first, which kept working at another address, say
       command: "docker exec -it dispand-runner dispand-runner move --server https://dispand.test",
     },
   ]);
-  const second = { ...at, workspaceId: "ws_b", headers: naming(at.headers, { organizationId: at.organizationId, workspaceId: "ws_b" }) } as Owner;
+  const second = { ...at, workspaceId: "ws_b", headers: naming(at.headers, { organizationId: at.organizationId, workspaceId: "ws_b" }) };
   const { repairs, runners: there } = await load(second, file);
   // Its token is the first's here: moving it would take it there.
   expect(there.listed).toMatchObject([
@@ -503,7 +503,7 @@ test.skipIf(!onPostgres)("a database login without the right to create temporary
   await expect(login.execute(sql`create temporary table none (id text)`)).rejects.toThrow();
   const file = await fixture();
   // Better Auth's tables on a login of their own: the accounts it made there first go with a write that fails.
-  const apart = { ...at, db: login } as Owner;
+  const apart = { ...at, db: login };
   await confirmed(at);
   await upload(apart, await sealed(file));
   const before = await everything(at);

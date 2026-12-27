@@ -99,7 +99,7 @@ test("a file that names one address with an account here and one without is answ
 
 test("someone who has an account accepts with it: it stays as it is, and their chats, things and triggers are theirs, each trigger as it was", async () => {
   const at = await withOthers();
-  const bob = (await withBob(at)) as unknown as Owner;
+  const bob = await withBob(at);
   const done = await load(at, await fixture(his));
   const identity = async () => {
     const all = await everything(at);
@@ -141,7 +141,7 @@ test("someone who has an account accepts with it: it stays as it is, and their c
   expect((await at.db.select().from(db.pollItems).where(eq(db.pollItems.status, "deferred"))).length).toBeGreaterThan(0);
 
   // His chats are his to read, and nobody else's.
-  const in_ = { ...bob, headers: new Headers([...bob.headers, ["dispand-organization", at.organizationId], ["dispand-workspace", at.workspaceId]]) } as Owner;
+  const in_ = { ...bob, headers: new Headers([...bob.headers, ["dispand-organization", at.organizationId], ["dispand-workspace", at.workspaceId]]) };
   for (const id of conversations) {
     await call(router.jobs.get, { id }, { context: in_ });
     await expect(call(router.jobs.get, { id }, { context: at })).rejects.toMatchObject({ code: "NOT_FOUND" });
@@ -163,7 +163,7 @@ test("someone who has an account accepts with it: it stays as it is, and their c
 
 test("someone whose account has two-factor on accepts with it: their second factor and password stay their own, never the file's", async () => {
   const at = await withOthers();
-  const bob = (await withBob(at)) as unknown as Owner;
+  const bob = await withBob(at);
   const key = (await at.auth.$context).secretConfig;
   await at.db.insert(db.twoFactor).values({
     ...{ id: "tf_bob", userId: "bob", verified: true },
@@ -185,7 +185,7 @@ test("someone whose account has two-factor on accepts with it: their second fact
 
 test("what is given back is all the file had of them, and nothing else changed: an export of the workspace says what the file did", async () => {
   const at = await withOthers();
-  const bob = (await withBob(at)) as unknown as Owner;
+  const bob = await withBob(at);
   const file = await fixture(his);
   await call(router.workspace.acceptInvitation, { token: linkOf(await load(at, file), "bob@example.com") }, { context: bob });
   const lost = await differences(file, await exported(at), (contents) => {
@@ -221,7 +221,7 @@ test("someone new makes their account as they accept, and finds the same", async
 
 test("an acceptance that fails gives nothing back: no member, no file moved, everything held as it was", async () => {
   const at = await withOthers();
-  const bob = (await withBob(at)) as unknown as Owner;
+  const bob = await withBob(at);
   const token = linkOf(await load(at, await fixture(his)), "bob@example.com");
   const before = await everything(at);
   const put = vi.spyOn(at.files, "put");
@@ -239,7 +239,7 @@ test("an acceptance that fails gives nothing back: no member, no file moved, eve
 
 test("what went meanwhile stops nobody: an agent, a table, a runner and a trigger deleted since leave what is given back without them", async () => {
   const at = await withOthers();
-  const bob = (await withBob(at)) as unknown as Owner;
+  const bob = await withBob(at);
   const token = linkOf(await load(at, await fixture(his)), "bob@example.com");
   await at.db.delete(db.triggers).where(eq(db.triggers.name, "tr5"));
   // What names a thing goes before it, as the product's own deletions do.
@@ -252,7 +252,7 @@ test("what went meanwhile stops nobody: an agent, a table, a runner and a trigge
 
 test("two of them accept one after the other: what is given back to the first names the second once they are here", async () => {
   const at = await withOthers();
-  const bob = (await withBob(at)) as unknown as Owner;
+  const bob = await withBob(at);
   const done = await load(
     at,
     await fixture((given) => {
@@ -284,7 +284,7 @@ test("two of them accept one after the other: what is given back to the first na
 // Two connections at once: PGlite has one.
 test.skipIf(!onPostgres)("two of them who accept at once both come in, and neither's things name a stranger", async () => {
   const at = await withOthers();
-  const bob = (await withBob(at)) as unknown as Owner;
+  const bob = await withBob(at);
   await at.db.insert(db.user).values({ id: "cleo", name: "Cleo", email: "cleo@example.com" });
   const cleo = await signedInAs(at, "cleo");
   const done = await load(
@@ -306,7 +306,7 @@ test.skipIf(!onPostgres)("two of them who accept at once both come in, and neith
 
 test("a trigger taken over meanwhile is whose took it, and waits for nobody", async () => {
   const at = await withOthers();
-  const bob = (await withBob(at)) as unknown as Owner;
+  const bob = await withBob(at);
   const token = linkOf(await load(at, await fixture(his)), "bob@example.com");
   const [schedule] = await at.db.select().from(db.triggers).where(eq(db.triggers.name, "tr2"));
   const taken = await call(router.triggers.update, { id: schedule!.id, takeOver: true, enabled: true }, { context: at });

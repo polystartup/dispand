@@ -130,7 +130,7 @@ const linkOf = (done: Awaited<ReturnType<typeof load>>, email: string) => {
 };
 const arrives = async (at: Owner, id: string) => {
   await at.db.insert(db.user).values({ id, name: id, email: `${id}@example.com`, emailVerified: true });
-  return (await signedInAs(at, id)) as unknown as Owner;
+  return await signedInAs(at, id);
 };
 
 test("teams, saved cases, morning summaries, what a run would have done, filtered deliveries, setup notes and holds come back equal, and a held trigger still held", async () => {
@@ -269,7 +269,7 @@ test("nor where another workspace is, which takes no way to sign in from a file,
   const at = await withOthers();
   const before = await carol(at);
   const done = await load(at, await fixture(forged));
-  const context = (await signedInAs(at, "carol")) as unknown as Owner;
+  const context = await signedInAs(at, "carol");
   const accounts = await at.db.select().from(db.account).orderBy(asc(db.account.id));
   expect(accounts.filter((a) => a.providerId === "google")).toEqual(before.filter((a) => a.providerId === "google"));
   await call(router.workspace.acceptInvitation, { token: linkOf(done, "carol@example.com") }, { context });
