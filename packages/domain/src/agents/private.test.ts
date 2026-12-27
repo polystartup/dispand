@@ -55,6 +55,8 @@ const OTHERS: Record<string, string> = {
   "the workspace's own time zone, and a model's price": "spending.setTimeZone spending.setPrice",
   "an organization's owner holding a workspace to move it: what still runs names a private agent's Job as `Private agent` (`recordedAgentNameSql`)":
     "organization.readyWorkspace organization.workLeft organization.stopAtWork organization.cancelReadying organization.holdWorkspace organization.releaseWorkspace organization.markRunnerGone workspace.held",
+  "an organization's owner confirming who they are, and checking their export, a copy of everything of the workspace, private things included, encrypted for them alone":
+    "organization.confirmation organization.confirm organization.exportPlan",
 };
 /** The tools that are no procedure and change something, or read outside: none names another agent. */
 const TOOL_OTHERS =
