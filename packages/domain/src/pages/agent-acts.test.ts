@@ -84,6 +84,21 @@ test("a new agent from a page has no table, tool or skill; it is deleted as Disp
   await expect(s.use("agents_remove", { agentId: made.id })).rejects.toMatchObject({ code: "NOT_FOUND" });
 });
 
+test("an agent that picks its model by tags keeps it: a page changes its name, never its model", async () => {
+  const s = await setup();
+  await s.owner.db
+    .update(agents)
+    .set({ modelRule: { tags: [] } as never })
+    .where(eq(agents.id, s.agent.id));
+  const overview = (await s.use("agents_overview", {}, s.mia, false)) as { agents: { matchesTags: boolean }[] };
+  expect(overview.agents[0]!.matchesTags).toBe(true);
+  const was = { name: "Order drafter", model: null, instructions: "Draft orders." };
+  await expect(s.use("agents_change", { agentId: s.agent.id, model: "opus", was })).rejects.toMatchObject({
+    code: "BAD_REQUEST",
+    data: { key: "pages.agentModelByTags" },
+  });
+});
+
 test("a page that may only change agents deletes none", async () => {
   const s = await setup({ changeAgents: true });
   await expect(s.use("agents_remove", { agentId: s.agent.id })).rejects.toMatchObject({ code: "FORBIDDEN" });

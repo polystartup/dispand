@@ -73,6 +73,8 @@ export function PagePowers({ page, names }: { page: Item; names: ProposalView["n
   // After the ones that destroy, those that use the opener's manager rights, under their own heading.
   const managing = powers.filter((power) => !destroys(power) && manager(power));
   const others = powers.filter((power) => !destroys(power) && !manager(power));
+  // One that destroys may use manager rights too: what the card says of them holds whatever heading it is under.
+  const usesManager = powers.some(manager);
   const onlyReads = powers.every(reads);
   return (
     <div className="flex flex-col gap-2 text-[14px] [overflow-wrap:anywhere]">
@@ -93,6 +95,7 @@ export function PagePowers({ page, names }: { page: Item; names: ProposalView["n
           <p>{t("proposal.page.managerNote")}</p>
         </div>
       )}
+      {managing.length === 0 && usesManager && <p>{t("proposal.page.managerNote")}</p>}
       {others.length + starts.length > 0 && (
         <div className="flex flex-col gap-1">
           <p>{t(losing.length > 0 ? "proposal.page.also" : "proposal.page.can")}</p>
@@ -106,7 +109,7 @@ export function PagePowers({ page, names }: { page: Item; names: ProposalView["n
         </div>
       )}
       {onlyReads && <p>{t(powers.length > 0 ? "proposal.page.onlyReads" : "proposal.page.noPowers")}</p>}
-      <p>{t(onlyReads ? "proposal.page.who" : managing.length > 0 ? "proposal.page.whoManager" : "proposal.page.whoDoes")}</p>
+      <p>{t(onlyReads ? "proposal.page.who" : usesManager ? "proposal.page.whoManager" : "proposal.page.whoDoes")}</p>
     </div>
   );
 }

@@ -1,5 +1,5 @@
 import { call, ORPCError } from "@orpc/server";
-import { and, asc, eq, isNull, type SQL } from "drizzle-orm";
+import { and, asc, eq, isNull, type SQL, sql } from "drizzle-orm";
 import { z } from "zod";
 import type { Db, Tx } from "../db/client.ts";
 import { agents, harnesses } from "../db/schema.ts";
@@ -36,6 +36,7 @@ export const agentsOverview: PageRead = {
         description: z.string(),
         instructions: z.string(),
         model: z.string().nullable().describe("Null: its harness's"),
+        matchesTags: z.boolean().describe("It picks its model by tags for each Job: its model is changed in Dispand, never from a page"),
         harnessId: z.string(),
         harnessName: z.string(),
       }),
@@ -52,6 +53,7 @@ export const agentsOverview: PageRead = {
           description: agents.description,
           instructions: agents.systemPrompt,
           model: agents.model,
+          matchesTags: sql<boolean>`${agents.modelRule} is not null`,
           harnessId: agents.harnessId,
           harnessName: harnesses.name,
         })
@@ -156,10 +158,13 @@ const agentsChange: PageAct = {
       harnessId: string;
       systemPrompt: string;
       model: string | null;
+      modelRule: unknown;
       dataTables: "all" | string[];
       skills: { packageId: string }[];
       tools: { toolId: string; explicit: boolean }[];
     };
+    // Its model is matched by tags at each Job's start: a fixed one written here would change nothing.
+    if (input.model !== undefined && now.modelRule) throw new ORPCError("BAD_REQUEST", message("pages.agentModelByTags"));
     const changes = {
       ...(input.name === undefined ? {} : { name: input.name }),
       ...(input.model === undefined ? {} : { model: input.model }),
