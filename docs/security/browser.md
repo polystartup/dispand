@@ -129,6 +129,8 @@
   subscription: the owner read before the save must be the one after it. A switch to how it already is saves nothing. Then it holds the page and
   writes the `page.used` row. The power's ids are checked when the page is proposed, and its list (`triggers_status`) gives name, agent,
   kind and on or off only.
+  **Accepted:** a table given to the trigger's agent while a switch is being saved isn't seen by it: holding the agent would take it after
+  the trigger, against the order every path locks them in (agent first, `engine/step-rows.ts`). The tables it names are held.
   **Accepted:** this proves the person was acting in the page a moment ago, not which button they meant; the server can't check it, as the page's code runs in their browser.
   A browser set to keep its activation longer than five seconds (Firefox's `dom.user_activation.transient.timeout`) lets the app's own click count past that time: the person's own setting.
   An agent with `configure` reads a page's code and powers (`pages_get`) whatever its tables, as every member can: the code holds a row's value only
