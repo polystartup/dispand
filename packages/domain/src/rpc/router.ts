@@ -41,6 +41,7 @@ import { runners } from "../runners/procedures.ts";
 import { marketplaces } from "../plugins/marketplace-procedures.ts";
 import { plugins } from "../plugins/procedures.ts";
 import { draft } from "../plugins/drafts.ts";
+import { fromTemplate } from "../plugins/from-template.ts";
 import { exportSetup } from "../plugins/setup-export.ts";
 import { tools } from "../tools/procedures.ts";
 import { triggers } from "../triggers/procedures.ts";
@@ -224,7 +225,7 @@ export const router: {
   auth: { setup: typeof setup; resetPassword: typeof resetPassword; status: typeof status; me: typeof me };
   runners: typeof runners;
   harnesses: typeof harnesses;
-  agents: typeof agents & { draft: typeof draft };
+  agents: typeof agents & { draft: typeof draft; createFromTemplate: typeof fromTemplate };
   triggers: typeof triggers & { workList: typeof workList; takeAgain: typeof takeAgain; listCount: typeof listCount };
   jobs: typeof jobs;
   cases: typeof cases & typeof caseRuns;
@@ -263,8 +264,8 @@ export const router: {
   auth: { setup, resetPassword, status, me },
   runners,
   harnesses,
-  // `draft`: a Job's drafted agent, kept in its setup's plugin (`plugins/drafts.ts`).
-  agents: { ...agents, draft },
+  // `draft`: a Job's drafted agent, kept in its setup's plugin (`plugins/drafts.ts`); `createFromTemplate`: one made from a plugin's template.
+  agents: { ...agents, draft, createFromTemplate: fromTemplate },
   // `workList`: a Take next trigger's list (`triggers/work-list.ts`); `takeAgain`, `listCount`: its rows (`triggers/take-again.ts`).
   triggers: { ...triggers, workList, takeAgain, listCount },
   jobs,

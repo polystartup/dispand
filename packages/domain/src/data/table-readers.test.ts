@@ -67,6 +67,7 @@ const CHECKED = [
   "platform/proposals.ts",
   "platform/tools.ts",
   "plugins/closure.ts",
+  "plugins/from-template.ts",
   "plugins/procedures.ts",
   "plugins/resolve.ts",
   "plugins/uninstall-procedures.ts",

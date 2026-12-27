@@ -136,6 +136,9 @@ const OTHERS: Record<string, string[]> = {
   "a table of its own that it makes, which every member opens": ["tables.create", "rows.importNew"],
   "an agent, with its tables by id alone": paths("agents", "list get toolAsk nativePlugins cliRules people assistant ensureAssistant chat draft opening"),
   "an agent's unlink from its plugin, which answers nothing": ["agents.unlink"],
+  "an agent made from a plugin's template, which answers its id and, never by name, a table it was made without (`plugins/from-template.test.ts`)": [
+    "agents.createFromTemplate",
+  ],
   "the values of a plugin's element, a table among them by id alone": ["plugins.conflicts"],
   "what a marketplace publishes, not what the workspace made of it": ["plugins.discover", "plugins.preview", "plugins.nativePreview", "marketplaces.list"],
   "a run's record, or what a person says in one: what a Job was given of a table stays in it": [

@@ -1504,6 +1504,8 @@ export const NOT_TOOLS: string[] = [
   "agents.privateCopy",
   // Unlinking an agent from its plugin: its person's choice on its page, never an agent's.
   "agents.unlink",
+  // An agent made from a plugin's template, on a person's form: a Job proposes it (`proposals.ts`).
+  "agents.createFromTemplate",
   // Its use of its owner's private account: opened by them, never by an agent.
   "triggers.allowAccount",
   // Its signature check: a person's only, so no agent turns it off.

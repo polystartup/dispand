@@ -939,10 +939,12 @@ test("list names what a marketplace plugin's created holds, and a definition rea
       created: {
         table: [table.id],
         agent: [agent.id],
-        from: { "primitive:Clients": table.id, "agent:Drafting": agent.id, "trigger:Matter changed": "trg_gone" },
+        from: { "primitive:Clients": table.id, "trigger:Matter changed": "trg_gone" },
       },
     })
     .where(eq(pluginsTable.id, pluginId));
+  // An agent template is set up while an agent follows it.
+  await ctx.db.update(agentsTable).set({ pluginId, pluginComponent: "Drafting" }).where(eq(agentsTable.id, agent.id));
   const [listed] = await call(router.plugins.list, undefined, { context: ctx });
   expect(listed).toMatchObject({ tables: [{ id: table.id, name: "Clients" }], agents: [{ id: agent.id, name: "Drafting" }] });
   expect(listed!.definitions.primitives.map((d) => [d.name, d.setUp])).toEqual([
@@ -957,6 +959,9 @@ test("list names what a marketplace plugin's created holds, and a definition rea
   const [after] = await call(router.plugins.list, undefined, { context: ctx });
   expect(after!.tables).toEqual([]);
   expect(after!.definitions.primitives[0]).toMatchObject({ name: "Clients", setUp: false });
+  await call(router.agents.unlink, { id: agent.id }, { context: ctx });
+  const [unlinked] = await call(router.plugins.list, undefined, { context: ctx });
+  expect(unlinked!.definitions.agents.find((d) => d.name === "Drafting")?.setUp).toBe(false);
   fx.remove();
 });
 
@@ -1103,6 +1108,9 @@ test("checked skills and tools are removed and unlinked even when their agents a
     expect(await ctx.db.select().from(skillPackageTools).where(eq(skillPackageTools.packageId, ownSkill.packageId))).toEqual([]);
     for (const id of [...agentIds, other.id])
       expect(await call(router.agents.get, { id }, { context: ctx })).toMatchObject({ plugin: null, skills: [], tools: [] });
+    // Each agent kept is unlinked, which its history says as an unlink by hand does.
+    const unlinked = await ctx.db.select({ resourceId: audit.resourceId, details: audit.details }).from(audit).where(eq(audit.action, "agent.updated"));
+    for (const id of agentIds) expect(unlinked).toContainEqual({ resourceId: id, details: { instructions: "changed", reason: "unlinked" } });
     await expect(call(router.skills.get, { packageId }, { context: ctx })).rejects.toMatchObject({ code: "NOT_FOUND" });
     await expect(call(router.tools.get, { id: toolIds[0]! }, { context: ctx })).rejects.toMatchObject({ code: "NOT_FOUND" });
   } finally {

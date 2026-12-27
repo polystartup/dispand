@@ -143,6 +143,8 @@ const LISTED: Record<string, string[]> = {
     "lock agents update",
     "lockAgents",
     "lockAgents",
+    // An agent's deletion: its triggers after its row (`lockAgents`), as `deleteAgents` takes them.
+    "lockTriggers",
     "update agents",
     "update agents",
   ],

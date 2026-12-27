@@ -1,7 +1,7 @@
 import { ORPCError } from "@orpc/server";
 import { and, eq, isNotNull, sql } from "drizzle-orm";
 import { calledBy } from "../audit/record.ts";
-import { refuseChange } from "../data/managers-only.ts";
+import { refuseChange, triggerTables } from "../data/managers-only.ts";
 import type { Db } from "../db/client.ts";
 import { agents, triggers } from "../db/schema.ts";
 import { lockTriggers } from "../engine/step-rows.ts";
@@ -10,7 +10,7 @@ import { errorKind } from "../log.ts";
 import { message } from "../messages/index.ts";
 import type { Admitted } from "../rpc/context.ts";
 import { inSpan, meter, tracer } from "../telemetry/index.ts";
-import { openAgent, triggerReader } from "../triggers/access.ts";
+import { openAgent, openTrigger, triggerReader } from "../triggers/access.ts";
 import { recordAgentUpdated } from "./audit.ts";
 
 // An agent made from a plugin's template follows it: the plugin writes its instructions and the skills it brings, its owner adds
@@ -51,12 +51,18 @@ export function unlinkAgent(context: Caller, id: string): Promise<void> {
         .where(and(eq(agents.id, id), eq(agents.workspaceId, context.access.workspaceId), openAgent({ ...triggerReader(context), db: tx })))
         .for("no key update");
       if (!held) throw new ORPCError("NOT_FOUND", message("agent.notFound"));
-      await refuseChange(tx, context, { agentIds: [id] });
       if (held.pluginId === null) throw new ORPCError("BAD_REQUEST", message("agent.template.notLinked"));
-      await tx.update(agents).set(UNLINKED).where(eq(agents.id, id));
-      // Its plugin's triggers go with it, as at a removal that keeps it: an update no longer finds their agent in the plugin.
+      // Its plugin's triggers go with it, as at a removal that keeps it: an update no longer finds their agent in the plugin. Each is
+      // changed as the caller could change it: none is someone else's private one, nor names a table they may not open.
       const own = and(eq(triggers.agentId, id), isNotNull(triggers.pluginId));
       const theirs = await lockTriggers(tx, own);
+      const opened = await tx
+        .select({ config: triggers.config, doneWhen: triggers.doneWhen })
+        .from(triggers)
+        .where(and(own, openTrigger({ ...triggerReader(context), db: tx })));
+      if (opened.length < theirs.length) throw new ORPCError("FORBIDDEN", message("agent.template.closedTrigger"));
+      await refuseChange(tx, context, { agentIds: [id], tableIds: opened.flatMap((t) => triggerTables(t.config, t.doneWhen)) });
+      await tx.update(agents).set(UNLINKED).where(eq(agents.id, id));
       await tx.update(triggers).set({ pluginId: null, pluginComponent: null, upstream: null, overridden: [] }).where(own);
       await forgetConflicts(
         tx,

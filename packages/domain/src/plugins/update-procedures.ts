@@ -666,6 +666,10 @@ export const update = managerProcedure
       const planned =
         context.asPreviewed && !input.take.length ? shown.elements : await elementPlans(context.db, context.access.workspaceId, row, contents, input.take);
       const elements = planned.filter((e) => !shown.leaving.has(`${e.kind}:${e.id}`));
+      // Only what the screen showed is written: an agent made from a template since, or one changed since, waits for another look.
+      const showed = new Set([...shown.changes, ...shown.conflicts].map((c) => c.key));
+      if (elements.some((e) => e.plan.changes.some((c) => !showed.has(c.key))))
+        throw new ORPCError("CONFLICT", message("plugins.update.review", { plugin: row.name }));
       // What the update deletes leaves the plugin's values kept underneath too: an imported agent's are its install's, which name every tool it came with.
       const gone = new Set(shown.removals.filter((r) => input.choices[r.key] !== "keep").map((r) => r.id));
       for (const e of elements) {

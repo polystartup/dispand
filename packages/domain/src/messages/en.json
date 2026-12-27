@@ -72,7 +72,12 @@
     "template": {
       "locked": "This comes from {{plugin}}: change it in Additional instructions, or unlink the agent from {{plugin}}.",
       "tooLong": "Its instructions and additional instructions together go past 100,000 characters: shorten the additional instructions.",
-      "notLinked": "This agent isn't made from a plugin's template."
+      "notLinked": "This agent isn't made from a plugin's template.",
+      "notFound": "{{plugin}} has no agent template “{{template}}”.",
+      "malware": "{{plugin}} was found to be malware: no agent is made from it until a manager updates or removes it.",
+      "notMade": "No agent was made from “{{template}}”: look at what it waits for.",
+      "changed": "{{plugin}} was updated meanwhile: look at its template again.",
+      "closedTrigger": "One of its plugin's triggers is someone else's private trigger: only its owner can unlink this agent."
     }
   },
   "tools": {
