@@ -149,7 +149,8 @@ export async function ownWork(db: Db | Tx, runId: string): Promise<{ person: str
     .where(eq(runs.id, runId));
   const first = found && (await firstOf(db, found.run));
   // A Job in no conversation is the workspace's to read, whoever started it: its person's own only by their trigger.
-  const own = !!first && started(first) && first.id === found.run.conversationId;
+  // A button's Job, though its person pressed it, is its trigger's: only the use they opened on it holds (`ofOwnTrigger`). A chat is theirs.
+  const own = !!first && started(first) && !!found.chat && first.id === found.run.conversationId;
   if (!first || !(own || (await ofOwnTrigger(db, first)))) return { person: null, shared: false };
   if (found.sharedAt) return { person: null, shared: true };
   return { person: found.run.ownerId, shared: false, ...(own && found.chat ? {} : { fired: true as const }) };

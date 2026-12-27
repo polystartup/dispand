@@ -67,6 +67,15 @@ test("a trigger's use of a private account is only what its owner opened: not a 
   expect(await accountOf(s, await s.fire("schedule", later.id))).toBe(NOBODY);
 });
 
+test("a button its owner presses is its trigger's Job: its use of the private account holds only while the trigger does", async () => {
+  const s = await privateMail();
+  const { id } = await s.make(s.pat, s.CONFIGS.button, { access: "private" });
+  const { runId } = await call(router.jobs.start, { triggerId: id }, { context: s.pat });
+  expect(await accountOf(s, { id: runId })).toBe("pat");
+  await call(router.triggers.delete, { id }, { context: s.pat });
+  expect(await ownWork(s.db, runId)).toEqual({ person: null, shared: false });
+});
+
 test("a trigger's Job everyone reads, made before its owner made it private, uses no private account", async () => {
   const s = await privateMail(["shared"]);
   const { id } = await s.make(s.pat, s.CONFIGS.schedule);
