@@ -3,6 +3,7 @@ import { createRootRoute, HeadContent, Outlet, Scripts } from "@tanstack/react-r
 import { type ReactNode, useEffect, useState } from "react";
 import { I18nextProvider, useTranslation } from "react-i18next";
 import { NewVersionNotice } from "../components/shell/NewVersionNotice.tsx";
+import { trackOwnInputs } from "../lib/own-inputs.ts";
 import { buildWatch } from "../lib/build-watch.ts";
 import { reloadOnStyleError } from "../lib/chunk-reload.ts";
 import { createI18n } from "../lib/i18n.ts";
@@ -82,6 +83,8 @@ function Document({ children }: { children: ReactNode }) {
 
 function RootComponent() {
   useEffect(reloadOnStyleError, []);
+  // The app's own clicks and keys, which a page's change of Dispand must not take for a click in the page.
+  useEffect(trackOwnInputs, []);
   // The build that served this page, from its first render: later navigations read the server's current one.
   const build = Route.useRouteContext({ select: (context) => context.auth.build });
   const [served] = useState(build);

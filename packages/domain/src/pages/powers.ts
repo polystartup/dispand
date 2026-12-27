@@ -10,6 +10,7 @@ import type { ROW_OPERATIONS } from "../triggers/model.ts";
  * the approval card, in each language (`questions:proposal.page.powers`): a test fails without it.
  * In the card's order. `destroys`: it can lose data, so the card opens on it, in red. `fires`: the
  * changes of rows it makes, which start the agents that wait for them. `reads`: it changes nothing.
+ * `clicked`: it changes Dispand itself, so only on the person's click in the page (`apps/web/src/lib/page-calls.ts`).
  * `dispand`: it reaches Dispand itself, beyond tables and starts, so the page runs with its exits closed (`closesExits`).
  */
 export const PAGE_POWERS = {
@@ -23,10 +24,11 @@ export const PAGE_POWERS = {
   startWorkflows: { calls: ["runs_start"] },
   seeJobs: { calls: ["jobs_list"], reads: true, dispand: true },
   seeSpending: { calls: ["spending_month"], reads: true, dispand: true },
+  stopJobs: { calls: ["jobs_stop"], dispand: true, clicked: true },
   read: { calls: ["tables_list", "tables_get", "rows_list", "rows_get", "rows_summary"], reads: true },
 } as const satisfies Record<
   string,
-  { calls: readonly string[]; destroys?: true; reads?: true; dispand?: true; fires?: readonly (typeof ROW_OPERATIONS)[number][] }
+  { calls: readonly string[]; destroys?: true; reads?: true; dispand?: true; clicked?: true; fires?: readonly (typeof ROW_OPERATIONS)[number][] }
 >;
 
 export type PagePower = keyof typeof PAGE_POWERS;
@@ -53,6 +55,7 @@ export const Powers = z.strictObject({
     .literal(true)
     .optional()
     .describe("It reads what the workspace spent this month, in total and by agent, as a member does: the opener's own private agents in one unnamed line"),
+  stopJobs: z.literal(true).optional().describe("It stops Jobs the person who has it open started, never another's, and only on their click"),
   read: Tables.optional().describe('The tables it reads, by id, or "all": every table of the workspace, those made later included'),
 } satisfies Record<PagePower, z.ZodType>);
 export type Powers = z.infer<typeof Powers>;
@@ -70,6 +73,9 @@ export const reachesTable = (powers: Powers, tableId: string): boolean =>
 
 /** Whether a page with these powers runs with its exits closed: it holds one that reaches Dispand itself. */
 export const closesExits = (powers: Powers): boolean => declared(powers).some((power) => "dispand" in PAGE_POWERS[power]);
+
+/** Whether a power's calls go through only on the person's click in the page. */
+export const clicked = (power: PagePower): boolean => "clicked" in PAGE_POWERS[power];
 
 /** Whether a power changes nothing. */
 export const reads = (power: PagePower): boolean => "reads" in PAGE_POWERS[power];

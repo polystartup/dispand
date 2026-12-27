@@ -1547,6 +1547,68 @@ test("a generated artifact becomes a page with Dispand powers, its exits closed:
   tcp.close();
 });
 
+/** A page that stops a Job (one that isn't there: past the click, the server answers so) on load, in a timer, from a script's click and on a real one. */
+const CLICK_PROBE = `<h3>Stop</h3><ul id="out"></ul><button id="stop" type="button">Stop</button>
+<script type="application/json" id="examples">{}</script>
+<script>
+  const out = document.getElementById("out");
+  const say = (line) => out.append(Object.assign(document.createElement("li"), { textContent: line }));
+  const stop = (how) => genframe.callTool("jobs_stop", { runId: "run_none" }).then(
+    () => say(how + ": went"),
+    // A real click reaches the server, which has no such Job: any other refusal is said as it is.
+    (err) => say(how + ": " + (/click/i.test(err.message) ? "needs a click" : /doesn't exist/.test(err.message) ? "went" : err.message)),
+  );
+  let synthetic = false;
+  document.getElementById("stop").addEventListener("click", () => stop(synthetic ? "script click" : "click"));
+  stop("on load");
+  setTimeout(() => stop("timer"), 200);
+  setTimeout(() => { synthetic = true; document.getElementById("stop").click(); synthetic = false; }, 400);
+</script>`;
+
+test("a generated artifact becomes a page that stops Jobs only on a click in it: not on load, in a timer, from a script or right after the app's own click", async ({
+  page,
+}, testInfo) => {
+  await page.setViewportSize({ width: 1280, height: 1000 });
+  await signIn(page);
+  model!.script(
+    use("artifact_show", { title: "Stopper", format: "html", code: CLICK_PROBE }, "Here is the page."),
+    (m) => ({
+      call: {
+        name: "propose",
+        args: {
+          outcome: "A page that stops your Jobs",
+          difference: "Everyone can open it.",
+          items: [
+            { tool: "pages_build", input: { artifactId: lastResult<{ artifactId: string }>(m).artifactId, title: "Stopper", powers: { stopJobs: true } } },
+          ],
+        },
+      },
+    }),
+    ask("Shall I make this page?"),
+    (m) => ({ call: { name: "proposal_apply", args: { proposalId: proposalOf(m) } } }),
+    () => ({ text: "The page is made." }),
+  );
+  await page.goto("/assistant?run=new");
+  const chat = page.getByRole("region", { name: "Stem", exact: true });
+  await chat.getByLabel("Message", { exact: true }).fill("Make me a page.");
+  await chat.getByRole("button", { name: "Send", exact: true }).click();
+  const card = chat.getByRole("region", { name: "Proposal" }).last();
+  await expect(card).toContainText("Stop Jobs you started yourself, on your click in the page");
+  await card.getByRole("button", { name: "Approve", exact: true }).click();
+  // Opened by a click on the app's own link: the calls on load come right after it.
+  await chat.getByRole("link", { name: "Open page", exact: true }).click();
+  await expect(page).toHaveURL(/\/p\/page_/);
+  const lines = page.frameLocator("iframe").locator("#out li");
+  await expect(lines).toHaveCount(3);
+  // A click in the page, once the app's own click is old.
+  await page.waitForTimeout(5_500);
+  await page.frameLocator("iframe").locator("#stop").click();
+  await expect(lines).toHaveCount(4);
+  const said = await lines.allTextContents();
+  await testInfo.attach("clicks", { body: said.join("\n"), contentType: "text/plain" });
+  expect(said.sort()).toEqual(["click: went", "on load: needs a click", "script click: needs a click", "timer: needs a click"]);
+});
+
 test("a Job shown twice in the chat shows one live state in both cards, follows it as it ends, and opens its page", async ({ page }, testInfo) => {
   await page.setViewportSize({ width: 1280, height: 1000 });
   await page.emulateMedia({ colorScheme: "light" });

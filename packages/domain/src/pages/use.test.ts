@@ -5,6 +5,7 @@ import { audit, events, fields, rows as rowsTable, runs, tables, triggers } from
 import { PLATFORM_TOOLS } from "../platform/tools.ts";
 import { router } from "../rpc/router.ts";
 import { failingAudit, ownerContext, personContext, runnerWithClis, secondWorkspace } from "../runners/test-support.ts";
+import { PAGE_ACTS } from "./acts.ts";
 import { buildPage } from "./build.ts";
 import { PAGE_POWERS, type PagePower, type Powers, reads } from "./powers.ts";
 import { START_CALLS } from "./use.ts";
@@ -37,6 +38,11 @@ test("every power's calls are the platform's, each given by one power, and only 
   const calls = Object.entries(PAGE_POWERS).flatMap(([power, entry]) => entry.calls.map((name) => [power, name] as const));
   expect(new Set(calls.map(([, name]) => name)).size).toBe(calls.length);
   for (const [power, name] of calls) {
+    // An act of a page in Dispand itself is no agent's tool, and changes something (`acts.test.ts`).
+    if (PAGE_ACTS.some((a) => a.name === name)) {
+      expect(reads(power as PagePower), name).toBe(false);
+      continue;
+    }
     const tool = [...START_CALLS, ...PLATFORM_TOOLS].find((t) => t.name === name);
     expect(tool, name).toMatchObject({ path: expect.stringMatching(/^\w+\.\w+$/) });
     expect(Boolean(tool!.grant || tool!.write), name).toBe(!reads(power as PagePower));
@@ -367,6 +373,8 @@ test("a page's change whose Audit row can't be written isn't made, whichever cal
     Object.entries(PAGE_POWERS)
       .filter(([power]) => !reads(power as PagePower))
       .flatMap(([, power]) => power.calls)
+      // An act writes its row before it acts, and acts only once it is written (`acts.ts`).
+      .filter((name) => !PAGE_ACTS.some((a) => a.name === name))
       .sort(),
   );
   const { db } = s.owner;

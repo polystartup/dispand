@@ -105,8 +105,9 @@ table that the agent watches.
 `seeJobs: true` lets the page list the workspace's Jobs, for a panel of what agents are doing. The code calls
 `jobs_list` with `{ agentId, triggerId, status }`, each optional, `status` being `running`, `waiting`,
 `succeeded` or `failed`. It answers the 50 latest, newest first, each as `{ id, agentId, agentName, triggerId,
-status, cause, createdAt, finishedAt, waiting }`: `cause` says what started it (`user`, `schedule`, `event`,
-`poll`, `webhook`, `consult`, `page`...), and `waiting` how many of its Questions and Approvals wait for a person.
+status, cause, createdAt, finishedAt, waiting, mine }`: `cause` says what started it (`user`, `schedule`, `event`,
+`poll`, `webhook`, `consult`, `page`...), `waiting` how many of its Questions and Approvals wait for a person, and `mine` whether the person who has
+the page open started it.
 Unlike your own `jobs_list`, it never gives a conversation's Job (a chat, what a chat consulted, a private
 agent's or trigger's), nor what a Job was told, said or failed with: the person opens the Job in the app for that.
 A person with read-only access gets an error from it: catch it and show nothing.
@@ -124,6 +125,15 @@ runner's plan login, and `limitMicros` the month's budget, null without one. The
 person who has the page open is one line with `private: true` and no id or name: show it as "Your private work".
 Another person's private agents are only in the month's total, so the lines may add up to less. It runs closed, as a page that sees Jobs.
 
+## Stopping Jobs
+
+`stopJobs: true` lets the page stop a Job that the person who has it open started themselves, never another's or a
+conversation's, even for a manager. The code calls `jobs_stop` with `{ runId }` and gets `{ id }`. It goes through only
+in the few seconds after the person clicks or presses a key in the page, at most 10 times: call it from a button's
+`click` handler, never on load or in a timer, and show the error it gives otherwise ("This needs a click on the page").
+Pair it with `seeJobs` to list the Jobs, and show the button only on those with `mine: true`. It runs closed, as a
+page that sees Jobs.
+
 ## Examples
 
 Until it is approved the page has no table to read, in the chat or on the card, and each call gets the
@@ -136,7 +146,7 @@ an `id`. Give one for `tables_create` when the code uses the new table's fields:
 <script type="application/json" id="examples">
   {
     "rows_list": { "<tableId>": { "rows": [{ "id": "row_1", "tableId": "<tableId>", "values": { "<fieldId>": "Blue chair" }, "createdAt": "2026-01-05T09:00:00Z", "updatedAt": "2026-01-05T09:00:00Z" }], "total": 1, "attachments": {}, "references": {} } },
-    "jobs_list": { "all": [{ "id": "run_1", "agentId": "agent_1", "agentName": "Order drafter", "triggerId": "trg_1", "status": "running", "cause": "schedule", "createdAt": "2026-01-05T09:00:00Z", "finishedAt": null, "waiting": 1 }] },
+    "jobs_list": { "all": [{ "id": "run_1", "agentId": "agent_1", "agentName": "Order drafter", "triggerId": "trg_1", "status": "running", "cause": "schedule", "createdAt": "2026-01-05T09:00:00Z", "finishedAt": null, "waiting": 1, "mine": false }] },
     "rows_summary": { "<tableId>": { "value": "1540.5", "decimals": 1, "rows": 3, "groups": [{ "key": "<choiceId>", "label": "Paid", "value": "1200", "rows": 1 }, { "key": null, "value": "340.5", "rows": 2 }], "truncated": false, "references": {} } }
   }
 </script>

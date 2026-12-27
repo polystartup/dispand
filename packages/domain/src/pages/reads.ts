@@ -3,6 +3,7 @@ import { z } from "zod";
 import type { Db } from "../db/client.ts";
 import { agents, questions, RUN_STATUSES, runs, spendingCalls } from "../db/schema.ts";
 import { jobAgentNameFor } from "../jobs/agent-name.ts";
+import { startedBy } from "./acts.ts";
 import { JOBS_PAGE, visibleJobs } from "../jobs/procedures.ts";
 import type { Admitted } from "../rpc/context.ts";
 import { add, NONE, type Spend, spendColumns, spendOf, total } from "../spending/rows.ts";
@@ -26,6 +27,7 @@ const PageJob = z.object({
   createdAt: z.date(),
   finishedAt: z.date().nullable(),
   waiting: z.number().int().describe("Its Questions and Approvals still waiting for a person"),
+  mine: z.boolean().describe("The person who has the page open started it themselves: theirs to stop"),
 });
 
 /** A read a page makes: its input, read as a procedure's (a published page may send fields it ignores), and what it answers. */
@@ -58,6 +60,7 @@ const jobsList: PageRead = {
         createdAt: runs.createdAt,
         finishedAt: runs.finishedAt,
         waiting,
+        mine: startedBy(context.actorId),
       })
       .from(runs)
       .leftJoin(agents, eq(agents.id, runs.agentId))

@@ -1,10 +1,11 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { useCallback, useRef, useState, type ReactNode } from "react";
+import { useCallback, useMemo, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import { api, orpc } from "../../lib/api.ts";
 import { useAskForPage } from "../../lib/ask-agent.ts";
-import type { PageCall } from "../../lib/page-calls.ts";
+import { lastOwnInput } from "../../lib/own-inputs.ts";
+import { clickedCall, clickedOnly, type PageCall } from "../../lib/page-calls.ts";
 import { isReadOnlyRefusal } from "../../lib/role-change.ts";
 import { isReader } from "../../lib/roles.ts";
 import { useWorkspaces } from "../../lib/workspace.tsx";
@@ -28,7 +29,7 @@ export function BuiltPage({
   heading: (onRestored: (version: number) => void) => ReactNode;
 }) {
   const { id } = page;
-  const { t } = useTranslation(["dashboard", "common"]);
+  const { t } = useTranslation(["dashboard", "common", "chat"]);
   const queryClient = useQueryClient();
   const [failed, setFailed] = useState(false);
   const reader = isReader(useWorkspaces().current?.role);
@@ -52,11 +53,16 @@ export function BuiltPage({
   const back = useRef<HTMLButtonElement>(null);
   const wentBack = useRef(false);
   const { version } = built;
+  // A page's change of Dispand needs a click in the page, not the app's own (`trackOwnInputs`, from the app's first render).
+  const [click, wait] = [t("chat:pageNeedsClick"), t("chat:pageClickAgain")];
+  const onClick = useMemo(() => clickedOnly(() => navigator.userActivation?.isActive ?? false, lastOwnInput, { click, wait }), [click, wait]);
   // The server allows only what this version was approved for, as the person who has it open.
   const ask = useCallback(
     async (call: PageCall) => {
+      onClick(call);
       try {
-        return await api.pages.use({ id, version, call: call.name, input: call.arguments ?? {} });
+        // Past `onClick`: an act the server takes only with the app's word that its person clicked in the page.
+        return await api.pages.use({ id, version, call: call.name, input: call.arguments ?? {}, ...(clickedCall(call) ? { clicked: true as const } : {}) });
       } catch (err) {
         if (isReadOnlyRefusal(err)) setRefused(true);
         // Maybe replaced since it was opened: read again, which then offers the new one.
@@ -64,7 +70,7 @@ export function BuiltPage({
         throw err;
       }
     },
-    [id, version, queryClient],
+    [id, version, queryClient, onClick],
   );
   return (
     <div data-fills-screen className="flex h-[calc(100dvh-3rem-var(--top-gap))] flex-col pb-[env(safe-area-inset-bottom)] md:h-dvh">
