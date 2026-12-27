@@ -50,5 +50,14 @@ test("a closed page loses its frames and links before it runs, and Dispand's scr
     [nonce, true],
     [nonce, false],
   ]);
+  expect(csp).toContain("webrtc 'block'");
   expect(approvedOnly(page).code).toContain("<iframe");
+  expect(approvedOnly(page).csp).not.toContain("webrtc");
+  // Nor in a template a script clones, or a declarative shadow root.
+  const held = approvedOnly(
+    '<template shadowrootmode="open"><p>Jobs</p><template><link rel="preconnect" href="https://a.example"></template><iframe></iframe></template>',
+    true,
+  ).code;
+  expect(held).not.toMatch(/<(link|iframe)|shadowrootmode/i);
+  expect(held).toContain("<p>Jobs</p>");
 });

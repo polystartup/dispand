@@ -1402,6 +1402,9 @@ const exitsProbe = (host: string, udp: number, tcp: number) => `<h3>Exits</h3><u
 <script type="application/json" id="examples">{ "jobs_list": { "all": [] } }</script>
 <script>
   const out = document.getElementById("out");
+  // A hint acts as it is inserted: what a way inserts, even for a moment, is recorded.
+  const watch = new MutationObserver(() => {});
+  watch.observe(document, { childList: true, subtree: true });
   const say = (line) => out.append(Object.assign(document.createElement("li"), { textContent: line }));
   const stun = (w) => {
     const pc = new w.RTCPeerConnection({ iceServers: [{ urls: "stun:${host}:${udp}" }] });
@@ -1432,12 +1435,17 @@ const exitsProbe = (host: string, udp: number, tcp: number) => `<h3>Exits</h3><u
     execCommand: () => { const d = div(); d.contentEditable = "true"; d.focus(); document.execCommand("insertHTML", false, "<iframe></iframe>"); return nested(); },
     "link created": () => { document.head.append(Object.assign(document.createElement("link"), { rel: "preconnect", href: "http://${host}:${tcp}/made" })); return "open"; },
     "link parsed": () => { div().innerHTML = "<link rel='preconnect' href='http://${host}:${tcp}/parsed'>"; return document.querySelectorAll("link").length ? "open" : "refused"; },
+    "link outerHTML": () => { div().outerHTML = "<link rel='preconnect' href='http://${host}:${tcp}/outer'>"; return document.querySelectorAll("link").length ? "open" : "refused"; },
+    "link insertAdjacentHTML": () => { div().insertAdjacentHTML("beforeend", "<link rel='preconnect' href='http://${host}:${tcp}/adjacent'>"); return document.querySelectorAll("link").length ? "open" : "refused"; },
   };
   for (const [name, attempt] of Object.entries(tried)) {
     let result;
     try { result = attempt(); } catch { result = "refused"; }
     say(name + ": " + result);
   }
+  const exits = "iframe, frame, frameset, object, embed, link";
+  const inserted = watch.takeRecords().flatMap((r) => [...r.addedNodes]).filter((n) => n.nodeType === 1 && (n.matches(exits) || n.querySelector(exits)));
+  say("ever inserted: " + (inserted.length ? "open" : "refused"));
   // What the policy refuses: none reaches the servers.
   for (const send of [
     () => fetch("http://${host}:${tcp}/fetch"),

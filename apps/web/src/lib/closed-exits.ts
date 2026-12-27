@@ -88,37 +88,58 @@ export function closeExits(selector: string): void {
   before(Element.prototype, "insertAdjacentElement");
   before(Range.prototype, "insertNode");
   before(Range.prototype, "surroundContents");
-  const parsed = (proto: object, name: string, where: (self: Node) => Node | null) => {
+  // Markup is parsed apart, where nothing it holds is live, stripped, and only then inserted: a hint acts as it is inserted.
+  const fragmentOf = original(Range.prototype, "createContextualFragment");
+  const inert = (context: Node, markup: unknown) => {
+    const range = document.createRange();
+    range.selectNodeContents(context);
+    const fragment = fragmentOf.call(range, markup === null ? "" : markup) as DocumentFragment;
+    strip(fragment);
+    return fragment;
+  };
+  const setter = (proto: object, name: string, set: (this: Element, value: unknown, native: (value: unknown) => void) => void) => {
     const own = Object.getOwnPropertyDescriptor(proto, name);
-    if (!own) return;
-    if (own.set) {
-      try {
-        // Its getter stays as it is.
-        Object.defineProperty(proto, name, {
-          set(this: Node, value: unknown) {
-            const parent = where(this);
-            own.set?.call(this, value);
-            strip(parent);
-          },
-          configurable: false,
-        });
-      } catch {
-        // As above.
-      }
-    } else if (typeof own.value === "function") {
-      const fn = own.value as (...args: unknown[]) => unknown;
-      lock(proto, name, function (this: Node, ...args: unknown[]) {
-        const parent = where(this);
-        const result = fn.apply(this, args);
-        strip(parent);
-        return result;
+    if (!own?.set) return;
+    try {
+      // Its getter stays as it is.
+      Object.defineProperty(proto, name, {
+        set(this: Element, value: unknown) {
+          set.call(this, value, (v) => own.set?.call(this, v));
+        },
+        configurable: false,
       });
+    } catch {
+      // As above.
     }
   };
-  parsed(Element.prototype, "innerHTML", (self) => self);
-  parsed(Element.prototype, "outerHTML", (self) => self.parentNode);
-  parsed(Element.prototype, "insertAdjacentHTML", (self) => self.parentNode ?? self);
-  parsed(ShadowRoot.prototype, "innerHTML", (self) => self);
+  setter(Element.prototype, "innerHTML", function (value, native) {
+    // A template's content is inert already.
+    if (this instanceof HTMLTemplateElement) {
+      native(value);
+      strip(this.content);
+    } else this.replaceChildren(inert(this, value));
+  });
+  setter(Element.prototype, "outerHTML", function (value, native) {
+    const parent = this.parentNode;
+    // No parent, or the document: the browser's own answer (nothing, or an error).
+    if (!parent || parent instanceof Document) native(value);
+    else this.replaceWith(inert(parent instanceof Element ? parent : document.body, value));
+  });
+  const adjacent = original(Element.prototype, "insertAdjacentHTML");
+  lock(Element.prototype, "insertAdjacentHTML", function (this: Element, position: string, markup: unknown) {
+    const where = String(position).toLowerCase();
+    const outside = where === "beforebegin" || where === "afterend";
+    const parent = this.parentNode;
+    if (!["beforebegin", "afterbegin", "beforeend", "afterend"].includes(where) || (outside && (!parent || parent instanceof Document)))
+      return adjacent.call(this, position, "");
+    const fragment = inert(outside ? (parent instanceof Element ? parent : document.body) : this, markup);
+    if (where === "beforebegin") this.before(fragment);
+    else if (where === "afterbegin") this.prepend(fragment);
+    else if (where === "beforeend") this.append(fragment);
+    else this.after(fragment);
+  });
+  // No shadow root can be made (below), so none has markup to take.
+  setter(ShadowRoot.prototype, "innerHTML", refuse);
   // A shadow root hides what it holds from the search, a declarative one included; and a written document starts over.
   lock(Element.prototype, "attachShadow", refuse);
   lock(Element.prototype, "setHTMLUnsafe", refuse);

@@ -23,13 +23,22 @@ export function approvedOnly(code: string, closed = false): { code: string; csp:
   }
   // A page with Dispand powers: what it can't hold goes before it runs, and Dispand's own script comes first (`closeExits`).
   if (closed) {
-    for (const node of page.querySelectorAll(NO_EXIT)) node.remove();
+    // A template holds markup a script can clone, and a declarative shadow root would hide it from `closeExits`.
+    const clean = (root: ParentNode) => {
+      for (const node of root.querySelectorAll(NO_EXIT)) node.remove();
+      for (const template of root.querySelectorAll("template")) {
+        template.removeAttribute("shadowrootmode");
+        template.removeAttribute("shadowroot");
+        clean(template.content);
+      }
+    };
+    clean(page);
     const first = Object.assign(page.createElement("script"), { textContent: CLOSE_EXITS });
     first.setAttribute("nonce", nonce);
     page.head.prepend(first);
   }
   return {
     code: page.documentElement.innerHTML,
-    csp: `default-src 'none'; script-src 'nonce-${nonce}' '${FRAME_SCRIPT}'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; media-src data: blob:; base-uri 'none'; form-action 'none'`,
+    csp: `default-src 'none'; script-src 'nonce-${nonce}' '${FRAME_SCRIPT}'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; media-src data: blob:; base-uri 'none'; form-action 'none'${closed ? "; webrtc 'block'" : ""}`,
   };
 }
