@@ -184,7 +184,7 @@ export function PageRequestItem({ request, onDone }: { request: PageRequestEntry
           <div className="mt-3 flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
             <Button
               className={control}
-              disabled={!mayApprove || answer.isPending}
+              disabled={!mayApprove || answer.isPending || stop.isPending}
               aria-describedby={why ? `${id}-why` : undefined}
               onClick={() => decide("allow")}
             >
@@ -193,7 +193,7 @@ export function PageRequestItem({ request, onDone }: { request: PageRequestEntry
             <Button
               variant="outline"
               className={control}
-              disabled={!mayDecline || answer.isPending}
+              disabled={!mayDecline || answer.isPending || stop.isPending}
               aria-describedby={why && !mayDecline ? `${id}-why` : undefined}
               onClick={() => decide("deny")}
             >

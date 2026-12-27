@@ -1065,6 +1065,7 @@
     "requestPageChanged": "La page a changé depuis sa demande. Demandez à nouveau depuis la page.",
     "requestApproverCant": "Vous ne pouvez pas faire ce changement vous-même, donc vous ne pouvez pas l'approuver.",
     "requestReceiverCant": "{{receiver}} ne peut pas faire ce changement, donc ne peut pas l'approuver.",
+    "requestAlreadyStopped": "Vous ne prenez déjà plus de demandes de cette page.",
     "requestStopped": "{{receiver}} ne prend plus de demandes de cette page.",
     "requestTooManyRows": "Une demande supprime au plus {{count}} lignes."
   },

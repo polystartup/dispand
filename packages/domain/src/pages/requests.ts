@@ -257,7 +257,7 @@ async function hiddenFrom(db: Db | Tx, caller: Parameters<typeof hiddenTables>[1
  */
 export async function requestsFor(db: Db, caller: Parameters<typeof hiddenTables>[1], of: SQL | undefined, status: "pending" | "all", done: number) {
   const requester = alias(user, "requester");
-  const select = (pending: boolean) =>
+  const select = (pending: boolean, page?: string) =>
     db
       .select({
         id: questions.id,
@@ -279,9 +279,18 @@ export async function requestsFor(db: Db, caller: Parameters<typeof hiddenTables
       .innerJoin(pageRequests, eq(pageRequests.id, questions.pageRequestId))
       .innerJoin(pages, eq(pages.id, pageRequests.pageId))
       .leftJoin(requester, eq(requester.id, pageRequests.requesterId))
-      .where(and(of, pending ? eq(questions.status, "pending") : ne(questions.status, "pending")))
+      .where(and(of, pending ? eq(questions.status, "pending") : ne(questions.status, "pending"), page ? eq(pageRequests.pageId, page) : undefined))
       .orderBy(desc(sql`coalesce(${questions.answeredAt}, ${questions.createdAt})`), desc(questions.id));
   const rows = [...(await select(true)), ...(status === "all" ? await select(false).limit(done) : [])];
+  // A page they stopped keeps one card to take its requests again from, however far back: its latest, if the history above left it out.
+  if (status === "all" && caller.type === "user") {
+    const stoppedPages = new Set(rows.filter((r) => r.stopped).map((r) => r.pageId));
+    const stoppedHere = await db
+      .select({ pageId: pageRequestStops.pageId })
+      .from(pageRequestStops)
+      .where(and(eq(pageRequestStops.userId, caller.userId), eq(pageRequestStops.workspaceId, caller.workspaceId)));
+    for (const { pageId } of stoppedHere) if (!stoppedPages.has(pageId)) rows.push(...(await select(false, pageId).limit(1)));
+  }
   const out = [];
   for (const row of rows) {
     const hidden = await hiddenFrom(db, caller, [row.yes, ...(row.no ? [row.no] : [])]);
@@ -427,7 +436,13 @@ export async function stopRequests(context: Approver, questionId: string): Promi
       .where(and(eq(questions.id, questionId), eq(questions.addresseeId, context.actorId), eq(pageRequests.workspaceId, workspaceId)));
     if (!asked) throw new ORPCError("NOT_FOUND", message("questions.notFound"));
     await tx.select({ id: pages.id }).from(pages).where(eq(pages.id, asked.pageId)).for("update");
-    await tx.insert(pageRequestStops).values({ pageId: asked.pageId, userId: context.actorId, workspaceId }).onConflictDoNothing();
+    const made = await tx
+      .insert(pageRequestStops)
+      .values({ pageId: asked.pageId, userId: context.actorId, workspaceId })
+      .onConflictDoNothing()
+      .returning({ pageId: pageRequestStops.pageId });
+    // Already stopped: nothing happens, and nothing is recorded as if it had.
+    if (!made.length) return null;
     await withdrawOpen(tx, workspaceId, asked.pageId, context.actorId, "stopped");
     await recordAudit(tx, {
       workspaceId,
@@ -439,6 +454,7 @@ export async function stopRequests(context: Approver, questionId: string): Promi
     });
     return asked.pageId;
   });
+  if (!pageId) throw new ORPCError("CONFLICT", message("pages.requestAlreadyStopped"));
   context.engine.questionChanged(workspaceId);
   return { pageId };
 }
