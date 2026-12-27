@@ -1,4 +1,4 @@
-import { and, eq, exists, isNull, ne, not, or, type SQL, sql } from "drizzle-orm";
+import { and, eq, exists, isNull, not, or, type SQL, sql } from "drizzle-orm";
 import type { PgColumn } from "drizzle-orm/pg-core";
 import type { symmetricDecrypt } from "better-auth/crypto";
 import type { Tx } from "../db/client.ts";
@@ -88,12 +88,19 @@ export const present = ({ workspaceId, organizationId }: Pick<Source, "workspace
  * isn't this one's to hand over. The owner who exports keeps theirs. What the file writes and what the check counts, each in its read.
  */
 export async function signingUpAgain(at: Pick<Source, "tx" | "workspaceId" | "organizationId" | "ownerId">): Promise<Set<string>> {
-  const { organizationMembers: m } = db;
-  const found = await at.tx
-    .selectDistinct({ userId: m.userId })
-    .from(m)
-    .where(and(sql`${m.userId} in (${present(at)})`, ne(m.organizationId, at.organizationId), ne(m.userId, at.ownerId)));
-  return new Set(found.map((r) => r.userId));
+  const { rows } = (await at.tx.execute(sql`select p.user_id as "userId" from (${present(at)}) p(user_id)`)) as unknown as { rows: { userId: string }[] };
+  const people = rows.map((r) => r.userId).filter((id) => id !== at.ownerId);
+  if (people.length === 0) return new Set();
+  // In the database: an install that row-secures memberships provides its own, and this one refuses there (migration 0283).
+  const found = (await at.tx.execute(
+    sql`select p as "userId" from dispand_members_elsewhere(${at.organizationId}, array[${sql.join(
+      people.map((id) => sql`${id}`),
+      sql`, `,
+    )}]::text[]) p`,
+  )) as unknown as {
+    rows: { userId: string }[];
+  };
+  return new Set(found.rows.map((r) => r.userId));
 }
 
 /** Whoever a record of the workspace names, in it or not any more. */

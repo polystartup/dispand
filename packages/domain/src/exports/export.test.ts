@@ -164,6 +164,17 @@ test("someone else who also belongs to another organization goes as one who neve
   expect(await archived()).toEqual(elsewhere);
 });
 
+test("an install that row-secures memberships without its own way to read them exports nothing, rather than every sign-in", async () => {
+  await personContext(context, "max", "member");
+  await confirmed(context);
+  await context.db.execute(sql`alter table organization_members enable row level security`);
+  onTestFinished(() => context.db.execute(sql`alter table organization_members disable row level security`));
+  await expect(planOf(context)).rejects.toThrow();
+  await expect(start(context).then((answer) => bytesOf(answer.body))).rejects.toThrow();
+  const exported = await context.db.select().from(db.audit).where(eq(db.audit.action, "workspace.exported"));
+  expect(exported).toEqual([]);
+});
+
 test("only the organization's owner exports a workspace or releases it: not a manager, a member or a Job", async () => {
   await confirmed(context);
   const manager = { ...context, ...naming(await personContext(context, "max", "manager"), context) };

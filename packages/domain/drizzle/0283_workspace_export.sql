@@ -11,3 +11,16 @@ LANGUAGE sql STABLE SET search_path = pg_catalog, public, pg_temp AS $$
       OR (pg_catalog.current_setting('dispand.past_hold', true) = 'tell:' || p_id AND p_table IN ('workspaces', 'audit', 'spending', 'questions')),
     false)
 $$;
+--> statement-breakpoint
+-- Of `p_person_ids`, those who are members of another organization than `p_organization_id`: an export hands over no sign-in of
+-- theirs. An install that row-secures memberships can't see them all here, so it provides its own function, and this one refuses.
+CREATE OR REPLACE FUNCTION dispand_members_elsewhere(p_organization_id text, p_person_ids text[]) RETURNS SETOF text
+LANGUAGE plpgsql STABLE SECURITY INVOKER SET search_path = pg_catalog, public, pg_temp AS $$
+BEGIN
+  IF (SELECT c.relrowsecurity FROM pg_catalog.pg_class c WHERE c.oid = 'public.organization_members'::pg_catalog.regclass) THEN
+    RAISE EXCEPTION USING ERRCODE = 'P0001', MESSAGE = 'an install with row-secured memberships provides its own dispand_members_elsewhere';
+  END IF;
+  RETURN QUERY SELECT DISTINCT m.user_id FROM public.organization_members m
+    WHERE m.user_id = ANY (p_person_ids) AND m.organization_id <> p_organization_id;
+END
+$$;
