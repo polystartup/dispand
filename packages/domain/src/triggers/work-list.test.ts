@@ -82,4 +82,8 @@ test("a row's Job state is shown only to who may read that Job: a managers-only 
   expect(seen.on && seen.taken).toEqual([]);
   const owner = await call(router.triggers.workList, { id: s.trigger.id }, { context: s.context });
   expect(owner.on && owner.taken.map((t) => t.rowId)).toEqual([high!.id]);
+  // Its Job deleted, as retention does, who may read it can't be told: nobody sees the row's state.
+  await s.context.db.delete(runs);
+  const gone = await call(router.triggers.workList, { id: s.trigger.id }, { context: s.context });
+  expect(gone.on && gone.taken).toEqual([]);
 });

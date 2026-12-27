@@ -1,4 +1,4 @@
-import { and, desc, eq, exists, inArray, isNull, or } from "drizzle-orm";
+import { and, desc, eq, exists, inArray } from "drizzle-orm";
 import { z } from "zod";
 import { refuseNaming } from "../data/managers-only.ts";
 import { runs, takeDecisions, takeRows, type TakeState } from "../db/schema.ts";
@@ -36,15 +36,13 @@ export const workList = memberProcedure.input(z.object({ id: z.string() })).hand
           eq(takeRows.triggerId, trigger.id),
           eq(takeRows.tableId, config.tableId),
           inArray(takeRows.state, states),
-          // A row's state tells of its Job: shown only to who may read that Job (a managers-only one stays theirs).
-          or(
-            isNull(takeRows.runId),
-            exists(
-              db
-                .select({ id: runs.id })
-                .from(runs)
-                .where(and(eq(runs.id, takeRows.runId), readableRun({ db, job: context.job, ownerId: context.actorId }))),
-            ),
+          // A row's state tells of its Job: shown only to who may read that Job (a managers-only one stays theirs), and
+          // not at all once the Job is deleted, when that can't be checked.
+          exists(
+            db
+              .select({ id: runs.id })
+              .from(runs)
+              .where(and(eq(runs.id, takeRows.runId), readableRun({ db, job: context.job, ownerId: context.actorId }))),
           ),
         ),
       )
