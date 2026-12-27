@@ -257,11 +257,9 @@ test("install a plugin with its definitions, give an agent additional instructio
   await page.getByRole("button", { name: "Remove law-firm" }).click();
   const removal = page.getByRole("dialog");
   await expect(removal.getByRole("group", { name: "Drafting" })).toBeVisible();
-  // Drafting consults "Intake and research", so keeping Drafting keeps it, and what that one needs.
-  await expect(removal.getByRole("group", { name: "Intake and research" })).toContainText("Needed by Drafting if you keep it");
-  // Every agent of the plugin is asked about: Matter upkeep goes.
+  // Every agent of the plugin is asked about, kept unless one chooses otherwise: Intake and research stays, Matter upkeep goes.
+  await expect(removal.getByRole("group", { name: "Intake and research" }).getByRole("radio", { name: "Keep as yours" })).toBeChecked();
   await removal.getByRole("group", { name: "Matter upkeep" }).getByRole("radio", { name: "Delete" }).check();
-  await expect(removal.getByText(/other elements? go(es)? with the plugin/)).toBeVisible();
   await removal.getByRole("button", { name: "Remove plugin" }).click();
   await expect(page.getByText("No plugin installed")).toBeVisible();
 
