@@ -63,6 +63,7 @@ const READ_SCRIPT = `${WATCH_MEMORY}
 import { randomUUID } from "node:crypto";
 const [want, fflate, mammoth, excel] = process.argv.slice(1);
 const { text, sheet, maxRows, maxColumns } = JSON.parse(want);
+const fail = (why) => { throw new Error(why); };
 const answer = (value) => process.stdout.write(JSON.stringify(value), () => process.exit(0));
 await watchMemory();
 const chunks = [];
@@ -161,6 +162,9 @@ async function read(kind) {
     await convertToHtml({ buffer: bytes }, { transformDocument: (doc) => ((found = words(doc)), { ...doc, children: [] }) });
     return { text: found };
   }
+  // A part over twice as long deflated as its declared size lies about it, however often its writer flushed: the library would inflate
+  // all of it before failing.
+  unzipSync(bytes, { filter: (f) => (f.compression && f.size > 2 * f.originalSize + 1024 ? fail("a size a lie") : false) });
   const { default: readXlsx } = await import(excel);
   const cell = cellOf(/<(\\w+:)?workbookPr\\s[^>]*date1904=["'](1|true)["']/.test(part("xl/workbook.xml")));
   const sheets = await readXlsx(text ? bytes : markFormulas(), { detailed: true });

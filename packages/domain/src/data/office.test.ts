@@ -181,7 +181,7 @@ test.each([
   ["word", false, "too-complex"],
   ["word", true, "too-complex"],
   ["excel", false, "too-complex"],
-  // The workbook's library inflates no more than the 100 bytes declared, then finds no workbook in them.
+  // Its part is longer deflated than the 100 bytes it declares could need: refused before anything is inflated.
   ["excel", true, "unreadable"],
 ] as const)("a %s zip bomb (its declared size a lie: %s) ends as %s within the time limit, this process untouched", async (kind, lie, reason) => {
   const file = bomb(kind, 600, lie);
