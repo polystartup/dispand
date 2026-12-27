@@ -18,7 +18,7 @@ import { ALL_TOOLS } from "../platform/call.ts";
 import { router } from "../rpc/router.ts";
 import { personContext, secondWorkspace, setHeld } from "../runners/test-support.ts";
 import { type ImportReview, type Receiving, reviewArchive } from "./review.ts";
-import { addPart, discard, MAX_PART_BYTES, receivedOf, roomFor, stagedArchive, sweepImports } from "./staged.ts";
+import { stagePart, discard, MAX_PART_BYTES, receivedOf, roomFor, stagedArchive, sweepImports } from "./staged.ts";
 import { accepted, confirmed, everything, folder, naming, type Owner, PASSPHRASE, review, run, sealed, send, setUp, upload } from "./test-support.ts";
 
 let context: Owner;
@@ -372,20 +372,20 @@ test("uploads take no more of the disk than their ceiling and what must stay fre
   const other = { ...into, workspaceId: "ws_b" };
   const age = Buffer.concat([Buffer.from("age-encryption.org/v1\n"), Buffer.alloc(78)]);
   const limits = { staged: 250, leftFree: 0 };
-  expect(await addPart(at, into, 0, age, limits)).toBe(100);
-  expect(await addPart(at, other, 0, age, limits)).toBe(100);
+  expect(await stagePart(at, into, 0, age, limits)).toBe(100);
+  expect(await stagePart(at, other, 0, age, limits)).toBe(100);
   expect(await roomFor(at, 100, limits)).toBe(50);
-  await expect(addPart(at, into, 100, age, limits)).rejects.toMatchObject({ say: { key: "import.noRoom" } });
+  await expect(stagePart(at, into, 100, age, limits)).rejects.toMatchObject({ say: { key: "import.noRoom" } });
   expect(await receivedOf(at.db, into)).toBe(100);
-  expect(await addPart(at, into, 100, age.subarray(0, 50), limits)).toBe(150);
+  expect(await stagePart(at, into, 100, age.subarray(0, 50), limits)).toBe(150);
   // A disk too full, as a part comes or as the file is read.
   const full = { staged: 2 ** 50, leftFree: 2 ** 60 };
   expect(await roomFor(at, 100, full)).toBe(0);
-  await expect(addPart(at, other, 100, age, full)).rejects.toMatchObject({ say: { key: "import.noRoom" } });
+  await expect(stagePart(at, other, 100, age, full)).rejects.toMatchObject({ say: { key: "import.noRoom" } });
   const staged = await stagedArchive(at, into, full);
   await expect(all(staged!.bytes)).rejects.toMatchObject({ say: { key: "import.noRoom" } });
   // Two at once at one place: one is taken, and the other leaves nothing in the store.
-  const twice = await Promise.allSettled([addPart(at, other, 100, age.subarray(0, 10)), addPart(at, other, 100, age.subarray(0, 10))]);
+  const twice = await Promise.allSettled([stagePart(at, other, 100, age.subarray(0, 10)), stagePart(at, other, 100, age.subarray(0, 10))]);
   expect(twice.map((t) => t.status).toSorted()).toEqual(["fulfilled", "rejected"]);
   expect(await receivedOf(at.db, other)).toBe(110);
   expect(await stored()).toHaveLength(4);

@@ -87,6 +87,9 @@ const EXCUSED: Record<string, string> = {
   "exports/history.ts": "a workspace's whole copy, each table with its mark, for the organization's owner alone",
   "exports/scope.ts": "a workspace's whole copy, each table with its mark, for the organization's owner alone",
   "exports/setup.ts": "a workspace's whole copy, each table with its mark, for the organization's owner alone",
+  "imports/join.ts": "a workspace's whole copy loaded, each table with its mark, for the organization's owner alone",
+  "imports/start.ts": "a workspace's whole copy loaded, each table with its mark, for the organization's owner alone",
+  "imports/write.ts": "a workspace's whole copy loaded, each table with its mark, for the organization's owner alone",
   "jobs/did.ts": "what a Job wrote, read with its run: a Job that opened such a table is a managers' record",
   "engine/step-rows.ts": "locks tables by id, for callers that check",
   "memory/store.ts": "whether a scope exists: `memories.*` and a Job's tools check its table first",
@@ -143,9 +146,11 @@ test('table readers › a scope of tables is compared with "all" in inScope alon
   // Any other: ask `inScope`, or `namedTables` for the tables it names.
   expect(comparisons()).toEqual([
     "data/table-access.ts#inScope scope",
-    // A scope copied as it is into a workspace's whole copy.
+    // A scope copied as it is into a workspace's whole copy, and back out of it.
     "exports/history.ts#jobWords s.tables",
     "exports/setup.ts#groundOf list",
+    "imports/write.ts#Writer.#agents a.dataTables",
+    "imports/write.ts#Writer.#agents a.dataTables",
     // A page's power to ask for an Approval, copied with each table it names numbered.
     "exports/setup.ts#workKinds tables",
     // A rerun's first look at the agent's tables: `checkEventInput` then asks the table's mark.

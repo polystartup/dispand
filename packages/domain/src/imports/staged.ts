@@ -67,7 +67,7 @@ export class PartOutOfPlace extends SayError {
 }
 
 /** Adds a part that starts at `offset`, which must be where the last one ended, and gives how many bytes there are now. */
-export async function addPart(at: Staging, into: Into, offset: number, part: Uint8Array, limits = LIMITS): Promise<number> {
+export async function stagePart(at: Staging, into: Into, offset: number, part: Uint8Array, limits = LIMITS): Promise<number> {
   const inPlace = (received: number) => {
     if (offset !== received) throw new PartOutOfPlace("import.offset", { received });
   };

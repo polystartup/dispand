@@ -19,7 +19,7 @@ import { refuseHeld } from "../workspace/gate.ts";
 import type { Into } from "./ids.ts";
 import { accountsIn } from "./people.ts";
 import { type ImportReview, type Receiving, type Refused, reviewArchive } from "./review.ts";
-import { addPart, discard, MAX_PART_BYTES, receivedOf, roomFor, stagedArchive, type Staging } from "./staged.ts";
+import { stagePart, discard, MAX_PART_BYTES, receivedOf, roomFor, stagedArchive, type Staging } from "./staged.ts";
 
 // An organization's owner uploads an encrypted archive into one of its workspaces, and reads what loading it would do. Nothing of the
 // workspace is written here: the file waits in the install's store as it came, encrypted, and the passphrase is asked for by what reads it.
@@ -176,7 +176,7 @@ export const importPart = orgOwnerProcedure.input(Target.extend({ offset: z.int(
     const at = await stagingOf(context);
     return inTarget(into, async () => {
       if (offset === 0) await targetOf(context.db, into);
-      return { received: await addPart(at, into, offset, new Uint8Array(await part.arrayBuffer())) };
+      return { received: await stagePart(at, into, offset, new Uint8Array(await part.arrayBuffer())) };
     });
   }),
 );

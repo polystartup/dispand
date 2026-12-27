@@ -126,6 +126,7 @@ const FILES_DIR: Record<string, string> = {
   "apps/web/src/server/config.ts": "reads DISPAND_FILES_DIR into the config",
   "apps/web/src/server/app.ts": "builds the default store on it",
   "packages/domain/src/runners/test-support.ts": "tests' store on a temp directory, which they also read on disk",
+  "packages/domain/src/imports/test-support.ts": "tests' store on a temp directory, which they also read on disk",
   "packages/domain/src/db/upgrade-fixture.ts": "seeds the files an earlier version left on local disk",
 };
 
