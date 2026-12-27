@@ -105,6 +105,8 @@ type Shown = {
   tables: unknown[];
   conflicts: unknown[];
   changes: { class: string; kind: string }[];
+  /** Each template's own change, whether or not an agent of it takes it. */
+  templates: { class: string }[];
   runsNatively: { code: boolean };
   /** Its read's scan: one with its report (`ScanState`) is what a move compares, a shorter view is waited on. */
   scan?: { status: string } | ScanState | null;
@@ -129,8 +131,11 @@ export async function quietGate(
 ): Promise<{ waits: AutoWait } | { scan?: { scanId: string } }> {
   // With plugin scans `atCommit` checked it already.
   if (!installed && !(row.sha && row.url && (await isDescendant(row.url, row.sha, shown.sha, gitFileUrls)))) return { waits: "history" };
-  if (shown.additions.length || shown.removals.length || shown.tables.length || shown.changes.some((c) => c.class === "widening")) return { waits: "rights" };
-  if (shown.changes.some((c) => c.class === "wording" && c.kind !== "skill")) return { waits: "instructions" };
+  // A template's own change counts as an element's does, even with no agent of it yet.
+  const widens = [...shown.changes, ...shown.templates].some((c) => c.class === "widening");
+  if (shown.additions.length || shown.removals.length || shown.tables.length || widens) return { waits: "rights" };
+  if (shown.changes.some((c) => c.class === "wording" && c.kind !== "skill") || shown.templates.some((c) => c.class === "wording"))
+    return { waits: "instructions" };
   if (shown.conflicts.length) return { waits: "edited" };
   const held = await notes();
   if (held) return { waits: held };

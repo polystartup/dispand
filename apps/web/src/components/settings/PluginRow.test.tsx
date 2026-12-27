@@ -13,6 +13,7 @@ const noChange: import("../../test/fake-api.ts").Outputs["plugins"]["updatePrevi
   changes: [],
   additions: [],
   later: [],
+  templates: [],
   removals: [],
   tables: [],
   releaseNotes: { from: null, to: "b".repeat(40), version: null, text: null },

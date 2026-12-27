@@ -1,6 +1,6 @@
 import { call } from "@orpc/server";
 import { say } from "../messages/index.ts";
-import { eq, sql } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import type { Db } from "../db/client.ts";
 import { expect, onTestFinished, test } from "vitest";
 import { stopTelemetry } from "../telemetry/index.ts";
@@ -199,6 +199,254 @@ test("an agent made from a template after the screen was shown makes the update 
   }
 });
 
+test("an agent whose update is refused gets the whole change again at the next look: a right the template drops goes then", async () => {
+  const { ctx, pluginId, files, agent, preview, publish, remove } = await setUp();
+  try {
+    const upkeep = await agent("Matter upkeep");
+    // A second agent of the template: the agents of one template take a change together, or none does.
+    const paris = await call(
+      router.agents.createFromTemplate,
+      { pluginId, template: "Matter upkeep", name: "Upkeep, Paris", harnessId: upkeep.harnessId },
+      { context: ctx },
+    );
+    const bundlesOf = async (id: string) =>
+      (await ctx.db.select({ bundles: schema.agents.bundles }).from(schema.agents).where(eq(schema.agents.id, id)))[0]!.bundles;
+    const save = (extraInstructions: string) =>
+      call(
+        router.agents.update,
+        {
+          id: upkeep.id,
+          name: upkeep.name,
+          harnessId: upkeep.harnessId,
+          systemPrompt: upkeep.systemPrompt,
+          skillPackageIds: [],
+          toolIds: [],
+          extraInstructions,
+        },
+        { context: ctx },
+      );
+    // Its additional instructions leave no room for longer ones of the plugin's.
+    await save("x".repeat(100_000 - upkeep.systemPrompt.length - 2));
+    publish({
+      [UPKEEP]: edited(files[UPKEEP]!, "bundles: [data]\n", "").replace(
+        "Keep each matter's conclusions up to date.\n",
+        "Keep each matter's conclusions up to date, and say when one changes.\n",
+      ),
+    });
+    const result = await call(router.plugins.update, { id: pluginId, reviewed: (await preview()).reviewed }, { context: ctx });
+    // The refusal, and that the template's other agents didn't take it either.
+    expect(result.failed).toMatchObject([
+      { name: "Matter upkeep", reason: { key: "agent.template.tooLong" } },
+      { name: "Matter upkeep", reason: { key: "plugins.update.templateUndone" } },
+    ]);
+    expect(await agent("Matter upkeep")).toMatchObject({ bundles: ["data"], systemPrompt: upkeep.systemPrompt });
+    expect(await bundlesOf(paris.id)).toEqual(["data"]);
+    // Until every agent of it took the change, none is made from it: it would start from a version the next update doesn't work from.
+    await expect(
+      call(router.agents.createFromTemplate, { pluginId, template: "Matter upkeep", name: "Upkeep, Lyon", harnessId: upkeep.harnessId }, { context: ctx }),
+    ).rejects.toMatchObject({ code: "CONFLICT" });
+
+    // Room made, the same change is offered again, the right it drops included, and applies.
+    await save("Mine.");
+    const again = await preview();
+    expect(
+      again.changes
+        .filter((c) => c.name === "Matter upkeep")
+        .map((c) => c.field)
+        .sort(),
+    ).toEqual(["bundles", "systemPrompt"]);
+    expect((await call(router.plugins.update, { id: pluginId, reviewed: again.reviewed }, { context: ctx })).failed).toBeUndefined();
+    expect(await agent("Matter upkeep")).toMatchObject({
+      bundles: [],
+      systemPrompt: "Keep each matter's conclusions up to date, and say when one changes.",
+      extraInstructions: "Mine.",
+    });
+    expect(await bundlesOf(paris.id)).toEqual([]);
+  } finally {
+    remove();
+  }
+});
+
+test("a server the update drops and its owner keeps leaves the template's agents with it, even one whose write is refused", async () => {
+  const { ctx, pluginId, files, agent, preview, publish, remove } = await setUp();
+  try {
+    const intake = await agent("Intake and research");
+    const [caseLaw] = await ctx.db.select().from(schema.tools).where(eq(schema.tools.pluginComponent, "case-law"));
+    const toolsOf = async () =>
+      (await ctx.db.select({ id: schema.agentTools.toolId }).from(schema.agentTools).where(eq(schema.agentTools.agentId, intake.id))).map((r) => r.id);
+    expect(await toolsOf()).toContain(caseLaw!.id);
+    // Its lookup runs without asking.
+    const lookup = and(eq(schema.agentToolDecisions.agentId, intake.id), eq(schema.agentToolDecisions.toolId, caseLaw!.id));
+    await ctx.db.delete(schema.agentToolDecisions).where(lookup);
+    await ctx.db.insert(schema.agentToolDecisions).values({ agentId: intake.id, toolId: caseLaw!.id, action: "lookup", decision: "run" });
+    // Its additional instructions leave no room for the longer ones of the new version: its write is refused.
+    const room = (extraInstructions: string) => ctx.db.update(schema.agents).set({ extraInstructions }).where(eq(schema.agents.id, intake.id));
+    await room("x".repeat(100_000 - intake.systemPrompt.length - 2));
+    publish(
+      {
+        [INTAKE]: edited(files[INTAKE]!, 'tools: ["catalog:gmail", case-law]', 'tools: ["catalog:gmail"]').replace(
+          "record what you found.",
+          "record what you found, and when.",
+        ),
+      },
+      ["mcp.json"],
+    );
+    const shown = await preview();
+    const server = shown.removals.find((r) => r.kind === "tool")!;
+    const result = await call(router.plugins.update, { id: pluginId, reviewed: shown.reviewed, choices: { [server.key]: "keep" } }, { context: ctx });
+    expect(result.failed?.[0]).toMatchObject({ name: "Intake and research", reason: { key: "agent.template.tooLong" } });
+    // Kept, the server is the owner's own; the template stopped naming it, so its agent lost it then: a later update can't name it.
+    expect((await ctx.db.select().from(schema.tools).where(eq(schema.tools.id, caseLaw!.id)))[0]).toMatchObject({ pluginId: null });
+    expect(await toolsOf()).not.toContain(caseLaw!.id);
+    // Its loss is its own Audit row, though its write was refused.
+    const rows = await ctx.db.select().from(schema.audit).where(eq(schema.audit.action, "agent.updated"));
+    expect(rows.filter((r) => r.resourceId === intake.id).map((r) => r.details)).toContainEqual({ access: "changed" });
+    // Its Run ended with it: given back, the tool asks again.
+    expect((await ctx.db.select().from(schema.agentToolDecisions).where(lookup)).map((d) => d.decision)).toEqual(["ask"]);
+    // Room made, the rest of the change applies, and the server stays away.
+    await room("Mine.");
+    expect((await call(router.plugins.update, { id: pluginId, reviewed: (await preview()).reviewed }, { context: ctx })).failed).toBeUndefined();
+    expect(await agent("Intake and research")).toMatchObject({ systemPrompt: expect.stringContaining("and when.") as string });
+    expect(await toolsOf()).not.toContain(caseLaw!.id);
+  } finally {
+    remove();
+  }
+});
+
+test("a server the update drops and its owner keeps leaves the template's agents with the copy it gave, not one on another runner its owner gave", async () => {
+  const { ctx, pluginId, files, agent, preview, publish, remove } = await setUp();
+  try {
+    const intake = await agent("Intake and research");
+    const [caseLaw] = await ctx.db.select().from(schema.tools).where(eq(schema.tools.pluginComponent, "case-law"));
+    // A later copy of the same server, as one on another runner is, given to the agent by its owner.
+    const other = { ...caseLaw!, id: "tool_other_copy", name: "case-law (Laptop)", createdAt: new Date(caseLaw!.createdAt.getTime() + 1000) };
+    await ctx.db.insert(schema.tools).values(other);
+    await ctx.db.insert(schema.agentTools).values({ agentId: intake.id, toolId: other.id });
+    // Its lookup runs without asking.
+    await ctx.db.insert(schema.agentToolDecisions).values({ agentId: intake.id, toolId: other.id, action: "lookup", decision: "run" });
+    publish({ [INTAKE]: edited(files[INTAKE]!, 'tools: ["catalog:gmail", case-law]', 'tools: ["catalog:gmail"]') }, ["mcp.json"]);
+    const shown = await preview();
+    const choices = Object.fromEntries(shown.removals.filter((r) => r.kind === "tool").map((r) => [r.key, "keep" as const]));
+    expect(Object.keys(choices)).toHaveLength(2);
+    await call(router.plugins.update, { id: pluginId, reviewed: shown.reviewed, choices }, { context: ctx });
+    const held = (await ctx.db.select({ id: schema.agentTools.toolId }).from(schema.agentTools).where(eq(schema.agentTools.agentId, intake.id))).map(
+      (r) => r.id,
+    );
+    expect(held).toContain(other.id);
+    expect(held).not.toContain(caseLaw!.id);
+    // What its owner allowed on it stays, as no Audit row says it changed.
+    const decided = await ctx.db.select().from(schema.agentToolDecisions).where(eq(schema.agentToolDecisions.toolId, other.id));
+    expect(decided.map((d) => d.decision)).toEqual(["run"]);
+  } finally {
+    remove();
+  }
+});
+
+test("a template and the server it names, both dropped and both kept, stay together: the agent keeps its tool", async () => {
+  const { ctx, pluginId, agent, preview, publish, remove } = await setUp();
+  try {
+    const intake = await agent("Intake and research");
+    const [caseLaw] = await ctx.db.select().from(schema.tools).where(eq(schema.tools.pluginComponent, "case-law"));
+    publish({}, [INTAKE, "mcp.json"]);
+    const shown = await preview();
+    const choices = Object.fromEntries(shown.removals.map((r) => [r.key, "keep" as const]));
+    expect(shown.removals.map((r) => r.kind)).toEqual(expect.arrayContaining(["agent", "tool"]));
+    await call(router.plugins.update, { id: pluginId, reviewed: shown.reviewed, choices }, { context: ctx });
+    const tools = await ctx.db.select().from(schema.agentTools).where(eq(schema.agentTools.agentId, intake.id));
+    expect(tools.map((t) => t.toolId)).toContain(caseLaw!.id);
+  } finally {
+    remove();
+  }
+});
+
+test("a consult the template drops goes whichever agent of it the owner chose; one it adds goes to the oldest", async () => {
+  const { ctx, pluginId, files, agent, preview, publish, remove } = await setUp();
+  try {
+    const drafting = await agent("Drafting");
+    const paris = await call(
+      router.agents.createFromTemplate,
+      { pluginId, template: "Intake and research", name: "Intake, Paris", harnessId: drafting.harnessId },
+      { context: ctx },
+    );
+    const consult = (agentIds: string[]) =>
+      call(
+        router.agents.update,
+        {
+          id: drafting.id,
+          name: drafting.name,
+          harnessId: drafting.harnessId,
+          systemPrompt: drafting.systemPrompt,
+          skillPackageIds: drafting.skills.map((k) => k.packageId),
+          toolIds: drafting.tools.filter((t) => t.explicit).map((t) => t.toolId),
+          consults: agentIds.map((agentId) => ({ agentId })),
+        },
+        { context: ctx },
+      );
+    await consult([paris.id]);
+    const dropped = files[DRAFTING]!.replace(/consults:\n(  .*\n)+/, "");
+    publish({ [DRAFTING]: dropped });
+    await call(router.plugins.update, { id: pluginId, reviewed: (await preview()).reviewed }, { context: ctx });
+    expect((await agent("Drafting")).consults).toEqual([]);
+    // Asked for again: the oldest agent of the template.
+    const [oldest] = await ctx.db.select({ id: schema.agents.id }).from(schema.agents).where(eq(schema.agents.name, "Intake and research"));
+    publish({ [DRAFTING]: files[DRAFTING]! });
+    await call(router.plugins.update, { id: pluginId, reviewed: (await preview()).reviewed }, { context: ctx });
+    expect((await agent("Drafting")).consults).toMatchObject([{ agentId: oldest!.id }]);
+  } finally {
+    remove();
+  }
+});
+
+test("an agent keeps the owner's table they renamed through updates; one they took off it, deleted, or the plugin stops naming doesn't stay", async () => {
+  const { ctx, pluginId, files, agent, preview, publish, remove } = await setUp();
+  try {
+    const table = (name: string) => call(router.tables.create, { name }, { context: ctx });
+    const [contacts, leads, archive] = [await table("Contacts"), await table("Leads"), await table("Archive")];
+    const upkeep = (names: string) => edited(files[UPKEEP]!, "tables: [Matters]", `tables: [Matters, ${names}]`);
+    publish({ [UPKEEP]: upkeep("Contacts, Leads, Archive") });
+    await updatePlugin(ctx, pluginId);
+    await call(router.tables.rename, { id: contacts.id, name: "People" }, { context: ctx });
+    await call(router.tables.rename, { id: archive.id, name: "Old" }, { context: ctx });
+    expect((await preview()).changes).toEqual([]);
+    await updatePlugin(ctx, pluginId);
+    expect((await agent("Matter upkeep")).dataTables).toEqual(expect.arrayContaining([contacts.id, leads.id, archive.id]));
+
+    // A table the new version stops naming goes, while the renamed ones stay.
+    publish({ [UPKEEP]: upkeep("Contacts, Archive") });
+    await updatePlugin(ctx, pluginId);
+    expect((await agent("Matter upkeep")).dataTables).not.toContain(leads.id);
+    // A version that adds a table of the old name: the renamed one stays until that one is set up.
+    publish({ "com.dispand/primitives/contacts.json": NEW_TABLE.replace("Invoices", "Contacts") });
+    await updatePlugin(ctx, pluginId);
+    const upkeepAgent = await agent("Matter upkeep");
+    expect(upkeepAgent.dataTables).toEqual(expect.arrayContaining([contacts.id, archive.id]));
+
+    // Taken off the agent, or deleted: neither is given back.
+    await call(
+      router.agents.update,
+      {
+        id: upkeepAgent.id,
+        name: upkeepAgent.name,
+        harnessId: upkeepAgent.harnessId,
+        systemPrompt: upkeepAgent.systemPrompt,
+        dataTables: (upkeepAgent.dataTables as string[]).filter((id) => id !== contacts.id),
+        skillPackageIds: upkeepAgent.skills.map((s) => s.packageId),
+        toolIds: upkeepAgent.tools.filter((t) => t.explicit).map((t) => t.toolId),
+      },
+      { context: ctx },
+    );
+    await call(router.tables.delete, { id: archive.id }, { context: ctx });
+    publish({ [UPKEEP]: `${upkeep("Contacts, Archive")}\nBe brief.\n` });
+    expect((await updatePlugin(ctx, pluginId)).failed).toBeUndefined();
+    const after = await agent("Matter upkeep");
+    expect(after.systemPrompt).toContain("Be brief.");
+    expect(after.dataTables).not.toContain(contacts.id);
+    expect(after.dataTables).not.toContain(archive.id);
+  } finally {
+    remove();
+  }
+});
+
 test("an update applies only what was shown: a version published after the screen is refused, and nothing of it is applied", async () => {
   const { ctx, pluginId, files, agent, preview, publish, remove } = await setUp();
   try {
@@ -286,7 +534,9 @@ test("an update cut after any of its writes offers what it left when the plugin 
   try {
     publish({
       [DRAFTING]: edited(files[DRAFTING]!, "as a draft in the mailbox.", "as a draft."),
-      [UPKEEP]: files[UPKEEP]!.trimEnd() + "\n\nBe brief.\n",
+      // A right it drops too (consulting other agents): cut before its agent took it, the next update still takes it away. Not its
+      // data bundle, which its trigger's table needs.
+      [UPKEEP]: edited(files[UPKEEP]!, "consultMode: auto\n", "").trimEnd() + "\n\nBe brief.\n",
       [CHANGED]: edited(files[CHANGED]!, "Update the conclusions.", "Update the conclusions now."),
     });
     // One more write committed in each process, until one ends by itself.
@@ -304,7 +554,11 @@ test("an update cut after any of its writes offers what it left when the plugin 
       if (!(await preview()).changes.length) break;
     }
     expect((await agent("Drafting")).systemPrompt).toContain("as a draft.");
-    expect(await agent("Matter upkeep")).toMatchObject({ systemPrompt: expect.stringContaining("Be brief."), template: "Matter upkeep" });
+    expect(await agent("Matter upkeep")).toMatchObject({
+      systemPrompt: expect.stringContaining("Be brief."),
+      template: "Matter upkeep",
+      consultMode: "disabled",
+    });
     const [trigger] = await ctx.db.select().from(schema.triggers).where(eq(schema.triggers.pluginComponent, "Matter changed"));
     expect(trigger).toMatchObject({ instructions: "Update the conclusions now.", overridden: [] });
   } finally {

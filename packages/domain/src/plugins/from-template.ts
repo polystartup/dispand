@@ -3,14 +3,14 @@ import { and, eq, inArray } from "drizzle-orm";
 import { z } from "zod";
 import { StorableText } from "../text.ts";
 import { plugins, tables } from "../db/schema.ts";
-import { hiddenTables, markedTables, tableCaller } from "../data/table-access.ts";
+import { hiddenTables, tableCaller } from "../data/table-access.ts";
 import { errorKind } from "../log.ts";
 import { external, message, say, type Text } from "../messages/index.ts";
 import { ModelName } from "../harnesses/procedures.ts";
 import { memberProcedure, notJob } from "../rpc/context.ts";
 import { inSpan, meter, tracer } from "../telemetry/index.ts";
 import type { PluginContext } from "./common.ts";
-import type { PluginDefinitions } from "./definitions.ts";
+import { isPending, type PluginDefinitions } from "./definitions.ts";
 import { runItemsAsOwner, setupItems } from "./setup.ts";
 
 // A plugin brings templates: any member makes agents from them, as many as they like, each following its template (`agents/template.ts`).
@@ -71,6 +71,8 @@ export async function createFromTemplate(context: PluginContext, input: z.output
     if (!plugin || plugin.source === "generated") throw new ORPCError("NOT_FOUND", message("plugins.notFound"));
     const definition = plugin.definitions.agents.find((d) => same(d.name, input.template));
     if (!definition) throw new ORPCError("NOT_FOUND", message("agent.template.notFound", { template: input.template, plugin: plugin.name }));
+    // An update hasn't reached every agent of it yet: one made now would start from a version the next update doesn't work from.
+    if (isPending(plugin.definitions, definition.name)) throw new ORPCError("CONFLICT", message("agent.template.pending", { template: definition.name }));
     const scan = plugin.contentDigest && context.pluginScans ? await context.pluginScans.scanOf(plugin.contentDigest) : null;
     if (scan?.status === "scanned" && scan.verdict === "malicious")
       throw new ORPCError("FORBIDDEN", message("agent.template.malware", { plugin: plugin.name }));
@@ -86,15 +88,21 @@ export async function createFromTemplate(context: PluginContext, input: z.output
 
     const out = await context.db.transaction(async (tx) => {
       // Made from the version checked above: an update meanwhile waits for it, or went first and this looks again.
-      const [held] = await tx.select({ sha: plugins.sha, contentDigest: plugins.contentDigest }).from(plugins).where(eq(plugins.id, plugin.id)).for("share");
+      const [held] = await tx
+        .select({ sha: plugins.sha, contentDigest: plugins.contentDigest })
+        .from(plugins)
+        .where(eq(plugins.id, plugin.id))
+        .for("no key update");
       if (!held || held.sha !== plugin.sha || held.contentDigest !== plugin.contentDigest)
         throw new ORPCError("CONFLICT", message("agent.template.changed", { plugin: plugin.name }));
-      const { items, waiting } = await setupItems(tx, context.access.workspaceId, plugin.id, pick, { template: own });
+      // What a table it makes refers to, or the agent works on, by name: one only managers open is as if not there.
+      const unseen = await hiddenTables(tx, tableCaller(context));
+      const { items, waiting } = await setupItems(tx, context.access.workspaceId, plugin.id, pick, { template: { ...own, unseen } });
       // A table only managers open, which a manager marked so, is theirs to give: the agent is made without it.
       const item = items.find((i) => i.tool === "agents_create");
       const scope = (item?.input as { dataTables?: unknown } | undefined)?.dataTables;
       const named = Array.isArray(scope) ? scope.filter((t): t is string => typeof t === "string") : [];
-      const hidden = named.length ? await hiddenTables(tx, tableCaller(context), await markedTables(tx, context.access.workspaceId, named)) : new Set<string>();
+      const hidden = new Set(named.filter((t) => unseen.has(t)));
       if (hidden.size) {
         (item!.input as { dataTables: unknown[] }).dataTables = (scope as unknown[]).filter((t) => typeof t !== "string" || !hidden.has(t));
         // Said as a table not there: by the template's name, never what the table is called now, nor that it exists.

@@ -370,6 +370,65 @@ test("a fix of a text edited since Stem read it is refused when approved, and th
   expect((await draftsOf(s.ctx.db, done.runId!))[0]!.items[0]).toMatchObject({ failed: true });
 });
 
+test("a fix of an agent made from a template goes in its additional instructions: the plugin's text stays as it is", async () => {
+  const s = await setUp(
+    () => ({
+      toolCalls: [
+        {
+          id: "d",
+          name: "notes_propose",
+          args: {
+            outcome: "Plain words",
+            difference: "Drafting writes plainly now.",
+            edits: [{ use: `agent:${s.intake.id}`, field: "instructions", value: "Answer in plain words.", answers: `agent:${s.drafting.id}` }],
+          },
+        },
+      ],
+    }),
+    say("Drafted a fix for Bo."),
+  );
+  await s.ctx.db
+    .update(schema.agents)
+    .set({ pluginId: s.pluginId, pluginComponent: "Intake", extraInstructions: "Answer briefly." })
+    .where(eq(schema.agents.id, s.intake.id));
+  await s.follow();
+  const done = await s.ended();
+  const [draft] = await draftsOf(s.ctx.db, done.runId!);
+  await approveAs(s.ctx.db, draft!.id, "bo");
+  await applyNotesFix(s.ctx, `q_${draft!.id}`);
+  const [intake] = await s.ctx.db.select().from(schema.agents).where(eq(schema.agents.id, s.intake.id));
+  expect(intake).toMatchObject({ systemPrompt: "Take in mail.", extraInstructions: "Answer in plain words." });
+});
+
+test("a fix of an agent made from a template, drafted against its additional instructions, is asked once its version installs", async () => {
+  const s = await setUp(
+    () => ({
+      toolCalls: [
+        {
+          id: "d",
+          name: "notes_propose",
+          args: {
+            outcome: "Plain words",
+            difference: "Drafting writes plainly now.",
+            edits: [{ use: `agent:${s.intake.id}`, field: "instructions", value: "Answer in plain words.", answers: `agent:${s.drafting.id}` }],
+          },
+        },
+      ],
+    }),
+    say("Drafted a fix for Bo."),
+  );
+  await s.ctx.db
+    .update(schema.agents)
+    .set({ pluginId: s.pluginId, pluginComponent: "Drafting", extraInstructions: "Answer briefly." })
+    .where(eq(schema.agents.id, s.intake.id));
+  await s.follow();
+  const done = await s.ended();
+  await installNewer(s);
+  const [draft] = await draftsOf(s.ctx.db, done.runId!);
+  expect(draft).toMatchObject({ status: "asked", questionId: expect.any(String) });
+  expect((await proposalView(s.ctx.db, "bo", draft!.id))?.notes?.edits).toMatchObject([{ before: "Answer briefly.", after: "Answer in plain words." }]);
+});
+
 test("an approved fix is made as its approver, only while the text is still what Stem read", async () => {
   const s = await setUp(
     () => ({

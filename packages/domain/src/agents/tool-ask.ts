@@ -528,6 +528,9 @@ export function endLostRuns(tx: Tx, of: SQL) {
 export const endRunsLostWith = (tx: Tx, packageId: string) =>
   endLostRuns(tx, inArray(agentToolDecisions.agentId, tx.select({ id: agentSkills.agentId }).from(agentSkills).where(eq(agentSkills.packageId, packageId))));
 
+/** `endLostRuns` for these agents, once a tool was taken from them outside their own save. */
+export const endRunsLostOf = (tx: Tx, agentIds: string[]) => endLostRuns(tx, inArray(agentToolDecisions.agentId, agentIds));
+
 /** `endLostRuns` for every agent of the workspace, once a plugin's skills or tools went. */
 export const endRunsLostIn = (tx: Tx, workspaceId: string) =>
   endLostRuns(tx, inArray(agentToolDecisions.agentId, tx.select({ id: agents.id }).from(agents).where(eq(agents.workspaceId, workspaceId))));

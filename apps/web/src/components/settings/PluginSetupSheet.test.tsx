@@ -58,6 +58,7 @@ test("every table is ticked, what is missing is shown as a proposal's items, a s
     ],
     names: { tbl_1: { kind: "table", name: "Clients" } },
     waiting: [{ definition: "field:Matters.Name", reason: say("plugins.setup.waiting.nameField") }],
+    offers: [],
   });
   fake.plugins.setUp.mockResolvedValue({
     outcomes: [
@@ -114,6 +115,7 @@ test("agents not set up yet are ticked, each on the first harness of the kind it
     ],
     names: {},
     waiting: [],
+    offers: [],
   });
   fake.plugins.setUp.mockResolvedValue({
     outcomes: [{ $item: 0, tool: "agents_create", from: "agent:Drafting", outcome: "made", id: "agent_1" }],
@@ -145,7 +147,7 @@ test("agents not set up yet are ticked, each on the first harness of the kind it
 
 test("a trigger is offered with its agent, ticked, and leaves the pick when unticked or when its agent does", async () => {
   fake.harnesses.list.mockResolvedValue([cloudHarness({ id: "harness_cloud", name: "Claude API" })]);
-  fake.plugins.setupPreview.mockResolvedValue({ reviewed: "r", items: [], names: {}, waiting: [] });
+  fake.plugins.setupPreview.mockResolvedValue({ reviewed: "r", items: [], names: {}, waiting: [], offers: [] });
   mount({
     ...plugin,
     definitions: {
@@ -176,7 +178,7 @@ test("a trigger is offered with its agent, ticked, and leaves the pick when unti
 
 test("a server of the plugin that isn't a tool yet is offered with its address, unticked, and is picked alone when ticked", async () => {
   fake.harnesses.list.mockResolvedValue([]);
-  fake.plugins.setupPreview.mockResolvedValue({ reviewed: "r", items: [], names: {}, waiting: [] });
+  fake.plugins.setupPreview.mockResolvedValue({ reviewed: "r", items: [], names: {}, waiting: [], offers: [] });
   mount({
     ...plugin,
     definitions: { primitives: [], agents: [], triggers: [] },
@@ -206,7 +208,7 @@ test("a server of the plugin that isn't a tool yet is offered with its address, 
 test("a standard plugin's stdio server is offered with its command, and picked with the runner it runs on", async () => {
   fake.harnesses.list.mockResolvedValue([]);
   fake.runners.list.mockResolvedValue([runnerRow({ id: "runner_1", name: "Workstation" })]);
-  fake.plugins.setupPreview.mockResolvedValue({ reviewed: "r", items: [], names: {}, waiting: [] });
+  fake.plugins.setupPreview.mockResolvedValue({ reviewed: "r", items: [], names: {}, waiting: [], offers: [] });
   mount({
     ...plugin,
     definitions: { primitives: [], agents: [], triggers: [] },
@@ -227,4 +229,30 @@ test("a standard plugin's stdio server is offered with its command, and picked w
       pick: { primitives: [], servers: [{ name: "notes", runnerId: "runner_1" }] },
     }),
   );
+});
+
+test("a tool the setup adds is offered, ticked, to each agent whose template asks for it, and goes only to those left ticked", async () => {
+  fake.harnesses.list.mockResolvedValue([]);
+  fake.plugins.setupPreview.mockResolvedValue({
+    reviewed: "r",
+    items: [{ tool: "tables_create", input: { name: "Matters" }, used: false, pending: false, failed: false, refs: [], creates: "table", createdId: null }],
+    names: {},
+    waiting: [],
+    offers: [
+      {
+        tool: "case-law",
+        agents: [
+          { id: "agent_1", name: "Intake" },
+          { id: "agent_2", name: "Intake, Paris" },
+        ],
+      },
+    ],
+  });
+  fake.plugins.setUp.mockResolvedValue({ outcomes: [], waiting: [] });
+  mount();
+  const offers = await screen.findByRole("region", { name: "Give to the agents that ask for it" });
+  expect(offers.textContent).toContain("case-law, which their template asks for");
+  await userEvent.click(screen.getByRole("checkbox", { name: /Intake, Paris/ }));
+  await userEvent.click(screen.getByRole("button", { name: "Set up" }));
+  expect(fake.plugins.setUp.mock.calls[0]![0]).toMatchObject({ give: [{ tool: "case-law", agentId: "agent_1" }] });
 });

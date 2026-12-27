@@ -170,7 +170,8 @@ export type InitialContext = {
    * The plugin that lists what a create makes, under its definition's key (`plugins/created.ts`): written in the
    * transaction that makes it, so a setup cut in between finds it. Server-owned; never built from request input.
    */
-  pluginRecord?: { pluginId: string; from: string };
+  /** `sha`: the plugin's commit the setup read its definitions at, checked again with the plugin held (`holdPlugin`). */
+  pluginRecord?: { pluginId: string; from: string; sha?: string };
   /**
    * A write that holds only while one field still has this value (a Stem decision,
    * `plugins/resolve.ts`): the element's update checks it under its row lock and refuses with

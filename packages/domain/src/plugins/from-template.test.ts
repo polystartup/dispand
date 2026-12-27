@@ -83,6 +83,46 @@ test("what its template names that isn't there yet is said, and the agent works 
   }
 });
 
+test("a tool set up later joins the agents of the templates that ask for it only when the manager's Set up gives it", async () => {
+  const { owner, member, pluginId, make, remove } = await installed();
+  try {
+    const intake = await make(member, { template: "Intake and research", name: "Intake" });
+    const other = await make(member, { template: "Intake and research", name: "Intake, Paris" });
+    const pick = { servers: [{ name: "case-law" }] };
+    const preview = await call(router.plugins.setupPreview, { id: pluginId, pick }, { context: owner });
+    expect(preview.offers).toEqual([
+      {
+        tool: "case-law",
+        agents: [
+          { id: intake.id, name: "Intake" },
+          { id: other.id, name: "Intake, Paris" },
+        ],
+      },
+    ]);
+    // An agent the sheet didn't offer it to is refused, before anything is made.
+    await expect(
+      call(
+        router.plugins.setUp,
+        { id: pluginId, pick, reviewed: preview.reviewed, give: [{ tool: "case-law", agentId: "agent_elsewhere" }] },
+        { context: owner },
+      ),
+    ).rejects.toMatchObject({ code: "BAD_REQUEST" });
+    // A tool the sheet didn't offer an agent is refused too, even when that agent was offered another.
+    await expect(
+      call(router.plugins.setUp, { id: pluginId, pick, reviewed: preview.reviewed, give: [{ tool: "other", agentId: intake.id }] }, { context: owner }),
+    ).rejects.toMatchObject({ code: "BAD_REQUEST" });
+    // Only one of the agents offered, by the manager's pick: the other stays without it.
+    const give = [{ tool: "case-law", agentId: intake.id }];
+    const done = await call(router.plugins.setUp, { id: pluginId, pick, reviewed: preview.reviewed, give }, { context: owner });
+    expect(done.given).toMatchObject([{ agentId: intake.id }]);
+    const tools = async (id: string) => (await call(router.agents.get, { id }, { context: member })).tools;
+    expect(await tools(intake.id)).toHaveLength(1);
+    expect(await tools(other.id)).toEqual([]);
+  } finally {
+    remove();
+  }
+});
+
 test("a table only managers open is left out of a member's agent, said as one not there; a manager's has it", async () => {
   const { owner, member, make, remove } = await installed();
   try {

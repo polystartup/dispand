@@ -94,15 +94,14 @@ export async function workflowOf(db: Db | Tx, id: string) {
 
 /** The text of an edit's field as it is now: an agent's or a trigger's instructions, a workflow agent step's prompt; null once gone, or someone's private one. */
 async function textNow(tx: Tx, { use, field }: NotesDraft["edits"][number]): Promise<string | null> {
-  if (use.kind === "agent")
-    return (
-      (
-        await tx
-          .select({ text: agents.systemPrompt })
-          .from(agents)
-          .where(and(eq(agents.id, use.id), eq(agents.access, "workspace")))
-      )[0]?.text ?? null
-    );
+  if (use.kind === "agent") {
+    // An agent that follows a template: its additional instructions, the text its fix was drafted against (`draftFix`).
+    const [row] = await tx
+      .select({ pluginId: agents.pluginId, systemPrompt: agents.systemPrompt, extra: agents.extraInstructions })
+      .from(agents)
+      .where(and(eq(agents.id, use.id), eq(agents.access, "workspace")));
+    return row ? (row.pluginId !== null ? row.extra : row.systemPrompt) : null;
+  }
   if (use.kind === "trigger")
     return (
       (

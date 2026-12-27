@@ -76,8 +76,8 @@
       "notFound": "{{plugin}} has no agent template “{{template}}”.",
       "malware": "{{plugin}} was found to be malware: no agent is made from it until a manager updates or removes it.",
       "notMade": "No agent was made from “{{template}}”: look at what it waits for.",
-      "changed": "{{plugin}} was updated meanwhile: look at its template again.",
-      "closedTrigger": "One of its plugin's triggers is someone else's private trigger: only its owner can unlink this agent."
+      "pending": "An update hasn't reached every agent of “{{template}}” yet: no agent is made from it until a manager updates its plugin again.",
+      "changed": "{{plugin}} was updated meanwhile: look at its template again."
     }
   },
   "tools": {
@@ -298,6 +298,8 @@
       "generated": "{{plugin}} was generated in this workspace: there is nothing to update it from.",
       "unlisted": "{{marketplace}} no longer lists {{plugin}}.",
       "nothingLeft": "None of {{plugin}}'s imported skills is left upstream: remove the plugin instead.",
+      "templateWaits": "Nothing of “{{template}}” was changed: it changed meanwhile, or an agent was made from it. Update again to bring the change to every agent of it.",
+      "templateUndone": "No agent of “{{template}}” took this update, as {{agent}} refused it: they all get it at the next update, once that is fixed.",
       "review": "Look at what updating {{plugin}} changes before it is applied.",
       "changed": "{{plugin}} changed since you looked: look at what updating it changes again.",
       "notApplicable": "This is not a change of this table that can be applied.",
@@ -309,8 +311,8 @@
       "tableCount_one": "A table with {{count}} field.",
       "tableCount_other": "A table with {{count}} fields.",
       "startsJobs": "Starts Jobs of {{agent}}.",
-      "laterAdded": "{{element}} names “{{name}}”, which this version adds: it joins {{element}} at the next update after you set “{{name}}” up.",
-      "laterCatalog": "{{element}} names the catalog tool “{{tool}}”, which you haven't added: it joins {{element}} at the next update after you add it in Plugins › Tools."
+      "laterAdded": "{{element}} names “{{name}}”, which this version adds: once you set “{{name}}” up, Set up offers to give it to {{element}}.",
+      "laterCatalog": "{{element}} names the catalog tool “{{tool}}”, which you haven't added: once you add it in Plugins › Tools, give it to {{element}} on its page."
     },
     "table": {
       "ownField": "A field of yours is called so.",
@@ -350,6 +352,7 @@
       "badHeaders": "The MCP server {{server}}'s headers aren't valid."
     },
     "setup": {
+      "notOffered": "This agent wasn't offered the tool: look at Set up again.",
       "changed": "The setup changed since you reviewed it: look at the updated list before setting it up.",
       "notTable": "“{{name}}” isn't a table definition of this plugin.",
       "notAgent": "“{{name}}” isn't an agent definition of this plugin.",

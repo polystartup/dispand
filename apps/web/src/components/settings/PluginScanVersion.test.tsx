@@ -114,6 +114,7 @@ const updatePreview = (scan: ScanState, more: object = {}) =>
     changes: [],
     additions: [],
     later: [],
+    templates: [],
     removals: [],
     tables: [],
     reviewed: "u".repeat(64),

@@ -76,8 +76,8 @@
       "notFound": "{{plugin}} n’a pas de modèle d’agent « {{template}} ».",
       "malware": "{{plugin}} a été reconnu comme un logiciel malveillant : aucun agent n’en est créé tant qu’un gestionnaire ne l’a pas mis à jour ou retiré.",
       "notMade": "Aucun agent n’a été créé à partir de « {{template}} » : regardez ce qu’il attend.",
-      "changed": "{{plugin}} a été mis à jour entre-temps : regardez de nouveau son modèle.",
-      "closedTrigger": "L’un des déclencheurs de son plugin est le déclencheur privé de quelqu’un d’autre : seul son propriétaire peut détacher cet agent."
+      "pending": "Une mise à jour n’a pas encore atteint chaque agent de « {{template}} » : aucun agent n’en est créé tant qu’un gestionnaire n’a pas de nouveau mis à jour son plugin.",
+      "changed": "{{plugin}} a été mis à jour entre-temps : regardez de nouveau son modèle."
     }
   },
   "tools": {
@@ -298,6 +298,8 @@
       "generated": "{{plugin}} a été généré dans cet espace de travail : il n’y a rien à partir duquel le mettre à jour.",
       "unlisted": "{{marketplace}} ne propose plus {{plugin}}.",
       "nothingLeft": "Aucune des compétences importées de {{plugin}} n’existe encore en amont : retirez plutôt le plugin.",
+      "templateWaits": "Rien de « {{template}} » n’a changé : il a changé entre-temps, ou un agent en a été créé. Mettez de nouveau à jour pour apporter le changement à chacun de ses agents.",
+      "templateUndone": "Aucun agent de « {{template}} » n’a pris cette mise à jour, car {{agent}} l’a refusée : ils la recevront tous à la prochaine mise à jour, une fois ce point réglé.",
       "review": "Relisez ce que la mise à jour de {{plugin}} change avant de l’appliquer.",
       "changed": "{{plugin}} a changé depuis votre relecture : relisez ce que sa mise à jour change.",
       "notApplicable": "Ce n’est pas un changement de cette table qui puisse être appliqué.",
@@ -309,8 +311,8 @@
       "tableCount_one": "Une table de {{count}} champ.",
       "tableCount_other": "Une table de {{count}} champs.",
       "startsJobs": "Lance des Jobs de {{agent}}.",
-      "laterAdded": "{{element}} nomme « {{name}} », que cette version ajoute : le lien se fera à la prochaine mise à jour, une fois « {{name}} » mis en place.",
-      "laterCatalog": "{{element}} nomme l’outil du catalogue « {{tool}} », que vous n’avez pas ajouté : le lien se fera à la prochaine mise à jour, une fois l’outil ajouté dans Plugins › Outils."
+      "laterAdded": "{{element}} nomme « {{name}} », que cette version ajoute : une fois « {{name}} » mis en place, la mise en place propose de le donner à {{element}}.",
+      "laterCatalog": "{{element}} nomme l’outil du catalogue « {{tool}} », que vous n’avez pas ajouté : une fois l’outil ajouté dans Plugins › Outils, donnez-le à {{element}} depuis sa page."
     },
     "table": {
       "ownField": "Un de vos champs porte déjà ce nom.",
@@ -350,6 +352,7 @@
       "badHeaders": "Les en-têtes du serveur MCP {{server}} ne sont pas valides."
     },
     "setup": {
+      "notOffered": "Cet agent ne s’est pas vu proposer l’outil : rouvrez la mise en place.",
       "changed": "La configuration a changé depuis votre relecture : relisez la liste à jour avant de configurer.",
       "notTable": "« {{name}} » n’est pas une définition de table de ce plugin.",
       "notAgent": "« {{name}} » n’est pas une définition d’agent de ce plugin.",

@@ -254,6 +254,10 @@
       "not made": "not made"
     },
     "failed": "Could not set the plugin up.",
+    "give": "Give to the agents that ask for it",
+    "giveTool": "{{tool}}, which their template asks for",
+    "notGiven": "Not given the tool",
+    "giveDetail": "Each of its actions starts on “Ask before use”.",
     "title": "Set up {{name}}",
     "description": "Pick the tables, agents and triggers to make from the plugin. They are the plugin's, listed under its name: what you change of them is yours and kept, and a table's rows are always yours.",
     "made": "What was made",
@@ -299,8 +303,13 @@
       "concurrency": "Jobs at once",
       "rateCap": "Jobs an hour",
       "doneWhen": "Done when",
-      "changes": "Changes"
+      "changes": "Changes",
+      "consultMode": "How it consults",
+      "escalateMode": "How it escalates",
+      "preferAgents": "Prefers agents"
     },
+    "template": "Template “{{name}}”, for agents made from it next",
+    "allOf": "all of them",
     "none": "none",
     "asksFirst": "{{agent}} (asks first)",
     "fieldOf": "{{name}}: {{field}}",

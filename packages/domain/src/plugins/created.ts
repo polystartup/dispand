@@ -7,8 +7,9 @@ import { agents, type CREATED_KINDS, type PluginCreated, plugins, tables, tools 
  * Holds the plugin a create records what it makes in (`InitialContext.pluginRecord`), first in its transaction: before the
  * tables and agents, as the plugin's update and removal take them.
  */
-export async function holdPlugin(tx: Tx, pluginId: string): Promise<void> {
-  await tx.select({ id: plugins.id }).from(plugins).where(eq(plugins.id, pluginId)).for("no key update");
+export async function holdPlugin(tx: Tx, pluginId: string): Promise<string | null | undefined> {
+  const [held] = await tx.select({ sha: plugins.sha }).from(plugins).where(eq(plugins.id, pluginId)).for("no key update");
+  return held?.sha;
 }
 
 /**

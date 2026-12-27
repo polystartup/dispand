@@ -250,8 +250,13 @@ async function usesShown(db: App["db"], uses: ReadingFacts["uses"]) {
     const key = `${u.use.kind}:${u.use.id}`;
     const base = { use: key, kind: u.use.kind, name: u.use.name, uses: u.element, via: u.via };
     if (u.use.kind === "agent") {
-      const [a] = await db.select({ systemPrompt: agents.systemPrompt }).from(agents).where(eq(agents.id, u.use.id));
-      shown.push({ ...base, fields: { instructions: cut(`${key}|instructions`, a?.systemPrompt ?? "") } });
+      const [a] = await db
+        .select({ systemPrompt: agents.systemPrompt, extraInstructions: agents.extraInstructions, pluginId: agents.pluginId })
+        .from(agents)
+        .where(eq(agents.id, u.use.id));
+      // One made from a template: the plugin's text is locked, its fix goes in its additional instructions.
+      const text = a?.pluginId ? a.extraInstructions : (a?.systemPrompt ?? "");
+      shown.push({ ...base, fields: { instructions: cut(`${key}|instructions`, text) } });
     } else if (u.use.kind === "trigger") {
       const [t] = await db.select({ instructions: triggers.instructions }).from(triggers).where(eq(triggers.id, u.use.id));
       shown.push({ ...base, fields: { instructions: cut(`${key}|instructions`, t?.instructions ?? "") } });
@@ -334,7 +339,7 @@ export async function draftFix(app: App, job: JobIdentity, input: unknown, tools
     if (!current) return { ok: false, error: `${use} no longer exists` };
     const next = structuredClone(current.input);
     for (const e of list) {
-      const before = fieldOf(kind, current.input, e.field);
+      const before = fieldOf(kind, current.input, e.field, current.follows);
       if (before === null) return { ok: false, error: `${use} has no ${e.field}` };
       // Against the text the Job was shown, whole: one edited since, or cut to show, is not the Job's to replace.
       const read = reading.facts.shown?.[`${use}|${e.field}`];
@@ -344,7 +349,7 @@ export async function draftFix(app: App, job: JobIdentity, input: unknown, tools
           error: `${use}'s ${e.field} is too long to change from a reading: leave this edit out, and if no edit is left, say what should change in your last message`,
         };
       if (read !== digestOf(before)) return { ok: false, error: `${use}'s ${e.field} was edited since you read it: leave it out` };
-      setField(kind, next, e.field, e.value);
+      setField(kind, next, e.field, e.value, current.follows);
       const mark = reading.facts.changed.includes(e.answers) ? "files" : "notes";
       drafted.push({ use: { kind, id }, field: e.field, before, after: e.value, answers: e.answers, mark });
     }
@@ -364,10 +369,10 @@ export async function draftFix(app: App, job: JobIdentity, input: unknown, tools
 }
 
 /** A use's input for its tool, as it is now: an agent's whole fields, a trigger's id, a workflow's name and definition; null once gone, or someone's private one. */
-async function currentOf(db: App["db"], kind: (typeof EDITABLE)[number], id: string): Promise<{ input: Record<string, unknown> } | null> {
+async function currentOf(db: App["db"], kind: (typeof EDITABLE)[number], id: string): Promise<{ input: Record<string, unknown>; follows?: boolean } | null> {
   if (kind === "agent") {
     const [row] = await agentsWithTables(db).where(and(eq(agents.id, id), eq(agents.access, "workspace")));
-    return row ? { input: { id, ...(await agentValues(db, row)) } } : null;
+    return row ? { input: { id, ...(await agentValues(db, row)) }, follows: row.pluginId !== null } : null;
   }
   if (kind === "trigger") {
     const [t] = await db
@@ -394,6 +399,7 @@ export async function notesChanges(db: App["db"], notes: NotesDraft, items: { to
     const id = input.id as string;
     const kind = EDITABLE.find((k) => TOOL_OF[k] === item.tool)!;
     const drafted = structuredClone(input);
+    const now = await currentOf(db, kind, id);
     for (const e of notes.edits.filter((e) => e.use.id === id)) {
       const step = kind === "workflow" ? stepOf(input, e.field) : undefined;
       edits.push({
@@ -405,9 +411,8 @@ export async function notesChanges(db: App["db"], notes: NotesDraft, items: { to
         after: e.after,
         ...(step ? { step: (step as { name?: string }).name || e.field.slice("step:".length) } : {}),
       });
-      setField(kind, drafted, e.field, e.before);
+      setField(kind, drafted, e.field, e.before, now?.follows);
     }
-    const now = await currentOf(db, kind, id);
     if (!now) {
       changed.push({ id, field: "gone" });
       continue;
@@ -415,7 +420,7 @@ export async function notesChanges(db: App["db"], notes: NotesDraft, items: { to
     if (kind !== "workflow") {
       for (const field of new Set([...Object.keys(drafted), ...Object.keys(now.input)]))
         if (canonical(drafted[field] ?? null) !== canonical(now.input[field] ?? null))
-          changed.push({ id, field: field === "systemPrompt" ? "instructions" : field });
+          changed.push({ id, field: field === "systemPrompt" || (now.follows && field === "extraInstructions") ? "instructions" : field });
       continue;
     }
     if (drafted.name !== now.input.name) changed.push({ id, field: "name" });
@@ -440,15 +445,18 @@ export function reordered(a: { id: string }[], b: { id: string }[]) {
 const stepOf = (input: Record<string, unknown>, field: string) =>
   (input.def as WorkflowDef).steps.find((s) => s.id === field.slice("step:".length) && s.type === "agent") as { prompt: string } | undefined;
 
-/** The text of `field` in a use's input; null when it has none. */
-function fieldOf(kind: string, input: Record<string, unknown>, field: string): string | null {
-  if (kind === "agent") return typeof input.systemPrompt === "string" ? input.systemPrompt : null;
+/** The text of `field` in a use's input; null when it has none. An agent that `follows` a template: its additional instructions. */
+function fieldOf(kind: string, input: Record<string, unknown>, field: string, follows = false): string | null {
+  if (kind === "agent") {
+    const text = follows ? (input.extraInstructions ?? "") : input.systemPrompt;
+    return typeof text === "string" ? text : null;
+  }
   if (kind === "trigger") return typeof input.instructions === "string" ? input.instructions : null;
   return stepOf(input, field)?.prompt ?? null;
 }
 
-function setField(kind: string, input: Record<string, unknown>, field: string, value: string) {
-  if (kind === "agent") input.systemPrompt = value;
+function setField(kind: string, input: Record<string, unknown>, field: string, value: string, follows = false) {
+  if (kind === "agent") input[follows ? "extraInstructions" : "systemPrompt"] = value;
   else if (kind === "trigger") input.instructions = value;
   else stepOf(input, field)!.prompt = value;
 }
@@ -517,8 +525,8 @@ async function makeEdit(
   const drafted = structuredClone(next);
   for (const e of edits) {
     // Held only while the field is as Stem read it: a later edit of the owner's is never overwritten.
-    if (fieldOf(kind, now.input, e.field) !== e.before) throw new ORPCError("CONFLICT", message("triggers.fieldChanged"));
-    setField(kind, drafted, e.field, e.before);
+    if (fieldOf(kind, now.input, e.field, now.follows) !== e.before) throw new ORPCError("CONFLICT", message("triggers.fieldChanged"));
+    setField(kind, drafted, e.field, e.before, now.follows);
   }
   // Each write holds only while the element is still the one the fix was drafted against, checked under its row lock: an
   // agent and a workflow are written whole, so their whole state (`expectState`: anything changed since, a step retargeted

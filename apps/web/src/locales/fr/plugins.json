@@ -254,6 +254,10 @@
       "not made": "non créé"
     },
     "failed": "Impossible de mettre le plugin en place.",
+    "give": "Donner aux agents qui le demandent",
+    "giveTool": "{{tool}}, que leur modèle demande",
+    "notGiven": "N’ont pas reçu l’outil",
+    "giveDetail": "Chacune de ses actions commence sur « Demander avant usage ».",
     "title": "Mettre en place {{name}}",
     "description": "Choisissez les tables, agents et déclencheurs à créer depuis le plugin. Ils appartiennent au plugin, listés sous son nom : ce que vous en changez est à vous et conservé, et les lignes d’une table sont toujours à vous.",
     "made": "Ce qui a été créé",
@@ -299,8 +303,13 @@
       "concurrency": "Jobs simultanés",
       "rateCap": "Jobs par heure",
       "doneWhen": "Terminé quand",
-      "changes": "Changements"
+      "changes": "Changements",
+      "consultMode": "Comment il consulte",
+      "escalateMode": "Comment il fait remonter",
+      "preferAgents": "Préfère les agents"
     },
+    "template": "Modèle « {{name}} », pour les agents créés à partir de lui",
+    "allOf": "toutes",
     "none": "aucun",
     "asksFirst": "{{agent}} (demande d’abord)",
     "fieldOf": "{{name}} : {{field}}",

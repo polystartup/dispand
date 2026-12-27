@@ -165,8 +165,12 @@ export async function ownTables(db: Db | Tx, workspaceId: string, scope: TableSc
   return [...new Set(scope)].filter((id) => found.some((t) => t.id === id));
 }
 
-/** The agent's rows of `agent_tables` become `scope`'s (none for "all"): those it drops go, the others stay or come. */
-async function setTables(tx: Tx, agentId: string, scope: TableScope) {
+/**
+ * The agent's rows of `agent_tables` become `scope`'s (none for "all"): those it drops go, the others stay or come. `fromTemplate`, its
+ * template's write: which of them its template gives, by id with the template's name for each, or as ids it found by their name now;
+ * left out, each stays as marked and one that comes is its owner's.
+ */
+async function setTables(tx: Tx, agentId: string, scope: TableScope, fromTemplate?: unknown) {
   const wanted = [...new Set(namedTables(scope))];
   await tx.delete(agentTables).where(and(eq(agentTables.agentId, agentId), ...(wanted.length ? [notInArray(agentTables.tableId, wanted)] : [])));
   if (wanted.length)
@@ -174,6 +178,26 @@ async function setTables(tx: Tx, agentId: string, scope: TableScope) {
       .insert(agentTables)
       .values(wanted.map((tableId) => ({ agentId, tableId })))
       .onConflictDoNothing();
+  if (!fromTemplate || typeof fromTemplate !== "object") return;
+  const ids = fromTemplate as string[];
+  const names: Record<string, string> = !Array.isArray(fromTemplate)
+    ? (fromTemplate as Record<string, string>)
+    : Object.fromEntries(
+        ids.length
+          ? (
+              await tx
+                .select({ id: tablesTable.id, name: sql<string>`coalesce(${tablesTable.pluginComponent}, ${tablesTable.name})` })
+                .from(tablesTable)
+                .where(inArray(tablesTable.id, ids))
+            ).map((t) => [t.id, t.name])
+          : [],
+      );
+  await tx.update(agentTables).set({ templateName: null }).where(eq(agentTables.agentId, agentId));
+  for (const [tableId, templateName] of Object.entries(names))
+    await tx
+      .update(agentTables)
+      .set({ templateName })
+      .where(and(eq(agentTables.agentId, agentId), eq(agentTables.tableId, tableId)));
 }
 
 function toAgent(row: AgentRow) {
@@ -442,7 +466,11 @@ const create = memberProcedure.input(NewAgent).handler(async ({ input, context }
   if (tooLong(fields.systemPrompt, fields.extraInstructions ?? "")) throw new ORPCError("BAD_REQUEST", message("agent.template.tooLong"));
   const row = await context.db.transaction(async (tx) => {
     // A plugin's agent names its plugin: held before the tables, as the plugin's removal takes them.
-    if (context.pluginRecord) await holdPlugin(tx, context.pluginRecord.pluginId);
+    // Made from the version the setup read: an update since changed what it is made from, and the setup reads it again.
+    if (context.pluginRecord) {
+      const sha = await holdPlugin(tx, context.pluginRecord.pluginId);
+      if (context.pluginRecord.sha && sha !== context.pluginRecord.sha) throw new ORPCError("CONFLICT", message("plugins.setup.changed"));
+    }
     // Its tables first, as every agent's save takes them.
     const dataTables = await ownTables(tx, context.access.workspaceId, input.dataTables);
     await refuseNaming(tx, context, namedTables(dataTables), "data.table.managersOnlyAgent");
@@ -462,7 +490,8 @@ const create = memberProcedure.input(NewAgent).handler(async ({ input, context }
         ...(context.pluginElement ? { pluginId: context.pluginElement.pluginId, pluginComponent: context.pluginElement.component } : {}),
       })
       .returning();
-    await setTables(tx, row!.id, dataTables ?? "all");
+    // Made from a template: the tables it is given are the template's.
+    await setTables(tx, row!.id, dataTables ?? "all", context.pluginElement ? namedTables(dataTables ?? "all") : undefined);
     // The agents it consults, by id (`lockAgents`), before its skills and tools, as an agent's save takes them.
     if (entries?.length)
       await lockAgents(
@@ -548,7 +577,7 @@ async function changesOf(tx: Tx, before: Settings, after: Settings): Promise<Age
 }
 
 /** The settings a save may say it was made from (`read`): an agent's values as `agents.get` gives them. */
-const READ_FIELDS = [
+export const READ_FIELDS = [
   "name",
   "description",
   "harnessId",
@@ -634,7 +663,7 @@ const update = memberProcedure
         .where(and(eq(agentsTable.id, id), ofWorkspace))
         .returning();
       if (!row) throw new ORPCError("NOT_FOUND", message("agent.notFound"));
-      if (dataTables) await setTables(tx, id, dataTables);
+      if (dataTables) await setTables(tx, id, dataTables, context.pluginUpstream?.dataTables);
       await attach(tx, {
         workspaceId: row.workspaceId,
         agentId: id,
