@@ -112,8 +112,18 @@ export async function ruleCandidates(
   run: RunFacts,
   rule: ModelRule,
   { toolIds, online, held, free }: { toolIds: string[]; online: (runnerId: string) => boolean; held: boolean; free: (harnessId: string) => Promise<boolean> },
-): Promise<Candidate[]> {
-  return matches(rule, await factsOf(db, run, rule, { toolIds, online, held, free, job: null }));
+): Promise<(Candidate & { runnerId: string | null; bypass: boolean })[]> {
+  const facts = await factsOf(db, run, rule, { toolIds, online, held, free, job: null });
+  const candidates = matches(rule, facts);
+  const ids = [...new Set(candidates.map((c) => c.harnessId))];
+  // With its harness's runner and mode as matched: a harness moved or switched before the Job is pinned is passed over (`availableNow`).
+  const runnerOf = new Map(
+    ids.length
+      ? (await db.select({ id: harnesses.id, runnerId: harnesses.runnerId }).from(harnesses).where(inArray(harnesses.id, ids))).map((h) => [h.id, h.runnerId])
+      : [],
+  );
+  const bypassed = new Set(facts.filter((f) => f.bypass).map((f) => f.id));
+  return candidates.map((c) => ({ ...c, runnerId: runnerOf.get(c.harnessId) ?? null, bypass: bypassed.has(c.harnessId) }));
 }
 
 /** How the choice went, for its counter: taken now, or held by a budget or a plan limit. */

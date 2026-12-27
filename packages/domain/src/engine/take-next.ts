@@ -26,7 +26,7 @@ import { newId } from "../ids.ts";
 import { errorCode } from "../log.ts";
 import { notHeld } from "../workspace/gate.ts";
 import { tableScope } from "../platform/rights.ts";
-import type { Candidate as Connection, ModelRule } from "../models/match.ts";
+import type { Candidate as Matched, ModelRule } from "../models/match.ts";
 import { availableNow, ruleCandidates } from "../models/resolve.ts";
 import { placementFor, type RunFacts } from "../runners/grants.ts";
 import { spentBudgets, triggerHold } from "../spending/trigger-hold.ts";
@@ -51,6 +51,8 @@ import { lockRoot } from "./step-rows.ts";
 // and its Job runs there (its step pinned, as a rule step's first start pins it).
 
 type TriggerRow = typeof triggers.$inferSelect;
+/** A connection a rule matched, with its harness's runner and mode as the match read them. */
+type Connection = Matched & { runnerId: string | null; bypass: boolean };
 export type Billing = "subscription" | "api";
 /** What of a trigger says what waits on its list. */
 type ListOf = Pick<TriggerRow, "id" | "agentId" | "config">;
@@ -876,13 +878,10 @@ async function pinStep(sp: Tx, runId: string, connection: Connection, rule: Mode
     .select({ id: stepRuns.id })
     .from(stepRuns)
     .where(and(eq(stepRuns.runId, runId), isNotNull(stepRuns.harnessId)));
-  const [h] = await sp
-    .select({ runnerId: harnesses.runnerId, permissionMode: harnesses.permissionMode })
-    .from(harnesses)
-    .where(eq(harnesses.id, connection.harnessId));
-  if (!run || !step || !h) throw new Unavailable();
+  if (!run || !step) throw new Unavailable();
   const matched = { harnessId: connection.harnessId, model: connection.model, effort: rule.effort, billing: connection.billing };
-  const placement = await availableNow(sp, run, step.id, { ...matched, runnerId: h.runnerId, bypass: h.permissionMode === "bypassPermissions" });
+  // The runner and mode the match read: a harness moved or switched since is no longer what the rule chose.
+  const placement = await availableNow(sp, run, step.id, { ...matched, runnerId: connection.runnerId, bypass: connection.bypass });
   if (!placement) throw new Unavailable();
   await sp.update(stepRuns).set({ matched, placement, harnessId: connection.harnessId }).where(eq(stepRuns.id, step.id));
 }
