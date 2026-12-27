@@ -12,6 +12,7 @@ import { ACTIVE_RUN } from "../engine/discovery.ts";
 import { visibleJobs } from "../jobs/procedures.ts";
 import type { Admitted, InitialContext } from "../rpc/context.ts";
 import { runNotFound } from "../workspace/access.ts";
+import { authorize } from "../workspace/authorize.ts";
 import type { Powers } from "./powers.ts";
 
 // What a page does in Dispand itself, beyond its tables and starts: as the person who has it open, with no more than a member's
@@ -104,7 +105,9 @@ export const switchable = (workspaceId: string, on: Switched): SQL =>
  * subscription). It must be one the power names, open to everyone, and name no table only managers open, itself or through its
  * agent, whatever the person's role: checked before the procedure reads it, so one out of reach gets one answer whatever it is,
  * and again with it locked, in the transaction that changes it. It drops nothing that waits (`expected: 0`): the person was
- * shown none of it, so a trigger with waiting work is refused, to be changed in Dispand.
+ * shown none of it, so a trigger with waiting work is refused, to be changed in Dispand, as is one on hold, whose missed
+ * run turning it off would lose. Its owner stays: one whose owner left, which a save gives to whoever saves it, is refused,
+ * as taking it over (and its Jobs on one's subscription) is a person's own act.
  */
 const triggersSwitch: PageAct = {
   name: "triggers_switch",
@@ -115,16 +118,21 @@ const triggersSwitch: PageAct = {
     const { workspaceId } = context.access;
     const inReach = async (db: Db | Tx) => {
       const [named] = await db
-        .select({ agentId: triggers.agentId, config: triggers.config, doneWhen: triggers.doneWhen })
+        .select({ agentId: triggers.agentId, config: triggers.config, doneWhen: triggers.doneWhen, ownerId: triggers.ownerId, heldAt: triggers.heldAt })
         .from(triggers)
         .innerJoin(agents, eq(agents.id, triggers.agentId))
         .where(and(eq(triggers.id, triggerId), switchable(workspaceId, context.given as Switched)));
       const tableIds = named ? [...triggerTables(named.config, named.doneWhen), ...(await tablesOfAgents(db, workspaceId, [named.agentId]))] : [];
       if (!named || (await marksOf(db, workspaceId, tableIds)).some((t) => t.managersOnly)) throw new ORPCError("FORBIDDEN", message("pages.notAllowed"));
+      if (named.heldAt) throw new ORPCError("CONFLICT", message("pages.triggerHeld"));
+      return named.ownerId;
     };
-    await inReach(context.db);
+    const owner = await inReach(context.db);
+    if (!owner || !(await authorize(context.db, owner, context.access.organizationId, workspaceId)))
+      throw new ORPCError("CONFLICT", message("pages.triggerOwnerGone"));
     const pageAct = async (tx: Tx) => {
-      await inReach(tx);
+      // Read after the save, with it locked: an owner it replaced is one it would have taken over.
+      if ((await inReach(tx)) !== owner) throw new ORPCError("CONFLICT", message("pages.triggerOwnerGone"));
       await page.hold(tx);
       await page.ok(tx, null, { triggerId });
     };

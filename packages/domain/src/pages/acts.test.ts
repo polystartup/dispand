@@ -220,6 +220,14 @@ test("a page turns on and off, on a click, the workspace triggers it names, neve
     .from(audit)
     .where(and(eq(audit.action, "page.used"), eq(audit.result, "ok")));
   expect(rows.map((r) => (r.details as { triggerId?: string }).triggerId).sort()).toEqual([other.id, s.button.id].sort());
+  // One on hold, whose missed run turning it off would lose, and one whose owner left, which the click would take over: as they are.
+  await s.owner.db.update(triggers).set({ heldAt: new Date() }).where(eq(triggers.id, s.button.id));
+  await expect(use(byId, s.pat, "triggers_switch", { triggerId: s.button.id, enabled: true })).rejects.toMatchObject({ data: { key: "pages.triggerHeld" } });
+  await s.owner.db.update(triggers).set({ heldAt: null, ownerId: null }).where(eq(triggers.id, s.button.id));
+  await expect(use(byId, s.pat, "triggers_switch", { triggerId: s.button.id, enabled: true })).rejects.toMatchObject({
+    data: { key: "pages.triggerOwnerGone" },
+  });
+  expect(await enabled(s.button.id)).toBe(false);
   // One whose agent names a table only managers open stays as it is, even on a manager's click: a page reaches what a member does.
   const { id: salaries } = await call(router.tables.create, { name: "Salaries" }, { context: s.owner });
   await s.owner.db.update(tables).set({ managersOnly: true }).where(eq(tables.id, salaries));

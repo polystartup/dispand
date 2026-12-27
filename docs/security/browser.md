@@ -124,7 +124,9 @@
   and `expected: 0`, so its checks hold (what a trigger turned on runs on, its subscription) and nothing waiting on it is dropped: one with
   waiting work is refused. Before the procedure reads the trigger, and again in its transaction with the trigger locked (`pageAct`), the act
   checks it is one the power names, a workspace trigger of a workspace agent, never a private one, and that neither it nor its agent names a
-  table only managers open, whatever the opener's role; one out of reach gets the same refusal whatever it is. Then it holds the page and
+  table only managers open, whatever the opener's role; one out of reach gets the same refusal whatever it is. One on hold is refused (turning
+  it off would lose its missed run), and so is one whose owner left, which a save would give to the opener with its Jobs on their
+  subscription: the owner read before the save must be the one after it. Then it holds the page and
   writes the `page.used` row. The power's ids are checked when the page is proposed, and its list (`triggers_status`) gives name, agent,
   kind and on or off only.
   **Accepted:** this proves the person was acting in the page a moment ago, not which button they meant; the server can't check it, as the page's code runs in their browser.
