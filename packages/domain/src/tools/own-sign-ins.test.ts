@@ -51,6 +51,8 @@ const make = (ctx: Ctx, url: string, signInMode: "shared" | "private" = "private
   call(router.tools.create, { name: "Mail", url, transport: "streamable-http", headers: {}, auth: "oauth", signInMode }, { context: ctx });
 
 async function browser(url: string): Promise<URLSearchParams> {
+  // the test follows only the sign-in URL its own server built, to a stub provider (a Semgrep false positive)
+  // nosemgrep
   const res = await fetch(url, { redirect: "manual" });
   return new URL(res.headers.get("location")!).searchParams;
 }
