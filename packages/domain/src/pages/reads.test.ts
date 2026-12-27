@@ -130,29 +130,34 @@ test("a page reads the month's spend by agent as a member does: their own privat
   await spent("gone", { agentId: "agent_gone", agentName: "Private agent", costMicros: 1_000 });
   await spent("gone_before", { agentId: "agent_gone", agentName: "SECRET old name", costMicros: 2_000 });
   await spent("own", { agentId: s.agent.id, agentName: "Order drafter", costMicros: 90_000, personal: true });
+  // A workspace agent since deleted, by the name its calls recorded; and calls of no agent.
+  await spent("retired", { agentId: "agent_retired", agentName: "Old reporter", costMicros: 4_000 });
+  await spent("loose", { costMicros: 500 });
   const { a, b } = await secondWorkspace(s.owner);
   await spent("elsewhere", { workspaceId: b.workspaceId, costMicros: 80_000 });
   // The month's ledger, as recording those calls settles it: what isn't on a person's own subscription, here.
   const hour = 3_600_000;
   await s.owner.db.insert(spending).values({
-    ...{ id: "spending_month", workspaceId: here, scope: "workspace", period: "month", settledMicros: 18_000 },
+    ...{ id: "spending_month", workspaceId: here, scope: "workspace", period: "month", settledMicros: 22_500 },
     ...{ periodStart: new Date(Date.now() - hour), periodEnd: new Date(Date.now() + hour) },
   });
   const id = await s.page({ seeSpending: true });
   // The owner may open the other workspace too: `a` names this one.
   const drafter = { agentId: s.agent.id, name: "Order drafter", private: false, estimatedMicros: 7_000, subscriptionMicros: 3_000 };
+  const retired = { agentId: null, name: "Old reporter", private: false, estimatedMicros: 4_000, subscriptionMicros: 0 };
+  const loose = { agentId: null, name: null, private: false, estimatedMicros: 500, subscriptionMicros: 0 };
   const seen = new Map([
     // Pat's own private agent, unnamed.
-    [s.pat, [drafter, { agentId: null, name: null, private: true, estimatedMicros: 5_000, subscriptionMicros: 0 }]],
-    [s.mia, [drafter]],
-    [a, [drafter]],
+    [s.pat, [drafter, { agentId: null, name: null, private: true, estimatedMicros: 5_000, subscriptionMicros: 0 }, retired, loose]],
+    [s.mia, [drafter, retired, loose]],
+    [a, [drafter, retired, loose]],
   ]);
   for (const [context, agentLines] of seen) {
     const read = (await call(router.pages.use, { id, version: 1, call: "spending_month", input: {} }, { context })) as { month: object; agents: object[] };
     expect(read.agents).toEqual(agentLines);
     expect(Object.keys(read.month).sort()).toEqual(["end", "estimatedMicros", "limitMicros", "reached", "start", "subscriptionMicros"]);
     // Whatever the lines leave out is in the total.
-    expect(read.month).toMatchObject({ estimatedMicros: 15_000, subscriptionMicros: 3_000, limitMicros: 50_000_000, reached: false });
+    expect(read.month).toMatchObject({ estimatedMicros: 19_500, subscriptionMicros: 3_000, limitMicros: 50_000_000, reached: false });
     expect(JSON.stringify(read)).not.toMatch(/SECRET|pat|agent_gone/);
   }
   await expect(call(router.pages.use, { id, version: 1, call: "spending_month", input: {} }, { context: s.rae })).rejects.toMatchObject({
