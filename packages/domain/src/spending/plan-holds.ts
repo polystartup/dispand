@@ -127,11 +127,12 @@ export type PlanHold = NonNullable<PendingAction["plan"]>;
  * that resets last. Null while none is, or while its person let the run, or one that asked for it up its chain of
  * consults, go on past the limit (`runs.plan_override_until`).
  */
-export async function planHold(db: Db | Tx, runId: string, enrollmentId: string, now = new Date()): Promise<PlanHold | null> {
+export async function planHold(db: Db | Tx, runId: string | null, enrollmentId: string, now = new Date()): Promise<PlanHold | null> {
   const { windows, until } = await enrollmentHolds(db, enrollmentId, now);
   const last = windows.find((w) => w.resetsAt === until);
-  const past = !!last && (await continuedPast(db, runId, now));
-  spanEvent("spending.plan_limit", { "dispand.run.id": runId, "dispand.result": !last ? "passed" : past ? "overridden" : "held" });
+  // A Job not made yet (null, Take next's pick) has nobody who let it go on past a limit.
+  const past = !!last && runId !== null && (await continuedPast(db, runId, now));
+  spanEvent("spending.plan_limit", { "dispand.run.id": runId ?? "", "dispand.result": !last ? "passed" : past ? "overridden" : "held" });
   if (!last || past) return null;
   const [e] = await db.select({ harness: subscriptionEnrollments.harness }).from(subscriptionEnrollments).where(eq(subscriptionEnrollments.id, enrollmentId));
   return e ? { harness: e.harness, window: last.key, until: new Date(last.resetsAt).toISOString() } : null;

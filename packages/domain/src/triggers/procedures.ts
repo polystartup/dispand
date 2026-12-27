@@ -197,11 +197,6 @@ export async function checkConfig(db: Db | Tx, agent: Awaited<ReturnType<typeof 
   }
   const priority = config.take && priorityProblem(await fieldSchemas(db, config.tableId), config.take.priorityFieldId);
   if (priority) throw new ORPCError("BAD_REQUEST", message(priority));
-  // A list's places are its agent's harness's: an agent a model rule places elsewhere at each start can't take rows yet.
-  if (config.take) {
-    const [placed] = await db.select({ rule: agents.modelRule }).from(agents).where(eq(agents.id, agent.id));
-    if (placed?.rule) throw new ORPCError("BAD_REQUEST", message("triggers.invalid.takeFixedModel"));
-  }
   // A managers-only table is read only by an agent that names it.
   if (!watched || !inScope(agent.dataTables, watched)) {
     throw new ORPCError("BAD_REQUEST", message("triggers.cantReadTable"));

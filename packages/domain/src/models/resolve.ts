@@ -40,7 +40,7 @@ export async function resolveRule(
 ): Promise<{ matched: Matched } | { waiting: Waiting[]; wake: string[] } | { problem: string }> {
   // Of metered work: a plan limit is its subscription's alone (`enrollmentOf`).
   const hold = await budgetHolds(db, step.id);
-  const facts = await factsOf(db, run, rule, { toolIds, online, held: hold !== null && hold !== "planLimit", runId: run.id });
+  const facts = await factsOf(db, run, rule, { toolIds, online, held: hold !== null && hold !== "planLimit", job: run.id });
   const candidates = matches(rule, facts);
   // Held all for one reason, the first pauses until it ends; held for two, a budget raised or a window reset each frees
   // some, so the step waits on them all.
@@ -99,6 +99,21 @@ export async function ruleHeld(db: Db | Tx, run: RunFacts, rule: ModelRule, tool
   const usable = all.filter((c) => c.blocked !== "signIn");
   // A rule that matches nothing is no budget's to hold: its work starts and says so.
   return all.length > 0 && (usable.length ? usable : all).every((c) => c.blocked === "budget");
+}
+
+/**
+ * What `rule` gives a trigger's next Job before it is made (Take next's pick, `engine/take-next.ts`): every connection
+ * it matches, in its order, available or why not, read as `resolveRule` reads them for a Job nobody waits for, plan
+ * limits included. `held`: a budget holds the trigger's metered work; `free`: whether a harness has a place for it, as
+ * the pick counts its places.
+ */
+export async function ruleCandidates(
+  db: Db | Tx,
+  run: RunFacts,
+  rule: ModelRule,
+  { toolIds, online, held, free }: { toolIds: string[]; online: (runnerId: string) => boolean; held: boolean; free: (harnessId: string) => Promise<boolean> },
+): Promise<Candidate[]> {
+  return matches(rule, await factsOf(db, run, rule, { toolIds, online, held, free, job: null }));
 }
 
 /** How the choice went, for its counter: taken now, or held by a budget or a plan limit. */
@@ -196,9 +211,18 @@ async function factsOf(
     toolIds,
     online,
     held,
-    runId,
+    job,
+    free,
     enrollments = true,
-  }: { toolIds: string[]; online?: (runnerId: string) => boolean; held: boolean; runId?: string; enrollments?: boolean },
+  }: {
+    toolIds: string[];
+    online?: (runnerId: string) => boolean;
+    held: boolean;
+    /** A Job's facts: its id, null for one not made yet (nobody waits for it); absent, a preview's or a gate's. */
+    job?: string | null;
+    free?: (harnessId: string) => Promise<boolean>;
+    enrollments?: boolean;
+  },
 ): Promise<HarnessFacts[]> {
   const rows = await db
     .select({ h: harnesses, runner: runners })
@@ -213,7 +237,7 @@ async function factsOf(
   // Its runner-bound tools run only on their own runner: only a CLI on a runner with a copy of each can take it.
   const bound = await boundTools(db, run.workspaceId, toolIds);
   // Only a Job's (`resolveRule`): a preview is of work started by hand, which somebody waits for.
-  const unattended = runId ? await nobodyWaits(db, runId) : false;
+  const unattended = job === null ? true : job ? await nobodyWaits(db, job) : false;
   const facts: HarnessFacts[] = [];
   for (const { h, runner } of rows) {
     if (h.type !== "cloud" && (!runner || !h.permissionMode)) continue;
@@ -227,13 +251,13 @@ async function factsOf(
       model: h.model,
       // Absent: no hub to ask (a reopening), so taken as connected.
       online: !runner || (online?.(runner.id) ?? true),
-      free: (await workingOn(db, h.id)) < h.maxWorking,
+      free: free ? await free(h.id) : (await workingOn(db, h.id)) < h.maxWorking,
       // A cloud harness is the workspace's own credential; a CLI's needs its runner's model key for its provider.
       key: !runner || !(await credentialProblem(db, h.kind, runner, { kind: "workspace" })),
       held: held && !(await chargesNothing(db, h.id, h.model)),
       loginHeld: unattended && !!runner && !!loginHold(runner, h.kind),
       // With a Job's id only (`resolveRule`): neither a preview nor a trigger's gate (`ruleHeld`) reads a plan limit.
-      enrollment: runner && enrollments ? await enrollmentOf(db, run, h.kind, runner.id, runId ?? null) : null,
+      enrollment: runner && enrollments ? await enrollmentOf(db, run, h.kind, runner.id, job) : null,
     });
   }
   return facts;
@@ -249,21 +273,21 @@ async function workingOn(db: Db | Tx, harnessId: string): Promise<number> {
 
 /**
  * The requester's live enrollment on this runner's CLI (`placementFor`, so only their own work's): usable, to sign in
- * again, held at their own limit for Job `runId`, or none. No Job: a plan limit is not read, as a budget isn't.
+ * again, held at their own limit for `job` (null: a Job not made yet), or none. No Job: a plan limit is not read, as a budget isn't.
  */
-async function enrollmentOf(db: Db | Tx, run: RunFacts, kind: string, runnerId: string, runId: string | null): Promise<HarnessFacts["enrollment"]> {
+async function enrollmentOf(db: Db | Tx, run: RunFacts, kind: string, runnerId: string, job: string | null | undefined): Promise<HarnessFacts["enrollment"]> {
   const placement = await placementFor(db, run, { kind, runnerId });
-  return placement.kind === "personal" ? signInState(db, placement.enrollmentId, runId) : null;
+  return placement.kind === "personal" ? signInState(db, placement.enrollmentId, job) : null;
 }
 
-async function signInState(db: Db | Tx, enrollmentId: string, runId: string | null): Promise<HarnessFacts["enrollment"]> {
+async function signInState(db: Db | Tx, enrollmentId: string, job: string | null | undefined): Promise<HarnessFacts["enrollment"]> {
   const [enrolled] = await db
     .select({ signInNeeded: subscriptionEnrollments.signInNeeded })
     .from(subscriptionEnrollments)
     .where(eq(subscriptionEnrollments.id, enrollmentId));
   if (!enrolled) return null;
   if (enrolled.signInNeeded) return "signIn";
-  return runId && (await planHold(db, runId, enrollmentId)) ? "planLimit" : "ok";
+  return job !== undefined && (await planHold(db, job, enrollmentId)) ? "planLimit" : "ok";
 }
 
 /** One connection the rule matches for the viewer, in the rule's order: available now, or why not. */

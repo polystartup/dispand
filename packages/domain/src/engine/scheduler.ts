@@ -81,6 +81,7 @@ import { runRefusal } from "./problems.ts";
 import { newRoot, ROOT_STOPPED } from "./roots.ts";
 import { lockAgents, lockRoot, lockTriggers, lockFires } from "./step-rows.ts";
 import { eventOutputs, jobOutputs, pollOutputs, webhookEvent, webhookOutputs } from "./job-def.ts";
+import { refusedOf } from "./slots.ts";
 import { staleReservationScopes } from "../spending/holds.ts";
 import { triggerHold } from "../spending/trigger-hold.ts";
 import { reconcileHeldJobLimits } from "../spending/job-items.ts";
@@ -613,8 +614,10 @@ export class Scheduler {
 
   /** Each harness serving a Take next list takes its next rows, in a transaction of its own (`takeOn`). */
   private async claimTakes(now: Date, allowed: Allowed, claims: Claims): Promise<void> {
+    // A rule list's harnesses are those whose runner this process sees, as its rule steps' are.
+    const { online } = refusedOf(this.db);
     for (const harnessId of await harnessesWithLists(this.db, allowed))
-      await this.unit(claims, (tx) => takeOn(tx, harnessId, (sp, input) => this.engine.createJob(sp, input), now, claims.started));
+      await this.unit(claims, (tx) => takeOn(tx, harnessId, (sp, input) => this.engine.createJob(sp, input), now, { madeThisTick: claims.started, online }));
   }
 
   /** One claim in a transaction of its own: its runs to `claims` once it commits. One that fails is rolled back, logged, and tried again on the next tick. */

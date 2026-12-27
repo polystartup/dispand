@@ -1,4 +1,5 @@
-import { and, asc, count, desc, eq, inArray, isNull, sql, type SQL } from "drizzle-orm";
+import { and, asc, count, desc, eq, inArray, isNotNull, isNull, or, sql, type SQL } from "drizzle-orm";
+import { skillsAndTools } from "../agents/skills-and-tools.ts";
 import type { Db, Tx } from "../db/client.ts";
 import {
   agents,
@@ -25,8 +26,10 @@ import { newId } from "../ids.ts";
 import { errorCode } from "../log.ts";
 import { notHeld } from "../workspace/gate.ts";
 import { tableScope } from "../platform/rights.ts";
+import type { Candidate as Connection, ModelRule } from "../models/match.ts";
+import { availableNow, ruleCandidates } from "../models/resolve.ts";
 import { placementFor, type RunFacts } from "../runners/grants.ts";
-import { triggerHold } from "../spending/trigger-hold.ts";
+import { spentBudgets, triggerHold } from "../spending/trigger-hold.ts";
 import { meter, spanEvent } from "../telemetry/index.ts";
 import { standing, stands } from "../triggers/access.ts";
 import type { TriggerConfig } from "../triggers/model.ts";
@@ -43,6 +46,9 @@ import { lockRoot } from "./step-rows.ts";
 // agent's harness has a free place nothing is queued for, the best waiting row is taken (`takeOn`) and its one Job made.
 // What waits is read from the rows as they are, by their versions (`rows.version`), never from the order changes came
 // in. Order: priority within a table, then a person's own subscription before API money, then the longest waiting.
+// An agent on a fixed model takes its harness's places; one whose "Match tags" rule places it takes a place of any
+// harness of its workspace the rule chooses for its next Job now (`ruleCandidates`), checked again as the row is claimed,
+// and its Job runs there (its step pinned, as a rule step's first start pins it).
 
 type TriggerRow = typeof triggers.$inferSelect;
 export type Billing = "subscription" | "api";
@@ -237,6 +243,8 @@ export function priorityProblem(fields: FieldSchema[], priorityFieldId: string |
 /** A trigger's best waiting row, as the pick orders it now, among those that still match; none when nothing waits. */
 export type Task = {
   triggerId: string;
+  /** A rule list's: the connection its rule chose for the row's Job on this harness. */
+  connection?: Connection;
   tableId: string;
   priorityFieldId: string | null;
   billing: Billing;
@@ -331,11 +339,18 @@ export async function waitingInOrder(
   };
 }
 
-async function bestOf(tx: Tx, trigger: TriggerRow, billing: Billing, skip: string[]): Promise<Task | null> {
+async function bestOf(tx: Tx, trigger: TriggerRow, billing: Billing, skip: string[], connection?: Connection): Promise<Task | null> {
   const found = await waitingInOrder(tx, trigger, { skip, limit: 1, settledOnly: true });
   const row = found?.rows[0];
   if (!found || !row || trigger.config.kind !== "primitive") return null;
-  return { triggerId: trigger.id, tableId: trigger.config.tableId, priorityFieldId: found.priorityFieldId, billing, ...row };
+  return {
+    triggerId: trigger.id,
+    tableId: trigger.config.tableId,
+    priorityFieldId: found.priorityFieldId,
+    billing,
+    ...row,
+    ...(connection ? { connection } : {}),
+  };
 }
 
 /**
@@ -374,7 +389,7 @@ export function bestCandidate<C extends { task: Task | null }>(candidates: Itera
 
 /** How the trigger's Job would be paid for: on a person's own subscription, or with the workspace's API money. */
 async function billingOf(tx: Tx, trigger: TriggerRow, harness: { kind: string; runnerId: string | null }, workspaceId: string): Promise<Billing> {
-  // shortcut: an agent's model rule is read as its harness's default placement; read the rule's pick once rules pick per task.
+  // An agent on a fixed model: its harness's placement for the trigger's Job (a rule list's is its rule's choice, `placeByRule`).
   if (!harness.runnerId) return "api";
   const run: RunFacts = {
     source: "agent",
@@ -391,11 +406,16 @@ async function billingOf(tx: Tx, trigger: TriggerRow, harness: { kind: string; r
 /** The harnesses whose agents have a Take next trigger on, of `allowed` organizations (null: every one). */
 export async function harnessesWithLists(db: Db | Tx, allowed: string[] | null): Promise<string[]> {
   // shortcut: every list on is picked from at each tick, as what waits is read from its rows; keep a "may have waiting" mark if that costs.
+  // An agent's own harness, on a fixed model; any harness of its workspace, when its rule places it.
   const found = await db
-    .selectDistinct({ id: agents.harnessId })
+    .selectDistinct({ id: harnesses.id })
     .from(triggers)
     .innerJoin(agents, eq(agents.id, triggers.agentId))
     .innerJoin(workspaces, eq(workspaces.id, agents.workspaceId))
+    .innerJoin(
+      harnesses,
+      or(and(isNull(agents.modelRule), eq(harnesses.id, agents.harnessId)), and(isNotNull(agents.modelRule), eq(harnesses.workspaceId, agents.workspaceId))),
+    )
     .where(
       and(
         eq(triggers.kind, "primitive"),
@@ -405,27 +425,112 @@ export async function harnessesWithLists(db: Db | Tx, allowed: string[] | null):
         notHeld(workspaces.id),
         allowed === null ? undefined : allowed.length ? inArray(workspaces.organizationId, allowed) : sql`false`,
       ),
-    );
-  return found.flatMap((r) => (r.id ? [r.id] : []));
+    )
+    .orderBy(harnesses.id);
+  return found.map((r) => r.id);
+}
+
+/**
+ * A harness's places as a pick counts them, in one statement, so in one snapshot (a Job that starts meanwhile is either
+ * working or starting, never neither): working, steps queued for one, Jobs taken from a list bound for it (its own agent's,
+ * or pinned to it by a rule) that hold none yet, and Jobs this tick made before its picks (not started until its end).
+ * Free: none while anything is queued, a person's chat, a resume or a Job made otherwise going first.
+ */
+async function placesOf(
+  tx: Tx,
+  harnessId: string,
+  madeThisTick: string[],
+): Promise<{ maxWorking: number; working: number; queued: number; starting: number; fresh: number; free: number } | null> {
+  const made = madeThisTick.length
+    ? sql.join(
+        madeThisTick.map((id) => sql`${id}`),
+        sql`, `,
+      )
+    : sql`null`;
+  const result = await tx.execute(sql`
+    select
+      h.max_working as "maxWorking",
+      (select count(*) from ${stepRuns} where ${stepRuns.harnessId} = h.id and ${stepRuns.working})::int as working,
+      -- A rule step queued on several harnesses names only its first in harness_id: it waits here too (slots.ts, hand).
+      (select count(*) from ${stepRuns} where (${stepRuns.harnessId} = h.id
+        or ${stepRuns.candidates} @> ${JSON.stringify([{ harnessId }])}::jsonb) and ${stepRuns.queuedAt} is not null)::int as queued,
+      -- A Job taken by an earlier pick whose step on this harness hasn't begun counts as one: pickers one after the other never overfill.
+      (select count(*) from ${takeRows} t where t.workspace_id = h.workspace_id and t.state = 'taken'
+        and exists (select 1 from ${stepRuns} s where s.run_id = t.run_id and s.harness_id = h.id
+          and s.status = 'pending' and not s.working and s.queued_at is null))::int as starting,
+      (select count(distinct s.run_id) from ${stepRuns} s where s.run_id in (${made}) and s.harness_id = h.id)::int as fresh
+    from ${harnesses} h where h.id = ${harnessId}`);
+  const row = (result as unknown as { rows: { maxWorking: number; working: number; queued: number; starting: number; fresh: number }[] }).rows[0];
+  if (!row) return null;
+  const n = {
+    maxWorking: Number(row.maxWorking),
+    working: Number(row.working),
+    queued: Number(row.queued),
+    starting: Number(row.starting),
+    fresh: Number(row.fresh),
+  };
+  return { ...n, free: n.queued > 0 ? 0 : n.maxWorking - n.working - n.starting - n.fresh };
+}
+
+/** The Job a rule list would make now, as its placement and plan limits read it (`ruleCandidates`, `triggerHold`). */
+function ruleRun(trigger: TriggerRow, workspaceId: string): RunFacts {
+  return {
+    source: "agent",
+    cause: null,
+    trigger: { type: "event", eventId: "", outputs: {} },
+    ownerId: trigger.ownerId,
+    workspaceId,
+    triggerId: trigger.id,
+    workflowId: null,
+  };
+}
+
+/**
+ * Where a rule list's next Job runs now, as `resolveRule` would choose for it: the first connection its rule matches that
+ * is available (its harness online with a place, its plan and budget not holding it, its tools placed there), or none,
+ * with every one it matches. A rule that pays with the owner's subscription alone never comes to API money: its rows wait.
+ */
+async function placeByRule(
+  tx: Tx,
+  trigger: TriggerRow,
+  rule: ModelRule,
+  workspaceId: string,
+  { online, free, now }: { online: (runnerId: string) => boolean; free: (harnessId: string) => Promise<boolean>; now: Date },
+): Promise<{ chosen: Connection | undefined; all: Connection[] }> {
+  const toolIds = (await skillsAndTools(tx, trigger.agentId)).tools.map((t) => t.toolId);
+  const held = (await spentBudgets(tx, trigger, workspaceId, now)).length > 0;
+  const all = await ruleCandidates(tx, ruleRun(trigger, workspaceId), rule, { toolIds, online, held, free });
+  return { chosen: all.find((c) => !c.blocked), all };
+}
+
+/** Why a rule list's rows wait when its rule chooses no connection now, in a list's words. */
+function ruleWaits(all: Connection[], queued: boolean): TakeOutcome {
+  // A place freeing on a busy one takes it: waiting for a place says it.
+  if (all.some((c) => c.blocked === "busy")) return queued ? "queued" : "full";
+  if (all.length && all.every((c) => c.blocked === "budget")) return "budget";
+  // Signed out, offline, at a plan limit, or nothing matched: it can't take these rows now, and goes on by itself once it can.
+  return "refused";
 }
 
 /** Rows of one list a pick passes over (locked elsewhere, their chain paused) before it leaves that list to the next pick. */
 const MAX_PASSED = 20;
 
-type Candidate = { trigger: TriggerRow; task: Task | null; skip: string[]; billing: Billing };
+type Candidate = { trigger: TriggerRow; task: Task | null; skip: string[]; billing: Billing; rule: ModelRule | null; stale: number };
 
 /**
  * Takes the next rows of the lists this harness serves, one per free place nothing is queued for, each with its one
- * Job, in this transaction. Pickers of one harness run one after the other (an advisory lock: no row of the lock order
- * is held across the Jobs' creation); an entry moves from waiting to taken under its row lock in the transaction that
- * makes its Job, so no row is taken twice, and a refusal or an error leaves it waiting. Returns the Jobs made.
+ * Job, in this transaction: its agents' on a fixed model, and those of its workspace whose rule chooses it now. Pickers
+ * of one harness run one after the other (an advisory lock: no row of the lock order is held across the Jobs' creation);
+ * pickers of two harnesses serving one rule list each take its trigger's lock to claim a row of it, never waiting for it:
+ * an entry moves from waiting to taken under that lock in the transaction that makes its Job, so no row is taken twice,
+ * and a refusal or an error leaves it waiting. `online`: the runners this process sees. Returns the Jobs made.
  */
 export async function takeOn(
   tx: Tx,
   harnessId: string,
   createJob: (sp: Tx, input: JobInput) => Promise<string>,
   now: Date,
-  madeThisTick: string[] = [],
+  { madeThisTick = [], online = () => true }: { madeThisTick?: string[]; online?: (runnerId: string) => boolean } = {},
 ): Promise<string[]> {
   await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`dispand:take:${harnessId}`}))`);
   const [harness] = await tx
@@ -434,15 +539,12 @@ export async function takeOn(
     .where(eq(harnesses.id, harnessId));
   if (!harness) return [];
   const lists = await tx
-    .select({ trigger: triggers })
+    .select({ trigger: triggers, rule: agents.modelRule })
     .from(triggers)
     .innerJoin(agents, eq(agents.id, triggers.agentId))
     .where(
       and(
-        eq(agents.harnessId, harnessId),
-        // shortcut: an agent placed by a model rule picks its harness as its step starts, so its places aren't this harness's to
-        // count; its list waits until it is on a fixed model again (refused when saved, `checkConfig`). Resolve its placement here to support it.
-        isNull(agents.modelRule),
+        or(and(eq(agents.harnessId, harnessId), isNull(agents.modelRule)), and(eq(agents.workspaceId, harness.workspaceId), isNotNull(agents.modelRule))),
         eq(triggers.kind, "primitive"),
         eq(triggers.enabled, true),
         eq(triggers.takes, true),
@@ -454,43 +556,27 @@ export async function takeOn(
     tx,
     listed.map((t) => t.id),
   );
-  // A place is taken only when nothing waits for one here: a person's chat, a resume or a Job made otherwise goes first.
-  // A place is counted in one statement, so in one snapshot: a Job that starts meanwhile is either working or starting, never neither.
-  const listedIds = listed.length
-    ? sql.join(
-        listed.map((t) => sql`${t.id}`),
-        sql`, `,
-      )
-    : sql`null`;
-  const result = await tx.execute(sql`
-    select
-      (select count(*) from ${stepRuns} where ${stepRuns.harnessId} = ${harnessId} and ${stepRuns.working})::int as working,
-      -- A rule step queued on several harnesses names only its first in harness_id: it waits here too (slots.ts, hand).
-      (select count(*) from ${stepRuns} where (${stepRuns.harnessId} = ${harnessId}
-        or ${stepRuns.candidates} @> ${JSON.stringify([{ harnessId }])}::jsonb) and ${stepRuns.queuedAt} is not null)::int as queued,
-      -- A Job taken by an earlier pick that holds no place yet (made, not started; its agent's step, the one on the harness,
-      -- not begun) counts as one: pickers one after the other never overfill.
-      (select count(*) from ${takeRows} where ${takeRows.triggerId} in (${listedIds}) and ${takeRows.state} = 'taken'
-        and not exists (select 1 from ${stepRuns} s where s.run_id = ${takeRows.runId} and s.harness_id is not null
-          and (s.working or s.queued_at is not null or s.status <> 'pending')))::int as starting`);
-  const counts = (result as unknown as { rows: { working: number; queued: number; starting: number }[] }).rows[0]!;
-  const use = { working: Number(counts.working), queued: Number(counts.queued) };
-  const starting = { n: Number(counts.starting) };
-  // Jobs this tick made before its picks (a schedule's, a change's): not started until the tick's end, each holds a place here too.
-  const [fresh] = madeThisTick.length
-    ? await tx
-        .select({ n: count() })
-        .from(runs)
-        .innerJoin(agents, eq(agents.id, runs.agentId))
-        .where(and(inArray(runs.id, madeThisTick), eq(agents.harnessId, harnessId)))
-    : [];
-  let free = use && use.queued > 0 ? 0 : harness.maxWorking - (use?.working ?? 0) - (starting?.n ?? 0) - (fresh?.n ?? 0);
+  const places = await placesOf(tx, harnessId, madeThisTick);
+  if (!places) return [];
+  const use = { working: places.working, queued: places.queued };
+  let free = places.free;
+  // Whether a harness has a place for a rule list's Job: this one's as this pick takes them, another's as its own pick counts them.
+  const others = new Map<string, Promise<boolean>>();
+  const freeOf = (id: string): Promise<boolean> => {
+    if (id === harnessId) return Promise.resolve(free > 0);
+    if (!others.has(id))
+      others.set(
+        id,
+        placesOf(tx, id, madeThisTick).then((p) => (p?.free ?? 0) > 0),
+      );
+    return others.get(id)!;
+  };
   const taken: string[] = [];
   // Each list's best task, and the rows of it passed over in this pick (locked elsewhere, refused).
   const candidates = new Map<string, Candidate>();
   // What this pick decided for each list, for its list to say why its rows wait (`take_decisions`).
   const decided = new Map<string, { outcome: TakeOutcome; until?: Date }>();
-  for (const trigger of listed) {
+  for (const { trigger, rule } of lists) {
     if (trigger.heldAt) {
       decided.set(trigger.id, { outcome: "held" });
       continue;
@@ -504,33 +590,50 @@ export async function takeOn(
       decided.set(trigger.id, { outcome: "budget", until: hold.until });
       continue;
     }
+    if (rule) {
+      // A rule list goes where its rule chooses: here, it is this pick's; elsewhere, that harness's pick's, which says
+      // why it waits. Nothing available, every harness it matches says why.
+      const { chosen, all } = await placeByRule(tx, trigger, rule, harness.workspaceId, { online, free: freeOf, now });
+      if (chosen?.harnessId === harnessId) {
+        const billing: Billing = chosen.billing === "user" ? "subscription" : "api";
+        candidates.set(trigger.id, { trigger, billing, rule, skip: [], stale: 0, task: await bestOf(tx, trigger, billing, [], chosen) });
+      } else if (!chosen && (all.length === 0 || all.some((c) => c.harnessId === harnessId)))
+        decided.set(trigger.id, { outcome: ruleWaits(all, use.queued > 0) });
+      continue;
+    }
     // No free place: nothing is read of any list (each read ranks its rows); a list that has none waiting says nothing of it.
     if (free <= 0) {
       decided.set(trigger.id, { outcome: use.queued > 0 ? "queued" : "full" });
       continue;
     }
     const billing = await billingOf(tx, trigger, harness, harness.workspaceId);
-    candidates.set(trigger.id, { trigger, billing, skip: [], task: await bestOf(tx, trigger, billing, []) });
+    candidates.set(trigger.id, { trigger, billing, rule: null, skip: [], stale: 0, task: await bestOf(tx, trigger, billing, []) });
   }
   while (free > 0) {
     const best = bestCandidate(candidates.values());
     if (!best?.task) break;
-    const result = await takeOne(tx, best.trigger, best.task, { harnessId, createJob, now });
-    // Nothing of this list can go now (its room, its scope): it waits for the next pick; and a few rows passed over at most.
-    if (result === "trigger" || (result === "row" && best.skip.push(best.task.rowId) >= MAX_PASSED)) {
+    const result = await takeOne(tx, best.trigger, best.task, { harnessId, createJob, now, skip: best.skip, online, free: freeOf });
+    // Another harness's pick is claiming a row of it: this one leaves the list to it, and says nothing of it.
+    if (result === "locked") {
+      candidates.delete(best.trigger.id);
+      continue;
+    }
+    // Nothing of this list can go now (its room, its scope, its rule's choice): it waits for the next pick; and a few rows passed over at most.
+    if (result === "trigger" || (result === "row" && best.skip.push(best.task.rowId) >= MAX_PASSED) || (result === "stale" && ++best.stale >= MAX_PASSED)) {
       if (!decided.has(best.trigger.id)) decided.set(best.trigger.id, { outcome: "refused" });
       candidates.delete(best.trigger.id);
       continue;
     }
-    if (result !== "row") {
+    if (typeof result === "object") {
       taken.push(result.runId);
       decided.set(best.trigger.id, { outcome: "took" });
       free--;
     }
-    if (free > 0) best.task = await bestOf(tx, best.trigger, best.billing, best.skip);
+    // The list's best row again, as it is now: a priority changed since, the row it gives goes first.
+    if (free > 0) best.task = await bestOf(tx, best.trigger, best.billing, best.skip, best.task.connection);
   }
   for (const c of candidates.values())
-    if (!decided.has(c.trigger.id)) decided.set(c.trigger.id, { outcome: !c.task ? "empty" : use && use.queued > 0 ? "queued" : "full" });
+    if (!decided.has(c.trigger.id)) decided.set(c.trigger.id, { outcome: !c.task ? "empty" : use.queued > 0 ? "queued" : "full" });
   // In a savepoint: a trigger deleted since it was listed fails its row's key: this pick goes unrecorded (the next records it), and its Jobs stay.
   if (decided.size > 0)
     await tx
@@ -545,7 +648,7 @@ export async function takeOn(
               until: d.until ?? null,
               places: harness.maxWorking,
               // Places in use once this pick is done: the ones it took, and Jobs made but not yet started, are no idle capacity.
-              working: Math.min(harness.maxWorking, use.working + starting.n + (fresh?.n ?? 0) + taken.length),
+              working: Math.min(harness.maxWorking, use.working + places.starting + places.fresh + taken.length),
               decidedAt: now,
             })),
           )
@@ -567,19 +670,31 @@ export async function takeOn(
   return taken;
 }
 
+/** What a claim needs of its pick: its harness, how it makes a Job, the rows of the list it passed over, and what it reads of places and runners. */
+type Claim = {
+  harnessId: string;
+  createJob: (sp: Tx, input: JobInput) => Promise<string>;
+  now: Date;
+  skip: string[];
+  online: (runnerId: string) => boolean;
+  free: (harnessId: string) => Promise<boolean>;
+};
+
 /**
  * Takes one task, in the order a change's fire takes its locks: the root of the row's latest change (its writer's chain:
  * a declined chain makes nothing, a paused one waits), the agent shared, the trigger, then the row read with its version,
  * its table's mark and whether it still waits and matches, in one statement. Then the trigger's room and the agent's right
  * to open the table are checked now, and in a savepoint the entry is taken at that version and the Job made, its fire
- * counted. `row`: this row can't go now, the next may; `trigger`: nothing of this list can.
+ * counted. A rule list's placement is resolved again under these locks, and its Job's step pinned to what it chose once
+ * `availableNow` finds it still available for that step. `row`: this row can't go now, the next may; `trigger`: nothing of
+ * this list can; `locked`: another pick is claiming a row of it; `stale`: the list's best row is another one now.
  */
 async function takeOne(
   tx: Tx,
   trigger: TriggerRow,
   task: Task,
-  { harnessId, createJob, now }: { harnessId: string; createJob: (sp: Tx, input: JobInput) => Promise<string>; now: Date },
-): Promise<{ runId: string } | "row" | "trigger"> {
+  { harnessId, createJob, now, skip, online, free }: Claim,
+): Promise<{ runId: string } | "row" | "trigger" | "locked" | "stale"> {
   const rowId = sql`${task.rowId}`;
   // The row's version before its chain is checked: a decline is recorded at it, so a change made meanwhile (a person
   // replacing the declined values, say) is above it and puts the row back for the next pick to check again.
@@ -642,15 +757,23 @@ async function takeOne(
     .from(agents)
     .where(eq(agents.id, trigger.agentId))
     .for("share");
-  // Its placement as it is now that it is locked: moved to another harness, or placed by a model rule, since the pick read
-  // it, this harness's places aren't its to take.
-  if (!agent || agent.harnessId !== harnessId || agent.modelRule !== null) return "trigger";
+  // Its placement as it is now that it is locked: moved to another harness, or switched between a fixed model and a rule,
+  // since the pick read it, this pick leaves it to the next, which reads it as it is.
+  if (!agent || (agent.modelRule === null) !== !task.connection || (agent.modelRule === null && agent.harnessId !== harnessId)) return "trigger";
   const [current] = await tx.select().from(triggers).where(eq(triggers.id, trigger.id)).for("no key update", { skipLocked: true });
-  if (!current || !current.enabled || !takes(current) || !(await stands(tx, current))) return "trigger";
+  if (!current) return (await tx.select({ id: triggers.id }).from(triggers).where(eq(triggers.id, trigger.id))).length ? "locked" : "trigger";
+  if (!current.enabled || !takes(current) || !(await stands(tx, current))) return "trigger";
   // Its room as it is now that it is locked: put on hold, capped or held by a budget since the pick read it, it makes nothing.
   if (current.heldAt || (await hourRoom(tx, current, now)) <= 0 || (await triggerHold(tx, current, now))) return "trigger";
   const of = await waitingWhere(tx, current);
   if (!of || of.tableId !== task.tableId) return "trigger";
+  // The list's best row as it is now that it is locked: a priority changed, or a row taken by another pick, since it was read.
+  const best = await waitingInOrder(tx, current, { skip, limit: 1, settledOnly: true });
+  if (best?.rows[0]?.rowId !== task.rowId) return best?.rows[0] ? "stale" : "row";
+  // A rule's choice as it is now: its tags, its harnesses online with a place, plans, budgets and tool placement read again.
+  // Chosen elsewhere or nowhere now, this harness takes nothing of it.
+  const connection = agent.modelRule ? (await placeByRule(tx, current, agent.modelRule, agent.workspaceId, { online, free, now })).chosen : undefined;
+  if (agent.modelRule && connection?.harnessId !== harnessId) return "trigger";
   const [entry] = await tx
     .select({ values: rowsTable.values, version: rowsTable.version, table: tableMark, marked: sql<boolean>`${carriesMark(of.tableId, task.rowId)}` })
     .from(rowsTable)
@@ -697,6 +820,7 @@ async function takeOne(
         firing: { type: "event", eventId: event.id, outputs },
         ...(rootId ? { rootId } : {}),
       });
+      if (connection && agent.modelRule) await pinStep(sp, id, connection, agent.modelRule);
       if (table.managersOnly) await markManagersOnly(sp, id, { tableId: of.tableId });
       else if (entry.marked) await markManagersOnly(sp, id, { eventId: event.id });
       await sp
@@ -706,6 +830,8 @@ async function takeOne(
       return id;
     });
   } catch (err) {
+    // Its rule's connection not available for the Job's step after all: nothing of the list goes on it now.
+    if (err instanceof Unavailable) return "trigger";
     if (!(err instanceof EngineError)) throw err;
     spanEvent("engine.take.refused", { "dispand.trigger.id": trigger.id, "dispand.take.reason": err.code });
     return "row";
@@ -730,6 +856,31 @@ async function takeOne(
     .record(now.getTime() - task.waitingSince.getTime(), { "dispand.billing.kind": task.billing });
   counts.counter("dispand.take.picked", { description: "Rows taken from Take next lists" }).add(1, { "dispand.billing.kind": task.billing });
   return { runId };
+}
+
+/** A rule list's connection found unavailable for the Job made for it (`pinStep`): its savepoint is undone. */
+class Unavailable extends Error {}
+
+/**
+ * Pins the agent step of a rule list's new Job to the connection its pick chose, with the credential `availableNow` finds
+ * for that step (its budget, plan, sign-in and runner read for it): its start runs there, as a rule step's first start
+ * pins it (`models/resolve.ts`), never choosing again nor queueing behind another harness.
+ */
+async function pinStep(sp: Tx, runId: string, connection: Connection, rule: ModelRule): Promise<void> {
+  const [run] = await sp.select().from(runs).where(eq(runs.id, runId));
+  const [step] = await sp
+    .select({ id: stepRuns.id })
+    .from(stepRuns)
+    .where(and(eq(stepRuns.runId, runId), isNotNull(stepRuns.harnessId)));
+  const [h] = await sp
+    .select({ runnerId: harnesses.runnerId, permissionMode: harnesses.permissionMode })
+    .from(harnesses)
+    .where(eq(harnesses.id, connection.harnessId));
+  if (!run || !step || !h) throw new Unavailable();
+  const matched = { harnessId: connection.harnessId, model: connection.model, effort: rule.effort, billing: connection.billing };
+  const placement = await availableNow(sp, run, step.id, { ...matched, runnerId: h.runnerId, bypass: h.permissionMode === "bypassPermissions" });
+  if (!placement) throw new Unavailable();
+  await sp.update(stepRuns).set({ matched, placement, harnessId: connection.harnessId }).where(eq(stepRuns.id, step.id));
 }
 
 /** Writes the list's decision on a row (its trigger locked, a row taken now left as it is). */

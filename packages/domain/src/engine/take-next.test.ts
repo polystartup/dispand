@@ -1,7 +1,7 @@
 import { call } from "@orpc/server";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { expect, onTestFinished, test } from "vitest";
-import { agents, eventFires, events, harnesses, roots, rows as rowsTable, runs, takeDecisions, takeRows, triggers } from "../db/schema.ts";
+import { eventFires, events, harnesses, roots, rows as rowsTable, runs, takeDecisions, takeRows, triggers } from "../db/schema.ts";
 import { newId } from "../ids.ts";
 import { router } from "../rpc/router.ts";
 import { wouldDrop } from "../triggers/procedures.ts";
@@ -594,7 +594,7 @@ test("a Job the tick made before its picks holds its place: the list takes none 
     }),
   );
   const createJob = (sp: Parameters<typeof s.engine.createJob>[0], input: Parameters<typeof s.engine.createJob>[1]) => s.engine.createJob(sp, input);
-  expect(await s.context.db.transaction((tx) => takeOn(tx, s.harness.id, createJob, new Date(), [made]))).toEqual([]);
+  expect(await s.context.db.transaction((tx) => takeOn(tx, s.harness.id, createJob, new Date(), { madeThisTick: [made] }))).toEqual([]);
   expect(await s.context.db.transaction((tx) => takeOn(tx, s.harness.id, createJob, new Date()))).toHaveLength(1);
 });
 
@@ -647,15 +647,6 @@ test("a row changed while its trigger was off and its Job still going waits agai
   await s.jobWrite(second!, row.id, { [s.priority.id]: 5 });
   await call(router.triggers.update, { id: trigger.id, enabled: true }, { context: s.context });
   expect(await s.stateOf(trigger.id, row.id)).toBe("done");
-});
-
-test("Take next needs an agent on a fixed model: one a model rule places is refused", async () => {
-  const s = await setup(1);
-  await s.context.db
-    .update(agents)
-    .set({ modelRule: {} as never })
-    .where(eq(agents.id, s.agent.id));
-  await expect(s.list()).rejects.toMatchObject({ code: "BAD_REQUEST" });
 });
 
 test("rows seeded on hold and dropped before their changes are matched don't come back when they are", async () => {

@@ -31,16 +31,7 @@ export async function triggerHold(
     .innerJoin(harnesses, eq(harnesses.id, agents.harnessId))
     .where(eq(agents.id, agentId));
   if (!agent) return null;
-  const limits = await limitsFor(
-    db,
-    { workspaceId: agent.workspaceId, agentId, chat: false, placement: null, trigger: { id: trigger.id, name: recordedName(trigger) } },
-    now,
-  );
-  const by: (Applying & { state: PeriodState })[] = [];
-  for (const b of limits.budgets) {
-    const state = await periodState(db, agent.workspaceId, b, { zone: limits.timeZone, now });
-    if (noRoom(state, 0)) by.push({ ...b, state });
-  }
+  const by = await spentBudgets(db, trigger, agent.workspaceId, now);
   if (by.length === 0) return null;
   // The Job it would make now, as its placement reads it (`ownActor`): fired as its kind fires it.
   const run: RunFacts = {
@@ -64,6 +55,29 @@ export async function triggerHold(
       ? (await placementFor(db, run, { kind, runnerId })).kind === "workspace"
       : !(await chargesNothing(db, id, agent.model));
   return costs ? { by, until: new Date(Math.max(...by.map((b) => b.state.end.getTime()))) } : null;
+}
+
+/**
+ * The budgets with no room left for a trigger's metered work now, whoever pays for it: a rule's connections that charge
+ * are held by them, as `resolveRule` holds them (Take next's pick, `engine/take-next.ts`).
+ */
+export async function spentBudgets(
+  db: Db | Tx,
+  trigger: Pick<typeof triggers.$inferSelect, "id" | "name" | "access" | "agentId">,
+  workspaceId: string,
+  now = new Date(),
+): Promise<(Applying & { state: PeriodState })[]> {
+  const limits = await limitsFor(
+    db,
+    { workspaceId, agentId: trigger.agentId, chat: false, placement: null, trigger: { id: trigger.id, name: recordedName(trigger) } },
+    now,
+  );
+  const by: (Applying & { state: PeriodState })[] = [];
+  for (const b of limits.budgets) {
+    const state = await periodState(db, workspaceId, b, { zone: limits.timeZone, now });
+    if (noRoom(state, 0)) by.push({ ...b, state });
+  }
+  return by;
 }
 
 /** What a Job of `trigger` would be fired with, as far as its placement reads it: its kind, never an item. */

@@ -225,7 +225,7 @@ that moment, checks its conditions again, and starts one Job for it.
   When lists on two tables wait for the same free place (on the same runner), a Job that would run on a person's own
   subscription goes first, then the row that has waited longest, whatever its priority. To have one order across all
   your work, put it in one table, with one priority column.
-- **Room.** A row is taken only when the agent's runner has a free place and nothing else waits for one there:
+- **Room.** A row is taken only when the agent's runner (with Match tags, a runner its tags match) has a free place and nothing else waits for one there:
   conversations and other Jobs go first. The hourly cap, budgets and a trigger on hold still apply.
 - **After its Job.** A finished Job leaves its row **Done**; a failed or stopped one leaves it **Failed** or
   **Stopped**. None is taken again until the row changes, or until someone chooses **Take again** on it in the work list. A change made while its Job runs doesn't stop or move the
@@ -238,7 +238,13 @@ that moment, checks its conditions again, and starts one Job for it.
 - Two servers sharing one database never take the same row twice, and a row is never lost: it stays waiting until
   its Job is made.
 
-Take next needs an agent on a fixed model for now: an agent whose model rule picks where each Job runs can't use it.
+- **An agent on Match tags.** Its rows are taken wherever its tags let its next Job run now: a free place on any
+  harness its tags match, chosen as for any of its Jobs (its own subscription first, then API money if the tags allow
+  it). Dispand checks again, just before taking the row, that the harness is still online and free and that the
+  subscription, budget and hourly cap still allow it, and the Job then runs on that harness. Tags that allow only your
+  own subscription never spend API money: while your plan's limit is reached, or its runner is offline, the rows wait
+  and the work list says the agent can't take them now; they go on by themselves once the plan resets or the runner is
+  back. Switching the agent between a fixed model and tags doesn't stop its list.
 
 To turn it on, open the trigger and choose **Take next** under **How rows start Jobs**, then pick a **Priority**
 column, or none to take the longest waiting row first. The sheet says how many rows match now and so will be on the list
