@@ -53,6 +53,8 @@ const OTHERS: Record<string, string> = {
   "the workspace, its people and settings":
     "workspace.invite workspace.invitations workspace.invitation workspace.invitationEmail workspace.invitationProvider workspace.invitationReturn workspace.acceptInvitation workspace.registerInvitation workspace.registrationPreview workspace.revokeInvitation workspace.mine workspace.managed workspace.removePerson workspace.checkpoint workspace.setCheckpoint workspace.filesLimit workspace.setFilesLimit workspace.strictPermissions workspace.setStrictPermissions workspace.create workspace.rename organization.directory organization.workspaceDeletion organization.deleteWorkspace organization.rename organization.assign organization.unassign organization.invite organization.removeMember organization.archiveMember organization.archived organization.restoreMember organization.transferOwnership organization.retention organization.setRetention organization.disableTwoFactor workspace.teams workspace.createTeam workspace.updateTeam workspace.deleteTeam audit.traceUrl",
   "the workspace's own time zone, and a model's price": "spending.setTimeZone spending.setPrice",
+  "an organization's owner holding a workspace to move it: what still runs names a private agent's Job as `Private agent` (`recordedAgentNameSql`)":
+    "organization.readyWorkspace organization.workLeft organization.stopAtWork organization.cancelReadying organization.holdWorkspace organization.releaseWorkspace organization.markRunnerGone workspace.held",
 };
 /** The tools that are no procedure and change something, or read outside: none names another agent. */
 const TOOL_OTHERS =
