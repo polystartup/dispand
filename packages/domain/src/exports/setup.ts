@@ -403,14 +403,18 @@ async function workKinds(g: Ground) {
         .map((v) => ({
           version: v.version,
           code: codes.get(v)!,
+          // A thing a power named that is gone since takes its name off, and a power left naming nothing goes: it does less, never more.
           powers: Object.fromEntries(
-            Object.entries(v.powers).map(([power, on]) => {
+            Object.entries(v.powers).flatMap(([power, on]): [string, unknown][] => {
               if (power === "switchTriggers" && typeof on === "object" && !Array.isArray(on)) {
-                const { triggers, agents } = on as { triggers?: string[]; agents?: string[] };
-                return [power, { ...(triggers && { triggers: those("triggers", triggers) }), ...(agents && { agents: those("agents", agents) }) }];
+                const { triggers = [], agents = [] } = on as { triggers?: string[]; agents?: string[] };
+                const kept = { triggers: those("triggers", triggers), agents: those("agents", agents) };
+                const named = Object.fromEntries(Object.entries(kept).filter(([, ids]) => ids.length > 0));
+                return Object.keys(named).length > 0 ? [[power, named]] : [];
               }
               const kind = power === "startAgents" ? "triggers" : power === "startWorkflows" ? "workflows" : "tables";
-              return [power, Array.isArray(on) ? those(kind, on) : on];
+              const mapped = Array.isArray(on) ? those(kind, on) : on;
+              return Array.isArray(mapped) && mapped.length === 0 ? [] : [[power, mapped]];
             }),
           ),
           ...{ agentId: its("agents", v.agentId), approvedById: its("people", v.approvedBy), approvedAt: v.createdAt },
