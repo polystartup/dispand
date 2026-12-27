@@ -1,7 +1,7 @@
 import { call } from "@orpc/server";
 import { eq } from "drizzle-orm";
 import { expect, onTestFinished, test } from "vitest";
-import { harnesses } from "../db/schema.ts";
+import { harnesses, runs } from "../db/schema.ts";
 import { Engine } from "../engine/engine.ts";
 import { Scheduler } from "../engine/scheduler.ts";
 import { FakeAdapter } from "../engine/test-support.ts";
@@ -70,4 +70,16 @@ test("a Read-only person, who sees no trigger, is refused its list as every trig
   const s = await setup();
   const reader = await personContext(s.context, "reader", "reader");
   await expect(call(router.triggers.workList, { id: s.trigger.id }, { context: reader })).rejects.toMatchObject({ code: "FORBIDDEN" });
+});
+
+test("a row's Job state is shown only to who may read that Job: a managers-only Job's row is not listed for a member", async () => {
+  const s = await setup();
+  const [, high] = s.rows;
+  await s.scheduler.tick();
+  await s.context.db.update(runs).set({ managersOnly: true });
+  const member = await personContext(s.context, "member", "member");
+  const seen = await call(router.triggers.workList, { id: s.trigger.id }, { context: member });
+  expect(seen.on && seen.taken).toEqual([]);
+  const owner = await call(router.triggers.workList, { id: s.trigger.id }, { context: s.context });
+  expect(owner.on && owner.taken.map((t) => t.rowId)).toEqual([high!.id]);
 });
