@@ -106,7 +106,7 @@ export const MAX_MOVE_EMAILS = 100;
 const COUNTED = ["people", "tables", "rows", "files", "agents", "triggers", "workflows", "tools", "jobs", "messages"] as const satisfies Kind[];
 
 /** Writes the whole archive, or nothing. */
-async function load(context: Context, found: Reviewed, receiving: Receiving) {
+async function load(context: Context, found: Reviewed, receiving: Receiving, signal: AbortSignal | undefined) {
   const { into, alone } = receiving;
   const { ownerId, workspaceId } = into;
   const { accepted, model, archive, ground, moves, takesPushKeys } = found;
@@ -173,6 +173,8 @@ async function load(context: Context, found: Reviewed, receiving: Receiving) {
         await tellImported(tx, into, { by: ownerId, at: now });
         // What waited goes on, as after any release (`Engine.redrainReleased`).
         await tx.update(schema.workspaces).set({ releasedAt: now }).where(eq(schema.workspaces.id, workspaceId));
+        // Whoever asked is gone: nothing commits.
+        signal?.throwIfAborted();
         return had;
       }),
     );
@@ -271,7 +273,7 @@ export const importRun = orgOwnerProcedure.input(Opening).handler(({ context, in
       () =>
         inSpan(traces, "workspace.import", { "dispand.workspace.id": into.workspaceId }, errorKind, async () => {
           const [, , , receiving] = asked;
-          const done = await withReviewed(asked, async (found) => finished(context, found, receiving, await load(context, found, receiving)));
+          const done = await withReviewed(asked, async (found) => finished(context, found, receiving, await load(context, found, receiving, signal)));
           if (!done.ok) return done;
           context.engine.questionChanged(into.workspaceId);
           emitLog("workspace", "info", "workspace imported", { "dispand.workspace.id": into.workspaceId });

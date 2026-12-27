@@ -11,6 +11,7 @@ import { PgTable } from "drizzle-orm/pg-core";
 import { expect, onTestFinished, test, vi } from "vitest";
 import { WebSocket } from "ws";
 import { history, setup } from "../archive/test-fixture.ts";
+import { all } from "../archive/test-support.ts";
 import { readNewTexts } from "../data/file-text.ts";
 import { openAttachment, sweepAttachments } from "../data/files.ts";
 import { closeDb, openDb } from "../db/client.ts";
@@ -33,6 +34,7 @@ import {
   marked,
   naming,
   type Owner,
+  PASSPHRASE,
   PRIVATE,
   review,
   run,
@@ -277,6 +279,32 @@ test("a write that fails halfway leaves the workspace, the accounts and the file
   expect(await everything(at)).toEqual(before);
   expect(await filesIn(at)).toEqual(files);
   await mended(at);
+  accepted(await run({ ...at, gitFileUrls: true } as Owner));
+});
+
+test("a load whose request closed as it wrote commits nothing, and leaves the file to load again", async () => {
+  const at = await setUp();
+  await confirmed(at);
+  await upload(at, await sealed(await fixture()));
+  // Closed at the load's last write, once nothing more is read of the file, which ends a load closed before.
+  const closed = new AbortController();
+  const transaction = at.db.transaction.bind(at.db);
+  const opening = vi.spyOn(at.db, "transaction").mockImplementation((work, config) =>
+    transaction((tx) => {
+      const update = tx.update.bind(tx);
+      vi.spyOn(tx, "update").mockImplementation((table) => {
+        const builder = update(table);
+        const set = builder.set.bind(builder);
+        return Object.assign(builder, { set: (values: Parameters<typeof set>[0]) => ("releasedAt" in values && closed.abort(), set(values)) });
+      });
+      return work(tx);
+    }, config),
+  );
+  const asked = { workspaceId: at.workspaceId, passphrase: PASSPHRASE };
+  await expect(all(await call(router.organization.importRun, asked, { context: { ...at, gitFileUrls: true }, signal: closed.signal }))).rejects.toThrow();
+  opening.mockRestore();
+  expect(closed.signal.aborted).toBe(true);
+  // One load at a time: this one waits for the closed one to end, which found the workspace still empty and the file still there.
   accepted(await run({ ...at, gitFileUrls: true } as Owner));
 });
 
