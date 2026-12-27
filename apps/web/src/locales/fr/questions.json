@@ -941,6 +941,7 @@
     "add": "Ajouter une ligne à {{table}}",
     "change": "Modifier une ligne de {{table}} ({{row}})",
     "delete": "Supprimer une ligne de {{table}} ({{row}})",
+    "deleteLinks": "Les cellules d’autres lignes qui y renvoient, s’il y en a, sont vidées.",
     "value": "{{field}} : {{to}}",
     "valueFromTo": "{{field}} : {{from}} → {{to}}",
     "empty": "(vide)",

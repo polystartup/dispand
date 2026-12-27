@@ -38,7 +38,8 @@ function usePreview(call: Call | null, askedAt: Date, requester: string): { read
   if (rows.some((r) => isNotFound(r.error))) return { ready: false, lines: <li>{t("pageRequest.rowGone")}</li> };
   // A row or table refused to the reader is named as such, never guessed.
   if (rows.some((r) => r.error) || tables.some((r) => r.error)) return { ready: false, lines: <li>{t("pageRequest.unreadable")}</li> };
-  if (rows.some((r) => !r.data) || tables.some((r) => !r.data) || tableIds.length === 0)
+  // Read again after an answer changed rows: nothing is pressed on what it showed before.
+  if (rows.some((r) => !r.data || r.isFetching) || tables.some((r) => !r.data) || tableIds.length === 0)
     return { ready: false, lines: <li className="text-muted">{t("pageRequest.loading")}</li> };
   const tableOf = (id: string) => tables[tableIds.indexOf(id)]!.data!;
   const fieldsOf = (id: string) => tableOf(id).fields as FieldSchema[];
@@ -57,6 +58,7 @@ function usePreview(call: Call | null, askedAt: Date, requester: string): { read
         <li key={row!.id}>
           {changed(row!)}
           <p>{t("pageRequest.delete", { table: visibleText(tableOf(row!.tableId).name), row: titleOf(row!) })}</p>
+          <p className="text-[13px] text-muted">{t("pageRequest.deleteLinks")}</p>
         </li>
       )),
     };

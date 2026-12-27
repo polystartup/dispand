@@ -997,7 +997,8 @@
     "requestNotFound": "Cette demande n'existe pas, ou n'attend plus.",
     "requestPageChanged": "La page a changé depuis sa demande. Demandez à nouveau depuis la page.",
     "requestApproverCant": "Vous ne pouvez pas faire ce changement vous-même, donc vous ne pouvez pas l'approuver.",
-    "requestReceiverCant": "{{receiver}} ne peut pas faire ce changement, donc ne peut pas l'approuver."
+    "requestReceiverCant": "{{receiver}} ne peut pas faire ce changement, donc ne peut pas l'approuver.",
+    "requestTooManyRows": "Une demande supprime au plus {{count}} lignes."
   },
   "git": {
     "url": "Utilisez une URL Git en https://.",

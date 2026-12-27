@@ -7,7 +7,7 @@ import { router } from "../rpc/router.ts";
 import { ownerContext, personContext, runnerWithClis } from "../runners/test-support.ts";
 import { buildPage } from "./build.ts";
 import { Powers } from "./powers.ts";
-import { OPEN_PER_PERSON } from "./requests.ts";
+import { DELETE_ROWS, OPEN_PER_PERSON } from "./requests.ts";
 import { addVersion } from "./versions.ts";
 
 // A page asks a person it names to approve a change of rows (`askApproval`): the change is made on yes, as the approver.
@@ -190,4 +190,17 @@ test("its addressee hears of a request by push, never who asked, the page, what 
   const [item] = await s.inbox(s.ben);
   expect(sent).toEqual([{ endpoint: "https://push.example.com/ben", text: "A page asks for your approval." }]);
   expect(JSON.stringify(sent)).not.toMatch(new RegExp(`secret rule|Taxi|Expenses|${item!.requesterName}`));
+});
+
+test("a request deletes a few rows at most, so its approver reads each", async () => {
+  const s = await setup(({ ben, table }) => ({ to: [ben], changes: { deleteRows: [table] } }));
+  const ids = [s.row.id];
+  for (let i = 0; i < DELETE_ROWS; i++)
+    ids.push((await call(router.rows.create, { tableId: s.table, values: { [s.status]: `Row ${i}` } }, { context: s.owner })).id);
+  await expect(s.use("approvals_ask", { to: "ben", yes: { call: "rows_delete", input: { ids } } })).rejects.toMatchObject({
+    code: "BAD_REQUEST",
+    data: { key: "pages.requestTooManyRows" },
+  });
+  await s.use("approvals_ask", { to: "ben", yes: { call: "rows_delete", input: { ids: ids.slice(0, DELETE_ROWS) } } });
+  expect(await s.inbox(s.ben)).toHaveLength(1);
 });

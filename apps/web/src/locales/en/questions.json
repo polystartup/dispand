@@ -941,6 +941,7 @@
     "add": "Add a row to {{table}}",
     "change": "Change a row in {{table}} ({{row}})",
     "delete": "Delete a row in {{table}} ({{row}})",
+    "deleteLinks": "Cells of other rows that link to it, if any, are cleared.",
     "value": "{{field}}: {{to}}",
     "valueFromTo": "{{field}}: {{from}} → {{to}}",
     "empty": "(empty)",
