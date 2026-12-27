@@ -28,7 +28,7 @@ async function setup() {
   const job = (id: string, ownerId: string, more: Partial<typeof runs.$inferInsert> = {}) =>
     owner.db.insert(runs).values({ id, workspaceId: owner.workspaceId, ownerId, agentId: agent.id, source: "agent", version: 1, status: "running", ...more });
   const stop = (id: string, context: typeof owner, runId: string) =>
-    call(router.pages.use, { id, version: 1, call: "jobs_stop", input: { runId } }, { context });
+    call(router.pages.use, { id, version: 1, call: "jobs_stop", input: { runId }, clicked: true }, { context });
   const status = async (id: string) => (await owner.db.select({ status: runs.status }).from(runs).where(eq(runs.id, id)))[0]?.status;
   const button = await call(
     router.triggers.create,
@@ -68,6 +68,9 @@ test("a page stops no Job of another person, a conversation's or one marked for 
   await s.job("run_pats", "pat", byHand);
   await s.job("run_chat", "mia", { ...byHand, conversationId: "run_chat" });
   await s.job("run_marked", "mia", { ...byHand, managersOnly: true });
+  // One a manager ran again for Pat: his, but not started by him.
+  await s.job("run_rerun", "pat", { ...byHand, trigger: { type: "manual", byOther: true } as never });
+  await expect(s.stop(await s.page({ stopJobs: true }), s.pat, "run_rerun")).rejects.toMatchObject({ code: "NOT_FOUND" });
   // One that runs for Mia, as a schedule's Job runs for its trigger's person, but that she didn't start herself.
   await s.job("run_scheduled", "mia", { cause: { kind: "schedule", scheduledFor: "2026-03-01T10:00:00Z", depth: 0 } });
   const id = await s.page({ stopJobs: true });
@@ -79,7 +82,19 @@ test("a page stops no Job of another person, a conversation's or one marked for 
     .select({ jobId: audit.jobId })
     .from(audit)
     .where(and(eq(audit.action, "page.used"), eq(audit.result, "refused")));
-  expect(refused).toEqual(Array(5).fill({ jobId: null }));
+  expect(refused).toEqual(Array(6).fill({ jobId: null }));
+  expect(await s.status("run_rerun")).toBe("running");
+});
+
+test("a stop the app didn't say was clicked in the page is refused, as from an app that doesn't check", async () => {
+  const s = await setup();
+  const mine = await s.press(s.pat);
+  const id = await s.page({ stopJobs: true });
+  await expect(call(router.pages.use, { id, version: 1, call: "jobs_stop", input: { runId: mine } }, { context: s.pat })).rejects.toMatchObject({
+    code: "FORBIDDEN",
+    data: { key: "pages.needsClick" },
+  });
+  expect(await s.status(mine)).toBe("running");
 });
 
 test("a reader is refused the stop, and a page that doesn't declare it stops nothing", async () => {

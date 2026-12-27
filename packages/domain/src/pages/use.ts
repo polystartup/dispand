@@ -37,7 +37,16 @@ export const START_CALLS: Call[] = [starting("jobs_start", "jobs.start", "trigge
  * nothing, and its row is written after it.
  */
 export const use = readerProcedure
-  .input(z.object({ id: z.string(), version: z.number().int(), call: z.string().max(64), input: z.record(z.string(), z.unknown()) }))
+  .input(
+    z.object({
+      id: z.string(),
+      version: z.number().int(),
+      call: z.string().max(64),
+      input: z.record(z.string(), z.unknown()),
+      // The app's word that its person clicked in the page (`clickedOnly`): an act needs it, so an app that doesn't check can't make one.
+      clicked: z.literal(true).optional(),
+    }),
+  )
   .handler(async ({ input, context }): Promise<unknown> => {
     const { db, access } = context;
     // Loaded here: the tools are read from the router, which holds this procedure.
@@ -87,6 +96,7 @@ export const use = readerProcedure
         }
         // A member's act: a person who only reads the workspace is told so.
         if (role === "reader") throw new ORPCError("FORBIDDEN", message("workspace.readOnly"));
+        if (!input.clicked) throw new ORPCError("FORBIDDEN", message("pages.needsClick"));
         // Its row is written in the transaction that makes the change: once the act returns, both stand.
         const ok = (tx: Tx, jobId: string) => recordAudit(tx, entry("ok", {}, jobId));
         const actor = { db, engine: context.engine, actorId: context.actorId, access: { ...access, role } };

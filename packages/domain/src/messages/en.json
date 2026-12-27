@@ -972,6 +972,7 @@
   "pages": {
     "notFound": "This page doesn't exist.",
     "newVersion": "This page changed. Reload it to go on.",
+    "needsClick": "This needs a click on the page.",
     "notAllowed": "This page wasn't approved to do that.",
     "widgetNotFound": "This widget doesn't exist.",
     "tooMany": "At most {{max}} pages.",

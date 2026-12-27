@@ -41,6 +41,12 @@ export function exampleCalls(code: string) {
   };
 }
 
+/** Whether a page's call changes Dispand itself, so goes through only on its person's click (`clickedOnly`). */
+export const clickedCall = (call: PageCall): boolean => {
+  const power = powerOf(call.name);
+  return !!power && clicked(power);
+};
+
 /** How long one click on a page lets its changes of Dispand itself through, about as long as the browser's activation lasts. */
 export const CLICK_WINDOW = 5_000;
 /** The most such changes in that time. */
@@ -55,8 +61,7 @@ export const CLICK_CHANGES = 10;
 export function clickedOnly(active: () => boolean, ownInput: () => number, refusal: string) {
   let made: number[] = [];
   return (call: PageCall) => {
-    const power = powerOf(call.name);
-    if (!power || !clicked(power)) return;
+    if (!clickedCall(call)) return;
     const now = Date.now();
     made = made.filter((at) => at > now - CLICK_WINDOW);
     if (!active() || now - ownInput() < CLICK_WINDOW || made.length >= CLICK_CHANGES) throw new Error(refusal);

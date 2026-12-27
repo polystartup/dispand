@@ -5,7 +5,7 @@ import { Button } from "@/components/ui/button";
 import { api, orpc } from "../../lib/api.ts";
 import { useAskForPage } from "../../lib/ask-agent.ts";
 import { lastOwnInput } from "../../lib/own-inputs.ts";
-import { clickedOnly, type PageCall } from "../../lib/page-calls.ts";
+import { clickedCall, clickedOnly, type PageCall } from "../../lib/page-calls.ts";
 import { isReadOnlyRefusal } from "../../lib/role-change.ts";
 import { isReader } from "../../lib/roles.ts";
 import { useWorkspaces } from "../../lib/workspace.tsx";
@@ -61,7 +61,8 @@ export function BuiltPage({
     async (call: PageCall) => {
       onClick(call);
       try {
-        return await api.pages.use({ id, version, call: call.name, input: call.arguments ?? {} });
+        // Past `onClick`: an act the server takes only with the app's word that its person clicked in the page.
+        return await api.pages.use({ id, version, call: call.name, input: call.arguments ?? {}, ...(clickedCall(call) ? { clicked: true as const } : {}) });
       } catch (err) {
         if (isReadOnlyRefusal(err)) setRefused(true);
         // Maybe replaced since it was opened: read again, which then offers the new one.

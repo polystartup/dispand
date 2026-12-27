@@ -20,8 +20,12 @@ test("the app's own clicks and keys are kept, until it stops keeping them", () =
   vi.setSystemTime(2_000);
   window.dispatchEvent(new Event("touchend"));
   expect(lastOwnInput()).toBe(2_000);
+  // Back to a page through history: the activation left may be another frame's.
+  vi.setSystemTime(2_500);
+  window.dispatchEvent(new PopStateEvent("popstate"));
+  expect(lastOwnInput()).toBe(2_500);
   stop();
   vi.setSystemTime(3_000);
   window.dispatchEvent(new Event("pointerdown"));
-  expect(lastOwnInput()).toBe(2_000);
+  expect(lastOwnInput()).toBe(2_500);
 });

@@ -16,11 +16,12 @@ type Actor = { db: Db | Tx } & Pick<Admitted, "actorId" | "access">;
 
 /**
  * A Job `actorId` started themselves: by hand, through Stem, or from a page they had open (`startedByHand`, `starterOf`).
- * Not one that only runs for them, as a schedule's Job runs for its trigger's person.
+ * Not one that only runs for them, as a schedule's Job runs for its trigger's person, nor one another person ran again
+ * for them (`byOther`, `jobs/rerun.ts`).
  */
 export const startedBy = (actorId: string): SQL<boolean> =>
   // False, never null, for a Job whose person was deleted.
-  sql<boolean>`coalesce(${runs.ownerId} = ${actorId} and ${runs.cause}->>'kind' in ('user', 'stem', 'page'), false)`;
+  sql<boolean>`coalesce(${runs.ownerId} = ${actorId} and ${runs.cause}->>'kind' in ('user', 'stem', 'page') and ${runs.trigger}->>'byOther' is null, false)`;
 
 /** An act a page makes: its input, and what it does, with `ok` writing its Audit row in the transaction that makes it. */
 export type PageAct = {
