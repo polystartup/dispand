@@ -79,8 +79,7 @@ function passphraseRecipient(passphrase: string): Recipient {
 const typed = (passphrase: string) => passphrase.normalize("NFC");
 
 /** As the library takes it: by the name its own types give a stream, which a browser's types give another. */
-// oxlint-disable-next-line typescript/no-unnecessary-type-assertion -- needed where the web app's DOM types name the stream
-const streamOf = (bytes: AsyncIterable<Uint8Array>) => NodeStream.from(bytes) as unknown as ReadableStream<Uint8Array>;
+const streamOf = (bytes: AsyncIterable<Uint8Array>): ReadableStream<Uint8Array> => NodeStream.from(bytes) as never;
 
 type Spooled = { size: number; open(): AsyncGenerator<Uint8Array>; remove(): Promise<void> };
 type Spool = {
