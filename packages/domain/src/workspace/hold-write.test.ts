@@ -311,6 +311,7 @@ test("a transaction that reads one moment writes in no workspace, held or not: i
     .sort();
   expect(sites).toEqual([
     [join("db", "client.ts"), true],
+    [join("pages", "reads.ts"), true],
     [join("workflows", "conversations.ts"), true],
   ]);
 });
