@@ -34,7 +34,7 @@ export const accountsIn =
  * an app's own (`sub`), or one of a tenant that isn't kept with it (`oid`), and nothing is known of any other's.
  */
 const SAME_TO_EVERY_APP = new Set(["google"]);
-const PASSWORD = "credential";
+const CREDENTIAL_PROVIDER = "credential";
 
 /** The links of an archive that may come with their accounts, each by its record: none its install has already, nor one that two records claim. */
 async function movable(authTx: Tx, { model }: Pick<Loading, "model">): Promise<Set<string>> {
@@ -81,7 +81,7 @@ export async function writeAccounts(
   await each(model.accounts, async ({ id, personId, accountId, twoFactor, ...a }) => {
     const userId = map.of(personId);
     if (!made(personId)) return;
-    const isPassword = a.providerId === PASSWORD;
+    const isPassword = a.providerId === CREDENTIAL_PROVIDER;
     if (!isPassword && !links.has(id)) {
       left.push({ person: people.get(personId)!, providerId: a.providerId });
       return;

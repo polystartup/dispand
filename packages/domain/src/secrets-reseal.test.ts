@@ -151,8 +151,8 @@ const logged = (t: Awaited<ReturnType<typeof captureTelemetry>>) => t.logs().map
 const DONE = "secrets.reseal done: every stored secret is under the current key";
 const LEFT = "secrets.reseal left secrets the current key doesn't seal: keep DISPAND_SECRET_KEY_PREVIOUS";
 
-/** The nine values `everyKind` stores (two headers). */
-const VALUES = 9;
+/** The ten values `everyKind` stores (two headers). */
+const VALUES = 10;
 const sealedValues = (s: Awaited<ReturnType<Awaited<ReturnType<typeof everyKind>>["stored"]>>) => [
   s.token,
   s.apiKey,

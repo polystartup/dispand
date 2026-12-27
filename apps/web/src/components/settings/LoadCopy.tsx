@@ -48,8 +48,11 @@ const needsAnother = ({ kind, at }: Failure) => kind === "damaged" || kind === "
 
 /** The one answer of a check or a load, which may take minutes. */
 async function answerOf<T>(stream: Promise<AsyncIterable<T>>): Promise<T> {
-  for await (const answer of await stream) return answer;
-  throw new Error("It ended without an answer");
+  const answers = (await stream)[Symbol.asyncIterator]();
+  const first = await answers.next();
+  await answers.return?.();
+  if (first.done) throw new Error("It ended without an answer");
+  return first.value;
 }
 
 /** Where the load is, and what moves it on. */
