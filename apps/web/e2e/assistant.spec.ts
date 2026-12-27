@@ -1321,6 +1321,75 @@ test("a generated artifact becomes a page once approved, and only its approved s
   await expect(page.getByRole("menuitem", { name: "Versions" })).toBeVisible();
 });
 
+// A panel of the workspace's Jobs: what its code gets is the page read's, never a conversation's (the chats of this file are).
+const JOBS_PAGE = `<h3>Jobs</h3><p id="count">Loading</p><ul id="jobs"></ul>
+<script type="application/json" id="examples">{ "jobs_list": { "all": [{ "id": "run_1", "agentId": "agent_1", "agentName": "Order drafter", "triggerId": null, "status": "running", "cause": "schedule", "createdAt": "2026-01-05T09:00:00Z", "finishedAt": null, "waiting": 1 }] } }</script>
+<script>
+  genframe.callTool("jobs_list", {}).then((jobs) => {
+    document.getElementById("count").textContent = jobs.length + " Jobs";
+    for (const job of jobs) {
+      const li = document.createElement("li");
+      li.dataset.id = job.id;
+      li.textContent = [job.agentName, job.status, job.cause, job.waiting + " waiting"].join(" · ");
+      document.getElementById("jobs").append(li);
+    }
+  }, (err) => { document.getElementById("count").textContent = "Not loaded: " + err.message; });
+</script>`;
+
+test("a page that sees Jobs says so on its card, and lists only the workspace's, never a chat", async ({ page }, testInfo) => {
+  await page.setViewportSize({ width: 1280, height: 1000 });
+  await signIn(page);
+  model!.script(
+    use("artifact_show", { title: "Jobs panel", format: "html", code: JOBS_PAGE }, "Here is the panel."),
+    (m) => ({
+      call: {
+        name: "propose",
+        args: {
+          outcome: "A panel of the workspace's Jobs",
+          difference: "Everyone can open it.",
+          items: [
+            { tool: "pages_build", input: { artifactId: lastResult<{ artifactId: string }>(m).artifactId, title: "Jobs panel", powers: { seeJobs: true } } },
+          ],
+        },
+      },
+    }),
+    ask("Shall I make this page?"),
+    (m) => ({ call: { name: "proposal_apply", args: { proposalId: proposalOf(m) } } }),
+    () => ({ text: "The page is made." }),
+  );
+  await page.goto("/assistant?run=new");
+  const chat = page.getByRole("region", { name: "Stem", exact: true });
+  await chat.getByLabel("Message", { exact: true }).fill("Make me a panel of our Jobs.");
+  await chat.getByRole("button", { name: "Send", exact: true }).click();
+
+  const card = chat.getByRole("region", { name: "Proposal" }).last();
+  await expect(card).toContainText("See the workspace's Jobs and how they go, never a conversation's");
+  await expect(card).toContainText("It can't change, delete or start anything.");
+  await card.getByRole("button", { name: "Try the page", exact: true }).click();
+  await expect(card.frameLocator("iframe").locator("#jobs")).toHaveText("Order drafter · running · schedule · 1 waiting");
+  for (const scheme of ["light", "dark"] as const) {
+    await page.emulateMedia({ colorScheme: scheme });
+    await card.screenshot({ path: testInfo.outputPath(`page-jobs-card-${scheme}.png`), animations: "disabled" });
+  }
+  await page.emulateMedia({ colorScheme: "light" });
+  await card.getByRole("button", { name: "Approve", exact: true }).click();
+  await chat.getByRole("link", { name: "Open page", exact: true }).click();
+  await expect(page).toHaveURL(/\/p\/page_/);
+
+  // It loads, and none of Stem's conversations is among what it gets, though their person has the page open.
+  const frame = page.frameLocator("iframe");
+  await expect(frame.locator("#count")).toHaveText(/^\d+ Jobs$/);
+  const chats = await rpc<{ id: string }[]>(page, "runs/list", { agentId: ids.assistant, kind: "chat" });
+  expect(chats.length).toBeGreaterThan(0);
+  const listed = await frame.locator("#jobs li").evaluateAll((items) => items.map((li) => (li as HTMLElement).dataset.id));
+  expect(listed.filter((id) => chats.some((c) => c.id === id))).toEqual([]);
+  for (const scheme of ["light", "dark"] as const) {
+    await page.emulateMedia({ colorScheme: scheme });
+    await page.screenshot({ path: testInfo.outputPath(`page-jobs-built-${scheme}.png`), animations: "disabled" });
+  }
+  await page.emulateMedia({ colorScheme: "light" });
+});
+
 test("a Job shown twice in the chat shows one live state in both cards, follows it as it ends, and opens its page", async ({ page }, testInfo) => {
   await page.setViewportSize({ width: 1280, height: 1000 });
   await page.emulateMedia({ colorScheme: "light" });
