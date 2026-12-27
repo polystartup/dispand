@@ -37,7 +37,7 @@ export async function waitTool(app: PlatformApp, job: JobIdentity, input: z.infe
     counts.counter("dispand.waits.calls").add(1, { "dispand.result": result });
     return { ok: false, error };
   };
-  if (!input.until === !input.jobs || (input.until && (input.deadline || input.all !== undefined))) return refuse("invalid", BOTH);
+  if (Boolean(input.until) === Boolean(input.jobs) || (input.until && (input.deadline || input.all !== undefined))) return refuse("invalid", BOTH);
   const now = Date.now();
   const dueAt = new Date(input.until ?? input.deadline ?? now + DEFAULT_WAIT_DAYS * DAY_MS);
   if (dueAt.getTime() > now + MAX_WAIT_DAYS * DAY_MS || (input.deadline && dueAt.getTime() <= now)) return refuse("invalid", OUT_OF_RANGE);

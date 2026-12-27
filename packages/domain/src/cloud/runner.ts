@@ -742,8 +742,8 @@ export class CloudRunner implements HarnessAdapter<CloudHarness> {
         inJobTrace(found, async (): Promise<"held" | undefined> => {
           if (!call) return this.trackedModelCall(row, found.workspaceId, execution);
           // A call after jobs_wait in the same response: the Job waits, holding no place, so it isn't run; the next model call lets go.
-          if (await this.waiting(id)) return void (await this.answerWaiting(id, call, execution));
-          await this.handleCall(row, call, execution);
+          if (await this.waiting(id)) await this.answerWaiting(id, call, execution);
+          else await this.handleCall(row, call, execution);
         }),
       );
       // Held at a limit before its model call: the loop lets go; the turn goes on where it stopped once released.
