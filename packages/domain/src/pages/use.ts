@@ -41,10 +41,11 @@ export const use = readerProcedure
   .handler(async ({ input, context }): Promise<unknown> => {
     const { db, access } = context;
     // Loaded here: the tools are read from the router, which holds this procedure.
-    const [{ PLATFORM_TOOLS, procedureOf }, { router }, { PAGE_READS }] = await Promise.all([
+    const [{ PLATFORM_TOOLS, procedureOf }, { router }, { PAGE_READS }, { PAGE_ACTS }] = await Promise.all([
       import("../platform/tools.ts"),
       import("../rpc/router.ts"),
       import("./reads.ts"),
+      import("./acts.ts"),
     ]);
     const [latest] = await db
       .select({ version: pageVersions.version, powers: pageVersions.powers })
@@ -56,8 +57,10 @@ export const use = readerProcedure
     // One that names a table the person may not open answers them as if it weren't there.
     if (!latest || (await hiddenTables(db, tableCaller(context), tableIdsOf(latest.powers))).size > 0)
       throw new ORPCError("NOT_FOUND", message("pages.notFound"));
-    const tool: Call | undefined = [...START_CALLS, ...PLATFORM_TOOLS].find((t) => t.name === input.call);
-    const changes = !!tool && !!(tool.write || tool.grant);
+    // An act of a page in Dispand itself (`acts.ts`) is no agent's tool.
+    const act = PAGE_ACTS.find((a) => a.name === input.call);
+    const tool: Call | undefined = act ? undefined : [...START_CALLS, ...PLATFORM_TOOLS].find((t) => t.name === input.call);
+    const changes = !!act || (!!tool && !!(tool.write || tool.grant));
     // `jobId`: the Job or the run it started.
     const entry = (result: "ok" | "refused" | "failed", changed: AuditDetails = {}, jobId: string | null = null): AuditEntry => ({
       ...calledBy(context),
@@ -65,7 +68,7 @@ export const use = readerProcedure
       action: "page.used",
       resource: { type: "page", id: input.id },
       result,
-      details: { tool: tool!.name, ...changed },
+      details: { tool: act?.name ?? tool!.name, ...changed },
     });
     // Its ok row is written: a failure after it (a start's first steps, once its run committed) gets no second row.
     let written = false;
@@ -74,7 +77,23 @@ export const use = readerProcedure
       const notAllowed = () => new ORPCError("FORBIDDEN", message("pages.notAllowed"));
       const power = powerOf(input.call);
       const given = power && latest.powers[power];
-      if (!given || !tool) throw notAllowed();
+      if (!given || !(tool || act)) throw notAllowed();
+      const { role } = access;
+      if (act) {
+        const parsedAct = act.input.safeParse(input.input);
+        if (!parsedAct.success) {
+          const { key, values } = validationKey(parsedAct.error.issues[0] as Parameters<typeof validationKey>[0]);
+          throw new ORPCError("BAD_REQUEST", message(key, values));
+        }
+        // A member's act: a person who only reads the workspace is told so.
+        if (role === "reader") throw new ORPCError("FORBIDDEN", message("workspace.readOnly"));
+        const ok = async (jobId: string) => {
+          await db.transaction((tx) => recordAudit(tx, entry("ok", {}, jobId)));
+          written = true;
+        };
+        return await act.act({ db, engine: context.engine, actorId: context.actorId, access: { ...access, role } }, parsedAct.data as never, ok);
+      }
+      if (!tool) throw notAllowed();
       // Creating tables names none of them.
       const scope = given === true ? [] : given;
       const starts = START_CALLS.includes(tool);
@@ -89,7 +108,6 @@ export const use = readerProcedure
       }
       if (read) {
         // A member's read, as its tool's procedure is: a person who only reads the workspace is told so.
-        const { role } = access;
         if (role === "reader") throw new ORPCError("FORBIDDEN", message("workspace.readOnly"));
         const reader = { db, actorId: context.actorId, access: { ...access, role } };
         // Its own span, as a procedure's call is: the call's name, never what it was given or answers.

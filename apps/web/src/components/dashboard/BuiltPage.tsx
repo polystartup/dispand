@@ -1,10 +1,10 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { useCallback, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import { api, orpc } from "../../lib/api.ts";
 import { useAskForPage } from "../../lib/ask-agent.ts";
-import type { PageCall } from "../../lib/page-calls.ts";
+import { clickedOnly, ownInputs, type PageCall } from "../../lib/page-calls.ts";
 import { isReadOnlyRefusal } from "../../lib/role-change.ts";
 import { isReader } from "../../lib/roles.ts";
 import { useWorkspaces } from "../../lib/workspace.tsx";
@@ -28,7 +28,7 @@ export function BuiltPage({
   heading: (onRestored: (version: number) => void) => ReactNode;
 }) {
   const { id } = page;
-  const { t } = useTranslation(["dashboard", "common"]);
+  const { t } = useTranslation(["dashboard", "common", "chat"]);
   const queryClient = useQueryClient();
   const [failed, setFailed] = useState(false);
   const reader = isReader(useWorkspaces().current?.role);
@@ -52,9 +52,20 @@ export function BuiltPage({
   const back = useRef<HTMLButtonElement>(null);
   const wentBack = useRef(false);
   const { version } = built;
+  // A page's change of Dispand needs a click in the page: refused until the app has its own clicks and keys in hand.
+  const needsClick = t("chat:pageNeedsClick");
+  const onClick = useRef((_call: PageCall): void => {
+    throw new Error(needsClick);
+  });
+  useEffect(() => {
+    const inputs = ownInputs();
+    onClick.current = clickedOnly(() => navigator.userActivation?.isActive ?? false, inputs.at, needsClick);
+    return inputs.stop;
+  }, [needsClick]);
   // The server allows only what this version was approved for, as the person who has it open.
   const ask = useCallback(
     async (call: PageCall) => {
+      onClick.current(call);
       try {
         return await api.pages.use({ id, version, call: call.name, input: call.arguments ?? {} });
       } catch (err) {

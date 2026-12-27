@@ -73,6 +73,7 @@ test("a member's page lists the workspace's Jobs, whoever started them: ids, nam
       createdAt: expect.any(Date),
       finishedAt: null,
       waiting: 2,
+      mine: false,
     },
   ]);
   expect(JSON.stringify(listed)).not.toMatch(/secret|words|instructions/);

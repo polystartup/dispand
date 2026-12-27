@@ -26,6 +26,7 @@ const PageJob = z.object({
   createdAt: z.date(),
   finishedAt: z.date().nullable(),
   waiting: z.number().int().describe("Its Questions and Approvals still waiting for a person"),
+  mine: z.boolean().describe("The person who has the page open started it: theirs to stop"),
 });
 
 /** A read a page makes: its input, read as a procedure's (a published page may send fields it ignores), and what it answers. */
@@ -58,6 +59,7 @@ const jobsList: PageRead = {
         createdAt: runs.createdAt,
         finishedAt: runs.finishedAt,
         waiting,
+        mine: sql<boolean>`${runs.ownerId} is not distinct from ${context.actorId}`,
       })
       .from(runs)
       .leftJoin(agents, eq(agents.id, runs.agentId))

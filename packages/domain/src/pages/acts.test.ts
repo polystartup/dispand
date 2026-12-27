@@ -1,0 +1,94 @@
+import { call } from "@orpc/server";
+import { and, eq } from "drizzle-orm";
+import { expect, onTestFinished, test } from "vitest";
+import { audit, runs } from "../db/schema.ts";
+import { router } from "../rpc/router.ts";
+import { failingAudit, ownerContext, personContext, runnerWithClis } from "../runners/test-support.ts";
+import { buildPage } from "./build.ts";
+import type { Powers } from "./powers.ts";
+
+// What a page does in Dispand itself: as the person who has it open, with no more than a member's reach.
+
+async function setup() {
+  const owner = await ownerContext();
+  const { runnerId } = await runnerWithClis(owner);
+  const harness = await call(router.harnesses.create, { name: "Claude", runnerId, kind: "claude-code", permissionMode: "default" }, { context: owner });
+  const agent = await call(router.agents.create, { name: "Order drafter", harnessId: harness.id, systemPrompt: "" }, { context: owner });
+  const page = async (powers: Powers) =>
+    (
+      await owner.db.transaction((tx) =>
+        buildPage(tx, { workspaceId: owner.workspaceId, title: "Panel", code: "<p>Panel</p>", powers, agentId: agent.id, approvedBy: owner.ownerId }),
+      )
+    ).id;
+  const [pat, mia, rae] = [
+    await personContext(owner, "pat", "member"),
+    await personContext(owner, "mia", "manager"),
+    await personContext(owner, "rae", "reader"),
+  ];
+  const job = (id: string, ownerId: string, more: Partial<typeof runs.$inferInsert> = {}) =>
+    owner.db.insert(runs).values({ id, workspaceId: owner.workspaceId, ownerId, agentId: agent.id, source: "agent", version: 1, status: "running", ...more });
+  const stop = (id: string, context: typeof owner, runId: string) =>
+    call(router.pages.use, { id, version: 1, call: "jobs_stop", input: { runId } }, { context });
+  const status = async (id: string) => (await owner.db.select({ status: runs.status }).from(runs).where(eq(runs.id, id)))[0]?.status;
+  const button = await call(
+    router.triggers.create,
+    { agentId: agent.id, name: "Draft", instructions: "Draft the order.", config: { kind: "manual", placement: "button" } },
+    { context: owner },
+  );
+  const press = async (as: typeof owner) => (await call(router.jobs.start, { triggerId: button.id }, { context: as })).runId;
+  return { owner, page, pat, mia, rae, job, stop, status, press };
+}
+
+test("a page stops a Job its person started, and leaves a page.used row with it", async () => {
+  const s = await setup();
+  const mine = await s.press(s.pat);
+  const id = await s.page({ seeJobs: true, stopJobs: true });
+  // The list says which are theirs to stop.
+  const listed = (await call(router.pages.use, { id, version: 1, call: "jobs_list", input: {} }, { context: s.pat })) as { id: string; mine: boolean }[];
+  expect(listed.map((j) => [j.id, j.mine])).toEqual([[mine, true]]);
+  const others = (await call(router.pages.use, { id, version: 1, call: "jobs_list", input: {} }, { context: s.mia })) as { mine: boolean }[];
+  expect(others.map((j) => j.mine)).toEqual([false]);
+  expect(await s.stop(id, s.pat, mine)).toEqual({ id: mine });
+  expect(await s.status(mine)).toBe("failed");
+  const rows = await s.owner.db
+    .select({ result: audit.result, jobId: audit.jobId })
+    .from(audit)
+    .where(and(eq(audit.action, "page.used"), eq(audit.resourceId, id)));
+  expect(rows).toEqual([{ result: "ok", jobId: mine }]);
+});
+
+test("a page stops no Job of another person, a conversation's or one marked for managers, even for a manager", async () => {
+  const s = await setup();
+  await s.job("run_pats", "pat");
+  await s.job("run_chat", "mia", { conversationId: "run_chat" });
+  await s.job("run_marked", "mia", { managersOnly: true });
+  const id = await s.page({ stopJobs: true });
+  for (const runId of ["run_pats", "run_chat", "run_marked", "run_none"]) await expect(s.stop(id, s.mia, runId)).rejects.toMatchObject({ code: "NOT_FOUND" });
+  for (const runId of ["run_pats", "run_chat", "run_marked"]) expect(await s.status(runId)).toBe("running");
+  // Each refusal leaves its row, naming no Job.
+  const refused = await s.owner.db
+    .select({ jobId: audit.jobId })
+    .from(audit)
+    .where(and(eq(audit.action, "page.used"), eq(audit.result, "refused")));
+  expect(refused).toEqual(Array(4).fill({ jobId: null }));
+});
+
+test("a reader is refused the stop, and a page that doesn't declare it stops nothing", async () => {
+  const s = await setup();
+  await s.job("run_raes", "rae");
+  await s.job("run_pats", "pat");
+  await expect(s.stop(await s.page({ stopJobs: true }), s.rae, "run_raes")).rejects.toMatchObject({ code: "FORBIDDEN", data: { key: "workspace.readOnly" } });
+  await expect(s.stop(await s.page({ seeJobs: true }), s.pat, "run_pats")).rejects.toMatchObject({ code: "FORBIDDEN", data: { key: "pages.notAllowed" } });
+  await expect(s.stop(await s.page({ stopJobs: true }), s.pat, 12 as never)).rejects.toMatchObject({ code: "BAD_REQUEST" });
+  expect([await s.status("run_raes"), await s.status("run_pats")]).toEqual(["running", "running"]);
+});
+
+test("a stop whose Audit row can't be written isn't made", async () => {
+  const s = await setup();
+  const mine = await s.press(s.pat);
+  const id = await s.page({ stopJobs: true });
+  const failing = failingAudit(s.owner.db, "page.used");
+  onTestFinished(() => failing.mockRestore());
+  await expect(s.stop(id, s.pat, mine)).rejects.toThrow("page.used not written");
+  expect(await s.status(mine)).toBe("running");
+});

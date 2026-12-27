@@ -1,4 +1,4 @@
-import { powerOf, reads } from "@dispand/domain/pages/powers";
+import { clicked, powerOf, reads } from "@dispand/domain/pages/powers";
 
 /** A call a page's code makes: `genframe.callTool(name, args)`. */
 export type PageCall = { name: string; arguments?: Record<string, unknown> };
@@ -38,5 +38,43 @@ export function exampleCalls(code: string) {
     if (example === undefined && !reads(power)) return call.name === "rows_delete" ? {} : { id: id ?? "example" };
     if (example === undefined) throw new Error(`The examples hold no ${call.name} for ${key}`);
     return example;
+  };
+}
+
+/** How long one click on a page lets its changes of Dispand itself through, about as long as the browser's activation lasts. */
+export const CLICK_WINDOW = 5_000;
+/** The most such changes in that time. */
+export const CLICK_CHANGES = 10;
+
+/**
+ * Lets a call of a `clicked` power through only on its person's click or key press in the page, and refuses it with `refusal`
+ * otherwise. A click in the frame activates the app's window too (`active`), whatever the frame's origin, and a script can make
+ * none; the app's own clicks and keys activate it as well, and the frame's never reach the app's document, so a call while the
+ * app's own input (`ownInput`, its time) is the recent one is refused. Up to `CLICK_CHANGES` in `CLICK_WINDOW`.
+ */
+export function clickedOnly(active: () => boolean, ownInput: () => number, refusal: string) {
+  let made: number[] = [];
+  return (call: PageCall) => {
+    const power = powerOf(call.name);
+    if (!power || !clicked(power)) return;
+    const now = Date.now();
+    made = made.filter((at) => at > now - CLICK_WINDOW);
+    if (!active() || now - ownInput() < CLICK_WINDOW || made.length >= CLICK_CHANGES) throw new Error(refusal);
+    made.push(now);
+  };
+}
+
+/** The time of the app's own last click or key press, kept from now until `stop`. */
+export function ownInputs(target: Window = window) {
+  let at = 0;
+  const mark = () => {
+    at = Date.now();
+  };
+  for (const type of ["pointerdown", "keydown"]) target.addEventListener(type, mark, true);
+  return {
+    at: () => at,
+    stop: () => {
+      for (const type of ["pointerdown", "keydown"]) target.removeEventListener(type, mark, true);
+    },
   };
 }
