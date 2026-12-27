@@ -139,7 +139,9 @@ function useSave(trigger: Trigger | undefined, onSuccess: () => void) {
   const save = (change: Change) => {
     const off = !!trigger?.heldAt && trigger.enabled && change.enabled === false;
     const expected = off ? waiting : dropsOf(trigger, change.config);
-    if (off && waiting > 0) setAsking(change);
+    // A Take next list's rows wait through its being off: turning it off drops none of them.
+    const list = trigger?.config.kind === "primitive" && !!trigger.config.take;
+    if (off && waiting > 0 && !list) setAsking(change);
     else update.mutate(expected === undefined ? change : { ...change, expected });
   };
   const keep = () => {
