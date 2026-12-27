@@ -405,6 +405,10 @@ async function workKinds(g: Ground) {
           code: codes.get(v)!,
           powers: Object.fromEntries(
             Object.entries(v.powers).map(([power, on]) => {
+              if (power === "switchTriggers" && typeof on === "object" && !Array.isArray(on)) {
+                const { triggers, agents } = on as { triggers?: string[]; agents?: string[] };
+                return [power, { ...(triggers && { triggers: those("triggers", triggers) }), ...(agents && { agents: those("agents", agents) }) }];
+              }
               const kind = power === "startAgents" ? "triggers" : power === "startWorkflows" ? "workflows" : "tables";
               return [power, Array.isArray(on) ? those(kind, on) : on];
             }),
