@@ -1,0 +1,1 @@
+ALTER TABLE "page_requests" ADD COLUMN "team_id" text;

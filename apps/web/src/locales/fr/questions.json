@@ -1017,6 +1017,7 @@
     "tag": "Approbation",
     "label": "{{requester}} demande une approbation depuis la page {{page}}",
     "title": "{{requester}} vous demande d’approuver, depuis la page {{page}}",
+    "team": "Demandé à l’équipe {{team}} : la première réponse compte.",
     "someone": "Un ancien membre",
     "ifApprove": "Si vous approuvez",
     "ifDecline": "Si vous refusez",
@@ -1043,7 +1044,13 @@
     "open": "Ouvrir la page",
     "failed": "Votre réponse n’a pas été enregistrée. Réessayez.",
     "said": { "approved": "Approuvé.", "declined": "Refusé.", "stopped": "Arrêté. {{page}} ne peut plus vous demander." },
-    "state": { "approved": "Approuvé.", "declined": "Refusé.", "withdrawn": "Retiré." }
+    "state": {
+      "approved": "Approuvé.",
+      "declined": "Refusé.",
+      "withdrawn": "Retiré.",
+      "approvedBy": "Approuvé par {{name}}.",
+      "declinedBy": "Refusé par {{name}}."
+    }
   },
   "inbox": {
     "title": "Boîte de réception",

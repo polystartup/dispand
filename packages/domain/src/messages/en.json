@@ -1067,6 +1067,8 @@
     "requestReceiverCant": "{{receiver}} can't make this change, so can't approve it.",
     "requestAlreadyStopped": "You already don't take requests from this page.",
     "requestStopped": "{{receiver}} doesn't take requests from this page.",
+    "requestTeamNobody": "Nobody in {{team}} can approve this change now.",
+    "requestLeftTeam": "You're no longer in the team this request asks, so you can't answer it.",
     "requestTooManyRows": "A request deletes at most {{count}} rows."
   },
   "git": {

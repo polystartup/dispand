@@ -30,6 +30,8 @@ const request = (over: Partial<Request> = {}): Request =>
     requesterName: "Ana Diaz",
     pageId: "pag_expenses",
     pageTitle: "Expenses",
+    teamName: null,
+    answeredByName: null,
     yes: { call: "rows_update", input: { id: "row_taxi", values: { fld_status: "Approved" } } },
     no: null,
     note: "Taxi to the airport.",
@@ -122,6 +124,15 @@ test("PageRequestItem › an answered one says how it ended, with no buttons, an
   expect(screen.getByText("Withdrawn.")).toBeTruthy();
   expect(screen.queryByRole("button")).toBeNull();
   expect(fake.rows.get).not.toHaveBeenCalled();
+});
+
+test("PageRequestItem › a team's request names the team, and one another of it settled says who", () => {
+  const { unmount } = render(ui(request({ teamName: "Finance" })));
+  expect(screen.getByText("Asked of the team Finance: the first answer settles it.")).toBeTruthy();
+  unmount();
+  render(ui(request({ teamName: "Finance", status: "answered", answer: { kind: "permission", decision: "allow" }, answeredByName: "Cleo Ng" })));
+  expect(screen.getByText("Approved by Cleo Ng.")).toBeTruthy();
+  expect(screen.queryByRole("button")).toBeNull();
 });
 
 test("PageRequestItem › nothing that makes a change may be pressed until what it changes is read", async () => {

@@ -125,12 +125,18 @@ export function PageRequestItem({ request, onDone }: { request: PageRequestEntry
   const mayApprove = !request.hidden && yes.ready;
   const mayDecline = request.hidden ? !request.declineChanges : no.ready;
   const why = request.hidden ? (request.declineChanges ? t("pageRequest.hiddenNoAnswer") : t("pageRequest.hiddenWhy")) : null;
+  // A team's request another of its people settled says who.
+  const by = request.answeredByName === null ? undefined : visibleText(request.answeredByName);
   const state =
     request.status === "expired"
       ? t("pageRequest.state.withdrawn")
       : request.answer?.kind === "permission" && request.answer.decision === "allow"
-        ? t("pageRequest.state.approved")
-        : t("pageRequest.state.declined");
+        ? by === undefined
+          ? t("pageRequest.state.approved")
+          : t("pageRequest.state.approvedBy", { name: by })
+        : by === undefined
+          ? t("pageRequest.state.declined")
+          : t("pageRequest.state.declinedBy", { name: by });
   return (
     <article aria-label={t("pageRequest.label", { requester, page })} className="rounded-3xl bg-paper p-4 sm:p-6 shadow-card">
       <p className="mb-3 flex flex-wrap items-center gap-x-2 gap-y-1 text-[13px] text-muted">
@@ -140,6 +146,7 @@ export function PageRequestItem({ request, onDone }: { request: PageRequestEntry
       <h3 tabIndex={-1} className="text-[15px] font-medium">
         {t("pageRequest.title", { requester, page })}
       </h3>
+      {request.teamName !== null && <p className="mt-1 text-[13px] text-muted">{t("pageRequest.team", { team: visibleText(request.teamName) })}</p>}
       {!pending ? (
         <>
           <p className="mt-3 text-[13px] text-muted">{state}</p>

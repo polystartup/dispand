@@ -3,7 +3,21 @@ import { and, count, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { z } from "zod";
 import { ID } from "@dispand/runner-protocol";
 import type { Db, Tx } from "../db/client.ts";
-import { agents, artifacts, fields, pagePins, pages, pageVersions, questions, stepRuns, tables, triggers, workflows, workflowVersions } from "../db/schema.ts";
+import {
+  agents,
+  artifacts,
+  fields,
+  pagePins,
+  pages,
+  pageVersions,
+  questions,
+  stepRuns,
+  tables,
+  teams,
+  triggers,
+  workflows,
+  workflowVersions,
+} from "../db/schema.ts";
 import { questionView, runBound } from "../engine/views.ts";
 import { newId } from "../ids.ts";
 import { errorKind } from "../log.ts";
@@ -124,10 +138,16 @@ export async function pageShown(app: PlatformApp, job: JobIdentity, input: unkno
   if (unstartable) return unstartable;
   const unswitchable = powers.switchTriggers && (await notSwitchable(app.db, job.workspaceId, powers.switchTriggers));
   if (unswitchable) return unswitchable;
-  // Whom it asks answers Approvals in the workspace now: never a read-only person, nor one who left.
-  for (const person of powers.askApproval?.to ?? [])
-    if (!(await roleIn(app.db, job.workspaceId, person)))
-      return `powers.askApproval.to names ${person}, who doesn't approve in this workspace: give ids of its members, as workspace_teams lists the people of each team, or ask the person whom to name; never a read-only person`;
+  // Whom it asks answers Approvals in the workspace now: never a read-only person, nor one who left; or is one of its teams.
+  for (const to of powers.askApproval?.to ?? [])
+    if (to.startsWith("team_")) {
+      const [team] = await app.db
+        .select({ id: teams.id })
+        .from(teams)
+        .where(and(eq(teams.id, to), eq(teams.workspaceId, job.workspaceId)));
+      if (!team) return `powers.askApproval.to names ${to}, which is no team of this workspace: give the ids workspace_teams lists`;
+    } else if (!(await roleIn(app.db, job.workspaceId, to)))
+      return `powers.askApproval.to names ${to}, who doesn't approve in this workspace: give ids of its members or teams, as workspace_teams lists them, or ask the person whom to name; never a read-only person`;
   for (const deleteRows of [powers.deleteRows, powers.askApproval?.changes.deleteRows]) {
     if (!Array.isArray(deleteRows)) continue;
     const referring = await app.db

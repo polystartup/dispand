@@ -1,11 +1,11 @@
 import { call, ORPCError } from "@orpc/server";
 import { type Answer, type QuestionPayload } from "@dispand/runner-protocol";
-import { and, count, desc, eq, inArray, ne, type SQL, sql } from "drizzle-orm";
+import { and, countDistinct, desc, eq, inArray, ne, type SQL, type SQLWrapper, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { z } from "zod";
 import { calledBy, recordAudit } from "../audit/record.ts";
 import type { Db, Tx } from "../db/client.ts";
-import { type PageCall, pageRequests, pageRequestStops, pages, pageVersions, questions, user } from "../db/schema.ts";
+import { type PageCall, pageRequests, pageRequestStops, pages, pageVersions, questions, teamMembers, teams, user } from "../db/schema.ts";
 import { hiddenTables, reachOf, tableCaller } from "../data/table-access.ts";
 import { newId } from "../ids.ts";
 import { message } from "../messages/index.ts";
@@ -17,8 +17,8 @@ import type { PageAct } from "./acts.ts";
 import { ASKABLE, PAGE_POWERS, type Powers } from "./powers.ts";
 import type { PageRead } from "./reads.ts";
 
-// A page asks a person it names to approve a change (`askApproval`): an Approval in their Inbox, with no run, hanging on its
-// `page_requests` row. On yes, Dispand makes the change as the approver, with their rights read then, in the transaction that
+// A page asks a person or a team it names to approve a change (`askApproval`): an Approval in their Inbox, with no run, hanging on
+// its `page_requests` row; a team's, one in the Inbox of each of its people who could answer it then, the first answer settling all. On yes, Dispand makes the change as the approver, with their rights read then, in the transaction that
 // records the answer; on no, the change the page gave for a no, if any. The page never gains a right, and its person neither.
 
 /** The page's own words under the card, quoted: never a title, a button or a name. */
@@ -62,17 +62,41 @@ async function reaches(db: Db | Tx, caller: Parameters<typeof reachOf>[1], works
   return { ...found, touched, ok: within && known };
 }
 
-/** The pending requests of a page, of one person's if given. */
+/** The pending requests of a page, of one person's if given: a team's counts once. */
 const openOf = (db: Db | Tx, pageId: string, requesterId?: string) =>
   db
-    .select({ n: count() })
+    .select({ n: countDistinct(pageRequests.id) })
     .from(questions)
     .innerJoin(pageRequests, eq(pageRequests.id, questions.pageRequestId))
     .where(and(eq(pageRequests.pageId, pageId), eq(questions.status, "pending"), requesterId ? eq(pageRequests.requesterId, requesterId) : undefined));
 
+/** Why `userId` can't be asked by this page now, or null: they left (or read only), stopped its requests, or may make none of it. */
+async function unaskable(
+  tx: Tx,
+  { workspaceId, pageId, changes }: { workspaceId: string; pageId: string; changes: Asking["changes"] },
+  userId: string,
+  asked: PageCall[],
+) {
+  if (!(await roleIn(tx, workspaceId, userId))) return "pages.requestReceiverGone" as const;
+  // Read after the page's lock, which a stop takes too (`stopRequests`): a request never slips in once they stopped them.
+  const [stopped] = await tx
+    .select({ userId: pageRequestStops.userId })
+    .from(pageRequestStops)
+    .where(and(eq(pageRequestStops.pageId, pageId), eq(pageRequestStops.userId, userId)));
+  if (stopped) return "pages.requestStopped" as const;
+  // Never a change on a table they may not open: they could make none of it, and the request would name it to them.
+  const theirs = { type: "user" as const, userId, workspaceId };
+  for (const call of asked) if (!(await reaches(tx, theirs, workspaceId, changes, call)).ok) return "pages.requestReceiverCant" as const;
+  return null;
+}
+
+/** Whether `to` names a team (`workspace/teams.ts`), not a person. */
+const isTeam = (to: string) => to.startsWith("team_");
+
 /**
- * Asks `to`, one of the people the power names, to approve the change `yes` (and, on a no, to make `no`): each a call of a change
- * the power names, checked now as it would be made. `to` must answer Approvals in the workspace now (never a read-only person).
+ * Asks `to`, one of the people or teams the power names, to approve the change `yes` (and, on a no, to make `no`): each a call of
+ * a change the power names, checked now as it would be made. A person must answer Approvals in the workspace now (never a read-only
+ * person); a team, through those of its people who can be asked now, each of whom gets it, and none other.
  */
 export const approvalsAsk: PageAct = {
   name: "approvals_ask",
@@ -93,19 +117,26 @@ export const approvalsAsk: PageAct = {
       // One request at a time per page, so the counts below hold until it is added; then the page held as any act holds it.
       await tx.select({ id: pages.id }).from(pages).where(eq(pages.id, page.id)).for("update");
       await page.hold(tx);
-      const receiver = async () => (await tx.select({ name: user.name }).from(user).where(eq(user.id, input.to)))[0]?.name ?? input.to;
-      if (!(await roleIn(tx, workspaceId, input.to))) throw new ORPCError("BAD_REQUEST", message("pages.requestReceiverGone", { receiver: await receiver() }));
-      // Read after the page's lock, which a stop takes too (`stopRequests`): a request never slips in once they stopped them.
-      const [stopped] = await tx
-        .select({ userId: pageRequestStops.userId })
-        .from(pageRequestStops)
-        .where(and(eq(pageRequestStops.pageId, page.id), eq(pageRequestStops.userId, input.to)));
-      if (stopped) throw new ORPCError("BAD_REQUEST", message("pages.requestStopped", { receiver: await receiver() }));
-      // Never a change on a table they may not open: they could make none of it, and the request would name it to them.
-      const theirs = { type: "user" as const, userId: input.to, workspaceId };
-      for (const asked of [input.yes, ...(input.no ? [input.no] : [])])
-        if (!(await reaches(tx, theirs, workspaceId, asking.changes, asked)).ok)
-          throw new ORPCError("BAD_REQUEST", message("pages.requestReceiverCant", { receiver: await receiver() }));
+      const calls = [input.yes, ...(input.no ? [input.no] : [])];
+      const onPage = { workspaceId, pageId: page.id, changes: asking.changes };
+      let to: string[] = [input.to];
+      let team: string | null = null;
+      if (isTeam(input.to)) {
+        const [found] = await tx
+          .select({ name: teams.name })
+          .from(teams)
+          .where(and(eq(teams.id, input.to), eq(teams.workspaceId, workspaceId)));
+        if (!found) throw new ORPCError("BAD_REQUEST", message("pages.requestReceiverGone", { receiver: input.to }));
+        team = found.name;
+        const people = await tx.select({ userId: teamMembers.userId }).from(teamMembers).where(eq(teamMembers.teamId, input.to));
+        to = [];
+        for (const { userId } of people) if (!(await unaskable(tx, onPage, userId, calls))) to.push(userId);
+        if (!to.length) throw new ORPCError("BAD_REQUEST", message("pages.requestTeamNobody", { team }));
+      } else {
+        const refused = await unaskable(tx, onPage, input.to, calls);
+        const receiver = async () => (await tx.select({ name: user.name }).from(user).where(eq(user.id, input.to)))[0]?.name ?? input.to;
+        if (refused) throw new ORPCError("BAD_REQUEST", message(refused, { receiver: await receiver() }));
+      }
       const [[mine], [all]] = await Promise.all([openOf(tx, page.id, context.actorId), openOf(tx, page.id)]);
       if ((mine?.n ?? 0) >= OPEN_PER_PERSON || (all?.n ?? 0) >= OPEN_PER_PAGE) throw new ORPCError("TOO_MANY_REQUESTS", message("pages.tooManyRequests"));
       await tx.insert(pageRequests).values({
@@ -114,22 +145,24 @@ export const approvalsAsk: PageAct = {
         pageId: page.id,
         version: page.version,
         requesterId: context.actorId,
+        teamId: team === null ? null : input.to,
         yes: { call: input.yes.call, input: yes.input },
         no: no ? { call: input.no!.call, input: no.input } : null,
         note: input.note || null,
       });
       // As an Approval of a tool's call reads, for whatever lists it: what the yes makes. Its card is written from the request.
       const payload: QuestionPayload = { kind: "permission", toolName: input.yes.call, input: yes.input as never, canAlwaysAllow: false };
-      await tx.insert(questions).values({
-        id: questionId,
-        addresseeId: input.to,
-        pageRequestId: requestId,
-        placement: "notifications",
-        kind: "approval",
-        payload,
-        status: "pending",
-      });
-      await page.ok(tx, null, { questionId, userId: input.to });
+      for (const [i, addresseeId] of to.entries())
+        await tx.insert(questions).values({
+          id: i === 0 ? questionId : newId("q"),
+          addresseeId,
+          pageRequestId: requestId,
+          placement: "notifications",
+          kind: "approval",
+          payload,
+          status: "pending",
+        });
+      await page.ok(tx, null, team === null ? { questionId, userId: input.to } : { questionId, teamName: team });
     });
     page.committed();
     context.engine.questionChanged(workspaceId);
@@ -145,15 +178,27 @@ export const approvalsWithdraw: PageAct = {
   act: async (context, { id }: { id: string }, page) => {
     await context.db.transaction(async (tx) => {
       await page.hold(tx);
-      const [q] = await tx
-        .select({ id: questions.id })
-        .from(questions)
-        .innerJoin(pageRequests, eq(pageRequests.id, questions.pageRequestId))
-        .where(and(eq(pageRequests.id, id), eq(pageRequests.pageId, page.id), eq(pageRequests.requesterId, context.actorId), eq(questions.status, "pending")))
-        .for("update", { of: questions });
-      if (!q) throw new ORPCError("NOT_FOUND", message("pages.requestNotFound"));
-      await closeWithdrawn(tx, q.id, { type: "user", userId: context.actorId });
-      await page.ok(tx, null, { questionId: q.id });
+      // The request first, as an answer takes it (`answerPageRequest`), then every question of it that waits: a team's are several.
+      const [mine] = await tx
+        .select({ id: pageRequests.id })
+        .from(pageRequests)
+        .where(and(eq(pageRequests.id, id), eq(pageRequests.pageId, page.id), eq(pageRequests.requesterId, context.actorId)))
+        .for("update");
+      const open = mine
+        ? await tx
+            .select({ id: questions.id })
+            .from(questions)
+            .where(and(eq(questions.pageRequestId, mine.id), eq(questions.status, "pending")))
+            .orderBy(questions.id)
+            .for("update")
+        : [];
+      if (!open.length) throw new ORPCError("NOT_FOUND", message("pages.requestNotFound"));
+      await closeWithdrawn(
+        tx,
+        open.map((q) => q.id),
+        { type: "user", userId: context.actorId },
+      );
+      await page.ok(tx, null, { questionId: open[0]!.id });
     });
     page.committed();
     context.engine.questionChanged(context.access.workspaceId);
@@ -161,16 +206,19 @@ export const approvalsWithdraw: PageAct = {
   },
 };
 
-const closeWithdrawn = (tx: Tx, id: string, by: { type: "user"; userId: string } | { type: "nobody" }) =>
+const closeWithdrawn = (tx: Tx, ids: string[], by: { type: "user"; userId: string } | { type: "nobody" }) =>
   tx
     .update(questions)
     .set({ status: "expired", answeredAt: new Date(), answeredBy: by })
-    .where(and(eq(questions.id, id), eq(questions.status, "pending")));
+    .where(and(inArray(questions.id, ids), eq(questions.status, "pending")));
 
-/** How a request stands, as its person reads it on the page: `unanswerable` waits on someone who may no longer answer it (they left, or read only). */
+/** How a request stands, as its person reads it on the page: `unanswerable` waits on nobody who may answer it now (they left, or read only). */
 const REQUEST_STATES = ["waiting", "unanswerable", "approved", "declined", "withdrawn"] as const;
 
-/** The requests the person who has the page open made from it, newest first: whom each asks, how it stands and when. Never another's. */
+/**
+ * The requests the person who has the page open made from it, newest first: whom each asks (a person or a team), how it stands and
+ * when. Never another's.
+ */
 export const approvalsMine: PageRead = {
   name: "approvals_mine",
   input: z.object({}),
@@ -185,45 +233,73 @@ export const approvalsMine: PageRead = {
     }),
   ),
   read: async (context) => {
-    const rows = await context.db
-      .select({
-        id: pageRequests.id,
-        to: questions.addresseeId,
-        toName: user.name,
-        status: questions.status,
-        answer: questions.answer,
-        askedAt: pageRequests.createdAt,
-        answeredAt: questions.answeredAt,
-      })
+    const { workspaceId } = context.access;
+    const waits = sql<boolean>`exists (select 1 from ${questions} where ${questions.pageRequestId} = ${pageRequests.id} and ${questions.status} = 'pending')`;
+    const requests = await context.db
+      .select({ id: pageRequests.id, teamId: pageRequests.teamId, teamName: teams.name, askedAt: pageRequests.createdAt })
       .from(pageRequests)
-      .innerJoin(questions, eq(questions.pageRequestId, pageRequests.id))
-      .leftJoin(user, eq(user.id, questions.addresseeId))
-      .where(
-        and(eq(pageRequests.pageId, context.pageId), eq(pageRequests.workspaceId, context.access.workspaceId), eq(pageRequests.requesterId, context.actorId)),
-      )
+      .leftJoin(teams, eq(teams.id, pageRequests.teamId))
+      .where(and(eq(pageRequests.pageId, context.pageId), eq(pageRequests.workspaceId, workspaceId), eq(pageRequests.requesterId, context.actorId)))
       // Every one that waits (10 at most), so the page can always withdraw it, then the latest done.
-      .orderBy(desc(sql`${questions.status} = 'pending'`), desc(pageRequests.createdAt), desc(pageRequests.id))
+      .orderBy(desc(waits), desc(pageRequests.createdAt), desc(pageRequests.id))
       .limit(OPEN_PER_PERSON + OPEN_PER_PAGE);
     // Newest first, once every one that waits is in.
-    rows.sort((a, b) => b.askedAt.getTime() - a.askedAt.getTime() || (a.id < b.id ? 1 : -1));
+    requests.sort((a, b) => b.askedAt.getTime() - a.askedAt.getTime() || (a.id < b.id ? 1 : -1));
+    const asked = requests.length
+      ? await context.db
+          .select({
+            requestId: questions.pageRequestId,
+            to: questions.addresseeId,
+            toName: user.name,
+            status: questions.status,
+            answer: questions.answer,
+            answeredAt: questions.answeredAt,
+          })
+          .from(questions)
+          .leftJoin(user, eq(user.id, questions.addresseeId))
+          .where(
+            inArray(
+              questions.pageRequestId,
+              requests.map((r) => r.id),
+            ),
+          )
+      : [];
     // Read now, as the answer is: whoever it waits on may have left or become read-only since, and the page then says so.
     const answers = new Map<string, boolean>();
-    for (const { status, to } of rows)
-      if (status === "pending" && to && !answers.has(to)) answers.set(to, !!(await roleIn(context.db, context.access.workspaceId, to)));
-    return rows.map(({ status, answer, to, ...r }) => ({
-      ...r,
-      to: to ?? "",
-      state:
-        status === "pending"
-          ? to && answers.get(to)
+    const answering = async (to: string | null) => {
+      if (!to) return false;
+      if (!answers.has(to)) answers.set(to, !!(await roleIn(context.db, workspaceId, to)));
+      return answers.get(to)!;
+    };
+    const out = [];
+    for (const { id, teamId, teamName, askedAt } of requests) {
+      const own = asked.filter((q) => q.requestId === id);
+      // A team's settles on its first answer, which every one of its questions then carries.
+      const answered = own.find((q) => q.status === "answered");
+      const pending = own.filter((q) => q.status === "pending");
+      const anyAnswering = (await Promise.all(pending.map((q) => answering(q.to)))).some(Boolean);
+      const permission = answered?.answer as Extract<Answer, { kind: "permission" }> | null | undefined;
+      const state = answered
+        ? permission?.kind === "permission" && permission.decision !== "deny"
+          ? ("approved" as const)
+          : ("declined" as const)
+        : pending.length
+          ? anyAnswering
             ? ("waiting" as const)
             : ("unanswerable" as const)
-          : status === "expired"
-            ? ("withdrawn" as const)
-            : (answer as Answer | null)?.kind === "permission" && (answer as Extract<Answer, { kind: "permission" }>).decision !== "deny"
-              ? ("approved" as const)
-              : ("declined" as const),
-    }));
+          : ("withdrawn" as const);
+      const closedAt = own.map((q) => q.answeredAt).filter((at): at is Date => !!at);
+      const one = own[0];
+      out.push({
+        id,
+        to: teamId ?? one?.to ?? "",
+        toName: teamId ? teamName : (one?.toName ?? null),
+        state,
+        askedAt,
+        answeredAt: answered?.answeredAt ?? (pending.length || !closedAt.length ? null : new Date(Math.max(...closedAt.map((at) => at.getTime())))),
+      });
+    }
+    return out;
   },
 };
 
@@ -271,6 +347,11 @@ export async function requestsFor(db: Db, caller: Parameters<typeof hiddenTables
         requesterName: requester.name,
         pageId: pageRequests.pageId,
         pageTitle: pages.title,
+        // The team it asks the caller among, by its name now; and who settled it, when someone else of it did.
+        teamName: teams.name,
+        answeredByName: sql<
+          string | null
+        >`case when ${questions.answeredBy}->>'userId' <> ${questions.addresseeId} then (select ${user.name} from ${user} where ${user.id} = ${questions.answeredBy}->>'userId') end`,
         yes: pageRequests.yes,
         no: pageRequests.no,
         note: pageRequests.note,
@@ -280,6 +361,7 @@ export async function requestsFor(db: Db, caller: Parameters<typeof hiddenTables
       .from(questions)
       .innerJoin(pageRequests, eq(pageRequests.id, questions.pageRequestId))
       .innerJoin(pages, eq(pages.id, pageRequests.pageId))
+      .leftJoin(teams, eq(teams.id, pageRequests.teamId))
       .leftJoin(requester, eq(requester.id, pageRequests.requesterId))
       .where(and(of, pending ? eq(questions.status, "pending") : ne(questions.status, "pending"), page ? eq(pageRequests.pageId, page) : undefined))
       .orderBy(desc(sql`coalesce(${questions.answeredAt}, ${questions.createdAt})`), desc(questions.id));
@@ -309,7 +391,8 @@ type Approver = InitialContext & Admitted;
 /**
  * `answer` to a page's request, by its addressee: on yes the request's change, on no its change for a no if any, made as the
  * approver in the transaction that records the answer, only while the page is at the version that asked. A change they can't
- * make refuses the answer, and the request still waits. Throws an ORPCError for a refusal.
+ * make refuses the answer, and the request still waits. A team's is answered by one of its people still in it, and the answer
+ * settles the question of each of the others. Throws an ORPCError for a refusal.
  */
 export async function answerPageRequest(context: Approver, questionId: string, answer: Answer): Promise<void> {
   const { workspaceId } = context.access;
@@ -326,8 +409,10 @@ export async function answerPageRequest(context: Approver, questionId: string, a
       .where(and(eq(questions.id, questionId), eq(questions.addresseeId, context.actorId), eq(pageRequests.workspaceId, workspaceId)))
       .then((found) => found.map((r) => r.request));
     if (!request) throw new ORPCError("NOT_FOUND", message("questions.notFound"));
-    // The page held first, then the question, the order a new version takes them in (`withdrawOpen`): one waits for the other.
+    // The page held first, then the request (two of a team's people answering wait for each other, as a withdrawal waits), then
+    // the question: the order a new version takes them in (`withdrawOpen`), so one waits for the other.
     const [held] = await tx.select({ id: pages.id }).from(pages).where(eq(pages.id, request.pageId)).for("share");
+    await tx.select({ id: pageRequests.id }).from(pageRequests).where(eq(pageRequests.id, request.id)).for("update");
     const [q] = await tx
       .select()
       .from(questions)
@@ -335,6 +420,14 @@ export async function answerPageRequest(context: Approver, questionId: string, a
       .for("update");
     if (!q) throw new ORPCError("NOT_FOUND", message("questions.notFound"));
     if (q.status !== "pending") throw new ORPCError("CONFLICT", message("questions.answer.notPending"));
+    // Asked as one of a team: only while still in it, whatever leaving it left behind.
+    if (request.teamId) {
+      const [still] = await tx
+        .select({ userId: teamMembers.userId })
+        .from(teamMembers)
+        .where(and(eq(teamMembers.teamId, request.teamId), eq(teamMembers.userId, context.actorId)));
+      if (!still) throw new ORPCError("FORBIDDEN", message("pages.requestLeftTeam"));
+    }
     const delivered = check(q.payload as QuestionPayload, answer);
     // Its version read in a statement of its own, after the lock: a new version that committed meanwhile is seen.
     const [now] = held
@@ -355,10 +448,11 @@ export async function answerPageRequest(context: Approver, questionId: string, a
         { ...context, db: tx, dataEvents },
         { pageId: request.pageId, changes: now.powers.askApproval.changes, asked: made, questionId: q.id },
       );
+    // Its own question, and a team's others that still wait: one answer, by this person, for all.
     await tx
       .update(questions)
       .set({ status: "answered", answer: delivered, answeredAt: new Date(), answeredBy: { type: "user", userId: context.actorId } })
-      .where(eq(questions.id, q.id));
+      .where(and(eq(questions.pageRequestId, request.id), eq(questions.status, "pending")));
     await recordAudit(tx, {
       ...calledBy(context),
       action: "question.answered",
@@ -421,6 +515,19 @@ export async function withdrawOpen(tx: Tx, workspaceId: string, pageId: string, 
       details: { questionId, reason },
     });
   return true;
+}
+
+/**
+ * Closes what pages' requests to these teams wait on from these people (every one, without `userIds`), once they are out of it
+ * (`workspace/teams.ts`): a request asked of a team stays with its other people, and is answered by none who left.
+ */
+export async function leaveTeamRequests(tx: Tx, teamIds: SQLWrapper | string[], userIds?: string[]): Promise<void> {
+  if (userIds && !userIds.length) return;
+  const asked = tx.select({ id: pageRequests.id }).from(pageRequests).where(inArray(pageRequests.teamId, teamIds));
+  await tx
+    .update(questions)
+    .set({ status: "expired", answeredAt: new Date(), answeredBy: { type: "nobody" } })
+    .where(and(eq(questions.status, "pending"), inArray(questions.pageRequestId, asked), userIds ? inArray(questions.addresseeId, userIds) : undefined));
 }
 
 /**

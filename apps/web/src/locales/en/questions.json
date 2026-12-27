@@ -1017,6 +1017,7 @@
     "tag": "Approval",
     "label": "{{requester}} asks for an approval from the page {{page}}",
     "title": "{{requester}} asks you to approve, from the page {{page}}",
+    "team": "Asked of the team {{team}}: the first answer settles it.",
     "someone": "A former member",
     "ifApprove": "If you approve",
     "ifDecline": "If you decline",
@@ -1043,7 +1044,13 @@
     "open": "Open page",
     "failed": "Your answer wasn’t saved. Try again.",
     "said": { "approved": "Approved.", "declined": "Declined.", "stopped": "Stopped. {{page}} can’t ask you again." },
-    "state": { "approved": "Approved.", "declined": "Declined.", "withdrawn": "Withdrawn." }
+    "state": {
+      "approved": "Approved.",
+      "declined": "Declined.",
+      "withdrawn": "Withdrawn.",
+      "approvedBy": "Approved by {{name}}.",
+      "declinedBy": "Declined by {{name}}."
+    }
   },
   "inbox": {
     "title": "Inbox",

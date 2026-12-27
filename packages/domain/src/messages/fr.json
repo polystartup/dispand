@@ -1067,6 +1067,8 @@
     "requestReceiverCant": "{{receiver}} ne peut pas faire ce changement, donc ne peut pas l'approuver.",
     "requestAlreadyStopped": "Vous ne prenez déjà plus de demandes de cette page.",
     "requestStopped": "{{receiver}} ne prend plus de demandes de cette page.",
+    "requestTeamNobody": "Personne dans {{team}} ne peut approuver ce changement pour le moment.",
+    "requestLeftTeam": "Vous n'êtes plus dans l'équipe à qui cette demande est faite, vous ne pouvez donc pas y répondre.",
     "requestTooManyRows": "Une demande supprime au plus {{count}} lignes."
   },
   "git": {

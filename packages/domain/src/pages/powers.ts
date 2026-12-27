@@ -127,14 +127,16 @@ export const Powers = z.strictObject({
     ),
   askApproval: z
     .strictObject({
-      to: Ids.describe("The people it may ask, by id: members of the workspace who answer Approvals, never a read-only person"),
+      to: Ids.describe(
+        "The people and teams it may ask, by id (as workspace_teams lists them): members of the workspace who answer Approvals, never a read-only person; a team's id asks those of its people who can, and the first answer settles it",
+      ),
       changes: AskedChanges.describe(
         "What it may ask them to approve, as its own powers would name it: made with the rights of whoever approves, never the page's",
       ),
     })
     .optional()
     .describe(
-      "It asks the people named to approve a change of rows, on its person's click: each sees it in their Inbox, and the change is made with the approver's rights if they approve. The page itself needs no power for that change",
+      "It asks the people or teams named to approve a change of rows, on its person's click: each sees it in their Inbox, and the change is made with the approver's rights if they approve. The page itself needs no power for that change",
     ),
   seeJobs: z
     .literal(true)

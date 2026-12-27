@@ -1,7 +1,7 @@
 import { call } from "@orpc/server";
 import { and, eq, inArray } from "drizzle-orm";
 import { expect, onTestFinished, test, vi } from "vitest";
-import { audit, questions, rows as rowsTable, workspaceMembers } from "../db/schema.ts";
+import { audit, questions, rows as rowsTable, teamMembers, workspaceMembers } from "../db/schema.ts";
 import { PushSender, type Send } from "../push/sender.ts";
 import { inbox } from "../questions/answer.ts";
 import { router } from "../rpc/router.ts";
@@ -252,4 +252,65 @@ test("its addressee stops requests from a page: those waiting on them are withdr
   expect(await s.inbox(s.ben, "all")).toMatchObject([{ id: item!.id, stopped: false }]);
   await s.use("approvals_ask", { to: "ben", yes: s.set("Again") });
   expect(await s.inbox(s.ben)).toHaveLength(1);
+});
+
+/** A version 2 of the page asking `teams` (each made of these people) instead of persons; Cleo and Dan are members too. */
+async function withTeams(s: Awaited<ReturnType<typeof setup>>, teams: Record<string, string[]>) {
+  const [cleo, dan] = [await personContext(s.owner, "cleo", "member"), await personContext(s.owner, "dan", "member")];
+  const ids: Record<string, string> = {};
+  for (const [name, people] of Object.entries(teams)) ids[name] = (await call(router.workspace.createTeam, { name, people }, { context: s.owner })).id;
+  const powers = { ...s.powers, askApproval: { to: Object.values(ids), changes: { changeRows: [s.table] } } };
+  await s.owner.db.transaction((tx) =>
+    addVersion(tx, s.owner.workspaceId, { pageId: s.id, version: 2, code: "<p>Two</p>", powers, agentId: s.agent.id, approvedBy: s.owner.ownerId }),
+  );
+  const ask = async (to: string) => (await s.use("approvals_ask", { to, yes: s.set("Approved") }, s.pat, true, 2)) as { id: string };
+  const mine = async () => (await s.use("approvals_mine", {}, s.pat, false, 2)) as { state: string }[];
+  return { cleo, dan, ids, ask, mine };
+}
+
+test("a page asks a team: each of its people who can answer gets it, the first answer settles it for all, none who left answers", async () => {
+  const s = await setup();
+  const t = await withTeams(s, { Finance: ["ben", "cleo", "dan", "rae"] });
+  const asked = await t.ask(t.ids.Finance!);
+  // Ben, Cleo and Dan, each with the team named; never Rae, who reads only.
+  const [[forBen], [forCleo], [forDan]] = [await s.inbox(s.ben), await s.inbox(t.cleo), await s.inbox(t.dan)];
+  expect(forBen).toMatchObject({ teamName: "Finance", yes: s.set("Approved") });
+  expect(await s.owner.db.select().from(questions).where(eq(questions.addresseeId, "rae"))).toEqual([]);
+  // One request to its asker, as the team.
+  expect(await t.mine()).toMatchObject([{ id: asked.id, to: t.ids.Finance, toName: "Finance", state: "waiting" }]);
+  // Dan out of the team: what waited on him is gone, and he answers nothing.
+  await call(router.workspace.updateTeam, { id: t.ids.Finance!, remove: ["dan"] }, { context: s.owner });
+  expect(await s.inbox(t.dan)).toEqual([]);
+  await expect(s.answer(t.dan, forDan!.id, "allow")).rejects.toMatchObject({ code: "CONFLICT" });
+  // Cleo approves: the change is made as her, and Ben's is settled by her answer, which says who gave it.
+  await s.answer(t.cleo, forCleo!.id, "allow");
+  expect(await s.valueNow()).toBe("Approved");
+  expect(await s.inbox(s.ben)).toEqual([]);
+  expect(await s.inbox(s.ben, "all")).toMatchObject([{ id: forBen!.id, status: "answered", answeredByName: expect.any(String) }]);
+  expect(await s.inbox(t.cleo, "all")).toMatchObject([{ id: forCleo!.id, answeredByName: null }]);
+  await expect(s.answer(s.ben, forBen!.id, "deny")).rejects.toMatchObject({ code: "CONFLICT" });
+  expect(await t.mine()).toMatchObject([{ id: asked.id, state: "approved", answeredAt: expect.any(Date) }]);
+  const answered = await s.owner.db.select({ actor: audit.actor }).from(audit).where(eq(audit.action, "question.answered"));
+  expect(answered).toEqual([{ actor: { type: "user", userId: "cleo" } }]);
+});
+
+test("a team nobody can answer for is refused; withdrawing, leaving it and deleting it close what waits on its people", async () => {
+  const s = await setup();
+  const t = await withTeams(s, { Finance: ["ben", "cleo"], Readers: ["rae"] });
+  await expect(t.ask(t.ids.Readers!)).rejects.toMatchObject({ code: "BAD_REQUEST", data: { key: "pages.requestTeamNobody" } });
+  // Its asker's withdrawal closes every one of its questions.
+  const first = await t.ask(t.ids.Finance!);
+  await s.use("approvals_withdraw", { id: first.id }, s.pat, true, 2);
+  expect([...(await s.inbox(s.ben)), ...(await s.inbox(t.cleo))]).toEqual([]);
+  // Out of the team, whatever path took them out, Cleo answers nothing it asks.
+  await t.ask(t.ids.Finance!);
+  const [forCleo] = await s.inbox(t.cleo);
+  await s.owner.db.delete(teamMembers).where(eq(teamMembers.userId, "cleo"));
+  await expect(s.answer(t.cleo, forCleo!.id, "allow")).rejects.toMatchObject({ code: "FORBIDDEN", data: { key: "pages.requestLeftTeam" } });
+  // Deleting the team closes what still waits; asking it is refused.
+  await call(router.workspace.deleteTeam, { id: t.ids.Finance! }, { context: s.owner });
+  expect(await s.inbox(s.ben)).toEqual([]);
+  expect((await t.mine()).map((r) => r.state)).toEqual(["withdrawn", "withdrawn"]);
+  await expect(t.ask(t.ids.Finance!)).rejects.toMatchObject({ code: "BAD_REQUEST", data: { key: "pages.requestReceiverGone" } });
+  expect(await s.valueNow()).toBe("Asked");
 });

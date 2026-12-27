@@ -273,21 +273,22 @@ only on the person's click in the page. It runs closed, as a page that sees Jobs
 
 ## Asking for approval
 
-`askApproval: { to: [person ids], changes: { addRows, changeRows, deleteRows } }` lets the page ask the people named to
+`askApproval: { to: [person or team ids], changes: { addRows, changeRows, deleteRows } }` lets the page ask the people and teams named to
 approve a change of rows: each change named as the power of the same name names its tables (ids, or `"all"`). The page
 needs no power of its own for that change, and its person never gains it: whoever approves makes it, with their own rights.
-Name only members of the workspace who answer Approvals, never a read-only person (the proposal is refused otherwise); give
-ids of the people `workspace_teams` lists, or ask the person whom to name.
+Name only members of the workspace who answer Approvals, never a read-only person (the proposal is refused otherwise), or
+teams of the workspace; give ids of the people and teams `workspace_teams` lists, or ask the person whom to name. A team's
+request goes to each of its people who can answer it then, and the first answer settles it.
 
 `approvals_ask` with `{ to, yes: { call, input }, no?: { call, input }, note? }` asks `to`, one of the people named, to
 approve `yes`, a call of a change the power names (`rows_create`, `rows_update` or `rows_delete`, with the input it takes);
 `no`, if given, is made when they decline, as "Declined" in a status field. `note`, at most 300 characters, shows quoted under
 the card Dispand writes from the calls. It answers `{ id }`. It goes through only on the person's click in the page, as
-`jobs_stop`, and is refused when the person asked can't approve, can't make that change, stopped requests from the page, or when 10 of the person's requests
+`jobs_stop`, and is refused when the person asked can't approve, can't make that change, stopped requests from the page, when nobody in the team asked can, or when 10 of the person's requests
 already wait on the page (50 in all). `approvals_withdraw` with `{ id }` withdraws one of theirs that waits, on a click too.
-`approvals_mine` with `{}` lists the person's own requests from the page, newest first: `id`, `to`, `toName`, `state`
+`approvals_mine` with `{}` lists the person's own requests from the page, newest first: `id`, `to` (a person's or team's id), `toName`, `state`
 (`waiting`, `unanswerable`, `approved`, `declined`, `withdrawn`), `askedAt`, `answeredAt`. `unanswerable` waits on someone
-who left the workspace or became read-only: show "Nobody can answer this" and offer to withdraw it, which frees its place
+who left the workspace or became read-only (for a team, on nobody who still can): show "Nobody can answer this" and offer to withdraw it, which frees its place
 for another. A new version of the page withdraws the requests that wait. It runs closed, as a page that sees Jobs.
 
 ## Examples
