@@ -225,14 +225,14 @@ function sealed(from: Exported, { purpose, passphrase, dir, writtenBy, tell }: S
       async pull(controller) {
         clearTimeout(stalled);
         try {
-          const { value, done: over } = await (next ?? pieces.next());
+          const step = await (next ?? pieces.next());
           next = undefined;
-          if (over) {
+          if (step.done) {
             end("ok");
             controller.close();
             return;
           }
-          controller.enqueue(value);
+          controller.enqueue(step.value);
           stalled = setTimeout(nobodyReads, STALLED_MS);
         } catch (err) {
           logError("workspace export failed", err);

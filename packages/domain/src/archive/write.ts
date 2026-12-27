@@ -408,7 +408,7 @@ async function writeChecked(
       );
       for await (const parts of parted)
         for (const part of parts) {
-          counts[kind]!++;
+          counts[kind]++;
           yield encode(`${JSON.stringify(part)}\n`);
         }
     }

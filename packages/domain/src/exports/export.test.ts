@@ -140,7 +140,7 @@ test("only the organization's owner exports a workspace or releases it: not a ma
   const job = { ...context, job: { runId: "run_none", ownerId: context.ownerId, workspaceId: context.workspaceId, agentId: context.agentId } };
   const { workspaceId } = context;
   for (const who of [manager, member, job]) {
-    await expect(start(who as Owner), "export").rejects.toMatchObject({ code: "NOT_FOUND" });
+    await expect(start(who), "export").rejects.toMatchObject({ code: "NOT_FOUND" });
     for (const [procedure, input] of [
       [router.organization.exportPlan, { workspaceId }],
       [router.organization.confirmation, undefined],

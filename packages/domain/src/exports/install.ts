@@ -256,9 +256,7 @@ export function installOf(at: Source, rows: Awaited<ReturnType<typeof numberInst
         expiresAt: a.expiresAt,
       })),
     ),
-    pushKeys: each(rows.pushKeys, (k) => ({
-      ...{ id: "pk1", publicKey: k.publicKey, privateKey: k.privateKey, createdAt: k.createdAt },
-    })),
+    pushKeys: each(rows.pushKeys, (k) => ({ id: "pk1", publicKey: k.publicKey, privateKey: k.privateKey, createdAt: k.createdAt })),
     pushSubscriptions: each(rows.pushSubscriptions, (s) => ({
       ...{ ...s, id: named("pushSubscriptions", s.id), personId: person(s.ownerId), createdAt: s.createdAt },
     })),

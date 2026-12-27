@@ -95,8 +95,9 @@ export async function* pagesOf<T extends PgTable, X extends object = object>(
 export async function* recordsOf<R, T>(pages: AsyncGenerator<R[]>, to: (row: R, n: number) => T, first?: (page: R[]) => Promise<void>): AsyncGenerator<T> {
   let n = 0;
   const next = async (): Promise<(T | undefined)[] | undefined> => {
-    const { value: page, done } = await pages.next();
-    if (done) return undefined;
+    const step = await pages.next();
+    if (step.done) return undefined;
+    const page = step.value;
     await first?.(page);
     const from = n;
     n += page.length;

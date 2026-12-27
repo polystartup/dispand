@@ -592,7 +592,7 @@ function secretsOf(g: Ground): { secrets: SetupModel["secrets"]; leftOut: Repair
     }
     for (const [name, sealed] of Object.entries(t.headersSealed)) {
       const value = open(sealed, headerAad(t.id, name, t.url!), "tools", tool, `headers.${name}`);
-      if (value !== undefined) opened.push({ toolId, field: "header", name, origin: originOf(t.url!)!, value });
+      if (value !== undefined) opened.push({ toolId, field: "header", name, origin: originOf(t.url!), value });
     }
     const state = openedOr(
       () => openState(at.secrets, t.id, t.oauthSealed),
@@ -616,7 +616,7 @@ function secretsOf(g: Ground): { secrets: SetupModel["secrets"]; leftOut: Repair
     if (signing) opened.push({ triggerId, field: "signingSecret", value: signing });
     if (t.webhookSecretHash) opened.push({ triggerId, field: "webhookUrlHash", value: t.webhookSecretHash });
   }
-  return { secrets: opened.map((s, n) => ({ id: `s${n + 1}`, ...s }) as Secret), leftOut };
+  return { secrets: opened.map((s, n) => ({ id: `s${n + 1}`, ...s })), leftOut };
 }
 
 /** The workspace's own files, read from the store as their turn comes, then those `made` of what the database holds. */
