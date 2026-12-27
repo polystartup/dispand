@@ -1296,6 +1296,7 @@
   },
   "export": {
     "fileLost": "The file “{{file}}” is missing from where this install keeps files, so the copy would lack it. Put it back from a backup, or remove it from its row, then try again.",
+    "fileLostPrivate": "A file of {{person}}'s private conversation is missing from where this install keeps files, so the copy would lack it. Put it back from a backup, then try again.",
     "notConfirmed": "Confirm it's you, then try again. A confirmation lasts five minutes.",
     "wrongPassword": "That isn't your password. Try again.",
     "signInAgain": "You sign in without a password here. Sign out and in again, then come back within five minutes.",

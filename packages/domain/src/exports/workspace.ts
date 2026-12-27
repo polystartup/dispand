@@ -1,7 +1,8 @@
 import type { FileStore } from "../data/file-store.ts";
-import { eq } from "drizzle-orm";
+import { and, eq, isNull } from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
 import { type Db, hasOneConnection, inSnapshot, type Tx } from "../db/client.ts";
-import { workspaces } from "../db/schema.ts";
+import { runs, user, workspaces } from "../db/schema.ts";
 import { isSharedBySeveral } from "../db/scope.ts";
 import { refuse } from "../archive/format.ts";
 import type { Model } from "../archive/write.ts";
@@ -83,14 +84,29 @@ async function modelOf(at: Source, names: Names, address: string): Promise<Model
   return { ...historyOf(at, held, names), ...installOf(at, installed, names), ...setup, leftOut: [...leftOut, ...installed.leftOut], address };
 }
 
-/** Refuses a file the store has lost, by its name, before anything is written: its bytes are read last. */
+/**
+ * Refuses a file the store has lost before anything is written: its bytes are read last. By its name, but one of someone's
+ * private conversation, whose person alone is said: the check, a preview, asks no confirmation and writes no Audit row.
+ */
 async function checkStored(at: Source): Promise<void> {
+  const conversation = alias(runs, "conversation");
+  const privateTo = (jobId: string) =>
+    at.tx
+      .select({ person: user.name })
+      .from(runs)
+      .innerJoin(conversation, eq(conversation.id, runs.conversationId))
+      .innerJoin(user, eq(user.id, conversation.ownerId))
+      .where(and(eq(runs.id, jobId), isNull(conversation.sharedAt)));
   for await (const page of attachmentsOf(at)) {
     const left = [...page];
     const check = async () => {
       for (let file = left.pop(); file; file = left.pop()) {
         const body = await at.files.stream(file.ownerId, file.id);
-        if (!body) refuse("export.fileLost", { file: file.name });
+        if (!body) {
+          // In a table, it is the workspace's; else only its Job's until a row of it is written.
+          const [mine] = file.tableId || !file.jobId ? [] : await privateTo(file.jobId);
+          refuse(mine ? "export.fileLostPrivate" : "export.fileLost", mine ? { person: mine.person } : { file: file.name });
+        }
         await body.cancel();
       }
     };

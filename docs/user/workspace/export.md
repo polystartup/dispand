@@ -24,7 +24,7 @@ Everyone in the workspace gets a notice in their [Inbox](../inbox/inbox.md): who
 ## Download the file
 
 1. Open the account menu at the bottom of the sidebar, then **People**. Under **Move this workspace**, select **Download an encrypted copy**.
-2. Dispand first checks that everything can go in. If something has to change to fit the file, such as a widget that names a field deleted since, the dialog lists it. It changes in the file, not in your workspace. A key or password that this install can no longer open, after a lost secret key, is left out and listed too: enter it again where the copy is loaded. If something can't go in, the dialog names it: fix it, then select **Check again**.
+2. Dispand first checks that everything can go in. If something has to change to fit the file, such as a widget that names a field deleted since, the dialog lists it. It changes in the file, not in your workspace. A key or password that this install can no longer open, after a lost secret key, is left out and listed too: enter it again where the copy is loaded. If something can't go in, the dialog names it, or for a file of someone's private conversation, whose conversation it is: fix it, then select **Check again**.
 3. Choose what the copy is for:
    - **Move with this file**: the workspace stops working here and stays read-only until you release it.
    - **Keep a backup**: the workspace keeps working here.

@@ -310,6 +310,21 @@ test("a file the store has lost is refused by its name before anything is given"
   await expect(planOf(context)).resolves.toEqual({ changes: [], more: 0, signUpAgain: 0 });
 });
 
+test("a lost file of someone's private conversation is refused by whose conversation it is, never by its name; once shared, by its name", async () => {
+  const { workspaceId } = context;
+  await context.db.insert(db.runs).values({ id: "run_mia", workspaceId, ownerId: "mia", version: 1, status: "succeeded", conversationId: "run_mia" });
+  await context.db.insert(db.attachments).values({
+    ...{ id: "att_mia", workspaceId, ownerId: "mia", jobId: "run_mia", name: `${MARK}.pdf` },
+    ...{ mime: "application/octet-stream", size: 1, image: false },
+  });
+  const lost = { ...context, files: { ...context.files, stream: () => Promise.resolve(null) } };
+  const refused = (await planOf(lost).catch((err: unknown) => err)) as Error & { data: unknown };
+  expect(refused).toMatchObject({ data: { key: "export.fileLostPrivate", values: { person: "mia" } } });
+  expect(JSON.stringify([refused.message, refused.data])).not.toContain(MARK);
+  await context.db.update(db.runs).set({ sharedAt: new Date() }).where(eq(db.runs.id, "run_mia"));
+  await expect(planOf(lost)).rejects.toMatchObject({ data: { key: "export.fileLost", values: { file: `${MARK}.pdf` } } });
+});
+
 test("the check names each change the format needs by its item, and never by a value; one of a private thing without its name", async () => {
   const { workspaceId } = context;
   // A widget on someone's own page still names a field that is gone.

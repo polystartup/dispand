@@ -77,7 +77,7 @@ export type ExportPlan = { changes: Message[]; more: number; signUpAgain: number
 
 /**
  * What an export would change to fit the format, each by its item and never by a value; what can't be exported is refused by
- * its name. Nothing is written, held or told. A stream of one answer: a large workspace takes minutes, while the stream's own
+ * its name, or a file of someone's private conversation by whose it is. Nothing is written, held or told. A stream of one answer: a large workspace takes minutes, while the stream's own
  * comments keep a proxy from ending it.
  */
 export const exportPlan = orgOwnerProcedure.input(z.object({ workspaceId: z.string().min(1) })).handler(async ({ context, input, signal }) => {
@@ -135,7 +135,7 @@ export const ExportInput = z.object({
  * Starts an export: `body` is the encrypted file, made as it is read. Called by the download route alone, never over the
  * API (`apps/web/src/server/exports.ts`), and refused as any procedure of the organization's owner is. To move, the workspace is held first, nothing being at work there, and
  * stays so: nothing is read before that hold committed, so the file is the workspace's last state. The whole workspace is checked as `body` begins, which says meanwhile that it
- * goes on; what can't be exported (`exportPlan` says it by its name), or fails later, ends `body` with an error, and the reader refuses a file cut short.
+ * goes on; what can't be exported (`exportPlan` says it), or fails later, ends `body` with an error, and the reader refuses a file cut short.
  */
 export const startExport = orgOwnerProcedure.input(ExportInput).handler(async ({ context, input }) => {
   const { workspaceId, purpose, passphrase } = input;
