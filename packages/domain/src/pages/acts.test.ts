@@ -62,15 +62,18 @@ test("a page stops no Job of another person, a conversation's or one marked for 
   await s.job("run_pats", "pat");
   await s.job("run_chat", "mia", { conversationId: "run_chat" });
   await s.job("run_marked", "mia", { managersOnly: true });
+  // One that runs for Mia, as a schedule's Job runs for its trigger's person, but that she didn't start herself.
+  await s.job("run_scheduled", "mia", { cause: { kind: "schedule", scheduledFor: "2026-03-01T10:00:00Z", depth: 0 } });
   const id = await s.page({ stopJobs: true });
-  for (const runId of ["run_pats", "run_chat", "run_marked", "run_none"]) await expect(s.stop(id, s.mia, runId)).rejects.toMatchObject({ code: "NOT_FOUND" });
-  for (const runId of ["run_pats", "run_chat", "run_marked"]) expect(await s.status(runId)).toBe("running");
+  for (const runId of ["run_pats", "run_chat", "run_marked", "run_scheduled", "run_none"])
+    await expect(s.stop(id, s.mia, runId)).rejects.toMatchObject({ code: "NOT_FOUND" });
+  for (const runId of ["run_pats", "run_chat", "run_marked", "run_scheduled"]) expect(await s.status(runId)).toBe("running");
   // Each refusal leaves its row, naming no Job.
   const refused = await s.owner.db
     .select({ jobId: audit.jobId })
     .from(audit)
     .where(and(eq(audit.action, "page.used"), eq(audit.result, "refused")));
-  expect(refused).toEqual(Array(4).fill({ jobId: null }));
+  expect(refused).toEqual(Array(5).fill({ jobId: null }));
 });
 
 test("a reader is refused the stop, and a page that doesn't declare it stops nothing", async () => {

@@ -1,37 +1,64 @@
-import { and, eq, isNull, not } from "drizzle-orm";
+import { and, inArray, isNull, not, type SQL, sql } from "drizzle-orm";
 import { z } from "zod";
-import type { Db } from "../db/client.ts";
+import type { Db, Tx } from "../db/client.ts";
 import { runs } from "../db/schema.ts";
 import type { Engine } from "../engine/engine.ts";
+import { ACTIVE_RUN } from "../engine/discovery.ts";
 import { visibleJobs } from "../jobs/procedures.ts";
 import type { Admitted } from "../rpc/context.ts";
-import { mayStopRun } from "../spending/waits.ts";
-import { engineError } from "../workflows/procedures.ts";
 import { runNotFound } from "../workspace/access.ts";
 
 // What a page does in Dispand itself, beyond its tables and starts: as the person who has it open, with no more than a member's
 // reach, even for a manager (a manager's reach is a power of its own, which only a manager approves), and only on their click,
 // which the app checks (`apps/web/src/lib/page-calls.ts`).
 
-/** An act a page makes: its input, and what it does once `ok` wrote its Audit row, which it calls once it may. */
+type Actor = { db: Db | Tx } & Pick<Admitted, "actorId" | "access">;
+
+/**
+ * A Job `actorId` started themselves: by hand, through Stem, or from a page they had open (`startedByHand`, `starterOf`).
+ * Not one that only runs for them, as a schedule's Job runs for its trigger's person.
+ */
+export const startedBy = (actorId: string): SQL<boolean> =>
+  sql<boolean>`(${runs.ownerId} = ${actorId} and coalesce(${runs.cause}->>'kind', '') in ('user', 'stem', 'page'))`;
+
+/** An act a page makes: its input, and what it does, with `ok` writing its Audit row in the transaction that makes it. */
 export type PageAct = {
   name: string;
   input: z.ZodType;
-  act: (context: { db: Db; engine: Engine } & Pick<Admitted, "actorId" | "access">, input: never, ok: (jobId: string) => Promise<void>) => Promise<unknown>;
+  act: (context: Actor & { db: Db; engine: Engine }, input: never, ok: (tx: Tx, jobId: string) => Promise<void>) => Promise<unknown>;
 };
 
-/** Stops a Job the person started themselves in the workspace: never another's, a conversation's or one marked for managers. */
+/** Of `ids`, the Jobs still going that `context`'s person started in the workspace: never a conversation's or one marked for managers. */
+const stoppable = async (context: Actor, ids: string[]) =>
+  (
+    await context.db
+      .select({ id: runs.id })
+      .from(runs)
+      .where(
+        and(
+          inArray(runs.id, ids),
+          visibleJobs(context),
+          startedBy(context.actorId),
+          isNull(runs.conversationId),
+          not(runs.managersOnly),
+          inArray(runs.status, ACTIVE_RUN),
+        ),
+      )
+  ).map((r) => r.id);
+
+/** Stops a Job the person started themselves, checked again under its lock: a Job marked for managers meanwhile goes on. */
 const jobsStop: PageAct = {
   name: "jobs_stop",
   input: z.object({ runId: z.string().max(64) }),
   act: async (context, { runId }: { runId: string }, ok) => {
-    const [run] = await context.db
-      .select({ id: runs.id })
-      .from(runs)
-      .where(and(eq(runs.id, runId), visibleJobs(context), eq(runs.ownerId, context.actorId), isNull(runs.conversationId), not(runs.managersOnly)));
-    if (!run || !(await mayStopRun(context.db, { id: context.actorId, manages: false }, runId))) throw runNotFound();
-    await ok(runId);
-    await context.engine.stopRun(runId).catch(engineError);
+    const out = await context.db.transaction(async (tx) => {
+      const at = { ...context, db: tx };
+      const done = await context.engine.stopRuns(tx, await stoppable(at, [runId]), (locked) => stoppable(at, locked));
+      if (!done.stopped.length) throw runNotFound();
+      await ok(tx, runId);
+      return done.out;
+    });
+    context.engine.settled(out);
     return { id: runId };
   },
 };

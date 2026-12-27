@@ -87,11 +87,13 @@ export const use = readerProcedure
         }
         // A member's act: a person who only reads the workspace is told so.
         if (role === "reader") throw new ORPCError("FORBIDDEN", message("workspace.readOnly"));
-        const ok = async (jobId: string) => {
-          await db.transaction((tx) => recordAudit(tx, entry("ok", {}, jobId)));
-          written = true;
-        };
-        return await act.act({ db, engine: context.engine, actorId: context.actorId, access: { ...access, role } }, parsedAct.data as never, ok);
+        // Its row is written in the transaction that makes the change: once the act returns, both stand.
+        const ok = (tx: Tx, jobId: string) => recordAudit(tx, entry("ok", {}, jobId));
+        const actor = { db, engine: context.engine, actorId: context.actorId, access: { ...access, role } };
+        // Its own span, as a read's: the call's name, never what it was given.
+        const done = await inSpan(tracer("pages"), "page.act", { "dispand.page.call": act.name }, errorKind, () => act.act(actor, parsedAct.data as never, ok));
+        written = true;
+        return done;
       }
       if (!tool) throw notAllowed();
       // Creating tables names none of them.

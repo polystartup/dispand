@@ -1,10 +1,11 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useMemo, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import { api, orpc } from "../../lib/api.ts";
 import { useAskForPage } from "../../lib/ask-agent.ts";
-import { clickedOnly, ownInputs, type PageCall } from "../../lib/page-calls.ts";
+import { lastOwnInput } from "../../lib/own-inputs.ts";
+import { clickedOnly, type PageCall } from "../../lib/page-calls.ts";
 import { isReadOnlyRefusal } from "../../lib/role-change.ts";
 import { isReader } from "../../lib/roles.ts";
 import { useWorkspaces } from "../../lib/workspace.tsx";
@@ -52,20 +53,13 @@ export function BuiltPage({
   const back = useRef<HTMLButtonElement>(null);
   const wentBack = useRef(false);
   const { version } = built;
-  // A page's change of Dispand needs a click in the page: refused until the app has its own clicks and keys in hand.
+  // A page's change of Dispand needs a click in the page, not the app's own (`trackOwnInputs`, from the app's first render).
   const needsClick = t("chat:pageNeedsClick");
-  const onClick = useRef((_call: PageCall): void => {
-    throw new Error(needsClick);
-  });
-  useEffect(() => {
-    const inputs = ownInputs();
-    onClick.current = clickedOnly(() => navigator.userActivation?.isActive ?? false, inputs.at, needsClick);
-    return inputs.stop;
-  }, [needsClick]);
+  const onClick = useMemo(() => clickedOnly(() => navigator.userActivation?.isActive ?? false, lastOwnInput, needsClick), [needsClick]);
   // The server allows only what this version was approved for, as the person who has it open.
   const ask = useCallback(
     async (call: PageCall) => {
-      onClick.current(call);
+      onClick(call);
       try {
         return await api.pages.use({ id, version, call: call.name, input: call.arguments ?? {} });
       } catch (err) {
@@ -75,7 +69,7 @@ export function BuiltPage({
         throw err;
       }
     },
-    [id, version, queryClient],
+    [id, version, queryClient, onClick],
   );
   return (
     <div data-fills-screen className="flex h-[calc(100dvh-3rem-var(--top-gap))] flex-col pb-[env(safe-area-inset-bottom)] md:h-dvh">

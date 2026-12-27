@@ -63,18 +63,3 @@ export function clickedOnly(active: () => boolean, ownInput: () => number, refus
     made.push(now);
   };
 }
-
-/** The time of the app's own last click or key press, kept from now until `stop`. */
-export function ownInputs(target: Window = window) {
-  let at = 0;
-  const mark = () => {
-    at = Date.now();
-  };
-  for (const type of ["pointerdown", "keydown"]) target.addEventListener(type, mark, true);
-  return {
-    at: () => at,
-    stop: () => {
-      for (const type of ["pointerdown", "keydown"]) target.removeEventListener(type, mark, true);
-    },
-  };
-}
