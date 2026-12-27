@@ -48,7 +48,13 @@ export type ImportDone = {
   /** The access tokens that stayed behind, by their name and whose they are: each is made again by its person. */
   tokens: Listed<{ person: string; name: string }>;
   /** `people`: whose provider's sign-in didn't come with their account. */
-  signInAgain: { tools: Listed<string>; apps: Listed<string>; people: Listed<{ person: string; provider: string }> };
+  /** `subscriptions`: each one a person enrolls again, as a file enrolls none. */
+  signInAgain: {
+    tools: Listed<string>;
+    apps: Listed<string>;
+    people: Listed<{ person: string; provider: string }>;
+    subscriptions: Listed<{ person: string; harness: (typeof schema.subscriptionEnrollments.$inferSelect)["harness"] }>;
+  };
   turnNotificationsOn: number;
   /**
    * `command`: what takes the runner to this install, run on its machine; null for one that `reconnects` by itself, and where this install has no
@@ -247,6 +253,8 @@ async function finished(
   await each(found.model.people, ({ name: person, role, tokens: names }) => {
     if (role) for (const name of names) add(tokens, { person, name });
   });
+  const subscriptions: ImportDone["signInAgain"]["subscriptions"] = list();
+  await each(found.model.enrollments, ({ personId, harness }) => void add(subscriptions, { person: ground.people.get(personId)?.name ?? "", harness }));
   const { counts, signInAgain, turnNotificationsOn, stopOldSide } = accepted;
   return {
     ...{
@@ -256,7 +264,7 @@ async function finished(
       repairs,
       people,
       tokens,
-      signInAgain: { ...signInAgain, people: signIns },
+      signInAgain: { ...signInAgain, people: signIns, subscriptions },
       turnNotificationsOn,
       stopOldSide,
     },

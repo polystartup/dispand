@@ -25,6 +25,7 @@ const row = (over: Partial<Subscription> = {}): Subscription => ({
   mine: true,
   createdAt: new Date(),
   signInNeeded: false,
+  connectAgain: false,
   ...over,
 });
 const client = () => createQueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -149,6 +150,15 @@ test("sign-in needed: the command to run on the machine, and never a link, a cod
   expect(screen.getByLabelText("Command").textContent).toBe("sudo docker exec -it dispand-runner dispand-runner sign-in codex -- --device-auth");
   expect(screen.queryByRole("link")).toBeNull();
   expect(screen.queryByRole("textbox")).toBeNull();
+});
+
+test("one a loaded copy brought is enrolled again with one press, and no sign-in on the machine is asked", async () => {
+  fake.runners.subscriptions.mockResolvedValue([row({ signInNeeded: true, connectAgain: true })]);
+  mount();
+  expect(await screen.findByText("Your subscription came with a copy of this workspace. Enroll it again to use it here.")).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Enroll my subscription" })).toBeTruthy();
+  expect(screen.queryByText(/fresh sign-in/)).toBeNull();
+  expect(screen.queryByLabelText("Command")).toBeNull();
 });
 
 test("revoked: it asks the server, then shows it is gone and offers to enroll again", async () => {

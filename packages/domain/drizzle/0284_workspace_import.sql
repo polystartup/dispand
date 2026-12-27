@@ -25,6 +25,7 @@ CREATE TABLE "import_parts" (
 --> statement-breakpoint
 ALTER TABLE "audit" DROP CONSTRAINT "audit_action_check";--> statement-breakpoint
 ALTER TABLE "subscription_enrollments" ADD COLUMN "enrolled_as" text;--> statement-breakpoint
+ALTER TABLE "subscription_enrollments" ADD COLUMN "connect_again" boolean DEFAULT false NOT NULL;--> statement-breakpoint
 ALTER TABLE "held_records" ADD CONSTRAINT "held_records_workspace_id_workspaces_id_fk" FOREIGN KEY ("workspace_id") REFERENCES "public"."workspaces"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "import_parts" ADD CONSTRAINT "import_parts_workspace_id_workspaces_id_fk" FOREIGN KEY ("workspace_id") REFERENCES "public"."workspaces"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "import_parts" ADD CONSTRAINT "import_parts_owner_id_user_id_fk" FOREIGN KEY ("owner_id") REFERENCES "public"."user"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint

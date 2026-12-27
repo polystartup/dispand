@@ -514,6 +514,8 @@ export const subscriptionEnrollments = pgTable(
     enrolledAs: text("enrolled_as"),
     // The runner's last report: the login can no longer renew, its subscriber must sign in again there.
     signInNeeded: boolean("sign_in_needed").notNull().default(false),
+    // Written by an import, which activates no enrollment: it stays waiting whatever its runner reports, until its person enrolls again.
+    connectAgain: boolean("connect_again").notNull().default(false),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [unique().on(t.runnerId, t.harness), oneOf(t.harness, SUBSCRIPTION_HARNESSES)],

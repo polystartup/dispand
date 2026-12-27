@@ -25,7 +25,7 @@ const review: Review = {
 };
 const done: Done = {
   ...{ ok: true, workspaceId: "w", stopOldSide: false, turnNotificationsOn: 0 },
-  ...{ counts: {}, repairs: none, people: none, tokens: none, signInAgain: { tools: none, apps: none, people: none }, runners: none },
+  ...{ counts: {}, repairs: none, people: none, tokens: none, signInAgain: { tools: none, apps: none, people: none, subscriptions: none }, runners: none },
 };
 const runner = (id: string, name: string, over: Partial<Done["runners"]["listed"][number]> = {}) => ({
   ...{ id, name, reconnects: false, again: false, command: "dispand-runner move" },
@@ -331,6 +331,7 @@ test("Load asks who the owner is, says what it replaces, then loads and lists wh
     signInAgain: {
       ...{ tools: { listed: ["Calendar"], more: 0 }, apps: { listed: ["Claude"], more: 0 } },
       people: { listed: [{ person: "Mia", provider: "Microsoft" }], more: 0 },
+      subscriptions: { listed: [{ person: "Kim", harness: "codex" }], more: 0 },
     },
     runners: { listed: [runner("r1", "Office machine")], more: 0 },
     people: {
@@ -385,6 +386,7 @@ test("Load asks who the owner is, says what it replaces, then loads and lists wh
     "Calendar: sign in again",
     "Claude: connect it again",
     "Mia: sign in with Microsoft again",
+    "Kim: enroll the Codex subscription again",
     "Run this on Office machine:dispand-runner move",
     "Turn notifications on again in 2 browsers.",
     "The runner “Laptop” is already paired with another workspace",
@@ -486,4 +488,12 @@ test("with nothing left to do, everything runs; with something that isn't a runn
   await arrive(open());
   expect(screen.queryByText(EVERYTHING)).toBeNull();
   expect(screen.getByText("Some of it waits for you: what is left to do is below.")).toBeTruthy();
+  cleanup();
+  received = 0;
+  localStorage.clear();
+  // A subscription its person enrolls again, alone, is something left.
+  loaded({ signInAgain: { ...done.signInAgain, subscriptions: { listed: [{ person: "Kim", harness: "claude-code" }], more: 0 } } });
+  await arrive(open());
+  expect(screen.queryByText(EVERYTHING)).toBeNull();
+  expect(screen.getByText("Kim: enroll the Claude Code subscription again")).toBeTruthy();
 });

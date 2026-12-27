@@ -1,15 +1,10 @@
 import { createHash } from "node:crypto";
-import { once } from "node:events";
 import { readdir } from "node:fs/promises";
-import { createServer } from "node:http";
-import type { AddressInfo } from "node:net";
 import { join } from "node:path";
-import { PROTOCOL_VERSION } from "@dispand/runner-protocol";
 import { call } from "@orpc/server";
 import { and, eq, getTableName, is, isNotNull, sql } from "drizzle-orm";
 import { PgTable } from "drizzle-orm/pg-core";
 import { expect, onTestFinished, test, vi } from "vitest";
-import { WebSocket } from "ws";
 import { history, setup } from "../archive/test-fixture.ts";
 import { all } from "../archive/test-support.ts";
 import { readNewTexts } from "../data/file-text.ts";
@@ -21,9 +16,10 @@ import { sweepContent } from "../retention/sweep.ts";
 import { router } from "../rpc/router.ts";
 import { issueGrant } from "../runners/grants.ts";
 import { findRunnerByToken } from "../runners/pairing.ts";
+import { confirmEnrollment, reportedSubscriptions } from "../runners/subscriptions.ts";
+import { reEnroll } from "../engine/re-enroll.ts";
 import { cookiesOf, personContext, secondWorkspace, setHeld, totpCode } from "../runners/test-support.ts";
 import { onPostgres } from "../runners/test-tags.ts";
-import { upgradeRunner } from "../runners/upgrade.ts";
 import { pastHold } from "../workspace/hold.ts";
 import {
   accepted,
@@ -86,7 +82,7 @@ test("a workspace loaded where nothing else is comes back whole: every record sa
     // His password alone signs him in here: his second factor has a test of its own.
     for (const a of given.accounts) if (a.providerId === "credential") Object.assign(a, { password, twoFactor: null });
     for (const s of given.secrets) if (s.field === "runnerTokenHash") s.value = createHash("sha256").update(token).digest("hex");
-    // Signed in, so its personal step below is granted.
+    // Signed in where it comes from, which doesn't sign it in here.
     for (const e of given.enrollments) e.signInNeeded = false;
   });
   const done = await load(at, first);
@@ -116,16 +112,23 @@ test("a workspace loaded where nothing else is comes back whole: every record sa
   const [runner] = await at.db.select().from(db.runners);
   expect(await findRunnerByToken(at.db, token)).toMatchObject({ id: runner!.id, workspaceId: at.workspaceId });
 
-  // A step on a person's own subscription is granted under the id their runner enrolled it by, whatever its id is here.
-  const [enrollment] = await at.db.select().from(db.subscriptionEnrollments).where(eq(db.subscriptionEnrollments.enrolledAs, "enr_1"));
-  expect(enrollment!.id).not.toBe("enr_1");
+  // A step on a person's own subscription waits for them to enroll it again: the file's is signed in to nothing here.
+  const enrolled = await at.db.select().from(db.subscriptionEnrollments);
+  expect(enrolled).toMatchObject([
+    { enrolledAs: null, signInNeeded: true },
+    { enrolledAs: null, signInNeeded: true },
+  ]);
+  expect(done.signInAgain.subscriptions).toEqual({
+    listed: [
+      { person: "Ada Example", harness: "claude-code" },
+      { person: "Bob Example", harness: "codex" },
+    ],
+    more: 0,
+  });
   const steps = await at.db.select().from(db.stepRuns);
   const step = steps.find((s) => s.placement?.kind === "personal")!;
-  expect(step.placement).toMatchObject({ enrollmentId: enrollment!.id, actorId: at.ownerId });
-  const audited: string[] = [];
-  const issued = await issueGrant(at.db, step.id, async (_, grant) => void audited.push(grant.enrollmentId));
-  expect(issued).toMatchObject({ grant: { enrollmentId: "enr_1" } });
-  expect(audited).toEqual([enrollment!.id]);
+  expect(enrolled.map((e) => e.id)).toContain((step.placement as { enrollmentId: string }).enrollmentId);
+  expect(await issueGrant(at.db, step.id, async () => {})).toEqual({ paused: "signin" });
   // The file is gone from the store, and what is there is the workspace's.
   expect(await at.db.select().from(db.importParts)).toEqual([]);
   expect(await filesIn(at)).toHaveLength((await at.db.select().from(db.attachments)).length);
@@ -426,49 +429,59 @@ test("a second copy beside the first, which kept working at another address, say
   );
 });
 
-test("a runner's reports of a subscription's plan limits are kept and shown after an import, and after a second one, by the id it enrolled it by", async () => {
-  const at = answering(await setUp());
-  const token = "a-runners-token";
-  const file = await fixture((given) => {
-    for (const s of given.secrets) if (s.field === "runnerTokenHash") s.value = createHash("sha256").update(token).digest("hex");
+test("a file activates no subscription, whoever's runner and sign-in it names and whatever that runner reports: each waits for its person to enroll it again", async () => {
+  const at = await setUp();
+  const identities: string[] = [];
+  // Every one of them made the owner's, on a runner and a sign-in that are someone else's.
+  const forged = await fixture((given) => {
+    for (const e of given.enrollments) Object.assign(e, { personId: "p1", enrolledAs: `enr_theirs_${e.harness}`, signInNeeded: false });
+    identities.push(...given.enrollments.map((e) => e.identity));
   });
-  const server = createServer();
-  server.on("upgrade", (req, socket, head) => upgradeRunner(req, socket, head, async () => at.hub));
-  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-  onTestFinished(() => void server.close());
-  const url = `ws://127.0.0.1:${(server.address() as AddressInfo).port}/runner/ws`;
-  /** The runner, as its machine has it, reports `usedPercent`; what its subscriber then sees. */
-  const reports = async (usedPercent: number) => {
-    const runner = new WebSocket(url, { headers: { authorization: `Bearer ${token}`, "dispand-protocol": String(PROTOCOL_VERSION) } });
-    await once(runner, "open");
-    const window = { minutes: 300, usedPercent, resetsAt: Date.now() + 3600_000 };
-    runner.send(JSON.stringify({ type: "plan.limits", harness: "claude-code", limits: { windows: [window], reached: false }, enrollmentId: "enr_1" }));
-    const shown = async () =>
-      (await call(router.spending.mine, { from: "2026-01-01", to: "2026-01-31" }, { context: at })).enrollments
-        .filter((e) => e.live)
-        .map((e) => [e.enrollmentId, e.limits?.windows]);
-    const enrolled = await at.db.select().from(db.subscriptionEnrollments).where(eq(db.subscriptionEnrollments.userId, at.ownerId));
-    expect(enrolled).toMatchObject([{ enrolledAs: "enr_1", harness: "claude-code" }]);
-    expect(enrolled[0]!.id).not.toBe("enr_1");
-    await vi.waitFor(async () => expect(await shown()).toEqual([[enrolled[0]!.id, [expect.objectContaining({ minutes: 300, usedPercent })]]]));
-    const gone = once(runner, "close");
-    runner.terminate();
-    await gone;
-    return enrolled[0]!.id;
-  };
-  await load(at, file);
-  const first = await reports(41);
-
-  // Moved again, with the id its runner still knows it by.
-  await setHeld(at, true);
-  await at.db.transaction(async (tx) => {
-    await pastHold(tx, "mark", at.workspaceId);
-    await tx.update(db.workspaces).set({ exportedAt: new Date() }).where(eq(db.workspaces.id, at.workspaceId));
-  });
-  await load(at, await exported(at));
-  expect(await reports(57)).not.toBe(first);
+  const done = await load(at, forged);
+  const waiting = { enrolledAs: null, signInNeeded: true, connectAgain: true, userId: at.ownerId };
+  expect(await at.db.select().from(db.subscriptionEnrollments)).toMatchObject([waiting, waiting]);
+  expect(done.signInAgain.subscriptions.listed).toHaveLength(2);
+  // Its runner reconnects, signed in as each of them: they still wait.
+  const [runner] = await at.db.select().from(db.runners);
+  const harnesses = ["claude-code", "codex"] as const;
+  await reportedSubscriptions(
+    at.db,
+    runner!.id,
+    harnesses.map((harness, n) => ({ harness, identity: identities[n]!, signInNeeded: false })),
+  );
+  expect(await at.db.select().from(db.subscriptionEnrollments)).toMatchObject([waiting, waiting]);
+  const step = (await at.db.select().from(db.stepRuns)).find((s) => s.placement?.kind === "personal")!;
+  expect(await issueGrant(at.db, step.id, async () => {})).toEqual({ paused: "signin" });
 });
-
+test("only its own person enrolling it again takes a loaded subscription's place: another's on the same runner leaves their Job waiting", async () => {
+  /** The owner's personal step, and the runner it waits on, in a workspace just loaded. */
+  const loaded = async () => {
+    const at = await setUp();
+    await load(at, await fixture());
+    const [runner] = await at.db.select().from(db.runners);
+    const step = (await at.db.select().from(db.stepRuns)).find((s) => s.placement?.kind === "personal")!;
+    const place = { id: runner!.id, organizationId: at.organizationId, workspaceId: at.workspaceId };
+    return { at, step, place };
+  };
+  const identity = `sha256:${"e".repeat(64)}`;
+  const { at, step, place } = await loaded();
+  // Bob enrolls his own on the runner's Claude Code, which the owner's waited on.
+  const [bob] = await at.db.select().from(db.user).where(eq(db.user.email, "bob@example.com"));
+  const challenge = "bob's challenge, typed on the runner";
+  await at.db.insert(db.subscriptionChallenges).values({
+    ...{ id: "chal_bob", workspaceId: at.workspaceId, runnerId: place.id, userId: bob!.id },
+    ...{ codeHash: createHash("sha256").update(challenge).digest("hex"), expiresAt: new Date(Date.now() + 60_000) },
+  });
+  expect(await confirmEnrollment(at.db, place, { harness: "claude-code", identity, challenge })).not.toBeNull();
+  expect(await reEnroll(at.db, { runnerId: place.id })).toEqual([]);
+  expect(await issueGrant(at.db, step.id, async () => {})).toEqual({ paused: "enrollment" });
+  // The owner enrolls their own again: their Job moves to it, and is granted.
+  const own = await loaded();
+  const { challenge: theirs } = await call(router.runners.startEnrollment, { runnerId: own.place.id }, { context: own.at });
+  const enrolled = await confirmEnrollment(own.at.db, own.place, { harness: "claude-code", identity, challenge: theirs });
+  expect(await reEnroll(own.at.db, { runnerId: own.place.id })).toMatchObject([{ id: own.step.id }]);
+  expect(await issueGrant(own.at.db, own.step.id, async () => {})).toMatchObject({ grant: { enrollmentId: enrolled } });
+});
 test("everyone who is in the workspace once it is loaded is told in their Inbox, each their own, and nobody still to join", async () => {
   const at = await setUp();
   await at.db.insert(db.user).values({ id: "bob", name: "Robert", email: "bob@example.com" });

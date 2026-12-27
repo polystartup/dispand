@@ -2,6 +2,7 @@ import { type ReactNode, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import type { api } from "../../lib/api.ts";
+import { cliLabels } from "./parts.tsx";
 
 type Yielded<T> = T extends AsyncIterable<infer R> ? R : never;
 export type Review = Extract<Yielded<Awaited<ReturnType<typeof api.organization.importReview>>>, { ok: true }>;
@@ -89,12 +90,13 @@ export function RunnerToRun({ runner: { name, command }, connected }: { runner: 
 /** The tools and apps to sign in to again, in one list. */
 export function useSignIns() {
   const { t } = useTranslation("settings");
-  return ({ tools, apps, people }: Review["signInAgain"] & Partial<Done["signInAgain"]>): Listed<string> => ({
+  return ({ tools, apps, people, subscriptions }: Review["signInAgain"] & Partial<Done["signInAgain"]>): Listed<string> => ({
     listed: [
       ...tools.listed.map((name) => t("transfer.signIn.tool", { name })),
       ...apps.listed.map((name) => t("transfer.signIn.app", { name })),
       ...(people?.listed ?? []).map((one) => t("transfer.signIn.person", one)),
+      ...(subscriptions?.listed ?? []).map(({ person, harness }) => t("transfer.signIn.subscription", { person, cli: cliLabels[harness] })),
     ],
-    more: tools.more + apps.more + (people?.more ?? 0),
+    more: tools.more + apps.more + (people?.more ?? 0) + (subscriptions?.more ?? 0),
   });
 }

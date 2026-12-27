@@ -100,6 +100,8 @@ function alike(contents: Contents): Contents {
   contents.accounts = contents.accounts?.filter((a) => a.personId !== owner.id);
   // An access token never travels: each is named to make again, and none is there after a load.
   for (const p of of("people")) p.tokens = [];
+  // A file enrolls no subscription: each waits for its person to enroll it again here.
+  for (const e of of("enrollments")) Object.assign(e, { enrolledAs: "", signInNeeded: true });
   for (const i of of("invitations")) i.expiresAt = "";
   // The first node of a trigger's Job has the id its trigger has in the database: said by what it names.
   const nodes = new Map<unknown, unknown>();

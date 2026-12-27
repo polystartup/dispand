@@ -1860,7 +1860,7 @@ test("enrollment binds only with both proofs: the subscriber's challenge, confir
     { id: enrollmentId, workspaceId: context.workspaceId, runnerId, userId: "mia", harness: "codex", identity: identityA },
   ]);
   expect(await call(router.runners.subscriptions, undefined, { context: mia })).toEqual([
-    { id: enrollmentId, runnerId, harness: "codex", mine: true, createdAt: expect.any(Date), signInNeeded: false },
+    { id: enrollmentId, runnerId, harness: "codex", mine: true, createdAt: expect.any(Date), signInNeeded: false, connectAgain: false },
   ]);
   const [row] = await context.db.select({ details: audit.details }).from(audit).where(eq(audit.action, "workspace.subscriptionEnrolled"));
   expect(row?.details).toEqual({ runnerId, userId: "mia" });
@@ -1949,7 +1949,7 @@ test("a manager can't enroll another person, end their subscription or read its 
   const { enrollmentId } = (await confirm(challenge)) as { enrollmentId: string };
   // The owner manages the workspace: they see the runner has an enrollment, not whose identity.
   expect(await call(router.runners.subscriptions, undefined, { context })).toEqual([
-    { id: enrollmentId, runnerId, harness: "codex", mine: false, createdAt: expect.any(Date), signInNeeded: false },
+    { id: enrollmentId, runnerId, harness: "codex", mine: false, createdAt: expect.any(Date), signInNeeded: false, connectAgain: false },
   ]);
   await expect(call(router.runners.endSubscription, { enrollmentId }, { context })).rejects.toMatchObject({ code: "NOT_FOUND" });
   // The procedure has no one to name: a challenge binds whoever started it, never the person a manager names.
@@ -1983,8 +1983,12 @@ test("a sign-in the runner reports as needed shows to the subscriber and to mana
     expect((await context.db.select({ signInNeeded: subscriptionEnrollments.signInNeeded }).from(subscriptionEnrollments))[0]?.signInNeeded).toBe(true),
   );
   const listed = async (as: typeof context) => call(router.runners.subscriptions, undefined, { context: as });
-  expect(await listed(mia)).toEqual([{ id: enrollmentId, runnerId, harness: "codex", mine: true, createdAt: expect.any(Date), signInNeeded: true }]);
-  expect(await listed(context)).toEqual([{ id: enrollmentId, runnerId, harness: "codex", mine: false, createdAt: expect.any(Date), signInNeeded: true }]);
+  expect(await listed(mia)).toEqual([
+    { id: enrollmentId, runnerId, harness: "codex", mine: true, createdAt: expect.any(Date), signInNeeded: true, connectAgain: false },
+  ]);
+  expect(await listed(context)).toEqual([
+    { id: enrollmentId, runnerId, harness: "codex", mine: false, createdAt: expect.any(Date), signInNeeded: true, connectAgain: false },
+  ]);
   expect(await listed(ava)).toEqual([{ id: enrollmentId, runnerId, harness: "codex", mine: false, createdAt: expect.any(Date) }]);
   for (const as of [mia, context, ava]) {
     expect(JSON.stringify(await listed(as))).not.toContain("a".repeat(64));

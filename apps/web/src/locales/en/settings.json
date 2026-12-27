@@ -562,7 +562,8 @@
     "signIn": {
       "tool": "{{name}}: sign in again",
       "app": "{{name}}: connect it again",
-      "person": "{{person}}: sign in with {{provider}} again"
+      "person": "{{person}}: sign in with {{provider}} again",
+      "subscription": "{{person}}: enroll the {{cli}} subscription again"
     },
     "runner": {
       "command": "Run this on {{runner}}:",

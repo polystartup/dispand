@@ -147,12 +147,13 @@ What is kept for someone who hasn't accepted is deleted after the times set for 
 
 The list on the page has what applies to your copy:
 
-- **Runners** reconnect by themselves when the address is the same. At a new address, run the command it gives on each machine, once the copy is loaded: `dispand-runner move --server` with the new address. The runner comes back as itself, with its harnesses, its settings and its sign-ins: there is nothing to approve, and nobody signs in again to a subscription there. Its line says "Office machine is connected." as soon as it is, without a reload. Until then, its agents' Jobs wait, and the page of each says "Work waits for the runner Office machine."
+- **Runners** reconnect by themselves when the address is the same. At a new address, run the command it gives on each machine, once the copy is loaded: `dispand-runner move --server` with the new address. The runner comes back as itself, with its harnesses, its settings and its sign-ins: there is nothing to approve. Its line says "Office machine is connected." as soon as it is, without a reload. Until then, its agents' Jobs wait, and the page of each says "Work waits for the runner Office machine."
   - If the command says that Dispand doesn't know this runner, the copy isn't loaded there yet. Nothing was changed.
   - If it only lists the commands the runner has, the runner is too old to move: update it first, as **Harnesses › Runners** says on the old install.
   - If another workspace of this install already has the runner, the page gives a command that pairs it as another runner. Pick that one for your [harnesses](../agents/harnesses.md).
 - **People who signed in with a provider**, Microsoft for example, are listed when that sign-in couldn't come with them: "Bob: sign in with Microsoft again".
 - **Invitations** say whether Dispand e-mailed them: "Bob: invitation e-mailed." When it didn't, the line says "Bob: invitation not e-mailed. Send them the link." with **Copy link**.
+- **Personal subscriptions** come with a copy, but none is used until its person enrolls it again on its runner, in **Harnesses › Runners**: "Ada: enroll the Claude Code subscription again." Until then, the Jobs that run on it wait, and say that it needs a new sign-in.
 - **Access tokens** never come with a copy: each person makes theirs again in **Connected apps**, and the list names each one: "Ada: make the access token Monthly report again."
 - **Tools you signed in to** need a new sign-in at a new address.
 - **Your own accounts** on a tool where each person connects their own never come with a copy: each person connects theirs again in **Tools**, and is asked again which agents may use it. A private trigger that used one uses none until its owner turns that on again.

@@ -1115,9 +1115,10 @@ export class Writer {
     const { tx, into, ground, secrets, now, takesPushKeys, keepsApps } = this.#at;
     const { workspaceId, organizationId } = into;
     await this.#all("enrollments", async (e) => {
-      const { id, enrolledAs, runnerId, personId: userId, harness, identity, signInNeeded, createdAt, limits } = e;
-      // Its runner keeps the sign-in by the id it had, whatever this one is.
-      await this.#add(schema.subscriptionEnrollments, { id, enrolledAs, workspaceId, runnerId, userId, harness, identity, signInNeeded, createdAt });
+      const { id, runnerId, personId: userId, harness, identity, createdAt, limits } = e;
+      // Never active from a file, which says whose runner and sign-in it is: its person enrolls it again, here.
+      const waits = { enrolledAs: null, signInNeeded: true, connectAgain: true };
+      await this.#add(schema.subscriptionEnrollments, { id, ...waits, workspaceId, runnerId, userId, harness, identity, createdAt });
       if (!limits) return;
       const windows = limits.windows.map(({ minutes, usedPercent, resetsAt, model, reportedAt }) => ({
         minutes,

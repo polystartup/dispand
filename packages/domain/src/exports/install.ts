@@ -203,7 +203,8 @@ export function installOf(at: Source, rows: Awaited<ReturnType<typeof numberInst
       ...{ password: a.password, scope: a.scope, createdAt: a.createdAt, updatedAt: a.updatedAt, twoFactor: a.twoFactor },
     })),
     organizations: each(rows.organizations, (o) => ({ ...o, id: named("organizations", o.id) })),
-    enrollments: each(rows.enrollments, (e) => {
+    // Whether one waits to be enrolled again is this install's: a load makes each wait anyway.
+    enrollments: each(rows.enrollments, ({ connectAgain: _again, ...e }) => {
       const held = limits.find((l) => l.enrollmentId === e.id);
       const windows = held?.limits.windows.map((w) => ({ ...w, resetsAt: w.resetsAt ?? null, model: w.model ?? null, reportedAt: w.reportedAt ?? null })) ?? [];
       return {

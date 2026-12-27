@@ -50,7 +50,8 @@ function CliSubscription({ runner, harness, enrollment }: { runner: Runner; harn
   const [expired, setExpired] = useState(false);
   const [revoked, setRevoked] = useState(false);
   const [error, setError] = useState<"start" | "revoke" | null>(null);
-  const enrolled = enrollment?.mine === true;
+  // One a loaded copy brought is enrolled again before it is used.
+  const enrolled = enrollment?.mine === true && !enrollment.connectAgain;
   const revoke = useMutation(orpc.runners.endSubscription.mutationOptions());
 
   // Enrolled (confirmed on the runner): the challenge has done its job and goes.
@@ -119,12 +120,14 @@ function CliSubscription({ runner, harness, enrollment }: { runner: Runner; harn
           <p className="text-muted">{t("subscription.hint", { cli })}</p>
           {/* A runner tool's command runs in the supervisor, next to the logins it keeps. */}
           {runner.tools.length > 0 && <p className="text-muted">{t("subscription.runnerTools", { tools: runner.tools.join(", ") })}</p>}
-          {enrollment ? (
+          {enrollment?.mine ? (
+            <p role="status">{t("subscription.connectAgain")}</p>
+          ) : enrollment ? (
             <p role="status">{t("subscription.other")}</p>
           ) : (
             <p role="status">{t(revoked ? "subscription.revoked" : expired ? "subscription.expired" : "subscription.notEnrolled")}</p>
           )}
-          {enrollment?.signInNeeded && <p className="text-muted">{t("subscription.signInNeededOther")}</p>}
+          {enrollment?.signInNeeded && !enrollment.connectAgain && <p className="text-muted">{t("subscription.signInNeededOther")}</p>}
           <Button type="button" disabled={starting} onClick={() => void start()}>
             {t(starting ? "subscription.starting" : "subscription.start")}
           </Button>

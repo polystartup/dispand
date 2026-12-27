@@ -12351,6 +12351,13 @@
           "notNull": true,
           "default": false
         },
+        "connect_again": {
+          "name": "connect_again",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
         "created_at": {
           "name": "created_at",
           "type": "timestamp with time zone",
