@@ -120,7 +120,16 @@ const tool = {
   catalog: null,
   plugin: null,
 };
-const http = { ...tool, kind: "http" as const, transport: "streamable-http" as const, oauthStatus: null, signedInAt: null, signedInById: null, signInMode: "shared" as const, connectedById: null };
+const http = {
+  ...tool,
+  kind: "http" as const,
+  transport: "streamable-http" as const,
+  oauthStatus: null,
+  signedInAt: null,
+  signedInById: null,
+  signInMode: "shared" as const,
+  connectedById: null,
+};
 const cli = { ownerId: "p1", effort: null, maxWorking: 5, runnerId: "rn1", model: null };
 const cloud = {
   ownerId: null,
