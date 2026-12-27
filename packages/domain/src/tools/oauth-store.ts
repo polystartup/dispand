@@ -36,10 +36,10 @@ export function openState(secrets: SecretBox, toolId: string, sealed: string | n
 /** A sign-in no key opens: nothing is sent with it, and one can't be told from another. */
 export const UNOPENED = "unopened";
 
-/** Which sign-in a tool's sealed state holds, its tokens refreshed or not. */
-export function signInMark(secrets: SecretBox, toolId: string, sealed: string | null): string | null {
+/** Which sign-in a tool's sealed state holds, its tokens refreshed or not; with `userId`, that person's own on it. */
+export function signInMark(secrets: SecretBox, toolId: string, sealed: string | null, userId?: string): string | null {
   try {
-    return signInIn(openState(secrets, toolId, sealed));
+    return signInIn(openState(secrets, toolId, sealed, userId));
   } catch (error) {
     if (error instanceof SecretError) return UNOPENED;
     throw error;
@@ -189,7 +189,7 @@ function storeAt(db: Db | Tx, place: Place, was: OAuthState, signedIn?: (tx: Tx)
     });
   return {
     key: place.key,
-    read: async () => own(await place.read(db, false)) ?? emptyState(),
+    read: async () => own(await place.read(db, false)),
     change: (edit) =>
       locked(async (tx, state) => {
         const tokens = () => state.issuers[state.current ?? ""]?.tokens;
@@ -220,8 +220,8 @@ const traces = tracer("tools");
 const counts = meter("tools");
 
 export type OAuthStep = "authorize" | "callback" | "refresh" | SignInChange;
-/** What a person changes of their sign-in besides making it: ends it, or shares it. */
-type SignInChange = "disconnect" | "share";
+/** What a person changes of their sign-in besides making it: ends it, shares it, or removes an agent they allowed to use it. */
+type SignInChange = "disconnect" | "share" | "remove-agent";
 
 /** Counts a step of a sign-in and how it ended: never a token, code, verifier, secret or the server's words. */
 export function countOAuth(step: OAuthStep, result: string): void {

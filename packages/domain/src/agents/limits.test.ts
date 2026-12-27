@@ -336,7 +336,9 @@ test("limits › the check is on the arguments that are sent, at the call: ones 
   await s.context.db.update(runs).set({ status: "running" }).where(eq(runs.id, runId));
   const { sessionId } = await launchedStep(s.context.db, runId);
   const sent: unknown[] = [];
-  const installed = { call: async (_t: unknown, _a: string, args: unknown) => (sent.push(args), { ok: true, result: { text: "ran", isError: false } }) };
+  const installed = {
+    call: async (_t: unknown, _w: unknown, _a: string, args: unknown) => (sent.push(args), { ok: true, result: { text: "ran", isError: false } }),
+  };
   const caller = installedToolCaller(s.context.db, s.context.secrets, installed as unknown as InstalledTools);
   const spec = (await caller.specs(sessionId)).find((t) => t.label === "Bank pay")!;
   const asks = spec.ask as (args: unknown) => boolean;

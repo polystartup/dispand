@@ -1,3 +1,4 @@
+import type { Message } from "@dispand/domain/messages/index.ts";
 import type { Answer, QuestionPayload } from "@dispand/runner-protocol";
 import type { LimitAsked } from "@dispand/domain/agents/limits";
 import { visibleDeep } from "@dispand/domain/visible-text";
@@ -8,13 +9,14 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { useFormat } from "../../lib/format.ts";
 import { useLimitWords } from "../../lib/limits.ts";
+import { useText } from "../../lib/message.ts";
 import { pageOf } from "./PageProposal.tsx";
 import type { ProposalView } from "./ProposalItems.tsx";
 import { ProposalSummary } from "./ProposalSummary.tsx";
 import { NO_GATE, ProposalScanGate, type ScanGate, scannedInstalls } from "./ProposalScan.tsx";
 
-/** For a call of one of an agent's tools: the tool and the action it is for, in full (the name it is asked under is cut short). */
-export type About = { tool: string; action: string; description: string; /** Which of the action's limits made it ask. */ limit?: LimitAsked };
+/** For a call of one of an agent's tools: the tool and the action it is for, in full (the name it is asked under is cut short). `note`: what else allowing it means. */
+export type About = { tool: string; action: string; description: string; /** Which of the action's limits made it ask. */ limit?: LimitAsked; note?: Message };
 
 export type QuestionFormProps = {
   /**
@@ -300,6 +302,28 @@ function readable(input: unknown): string {
   return JSON.stringify(input, null, 2) ?? "";
 }
 
+/** The tool's action an approval is about, why it asks, and what allowing it means. */
+function AboutAction({ about }: { about: About }) {
+  const { t } = useTranslation("questions");
+  const text = useText();
+  const limitWords = useLimitWords();
+  return (
+    <div className="text-[15px]">
+      <p>
+        <Trans
+          t={t}
+          i18nKey="wantsToUseAction"
+          values={{ tool: about.tool, action: about.action }}
+          components={[<span className="font-medium" />, <code className="rounded bg-hover px-1.5 py-0.5 font-mono text-[13px]" />]}
+        />
+      </p>
+      {about.description && <p className="mt-1 text-[13px] text-muted">{about.description}</p>}
+      {about.limit && <p className="mt-1 text-[13px]">{limitWords.asked(about.limit)}</p>}
+      {about.note && <p className="mt-2 text-[13px]">{text(about.note)}</p>}
+    </div>
+  );
+}
+
 function Permission({
   payload,
   offer,
@@ -321,7 +345,6 @@ function Permission({
   offer?: { scopes: ("run" | "always")[]; label: string; decisions?: ("allow" | "deny")[] };
 }) {
   const { t } = useTranslation("questions");
-  const limitWords = useLimitWords();
   const [scope, setScope] = useState<"run" | "always" | "">("");
   const radio = useId();
   const trialNote = useId();
@@ -389,18 +412,7 @@ function Permission({
       ) : (
         <>
           {about ? (
-            <div className="text-[15px]">
-              <p>
-                <Trans
-                  t={t}
-                  i18nKey="wantsToUseAction"
-                  values={{ tool: about.tool, action: about.action }}
-                  components={[<span className="font-medium" />, <code className="rounded bg-hover px-1.5 py-0.5 font-mono text-[13px]" />]}
-                />
-              </p>
-              {about.description && <p className="mt-1 text-[13px] text-muted">{about.description}</p>}
-              {about.limit && <p className="mt-1 text-[13px]">{limitWords.asked(about.limit)}</p>}
-            </div>
+            <AboutAction about={about} />
           ) : (
             <p className="text-[15px]">
               <Trans

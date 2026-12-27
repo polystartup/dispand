@@ -97,7 +97,9 @@ test("steered › a Job whose agent carries a community skill is steered from it
   await s.context.db.insert(agentSkills).values({ agentId: s.stem.agentId, packageId: "skillpkg_review" });
   // Whatever way it reaches a session, only a steered Job's tooling holds it: checked at each read.
   const skillsOf = async (steeredAt: Date | null) =>
-    (await toolingOf(s.context.db, { workspaceId: s.context.workspaceId, snapshot: null, steeredAt }, s.stem.agentId)).skills.map((k) => k.packageId);
+    (await toolingOf(s.context.db, { id: "run_none", workspaceId: s.context.workspaceId, snapshot: null, steeredAt }, s.stem.agentId)).skills.map(
+      (k) => k.packageId,
+    );
   expect(await skillsOf(null)).not.toContain("skillpkg_review");
   expect(await skillsOf(new Date())).toContain("skillpkg_review");
   const { runId } = await call(router.jobs.start, { triggerId: s.stem.triggerId }, { context: s.context });

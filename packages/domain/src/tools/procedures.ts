@@ -1,10 +1,20 @@
 import { ORPCError } from "@orpc/server";
-import { and, asc, eq, isNull, ne, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, isNull, ne, sql } from "drizzle-orm";
 import { z } from "zod";
 import { askAgain } from "../agents/tool-ask.ts";
 import { toolHolder } from "../agents/usage.ts";
 import { McpServerName } from "@dispand/runner-protocol";
-import { runs, SETUP_STEP_STATES, SIGN_IN_MODES, type SignInMode, tools as toolsTable, toolSignIns } from "../db/schema.ts";
+import {
+  agents,
+  questions,
+  runs,
+  SETUP_STEP_STATES,
+  SIGN_IN_MODES,
+  type SignInMode,
+  tools as toolsTable,
+  toolSignInAgents,
+  toolSignIns,
+} from "../db/schema.ts";
 import type { AuditDetails } from "../audit/model.ts";
 import { calledBy, recordAudit } from "../audit/record.ts";
 import { recordSignedIn } from "../audit/tool-call.ts";
@@ -39,6 +49,7 @@ import {
 } from "./oauth-store.ts";
 import { refreshTurn } from "./oauth-provider.ts";
 import { pollableActions, pollableNames } from "./pollable.ts";
+import { renewChats } from "./sign-in-for.ts";
 import type { Admitted, InitialContext } from "../rpc/context.ts";
 import type { SecretBox } from "../secrets.ts";
 import { overriddenAfter, refuseOwnDelete } from "../plugins/overrides.ts";
@@ -506,6 +517,7 @@ const update = managerProcedure
       })
       .catch((e: unknown) => nameTaken(e, input.name ?? ""));
     if (moved) await context.engine.narrowWorkspaceSessions(context.access.workspaceId, context.db);
+    if (moved && row.signInMode === "private") await renewChats(context.db, { toolId: row.id });
     if (row.kind === "runner") return view(context, moved ? await refreshRunnerActions(context.db, context.hub, row) : row);
     const changed = moved || (input.headers !== undefined && Object.keys(input.headers).length > 0) || row.auth !== current.auth;
     // An OAuth tool lists its actions once connected.
@@ -577,11 +589,7 @@ const authorize = memberProcedure
         return ended!;
       });
       reviewed = reviewToken(now);
-      // On a tool of private accounts, the client was the tool's whole step: done here, never by the callback, which connects one person.
-      if (input.runId && now.signInMode === "private" && blocksSetup(row, context.tools) && !blocksSetup(now, context.tools))
-        await context.engine
-          .wakeChat(input.runId, { kind: "event", event: "settings-saved", toolId: row.id, name: row.name }, context.actorId)
-          .catch((error: unknown) => logError("setup wake failed", error, { ref: input.runId }));
+      if (row.signInMode === "private") await renewChats(context.db, { toolId: row.id });
     }
     return startSignIn(context, now, input.runId).catch((error: unknown) => {
       // The client stays saved though its sign-in failed: the page that sent it goes on from its own write, read in that write.
@@ -787,9 +795,68 @@ const disconnectMine = memberProcedure.input(z.object({ id: z.string() })).handl
       if (ended && ended.status !== "authorize") await recordToolUpdated(tx, context, row.id, { operation: "signed-out", userId: context.actorId });
       return row;
     });
+    await renewChats(context.db, { toolId: row.id, userId: context.actorId });
     return view(context, row);
   }),
 );
+
+/** The agents the caller allowed to use their private account on a tool, by name: theirs alone to read, never a manager's nor a Job's. */
+const allowedAgents = memberProcedure
+  .use(notJob)
+  .input(z.object({ id: z.string() }))
+  .handler(async ({ input, context }) => {
+    const row = await find(context.db, context.access.workspaceId, input.id);
+    return context.db
+      .select({ id: agents.id, name: agents.name })
+      .from(toolSignInAgents)
+      .innerJoin(toolSignIns, eq(toolSignIns.id, toolSignInAgents.signInId))
+      .innerJoin(agents, eq(agents.id, toolSignInAgents.agentId))
+      .where(and(eq(toolSignIns.toolId, row.id), eq(toolSignIns.userId, context.actorId)))
+      .orderBy(asc(agents.name), asc(agents.id));
+  });
+
+/** Takes back what the caller allowed an agent with their private account: its next call with it asks them again. */
+const removeAllowedAgent = memberProcedure
+  .use(notJob)
+  .input(z.object({ id: z.string(), agentId: z.string().max(100) }))
+  .handler(({ input, context }) =>
+    signInChange("remove-agent", input.id, async () => {
+      const removed = await context.db.transaction(async (tx) => {
+        const row = await find(tx, context.access.workspaceId, input.id);
+        const mine = tx
+          .select({ id: toolSignIns.id })
+          .from(toolSignIns)
+          .where(and(eq(toolSignIns.toolId, row.id), eq(toolSignIns.userId, context.actorId)));
+        // What was asked or approved before allows nothing after. First: an approval taken meanwhile (`takeApproval`) has kept its row by then.
+        await tx
+          .update(questions)
+          .set({ consumedAt: new Date() })
+          .where(
+            and(
+              isNull(questions.consumedAt),
+              eq(questions.kind, "approval"),
+              inArray(
+                questions.runId,
+                tx
+                  .select({ id: runs.id })
+                  .from(runs)
+                  .where(and(eq(runs.ownerId, context.actorId), eq(runs.agentId, input.agentId))),
+              ),
+              inArray(sql`${questions.remember} -> 'subject' ->> 'signIn'`, mine),
+            ),
+          );
+        const gone = await tx
+          .delete(toolSignInAgents)
+          .where(and(inArray(toolSignInAgents.signInId, mine), eq(toolSignInAgents.agentId, input.agentId)))
+          .returning({ agentId: toolSignInAgents.agentId });
+        // Managers read the Audit: it says that one was removed, never which.
+        if (gone.length) await recordToolUpdated(tx, context, row.id, { operation: "agent-removed", userId: context.actorId });
+        return gone.length > 0;
+      });
+      // A CLI session under way can't ask for it (its calls are refused): that person's next message starts one that does.
+      if (removed) await renewChats(context.db, { toolId: input.id, userId: context.actorId, agentId: input.agentId });
+    }),
+  );
 
 /**
  * Makes the caller's private account a shared one: a tool of its own with the name they give, that no agent has yet, which takes
@@ -800,6 +867,7 @@ const shareMine = memberProcedure.input(z.object({ id: z.string(), name: Name })
     // A refresh under way saves its new tokens first: the ones it used up would be all the shared tool got.
     const giveBack = await refreshTurn(ownKey(input.id, context.actorId));
     const row = await context.db.transaction((tx) => shareSignIn(tx, context, input)).finally(giveBack);
+    await renewChats(context.db, { toolId: input.id, userId: context.actorId });
     return view(context, await refreshActions(context.db, context.secrets, context.tools, row));
   }),
 );
@@ -1028,6 +1096,8 @@ export const tools = {
   authorize,
   connect,
   disconnectMine,
+  allowedAgents,
+  removeAllowedAgent,
   shareMine,
   deleteMine,
   setupReadiness: setupReadinessOf,

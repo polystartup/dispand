@@ -120,7 +120,13 @@ const tryTrigger = memberProcedure
       kept = { kind: "event", eventId: event.id, outputs: eventOutputs(event) };
     } else {
       countCheck(context.actorId, now);
-      const read = await readPoll(context, { id: trigger.agentId, workspaceId: found.workspaceId }, config, new Date(now.getTime() - CHECK_SINCE_MS));
+      const read = await readPoll(
+        context,
+        { id: trigger.agentId, workspaceId: found.workspaceId },
+        config,
+        new Date(now.getTime() - CHECK_SINCE_MS),
+        trigger.id,
+      );
       // Its read is a call of the tool outside any Job: recorded as a poll's, with how many items it found.
       await recordAudit(context.db, {
         ...calledBy(context),

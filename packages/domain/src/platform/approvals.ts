@@ -1,6 +1,7 @@
 import { and, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 import type { Db } from "../db/client.ts";
 import { questions, runs } from "../db/schema.ts";
+import { keepApproved, type SignIn } from "../tools/sign-in-for.ts";
 import type { JobIdentity } from "./call.ts";
 import { createHash } from "node:crypto";
 
@@ -30,15 +31,65 @@ export function canonicalHash(value: unknown): string {
   return createHash("sha256").update(canonical(value)).digest("hex");
 }
 
+const answeredByPerson = (person: string) => sql`${questions.answeredBy} ->> 'type' = 'user' and ${questions.answeredBy} ->> 'userId' = ${person}`;
+
+/** The question said it is the agent's first use of the person's own sign-in (`offerForQuestion`): only its answer allows that. */
+const ofFirstUse = sql<boolean>`${questions.about} -> 'note' is not null`;
+
+/**
+ * Uses an approval up; false when it was already. While the sign-in it is for asks, the agent is allowed on it in the same
+ * transaction: removing the agent, which uses up its approvals first, comes wholly before or wholly after.
+ */
+const useUp = (db: Db, questionId: string, signIn?: SignIn): Promise<boolean> =>
+  db.transaction(async (tx) => {
+    const [taken] = await tx
+      .update(questions)
+      .set({ consumedAt: new Date() })
+      .where(and(eq(questions.id, questionId), isNull(questions.consumedAt)))
+      .returning({ id: questions.id });
+    if (taken && signIn) await keepApproved(tx, signIn);
+    return !!taken;
+  });
+
+/**
+ * Whether the person whose own sign-in this is gave the cloud session its last approval of this action under `mark`: a call with it is
+ * theirs alone to allow. While it asks (`SignIn`), only an unused answer to a first-use question does, and it is used up.
+ */
+export async function approvedBy(db: Db, sessionId: string, mark: string, action: string, signIn: Extract<SignIn, { agentId: string }>): Promise<boolean> {
+  const [last] = await db
+    .select({ id: questions.id, theirs: sql<boolean>`${answeredByPerson(signIn.mine.userId)}`, firstUse: ofFirstUse })
+    .from(questions)
+    .where(
+      and(
+        eq(questions.sessionId, sessionId),
+        eq(questions.kind, "approval"),
+        eq(questions.status, "answered"),
+        sql`${questions.remember} ->> 'mark' = ${mark}`,
+        sql`${questions.remember} -> 'subject' ->> 'action' = ${action}`,
+      ),
+    )
+    .orderBy(desc(questions.answeredAt), desc(questions.id))
+    .limit(1);
+  if (last?.theirs !== true) return false;
+  return !signIn.asks || (last.firstUse && (await useUp(db, last.id, signIn)));
+}
+
 /**
  * Uses up one approval of the Job for `toolName` called with `input`: a question of the Job's
  * run, still going, that asked permission for that tool with the same input (key order aside),
  * was answered with an allowance, and wasn't used yet. An "always allow" answer counts once,
  * like an allowance. False when there is none: the call was not approved, or not with these
- * arguments, or the tool changed since it was asked about (`mark`: `toolMark` of the tool that will be called).
+ * arguments, or the tool changed since it was asked about (`mark`: `toolMark` of the tool that will be called), or,
+ * when the call would use a person's own sign-in (`signIn`), someone else answered, or it asks and the question wasn't a first-use one.
  * The question's id when taken, for `recordOutcome` once the call is made.
  */
-export async function takeApproval(db: Db, job: JobIdentity, toolName: string, input: unknown, mark: string): Promise<string | null> {
+export async function takeApproval(
+  db: Db,
+  job: JobIdentity,
+  toolName: string,
+  input: unknown,
+  { mark, signIn }: { mark: string; signIn?: SignIn },
+): Promise<string | null> {
   const candidates = await db
     .select({ id: questions.id, payload: questions.payload, answer: questions.answer })
     .from(questions)
@@ -56,6 +107,8 @@ export async function takeApproval(db: Db, job: JobIdentity, toolName: string, i
         // Only this tool's approvals are read: a long Job has many others.
         sql`${questions.payload} ->> 'toolName' = ${toolName}`,
         sql`${questions.remember} ->> 'mark' = ${mark}`,
+        signIn?.mine ? answeredByPerson(signIn.mine.userId) : undefined,
+        signIn?.asks ? ofFirstUse : undefined,
       ),
     )
     .orderBy(desc(questions.answeredAt), desc(questions.id));
@@ -65,12 +118,7 @@ export async function takeApproval(db: Db, job: JobIdentity, toolName: string, i
     if (q.answer?.kind !== "permission" || q.answer.decision === "deny") continue;
     if (canonical(q.payload.input) !== wanted) continue;
     // Atomic: of two calls that found the same approval, one takes it.
-    const [taken] = await db
-      .update(questions)
-      .set({ consumedAt: new Date() })
-      .where(and(eq(questions.id, q.id), isNull(questions.consumedAt)))
-      .returning({ id: questions.id });
-    if (taken) return taken.id;
+    if (await useUp(db, q.id, signIn)) return q.id;
   }
   return null;
 }

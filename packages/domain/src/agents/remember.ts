@@ -8,10 +8,12 @@ import { ASK, mcpActionName, parseRule, type QuestionPayload, REQUEST_APPROVAL }
 import { TURN_LIMIT } from "../cloud/builtins.ts";
 import { exposedName } from "../platform/exposed.ts";
 import { judgeCall, runnerServerName, sessionTooling } from "../engine/tooling.ts";
+import { type Message, say } from "../messages/index.ts";
 import type { SecretBox } from "../secrets.ts";
 import { meter, tracer } from "../telemetry/index.ts";
 import { ofToolKey } from "../tools/cloud.ts";
 import { signInMark, UNOPENED } from "../tools/oauth-store.ts";
+import { signInFor } from "../tools/sign-in-for.ts";
 import { toolMark } from "../tools/store.ts";
 import { recordAgentUpdated } from "./audit.ts";
 import type { LimitAsked, LimitRule } from "./limits.ts";
@@ -21,7 +23,8 @@ type ToolRow = typeof tools.$inferSelect;
 
 /** A server-resolved tool action, bound to the target for which permission was requested. */
 /** `strictTarget`: under strict permissions, the tool's strict target for the configuration that asked; a future-run answer holds only while it is still current. */
-export type ToolSubject = { kind: "tool"; agentId: string; toolId: string; action: string; target: string; strictTarget?: string };
+/** `signIn`: the private account the call would use, a person's sign-in: the answer covers no other, not even their next one. */
+export type ToolSubject = { kind: "tool"; agentId: string; toolId: string; action: string; target: string; strictTarget?: string; signIn?: string };
 export type CliSubject = { kind: "cli"; agentId: string; cli: "claude-code" | "codex"; rule: string };
 export type Subject = ToolSubject | CliSubject;
 export type RememberScope = "run" | "always";
@@ -33,7 +36,7 @@ type Decision = "allow" | "deny";
 const same = (a: Subject, b: Subject) =>
   a.agentId === b.agentId &&
   (a.kind === "tool" && b.kind === "tool"
-    ? a.toolId === b.toolId && a.action === b.action && a.target === b.target
+    ? a.toolId === b.toolId && a.action === b.action && a.target === b.target && a.signIn === b.signIn
     : a.kind === "cli" && b.kind === "cli" && a.cli === b.cli && a.rule === b.rule);
 
 /** A remembered decision never follows a tool to a different target or permission revision. */
@@ -142,9 +145,13 @@ async function write(db: Db | Tx, input: Input): Promise<boolean> {
     if (!tool || toolPermissionTarget(tool) !== subject.target) return false;
     // Nor is it what the person was asked about once its key or account is another: they are asked about that one first.
     // A question that holds no mark of the tool (asked before marks were kept) can't tell, so its answer isn't remembered.
-    if (!q.remember.mark || !input.secrets || toolMark(input.secrets, tool) !== q.remember.mark) return false;
+    const chosen = await signInFor(tx, tool, { runId: run.id, agentId: subject.agentId });
+    if ("refused" in chosen || !q.remember.mark || !input.secrets || toolMark(input.secrets, chosen) !== q.remember.mark) return false;
+    // Nor what its person answers before the agent's first use of their account, which is asked and kept apart (`keepApproved`).
+    if (chosen.asks) return false;
     // Where a replaced key is still in use, the account may be another and look the same.
-    if (signInMark(input.secrets, tool.id, tool.oauthSealed) === UNOPENED) return false;
+    const { mine } = chosen;
+    if (signInMark(input.secrets, tool.id, mine ? mine.oauthSealed : tool.oauthSealed, mine?.userId) === UNOPENED) return false;
     const tooling = await sessionTooling(tx, q.sessionId);
     if (subject.agentId !== tooling.agentId) return false;
     const current = [...tooling.runnerTools, ...tooling.httpTools].find((t) => t.id === subject.toolId);
@@ -199,13 +206,14 @@ export async function offerForQuestion(
   input: { sessionId: string; questionId: string; payload: QuestionPayload; harness?: string; secrets?: SecretBox },
 ): Promise<{
   remember: RememberOffer;
-  about: { tool: string; action: string; description: string; toolId: string; limit?: LimitAsked } | null;
+  about: { tool: string; action: string; description: string; toolId: string; limit?: LimitAsked; note?: Message } | null;
   /** A limit on the action refuses this call: nobody is asked. */
   refused?: { index: number; rule: LimitRule; tool: ToolRow; action: string };
 } | null> {
   if (input.payload.kind !== "permission" || [REQUEST_APPROVAL, "checkpoint", ASK, TURN_LIMIT].includes(input.payload.toolName)) return null;
   const [run] = await db
     .select({
+      id: runs.id,
       source: runs.source,
       agentId: runs.agentId,
       status: runs.status,
@@ -259,9 +267,18 @@ export async function offerForQuestion(
   const limited = tooling.httpTools.find((t) => t.id === tool.id);
   const verdict = limited && judgeCall(limited, action.name, input.payload.input);
   const limit = cloud && verdict?.do === "ask" ? verdict.because : undefined;
+  const signIn = await signInFor(db, row, { runId: run.id, agentId: tooling.agentId });
+  const mine = "refused" in signIn ? null : signIn.mine;
+  const asks = !("refused" in signIn) && signIn.asks;
+  // An answer about a person's private account is kept for this run at most: "always" is the agent's, whoever it works for next.
   return {
     remember: {
-      scopes: steered ? [] : run.source === "agent" && run.agentId === tooling.agentId && (chosen || withSkill) ? ["run", "always"] : ["run"],
+      scopes:
+        steered || asks || "refused" in signIn
+          ? []
+          : !mine && run.source === "agent" && run.agentId === tooling.agentId && (chosen || withSkill)
+            ? ["run", "always"]
+            : ["run"],
       subject: {
         kind: "tool",
         agentId: tooling.agentId,
@@ -269,11 +286,19 @@ export async function offerForQuestion(
         action: action.name,
         target: toolPermissionTarget(row),
         ...(strictTarget ? { strictTarget } : {}),
+        ...(mine ? { signIn: mine.id } : {}),
       },
       // A cloud session's question is about the tool as its call was prepared.
-      ...(input.secrets ? { mark: asked?.mark ?? toolMark(input.secrets, row) } : {}),
+      ...(input.secrets ? { mark: asked?.mark ?? toolMark(input.secrets, signIn) } : {}),
     },
-    about: { tool: row.name, toolId: row.id, action: action.name, description: action.description, ...(limit ? { limit } : {}) },
+    about: {
+      tool: row.name,
+      toolId: row.id,
+      action: action.name,
+      description: action.description,
+      ...(limit ? { limit } : {}),
+      ...(asks ? { note: say("questions.ownAccount", { name: row.name }) } : {}),
+    },
     ...(verdict?.do === "refuse" ? { refused: { index: verdict.index, rule: verdict.rule, tool: row, action: action.name } } : {}),
   };
 }

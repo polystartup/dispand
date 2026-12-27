@@ -292,7 +292,9 @@ export async function connect(s: Setup, client?: typeof OWN) {
 
 /** A call that reached the server; its result may still be the server's refusal (`isError`). */
 export async function callAction(s: Setup, action: string, args: Record<string, unknown>) {
-  const called = await new InstalledTools(s.ctx.db, s.ctx.secrets, s.ctx.tools).call(await row(s), action, args, new AbortController().signal);
+  const called = await new InstalledTools(s.ctx.db, s.ctx.secrets, s.ctx.tools).call(await row(s), { runId: "run_none", agentId: null }, action, args, {
+    signal: new AbortController().signal,
+  });
   if (!called.ok) throw new Error(JSON.stringify(storedText(called.error)));
   return called;
 }
