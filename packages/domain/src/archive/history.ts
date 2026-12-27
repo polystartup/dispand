@@ -997,6 +997,8 @@ const EventRecord = only({
       kind: z.literal("row"),
       tableId: Named("tables"),
       rowId: Named("rows"),
+      /** The row's version this change wrote, as stored. */
+      rowVersion: z.int().min(1).nullable(),
       changedFieldIds: z.array(Named("fields")).max(MAX_LISTED),
       before: Before,
       after: Before,

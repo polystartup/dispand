@@ -1359,7 +1359,7 @@ const HISTORY: History = {
         contentRemovedAt: null,
       },
       about: {
-        ...{ kind: "row", tableId: "t1", rowId: "r1", changedFieldIds: ["f1", "x6"] },
+        ...{ kind: "row", tableId: "t1", rowId: "r1", rowVersion: 6, changedFieldIds: ["f1", "x6"] },
         before: [{ fieldId: "f1", value: "Old" }],
         after: [
           { fieldId: "f1", value: "Acme" },
