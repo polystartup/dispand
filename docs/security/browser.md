@@ -114,12 +114,23 @@
   A page's reads of Dispand itself (`pages/reads.ts`: See Jobs, See spending) answer their output schema alone, as the read API does: never a run of a
   conversation, the opener's own included (a chat, what it consulted, a private agent's or trigger's Job), never a run marked for managers, even
   to a manager, and none of what a Job was told, said or failed with: ids, names, statuses, kinds, times, counts and amounts. Spending is by agent, never by person, as a member reads it, even for a manager: the reader's own private agents' work is one unnamed line, and another person's, or one deleted while private, is only in the total (a manager reads a private agent's cost on its settings, in the app). A reader is refused them.
-  A page's acts in Dispand itself (`pages/acts.ts`, today Stop your Jobs) run as the person who has it open with a member's reach, even for a manager: it stops only
+  A page's acts in Dispand itself (`pages/acts.ts`: Stop your Jobs, and turning triggers on and off) run as the person who has it open with a member's reach, even for a manager: it stops only
   a Job they started themselves (by hand, through Stem or from a page they had open), never one that only runs for them or that another person ran again for them, a conversation's or one marked for managers, checked again under the Job's lock. Its transaction first holds the page's row and checks that the version that allowed it is still the page's, so a new version or a deletion waits for the stop or refuses it. Each leaves a `page.used` Audit row, written in the transaction that stops it. The app lets one through
   only on the person's click or key press in the page (`clickedOnly` in `apps/web/src/lib/page-calls.ts`). A click in the frame activates the app's window too,
   whatever the frame's origin, and a script can't make one. The app's own clicks and keys activate it as well, so a call within five seconds of one is refused, with "wait a few seconds, then click again"; they are kept from the app's first render (`own-inputs.ts`), so the click that opens a page counts, as does a way back or forward through history. The app sends its word that the call was clicked (`clicked`), and the server refuses an act without it, so a tab of an older build, which doesn't check, makes none. One click
   lets 10 through in five seconds. The end-to-end test "a generated artifact becomes a page that stops Jobs only on a click in it" checks a call on load, in a timer,
   from a script's `click()` and right after the app's own click, in each browser.
+  Turning triggers on and off (`switchTriggers`, `triggers_switch`) goes through the app's own `triggers.update` with `{ id, enabled }`
+  and `expected: 0`, so its checks hold (what a trigger turned on runs on, its subscription) and nothing waiting on it is dropped: one with
+  waiting work is refused. Before the procedure reads the trigger, and again in its transaction with the trigger locked (`pageAct`), the act
+  checks it is one the power names, a workspace trigger of a workspace agent, never a private one, and that neither it nor its agent names a
+  table only managers open, whatever the opener's role, its tables held through the save; one out of reach gets the same refusal whatever it is. One on hold is refused (turning
+  it off would lose its missed run), and so is one whose owner left, which a save would give to the opener with its Jobs on their
+  subscription: the owner read before the save must be the one after it. A switch to how it already is saves nothing. Then it holds the page and
+  writes the `page.used` row. The power's ids are checked when the page is proposed, and its list (`triggers_status`) gives name, agent,
+  kind and on or off only.
+  **Accepted:** a table given to the trigger's agent while a switch is being saved isn't seen by it: holding the agent would take it after
+  the trigger, against the order every path locks them in (agent first, `engine/step-rows.ts`). The tables it names are held.
   **Accepted:** this proves the person was acting in the page a moment ago, not which button they meant; the server can't check it, as the page's code runs in their browser.
   A browser set to keep its activation longer than five seconds (Firefox's `dom.user_activation.transient.timeout`) lets the app's own click count past that time: the person's own setting.
   An agent with `configure` reads a page's code and powers (`pages_get`) whatever its tables, as every member can: the code holds a row's value only

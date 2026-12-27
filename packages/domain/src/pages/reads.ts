@@ -1,9 +1,9 @@
 import { and, desc, eq, gte, isNull, lt, not, sql } from "drizzle-orm";
 import { z } from "zod";
 import type { Db } from "../db/client.ts";
-import { agents, questions, RUN_STATUSES, runs, spendingCalls } from "../db/schema.ts";
+import { agents, questions, RUN_STATUSES, runs, spendingCalls, TRIGGER_KINDS, triggers } from "../db/schema.ts";
 import { jobAgentNameFor } from "../jobs/agent-name.ts";
-import { startedBy } from "./acts.ts";
+import { startedBy, switchable, type Switched } from "./acts.ts";
 import { JOBS_PAGE, visibleJobs } from "../jobs/procedures.ts";
 import type { Admitted } from "../rpc/context.ts";
 import { add, NONE, type Spend, spendColumns, spendOf, total } from "../spending/rows.ts";
@@ -30,12 +30,15 @@ const PageJob = z.object({
   mine: z.boolean().describe("The person who has the page open started it themselves: theirs to stop"),
 });
 
-/** A read a page makes: its input, read as a procedure's (a published page may send fields it ignores), and what it answers. */
+/**
+ * A read a page makes: its input, read as a procedure's (a published page may send fields it ignores), and what it answers,
+ * with what its power names (`given`).
+ */
 export type PageRead = {
   name: string;
   input: z.ZodType;
   output: z.ZodType;
-  read: (context: { db: Db } & Pick<Admitted, "actorId" | "access">, input: never) => Promise<unknown>;
+  read: (context: { db: Db; given: unknown } & Pick<Admitted, "actorId" | "access">, input: never) => Promise<unknown>;
 };
 
 /**
@@ -174,5 +177,28 @@ const spendingMonth: PageRead = {
     ),
 };
 
+/** The triggers a page turns on and off (`switchTriggers`), by agent then name: whether each is on, never its instructions or settings. */
+const triggersStatus: PageRead = {
+  name: "triggers_status",
+  input: z.object({}),
+  output: z.array(
+    z.object({
+      id: z.string(),
+      name: z.string(),
+      agentId: z.string(),
+      agentName: z.string(),
+      kind: z.enum(TRIGGER_KINDS),
+      enabled: z.boolean(),
+    }),
+  ),
+  read: (context) =>
+    context.db
+      .select({ id: triggers.id, name: triggers.name, agentId: agents.id, agentName: agents.name, kind: triggers.kind, enabled: triggers.enabled })
+      .from(triggers)
+      .innerJoin(agents, eq(agents.id, triggers.agentId))
+      .where(switchable(context.access.workspaceId, context.given as Switched))
+      .orderBy(agents.name, triggers.name, triggers.id),
+};
+
 /** Every read a page makes of Dispand itself, by its call's name: each given by one power (`pages/powers.ts`). */
-export const PAGE_READS: PageRead[] = [jobsList, spendingMonth];
+export const PAGE_READS: PageRead[] = [jobsList, spendingMonth, triggersStatus];

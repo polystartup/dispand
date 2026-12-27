@@ -1,7 +1,7 @@
 import { call } from "@orpc/server";
 import { and, eq } from "drizzle-orm";
 import { expect, onTestFinished, test, vi } from "vitest";
-import { audit, pages, pageVersions, runs } from "../db/schema.ts";
+import { agentTables, audit, pages, pageVersions, runs, tables, triggers } from "../db/schema.ts";
 import { settled, waitingSessions } from "../db/test-support.ts";
 import { router } from "../rpc/router.ts";
 import { onPostgres } from "../runners/test-tags.ts";
@@ -39,7 +39,7 @@ async function setup() {
     { context: owner },
   );
   const press = async (as: typeof owner) => (await call(router.jobs.start, { triggerId: button.id }, { context: as })).runId;
-  return { owner, page, pat, mia, rae, job, stop, status, press };
+  return { owner, agent, button, page, pat, mia, rae, job, stop, status, press };
 }
 
 test("a page stops a Job its person started, and leaves a page.used row with it", async () => {
@@ -185,4 +185,71 @@ test.skipIf(!onPostgres)("a stop waiting on a page being replaced is refused onc
   await replacing;
   expect(await stopping).toMatchObject({ code: "CONFLICT", data: { key: "pages.newVersion" } });
   expect(await s.status(mine)).toBe("running");
+});
+
+test("a page turns on and off, on a click, the workspace triggers it names, never a private one, and leaves a page.used row", async () => {
+  const s = await setup();
+  const other = await call(
+    router.triggers.create,
+    { agentId: s.agent.id, name: "Recount", instructions: "Count again.", config: { kind: "manual", placement: "button" } },
+    { context: s.owner },
+  );
+  const own = await call(
+    router.triggers.create,
+    { agentId: s.agent.id, name: "Mine", instructions: "Mine.", config: { kind: "manual", placement: "button" }, access: "private" },
+    { context: s.pat },
+  );
+  const use = (id: string, as: typeof s.owner, name: string, input: Record<string, unknown>) =>
+    call(router.pages.use, { id, version: 1, call: name, input, clicked: true }, { context: as });
+  const enabled = async (id: string) => (await s.owner.db.select({ on: triggers.enabled }).from(triggers).where(eq(triggers.id, id)))[0]?.on;
+  const byId = await s.page({ switchTriggers: { triggers: [s.button.id] } });
+  expect(await use(byId, s.pat, "triggers_status", {})).toEqual([
+    { id: s.button.id, name: "Draft", agentId: s.agent.id, agentName: "Order drafter", kind: "manual", enabled: true },
+  ]);
+  expect(await use(byId, s.pat, "triggers_switch", { triggerId: s.button.id, enabled: false })).toEqual({ id: s.button.id });
+  expect(await enabled(s.button.id)).toBe(false);
+  // One it doesn't name, one that is someone's own: refused, as they were.
+  await expect(use(byId, s.pat, "triggers_switch", { triggerId: other.id, enabled: false })).rejects.toMatchObject({ code: "FORBIDDEN" });
+  const byAgent = await s.page({ switchTriggers: { agents: [s.agent.id] } });
+  expect(((await use(byAgent, s.pat, "triggers_status", {})) as { name: string }[]).map((t) => t.name)).toEqual(["Draft", "Recount"]);
+  await expect(use(byAgent, s.pat, "triggers_switch", { triggerId: own.id, enabled: false })).rejects.toMatchObject({ code: "FORBIDDEN" });
+  // Already on: nothing is saved, nor written.
+  expect(await use(byAgent, s.mia, "triggers_switch", { triggerId: other.id, enabled: true })).toEqual({ id: other.id });
+  expect(await use(byAgent, s.mia, "triggers_switch", { triggerId: other.id, enabled: false })).toEqual({ id: other.id });
+  expect([await enabled(other.id), await enabled(own.id)]).toEqual([false, true]);
+  const rows = await s.owner.db
+    .select({ result: audit.result, details: audit.details })
+    .from(audit)
+    .where(and(eq(audit.action, "page.used"), eq(audit.result, "ok")));
+  expect(rows.map((r) => r.details)).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({ triggerId: s.button.id, status: "off" }),
+      expect.objectContaining({ triggerId: other.id, status: "off" }),
+    ]),
+  );
+  expect(rows).toHaveLength(2);
+  // One on hold, whose missed run turning it off would lose, and one whose owner left, which the click would take over: as they are.
+  await s.owner.db.update(triggers).set({ heldAt: new Date() }).where(eq(triggers.id, s.button.id));
+  await expect(use(byId, s.pat, "triggers_switch", { triggerId: s.button.id, enabled: true })).rejects.toMatchObject({ data: { key: "pages.triggerHeld" } });
+  await s.owner.db.update(triggers).set({ heldAt: null, ownerId: null }).where(eq(triggers.id, s.button.id));
+  await expect(use(byId, s.pat, "triggers_switch", { triggerId: s.button.id, enabled: true })).rejects.toMatchObject({
+    data: { key: "pages.triggerOwnerGone" },
+  });
+  expect(await enabled(s.button.id)).toBe(false);
+  // One whose agent names a table only managers open stays as it is, even on a manager's click: a page reaches what a member does.
+  const { id: salaries } = await call(router.tables.create, { name: "Salaries" }, { context: s.owner });
+  await s.owner.db.update(tables).set({ managersOnly: true }).where(eq(tables.id, salaries));
+  await s.owner.db.insert(agentTables).values({ agentId: s.agent.id, tableId: salaries });
+  await expect(use(byAgent, s.mia, "triggers_switch", { triggerId: other.id, enabled: true })).rejects.toMatchObject({
+    code: "FORBIDDEN",
+    data: { key: "pages.notAllowed" },
+  });
+  expect(await enabled(other.id)).toBe(false);
+  // A reader is told so, and the list needs no click.
+  await expect(use(byId, s.rae, "triggers_status", {})).rejects.toMatchObject({ data: { key: "workspace.readOnly" } });
+  await expect(
+    call(router.pages.use, { id: byId, version: 1, call: "triggers_switch", input: { triggerId: s.button.id, enabled: true } }, { context: s.pat }),
+  ).rejects.toMatchObject({
+    data: { key: "pages.needsClick" },
+  });
 });

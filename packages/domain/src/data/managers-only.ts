@@ -31,7 +31,7 @@ export async function refuseNaming(db: Db | Tx, context: Context, tableIds: stri
 }
 
 /** The tables these agents of the workspace name one by one. */
-async function tablesOfAgents(db: Db | Tx, workspaceId: string, agentIds: string[]): Promise<string[]> {
+export async function tablesOfAgents(db: Db | Tx, workspaceId: string, agentIds: string[]): Promise<string[]> {
   if (agentIds.length === 0) return [];
   const named = await db
     .selectDistinct({ id: agentTables.tableId })

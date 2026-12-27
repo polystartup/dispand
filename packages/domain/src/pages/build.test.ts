@@ -235,6 +235,32 @@ test("pages build › a page names the buttons and workflows it starts, none tha
   expect(await s.propose(artifactId, { startAgents: "all" })).toMatchObject({ ok: false });
 });
 
+test("pages build › a page names the workspace triggers it turns on and off, by id or agent, never a private one", async () => {
+  const s = await setup();
+  const artifactId = await s.show(CODE);
+  const trigger = (name: string, access?: "private") =>
+    call(
+      router.triggers.create,
+      { agentId: s.job.agentId, name, instructions: "Reorder what is low.", config: { kind: "manual", placement: "button" }, ...(access ? { access } : {}) },
+      { context: s.context },
+    );
+  const open = await trigger("Reorder");
+  const own = await trigger("Mine", "private");
+  const proposed = await s.propose(artifactId, { switchTriggers: { triggers: [open.id], agents: [s.job.agentId] } });
+  expect(proposed, JSON.stringify(proposed)).toMatchObject({ ok: true });
+  expect(await proposalView(s.context.db, s.context.ownerId, (proposed as { output: { proposalId: string } }).output.proposalId)).toMatchObject({
+    names: { [open.id]: { kind: "trigger", name: "Reorder", detail: { key: "agent.ofAgent" } }, [s.job.agentId]: { kind: "agent" } },
+  });
+  for (const [wrong, why] of [
+    [{ triggers: [own.id] }, "no trigger of this workspace open to everyone"],
+    [{ triggers: ["trigger_gone"] }, "no trigger of this workspace open to everyone"],
+    [{ agents: ["agent_gone"] }, "no agent of this workspace open to everyone"],
+  ] as const)
+    expect(await s.propose(artifactId, { switchTriggers: wrong })).toMatchObject({ ok: false, error: expect.stringContaining(why) });
+  // Something to turn on and off: by id, by agent, or both.
+  expect(await s.propose(artifactId, { switchTriggers: {} })).toMatchObject({ ok: false });
+});
+
 test("pages build › deleting rows names the tables whose cells it clears", async () => {
   const s = await setup();
   const artifactId = await s.show(CODE);

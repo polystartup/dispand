@@ -10,7 +10,8 @@ import type { ROW_OPERATIONS } from "../triggers/model.ts";
  * the approval card, in each language (`questions:proposal.page.powers`): a test fails without it.
  * In the card's order. `destroys`: it can lose data, so the card opens on it, in red. `fires`: the
  * changes of rows it makes, which start the agents that wait for them. `reads`: it changes nothing.
- * `clicked`: it changes Dispand itself, so only on the person's click in the page (`apps/web/src/lib/page-calls.ts`).
+ * `clicks`: its calls that change Dispand itself, so go through only on the person's click in the page (`apps/web/src/lib/page-calls.ts`);
+ * its other calls read.
  * `dispand`: it reaches Dispand itself, beyond tables and starts, so the page runs with its exits closed (`closesExits`).
  */
 export const PAGE_POWERS = {
@@ -22,13 +23,21 @@ export const PAGE_POWERS = {
   changeRows: { calls: ["rows_update"], fires: ["updated"] },
   startAgents: { calls: ["jobs_start"] },
   startWorkflows: { calls: ["runs_start"] },
+  switchTriggers: { calls: ["triggers_status", "triggers_switch"], dispand: true, clicks: ["triggers_switch"] },
   seeJobs: { calls: ["jobs_list"], reads: true, dispand: true },
   seeSpending: { calls: ["spending_month"], reads: true, dispand: true },
-  stopJobs: { calls: ["jobs_stop"], dispand: true, clicked: true },
+  stopJobs: { calls: ["jobs_stop"], dispand: true, clicks: ["jobs_stop"] },
   read: { calls: ["tables_list", "tables_get", "rows_list", "rows_get", "rows_summary"], reads: true },
 } as const satisfies Record<
   string,
-  { calls: readonly string[]; destroys?: true; reads?: true; dispand?: true; clicked?: true; fires?: readonly (typeof ROW_OPERATIONS)[number][] }
+  {
+    calls: readonly string[];
+    destroys?: true;
+    reads?: true;
+    dispand?: true;
+    clicks?: readonly string[];
+    fires?: readonly (typeof ROW_OPERATIONS)[number][];
+  }
 >;
 
 export type PagePower = keyof typeof PAGE_POWERS;
@@ -47,6 +56,13 @@ export const Powers = z.strictObject({
   // Never "all": what can cost money is named, one by one.
   startAgents: Ids.optional().describe("The agents' buttons it presses: ids of manual triggers placed as a button"),
   startWorkflows: Ids.optional().describe("The workflows it starts, by id"),
+  switchTriggers: z
+    .strictObject({ triggers: Ids.optional(), agents: Ids.optional() })
+    .refine((on) => on.triggers || on.agents, "Name triggers, agents or both")
+    .optional()
+    .describe(
+      "The workspace's triggers it turns on and off, on its person's click: by id (`triggers`), and every trigger of the agents named (`agents`). Never a private one. Turning one on can cost money",
+    ),
   seeJobs: z
     .literal(true)
     .optional()
@@ -64,7 +80,7 @@ export type Powers = z.infer<typeof Powers>;
 export const declared = (powers: Powers): PagePower[] => (Object.keys(PAGE_POWERS) as PagePower[]).filter((power) => powers[power] !== undefined);
 
 /** The tables these powers name, by id. */
-export const tableIdsOf = ({ startAgents: _agents, startWorkflows: _workflows, ...onTables }: Powers): string[] =>
+export const tableIdsOf = ({ startAgents: _agents, startWorkflows: _workflows, switchTriggers: _switched, ...onTables }: Powers): string[] =>
   Object.values(onTables).flatMap((on) => (Array.isArray(on) ? on : []));
 
 /** Whether these powers reach the table, by id or as one of all. */
@@ -74,8 +90,17 @@ export const reachesTable = (powers: Powers, tableId: string): boolean =>
 /** Whether a page with these powers runs with its exits closed: it holds one that reaches Dispand itself. */
 export const closesExits = (powers: Powers): boolean => declared(powers).some((power) => "dispand" in PAGE_POWERS[power]);
 
-/** Whether a power's calls go through only on the person's click in the page. */
-export const clicked = (power: PagePower): boolean => "clicked" in PAGE_POWERS[power];
+/** Whether a call goes through only on the person's click in the page. */
+export const clicked = (call: string): boolean => {
+  const power = powerOf(call);
+  return !!power && "clicks" in PAGE_POWERS[power] && (PAGE_POWERS[power].clicks as readonly string[]).includes(call);
+};
+
+/** Whether a call changes something: none of a power that reads, and of one with `clicks`, only those. */
+export const changes = (call: string): boolean => {
+  const power = powerOf(call);
+  return !!power && !reads(power) && (!("clicks" in PAGE_POWERS[power]) || clicked(call));
+};
 
 /** Whether a power changes nothing. */
 export const reads = (power: PagePower): boolean => "reads" in PAGE_POWERS[power];

@@ -7,7 +7,8 @@ import { router } from "../rpc/router.ts";
 import { failingAudit, ownerContext, personContext, runnerWithClis, secondWorkspace } from "../runners/test-support.ts";
 import { PAGE_ACTS } from "./acts.ts";
 import { buildPage } from "./build.ts";
-import { PAGE_POWERS, type PagePower, type Powers, reads } from "./powers.ts";
+import { changes, PAGE_POWERS, type PagePower, type Powers, reads } from "./powers.ts";
+import { PAGE_READS } from "./reads.ts";
 import { START_CALLS } from "./use.ts";
 
 // `pages.use`: a page's code makes only the calls its approved version declares, on the tables it
@@ -40,12 +41,18 @@ test("every power's calls are the platform's, each given by one power, and only 
   for (const [power, name] of calls) {
     // An act of a page in Dispand itself is no agent's tool, and changes something (`acts.test.ts`).
     if (PAGE_ACTS.some((a) => a.name === name)) {
-      expect(reads(power as PagePower), name).toBe(false);
+      expect(changes(name), name).toBe(true);
+      continue;
+    }
+    // A read of Dispand itself that no agent's tool gives (`reads.ts`) changes nothing.
+    if (PAGE_READS.some((r) => r.name === name) && !PLATFORM_TOOLS.some((t) => t.name === name)) {
+      expect(changes(name), name).toBe(false);
       continue;
     }
     const tool = [...START_CALLS, ...PLATFORM_TOOLS].find((t) => t.name === name);
     expect(tool, name).toMatchObject({ path: expect.stringMatching(/^\w+\.\w+$/) });
-    expect(Boolean(tool!.grant || tool!.write), name).toBe(!reads(power as PagePower));
+    expect(Boolean(tool!.grant || tool!.write), name).toBe(changes(name));
+    expect(changes(name), name).toBe(!reads(power as PagePower));
   }
 });
 
@@ -370,9 +377,9 @@ test("a page's change whose Audit row can't be written isn't made, whichever cal
   };
   // Every call of every power that changes something.
   expect(Object.keys(calls).sort()).toEqual(
-    Object.entries(PAGE_POWERS)
-      .filter(([power]) => !reads(power as PagePower))
-      .flatMap(([, power]) => power.calls)
+    Object.values(PAGE_POWERS)
+      .flatMap((power) => power.calls)
+      .filter((name) => changes(name))
       // An act writes its row before it acts, and acts only once it is written (`acts.ts`).
       .filter((name) => !PAGE_ACTS.some((a) => a.name === name))
       .sort(),

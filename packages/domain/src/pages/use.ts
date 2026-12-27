@@ -62,7 +62,9 @@ export const use = readerProcedure
       throw new ORPCError("NOT_FOUND", message("pages.notFound"));
     // An act of a page in Dispand itself (`acts.ts`) is no agent's tool.
     const act = PAGE_ACTS.find((a) => a.name === input.call);
-    const tool: Call | undefined = act ? undefined : [...START_CALLS, ...PLATFORM_TOOLS].find((t) => t.name === input.call);
+    // A read of Dispand itself answers what a page may hold of it, not what a tool of the same name gives an agent.
+    const read = act ? undefined : PAGE_READS.find((r) => r.name === input.call);
+    const tool: Call | undefined = act || read ? undefined : [...START_CALLS, ...PLATFORM_TOOLS].find((t) => t.name === input.call);
     const changes = !!act || (!!tool && !!(tool.write || tool.grant));
     // `jobId`: the Job or the run it started.
     const entry = (result: "ok" | "refused" | "failed", changed: AuditDetails = {}, jobId: string | null = null): AuditEntry => ({
@@ -80,7 +82,7 @@ export const use = readerProcedure
       const notAllowed = () => new ORPCError("FORBIDDEN", message("pages.notAllowed"));
       const power = powerOf(input.call);
       const given = power && latest.powers[power];
-      if (!given || !(tool || act)) throw notAllowed();
+      if (!given || !(tool || act || read)) throw notAllowed();
       const { role } = access;
       if (act) {
         const parsedAct = act.input.safeParse(input.input);
@@ -93,7 +95,7 @@ export const use = readerProcedure
         if (!input.clicked) throw new ORPCError("FORBIDDEN", message("pages.needsClick"));
         // Its row is written in the transaction that makes the change: once that commits (`committed`), what fails after it
         // (reading back what changed) gets no second row.
-        const ok = (tx: Tx, jobId: string) => recordAudit(tx, entry("ok", {}, jobId));
+        const ok = (tx: Tx, jobId: string | null, changed: AuditDetails = {}) => recordAudit(tx, entry("ok", changed, jobId));
         const committed = () => {
           written = true;
         };
@@ -106,33 +108,36 @@ export const use = readerProcedure
           if (!now) throw new ORPCError("NOT_FOUND", message("pages.notFound"));
           if (now.version !== input.version) throw new ORPCError("CONFLICT", message("pages.newVersion"));
         };
-        const actor = { db, engine: context.engine, actorId: context.actorId, access: { ...access, role } };
+        const actor = { ...context, access: { ...access, role }, given };
         // Its own span, as a read's: the call's name, never what it was given.
         return await inSpan(tracer("pages"), "page.act", { "dispand.page.call": act.name }, errorKind, () =>
           act.act(actor, parsedAct.data as never, { hold, ok, committed }),
         );
       }
+      if (read) {
+        const parsedRead = read.input.safeParse(input.input);
+        if (!parsedRead.success) {
+          const { key, values } = validationKey(parsedRead.error.issues[0] as Parameters<typeof validationKey>[0]);
+          throw new ORPCError("BAD_REQUEST", message(key, values));
+        }
+        // A member's read: a person who only reads the workspace is told so.
+        if (role === "reader") throw new ORPCError("FORBIDDEN", message("workspace.readOnly"));
+        const reader = { db, actorId: context.actorId, access: { ...access, role }, given };
+        // Its own span, as a procedure's call is: the call's name, never what it was given or answers.
+        return await inSpan(tracer("pages"), "page.read", { "dispand.page.call": read.name }, errorKind, async () =>
+          read.output.parse(await read.read(reader, parsedRead.data as never)),
+        );
+      }
       if (!tool) throw notAllowed();
-      // Creating tables names none of them.
-      const scope = given === true ? [] : given;
+      // Creating tables names none of them; past reads and acts, a power names tables.
+      const scope = given === true ? [] : (given as string[] | "all");
       const starts = START_CALLS.includes(tool);
-      // A read of Dispand itself answers what a page may hold of it, not what its tool gives an agent.
-      const read = PAGE_READS.find((r) => r.name === tool.name);
       // By the procedure's own input, never the tool's stricter one (`strictInput`): a published page may send fields it ignores.
-      const own = starts || read ? undefined : procedureOf(router, tool.path)["~orpc"].inputSchema;
-      const parsed = (own ?? read?.input ?? tool.input).safeParse(input.input);
+      const own = starts ? undefined : procedureOf(router, tool.path)["~orpc"].inputSchema;
+      const parsed = (own ?? tool.input).safeParse(input.input);
       if (!parsed.success) {
         const { key, values } = validationKey(parsed.error.issues[0] as Parameters<typeof validationKey>[0]);
         throw new ORPCError("BAD_REQUEST", message(key, values));
-      }
-      if (read) {
-        // A member's read, as its tool's procedure is: a person who only reads the workspace is told so.
-        if (role === "reader") throw new ORPCError("FORBIDDEN", message("workspace.readOnly"));
-        const reader = { db, actorId: context.actorId, access: { ...access, role } };
-        // Its own span, as a procedure's call is: the call's name, never what it was given or answers.
-        return await inSpan(tracer("pages"), "page.read", { "dispand.page.call": read.name }, errorKind, async () =>
-          read.output.parse(await read.read(reader, parsed.data as never)),
-        );
       }
       const touched = await tool.tables(db, access.workspaceId, parsed.data);
       // A table that is gone, one the page doesn't declare and one the person may not open: the same answer. What a start names is no table.

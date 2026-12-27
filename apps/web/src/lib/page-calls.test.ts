@@ -32,6 +32,9 @@ test("before its approval a page gets the examples its code holds, and says whic
   expect(await ask({ name: "rows_update", arguments: { id: "row_1", values } })).toEqual({ id: "row_1" });
   expect(await ask({ name: "rows_delete", arguments: { ids: ["row_1"] } })).toEqual({});
   expect(await ask({ name: "jobs_stop", arguments: { runId: "run_1" } })).toEqual({ id: "run_1" });
+  expect(await ask({ name: "triggers_switch", arguments: { triggerId: "trg_1", enabled: false } })).toEqual({ id: "trg_1" });
+  // Its list is a read, with the power that switches: it needs its example.
+  await expect(ask({ name: "triggers_status" })).rejects.toThrow("The examples hold no triggers_status for all");
   await expect(ask({ name: "rows_udpate", arguments: { id: "row_1", values } })).rejects.toThrow("no call named rows_udpate");
   await expect(exampleCalls("<p>Stock</p>")({ name: "tables_list" })).rejects.toThrow("The examples hold no tables_list for all");
 });
@@ -50,6 +53,8 @@ test("a page stops a Job only on its person's click in it, not on the app's own,
   // Reads and table changes keep their rule: any time, as approved.
   expect(() => gate({ name: "jobs_list" })).not.toThrow();
   expect(() => gate({ name: "rows_update" })).not.toThrow();
+  expect(() => gate({ name: "triggers_status" })).not.toThrow();
+  expect(() => gate({ name: "triggers_switch" })).toThrow("Click");
   // No click: in a timer, on load.
   expect(() => gate(stop)).toThrow("Click");
   // The app's own click (its pin, its bar) a moment ago activates the window too: refused until it is old.

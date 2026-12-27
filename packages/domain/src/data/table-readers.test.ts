@@ -55,6 +55,7 @@ const CHECKED = [
   "engine/job-reads.ts",
   "engine/scheduler.ts",
   "memory/read.ts",
+  "pages/acts.ts",
   "pages/build.ts",
   "pages/procedures.ts",
   "pages/versions.ts",

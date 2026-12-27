@@ -88,9 +88,10 @@ test.each(["en", "fr"] as const)("every power has its own line on the card, in %
     // No fallback to another language: a power without a line in this one is a power nobody is told of.
     const words = i18n.getResource(language, "questions", `proposal.page.powers.${power}`) as string | undefined;
     expect(words, key).toEqual(expect.any(String));
-    const onTables = Powers.safeParse({ [power]: ["table_1", "table_2"] }).success;
-    expect(/\{\{(tables|names)\}\}/.test(words!), key).toBe(onTables);
-    show(<ProposalSummary proposal={proposal([build("<p>Stock</p>", { [power]: onTables ? ["table_1", "table_2"] : true })])} />, language);
+    // A power given tables or triggers names them on its line; a power given `true` has nothing to name.
+    const given = [["table_1", "table_2"], { triggers: ["table_1", "table_2"] }, true].find((value) => Powers.safeParse({ [power]: value }).success);
+    expect(/\{\{(tables|names)\}\}/.test(words!), key).toBe(given !== true);
+    show(<ProposalSummary proposal={proposal([build("<p>Stock</p>", { [power]: given })])} />, language);
     const line = screen.getByRole("listitem").textContent;
     expect(screen.queryByText(i18n.t("questions:proposal.page.destroys")) !== null, key).toBe(destroys(power as PagePower));
     cleanup();

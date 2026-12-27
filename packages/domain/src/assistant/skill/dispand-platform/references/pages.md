@@ -134,6 +134,16 @@ in the few seconds after the person clicks or presses a key in the page, at most
 Pair it with `seeJobs` to list the Jobs, and show the button only on those with `mine: true`. It runs closed, as a
 page that sees Jobs.
 
+## Turning triggers on and off
+
+`switchTriggers: { triggers: [ids], agents: [ids] }` (either or both) lets the page turn on and off the workspace triggers
+named, and every trigger of the agents named: never a private one, so name none (give ids of `triggers_list` and
+`agents_list`). `triggers_status` with `{}` lists them: `id`, `name`, `agentId`, `agentName`, `kind`, `enabled`, never
+their instructions or settings. `triggers_switch` with `{ triggerId, enabled }` turns one on or off and answers `{ id }`,
+with the app's own checks: show the error it gives, such as why one can't be turned on, or that work waits on it, which
+the person then handles on the trigger itself. As `jobs_stop`, it goes through
+only on the person's click in the page. It runs closed, as a page that sees Jobs.
+
 ## Examples
 
 Until it is approved the page has no table to read, in the chat or on the card, and each call gets the
