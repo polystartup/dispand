@@ -1,6 +1,7 @@
 -- A held workspace (`workspaces.held_at`) doesn't change: every insert, update or delete of a row that is its own is
--- refused here, whatever path wrote it. A write takes the workspace's lock shared, then reads the hold; a hold or a
--- release takes it alone first (`workspace/hold.ts`). So a write either committed before the hold did, or is refused.
+-- refused here, whatever path wrote it, but the deletion of a token (`access_tokens`, and a connected app's below). A
+-- write takes the workspace's lock shared, then reads the hold; a hold or a release takes it alone first
+-- (`workspace/hold.ts`). So a write either committed before the hold did, or is refused.
 -- `p_ids`: the workspaces the statement's rows are of; none once their parent row is gone (a cascade's).
 CREATE FUNCTION dispand_refuse_held(p_ids text[], p_table text) RETURNS void
 LANGUAGE plpgsql SET search_path = pg_catalog, public, pg_temp AS $$
@@ -112,7 +113,10 @@ BEGIN
     FOREACH t IN ARRAY pg_catalog.string_to_array(p.tables, ' ') LOOP
       EXECUTE pg_catalog.format('CREATE TRIGGER dispand_held_insert AFTER INSERT ON public.%I REFERENCING NEW TABLE AS changed FOR EACH STATEMENT EXECUTE FUNCTION public.%I()', t, 'dispand_held_by_' || p.path);
       EXECUTE pg_catalog.format('CREATE TRIGGER dispand_held_update AFTER UPDATE ON public.%I REFERENCING OLD TABLE AS former NEW TABLE AS changed FOR EACH STATEMENT EXECUTE FUNCTION public.%I()', t, 'dispand_held_by_' || p.path);
-      EXECUTE pg_catalog.format('CREATE TRIGGER dispand_held_delete AFTER DELETE ON public.%I REFERENCING OLD TABLE AS changed FOR EACH STATEMENT EXECUTE FUNCTION public.%I()', t, 'dispand_held_by_' || p.path);
+      -- A script's token is deleted to revoke it, which a leaked one needs at once: a move leaves tokens behind anyway.
+      IF t <> 'access_tokens' THEN
+        EXECUTE pg_catalog.format('CREATE TRIGGER dispand_held_delete AFTER DELETE ON public.%I REFERENCING OLD TABLE AS changed FOR EACH STATEMENT EXECUTE FUNCTION public.%I()', t, 'dispand_held_by_' || p.path);
+      END IF;
     END LOOP;
   END LOOP;
 END $do$;--> statement-breakpoint

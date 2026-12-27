@@ -41,8 +41,8 @@ const EXEMPT: Record<string, string> = {
   notification_settings: "a person's, for every workspace they are in",
   held_deliveries: "what a webhook sent a held workspace, kept apart from it until its release (`triggers/webhooks.ts`)",
 };
-/** A connected app's tokens: a delete always passes, so that revoking one or signing out works at once, held or not. */
-const TOKENS = ["oauth_access_token", "oauth_refresh_token"];
+/** A script's tokens and a connected app's: a delete always passes, so that revoking one or signing out works at once, held or not. */
+const TOKENS = ["access_tokens", "oauth_access_token", "oauth_refresh_token"];
 
 async function triggersOf(db: Db): Promise<Map<string, string[]>> {
   const found = await db.execute(sql`

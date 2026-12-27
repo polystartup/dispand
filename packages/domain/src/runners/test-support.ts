@@ -10,7 +10,7 @@ import type { AuditAction } from "../audit/model.ts";
 import { type Auth, createAuth } from "../auth.ts";
 import { DataEvents } from "../data/events.ts";
 import { localFiles } from "../data/file-store.ts";
-import { closeDb, createDb, openDb, type Db } from "../db/client.ts";
+import { closeDb, createDb, openDb, type Db, type Tx } from "../db/client.ts";
 import { setTenancy, tenancyOf, type OrganizationRefusal } from "../db/scope.ts";
 import * as schema from "../db/schema.ts";
 import { router } from "../rpc/router.ts";
@@ -349,23 +349,25 @@ export const cookiesOf = (headers: Headers) =>
 
 /** Until restored, writing an Audit row of `action` in a transaction fails, as a statement on a lost connection would. */
 export function failingAudit(db: Db, action: AuditAction) {
+  const failing = <T extends Pick<Db, "insert" | "transaction">>(tx: T): T => {
+    const insert = tx.insert.bind(tx);
+    tx.insert = ((table: Parameters<typeof insert>[0]) => {
+      const into = insert(table);
+      if (table !== schema.audit) return into;
+      return {
+        values: (row: { action?: string }) => {
+          if (row.action === action) throw new Error(`${action} not written`);
+          return into.values(row as never);
+        },
+      };
+    }) as typeof tx.insert;
+    // In a savepoint too.
+    const nested = tx.transaction.bind(tx);
+    tx.transaction = ((work: (inner: Tx) => Promise<unknown>, config?: never) => nested((inner) => work(failing(inner)), config)) as typeof tx.transaction;
+    return tx;
+  };
   const transaction = db.transaction.bind(db);
-  return vi.spyOn(db, "transaction").mockImplementation((work, config) =>
-    transaction((tx) => {
-      const insert = tx.insert.bind(tx);
-      tx.insert = ((table: Parameters<typeof insert>[0]) => {
-        const into = insert(table);
-        if (table !== schema.audit) return into;
-        return {
-          values: (row: { action?: string }) => {
-            if (row.action === action) throw new Error(`${action} not written`);
-            return into.values(row as never);
-          },
-        };
-      }) as typeof tx.insert;
-      return work(tx);
-    }, config),
-  );
+  return vi.spyOn(db, "transaction").mockImplementation((work, config) => transaction((tx) => work(failing(tx)), config));
 }
 
 /**

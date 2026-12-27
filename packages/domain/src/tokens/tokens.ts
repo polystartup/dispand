@@ -4,8 +4,9 @@ import { recordAudit } from "../audit/record.ts";
 import type { Db, Tx } from "../db/client.ts";
 import { inScope, SYSTEM } from "../db/scope.ts";
 import { accessTokens, workspaces } from "../db/schema.ts";
+import { emitLog } from "../telemetry/index.ts";
 import { authorize, type ReadingRole, type Role } from "../workspace/authorize.ts";
-import { unlessHeld } from "../workspace/gate.ts";
+import { heldRefusal, unlessHeld } from "../workspace/gate.ts";
 import { MANAGER_GROUPS, type TokenGroup } from "./model.ts";
 
 // Access tokens: a person's own credentials for scripts, each for one workspace and some read
@@ -80,7 +81,7 @@ export async function findAccessToken(db: Db, bearer: string): Promise<FoundToke
 /** Why tokens end: revoked, by their person or a manager, or their person's access to the workspace lost. */
 type End = { action: "token.revoked"; details: { by: "self" | "manager" } } | { action: "token.ended"; details: { reason: "accessLost" } };
 
-/** The one end path: deletes the tokens `where` matches, each with its Audit row, filed under its person, by `actorId`. Returns how many. */
+/** The one end path: deletes the tokens `where` matches, each with its Audit row (none in a held workspace), filed under its person, by `actorId`. Returns how many. */
 export async function endTokens(tx: Tx, where: SQL | undefined, end: End, actorId: string): Promise<number> {
   const ended = await tx.delete(accessTokens).where(where).returning({
     id: accessTokens.id,
@@ -89,16 +90,25 @@ export async function endTokens(tx: Tx, where: SQL | undefined, end: End, actorI
     name: accessTokens.name,
     groups: accessTokens.groups,
   });
-  for (const token of ended) {
-    await recordAudit(tx, {
-      workspaceId: token.workspaceId,
-      ownerId: token.userId,
-      actor: { type: "user", userId: actorId },
-      action: end.action,
-      resource: { type: "token", id: token.id },
-      details: { tokenName: token.name, groups: token.groups.join(","), ...end.details },
+  if (!ended.length) return 0;
+  await tx
+    .transaction(async (rows) => {
+      for (const token of ended) {
+        await recordAudit(rows, {
+          workspaceId: token.workspaceId,
+          ownerId: token.userId,
+          actor: { type: "user", userId: actorId },
+          action: end.action,
+          resource: { type: "token", id: token.id },
+          details: { tokenName: token.name, groups: token.groups.join(","), ...end.details },
+        });
+      }
+    })
+    .catch((err: unknown) => {
+      // A held workspace takes no Audit row, but a leaked token must still end at once: it goes without one (`hold_triggers`).
+      if (!heldRefusal(err)) throw err;
+      emitLog("audit", "warn", "audit row not kept, its workspace held", { "dispand.audit.action": end.action });
     });
-  }
   return ended.length;
 }
 
