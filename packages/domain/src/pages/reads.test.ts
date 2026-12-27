@@ -2,7 +2,7 @@ import { call } from "@orpc/server";
 import { expect, test } from "vitest";
 import type { Db } from "../db/client.ts";
 import { eq } from "drizzle-orm";
-import { agents, questions, runs, spendingCalls } from "../db/schema.ts";
+import { agents, questions, runs, spending, spendingCalls } from "../db/schema.ts";
 import { router } from "../rpc/router.ts";
 import { ownerContext, personContext, runnerWithClis, secondWorkspace } from "../runners/test-support.ts";
 import { buildPage } from "./build.ts";
@@ -132,6 +132,12 @@ test("a page reads the month's spend by agent as a member does: their own privat
   await spent("own", { agentId: s.agent.id, agentName: "Order drafter", costMicros: 90_000, personal: true });
   const { a, b } = await secondWorkspace(s.owner);
   await spent("elsewhere", { workspaceId: b.workspaceId, costMicros: 80_000 });
+  // The month's ledger, as recording those calls settles it: what isn't on a person's own subscription, here.
+  const hour = 3_600_000;
+  await s.owner.db.insert(spending).values({
+    ...{ id: "spending_month", workspaceId: here, scope: "workspace", period: "month", settledMicros: 18_000 },
+    ...{ periodStart: new Date(Date.now() - hour), periodEnd: new Date(Date.now() + hour) },
+  });
   const id = await s.page({ seeSpending: true });
   // The owner may open the other workspace too: `a` names this one.
   const drafter = { agentId: s.agent.id, name: "Order drafter", private: false, estimatedMicros: 7_000, subscriptionMicros: 3_000 };
@@ -145,6 +151,8 @@ test("a page reads the month's spend by agent as a member does: their own privat
     const read = (await call(router.pages.use, { id, version: 1, call: "spending_month", input: {} }, { context })) as { month: object; agents: object[] };
     expect(read.agents).toEqual(agentLines);
     expect(Object.keys(read.month).sort()).toEqual(["end", "estimatedMicros", "limitMicros", "reached", "start", "subscriptionMicros"]);
+    // Whatever the lines leave out is in the total.
+    expect(read.month).toMatchObject({ estimatedMicros: 15_000, subscriptionMicros: 3_000, limitMicros: 50_000_000, reached: false });
     expect(JSON.stringify(read)).not.toMatch(/SECRET|pat|agent_gone/);
   }
   await expect(call(router.pages.use, { id, version: 1, call: "spending_month", input: {} }, { context: s.rae })).rejects.toMatchObject({
