@@ -450,6 +450,7 @@ const RECORDS: Omit<SetupModel, "items" | "changes"> & { items: SetupRecord<"ite
             startAgents: ["tr1"],
             startWorkflows: ["w1"],
             switchTriggers: { triggers: ["tr1"], agents: ["ag1"] },
+            askApproval: { to: ["p2"], changes: { addRows: ["t1"], changeRows: ["t1"], deleteRows: ["t1"] } },
             createTables: true,
           },
           agentId: "ag1",

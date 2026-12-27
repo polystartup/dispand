@@ -647,6 +647,12 @@ const PageRecord = only({
               agents: z.array(Id("agents")).max(MAX_AGENT_TABLES).optional(),
             })
             .optional(),
+          askApproval: z
+            .strictObject({
+              to: z.array(Id("people")).max(MAX_AGENT_TABLES),
+              changes: z.strictObject({ addRows: Tables.optional(), changeRows: Tables.optional(), deleteRows: Tables.optional() }),
+            })
+            .optional(),
           seeJobs: z.literal(true).optional(),
           seeSpending: z.literal(true).optional(),
           stopJobs: z.literal(true).optional(),
