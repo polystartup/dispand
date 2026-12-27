@@ -1324,7 +1324,9 @@
       "action": "L'Audit a des lignes d'une action que cette version ne connaît pas, « {{action}} » : elles sont gardées comme celles d'une version antérieure.",
       "memory": "Deux personnes du fichier n'en sont qu'une ici, et avaient chacune une mémoire privée du même nom : l'une s'appelle désormais « {{path}} ».",
       "pageRequests_one": "{{count}} demande d'approbation en attente d'une page est restée là où le fichier a été fait : la page peut la refaire ici.",
-      "pageRequests_other": "{{count}} demandes d'approbation en attente de pages sont restées là où le fichier a été fait : les pages peuvent les refaire ici."
+      "pageRequests_other": "{{count}} demandes d'approbation en attente de pages sont restées là où le fichier a été fait : les pages peuvent les refaire ici.",
+      "asksFewer_one": "{{count}} page demande une approbation à moins de personnes jusqu'à ce qu'un gestionnaire l'approuve de nouveau.",
+      "asksFewer_other": "{{count}} pages demandent une approbation à moins de personnes jusqu'à ce qu'un gestionnaire les approuve de nouveau."
     },
     "changed": "Un autre espace de travail a été créé sur cette installation pendant le chargement, ce qui change ce que le fichier peut apporter. Rien n'a été chargé : vérifiez à nouveau le fichier.",
     "noFiles": "Entre-temps, les fichiers des autres espaces de travail de cette organisation ont pris la place dont ce fichier a besoin. Rien n'a été chargé. Son propriétaire peut relever la limite dans les paramètres."

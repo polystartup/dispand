@@ -106,6 +106,8 @@ test("someone who has an account accepts with it: it stays as it is, and their c
   const at = await withOthers();
   const bob = await withBob(at);
   const done = await load(at, await fixture(his));
+  // The page that may ask him asks nobody until it is approved again, and the finish list counts it, naming nothing.
+  expect(done.repairs.listed).toContainEqual({ key: "import.repair.asksFewer", values: { count: 1 } });
   const identity = async () => {
     const all = await everything(at);
     return [all.user, all.account, all.notification_settings];

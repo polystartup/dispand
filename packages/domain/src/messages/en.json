@@ -1324,7 +1324,9 @@
       "action": "The Audit has rows of an action this version doesn't know, “{{action}}”: they are kept as an earlier version's.",
       "memory": "Two people of the file are one here, and both had a private memory of the same name: one is now “{{path}}”.",
       "pageRequests_one": "{{count}} approval request a page was waiting on stayed where the file was made: the page can ask again here.",
-      "pageRequests_other": "{{count}} approval requests pages were waiting on stayed where the file was made: the pages can ask again here."
+      "pageRequests_other": "{{count}} approval requests pages were waiting on stayed where the file was made: the pages can ask again here.",
+      "asksFewer_one": "{{count}} page asks fewer people for approval until a manager approves it again.",
+      "asksFewer_other": "{{count}} pages ask fewer people for approval until a manager approves them again."
     },
     "changed": "Another workspace was made on this install as the file was loaded, which changes what it may bring. Nothing was loaded: review the file again.",
     "noFiles": "The files of this organization's other workspaces took the room this file needs meanwhile. Nothing was loaded. Its owner can raise the limit in the settings."

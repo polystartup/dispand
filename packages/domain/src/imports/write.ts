@@ -103,6 +103,8 @@ export class Writer {
   readonly #waiting = new Map<string, Person>();
   /** Each change's row version as stored, by its id: the database's trigger numbers it from the row at insert, before any row is in. */
   readonly #rowVersions = new Map<string, number>();
+  /** The pages that ask fewer people for an Approval, said by their number alone. */
+  readonly #asksFewer = new Set<string>();
   /** The first node of a trigger's Jobs, by the id the trigger had in its install: that node has its trigger's (`jobDef`). */
   readonly #nodes = new Map<string, string>();
   constructor(at: Writing) {
@@ -224,9 +226,10 @@ export class Writer {
     return orElse;
   }
   /** Whom a page may ask, of those here: one who isn't yet isn't given back, and a power that asks nobody goes (it does less, never more). */
-  #asking<P extends { askApproval?: { to: string[] } }>(powers: P): P {
+  #asking<P extends { askApproval?: { to: string[] } }>(pageId: string, powers: P): P {
     const { askApproval, ...rest } = powers;
     const to = askApproval?.to.filter((person) => !this.#at.ground.absent(person)) ?? [];
+    if (askApproval && to.length < askApproval.to.length) this.#asksFewer.add(pageId);
     return (to.length > 0 ? { ...rest, askApproval: { ...askApproval, to } } : rest) as P;
   }
   #owner = (kind: Kind, r: { id: string; ownerId: string | null }) => this.#by(kind, r.id, "ownerId", r.ownerId);
@@ -522,9 +525,10 @@ export class Writer {
       await this.#add(schema.pages, { id: p.id, workspaceId, title: p.title, createdAt: p.createdAt });
       for (const { version, code, powers, agentId, approvedById, approvedAt } of p.approvals) {
         const approvedBy = await this.#by("pages", `${p.id} ${version}`, "approvals[].approvedById", approvedById);
-        await this.#add(schema.pageVersions, { pageId: p.id, version, code, powers: this.#asking(powers), agentId, approvedBy, createdAt: approvedAt });
+        await this.#add(schema.pageVersions, { pageId: p.id, version, code, powers: this.#asking(p.id, powers), agentId, approvedBy, createdAt: approvedAt });
       }
     });
+    if (this.#asksFewer.size > 0) this.#at.repair(say("import.repair.asksFewer", { count: this.#asksFewer.size }));
     await this.#all("memories", async (m) => {
       const { id, tableId, agentId, path, name, description, type, body, acceptedAt, removedAt, updatedAt } = m;
       const scope = tableId ? "table" : agentId ? "agent" : "workspace";
