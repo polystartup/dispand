@@ -25,7 +25,6 @@ import {
 } from "../db/schema.ts";
 import { forced, waitingSessions } from "../db/test-support.ts";
 import { lockConsults } from "../engine/consults.ts";
-import { removeMemoryById } from "../memory/store.ts";
 import { removePlugin } from "../plugins/test-support.ts";
 import { router } from "../rpc/router.ts";
 import { secondWorkspace, stemOf } from "../runners/test-support.ts";
@@ -33,9 +32,9 @@ import { onPostgres } from "../runners/test-tags.ts";
 import { storedSentence } from "../messages/index.ts";
 import { InstalledTools } from "../tools/executor.ts";
 import { signInOwn } from "../tools/test-support-own.ts";
-import { calling, privateMail, type PrivateMail } from "../triggers/test-support-private.ts";
+import { calling, kit, privateMail, type PrivateMail } from "../triggers/test-support-private.ts";
 
-// A private copy of an agent (`copyAgent`): its configuration as it is, and of what stands on it only what the copier may read.
+// A private copy of an agent and a duplicate (`copyAgent`): its configuration as it is, and nothing that stands on it.
 
 type Context = PrivateMail["pat"];
 const NOT_FOUND = { code: "NOT_FOUND" };
@@ -55,7 +54,7 @@ async function configurationOf(db: PrivateMail["db"], id: string) {
   return { row: row!, parts: Object.fromEntries(parts) };
 }
 /** What is the copy's own, by column: anything else is the original's, a column added later included. */
-const OWN = ["id", "ownerId", "access", "name", "pluginId", "pluginComponent", "upstream", "overridden", "createdAt"];
+const OWN = ["id", "ownerId", "access", "name", "pluginId", "pluginComponent", "createdAt", "cliRules"];
 const shared = (row: object) => Object.fromEntries(Object.entries(row).filter(([column]) => !OWN.includes(column)));
 
 test("private copy › refuses who can't read the original, and Stem, and makes nothing", async () => {
@@ -116,7 +115,8 @@ test("private copy › its instructions, skills, tools, rights and permissions a
   const made = await configurationOf(db, id);
   expect(shared(made.row)).toEqual(shared(original.row));
   expect(made.parts).toEqual(original.parts);
-  expect(made.row).toMatchObject({ name: "Mine", ownerId: "pat", access: "private", pluginId: null, pluginComponent: null });
+  // No remembered CLI approval comes with it: each asks its own person.
+  expect(made.row).toMatchObject({ name: "Mine", ownerId: "pat", access: "private", pluginId: null, pluginComponent: null, cliRules: [] });
   expect(await configurationOf(db, s.agent.id)).toEqual(original);
   const asks = (agentId: string) => call(router.agents.toolAsk, { id: agentId }, { context: s.pat });
   expect(await asks(id)).toEqual(await asks(s.agent.id));
@@ -196,19 +196,15 @@ test.skipIf(!onPostgres)("private copy › a save of the original that ends as t
 
 test.skipIf(!onPostgres)("private copy › nobody changes the original while its copy is being made", async () => {
   const s = await privateMail();
-  const rule = { cli: "codex" as const, rule: "ls" };
-  await s.db
-    .update(agents)
-    .set({ cliRules: [{ ...rule, decision: "allow" }] })
-    .where(eq(agents.id, s.agent.id));
+  const before = (await configurationOf(s.db, s.agent.id)).row.systemPrompt;
   let id!: string;
   const made = async () => void (id = await copy(s.pat, s.agent.id));
   // The copy waits for a tool it names, past the original's row.
   const hold = (tx: Tx) => tx.select().from(tools).where(eq(tools.id, s.toolIds.shared)).for("update");
-  const change = () => call(router.agents.removeCliRule, { id: s.agent.id, ...rule }, { context: s.sam });
+  const change = () => call(router.agents.update, { ...s.clerk, id: s.agent.id, systemPrompt: "Changed meanwhile." }, { context: s.owner });
   expect(await forced(s.db, hold, made, change)).toEqual([null, null]);
-  const rules = async (of: string) => (await configurationOf(s.db, of)).row.cliRules.length;
-  expect([await rules(id), await rules(s.agent.id)]).toEqual([1, 0]);
+  const prompt = async (of: string) => (await configurationOf(s.db, of)).row.systemPrompt;
+  expect([await prompt(id), await prompt(s.agent.id)]).toEqual([before, "Changed meanwhile."]);
 });
 
 test("private copy › the original's budget and limit per Job stay its own", async () => {
@@ -222,7 +218,7 @@ test("private copy › the original's budget and limit per Job stay its own", as
   expect(await call(router.spending.agent, { agentId: id }, { context: s.pat })).toMatchObject({ budget: null, jobLimit: { cents: null } });
 });
 
-test("private copy › the Audit says who chose its model by tags, in counts, and nothing for a fixed one", async () => {
+test("private copy › the Audit says who made it, a copy, and who chose its model by tags, in counts", async () => {
   const s = await privateMail();
   const chosen = async (id: string) =>
     (
@@ -231,11 +227,17 @@ test("private copy › the Audit says who chose its model by tags, in counts, an
         .from(audit)
         .where(and(eq(audit.action, "agent.updated"), eq(audit.resourceId, id)))
     ).map((r) => [r.actor, r.details]);
-  expect(await chosen(await copy(s.pat, s.agent.id))).toEqual([]);
+  const made = { instructions: "changed", reason: "copied" };
+  expect(await chosen(await copy(s.pat, s.agent.id))).toEqual([[{ type: "user", userId: "pat" }, made]]);
   const modelRule = { v: 1 as const, effort: null, class: ["premium" as const], provider: ["openai" as const, "anthropic" as const], billing: [], harness: [] };
   await s.db.update(agents).set({ modelRule }).where(eq(agents.id, s.agent.id));
   const details = { modelMode: "tags", classTags: 1, providerTags: 2, billingTags: 0, harnessTags: 0 };
-  expect(await chosen(await copy(s.pat, s.agent.id))).toEqual([[{ type: "user", userId: "pat" }, details]]);
+  expect(await chosen(await copy(s.pat, s.agent.id))).toEqual([
+    [
+      { type: "user", userId: "pat" },
+      { ...made, ...details },
+    ],
+  ]);
 });
 
 /** Notes on Clerk: its own, accepted, changed since it was first written; one removed; and Pat's and Sam's private ones. */
@@ -262,46 +264,13 @@ async function notes(s: PrivateMail) {
 const remembered = async (s: PrivateMail, agentId: string) =>
   (await s.db.select().from(memories).where(eq(memories.agentId, agentId)).orderBy(memories.path)).map((m) => [m.scope, m.personId, m.body, m.acceptedAt]);
 
-test("private copy › it remembers only what its maker may read of the original's memory, as it is now, and nothing of what it said before", async () => {
+test("private copy › it remembers nothing of the original's, whose memory stays as it was", async () => {
   const s = await privateMail();
   await notes(s);
   const before = await remembered(s, s.agent.id);
   const id = await copy(s.pat, s.agent.id);
-  expect(await remembered(s, id)).toEqual([
-    ["person", "pat", "only pat", new Date(0)],
-    ["agent", null, "Last words", null],
-  ]);
-  const ofCopy = s.db.select({ id: memories.id }).from(memories).where(eq(memories.agentId, id));
-  const past = await s.db
-    .select({ body: memoryRevisions.body, revision: memoryRevisions.revision })
-    .from(memoryRevisions)
-    .where(sql`${memoryRevisions.memoryId} in ${ofCopy}`)
-    .orderBy(memoryRevisions.body);
-  expect(past).toEqual([
-    { body: "Last words", revision: 1 },
-    { body: "only pat", revision: 1 },
-  ]);
+  expect(await remembered(s, id)).toEqual([]);
   expect(await remembered(s, s.agent.id)).toEqual(before);
-  // Each is a write of its maker's, told in ids and kinds.
-  const written = await s.db
-    .select()
-    .from(audit)
-    .where(and(eq(audit.action, "memory.written"), sql`${audit.details}->>'agentId' = ${id}`));
-  expect(written.map((r) => [r.actor, (r.details as { operation: string }).operation])).toEqual(Array(2).fill([{ type: "user", userId: "pat" }, "add"]));
-  expect(JSON.stringify(written)).not.toContain("words");
-});
-
-test.skipIf(!onPostgres)("private copy › a note that goes while the copy is made isn't in it", async () => {
-  const s = await privateMail();
-  const { kept } = await notes(s);
-  let made!: Promise<string>;
-  await s.db.transaction(async (tx) => {
-    await removeMemoryById(tx, "sam", s.owner.workspaceId, kept, { type: "user" });
-    // Begun while the note was there for everyone: it waits for what goes on with it.
-    made = copy(s.pat, s.agent.id);
-    await vi.waitFor(async () => expect(await waitingSessions(s.db)).toBe(1), { timeout: 10_000 });
-  });
-  expect((await remembered(s, await made)).map(([, , body]) => body)).toEqual(["only pat"]);
 });
 
 test("private copy › the shared account serves it, of private ones its maker's own alone, once they allow the copy, whoever the original asked before", async () => {
@@ -345,4 +314,36 @@ test("private copy › it has no trigger, Job, conversation or question of the o
   expect(await standing()).toEqual(before);
   expect(await call(router.triggers.list, { agentId: id }, { context: s.pat })).toEqual([]);
   expect(await call(router.runs.list, { agentId: id }, { context: s.pat })).toEqual([]);
+});
+
+const duplicate = async (by: Context, id: string, name = "Clerk 2") => (await call(router.agents.duplicate, { id, name }, { context: by })).id;
+
+test("duplicate › a copy for the workspace keeps following the template, with its additional instructions; its maker owns it", async () => {
+  const s = await privateMail();
+  const pluginId = await kit(s);
+  await s.db.update(agents).set({ extraInstructions: "Sign as the clerk." }).where(eq(agents.id, s.agent.id));
+  const original = await configurationOf(s.db, s.agent.id);
+  const id = await duplicate(s.sam, s.agent.id);
+  const made = await configurationOf(s.db, id);
+  expect(made.row).toMatchObject({
+    name: "Clerk 2",
+    ownerId: "sam",
+    access: "workspace",
+    pluginId,
+    pluginComponent: "Clerk",
+    systemPrompt: original.row.systemPrompt,
+    extraInstructions: "Sign as the clerk.",
+  });
+  expect(made.parts).toEqual(original.parts);
+  // Its triggers stay the original's: a copy has none.
+  expect(await s.db.$count(triggers, eq(triggers.agentId, id))).toBe(0);
+});
+
+test("duplicate › a private agent is duplicated by its owner alone, private, following no template; Stem never", async () => {
+  const s = await privateMail();
+  const { id } = await call(router.agents.create, { name: "Notes", harnessId: s.harnessId, systemPrompt: "Mine.", access: "private" }, { context: s.pat });
+  for (const context of [s.sam, s.owner]) await expect(duplicate(context, id)).rejects.toMatchObject(NOT_FOUND);
+  expect((await configurationOf(s.db, await duplicate(s.pat, id))).row).toMatchObject({ ownerId: "pat", access: "private", pluginId: null });
+  const stem = await stemOf(s.pat, s.harnessId);
+  await expect(duplicate(s.pat, stem.agentId)).rejects.toMatchObject({ code: "FORBIDDEN", data: { key: "agent.guard.copy" } });
 });

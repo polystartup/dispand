@@ -113,6 +113,7 @@ const REFUSED: Record<string, (s: Setup) => unknown[]> = {
   "triggers.allowAccount": (s) => [{ id: s.ownTrigger, accounts: [] }],
   "agents.setAccess": (s) => [{ id: s.free, access: "workspace" }],
   "agents.privateCopy": (s) => [{ id: s.agent, name: "x" }],
+  "agents.duplicate": (s) => [{ id: s.agent, name: "x" }],
 };
 
 const paths = (group: string, names: string) => names.split(" ").map((name) => `${group}.${name}`);

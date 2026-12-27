@@ -447,6 +447,46 @@ test("an agent keeps the owner's table they renamed through updates; one they to
   }
 });
 
+test("a table the template gave, renamed since, goes when a version stops naming it; one its owner gave stays", async () => {
+  const { ctx, pluginId, files, agent, publish, remove } = await setUp();
+  try {
+    const table = (name: string) => call(router.tables.create, { name }, { context: ctx });
+    const [contacts, notes] = [await table("Contacts"), await table("Notes")];
+    const upkeep = (names: string) => edited(files[UPKEEP]!, "tables: [Matters]", `tables: [${names}]`);
+    publish({ [UPKEEP]: upkeep("Matters, Contacts") });
+    await updatePlugin(ctx, pluginId);
+    const before = await agent("Matter upkeep");
+    expect(before.dataTables).toContain(contacts.id);
+    // Its owner gives it a table of their own, then renames the template's.
+    await call(
+      router.agents.update,
+      {
+        id: before.id,
+        name: before.name,
+        harnessId: before.harnessId,
+        systemPrompt: before.systemPrompt,
+        dataTables: [...(before.dataTables as string[]), notes.id],
+        skillPackageIds: before.skills.map((s) => s.packageId),
+        toolIds: before.tools.filter((t) => t.explicit).map((t) => t.toolId),
+      },
+      { context: ctx },
+    );
+    await call(router.tables.rename, { id: contacts.id, name: "People" }, { context: ctx });
+    // A duplicate follows the same template with the same tables from it.
+    const copy = await call(router.agents.duplicate, { id: before.id, name: "Upkeep 2" }, { context: ctx });
+
+    publish({ [UPKEEP]: upkeep("Matters") });
+    await updatePlugin(ctx, pluginId);
+    for (const id of [before.id, copy.id]) {
+      const { dataTables } = await call(router.agents.get, { id }, { context: ctx });
+      expect(dataTables).not.toContain(contacts.id);
+      expect(dataTables).toContain(notes.id);
+    }
+  } finally {
+    remove();
+  }
+});
+
 test("an update applies only what was shown: a version published after the screen is refused, and nothing of it is applied", async () => {
   const { ctx, pluginId, files, agent, preview, publish, remove } = await setUp();
   try {
