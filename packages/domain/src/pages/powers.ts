@@ -52,7 +52,7 @@ export const Powers = z.strictObject({
   seeSpending: z
     .literal(true)
     .optional()
-    .describe("It reads what the workspace spent this month, in total and by agent, every private agent's work in one unnamed line"),
+    .describe("It reads what the workspace spent this month, in total and by agent, as a member does: the opener's own private agents in one unnamed line"),
   read: Tables.optional().describe('The tables it reads, by id, or "all": every table of the workspace, those made later included'),
 } satisfies Record<PagePower, z.ZodType>);
 export type Powers = z.infer<typeof Powers>;

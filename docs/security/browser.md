@@ -113,7 +113,7 @@
   chat never reach `pages.use`: they get the examples in their own code.
   A page's reads of Dispand itself (`pages/reads.ts`: See Jobs, See spending) answer their output schema alone, as the read API does: never a run of a
   conversation, the opener's own included (a chat, what it consulted, a private agent's or trigger's Job), never a run marked for managers, even
-  to a manager, and none of what a Job was told, said or failed with: ids, names, statuses, kinds, times, counts and amounts. Spending is by agent, never by person, and every private agent's work is one unnamed line, the reader's own included and even to a manager (who reads a private agent's cost on its settings, in the app). A reader is refused them.
+  to a manager, and none of what a Job was told, said or failed with: ids, names, statuses, kinds, times, counts and amounts. Spending is by agent, never by person, as a member reads it, even for a manager: the reader's own private agents' work is one unnamed line, and another person's, or one deleted while private, is only in the total (a manager reads a private agent's cost on its settings, in the app). A reader is refused them.
   An agent with `configure` reads a page's code and powers (`pages_get`) whatever its tables, as every member can: the code holds a row's value only
   if its builder wrote it in, and the guide for agents keeps the workspace's data out of the examples a page holds.
   A page that declares one of these reads (`dispand` in `PAGE_POWERS`) runs with its exits closed (`apps/web/src/lib/closed-exits.ts`):

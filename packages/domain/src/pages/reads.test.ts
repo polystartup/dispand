@@ -108,7 +108,7 @@ test("a reader is refused the Jobs, and a page that doesn't declare them reads n
   await expect(s.jobs(await s.page({ seeJobs: true }), s.pat, { status: "lost" })).rejects.toMatchObject({ code: "BAD_REQUEST" });
 });
 
-test("a page reads the month's spend by agent, every private agent's work in one unnamed line, even to a manager or the owner", async () => {
+test("a page reads the month's spend by agent as a member does: their own private agents' work in one unnamed line, another's in the total alone, even to a manager", async () => {
   const s = await setup();
   const here = s.owner.workspaceId;
   const digest = await call(
@@ -126,19 +126,24 @@ test("a page reads the month's spend by agent, every private agent's work in one
   await spent("drafted", { agentId: s.agent.id, agentName: "Order drafter", costMicros: 7_000 });
   await spent("planned", { agentId: s.agent.id, agentName: "Order drafter", costMicros: 3_000, planLogin: true });
   await spent("digested", { agentId: digest.id, agentName: "Private agent", costMicros: 5_000 });
-  // One deleted while private, by what its calls recorded; one on a person's own subscription, which costs nothing.
+  // Deleted while private, whatever it was called before; one on a person's own subscription, which costs nothing.
   await spent("gone", { agentId: "agent_gone", agentName: "Private agent", costMicros: 1_000 });
+  await spent("gone_before", { agentId: "agent_gone", agentName: "SECRET old name", costMicros: 2_000 });
   await spent("own", { agentId: s.agent.id, agentName: "Order drafter", costMicros: 90_000, personal: true });
   const { a, b } = await secondWorkspace(s.owner);
   await spent("elsewhere", { workspaceId: b.workspaceId, costMicros: 80_000 });
   const id = await s.page({ seeSpending: true });
   // The owner may open the other workspace too: `a` names this one.
-  for (const context of [s.pat, s.mia, a]) {
+  const drafter = { agentId: s.agent.id, name: "Order drafter", private: false, estimatedMicros: 7_000, subscriptionMicros: 3_000 };
+  const seen = new Map([
+    // Pat's own private agent, unnamed.
+    [s.pat, [drafter, { agentId: null, name: null, private: true, estimatedMicros: 5_000, subscriptionMicros: 0 }]],
+    [s.mia, [drafter]],
+    [a, [drafter]],
+  ]);
+  for (const [context, agentLines] of seen) {
     const read = (await call(router.pages.use, { id, version: 1, call: "spending_month", input: {} }, { context })) as { month: object; agents: object[] };
-    expect(read.agents).toEqual([
-      { agentId: s.agent.id, name: "Order drafter", private: false, estimatedMicros: 7_000, subscriptionMicros: 3_000 },
-      { agentId: null, name: null, private: true, estimatedMicros: 6_000, subscriptionMicros: 0 },
-    ]);
+    expect(read.agents).toEqual(agentLines);
     expect(Object.keys(read.month).sort()).toEqual(["end", "estimatedMicros", "limitMicros", "reached", "start", "subscriptionMicros"]);
     expect(JSON.stringify(read)).not.toMatch(/SECRET|pat|agent_gone/);
   }

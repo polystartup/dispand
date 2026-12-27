@@ -120,8 +120,9 @@ elements, and write the list with `textContent` or `append`.
 with `{}`. It answers `{ month: { start, end, estimatedMicros, subscriptionMicros, limitMicros, reached },
 agents: [{ agentId, name, private, estimatedMicros, subscriptionMicros }] }`, in millionths of the
 workspace's currency, most spent first. `estimatedMicros` is charged, `subscriptionMicros` used through a
-runner's plan login, and `limitMicros` the month's budget, null without one. Every private agent's work is one
-line with `private: true` and no id or name: show it as "Private work". It runs closed, as a page that sees Jobs.
+runner's plan login, and `limitMicros` the month's budget, null without one. The work of the private agents of the
+person who has the page open is one line with `private: true` and no id or name: show it as "Your private work".
+Another person's private agents are only in the month's total, so the lines may add up to less. It runs closed, as a page that sees Jobs.
 
 ## Examples
 

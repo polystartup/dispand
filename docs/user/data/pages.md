@@ -43,11 +43,11 @@ A page is approved with a list of powers. A page has only the powers on the card
 | Start agents    | Press named buttons of agents, but no [private trigger](../automate/triggers.md#private-triggers). "This can cost money" |
 | Start workflows | Start named workflows. "This can cost money"                                                                             |
 | See Jobs | List the workspace's Jobs: their agent, status, what started them, when, and how many Questions and Approvals wait. "See the workspace's Jobs and how they go, never a conversation's" |
-| See spending | Read what the workspace spent this month, in total against its budget and by agent. "See what the workspace spent this month, by agent, with private agents in one unnamed line" |
+| See spending | Read what the workspace spent this month, in total against its budget and by agent. "See what the workspace spent this month, by agent, your private agents in one unnamed line" |
 
-See Jobs never gives a page a chat, a Job a chat consulted, or a Job of a [private agent](../agents/agents.md#private-agents) or [private trigger](../automate/triggers.md#private-triggers), the opener's own included, nor a Job that used a table only managers open, even to a manager. It never gives what a Job was told, what it answered or why it failed: the page can only link to the Job. A Read-only person gets nothing from it.
+See Jobs never gives a page a chat, a Job a chat consulted, or a Job of a [private agent](../agents/agents.md#private-agents) or [private trigger](../automate/triggers.md#private-triggers), the opener's own included, nor a Job that used a table only managers open, even to a manager. It never gives what a Job was told, what it answered or why it failed: open the Job in Dispand for that. A Read-only person gets nothing from it.
 
-See spending shows every [private agent](../agents/agents.md#private-agents)'s work as one line with no name, yours included and even to a manager, and nothing by person.
+See spending shows what a member sees: your own [private agents](../agents/agents.md#private-agents)' work as one line with no name, and another person's only in the month's total, even when a manager opens the page. It shows nothing by person.
 
 A page that sees Jobs or spending runs closed: it can't open a link, write in your chat, hold another page or make a call of its own to another computer, so it can't send what it reads anywhere itself. What it writes in a table, if it may, goes where that table's rows go: to the agents its triggers start, for one.
 

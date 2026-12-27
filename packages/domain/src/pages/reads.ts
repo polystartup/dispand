@@ -80,9 +80,10 @@ const jobsList: PageRead = {
 const Micros = z.number().int().describe("Millionths of the workspace's currency");
 
 /**
- * What the workspace spent this month: its total against its budget, and by agent, most spent first. Every private agent's
- * work, the reader's own included, is one unnamed line (`private: true`), even to a manager: a page never tells whose private
- * agent spends, nor what. Never by person: a person's own subscription costs nothing and isn't here.
+ * What the workspace spent this month: its total against its budget, and by agent, most spent first. As a member reads it in
+ * the app, even for a manager (a page's powers never carry the opener's manager reach): the reader's own private agents' work
+ * is one unnamed line (`private: true`), and another person's, or one deleted while private, is only in the total, never
+ * told apart. Never by person: a person's own subscription costs nothing and isn't here.
  */
 const spendingMonth: PageRead = {
   name: "spending_month",
@@ -98,65 +99,76 @@ const spendingMonth: PageRead = {
     }),
     agents: z.array(
       z.object({
-        agentId: z.string().nullable().describe("Null for private work, and once the agent was deleted"),
-        name: z.string().nullable().describe("Null for private work"),
-        private: z.boolean(),
+        agentId: z.string().nullable().describe("Null for your private work, and once the agent was deleted"),
+        name: z.string().nullable().describe("Null for your private work"),
+        private: z.boolean().describe("Your own private agents' work, in one line"),
         estimatedMicros: Micros,
         subscriptionMicros: Micros,
       }),
     ),
   }),
-  read: async ({ db, access }) => {
-    const { month } = await workspaceSpending(db, access.workspaceId, new Date());
-    // Private as the agent is now, or, once it is deleted, as its calls recorded it.
-    const rows = await db
-      .select({
-        agentId: spendingCalls.agentId,
-        name: sql<string | null>`coalesce(${agents.name}, ${spendingCalls.agentName})`,
-        private: sql<boolean>`coalesce(${agents.access} <> 'workspace', ${spendingCalls.agentName} = ${PRIVATE_AGENT}, false)`,
-        live: sql<boolean>`${agents.id} is not null`,
-        ...spendColumns,
-      })
-      .from(spendingCalls)
-      .leftJoin(agents, eq(agents.id, spendingCalls.agentId))
-      .where(
-        and(
-          eq(spendingCalls.workspaceId, access.workspaceId),
-          gte(spendingCalls.at, month.start),
-          lt(spendingCalls.at, month.end),
-          eq(spendingCalls.personal, false),
-        ),
-      )
-      .groupBy(spendingCalls.agentId, spendingCalls.agentName, agents.id, agents.name, agents.access);
-    const lines = new Map<string, { agentId: string | null; name: string | null; private: boolean; spend: Spend }>();
-    for (const row of rows) {
-      const key = row.private ? "private" : (row.agentId ?? `name:${row.name ?? ""}`);
-      const line =
-        lines.get(key) ??
-        lines
-          .set(
-            key,
-            row.private
-              ? { agentId: null, name: null, private: true, spend: NONE }
-              : { agentId: row.live ? row.agentId : null, name: row.name, private: false, spend: NONE },
+  read: async ({ db, actorId, access }) =>
+    // One snapshot: the total and what each agent spent agree, whatever is recorded meanwhile.
+    db.transaction(
+      async (tx) => {
+        const { month } = await workspaceSpending(tx, access.workspaceId, new Date());
+        const rows = await tx
+          .select({
+            agentId: spendingCalls.agentId,
+            recorded: spendingCalls.agentName,
+            live: sql<boolean>`${agents.id} is not null`,
+            name: agents.name,
+            access: agents.access,
+            ownerId: agents.ownerId,
+            ...spendColumns,
+          })
+          .from(spendingCalls)
+          .leftJoin(agents, eq(agents.id, spendingCalls.agentId))
+          .where(
+            and(
+              eq(spendingCalls.workspaceId, access.workspaceId),
+              gte(spendingCalls.at, month.start),
+              lt(spendingCalls.at, month.end),
+              eq(spendingCalls.personal, false),
+            ),
           )
-          .get(key)!;
-      line.spend = add(line.spend, spendOf(row));
-    }
-    return {
-      month: {
-        start: month.start,
-        end: month.end,
-        estimatedMicros: month.estimatedMicros,
-        subscriptionMicros: month.subscriptionMicros,
-        limitMicros: month.limitMicros,
-        reached: month.reached,
+          .groupBy(spendingCalls.agentId, spendingCalls.agentName, agents.id, agents.name, agents.access, agents.ownerId);
+        // A deleted agent is private if any of its calls recorded it so, whatever it was called before (`monthReads`).
+        const wasPrivate = new Set(rows.flatMap((r) => (!r.live && r.recorded === PRIVATE_AGENT ? [r.agentId ?? ""] : [])));
+        const lines = new Map<string, { agentId: string | null; name: string | null; private: boolean; spend: Spend }>();
+        for (const row of rows) {
+          const isPrivate = row.live ? row.access !== "workspace" : wasPrivate.has(row.agentId ?? "");
+          // Another person's, or one deleted while private: in the total alone.
+          if (isPrivate && !(row.live && row.ownerId === actorId)) continue;
+          const key = isPrivate ? "private" : (row.agentId ?? `name:${row.recorded ?? ""}`);
+          const line =
+            lines.get(key) ??
+            lines
+              .set(
+                key,
+                isPrivate
+                  ? { agentId: null, name: null, private: true, spend: NONE }
+                  : { agentId: row.live ? row.agentId : null, name: row.name ?? row.recorded, private: false, spend: NONE },
+              )
+              .get(key)!;
+          line.spend = add(line.spend, spendOf(row));
+        }
+        return {
+          month: {
+            start: month.start,
+            end: month.end,
+            estimatedMicros: month.estimatedMicros,
+            subscriptionMicros: month.subscriptionMicros,
+            limitMicros: month.limitMicros,
+            reached: month.reached,
+          },
+          agents: [...lines.values()]
+            .sort((x, y) => total(y.spend) - total(x.spend) || (x.name ?? "").localeCompare(y.name ?? ""))
+            .map(({ spend, ...line }) => ({ ...line, ...spend })),
+        };
       },
-      agents: [...lines.values()]
-        .sort((a, b) => total(b.spend) - total(a.spend) || (a.name ?? "").localeCompare(b.name ?? ""))
-        .map(({ spend, ...line }) => ({ ...line, ...spend })),
-    };
-  },
+      { isolationLevel: "repeatable read", accessMode: "read only" },
+    ),
 };
 
 /** Every read a page makes of Dispand itself, by its call's name: each given by one power (`pages/powers.ts`). */
