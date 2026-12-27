@@ -63,7 +63,9 @@ test("a power with a call only a manager may make uses manager rights, and the o
   }
   // A manager's act of its own: no agent's tool says so.
   expect(manager("stopAnyJobs")).toBe(true);
-  expect((Object.keys(PAGE_POWERS) as PagePower[]).filter(manager)).toEqual(["stopAnyJobs"]);
+  // The Audit is a manager's to read (`audit.list`, `managerProcedure`).
+  expect(manager("readAudit")).toBe(true);
+  expect((Object.keys(PAGE_POWERS) as PagePower[]).filter(manager)).toEqual(["stopAnyJobs", "readAudit"]);
 });
 
 test("a page reads the tables it declares for any member, and answers nothing of another", async () => {

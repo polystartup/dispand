@@ -142,6 +142,11 @@ proposal is refused otherwise), and know that for a person who doesn't manage it
 manages this workspace can do this.": hide those parts for them. Every other power runs with a member's rights, even when a
 manager opens the page.
 
+`readAudit: true` uses manager rights too: `audit_list`, with the filters of your own `audit_list` (never a person), answers
+`{ rows, next }`, each row with `id`, `at`, `action`, `result`, `actorType`, `actorName`, `agentName`, `jobId`,
+`resourceType`, `resourceId` and `details`; give `next` as `cursor` for the next page. People's sign-ins and password changes
+are never in it.
+
 ## Turning triggers on and off
 
 `switchTriggers: { triggers: [ids], agents: [ids] }` (either or both) lets the page turn on and off the workspace triggers

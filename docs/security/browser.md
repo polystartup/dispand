@@ -129,11 +129,12 @@
   subscription: the owner read before the save must be the one after it. A switch to how it already is saves nothing. Then it holds the page and
   writes the `page.used` row. The power's ids are checked when the page is proposed, and its list (`triggers_status`) gives name, agent,
   kind and on or off only.
-  A power marked `manager` (`pages/powers.ts`, today Stop anyone's Jobs, `jobs_stop_any`) uses the opener's manager rights: a version
+  A power marked `manager` (`pages/powers.ts`: Stop anyone's Jobs, `jobs_stop_any`, and Read the Audit, `audit_list`) uses the opener's manager rights: a version
   holding one is approved only by someone who manages the workspace, read in the transaction that writes it (`buildPageTool`), its
   Approval goes only to a manager (`managerOnly`) and the proposal is refused up front otherwise; bringing it back (`pages.restore`)
   takes a manager too. Its calls go through only for an opener who manages the workspace when they call (`pages.use`). Every other
-  power keeps a member's reach. `jobs_stop_any` never stops a conversation's Job, a private agent's or trigger's included. A test
+  power keeps a member's reach. `jobs_stop_any` never stops a conversation's Job, a private agent's or trigger's included. `audit_list` reads the Audit as the
+  manager does in Dispand, with its output schema alone, and leaves out people's account rows (`ACCOUNT_ACTIONS`, `noAccounts`), as a Job's does. A test
   holds every power with a call of a manager's tool marked `manager`.
   **Accepted:** a table given to the trigger's agent while a switch is being saved isn't seen by it: holding the agent would take it after
   the trigger, against the order every path locks them in (agent first, `engine/step-rows.ts`). The tables it names are held.

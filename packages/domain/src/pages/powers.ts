@@ -30,6 +30,7 @@ export const PAGE_POWERS = {
   seeSpending: { calls: ["spending_month"], reads: true, dispand: true },
   stopJobs: { calls: ["jobs_stop"], dispand: true, clicks: ["jobs_stop"] },
   stopAnyJobs: { calls: ["jobs_stop_any"], dispand: true, manager: true, clicks: ["jobs_stop_any"] },
+  readAudit: { calls: ["audit_list"], reads: true, dispand: true, manager: true },
   read: { calls: ["tables_list", "tables_get", "rows_list", "rows_get", "rows_summary"], reads: true },
 } as const satisfies Record<
   string,
@@ -82,6 +83,10 @@ export const Powers = z.strictObject({
     .describe(
       "Manager rights: it stops any of the workspace's Jobs but a conversation's, only on its person's click and when they manage the workspace. Only a manager approves it",
     ),
+  readAudit: z
+    .literal(true)
+    .optional()
+    .describe("Manager rights: it reads the workspace's Audit as a manager does, never people's sign-ins and password changes. Only a manager approves it"),
   read: Tables.optional().describe('The tables it reads, by id, or "all": every table of the workspace, those made later included'),
 } satisfies Record<PagePower, z.ZodType>);
 export type Powers = z.infer<typeof Powers>;
