@@ -366,6 +366,7 @@ test("Load asks who the owner is, says what it replaces, then loads and lists wh
   await user.click(button("Load"));
   const dialog = within(screen.getByRole("dialog", { name: "Load this copy into Engineering?" }));
   expect(dialog.getByText("What Engineering holds now is deleted, and the copy takes its place.")).toBeTruthy();
+  expect(dialog.getByText("Loading a copy trusts what is in it. Load only a copy that you, or someone you trust, made.")).toBeTruthy();
   const load = dialog.getByRole<HTMLButtonElement>("button", { name: "Load" });
   expect(load.disabled).toBe(true);
   await user.type(await dialog.findByLabelText(PASSWORD), "her password");

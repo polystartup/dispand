@@ -403,6 +403,7 @@ function ConfirmLoad({ workspace, replaces, onConfirmed }: { workspace: Space; r
           <div className="space-y-2">
             {replaces && <p className="font-medium">{t("transfer.confirm.replaces", { workspace: workspace.name })}</p>}
             <p>{t("transfer.confirm.whole")}</p>
+            <p>{t("transfer.confirm.trust")}</p>
           </div>
         </DialogDescription>
         <ConfirmLoadForm

@@ -108,6 +108,9 @@ test("a workspace loaded where nothing else is comes back whole: every record sa
       held: NONE,
     },
   ]);
+  // A page's approvals stay as they were given, the same code and powers, approved by whoever approved them.
+  const approved = await at.db.select().from(db.pageVersions).where(eq(db.pageVersions.version, 1));
+  expect(approved).toMatchObject([{ approvedBy: at.ownerId, powers: { read: "all", createTables: true, switchTriggers: { triggers: [expect.any(String)] } } }]);
   const signedIn = await at.auth.api.signInEmail({ body: { email: "bob@example.com", password: "bob's own password" } });
   const [bob] = await at.db.select().from(db.user).where(eq(db.user.email, "bob@example.com"));
   expect(signedIn.user.id).toBe(bob!.id);

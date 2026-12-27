@@ -555,6 +555,7 @@
     "confirm": {
       "title": "Charger cette copie dans {{workspace}} ?",
       "whole": "Tout est chargé, ou rien ne l’est. Tous les membres de l’espace de travail sont prévenus.",
+      "trust": "Charger une copie, c’est faire confiance à ce qu’elle contient. Ne chargez qu’une copie faite par vous ou par une personne de confiance.",
       "replaces": "Ce que {{workspace}} contient maintenant est supprimé, et la copie prend sa place.",
       "load": "Charger"
     },

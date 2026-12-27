@@ -105,6 +105,11 @@
   them) is checked against those it declares in the transaction that writes, and a refusal names no table it doesn't declare. Its declared powers are lines of the card, and a test fails when a power has none. The approval is the consent: a page may
   change and delete rows and tables, and start agents and workflows, as declared, for every member, and nothing asks again; the card opens on what can lose data.
   Going back to an earlier version is an approval too: the person is told what that one may do, in the same lines, before it is the page again.
+  A workspace moved by an encrypted file keeps its pages' approvals, as a move must feel like nothing happened: each comes for exactly the
+  version it was given for, the same code and the same declared powers, written from the parsed record, and never widens what the page may do
+  on the new side. A file whose page declares a power the new side doesn't know (not a key of `PAGE_POWERS`), or a value its rules for that
+  power refuse (`Powers`), is refused whole at its check, before anything is loaded: nobody there approved that version
+  (`imports/import.test.ts`: "a page's approval never widens on the way: a power this install doesn't know, or one its rules refuse, refuses the file before anything is loaded").
   **Accepted:** the agents its changes start are those of the moment the page was proposed or that dialog read; a trigger made, changed or enabled later starts its agent without a new approval, as it does for any other change of these rows.
   An agent started by a page works for the person who has it open but not as them: page code may run as the page opens, so the Job has no
   manager's right and never spends their own subscription.

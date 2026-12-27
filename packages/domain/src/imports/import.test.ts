@@ -323,6 +323,17 @@ test("a file is refused with what is wrong and where: a newer format, a cut or a
   }
 });
 
+test("a page's approval never widens on the way: a power this install doesn't know, or one its rules refuse, refuses the file before anything is loaded", async () => {
+  const forged = async (edit: (powers: Record<string, unknown>) => void) => {
+    const archive = await withHistory();
+    forgeRecord(archive, "pages", "pg1", (r) => edit((r.approvals as { powers: Record<string, unknown> }[])[0]!.powers));
+    return refused(archive);
+  };
+  expect(await forged((powers) => (powers.sendMail = true))).toEqual([{ key: "archive.unknownKey", values: { record: "pg1", key: "sendMail" } }]);
+  // A switch of no trigger and no agent: the rules here name one at least.
+  expect(await forged((powers) => (powers.switchTriggers = {}))).toEqual([{ key: "archive.record", values: { record: "pg1", at: "approvals.0.powers" } }]);
+});
+
 test("a wrong passphrase, and a file over what the organization may keep, are refused by the procedure as its answer", async () => {
   await confirmed(context);
   await upload(context, await sealed(await withHistory()));

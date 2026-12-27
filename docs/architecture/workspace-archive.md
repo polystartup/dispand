@@ -143,7 +143,7 @@ Any other fits a line. They are split rather than moved to files, as what a page
 | `items` | `it1` | An item a poll saw, or a webhook's delivery |
 | `changes` | `ch1` | A change of a row that triggers still have to see |
 | `workflows` | `w1` | Its current version, and its schedule's times |
-| `pages` | `pg1` | A shared page: each approval's code and powers. The latest is the page |
+| `pages` | `pg1` | A shared page: each approval's code and powers. The latest is the page. An import keeps each approval for exactly that code and those powers, so a move feels like nothing happened, and never widens it: a power this install doesn't know, or a value its rules refuse (`Powers`), refuses the file |
 | `memories` | `me1` | An entry of the workspace's memory, a table's or an agent's |
 | `settings` | `st1` | The workspace's, at most one record |
 | `budgets`, `prices` | `b1`, `pr1` | What a person set. What nobody set isn't there |
@@ -721,7 +721,7 @@ that two accounts of the file claim, stays behind too, as either would let one p
 **What is held** is in `held_records`: a record as the archive has it with its new ids, the person's address and the id the workspace's JSON names them by meanwhile. It is
 a private conversation with every Job in it, a private memory, an own page and its widgets, a subscription, their last morning summary, and what a trigger of theirs had still to do. No procedure reads those; the
 answer says only how many conversations, memories and pages wait for each. A held file's row belongs to nobody who can open it. They are kept as any private content is
-([retention.md](retention.md)), and another export has them. For that one alone, their profile is held too, and how they signed in, sealed (`record_sealed`): accepting uses neither. Four more kinds hold no content (`held.ts`): `person`, who each one is; `authored`, the ids of what they made
+([retention.md](retention.md)), and another export has them. For that one alone, their profile is held too, and how they signed in, sealed (`record_sealed`): accepting uses neither. A held sign-in follows the retention as the other held data does: past it, the person is invited, and what they made stays held for them. Four more kinds hold no content (`held.ts`): `person`, who each one is; `authored`, the ids of what they made
 for everyone, which is the owner's meanwhile, with their place in each team and the holds they set, which are nobody's; `named`, the rows whose JSON or words name them; and `off`, a schedule of theirs, a workflow's too, or a trigger that starts by itself, with whether it was on. It
 stays off, says whom it waits for (`waitsFor`), and is turned on or put on its person's subscription by nobody (`checkWaiting`) who doesn't take it over, which ends the wait. A chat or a button of theirs
 is `authored`, as anything they made for everyone: it stays on, as whoever starts it is whose Job it is.

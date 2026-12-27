@@ -555,6 +555,7 @@
     "confirm": {
       "title": "Load this copy into {{workspace}}?",
       "whole": "Everything is loaded, or nothing is. Everyone in the workspace is told.",
+      "trust": "Loading a copy trusts what is in it. Load only a copy that you, or someone you trust, made.",
       "replaces": "What {{workspace}} holds now is deleted, and the copy takes its place.",
       "load": "Load"
     },

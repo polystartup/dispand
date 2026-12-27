@@ -102,7 +102,7 @@ Only the organization's owner loads a copy. It goes into a workspace with nothin
 4. **Upload**: keep the page open. If the connection drops, the upload goes on by itself once it is back. If you reload or close the page, choose the same file again in the same browser: the upload goes on from where it stopped. What was sent is kept for a day, encrypted.
 5. **Check**: Dispand reads the whole file. Nothing is loaded yet. A large copy takes minutes.
 6. **Review**: read what arrives, what changes as it is loaded, which tools and apps to sign in to again, what each runner needs and who comes. Compare the name and address of the workspace in the copy with yours. For a backup from another address, the review first tells you to stop the workspace it comes from.
-7. Select **Load**, enter your password if it is asked, then **Load** again. Everything is loaded, or nothing is.
+7. Select **Load**, enter your password if it is asked, then **Load** again. Everything is loaded, or nothing is. Loading a copy trusts what is in it: load only a copy that you, or someone you trust, made.
 
 Then the page says "Acme has arrived", with your workspace's name, and lists what is left to do. It says that everything is running only once nothing is. Copy the invitation links before you leave it: they are shown only there. For a new link, invite the person again in **People**.
 
