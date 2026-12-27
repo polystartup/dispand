@@ -180,7 +180,8 @@ test("a page with manager rights reads the Audit as its manager does, never peop
   await recordAudit(s.owner.db, { ...at, action: "profile.signedIn", resource: { type: "user", id: s.pat.ownerId }, result: "ok", details: {} });
   await recordAudit(s.owner.db, { ...at, action: "page.used", resource: { type: "page", id: "page_x" }, result: "refused", details: { tool: "jobs_stop" } });
   const id = await s.page({ readAudit: true });
-  const read = (context: typeof s.owner, input: object = {}) => call(router.pages.use, { id, version: 1, call: "audit_list", input }, { context });
+  const read = (context: typeof s.owner, input: Record<string, unknown> = {}) =>
+    call(router.pages.use, { id, version: 1, call: "audit_list", input }, { context });
   const { rows } = (await read(s.mia, { actorType: "user" })) as { rows: { action: string; actorName: string | null; details: object }[] };
   expect(rows.map((r) => r.action)).toContain("page.used");
   expect(rows.map((r) => r.action)).not.toContain("profile.signedIn");
