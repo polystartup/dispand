@@ -2516,17 +2516,7 @@ export class Engine {
         return null;
       }
       case "session-ended":
-        // The worker its grant's end stopped mid-turn is gone: its action goes on, every check run again (`resumeHere`).
-        // Not a chat whose resumed turn has ended since (idle): the reason stays on its row after a resume, as every pause's does.
-        if (step.placement?.kind === "personal" && step.pendingAction?.paused === "grant" && !step.working && step.turnStatus !== "idle") return "resume";
-        // A personal chat's worker retired between turns (its grant ended with the turn): it stays idle, and its
-        // next input starts a fresh worker (`chatInput`).
-        if (step.placement?.kind === "personal" && step.turnStatus === "idle" && !(await stepGrant(tx, step.id))) return null;
-        // Ended at rest to move its workspace (`endAtRest`): its step stays as it is. Or one before its start, still on its way.
-        if (atRest(step) || startOnItsWay(step)) return null;
-        await this.turn(tx, step, "unknown", out);
-        await this.delivery.dropSteers(tx, step);
-        return null;
+        return this.sessionEnded(tx, step, out);
       case "turn-start":
         // One its CLI began by itself before its end landed (`endAtRest`): cut with the session, whose line in its chat says so.
         if (endingAtRest(step)) return null;
@@ -2738,6 +2728,21 @@ export class Engine {
       await this.consults.recordAsk(tx, row, routed, out);
     }
     await this.syncWaiting(tx, step.id, step.runId, out);
+    return null;
+  }
+
+  /** A session ended without its turn's end: what becomes of its step. */
+  private async sessionEnded(tx: Tx, step: StepRow, out: Out[]): Promise<"resume" | null> {
+    // The worker its grant's end stopped mid-turn is gone: its action goes on, every check run again (`resumeHere`).
+    // Not a chat whose resumed turn has ended since (idle): the reason stays on its row after a resume, as every pause's does.
+    if (step.placement?.kind === "personal" && step.pendingAction?.paused === "grant" && !step.working && step.turnStatus !== "idle") return "resume";
+    // A personal chat's worker retired between turns (its grant ended with the turn): it stays idle, and its
+    // next input starts a fresh worker (`chatInput`).
+    if (step.placement?.kind === "personal" && step.turnStatus === "idle" && !(await stepGrant(tx, step.id))) return null;
+    // Ended at rest to move its workspace (`endAtRest`): its step stays as it is. Or one before its start, still on its way.
+    if (atRest(step) || startOnItsWay(step)) return null;
+    await this.turn(tx, step, "unknown", out);
+    await this.delivery.dropSteers(tx, step);
     return null;
   }
 
