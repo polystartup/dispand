@@ -641,6 +641,9 @@ const PageRecord = only({
           changeRows: Tables.optional(),
           startAgents: z.array(Id("triggers")).max(MAX_AGENT_TABLES).optional(),
           startWorkflows: z.array(Id("workflows")).max(MAX_AGENT_TABLES).optional(),
+          seeJobs: z.literal(true).optional(),
+          seeSpending: z.literal(true).optional(),
+          stopJobs: z.literal(true).optional(),
           read: Tables.optional(),
         } satisfies Record<PagePower, z.ZodType>),
         /** The agent that built it. */
