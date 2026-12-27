@@ -74,6 +74,7 @@ const PERSONAL = [
   "page_pins",
   // What they asked from a page, and its Approval with it: a request nobody stands behind anymore.
   "page_requests",
+  "page_request_stops",
   "widgets",
   "subscription_challenges",
   "subscription_enrollments",

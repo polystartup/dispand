@@ -1,5 +1,5 @@
 import { call } from "@orpc/server";
-import { and, eq } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import { expect, onTestFinished, test, vi } from "vitest";
 import { audit, questions, rows as rowsTable, workspaceMembers } from "../db/schema.ts";
 import { PushSender, type Send } from "../push/sender.ts";
@@ -215,4 +215,33 @@ test("a request waiting on someone who became read-only or left says nobody can 
   expect(await s.use("approvals_mine", {}, s.pat, false)).toMatchObject([{ id: asked.id, state: "unanswerable" }]);
   await s.use("approvals_withdraw", { id: asked.id });
   expect(await s.use("approvals_mine", {}, s.pat, false)).toMatchObject([{ id: asked.id, state: "withdrawn" }]);
+});
+
+test("its addressee stops requests from a page: those waiting on them are withdrawn, it can't ask them again until they take them again", async () => {
+  const s = await setup();
+  const asked = (await s.use("approvals_ask", { to: "ben", yes: s.set("Approved") })) as { id: string };
+  const [item] = await s.inbox(s.ben);
+  // Only its addressee stops them.
+  await expect(call(router.questions.stopPageRequests, { questionId: item!.id }, { context: s.pat })).rejects.toMatchObject({ code: "NOT_FOUND" });
+  expect(await call(router.questions.stopPageRequests, { questionId: item!.id }, { context: s.ben })).toEqual({ pageId: s.id });
+  expect(await s.inbox(s.ben)).toEqual([]);
+  expect(await s.inbox(s.ben, "all")).toMatchObject([{ id: item!.id, status: "expired", stopped: true }]);
+  expect(await s.use("approvals_mine", {}, s.pat, false)).toMatchObject([{ id: asked.id, state: "withdrawn" }]);
+  await expect(s.use("approvals_ask", { to: "ben", yes: s.set("Again") })).rejects.toMatchObject({
+    code: "BAD_REQUEST",
+    data: { key: "pages.requestStopped" },
+  });
+  const actions = await s.owner.db
+    .select({ action: audit.action, details: audit.details })
+    .from(audit)
+    .where(and(eq(audit.resourceId, s.id), inArray(audit.action, ["page.requestWithdrawn", "page.requestsStopped", "page.requestsResumed"])))
+    .orderBy(audit.at);
+  expect(actions).toEqual([
+    { action: "page.requestWithdrawn", details: { questionId: item!.id, reason: "stopped" } },
+    { action: "page.requestsStopped", details: { questionId: item!.id } },
+  ]);
+  await call(router.questions.resumePageRequests, { pageId: s.id }, { context: s.ben });
+  expect(await s.inbox(s.ben, "all")).toMatchObject([{ id: item!.id, stopped: false }]);
+  await s.use("approvals_ask", { to: "ben", yes: s.set("Again") });
+  expect(await s.inbox(s.ben)).toHaveLength(1);
 });

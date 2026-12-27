@@ -96,6 +96,8 @@ export const AUDIT_ACTIONS = [
   "page.used",
   "page.restored",
   "page.requestWithdrawn",
+  "page.requestsStopped",
+  "page.requestsResumed",
   "plugin.installed",
   "plugin.updated",
   "plugin.uninstalled",

@@ -148,7 +148,9 @@
       "deleted": "Page deleted",
       "used": "Change from a page",
       "restored": "Page put back to an earlier version",
-      "requestWithdrawn": "Page's request withdrawn"
+      "requestWithdrawn": "Page's request withdrawn",
+      "requestsStopped": "Requests from a page stopped",
+      "requestsResumed": "Requests from a page taken again"
     },
     "plugin": {
       "installed": "Plugin installed",

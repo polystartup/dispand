@@ -127,6 +127,7 @@ const LISTED: Record<string, [Kind, string]> = {
   "page_pins.page_id → pages": ["child", "the page's pins"],
   "page_requests.page_id → pages": ["written", "approvalsAsk: the page whose version asks, read in its workspace"],
   "questions.page_request_id → page_requests": ["child", "a page request's Approval"],
+  "page_request_stops.page_id → pages": ["written", "stopRequests: the page of a request its addressee read in their workspace"],
   "page_versions.agent_id → agents": ["written", "buildPage: the agent of the Job that proposed it"],
   "page_versions.page_id → pages": ["child", "the page's versions"],
   "waits.run_id → runs": ["written", "Engine.waitFor: the Job's own run, its workspace taken from it"],

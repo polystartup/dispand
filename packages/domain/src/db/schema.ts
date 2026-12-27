@@ -2314,6 +2314,28 @@ export const pageRequests = pgTable(
   ],
 );
 
+/** The pages a person takes no more requests from (`askApproval`): theirs to stop and start again, from their Inbox. */
+export const pageRequestStops = pgTable(
+  "page_request_stops",
+  {
+    pageId: text("page_id")
+      .notNull()
+      .references(() => pages.id, { onDelete: "cascade" }),
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    workspaceId: text("workspace_id")
+      .notNull()
+      .references(() => workspaces.id, { onDelete: "cascade" }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.pageId, t.userId] }),
+    index("page_request_stops_workspace_idx").on(t.workspaceId),
+    index("page_request_stops_user_idx").on(t.userId),
+  ],
+);
+
 /** The pages each person keeps in their sidebar, in the order they pinned them. */
 export const pagePins = pgTable(
   "page_pins",

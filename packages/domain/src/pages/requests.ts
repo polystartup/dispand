@@ -5,7 +5,7 @@ import { alias } from "drizzle-orm/pg-core";
 import { z } from "zod";
 import { calledBy, recordAudit } from "../audit/record.ts";
 import type { Db, Tx } from "../db/client.ts";
-import { type PageCall, pageRequests, pages, pageVersions, questions, user } from "../db/schema.ts";
+import { type PageCall, pageRequests, pageRequestStops, pages, pageVersions, questions, user } from "../db/schema.ts";
 import { hiddenTables, reachOf, tableCaller } from "../data/table-access.ts";
 import { newId } from "../ids.ts";
 import { message } from "../messages/index.ts";
@@ -95,6 +95,12 @@ export const approvalsAsk: PageAct = {
       await page.hold(tx);
       const receiver = async () => (await tx.select({ name: user.name }).from(user).where(eq(user.id, input.to)))[0]?.name ?? input.to;
       if (!(await roleIn(tx, workspaceId, input.to))) throw new ORPCError("BAD_REQUEST", message("pages.requestReceiverGone", { receiver: await receiver() }));
+      // Read after the page's lock, which a stop takes too (`stopRequests`): a request never slips in once they stopped them.
+      const [stopped] = await tx
+        .select({ userId: pageRequestStops.userId })
+        .from(pageRequestStops)
+        .where(and(eq(pageRequestStops.pageId, page.id), eq(pageRequestStops.userId, input.to)));
+      if (stopped) throw new ORPCError("BAD_REQUEST", message("pages.requestStopped", { receiver: await receiver() }));
       // Never a change on a table they may not open: they could make none of it, and the request would name it to them.
       const theirs = { type: "user" as const, userId: input.to, workspaceId };
       for (const asked of [input.yes, ...(input.no ? [input.no] : [])])
@@ -266,6 +272,8 @@ export async function requestsFor(db: Db, caller: Parameters<typeof hiddenTables
         yes: pageRequests.yes,
         no: pageRequests.no,
         note: pageRequests.note,
+        // Whether its addressee, the caller, stopped requests from its page: what the card offers to start again.
+        stopped: sql<boolean>`exists (select 1 from ${pageRequestStops} where ${pageRequestStops.pageId} = ${pageRequests.pageId} and ${pageRequestStops.userId} = ${questions.addresseeId})`,
       })
       .from(questions)
       .innerJoin(pageRequests, eq(pageRequests.id, questions.pageRequestId))
@@ -378,12 +386,13 @@ async function makeAsApprover(
  * Closes the requests of `pageId` that still wait, once a new version is the page (`reason`): what they asked may no longer be
  * what the page asks. Each leaves its `page.requestWithdrawn` row. Whether any did, to tell the Inbox once committed.
  */
-export async function withdrawOpen(tx: Tx, workspaceId: string, pageId: string, actorId: string, reason: "new_version"): Promise<boolean> {
+export async function withdrawOpen(tx: Tx, workspaceId: string, pageId: string, actorId: string, reason: "new_version" | "stopped"): Promise<boolean> {
   const open = await tx
     .select({ id: questions.id })
     .from(questions)
     .innerJoin(pageRequests, eq(pageRequests.id, questions.pageRequestId))
-    .where(and(eq(pageRequests.pageId, pageId), eq(questions.status, "pending")))
+    // A stop withdraws only what waits on the person who stopped them.
+    .where(and(eq(pageRequests.pageId, pageId), eq(questions.status, "pending"), reason === "stopped" ? eq(questions.addresseeId, actorId) : undefined))
     .for("update", { of: questions });
   if (!open.length) return false;
   const ids = open.map((q) => q.id);
@@ -401,4 +410,55 @@ export async function withdrawOpen(tx: Tx, workspaceId: string, pageId: string, 
       details: { questionId, reason },
     });
   return true;
+}
+
+/**
+ * The addressee of a page's request takes no more requests from its page (`questions.stopPageRequests`): the ones waiting on
+ * them are withdrawn, and asking them again is refused until they start them again (`resumeRequests`). Throws NOT_FOUND unless
+ * the request was theirs, in this workspace. Takes the page's lock first, as asking does, so no request slips in meanwhile.
+ */
+export async function stopRequests(context: Approver, questionId: string): Promise<{ pageId: string }> {
+  const { workspaceId } = context.access;
+  const pageId = await context.db.transaction(async (tx) => {
+    const [asked] = await tx
+      .select({ pageId: pageRequests.pageId })
+      .from(questions)
+      .innerJoin(pageRequests, eq(pageRequests.id, questions.pageRequestId))
+      .where(and(eq(questions.id, questionId), eq(questions.addresseeId, context.actorId), eq(pageRequests.workspaceId, workspaceId)));
+    if (!asked) throw new ORPCError("NOT_FOUND", message("questions.notFound"));
+    await tx.select({ id: pages.id }).from(pages).where(eq(pages.id, asked.pageId)).for("update");
+    await tx.insert(pageRequestStops).values({ pageId: asked.pageId, userId: context.actorId, workspaceId }).onConflictDoNothing();
+    await withdrawOpen(tx, workspaceId, asked.pageId, context.actorId, "stopped");
+    await recordAudit(tx, {
+      workspaceId,
+      ownerId: context.actorId,
+      actor: { type: "user", userId: context.actorId },
+      action: "page.requestsStopped",
+      resource: { type: "page", id: asked.pageId },
+      details: { questionId },
+    });
+    return asked.pageId;
+  });
+  context.engine.questionChanged(workspaceId);
+  return { pageId };
+}
+
+/** Starts taking requests from a page again, after `stopRequests`. Nothing to start again is no error. */
+export async function resumeRequests(context: Approver, pageId: string): Promise<void> {
+  const { workspaceId } = context.access;
+  await context.db.transaction(async (tx) => {
+    const gone = await tx
+      .delete(pageRequestStops)
+      .where(and(eq(pageRequestStops.pageId, pageId), eq(pageRequestStops.userId, context.actorId), eq(pageRequestStops.workspaceId, workspaceId)))
+      .returning({ pageId: pageRequestStops.pageId });
+    if (gone.length)
+      await recordAudit(tx, {
+        workspaceId,
+        ownerId: context.actorId,
+        actor: { type: "user", userId: context.actorId },
+        action: "page.requestsResumed",
+        resource: { type: "page", id: pageId },
+        details: {},
+      });
+  });
 }

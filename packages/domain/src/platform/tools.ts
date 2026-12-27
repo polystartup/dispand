@@ -1942,8 +1942,10 @@ export const NOT_TOOLS: string[] = [
   "questions.list",
   // A person's notices about the workspace's spending, and acknowledging one: a person's, never a Job's.
   "questions.notices",
-  // The Approvals pages asked of a person: theirs to read and answer, never a Job's.
+  // The Approvals pages asked of a person, and the pages they take none from: theirs to read, answer and stop, never a Job's.
   "questions.pageRequests",
+  "questions.stopPageRequests",
+  "questions.resumePageRequests",
   "questions.acknowledge",
   "questions.mute",
   "questions.letGoOn",
