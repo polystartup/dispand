@@ -31,10 +31,11 @@ test("a workspace whose rows are as large as the product stores is exported in t
     const db = await openDb(server);
     await db.execute(sql.raw(`drop database if exists ${name} with (force)`));
     await db.execute(sql.raw(`create database ${name}`));
+    // Dropping a database this large takes longer than a hook's default 10 s on a busy runner.
     onTestFinished(async () => {
       await db.execute(sql.raw(`drop database if exists ${name} with (force)`));
       await closeDb(db);
-    });
+    }, 60_000);
     url = Object.assign(new URL(server), { pathname: `/${name}` }).toString();
   }
   // The rows of one page of as many as there may be would be past the heap.
