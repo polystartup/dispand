@@ -71,6 +71,8 @@ async function setup() {
         let asked = false;
         const ask = async (payload: QuestionPayload) => {
           asked = true;
+          // a test-only question id, no secret (a Semgrep false positive)
+          // nosemgrep
           const questionId = `rq_${Math.random()}`;
           s.runner().emit(start.sessionId, { type: "question", questionId, payload });
           const q = await waitFor(async () => {
