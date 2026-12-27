@@ -293,6 +293,35 @@ test("closing the dialog while it waits lets new Jobs start again", async () => 
   await waitFor(() => expect(fake.organization.cancelReadying).toHaveBeenCalledWith({ workspaceId: "w" }));
 });
 
+test("closing the dialog while the owner confirms who they are, or while it starts getting ready, leaves the workspace working", async () => {
+  let confirmed!: (value: { confirmed: boolean }) => void;
+  fake.organization.confirm.mockReturnValueOnce(new Promise((resolve) => (confirmed = resolve)));
+  const opened = await open();
+  await fill(opened);
+  await opened.user.click(opened.dialog.getByRole("radio", { name: /^Move with this file/ }));
+  await opened.user.click(opened.dialog.getByRole("button", { name: "Download" }));
+  await waitFor(() => expect(fake.organization.confirm).toHaveBeenCalled());
+  await opened.user.keyboard("{Escape}");
+  confirmed({ confirmed: true });
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  expect(fake.organization.readyWorkspace).not.toHaveBeenCalled();
+  expect(downloadExport).not.toHaveBeenCalled();
+
+  let ready!: (value: { until: Date; endsAt: Date; atWork: [] }) => void;
+  fake.organization.readyWorkspace.mockReturnValueOnce(new Promise((resolve) => (ready = resolve)));
+  cleanup();
+  const again = await open();
+  await fill(again);
+  await again.user.click(again.dialog.getByRole("radio", { name: /^Move with this file/ }));
+  await again.user.click(again.dialog.getByRole("button", { name: "Download" }));
+  await waitFor(() => expect(fake.organization.readyWorkspace).toHaveBeenCalled());
+  await again.user.keyboard("{Escape}");
+  fake.organization.cancelReadying.mockClear();
+  ready({ until: endsIn(10), endsAt: endsIn(30), atWork: [] });
+  await waitFor(() => expect(fake.organization.cancelReadying).toHaveBeenCalledWith({ workspaceId: "w" }));
+  expect(downloadExport).not.toHaveBeenCalled();
+});
+
 test("work that began since it was asked, which the hold refuses, is listed too", async () => {
   downloadExport.mockRejectedValueOnce(
     Object.assign(refused("Engineering is still at work.", "CONFLICT"), { data: { key: "workspace.atWork", atWork: [JOB] } }),

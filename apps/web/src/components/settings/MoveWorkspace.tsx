@@ -158,8 +158,16 @@ function ExportForm({ workspace, onCut }: { workspace: Space; onCut: () => void 
     };
   }, [workspaceId]);
   const getReady = async () => {
+    // Closed while the owner confirmed who they are, or while it started: the workspace doesn't stay getting ready.
+    const { signal } = leaving.current;
+    if (signal.aborted) return false;
     readying.current = true;
     const { atWork, ...times } = await api.organization.readyWorkspace({ workspaceId });
+    if (signal.aborted) {
+      readying.current = false;
+      await api.organization.cancelReadying({ workspaceId });
+      return false;
+    }
     endsAt.current = times.endsAt;
     setLapsed(false);
     setWaiting(atWork.length > 0 ? { ...times, atWork } : null);
