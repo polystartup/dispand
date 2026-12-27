@@ -197,6 +197,8 @@ test("private trigger's Jobs › what a deleted private trigger cost is in the r
   await expect(call(router.spending.periodTotals, { scope: "trigger", triggerId: s.id }, { context: s.sam })).rejects.toMatchObject({ code: "NOT_FOUND" });
   const asked = { ...s.asked, given: { ...s.asked.given, runs: [], questions: [], artifacts: [] } };
   // In the Audit, Mia reads still what she did about it herself.
+  // built from constant patterns of the test, no input (a Semgrep false positive)
+  // nosemgrep
   const may = { sam: /^$/, [s.owner.ownerId]: COST, mia: new RegExp(`${COST.source}|^audit\\.(list|download) `) } as Record<string, RegExp>;
   for (const context of [s.sam, s.mia, s.owner]) {
     const read = await readBy(asked, context);
