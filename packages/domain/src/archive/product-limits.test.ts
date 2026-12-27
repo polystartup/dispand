@@ -323,6 +323,7 @@ const ELSEWHERE: Record<string, string> = {
   "skills/proposed.ts MAX_AGENT_SKILLS": "What an approved proposal may add to an agent, whose own list is longer (`AgentFields`)",
   "plugins/notes-input.ts MAX_VALUE": "A fix Stem drafts from a plugin's release notes: a proposal's item, not in the setup",
   "plugins/release-notes-job.ts MAX_SHOWN": "What Stem's Job is shown of each text it may fix",
+  "runners/grants.ts MAX_FOLLOW": "How far a run is followed back to the Job that started it, as it runs",
   "plugins/read-plugin.ts MAX_AGENT_PROMPT": "An agent's prompt has the same (`AgentFields`)",
   "jobs/cases.ts MAX_CASES": "Saved cases: not in an archive yet",
   "jobs/cases.ts MAX_NOTE": "Saved cases: not in an archive yet",
