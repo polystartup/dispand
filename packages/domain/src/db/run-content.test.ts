@@ -65,6 +65,7 @@ const LISTED: [string, string][] = [
   ["packages/domain/src/exports/install.ts", EXPORT],
   ["packages/domain/src/exports/scope.ts", EXPORT],
   ["packages/domain/src/exports/setup.ts", EXPORT],
+  ["packages/domain/src/exports/workspace.ts", "counts the page requests still waiting, by their question's status alone"],
   ["packages/domain/src/harnesses/procedures.ts", COUNTS],
   ["packages/domain/src/jobs/case-runs.ts", RULE],
   ["packages/domain/src/jobs/cases.ts", RULE],
