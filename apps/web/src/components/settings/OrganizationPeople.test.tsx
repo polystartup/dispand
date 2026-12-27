@@ -57,7 +57,10 @@ test("the owner gives a restored person a role in a workspace, takes one away, a
   await screen.findByText("Sam");
   await user.selectOptions(screen.getByLabelText("Workspace for Sam"), "ops");
   await user.selectOptions(screen.getByLabelText("Role for Sam"), "manager");
-  await user.click(screen.getByRole("button", { name: "Add Sam to the workspace" }));
+  const add = screen.getByRole("button", { name: "Add to workspace: Sam" });
+  // A person who says the button's visible label can reach it: the label starts its accessible name.
+  expect(add.getAttribute("aria-label")?.startsWith(add.textContent)).toBe(true);
+  await user.click(add);
   expect(fake.organization.assign.mock.calls[0]![0]).toEqual({ userId: "sam", workspaceId: "ops", role: "manager" });
   expect(await screen.findByText("Sam added to Operations.")).toBeTruthy();
   await user.click(screen.getByRole("button", { name: "Remove Pat from Engineering" }));
