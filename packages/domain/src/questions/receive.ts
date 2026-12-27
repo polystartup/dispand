@@ -4,6 +4,7 @@ import type { Db, Tx } from "../db/client.ts";
 import { audit, proposals, runs, stepRuns, triggers, user, workspaces } from "../db/schema.ts";
 import type { QuestionRow, StoredQuestion } from "../engine/views.ts";
 import { type Message, say } from "../messages/index.ts";
+import { PLUGIN_UPDATE } from "../plugins/conflicts.ts";
 import { type OwnershipAsk, ownerAlone } from "../runners/grants.ts";
 import { openTrigger } from "../triggers/access.ts";
 import { readableRun } from "../workspace/access.ts";
@@ -21,11 +22,10 @@ export type Received = Pick<QuestionRow, "runId" | "proposalId"> & Pick<StoredQu
 
 /** Whether only a person who manages the workspace may approve it: a proposal holding a manager-only item (`PlatformTool.manager`), or a plugin update (`plugins.resolveConflict`). */
 export async function managerOnly(tx: Db | Tx, q: Pick<Received, "proposalId" | "payload">): Promise<boolean> {
-  // These are loaded here, not imported: they import the router's procedures, which import the questions'.
-  const { PLUGIN_UPDATE } = await import("../plugins/resolve.ts");
   if (q.payload.kind === "permission" && q.payload.toolName === PLUGIN_UPDATE) return true;
   if (!q.proposalId) return false;
   const [asked] = await tx.select({ items: proposals.items }).from(proposals).where(eq(proposals.id, q.proposalId));
+  // Loaded here, not imported: they import the router's procedures, which import the questions'.
   const { ALL_TOOLS } = await import("../platform/call.ts");
   const tools = new Set(ALL_TOOLS.filter((t) => t.manager).map((t) => t.name));
   return !!asked?.items.some((item) => tools.has(item.tool));

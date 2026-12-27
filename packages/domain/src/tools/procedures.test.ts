@@ -244,10 +244,10 @@ test("retarget keeps the headers at the same origin and drops them at another", 
   const first = await fake();
   const tool = await call(router.tools.create, { name: "Echo", url: first.url, transport: "streamable-http", headers: { authorization: SECRET } }, { context });
   const [row] = await context.db.select().from(tools).where(eq(tools.id, tool.id));
-  const samePlace = await retarget(context.db, row!, `${first.url}?v=2`, "streamable-http");
+  const samePlace = await retarget(context.db, context.secrets, row!, `${first.url}?v=2`, "streamable-http");
   expect(toolTarget(samePlace, context.secrets).headers).toEqual({ authorization: SECRET });
   const second = await fake();
-  const moved = await retarget(context.db, samePlace, second.url, "streamable-http");
+  const moved = await retarget(context.db, context.secrets, samePlace, second.url, "streamable-http");
   expect(moved).toMatchObject({ headersSealed: {}, auth: "none" });
 });
 

@@ -6,6 +6,7 @@ import { type QuestionRow, runBound } from "../engine/views.ts";
 import { newId } from "../ids.ts";
 import { say } from "../messages/index.ts";
 import { meter } from "../telemetry/index.ts";
+import { serverName } from "./store.ts";
 import { keepAnswer, type SignIn } from "./sign-in-for.ts";
 import { toolPermissionTarget } from "../agents/tool-ask.ts";
 
@@ -22,6 +23,7 @@ const waiting = (of: SQL | undefined) => and(eq(questions.status, "pending"), eq
  */
 export function askLater(db: Db, chosen: Extract<SignIn, { agentId: string }>, { runId, action }: { runId: string; action: string }): Promise<boolean> {
   const { tool, mine, agentId } = chosen;
+  const name = serverName(tool);
   return db.transaction(async (tx) => {
     // The sign-in held: of two Jobs that ask at once, the second finds the first's question.
     const [held] = await tx.select({ id: toolSignIns.id }).from(toolSignIns).where(eq(toolSignIns.id, mine.id)).for("no key update");
@@ -47,8 +49,8 @@ export function askLater(db: Db, chosen: Extract<SignIn, { agentId: string }>, {
         kind: "approval",
         apart: true,
         // About the agent and the account, not this call: its arguments stay out.
-        payload: { kind: "permission", toolName: `${tool.name}: ${action}`, input: {}, canAlwaysAllow: false },
-        about: { tool: tool.name, toolId: tool.id, action, description: "", note: say("questions.ownAccountLater", { name: tool.name }) },
+        payload: { kind: "permission", toolName: `${name}: ${action}`, input: {}, canAlwaysAllow: false },
+        about: { tool: name, toolId: tool.id, action, description: "", note: say("questions.ownAccountLater", { name }) },
         remember: { scopes: [], subject: { kind: "tool", agentId, toolId: tool.id, action, target: toolPermissionTarget(tool), signIn: mine.id } },
         status: "pending",
       })
@@ -70,13 +72,28 @@ export async function keepAskedApart(tx: Tx, q: QuestionRow, by?: AnsweredBy): P
   if (theirs) await keepAnswer(tx, theirs.id, subject.agentId, q.answer.decision !== "deny");
 }
 
-/** What was asked apart about these sign-ins, or these agents, and waits: its sign-in or its agent ended, or was answered elsewhere. */
+/**
+ * What was asked apart about these sign-ins, or these agents, and waits: its sign-in or its agent ended, or was answered elsewhere. Called once
+ * for all of them, after their sign-ins: it holds the questions by id first, as two that end some of the same at once each do.
+ */
 export async function endAskedApart(tx: Tx, of: { signIns?: string[]; agents?: string[] }): Promise<void> {
   if (of.signIns?.length === 0 || of.agents?.length === 0) return;
+  const held = await tx
+    .select({ id: questions.id })
+    .from(questions)
+    .where(and(waiting(and(of.signIns && subjectIs("signIn", of.signIns), of.agents && subjectIs("agentId", of.agents))), isNull(questions.consumedAt)))
+    .orderBy(sql`${questions.id} collate "C"`)
+    .for("update");
+  if (!held.length) return;
   const ended = await tx
     .update(questions)
     .set({ status: "expired", consumedAt: sql`now()` })
-    .where(and(waiting(and(of.signIns && subjectIs("signIn", of.signIns), of.agents && subjectIs("agentId", of.agents))), isNull(questions.consumedAt)))
+    .where(
+      inArray(
+        questions.id,
+        held.map((q) => q.id),
+      ),
+    )
     .returning();
   await recordInteractions(tx, ended.map(runBound), "expired");
 }

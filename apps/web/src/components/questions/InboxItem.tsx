@@ -8,6 +8,7 @@ import { type api, orpc } from "../../lib/api.ts";
 import { useFormat } from "../../lib/format.ts";
 import { ConsentPrompt } from "./ConsentPrompt.tsx";
 import { MoveMenu } from "./MoveItem.tsx";
+import { cardRead } from "./ProposalItems.tsx";
 import { PluginUpdateItem } from "./PluginUpdateItem.tsx";
 import { RecordedProposalScope } from "./RecordedProposalScope.tsx";
 import { type About, approvalWords, checkpointInput, checkpointKind, QuestionForm, turnLimitInput } from "./QuestionForm.tsx";
@@ -276,7 +277,7 @@ export function InboxItem({
           question={askedItem}
           busy={answer.isPending}
           error={answer.error?.message ?? null}
-          onAnswer={(a) => answer.mutate({ questionId: item.id, answer: a })}
+          onAnswer={(a) => answer.mutate({ questionId: item.id, answer: a, ...cardRead(item.proposal) })}
           onStarted={onStarted}
         />
       ) : (

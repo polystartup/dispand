@@ -46,6 +46,7 @@ import {
   spendingLimits,
   stepRuns,
   tables,
+  toolSignInAgents,
   type TriggerAccess,
   triggers,
   workflows,
@@ -127,6 +128,7 @@ import {
   lockRootOf,
   lockRun,
   lockRuns,
+  lockSignInAgents,
   lockTriggers,
   noHold,
   openIteration,
@@ -1294,6 +1296,7 @@ export class Engine {
     if (ids.length === 0) return [];
     const also = alsoTriggers.length ? alsoTriggers : undefined;
     const locked = await lockTriggers(tx, or(inArray(triggers.agentId, ids), also && inArray(triggers.id, also)));
+    await lockSignInAgents(tx, inArray(toolSignInAgents.agentId, ids));
     // Of those it locked, the agents' own (the others are `alsoTriggers`).
     const theirTriggers = locked.length
       ? await tx
@@ -1365,8 +1368,9 @@ export class Engine {
         resource: { type: "agent", id },
         details: { agentName, memories: erased(id, "agent"), privateMemories: erased(id, "person") },
       });
-    await tx.delete(agents).where(inArray(agents.id, ids));
+    // Before their entries go with them: a tool's change of address ends what was asked, then writes those.
     await endAskedApart(tx, { agents: ids });
+    await tx.delete(agents).where(inArray(agents.id, ids));
     out.push(...(await this.consults.endConsults(tx, workspaceId, ids)));
     spanEvent("engine.agents.deleted", { "dispand.agents.count": ids.length, "dispand.jobs.count": going.length });
     return out;

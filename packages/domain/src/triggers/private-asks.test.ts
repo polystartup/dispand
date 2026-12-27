@@ -81,6 +81,15 @@ test.each(["private", "workspace"] as const)(
   },
 );
 
+test("what asks for a private account names the tool without the (private) of its own name", async () => {
+  const s = await asking();
+  await s.db.update(tools).set({ name: "Mail (private)" }).where(eq(tools.id, s.toolIds.mail));
+  await s.says((await s.fire()).id);
+  const [q] = await s.asked();
+  expect(q!.about).toMatchObject({ tool: "Mail", note: { values: { name: "Mail" } } });
+  expect(JSON.stringify([q!.payload, q!.about])).not.toContain("(private)");
+});
+
 test("a session of a trigger's Job calls the tool without asking, whatever the agent's settings, so that nothing of it waits", async () => {
   const s = await asking();
   const job = await s.fire();
@@ -101,11 +110,11 @@ test("a session of a trigger's Job calls the tool without asking, whatever the a
   // Pat disconnected it: a call says so, and nobody waits either.
   await call(router.tools.disconnectMine, { id: s.toolIds.mail }, { context: s.pat });
   expect(await exposed()).toEqual([false]);
-  expect(await s.says(job.id)).toMatch(/needs .*own sign-in/);
+  expect(await s.says(job.id)).toBe("Mail needs your own sign-in: open Tools › Mail and select Connect my account.");
 });
 
 test.each(["by itself", "with a skill package"])(
-  "another private tool someone else gives the agent %s is asked for once and ends nothing; nor does a change of its words",
+  "another private tool someone else gives the agent %s ends nothing, nor does a change of its words; the trigger runs without it, asking nothing, until its owner allows the trigger, then it is asked for once",
   async (how) => {
     const s = await asking("workspace");
     await s.says((await s.fire()).id);
@@ -130,10 +139,16 @@ test.each(["by itself", "with a skill package"])(
     expect(await s.says(job.id)).toBe("read");
     const installed = new InstalledTools(s.db, s.owner.secrets, s.owner.tools);
     const [row] = await s.db.select().from(tools).where(eq(tools.id, diary));
-    for (let i = 0; i < 2; i++)
-      expect(await installed.call(row!, { runId: job.id, agentId: s.agent.id }, "list", {}, { signal: AbortSignal.timeout(5000) })).toMatchObject({
-        ok: false,
-      });
+    const refused = async () => {
+      const called = await installed.call(row!, { runId: job.id, agentId: s.agent.id }, "list", {}, { signal: AbortSignal.timeout(5000) });
+      return called.ok ? undefined : storedSentence(called.error);
+    };
+    // Pat's first sign-in there, but the trigger was opened for Mail alone.
+    expect(await refused()).toMatch(/this work isn't one/);
+    expect(await s.pending()).toEqual([]);
+    expect((await call(router.triggers.get, { id: s.id }, { context: s.pat })).withoutAccount).toEqual([diary]);
+    await s.allowAccount(s.pat, s.id);
+    for (let i = 0; i < 2; i++) expect(await refused()).toMatch(/Go on without Diary in this Job/);
     expect((await s.pending()).map((q) => q.about!.tool)).toEqual(["Diary"]);
     await s.db.update(runs).set({ status: "succeeded" });
     expect(await s.fire()).toBeDefined();
@@ -183,6 +198,7 @@ test("a question asked apart ends with its account or its agent, and only its pe
   await call(router.tools.disconnectMine, { id: s.toolIds.mail }, { context: s.pat });
   expect((await s.asked()).map((q) => q.status)).toEqual(["expired", "expired"]);
   await s.signIn("pat");
+  await s.allowAccount(s.pat, s.id);
   await s.db.update(runs).set({ status: "succeeded" });
   await s.says((await s.fire()).id);
   await s.db.update(runs).set({ status: "succeeded" });

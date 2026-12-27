@@ -91,6 +91,7 @@ const LISTED: [string, string][] = [
     "packages/domain/src/plugins/release-notes-job.ts",
     "its own Job's firing and drafts (`draftFix`); an approved fix read by its Approval's id, made as its approver",
   ],
+  ["packages/domain/src/plugins/conflicts.ts", OWN_JOB],
   ["packages/domain/src/plugins/resolve.ts", OWN_JOB],
   ["packages/domain/src/plugins/scan-notices.ts", "reads only whether a plugin's scan notice waits, by its plugin: ids, never a run's words"],
   ["packages/domain/src/push/sender.ts", PERSON],

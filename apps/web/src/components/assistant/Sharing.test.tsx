@@ -41,7 +41,7 @@ const told = (given: Partial<Conversation> = {}) =>
 type Runners = NonNullable<Extract<Outputs["runs"]["get"], { runners?: unknown }>["runners"]>;
 const read = (privateReads: Reads, runners: Runners = { ranOn: [], next: null }) =>
   fake.runs.get.mockResolvedValue({ run: {}, steps: [], messages: [], questions: [], queue: [], privateReads, runners } as never);
-const NOTHING: Reads = { conversations: 0, memory: false, before: false };
+const NOTHING: Reads = { conversations: 0, memory: false, triggers: false, before: false, accounts: [] };
 
 beforeEach(() => {
   server = { shared: false, version: 4 };
@@ -128,8 +128,21 @@ test("its person shares it from the line under its title, sends the link, and st
   expect(document.activeElement).toBe(await label(PRIVATE));
 });
 
+test("a private trigger's Job is its person's own but nobody shares it: the line says Private and offers no Share", async () => {
+  told({ canShare: false });
+  mount();
+  expect(await screen.findByText("Private")).toBeTruthy();
+  expect(screen.queryByRole("button")).toBeNull();
+});
+
+test("a chat that read its person's private triggers says so before it is shared", async () => {
+  read({ ...NOTHING, triggers: true });
+  const { dialog } = await open();
+  expect(lines(dialog)).toEqual([...ALWAYS, "what it read of your private triggers"]);
+});
+
 test("what it read of its person's others is named with its count, and only when it read some", async () => {
-  read({ conversations: 2, memory: true, before: true });
+  read({ conversations: 2, memory: true, triggers: false, before: true, accounts: [] });
   const { dialog } = await open();
   expect(lines(dialog)).toEqual([
     ...ALWAYS,
@@ -352,7 +365,7 @@ test("the dialog names the machines it ran on, and the next one only when that i
 });
 
 test("in French", async () => {
-  read({ conversations: 2, memory: true, before: false });
+  read({ conversations: 2, memory: true, triggers: false, before: false, accounts: [] });
   const user = mount(undefined, "fr");
   await user.click(await label("Privée. Choisir qui peut lire cette conversation"));
   const dialog = within(await screen.findByRole("dialog"));
@@ -360,4 +373,26 @@ test("in French", async () => {
   expect(await dialog.findByText("ce qu’elle a cité de 2 de vos autres conversations privées avec Quill")).toBeTruthy();
   await user.click(dialog.getByRole("button", { name: "Partager avec l’espace de travail" }));
   expect(await dialog.findByRole("heading", { name: "Tout le monde dans Atelier Nord peut lire cette conversation" })).toBeTruthy();
+});
+
+test.each([
+  [
+    "en",
+    PRIVATE,
+    "This chat used your private Gmail account. Once shared, everyone in the workspace reads what it brought back, and it stops using your account.",
+  ],
+  [
+    "fr",
+    /^Privée/,
+    "Cette conversation a utilisé votre compte Gmail privé. Une fois partagée, tout l’espace de travail lit ce qu’elle a rapporté, et elle n’utilise plus votre compte.",
+  ],
+] as const)("sharing a chat that used its person's private account says so first, and not of one that didn't (%s)", async (lng, name, said) => {
+  read({ ...NOTHING, accounts: ["Gmail"] });
+  await mount(undefined, lng).click(await screen.findByRole("button", { name }));
+  expect(await screen.findByText(said)).toBeTruthy();
+  cleanup();
+  read(NOTHING);
+  await mount(undefined, lng).click(await screen.findByRole("button", { name }));
+  await waitFor(() => expect(fake.runs.get).toHaveBeenCalledTimes(2));
+  expect(screen.queryByText(said)).toBeNull();
 });

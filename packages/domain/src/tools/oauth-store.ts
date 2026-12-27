@@ -1,8 +1,10 @@
 import { createHash, randomUUID } from "node:crypto";
 import { ORPCError } from "@orpc/server";
-import { and, eq, isNull } from "drizzle-orm";
+import { and, eq, inArray, isNull, type SQL } from "drizzle-orm";
 import type { Db, Tx } from "../db/client.ts";
-import { tools as toolsTable, toolSignIns } from "../db/schema.ts";
+import { tools as toolsTable, toolSignInAgents, toolSignIns } from "../db/schema.ts";
+import { lockSignInAgents } from "../engine/step-rows.ts";
+import { newId } from "../ids.ts";
 import { secretAad, type SecretBox, SecretError } from "../secrets.ts";
 import { emitLog, meter, recordError, tracer } from "../telemetry/index.ts";
 import { endAskedApart } from "./ask-later.ts";
@@ -25,6 +27,7 @@ export const emptyState = (): OAuthState => ({ issuers: {} });
 export function newSignIn(state: OAuthState): void {
   state.signIn = randomUUID();
   delete state.pending;
+  delete state.renewed;
 }
 
 /** Which sign-in the state holds: one made before they had ids goes by its issuer; null before the first. */
@@ -85,6 +88,9 @@ export function noSignIn(secrets: SecretBox, toolId: string, entered?: OAuthStat
 /** The server a tool signs in to. */
 export type OAuthTarget = { id: string; url: string | null; transport: string | null };
 
+/** What runs as a sign-in hands its tokens over: with the state just saved, and the account it was for before (`OAuthState.account`). */
+type SignedIn = (tx: Tx, state: OAuthState, account: string | undefined) => Promise<unknown>;
+
 /** Where a store's sealed state lives: the tool's own row, or a person's (`tool_sign_ins`). */
 type Place = {
   key: string;
@@ -102,12 +108,7 @@ type Place = {
  * new one, nor brings back the account the tool left. `signedIn` runs with the tokens a sign-in
  * hands over, in the write that saves them.
  */
-export function oauthStore(
-  db: Db | Tx,
-  secrets: SecretBox,
-  row: OAuthTarget & { oauthSealed: string | null },
-  signedIn?: (tx: Tx) => Promise<unknown>,
-): OAuthStore {
+export function oauthStore(db: Db | Tx, secrets: SecretBox, row: OAuthTarget & { oauthSealed: string | null }, signedIn?: SignedIn): OAuthStore {
   const toolId = row.id;
   const mine = sameTarget(row);
   const place: Place = {
@@ -136,7 +137,7 @@ export function personStore(
   secrets: SecretBox,
   tool: OAuthTarget,
   mine: Pick<typeof toolSignIns.$inferSelect, "id" | "userId" | "oauthSealed">,
-  signedIn?: (tx: Tx) => Promise<unknown>,
+  signedIn?: SignedIn,
 ): OAuthStore {
   const own = eq(toolSignIns.id, mine.id);
   const place: Place = {
@@ -168,18 +169,60 @@ export function personStore(
     },
     reauthorize: (tx) => tx.update(toolSignIns).set({ oauthStatus: "reauthorize", updatedAt: new Date() }).where(own),
   };
-  return storeAt(db, place, openState(secrets, tool.id, mine.oauthSealed, mine.userId), signedIn);
+  return { ...storeAt(db, place, openState(secrets, tool.id, mine.oauthSealed, mine.userId), signedIn), person: true };
 }
 
-/** Ends every person's own sign-in on the tool, flows not finished included, and says whether one was made: `tx` holds the tool's row. */
-export async function endSignIns(tx: Db | Tx, toolId: string): Promise<boolean> {
-  const ended = await tx.delete(toolSignIns).where(eq(toolSignIns.toolId, toolId)).returning({ id: toolSignIns.id, status: toolSignIns.oauthStatus });
-  await tx.transaction((t) => endAskedApart(t, { signIns: ended.map((s) => s.id) }));
-  return ended.some((s) => s.status !== "authorize");
+/**
+ * The sign-in `was` ended, or gives way to another account: its row goes by an id of its own, which it gives. No agent has used it but those its
+ * person removed, who stay so, and no trigger was opened for it (`covers`, `runners/grants.ts`). `tx` holds its agents' rows and ended what was asked about it (`ending`).
+ */
+async function renamed(tx: Tx, was: typeof toolSignIns.$inferSelect): Promise<string> {
+  const pairs = eq(toolSignInAgents.signInId, was.id);
+  await tx.delete(toolSignInAgents).where(and(pairs, eq(toolSignInAgents.removed, false)));
+  const id = newId("signin");
+  // With its agents' rows, in one statement that writes each once: written twice, a row has its agent's key checked again, which waits for a
+  // deletion of the agent that waits for the row.
+  const row = tx.$with("renamed").as(tx.update(toolSignIns).set({ id }).where(eq(toolSignIns.id, was.id)).returning({ id: toolSignIns.id }));
+  await tx.with(row).update(toolSignInAgents).set({ signInId: id, declined: false }).where(pairs);
+  return id;
+}
+
+/** Before the sign-ins `held`, locked, end (`renamed`): their agents' rows held, then what was asked about any of them ended, each in one order. */
+async function ending(tx: Tx, held: { id: string }[]): Promise<void> {
+  const signIns = held.map((s) => s.id);
+  if (!signIns.length) return;
+  await lockSignInAgents(tx, inArray(toolSignInAgents.signInId, signIns));
+  await endAskedApart(tx, { signIns });
+}
+
+/**
+ * Ends the private sign-ins `of` matches, flows not finished included, with what their person allowed on them: their rows stay, emptied, under
+ * another id (`renamed`). Gives them as they were.
+ */
+export async function endOwn(tx: Tx, of: SQL | undefined): Promise<(typeof toolSignIns.$inferSelect)[]> {
+  const held = await tx.select().from(toolSignIns).where(of).orderBy(toolSignIns.id).for("update");
+  await ending(tx, held);
+  for (const was of held)
+    await tx
+      .update(toolSignIns)
+      .set({ oauthSealed: null, oauthStateHash: null, oauthStatus: "authorize", updatedAt: new Date() })
+      .where(eq(toolSignIns.id, await renamed(tx, was)));
+  return held;
+}
+
+/** Ends every person's own sign-in on the tool (`endOwn`), and says whether one was made: `tx` holds the tool's row. */
+export const endSignIns = async (tx: Tx, toolId: string): Promise<boolean> =>
+  (await endOwn(tx, eq(toolSignIns.toolId, toolId))).some((s) => s.oauthStatus !== "authorize");
+
+/** The id of the sign-in made in place of the one `was` held: another one (`renamed`), but for a first one, which is in place of none. */
+export async function replaceOwn(tx: Tx, was: typeof toolSignIns.$inferSelect): Promise<string> {
+  if (was.oauthStatus === "authorize") return was.id;
+  await ending(tx, [was]);
+  return renamed(tx, was);
 }
 
 /** The store of the sign-in `was` holds, at `place`. */
-function storeAt(db: Db | Tx, place: Place, was: OAuthState, signedIn?: (tx: Tx) => Promise<unknown>): OAuthStore {
+function storeAt(db: Db | Tx, place: Place, was: OAuthState, signedIn?: SignedIn): OAuthStore {
   const held = signInIn(was);
   /** The state, while it is the one the store is bound to; else what a flow hands over belongs to nobody. */
   const own = (state: OAuthState | undefined) => (state && signInIn(state) === held ? state : undefined);
@@ -195,10 +238,10 @@ function storeAt(db: Db | Tx, place: Place, was: OAuthState, signedIn?: (tx: Tx)
     change: (edit) =>
       locked(async (tx, state) => {
         const tokens = () => state.issuers[state.current ?? ""]?.tokens;
-        const had = tokens();
+        const [had, account] = [tokens(), state.account];
         edit(state);
         await place.write(tx, state);
-        if (tokens() && tokens() !== had) await signedIn?.(tx);
+        if (tokens() && tokens() !== had) await signedIn?.(tx, state, account);
       }),
     reauthorize: () =>
       locked(async (tx) => {
@@ -221,7 +264,8 @@ export function sameTarget(row: OAuthTarget) {
 const traces = tracer("tools");
 const counts = meter("tools");
 
-export type OAuthStep = "authorize" | "callback" | "refresh" | SignInChange;
+/** `account`: asking a provider whose account was just signed in to (`accountAt`). */
+export type OAuthStep = "authorize" | "callback" | "refresh" | "account" | SignInChange;
 /** What a person changes of their sign-in besides making it: ends it, shares it, or removes an agent they allowed to use it. */
 type SignInChange = "disconnect" | "share" | "remove-agent";
 

@@ -92,6 +92,7 @@ export const ELEMENT_FIELDS = {
       "id",
       "ownerId",
       "privateOpenedBy",
+      "privateOpenedFor",
       "changedBy",
       "agentId",
       "kind",

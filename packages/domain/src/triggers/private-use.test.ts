@@ -1,7 +1,7 @@
 import { call } from "@orpc/server";
 import { eq } from "drizzle-orm";
 import { expect, test } from "vitest";
-import { audit } from "../db/schema.ts";
+import { audit, triggers } from "../db/schema.ts";
 import { itemsView } from "../platform/proposals.ts";
 import { router } from "../rpc/router.ts";
 import type { TriggerConfig } from "./model.ts";
@@ -70,11 +70,51 @@ test("changing a trigger's owner, or someone else its account, ends the use, unt
   expect(await use(s, moved.id)).toEqual(["workspace", null]);
 });
 
-test("an agent given its first private tool: the triggers of who gave it start using their account, anyone else's stay as they are and use none", async () => {
+test("the owner alone is told that a trigger runs without their account, and allows it: who sees it stays as it was, and its poll starts from the present", async () => {
+  const s = await privateMail();
+  const { id } = await s.make(s.pat, s.poll("mail"), { access: "workspace" });
+  const told = async (context: typeof s.owner) => (await call(router.triggers.get, { id }, { context })).withoutAccount;
+  expect(await told(s.pat)).toBeUndefined();
+  await s.scheduler.tick();
+  await s.update(s.sam, id, { takeOver: true });
+  await s.update(s.pat, id, { takeOver: true });
+  expect(await use(s, id)).toEqual(["workspace", null]);
+  expect(await told(s.pat)).toEqual([s.toolIds.mail]);
+  for (const context of [s.sam, s.mia, s.owner]) {
+    expect(await told(context)).toBeUndefined();
+    await expect(s.allowAccount(context, id)).rejects.toMatchObject(forbidden("triggers.ownAccount"));
+  }
+  await s.db.update(triggers).set({ lastCheckedAt: new Date() }).where(eq(triggers.id, id));
+  const allowed = await s.allowAccount(s.pat, id);
+  expect(allowed).toMatchObject({ access: "workspace", information: { key: "triggers.sharedUse" } });
+  expect(allowed.withoutAccount).toBeUndefined();
+  expect(await use(s, id)).toEqual(["workspace", "pat"]);
+  expect((await s.row(id)).lastCheckedAt).toBeNull();
+  const [row] = (await s.db.select().from(audit).where(eq(audit.resourceId, id)).orderBy(audit.id)).slice(-1);
+  expect(row).toMatchObject({ action: "trigger.updated", ownerId: "pat" });
+  // One that uses no private account has nothing to allow.
+  const none = await s.make(s.pat, CHAT);
+  await expect(s.allowAccount(s.pat, none.id)).rejects.toMatchObject(forbidden("triggers.ownAccount"));
+});
+
+test("a button that uses a private account names its owner, who alone chooses who sees it; any other button names nobody", async () => {
+  const s = await privateMail();
+  const { id, owner } = await s.make(s.pat, s.CONFIGS.button);
+  expect(owner).toEqual({ name: "pat", you: true });
+  await s.update(s.pat, id, { access: "workspace" });
+  expect((await call(router.triggers.get, { id }, { context: s.sam })).owner).toEqual({ name: "pat", you: false });
+  // A chat that may be made one.
+  expect((await s.make(s.pat, CHAT)).owner).toEqual({ name: "pat", you: true });
+  await s.give(s.owner, "shared");
+  expect(await call(router.triggers.get, { id }, { context: s.sam })).not.toHaveProperty("owner");
+});
+
+test("an agent given its first private tool: the triggers of who gave it become private and use theirs once they allow it, anyone else's stay as they are and use none", async () => {
   const s = await privateMail(["shared"]);
   const [pats, sams, chat] = [await s.make(s.pat, s.CONFIGS.schedule), await s.make(s.sam, s.CONFIGS.schedule), await s.make(s.pat, CHAT)];
   await s.give(s.pat, "shared", "mail");
-  expect(await use(s, pats.id)).toEqual(["private", "pat"]);
+  expect(await use(s, pats.id)).toEqual(["private", null]);
+  expect((await call(router.triggers.get, { id: pats.id }, { context: s.pat })).withoutAccount).toEqual([s.toolIds.mail]);
   expect(await use(s, sams.id)).toEqual(["workspace", null]);
   expect(await use(s, chat.id)).toEqual(["workspace", null]);
   const told = await s.db.select().from(audit).where(eq(audit.resourceId, pats.id)).orderBy(audit.id);

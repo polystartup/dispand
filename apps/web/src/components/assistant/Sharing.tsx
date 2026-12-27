@@ -48,7 +48,8 @@ export function WhoReads({ runId, agent, beside }: { runId: string; agent: strin
   // Nothing is said before it is known: never "Private" of a conversation that others read.
   if (!conversation && !lost) return sharing.known ? null : <p className={`${line} min-h-11 sm:min-h-8`} />;
   // Once emptied, there is nothing left to share, but one shared before can still be stopped.
-  if (lost || (conversation?.mine && conversation.id === runId && (conversation.shared || !run?.run.contentRemovedAt)))
+  // A private trigger's Job can't be shared: the server refuses, so no control is offered.
+  if (lost || (conversation?.mine && conversation.canShare !== false && conversation.id === runId && (conversation.shared || !run?.run.contentRemovedAt)))
     return <ShareDialog runId={runId} agent={agent} sharing={sharing} beside={beside} />;
   if (!conversation?.shared) return <PrivateLine />;
   const text = conversation.mine ? t("sharedChat") : conversation.person ? t("sharedBy", { name: conversation.person }) : t("sharedByFormer");
@@ -181,8 +182,14 @@ function Sharing({
               {!!reads?.conversations && <li>{t("share.quoted.conversations", { count: reads.conversations, agent })}</li>}
               {reads?.before && <li>{t("share.quoted.conversationsBefore")}</li>}
               {reads?.memory && <li>{t("share.quoted.memory", { agent })}</li>}
+              {reads?.triggers && <li>{t("share.quoted.triggers")}</li>}
             </ul>
           </div>
+          {reads?.accounts.map((tool) => (
+            <p key={tool} className="text-[14px] font-medium wrap-anywhere">
+              {t("share.usedAccount", { tool })}
+            </p>
+          ))}
           <p className={text}>{t("share.limits")}</p>
           <p className={text}>{t("share.sharedReach")}</p>
         </>

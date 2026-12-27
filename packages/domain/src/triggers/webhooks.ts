@@ -11,7 +11,7 @@ import { leavesOut, MAX_EVENTS } from "./model.ts";
 import { eventName, repeatKey, type SignatureHeaders, signingSecretAad, verifySignature } from "./signatures.ts";
 import { emitLog, inSpan, meter, tracer } from "../telemetry/index.ts";
 import { organizationRefusal } from "../workspace/gate.ts";
-import { stands } from "./access.ts";
+import { recordedPrivate, stands } from "./access.ts";
 
 // Webhook triggers: another service calls `/hooks/<secret>`, and the trigger's agent gets a Job told
 // what was sent. A delivery is stored as one of the trigger's items (`poll_items`), and the scheduler
@@ -196,7 +196,7 @@ async function store(db: Db, secrets: SecretBox, delivery: Delivery, now: Date):
       action: "webhook.received",
       resource: { type: "trigger", id: trigger.id },
       result: status === "stored" || status === "duplicate" || status === "filtered" ? "ok" : "refused",
-      details: { triggerId: trigger.id, agentId: trigger.agentId, status, bytes: delivery.bytes },
+      details: { triggerId: trigger.id, agentId: trigger.agentId, status, bytes: delivery.bytes, ...recordedPrivate(trigger) },
     }).then(() => status);
   const filter = async (tx: Tx, trigger: Row, until: number) => {
     // Past the wait, only its Audit row: a flood would else hold every connection of the pool on the trigger's row.

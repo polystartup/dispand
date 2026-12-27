@@ -23,6 +23,7 @@ import { lineDiff } from "../../lib/line-diff.ts";
 import { LineDiff } from "./LineDiff.tsx";
 import { useWorkspaces } from "../../lib/workspace.tsx";
 import { Button } from "../ui/button.tsx";
+import { AccountsLine, DropLines } from "../agents/TriggerAccess.tsx";
 import { useDescribeSchedule } from "../workflow/panels/ScheduleTriggerPanel.tsx";
 import { pageOf, PageProposal } from "./PageProposal.tsx";
 import { PluginInstallItem } from "./PluginInstallItem.tsx";
@@ -35,11 +36,13 @@ import {
   forManagers,
   Id,
   IRREVERSIBLE,
+  ItemAccounts,
   ItemDrops,
   Losses,
   madeOff,
   ManagersOnlyItem,
   nameOf,
+  opensTrigger,
   namesAt,
   namesForeign,
   NamesOnly,
@@ -99,6 +102,7 @@ export function ProposalSummary({ proposal: askedProposal }: { proposal: Proposa
         {!single && !proposal.notes && <Groups proposal={proposal} />}
         {!single && <Schedules proposal={proposal} />}
         <Consequences proposal={proposal} brief={single} />
+        {!single && <PrivateAccounts proposal={proposal} />}
         {!single && proposal.plugin && (
           <p className="text-[13px] text-muted [overflow-wrap:anywhere]">
             <Trans t={t} i18nKey="proposal.recorded" values={{ plugin: proposal.plugin }} components={[<span className="font-medium text-fg" />]} />
@@ -190,6 +194,24 @@ function NotesFix({ proposal, notes }: { proposal: ProposalView; notes: NonNulla
   );
 }
 
+/** The private accounts the changes open private triggers to, each by its trigger: in view, as approving allows them, though nobody else reads what they bring back. */
+function PrivateAccounts({ proposal }: { proposal: ProposalView }) {
+  const opening = proposal.items.filter((item) => item.accounts && (item.input as { access?: unknown }).access !== "workspace");
+  if (opening.length === 0) return null;
+  return (
+    <PlainRefs value>
+      <div className="flex flex-col gap-2 rounded-2xl bg-soft px-4 py-3 text-sm">
+        {opening.map((item, i) => (
+          <div key={i}>
+            <Sentence item={item} items={proposal.items} names={namesAt(proposal.names, item)} orTitle />
+            <ItemAccounts item={item} />
+          </div>
+        ))}
+      </div>
+    </PlainRefs>
+  );
+}
+
 /** The icon of what each kind of consequence says on the overview. */
 const KIND_ICONS = { access: ShieldCheck, instructions: ScrollText, information: Send, running: Play, costs: Coins, loss: Trash2, unclassified: Ellipsis };
 
@@ -202,8 +224,13 @@ function Consequences({ proposal, brief }: { proposal: ProposalView; brief: bool
   const { t } = useTranslation("questions");
   const list = proposal.consequences ?? [];
   if (list.length === 0) return null;
-  // What can't be taken back or acts with nobody asked stays in view; the rest is told by the overview and folded.
-  const open = (c: (typeof list)[number]) => brief || !FOLDED.has(c.kind) || proposal.items[c.item]!.tool === "workflows_save";
+  // What can't be taken back or acts with nobody asked stays in view, as the private accounts a trigger is opened with, what opening it deletes and what the Audit keeps of it, and the table changes that then start Jobs; the rest is told by the overview and folded.
+  const open = (c: (typeof list)[number]) =>
+    brief ||
+    !FOLDED.has(c.kind) ||
+    proposal.items[c.item]!.tool === "workflows_save" ||
+    (c.kind === "information" &&
+      (!!proposal.items[c.item]!.accounts || opensTrigger(proposal.items[c.item]!, proposal) || !!proposal.items[c.item]!.privateDrops?.changes));
   // The Schedules section above says when these start.
   const folded = list.filter((c) => !open(c) && !(c.kind === "running" && isSchedule(proposal.items[c.item]!)));
   const grants = list.flatMap((c) => (c.kind === "access" ? [grantOf(proposal.items[c.item]!, c.item)] : [])).filter((g) => g !== null);
@@ -396,6 +423,9 @@ function Overview({ proposal, grants }: { proposal: ProposalView; grants: NonNul
   );
 }
 
+/** Whether the server says something is lost by the item now. */
+const loses = (item: Item, { items, consequences }: ProposalView) => !!consequences?.some((c) => c.kind === "loss" && items[c.item] === item);
+
 /** One change's consequence: what it does in a sentence, and what of it matters for this kind. */
 /** A plugin install's input and what the server read, as they came: `PluginInstallItem` matches its agents by name, then writes them out. */
 const asCame = (item: Item, proposal: ProposalView) => {
@@ -425,8 +455,22 @@ function Consequence({ kind, item, proposal, brief }: { kind: Kind; item: Item; 
         <>
           <Losses item={item} />
           <ItemDrops item={item} />
+          <div className="mt-1 font-medium empty:hidden">
+            <DropLines drops={item.privateDrops} opens={opensTrigger(item, proposal)} />
+          </div>
           {IRREVERSIBLE.has(item.tool) && <p className="mt-1 font-medium text-danger">{t("proposal.undone")}</p>}
         </>
+      )}
+      {kind === "information" && !brief && (
+        <div className="mt-1 empty:hidden">
+          {item.accounts && (
+            <p className="font-medium">
+              <AccountsLine names={item.accounts.map((a) => a.name)} access="workspace" />
+            </p>
+          )}
+          {/* What goes is told with the loss, when something does. A trigger with table changes has nothing else that waits. */}
+          <DropLines drops={!!item.privateDrops?.changes && item.privateDrops} opens={opensTrigger(item, proposal) && !loses(item, proposal)} />
+        </div>
       )}
       {/* The rights its agents get, as the server reviewed them. */}
       {kind === "access" && item.tool === "plugins_install" && !brief && <PluginInstallItem {...asCame(item, proposal)} />}

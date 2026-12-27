@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { I18nextProvider } from "react-i18next";
 import { afterEach, expect, test, vi } from "vitest";
 import { createI18n } from "../../lib/i18n.ts";
@@ -11,6 +11,7 @@ vi.mock("@tanstack/react-router", () => ({
   // `lib/workspace.tsx`'s search middleware is made as it loads.
   retainSearchParams: () => () => ({}),
 }));
+const { fake } = await import("../../test/fake-api.ts");
 const { InboxItem } = await import("./InboxItem.tsx");
 
 afterEach(() => {
@@ -473,4 +474,73 @@ test("a waiting item offers Pass to… in its menu; a done one, a consult and a 
   cleanup();
   mount({ ...approval, rootId: "root_1" });
   expect(screen.queryByRole("button", { name: "More for this item" })).toBeNull();
+});
+
+test.each([
+  [{ waiting: 1, polls: true }, ["waiting", "polls"]],
+  [{ waiting: 0, polls: true }, ["polls"]],
+  [{ waiting: 0, polls: false, changes: 2 }, ["changes"]],
+])("an approval sends the kinds its card named of what goes, never a count: %o", async (drops, kinds) => {
+  const items = [{ tool: "triggers_update", used: false, refs: ["id"], input: { id: "trg_1", access: "workspace" }, privateDrops: drops }];
+  mount({ ...approval, payload: asking, proposalId: "prop_1", proposal: { ...proposal, items, names: {} } });
+  fireEvent.click(screen.getByRole("button", { name: "Approve" }));
+  await waitFor(() => expect(fake.questions.answer).toHaveBeenCalledTimes(1));
+  expect(fake.questions.answer.mock.calls[0]![0]).toMatchObject({ dropKinds: [{ item: 0, kinds }] });
+});
+
+test("opening a private webhook names what waits and its polls even when none were there as the card was read", async () => {
+  const items = [
+    {
+      tool: "triggers_update",
+      used: false,
+      refs: ["id"],
+      input: { id: "trg_1", access: "workspace" },
+      before: { access: "private", config: { kind: "webhook" } },
+    },
+  ];
+  mount({ ...approval, payload: asking, proposalId: "prop_1", proposal: { ...proposal, items, names: {} } });
+  fireEvent.click(screen.getByRole("button", { name: "Approve" }));
+  await waitFor(() => expect(fake.questions.answer).toHaveBeenCalledTimes(1));
+  expect(fake.questions.answer.mock.calls[0]![0]).toMatchObject({ dropKinds: [{ item: 0, kinds: ["waiting", "polls"] }] });
+});
+
+test("an approval sends the private accounts its card named for each trigger it opens, and none for a card that named none", async () => {
+  const opens = { tool: "triggers_update", used: false, refs: ["id"], input: { id: "trg_1", access: "workspace" } };
+  const accounts = [
+    { tool: "tool_mail", signIn: "signin_mail", name: "Mail" },
+    { tool: "tool_diary", signIn: "signin_diary", name: "Diary" },
+  ];
+  mount({ ...approval, payload: asking, proposalId: "prop_1", proposal: { ...proposal, items: [opens, { ...opens, accounts }], names: {} } });
+  expect(screen.getAllByText("Everyone in the workspace will read what its Jobs bring back from your Mail and Diary account.").length).toBeGreaterThan(0);
+  fireEvent.click(screen.getByRole("button", { name: "Approve" }));
+  await waitFor(() => expect(fake.questions.answer).toHaveBeenCalledTimes(1));
+  const shown = [
+    { tool: "tool_mail", signIn: "signin_mail" },
+    { tool: "tool_diary", signIn: "signin_diary" },
+  ];
+  expect(fake.questions.answer.mock.calls[0]![0].accounts).toEqual([{ item: 1, shown }]);
+  cleanup();
+  mount({ ...approval, payload: asking, proposalId: "prop_1", proposal: { ...proposal, items: [opens], names: {} } });
+  fireEvent.click(screen.getByRole("button", { name: "Approve" }));
+  await waitFor(() => expect(fake.questions.answer).toHaveBeenCalledTimes(2));
+  expect(fake.questions.answer.mock.calls[1]![0]).not.toHaveProperty("accounts");
+});
+
+test("what goes and what the Audit keeps are in French", () => {
+  const items = [
+    {
+      ...{ tool: "triggers_update", used: false, refs: ["id"], input: { id: "trg_1", access: "workspace" }, privateDrops: { waiting: 2, polls: true } },
+      before: { access: "private", config: { kind: "webhook" } },
+    },
+  ];
+  render(
+    <I18nextProvider i18n={createI18n("fr")}>
+      <QueryClientProvider client={new QueryClient()}>
+        <InboxItem item={{ ...approval, payload: asking, proposalId: "prop_1", proposal: { ...proposal, items, names: {} } } as never} />
+      </QueryClientProvider>
+    </I18nextProvider>,
+  );
+  expect(screen.getByText("Tout ce qu’il a recueilli en privé est supprimé, y compris ce qui arrive jusqu’à ce que ce changement soit appliqué.")).toBeTruthy();
+  expect(screen.getByText("2 éléments en attente seront supprimés.")).toBeTruthy();
+  expect(screen.getByText("L’Audit garde le nombre d’éléments reçus et leur taille, jamais leur contenu.")).toBeTruthy();
 });
