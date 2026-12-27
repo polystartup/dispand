@@ -48,6 +48,10 @@ test("a page stops a Job its person started, and leaves a page.used row with it"
   expect(listed.map((j) => [j.id, j.mine])).toEqual([[mine, true]]);
   const others = (await call(router.pages.use, { id, version: 1, call: "jobs_list", input: {} }, { context: s.mia })) as { mine: boolean }[];
   expect(others.map((j) => j.mine)).toEqual([false]);
+  // One whose person was deleted is nobody's: listed, never null.
+  await s.job("run_orphan", null as never, { cause: { kind: "user", depth: 0 } });
+  const all = (await call(router.pages.use, { id, version: 1, call: "jobs_list", input: {} }, { context: s.pat })) as { id: string; mine: boolean }[];
+  expect(all.find((j) => j.id === "run_orphan")?.mine).toBe(false);
   expect(await s.stop(id, s.pat, mine)).toEqual({ id: mine });
   expect(await s.status(mine)).toBe("failed");
   const rows = await s.owner.db
@@ -59,9 +63,11 @@ test("a page stops a Job its person started, and leaves a page.used row with it"
 
 test("a page stops no Job of another person, a conversation's or one marked for managers, even for a manager", async () => {
   const s = await setup();
-  await s.job("run_pats", "pat");
-  await s.job("run_chat", "mia", { conversationId: "run_chat" });
-  await s.job("run_marked", "mia", { managersOnly: true });
+  // Each started by hand, so that only what the test names keeps the page from stopping it.
+  const byHand = { cause: { kind: "user" as const, depth: 0 } };
+  await s.job("run_pats", "pat", byHand);
+  await s.job("run_chat", "mia", { ...byHand, conversationId: "run_chat" });
+  await s.job("run_marked", "mia", { ...byHand, managersOnly: true });
   // One that runs for Mia, as a schedule's Job runs for its trigger's person, but that she didn't start herself.
   await s.job("run_scheduled", "mia", { cause: { kind: "schedule", scheduledFor: "2026-03-01T10:00:00Z", depth: 0 } });
   const id = await s.page({ stopJobs: true });

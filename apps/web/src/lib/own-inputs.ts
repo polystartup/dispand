@@ -1,6 +1,9 @@
 // The app's own clicks and keys, apart from a page's: `clickedOnly` (`page-calls.ts`) refuses a page's change of Dispand
 // while the app's own input is the recent one, as it activates the window too.
 
+/** What activates a window: a press, and a release too, as a touch or a pen activates it when it lifts. */
+const ACTIVATING = ["pointerdown", "pointerup", "mousedown", "mouseup", "touchend", "keydown", "keyup", "click"];
+
 let ownInput = 0;
 /** The time of the app's own last click or key press (`trackOwnInputs`). */
 export const lastOwnInput = () => ownInput;
@@ -13,8 +16,8 @@ export function trackOwnInputs(target: Window = window) {
   const mark = () => {
     ownInput = Date.now();
   };
-  for (const type of ["pointerdown", "keydown"]) target.addEventListener(type, mark, true);
+  for (const type of ACTIVATING) target.addEventListener(type, mark, true);
   return () => {
-    for (const type of ["pointerdown", "keydown"]) target.removeEventListener(type, mark, true);
+    for (const type of ACTIVATING) target.removeEventListener(type, mark, true);
   };
 }

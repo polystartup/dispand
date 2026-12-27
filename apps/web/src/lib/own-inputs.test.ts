@@ -13,6 +13,13 @@ test("the app's own clicks and keys are kept, until it stops keeping them", () =
   vi.setSystemTime(2_000);
   window.dispatchEvent(new KeyboardEvent("keydown"));
   expect(lastOwnInput()).toBe(2_000);
+  // A long press on the app: the release, which activates a touch screen, counts too.
+  vi.setSystemTime(9_000);
+  window.dispatchEvent(new Event("pointerup"));
+  expect(lastOwnInput()).toBe(9_000);
+  vi.setSystemTime(2_000);
+  window.dispatchEvent(new Event("touchend"));
+  expect(lastOwnInput()).toBe(2_000);
   stop();
   vi.setSystemTime(3_000);
   window.dispatchEvent(new Event("pointerdown"));

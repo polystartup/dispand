@@ -19,7 +19,8 @@ type Actor = { db: Db | Tx } & Pick<Admitted, "actorId" | "access">;
  * Not one that only runs for them, as a schedule's Job runs for its trigger's person.
  */
 export const startedBy = (actorId: string): SQL<boolean> =>
-  sql<boolean>`(${runs.ownerId} = ${actorId} and coalesce(${runs.cause}->>'kind', '') in ('user', 'stem', 'page'))`;
+  // False, never null, for a Job whose person was deleted.
+  sql<boolean>`coalesce(${runs.ownerId} = ${actorId} and ${runs.cause}->>'kind' in ('user', 'stem', 'page'), false)`;
 
 /** An act a page makes: its input, and what it does, with `ok` writing its Audit row in the transaction that makes it. */
 export type PageAct = {
