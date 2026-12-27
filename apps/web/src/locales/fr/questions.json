@@ -855,6 +855,7 @@
         "startAgents": "Lancer {{names}}. Cela peut entraîner des frais",
         "startWorkflows": "Lancer des workflows : {{names}}. Cela peut entraîner des frais",
         "seeJobs": "Voir les Jobs de l’espace de travail et leur avancement, jamais ceux d’une conversation",
+        "seeSpending": "Voir ce que l’espace de travail a dépensé ce mois-ci, par agent, vos agents privés en une seule ligne sans nom",
         "read": "Lire {{tables}}"
       },
       "destroys": "Cette page peut détruire des données",

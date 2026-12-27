@@ -855,6 +855,7 @@
         "startAgents": "Start {{names}}. This can cost money",
         "startWorkflows": "Start workflows: {{names}}. This can cost money",
         "seeJobs": "See the workspace's Jobs and how they go, never a conversation's",
+        "seeSpending": "See what the workspace spent this month, by agent, your private agents in one unnamed line",
         "read": "Read {{tables}}"
       },
       "destroys": "This page can destroy data",

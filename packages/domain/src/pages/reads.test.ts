@@ -1,7 +1,8 @@
 import { call } from "@orpc/server";
 import { expect, test } from "vitest";
 import type { Db } from "../db/client.ts";
-import { questions, runs } from "../db/schema.ts";
+import { eq } from "drizzle-orm";
+import { agents, questions, runs, spending, spendingCalls } from "../db/schema.ts";
 import { router } from "../rpc/router.ts";
 import { ownerContext, personContext, runnerWithClis, secondWorkspace } from "../runners/test-support.ts";
 import { buildPage } from "./build.ts";
@@ -105,4 +106,68 @@ test("a reader is refused the Jobs, and a page that doesn't declare them reads n
   await expect(s.jobs(await s.page({ seeJobs: true }), s.rae)).rejects.toMatchObject({ code: "FORBIDDEN", data: { key: "workspace.readOnly" } });
   await expect(s.jobs(await s.page({ read: "all" }), s.pat)).rejects.toMatchObject({ code: "FORBIDDEN", data: { key: "pages.notAllowed" } });
   await expect(s.jobs(await s.page({ seeJobs: true }), s.pat, { status: "lost" })).rejects.toMatchObject({ code: "BAD_REQUEST" });
+});
+
+test("a page reads the month's spend by agent as a member does: their own private agents' work in one unnamed line, another's in the total alone, even to a manager", async () => {
+  const s = await setup();
+  const here = s.owner.workspaceId;
+  const digest = await call(
+    router.agents.create,
+    { name: "SECRET digest", harnessId: (await s.owner.db.select({ id: agents.harnessId }).from(agents))[0]!.id, systemPrompt: "" },
+    { context: s.owner },
+  );
+  await s.owner.db.update(agents).set({ access: "private", ownerId: "pat" }).where(eq(agents.id, digest.id));
+  const spent = (id: string, more: Partial<typeof spendingCalls.$inferInsert>) =>
+    s.owner.db.insert(spendingCalls).values({
+      ...{ id, runId: `run_${id}`, stepRunId: `step_${id}`, model: "m", workspaceId: here, at: new Date(), costMicros: 1_000 },
+      ...{ inputTokens: 1, cacheReadTokens: 0, cacheWriteTokens: 0, cacheWrite1hTokens: 0, outputTokens: 1 },
+      ...more,
+    });
+  await spent("drafted", { agentId: s.agent.id, agentName: "Order drafter", costMicros: 7_000 });
+  await spent("planned", { agentId: s.agent.id, agentName: "Order drafter", costMicros: 3_000, planLogin: true });
+  await spent("digested", { agentId: digest.id, agentName: "Private agent", costMicros: 5_000 });
+  // Deleted while private, whatever it was called before; one on a person's own subscription, which costs nothing.
+  await spent("gone", { agentId: "agent_gone", agentName: "Private agent", costMicros: 1_000 });
+  await spent("gone_before", { agentId: "agent_gone", agentName: "SECRET old name", costMicros: 2_000 });
+  await spent("own", { agentId: s.agent.id, agentName: "Order drafter", costMicros: 90_000, personal: true });
+  // A workspace agent since deleted, by the name its calls recorded; and calls of no agent.
+  await spent("retired", { agentId: "agent_retired", agentName: "Old reporter", costMicros: 4_000 });
+  await spent("loose", { costMicros: 500 });
+  const { a, b } = await secondWorkspace(s.owner);
+  await spent("elsewhere", { workspaceId: b.workspaceId, costMicros: 80_000 });
+  // The month's ledger, as recording those calls settles it: what isn't on a person's own subscription, here.
+  const hour = 3_600_000;
+  await s.owner.db.insert(spending).values({
+    ...{ id: "spending_month", workspaceId: here, scope: "workspace", period: "month", settledMicros: 22_500 },
+    ...{ periodStart: new Date(Date.now() - hour), periodEnd: new Date(Date.now() + hour) },
+  });
+  const id = await s.page({ seeSpending: true });
+  // The owner may open the other workspace too: `a` names this one.
+  const drafter = { agentId: s.agent.id, name: "Order drafter", private: false, estimatedMicros: 7_000, subscriptionMicros: 3_000 };
+  const retired = { agentId: null, name: "Old reporter", private: false, estimatedMicros: 4_000, subscriptionMicros: 0 };
+  const loose = { agentId: null, name: null, private: false, estimatedMicros: 500, subscriptionMicros: 0 };
+  const seen = new Map([
+    // Pat's own private agent, unnamed.
+    [s.pat, [drafter, { agentId: null, name: null, private: true, estimatedMicros: 5_000, subscriptionMicros: 0 }, retired, loose]],
+    [s.mia, [drafter, retired, loose]],
+    [a, [drafter, retired, loose]],
+  ]);
+  for (const [context, agentLines] of seen) {
+    const read = (await call(router.pages.use, { id, version: 1, call: "spending_month", input: {} }, { context })) as { month: object; agents: object[] };
+    expect(read.agents).toEqual(agentLines);
+    expect(Object.keys(read.month).sort()).toEqual(["end", "estimatedMicros", "limitMicros", "reached", "start", "subscriptionMicros"]);
+    // Whatever the lines leave out is in the total.
+    expect(read.month).toMatchObject({ estimatedMicros: 19_500, subscriptionMicros: 3_000, limitMicros: 50_000_000, reached: false });
+    expect(JSON.stringify(read)).not.toMatch(/SECRET|pat|agent_gone/);
+  }
+  await expect(call(router.pages.use, { id, version: 1, call: "spending_month", input: {} }, { context: s.rae })).rejects.toMatchObject({
+    code: "FORBIDDEN",
+    data: { key: "workspace.readOnly" },
+  });
+  await expect(
+    call(router.pages.use, { id: await s.page({ seeJobs: true }), version: 1, call: "spending_month", input: {} }, { context: s.pat }),
+  ).rejects.toMatchObject({
+    code: "FORBIDDEN",
+    data: { key: "pages.notAllowed" },
+  });
 });
