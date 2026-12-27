@@ -155,6 +155,8 @@ export async function dropTakeWaiting(tx: Tx, trigger: ListOf, workspaceId: stri
  * then. A taken row's entry stays while its Job goes on (one ended is gone too), so it isn't taken twice.
  */
 export async function clearList(tx: Tx, triggerId: string): Promise<void> {
+  // What its last pick decided was of the list as it was.
+  await tx.delete(takeDecisions).where(eq(takeDecisions.triggerId, triggerId));
   await tx.delete(takeRows).where(and(eq(takeRows.triggerId, triggerId), sql`not ${takenNow}`));
 }
 

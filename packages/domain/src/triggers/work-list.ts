@@ -1,7 +1,7 @@
 import { and, desc, eq, inArray } from "drizzle-orm";
 import { z } from "zod";
 import { refuseNaming } from "../data/managers-only.ts";
-import { takeDecisions, takeRows } from "../db/schema.ts";
+import { takeDecisions, takeRows, type TakeState } from "../db/schema.ts";
 import { waitingInOrder } from "../engine/take-next.ts";
 import { memberProcedure } from "../rpc/context.ts";
 import { annotate } from "../telemetry/index.ts";
@@ -25,12 +25,16 @@ export const workList = memberProcedure.input(z.object({ id: z.string() })).hand
   if (config.kind === "primitive") await refuseNaming(db, context, [config.tableId], "data.table.managersOnlyTrigger");
   if (config.kind !== "primitive" || !config.take) return { on: false as const };
   const waiting = (await waitingInOrder(db, trigger, { limit: SHOWN_WAITING }))?.rows ?? [];
-  const others = await db
-    .select({ rowId: takeRows.rowId, state: takeRows.state, takenAt: takeRows.takenAt })
-    .from(takeRows)
-    .where(and(eq(takeRows.triggerId, trigger.id), inArray(takeRows.state, ["taken", "done", "failed", "stopped"])))
-    .orderBy(desc(takeRows.takenAt))
-    .limit(SHOWN_ENDED + SHOWN_WAITING);
+  // Its current table's rows only: a taken row of a table it watched before stays with that table.
+  const entries = (states: TakeState[], limit: number) =>
+    db
+      .select({ rowId: takeRows.rowId, state: takeRows.state, takenAt: takeRows.takenAt })
+      .from(takeRows)
+      .where(and(eq(takeRows.triggerId, trigger.id), eq(takeRows.tableId, config.tableId), inArray(takeRows.state, states)))
+      .orderBy(desc(takeRows.takenAt))
+      .limit(limit);
+  const taken = await entries(["taken"], SHOWN_WAITING);
+  const ended = await entries(["done", "failed", "stopped"], SHOWN_ENDED);
   const [decision] = await db
     .select({
       outcome: takeDecisions.outcome,
@@ -46,10 +50,7 @@ export const workList = memberProcedure.input(z.object({ id: z.string() })).hand
     on: true as const,
     decision: decision ?? null,
     waiting: waiting.map((w, i) => ({ rowId: w.rowId, position: i + 1, waitingSince: w.waitingSince })),
-    taken: others.filter((o) => o.state === "taken").map((o) => ({ rowId: o.rowId, takenAt: o.takenAt })),
-    ended: others
-      .filter((o) => o.state !== "taken")
-      .slice(0, SHOWN_ENDED)
-      .map((o) => ({ rowId: o.rowId, state: o.state, takenAt: o.takenAt })),
+    taken: taken.map((o) => ({ rowId: o.rowId, takenAt: o.takenAt })),
+    ended: ended.map((o) => ({ rowId: o.rowId, state: o.state, takenAt: o.takenAt })),
   };
 });
