@@ -3239,6 +3239,8 @@ export const agentTables = pgTable(
     tableId: text("table_id")
       .notNull()
       .references(() => tables.id, { onDelete: "cascade" }),
+    /** Given by the template the agent follows: the template's name for the table, which a rename of the table keeps; null for the owner's. */
+    templateName: text("template_name"),
   },
   (t) => [primaryKey({ columns: [t.agentId, t.tableId] }), index("agent_tables_table_idx").on(t.tableId)],
 );

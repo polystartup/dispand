@@ -102,7 +102,7 @@ const LEFT_OUT: Partial<Record<keyof typeof schema, Record<string, string>>> = {
   agentToolDecisions: {},
   agentSkills: {},
   agentNativePlugins: {},
-  agentTables: {},
+  agentTables: { templateName: "the template's name for a table it gave: where it came from, not what the agent may do" },
   agentConsults: {},
   agentEscalations: {},
   skillPackageTools: {},

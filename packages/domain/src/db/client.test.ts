@@ -126,7 +126,7 @@ test("0071 gives a plugin's existing agents and tools the values they have as th
     { id: "tool_o", upstream: null, overridden: [] },
     { id: "tool_p", upstream: { name: "github", url: "https://a.example/mcp", transport: "streamable-http" }, overridden: [] },
   ]);
-  // As every later migration leaves it: 0306 drops agents' copy of their plugin's values, and the plugin's agent follows its template.
+  // As every later migration leaves it: 0309 drops agents' copy of their plugin's values, and the plugin's agent follows its template.
   expect(rowsOf(await db.execute(sql`select id, plugin_id from agents order by id`))).toEqual([
     { id: "agent_o", plugin_id: null },
     { id: "agent_p", plugin_id: "plugin_1" },
