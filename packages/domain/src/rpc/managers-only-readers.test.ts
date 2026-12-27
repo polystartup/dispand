@@ -108,7 +108,8 @@ const REFUSED: Record<string, (s: Setup) => unknown[]> = {
   "triggers.release": (s) => [{ id: s.trigger }],
   "triggers.dropWaiting": (s) => [{ id: s.trigger, expected: 0 }],
   "triggers.allowAccount": (s) => [{ id: s.ownTrigger, accounts: [] }],
-  "agents.setAccess": (s) => [{ id: s.free, access: "private" }],
+  "agents.setAccess": (s) => [{ id: s.free, access: "workspace" }],
+  "agents.privateCopy": (s) => [{ id: s.agent, name: "x" }],
 };
 
 const paths = (group: string, names: string) => names.split(" ").map((name) => `${group}.${name}`);
@@ -158,7 +159,8 @@ const OTHERS: Record<string, string[]> = {
     "workspace month job agent trigger waits mine usage shares periodTotals stopJobs prices pastJobLimit",
   ).concat(paths("questions", "away stuck summary"), ["agents.record"]),
   "tools and skills, which name no table": [
-    ...paths("tools", "list get refresh authorize catalog pollable setPollable setActionEnabled connect disconnectMine shareMine deleteMine"),
+    ...paths("tools", "list get refresh authorize catalog pollable setPollable setActionEnabled"),
+    ...paths("tools", "connect disconnectMine shareMine deleteMine"),
     ...paths("tools", "allowedAgents removeAllowedAgent"),
     ...paths("skills", "create update delete list get setFile removeFile readFile"),
   ],

@@ -1,6 +1,7 @@
 import { call } from "@orpc/server";
-import { and, eq, inArray, isNotNull } from "drizzle-orm";
-import { expect, test } from "vitest";
+import { and, eq, isNotNull } from "drizzle-orm";
+import { expect, test, vi } from "vitest";
+import type { Tx } from "../db/client.ts";
 import {
   agentConsults,
   agentSkills,
@@ -12,34 +13,32 @@ import {
   conversationReads,
   memories,
   memoryRevisions,
-  plugins,
   questions,
   runs,
   skillPackages,
+  skillPackageTools,
   stepRuns,
-  triggers,
+  tools,
   workspaceMembers,
 } from "../db/schema.ts";
-import { forced, settled } from "../db/test-support.ts";
-import { storedSentence } from "../messages/index.ts";
+import { forced, settled, waitingSessions } from "../db/test-support.ts";
 import { callPlatformTool, type JobIdentity } from "../platform/call.ts";
 import { router } from "../rpc/router.ts";
 import { stemOf } from "../runners/test-support.ts";
 import { onPostgres } from "../runners/test-tags.ts";
 import { kit, MINUTE, privateMail, type PrivateMail } from "../triggers/test-support-private.ts";
 
-// Who an agent is open to, as its owner changes it (`setAccess`): what stands on it as it becomes private, and what it leaves as it is opened.
+// Who an agent is open to, private as it is made until its owner opens it (`setAccess`), and what it leaves as it is opened.
 
 type Context = PrivateMail["pat"];
 const NOT_FOUND = { code: "NOT_FOUND" };
-const FORBIDDEN = { code: "FORBIDDEN" };
 
 async function setup() {
   const s = await privateMail(["shared"]);
   const make = (by: Context, name: string, extra: object = {}) =>
     call(router.agents.create, { name, harnessId: s.harnessId, systemPrompt: "Be brief.", ...extra }, { context: by });
-  const agent = await make(s.pat, "Notes");
-  const set = (by: Context, access: "private" | "workspace", id = agent.id) => call(router.agents.setAccess, { id, access }, { context: by });
+  const agent = await make(s.pat, "Notes", { access: "private" });
+  const open = (by: Context, id = agent.id) => call(router.agents.setAccess, { id, access: "workspace" }, { context: by });
   const get = async (id = agent.id) => (await s.db.select().from(agents).where(eq(agents.id, id)))[0]!;
   const trigger = (by: Context, config: object, agentId = agent.id) =>
     call(router.triggers.create, { agentId, name: "Morning", instructions: "Work.", config: config as never }, { context: by });
@@ -63,161 +62,46 @@ async function setup() {
     const row = async () => (await s.db.select().from(questions).where(eq(questions.runnerQuestionId, questionId)))[0]!;
     return { ...(await row()), row };
   };
-  return { ...s, made: agent, makeAgent: make, set, get, trigger, start, chat, consult };
+  return { ...s, made: agent, makeAgent: make, open, get, trigger, start, chat, consult };
 }
 
-test("agent access › its owner alone makes it private or opens it; Stem, one a workflow uses and one of nobody's stay the workspace's", async () => {
+test("agent access › its owner alone opens a private agent, and nobody makes one of the workspace's private", async () => {
   const s = await setup();
-  for (const context of [s.sam, s.mia, s.owner])
-    await expect(s.set(context, "private")).rejects.toMatchObject({ ...FORBIDDEN, data: { key: "agent.ownAccess" } });
+  for (const context of [s.sam, s.mia, s.owner]) await expect(s.open(context)).rejects.toMatchObject(NOT_FOUND);
+  await s.open(s.pat);
   // As it is already: nothing asked for.
-  await s.set(s.sam, "workspace");
-  await s.set(s.pat, "private");
-  for (const context of [s.sam, s.mia, s.owner]) await expect(s.set(context, "workspace")).rejects.toMatchObject(NOT_FOUND);
-  await s.set(s.pat, "workspace");
+  for (const context of [s.pat, s.sam]) await s.open(context);
+  for (const context of [s.pat, s.sam, s.mia, s.owner])
+    await expect(call(router.agents.setAccess, { id: s.made.id, access: "private" } as never, { context })).rejects.toMatchObject({ code: "BAD_REQUEST" });
+  expect(await s.get()).toMatchObject({ access: "workspace", ownerId: "pat" });
   const rows = await s.db
     .select()
     .from(audit)
-    .where(and(eq(audit.action, "agent.updated"), eq(audit.resourceId, s.made.id)))
-    .orderBy(audit.id);
-  expect(rows.map((r) => r.details)).toEqual([{ status: "private" }, { status: "workspace" }]);
-
-  const stem = await stemOf(s.pat, s.harnessId);
-  await expect(s.set(s.pat, "private", stem.agentId)).rejects.toMatchObject({ ...FORBIDDEN, data: { key: "agent.guard.private" } });
-  const def = {
-    trigger: { type: "manual", field: { id: "n_start", key: "start", type: "button", label: "Go" } },
-    steps: [{ id: "n_ask", key: "ask", type: "agent", name: "Ask", agentId: s.made.id, prompt: "Go." }],
-    edges: [{ from: "n_start", to: "n_ask" }],
-  };
-  const flow = await call(router.workflows.save, { name: "Brief", def: def as never }, { context: s.sam });
-  await expect(s.set(s.pat, "private")).rejects.toMatchObject({ code: "CONFLICT", data: { key: "agent.workflowUses" } });
-  await call(router.workflows.delete, { id: flow.id }, { context: s.sam });
-  await s.set(s.pat, "private");
-  // Its owner's own workflow neither: everyone reads what a workflow runs.
-  await expect(call(router.workflows.save, { name: "Brief", def: def as never }, { context: s.pat })).rejects.toMatchObject(NOT_FOUND);
-  // Whose owner was deleted: nobody's to make private.
-  const orphan = await s.makeAgent(s.pat, "Orphan");
-  await s.db.update(agents).set({ ownerId: null }).where(eq(agents.id, orphan.id));
-  for (const context of [s.pat, s.owner]) await expect(s.set(context, "private", orphan.id)).rejects.toMatchObject(FORBIDDEN);
+    .where(and(eq(audit.action, "agent.updated"), eq(audit.resourceId, s.made.id)));
+  expect(rows.map((r) => r.details)).toEqual([{ status: "workspace" }]);
 });
 
-test("agent access › made private, its triggers are private, a colleague's stops and stays, it leaves its plugin and every list, and only its owner talks to it", async () => {
+test("agent access › a private agent's triggers are private, none is opened before it, its owner has a chat of their own, and no workflow uses it", async () => {
   const s = await setup();
-  const pluginId = await kit(s);
-  await s.db
-    .update(agents)
-    .set({ pluginId, pluginComponent: "Notes", upstream: { name: "Notes" } })
-    .where(eq(agents.id, s.made.id));
-  await s.db
-    .update(plugins)
-    .set({ created: { agent: [s.made.id], from: { "agent:Notes": s.made.id } } })
-    .where(eq(plugins.id, pluginId));
-  const [mine, sams] = [await s.trigger(s.pat, s.CONFIGS.schedule), await s.trigger(s.sam, s.CONFIGS.schedule)];
-  const lister = await s.makeAgent(s.sam, "Lister", { consultMode: "whitelist", consults: [{ agentId: s.made.id }] });
-  const chatId = await s.chat(s.sam);
-  const theirs = await s.start(s.sam, chatId);
-  const asking = await s.start(s.sam, (await s.trigger(s.sam, s.CONFIGS.button, lister.id)).id);
-  const waiting = await s.consult(asking, s.made.id);
-  expect(waiting.consultRunId).not.toBeNull();
-
-  await s.set(s.pat, "private");
-  const rows = await s.db.select().from(triggers).where(eq(triggers.agentId, s.made.id));
-  expect(rows.map((t) => t.access)).toEqual(["private", "private", "private"]);
-  expect(await s.db.select().from(agentConsults).where(eq(agentConsults.consultedId, s.made.id))).toEqual([]);
-  // The consult under way ended with the list it was on.
-  expect(await waiting.row()).toMatchObject({ status: "answered", answer: { kind: "consult", outcome: "failed" } });
-  expect((await s.db.select().from(runs).where(eq(runs.id, waiting.consultRunId!)))[0]!.status).toBe("failed");
-  expect(await s.get()).toMatchObject({ pluginId: null, upstream: null, access: "private" });
-  expect((await s.db.select().from(plugins).where(eq(plugins.id, pluginId)))[0]!.created).toEqual({ agent: [], from: {} });
-
-  // The colleague's trigger fires nothing, nor can they write in the chat they had, which stays theirs to read.
-  s.time.add(10 * MINUTE);
-  await s.scheduler.tick();
-  expect([(await s.jobsOf(mine.id)).map((r) => [r.ownerId, r.conversationId === r.id]), await s.jobsOf(sams.id)]).toEqual([[["pat", true]], []]);
-  await expect(call(router.triggers.get, { id: sams.id }, { context: s.sam })).rejects.toMatchObject(NOT_FOUND);
-  await expect(s.start(s.sam, chatId)).rejects.toMatchObject(NOT_FOUND);
-  await expect(s.owner.engine.startJob(chatId, "sam")).rejects.toMatchObject(NOT_FOUND);
-  await expect(call(router.runs.sendChat, { runId: theirs, text: "Hello?" }, { context: s.sam })).rejects.toMatchObject({
-    data: { key: "engine.agentPrivate" },
-  });
-  expect(await call(router.runs.get, { runId: theirs }, { context: s.sam })).toBeDefined();
-  // Nobody opens a trigger of it, nor makes one that is.
+  const mine = await s.trigger(s.pat, s.CONFIGS.schedule);
+  expect([mine.access, (await s.trigger(s.pat, s.CONFIGS.button)).access]).toEqual(["private", "private"]);
   await expect(call(router.triggers.update, { id: mine.id, access: "workspace" }, { context: s.pat })).rejects.toMatchObject({
     data: { key: "triggers.agentPrivate" },
   });
-  expect((await s.trigger(s.pat, s.CONFIGS.button)).access).toBe("private");
-  // Its owner has a chat of their own.
-  const own = await s.chat(s.pat);
-  expect(own).not.toBe(chatId);
-  expect(await s.chat(s.pat)).toBe(own);
-  expect(await s.start(s.pat, own)).toBeDefined();
-
-  await s.set(s.pat, "workspace");
   s.time.add(10 * MINUTE);
   await s.scheduler.tick();
-  expect((await s.jobsOf(sams.id)).map((r) => r.ownerId)).toEqual(["sam"]);
-});
-
-test("agent access › made private, each Job of it that waits for an answer and isn't its owner's own stops then, saying why, and what it asked goes", async () => {
-  const s = await setup();
-  const { engine } = s.owner;
-  /** The Job's session asks its person whether it may run a command. */
-  const ask = async (runId: string) => {
-    const questionId = `ask_${runId}`;
-    const [step] = await s.db
-      .select()
-      .from(stepRuns)
-      .where(and(eq(stepRuns.runId, runId), isNotNull(stepRuns.sessionId)));
-    const payload = { kind: "permission" as const, toolName: "Bash", input: { command: "ls" }, canAlwaysAllow: false };
-    const at = { runnerId: step!.runnerId! };
-    await engine.onHarnessEvent(step!.sessionId!, { type: "turn-start", turnId: "turn", interruptible: true }, { ...at, seq: 1_000 });
-    await engine.onHarnessEvent(step!.sessionId!, { type: "question", questionId, payload }, { ...at, seq: 1_001 });
-    return async () => {
-      const [q] = await s.db.select().from(questions).where(eq(questions.runnerQuestionId, questionId));
-      const [run] = await s.db.select().from(runs).where(eq(runs.id, runId));
-      return [run!.status, q!.status, run!.error && storedSentence(run!.error)];
-    };
-  };
-  const button = await s.trigger(s.sam, s.CONFIGS.button);
-  const schedule = await s.trigger(s.pat, s.CONFIGS.schedule);
-  s.time.add(MINUTE);
-  await s.scheduler.tick();
-  await engine.idle();
-  const theirs = [await s.start(s.sam, button.id), await s.start(s.sam, await s.chat(s.sam)), (await s.jobsOf(schedule.id))[0]!.id];
-  const [own, shared] = [await s.start(s.pat, await s.chat(s.pat)), await s.start(s.pat, await s.chat(s.pat))];
-  await call(router.runs.share, { runId: shared, version: 0 }, { context: s.pat });
-  const waiting = ["waiting", "pending", null];
-  const [closed, kept] = [await Promise.all(theirs.map(ask)), await Promise.all([own, shared].map(ask))];
-  for (const read of [...closed, ...kept]) expect(await read()).toEqual(waiting);
-  // One that asks an agent, the Job made of that one included.
-  const notes = { id: s.made.id, name: "Notes", harnessId: s.harnessId, systemPrompt: "Be brief." };
-  await call(router.agents.update, { ...notes, consultMode: "auto" }, { context: s.pat });
-  const asking = await s.start(s.sam, button.id);
-  const consult = await s.consult(asking, s.agent.id);
-  expect(consult.consultRunId).not.toBeNull();
-  // And a message queued behind what its chat waits for.
-  const { queuedId } = await engine.sendChat(theirs[1]!, "And this.");
-  expect(queuedId).toBeDefined();
-
-  await s.set(s.pat, "private");
-  await engine.idle();
-  for (const read of closed) expect(await read()).toEqual(["failed", "expired", "Notes is private now: only its owner uses it."]);
-  expect((await consult.row()).status).toBe("expired");
-  const ended = await s.db
-    .select({ status: runs.status })
-    .from(runs)
-    .where(inArray(runs.id, [asking, consult.consultRunId!]));
-  expect(ended.map((r) => r.status)).toEqual(["failed", "failed"]);
-  expect(await s.db.select().from(chatQueue).where(eq(chatQueue.id, queuedId!))).toMatchObject([{ state: "failed" }]);
-  // Nothing left for a colleague to answer.
-  expect(await call(router.questions.list, { status: "pending" }, { context: s.sam })).toEqual([]);
-  // Its owner's own goes on, and the one they share once they stop.
-  for (const read of kept) expect(await read()).toEqual(waiting);
+  expect((await s.jobsOf(mine.id)).map((r) => [r.ownerId, r.conversationId === r.id])).toEqual([["pat", true]]);
+  const own = await s.chat(s.pat);
+  expect(await s.chat(s.pat)).toBe(own);
+  expect(await s.start(s.pat, own)).toBeDefined();
+  await expect(s.chat(s.sam)).rejects.toMatchObject(NOT_FOUND);
+  await expect(s.owner.engine.startJob(own, "sam")).rejects.toMatchObject(NOT_FOUND);
+  // Its owner's own workflow neither: everyone reads what a workflow runs.
+  await expect(call(router.workflows.save, { name: "Brief", def: usingNotes(s.made.id) as never }, { context: s.pat })).rejects.toMatchObject(NOT_FOUND);
 });
 
 test("agent access › opened, it alone opens: its triggers and past Jobs stay its owner's, its memory stays without what they cleared, and no account is granted", async () => {
   const s = await setup();
-  await s.set(s.pat, "private");
   const button = await s.trigger(s.pat, s.CONFIGS.button);
   const past = await s.start(s.pat, button.id);
   const talk = await s.start(s.pat, await s.chat(s.pat));
@@ -231,7 +115,7 @@ test("agent access › opened, it alone opens: its triggers and past Jobs stay i
   expect(await opening()).toEqual({ memory: true, waiting: 0, triggers: true });
   await call(router.memories.remove, { id: cleared.id }, { context: s.pat });
 
-  await s.set(s.pat, "workspace");
+  await s.open(s.pat);
   const [read] = await call(router.agents.list, undefined, { context: s.sam }).then((all) => all.filter((a) => a.id === s.made.id));
   expect(read).toMatchObject({ name: "Notes", access: "workspace", systemPrompt: "Be brief." });
   expect((await call(router.triggers.list, { agentId: s.made.id }, { context: s.sam })).map((t) => t.id)).toEqual([]);
@@ -261,7 +145,6 @@ test("agent access › opened, it alone opens: its triggers and past Jobs stay i
 
 test("agent access › opening ends the consults that wait on the private agents it listed, as many as its owner is told, and is not refused when more do", async () => {
   const s = await setup();
-  await s.set(s.pat, "private");
   const other = await s.makeAgent(s.pat, "Ledger", { access: "private" });
   const fields = { id: s.made.id, name: "Notes", harnessId: s.harnessId, systemPrompt: "Be brief." };
   await call(router.agents.update, { ...fields, consultMode: "whitelist", consults: [{ agentId: other.id }, { agentId: s.agent.id }] }, { context: s.pat });
@@ -278,7 +161,7 @@ test("agent access › opening ends the consults that wait on the private agents
   expect(opening).toEqual({ memory: false, waiting: 1, triggers: true });
   // One more since the dialog was read.
   const second = await s.consult(await s.start(s.pat, button.id), other.id);
-  await s.set(s.pat, "workspace");
+  await s.open(s.pat);
   for (const q of [first, second]) expect(await q.row()).toMatchObject({ status: "answered", answer: { outcome: "failed" } });
   // The rest stays with its Job, its owner's.
   expect((await stays.row()).status).toBe("pending");
@@ -288,7 +171,6 @@ test("agent access › opening ends the consults that wait on the private agents
 
 test("agent access › its owner's own private conversation alone consults it, and is shared by nobody while it has a Job there", async () => {
   const s = await setup();
-  await s.set(s.pat, "private");
   // On Stem's side of `configure`, which an older runner's session doesn't cross.
   await s.db
     .update(agents)
@@ -321,20 +203,6 @@ test("agent access › its owner's own private conversation alone consults it, a
   expect(await call(router.runs.get, { runId: reading }, { context: s.pat })).toMatchObject({ privateReads: { agents: true, conversations: 0 } });
 });
 
-test("agent access › a conversation shared before its agent was made private goes on only once its owner stops sharing it", async () => {
-  const s = await setup();
-  const runId = await s.start(s.pat, await s.chat(s.pat));
-  const { version } = await call(router.runs.share, { runId, version: 0 }, { context: s.pat });
-  await s.set(s.pat, "private");
-  const send = () => call(router.runs.sendChat, { runId, text: "Go on." }, { context: s.pat });
-  await expect(send()).rejects.toMatchObject({ data: { key: "engine.agentPrivateShared" } });
-  // Its name isn't told to who still reads it.
-  const seen = await call(router.runs.conversations, { runId }, { context: s.sam });
-  expect(seen).toMatchObject([{ id: runId, agentName: "Private agent", canContinue: false }]);
-  await call(router.runs.unshare, { runId, version }, { context: s.pat });
-  await expect(send()).resolves.toBeDefined();
-});
-
 test("agent access › what it uses of a plugin is told to who manages the workspace without saying whose, and its Ask holds back no one else's poll", async () => {
   const s = await setup();
   const pluginId = await kit(s);
@@ -346,8 +214,6 @@ test("agent access › what it uses of a plugin is told to who manages the works
     { context: s.pat },
   );
   await s.db.delete(agentToolDecisions).where(eq(agentToolDecisions.agentId, s.made.id));
-  expect(await pollable()).toEqual([[false, ["Notes"]]]);
-  await s.set(s.pat, "private");
   expect(await pollable()).toEqual([[true, []]]);
   const preview = (context: Context) => call(router.plugins.uninstallPreview, { id: pluginId }, { context });
   for (const context of [s.sam, s.mia]) expect(JSON.stringify(await preview(context))).not.toContain("Notes");
@@ -362,7 +228,6 @@ test("agent access › what it uses of a plugin is told to who manages the works
 
 test("agent access › once its owner left, a private agent runs nothing and stays, for who manages the workspace to delete; back, it goes on", async () => {
   const s = await setup();
-  await s.set(s.pat, "private");
   const schedule = await s.trigger(s.pat, s.CONFIGS.schedule);
   const { organizationId, workspaceId } = s.owner;
   await call(router.workspace.removePerson, { organizationId, workspaceId, userId: "pat" }, { context: s.owner });
@@ -378,32 +243,9 @@ test("agent access › once its owner left, a private agent runs nothing and sta
   expect(await s.db.select().from(agents).where(eq(agents.id, s.made.id))).toEqual([]);
 });
 
-const USES: Record<string, (s: Awaited<ReturnType<typeof setup>>, chatId: string) => Promise<unknown>> = {
-  "starts a Job of it": (s, chatId) => s.owner.engine.startJob(chatId, "sam"),
-  "makes a trigger on it": (s) => s.trigger(s.sam, s.CONFIGS.schedule),
-};
-test.each(Object.keys(USES).flatMap((use) => (["its owner", "the colleague"] as const).map((first) => [use, first] as const)))(
-  "agent access › a colleague %s as its owner makes it private, %s first: before it, or not at all",
-  async (use, first) => {
-    const s = await setup();
-    const chatId = await s.chat(s.sam);
-    const [close, uses] = [() => s.set(s.pat, "private"), () => USES[use]!(s, chatId)];
-    const [a, b] = first === "its owner" ? [close, uses] : [uses, close];
-    const hold = (tx: Parameters<Parameters<typeof forced>[1]>[0]) => tx.select().from(agents).where(eq(agents.id, s.made.id)).for("update");
-    const ended = onPostgres ? await forced(s.db, hold, a, b) : [await settled(a()), await settled(b())];
-    const [closed, used] = first === "its owner" ? ended : ended.toReversed();
-    expect(closed).toBeNull();
-    expect(used).toEqual(first === "its owner" ? expect.objectContaining(NOT_FOUND) : null);
-    const rows = await s.db.select().from(triggers).where(eq(triggers.agentId, s.made.id));
-    expect(rows.map((t) => t.access)).toEqual(rows.map(() => "private"));
-    expect(rows).toHaveLength(use === "makes a trigger on it" && first === "the colleague" ? 2 : 1);
-  },
-);
-
 test("agent access › the Audit hides one deleted while private by its access, never by a name an open one may have too", async () => {
   const s = await setup();
   const named = await s.makeAgent(s.pat, "Private agent");
-  await s.set(s.pat, "private");
   for (const id of [named.id, s.made.id]) await call(router.agents.delete, { id }, { context: s.pat });
   const deletion = async (context: Context, id: string) =>
     (await call(router.audit.list, {}, { context })).rows.filter((r) => r.action === "agent.deleted" && r.resourceId === id).map((r) => r.details);
@@ -417,85 +259,140 @@ test("agent access › the Audit hides one deleted while private by its access, 
   expect(rows.map((r) => r.details)).toEqual([{ agentName: "Private agent", access: "private", ...memories }]);
 });
 
-test("agent access › who deletes a skill a private agent uses is told that an agent does, by its name only when they may open it", async () => {
+test("agent access › a private agent holds back no colleague's deletion of a skill or a tool it uses, and loses it; its owner is told, by its name", async () => {
   const s = await setup();
+  const has = async () => [
+    (await s.db.select().from(agentSkills).where(eq(agentSkills.agentId, s.made.id))).length,
+    (await s.db.select().from(agentTools).where(eq(agentTools.agentId, s.made.id))).length,
+  ];
+  const lost = async () => (await s.db.select().from(audit).where(eq(audit.resourceId, s.made.id))).filter((r) => r.action === "agent.updated").length;
   await s.db.insert(skillPackages).values({ id: "skill_notes", workspaceId: s.owner.workspaceId, ownerId: "pat", name: "notes", description: "Notes" });
   await s.db.insert(agentSkills).values({ agentId: s.made.id, packageId: "skill_notes" });
-  await s.set(s.pat, "private");
   const remove = (context: Context) => call(router.skills.delete, { packageId: "skill_notes" }, { context });
-  for (const context of [s.sam, s.mia]) await expect(remove(context)).rejects.toMatchObject({ code: "CONFLICT", message: "An agent uses this skill." });
+  await s.db.insert(skillPackageTools).values({ packageId: "skill_notes", toolId: s.toolIds.shared });
+  await s.db.insert(agentToolDecisions).values({ agentId: s.made.id, toolId: s.toolIds.shared, action: "list", decision: "run" });
   await expect(remove(s.pat)).rejects.toMatchObject({ message: "The agent “Notes” uses this skill." });
   // One the reader may open is named, whichever was given it first.
   await s.db.insert(agentSkills).values({ agentId: s.agent.id, packageId: "skill_notes" });
   await expect(remove(s.sam)).rejects.toMatchObject({ message: "The agent “Clerk” uses this skill." });
+  await s.db.delete(agentSkills).where(eq(agentSkills.agentId, s.agent.id));
+  await remove(s.sam);
+  expect([await has(), await lost()]).toEqual([[0, 0], 1]);
+  // The tool it brought is lost with it: given back, what ran asks.
+  const [run] = await s.db.select().from(agentToolDecisions).where(eq(agentToolDecisions.agentId, s.made.id));
+  expect(run!.decision).toBe("ask");
+
+  // A shared account Sam began to connect and never finished, theirs to delete.
+  const begun = { ownerId: "sam", oauthStatus: "authorize" as const, signedInAt: null };
+  await s.db.update(tools).set(begun).where(eq(tools.id, s.toolIds.shared));
+  await s.db.insert(agentTools).values({ agentId: s.made.id, toolId: s.toolIds.shared });
+  const removeMine = () => call(router.tools.deleteMine, { id: s.toolIds.shared }, { context: s.sam });
+  await expect(removeMine()).rejects.toMatchObject({ message: "The agent “Clerk” uses this tool." });
+  await s.db.delete(agentTools).where(eq(agentTools.agentId, s.agent.id));
+  await removeMine();
+  expect([await has(), await lost()]).toEqual([[0, 0], 2]);
 });
+
+test.skipIf(!onPostgres).each(["skill", "tool"] as const)(
+  "agent access › a colleague deletes a %s as the owner of a private agent that has it saves what it may do: neither waits for the other for ever",
+  async (kind) => {
+    const s = await setup();
+    const toolId = s.toolIds.shared;
+    const row = { id: "skill_notes", workspaceId: s.owner.workspaceId, ownerId: "sam", name: "notes", description: "Notes" };
+    await s.db.delete(agentTools).where(eq(agentTools.toolId, toolId));
+    if (kind === "skill") {
+      await s.db.insert(skillPackages).values(row);
+      await s.db.insert(skillPackageTools).values({ packageId: row.id, toolId });
+      await s.db.insert(agentSkills).values({ agentId: s.made.id, packageId: row.id });
+    } else {
+      await s.db.update(tools).set({ ownerId: "sam", oauthStatus: "authorize", signedInAt: null }).where(eq(tools.id, toolId));
+      await s.db.insert(agentTools).values({ agentId: s.made.id, toolId });
+    }
+    const removed = () =>
+      kind === "skill"
+        ? call(router.skills.delete, { packageId: row.id }, { context: s.sam })
+        : call(router.tools.deleteMine, { id: toolId }, { context: s.sam });
+    const permit = () => call(router.agents.setToolPermission, { agentId: s.made.id, toolId, action: "list", permission: "run" }, { context: s.pat });
+    const hold = (tx: Tx) =>
+      kind === "skill"
+        ? tx.select().from(skillPackages).where(eq(skillPackages.id, row.id)).for("update")
+        : tx.select().from(tools).where(eq(tools.id, toolId)).for("update");
+    expect(await forced(s.db, hold, removed, permit)).toEqual([null, expect.objectContaining(NOT_FOUND)]);
+  },
+);
+
+const entry = (name: string) => ({ path: `${name}.md`, name, description: name, type: "fact" as const, body: name });
+type On = { s: Awaited<ReturnType<typeof setup>>; by: { context: Context }; agentId: string; noteId: string; goneId: string; mineId: string };
+const memoryOf = (agentId: string) => ({ scope: "agent" as const, agentId });
+const WRITES: Record<string, (on: On) => Promise<unknown>> = {
+  "a trigger": ({ s, agentId, by }) => call(router.triggers.create, { agentId, name: "Morning", instructions: "Work.", config: s.CONFIGS.button }, by),
+  "a new entry": ({ agentId, by }) => call(router.memories.write, { where: memoryOf(agentId), entry: entry("new") }, by),
+  "an entry's change": ({ agentId, by }) =>
+    call(router.memories.write, { where: memoryOf(agentId), entry: { ...entry("note"), body: "Again" }, revision: 2 }, by),
+  "an entry's removal": ({ noteId, by }) => call(router.memories.remove, { id: noteId }, by),
+  "an entry accepted": ({ noteId, by }) => call(router.memories.accept, { id: noteId, revision: 2 }, by),
+  "an entry reverted": ({ noteId, by }) => call(router.memories.revert, { id: noteId }, by),
+  "an entry restored": ({ goneId, by }) => call(router.memories.restore, { id: goneId }, by),
+  "a private entry moved": ({ agentId, mineId, by }) => call(router.memories.move, { id: mineId, revision: 1, to: memoryOf(agentId) }, by),
+};
+test.skipIf(!onPostgres).each(Object.keys(WRITES))(
+  "agent access › %s written on an agent as a colleague deletes it is answered as for an id of none",
+  async (name) => {
+    const s = await setup();
+    const by = { context: s.sam };
+    const agentId = s.agent.id;
+    const keep = async (path: string, body = path, revision?: number) =>
+      (await call(router.memories.write, { where: memoryOf(agentId), entry: { ...entry(path), body }, revision }, by)).id;
+    await keep("note", "Before");
+    const noteId = await keep("note", "note", 1);
+    // As an agent wrote it: only its words are accepted.
+    const author = { type: "agent" as const, agentId, runId: "run_1", configure: false };
+    await s.db.update(memories).set({ author }).where(eq(memories.id, noteId));
+    const goneId = await keep("gone");
+    await call(router.memories.remove, { id: goneId }, by);
+    const mine = { id: "mem_mine", workspaceId: s.owner.workspaceId, ownerId: "sam", scope: "person" as const, personId: "sam", agentId, revision: 1 };
+    await s.db.insert(memories).values({ ...mine, ...entry("mine"), author: { type: "user" } });
+    let written!: Promise<unknown>;
+    await s.db.transaction(async (tx) => {
+      await tx.delete(agents).where(eq(agents.id, agentId));
+      written = settled(WRITES[name]!({ s, by, agentId, noteId, goneId, mineId: mine.id }));
+      await vi.waitFor(async () => expect(await waitingSessions(s.db)).toBe(1), { timeout: 10_000 });
+    });
+    expect(await written).toMatchObject(NOT_FOUND);
+  },
+);
 
 const usingNotes = (agentId: string) => ({
   trigger: { type: "manual", field: { id: "n_start", key: "start", type: "button", label: "Go" } },
   steps: [{ id: "n_ask", key: "ask", type: "agent", name: "Ask", agentId, prompt: "Go." }],
   edges: [{ from: "n_start", to: "n_ask" }],
 });
-/** What a colleague does as Pat makes Notes private, readied while it is the workspace's; and what of it is left once they were too late. */
-type Race = { go: () => Promise<unknown>; kept?: () => Promise<unknown> };
-const RACES: Record<string, (s: Awaited<ReturnType<typeof setup>>) => Race | Promise<Race>> = {
-  "deletes it": (s) => ({ go: () => call(router.agents.delete, { id: s.made.id }, { context: s.sam }) }),
-  "saves a workflow with it": (s) => ({
-    go: () => call(router.workflows.save, { name: "Brief", def: usingNotes(s.made.id) as never }, { context: s.sam }),
-  }),
-  "lets it run a tool's action": async (s) => {
-    const notes = { id: s.made.id, name: "Notes", harnessId: s.harnessId, systemPrompt: "Be brief.", toolIds: [s.toolIds.shared] };
-    await call(router.agents.update, { ...notes, toolPermissions: [{ toolId: s.toolIds.shared, unasked: [] }] }, { context: s.pat });
-    const change = { agentId: s.made.id, toolId: s.toolIds.shared, action: "list", permission: "run" as const };
-    const kept = () => s.db.select().from(agentToolDecisions).where(eq(agentToolDecisions.agentId, s.made.id));
-    return { go: () => call(router.agents.setToolPermission, change, { context: s.sam }), kept };
-  },
-  "deletes a trigger of it": async (s) => {
-    const { id } = await s.trigger(s.pat, s.CONFIGS.schedule);
-    const kept = () => s.db.select({ id: triggers.id }).from(triggers).where(eq(triggers.id, id));
-    return { go: () => call(router.triggers.delete, { id }, { context: s.sam }), kept };
-  },
-  "renames a trigger of it": async (s) => {
-    const { id } = await s.trigger(s.pat, s.CONFIGS.schedule);
-    const kept = () => s.db.select({ name: triggers.name }).from(triggers).where(eq(triggers.id, id));
-    return { go: () => call(router.triggers.update, { id, name: "Evening" }, { context: s.sam }), kept };
-  },
-  ...Object.fromEntries(
-    (["writes", "removes", "reverts"] as const).map((act) => [
-      `${act} its memory`,
-      async (s: Awaited<ReturnType<typeof setup>>) => {
-        const where = { scope: "agent" as const, agentId: s.made.id };
-        const entry = { path: "kept.md", name: "Kept", description: "Kept", type: "fact" as const, body: "By Pat" };
-        const { id } = await call(router.memories.write, { where, entry }, { context: s.pat });
-        const acts = {
-          writes: () => call(router.memories.write, { where, entry: { ...entry, body: "By Sam" }, revision: 1 }, { context: s.sam }),
-          removes: () => call(router.memories.remove, { id }, { context: s.sam }),
-          reverts: () => call(router.memories.revert, { id }, { context: s.sam }),
-        };
-        const kept = () => s.db.select().from(memories).where(eq(memories.agentId, s.made.id));
-        return { go: acts[act], kept };
-      },
-    ]),
-  ),
-};
-test.skipIf(!onPostgres).each(Object.keys(RACES).flatMap((use) => (["its owner", "the colleague"] as const).map((first) => [use, first] as const)))(
-  "agent access › a colleague who %s as its owner makes it private, %s first: the second finds what the first left",
-  async (use, first) => {
+test.skipIf(!onPostgres).each(["the save", "the deletion"] as const)(
+  "agent access › a workflow saved as an agent of its is deleted, %s first: never one without the other",
+  async (first) => {
     const s = await setup();
-    const { go, kept = () => Promise.resolve(null) } = await RACES[use]!(s);
-    const before = await kept();
-    const close = () => s.set(s.pat, "private");
-    const [a, b] = first === "its owner" ? [close, go] : [go, close];
+    await s.open(s.pat);
+    const save = () => call(router.workflows.save, { name: "Brief", def: usingNotes(s.made.id) as never }, { context: s.sam });
+    const remove = () => call(router.agents.delete, { id: s.made.id }, { context: s.pat });
     const hold = (tx: Parameters<Parameters<typeof forced>[1]>[0]) => tx.select().from(agents).where(eq(agents.id, s.made.id)).for("update");
-    const [won, lost] = await forced(s.db, hold, a, b);
+    const [won, lost] = await forced(s.db, hold, first === "the save" ? save : remove, first === "the save" ? remove : save);
     expect(won).toBeNull();
-    if (first === "its owner") {
-      expect(lost).toMatchObject(NOT_FOUND);
-      expect(await kept()).toEqual(before);
-    } else if (use === "deletes it") expect(lost).toMatchObject(NOT_FOUND);
-    else if (use === "saves a workflow with it") expect(lost).toMatchObject({ code: "CONFLICT", data: { key: "agent.workflowUses" } });
-    else {
-      expect(lost).toBeNull();
-      expect(await kept()).not.toEqual(before);
-    }
+    expect(lost).toMatchObject(first === "the save" ? { code: "CONFLICT", data: { key: "agent.workflowUses" } } : NOT_FOUND);
   },
 );
+
+test("agent access › a message queued in a chat that ends as its agent is deleted fails with it", async () => {
+  const s = await setup();
+  const { engine } = s.owner;
+  const runId = await s.start(s.pat, await s.chat(s.pat));
+  const [step] = await s.db
+    .select()
+    .from(stepRuns)
+    .where(and(eq(stepRuns.runId, runId), isNotNull(stepRuns.sessionId)));
+  await engine.onHarnessEvent(step!.sessionId!, { type: "turn-start", turnId: "turn", interruptible: true }, { runnerId: step!.runnerId!, seq: 1_000 });
+  const { queuedId } = await engine.sendChat(runId, "And this.");
+  expect(queuedId).toBeDefined();
+  await call(router.agents.delete, { id: s.made.id }, { context: s.pat });
+  await engine.idle();
+  expect(await s.db.select().from(chatQueue).where(eq(chatQueue.id, queuedId!))).toMatchObject([{ state: "failed" }]);
+});

@@ -12,7 +12,7 @@ const ACCESS = ["private", "workspace"] as const;
 export type Access = (typeof ACCESS)[number];
 type SkillUsed = { packageId: string; name: string };
 
-/** "Who has access" to an agent: Private or Workspace, each with what it means. Only its owner chooses (`disabled` for anyone else). */
+/** "Who has access" to an agent: Private or Workspace, each with what it means. */
 export function AccessChoice({
   value,
   disabled = false,
@@ -21,7 +21,7 @@ export function AccessChoice({
 }: {
   value: Access;
   disabled?: boolean;
-  /** A new agent's skills: Private says it still follows them, as making one private does. */
+  /** A new agent's skills: Private says it still follows them. */
   follows?: SkillUsed[];
   onChange: (access: Access) => void;
 }) {
@@ -60,53 +60,52 @@ export function AccessChoice({
   );
 }
 
-/** Who has access to an agent there is, set apart from the form's other fields: each change asks first, and says what it does. The arrow keys choose a radio as they reach it. */
-export function AgentAccess({
-  agent,
-  onChanged,
-}: {
-  agent: { id: string; name: string; access: Access; yours?: boolean; skills: SkillUsed[] };
-  onChanged: (access: Access) => void;
-}) {
+/** Who has access to an agent there is, set apart from the form's other fields: its owner opens a private one, asked first; nothing closes one of the workspace's. */
+export function AgentAccess({ agent, onOpened }: { agent: { id: string; name: string; access: Access }; onOpened: () => void }) {
   const { t } = useTranslation("agents");
-  const [asking, setAsking] = useState<Access | null>(null);
+  const [asking, setAsking] = useState(false);
   const box = useRef<HTMLDivElement>(null);
-  const set = useMutation(orpc.agents.setAccess.mutationOptions({ onSuccess: (_, { access }) => onChanged(access) }));
+  const set = useMutation(orpc.agents.setAccess.mutationOptions({ onSuccess: onOpened }));
   return (
-    <div ref={box} className="space-y-1">
-      <AccessChoice value={agent.access} disabled={!agent.yours || set.isPending} onChange={setAsking} />
+    <div ref={box} tabIndex={-1} className="space-y-1 outline-none">
+      {agent.access === "private" ? (
+        // The arrow keys choose a radio as they reach it.
+        <AccessChoice value={agent.access} disabled={set.isPending} onChange={() => setAsking(true)} />
+      ) : (
+        <>
+          <p className="text-[13px] font-medium text-muted">{t("access.label")}</p>
+          <p className="text-[14px]">{t("access.workspaceText")}</p>
+        </>
+      )}
       {asking && (
-        <AccessDialog
+        <OpenDialog
           agent={agent}
-          to={asking}
-          changing={set.isPending}
-          error={set.error && refusal(set.error, t("access.failed"), ["FORBIDDEN", "CONFLICT"])}
-          onConfirm={() => set.mutate({ id: agent.id, access: asking }, { onSuccess: () => setAsking(null) })}
+          opening={set.isPending}
+          error={set.error && refusal(set.error, t("access.failed"))}
+          onConfirm={() => set.mutate({ id: agent.id, access: "workspace" }, { onSuccess: () => setAsking(false) })}
           onClose={() => {
             set.reset();
-            setAsking(null);
+            setAsking(false);
           }}
-          // The option chosen now: the one that opened it is gone or unchecked.
-          onClosed={() => box.current?.querySelector<HTMLInputElement>("input:checked")?.focus()}
+          // The option chosen now, or, opened, what says who has access.
+          onClosed={() => (box.current?.querySelector<HTMLInputElement>("input:checked") ?? box.current)?.focus()}
         />
       )}
     </div>
   );
 }
 
-/** What changing who has access does, asked before it is: its title focused first, and Escape keeps it as it is. */
-function AccessDialog({
+/** What opening a private agent does, asked before it is: its title focused first, and Escape keeps it private. */
+function OpenDialog({
   agent,
-  to,
-  changing,
+  opening,
   error,
   onConfirm,
   onClose,
   onClosed,
 }: {
-  agent: { id: string; name: string; skills: SkillUsed[] };
-  to: Access;
-  changing: boolean;
+  agent: { id: string; name: string };
+  opening: boolean;
   error: string | null;
   onConfirm: () => void;
   onClose: () => void;
@@ -114,13 +113,11 @@ function AccessDialog({
 }) {
   const { t } = useTranslation("agents");
   const title = useRef<HTMLHeadingElement>(null);
-  const opens = to === "workspace";
-  const words = opens ? "access.open" : "access.close";
   // Read at each opening: nobody opens it before they are told what the workspace will read.
-  const read = useQuery({ ...orpc.agents.opening.queryOptions({ input: { id: agent.id } }), gcTime: 0, enabled: opens });
-  const told = opens ? read.data : undefined;
+  const read = useQuery({ ...orpc.agents.opening.queryOptions({ input: { id: agent.id } }), gcTime: 0 });
+  const told = read.data;
   return (
-    <Dialog open onOpenChange={(next) => !next && !changing && onClose()}>
+    <Dialog open onOpenChange={(next) => !next && !opening && onClose()}>
       <DialogContent
         onOpenAutoFocus={(e) => {
           e.preventDefault();
@@ -132,14 +129,9 @@ function AccessDialog({
         }}
       >
         <DialogTitle ref={title} tabIndex={-1} className="wrap-anywhere outline-none">
-          {t(`${words}.title`, { agent: agent.name })}
+          {t("access.open.title", { agent: agent.name })}
         </DialogTitle>
-        <DialogDescription>{t(`${words}.text`)}</DialogDescription>
-        {!opens && (
-          <p className="text-[14px] wrap-anywhere text-muted">
-            <FollowsShared skills={agent.skills} />
-          </p>
-        )}
+        <DialogDescription>{t("access.open.text")}</DialogDescription>
         {told?.triggers && <p className="text-[14px] text-muted">{t("access.open.triggers")}</p>}
         {told?.memory && (
           <p className="text-[14px] text-muted">
@@ -159,11 +151,11 @@ function AccessDialog({
           </p>
         )}
         <div className="flex flex-wrap justify-end gap-2">
-          <Button type="button" variant="outline" disabled={changing} onClick={onClose}>
-            {t(`${words}.keep`)}
+          <Button type="button" variant="outline" disabled={opening} onClick={onClose}>
+            {t("access.open.keep")}
           </Button>
-          <Button type="button" disabled={changing || read.isFetching} onClick={() => (!opens || read.data ? onConfirm() : void read.refetch())}>
-            {t(`${words}.confirm`)}
+          <Button type="button" disabled={opening || read.isFetching} onClick={() => (read.data ? onConfirm() : void read.refetch())}>
+            {t("access.open.confirm")}
           </Button>
         </div>
       </DialogContent>
@@ -180,7 +172,7 @@ function FollowsShared({ skills }: { skills: SkillUsed[] }) {
         <>
           <Trans
             t={t}
-            i18nKey="access.close.skills"
+            i18nKey="access.follows.skills"
             components={{
               skills: (
                 <List
@@ -188,7 +180,7 @@ function FollowsShared({ skills }: { skills: SkillUsed[] }) {
                   nodes={skills.map((s) => (
                     <Link to="/settings/skills" search={{ skill: s.packageId }} target="_blank" className="underline">
                       {s.name}
-                      <span className="sr-only">{t("access.close.newTab")}</span>
+                      <span className="sr-only">{t("access.follows.newTab")}</span>
                     </Link>
                   ))}
                 />
@@ -197,7 +189,7 @@ function FollowsShared({ skills }: { skills: SkillUsed[] }) {
           />{" "}
         </>
       )}
-      {t("access.close.harness")}
+      {t("access.follows.harness")}
     </>
   );
 }

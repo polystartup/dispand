@@ -82,7 +82,7 @@ test("a delivery to a trigger made private since is found by its owner's token a
   expect(await get("pat", pathOf(hook.id, "order-1"))).toMatchObject({ status: 200, body: { id } });
 });
 
-test("a manager's token reads of a private agent what it cost alone: no Job, no Audit row, and not its name", async () => {
+test("a manager's token reads of a private agent what it cost alone: no Job, no Audit row, and neither its harness nor its name", async () => {
   const s = await privateMail(["shared"]);
   const get = await reads(s);
   const fields = { name: WORD, harnessId: s.harnessId, systemPrompt: WORD, access: "private" as const, bundles: ["data" as const], dataTables: [s.table.id] };
@@ -100,7 +100,7 @@ test("a manager's token reads of a private agent what it cost alone: no Job, no 
   for (const by of ["mia", "owner"] as const) {
     const told = [await auditOf(get, by), JSON.stringify((await get(by, "/tables")).body), JSON.stringify((await get(by, `/tables/${s.table.id}/rows`)).body)];
     const usage = await get(by, `/usage?${range}`);
-    expect(usage.body.rows).toMatchObject([{ day: "2026-01-01", calls: 1, costMicros: 120 }]);
+    expect(usage.body.rows).toMatchObject([{ day: "2026-01-01", harnessId: null, calls: 1, costMicros: 120 }]);
     for (const text of [...told, JSON.stringify(usage.body)]) for (const word of [WORD, agentId, id, job.id]) expect(text).not.toContain(word);
     // As the app gives it to them.
     const context = by === "mia" ? s.mia : s.owner;

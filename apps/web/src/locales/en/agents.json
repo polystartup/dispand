@@ -916,6 +916,20 @@
       "thenBare": "Then"
     }
   },
+  "copy": {
+    "action": "Make a private copy",
+    "name": "{{name}} (private copy)",
+    "title": "Make a private copy of {{agent}}?",
+    "text": "You get a new agent that only you see, change and use, with the same instructions, skills, tools and permissions. This one stays as it is.",
+    "leaves": "Its triggers and Jobs, other people's private accounts and notes you can't read won't come along.",
+    "leavesNative": "Nor will its native plugins, which only a manager grants.",
+    "leavesLimits": "A budget or limit per Job of its own won't come along either: the workspace's limits apply to the copy.",
+    "saveFirst": "Save your changes first.",
+    "nameLabel": "Name of the copy",
+    "failed": "Could not make the copy. Try again.",
+    "cancel": "Cancel",
+    "confirm": "Make the copy"
+  },
   "access": {
     "label": "Who has access",
     "private": "Private",
@@ -933,14 +947,10 @@
       "confirm": "Open to the workspace",
       "keep": "Keep it private"
     },
-    "close": {
-      "title": "Make {{agent}} private?",
-      "text": "Only you will see, change and use it. Colleagues' consults end, their triggers on it stop, and it leaves its plugin.",
+    "follows": {
       "skills": "It keeps using the workspace's shared skills (<skills></skills>): colleagues' changes to them still apply.",
       "newTab": " (opens in a new tab)",
-      "harness": "Changes to its harness by a manager also apply.",
-      "confirm": "Make it private",
-      "keep": "Keep it open"
+      "harness": "Changes to its harness by a manager also apply."
     },
     "someone": "someone",
     "managerRow": "Private, {{person}}'s",

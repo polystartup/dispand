@@ -58,10 +58,9 @@
       "delete": "Stem ne peut pas être supprimé.",
       "managersOnlyTable": "Stem ne peut pas travailler sur une table que seuls les gestionnaires peuvent ouvrir : donnez-la à un autre agent.",
       "rename": "Stem ne peut pas être renommé.",
-      "private": "Stem ne peut pas être rendu privé."
+      "copy": "Stem ne peut pas être copié."
     },
     "itemCutShort": "Cet élément a pris trop de temps et a été clos comme interrompu : cet appel n’a rien créé. Appelez proposal_apply pour voir où en est la proposition.",
-    "ownAccess": "Seul le propriétaire de l’agent peut changer qui y a accès.",
     "privateChat": "Un agent privé a travaillé dans cette conversation : elle ne peut pas être partagée."
   },
   "tools": {
@@ -819,9 +818,7 @@
     "fire": {
       "changed": "Le déclencheur a été modifié : il lit autre chose maintenant.",
       "notWatching": "Le déclencheur ne surveille plus ce changement."
-    },
-    "agentPrivate": "{{agent}} est privé désormais : seul son propriétaire l’utilise.",
-    "agentPrivateShared": "Cet agent est désormais privé : arrêtez de partager cette conversation pour continuer."
+    }
   },
   "harness": {
     "cliNotReported": "Le runner n’a pas signalé {{cli}}.",
@@ -936,7 +933,6 @@
     "editedFromForm": "Cette compétence se modifie depuis son formulaire.",
     "fileNotFound": "Ce fichier n’existe pas.",
     "usedByAgent": "L’agent « {{agent}} » utilise cette compétence.",
-    "usedByAnAgent": "Un agent utilise cette compétence.",
     "package": {
       "empty": "Un paquet de compétences a besoin d’au moins une compétence.",
       "tooManyFiles": "Un paquet de compétences contient au plus {{max}} fichiers.",

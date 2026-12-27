@@ -916,6 +916,20 @@
       "thenBare": "Alors"
     }
   },
+  "copy": {
+    "action": "Faire une copie privée",
+    "name": "{{name}} (copie privée)",
+    "title": "Faire une copie privée de {{agent}} ?",
+    "text": "Vous obtenez un nouvel agent que vous seul voyez, modifiez et utilisez, avec les mêmes instructions, compétences, outils et autorisations. Celui-ci reste tel quel.",
+    "leaves": "Ses déclencheurs et ses Jobs, les comptes privés des autres et les notes que vous ne pouvez pas lire ne suivront pas.",
+    "leavesNative": "Ses plugins natifs non plus : seul un gestionnaire les accorde.",
+    "leavesLimits": "Son propre budget ou sa propre limite par Job ne suivront pas non plus : les limites de l'espace de travail s'appliquent à la copie.",
+    "saveFirst": "Enregistrez d'abord vos modifications.",
+    "nameLabel": "Nom de la copie",
+    "failed": "Impossible de faire la copie. Réessayez.",
+    "cancel": "Annuler",
+    "confirm": "Faire la copie"
+  },
   "access": {
     "label": "Qui y a accès",
     "private": "Privé",
@@ -933,14 +947,10 @@
       "confirm": "Ouvrir à l’espace de travail",
       "keep": "Le garder privé"
     },
-    "close": {
-      "title": "Rendre {{agent}} privé ?",
-      "text": "Vous seul le verrez, le modifierez et l’utiliserez. Les consultations de vos collègues s’arrêtent, leurs déclencheurs sur cet agent s’arrêtent, et il quitte son plugin.",
+    "follows": {
       "skills": "Il continue d’utiliser les compétences partagées de l’espace de travail (<skills></skills>) : les modifications de vos collègues s’y appliquent toujours.",
       "newTab": " (s’ouvre dans un nouvel onglet)",
-      "harness": "Les modifications de son harnais par un gestionnaire s’appliquent aussi.",
-      "confirm": "Le rendre privé",
-      "keep": "Le laisser ouvert"
+      "harness": "Les modifications de son harnais par un gestionnaire s’appliquent aussi."
     },
     "someone": "quelqu’un",
     "managerRow": "Privé, de {{person}}",

@@ -500,9 +500,9 @@ export async function setPlanLimit(tx: Tx, at: Setter, { enrollmentId, window, p
 
 /**
  * Each cloud harness of the workspace with its models' prices: the harness's model, those its
- * agents pick (those `open`, for who isn't told of the others), and those priced. A model nobody priced counts at the dearest rates (`notSet`), and comes first.
+ * agents pick, and those priced. Of the agents that aren't `open` to who reads, only the models with no list price, for who `prices` them. A model nobody priced counts at the dearest rates (`notSet`), and comes first.
  */
-export async function harnessPrices(db: Db | Tx, workspaceId: string, open?: SQL) {
+export async function harnessPrices(db: Db | Tx, workspaceId: string, open: SQL, prices: boolean) {
   const cloud = await db
     .select({ id: harnesses.id, name: harnesses.name, kind: harnesses.kind, model: harnesses.model })
     .from(harnesses)
@@ -511,16 +511,16 @@ export async function harnessPrices(db: Db | Tx, workspaceId: string, open?: SQL
   const ids = cloud.map((h) => h.id);
   const picked = ids.length
     ? await db
-        .select({ harnessId: agents.harnessId, model: agents.model })
+        .select({ harnessId: agents.harnessId, model: agents.model, open: sql<boolean>`(${open}) is true` })
         .from(agents)
-        .where(and(inArray(agents.harnessId, ids), isNotNull(agents.model), open))
+        .where(and(inArray(agents.harnessId, ids), isNotNull(agents.model)))
     : [];
   const set = ids.length ? await db.select().from(modelPrices).where(inArray(modelPrices.harnessId, ids)) : [];
   return cloud.map((h) => {
     const kind = h.kind as CloudKind;
     const models = new Set([
       h.model,
-      ...picked.filter((p) => p.harnessId === h.id).map((p) => p.model),
+      ...picked.filter((p) => p.harnessId === h.id && (p.open || (prices && listPrice(kind, p.model!).notSet))).map((p) => p.model),
       ...set.filter((s) => s.harnessId === h.id).map((s) => s.model),
     ]);
     return {

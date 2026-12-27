@@ -5,7 +5,7 @@ import { revalidateLogic, useForm, useSelector } from "@tanstack/react-form";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { Lock, Pin, Tags, X } from "lucide-react";
-import { useRef, useState, type ComponentProps, type ReactNode } from "react";
+import { useEffect, useState, type ComponentProps, type ReactNode } from "react";
 import type { i18n } from "i18next";
 import { Trans, useTranslation } from "react-i18next";
 import { z } from "zod";
@@ -158,8 +158,14 @@ const sentFields = (
   model: model.trim() || null,
 });
 
+type EditorProps = {
+  agent?: Agent;
+  defaultHarnessId?: string;
+  /** Whether it holds changes that aren't saved, told as that changes: a stable function. */ onUnsaved?: (unsaved: boolean) => void;
+};
+
 /** Create (no `agent`) or edit an agent. A new agent goes back to the list; both offer the next step. */
-export function AgentEditor({ agent, defaultHarnessId }: { agent?: Agent; defaultHarnessId?: string }) {
+export function AgentEditor({ agent, defaultHarnessId, onUnsaved }: EditorProps) {
   const { t, i18n } = useTranslation("agents");
   const { t: tc } = useTranslation();
   // The fields a plugin gives an agent, as this form names them.
@@ -178,7 +184,7 @@ export function AgentEditor({ agent, defaultHarnessId }: { agent?: Agent; defaul
   // Read once, as the editor mounts: a read of the agent again doesn't change what is being edited (the page remounts it when it must).
   const [defaultValues] = useState(() => initialValues(agent, defaultHarnessId));
   // What the server holds as far as this page knows: the values read, then each one saved.
-  const held = useRef(defaultValues);
+  const [held, setHeld] = useState(defaultValues);
   const [saved, setSaved] = useState(false);
   const assistant = agent?.builtIn === "assistant";
   const labels = { name: t("editor.name"), description: t("editor.description"), systemPrompt: t("editor.systemPrompt") };
@@ -219,6 +225,10 @@ export function AgentEditor({ agent, defaultHarnessId }: { agent?: Agent; defaul
   const leftOut = (update.data ?? agent)?.leftOut;
   const navigate = useNavigate();
 
+  const fieldsOf = (value: typeof defaultValues) => sentFields(value, agent, harnesses.data?.[0]?.id);
+  const unsaved = JSON.stringify(fieldsOf(values)) !== JSON.stringify(fieldsOf(held));
+  useEffect(() => onUnsaved?.(unsaved), [onUnsaved, unsaved]);
+
   if (harnesses.data && harnesses.data.length === 0) {
     return (
       <Empty title={t("editor.noHarnessTitle")} text={t("editor.noHarnessText")}>
@@ -232,11 +242,9 @@ export function AgentEditor({ agent, defaultHarnessId }: { agent?: Agent; defaul
   /** Opened, it no longer lists the private agents it did: neither what was read of it, nor what is typed. */
   const listNoPrivate = () => {
     const listed = (entries: ConsultEntry[]) => entries.filter((e) => agents.data?.find((a) => a.id === e.agentId)?.access !== "private");
-    held.current = { ...held.current, consults: listed(held.current.consults) };
+    setHeld((h) => ({ ...h, consults: listed(h.consults) }));
     form.setFieldValue("consults", listed);
   };
-
-  const fieldsOf = (value: typeof defaultValues) => sentFields(value, agent, harnesses.data?.[0]?.id);
 
   async function save(values: typeof defaultValues) {
     try {
@@ -250,7 +258,7 @@ export function AgentEditor({ agent, defaultHarnessId }: { agent?: Agent; defaul
       }
       // Only what the person changed (and what an update requires), with the values it was read at: a field an
       // approval moved since is refused, never written back, and one left out stays as it is now.
-      const was: Record<string, unknown> = fieldsOf(held.current);
+      const was: Record<string, unknown> = fieldsOf(held);
       const sent = Object.fromEntries(
         Object.entries(fields).filter(
           // A model goes with its harness: on another one, the one picked is said even if it has the same name.
@@ -260,7 +268,7 @@ export function AgentEditor({ agent, defaultHarnessId }: { agent?: Agent; defaul
       ) as typeof fields;
       const read = Object.fromEntries(Object.keys(sent).flatMap((key) => (key in READ_KEYS ? [[key, was[key]]] : [])));
       await update.mutateAsync({ ...sent, id: agent.id, read });
-      held.current = values;
+      setHeld(values);
       setSaved(true);
     } catch {
       // The save button says why, from the mutation's own error.
@@ -607,7 +615,7 @@ function WhoHasAccess(props: {
   const { agent, value, skills, onNew, onOpened } = props;
   if (!agent) return <AccessChoice value={value} follows={skills} onChange={onNew} />;
   if (agent.builtIn === "assistant") return null;
-  return <AgentAccess agent={agent} onChanged={(access) => access === "workspace" && onOpened()} />;
+  return <AgentAccess agent={agent} onOpened={onOpened} />;
 }
 
 /** The agent's harness, model and effort: a button saying them, which opens the chat's lists. */

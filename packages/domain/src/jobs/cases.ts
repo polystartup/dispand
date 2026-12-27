@@ -2,12 +2,11 @@ import { ORPCError } from "@orpc/server";
 import { and, count, desc, eq, inArray, isNotNull, notExists, sql } from "drizzle-orm";
 import { z } from "zod";
 import { calledBy, recordAudit } from "../audit/record.ts";
-import { holdAgent } from "../agents/hold.ts";
 import { rowLabels } from "../data/rows.ts";
 import type { Tx } from "../db/client.ts";
 import { agents, type CaseInput, cases as casesTable, runs, stepRuns, user } from "../db/schema.ts";
 import { ACTIVE_RUN } from "../engine/discovery.ts";
-import { lockRuns } from "../engine/step-rows.ts";
+import { lockAgents, lockRuns } from "../engine/step-rows.ts";
 import { newId } from "../ids.ts";
 import { message } from "../messages/index.ts";
 import { lockContentPeriod } from "../retention/cases.ts";
@@ -72,7 +71,12 @@ const keep = memberProcedure
       if (!agentId) throw agentNotFound();
       await lockContentPeriod(tx, organizationId, "keep");
       // The agent, so two people keeping at once are counted one after the other; then the Job, so no sweep empties it meanwhile.
-      if (!(await holdAgent(tx, triggerReader(context), { id: agentId, workspaceId, lock: "no key update" }))) throw agentNotFound();
+      const [agent] = await lockAgents(
+        tx,
+        and(eq(agents.id, agentId), eq(agents.workspaceId, workspaceId), openAgent(triggerReader(context))),
+        "no key update",
+      );
+      if (!agent) throw agentNotFound();
       const [existing] = await tx
         .select({ id: casesTable.id })
         .from(casesTable)
@@ -175,7 +179,8 @@ const remove = memberProcedure
       if (!found) throw notFound();
       // The agent first, as a run of its cases takes it (`Engine.startCases`): one being made is seen here, or no longer finds the case.
       const { workspaceId } = context.access;
-      if (!(await holdAgent(tx, triggerReader(context), { id: found.agentId, workspaceId, lock: "no key update" }))) throw notFound();
+      const its = and(eq(agents.id, found.agentId), eq(agents.workspaceId, workspaceId), openAgent(triggerReader(context)));
+      if (!(await lockAgents(tx, its, "no key update")).length) throw notFound();
       const waiting = (ids?: string[]) =>
         tx
           .select({ id: runs.id })

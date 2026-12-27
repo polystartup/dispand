@@ -48,7 +48,8 @@
   that names it, a trigger that watches it or whose agent names it, and a workflow with a step on it or that runs such an agent (`data/managers-only.ts`): the saver's role is read in the
   transaction that writes, and a proposal's item an agent makes counts as its approver's. An answer remembered for good on such an agent changes it: anyone else's holds for that run alone (`agents/remember.ts`). Marking a table keeps all that names it, and answers
   the manager what does; people's own pages, private agents and private triggers aren't told, as they are theirs alone. Deleting a row that a row of it links to is a manager's too, since it would clear that link.
-  A skill package enabled on an agent that names it is a manager's to change and delete too. An agent's Job opens it by the rule in
+  A skill package enabled on an agent that names it is a manager's to change and delete too, but someone's private agent holds back no deletion: it loses the skill.
+  A copy of an agent that names it is a manager's to make. An agent's Job opens it by the rule in
   [agents.md](agents.md), a workflow's data step while the person whose run it is manages the workspace (else the table is gone for it),
   and an agent whose outputs feed that step is told of the table's fields for that person alone (`openToRun`). Why such a step can't run is kept, or told by a start or a
   reopened chat, without the table's name, its fields or the step's values (`runRefusal`); a manager who starts it by hand reads which field it is.
@@ -174,17 +175,19 @@
   (`hiddenSource`); closed, only that a private conversation was concerned. The Jobs of a schedule or another trigger, Stem's included, are in no
   conversation, so their item tells a manager nothing that a member can't open, but for a private trigger's, its owner's private conversation: told as any.
   A private agent's budget and limit per Job are a manager's to set, and what comes of them its owner's: the item is addressed to that owner alone, and managers read the agent's cost and limits,
-  never which Jobs paused, what waits, nor since when.
-  **A private agent serves only its owner's own private work, decided at each use** (`openToRun`, `closedToRun`, `triggers/access.ts`): the agent is the workspace's, or the run is in its owner's own unshared conversation or their private
-  trigger's Job. Every start, resume, message, model call, tool call, read or write of its memory, and answer remembered for it asks this at that moment, with the agent's row held where a write follows, so making an agent private
-  comes before the write or after it. A Job, a chat or a queued message that began while the agent was open therefore stops at its next use and writes nothing to the agent, and its runner sessions lose their tools as it is made
-  private. What a CLI already holds is out of reach: it may finish the turn under way, whose reply is still written in its own conversation.
-  One that waits for an answer as the agent is made private is stopped in that write, what it asked with it (`Engine.endClosed`).
-  `agents/uses.test.ts` lists each place in the code where a run uses its agent, by its statements, and a new one, or a new use in one, fails until it is listed.
-  **A person's change to an agent, or to what belongs to it, is decided with the agent held** (`holdAgent`, `agents/hold.ts`): each procedure that writes to an agent, or to its triggers, memory, tools, rights or tables,
-  takes the agent's lock, which making it private takes too, and only then reads, in that transaction, whether the person may open it (`openAgent`), or for a deletion whether they manage the workspace. A colleague's change therefore comes before
-  the agent is private, or is refused as of an agent that isn't there: none lands on it after. `agents/procedure-writes.test.ts` lists each such procedure, and a new one that doesn't hold the agent first fails, but for those that make the agent, and those
-  that change a tool, a skill, a table, a plugin or a person's own account, which decide nothing by who an agent is open to.
+  never which Jobs paused, what waits, nor since when. The model it runs on they read only while it has no list price, to price it (`harnessPrices`, `spending/settings.ts`).
+  Accepted: the workspace's usage shows managers a "Private agent" row with its provider, the kind of credential, and its calls, tokens and cost per day, with no harness, no model and no content.
+  Accepted: it shows members an "Other" row, which its use is counted in, so they may guess that something they aren't told of ran.
+  **An agent is private only from the moment it is made, and serves only its owner's own private work** (`openAgent`, `triggers/access.ts`): its Jobs are made for its owner alone, in a conversation of theirs or their private
+  trigger's Job (`createJob`), only their own unshared conversation consults it, no workflow names it, and a conversation it has a Job in is never shared. Its owner may open it (`agents.setAccess`), and nobody makes an agent of the
+  workspace private: none can have work under way, a trigger or a change on it as it closes to them, so a run asks nothing more of its own agent, nor does a colleague's change.
+  A colleague who deletes a skill it uses, or a shared account they began to connect and never finished, isn't refused for it, which would tell them that it is there: it loses the skill or the tool, as when a plugin is removed (`agents/usage.ts`).
+  Only managers delete any other tool, or a harness: they know that private agents exist, so they are told that an agent uses it, not which.
+  **In place of that, a person makes a private copy** (`agents.privateCopy`, `copyAgent`, `agents/copy.ts`), of any agent they may open but Stem. In one transaction, with the original held as each save of it holds it, it is decided who may read the
+  original, and a new agent of theirs is made, private from its first row. Its configuration is the original's, row by row, with no default read: each action asks, runs or is off as there, the commands remembered for a CLI too, and it takes the original's
+  revision, so a Run that strict permissions had stopped stays stopped. Of memory it takes what the copier may read then, the original's own and their private memory with it, under each scope's lock, so an entry removed or moved before the copy commits
+  isn't in it; no removed entry, no earlier version and nobody else's private memory. A tool of private accounts comes as the tool alone: no yes to an account is written, the copier's own yes to the original included, so the copy asks before its
+  first use (`toolSignInAgents`). Its native plugins, those it still has once it is held, come only when who makes it manages the workspace, as nobody else may grant one. It has no trigger, Job, conversation or question of the original's, and neither its budget nor its limit per Job, which a manager sets.
   **What a private conversation read of its person's others is kept**, since its answers may quote them: each tool of Dispand's that tells
   what a run says (`jobs_list`, `jobs_get`, `jobs_def`, `questions_list`, `questions_get`, `workspace_review`) records the other private
   conversation's id in the read's own transaction, so a read that can't be recorded fails (`conversation_reads`, `workspace/private-reads.ts`). That it read its person's private triggers, or their private agents, is recorded so too, never which. A conversation in which a private agent has a Job can't be shared.

@@ -75,7 +75,7 @@ A skill can require tools. Every agent that has the skill gets those tools too, 
 
 ## Delete a skill
 
-Click **Edit** on the skill, then **Delete**. It is refused while an agent uses it ("The agent “`<name>`” uses this skill."): remove it from the agent first.
+Click **Edit** on the skill, then **Delete**. It is refused while an agent uses it ("The agent “`<name>`” uses this skill."): remove it from the agent first. A colleague's private agent doesn't hold it back: that agent loses the skill.
 
 ## Skills an agent writes
 
