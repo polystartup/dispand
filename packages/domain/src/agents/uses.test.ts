@@ -501,7 +501,11 @@ const HELPERS: Record<string, string> = {
 };
 /** What of an agent a Job's snapshot holds, by its keys there. */
 const HELD = "name|tools|skills|tables|bundles";
+// built from the constant list of parts, no input (a Semgrep false positive)
+// nosemgrep
 const SQL_PART = new RegExp(`"?\\b(?:${[...PARTS].map((t) => t.replace(/[A-Z]/g, (c) => `_${c.toLowerCase()}`)).join("|")})\\b"?`);
+// built from the constant SQL_PART, no input (a Semgrep false positive)
+// nosemgrep
 const SQL_TABLE = new RegExp(`\\b(?:from|join|into|update|using|table)\\s+${SQL_PART.source}|${SQL_PART.source.replaceAll('"?', '"')}\\s*\\.`, "i");
 const SQL_HELD = new RegExp(`\\bsnapshot"?\\}?\\s*#?->>?\\s*'\\{?(?:${HELD}|systemPrompt)\\b`);
 
