@@ -612,7 +612,7 @@ export async function takeOn(
   while (free > 0) {
     const best = bestCandidate(candidates.values());
     if (!best?.task) break;
-    const result = await takeOne(tx, best.trigger, best.task, { harnessId, createJob, now, skip: best.skip, online, free: freeOf });
+    const result = await takeOne(tx, best.trigger, best.task, { harnessId, createJob, now, skip: best.skip, online, madeThisTick });
     // Another harness's pick is claiming a row of it: this one leaves the list to it, and says nothing of it.
     if (result === "locked") {
       candidates.delete(best.trigger.id);
@@ -670,14 +670,14 @@ export async function takeOn(
   return taken;
 }
 
-/** What a claim needs of its pick: its harness, how it makes a Job, the rows of the list it passed over, and what it reads of places and runners. */
+/** What a claim needs of its pick: its harness, how it makes a Job, the rows of the list it passed over, the runners seen and the Jobs this tick made. */
 type Claim = {
   harnessId: string;
   createJob: (sp: Tx, input: JobInput) => Promise<string>;
   now: Date;
   skip: string[];
   online: (runnerId: string) => boolean;
-  free: (harnessId: string) => Promise<boolean>;
+  madeThisTick: string[];
 };
 
 /**
@@ -693,7 +693,7 @@ async function takeOne(
   tx: Tx,
   trigger: TriggerRow,
   task: Task,
-  { harnessId, createJob, now, skip, online, free }: Claim,
+  { harnessId, createJob, now, skip, online, madeThisTick }: Claim,
 ): Promise<{ runId: string } | "row" | "trigger" | "locked" | "stale"> {
   const rowId = sql`${task.rowId}`;
   // The row's version before its chain is checked: a decline is recorded at it, so a change made meanwhile (a person
@@ -770,6 +770,10 @@ async function takeOne(
   // The list's best row as it is now that it is locked: a priority changed, or a row taken by another pick, since it was read.
   const best = await waitingInOrder(tx, current, { skip, limit: 1, settledOnly: true });
   if (best?.rows[0]?.rowId !== task.rowId) return best?.rows[0] ? "stale" : "row";
+  // Places as they are now, this pick's own claims and a chat or Job that took one or queued since the pick included: none
+  // free here, nothing of the list goes on it (a Job made now would queue behind a full harness).
+  const free = async (id: string) => ((await placesOf(tx, id, madeThisTick))?.free ?? 0) > 0;
+  if (!(await free(harnessId))) return "trigger";
   // A rule's choice as it is now: its tags, its harnesses online with a place, plans, budgets and tool placement read again.
   // Chosen elsewhere or nowhere now, this harness takes nothing of it.
   const connection = agent.modelRule ? (await placeByRule(tx, current, agent.modelRule, agent.workspaceId, { online, free, now })).chosen : undefined;
