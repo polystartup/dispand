@@ -44,11 +44,11 @@ export function teamPeople(db: Db, workspaceId: string) {
 export async function leaveTeams(tx: Tx, workspaceIds: SQLWrapper | string[], userId: string, by: string): Promise<void> {
   const theirs = tx.select({ id: teamsTable.id }).from(teamsTable).where(inArray(teamsTable.workspaceId, workspaceIds));
   await tx.delete(teamMembers).where(and(eq(teamMembers.userId, userId), inArray(teamMembers.teamId, theirs)));
-  await leaveTeamRequests(tx, theirs, [userId], by);
+  await leaveTeamRequests(tx, theirs, [userId], { ownerId: by, actor: { type: "user", userId: by } });
 }
 
 /** What pages' requests to these teams wait on from people out of them, closed (`pages/requests.ts`), loaded when used: the pages' modules load this one. */
-async function leaveTeamRequests(tx: Tx, teamIds: SQLWrapper | string[], userIds: string[] | undefined, by: string): Promise<void> {
+async function leaveTeamRequests(tx: Tx, teamIds: SQLWrapper | string[], userIds: string[] | undefined, by: AuditBy): Promise<void> {
   const { leaveTeamRequests: leave } = await import("../pages/requests.ts");
   await leave(tx, teamIds, userIds, by);
 }
@@ -84,6 +84,9 @@ async function change<T extends { id: string }>(context: Caller, name: string | 
     throw err;
   }
 }
+
+/** Who made a change, as its Audit row names them. */
+type AuditBy = Pick<Parameters<typeof recordAudit>[1], "ownerId" | "actor" | "jobId">;
 
 const audited = (tx: Tx, context: Caller, action: AuditAction, id: string, details: AuditDetails) =>
   recordAudit(tx, { ...calledBy(context), action, resource: { type: "team", id }, details });
@@ -161,7 +164,7 @@ export const updateTeam = managerProcedure
           .where(and(eq(teamMembers.teamId, id), inArray(teamMembers.userId, leaving)))
           .returning({ userId: teamMembers.userId })
       ).map((r) => r.userId);
-      await leaveTeamRequests(tx, [id], removed, context.actorId);
+      await leaveTeamRequests(tx, [id], removed, calledBy(context));
       if (name === was.name && description === was.description && !added.length && !removed.length) return { id };
       await tx.update(teamsTable).set({ name, description, updatedAt: new Date() }).where(eq(teamsTable.id, id));
       await audited(tx, context, "team.updated", id, {
@@ -184,7 +187,7 @@ export const deleteTeam = managerProcedure.input(z.object({ id: z.string() })).h
   const done = await change(context, undefined, async (tx) => {
     const [was] = await tx.delete(teamsTable).where(ofWorkspace(context, id)).returning({ name: teamsTable.name });
     if (!was) throw missing();
-    await leaveTeamRequests(tx, [id], undefined, context.actorId);
+    await leaveTeamRequests(tx, [id], undefined, calledBy(context));
     await audited(tx, context, "team.deleted", id, { teamName: was.name });
     return { id };
   });

@@ -117,6 +117,9 @@ export const approvalsAsk: PageAct = {
       // One request at a time per page, so the counts below hold until it is added; then the page held as any act holds it.
       await tx.select({ id: pages.id }).from(pages).where(eq(pages.id, page.id)).for("update");
       await page.hold(tx);
+      // The limits first: a request past them reads no one.
+      const [[mine], [all]] = await Promise.all([openOf(tx, page.id, context.actorId), openOf(tx, page.id)]);
+      if ((mine?.n ?? 0) >= OPEN_PER_PERSON || (all?.n ?? 0) >= OPEN_PER_PAGE) throw new ORPCError("TOO_MANY_REQUESTS", message("pages.tooManyRequests"));
       const calls = [input.yes, ...(input.no ? [input.no] : [])];
       const onPage = { workspaceId, pageId: page.id, changes: asking.changes };
       let to: string[] = [input.to];
@@ -133,6 +136,7 @@ export const approvalsAsk: PageAct = {
         team = found.name;
         const people = await tx.select({ userId: teamMembers.userId }).from(teamMembers).where(eq(teamMembers.teamId, input.to)).for("share");
         to = [];
+        // shortcut: a few reads per person, one after another; batch them if teams grow past a few dozen people.
         for (const { userId } of people) if (!(await unaskable(tx, onPage, userId, calls))) to.push(userId);
         if (!to.length) throw new ORPCError("BAD_REQUEST", message("pages.requestTeamNobody", { team }));
       } else {
@@ -140,8 +144,6 @@ export const approvalsAsk: PageAct = {
         const receiver = async () => (await tx.select({ name: user.name }).from(user).where(eq(user.id, input.to)))[0]?.name ?? input.to;
         if (refused) throw new ORPCError("BAD_REQUEST", message(refused, { receiver: await receiver() }));
       }
-      const [[mine], [all]] = await Promise.all([openOf(tx, page.id, context.actorId), openOf(tx, page.id)]);
-      if ((mine?.n ?? 0) >= OPEN_PER_PERSON || (all?.n ?? 0) >= OPEN_PER_PAGE) throw new ORPCError("TOO_MANY_REQUESTS", message("pages.tooManyRequests"));
       await tx.insert(pageRequests).values({
         id: requestId,
         workspaceId,
@@ -522,12 +524,31 @@ export async function withdrawOpen(tx: Tx, workspaceId: string, pageId: string, 
 
 /**
  * Closes what pages' requests to these teams wait on from these people (every one, without `userIds`), once they are out of it
- * (`workspace/teams.ts`), each with its `page.requestWithdrawn` row by `by`: a request asked of a team stays with its other
- * people, and is answered by none who left.
+ * (`workspace/teams.ts`), each with its `page.requestWithdrawn` row by `by`, as the change's own row names its maker: a request
+ * asked of a team stays with its other people, and is answered by none who left.
  */
-export async function leaveTeamRequests(tx: Tx, teamIds: SQLWrapper | string[], userIds: string[] | undefined, by: string): Promise<void> {
+export async function leaveTeamRequests(
+  tx: Tx,
+  teamIds: SQLWrapper | string[],
+  userIds: string[] | undefined,
+  by: Pick<Parameters<typeof recordAudit>[1], "ownerId" | "actor" | "jobId">,
+): Promise<void> {
   if (userIds && !userIds.length) return;
-  const asked = tx.select({ id: pageRequests.id }).from(pageRequests).where(inArray(pageRequests.teamId, teamIds));
+  // The requests first, in one order, as an answer and a withdrawal take each: never their questions locked crosswise.
+  const asked = (
+    await tx
+      .select({ id: pageRequests.id })
+      .from(pageRequests)
+      .where(
+        and(
+          inArray(pageRequests.teamId, teamIds),
+          sql`exists (select 1 from ${questions} where ${questions.pageRequestId} = ${pageRequests.id} and ${questions.status} = 'pending')`,
+        ),
+      )
+      .orderBy(pageRequests.id)
+      .for("update")
+  ).map((r) => r.id);
+  if (!asked.length) return;
   const closed = await tx
     .update(questions)
     .set({ status: "expired", answeredAt: new Date(), answeredBy: { type: "nobody" } })
@@ -541,9 +562,8 @@ export async function leaveTeamRequests(tx: Tx, teamIds: SQLWrapper | string[], 
   for (const q of closed) {
     const request = of.find((r) => r.id === q.requestId)!;
     await recordAudit(tx, {
+      ...by,
       workspaceId: request.workspaceId,
-      ownerId: by,
-      actor: { type: "user", userId: by },
       action: "page.requestWithdrawn",
       resource: { type: "page", id: request.pageId },
       details: { questionId: q.id, reason: "left_team" },
