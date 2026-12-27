@@ -8,6 +8,7 @@ import { and, desc, eq, sql } from "drizzle-orm";
 import { beforeEach, expect, onTestFinished, test, vi } from "vitest";
 import { openArchive } from "../archive/envelope.ts";
 import { readArchive } from "../archive/read.ts";
+import { planArchive } from "../archive/write.ts";
 import { all } from "../archive/test-support.ts";
 import { closeDb, openDb } from "../db/client.ts";
 import { TOOL_RESTARTED } from "../engine/errors.ts";
@@ -288,6 +289,15 @@ test("an export that fails midway ends as an error, what was given reads as cut 
   expect(await readdir(context.exportsDir)).toEqual([]);
   const read = await opened(await bytesOf((await start(context)).body));
   expect(read.ok).toBe(true);
+});
+
+test("each table's cursors are closed once read: none waits for the end of the export's transaction", async () => {
+  await fill(context);
+  const left = await withWorkspace({ ...context, address: context.auth.options.baseURL }, async (model, _names, { tx }) => {
+    await planArchive(model);
+    return ((await tx.execute(sql`select name from pg_cursors where name like 'export%'`)) as unknown as { rows: unknown[] }).rows;
+  });
+  expect(left).toEqual([]);
 });
 
 test("a file the store has lost is refused by its name before anything is given", async () => {

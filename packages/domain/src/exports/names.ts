@@ -137,13 +137,14 @@ export class Names {
   }
   /** Numbers every thing `query` gives the `id` of, in its order. More than the reader has room for are refused as they are read. */
   async number(tx: Tx, kind: Kind, query: SQL): Promise<void> {
-    const next = await opened(tx, query);
+    const cursor = await opened(tx, query);
     for (let full = true; full;) {
-      const rows = await next(PAGE);
+      const rows = await cursor.next(PAGE);
       for (const { id } of rows) this.add(kind, id as string);
       checkHeld(Object.fromEntries([...this.#ids].map(([of, ids]) => [of, ids.size])), 0);
       full = rows.length === PAGE;
     }
+    await cursor.close();
   }
 
   /** Its number among those of its kind, from 1; 0 for what isn't there. */

@@ -26,15 +26,15 @@ const PAGE_ROWS = 500;
 const PAGE_BYTES = 4 * 2 ** 20;
 
 let cursors = 0;
-/** Opens a cursor for `query` in the transaction it runs in, which it goes with: what fetches its next rows. */
-export async function opened(tx: Tx, query: SQL): Promise<(rows: number) => Promise<Record<string, unknown>[]>> {
+/** Opens a cursor for `query` in the transaction it runs in: what fetches its next rows, and what closes it once they are read. */
+export async function opened(tx: Tx, query: SQL) {
   const name = sql.identifier(`export_${++cursors}`);
   await tx.execute(sql`declare ${name} no scroll cursor for ${query}`);
-  return async (count) => {
-    const { rows } = (await tx.execute(sql`fetch ${sql.raw(String(count))} from ${name}`)) as unknown as { rows: Record<string, unknown>[] };
-    // Read to its end.
-    if (rows.length < count) await tx.execute(sql`close ${name}`);
-    return rows;
+  return {
+    next: async (count: number) =>
+      ((await tx.execute(sql`fetch ${sql.raw(String(count))} from ${name}`)) as unknown as { rows: Record<string, unknown>[] }).rows,
+    // Else it lasts as long as the export's transaction, with what it keeps on disk.
+    close: () => tx.execute(sql`close ${name}`),
   };
 }
 
@@ -66,17 +66,17 @@ export async function* pagesOf<T extends PgTable, X extends object = object>(
     ...others.map(([, value]) => sql`coalesce(octet_length((${value})::text), 0)`),
   ];
   const from = sql`from ${table} where ${where ?? sql`true`} order by ${sql.join(order, sql`, `)}`;
-  const nextSizes = await opened(tx, sql`select ${sql.join([sql`0::bigint`, ...sizes], sql` + `)} as bytes ${from}`);
-  const nextRows = await opened(tx, sql`select ${sql.join(given, sql`, `)} ${from}`);
+  const sized = await opened(tx, sql`select ${sql.join([sql`0::bigint`, ...sizes], sql` + `)} as bytes ${from}`);
+  const read = await opened(tx, sql`select ${sql.join(given, sql`, `)} ${from}`);
   // The driver has parsed JSON already: read a second time, a text that is JSON itself would come back as what it says.
   const parsed = columns.filter(([, column]) => !is(column, PgTimestamp) && !is(column, PgJsonb));
   const page = async (count: number) => {
-    const rows = await nextRows(count);
+    const rows = await read.next(count);
     for (const row of rows) for (const [key, column] of parsed) if (row[key] !== null) row[key] = column.mapFromDriverValue(row[key]);
     return rows as (Raw<T> & X)[];
   };
   for (;;) {
-    const next = (await nextSizes(PAGE_ROWS)).map((row) => Number(row.bytes));
+    const next = (await sized.next(PAGE_ROWS)).map((row) => Number(row.bytes));
     for (let at = 0; at < next.length;) {
       let bytes = next[at]!;
       let count = 1;
@@ -84,7 +84,11 @@ export async function* pagesOf<T extends PgTable, X extends object = object>(
       yield await page(count);
       at += count;
     }
-    if (next.length < PAGE_ROWS) return;
+    if (next.length < PAGE_ROWS) {
+      await sized.close();
+      await read.close();
+      return;
+    }
   }
 }
 
