@@ -458,7 +458,7 @@ test.skipIf(!onPostgres)(
       );
       await scheduler.claim();
       await call(router.rows.create, { tableId: clients.id, values: {} }, { context: ctx });
-      const choices = Object.fromEntries((await elements()).filter((e) => e.reasons.length).map((e) => [e.key, "delete" as const]));
+      const choices = Object.fromEntries((await elements()).filter((e) => e.kind === "agent" || e.reasons.length).map((e) => [e.key, "delete" as const]));
       const { reviewed } = await call(router.plugins.uninstallPreview, { id: pluginId }, { context: ctx });
       // The order that deadlocked: the removal, holding the agent, waits for the plugin's tool; the
       // tick, holding the person's trigger, waits for the agent; once the tool is let go, the removal
