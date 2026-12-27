@@ -218,6 +218,7 @@ const COLUMNS: Record<string, From> = {
   "triggers.upstream": from("triggers plugin.upstream"),
   "triggers.overridden": none(AS_IS),
   "triggers.webhook_filtered": none(AS_IS),
+  "triggers.private_opened_for": none("the private accounts it used, which no archive holds: its owner opens that use again"),
   "step_runs.node_id": none("a node's, its definition's own"),
   "step_runs.session_id": from("steps sessionId"),
   "step_runs.chat_selection": from("steps chatSelection"),

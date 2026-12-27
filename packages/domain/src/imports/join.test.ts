@@ -326,7 +326,7 @@ test("every place the import keeps for whoever made it is one giving back knows"
   const code = await readFile(new URL("write.ts", import.meta.url), "utf8");
   const written = [
     ...[...code.match(/const LINKS = new Set<Kind>\(\[(.*?)\]/)![1]!.matchAll(/\w+/g)].map(([kind]) => `${kind} jobId`),
-    ...[...code.matchAll(/#owner\("(\w+)"/g)].map(([, kind]) => `${kind} ownerId`),
+    ...[...code.matchAll(/#(?:owner|privateOwner)\("(\w+)"/g)].map(([, kind]) => `${kind} ownerId`),
     ...[...code.matchAll(/#by\("(\w+)",[^;]*?"([\w.[\]]+)"/g)].map(([, kind, place]) => `${kind} ${place}`),
   ];
   expect([...new Set(written)].toSorted()).toEqual([...GIVEN_BACK].toSorted());

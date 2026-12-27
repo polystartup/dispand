@@ -1,8 +1,8 @@
 import { call } from "@orpc/server";
-import { eq, getTableColumns, getTableName, inArray, is, sql } from "drizzle-orm";
+import { eq, getTableColumns, getTableName, inArray, is, isNotNull, sql } from "drizzle-orm";
 import { PgTable } from "drizzle-orm/pg-core";
 import { expect, test } from "vitest";
-import type { History, Setup } from "../archive/test-fixture.ts";
+import { agent, type History, type Setup, trigger } from "../archive/test-fixture.ts";
 import * as db from "../db/schema.ts";
 import { router } from "../rpc/router.ts";
 import { signedInAs } from "../runners/test-support.ts";
@@ -14,9 +14,11 @@ import { exported } from "./test-support-compare.ts";
 // install alone and on one with other workspaces, once whoever was invited accepted.
 
 /** The columns that decide who reads a row: each kind they make is listed below, so a new one fails until it is. */
-const DECIDING = /^(managers_only|conversation_id|shared_at|addressee_id)$/;
+const DECIDING = /^(managers_only|conversation_id|shared_at|addressee_id|access|apart|sign_in_mode|private_opened_by)$/;
 /** Of these, what decides nothing a person reads: which conversations a chat read, and what an import holds (no procedure reads it). */
 const NOT_READ = new Set(["conversation_reads.conversation_id", "held_records.conversation_id"]);
+/** What no archive carries, so nobody reads it after a move (`archive/tables.ts`): a person's own accounts, and a trigger's use of one. */
+const LEFT = ["tool_sign_ins.user_id", "triggers.private_opened_by"];
 /** A person's own things, whose owner column decides it but is named as any other. */
 const OWN = ["memories.person_id", "pages.owner_id"];
 
@@ -47,6 +49,7 @@ async function runsRead(at: Reader): Promise<string[]> {
     .map((r) => `${r.createdAt.toISOString()} ${r.status} ${r.source} ${r.agentName ?? ""} ${r.managersOnly}`)
     .sort();
 }
+const agentsRead = async (at: Reader) => (await call(router.agents.list, undefined, { context: at })).map((a) => a.name).sort();
 const READERS: Record<string, (at: Reader) => Promise<string[]>> = {
   "tables.managers_only": async (at) => (await call(router.tables.list, undefined, { context: at })).map((t) => t.name).sort(),
   "runs.managers_only": runsRead,
@@ -62,6 +65,15 @@ const READERS: Record<string, (at: Reader) => Promise<string[]>> = {
     return found.sort();
   },
   "pages.owner_id": async (at) => (await call(router.pages.list, undefined, { context: at })).map((p) => p.title).sort(),
+  "agents.access": agentsRead,
+  "triggers.access": async (at) => {
+    const found: string[] = [];
+    for (const agent of await call(router.agents.list, undefined, { context: at }))
+      for (const t of await call(router.triggers.list, { agentId: agent.id }, { context: at })) found.push(`${agent.name}: ${t.name}`);
+    return found.sort();
+  },
+  "questions.apart": async (at) => made(at, db.questions, await call(router.questions.list, { status: "all" }, { context: at })),
+  "tools.sign_in_mode": async (at) => (await call(router.tools.list, undefined, { context: at })).map((t) => `${t.name} ${t.signInMode}`).sort(),
 };
 
 test("each column that decides who reads a row has its kind listed here", () => {
@@ -69,7 +81,8 @@ test("each column that decides who reads a row has its kind listed here", () => 
   for (const table of Object.values(db))
     if (is(table, PgTable))
       for (const column of Object.values(getTableColumns(table))) if (DECIDING.test(column.name)) deciding.push(`${getTableName(table)}.${column.name}`);
-  expect(Object.keys(READERS).sort()).toEqual([...deciding.filter((c) => !NOT_READ.has(c)), ...OWN].sort());
+  for (const column of LEFT) if (!deciding.includes(column)) deciding.push(column);
+  expect(Object.keys(READERS).sort()).toEqual([...deciding.filter((c) => !NOT_READ.has(c) && !LEFT.includes(c)), ...OWN].sort());
 });
 
 /** Bob's own and the managers': a run only managers read, his chat, memory and page, and an item passed to him. */
@@ -77,8 +90,37 @@ function shaped(given: Setup & History) {
   marked(given);
   const job = given.jobs.find((j) => j.conversationId === null && j.id !== "j2")!;
   job.managersOnly = true;
-  // Ada passed her item to Bob.
-  given.questions.find((q) => q.route?.reason === "passed")!.addresseeId = "p2";
+  // Ada passed her item to Bob, asked apart as one about his own account is.
+  Object.assign(
+    given.questions.find((q) => q.route?.reason === "passed")!,
+    { addresseeId: "p2", apart: true },
+  );
+  // Bob's private agent, a private button on it and a private schedule on the workspace's, and a tool where each connects their own account.
+  given.agents.push({ ...agent, id: "ag3", ownerId: "p2", access: "private", name: "Bob's notes", plugin: null, consults: [], escalations: [] });
+  given.triggers.push(trigger("tr8", { ownerId: "p2", access: "private", agentId: "ag3", name: "Bob's button" }));
+  given.triggers.push({ ...given.triggers.find((t) => t.id === "tr2")!, id: "tr9", ownerId: "p2", access: "private", name: "Bob's morning", plugin: null });
+  const calendar = given.tools.find((t) => t.id === "tl3")!;
+  given.tools.push({
+    ...calendar,
+    id: "tl9",
+    name: "Own mail",
+    url: "https://mail.example.com/mcp",
+    oauthStatus: null,
+    signedInAt: null,
+    signedInById: null,
+    connectedById: null,
+    signInMode: "private",
+  } as typeof calendar);
+}
+/** Of Bob's private things, what the owner reads: nothing. */
+const BOBS = ["Bob's notes", "Bob's button", "Bob's morning"];
+const seesNoneOfBobs = (found: Record<string, { owner: string[] }>) =>
+  expect([...found["agents.access"]!.owner, ...found["triggers.access"]!.owner].filter((name) => BOBS.some((b) => name.includes(b)))).toEqual([]);
+/** Nothing of anyone's own account came: no sign-in, and no trigger uses one. */
+async function noOwnAccount(at: Reader) {
+  expect(await at.db.select().from(db.toolSignIns).where(eq(db.toolSignIns.workspaceId, at.workspaceId))).toEqual([]);
+  const opened = await at.db.select({ by: db.triggers.privateOpenedBy }).from(db.triggers).where(isNotNull(db.triggers.privateOpenedBy));
+  expect(opened).toEqual([]);
 }
 /** Bob, with an account here before anything is loaded, as each install has him. */
 const withBob = async (at: Owner) => {
@@ -116,16 +158,34 @@ test("who reads each kind only some may read is the same after an import as befo
     .where(sql`${db.questions.route}->>'reason' = 'passed'`);
   expect(passed!.addresseeId).toBe("bob");
   expect(before["questions.addressee_id"]!.bob).toContain(passed!.createdAt.toISOString());
+  expect(passed!.apart).toBe(true);
+  // Bob's private agent and triggers are his alone, and the tool says each connects their own.
+  seesNoneOfBobs(before);
+  expect(before["agents.access"]!.bob).toContain("Bob's notes");
+  expect(before["triggers.access"]!.bob).toEqual(expect.arrayContaining(["Bob's notes: Bob's button", expect.stringMatching(/: Bob's morning$/)]));
+  expect(before["tools.sign_in_mode"]!.owner).toContain("Own mail private");
   const file = await exported(first);
 
   const alone = await setUp();
   const bobAlone = await withBob(alone);
   await load(alone, file);
   expect(await readers({ owner: alone, bob: bobAlone })).toEqual(before);
+  await noOwnAccount(alone);
 
   const beside = await withOthers();
   const bobBeside = await withBob(beside);
   const done = await load(beside, file);
+  // Until Bob accepts, nobody reads his private things, nothing of them runs, and no account of his is here.
+  seesNoneOfBobs({ "agents.access": { owner: await agentsRead(beside) }, "triggers.access": { owner: await READERS["triggers.access"]!(beside) } });
+  const bobs = await beside.db.select().from(db.agents).where(eq(db.agents.name, "Bob's notes"));
+  expect(bobs.map((a) => [a.access, a.ownerId])).toEqual([["private", null]]);
+  const waiting = await beside.db.select().from(db.triggers).where(inArray(db.triggers.name, BOBS));
+  expect(waiting.map((t) => [t.name, t.access, t.ownerId, t.kind === "manual" || !t.enabled]).sort()).toEqual([
+    ["Bob's button", "private", null, true],
+    ["Bob's morning", "private", null, true],
+  ]);
+  await noOwnAccount(beside);
   await call(router.workspace.acceptInvitation, { token: linkOf(done, "bob@example.com") }, { context: bobBeside });
   expect(await readers({ owner: beside, bob: bobBeside })).toEqual(before);
+  await noOwnAccount(beside);
 });

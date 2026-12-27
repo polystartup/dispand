@@ -45,6 +45,7 @@ const PLACES: Record<string, Place[]> = {
   "fires ownerId": [owned(schema.triggerFires), owned(schema.scheduleFires)],
   "plugins autoUpdateById": [{ table: schema.plugins, column: schema.plugins.autoUpdateBy }],
   "tools signedInById": [{ table: schema.tools, column: schema.tools.signedInBy, since: schema.tools.signedInAt }],
+  "tools connectedById": [{ table: schema.tools, column: schema.tools.connectedBy }],
   "triggers changedById": [{ table: schema.triggers, column: schema.triggers.changedBy, since: schema.triggers.updatedAt }],
   "triggers heldById": [{ table: schema.triggers, column: schema.triggers.heldBy, since: schema.triggers.heldAt }],
   "cases keptById": [{ table: schema.cases, column: schema.cases.createdBy }],

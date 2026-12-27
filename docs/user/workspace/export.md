@@ -132,6 +132,7 @@ Someone invited this way joins when they accept, with the e-mail address the cop
 - What they made for everyone is under your name.
 - They are in none of the workspace's teams.
 - Their schedules, and their triggers that start by themselves (table changes, polls and webhooks), stay off, and say "Off until Bob accepts their invitation." To use one without waiting, open it and choose **Make it mine**: it stays yours.
+- Their private agents and triggers stay theirs alone: nobody sees them, you included, and nothing runs them.
 - Their chats and buttons keep working for everyone else. What someone starts with one is theirs, and runs on their own subscription or the workspace's model key, never on the subscription of the person who hasn't accepted.
 
 When they accept, all of it is theirs again at once, their places in teams included, and each trigger or schedule that waited is on or off as it was in the copy.
@@ -154,5 +155,6 @@ The list on the page has what applies to your copy:
 - **Invitations** say whether Dispand e-mailed them: "Bob: invitation e-mailed." When it didn't, the line says "Bob: invitation not e-mailed. Send them the link." with **Copy link**.
 - **Access tokens** never come with a copy: each person makes theirs again in **Connected apps**, and the list names each one: "Ada: make the access token Monthly report again."
 - **Tools you signed in to** need a new sign-in at a new address.
+- **Your own accounts** on a tool where each person connects their own never come with a copy: each person connects theirs again in **Tools**, and is asked again which agents may use it. A private trigger that used one uses none until its owner turns that on again.
 - **Connected apps** and **browser notifications** go on only at the same address, on an install with no other workspace. Anywhere else, connect the apps and turn notifications on again.
 - **A backup loaded at a new address**: stop the workspace it comes from first, or both run the same triggers and schedules.

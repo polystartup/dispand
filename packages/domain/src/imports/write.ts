@@ -205,6 +205,9 @@ export class Writer {
     return orElse;
   }
   #owner = (kind: Kind, r: { id: string; ownerId: string | null }) => this.#by(kind, r.id, "ownerId", r.ownerId);
+  /** A private one's owner: until someone the file names accepts, nobody's, so that nobody else opens it (`openAgent`). */
+  #privateOwner = (kind: "agents" | "triggers", r: { id: string; ownerId: string | null; access: "private" | "workspace" }) =>
+    this.#by(kind, r.id, "ownerId", r.ownerId, r.access === "private" ? null : this.#at.into.ownerId);
 
   async #sources() {
     const { tx, into, archive, gitFileUrls, repair } = this.#at;
@@ -348,7 +351,9 @@ export class Writer {
       const oauthStatus = moves && t.oauthStatus === "connected" ? "reauthorize" : t.oauthStatus;
       const { url, transport, auth, signedInAt } = t;
       const signedInBy = await this.#by("tools", id, "signedInById", t.signedInById);
-      return this.#add(schema.tools, { ...all, url, transport, auth, oauthStatus, signedInAt, signedInBy });
+      // Its shared account is theirs to disconnect, once they are here: nobody's meanwhile.
+      const connectedBy = await this.#by("tools", id, "connectedById", t.connectedById, null);
+      return this.#add(schema.tools, { ...all, url, transport, auth, oauthStatus, signedInAt, signedInBy, signInMode: t.signInMode, connectedBy });
     });
     // By their ids in the archive, as their files are read there.
     const files = new Map<string, Pick<Read<"skills">, "files" | "upstream">>();
@@ -399,7 +404,8 @@ export class Writer {
         builtIn,
       } = a;
       await this.#add(schema.agents, {
-        ...{ id, workspaceId, ownerId: await this.#owner("agents", a), name, harnessId, systemPrompt, description, model, effort, bundles, selfLearning },
+        ...{ id, workspaceId, ownerId: await this.#privateOwner("agents", a), access: a.access, name, harnessId, systemPrompt, description, model, effort },
+        ...{ bundles, selfLearning },
         ...{ consultMode, escalateMode, preferAgents, cliRules, builtIn, allTables: a.dataTables === "all", modelRule: values.ruleOf(a.modelRule) as never },
         ...{ pluginId: a.plugin?.pluginId ?? null, pluginComponent: a.plugin?.component ?? null },
         ...{ upstream: upstreamOf(a.plugin?.upstream ?? null), overridden: a.plugin?.overridden ?? [] },
@@ -419,7 +425,8 @@ export class Writer {
       const config = values.configOf(t.config);
       // Off until its person accepts their invitation, and theirs again then, as it was. A chat or a button goes on: it runs as whoever starts it.
       const waits = config.kind === "manual" ? undefined : ground.absent(t.ownerId);
-      const ownerId = waits ? into.ownerId : await this.#owner("triggers", t);
+      // A private one waits for its person with nobody's name on it: whoever loads the file doesn't see it.
+      const ownerId = waits ? (t.access === "private" ? null : into.ownerId) : await this.#privateOwner("triggers", t);
       if (waits) {
         this.#waiting.set(id, waits);
         await this.#holder.off(waits, id, enabled);
@@ -431,6 +438,7 @@ export class Writer {
         ...{
           id,
           ownerId,
+          access: t.access,
           agentId,
           kind: config.kind,
           enabled: enabled && !waits,
@@ -654,7 +662,7 @@ export class Writer {
   }
   #markOf(toolId: string, current: boolean): string {
     const tool = current ? this.#tools.get(toolId) : undefined;
-    return tool ? toolMark(this.#at.secrets, tool) : GONE;
+    return tool ? toolMark(this.#at.secrets, { tool, mine: null }) : GONE;
   }
   #keyOf(tool: NonNullable<HistoryRecord<"sessions">["running"]>["tool"] | null): string | null {
     return tool === null || typeof tool === "string" ? tool : toolKey(tool.toolId, this.#markOf(tool.toolId, tool.current), tool.action);
@@ -912,7 +920,7 @@ export class Writer {
           ...{ scopes: remember.scopes, subject: subject as never, ...kept({ decisions: remember.decisions }) },
           ...(remember.subject.kind === "tool" && { mark: this.#markOf(remember.subject.toolId, remember.marked) }),
         },
-        ...{ answeredBy: values.answeredByOf(q.answeredBy), proposalId, consumedAt, deliveredAt, input, carriedIn, orphaned, rootId },
+        ...{ answeredBy: values.answeredByOf(q.answeredBy), proposalId, consumedAt, deliveredAt, input, carriedIn, orphaned, rootId, apart: q.apart },
         about: about && { tool: about.tool, action: about.action, description: about.description, ...kept({ toolId: about.toolId, limit: about.limit }) },
         ...{ consultRunId: q.consultJobId, addresseeAgentId, addresseeId: await this.#by("questions", id, "addresseeId", q.addresseeId) },
         route: route && ({ hop: route.hop, reason: route.reason, tried: route.triedIds, ...kept({ by: route.byId, left: route.left }) } as never),
