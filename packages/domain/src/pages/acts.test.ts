@@ -256,18 +256,19 @@ test("a page turns on and off, on a click, the workspace triggers it names, neve
 
 test("a page with manager rights stops anyone's Job, one marked for managers too, only for an opener who manages the workspace", async () => {
   const s = await setup();
-  const byHand = { cause: { kind: "user" as const, depth: 0 } };
-  await s.job("run_pats", "pat", byHand);
-  await s.job("run_marked", "pat", { ...byHand, managersOnly: true });
-  await s.job("run_chat", "pat", { ...byHand, conversationId: "run_chat" });
+  // Real Jobs, so that the engine can stop them; one marked for managers afterwards.
+  const pats = await s.press(s.pat);
+  const marked = await s.press(s.pat);
+  await s.owner.db.update(runs).set({ managersOnly: true }).where(eq(runs.id, marked));
+  await s.job("run_chat", "pat", { cause: { kind: "user", depth: 0 }, conversationId: "run_chat" });
   const id = await s.page({ stopAnyJobs: true });
   const stopAny = (context: typeof s.owner, runId: string) =>
     call(router.pages.use, { id, version: 1, call: "jobs_stop_any", input: { runId }, clicked: true }, { context });
   // A member opening it: its manager parts are refused, whatever the Job.
-  await expect(stopAny(s.pat, "run_pats")).rejects.toMatchObject({ code: "FORBIDDEN", data: { key: "pages.managersOnly" } });
-  expect(await stopAny(s.mia, "run_pats")).toEqual({ id: "run_pats" });
-  expect(await stopAny(s.mia, "run_marked")).toEqual({ id: "run_marked" });
+  await expect(stopAny(s.pat, pats)).rejects.toMatchObject({ code: "FORBIDDEN", data: { key: "pages.managersOnly" } });
+  expect(await stopAny(s.mia, pats)).toEqual({ id: pats });
+  expect(await stopAny(s.mia, marked)).toEqual({ id: marked });
   // Never a conversation's, a private agent's or trigger's included.
   await expect(stopAny(s.mia, "run_chat")).rejects.toMatchObject({ code: "NOT_FOUND" });
-  expect([await s.status("run_pats"), await s.status("run_marked"), await s.status("run_chat")]).toEqual(["failed", "failed", "running"]);
+  expect([await s.status(pats), await s.status(marked), await s.status("run_chat")]).toEqual(["failed", "failed", "running"]);
 });
