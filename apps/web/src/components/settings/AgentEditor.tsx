@@ -136,7 +136,7 @@ function initialValues(agent: Agent | undefined, defaultHarnessId: string | unde
     rights,
     selfLearning: agent?.selfLearning ?? [],
     // A new agent's: one there is has its own save (`AgentAccess`).
-    access: agent?.access ?? ("workspace" as Access),
+    access: agent?.access ?? "workspace",
   };
 }
 
