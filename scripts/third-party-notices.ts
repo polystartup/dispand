@@ -70,9 +70,8 @@ export function render(notices: Notice[]): string {
   ].join("\n");
 }
 
-if (import.meta.main) {
-  const [out, ...inputs] = process.argv.slice(2);
-  if (!out || inputs.length === 0) throw new Error("usage: third-party-notices.ts <out.md> <node_modules folder | package folder | notices .json>...");
+/** Writes to `out` the notices of `inputs`, as the usage above names them. */
+export function writeNotices(out: string, inputs: string[]): void {
   const notices = inputs.flatMap((input) => {
     if (input.endsWith(".json")) return (JSON.parse(readFileSync(input, "utf8")) as Notice[]).filter((n) => !n.name.startsWith("@dispand/"));
     // A package itself: one a bundle holds that its list misses (a stylesheet's).
@@ -80,4 +79,10 @@ if (import.meta.main) {
     return packageDirs(input).flatMap((dir) => packageNotice(dir) ?? []);
   });
   writeFileSync(out, render(notices));
+}
+
+if (import.meta.main) {
+  const [out, ...inputs] = process.argv.slice(2);
+  if (!out || inputs.length === 0) throw new Error("usage: third-party-notices.ts <out.md> <node_modules folder | package folder | notices .json>...");
+  writeNotices(out, inputs);
 }
