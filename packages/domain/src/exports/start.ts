@@ -157,6 +157,7 @@ export const startExport = orgOwnerProcedure.input(ExportInput).handler(async ({
       const from = { ...sourceOf(context, workspaceId), heldAt };
       // Recorded and told once it can all go in, never before, and before a byte of it leaves: whoever takes the file, or only a
       // part of it, did so in the open. A held workspace takes this and nothing else (`pastHold`), a backup's too.
+      let written: string[] = [];
       const tell = async (names: Names) => {
         const counts = Object.fromEntries(COUNTED.map((kind) => [kind, names.count(kind)]));
         await context.db.transaction(async (tx) => {
@@ -170,24 +171,27 @@ export const startExport = orgOwnerProcedure.input(ExportInput).handler(async ({
               .returning({ id: workspaces.id });
             if (!still) throw released();
             // The held deliveries the file holds, by the read that found them (`names`): any other came too late for it, whatever
-            // time it was received at (`workspace.held`'s `late`). With one connection, the file's own read comes after.
+            // time it was received at (`workspace.held`'s `late`). With one connection, the file's own read comes after. Marked
+            // once the file is whole (`finish`): one cut short leaves the marks of the last file that was.
             const kept = await tx
               .select({ id: heldDeliveries.id })
               .from(heldDeliveries)
               .innerJoin(triggers, eq(triggers.id, heldDeliveries.triggerId))
               .innerJoin(agents, eq(agents.id, triggers.agentId))
               .where(eq(agents.workspaceId, workspaceId));
-            const written = kept.map((d) => d.id).filter((id) => names.has("items", id));
-            if (written.length) await tx.update(heldDeliveries).set({ exported: true }).where(inArray(heldDeliveries.id, written));
+            written = kept.map((d) => d.id).filter((id) => names.has("items", id));
           }
           await tellExported(tx, { workspaceId, organizationId }, { by: context.ownerId, at: now, purpose });
           await recordAudit(tx, { ...by, action: "workspace.exported", details: { purpose, ...counts } });
         });
         context.engine.questionChanged(workspaceId);
       };
+      const finish = async () => {
+        if (written.length) await context.db.update(heldDeliveries).set({ exported: true }).where(inArray(heldDeliveries.id, written));
+      };
       const dir = context.exportsDir ?? tmpdir();
       await mkdir(dir, { recursive: true, mode: 0o700 });
-      const body = sealed(from, { purpose, passphrase, dir, writtenBy: `dispand ${context.commit ?? "0"}`, tell }, done);
+      const body = sealed(from, { purpose, passphrase, dir, writtenBy: `dispand ${context.commit ?? "0"}`, tell, finish }, done);
       return { name: fileName(name, now), body };
     });
   } catch (err) {
@@ -196,10 +200,17 @@ export const startExport = orgOwnerProcedure.input(ExportInput).handler(async ({
   }
 });
 
-type Sealed = { purpose: (typeof PURPOSES)[number]; passphrase: string; dir: string; writtenBy: string; tell: (names: Names) => Promise<void> };
+type Sealed = {
+  purpose: (typeof PURPOSES)[number];
+  passphrase: string;
+  dir: string;
+  writtenBy: string;
+  tell: (names: Names) => Promise<void>;
+  finish: () => Promise<void>;
+};
 
 /** The encrypted file as the browser reads it. The export starts at once. `done` is called once, however it ends. */
-function sealed(from: Exported, { purpose, passphrase, dir, writtenBy, tell }: Sealed, done: () => void): ReadableStream<Uint8Array> {
+function sealed(from: Exported, { purpose, passphrase, dir, writtenBy, tell, finish }: Sealed, done: () => void): ReadableStream<Uint8Array> {
   const stop = new AbortController();
   const write = async (out: EntryWriter) => {
     // With one connection, nothing is told while the workspace is read: it is checked, told, then read again.
@@ -245,6 +256,7 @@ function sealed(from: Exported, { purpose, passphrase, dir, writtenBy, tell }: S
           const step = await (next ?? pieces.next());
           next = undefined;
           if (step.done) {
+            await finish();
             end("ok");
             controller.close();
             return;

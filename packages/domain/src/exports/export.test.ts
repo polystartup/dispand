@@ -524,6 +524,26 @@ test("a delivery that comes after a move's file was read is kept here and counte
   expect((await context.db.select().from(db.pollItems)).map((d) => d.itemId)).toEqual(["key:in the file", "key:late 1", "key:late 2"]);
 });
 
+test("a delivery the last whole file lacks stays late when a later export of the move fails midway, though that one's read found it", async () => {
+  await confirmed(context);
+  const send = await webhook();
+  const held = () => call(router.workspace.held, undefined, { context: context.member });
+  await call(router.files.upload, { tableId: context.tableId, file: new File(["contents"], "notes.txt") }, { context });
+  await setHeld(context, true);
+  expect(await send("in the file")).toBe("stored");
+  const read = await opened(await bytesOf((await start(context, "move")).body));
+  if (!read.ok) throw new Error(JSON.stringify(read.problems));
+  expect(await send("late")).toBe("stored");
+  expect(await held()).toMatchObject({ held: true, late: 1 });
+  // There as the workspace is checked, gone from the store as its turn comes. With one connection, it is checked twice.
+  const stream = context.files.stream.bind(context.files);
+  let reads = 0;
+  const checks = onPostgres ? 1 : 2;
+  const files = { ...context.files, stream: (owner: string, id: string) => (++reads > checks ? Promise.resolve(null) : stream(owner, id)) };
+  await expect((async () => bytesOf((await start({ ...context, files }, "move")).body))()).rejects.toThrow();
+  expect(await held()).toMatchObject({ held: true, late: 1 });
+});
+
 // PGlite's one connection is the export's meanwhile.
 test.runIf(onPostgres)("a delivery whose write commits once the move's file is being read is counted, though it was received before", async () => {
   await confirmed(context);

@@ -574,11 +574,11 @@ anyone can encrypt to a public key or choose a passphrase. Each is a problem `re
   may have run. A Tool step whose call hasn't ended is written failed, with its run, as one that may have run
   (`engine.fail.toolRestarted`, `cutAt`), and a session's call under way as `running`.
 - **Told before a byte of it leaves.** The Audit row (`workspace.exported`: what for, and counts) is committed after the check and before the archive's first entry, so one the check
-  refuses has none. The notice for each member goes with it, never before: a held workspace takes both, and nothing else, in that one transaction (`pastHold`, `tell`), with the marks of the held deliveries its file holds, which are kept apart from it. So a held workspace is exported as a
+  refuses has none. The notice for each member goes with it, never before: a held workspace takes both, and nothing else, in that one transaction (`pastHold`, `tell`). So a held workspace is exported as a
   backup too, for whatever reason it is held, and a member is never told of a copy that wasn't made.
 - **Webhooks' deliveries that came while it was held** (`held_deliveries`) are `items` their triggers still wait for, as they become here after a release: their Jobs start wherever the workspace goes on.
-  One that comes after the file was read stays here, never deleted, and is replayed if the move is cancelled. `workspace.held` counts those the file lacks (`late`), which every page shows: as it is told, the export marks the ones its
-  read found (`held_deliveries.exported`), whatever time each was received at. On PGlite that is the check's read, so one that came before the second may be
+  One that comes after the file was read stays here, never deleted, and is replayed if the move is cancelled. `workspace.held` counts those the file lacks (`late`), which every page shows: once its file is whole, as its last bytes are read, the export marks the ones its
+  read found (`held_deliveries.exported`), whatever time each was received at; one cut short, failed or cancelled keeps the marks of the last whole file. On PGlite that is the check's read, so one that came before the second may be
   counted and be in the file too, never the other way. The cap is the trigger's, those in the file included: past it, 503.
 - **Of one moment.** `withWorkspace` reads all of it in one `REPEATABLE READ` transaction, read-only, open until the last byte. Better Auth's tables are
   read in a transaction of their login where they have one. On PGlite, which has one connection, everything else waits meanwhile,
