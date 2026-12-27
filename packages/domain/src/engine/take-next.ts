@@ -513,7 +513,8 @@ export async function takeOn(
               outcome: d.outcome,
               until: d.until ?? null,
               places: harness.maxWorking,
-              working: use?.working ?? 0,
+              // Places in use once this pick is done: the ones it took, and Jobs made but not yet started, are no idle capacity.
+              working: Math.min(harness.maxWorking, use.working + starting.n + (fresh?.n ?? 0) + taken.length),
               decidedAt: now,
             })),
           )

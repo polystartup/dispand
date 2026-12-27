@@ -48,6 +48,9 @@ test("the list shows waiting rows in the pick's order, the taken one, and why th
   ]);
   expect(before.on && before.decision).toBeNull();
   await s.scheduler.tick();
+  // The pick that took the one place says it is in use, not idle.
+  const took = await call(router.triggers.workList, { id: s.trigger.id }, { context: s.context });
+  expect(took.on && took.decision).toMatchObject({ outcome: "took", places: 1, working: 1 });
   // The next tick finds the place taken: the list says so, with the counts and no Job id.
   await s.scheduler.tick();
   const after = await call(router.triggers.workList, { id: s.trigger.id }, { context: s.context });
