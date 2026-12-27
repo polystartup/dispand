@@ -63,7 +63,7 @@ DECLARE
 BEGIN
   FOR p IN SELECT * FROM (VALUES
     ('workspace', 'workspace_id', 'k.workspace_id', '',
-      'access_tokens agents attachment_texts attachments audit cases connector_grants directory_skills email_sends events harnesses marketplaces memories morning_summaries pages personal_grants plugin_readings plugins roots runner_pair_requests runners runs skill_packages spending spending_calls spending_limits spending_reservations subscription_challenges subscription_enrollments subscription_limits subscription_plan_caps tables teams tools workflows workspace_invitations workspace_members workspace_settings'),
+      'access_tokens agents attachment_texts attachments audit cases connector_grants directory_skills email_sends events harnesses marketplaces memories morning_summaries pages personal_grants plugin_readings plugins roots runner_pair_requests runners runs skill_packages spending spending_calls spending_limits spending_reservations subscription_challenges subscription_enrollments subscription_limits subscription_plan_caps tables teams tool_sign_ins tools workflows workspace_invitations workspace_members workspace_settings'),
     ('run', 'run_id', 'r.workspace_id', 'JOIN public.runs r ON r.id = k.run_id', 'artifacts chat_queue email_failure_deliveries messages notes proposals setup_steps step_runs'),
     ('conversation', 'conversation_id', 'r.workspace_id', 'JOIN public.runs r ON r.id = k.conversation_id', 'conversation_reads'),
     ('step', 'step_run_id', 'r.workspace_id', 'JOIN public.step_runs s ON s.id = k.step_run_id JOIN public.runs r ON r.id = s.run_id', 'cloud_sessions'),
@@ -84,7 +84,7 @@ BEGIN
     ('note', 'note_id, subscription_id', 'r.workspace_id',
       'JOIN public.push_subscriptions b ON b.id = k.subscription_id JOIN public.notes n ON n.id = k.note_id JOIN public.runs r ON r.id = n.run_id', 'note_push_deliveries'),
     ('agent', 'agent_id', 'a.workspace_id', 'JOIN public.agents a ON a.id = k.agent_id',
-      'agent_consults agent_escalations agent_native_plugins agent_skills agent_tables agent_tool_decisions agent_tools triggers'),
+      'agent_consults agent_escalations agent_native_plugins agent_skills agent_tables agent_tool_decisions agent_tools tool_sign_in_agents triggers'),
     ('trigger', 'trigger_id', 'a.workspace_id', 'JOIN public.triggers t ON t.id = k.trigger_id JOIN public.agents a ON a.id = t.agent_id',
       'event_fires poll_items polls trigger_fires'),
     ('table', 'table_id', 't.workspace_id', 'JOIN public.tables t ON t.id = k.table_id', 'fields rows'),

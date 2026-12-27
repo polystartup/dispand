@@ -1,6 +1,6 @@
 {
   "id": "6a49db2d-1a08-4ae8-bc49-b3ae48b09b6a",
-  "prevId": "beaca929-dfa3-48c8-ab7d-b8ac129c6209",
+  "prevId": "e5d8b34d-8c7b-48a7-a88c-c5276c00e274",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -839,6 +839,13 @@
           "primaryKey": false,
           "notNull": false
         },
+        "access": {
+          "name": "access",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'workspace'"
+        },
         "name": {
           "name": "name",
           "type": "text",
@@ -1053,6 +1060,10 @@
       "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {
+        "agents_access_check": {
+          "name": "agents_access_check",
+          "value": "\"agents\".\"access\" in ('private', 'workspace')"
+        },
         "agents_consult_mode_check": {
           "name": "agents_consult_mode_check",
           "value": "\"agents\".\"consult_mode\" in ('disabled', 'auto', 'whitelist')"
@@ -8337,6 +8348,13 @@
           "primaryKey": false,
           "notNull": false
         },
+        "apart": {
+          "name": "apart",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
         "orphaned": {
           "name": "orphaned",
           "type": "boolean",
@@ -12628,6 +12646,232 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
+    "public.tool_sign_in_agents": {
+      "name": "tool_sign_in_agents",
+      "schema": "",
+      "columns": {
+        "sign_in_id": {
+          "name": "sign_in_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "agent_id": {
+          "name": "agent_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "removed": {
+          "name": "removed",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
+        "declined": {
+          "name": "declined",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "tool_sign_in_agents_sign_in_id_tool_sign_ins_id_fk": {
+          "name": "tool_sign_in_agents_sign_in_id_tool_sign_ins_id_fk",
+          "tableFrom": "tool_sign_in_agents",
+          "tableTo": "tool_sign_ins",
+          "columnsFrom": [
+            "sign_in_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "tool_sign_in_agents_agent_id_agents_id_fk": {
+          "name": "tool_sign_in_agents_agent_id_agents_id_fk",
+          "tableFrom": "tool_sign_in_agents",
+          "tableTo": "agents",
+          "columnsFrom": [
+            "agent_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "tool_sign_in_agents_sign_in_id_agent_id_pk": {
+          "name": "tool_sign_in_agents_sign_in_id_agent_id_pk",
+          "columns": [
+            "sign_in_id",
+            "agent_id"
+          ]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.tool_sign_ins": {
+      "name": "tool_sign_ins",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "workspace_id": {
+          "name": "workspace_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "tool_id": {
+          "name": "tool_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "user_id": {
+          "name": "user_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "oauth_sealed": {
+          "name": "oauth_sealed",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "oauth_status": {
+          "name": "oauth_status",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "oauth_state_hash": {
+          "name": "oauth_state_hash",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "tool_sign_ins_tool_user_idx": {
+          "name": "tool_sign_ins_tool_user_idx",
+          "columns": [
+            {
+              "expression": "tool_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "user_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "tool_sign_ins_oauth_state_idx": {
+          "name": "tool_sign_ins_oauth_state_idx",
+          "columns": [
+            {
+              "expression": "oauth_state_hash",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "\"tool_sign_ins\".\"oauth_state_hash\" is not null",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "tool_sign_ins_workspace_id_workspaces_id_fk": {
+          "name": "tool_sign_ins_workspace_id_workspaces_id_fk",
+          "tableFrom": "tool_sign_ins",
+          "tableTo": "workspaces",
+          "columnsFrom": [
+            "workspace_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "tool_sign_ins_tool_id_tools_id_fk": {
+          "name": "tool_sign_ins_tool_id_tools_id_fk",
+          "tableFrom": "tool_sign_ins",
+          "tableTo": "tools",
+          "columnsFrom": [
+            "tool_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "tool_sign_ins_user_id_user_id_fk": {
+          "name": "tool_sign_ins_user_id_user_id_fk",
+          "tableFrom": "tool_sign_ins",
+          "tableTo": "user",
+          "columnsFrom": [
+            "user_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "tool_sign_ins_oauth_status_check": {
+          "name": "tool_sign_ins_oauth_status_check",
+          "value": "\"tool_sign_ins\".\"oauth_status\" in ('authorize', 'connected', 'reauthorize')"
+        }
+      },
+      "isRLSEnabled": false
+    },
     "public.tools": {
       "name": "tools",
       "schema": "",
@@ -12783,6 +13027,13 @@
           "notNull": true,
           "default": "'none'"
         },
+        "sign_in_mode": {
+          "name": "sign_in_mode",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'shared'"
+        },
         "oauth_sealed": {
           "name": "oauth_sealed",
           "type": "text",
@@ -12815,6 +13066,12 @@
         },
         "signed_in_by": {
           "name": "signed_in_by",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "connected_by": {
+          "name": "connected_by",
           "type": "text",
           "primaryKey": false,
           "notNull": false
@@ -12873,6 +13130,34 @@
             }
           ],
           "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "tools_private_idx": {
+          "name": "tools_private_idx",
+          "columns": [
+            {
+              "expression": "workspace_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "coalesce(\"catalog_id\", md5(\"url\"))",
+              "asc": true,
+              "isExpression": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "transport",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "\"tools\".\"sign_in_mode\" = 'private'",
           "concurrently": false,
           "method": "btree",
           "with": {}
@@ -12943,6 +13228,19 @@
           ],
           "onDelete": "set null",
           "onUpdate": "no action"
+        },
+        "tools_connected_by_user_id_fk": {
+          "name": "tools_connected_by_user_id_fk",
+          "tableFrom": "tools",
+          "tableTo": "user",
+          "columnsFrom": [
+            "connected_by"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
         }
       },
       "compositePrimaryKeys": {},
@@ -12960,6 +13258,10 @@
         "tools_auth_check": {
           "name": "tools_auth_check",
           "value": "\"tools\".\"auth\" in ('none', 'headers', 'oauth')"
+        },
+        "tools_sign_in_mode_check": {
+          "name": "tools_sign_in_mode_check",
+          "value": "\"tools\".\"sign_in_mode\" in ('shared', 'private')"
         },
         "tools_oauth_status_check": {
           "name": "tools_oauth_status_check",
@@ -13141,6 +13443,26 @@
           "type": "text",
           "primaryKey": false,
           "notNull": true
+        },
+        "access": {
+          "name": "access",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'workspace'"
+        },
+        "private_opened_by": {
+          "name": "private_opened_by",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "private_opened_for": {
+          "name": "private_opened_for",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'[]'::jsonb"
         },
         "instructions": {
           "name": "instructions",
@@ -13356,6 +13678,19 @@
           "onDelete": "cascade",
           "onUpdate": "no action"
         },
+        "triggers_private_opened_by_user_id_fk": {
+          "name": "triggers_private_opened_by_user_id_fk",
+          "tableFrom": "triggers",
+          "tableTo": "user",
+          "columnsFrom": [
+            "private_opened_by"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        },
         "triggers_plugin_id_plugins_id_fk": {
           "name": "triggers_plugin_id_plugins_id_fk",
           "tableFrom": "triggers",
@@ -13411,6 +13746,10 @@
         "triggers_kind_check": {
           "name": "triggers_kind_check",
           "value": "\"triggers\".\"kind\" in ('manual', 'schedule', 'primitive', 'poll', 'webhook')"
+        },
+        "triggers_access_check": {
+          "name": "triggers_access_check",
+          "value": "\"triggers\".\"access\" in ('private', 'workspace')"
         },
         "triggers_concurrency_check": {
           "name": "triggers_concurrency_check",
