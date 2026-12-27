@@ -12,7 +12,7 @@ import { setHeld, signedInAs } from "../runners/test-support.ts";
 import { onPostgres } from "../runners/test-tags.ts";
 import { pastHold } from "../workspace/hold.ts";
 import { GIVEN_BACK } from "./join.ts";
-import { accepted, confirmed, everything, fixture, load, marked, type Owner, PRIVATE, review, run, sealed, upload, withOthers } from "./test-support.ts";
+import { accepted, confirmed, everything, fixture, load, marked, type Owner, PRIVATE, review, run, sealed, setUp, upload, withOthers } from "./test-support.ts";
 import { differences, exported } from "./test-support-compare.ts";
 
 /** Bob's too: a schedule, a poll, a webhook with a delivery that waits, a trigger that is off, and what others' things say of him. */
@@ -222,6 +222,21 @@ test("someone new makes their account as they accept, and finds the same", async
   expect(await at.db.select().from(db.notificationSettings).where(eq(db.notificationSettings.userId, user.id))).toHaveLength(1);
   expect(await strangers(at)).toEqual([]);
   expect(await at.db.select().from(db.heldRecords)).toEqual([]);
+});
+
+test("where nothing else is, someone in it the file has no sign-in of is invited by their address, and makes their account as they accept", async () => {
+  const at = await setUp();
+  const done = await load(
+    at,
+    await fixture((given) => {
+      given.accounts = given.accounts.filter((a) => a.personId !== "p2");
+    }),
+  );
+  expect(await at.db.select().from(db.user).where(eq(db.user.email, "bob@example.com"))).toEqual([]);
+  const token = linkOf(done, "bob@example.com");
+  await call(router.workspace.registerInvitation, { token, email: "bob@example.com", name: "Bob", password: "a password of his" }, { context: at });
+  const { user } = await at.auth.api.signInEmail({ body: { email: "bob@example.com", password: "a password of his" } });
+  expect(await at.db.select().from(db.workspaceMembers).where(eq(db.workspaceMembers.userId, user.id))).toMatchObject([{ role: "member" }]);
 });
 
 test("an acceptance that fails gives nothing back: no member, no file moved, everything held as it was", async () => {

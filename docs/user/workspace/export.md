@@ -123,7 +123,7 @@ The page says why, and nothing is loaded:
 
 You are the owner of what you load. What happens to everyone else depends on the install:
 
-- **It has no other workspace**: everyone comes back with a complete account, their role and their private things. An account already there, with the same e-mail address, keeps its own password and profile. Someone who signed in with a provider may have to do it again: the list of what is left to do names them.
+- **It has no other workspace**: everyone comes back with a complete account, their role and their private things. An account already there, with the same e-mail address, keeps its own password and profile. Someone who signed in with a provider may have to do it again: the list of what is left to do names them. Someone who is also in another organization has no sign-in in the copy: they are invited, as below.
 - **It has other workspaces**: a copy never makes anyone a member, and never tells you who has an account there. Everyone is invited with their role, and you get a link to send each of them, good for 7 days.
 
 Someone invited this way joins when they accept, with the e-mail address the copy has for them. If they have an account already, they sign in with it: their password and profile don't change. Until then:

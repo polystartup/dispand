@@ -49,6 +49,8 @@ export class Ground {
   readonly #loader: string;
   /** Someone in it is absent. */
   #invites = false;
+  /** Whoever the file has a sign-in of. */
+  readonly #signsIn = new Set<string>();
   /** How many of each kind were seen: a record's place. */
   readonly #seen: Partial<Record<Kind, number>> = {};
   /** Of each Job: the number of its conversation (0 for none) and of its person, whether it is shared, and when it ended. */
@@ -96,6 +98,7 @@ export class Ground {
     changes: (c) => this.#inTable(c.tableId, c.before, c.after),
     people: ({ id, name, email, role, organizationRole, archived }) =>
       this.people.set(id, { id, name, email, role, organizationRole, archived, is: organizationRole === "owner" ? "owner" : "absent", userId: "" }),
+    accounts: (a) => void this.#signsIn.add(a.personId),
     plugins: (p) => {
       if (p.source === "site") for (const f of p.files) this.#packaged.add(f.fileId);
       if (p.source === "git") for (const f of p.native?.files ?? []) this.#packaged.add(f.fileId);
@@ -142,7 +145,9 @@ export class Ground {
     for (const person of this.people.values()) {
       const account = person.is === "owner" ? undefined : here.get(person.email);
       if (account) this.map.is(person.id, account);
-      if (person.is !== "owner") person.is = account ? "here" : alone ? "made" : "absent";
+      // Someone in it the file brings no sign-in of, as theirs is another organization's too, joins by their address as anywhere else.
+      const made = alone && (this.#signsIn.has(person.id) || person.role === null || person.archived !== null);
+      if (person.is !== "owner") person.is = account ? "here" : made ? "made" : "absent";
       this.#invites ||= person.is === "absent";
       person.userId = this.map.of(person.id);
       this.#ofUser.set(person.userId, person);

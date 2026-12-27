@@ -375,7 +375,9 @@ test("what this install holds decides the accounts, never the file: complete one
   await confirmed(context);
   const people = setup().people;
   const zoe = { ...people[1]!, id: "p3", email: "zoe@example.com", name: "Zoe", role: "member" as const, organizationRole: "member" as const, archived: null };
-  await upload(context, await sealed(await withHistory({ people: [...people, zoe] })));
+  // With a sign-in of hers: without one, she would be invited as anywhere else.
+  const signIns = [...history().accounts, { ...history().accounts[0]!, id: "ac9", personId: "p3" }];
+  await upload(context, await sealed(await withHistory({ people: [...people, zoe], accounts: signIns })));
   const here = [...people, zoe].filter((p) => p.archived === null && (p.role !== null || p.organizationRole !== null) && p.organizationRole !== "owner");
   const accounts = async () => accepted(await review(context)).accounts;
   expect(here.map((p) => p.email)).toContain(zoe.email);
