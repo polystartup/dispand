@@ -1,7 +1,7 @@
 import { ORPCError } from "@orpc/server";
 import { and, asc, eq, sql } from "drizzle-orm";
 import { z } from "zod";
-import { agents, spendingLimits } from "../db/schema.ts";
+import { agents, harnesses, spendingLimits } from "../db/schema.ts";
 import { message } from "../messages/index.ts";
 import { canonical } from "../platform/canonical.ts";
 import { endpointOf } from "../platform/spending-proposals.ts";
@@ -170,8 +170,15 @@ export const pricesOverview: PageRead = {
     }),
   ),
   read: async (context) => {
-    const cloud = await harnessPrices(context.db, context.access.workspaceId, sql`${agents.access} = 'workspace'`, false);
-    return Promise.all(cloud.map(async (h) => ({ ...h, endpoint: (await endpointOf(context.db, h.id))?.endpoint ?? "" })));
+    const { workspaceId } = context.access;
+    // The digests first: a harness pointed elsewhere before its prices are read leaves an old digest, which prices_set refuses.
+    const ids = await context.db
+      .select({ id: harnesses.id })
+      .from(harnesses)
+      .where(and(eq(harnesses.workspaceId, workspaceId), eq(harnesses.type, "cloud")));
+    const digests = new Map(await Promise.all(ids.map(async ({ id }) => [id, (await endpointOf(context.db, id))?.endpoint ?? ""] as const)));
+    const cloud = await harnessPrices(context.db, workspaceId, sql`${agents.access} = 'workspace'`, false);
+    return cloud.map((h) => ({ ...h, endpoint: digests.get(h.id) ?? "" }));
   },
 };
 
