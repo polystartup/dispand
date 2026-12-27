@@ -1,11 +1,13 @@
-import { and, desc, eq, isNull, not, sql } from "drizzle-orm";
+import { and, desc, eq, gte, isNull, lt, not, sql } from "drizzle-orm";
 import { z } from "zod";
 import type { Db } from "../db/client.ts";
-import { agents, questions, RUN_STATUSES, runs } from "../db/schema.ts";
+import { agents, questions, RUN_STATUSES, runs, spendingCalls } from "../db/schema.ts";
 import { jobAgentNameFor } from "../jobs/agent-name.ts";
 import { JOBS_PAGE, visibleJobs } from "../jobs/procedures.ts";
 import type { Admitted } from "../rpc/context.ts";
-import { triggerReader } from "../triggers/access.ts";
+import { add, NONE, type Spend, spendColumns, spendOf, total } from "../spending/rows.ts";
+import { workspaceSpending } from "../spending/settings.ts";
+import { PRIVATE_AGENT, triggerReader } from "../triggers/access.ts";
 
 // What a page reads of Dispand itself, beyond its tables. A page's code is someone else's, approved by someone else, and
 // it may send what it holds anywhere: so, as the read API's (`api/router.ts`), each read answers its output schema alone,
@@ -75,5 +77,87 @@ const jobsList: PageRead = {
   },
 };
 
+const Micros = z.number().int().describe("Millionths of the workspace's currency");
+
+/**
+ * What the workspace spent this month: its total against its budget, and by agent, most spent first. Every private agent's
+ * work, the reader's own included, is one unnamed line (`private: true`), even to a manager: a page never tells whose private
+ * agent spends, nor what. Never by person: a person's own subscription costs nothing and isn't here.
+ */
+const spendingMonth: PageRead = {
+  name: "spending_month",
+  input: z.object({}),
+  output: z.object({
+    month: z.object({
+      start: z.date(),
+      end: z.date(),
+      estimatedMicros: Micros.describe("Charged, as estimated from each call's price"),
+      subscriptionMicros: Micros.describe("Used through a runner's plan login, which no bill charges"),
+      limitMicros: Micros.nullable().describe("The month's budget; null when it has none"),
+      reached: z.boolean(),
+    }),
+    agents: z.array(
+      z.object({
+        agentId: z.string().nullable().describe("Null for private work, and once the agent was deleted"),
+        name: z.string().nullable().describe("Null for private work"),
+        private: z.boolean(),
+        estimatedMicros: Micros,
+        subscriptionMicros: Micros,
+      }),
+    ),
+  }),
+  read: async ({ db, access }) => {
+    const { month } = await workspaceSpending(db, access.workspaceId, new Date());
+    // Private as the agent is now, or, once it is deleted, as its calls recorded it.
+    const rows = await db
+      .select({
+        agentId: spendingCalls.agentId,
+        name: sql<string | null>`coalesce(${agents.name}, ${spendingCalls.agentName})`,
+        private: sql<boolean>`coalesce(${agents.access} <> 'workspace', ${spendingCalls.agentName} = ${PRIVATE_AGENT}, false)`,
+        live: sql<boolean>`${agents.id} is not null`,
+        ...spendColumns,
+      })
+      .from(spendingCalls)
+      .leftJoin(agents, eq(agents.id, spendingCalls.agentId))
+      .where(
+        and(
+          eq(spendingCalls.workspaceId, access.workspaceId),
+          gte(spendingCalls.at, month.start),
+          lt(spendingCalls.at, month.end),
+          eq(spendingCalls.personal, false),
+        ),
+      )
+      .groupBy(spendingCalls.agentId, spendingCalls.agentName, agents.id, agents.name, agents.access);
+    const lines = new Map<string, { agentId: string | null; name: string | null; private: boolean; spend: Spend }>();
+    for (const row of rows) {
+      const key = row.private ? "private" : (row.agentId ?? `name:${row.name ?? ""}`);
+      const line =
+        lines.get(key) ??
+        lines
+          .set(
+            key,
+            row.private
+              ? { agentId: null, name: null, private: true, spend: NONE }
+              : { agentId: row.live ? row.agentId : null, name: row.name, private: false, spend: NONE },
+          )
+          .get(key)!;
+      line.spend = add(line.spend, spendOf(row));
+    }
+    return {
+      month: {
+        start: month.start,
+        end: month.end,
+        estimatedMicros: month.estimatedMicros,
+        subscriptionMicros: month.subscriptionMicros,
+        limitMicros: month.limitMicros,
+        reached: month.reached,
+      },
+      agents: [...lines.values()]
+        .sort((a, b) => total(b.spend) - total(a.spend) || (a.name ?? "").localeCompare(b.name ?? ""))
+        .map(({ spend, ...line }) => ({ ...line, ...spend })),
+    };
+  },
+};
+
 /** Every read a page makes of Dispand itself, by its call's name: each given by one power (`pages/powers.ts`). */
-export const PAGE_READS: PageRead[] = [jobsList];
+export const PAGE_READS: PageRead[] = [jobsList, spendingMonth];

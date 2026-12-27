@@ -22,6 +22,7 @@ export const PAGE_POWERS = {
   startAgents: { calls: ["jobs_start"] },
   startWorkflows: { calls: ["runs_start"] },
   seeJobs: { calls: ["jobs_list"], reads: true, dispand: true },
+  seeSpending: { calls: ["spending_month"], reads: true, dispand: true },
   read: { calls: ["tables_list", "tables_get", "rows_list", "rows_get", "rows_summary"], reads: true },
 } as const satisfies Record<
   string,
@@ -48,6 +49,10 @@ export const Powers = z.strictObject({
     .literal(true)
     .optional()
     .describe("It lists the workspace's Jobs with how each goes, never a conversation's, and never what a Job was told or said"),
+  seeSpending: z
+    .literal(true)
+    .optional()
+    .describe("It reads what the workspace spent this month, in total and by agent, every private agent's work in one unnamed line"),
   read: Tables.optional().describe('The tables it reads, by id, or "all": every table of the workspace, those made later included'),
 } satisfies Record<PagePower, z.ZodType>);
 export type Powers = z.infer<typeof Powers>;

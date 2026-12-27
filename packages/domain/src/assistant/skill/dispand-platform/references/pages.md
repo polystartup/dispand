@@ -114,6 +114,15 @@ A page that sees Jobs runs closed: no `<iframe>`, `<object>`, `<embed>` or `<lin
 one throws), no `document.write`, no WebRTC, and links out and prompts to the chat do nothing. Use inline styles and plain
 elements, and write the list with `textContent` or `append`.
 
+## Showing spending
+
+`seeSpending: true` lets the page read what the workspace spent this month. The code calls `spending_month`
+with `{}`. It answers `{ month: { start, end, estimatedMicros, subscriptionMicros, limitMicros, reached },
+agents: [{ agentId, name, private, estimatedMicros, subscriptionMicros }] }`, in millionths of the
+workspace's currency, most spent first. `estimatedMicros` is charged, `subscriptionMicros` used through a
+runner's plan login, and `limitMicros` the month's budget, null without one. Every private agent's work is one
+line with `private: true` and no id or name: show it as "Private work". It runs closed, as a page that sees Jobs.
+
 ## Examples
 
 Until it is approved the page has no table to read, in the chat or on the card, and each call gets the
