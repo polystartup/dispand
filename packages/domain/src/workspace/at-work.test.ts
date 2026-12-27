@@ -29,7 +29,7 @@ import { ORGANIZATION_HEADER, WORKSPACE_HEADER } from "./authorize.ts";
 import { shareHolds } from "./hold.ts";
 import { OPEN_CALL_MS } from "./open-calls.ts";
 import { listSessions, openSession } from "./open-sessions.ts";
-import { READYING_MS } from "./readying.ts";
+import { READYING_MS, stopReadying } from "./readying.ts";
 
 // A hold never stops anything: a workspace gets ready first, and is held only once nothing is at work there, whatever the
 // kind of work (`workspace/at-work.ts`). What a held one refuses is in `hold.test.ts` and `hold-write.test.ts`.
@@ -140,7 +140,16 @@ test("getting ready is cancelled, or ends by itself when nobody comes back to it
   expect(s.adapter.starts).toHaveLength(1);
   await s.tick(new Date(Date.now() + READYING_MS + 60_000));
   expect(s.adapter.starts).toHaveLength(2);
-  expect((await s.db.select({ at: schema.workspaces.readyingAt }).from(schema.workspaces))[0]).toEqual({ at: null });
+  const readyingAt = async () => (await s.db.select({ at: schema.workspaces.readyingAt }).from(schema.workspaces))[0]!.at;
+  expect(await readyingAt()).toBeNull();
+
+  // Asked again just before the scheduler ends it: the renewal stands, until its own time runs out.
+  await ready();
+  const sweep = (now: Date) => s.db.transaction((tx) => stopReadying(tx, { workspaceId: context.workspaceId, ownerId: null, now }));
+  await sweep(new Date());
+  expect(await readyingAt()).not.toBeNull();
+  await sweep(new Date(Date.now() + READYING_MS + 60_000));
+  expect(await readyingAt()).toBeNull();
 });
 
 test("only the organization's owner gets a workspace ready, sees what is at work there, stops it, or marks a runner gone", async () => {

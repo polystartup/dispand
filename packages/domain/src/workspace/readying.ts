@@ -44,12 +44,12 @@ export async function getReady(tx: Tx, { workspaceId, ownerId, now }: { workspac
   return true;
 }
 
-/** Stops getting ready: what waited goes on from the next tick. `ownerId`: null when its time ran out. */
+/** Stops getting ready: what waited goes on from the next tick. `ownerId`: null when its time ran out, which a renewal since undoes. */
 export async function stopReadying(tx: Tx, { workspaceId, ownerId, now }: { workspaceId: string; ownerId: string | null; now: Date }): Promise<void> {
   const [ended] = await tx
     .update(workspaces)
     .set({ readyingAt: null, releasedAt: now })
-    .where(and(eq(workspaces.id, workspaceId), isNotNull(workspaces.readyingAt), isNull(workspaces.heldAt)))
+    .where(and(eq(workspaces.id, workspaceId), ownerId ? and(isNotNull(workspaces.readyingAt), isNull(workspaces.heldAt)) : readyingLapsed(now)))
     .returning({ id: workspaces.id });
   if (!ended) return;
   await moveCancelled(tx, workspaceId);
