@@ -8,6 +8,7 @@ import { CELL_LIMITS, MAX_FIELDS } from "../data/fields.ts";
 import { closeDb, createDb } from "../db/client.ts";
 import * as db from "../db/schema.ts";
 import { newId } from "../ids.ts";
+import { inScope } from "../db/scope.ts";
 import { createSecretBox } from "../secrets.ts";
 import { withWorkspace } from "./workspace.ts";
 
@@ -42,16 +43,19 @@ const from = {
   auth: { $context: Promise.resolve({ secretConfig: randomBytes(32).toString("hex") }) } as never,
 };
 const written: Record<string, number> = {};
-await withWorkspace(from, (model) =>
-  writeArchive(
-    {
-      async add(name, bytes) {
-        written[name] = 0;
-        for await (const piece of bytes instanceof Uint8Array ? [bytes] : bytes) written[name] += piece.length;
+// In the owner's scope, as the product exports.
+await inScope({ userId: ownerId, organizationId, workspaceId }, () =>
+  withWorkspace(from, (model) =>
+    writeArchive(
+      {
+        async add(name, bytes) {
+          written[name] = 0;
+          for await (const piece of bytes instanceof Uint8Array ? [bytes] : bytes) written[name] += piece.length;
+        },
       },
-    },
-    model,
-    "dispand 0.1.0",
+      model,
+      "dispand 0.1.0",
+    ),
   ),
 );
 await closeDb(at);

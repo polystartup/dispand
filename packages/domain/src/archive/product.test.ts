@@ -69,10 +69,14 @@ type Context = Awaited<ReturnType<typeof ownerContext>>;
 /** The workspace once exported and read back, and the archive's id of a thing of it. */
 async function exported(context: Context) {
   const archive = memoryArchive();
-  const { repairs, its } = await withWorkspace({ ...context, address: context.auth.options.baseURL }, async (model, names) => ({
-    ...(await writeArchive(archive, model, "dispand 0.1.0")),
-    its: (kind: Kind, id: string) => names.find(kind, id)!,
-  }));
+  // In the owner's scope, as the product exports.
+  const { ownerId: userId, organizationId, workspaceId } = context;
+  const { repairs, its } = await inScope({ userId, organizationId, workspaceId }, () =>
+    withWorkspace({ ...context, address: context.auth.options.baseURL }, async (model, names) => ({
+      ...(await writeArchive(archive, model, "dispand 0.1.0")),
+      its: (kind: Kind, id: string) => names.find(kind, id)!,
+    })),
+  );
   const read = await readArchive(archive);
   if (!read.ok) throw new Error(JSON.stringify(read.problems));
   const files = await all(read.model.files);

@@ -14,7 +14,7 @@ import { closeDb, openDb } from "../db/client.ts";
 import { TOOL_RESTARTED } from "../engine/errors.ts";
 import * as db from "../db/schema.ts";
 import { ALL_TOOLS } from "../platform/call.ts";
-import { setTenancy, shared } from "../db/scope.ts";
+import { inScope, setTenancy, shared } from "../db/scope.ts";
 import { newId } from "../ids.ts";
 import { vapidKeys } from "../push/keys.ts";
 import { createSecretBox } from "../secrets.ts";
@@ -27,11 +27,14 @@ import { MAX_WAITING_DELIVERIES, receiveDelivery, replayDeliveries } from "../tr
 import { markHeld } from "../workspace/hold.ts";
 import { listSessions, openSession } from "../workspace/open-sessions.ts";
 import { fileName, startExport } from "./start.ts";
-import { withWorkspace } from "./workspace.ts";
+import { type Exported, withWorkspace as readWorkspace } from "./workspace.ts";
 
 const PASSPHRASE = "a passphrase of the owner's";
 const MARK = "MARKER-do-not-tell";
 type Owner = Awaited<ReturnType<typeof setUp>>;
+/** The workspace read in its owner's scope, as the product reads it. */
+const withWorkspace = <T>(from: Exported, work: Parameters<typeof readWorkspace<T>>[1]) =>
+  inScope({ userId: from.ownerId, organizationId: from.organizationId, workspaceId: from.workspaceId }, () => readWorkspace(from, work));
 
 /** The person's requests, naming the owner's organization and workspace. */
 const naming = <C extends { headers: Headers }>(context: C, owner: { organizationId: string; workspaceId: string }): C => ({
