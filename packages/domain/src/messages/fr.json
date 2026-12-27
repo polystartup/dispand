@@ -1318,7 +1318,7 @@
     "filesLimit": "Les fichiers contenus dans ce fichier prennent {{files}} Mio, et l’organisation peut encore en garder {{left}}. Son propriétaire peut augmenter cette limite dans les paramètres.",
     "repair": {
       "plugin": "Le plugin « {{name}} » n'a pas pu être relu depuis son dépôt. Ce qui en a été créé est là ; le reste de ce qu'il propose sera relu à sa prochaine mise à jour.",
-      "native": "Les fichiers du plugin « {{name}} » que lancent les sessions des agents ne sont plus ceux qui avaient été approuvés : approuvez-les à nouveau dans Plugins.",
+      "native": "Les fichiers du plugin « {{name}} » que lancent les sessions des agents attendent que cette installation les récupère et les vérifie : ils sont désactivés d'ici là. Un gestionnaire les approuve dans Plugins, ce qui le fait.",
       "webhook": "L'adresse de webhook de « {{name}} » sert déjà sur cette installation : créez-en une nouvelle.",
       "runner": "Le runner « {{name}} » est déjà appairé à un autre espace de travail de cette installation : appairez-le à nouveau pour celui-ci.",
       "action": "L'Audit a des lignes d'une action que cette version ne connaît pas, « {{action}} » : elles sont gardées comme celles d'une version antérieure.",

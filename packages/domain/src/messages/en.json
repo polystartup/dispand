@@ -1318,7 +1318,7 @@
     "filesLimit": "The file's own files take {{files}} MiB, and the organization may keep {{left}} MiB more. Its owner can raise that limit in the settings.",
     "repair": {
       "plugin": "The plugin “{{name}}” couldn't be read again from its repository. What was made from it is here; what else it offers is listed again at its next update.",
-      "native": "The files of the plugin “{{name}}” that agents' sessions run aren't those that were approved any more: approve them again in Plugins.",
+      "native": "The files of the plugin “{{name}}” that agents' sessions run wait until this install fetches and checks them: they are off meanwhile. A manager approves them in Plugins, which does that.",
       "webhook": "The webhook address of “{{name}}” is already used on this install: make a new one for it.",
       "runner": "The runner “{{name}}” is already paired with another workspace of this install: pair it again for this one.",
       "action": "The Audit has rows of an action this version doesn't know, “{{action}}”: they are kept as an earlier version's.",

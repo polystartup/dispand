@@ -157,5 +157,6 @@ The list on the page has what applies to your copy:
 - **Access tokens** never come with a copy: each person makes theirs again in **Connected apps**, and the list names each one: "Ada: make the access token Monthly report again."
 - **Tools you signed in to** need a new sign-in at a new address.
 - **Your own accounts** on a tool where each person connects their own never come with a copy: each person connects theirs again in **Tools**, and is asked again which agents may use it. A private trigger that used one uses none until its owner turns that on again.
+- **Plugins whose files run in agents' sessions** come with a copy, but those files run only once this install has fetched and checked them itself. When it can't, the plugin's files stay off and the list names it: "The files of the plugin greeter that agents' sessions run wait until this install fetches and checks them: they are off meanwhile. A manager approves them in Plugins, which does that."
 - **Connected apps** and **browser notifications** go on only at the same address, on an install with no other workspace. Anywhere else, connect the apps and turn notifications on again.
 - **A backup loaded at a new address**: stop the workspace it comes from first, or both run the same triggers and schedules.

@@ -240,7 +240,6 @@ export class Writer {
     };
     await each(this.#at.model.plugins, async (p) => {
       if (p.source === "site") files.set(this.#at.ground.map.of(p.id), await packaged(p.files));
-      if (p.source === "git" && p.native) files.set(this.#at.ground.map.of(p.id), await packaged(p.native.files));
     });
     const entries = new Map<string, ReturnType<typeof entryOf>[]>();
     await this.#all("plugins", async (p) => {
@@ -275,7 +274,8 @@ export class Writer {
         .values({ ...row, source: "marketplace", marketplaceId, entryName, url, sha, version, community, contentDigest, autoUpdateBy, updatedAt });
       const pinned = p.source === "git" ? p.native : null;
       const digest = await storePluginFiles(tx, p.id, offered.files);
-      let nativeDigest = pinned && (await storeNativeFiles(tx, p.id, native ?? its));
+      // Only what this install read again and found as approved: the file's own native files and digests are its claims, never run.
+      let nativeDigest = pinned && (await storeNativeFiles(tx, p.id, native ?? undefined));
       if (pinned && nativeDigest !== pinned.digest) {
         await storeNativeFiles(tx, p.id, undefined);
         nativeDigest = null;

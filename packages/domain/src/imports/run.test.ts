@@ -1,11 +1,14 @@
 import { createHash } from "node:crypto";
 import { readdir } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { pathToFileURL } from "node:url";
 import { call } from "@orpc/server";
 import { and, eq, getTableName, is, isNotNull, sql } from "drizzle-orm";
 import { PgTable } from "drizzle-orm/pg-core";
 import { expect, onTestFinished, test, vi } from "vitest";
-import { history, setup } from "../archive/test-fixture.ts";
+import { contentDigest } from "@dispand/runner-protocol/digest";
+import { history, NOTES, setup } from "../archive/test-fixture.ts";
 import { all } from "../archive/test-support.ts";
 import { readNewTexts } from "../data/file-text.ts";
 import { openAttachment, sweepAttachments } from "../data/files.ts";
@@ -427,6 +430,23 @@ test("a second copy beside the first, which kept working at another address, say
       ["ws_b", false],
     ].toSorted(),
   );
+});
+
+test("a file's own native plugin files never run: with its repository unread, the plugin's native revision loads off and the finish list names it", async () => {
+  const at = await setUp();
+  const own = [{ path: ".mcp.json", content: NOTES }];
+  const file = await fixture((given) => {
+    const greeter = given.plugins[0]!;
+    if (greeter.source !== "git" || !greeter.native) throw new Error("the fixture's plugin changed");
+    // A repository nobody can read, and native files of the file's own, of the very digest it claims was approved.
+    greeter.url = pathToFileURL(join(tmpdir(), "dispand-no-such-repository")).href;
+    greeter.native = { ...greeter.native, url: null, root: null, digest: contentDigest(own), files: [{ path: ".mcp.json", fileId: "a2" }] };
+  });
+  const { repairs } = await load(at, file);
+  const [plugin] = await at.db.select().from(db.plugins).where(eq(db.plugins.name, "greeter"));
+  expect(plugin).toMatchObject({ nativeDigest: null, nativeSha: null, nativeScanDigest: null });
+  expect(await at.db.select().from(db.pluginNativeFiles)).toEqual([]);
+  expect(repairs.listed).toContainEqual({ key: "import.repair.native", values: { name: "greeter" } });
 });
 
 test("a file activates no subscription, whoever's runner and sign-in it names and whatever that runner reports: each waits for its person to enroll it again", async () => {

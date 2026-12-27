@@ -157,7 +157,9 @@ Any other fits a line. They are split rather than moved to files, as what a page
   from there. The files a manager approved for agents' sessions (`native`) have a commit of their own, as a Job's update
   moves the plugin without them, to another repository or folder too: `native` says where they are read again, its `url` and
   `root`, while the plugin is at that commit, and holds the files the product keeps (`files`) once it isn't, as nothing says
-  any more where they were read. Either way an import takes them only if their content has the `digest` approved. The digests
+  any more where they were read. Either way an import takes them only as it reads them again from there, with the content of the `digest`
+  approved: the file's own files and digests are its claims, so one it can't read, or whose `files` travel, loads with no native files, named in
+  the finish list, until a manager approves them in Plugins. The digests
   of the two reads travel too (`contentDigest`, `scanDigest`), by which an install that scans plugins finds what it knows of
   them, what its manifest called its version (`version`), and who set it to update by itself (`autoUpdateById`); the newer version last found is looked for again. `site` (a
   skill site, which serves only its latest version): with its files, which its skills' package keeps (`skill_file_upstream`), or none where it was installed for none of its skills. `generated` (what an approved setup made): with the
@@ -700,8 +702,8 @@ remove, as when it was killed, goes with the attachment sweep. Where Better Auth
 are taken back by a failure.
 
 Each value is built from the parsed record, by the module that reverses what the export reads (`imports/values.ts`), never copied from a column. The
-writer refuses nothing the product stores: what can't be as it was (a runner or a webhook that another workspace here has, a plugin's native files whose digest isn't
-the one approved, an action only another version records) is loaded without it and listed with the review's repairs.
+writer refuses nothing the product stores: what can't be as it was (a runner or a webhook that another workspace here has, a plugin's native files not read
+again with the digest approved, an action only another version records) is loaded without it and listed with the review's repairs.
 It holds as much at once as the reader does, and writes 500 rows at a time, whatever the size of the workspace.
 
 **Whose things they are** (`imports/ground.ts`) depends on one fact the install reads of itself, whether it holds another workspace:
@@ -799,6 +801,5 @@ What the product doesn't keep, an archive can't hold:
   marketplace changed it since, reading the installed commit with it may give other parts of the plugin, or none. What was made
   from the plugin (its skills with their files, its tools, its agents) has its own record and doesn't depend on it. The next
   update reads both anew.
-- **Where native files were read, once a Job's update moved their plugin.** They travel instead. One case can't be told: an
-  update to the same commit at another folder. The files read there don't have the digest approved, so an import leaves the
-  plugin without native files until a manager approves it again.
+- **Where native files were read, once a Job's update moved their plugin.** They travel instead, and an import never runs them, as
+  nothing here read them: it leaves the plugin without native files until a manager approves it again.
