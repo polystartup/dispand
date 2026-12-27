@@ -442,16 +442,17 @@ async function placesOf(
   tx: Tx,
   harnessId: string,
   madeThisTick: string[],
-): Promise<{ maxWorking: number; working: number; queued: number; starting: number; fresh: number; free: number } | null> {
+): Promise<{ maxWorking: number; working: number; queued: number; starting: number; fresh: number; free: number }> {
   const made = madeThisTick.length
     ? sql.join(
         madeThisTick.map((id) => sql`${id}`),
         sql`, `,
       )
     : sql`null`;
+  // One row whatever: a harness gone since it was read has no place.
   const result = await tx.execute(sql`
-    select
-      h.max_working as "maxWorking",
+    select p.*, case when p.queued > 0 then 0 else p."maxWorking" - p.working - p.starting - p.fresh end as free from (select
+      coalesce(h.max_working, 0) as "maxWorking",
       (select count(*) from ${stepRuns} where ${stepRuns.harnessId} = h.id and ${stepRuns.working})::int as working,
       -- A rule step queued on several harnesses names only its first in harness_id: it waits here too (slots.ts, hand).
       (select count(*) from ${stepRuns} where (${stepRuns.harnessId} = h.id
@@ -461,17 +462,16 @@ async function placesOf(
         and exists (select 1 from ${stepRuns} s where s.run_id = t.run_id and s.harness_id = h.id
           and s.status = 'pending' and not s.working and s.queued_at is null))::int as starting,
       (select count(distinct s.run_id) from ${stepRuns} s where s.run_id in (${made}) and s.harness_id = h.id)::int as fresh
-    from ${harnesses} h where h.id = ${harnessId}`);
-  const row = (result as unknown as { rows: { maxWorking: number; working: number; queued: number; starting: number; fresh: number }[] }).rows[0];
-  if (!row) return null;
-  const n = {
+    from (select 1) one left join ${harnesses} h on h.id = ${harnessId}) p`);
+  const row = (result as unknown as { rows: Record<"maxWorking" | "working" | "queued" | "starting" | "fresh" | "free", number>[] }).rows[0]!;
+  return {
     maxWorking: Number(row.maxWorking),
     working: Number(row.working),
     queued: Number(row.queued),
     starting: Number(row.starting),
     fresh: Number(row.fresh),
+    free: Number(row.free),
   };
-  return { ...n, free: n.queued > 0 ? 0 : n.maxWorking - n.working - n.starting - n.fresh };
 }
 
 /** The Job a rule list would make now, as its placement and plan limits read it (`ruleCandidates`, `triggerHold`). */
@@ -509,8 +509,8 @@ async function placeByRule(
 function ruleWaits(all: Connection[], queued: boolean): TakeOutcome {
   // A place freeing on a busy one takes it: waiting for a place says it.
   if (all.some((c) => c.blocked === "busy")) return queued ? "queued" : "full";
-  if (all.length && all.every((c) => c.blocked === "budget")) return "budget";
   // Signed out, offline, at a plan limit, or nothing matched: it can't take these rows now, and goes on by itself once it can.
+  // (Every connection held by a budget is the trigger's budget hold, `triggerHold`, read before.)
   return "refused";
 }
 
@@ -559,20 +559,10 @@ export async function takeOn(
     listed.map((t) => t.id),
   );
   const places = await placesOf(tx, harnessId, madeThisTick);
-  if (!places) return [];
   const use = { working: places.working, queued: places.queued };
   let free = places.free;
   // Whether a harness has a place for a rule list's Job: this one's as this pick takes them, another's as its own pick counts them.
-  const others = new Map<string, Promise<boolean>>();
-  const freeOf = (id: string): Promise<boolean> => {
-    if (id === harnessId) return Promise.resolve(free > 0);
-    if (!others.has(id))
-      others.set(
-        id,
-        placesOf(tx, id, madeThisTick).then((p) => (p?.free ?? 0) > 0),
-      );
-    return others.get(id)!;
-  };
+  const freeOf = async (id: string): Promise<boolean> => (id === harnessId ? free > 0 : (await placesOf(tx, id, madeThisTick)).free > 0);
   const taken: string[] = [];
   // Each list's best task, and the rows of it passed over in this pick (locked elsewhere, refused).
   const candidates = new Map<string, Candidate>();
@@ -771,10 +761,11 @@ async function takeOne(
   if (!of || of.tableId !== task.tableId) return "trigger";
   // The list's best row as it is now that it is locked: a priority changed, or a row taken by another pick, since it was read.
   const best = await waitingInOrder(tx, current, { skip, limit: 1, settledOnly: true });
-  if (best?.rows[0]?.rowId !== task.rowId) return best?.rows[0] ? "stale" : "row";
+  // The pick reads its best row again, and goes on with it.
+  if (best?.rows[0]?.rowId !== task.rowId) return "stale";
   // Places as they are now, this pick's own claims and a chat or Job that took one or queued since the pick included: none
   // free here, nothing of the list goes on it (a Job made now would queue behind a full harness).
-  const free = async (id: string) => ((await placesOf(tx, id, madeThisTick))?.free ?? 0) > 0;
+  const free = async (id: string) => (await placesOf(tx, id, madeThisTick)).free > 0;
   if (!(await free(harnessId))) return "trigger";
   // A rule's choice as it is now: its tags, its harnesses online with a place, plans, budgets and tool placement read again.
   // Chosen elsewhere or nowhere now, this harness takes nothing of it.

@@ -230,3 +230,12 @@ test("an agent switched between a rule and a fixed model while its list waits ju
   expect(fixed).toMatchObject([{ row: "Low", harnessId: s.a.id }]);
   expect(fixed[0]!.billing).toBeUndefined();
 });
+
+test("a rule that matches no harness takes nothing: every harness says the agent can't take the rows now", async () => {
+  const s = await setup(() => rule({ provider: ["anthropic"] }));
+  const trigger = await s.list();
+  await s.create("Lead", 1);
+  expect(await s.scheduler.tick()).toEqual([]);
+  expect(await s.context.db.select().from(runs)).toHaveLength(0);
+  expect(await s.decisionOf(trigger.id)).toBe("refused");
+});
