@@ -25,9 +25,10 @@ export const startedBy = (actorId: string): SQL<boolean> =>
 
 /**
  * What an act's transaction does for its page: `hold` it first, refusing the act once the version that allowed it is no
- * longer the page's, and holding it so until the act is made; `ok` writes its Audit row in that transaction.
+ * longer the page's, and holding it so until the act is made; `ok` writes its Audit row in that transaction, and `committed`
+ * says it committed.
  */
-export type ActPage = { hold: (tx: Tx) => Promise<void>; ok: (tx: Tx, jobId: string) => Promise<void> };
+export type ActPage = { hold: (tx: Tx) => Promise<void>; ok: (tx: Tx, jobId: string) => Promise<void>; committed: () => void };
 
 /** An act a page makes: its input, and what it does. */
 export type PageAct = {
@@ -67,6 +68,7 @@ const jobsStop: PageAct = {
       await page.ok(tx, runId);
       return done.out;
     });
+    page.committed();
     context.engine.settled(out);
     return { id: runId };
   },
