@@ -37,6 +37,7 @@ import {
   tools as toolsTable,
   triggers,
   user,
+  workspaceMembers,
   workspaces,
 } from "../db/schema.ts";
 import { sweepAttachments } from "../data/files.ts";
@@ -76,7 +77,8 @@ import { answerItem } from "../questions/answer.ts";
 import { oauthAad, stateHash } from "../tools/oauth-store.ts";
 import type { PollCaller } from "../tools/poll.ts";
 import { startFakeMcp } from "../tools/test-server.ts";
-import { receiveDelivery } from "../triggers/webhooks.ts";
+import { privateMail, type PrivateMail } from "../triggers/test-support-private.ts";
+import { receiveDelivery, replayDeliveries } from "../triggers/webhooks.ts";
 import type { WorkflowDef } from "../workflows/model.ts";
 import { ORGANIZATION_HEADER, WORKSPACE_HEADER } from "./authorize.ts";
 import { heldRefusal } from "./gate.ts";
@@ -1165,4 +1167,49 @@ test("a tool's sign-in finished while held answers the sentence and can be finis
   );
   expect([answered.status, await answered.text()]).toEqual([403, HELD]);
   expect(await owner.db.select({ hash: toolsTable.oauthStateHash }).from(toolsTable)).toEqual([{ hash: stateHash(state) }]);
+});
+
+/** Pat's private webhook trigger, and what sends to it, its URL had before any hold. */
+async function privateHook(s: PrivateMail) {
+  const { id } = await s.make(s.pat, s.CONFIGS.webhook, { access: "private" });
+  const { path } = await call(router.triggers.replaceUrl, { id }, { context: s.pat });
+  const send = async (key: string) => {
+    const body = JSON.stringify({ key });
+    const delivery = { body, raw: Buffer.from(body), signatures: {} as never, bytes: body.length, contentType: "application/json", key };
+    return (await receiveDelivery(s.db, s.owner.secrets, { secret: path.replace("/hooks/", ""), ...delivery }, s.time.now())).result;
+  };
+  return { id, send };
+}
+
+test("a delivery kept while a private trigger's workspace was held, then the trigger opened before its replay, starts nothing as the workspace's", async () => {
+  const s = await privateMail();
+  const { id, send } = await privateHook(s);
+  await setHeld(s.owner, true);
+  expect(await send("kept")).toBe("stored");
+  await setHeld(s.owner, false);
+  await s.update(s.pat, id, { access: "workspace" });
+  await replayDeliveries(s.db);
+  // Gone with what else the trigger took while private: only its key stays, for its sender's repeats.
+  expect(await s.itemsOf(id)).toEqual({ "key:kept": "baseline" });
+  expect(await s.db.select().from(heldDeliveries)).toEqual([]);
+  expect(await send("kept")).toBe("duplicate");
+  s.time.add(10 * 60_000);
+  await s.scheduler.tick();
+  expect(await s.jobsOf(id)).toEqual([]);
+});
+
+test("a private trigger deleted: the Audit's row of a delivery replayed after its workspace's hold stays its owner's, as one that came at once", async () => {
+  const s = await privateMail();
+  // A manager, who reads the Audit, as Mia does.
+  await s.db.update(workspaceMembers).set({ role: "manager" }).where(eq(workspaceMembers.userId, "pat"));
+  const { id, send } = await privateHook(s);
+  expect(await send("at-once")).toBe("stored");
+  await setHeld(s.owner, true);
+  expect(await send("kept")).toBe("stored");
+  await setHeld(s.owner, false);
+  await replayDeliveries(s.db);
+  expect(await s.itemsOf(id)).toEqual({ "key:at-once": "deferred", "key:kept": "deferred" });
+  await call(router.triggers.delete, { id }, { context: s.pat });
+  const rows = async (context: PrivateMail["pat"]) => (await call(router.audit.list, { action: "webhook.received" }, { context })).rows.length;
+  expect([await rows(s.mia), await rows(s.pat)]).toEqual([0, 2]);
 });

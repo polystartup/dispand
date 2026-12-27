@@ -81,7 +81,7 @@ import {
 import { doneWhenProblem } from "../engine/done-when.ts";
 import { watches } from "../engine/watch.ts";
 import { markWaiting } from "../spending/waits.ts";
-import { replaceWebhookSecret } from "./webhooks.ts";
+import { replaceWebhookSecret, replayHeld } from "./webhooks.ts";
 import { queryProblem } from "../data/query.ts";
 import { fieldSchemas } from "../data/rows.ts";
 import { signingSecretAad } from "./signatures.ts";
@@ -728,14 +728,20 @@ async function refuseWaiting(tx: Tx, triggerId: string, left?: string[]): Promis
 /**
  * As a private trigger, held locked (`for update`), is opened to the workspace or to a new owner: what it took so far goes, whoever reads
  * it next. Its polls, but one under way, whose result is then the workspace's; and all of its items but what tells one seen before from a new one (its
- * id, when, `{{lastPoll}}`, and whether a Job of its own made it), so that none starts a Job. Every path that records one holds the trigger too, so none comes in between.
+ * id, when, `{{lastPoll}}`, and whether a Job of its own made it), so that none starts a Job, those kept while its workspace was held included. Every path that records one
+ * holds the trigger too, so none comes in between. Gives how many waited.
  */
-async function leavePrivatePeriod(tx: Tx, triggerId: string, now: Date): Promise<void> {
+async function leavePrivatePeriod(tx: Tx, workspaceId: string, row: Row, now: Date): Promise<number> {
+  const triggerId = row.id;
+  // The deliveries kept while its workspace was held are items of the private period too: handed over as they would have been, then gone as theirs.
+  await replayHeld(tx, workspaceId, row);
+  const gone = takesItems(row.kind) ? await countWaiting(tx, row) : 0;
   const items = eq(pollItems.triggerId, triggerId);
   await lockFires(tx, { items }, "no key update");
   const status = sql`case when ${pollItems.status} = 'own' then 'own' else 'baseline' end`;
   await tx.update(pollItems).set({ status, content: "", message: null, heldBy: null, contentRemovedAt: now }).where(items);
   await tx.delete(polls).where(endedPolls(triggerId));
+  return gone;
 }
 
 const update = memberProcedure
@@ -826,8 +832,7 @@ const update = memberProcedure
       const relisted = relists(previous.config, config);
       let gone = 0;
       if (leaves) {
-        gone = takesItems(previous.kind) ? await countWaiting(tx, previous) : 0;
-        await leavePrivatePeriod(tx, previous.id, now);
+        gone = await leavePrivatePeriod(tx, context.access.workspaceId, previous, now);
       } else if (pollTaken || rebaselines(previous, config, enabled)) {
         // Items a poll found waiting under the trigger's old source are never told under the new one.
         gone = await refuseWaiting(tx, previous.id);
