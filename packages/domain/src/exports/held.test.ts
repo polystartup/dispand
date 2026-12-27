@@ -1,5 +1,5 @@
 import { call } from "@orpc/server";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { expect, test } from "vitest";
 import { INSTALL_KINDS } from "../archive/format.ts";
 import type { History, Setup } from "../archive/test-fixture.ts";
@@ -167,8 +167,12 @@ test("past the retention, what is left of them moves: who they are, their role a
   const again = await through(await fixture(his), (at) => sweepContent(at.db, new Date(Date.now() + 91 * 24 * 3600_000)));
   const at = await setUp();
   const done = await load(at, again);
-  expect(done.people.listed).toContainEqual({ name: "Bob Example", email: BOB, is: "complete" });
-  const [bob] = await at.db.select().from(db.user).where(eq(db.user.email, BOB));
-  expect(await at.db.select().from(db.rows)).toMatchObject([{ ownerId: bob!.id }]);
+  // A file that brings no sign-in of his invites him, and holds what he made to be his as he accepts.
+  expect(done.people.listed).toContainEqual(expect.objectContaining({ name: "Bob Example", email: BOB, is: "invited" }));
+  const authored = await at.db
+    .select()
+    .from(db.heldRecords)
+    .where(and(eq(db.heldRecords.kind, "authored"), eq(db.heldRecords.email, BOB)));
+  expect(authored).not.toEqual([]);
   expect(JSON.stringify(await at.db.select().from(db.messages))).not.toContain(PRIVATE);
 });
