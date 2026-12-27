@@ -96,7 +96,7 @@ If the copy was already loaded elsewhere, both will run the same triggers and sc
 
 Only the organization's owner loads a copy. It goes into a workspace with nothing in it yet, or into the one it was moved from, while that one is still read-only: the copy then replaces what that one holds.
 
-1. Open the account menu at the bottom of the sidebar, then **People**. Under **Move this workspace**, next to **Load an encrypted copy**, select **Load…**. In a workspace that already has tables or agents, the button is off and the row says why.
+1. Open the account menu at the bottom of the sidebar, then **People**. Under **Move this workspace**, next to **Load an encrypted copy**, select **Load…**. In a workspace that already holds anything a new one doesn't, such as a table, an agent, a team, another person or an invitation, the button is off and the row says why.
 2. **Choose a file**: pick the `.dispand` file, then select **Continue**.
 3. **Passphrase**: enter the passphrase the copy was made with, and your password. Dispand asks for your password again five minutes later.
 4. **Upload**: keep the page open. If the connection drops, the upload goes on by itself once it is back. If you reload or close the page, choose the same file again in the same browser: the upload goes on from where it stopped. What was sent is kept for a day, encrypted.
