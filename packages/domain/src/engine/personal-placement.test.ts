@@ -28,9 +28,9 @@ import { removeAssignments } from "../workspace/people.ts";
 import { Engine } from "./engine.ts";
 import { FakeAdapter } from "./test-support.ts";
 import { newId } from "../ids.ts";
-import { type MessageRow, runBound, type StepRow } from "./views.ts";
+import type { MessageRow, StepRow } from "./views.ts";
 import { JOB_STEP } from "./job-def.ts";
-import { mayHaveRunText } from "./may-have-run.ts";
+import { MAY_HAVE_RUN } from "./answers.ts";
 import { captureTelemetry } from "../telemetry/testing.ts";
 
 // Personal placement (`runners/grants.ts`): Mia enrolled her Codex subscription on the runner,
@@ -1417,13 +1417,15 @@ describe("personal-approvals", () => {
     expect(await paused(runId)).toEqual([]);
     const prompt = adapter.starts.at(-1)!.start.prompt;
     expect(prompt).toContain("The owner answered: “Which?”: A.");
-    expect(prompt).toContain(mayHaveRunText(runBound(q!)));
+    expect(prompt).toContain(`The owner answered: “Which?”: A.\n\n${MAY_HAVE_RUN}`);
     // One Dispand line, shown in the transcript as Dispand's, never twice for the same answer.
     const lines = await context.db
       .select()
       .from(messages)
       .where(and(eq(messages.runId, runId), sql`${messages.result}->>'event' = 'answer-may-have-run'`));
     expect(lines).toMatchObject([{ role: "user", ownerId: null, result: { kind: "event", event: "answer-may-have-run", questionId: q!.id } }]);
+    // The transcript's line, never sent as itself: its words go with the answer.
+    expect(adapter.sent.map(([, text]) => text)).not.toContain(MAY_HAVE_RUN);
   });
 
   test("the subscriber's own answer, given after her lost worker was replaced, goes to the replacement as words", async () => {

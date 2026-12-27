@@ -71,6 +71,18 @@ function approvalWords(payload: QuestionPayload): string | null {
   return typeof message === "string" ? message : null;
 }
 
+/**
+ * Follows, in the same text, an answer written to a session found lost since (`noteMayHaveRun`): fixed words, never the
+ * question's, so nothing an agent wrote reads as Dispand's.
+ */
+export const MAY_HAVE_RUN =
+  "[Dispand, not the person] Your previous session was lost after it was given this answer: what it allowed or asked for may already have been done. Check before doing it again.";
+
+/** An answer in words, with `MAY_HAVE_RUN` after it when its lost session may have acted on it (`warned`). */
+export function answerWords(q: Pick<QuestionRow, "payload" | "answer"> & Partial<Pick<QuestionRow, "answeredBy">>, warned: boolean): string {
+  return warned ? `${answerText(q)}\n\n${MAY_HAVE_RUN}` : answerText(q);
+}
+
 /** An answer in words, for a session that can only get it as a message. */
 export function answerText(q: Pick<QuestionRow, "payload" | "answer"> & Partial<Pick<QuestionRow, "answeredBy">>): string {
   const a = q.answer!;
@@ -102,7 +114,7 @@ export function answerText(q: Pick<QuestionRow, "payload" | "answer"> & Partial<
     : `The owner did not confirm your values${a.feedback ? `: ${a.feedback}` : "."}`;
 }
 
-export function questionText(q: QuestionRow): string {
+function questionText(q: QuestionRow): string {
   const p = q.payload;
   if (p.kind === "choice") return p.questions.map((x) => `“${x.question}”`).join(", ");
   if (approvalWords(p) !== null) return "your approval request";
@@ -168,7 +180,8 @@ export function withRecap(owed: MessageRow[]): MessageRow[] {
  */
 export function resumePrompt(
   original: string | null,
-  answered: QuestionRow[],
+  // `warned`: its words carry `MAY_HAVE_RUN` (`warnedAnswers`).
+  answered: (QuestionRow & { warned?: boolean })[],
   unsent: MessageRow[],
   waiting: QuestionRow[],
   withFiles = false,
@@ -198,7 +211,8 @@ export function resumePrompt(
     full = true;
     return false;
   };
-  const answers = answered.filter((q) => fits(answerText(q)));
+  // An answer and its warning are one text: never one without the other (`answerWords`).
+  const answers = answered.filter((q) => fits(answerWords(q, !!q.warned)));
   const files: SessionFile[] = [];
   const messages = unsent.filter((m) => {
     // A setup's event that woke the agent carries its own words ("[Dispand, not the person] …"): never the owner's.

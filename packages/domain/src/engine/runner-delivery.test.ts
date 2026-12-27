@@ -19,7 +19,7 @@ import {
 import { pendingQuestion } from "../runners/test-support.ts";
 import { type Numbered, type ScriptedRunner, startedJob, waitFor } from "../runners/test-support-runner.ts";
 import { packageForRunner } from "../skills/runner-access.ts";
-import { answerText, RESUME_PROMPT } from "./answers.ts";
+import { answerText, MAY_HAVE_RUN, RESUME_PROMPT } from "./answers.ts";
 import type { CliHarness, HarnessAdapter } from "./harness.ts";
 
 // A session's start, chat messages and answers reach a runner numbered, over a real WebSocket, and are
@@ -76,7 +76,7 @@ test("a lost session resumes from its CLI session under the next number, carryin
   // No event proves the CLI's transcript holds it: it rides the resume's prompt again.
   expect(resumed.start.prompt).toContain("The owner allowed Bash");
   // The lost CLI may have run what it allowed: the resume says so, as Dispand, rather than ask as if nothing ran.
-  expect(resumed.start.prompt).toContain("[Dispand, not the person] Your previous session was lost after it was given the answer to permission to use Bash");
+  expect(resumed.start.prompt).toContain(`The owner allowed Bash.\n\n${MAY_HAVE_RUN}`);
   await waitFor(async () => expect((await s.row()).startDeliveredAt).not.toBeNull());
   expect(await s.row()).toMatchObject({ startInput: 3, inputsReceived: 3, carryFrom: null });
 });

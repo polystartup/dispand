@@ -191,9 +191,12 @@
   live, on each request, at renewal and before an answer, a message or a resume is delivered. A
   grant's end, a lost connection or its deadline closes the relay's streams; revocation also
   stops the worker and its whole process tree, and the next grant waits until the runtime
-  confirms it gone. An answer, whoever gave it, goes only to the worker that asked while its grant
-  holds: one to a request whose worker is gone is never delivered into a replacement, and the action
-  stays paused. Dispand receives authorization metadata only, never
+  confirms it gone. An answer, whoever gave it, goes as an answer only to the worker that asked while its
+  grant holds. Another person's to a request whose worker is gone is never delivered into a replacement,
+  and the action stays paused. The subscriber's own goes to the step's next worker as words, as a
+  workspace step's does after a lost session: words grant nothing, so that worker's permissions are its
+  own and it asks under its own policy. When the lost worker had been given that answer, its words carry
+  Dispand's fixed warning that it may already have run, never text an agent wrote. Dispand receives authorization metadata only, never
   model traffic or credentials. A credential the provider refuses is never retried in a loop:
   Codex's renewal gives up after 3 failures, Claude Code's token (no renewal) after the first 401,
   and either asks for one fresh sign-in. Personal mode runs only in the container runner under

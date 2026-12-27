@@ -19,7 +19,7 @@ import { runnerForRun, sessionSource } from "./session-harness.ts";
 import type { SessionStarts } from "./session-starts.ts";
 import { refusedOf, take, type Refused } from "./slots.ts";
 import { followHarness, followUnseen, movedRunner, startUnseen } from "./step-lifecycle.ts";
-import { noteMayHaveRun } from "./may-have-run.ts";
+import { noteMayHaveRun, withWarnings } from "./may-have-run.ts";
 import { lockRun, noHold, pushStep, release, undeliveredMessages } from "./step-rows.ts";
 import { ACTIVE_STEP, endingHeld, heldAtLimit, holdsSlot, turnUnderWay } from "./step-status.ts";
 import { isRunBound, type MessageRow, type Out, type QuestionRow, questionView, type StepRow } from "./views.ts";
@@ -456,7 +456,7 @@ export class SessionResumes {
       .set({ pendingAction: noHold })
       .where(and(eq(stepRuns.id, step.id), sql`${stepRuns.pendingAction}->>'paused' = 'worker'`));
     // An answer a numbered session was given (written, or carried in its start) and which goes again: the lost session may
-    // have acted on it, so it goes with Dispand's word that it may already have run. An unnumbered session's: `unconfirm`.
+    // have acted on it, so its words carry Dispand's that it may already have run (`answerWords`). An unnumbered session's: `unconfirm`.
     await noteMayHaveRun(
       this.db,
       step,
@@ -475,7 +475,7 @@ export class SessionResumes {
       const unsent = owed[0]?.text.startsWith("/") ? owed : withRecap(owed);
       const built = resumePrompt(
         step.cliSessionId ? null : step.start!.recap ? recapPrompt(step.start!.prompt, answered.length + unsent.length > 0, undefined) : step.start!.prompt,
-        answered,
+        await withWarnings(this.db, step.id, answered),
         unsent,
         waiting,
         // A cloud session's start takes the prompt's words only: its files follow, as messages.
