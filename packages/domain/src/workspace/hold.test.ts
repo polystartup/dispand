@@ -1081,6 +1081,8 @@ test("a connected app reads a held workspace in the conversation it has, and nei
   const token = "dc_g1-access-0123456789";
   await db.insert(oauthAccessToken).values({
     id: "a1",
+    // The hash of a token the test made, not a token.
+    // nosemgrep
     token: storedToken(token),
     refreshId: "r1",
     expiresAt: new Date(Date.now() + 3_600_000),
