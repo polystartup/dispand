@@ -127,7 +127,7 @@ function read(texts: Record<string, string> = {}): Fn[] {
         }
         if (ts.isIdentifier(n) && callOf(n)) {
           const method = ts.isPropertyAccessExpression(n.parent) && n.parent.name === n;
-          const on = method ? (n.parent as ts.PropertyAccessExpression).expression.getText() : "";
+          const on = method ? n.parent.expression.getText() : "";
           const to = method
             ? on === "this"
               ? fns.get(`${file}#${fn.name.split(".")[0]}.${n.text}`)
