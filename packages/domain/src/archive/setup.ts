@@ -530,6 +530,8 @@ const ChangeRecord = only({
   /** Null once the row is gone. */
   rowId: Id("rows").nullable(),
   operation: z.enum(ROW_OPERATIONS),
+  /** The row's version this change wrote, as stored: null for one the row's trigger didn't number. */
+  rowVersion: z.int().min(1).nullable(),
   changedFieldIds: z.array(Id("fields")).max(MAX_FIELDS),
   before: Cells,
   after: Cells,

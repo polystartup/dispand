@@ -297,10 +297,11 @@ export const Cells = z.custom<Record<string, Cell>>(isObject);
 export const RowRecord = only({
   id: Id("rows"),
   tableId: Id("tables"),
-  /** Whose the row is, and when it was made and last changed, in its first part only: `checkFirst`. */
+  /** Whose the row is, when it was made and last changed, and its version as stored, in its first part only: `checkFirst`. */
   ownerId: Person,
   createdAt: Time,
   updatedAt: Time,
+  version: z.int().min(1),
   cells: Cells,
 });
 const Sha256 = z.string().regex(/^[0-9a-f]{64}$/);
@@ -401,7 +402,7 @@ export function checkImage(entry: string, mediaType: string, detected: string | 
 }
 
 /** What a row's first part gives, and no other. */
-export const FIRST = ["ownerId", "createdAt", "updatedAt"] as const;
+export const FIRST = ["ownerId", "createdAt", "updatedAt", "version"] as const;
 /** Checks that the first part of a row in several gives whose it is and both its times, and that a later one gives none. */
 export function checkFirst(part: Record<string, unknown>, record: string, first: boolean): void {
   for (const at of FIRST) if ((part[at] !== undefined) !== first) refuse("archive.record", { record, at });

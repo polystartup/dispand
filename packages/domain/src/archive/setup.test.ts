@@ -966,7 +966,7 @@ test("a record of more values than one may have is refused before its parts are 
     const head = kind === "rows" ? `"id":"${id}","tableId":"t1"` : `"id":"${id}"`;
     // A row's lists are fewer: flat keys.
     const value = (i: number) => (kind === "rows" ? `{${Array.from({ length: 35_000 }, (_, n) => `"k${i}_${n}":0`).join()}}` : list);
-    const times = `"ownerId":null,"createdAt":${JSON.stringify(T(1))},"updatedAt":${JSON.stringify(T(1))},`;
+    const times = `"ownerId":null,"createdAt":${JSON.stringify(T(1))},"updatedAt":${JSON.stringify(T(1))},"version":1,`;
     const parts = 8;
     const lines = Array.from(
       { length: parts },

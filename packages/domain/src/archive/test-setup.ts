@@ -31,7 +31,15 @@ export const DATA: Omit<ArchiveModel, "rows" | "files"> = {
   ],
 };
 export const ROWS = [
-  { id: "r1", tableId: "t1", ownerId: "p2", createdAt: "2026-01-02T03:04:05.123456Z", updatedAt: "2026-02-03T04:05:06.789Z", cells: { f1: "Acme" } },
+  {
+    id: "r1",
+    tableId: "t1",
+    ownerId: "p2",
+    createdAt: "2026-01-02T03:04:05.123456Z",
+    updatedAt: "2026-02-03T04:05:06.789Z",
+    version: 7,
+    cells: { f1: "Acme" },
+  },
 ];
 const BYTES = new TextEncoder().encode("---\nname: greet\ndescription: Greets\n---\n");
 const NOTES = new TextEncoder().encode("The plugin's notes, which its owner removed.");
@@ -370,6 +378,7 @@ const RECORDS: Omit<SetupModel, "items" | "changes"> & { items: SetupRecord<"ite
       tableId: "t1",
       rowId: "r1",
       operation: "updated",
+      rowVersion: 7,
       changedFieldIds: ["f1", "f2"],
       before: { f1: "Old", f2: null },
       after: { f1: "Acme", f2: "r1", f3: ["a1"] },
@@ -385,6 +394,7 @@ const RECORDS: Omit<SetupModel, "items" | "changes"> & { items: SetupRecord<"ite
       tableId: "t1",
       rowId: null,
       operation: "deleted",
+      rowVersion: null,
       changedFieldIds: [],
       before: { f1: "Gone" },
       after: {},

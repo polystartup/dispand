@@ -68,7 +68,7 @@ const FIELDS = [
   field("f10", "t2", 0),
   field("f11", "t2", 1, { type: "reference", referencesTableId: "t1" }),
 ];
-const TIMES = { ownerId: null, createdAt: "2026-01-02T03:04:05.123456Z", updatedAt: "2026-02-03T04:05:06.789Z" };
+const TIMES = { ownerId: null, createdAt: "2026-01-02T03:04:05.123456Z", updatedAt: "2026-02-03T04:05:06.789Z", version: 1 };
 const ROWS: ArchiveRow[] = [
   {
     id: "r1",

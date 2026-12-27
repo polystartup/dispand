@@ -319,7 +319,7 @@ async function modelOf(context: Context) {
     rows: each(
       rows.map((r) => ({
         ...{ id: its("rows", r.id), tableId: its("tables", r.tableId), ownerId: to("people", r.ownerId), cells: cells(r.values) },
-        ...{ createdAt: r.createdAt.toISOString(), updatedAt: r.updatedAt.toISOString() },
+        ...{ createdAt: r.createdAt.toISOString(), updatedAt: r.updatedAt.toISOString(), version: r.version },
       })),
     ),
     files: [...files, ...made],
@@ -333,6 +333,7 @@ async function modelOf(context: Context) {
       changes.map((c) => ({
         ...{ id: its("changes", c.id), ownerId: to("people", c.ownerId), tableId: its("tables", c.tableId), rowId: to("rows", c.rowId) },
         operation: c.operation as never,
+        rowVersion: c.rowVersion,
         changedFieldIds: c.changedFieldIds.map((id) => to("fields", id) ?? `f${numbered.fields.size + 1}`),
         ...{ before: cells(c.before), after: cells(c.after) },
         personId: c.actor.type === "user" ? to("people", c.actor.userId) : null,

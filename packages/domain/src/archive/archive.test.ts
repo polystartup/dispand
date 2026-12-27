@@ -64,7 +64,7 @@ const FIELDS = [
   field("f11", "t2", 1, { type: "reference", referencesTableId: "t1" }),
 ];
 /** Whose a row is, and when it was made and last changed: its first record gives them. */
-const TIMES = { ownerId: null, createdAt: "2026-01-02T03:04:05.123456Z", updatedAt: "2026-02-03T04:05:06.789Z" };
+const TIMES = { ownerId: null, createdAt: "2026-01-02T03:04:05.123456Z", updatedAt: "2026-02-03T04:05:06.789Z", version: 1 };
 const ROWS: ArchiveRow[] = [
   {
     id: "r1",
@@ -155,7 +155,7 @@ test("a table's rows keep their times and their order", async () => {
   ]);
   const made = await times();
   expect(made.map((r) => r.createdAt)).toEqual(["2026-03-04T05:06:07.123456Z", "2026-03-04T05:06:07.123457Z", "2026-03-05T00:00:00.000000Z"]);
-  const rows = made.map((r, i) => ({ id: `r${i + 1}`, tableId: "t1", ownerId: null, ...r, cells: {} }));
+  const rows = made.map((r, i) => ({ id: `r${i + 1}`, tableId: "t1", ownerId: null, ...r, version: i + 1, cells: {} }));
   const read = await readArchive(await written({ tables: [TABLES[0]!], fields: [field("f1", "t1", 0)], rows: each(rows), files: [] }));
   if (!read.ok) throw new Error(JSON.stringify(read.problems));
   const loaded = await all(read.model.rows);
