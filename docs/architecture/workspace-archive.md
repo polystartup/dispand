@@ -631,6 +631,8 @@ file it began to send, and goes on with that one alone.
 - **Where it may go.** Into an empty workspace, one with nothing but what every new one is made with (`NEW_HOLDS`): a row of any other table that names a workspace, another person, an invitation or a team included, makes it not empty. Or into one that was moved away:
   exported to move, and held since. Nothing in the file says which workspace it is of, as an id of one is refused, so the review gives the name and the address the
   file has and the owner compares them. A workspace held for any other reason is refused.
+- **What is loaded is what is staged when it is confirmed.** The load reads the file as it is staged then, and decides each account against the install as it is
+  then. Nothing binds it to an earlier review: a second tab, or a workspace made in between, changes what the load does, and isn't guarded against.
 - **Confirmed again**, as for an export: as an upload begins, for each review, and for the load. The parts in between ask for the owner's session alone, as an upload
   may last longer than a confirmation.
 - **In parts.** Each is at most 8 MiB, held in memory as any upload is, and gives the offset it starts at. It must be where the last one ended (`importStatus`), else it

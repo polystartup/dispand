@@ -84,7 +84,8 @@ export async function stagePart(at: Staging, into: Into, offset: number, part: U
   const received = await receivedOf(at.db, into);
   inPlace(received);
   if (received === 0 && !AGE.equals(part.subarray(0, AGE.length))) throw new SayError("archive.notArchive");
-  // shortcut: reserved in this process only; parts sent to several processes at the same moment may pass the ceiling together, by 8 MiB each.
+  // shortcut: reserved in this process only, exact for an install that runs one; parts sent to several processes at the same moment may pass
+  // the ceiling together, by 8 MiB each: count the reservations in the database once an install runs several.
   await inTurn(async () => {
     const room = await roomFor(at, received, limits);
     if (part.length > room) throw new SayError("import.noRoom", { room: Math.floor(room / MIB) });
