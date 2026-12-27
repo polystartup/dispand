@@ -18,6 +18,7 @@ import { owesSteeredStart } from "./steering.ts";
 import { refusedOf, type Refused } from "./slots.ts";
 import { undeliveredMessages } from "./step-rows.ts";
 import { ACTIVE_STEP, holdsSlot } from "./step-status.ts";
+import { noteMayHaveRun } from "./may-have-run.ts";
 import { isRunBound, type MessageRow, type Out, type QuestionRow, runBound, type StepRow } from "./views.ts";
 
 const traces = tracer("engine");
@@ -600,10 +601,13 @@ export class Delivery {
           step.harness?.kind === "codex" ? eq(messages.id, step.codexInputId ?? "") : undefined,
         ),
       );
-    await tx
+    const unconfirmed = await tx
       .update(questions)
       .set({ deliveredAt: null, orphaned: true })
-      .where(and(eq(questions.sessionId, step.sessionId!), eq(questions.status, "answered"), gte(questions.deliveredAt, since)));
+      .where(and(eq(questions.sessionId, step.sessionId!), eq(questions.status, "answered"), gte(questions.deliveredAt, since)))
+      .returning();
+    // Written to the lost session: it may have acted on them before it was lost.
+    await noteMayHaveRun(tx, step, unconfirmed.filter(isRunBound), out);
   }
 
   /**

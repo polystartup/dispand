@@ -102,7 +102,7 @@ export function answerText(q: Pick<QuestionRow, "payload" | "answer"> & Partial<
     : `The owner did not confirm your values${a.feedback ? `: ${a.feedback}` : "."}`;
 }
 
-function questionText(q: QuestionRow): string {
+export function questionText(q: QuestionRow): string {
   const p = q.payload;
   if (p.kind === "choice") return p.questions.map((x) => `“${x.question}”`).join(", ");
   if (approvalWords(p) !== null) return "your approval request";

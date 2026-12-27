@@ -75,6 +75,8 @@ test("a lost session resumes from its CLI session under the next number, carryin
   expect(resumed.start).toMatchObject({ resumeCliSessionId: "cli-1" });
   // No event proves the CLI's transcript holds it: it rides the resume's prompt again.
   expect(resumed.start.prompt).toContain("The owner allowed Bash");
+  // The lost CLI may have run what it allowed: the resume says so, as Dispand, rather than ask as if nothing ran.
+  expect(resumed.start.prompt).toContain("[Dispand, not the person] Your previous session was lost after it was given the answer to permission to use Bash");
   await waitFor(async () => expect((await s.row()).startDeliveredAt).not.toBeNull());
   expect(await s.row()).toMatchObject({ startInput: 3, inputsReceived: 3, carryFrom: null });
 });
@@ -325,6 +327,8 @@ test("a lost session's numbers it never received are retired: none is ever sent 
   );
   const resumed = s.machine.took.at(-1) as Extract<Numbered, { type: "session.start" }>;
   expect(resumed.start.prompt).toContain("The owner allowed Bash");
+  // Written and never confirmed: nothing proves the lost CLI didn't take it, so it may already have run.
+  expect(resumed.start.prompt).toContain("may already have been done");
   await waitFor(async () => expect((await s.row()).startDeliveredAt).not.toBeNull());
   await s.reconnect([{ id: s.sessionId, received: 3 }]);
   await s.allow();

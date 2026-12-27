@@ -5,7 +5,7 @@ import type { Db, Tx } from "../db/client.ts";
 import type { PendingAction } from "../db/jsonb.ts";
 import { audit, questions, runs, stepRuns } from "../db/schema.ts";
 import { issueJobToken } from "../platform/token.ts";
-import { checkGrant, checkPlacement, endStepGrants, type Paused } from "../runners/grants.ts";
+import { checkGrant, checkPlacement, endStepGrants, type Paused, stepGrant } from "../runners/grants.ts";
 import type { SecretBox } from "../secrets.ts";
 import { emitLog, meter } from "../telemetry/index.ts";
 import { answererHolds } from "./routing.ts";
@@ -124,9 +124,9 @@ export class PersonalGrants {
   }
 
   /**
-   * Whether a personal step's answer may go to its session now: whoever gave it, only to the worker
-   * that asked, while its grant holds (renewed by the placement's checks); no replacement worker holds
-   * the request it answers, so otherwise the action pauses for explicit recovery. Another person's
+   * Whether a personal step's answer may go to its session now: whoever gave it, to the worker that asked,
+   * while its grant holds (renewed by the placement's checks). The subscriber's own answer to a request a
+   * lost worker held goes as words to the current one, or in the next resume, as a workspace step's does. Another person's
    * also waits, its worker kept, for the subscriber's own consent (`consent`), and goes only while
    * that person may still answer it; an agent's never goes.
    */
@@ -137,8 +137,11 @@ export class PersonalGrants {
     if (checked.kind === "paused") return this.pauseDelivery(stepId, checked.reason);
     if (!this.otherAnswerer(checked.actorId, q)) {
       const [own] = await this.db.select().from(questions).where(eq(questions.id, q.id));
-      if (!own || own.orphaned || !own.grantId || !(await checkGrant(this.db, checked.runnerId, own.grantId))) return this.pauseDelivery(stepId, "worker");
-      return true;
+      if (!own) return false;
+      // One whose request the worker no longer holds goes to the step's current worker as words, while its grant holds;
+      // with no live worker for it, it waits for the next resume, which carries it (`resumeHere`): nothing pauses for it.
+      const grantId = own.orphaned ? await stepGrant(this.db, stepId) : own.grantId;
+      return !!grantId && !!(await checkGrant(this.db, checked.runnerId, grantId));
     }
     if (q.answeredBy?.type !== "user") return this.pauseDelivery(stepId, "actor");
     const [current] = await this.db.select().from(questions).where(eq(questions.id, q.id));

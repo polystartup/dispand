@@ -97,6 +97,10 @@ On a bare install, `Sign in to Codex on <runner>: run codex login there, then re
 
 `bypassPermissions is not allowed by this runner's config (allowBypass)`. Set `allowBypass` to `true` on the machine and restart: see [Runner configuration](config.md#edit-the-configuration-in-the-container).
 
+## An answer may already have been acted on
+
+When a session is lost (its runner restarted, or its sandbox ended) after you answered one of its questions or approvals, a new session goes on with your answer. If the lost one had already been given that answer, the chat and the Job's page show `The agent’s session was lost after it got your answer: what you allowed may already have been done`. The agent is told the same, and to check before doing it again, so an email it was allowed to send is not sent twice without a check. Your answer is never asked again.
+
 ## A conversation cannot resume
 
 `can't resume: this runner no longer has the run's folder: the runner's log says why`. The run's folder was removed on the machine, and the step fails. In a chat, your next message starts a fresh session, which is told the conversation so far.

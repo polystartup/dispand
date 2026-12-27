@@ -48,7 +48,9 @@ export type SetupEvent =
   /** A drafted agent a manager set up from the card (`plugins.setUp`): the agent's id and name. */
   | { kind: "event"; event: "agent-set-up"; agentId: string; name: string }
   /** Every step its agent asked of the person ticked, or a step done while its agent was busy (`Engine.wakeOwed`): which one isn't kept. */
-  | { kind: "event"; event: "steps-changed"; name?: never };
+  | { kind: "event"; event: "steps-changed"; name?: never }
+  /** An answer a lost session was given, which its resume carries again (`noteMayHaveRun`): what it allowed may already have been done. */
+  | { kind: "event"; event: "answer-may-have-run"; questionId: string; name?: never };
 
 /**
  * A file a Job handed over in its chat (`files_save`): its attachment id, name and size. The message's `files` carry it,

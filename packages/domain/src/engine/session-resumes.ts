@@ -5,7 +5,6 @@ import type { PendingAction } from "../db/jsonb.ts";
 import { harnesses, messages, questions, runners, runs, stepRuns } from "../db/schema.ts";
 import { inRunScope } from "../db/scope.ts";
 import { logError } from "../log.ts";
-import type { Paused } from "../runners/grants.ts";
 import type { HeldSession } from "../runners/hub.ts";
 import type { SecretBox } from "../secrets.ts";
 import type { Hold } from "../spending/holds.ts";
@@ -20,7 +19,8 @@ import { runnerForRun, sessionSource } from "./session-harness.ts";
 import type { SessionStarts } from "./session-starts.ts";
 import { refusedOf, take, type Refused } from "./slots.ts";
 import { followHarness, followUnseen, movedRunner, startUnseen } from "./step-lifecycle.ts";
-import { lockRun, pushStep, release, undeliveredMessages } from "./step-rows.ts";
+import { noteMayHaveRun } from "./may-have-run.ts";
+import { lockRun, noHold, pushStep, release, undeliveredMessages } from "./step-rows.ts";
 import { ACTIVE_STEP, endingHeld, heldAtLimit, holdsSlot, turnUnderWay } from "./step-status.ts";
 import { isRunBound, type MessageRow, type Out, type QuestionRow, questionView, type StepRow } from "./views.ts";
 
@@ -36,7 +36,6 @@ type Host = {
   workerSpent(step: StepRow): Promise<boolean>;
   ask(stepId: string): void;
   publish(out: Out[]): void;
-  pausePersonal(stepId: string, action: PendingAction, reason: Paused): Promise<void>;
   personalUse(stepId: string, answers?: QuestionRow[], action?: PendingAction): Promise<boolean>;
 };
 
@@ -447,14 +446,24 @@ export class SessionResumes {
         .returning()
     ).filter(isRunBound);
     for (const q of waiting) out.push({ type: "question", question: questionView(q) });
-    this.host.publish(out);
     const answered = await this.toCarry(questions, step);
-    // A resume carries its answers in its prompt: one a personal action's subscriber didn't give holds it, as its delivery would.
-    if (step.placement?.kind === "personal") {
-      if (!(await this.host.personalUse(step.id, answered, { kind: "resume" }))) return;
-      // Even her own: the request it answers lived in the lost worker, and no replacement restores it (explicit recovery).
-      if (answered.length) return this.host.pausePersonal(step.id, { kind: "resume" }, "worker");
-    }
+    // A resume carries its answers in its prompt: one a personal action's subscriber didn't give holds it, as its delivery
+    // would. Her own goes as words, as a workspace step's does: the request it answers is gone with the lost worker.
+    if (step.placement?.kind === "personal" && !(await this.host.personalUse(step.id, answered, { kind: "resume" }))) return this.host.publish(out);
+    // A chat an earlier version paused for its lost worker goes on with her message: that pause is over (`recoverHere` for a Job's).
+    await this.db
+      .update(stepRuns)
+      .set({ pendingAction: noHold })
+      .where(and(eq(stepRuns.id, step.id), sql`${stepRuns.pendingAction}->>'paused' = 'worker'`));
+    // An answer a numbered session was given (written, or carried in its start) and which goes again: the lost session may
+    // have acted on it, so it goes with Dispand's word that it may already have run. An unnumbered session's: `unconfirm`.
+    await noteMayHaveRun(
+      this.db,
+      step,
+      answered.filter((q) => q.input !== null || q.carriedIn !== null),
+      out,
+    );
+    this.host.publish(out);
     // In the session's write turn: its sender sends nothing the prompt carries meanwhile, and reads its rows
     // again once the start is written.
     let laterAnswers: QuestionRow[];
