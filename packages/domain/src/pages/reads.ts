@@ -6,6 +6,10 @@ import { jobAgentNameFor } from "../jobs/agent-name.ts";
 import { startedBy, switchable, type Switched } from "./acts.ts";
 import { JOBS_PAGE, visibleJobs } from "../jobs/procedures.ts";
 import type { Admitted } from "../rpc/context.ts";
+import { AuditDetails } from "../audit/model.ts";
+import { AuditCursorError, AuditListInput, listAudit } from "../audit/list.ts";
+import { ORPCError } from "@orpc/server";
+import { message } from "../messages/index.ts";
 import { add, NONE, type Spend, spendColumns, spendOf, total } from "../spending/rows.ts";
 import { workspaceSpending } from "../spending/settings.ts";
 import { PRIVATE_AGENT, triggerReader } from "../triggers/access.ts";
@@ -200,5 +204,57 @@ const triggersStatus: PageRead = {
       .orderBy(agents.name, triggers.name, triggers.id),
 };
 
+/**
+ * The workspace's Audit, newest first, a page at a time, as its manager reads it in Dispand (`readAudit`, manager rights): what
+ * each person, Job, agent and the scheduler did, on what, how it ended, ids, names, counts and kinds; never people's sign-ins,
+ * password changes or two-factor (`ACCOUNT_ACTIONS`), as for a Job. Filtered as an agent's `audit_list`, never by person.
+ */
+const auditList: PageRead = {
+  name: "audit_list",
+  input: AuditListInput,
+  output: z.object({
+    rows: z.array(
+      z.object({
+        id: z.string(),
+        at: z.string(),
+        action: z.string(),
+        result: z.string(),
+        actorType: z.string(),
+        actorName: z.string().nullable().describe("A person's name as it is now"),
+        agentName: z.string().nullable(),
+        jobId: z.string().nullable(),
+        resourceType: z.string().nullable(),
+        resourceId: z.string().nullable(),
+        details: AuditDetails,
+      }),
+    ),
+    next: z.string().nullable().describe("Give it as cursor for the next page"),
+  }),
+  read: async (context, { cursor, ...filter }: z.infer<typeof AuditListInput>) => {
+    const listed = await listAudit(context.db, { id: context.actorId, noAccounts: true }, context.access.workspaceId, filter, cursor).catch((err: unknown) => {
+      // As the app's own list says it (`auditPage`).
+      if (err instanceof AuditCursorError) throw new ORPCError("BAD_REQUEST", message("audit.badCursor"));
+      throw err;
+    });
+    const { rows, next } = listed;
+    return {
+      rows: rows.map((r) => ({
+        id: r.id,
+        at: r.at,
+        action: r.action,
+        result: r.result,
+        actorType: r.actor.type,
+        actorName: r.actorName,
+        agentName: r.agentName,
+        jobId: r.jobId,
+        resourceType: r.resourceType,
+        resourceId: r.resourceId,
+        details: r.details,
+      })),
+      next,
+    };
+  },
+};
+
 /** Every read a page makes of Dispand itself, by its call's name: each given by one power (`pages/powers.ts`). */
-export const PAGE_READS: PageRead[] = [jobsList, spendingMonth, triggersStatus];
+export const PAGE_READS: PageRead[] = [jobsList, spendingMonth, triggersStatus, auditList];

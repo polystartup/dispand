@@ -859,6 +859,7 @@
         "seeSpending": "See what the workspace spent this month, by agent, your private agents in one unnamed line",
         "stopJobs": "Stop Jobs you started yourself, on your click in the page",
         "stopAnyJobs": "Stop anyone's Jobs, on your click in the page",
+        "readAudit": "Read the Audit, never people's sign-ins and password changes",
         "read": "Read {{tables}}"
       },
       "destroys": "This page can destroy data",

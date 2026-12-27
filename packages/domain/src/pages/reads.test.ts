@@ -5,6 +5,7 @@ import { eq } from "drizzle-orm";
 import { agents, questions, runs, spending, spendingCalls } from "../db/schema.ts";
 import { router } from "../rpc/router.ts";
 import { ownerContext, personContext, runnerWithClis, secondWorkspace } from "../runners/test-support.ts";
+import { recordAudit } from "../audit/record.ts";
 import { buildPage } from "./build.ts";
 import type { Powers } from "./powers.ts";
 
@@ -171,4 +172,20 @@ test("a page reads the month's spend by agent as a member does: their own privat
     code: "FORBIDDEN",
     data: { key: "pages.notAllowed" },
   });
+});
+
+test("a page with manager rights reads the Audit as its manager does, never people's sign-ins, and nothing for a member", async () => {
+  const s = await setup();
+  const at = { workspaceId: s.owner.workspaceId, ownerId: s.pat.ownerId, actor: { type: "user" as const, userId: s.pat.ownerId }, jobId: null };
+  await recordAudit(s.owner.db, { ...at, action: "profile.signedIn", resource: { type: "user", id: s.pat.ownerId }, result: "ok", details: {} });
+  await recordAudit(s.owner.db, { ...at, action: "page.used", resource: { type: "page", id: "page_x" }, result: "refused", details: { tool: "jobs_stop" } });
+  const id = await s.page({ readAudit: true });
+  const read = (context: typeof s.owner, input: Record<string, unknown> = {}) =>
+    call(router.pages.use, { id, version: 1, call: "audit_list", input }, { context });
+  const { rows } = (await read(s.mia, { actorType: "user" })) as { rows: { action: string; actorName: string | null; details: object }[] };
+  expect(rows.map((r) => r.action)).toContain("page.used");
+  expect(rows.map((r) => r.action)).not.toContain("profile.signedIn");
+  expect(rows.find((r) => r.action === "page.used")).toMatchObject({ actorName: expect.any(String), details: { tool: "jobs_stop" } });
+  await expect(read(s.pat)).rejects.toMatchObject({ code: "FORBIDDEN", data: { key: "pages.managersOnly" } });
+  await expect(read(s.mia, { cursor: "invalid" })).rejects.toMatchObject({ code: "BAD_REQUEST", data: { key: "audit.badCursor" } });
 });

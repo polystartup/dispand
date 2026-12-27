@@ -47,6 +47,7 @@ A page is approved with a list of powers. A page has only the powers on the card
 | See spending | Read what the workspace spent this month, in total against its budget and by agent. "See what the workspace spent this month, by agent, your private agents in one unnamed line" |
 | Stop your Jobs | Stop a Job you started yourself, only when you click or press a key in the page. "Stop Jobs you started yourself, on your click in the page" |
 | Stop anyone's Jobs | Manager rights: stop any of the workspace's Jobs but a conversation's, only when you click or press a key in the page. "Stop anyone's Jobs, on your click in the page" |
+| Read the Audit | Manager rights: read the workspace's [Audit](../workspace/audit.md) as a manager does, never people's sign-ins, sign-outs and password or two-factor changes. "Read the Audit, never people's sign-ins and password changes" |
 
 See Jobs never gives a page a chat, a Job a chat consulted, or a Job of a [private agent](../agents/agents.md#private-agents) or [private trigger](../automate/triggers.md#private-triggers), the opener's own included, nor a Job that used a table only managers open, even to a manager. It never gives what a Job was told, what it answered or why it failed: open the Job in Dispand for that. A Read-only person gets nothing from it.
 

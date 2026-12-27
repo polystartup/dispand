@@ -136,7 +136,7 @@ function decode(cursor: string): z.infer<typeof Cursor> {
   }
 }
 
-type Reader = { db: Db; ownerId: string; job: RunReader["job"] };
+type Reader = { db: Db; ownerId: string; job: RunReader["job"]; noAccounts?: true };
 
 /** The rows of the workspace `reader` may read that `filter` keeps, among a Job's `tables` (none for a person, who sees all). */
 function matching(reader: Reader, workspaceId: string, filter: AuditFilter, tables: TableScope | undefined): (SQL | undefined)[] {
@@ -147,7 +147,7 @@ function matching(reader: Reader, workspaceId: string, filter: AuditFilter, tabl
     openTriggers(reader),
     openAgents(reader),
     reader.job ? readableRows(readableRun(reader)!) : undefined,
-    reader.job ? notInArray(audit.action, [...ACCOUNT_ACTIONS]) : undefined,
+    reader.job || reader.noAccounts ? notInArray(audit.action, [...ACCOUNT_ACTIONS]) : undefined,
   ];
   if (filter.actorType) where.push(sql`${audit.actor}->>'type' = ${filter.actorType}`);
   if (filter.userId) where.push(sql`${audit.actor}->>'userId' = ${filter.userId}`);
@@ -213,15 +213,18 @@ export async function downloadAudit(db: Db, viewerId: string, workspaceId: strin
  */
 export async function listAudit(
   db: Db | Tx,
-  /** Who reads, and the Job reading for them if any: its rows leave out those of runs it can't read (`readableRows`) and people's account rows (`ACCOUNT_ACTIONS`). */
-  viewer: string | { id: string; job?: RunReader["job"] },
+  /**
+   * Who reads, and the Job reading for them if any: its rows leave out those of runs it can't read (`readableRows`) and people's
+   * account rows (`ACCOUNT_ACTIONS`), which `noAccounts` leaves out too (a page's read).
+   */
+  viewer: string | { id: string; job?: RunReader["job"]; noAccounts?: true },
   workspaceId: string,
   filter: AuditFilter,
   cursor?: string,
   tables?: TableScope,
 ): Promise<{ rows: AuditRow[]; next: string | null }> {
-  const { id: viewerId, job } = typeof viewer === "string" ? { id: viewer, job: undefined } : viewer;
-  const reader = { db: db as Db, ownerId: viewerId, job };
+  const { id: viewerId, job, noAccounts } = typeof viewer === "string" ? { id: viewer, job: undefined, noAccounts: undefined } : viewer;
+  const reader = { db: db as Db, ownerId: viewerId, job, ...(noAccounts ? { noAccounts } : {}) };
   const where = matching(reader, workspaceId, filter, tables);
   if (cursor) {
     const after = decode(cursor);
