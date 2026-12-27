@@ -7,7 +7,7 @@ import { router } from "../rpc/router.ts";
 import { failingAudit, ownerContext, personContext, runnerWithClis, secondWorkspace } from "../runners/test-support.ts";
 import { PAGE_ACTS } from "./acts.ts";
 import { buildPage } from "./build.ts";
-import { changes, PAGE_POWERS, type PagePower, type Powers, reads } from "./powers.ts";
+import { changes, manager, PAGE_POWERS, type PagePower, type Powers, reads } from "./powers.ts";
 import { PAGE_READS } from "./reads.ts";
 import { START_CALLS } from "./use.ts";
 
@@ -54,6 +54,16 @@ test("every power's calls are the platform's, each given by one power, and only 
     expect(Boolean(tool!.grant || tool!.write), name).toBe(changes(name));
     expect(changes(name), name).toBe(!reads(power as PagePower));
   }
+});
+
+test("a power with a call only a manager may make uses manager rights, and the others a member's", () => {
+  for (const [power, entry] of Object.entries(PAGE_POWERS) as [PagePower, (typeof PAGE_POWERS)[PagePower]][]) {
+    const managers = entry.calls.filter((name) => PLATFORM_TOOLS.find((t) => t.name === name)?.manager);
+    if (managers.length) expect(manager(power), power).toBe(true);
+  }
+  // A manager's act of its own: no agent's tool says so.
+  expect(manager("stopAnyJobs")).toBe(true);
+  expect((Object.keys(PAGE_POWERS) as PagePower[]).filter(manager)).toEqual(["stopAnyJobs"]);
 });
 
 test("a page reads the tables it declares for any member, and answers nothing of another", async () => {

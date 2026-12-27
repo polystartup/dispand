@@ -95,3 +95,18 @@ test("pages versions › a page says when a table it names was deleted", async (
   await call(router.tables.delete, { id: s.orders.id }, { context: s.owner });
   expect(await gone()).toBe(true);
 });
+
+test("pages versions › only a manager brings back a version that uses manager rights", async () => {
+  const s = await setup();
+  const by = { agentId: s.agent.id, approvedBy: s.owner.ownerId };
+  await s.owner.db.transaction((tx) => addVersion(tx, { pageId: s.id, version: 3, code: "<p>Three</p>", powers: { stopAnyJobs: true }, ...by }));
+  await s.owner.db.transaction((tx) => addVersion(tx, { pageId: s.id, version: 4, code: "<p>Four</p>", powers: {}, ...by }));
+  await expect(call(router.pages.restore, { id: s.id, version: 3, latest: 4 }, { context: s.pat })).rejects.toMatchObject({
+    code: "FORBIDDEN",
+    data: { key: "pages.managersOnly" },
+  });
+  const mia = await personContext(s.owner, "mia", "manager");
+  expect(await call(router.pages.restore, { id: s.id, version: 3, latest: 4 }, { context: mia })).toEqual({ version: 5 });
+  // Its page says so, for the bar a manager sees.
+  expect(await call(router.pages.get, { id: s.id }, { context: mia })).toMatchObject({ built: { version: 5, manager: true, closed: true } });
+});

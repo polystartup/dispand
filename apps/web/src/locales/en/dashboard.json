@@ -53,6 +53,7 @@
     "askChange": "Ask for a change",
     "changeDraft": "Change the page “{{title}}”: ",
     "newVersion": "A new version is ready",
+    "usesManagerRights": "This page uses your manager rights.",
     "reload": "Reload",
     "versions": "Versions",
     "tableGone": "This page uses a table that was deleted.",

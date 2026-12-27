@@ -53,6 +53,7 @@
     "askChange": "Demander une modification",
     "changeDraft": "Modifie la page « {{title}} » : ",
     "newVersion": "Une nouvelle version est prête",
+    "usesManagerRights": "Cette page utilise vos droits de gestionnaire.",
     "reload": "Recharger",
     "versions": "Versions",
     "tableGone": "Cette page utilise une table qui a été supprimée.",

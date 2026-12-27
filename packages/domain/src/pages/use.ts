@@ -11,7 +11,8 @@ import { message } from "../messages/index.ts";
 import type { PlatformTool } from "../platform/tools.ts";
 import { readerProcedure, validationKey } from "../rpc/context.ts";
 import { inSpan, tracer } from "../telemetry/index.ts";
-import { powerOf, tableIdsOf } from "./powers.ts";
+import { manager, powerOf, tableIdsOf } from "./powers.ts";
+import { manages } from "../workspace/authorize.ts";
 
 type Call = Pick<PlatformTool, "name" | "path" | "input" | "tables" | "filter" | "write" | "grant">;
 
@@ -83,6 +84,9 @@ export const use = readerProcedure
       const power = powerOf(input.call);
       const given = power && latest.powers[power];
       if (!given || !(tool || act || read)) throw notAllowed();
+      // A manager power goes through only for an opener who manages the workspace now, read at each call; every other power
+      // runs with a member's reach, whoever opens the page.
+      if (manager(power) && !(await manages(db, access.workspaceId, context.actorId))) throw new ORPCError("FORBIDDEN", message("pages.managersOnly"));
       const { role } = access;
       if (act) {
         const parsedAct = act.input.safeParse(input.input);

@@ -45,7 +45,7 @@ import { newId } from "../ids.ts";
 import { errorKind, logError } from "../log.ts";
 import { inSpan, tracer } from "../telemetry/index.ts";
 import { recordCreated } from "../plugins/created.ts";
-import { declared, destroys, type PageShown, type Powers, tableIdsOf as pageTables } from "../pages/powers.ts";
+import { declared, destroys, managerPage, type PageShown, type Powers, tableIdsOf as pageTables } from "../pages/powers.ts";
 import { english, isMessageKey, message, type Message, type MessageValues, say, sentence, type Text } from "../messages/index.ts";
 import { keptTeamName } from "../workspace/teams.ts";
 import { canonical } from "./approvals.ts";
@@ -558,6 +558,9 @@ export async function createProposal(
         error: `${at}: changes of what the workspace may spend (budgets, limits per Job, prices, the time zone, the checkpoint) come first in a proposal, before any other write: move it up`,
       };
     if (tool.manager && !managing && !split) return { error: `${at}: ${await unapprovable(db, job)}` };
+    // A page that uses manager rights goes to a manager, or isn't proposed: no setup card holds a page.
+    if (name === "pages_build" && managerPage(((item.input ?? {}) as { powers?: Powers }).powers ?? {}) && !managing)
+      return { error: `${at}: ${await unapprovable(db, job)}` };
     // Each reference names an earlier item that creates something.
     const placeholders = new Map<string, ItemRef>();
     const place = (ref: ItemRef) => {

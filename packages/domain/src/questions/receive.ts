@@ -9,6 +9,7 @@ import { type OwnershipAsk, ownerAlone } from "../runners/grants.ts";
 import { openAgent, openTrigger } from "../triggers/access.ts";
 import { readableRun } from "../workspace/access.ts";
 import { authorize, hasRole, manages } from "../workspace/authorize.ts";
+import { managerPage, type Powers } from "../pages/powers.ts";
 
 // An item passed to a colleague, or taken over by a manager (`QuestionFlow.reassign`): which ones may move, and who may
 // have one. `mayReceive` is the one check on the receiver: when the item moves, and at each later use of it
@@ -28,7 +29,10 @@ export async function managerOnly(tx: Db | Tx, q: Pick<Received, "proposalId" | 
   // Loaded here, not imported: they import the router's procedures, which import the questions'.
   const { ALL_TOOLS } = await import("../platform/call.ts");
   const tools = new Set(ALL_TOOLS.filter((t) => t.manager).map((t) => t.name));
-  return !!asked?.items.some((item) => tools.has(item.tool));
+  // A page that uses manager rights, too (`pages/powers.ts`).
+  return !!asked?.items.some(
+    (item) => tools.has(item.tool) || (item.tool === "pages_build" && managerPage(((item.input ?? {}) as { powers?: Powers }).powers ?? {})),
+  );
 }
 
 /**

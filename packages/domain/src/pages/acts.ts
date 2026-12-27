@@ -47,8 +47,12 @@ export type PageAct = {
   act: (context: InitialContext & Admitted & { given: unknown }, input: never, page: ActPage) => Promise<unknown>;
 };
 
-/** Of `ids`, the Jobs still going that `context`'s person started in the workspace: never a conversation's or one marked for managers. */
-const stoppable = async (context: Actor, ids: string[]) =>
+/**
+ * Of `ids`, the Jobs still going that `context`'s person started in the workspace: never a conversation's or one marked for
+ * managers. `any`: every one they may read, theirs or not, one marked for managers too when they manage it (`stopAnyJobs`),
+ * but never a conversation's, a private agent's or trigger's included.
+ */
+const stoppable = async (context: Actor, ids: string[], any = false) =>
   (
     await context.db
       .select({ id: runs.id })
@@ -57,23 +61,23 @@ const stoppable = async (context: Actor, ids: string[]) =>
         and(
           inArray(runs.id, ids),
           visibleJobs(context),
-          startedBy(context.actorId),
+          any ? undefined : startedBy(context.actorId),
           isNull(runs.conversationId),
-          not(runs.managersOnly),
+          any ? undefined : not(runs.managersOnly),
           inArray(runs.status, ACTIVE_RUN),
         ),
       )
   ).map((r) => r.id);
 
-/** Stops a Job the person started themselves, checked again under its lock: a Job marked for managers meanwhile goes on. */
-const jobsStop: PageAct = {
-  name: "jobs_stop",
+/** Stops a Job: one the person started themselves (`stopJobs`), or any of the workspace's but a conversation's (`stopAnyJobs`); checked again under its lock. */
+const stopping = (name: string, any: boolean): PageAct => ({
+  name,
   input: z.object({ runId: z.string().max(64) }),
   act: async (context, { runId }: { runId: string }, page) => {
     const out = await context.db.transaction(async (tx) => {
       await page.hold(tx);
       const at = { ...context, db: tx };
-      const done = await context.engine.stopRuns(tx, await stoppable(at, [runId]), (locked) => stoppable(at, locked));
+      const done = await context.engine.stopRuns(tx, await stoppable(at, [runId], any), (locked) => stoppable(at, locked, any));
       if (!done.stopped.length) throw runNotFound();
       await page.ok(tx, runId);
       return done.out;
@@ -82,7 +86,9 @@ const jobsStop: PageAct = {
     context.engine.settled(out);
     return { id: runId };
   },
-};
+});
+const jobsStop = stopping("jobs_stop", false);
+const jobsStopAny = stopping("jobs_stop_any", true);
 
 /** What `switchTriggers` names. */
 export type Switched = NonNullable<Powers["switchTriggers"]>;
@@ -158,4 +164,4 @@ const triggersSwitch: PageAct = {
 };
 
 /** Every act a page makes in Dispand itself, by its call's name: each given by one power (`pages/powers.ts`). */
-export const PAGE_ACTS: PageAct[] = [jobsStop, triggersSwitch];
+export const PAGE_ACTS: PageAct[] = [jobsStop, jobsStopAny, triggersSwitch];

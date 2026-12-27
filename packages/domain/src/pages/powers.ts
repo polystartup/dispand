@@ -13,6 +13,8 @@ import type { ROW_OPERATIONS } from "../triggers/model.ts";
  * `clicks`: its calls that change Dispand itself, so go through only on the person's click in the page (`apps/web/src/lib/page-calls.ts`);
  * its other calls read.
  * `dispand`: it reaches Dispand itself, beyond tables and starts, so the page runs with its exits closed (`closesExits`).
+ * `manager`: it uses the opener's manager rights, so only someone who manages the workspace approves or restores a version
+ * holding it, and its calls go through only for an opener who manages it now. Every other power runs with a member's reach.
  */
 export const PAGE_POWERS = {
   deleteTables: { calls: ["tables_delete"], destroys: true },
@@ -27,6 +29,7 @@ export const PAGE_POWERS = {
   seeJobs: { calls: ["jobs_list"], reads: true, dispand: true },
   seeSpending: { calls: ["spending_month"], reads: true, dispand: true },
   stopJobs: { calls: ["jobs_stop"], dispand: true, clicks: ["jobs_stop"] },
+  stopAnyJobs: { calls: ["jobs_stop_any"], dispand: true, manager: true, clicks: ["jobs_stop_any"] },
   read: { calls: ["tables_list", "tables_get", "rows_list", "rows_get", "rows_summary"], reads: true },
 } as const satisfies Record<
   string,
@@ -35,6 +38,7 @@ export const PAGE_POWERS = {
     destroys?: true;
     reads?: true;
     dispand?: true;
+    manager?: true;
     clicks?: readonly string[];
     fires?: readonly (typeof ROW_OPERATIONS)[number][];
   }
@@ -72,6 +76,12 @@ export const Powers = z.strictObject({
     .optional()
     .describe("It reads what the workspace spent this month, in total and by agent, as a member does: the opener's own private agents in one unnamed line"),
   stopJobs: z.literal(true).optional().describe("It stops Jobs the person who has it open started, never another's, and only on their click"),
+  stopAnyJobs: z
+    .literal(true)
+    .optional()
+    .describe(
+      "Manager rights: it stops any of the workspace's Jobs but a conversation's, only on its person's click and when they manage the workspace. Only a manager approves it",
+    ),
   read: Tables.optional().describe('The tables it reads, by id, or "all": every table of the workspace, those made later included'),
 } satisfies Record<PagePower, z.ZodType>);
 export type Powers = z.infer<typeof Powers>;
@@ -101,6 +111,12 @@ export const changes = (call: string): boolean => {
   const power = powerOf(call);
   return !!power && !reads(power) && (!("clicks" in PAGE_POWERS[power]) || clicked(call));
 };
+
+/** Whether a power uses the opener's manager rights. */
+export const manager = (power: PagePower): boolean => "manager" in PAGE_POWERS[power];
+
+/** Whether these powers hold one that uses manager rights: only a manager approves or restores such a version. */
+export const managerPage = (powers: Powers): boolean => declared(powers).some(manager);
 
 /** Whether a power changes nothing. */
 export const reads = (power: PagePower): boolean => "reads" in PAGE_POWERS[power];

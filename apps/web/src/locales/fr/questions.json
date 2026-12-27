@@ -858,6 +858,7 @@
         "seeJobs": "Voir les Jobs de l’espace de travail et leur avancement, jamais ceux d’une conversation",
         "seeSpending": "Voir ce que l’espace de travail a dépensé ce mois-ci, par agent, vos agents privés en une seule ligne sans nom",
         "stopJobs": "Arrêter les Jobs que vous avez lancés vous-même, sur votre clic dans la page",
+        "stopAnyJobs": "Arrêter les Jobs de tout le monde, sur votre clic dans la page",
         "read": "Lire {{tables}}"
       },
       "destroys": "Cette page peut détruire des données",
@@ -865,6 +866,8 @@
       "also": "Elle peut aussi :",
       "starts": "Lancer {{agent}}, quand des lignes changent dans {{tables}}. Cela peut entraîner des frais",
       "everyTrigger": "tous les déclencheurs de {{agent}}",
+      "manager": "Utilise des droits de gestionnaire",
+      "managerNote": "Seule une personne qui gère l'espace de travail peut approuver cette page. Pour les autres, ces parties n'affichent rien.",
       "allTables": "toutes les tables de cet espace de travail, y compris celles créées plus tard",
       "onlyReads": "Elle ne peut rien modifier, supprimer ni lancer.",
       "examples": "Cet aperçu utilise des exemples. La page agira sur vos tables une fois approuvée.",
