@@ -151,11 +151,13 @@ If you had shared a conversation with it, stop sharing it to go on. An agent tha
 ### Open an agent to the workspace
 
 1. Choose **Workspace** under **Who has access**.
-2. Read what opening shows: "Everyone in the workspace will see its instructions, skills and tools, can change them, and can use it. Its triggers and past Jobs stay private." If you have private triggers on it, it also says "Colleagues' changes to it will apply to your private triggers too, with your accounts."
+2. Read what opening shows: "Everyone in the workspace will see its instructions, skills and tools, can change them, and can use it. Its triggers and past Jobs stay private, but managers will see in Audit what it did while it was private, and a chat of yours that consulted it shows those consults to whoever you share it with." If you have private triggers on it, it also says "Colleagues' changes to it will apply to your private triggers too, with your accounts."
 3. If the agent has memory, choose **Look through and clear it first** to open its **Memory** tab before you decide. The workspace will read every entry you leave. It never gets the entries you removed, nor the earlier versions of those you changed: opening deletes them.
 4. Choose **Open to the workspace**, or **Keep it private**.
 
 Each of its triggers stays private until its owner opens it on its own page (see [Private triggers](../automate/triggers.md#private-triggers)). What its past Jobs still wait for, your answers and approvals included, stays with them, and only you see it. Private agents leave its **May consult** list, since the workspace can't open them, and its requests that wait on those agents are dropped: the dialog says how many there are as you read it. If more wait by the time you confirm, they are dropped too.
+
+Once it is open, managers see in [Audit](../workspace/audit.md) the rows it and its Jobs wrote while it was private: when each Job started and ended, on which harness and runner, the tool actions it took, the agents it consulted and those that consulted it, with how each consult ended and the consulted Job's id. These rows hold names, ids and kinds, never what was said or read. A chat of yours that consulted it while it was private shows those consults, with their transcripts, to whoever you share the chat with.
 
 Opening an agent gives nobody your private accounts, and gives the agent none it didn't have. See [Private and shared accounts](../tools/tools.md#private-and-shared-accounts).
 

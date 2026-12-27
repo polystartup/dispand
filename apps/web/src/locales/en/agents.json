@@ -925,7 +925,7 @@
     "failed": "Could not change who has access. Try again.",
     "open": {
       "title": "Open {{agent}} to the workspace?",
-      "text": "Everyone in the workspace will see its instructions, skills and tools, can change them, and can use it. Its triggers and past Jobs stay private.",
+      "text": "Everyone in the workspace will see its instructions, skills and tools, can change them, and can use it. Its triggers and past Jobs stay private, but managers will see in Audit what it did while it was private, and a chat of yours that consulted it shows those consults to whoever you share it with.",
       "triggers": "Colleagues' changes to it will apply to your private triggers too, with your accounts.",
       "memory": "The workspace will also read what it has learned. <look>Look through and clear it first</look>",
       "dropped_one": "{{count}} waiting request will be dropped.",

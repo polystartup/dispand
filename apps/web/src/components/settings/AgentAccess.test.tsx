@@ -119,7 +119,7 @@ test("opening a private agent asks first, with what the workspace will read and 
   await waitFor(() => expect(document.activeElement).toBe(within(dialog).getByRole("heading")));
   expect(
     within(dialog).getByText(
-      "Everyone in the workspace will see its instructions, skills and tools, can change them, and can use it. Its triggers and past Jobs stay private.",
+      "Everyone in the workspace will see its instructions, skills and tools, can change them, and can use it. Its triggers and past Jobs stay private, but managers will see in Audit what it did while it was private, and a chat of yours that consulted it shows those consults to whoever you share it with.",
     ),
   ).toBeTruthy();
   expect(await within(dialog).findByText(/The workspace will also read what it has learned\./)).toBeTruthy();
