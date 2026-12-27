@@ -1,4 +1,4 @@
-import { createHash, randomInt } from "node:crypto";
+import { hash, randomInt } from "node:crypto";
 
 /** The bits of an id's number (`ID`: below 10^12) and of the value kept with it, which fill 64. */
 const VALUE_BITS = 24n;
@@ -136,7 +136,7 @@ class Pairs {
 /** The number of an id as the format writes it (`ID`): its prefix is its kind's. */
 export const numberOf = (id: string): number => Number(/\d+$/.exec(id)![0]);
 
-const sha256 = (value: string) => createHash("sha256").update(value).digest();
+const sha256 = (value: string) => hash("sha256", value, "buffer");
 /** Half the bytes of a text's hash: what is told by them is told from any other. */
 const DIGEST = 16;
 /** What `Digests` holds at a place, and `Seen` or `Tally` of each thing: an eight-byte hash and a number, four in five places taken. */
