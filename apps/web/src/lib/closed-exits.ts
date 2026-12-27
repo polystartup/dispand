@@ -7,7 +7,8 @@ export const NO_EXIT = 'iframe, frame, frameset, object, embed, portal, fencedfr
 
 /**
  * Runs in the frame of a page with Dispand powers, before any script of its own (the first script, `approvedOnly`): the
- * ways out its policy leaves are removed, so that what the page reads stays in it. The policy already refuses every
+ * ways out its policy leaves are removed, so that the page can't send what it reads from the browser itself (what it
+ * writes through its other powers goes where they write). The policy already refuses every
  * request but data and blob images; what it can't refuse goes here: WebRTC, a remote voice, a nested frame (whose
  * fresh window would have them back), a `<link>` hint, a shadow root (which a search can't see into), and `document.write`.
  * Each HTML insertion strips them before it inserts. Proven per browser by `assistant.spec.ts`.

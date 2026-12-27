@@ -122,6 +122,7 @@
   from markup, moved in from a template or another document, or in a shadow root. What parses markup into nodes (`DOMParser`, `createContextualFragment`, XSLT) gives them stripped, template contents included, and markup it assigns is parsed apart and stripped before it is inserted, as a hint acts the moment it is inserted, and the frame's policy adds `webrtc 'block'`. The page's code shares the script's realm: each method the script uses is taken before the page runs and called as taken then, so redefining one (`matches`, an iterator, `Function.prototype.call`) changes nothing it does. `document.write` is refused too. It also refuses links out
   and prompts to the chat. The end-to-end test "a generated artifact becomes a page with Dispand powers, its exits closed" tries each of
   these ways in each browser. It also checks that a STUN server and a TCP listener of the test never hear from the page.
+  **Accepted:** closed means the browser's own exits: a page that may also write rows can put what it read in a table, where that table's triggers and readers take it, as any of its writes.
   **Accepted:** the script refuses what it knows of: a way to open a connection that a browser adds later goes through until it is listed.
   **Accepted:** for a page without such a read, WebRTC stays open in Firefox and Safari, so there a page's approved code could itself send out what
   the page holds. A `preconnect` (above) can do the same, in Chrome too. Whoever approves a page approves its code.

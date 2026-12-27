@@ -66,7 +66,8 @@ export function ArtifactFrame({
     // sizes it (below) through every window resize. So it scrolls whenever its content is taller, whatever the frame would decide.
     css: `html { overflow-y: auto !important; ${fills ? "overscroll-behavior: contain; " : ""}}`,
     ...(expanded ? {} : { maxHeight: 480 }),
-    ...(prompt && !closed ? { onPrompt: (text: string) => prompt(text) } : {}),
+    // A closed page's prompt is dropped, as its links are: no error that would show the page as broken.
+    ...(closed ? { onPrompt: () => {} } : prompt ? { onPrompt: (text: string) => prompt(text) } : {}),
     onCallTool: calls,
     onOpenLink: (url) => {
       // The address the owner reads stays the one Open opens: a later request waits for the dialog to close.
