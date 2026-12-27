@@ -329,7 +329,10 @@ test("the organization's owner deletes a teammate, finds them under Deleted peop
   const teammate = members.getByRole("listitem").filter({ hasText: "teammate@example.com" }).first();
   await expect(teammate).toContainText("No role in any workspace yet.");
   await members.screenshot({ path: test.info().outputPath("organization-members-light.png"), animations: "disabled" });
-  await teammate.getByRole("button", { name: "Add Invited teammate to the workspace" }).click();
+  await page.emulateMedia({ colorScheme: "dark" });
+  await members.screenshot({ path: test.info().outputPath("organization-members-dark.png"), animations: "disabled" });
+  await page.emulateMedia({ colorScheme: "light" });
+  await teammate.getByRole("button", { name: "Add to workspace: Invited teammate" }).click();
   await expect(page.getByText(/Invited teammate added to/)).toBeVisible();
   await expect(teammate).toContainText("Workspace member");
 });

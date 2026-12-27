@@ -169,7 +169,7 @@
     "workspaceFor": "Workspace for {{name}}",
     "roleFor": "Role for {{name}}",
     "add": "Add to workspace",
-    "addPerson": "Add {{name}} to the workspace",
+    "addPerson": "Add to workspace: {{name}}",
     "added": "{{name}} added to {{workspace}}.",
     "taken": "{{name}} removed from {{workspace}}.",
     "saving": "Saving…",
