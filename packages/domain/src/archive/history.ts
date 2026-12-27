@@ -1280,6 +1280,8 @@ export type WorkspaceModel = {
   address: string;
   /** A backup's workspace kept working where it was. */
   purpose: (typeof PURPOSES)[number];
+  /** How many open page requests stayed on that install. */
+  pageRequestsLeft: number;
   tables: AsyncIterable<ArchiveTable>;
   fields: AsyncIterable<ArchiveField>;
   rows: AsyncIterable<ArchiveRow>;

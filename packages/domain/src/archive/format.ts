@@ -465,6 +465,8 @@ export const Manifest = only({
   }),
   /** The choices of all fields together, which the reader keeps too. */
   choices: Count,
+  /** How many open page requests stay on the install it was read from (their pages ask again): a count, never what they are. */
+  pageRequestsLeft: Count.min(1).optional(),
   /** The entries of records, and the README. A file's and a long text's are in their records. */
   entries: z.array(only({ name: z.string(), size: Count, sha256: Sha256 })).max(2 * KINDS.length),
 });
@@ -482,6 +484,8 @@ export type ArchiveModel = {
   address: string;
   /** A backup's where none is given. */
   purpose?: (typeof PURPOSES)[number];
+  /** Open page requests left out, said by their number alone. */
+  pageRequestsLeft?: number;
   tables: ArchiveTable[];
   fields: ArchiveField[];
   rows: AsyncIterable<ArchiveRow>;

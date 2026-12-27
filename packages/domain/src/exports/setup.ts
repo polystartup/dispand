@@ -716,7 +716,13 @@ function dataKinds(g: Ground) {
       });
       return recordsOf(read, (c): SetupRecord<"changes"> => ({
         ...{ id: id("changes", c.id), ownerId: its("people", c.ownerId), tableId: id("tables", c.tableId), rowId: its("rows", c.rowId) },
-        ...{ operation: c.operation as never, rowVersion: c.rowVersion, changedFieldIds: c.changedFieldIds.map(field), before: cells(c.before), after: cells(c.after) },
+        ...{
+          operation: c.operation as never,
+          rowVersion: c.rowVersion,
+          changedFieldIds: c.changedFieldIds.map(field),
+          before: cells(c.before),
+          after: cells(c.after),
+        },
         ...{
           personId: c.actor.type === "user" ? its("people", c.actor.userId) : null,
           agentId: c.actor.type === "user" ? null : its("agents", c.actorAgentId),

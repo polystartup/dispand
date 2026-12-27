@@ -870,7 +870,7 @@ function firedKinds(h: Ground): Pick<HistoryModel, "conflicts" | "releaseNotes" 
                   ...{ agentId: nameOrNull("agents", after.agentId), stepId: nameOrNull("steps", after.stepRunId) },
                 }
               : {
-                  ...{ kind: "row", tableId: named("tables", e.tableId), rowId: named("rows", e.rowId) },
+                  ...{ kind: "row", tableId: named("tables", e.tableId), rowId: named("rows", e.rowId), rowVersion: e.rowVersion },
                   ...{ changedFieldIds: e.changedFieldIds.map((id) => named("fields", id)), before: cells(e.before), after: cells(e.after) },
                 },
       };

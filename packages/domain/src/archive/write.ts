@@ -284,8 +284,8 @@ export async function planArchive(given: Model, signal?: AbortSignal): Promise<P
   const records = { tables, fields, files, rows, ...held, items, changes };
   /** Its long texts come before its records: a kind is gone through for them only when it has some. */
   const withTexts = LATER_KINDS.filter((kind, i) => (textsBefore[LATER_KINDS[i + 1]!] ?? texts) > textsBefore[kind]);
-  const { workspace, purpose = "backup", files: bytes } = model;
-  const checked = { workspace, address, purpose, files: bytes, fileIds: ids.files, records, history, withTexts, long, choices };
+  const { workspace, purpose = "backup", pageRequestsLeft = 0, files: bytes } = model;
+  const checked = { workspace, address, purpose, pageRequestsLeft, files: bytes, fileIds: ids.files, records, history, withTexts, long, choices };
   return { repairs: repairs.listed, more: repairs.more, write: (out, writtenBy) => writeChecked(out, writtenBy, checked) };
 }
 
@@ -364,6 +364,7 @@ type Checked = {
   workspace: string;
   address: string;
   purpose: Manifest["purpose"];
+  pageRequestsLeft: number;
   files: ArchiveModel["files"];
   fileIds: Ids;
   records: Held & {
@@ -381,7 +382,7 @@ type Checked = {
 async function writeChecked(
   out: EntryWriter,
   writtenBy: string,
-  { workspace, address, purpose, files, fileIds, records, history, withTexts, long, choices }: Checked,
+  { workspace, address, purpose, pageRequestsLeft, files, fileIds, records, history, withTexts, long, choices }: Checked,
 ): Promise<void> {
   const entries: Manifest["entries"] = [];
   const counts: Partial<Record<Kind, number>> = {};
@@ -455,7 +456,8 @@ async function writeChecked(
       kind,
       mapped(history[kind], ({ record }) => record),
     );
-  const manifest = { format: FORMAT, writtenBy, createdAt: new Date().toISOString(), workspace, address, purpose, counts, choices, entries };
+  const left = pageRequestsLeft > 0 ? { pageRequestsLeft } : {};
+  const manifest = { format: FORMAT, writtenBy, createdAt: new Date().toISOString(), workspace, address, purpose, counts, choices, ...left, entries };
   await out.add(MANIFEST, encode(`${JSON.stringify(parseRecord(Manifest, manifest, MANIFEST))}\n`));
 }
 

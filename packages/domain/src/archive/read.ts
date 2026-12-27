@@ -205,6 +205,7 @@ export async function readArchive(archive: EntryReader): Promise<Read | { ok: fa
       workspace: manifest.workspace,
       address: manifest.address,
       purpose: manifest.purpose,
+      pageRequestsLeft: manifest.pageRequestsLeft ?? 0,
       tables,
       fields,
       rows,

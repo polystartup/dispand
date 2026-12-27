@@ -1,8 +1,8 @@
 import type { FileStore } from "../data/file-store.ts";
-import { and, eq, isNull } from "drizzle-orm";
+import { and, count, eq, isNull } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { type Db, hasOneConnection, inSnapshot, type Tx } from "../db/client.ts";
-import { runs, user, workspaces } from "../db/schema.ts";
+import { pageRequests, questions, runs, user, workspaces } from "../db/schema.ts";
 import { isSharedBySeveral } from "../db/scope.ts";
 import { refuse } from "../archive/format.ts";
 import type { Model } from "../archive/write.ts";
@@ -81,7 +81,21 @@ async function modelOf(at: Source, names: Names, address: string): Promise<Model
   const installed = await numberInstall(at, names);
   await checkStored(at);
   const { leftOut, ...setup } = await setupOf(at, held, names);
-  return { ...historyOf(at, held, names), ...installOf(at, installed, names), ...setup, leftOut: [...leftOut, ...installed.leftOut], address };
+  const pageRequestsLeft = await openPageRequests(at);
+  return {
+    ...{ ...historyOf(at, held, names), ...installOf(at, installed, names), ...setup },
+    ...{ leftOut: [...leftOut, ...installed.leftOut], pageRequestsLeft, address },
+  };
+}
+
+/** The page requests still waiting for their Approval: they stay on the install (`tables.ts`), the file says only how many. */
+async function openPageRequests({ tx, workspaceId }: Source): Promise<number> {
+  const [row] = await tx
+    .select({ n: count() })
+    .from(pageRequests)
+    .innerJoin(questions, eq(questions.pageRequestId, pageRequests.id))
+    .where(and(eq(pageRequests.workspaceId, workspaceId), eq(questions.status, "pending")));
+  return row?.n ?? 0;
 }
 
 /**

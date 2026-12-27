@@ -587,6 +587,29 @@ test("one export at a time, and one nobody reads any more ends by itself", async
   await vi.waitFor(async () => bytesOf((await start(context)).body));
 });
 
+test("an open page request stays on the install: the file says how many, and nothing of what they ask", async () => {
+  const pageId = newId("page");
+  await context.db.insert(db.pages).values({ id: pageId, workspaceId: context.workspaceId, ownerId: context.ownerId, title: "Expenses" });
+  const ask = async (status: "pending" | "answered") => {
+    const requestId = newId("preq");
+    const yes = { call: "rows_update", input: { note: `${MARK}-asked` } };
+    await context.db.insert(db.pageRequests).values({ id: requestId, workspaceId: context.workspaceId, pageId, version: 1, requesterId: context.ownerId, yes });
+    await context.db.insert(db.questions).values({
+      ...{ id: newId("q"), addresseeId: "mia", pageRequestId: requestId, placement: "notifications", kind: "approval", status },
+      payload: { kind: "permission", toolName: yes.call, input: yes.input as never, canAlwaysAllow: false },
+    });
+  };
+  await ask("pending");
+  await ask("pending");
+  await ask("answered");
+  await confirmed(context);
+  const bytes = await bytesOf((await start(context)).body);
+  const read = await opened(bytes);
+  if (!read.ok) throw new Error(JSON.stringify(read.problems));
+  expect(read.model.pageRequestsLeft).toBe(2);
+  expect((await all(read.model.questions)).filter((q) => q.kind === "approval")).toEqual([]);
+});
+
 test("a workspace's file holds nothing of another's, nor how someone who left it signs in", async () => {
   const other = { organizationId: "org_other", workspaceId: "ws_other" };
   await context.db.execute(sql`alter table workspaces disable trigger workspaces_limit`);
