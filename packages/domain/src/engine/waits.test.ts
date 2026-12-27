@@ -105,7 +105,9 @@ test("a linked wait past its deadline times out: the agent is told the Jobs as t
   expect(prompt).toContain("Its deadline passed");
   expect(prompt).toContain(`Job ${other.runId}: still going`);
   // The agent's name, which a person who may rename it writes, only inside a data block, never in Dispand's own words.
-  expect(prompt).toMatch(new RegExp(`Their agents' names:\\n<(\\S+)>\\nJob ${other.runId}: Writer\\n</\\1>`));
+  const names = prompt.slice(prompt.indexOf("Their agents' names:\n<"));
+  const tag = names.split("\n")[1]!.slice(1, -1);
+  expect(names).toContain(`\n<${tag}>\nJob ${other.runId}: Writer\n</${tag}>`);
   expect(prompt.split("<")[0]).not.toContain("Writer");
 });
 
