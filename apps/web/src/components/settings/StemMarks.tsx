@@ -23,7 +23,7 @@ export function StemMarks({
   drops,
   onTaken,
 }: {
-  kind: "agent" | "tool" | "trigger" | "skill_file";
+  kind: "tool" | "trigger" | "skill_file";
   id: string;
   labels: Record<string, string>;
   /** How many items wait on a trigger on hold when the field taking this value may drop them; undefined when it drops none. */

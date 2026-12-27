@@ -10,7 +10,6 @@ import { newId } from "../ids.ts";
 import { errorKind } from "../log.ts";
 import type { JobIdentity, PlatformApp, ToolResult } from "../platform/call.ts";
 import type { Rights } from "../platform/rights.ts";
-import { overriddenAfter } from "../plugins/overrides.ts";
 import { inSpan, tracer } from "../telemetry/index.ts";
 import { jobReader, openAgent } from "../triggers/access.ts";
 import { StorableText } from "../workflows/model.ts";
@@ -257,7 +256,7 @@ export function writeSkill(
   });
 }
 
-/** A new skill joins the Job's agent; on a plugin's agent, its skills become the owner's override, as a save of theirs would. */
+/** A new skill joins the Job's agent, as an extra skill on one made from a template. */
 async function giveToAgent(tx: Tx, job: JobIdentity, by: Parameters<typeof recordAgentUpdated>[1], packageId: string, name: string) {
   const [agent] = await tx.select().from(agents).where(eq(agents.id, job.agentId)).for("update");
   const held = await tx.select({ id: agentSkills.packageId }).from(agentSkills).where(eq(agentSkills.agentId, job.agentId));
@@ -267,7 +266,7 @@ async function giveToAgent(tx: Tx, job: JobIdentity, by: Parameters<typeof recor
   // New standing instructions: a configuration write, so what a person let run unasked under strict permissions asks again.
   await tx
     .update(agents)
-    .set({ overridden: overriddenAfter("agent", agent!, { skillPackageIds: [...held.map((h) => h.id), packageId] }), revision: sql`${agents.revision} + 1` })
+    .set({ revision: sql`${agents.revision} + 1` })
     .where(eq(agents.id, job.agentId));
   await recordAgentUpdated(tx, by, job.agentId, { access: "changed" });
   // The Job that made it holds it too, as a table it makes joins it (`platform/rights.ts`): it may correct it in the same conversation.

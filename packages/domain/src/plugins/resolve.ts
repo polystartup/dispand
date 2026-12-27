@@ -4,7 +4,6 @@ import { createHash } from "node:crypto";
 import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import type { Db, Tx } from "../db/client.ts";
 import {
-  agents as agentsTable,
   fields as fieldsTable,
   pluginConflicts,
   plugins as pluginsTable,
@@ -37,11 +36,9 @@ import { fileParts, joinParts } from "./file-parts.ts";
 import { applyTable, definitionAfter, tablePlan, tablesOf } from "./table-apply.ts";
 import type { TableChange } from "./table-merge.ts";
 import { openTrigger, recordedNameSql, type TriggerReader } from "../triggers/access.ts";
-import { agentValues } from "./update.ts";
 import { writeFields } from "./write-field.ts";
 import { addresseeOf } from "../engine/addressee.ts";
 import { type QuestionRow, runBound } from "../engine/views.ts";
-import { agentsWithTables } from "../platform/rights.ts";
 
 // "Let Stem deal with it": an update's conflicts the owner handed to Stem, one field each, and
 // how Stem's decisions apply. A decision applies only while the field is still the owner's value
@@ -82,11 +79,6 @@ export async function fieldNow(db: Db | Tx, c: Conflict): Promise<{ value: unkno
   // A table's conflict is read as it was handed off (`tableNow` reads the table).
   if (c.kind === "table") return null;
   if (c.kind === "skill_file") return fileNow(db, c);
-  if (c.kind === "agent") {
-    const [agent] = await agentsWithTables(db).where(and(eq(agentsTable.id, c.elementId), eq(agentsTable.pluginId, c.pluginId)));
-    if (!agent?.upstream) return null;
-    return { value: (await agentValues(db, agent))[c.field as keyof Awaited<ReturnType<typeof agentValues>>], plugin: agent.upstream[c.field] };
-  }
   const table = c.kind === "tool" ? toolsTable : triggersTable;
   const [row] = await db
     .select()
@@ -97,26 +89,8 @@ export async function fieldNow(db: Db | Tx, c: Conflict): Promise<{ value: unkno
   return { value: (row as Record<string, unknown>)[c.field], plugin: row.upstream[c.field] };
 }
 
-/**
- * An agent's rights: they combine, so two decisions each within bounds could give the agent
- * together what neither the owner's nor the plugin's version did. A change to one of them always
- * waits for the owner's Approval.
- */
-const AGENT_RIGHTS = new Set([
-  "bundles",
-  "dataTables",
-  "toolIds",
-  "skillPackageIds",
-  "selfLearning",
-  "consults",
-  "consultMode",
-  "escalateMode",
-  "preferAgents",
-]);
-
-/** Whether a decided value may apply without the owner's Approval: one of the two values, and for an agent's rights the owner's alone. */
+/** Whether a decided value may apply without the owner's Approval: one of the two values. */
 function within(kind: Conflict["kind"], field: string, value: unknown, mine: unknown, next: unknown): boolean {
-  if (kind === "agent" && AGENT_RIGHTS.has(field)) return sameValue(kind, field, value, mine);
   return sameValue(kind as ElementKind, field, value, mine) || sameValue(kind as ElementKind, field, value, next);
 }
 
@@ -158,13 +132,7 @@ async function fresh(db: Db | Tx, c: Conflict): Promise<{ plugin: unknown } | "g
  * there first. `expected`: how many items waiting on a trigger on hold the person was told it drops.
  */
 async function apply(context: Context, c: Conflict, value: unknown, mine?: unknown, expected?: number): Promise<boolean> {
-  let extra: Record<string, unknown> = c.kind === "trigger" ? { expected } : {};
-  if (c.kind === "agent" && c.field === "toolIds" && Array.isArray(value)) {
-    const [agent] = await agentsWithTables(context.db).where(eq(agentsTable.id, c.elementId));
-    const had = agent ? (await agentValues(context.db, agent)).toolIds : [];
-    const gained = (value as string[]).filter((id) => !had.includes(id));
-    if (gained.length) extra = { toolPermissions: gained.map((toolId) => ({ toolId, unasked: [] })) };
-  }
+  const extra: Record<string, unknown> = c.kind === "trigger" ? { expected } : {};
   try {
     await writeFields(mine === undefined ? context : { ...context, expectField: { field: c.field, value: mine } }, c.kind as ElementKind, c.elementId, {
       [c.field]: value,
@@ -427,7 +395,7 @@ export async function approvalOf(db: Db | Tx, runId: string | null): Promise<str
 
 /** Where a conflict's element is: its table of rows. */
 export const elementTable = (kind: Conflict["kind"]) =>
-  kind === "agent" ? agentsTable : kind === "tool" ? toolsTable : kind === "table" ? tablesTable : kind === "skill_file" ? skillPackages : triggersTable;
+  kind === "tool" ? toolsTable : kind === "table" ? tablesTable : kind === "skill_file" ? skillPackages : triggersTable;
 
 /** Of these conflicts, those about a trigger that `reader` may not open, or that is gone: they are told of none. */
 export async function closedConflicts(reader: TriggerReader, rows: Pick<Conflict, "id" | "kind" | "elementId">[]): Promise<Set<string>> {

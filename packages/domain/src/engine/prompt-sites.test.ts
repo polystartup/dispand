@@ -64,7 +64,7 @@ const CLASSIFIED: Record<string, [Kind, number, string]> = {
     2,
     "the agent's instructions, the time zone, and the memory the owner and agents keep for later Jobs (`docs/security/agents.md`)",
   ],
-  "engine/session-harness.ts#sessionHarness": ["own", 3, "the agent's instructions"],
+  "engine/session-harness.ts#sessionHarness": ["own", 4, "the agent's instructions, its additional instructions after them"],
   "engine/answers.ts#resumePrompt": ["carried", 2, "the start's prompt, `answerText`'s answers and the owner's messages"],
   "engine/routing-adapter.ts#RoutingAdapter.send": ["carried", 1, "forwards what the engine sends"],
   "engine/routing-adapter.ts#RoutingAdapter.steer": ["carried", 2, "forwards what the engine sends"],

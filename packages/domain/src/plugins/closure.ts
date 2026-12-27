@@ -226,7 +226,8 @@ export async function inUse(db: Db | Tx, workspaceId: string, pluginId: string, 
   for (const a of agentRows) {
     const reasons: Message[] = [];
     let keepOnly: Message | null = null;
-    if (a.overridden.length) reasons.push(say("plugins.reason.changed"));
+    // An agent is its owner's as much as its plugin's: none goes unasked.
+    reasons.push(say("plugins.reason.agent"));
     const own = allTriggers.filter((t) => t.agentId === a.id);
     for (const t of own.filter((t) => t.pluginId === pluginId && t.overridden.length)) reasons.push(say("plugins.reason.changedTrigger", { name: t.name }));
     for (const t of own.filter((t) => t.pluginId !== pluginId)) reasons.push(say("plugins.reason.ownTrigger", { name: t.name }));

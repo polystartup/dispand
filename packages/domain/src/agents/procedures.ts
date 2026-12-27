@@ -54,7 +54,7 @@ import { Permission, saveChosenTools, savedPermissions, seenPrint, setLimits, se
 import { effectiveTools } from "./tools.ts";
 import { holdPlugin, recordCreated } from "../plugins/created.ts";
 import { agentRecord } from "./record.ts";
-import { overriddenAfter, refuseOwnDelete, sameValue } from "../plugins/overrides.ts";
+import { sameValue } from "../plugins/overrides.ts";
 import { forgetConflicts } from "../plugins/conflicts.ts";
 import { agentValues } from "../plugins/update.ts";
 import { personOfCall } from "../runners/grants.ts";
@@ -65,6 +65,7 @@ import { hasRole } from "../workspace/authorize.ts";
 import { AGENTS, recordingReads } from "../workspace/private-reads.ts";
 import { openingOf, openToWorkspace } from "./access.ts";
 import { copyAgent } from "./copy.ts";
+import { unlinkAgent } from "./template.ts";
 
 type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
 
@@ -96,6 +97,8 @@ export const AgentFields = z.object({
   description: StorableText(2000).optional(),
   harnessId: z.string(),
   systemPrompt: StorableText(100_000),
+  /** Sent after its instructions under their own heading; an agent made from a template keeps them through its plugin's updates. Together within 100,000 characters. */
+  extraInstructions: StorableText(100_000).optional(),
   /** Overrides the harness's model; absent, the harness's (or the CLI's default) is used. Null clears it; omission keeps it on edits to the same harness. */
   model: ModelName.nullish(),
   /** Null inherits the harness effort. Omission preserves this on edits to the same harness. */
@@ -190,7 +193,8 @@ function toAgent(row: AgentRow) {
     escalateMode,
     preferAgents,
     builtIn,
-    overridden,
+    extraInstructions,
+    pluginComponent,
   } = row;
   return {
     id,
@@ -210,7 +214,9 @@ function toAgent(row: AgentRow) {
     escalateMode,
     preferAgents,
     ...(builtIn === null ? {} : { builtIn }),
-    overridden,
+    extraInstructions,
+    // The template it follows, by its definition name, while its plugin is set.
+    template: pluginComponent,
   };
 }
 
@@ -219,6 +225,26 @@ async function withPlugins(db: Db, rows: AgentRow[]) {
   const ids = [...new Set(rows.flatMap((r) => (r.pluginId ? [r.pluginId] : [])))];
   const found = ids.length ? await db.select({ id: plugins.id, name: plugins.name }).from(plugins).where(inArray(plugins.id, ids)) : [];
   return rows.map((r) => ({ ...toAgent(r), plugin: found.find((p) => p.id === r.pluginId) ?? null }));
+}
+
+/** What an agent's instructions and additional instructions hold together, as one agent's instructions may. */
+const MAX_INSTRUCTIONS = 100_000;
+/** Whether instructions and additional instructions fit in one agent's, joined as an unlink joins them (`UNLINKED`). */
+const tooLong = (systemPrompt: string, extra: string) => systemPrompt.length + (extra ? extra.length + 2 : 0) > MAX_INSTRUCTIONS;
+
+/**
+ * Refuses a person's change of what an agent's plugin locks while it follows the template: its instructions, and the plugin's skills it
+ * has. Its other settings are its owner's, giving it less than the template asks for included.
+ */
+async function refuseLocked(tx: Tx, held: { id: string; pluginId: string | null; systemPrompt: string }, systemPrompt: string, packageIds: string[]) {
+  const theirs = await tx
+    .select({ id: agentSkills.packageId })
+    .from(agentSkills)
+    .innerJoin(skillPackages, eq(skillPackages.id, agentSkills.packageId))
+    .where(and(eq(agentSkills.agentId, held.id), eq(skillPackages.pluginId, held.pluginId!)));
+  if (systemPrompt === held.systemPrompt && theirs.every((p) => packageIds.includes(p.id))) return;
+  const [plugin] = await tx.select({ name: plugins.name }).from(plugins).where(eq(plugins.id, held.pluginId!));
+  throw new ORPCError("FORBIDDEN", message("agent.template.locked", { plugin: plugin?.name ?? "" }));
 }
 
 /** Refuses a change Stem can't take (`assistantGuard`), with its reason. */
@@ -400,6 +426,7 @@ const NewAgent = AgentFields.extend({ access: z.enum(AGENT_ACCESS).optional() })
 const create = memberProcedure.input(NewAgent).handler(async ({ input, context }) => {
   const { access = "workspace", skillPackageIds, toolIds, toolPermissions, bundles, selfLearning, consults: entries, escalations: people, ...fields } = input;
   const harness = await requireHarness(context.db, context.access.workspaceId, fields.harnessId, fields.effort);
+  if (tooLong(fields.systemPrompt, fields.extraInstructions ?? "")) throw new ORPCError("BAD_REQUEST", message("agent.template.tooLong"));
   const row = await context.db.transaction(async (tx) => {
     // A plugin's agent names its plugin: held before the tables, as the plugin's removal takes them.
     if (context.pluginRecord) await holdPlugin(tx, context.pluginRecord.pluginId);
@@ -418,27 +445,8 @@ const create = memberProcedure.input(NewAgent).handler(async ({ input, context }
         id: newId("agent"),
         workspaceId: context.access.workspaceId,
         ownerId: context.actorId,
-        // Made as a plugin's element: these are the plugin's values, and a later change of one is an override.
-        ...(context.pluginElement
-          ? {
-              pluginId: context.pluginElement.pluginId,
-              pluginComponent: context.pluginElement.component,
-              upstream: {
-                name: fields.name,
-                description: fields.description ?? "",
-                systemPrompt: fields.systemPrompt,
-                bundles: bundles ?? [],
-                dataTables: dataTables ?? "all",
-                selfLearning: selfLearning ?? [],
-                skillPackageIds,
-                toolIds,
-                consults: entries ?? [],
-                consultMode: fields.consultMode ?? "disabled",
-                escalateMode: fields.escalateMode ?? "disabled",
-                preferAgents: fields.preferAgents ?? false,
-              },
-            }
-          : {}),
+        // Made from a plugin's template: it follows it (`agents.update` refuses what the plugin locks).
+        ...(context.pluginElement ? { pluginId: context.pluginElement.pluginId, pluginComponent: context.pluginElement.component } : {}),
       })
       .returning();
     await setTables(tx, row!.id, dataTables ?? "all");
@@ -505,7 +513,7 @@ async function changesOf(tx: Tx, before: Settings, after: Settings): Promise<Age
   const harness = async (id: string) =>
     (await tx.select({ own: harnesses.systemPrompt, mode: harnesses.permissionMode }).from(harnesses).where(eq(harnesses.id, id)))[0];
   const [was, now] = differs("harnessId") ? [await harness(before.harnessId), await harness(after.harnessId)] : [];
-  const instructions = differs("systemPrompt") || (was?.own || null) !== (now?.own || null);
+  const instructions = differs("systemPrompt") || differs("extraInstructions") || (was?.own || null) !== (now?.own || null);
   const access =
     was?.mode !== now?.mode ||
     (["skillPackageIds", "toolIds", "dataTables", "bundles", "selfLearning", "consultMode", "consults", "escalateMode", "preferAgents"] as const).some(differs);
@@ -529,6 +537,7 @@ const READ_FIELDS = [
   "description",
   "harnessId",
   "systemPrompt",
+  "extraInstructions",
   "model",
   "bundles",
   "dataTables",
@@ -576,9 +585,6 @@ const update = memberProcedure
       if (held!.builtIn !== null && (await markedTables(tx, current.workspaceId, namedTables(dataTables))).length > 0)
         throw new ORPCError("FORBIDDEN", message("agent.guard.managersOnlyTable"));
       const before = (await settingsOf(tx, id))!;
-      // A write that holds only while a field is as it was read (a Stem decision).
-      if (context.expectField && !sameValue("agent", context.expectField.field, before[context.expectField.field as keyof Settings], context.expectField.value))
-        throw new ORPCError("CONFLICT", message("triggers.fieldChanged"));
       // A write that holds only while the whole agent is as it was read (an approved fix): a save meanwhile is never undone.
       if (context.expectState && canonicalHash({ id, ...withoutPermissions(before) }) !== context.expectState)
         throw new ORPCError("CONFLICT", message("triggers.fieldChanged"));
@@ -591,13 +597,12 @@ const update = memberProcedure
         if (Object.entries(read).some(([field, value]) => !sameValue("agent", field, current[field as keyof typeof current] ?? null, value ?? null)))
           throw new ORPCError("CONFLICT", message("agent.changedSinceRead"));
       }
-      // A plugin's agent: what now differs from the plugin's values is the owner's override.
-      const upstream = context.pluginUpstream ?? held!.upstream;
-      const overridden = overriddenAfter(
-        "agent",
-        { ...held!, upstream },
-        { ...fields, bundles, selfLearning, dataTables, skillPackageIds, toolIds, consults: entries },
-      );
+      // Made from a template: what its plugin locks is written by the plugin alone (an update's write, `pluginUpstream`).
+      if (held!.pluginId !== null && context.pluginUpstream === undefined) await refuseLocked(tx, held!, fields.systemPrompt, skillPackageIds);
+      // Unlinked since the update read it: what was planned is no longer the plugin's to write.
+      if (held!.pluginId === null && context.pluginUpstream !== undefined) throw new ORPCError("CONFLICT", message("agent.template.notLinked"));
+      if (tooLong(fields.systemPrompt, fields.extraInstructions ?? held!.extraInstructions))
+        throw new ORPCError("BAD_REQUEST", message("agent.template.tooLong"));
       const [row] = await tx
         .update(agentsTable)
         .set({
@@ -608,8 +613,6 @@ const update = memberProcedure
           ...(bundles ? { bundles } : {}),
           ...(selfLearning ? { selfLearning } : {}),
           ...(dataTables ? { allTables: !Array.isArray(dataTables) } : {}),
-          upstream,
-          overridden,
           revision: sql`${agentsTable.revision} + 1`,
         })
         .where(and(eq(agentsTable.id, id), ofWorkspace))
@@ -656,8 +659,7 @@ const update = memberProcedure
 
 const remove = memberProcedure.input(z.object({ id: z.string() })).handler(async ({ input, context }) => {
   // Its owner's, or a manager's, who may delete one they can't read.
-  const row = await find(context, input.id, true);
-  await refuseOwnDelete(context.db, row.pluginId);
+  await find(context, input.id, true);
   await guard(context.db, context.access.workspaceId, input.id, "delete");
   // Its Jobs stay: one still going stops first, as a person's stop does (`deleteAgents`).
   const out = await context.db.transaction(async (tx) => {
@@ -721,6 +723,12 @@ const access = memberProcedure
   });
 
 /** A private copy of an agent the caller may open, theirs, named as they choose (`copyAgent`): in place of making one of the workspace's private. */
+/** Unlinks an agent the caller may edit from the plugin whose template it follows (`unlinkAgent`); a Job proposes it instead. */
+const unlink = memberProcedure
+  .use(notJob)
+  .input(z.object({ id: z.string().max(64) }))
+  .handler(({ input, context }) => unlinkAgent(context, input.id));
+
 const privateCopy = memberProcedure
   .use(notJob)
   .input(z.object({ id: z.string().max(64), name: AgentFields.shape.name }))
@@ -1017,6 +1025,7 @@ export const agents = {
   delete: remove,
   setAccess: access,
   privateCopy,
+  unlink,
   opening,
   closed,
   list,

@@ -447,17 +447,6 @@ test("a table an every-table Job creates leaves its agent's rights as they are",
   expect(await tool("tables_create", { name: "Invoices" })).toMatchObject({ ok: true });
   expect(await savedTables(context, agent.id)).toBe("all");
   expect(await context.db.$count(audit, eq(audit.action, "agent.updated"))).toBe(0);
-  expect((await context.db.select({ overridden: agents.overridden }).from(agents).where(eq(agents.id, agent.id)))[0]!.overridden).toEqual([]);
-});
-
-test("on a plugin's agent, the tables a Job's new table joins become the owner's override", async () => {
-  const { context, agent, t1, tool } = await setup(["data", "configure"], (t1) => [t1]);
-  await context.db
-    .update(agents)
-    .set({ upstream: { dataTables: [t1.id] }, overridden: [] })
-    .where(eq(agents.id, agent.id));
-  expect(await tool("tables_create", { name: "Invoices" })).toMatchObject({ ok: true });
-  expect((await context.db.select({ overridden: agents.overridden }).from(agents).where(eq(agents.id, agent.id)))[0]!.overridden).toEqual(["dataTables"]);
 });
 
 test("a configure-only Job lists its tables", async () => {
@@ -486,7 +475,6 @@ test("joining a table locks the agent's row and the Job's before it reads them, 
   await db.transaction((tx) => joinCreatedTable(tx, job, t2.id));
   const at = (re: RegExp) => statements.findIndex((q) => re.test(q));
   expect(at(/from "agents".* for update/s)).toBeGreaterThanOrEqual(0);
-  expect(at(/from "agents".* for update/s)).toBeLessThan(at(/^update "agents"/));
   // Its list read and its row added once the agent is held: a save it waited for is seen whole.
   expect(at(/from "agents".* for update/s)).toBeLessThan(at(/^select .* from "agent_tables"/s));
   expect(at(/from "agents".* for update/s)).toBeLessThan(at(/^insert into "agent_tables"/));

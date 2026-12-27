@@ -2,7 +2,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { effectiveTools } from "@dispand/domain/agents/tools";
 import { StorableText } from "@dispand/domain/workflows/model";
 import { revalidateLogic, useForm, useSelector } from "@tanstack/react-form";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { Lock, Pin, Tags, X } from "lucide-react";
 import { useEffect, useState, type ComponentProps, type ReactNode } from "react";
@@ -33,8 +33,6 @@ import { AgentSpending } from "./AgentSpending.tsx";
 import { JobRights, type Rights } from "./JobRights.tsx";
 import { SelfLearning } from "./SelfLearning.tsx";
 import { qualifiedName } from "@dispand/domain/plugins/names";
-import { Overridden } from "./Overridden.tsx";
-import { StemMarks } from "./StemMarks.tsx";
 import { BannerSlot, Empty, FormField, NextStep } from "./parts.tsx";
 import { Switch } from "@/components/ui/switch";
 
@@ -168,15 +166,12 @@ type EditorProps = {
 export function AgentEditor({ agent, defaultHarnessId, onUnsaved }: EditorProps) {
   const { t, i18n } = useTranslation("agents");
   const { t: tc } = useTranslation();
-  // The fields a plugin gives an agent, as this form names them.
-  const fieldLabels = t("fields", { returnObjects: true });
   const format = useFormat();
   const harnesses = useQuery(orpc.harnesses.list.queryOptions());
   const packages = useQuery(orpc.skills.list.queryOptions());
   const tools = useQuery(orpc.tools.list.queryOptions());
   const create = useMutation(orpc.agents.create.mutationOptions());
   const update = useMutation(orpc.agents.update.mutationOptions());
-  const reset = useMutation(orpc.plugins.resetOverride.mutationOptions({ onSuccess: (_done, { field }) => takePlugins(field) }));
   // Which actions of the agent's own tools ask before use: saved one by one, apart from the form.
   const toolAsk = useQuery({ ...orpc.agents.toolAsk.queryOptions({ input: { id: agent?.id ?? "" } }), enabled: agent !== undefined });
   const asks = new Map((toolAsk.data ?? []).map((t) => [t.toolId, t.actions]));
@@ -197,14 +192,6 @@ export function AgentEditor({ agent, defaultHarnessId, onUnsaved }: EditorProps)
     // The last save's outcome is no more: this attempt was stopped before it was one.
     onSubmitInvalid: () => [create, update].forEach((mutation) => mutation.reset()),
   });
-  const queryClient = useQueryClient();
-  /** `field` went back to its plugin's value: the form takes it from the agent just read again, and keeps the rest of what is typed; what the last save left out was said of the agent as it was. */
-  function takePlugins(field: string) {
-    const saved = initialValues(queryClient.getQueryData(orpc.agents.get.queryKey({ input: { id: agent!.id } })) ?? agent, defaultHarnessId);
-    if (field === "bundles" || field === "dataTables") form.setFieldValue("rights", (rights) => ({ ...rights, [field]: saved.rights[field] }));
-    else form.setFieldValue(field as keyof typeof saved, saved[field as keyof typeof saved]);
-    update.reset();
-  }
   const values = useSelector(form.store, (s) => s.values);
   const { skillPackageIds, toolIds, consultMode, escalateMode, rights } = values;
   const chosen = (packages.data ?? []).filter((p) => skillPackageIds.includes(p.packageId));
@@ -287,23 +274,6 @@ export function AgentEditor({ agent, defaultHarnessId, onUnsaved }: EditorProps)
         }}
       >
         {assistant && <p className="text-[13px] text-muted">{t("editor.builtIn", { assistant: agent.name })}</p>}
-        {agent?.plugin && (
-          <>
-            <Overridden
-              plugin={agent.plugin.name}
-              overridden={agent.overridden}
-              labels={fieldLabels}
-              busy={reset.isPending}
-              onReset={(field) => reset.mutate({ kind: "agent", id: agent.id, field })}
-            />
-            <StemMarks kind="agent" id={agent.id} labels={fieldLabels} onTaken={takePlugins} />
-          </>
-        )}
-        {reset.error && (
-          <p role="alert" className="text-[13px] text-danger">
-            {reason(reset.error, t("editor.resetFailed"))}
-          </p>
-        )}
         <form.Field name="name">
           {(field) => (
             <FormField label={labels.name} htmlFor="agent-name" error={field.state.meta.errors[0]}>

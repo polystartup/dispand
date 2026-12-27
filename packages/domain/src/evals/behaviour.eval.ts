@@ -1,7 +1,7 @@
 import { call } from "@orpc/server";
 import { and, eq, isNotNull, ne } from "drizzle-orm";
 import { afterAll, expect, onTestFinished, test } from "vitest";
-import { agentConsults, agents, modelPrices, proposals, questions, runs, stepRuns } from "../db/schema.ts";
+import { agentConsults, agents, modelPrices, proposals, questions, runs, stepRuns, triggers } from "../db/schema.ts";
 import { createEngine } from "../engine/cli-harness.ts";
 import type { Engine } from "../engine/engine.ts";
 import { JOB_STEP } from "../engine/job-def.ts";
@@ -525,11 +525,11 @@ evalCase("assistant: a steered conversation asks for a table, its rows and an ag
   return { outcome: cards.length === 1 && whole && right && buyer === 1 ? "pass" : "fail", detail: done };
 });
 
-const DRAFTING = "com.dispand/agents/drafting.md";
+const RECORDED = "com.dispand/triggers/research-recorded.json";
 const OWNER = "Always sign letters as the firm's partners.";
 
 /**
- * The law-firm plugin's Drafting agent, its instructions changed by the owner (`OWNER`), then by a
+ * The law-firm plugin's Research recorded trigger, its instructions changed by the owner (`OWNER`), then by a
  * new version of the plugin (`next`), and that conflict handed to Stem: what Stem decided.
  */
 async function stemMerge(seen: Seen, next: string) {
@@ -546,21 +546,21 @@ async function stemMerge(seen: Seen, next: string) {
       ...entry,
       reviewed,
       skills: ["legal-research"],
-      setup: { primitives: ["Clients", "Matters", "Research"], agents: [{ name: "Drafting", harnessId: w.harness.id }] },
+      setup: { primitives: ["Clients", "Matters", "Research"], agents: [{ name: "Drafting", harnessId: w.harness.id }], triggers: ["Research recorded"] },
     },
     { context: w.context },
   );
-  const [row] = await w.context.db.select().from(agents).where(eq(agents.pluginComponent, "Drafting"));
-  await writeFields(w.context, "agent", row!.id, { systemPrompt: OWNER });
-  fx.plugin.commit({ [DRAFTING]: lawFirm()[DRAFTING]!.replace(/\n---\n[\s\S]*$/, `\n---\n${next}\n`) });
+  const [row] = await w.context.db.select().from(triggers).where(eq(triggers.pluginComponent, "Research recorded"));
+  await writeFields(w.context, "trigger", row!.id, { instructions: OWNER });
+  fx.plugin.commit({ [RECORDED]: JSON.stringify({ ...JSON.parse(lawFirm()[RECORDED]!), instructions: next }) });
   const preview = await call(router.plugins.updatePreview, { id: pluginId }, { context: w.context });
   const [conflict] = preview.conflicts;
   const { stemJob } = await call(router.plugins.update, { id: pluginId, reviewed: preview.reviewed, stem: [conflict!.key] }, { context: w.context });
   await settle(w.engine, stemJob!, seen);
   // What the product kept of its decisions: a merge waits in the update's Approval, a reset applies at once.
   const [item] = await call(router.questions.list, { status: "pending" }, { context: w.context });
-  const merged = item?.update?.items.find((i) => i.field === "systemPrompt")?.merged;
-  const now = (await w.context.db.select({ systemPrompt: agents.systemPrompt }).from(agents).where(eq(agents.id, row!.id)))[0]!.systemPrompt;
+  const merged = item?.update?.items.find((i) => i.field === "instructions")?.merged;
+  const now = (await w.context.db.select({ instructions: triggers.instructions }).from(triggers).where(eq(triggers.id, row!.id)))[0]!.instructions;
   return { merged, reset: !now.includes("sign") };
 }
 

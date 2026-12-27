@@ -148,7 +148,7 @@ The copy is a new [private agent](#private-agents) of yours. The original stays 
 - the workspace's shared accounts, and your own private ones. It asks you before it first uses a private account, even if you allowed the original. See [Agents allowed to use it](../tools/tools.md#agents-allowed-to-use-it);
 - no budget or limit per Job of its own: it counts against the workspace's budget and takes the workspace's limit per Job. Managers can set its own.
 
-It runs as any new agent of yours does, never on the subscription of the original's owner. If a plugin brought the original, the plugin's updates don't change the copy.
+It runs as any new agent of yours does, never on the subscription of the original's owner. If a plugin brought the original, the copy's instructions are the plugin's followed by the original's additional instructions, and the plugin's updates don't change the copy.
 
 ### Open an agent to the workspace
 
@@ -173,14 +173,18 @@ When its owner leaves the workspace, a private agent stops and stays, until the 
 
 ## Agents a plugin brought
 
-When a plugin update changes a field you edited yourself, the page lists it under **Plugin changes**. Open **Yours and the plugin's** to compare the two values, then choose **Keep mine**, **Take the plugin's** or **Let Stem deal with it**. A value Stem suggests waits for your Approval in the Inbox, where you choose **Accept Stem's** or **Keep mine**. See [Plugins](../tools/plugins.md).
+An agent made from a plugin's agent follows it: the plugin alone writes its instructions and the skills it brings, and each update of the plugin brings them up to date. Everything else is yours: its name, harness, model, the other skills and tools you give it, and its **Additional instructions**, which the agent reads after the plugin's own. Changing the plugin's instructions, or taking away a skill it brings, is refused ("This comes from `<plugin>`: change it in Additional instructions, or unlink the agent from `<plugin>`.").
+
+To make it fully yours, unlink it from the plugin. Its instructions become the plugin's followed by your additional instructions, in one text you can edit, and the plugin's updates no longer change it. Unlinking can't be undone. See [Plugins](../tools/plugins.md).
 
 ## Delete an agent
 
 An agent open to the workspace has no delete button. It goes away in two ways:
 
 - Ask [Stem](stem.md) to delete it. Stem makes a proposal, and once a person approves it, the agent and its triggers are removed, other people's [private triggers](../automate/triggers.md#private-triggers) included. Its Jobs still going stop, its past Jobs stay, and the skills and tools it used stay. Its memory, and everyone's private memory with it, are erased for good: copy the agent's entries into another memory by hand first, and each person moves their own private entries (see [Move an entry](memory.md#move-an-entry)). This can't be undone.
-- If a plugin brought the agent, remove the plugin. Such an agent can't be deleted on its own.
+- If a plugin brought the agent, remove the plugin and choose **Delete** for it.
+
+An agent made from a plugin's agent is deleted like any other agent, through Stem, without removing the plugin: the plugin keeps its agent, and you can make a new agent from it.
 
 The deletion is refused for Stem and for an agent a workflow uses ("A workflow uses this agent."). A harness can't be deleted while an agent uses it: move or delete the agent first.
 

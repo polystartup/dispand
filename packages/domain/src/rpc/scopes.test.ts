@@ -191,6 +191,7 @@ test("a procedure refuses a Job only through notJob, and these are the procedure
     "agents.setAccess",
     "agents.setNativePlugins",
     "agents.setToolLimits",
+    "agents.unlink",
     "artifacts.consent",
     "artifacts.setConsent",
     "assistantCommands",

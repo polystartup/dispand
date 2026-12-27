@@ -20,15 +20,15 @@ afterEach(() => {
 
 test("each field handed to Stem says where it is: Stem looking, its suggestion waiting in the Inbox's Approval (linked), or the owner's three choices", async () => {
   fake.plugins.conflicts.mockResolvedValue([
-    { id: "c1", field: "systemPrompt", status: "approval", mine: "Mine", next: "New", merged: "Mine, and New", reviewed: "r1", approvalId: "q_9" },
-    { id: "c2", field: "description", status: "stem", mine: "a", next: "b", merged: null, reviewed: "r2", approvalId: null },
+    { id: "c1", field: "instructions", status: "approval", mine: "Mine", next: "New", merged: "Mine, and New", reviewed: "r1", approvalId: "q_9" },
+    { id: "c2", field: "config", status: "stem", mine: "a", next: "b", merged: null, reviewed: "r2", approvalId: null },
     { id: "c3", field: "name", status: "open", mine: "Mine", next: "Theirs", merged: null, reviewed: "r3", approvalId: null },
   ]);
   fake.plugins.resolveConflict.mockResolvedValue({ ok: true });
   const onTaken = vi.fn();
   render(
     <QueryClientProvider client={new QueryClient()}>
-      <StemMarks kind="agent" id="agent_1" labels={{ systemPrompt: "Instructions", description: "Description", name: "Name" }} onTaken={onTaken} />
+      <StemMarks kind="trigger" id="trigger_1" labels={{ instructions: "Instructions", config: "Config", name: "Name" }} onTaken={onTaken} />
     </QueryClientProvider>,
   );
   // Stem's value is answered in the Inbox, not here.
@@ -49,11 +49,11 @@ test("each field handed to Stem says where it is: Stem looking, its suggestion w
 
 test("before Stem's Job ends, its suggestion says its Approval is on the way, with no link yet", async () => {
   fake.plugins.conflicts.mockResolvedValue([
-    { id: "c1", field: "systemPrompt", status: "approval", mine: "Mine", next: "New", merged: "Mine, and New", reviewed: "r1", approvalId: null },
+    { id: "c1", field: "instructions", status: "approval", mine: "Mine", next: "New", merged: "Mine, and New", reviewed: "r1", approvalId: null },
   ]);
   render(
     <QueryClientProvider client={new QueryClient()}>
-      <StemMarks kind="agent" id="agent_1" labels={{}} onTaken={vi.fn()} />
+      <StemMarks kind="trigger" id="trigger_1" labels={{}} onTaken={vi.fn()} />
     </QueryClientProvider>,
   );
   expect(await screen.findByText(/its Approval reaches the Inbox once Stem is done/)).toBeTruthy();

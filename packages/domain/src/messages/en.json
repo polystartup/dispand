@@ -68,7 +68,12 @@
       "copy": "Stem can't be copied."
     },
     "itemCutShort": "This item took too long and was closed as cut short: nothing was made by this call. Call proposal_apply to see where the proposal stands.",
-    "privateChat": "A private agent worked in this conversation, so it can't be shared."
+    "privateChat": "A private agent worked in this conversation, so it can't be shared.",
+    "template": {
+      "locked": "This comes from {{plugin}}: change it in Additional instructions, or unlink the agent from {{plugin}}.",
+      "tooLong": "Its instructions and additional instructions together go past 100,000 characters: shorten the additional instructions.",
+      "notLinked": "This agent isn't made from a plugin's template."
+    }
   },
   "tools": {
     "notFound": "This tool doesn't exist.",
@@ -376,6 +381,7 @@
     },
     "reason": {
       "changed": "You changed it.",
+      "agent": "An agent made from the plugin: keep it, unlinked, or delete it.",
       "changedTrigger": "You changed its trigger “{{name}}”.",
       "ownTrigger": "It has a trigger of yours, “{{name}}”.",
       "privateTrigger": "It has someone's private trigger.",

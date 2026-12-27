@@ -14,6 +14,7 @@ import type { Placement } from "../db/schema.ts";
 import type { RunRow, StepRow } from "./views.ts";
 import { resolveRule, type Matched, type Waiting } from "../models/resolve.ts";
 import { skillsAndTools } from "../agents/skills-and-tools.ts";
+import { withAdditional } from "../agents/template.ts";
 
 const WORKSPACE: Placement = { kind: "workspace" };
 
@@ -69,6 +70,7 @@ export async function sessionHarness(
     : await db
         .select({
           systemPrompt: agents.systemPrompt,
+          extraInstructions: agents.extraInstructions,
           model: agents.model,
           effort: agents.effort,
           harnessId: agents.harnessId,
@@ -77,7 +79,12 @@ export async function sessionHarness(
         .from(agents)
         .where(and(eq(agents.id, node.agentId ?? ""), eq(agents.workspaceId, run.workspaceId)));
   // A Job of a deleted agent never runs again: its step fails as one whose agent is gone.
-  const baseAgent = run.source === "agent" && !run.agentId ? undefined : run.snapshot ? { ...run.snapshot, model: run.snapshot.model ?? null } : current;
+  const baseAgent =
+    run.source === "agent" && !run.agentId
+      ? undefined
+      : run.snapshot
+        ? { ...run.snapshot, model: run.snapshot.model ?? null }
+        : current && { ...current, systemPrompt: withAdditional(current.systemPrompt, current.extraInstructions) };
   // A "Match tags" agent's step runs where its rule chose, once, at its first start (`models/resolve.ts`); a person's
   // choice for the conversation is a Fixed one and wins.
   const rule = baseAgent && !step.chatSelection ? baseAgent.modelRule : undefined;

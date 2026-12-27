@@ -5,7 +5,6 @@ import type { Db, Tx } from "../db/client.ts";
 import { agents, agentTables, runs } from "../db/schema.ts";
 import type { MemoryTarget } from "../memory/model.ts";
 import { message } from "../messages/index.ts";
-import { overriddenAfter } from "../plugins/overrides.ts";
 import { emitLog } from "../telemetry/index.ts";
 import { inScope, markedIn, mayOpenTable, type TableCaller, type TableMark } from "../data/table-access.ts";
 import { MAX_AGENT_TABLES, type TableScope } from "./bundles.ts";
@@ -142,10 +141,6 @@ export async function joinCreatedTable(tx: Tx, job: JobIdentity, tableId: string
     // Past the most an agent's form takes, the owner could no longer save the agent.
     if (listed.length >= MAX_AGENT_TABLES) throw new ORPCError("BAD_REQUEST", message("agent.tablesFull", { max: MAX_AGENT_TABLES }));
     await tx.insert(agentTables).values({ agentId: agent.id, tableId });
-    await tx
-      .update(agents)
-      .set({ overridden: overriddenAfter("agent", agent, { dataTables: [...listed.map((t) => t.id), tableId] }) })
-      .where(eq(agents.id, agent.id));
     const by = { workspaceId: job.workspaceId, ownerId: job.ownerId, actor: { type: "job" as const, runId: job.runId }, jobId: job.runId };
     await recordAgentUpdated(tx, by, agent.id, { access: "changed" });
     joined = true;

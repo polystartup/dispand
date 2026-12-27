@@ -3,9 +3,19 @@ import { inEnglish } from "./test-notes.ts";
 import { call } from "@orpc/server";
 import { asc, eq, inArray } from "drizzle-orm";
 import { expect, test } from "vitest";
-import { ELEMENT_FIELDS } from "./overrides.ts";
 import { skillFileUpstream } from "../db/schema.ts";
-import { audit, messages, plugins as pluginsTable, questions, runs as runsTable, skillFiles, skillPackages, skillPackageTools, tools } from "../db/schema.ts";
+import {
+  agents as agentsTable,
+  audit,
+  messages,
+  plugins as pluginsTable,
+  questions,
+  runs as runsTable,
+  skillFiles,
+  skillPackages,
+  skillPackageTools,
+  tools,
+} from "../db/schema.ts";
 import { newId } from "../ids.ts";
 import { PLATFORM_SKILL } from "../skills/package.ts";
 import { router } from "../rpc/router.ts";
@@ -614,8 +624,9 @@ test("an agent is created on the chosen harness with the plugin's skills and too
   expect(agent).not.toHaveProperty("model");
   const [installed] = await call(router.plugins.list, undefined, { context: ctx });
   expect(installed).toMatchObject({ agents: [{ id: agent.id, name: "reviewer" }], available: { agents: [] } });
-  // It goes only with its plugin.
-  await expect(call(router.agents.delete, { id: agent.id }, { context: ctx })).rejects.toMatchObject({ code: "FORBIDDEN" });
+  // Deleted like any agent: the template stays.
+  await call(router.agents.delete, { id: agent.id }, { context: ctx });
+  expect((await call(router.plugins.list, undefined, { context: ctx }))[0]).toMatchObject({ agents: [] });
   await fx.remove();
 });
 
@@ -1061,7 +1072,8 @@ test("selective plugin removal deletes only the selected imported resources", as
   try {
     const preview = await call(router.plugins.uninstallPreview, { id: pluginId }, { context: ctx });
     expect(preview.elements.filter((e) => e.kind === "skill")).toMatchObject([{ id: packageId }]);
-    expect(preview.elements.filter((e) => e.kind === "agent")).toMatchObject([{ id: agentIds[0], reasons: [], keepOnly: null }]);
+    // An agent is always asked about.
+    expect(preview.elements.filter((e) => e.kind === "agent")).toMatchObject([{ id: agentIds[0], reasons: [say("plugins.reason.agent")], keepOnly: null }]);
     await removePlugin(ctx, pluginId, { remove: [...[packageId], ...toolIds, ...agentIds] });
     expect(await call(router.plugins.list, undefined, { context: ctx })).toEqual([]);
     expect(await call(router.skills.list, undefined, { context: ctx })).toEqual([]);
@@ -1117,7 +1129,7 @@ test("plugin removal previews active use and refuses workflow agents and unrelat
     await call(router.workflows.update, { id: wf.id, name: "Review", def }, { context: ctx });
     const preview = await call(router.plugins.uninstallPreview, { id: pluginId }, { context: ctx });
     expect(preview.elements.find((e) => e.kind === "agent")).toMatchObject({
-      reasons: [say("plugins.reason.workflowAgent")],
+      reasons: [say("plugins.reason.agent"), say("plugins.reason.workflowAgent")],
       keepOnly: say("plugins.reason.workflowAgent"),
     });
     await expect(removePlugin(ctx, pluginId, { remove: agentIds })).rejects.toMatchObject({ code: "BAD_REQUEST", data: say("plugins.reason.workflowAgent") });
@@ -1231,9 +1243,9 @@ async function withElements() {
   return { ctx, fx, h, pluginId, agent, tool, editAgent };
 }
 
-test("an owner's change to a field of a plugin's agent is an override, and the plugin's value written back removes it", async () => {
+test("an agent made from a template keeps its plugin's instructions; everything else is its owner's", async () => {
   const { ctx, fx, h, agent, editAgent } = await withElements();
-  expect(await agent()).toMatchObject({ name: "reviewer", overridden: [] });
+  expect(await agent()).toMatchObject({ name: "reviewer", template: "reviewer", extraInstructions: "" });
   const table = await call(router.tables.create, { name: "Reviews" }, { context: ctx });
   const other = await call(
     router.agents.create,
@@ -1241,10 +1253,11 @@ test("an owner's change to a field of a plugin's agent is an override, and the p
     { context: ctx },
   );
   const mine = await call(router.skills.create, { name: "mine", description: "Mine.", instructions: "Do it.", requiredToolIds: [] }, { context: ctx });
+  // Its owner's: written as given, extra skills and giving it less included.
   const changes: Record<string, unknown> = {
     name: "Reviewer",
     description: "Reviews.",
-    systemPrompt: "Mine.",
+    extraInstructions: "Sign every review.",
     bundles: ["data"],
     dataTables: [table.id],
     selfLearning: ["agent"],
@@ -1254,24 +1267,15 @@ test("an owner's change to a field of a plugin's agent is an override, and the p
     consultMode: "auto",
     escalateMode: "auto",
     preferAgents: true,
+    model: "claude-haiku-5-5",
   };
-  // Every field a plugin gives an agent, one by one.
-  expect(Object.keys(changes).sort()).toEqual([...ELEMENT_FIELDS.agent.overridable].sort());
-  for (const [field, value] of Object.entries(changes)) {
-    const before = await agent();
-    const plugins = {
-      skillPackageIds: before.skills.map((s) => s.packageId),
-      toolIds: before.tools.filter((t) => t.explicit).map((t) => t.toolId),
-      consults: [],
-    } as Record<string, unknown>;
-    expect((await editAgent({ [field]: value })).overridden, field).toEqual([field]);
-    expect((await editAgent({ [field]: plugins[field] ?? (before as Record<string, unknown>)[field] })).overridden, `${field} back`).toEqual([]);
-  }
-  // A local setting is never an override.
-  expect((await editAgent({ model: "claude-haiku-5-5" })).overridden).toEqual([]);
+  for (const [field, value] of Object.entries(changes)) expect(await editAgent({ [field]: value }), field).toMatchObject({ template: "reviewer" });
+  // The plugin's: refused while it follows the template, whatever the page sends.
+  const locked = { code: "FORBIDDEN", data: { key: "agent.template.locked", values: { plugin: "github" } } };
+  await expect(editAgent({ systemPrompt: "Mine." })).rejects.toMatchObject(locked);
+  expect(await agent()).toMatchObject({ systemPrompt: "You review pull requests.", extraInstructions: "Sign every review." });
   await fx.remove();
 });
-
 test("an owner's change to a plugin's tool is an override; another origin drops its headers, and so does the way back", async () => {
   const { ctx, fx, tool } = await withElements();
   const id = (await tool()).id;
@@ -1289,9 +1293,9 @@ test("an owner's change to a plugin's tool is an override; another origin drops 
   await fx.remove();
 });
 
-test("an update of the plugin replaces what the owner left alone and keeps an override, with the new value underneath", async () => {
+test("an update writes its new instructions to an agent made from its template, its additional instructions staying, and keeps a tool's override", async () => {
   const { ctx, fx, pluginId, agent, tool, editAgent } = await withElements();
-  await editAgent({ systemPrompt: "Mine." });
+  await editAgent({ extraInstructions: "Mine." });
   await call(router.tools.update, { id: (await tool()).id, name: "GitHub" }, { context: ctx });
   const v2 = fx.server.url.replace(/\/mcp$/, "/v2/mcp");
   fx.plugin.commit({
@@ -1299,24 +1303,42 @@ test("an update of the plugin replaces what the owner left alone and keeps an ov
     "agents/reviewer.md": "---\nname: reviewer\n---\n\nYou review carefully.\n",
   });
   await updatePlugin(ctx, pluginId);
-  expect(await agent()).toMatchObject({ systemPrompt: "Mine.", overridden: ["systemPrompt"] });
+  expect(await agent()).toMatchObject({ systemPrompt: "You review carefully.", extraInstructions: "Mine.", template: "reviewer" });
   // The tool's name is the owner's; its URL, which they left alone, follows.
   expect(await tool()).toMatchObject({ name: "GitHub", url: v2, overridden: ["name"] });
-  // Reset gives the plugin's value as it is now, not as it was when overridden.
-  expect(await call(router.plugins.resetOverride, { kind: "agent", id: (await agent()).id, field: "systemPrompt" }, { context: ctx })).toEqual({
-    overridden: [],
-  });
-  expect(await agent()).toMatchObject({ systemPrompt: "You review carefully.", overridden: [] });
-  await expect(call(router.plugins.resetOverride, { kind: "agent", id: (await agent()).id, field: "harnessId" }, { context: ctx })).rejects.toMatchObject({
-    code: "BAD_REQUEST",
-  });
   await fx.remove();
 });
 
-test("a plugin's agent or tool can't be deleted on its own, and shares no name space with the owner's", async () => {
+test("unlinked, an agent's instructions are one text of its owner's, and its plugin's update no longer reaches it", async () => {
+  const { ctx, fx, pluginId, agent, editAgent } = await withElements();
+  await editAgent({ extraInstructions: "Mine." });
+  const { id, revision } = (
+    await ctx.db
+      .select()
+      .from(agentsTable)
+      .where(eq(agentsTable.id, (await agent()).id))
+  )[0]!;
+  await call(router.agents.unlink, { id }, { context: ctx });
+  expect(await agent()).toMatchObject({ systemPrompt: "You review pull requests.\n\nMine.", extraInstructions: "", template: null, plugin: null });
+  expect((await ctx.db.select().from(agentsTable).where(eq(agentsTable.id, id)))[0]!.revision).toBe(revision + 1);
+  // An update that read it before the unlink writes nothing of what it planned.
+  const planned = { ...(await agent()), id, systemPrompt: "You review carefully." };
+  await expect(call(router.agents.update, planned as never, { context: { ...ctx, pluginUpstream: {} } })).rejects.toMatchObject({
+    code: "CONFLICT",
+    data: { key: "agent.template.notLinked" },
+  });
+  // Once is all: it follows nothing now.
+  await expect(call(router.agents.unlink, { id }, { context: ctx })).rejects.toMatchObject({ code: "BAD_REQUEST", data: { key: "agent.template.notLinked" } });
+  expect(await editAgent({ systemPrompt: "Review." })).toMatchObject({ systemPrompt: "Review." });
+  fx.plugin.commit({ "agents/reviewer.md": "---\nname: reviewer\n---\n\nYou review carefully.\n" });
+  await updatePlugin(ctx, pluginId);
+  expect(await agent()).toMatchObject({ systemPrompt: "Review." });
+  await fx.remove();
+});
+test("a plugin's tool can't be deleted on its own, and shares no name space with the owner's; an agent made from its template can", async () => {
   const { ctx, fx, agent, tool } = await withElements();
   const refusal = { code: "FORBIDDEN", data: { key: "plugins.override.forbidden", values: { plugin: "github" } } };
-  await expect(call(router.agents.delete, { id: (await agent()).id }, { context: ctx })).rejects.toMatchObject(refusal);
+  await call(router.agents.delete, { id: (await agent()).id }, { context: ctx });
   await expect(call(router.tools.delete, { id: (await tool()).id }, { context: ctx })).rejects.toMatchObject(refusal);
   // A local tool may be called as the plugin's is; a rename of the plugin's can't take a name twice inside the plugin.
   const local = await call(router.tools.create, { name: "github", url: fx.server.url, transport: "streamable-http", headers: {} }, { context: ctx });
@@ -1548,7 +1570,7 @@ test("a plugin called like the platform skill leaves that name to it: Stem is st
   }
 });
 
-test("an imported agent whose server a new version drops stays the plugin's: what it lost isn't its owner's change, and Reset works", async () => {
+test("an imported agent whose server a new version drops stays the plugin's, and a tool its owner gives it is theirs", async () => {
   const { ctx, fx, pluginId, agent, editAgent } = await withElements();
   try {
     const toolIds = (await agent()).tools.map((t) => t.toolId);
@@ -1557,13 +1579,11 @@ test("an imported agent whose server a new version drops stays the plugin's: wha
     const choices = Object.fromEntries(shown.removals.map((r) => [r.key, "delete" as const]));
     expect(Object.keys(choices)).toEqual(toolIds.map((id) => `tool:${id}`));
     await call(router.plugins.update, { id: pluginId, reviewed: shown.reviewed, choices }, { context: ctx });
-    expect(await agent()).toMatchObject({ systemPrompt: "You review carefully.", tools: [], overridden: [] });
-    // A tool the owner gives it is theirs, and Reset takes it off again.
+    expect(await agent()).toMatchObject({ systemPrompt: "You review carefully.", tools: [], template: "reviewer" });
+    // A tool the owner gives it is theirs to give.
     const { id: own } = await call(router.tools.create, { name: "Mine", url: fx.server.url, transport: "streamable-http", headers: {} }, { context: ctx });
     await editAgent({ toolIds: [own] });
-    expect((await agent()).overridden).toEqual(["toolIds"]);
-    expect(await call(router.plugins.resetOverride, { kind: "agent", id: (await agent()).id, field: "toolIds" }, { context: ctx })).toEqual({ overridden: [] });
-    expect((await agent()).tools).toEqual([]);
+    expect((await agent()).tools.map((t) => t.toolId)).toEqual([own]);
   } finally {
     await fx.remove();
   }

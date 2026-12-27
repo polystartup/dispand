@@ -13,7 +13,7 @@ import { namesOwnTable, unreadTable } from "./fs.ts";
 import { fieldNamed } from "./table-merge.ts";
 import { definedConsultMode } from "../agents/consults.ts";
 import { definedEscalateMode } from "../agents/escalations.ts";
-import { ELEMENT_FIELDS, type Overrides, sameValue, type Upstream } from "./overrides.ts";
+import { type Overrides, sameValue, type Upstream } from "./overrides.ts";
 import type { PluginContents } from "./read-plugin.ts";
 import type { PluginDefinitions } from "./definitions.ts";
 import { byFieldIds, checkByIds, fieldNames } from "./trigger-fields.ts";
@@ -29,9 +29,8 @@ export type ChangeClass = "widening" | "wording" | "silent";
 
 /** Each field's class when it changes; a `widening` field that only narrows is silent (`classify`). A test holds every overridable field to one. */
 export const FIELD_CLASS: Record<UpdatableKind, Record<string, ChangeClass>> = {
+  // An agent's name and description are its owner's: no update writes them.
   agent: {
-    name: "wording",
-    description: "wording",
     systemPrompt: "wording",
     bundles: "widening",
     dataTables: "widening",
@@ -101,7 +100,7 @@ export function planElement(
   const changes: UpdateChange[] = [];
   const conflicts: UpdateConflict[] = [];
   const set: Record<string, unknown> = {};
-  for (const field of ELEMENT_FIELDS[kind].overridable) {
+  for (const field of Object.keys(FIELD_CLASS[kind])) {
     if (!(field in next) || sameValue(kind, field, old[field], next[field])) continue;
     const at = { key: `${kind}:${element.id}:${field}`, kind, id: element.id, name: element.name, field };
     if (overrides.overridden.includes(field) && !take.includes(field)) {
@@ -140,6 +139,7 @@ export async function agentValues(db: Db | Tx, agent: AgentRow) {
     description: agent.description,
     harnessId: agent.harnessId,
     systemPrompt: agent.systemPrompt,
+    extraInstructions: agent.extraInstructions,
     ...(agent.model === null ? {} : { model: agent.model }),
     bundles: agent.bundles,
     dataTables: agent.dataTables,
@@ -156,6 +156,35 @@ export async function agentValues(db: Db | Tx, agent: AgentRow) {
 const lower = (s: string) => s.toLowerCase();
 
 const found = <T>(values: (T | undefined)[]) => values.filter((v): v is T => v !== undefined);
+
+/**
+ * A list of an agent's, after its template's change from `previous` to `next`: what the template drops goes, what it adds
+ * comes, and what its owner gave or took away of their own stays so.
+ */
+export function followed<T>(current: T[], previous: T[], next: T[]): T[] {
+  const key = (v: T) => JSON.stringify(v);
+  const keys = (list: T[]) => new Set(list.map(key));
+  const [was, now, has] = [keys(previous), keys(next), keys(current)];
+  const added = next.filter((v) => !was.has(key(v)) && !has.has(key(v)));
+  // An entry the template names twice comes once.
+  return [...current.filter((v) => now.has(key(v)) || !was.has(key(v))), ...added.filter((v, i) => added.findIndex((w) => key(w) === key(v)) === i)];
+}
+const GRANT_LISTS = ["bundles", "selfLearning", "skillPackageIds", "toolIds", "consults"] as const;
+const sameSet = (a: unknown[], b: unknown[]) => {
+  const keys = new Set(b.map((v) => JSON.stringify(v)));
+  return a.length === b.length && a.every((v) => keys.has(JSON.stringify(v)));
+};
+
+/** Each list of the agent's in `next`, its template's change applied to what it has (`followed`); what it has already is no change. */
+function followTemplate(previous: Upstream, next: Upstream, current: Record<(typeof GRANT_LISTS)[number] | "dataTables", unknown>) {
+  for (const field of [...GRANT_LISTS, "dataTables"] as const) {
+    const [was, now, has] = [previous[field], next[field], current[field]];
+    // "all" on either side of a table scope is a change of kind, not of entries: the template's stands.
+    if (!Array.isArray(was) || !Array.isArray(now) || !Array.isArray(has)) continue;
+    const merged = followed<unknown>(has, was, now);
+    next[field] = sameSet(merged, has) ? was : merged;
+  }
+}
 
 /**
  * An agent's tables for `names`, as found now. A name the installed version named too (`was`) that finds nothing may be the owner's
@@ -196,6 +225,31 @@ const ownTables = (db: Db | Tx, workspaceId: string) =>
 
 /** A plugin's triggers but private ones, which follow no update: what would change shows their settings, their owner's alone. */
 const openTriggersOf = (pluginId: string) => and(eq(triggers.pluginId, pluginId), eq(triggers.access, "workspace"));
+
+/** What an agent template gives, its names resolved to ids as a setup resolves them. Its tables are left to the caller. */
+function templateGrants(
+  t: PluginDefinitions["agents"][number],
+  names: {
+    skillPackageId: string | undefined;
+    installed: string[];
+    toolNamed: (name: string) => string | undefined;
+    agentNamed: (name: string) => string | undefined;
+  },
+) {
+  return {
+    bundles: t.bundles ?? [],
+    selfLearning: t.selfLearning ?? [],
+    skillPackageIds: names.skillPackageId && t.skills.some((s) => names.installed.includes(s)) ? [names.skillPackageId] : [],
+    toolIds: found(t.tools.map(names.toolNamed)),
+    consults: t.consults.flatMap((c) => {
+      const agentId = names.agentNamed(c.agent);
+      return agentId ? [{ agentId }] : [];
+    }),
+    consultMode: definedConsultMode(t),
+    escalateMode: definedEscalateMode(t),
+    preferAgents: t.preferAgents ?? false,
+  };
+}
 
 /**
  * The plan of every agent, tool and trigger of a plugin for an update to `contents`. A
@@ -273,43 +327,43 @@ export async function elementPlans(
   ];
 
   const at = { tableNamed, ownTable, local };
+  const names = { skillPackageId: pkg?.id, installed, toolNamed, agentNamed };
   const was = (name: string) => plugin.definitions.agents.find((a) => lower(a.name) === lower(name))?.tables;
+  const templateOf = (definitions: Pick<PluginDefinitions, "agents">, name: string | null) =>
+    definitions.agents.find((a) => name !== null && lower(a.name) === lower(name));
   for (const agent of agentRows) {
     const current = await agentValues(db, agent);
     const imported = contents.agents.find((a) => a.name === agent.pluginComponent);
-    const d = contents.definitions.agents.find((a) => agent.pluginComponent !== null && lower(a.name) === lower(agent.pluginComponent));
+    const d = templateOf(contents.definitions, agent.pluginComponent);
+    // What the installed version gave it, worked out from its template as the new one is: an agent keeps no copy. Its instructions are
+    // locked, so they are the installed version's.
+    const o = templateOf(plugin.definitions, agent.pluginComponent);
+    const previous: Upstream = {
+      ...(o ? { ...templateGrants(o, names), dataTables: Array.isArray(o.tables) ? found(o.tables.map(tableNamed)) : "all" } : {}),
+      systemPrompt: agent.systemPrompt,
+    };
     const next: Upstream | null = d
       ? {
-          name: d.name,
-          description: d.description,
+          ...templateGrants(d, names),
           systemPrompt: d.systemPrompt,
-          bundles: d.bundles ?? [],
-          selfLearning: d.selfLearning ?? [],
           ...(Array.isArray(d.tables) && d.tables.some((n) => waits(n, current.dataTables))
             ? {}
-            : { dataTables: Array.isArray(d.tables) ? tablesOf(d.tables, at, was(d.name), agent.upstream, current.dataTables) : "all" }),
-          skillPackageIds: pkg && d.skills.some((s) => installed.includes(s)) ? [pkg.id] : [],
-          toolIds: found(d.tools.map(toolNamed)),
-          consults: d.consults.flatMap((c) => {
-            const agentId = agentNamed(c.agent);
-            return agentId ? [{ agentId }] : [];
-          }),
-          consultMode: definedConsultMode(d),
-          escalateMode: definedEscalateMode(d),
-          preferAgents: d.preferAgents ?? false,
+            : { dataTables: Array.isArray(d.tables) ? tablesOf(d.tables, at, was(d.name), previous, current.dataTables) : "all" }),
         }
       : imported
         ? { systemPrompt: imported.systemPrompt }
         : null;
+    if (d && next) followTemplate(previous, next, current);
     if (next)
       plans.push({
         kind: "agent",
         id: agent.id,
         name: agent.name,
         current,
-        previous: agent.upstream,
+        previous,
         later: later(agent.name, d?.tools ?? [], d?.consults.map((c) => c.agent) ?? [], d && Array.isArray(d.tables) ? d.tables : []),
-        plan: planElement("agent", agent, agent, current, next, { take: taken("agent", agent.id), marked }),
+        // Nothing of it is overridden: what the plugin locks is the plugin's, and the rest follows its template.
+        plan: planElement("agent", agent, { upstream: previous, overridden: [] }, current, next, { marked }),
       });
   }
 

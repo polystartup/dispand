@@ -32,8 +32,6 @@ const LEFT_OUT: Partial<Record<keyof typeof schema, Record<string, string>>> = {
     description: NAME,
     pluginId: ROW,
     pluginComponent: ROW,
-    upstream: ROW,
-    overridden: ROW,
     builtIn: ROW,
     createdAt: ROW,
   },

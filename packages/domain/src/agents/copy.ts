@@ -67,7 +67,9 @@ export function copyAgent(context: Caller, { id: originalId, name, access }: { i
         "data.table.managersOnlyAgent",
       );
       if (original.builtIn) throw new ORPCError("FORBIDDEN", message("agent.guard.copy"));
-      const { harnessId, systemPrompt, description, model, effort, modelRule, bundles, allTables, selfLearning } = original;
+      const { harnessId, description, model, effort, modelRule, bundles, allTables, selfLearning } = original;
+      // In no plugin, it has the instructions an unlinked agent keeps (`UNLINKED`).
+      const systemPrompt = original.extraInstructions ? `${original.systemPrompt}\n\n${original.extraInstructions}` : original.systemPrompt;
       const { consultMode, escalateMode, preferAgents, cliRules, revision } = original;
       await tx.insert(agents).values({
         ...{ id, workspaceId, ownerId, access, name },

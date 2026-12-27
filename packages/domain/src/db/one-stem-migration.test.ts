@@ -462,7 +462,7 @@ async function seeded() {
   await put(
     db,
     "plugin_conflicts",
-    { ...conflict, id: "c_field", kind: "agent", field: "name", status: "stem" },
+    { ...conflict, id: "c_field", kind: "trigger", field: "name", status: "stem" },
     { ...conflict, id: "c_table", kind: "table", field: "clients", status: "approval", merged: {} },
   );
   // Each has a page; Ada and Mia kept their Stem's chat on it.

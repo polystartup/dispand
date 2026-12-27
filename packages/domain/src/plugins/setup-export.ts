@@ -478,7 +478,8 @@ function draftOf(setup: Setup, business: string, pick: string[] | undefined): Om
     return {
       name: a.name,
       description: a.description,
-      systemPrompt: a.systemPrompt,
+      // Its additional instructions too, after its own, as an unlinked agent keeps them: the draft makes agents of no plugin.
+      systemPrompt: a.extraInstructions ? `${a.systemPrompt}\n\n${a.extraInstructions}` : a.systemPrompt,
       ...(a.bundles.length ? { bundles: a.bundles } : {}),
       ...(a.selfLearning.length ? { selfLearning: a.selfLearning } : {}),
       tables: a.dataTables === "all" ? "all" : setup.tables.filter((t) => a.dataTables.includes(t.id)).map((t) => t.name),
