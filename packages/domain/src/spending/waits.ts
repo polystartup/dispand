@@ -1,6 +1,6 @@
 import { and, count, countDistinct, eq, inArray, isNotNull, max, min, type SQL, sql } from "drizzle-orm";
 import type { Db, Tx } from "../db/client.ts";
-import { agents, eventFires, type ItemHolder, pollItems, runs, stepRuns, triggers } from "../db/schema.ts";
+import { agents, eventFires, type ItemHolder, pollItems, runs, stepRuns, triggers, waits } from "../db/schema.ts";
 import { ACTIVE_RUN } from "../engine/discovery.ts";
 import { stored } from "../messages/index.ts";
 import { byOf, type HeldBy, heldByMark, lastPaused } from "./audit.ts";
@@ -207,6 +207,20 @@ export async function mayStopRun(db: Db | Tx, reader: { id: string; manages: boo
     .where(eq(runs.id, runId))
     .groupBy(runs.id);
   return !!r && mayStop(reader, r);
+}
+
+/**
+ * Whether `reader` may end a run's wait or move its deadline (`runs.goOn`, `runs.changeDeadline`): `mayStopRun`, narrowed to its
+ * subscriber when the waiting step runs on a personal subscription (`placement.actorId`). `waitId`: that wait; else any open one of the run.
+ */
+export async function mayContinueWait(db: Db | Tx, reader: { id: string; manages: boolean }, runId: string, waitId?: string): Promise<boolean> {
+  if (!(await mayStopRun(db, reader, runId))) return false;
+  const steps = await db
+    .select({ placement: stepRuns.placement })
+    .from(waits)
+    .innerJoin(stepRuns, eq(stepRuns.id, waits.stepRunId))
+    .where(and(eq(waits.runId, runId), waitId ? eq(waits.id, waitId) : eq(waits.state, "waiting")));
+  return steps.every(({ placement }) => placement?.kind !== "personal" || placement.actorId === reader.id);
 }
 
 /**

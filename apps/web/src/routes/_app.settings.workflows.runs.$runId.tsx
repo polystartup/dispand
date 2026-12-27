@@ -244,6 +244,7 @@ function RunPage() {
           manages={manages}
           own={own}
           movable={current?.workspaceId === check.data?.workspaceId}
+          canAct={access.canContinueWait && (canManage || current?.workspaceId === access.workspaceId)}
         />
       </ConversationPerson.Provider>
       {/* `canManage` is the run's starter, whatever their role: the Audit is the workspace's managers' (`audit.list`). */}

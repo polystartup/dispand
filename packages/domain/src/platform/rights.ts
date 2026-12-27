@@ -51,9 +51,9 @@ export type JobIdentity = {
 /**
  * `only`: the only tools of Dispand's the Job may call, whatever its bundles (a Stem Job). `stem`: its agent is the
  * workspace's Stem, whose tools a connected AI app holds too. `host`: a connected AI app runs it (a connector conversation, or
- * the listing a connector shows), with no session of Dispand's.
+ * the listing a connector shows), with no session of Dispand's. `noWait`: a manager turned its agent's "Can wait before going on" off.
  */
-export type Rights = { bundles: string[]; tables: TableScope; selfLearning: MemoryTarget[]; only?: string[]; stem?: true; host?: true };
+export type Rights = { bundles: string[]; tables: TableScope; selfLearning: MemoryTarget[]; only?: string[]; stem?: true; host?: true; noWait?: true };
 
 /** Both lists narrowed to what is in each: "all" only when both are. `marked`: the tables only managers open, which no "all" holds. */
 export function narrow(a: TableScope, b: TableScope, marked: string[]): TableScope {
@@ -78,6 +78,7 @@ export async function rightsOf(db: Db | Tx, job: Pick<JobIdentity, "runId" | "wo
       selfLearning: agents.selfLearning,
       builtIn: agents.builtIn,
       host: sql<boolean>`${runs.trigger}->>'type' = 'connector'`,
+      canWait: agents.canWait,
       marked: markedIn(runs.workspaceId),
     })
     .from(runs)
@@ -93,6 +94,7 @@ export async function rightsOf(db: Db | Tx, job: Pick<JobIdentity, "runId" | "wo
     ...(snapshot?.only ? { only: snapshot.only } : {}),
     ...(row.builtIn === "assistant" ? { stem: true as const } : {}),
     ...(row.host ? { host: true as const } : {}),
+    ...(row.canWait ? {} : { noWait: true as const }),
   };
 }
 
@@ -105,6 +107,7 @@ export async function agentRights(db: Db | Tx, agentId: string): Promise<Rights 
         tables: agent.dataTables,
         selfLearning: agent.selfLearning,
         ...(agent.builtIn === "assistant" ? { stem: true as const } : {}),
+        ...(agent.canWait ? {} : { noWait: true as const }),
         host: true as const,
       }
     : null;

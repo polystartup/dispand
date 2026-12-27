@@ -324,6 +324,7 @@ const access = (runId: string, conversation: { shared: boolean; mine: boolean })
   managersOnly: false,
   canManage: conversation.mine,
   canStop: conversation.mine,
+  canContinueWait: conversation.mine,
   startedBy: conversation.mine ? null : "Ada",
   acknowledged: null,
   canAcknowledge: false,

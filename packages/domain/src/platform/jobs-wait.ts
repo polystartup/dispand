@@ -29,7 +29,7 @@ const NOT_FOUND = "Not found: jobs names a Job you may not read";
 const FULL = "This workspace has too many waits open: go on without waiting, or check again later";
 const BOTH = "Give either until or jobs, not both";
 const OUT_OF_RANGE = `Pick a time between now and ${MAX_WAIT_DAYS} days from now`;
-const NOT_HERE = "This Job can't wait: a conversation goes on with its person's next message";
+const NOT_HERE = "This Job can't wait now: it has no session going";
 const SELF = "jobs names this Job itself: it can't end while it waits";
 
 export async function waitTool(app: PlatformApp, job: JobIdentity, input: z.infer<typeof WaitInput>): Promise<ToolResult> {

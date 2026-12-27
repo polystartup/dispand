@@ -155,7 +155,7 @@ test("an all-wait with one of its Jobs over isn't touched by the tick; it settle
   expect((await s.waitsOf(all.runId))[0]!.state).toBe("met");
 });
 
-test("a linked Job its waiting Job may no longer read can't meet the wait: it settles unmet, told only as not shown", async () => {
+test("a linked Job its waiting Job may no longer read can't meet the wait: it settles unmet, told only as one not shown, without its id", async () => {
   const s = await setup();
   const other = await s.job();
   const j = await waiting(s, { jobs: [other.runId] });
@@ -166,7 +166,9 @@ test("a linked Job its waiting Job may no longer read can't meet the wait: it se
   expect((await s.waitsOf(j.runId))[0]).toMatchObject({ state: "unmet", metBy: null });
   const prompt = s.adapter.starts.at(-1)!.start.prompt;
   expect(prompt).toContain("It can't be met.");
-  expect(prompt).toContain(`Job ${other.runId}: not shown (deleted, or you may no longer read it)`);
+  expect(prompt).toContain("1 Job not shown (deleted, or you may no longer read it)");
+  // Its id, which another member of a shared chat would read too, isn't told.
+  expect(prompt).not.toContain(other.runId);
   expect(prompt).not.toContain("stopped");
   const rows = await s.context.db.select({ action: audit.action }).from(audit).where(eq(audit.jobId, j.runId));
   expect(rows.map((r) => r.action)).toContain("job.waitUnmet");

@@ -22,6 +22,7 @@ export const agentRow = (given: Partial<Outputs["agents"]["list"][number]> = {})
   consultMode: "disabled",
   escalateMode: "disabled",
   preferAgents: false,
+  canWait: true,
   ...given,
 });
 

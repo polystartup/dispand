@@ -48,7 +48,11 @@ const CommunitySkill = z
  * community skills by repository and name instead, read only once the setup is deployed.
  */
 const DraftAgent = AgentFrontmatter.omit({ skills: true })
-  .extend({ systemPrompt: AgentFields.shape.systemPrompt, communitySkills: z.array(CommunitySkill).max(20).default([]) })
+  .extend({
+    systemPrompt: AgentFields.shape.systemPrompt,
+    communitySkills: z.array(CommunitySkill).max(20).default([]),
+    canWait: z.literal(false).optional().describe("false: its Jobs can't wait before going on"),
+  })
   .strict();
 
 const list = <T extends z.ZodType>(item: T) => z.array(item).max(MAX_ITEMS).default([]);
@@ -560,6 +564,7 @@ function draftItems(
       consultMode: definedConsultMode(a),
       escalateMode: definedEscalateMode(a),
       preferAgents: a.preferAgents ?? false,
+      ...(a.canWait === false ? { canWait: false as const } : {}),
       ...(consults.length ? { consults } : {}),
     };
     items.push({ tool: "agents_create", input });

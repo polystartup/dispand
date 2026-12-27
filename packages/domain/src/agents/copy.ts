@@ -136,12 +136,12 @@ export function copyAgent(
         if (follows && plugin && original.pluginComponent !== null && Object.hasOwn(plugin.definitions.pending ?? {}, original.pluginComponent.toLowerCase()))
           throw new ORPCError("CONFLICT", message("agent.template.pending", { template: original.pluginComponent }));
       }
-      const { consultMode, escalateMode, preferAgents, revision } = original;
+      const { consultMode, escalateMode, preferAgents, canWait, revision } = original;
       await tx.insert(agents).values({
         ...{ id, workspaceId, ownerId, access, name, ...template },
         ...{ harnessId, description, model, effort, modelRule, bundles, allTables, selfLearning },
         // Its revision too: strict permissions bind each Run to it, so one that asks again on the original does here (`copyTools`).
-        ...{ consultMode, escalateMode, preferAgents, revision },
+        ...{ consultMode, escalateMode, preferAgents, canWait, revision },
       });
 
       if (scope.length) {

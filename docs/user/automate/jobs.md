@@ -93,8 +93,16 @@ An agent can pause its own Job with the `jobs_wait` tool: until a time, or until
 - When the time comes, the Jobs end or the deadline passes, the agent is told in its transcript and its session goes on where it was. Until a place is free on its harness, the step says "The wait is over. Waiting in the queue for a place to go on."
 - If the earlier session can't be resumed by then, a new one goes on, told the conversation so far, and the transcript says so.
 - The agent can wait only for Jobs it may read. If, when the wait is checked, one of them can no longer be read (or was deleted), the wait can't be met: the agent is told so, without how that Job ended.
-- A workspace holds at most 1,000 waits at once. Chats don't wait, nor does Stem in a connected AI app.
+- A workspace holds at most 1,000 waits at once. Stem in a connected AI app never waits.
+- Whoever may stop the Job sees two buttons beside the line, except that a Job running on a person's own subscription shows them to that person only:
+  - **Go on now** ends the wait at once, with no confirmation: the agent is told that a person had it go on, and decides what to do.
+  - **Change deadline** opens a dialog to pick a **New deadline**, between now and 90 days after the wait began. Choose **Save deadline**. For a wait until a time, that time is the deadline.
+  - If the wait ended meanwhile, the page says "This wait just ended, so nothing changed."
+- A chat waits too. The card under the agent's last answer shows the line and "Send a message to end the wait.": your next message ends the wait, and the agent is told why before it reads your message.
 - **Stop** ends the wait with the Job.
+- A manager can turn off **Can wait before going on** on the agent's settings, under its tools: its Jobs and chats are then no longer offered `jobs_wait`. Turning it off doesn't end waits already open. A setup export carries it.
+
+The Audit records each wait, its end (with who ended it) and each deadline change, by ids only.
 
 ## Stop a Job
 

@@ -230,19 +230,25 @@ test("a step shows which credential it runs on, and why a personal action is pau
   expect(within(workspace!).queryByText(/Paused/)).toBeNull();
 });
 
-test("a step waiting for linked Jobs or a time says so and until when, and once it is over that it queues", () => {
+test("a step waiting for linked Jobs or a time says so and until when, in a <time>, and once it is over that it queues", () => {
   seconds = 0;
   const until = "2026-07-01T09:00:00.000Z";
   show([
-    row("s0", "n_brief", 0, { wait: { jobs: 2, until }, status: "waiting", finishedAt: null }),
-    row("s1", "n_wrap", 0, { wait: { until }, status: "waiting", finishedAt: null }),
+    row("s0", "n_brief", 0, { wait: { id: "wait_a", jobs: 2, until }, status: "waiting", finishedAt: null }),
+    row("s1", "n_wrap", 0, { wait: { id: "wait_b", until }, status: "waiting", finishedAt: null }),
   ]);
   const [linked, time] = screen.getAllByRole("region", { name: /./ });
-  expect(within(linked!).getByRole("status").textContent).toMatch(/^Waiting for 2 linked Jobs · Until /);
-  expect(within(time!).getByRole("status").textContent).toMatch(/^Waiting until /);
+  expect(linked!.querySelector("time")!.closest("span")!.textContent).toMatch(/^Waiting for 2 linked Jobs · Until /);
+  expect(time!.querySelector("time")!.closest("span")!.textContent).toMatch(/^Waiting until /);
+  expect(time!.querySelector("time")!.getAttribute("datetime")).toBe(until);
+  // Nobody here may stop it: the line, no buttons.
+  expect(screen.queryByRole("button", { name: "Go on now" })).toBeNull();
   cleanup();
   show([row("s0", "n_brief", 0, { waitOver: true, queuedAt: new Date(), status: "waiting", finishedAt: null })]);
   expect(screen.getByText("The wait is over. Waiting in the queue for a place to go on.")).toBeTruthy();
+  cleanup();
+  show([row("s0", "n_brief", 0, { waitOver: "timedOut", queuedAt: new Date(), status: "waiting", finishedAt: null })]);
+  expect(screen.getByText("The deadline passed. Waiting in the queue for a place to go on.")).toBeTruthy();
 });
 
 test("a step held at a budget says whose, and promises no reset when its call needs more than that whole budget", () => {

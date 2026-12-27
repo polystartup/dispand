@@ -2505,3 +2505,54 @@ test("a call after jobs_wait in the same answer isn't run: the Job waits, and go
   expect(toolResults(model.inputs[1]!.items, "c2")).toEqual([{ role: "tool", callId: "c2", name: "GitHub_list_repos", result: TEXTS.waiting, isError: true }]);
   expect(model.inputs[1]!.items.at(-1)).toMatchObject({ role: "user", text: expect.stringContaining("jobs_wait") });
 });
+
+test("a cloud chat that waits: its person's message ends the wait, and the model's next call reads why, then the message, in the same turn", async () => {
+  const due = new Date(Date.now() + 60 * 60 * 1000).toISOString();
+  const model = fakeModel(() => ({ toolCalls: [{ id: "w1", name: "jobs_wait", args: { until: due } }] }), say("No news yet."));
+  // Read at call time: the engine it holds is built after the caller.
+  const app: { current?: ReturnType<Parameters<typeof platformToolCaller>[0]> } = {};
+  const { context, engine, agent } = await setup(buttonStep, { client: model.client, tools: platformToolCaller(() => app.current!) });
+  app.current = { ...context, engine };
+  const trigger = await call(
+    router.triggers.create,
+    { agentId: agent.id, name: "Chat", instructions: "", config: { kind: "manual", placement: "chat" } },
+    { context },
+  );
+  const runId = await engine.startJob(trigger.id, context.ownerId);
+  await vi.waitFor(async () => expect((await stepOf(engine, runId, trigger.id)).cliSessionId).toBeTruthy());
+  await engine.sendChat(runId, "Tell me when the order ships.");
+  await vi.waitFor(async () => expect((await runStatus(engine, runId)).status).toBe("waiting"));
+  const [session] = await engine.db.select().from(cloudSessions);
+  const runner = (engine as unknown as { cloud: { driving: Map<string, unknown> } }).cloud;
+  await vi.waitFor(() => expect(runner.driving.has(session!.id)).toBe(false));
+
+  await engine.sendChat(runId, "Any news?");
+  await vi.waitFor(() => expect(model.inputs).toHaveLength(2));
+  await engine.idle();
+  const [wait] = await engine.db.select().from(waits).where(eq(waits.runId, runId));
+  expect(wait).toMatchObject({ state: "ended" });
+  expect(await engine.db.select().from(chatQueue).where(eq(chatQueue.runId, runId))).toEqual([]);
+  const said = model.inputs[1]!.items.flatMap((i) => (i.role === "user" ? [i.text] : [])).join("\n");
+  expect(said).toContain("Your person sent a message, which ended the wait");
+  expect(said.indexOf("ended the wait")).toBeLessThan(said.indexOf("Any news?"));
+  expect(model.inputs).toHaveLength(2);
+});
+
+test("a cloud Job stopped while its loop is held lets go of it: the runner keeps no held session for it", async () => {
+  const due = new Date(Date.now() + 60 * 60 * 1000).toISOString();
+  const model = fakeModel(() => ({ toolCalls: [{ id: "w1", name: "jobs_wait", args: { until: due } }] }));
+  const app: { current?: ReturnType<Parameters<typeof platformToolCaller>[0]> } = {};
+  const { context, engine, agent } = await setup(buttonStep, { client: model.client, tools: platformToolCaller(() => app.current!) });
+  app.current = { ...context, engine };
+  const trigger = await call(
+    router.triggers.create,
+    { agentId: agent.id, name: "Go", instructions: "Watch.", config: { kind: "manual", placement: "button" } },
+    { context },
+  );
+  const runId = await engine.startJob(trigger.id, context.ownerId);
+  const runner = (engine as unknown as { cloud: { held: Set<string> } }).cloud;
+  await vi.waitFor(() => expect(runner.held.size).toBe(1));
+  await engine.stopRun(runId);
+  await engine.idle();
+  expect(runner.held.size).toBe(0);
+});

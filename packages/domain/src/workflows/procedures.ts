@@ -61,7 +61,7 @@ import { hiddenTables, tableCaller } from "../data/table-access.ts";
 import { loadTableSchemas } from "../data/tables.ts";
 import { runMarks } from "../spending/job.ts";
 import { consultPlanHold } from "../spending/plan-holds.ts";
-import { mayStopRun } from "../spending/waits.ts";
+import { mayContinueWait, mayStopRun } from "../spending/waits.ts";
 import { consultMarks } from "../jobs/consults.ts";
 import { JOB } from "../triggers/model.ts";
 import { setTwice, tableIdsOf, type TableSchema } from "./data-steps.ts";
@@ -733,10 +733,48 @@ const stop = memberProcedure.input(z.object({ runId: z.string() })).handler(asyn
   await context.engine.stopRun(input.runId).catch(engineError);
 });
 
+/** Who may end the run's wait or move its deadline: who may stop it, but only its subscriber on a personal subscription (`mayContinueWait`). */
+async function requireContinuable(
+  context: Pick<InitialContext, "db" | "job"> & { actorId: string; access: { workspaceId: string; role: Role | null } },
+  { runId, waitId }: { runId: string; waitId: string },
+): Promise<void> {
+  const [run] = await context.db
+    .select({ workspaceId: runsTable.workspaceId })
+    .from(runsTable)
+    .where(and(eq(runsTable.id, runId), readableRun(asReader(context))));
+  const role = run?.workspaceId === context.access.workspaceId ? context.access.role : null;
+  if (!run || !(await mayContinueWait(context.db, { id: context.actorId, manages: manages(context, role) }, runId, waitId))) throw runNotFound();
+}
+
+const WaitRef = z.object({ runId: z.string().max(64), waitId: z.string().max(64) });
+
+/**
+ * Go on now: whoever may continue its wait (`mayContinueWait`) ends it at once, with no confirmation (it spends a turn, nothing else); its agent is
+ * told a person had it go on (`Engine.endWait`). One that settled or was replaced meanwhile: CONFLICT, nothing changed.
+ */
+const goOn = memberProcedure
+  .use(notJob)
+  .input(WaitRef)
+  .handler(async ({ input, context }) => {
+    await requireContinuable(context, input);
+    if (!(await context.engine.endWait(input.waitId, input.runId, context.actorId))) throw new ORPCError("CONFLICT", message("jobs.waitEnded"));
+  });
+
+/** Whoever may continue its wait (`mayContinueWait`) moves its deadline: after now, and at most 90 days after the wait began (`Engine.moveDeadline`). */
+const changeDeadline = memberProcedure
+  .use(notJob)
+  .input(WaitRef.extend({ dueAt: z.iso.datetime({ offset: true }) }))
+  .handler(async ({ input, context }) => {
+    await requireContinuable(context, input);
+    const moved = await context.engine.moveDeadline(input.waitId, input.runId, new Date(input.dueAt), context.actorId);
+    if (moved === "gone") throw new ORPCError("CONFLICT", message("jobs.waitEnded"));
+    if (moved === "invalid") throw new ORPCError("BAD_REQUEST", message("jobs.waitDeadline"));
+  });
+
 const runInput = z.object({ runId: z.string() });
 /**
  * What the reader may do on the run: manage it (its person: its chat, its Audit), stop it (`canStop`, as `stop`
- * checks: its person, or a person who manages its workspace, `mayStopRun`), and see to its failure (`jobs/failures.ts`): when it was acknowledged and by whom, and
+ * checks: its person, or a person who manages its workspace, `mayStopRun`), end its wait or move its deadline (`canContinueWait`, `mayContinueWait`), and see to its failure (`jobs/failures.ts`): when it was acknowledged and by whom, and
  * whether they may acknowledge it now (`mayAcknowledge`), and its links to its run again (`rerunLinks`). `startedBy`: the name of its person to anyone else,
  * null once they may no longer open its workspace.
  * With who reads the conversation it is in (`sharingOf`), and `consultPlan`, what a consult under it waits for at its
@@ -766,6 +804,7 @@ const access = signedInProcedure.input(runInput).handler(async ({ input, context
       managersOnly: run.managersOnly,
       canManage: run.ownerId === context.ownerId,
       canStop: await mayStopRun(context.db, { id: context.ownerId, manages: manages(context, role) }, run.id),
+      canContinueWait: await mayContinueWait(context.db, { id: context.ownerId, manages: manages(context, role) }, run.id),
       startedBy: starter?.name ?? null,
       acknowledged: may && failure?.at ? { at: failure.at, by: failure.by } : null,
       canAcknowledge: may && !!failure?.open,
@@ -1135,6 +1174,8 @@ export const runs = {
   removeQueued,
   interruptChat,
   stop,
+  goOn,
+  changeDeadline,
   share,
   unshare,
   get: getRun,

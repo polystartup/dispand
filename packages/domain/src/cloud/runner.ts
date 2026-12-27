@@ -286,6 +286,11 @@ export class CloudRunner implements HarnessAdapter<CloudHarness> {
    */
   private readonly calls = new Map<Promise<unknown>, string>();
   private readonly again = new Set<string>();
+  /**
+   * Sessions whose loop let go before a model call (`reserve`: a limit holds it, or its Job waits): what is queued for one waits
+   * with it, and only the engine goes on with it (`resumeQueued`), so a wake's lines all reach its next call.
+   */
+  private readonly held = new Set<string>();
   /** Set by `close`: no session's loop runs again in this process. */
   private closed = false;
   private readonly client: (h: ClientHarness) => ModelClient;
@@ -425,6 +430,7 @@ export class CloudRunner implements HarnessAdapter<CloudHarness> {
     });
     // A reopened session must not race the former model/tool loop on the same transcript.
     await this.driving.get(sessionId);
+    this.held.delete(sessionId);
     await this.locked(sessionId, () => this.emit(sessionId, {}, { type: "session-ended" }));
     return true;
   }
@@ -491,7 +497,7 @@ export class CloudRunner implements HarnessAdapter<CloudHarness> {
       }
       return true;
     });
-    if (known) this.kick(sessionId);
+    if (known && !this.held.has(sessionId)) this.kick(sessionId);
     return known;
   }
 
@@ -625,6 +631,7 @@ export class CloudRunner implements HarnessAdapter<CloudHarness> {
   /** Writes a state change without an event. */
   private async write(id: string, patch: Patch) {
     await this.db.update(cloudSessions).set(patch).where(eq(cloudSessions.id, id));
+    if (patch.status === "done") this.held.delete(id);
   }
 
   /** Writes a state change with its event and seq in one statement, then hands the event to the engine. Call it locked. */
@@ -634,6 +641,7 @@ export class CloudRunner implements HarnessAdapter<CloudHarness> {
       .set({ ...patch, seq: sqlIncrement(), lastEvent: event })
       .where(eq(cloudSessions.id, id))
       .returning({ seq: cloudSessions.seq });
+    if (patch.status === "done") this.held.delete(id);
     if (row) await this.deliver(id, event, row.seq);
   }
 
@@ -664,6 +672,7 @@ export class CloudRunner implements HarnessAdapter<CloudHarness> {
   /** Makes sure the session's loop runs (once). */
   private kick(id: string) {
     if (this.closed) return;
+    this.held.delete(id);
     if (this.driving.has(id)) {
       this.again.add(id);
       return;
@@ -747,7 +756,11 @@ export class CloudRunner implements HarnessAdapter<CloudHarness> {
         }),
       );
       // Held at a limit before its model call: the loop lets go; the turn goes on where it stopped once released.
-      if (done === "held") return;
+      if (done === "held") {
+        // Not once stopped meanwhile (`stop` aborts it): a session that ended is no longer held.
+        if (this.executions.get(id) === execution && !execution.controller.signal.aborted) this.held.add(id);
+        return;
+      }
     }
   }
 

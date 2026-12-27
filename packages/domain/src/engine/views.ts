@@ -147,8 +147,8 @@ export function stepView(s: StepRow) {
       ? { usage: { input: s.inputTokens, output: s.outputTokens ?? 0, cacheRead: s.cacheReadTokens ?? 0, cacheWrite: s.cacheWriteTokens ?? 0 } }
       : {}),
     ...(paused ? { paused } : {}),
-    ...(wait ? { wait: { ...(wait.jobs ? { jobs: wait.jobs } : {}), until: wait.until } } : {}),
-    ...(s.pendingAction?.over && s.queuedAt ? { waitOver: true as const } : {}),
+    ...(wait ? { wait: { id: wait.id, ...(wait.jobs ? { jobs: wait.jobs } : {}), until: wait.until, ...(wait.made ? { made: wait.made } : {}) } } : {}),
+    ...(s.pendingAction?.over && s.queuedAt ? { waitOver: s.pendingAction.over } : {}),
     // Held at its person's own plan limit: which window, and when it resets.
     ...(plan ? { plan: { harness: plan.harness, window: plan.window, until: plan.until } } : {}),
     ...(by ? { pausedBy: { scope: by.scope, period: by.period, ...(by.name ? { name: by.name } : {}), ...(by.never ? { never: by.never } : {}) } } : {}),

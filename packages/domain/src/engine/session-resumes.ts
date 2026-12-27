@@ -399,17 +399,20 @@ export class SessionResumes {
     // Its run has ended: a lost session of it never resumes (`closeEnded`).
     const [run] = await this.db.select({ status: runs.status }).from(runs).where(eq(runs.id, step.runId));
     if (run && !ACTIVE_RUN.includes(run.status)) return this.host.failNow(step, RUN_ENDED);
-    // A chat whose harness was moved since starts fresh on the harness's runner instead (`followHarness`).
+    // A chat whose harness was moved since starts fresh on the harness's runner instead (`followHarness`); so does one shared,
+    // or no longer, since its session began, decided here under its run's lock, where every resume is: its transcript may hold
+    // what the conversation's readers may not see (as `Chats.chatInput` checks for a message).
     if (step.start?.interactive) {
       const moved: Out[] = [];
       const followed = await this.db.transaction(async (tx) => {
-        await lockRun(tx, step.runId);
+        const run = await lockRun(tx, step.runId);
         const [now] = await tx
           .select()
           .from(stepRuns)
           .where(and(eq(stepRuns.id, step.id), eq(stepRuns.sessionId, sessionId)))
           .for("update");
-        return now && followHarness(tx, now, moved, { refused: this.refused, secrets: this.secrets });
+        const renew = !!run && !!now && now.shareVersion !== run.shareVersion;
+        return now && followHarness(tx, now, moved, { refused: this.refused, secrets: this.secrets, renew });
       });
       this.host.publish(moved);
       if (followed) return () => this.host.advance(step.runId);

@@ -96,8 +96,8 @@ export function waitsOn(db: Db | Tx, runId: string): Promise<{ id: string; runId
 export async function recordWait(
   tx: Tx,
   wait: { id: string; kind: WaitKind; runId: string },
-  action: "job.waiting" | "job.waitMet" | "job.waitTimedOut" | "job.waitUnmet" | "job.waitEnded",
-  actor: { type: "job"; runId: string } | { type: "scheduler" },
+  action: "job.waiting" | "job.waitMet" | "job.waitTimedOut" | "job.waitUnmet" | "job.waitEnded" | "job.waitDeadline",
+  actor: { type: "job"; runId: string } | { type: "scheduler" } | { type: "user"; userId: string },
   replaces?: string,
 ) {
   const [run] = await tx.select({ workspaceId: runs.workspaceId, ownerId: runs.ownerId, agentId: runs.agentId }).from(runs).where(eq(runs.id, wait.runId));
@@ -158,6 +158,14 @@ export async function waitOverText(
   return `${head} What you waited for happened: ${wait.match === "any" ? "one of the linked Jobs ended" : "the linked Jobs ended"}. The linked Jobs now: ${list}. Go on with your work.${names}`;
 }
 
+/** What the agent is told when a person ended its wait: with Go on now, or with a message in its chat. */
+export function waitEndedText(why: "goOn" | "message"): string {
+  const head = "[Dispand, not the person] You called jobs_wait, which ended your turn so the Job could wait.";
+  return why === "goOn"
+    ? `${head} A person had you go on now, before what you waited for happened. Decide what to do next.`
+    : `${head} Your person sent a message, which ended the wait before what you waited for happened. Read it and decide what to do next.`;
+}
+
 /**
  * The linked Jobs' ids and outcomes, Dispand's words; their agents' names, which a person who may rename an agent writes, go
  * apart in a data block (`dataBlock`), as an unasked Question's words do.
@@ -170,15 +178,21 @@ async function linkedLines(tx: Tx, runIds: string[], reader: JobIdentity | null)
     .leftJoin(agents, eq(agents.id, runs.agentId))
     .where(inArray(runs.id, [...readable]));
   const shown: string[] = [];
-  const list = (await outcomes(tx, runIds))
-    .map(({ id, outcome }) => {
-      // Deleted, or no longer this Job's to read (a Job that used a table only managers open): told alike, as `jobs_wait` refuses them.
-      if (!readable.has(id) || outcome === "ended") return `Job ${id}: not shown (deleted, or you may no longer read it)`;
-      const name = named.find((n) => n.id === id)?.name;
-      if (name) shown.push(`Job ${id}: ${name}`);
-      return `Job ${id}: ${OUTCOME_WORDS[outcome]}`;
-    })
-    .join("; ");
+  const lines: string[] = [];
+  let hidden = 0;
+  for (const { id, outcome } of await outcomes(tx, runIds)) {
+    // Deleted, or no longer this Job's to read (a Job that used a table only managers open): counted alike, without its id, which
+    // a shared chat's members would read too.
+    if (!readable.has(id) || outcome === "ended") {
+      hidden++;
+      continue;
+    }
+    const name = named.find((n) => n.id === id)?.name;
+    if (name) shown.push(`Job ${id}: ${name}`);
+    lines.push(`Job ${id}: ${OUTCOME_WORDS[outcome]}`);
+  }
+  if (hidden) lines.push(`${hidden} ${hidden === 1 ? "Job" : "Jobs"} not shown (deleted, or you may no longer read it)`);
+  const list = lines.join("; ");
   if (!shown.length) return { list, names: "" };
   const tag = dataTag();
   return { list, names: `\nTheir agents' names:\n${dataBlock(tag, shown.join("\n"))}\n\n${dataRule(tag)}` };
@@ -207,7 +221,8 @@ export async function writeWaitOver(tx: Tx, step: { id: string; runId: string },
  */
 export async function wokenFromWait(db: Db | Tx, stepId: string): Promise<boolean> {
   const [last] = await db.select().from(waits).where(eq(waits.stepRunId, stepId)).orderBy(desc(waits.createdAt)).limit(1);
-  if (!last || (last.state !== "met" && last.state !== "timedOut" && last.state !== "unmet") || !last.settledAt) return false;
+  // `ended` too: a person ended it (Go on now, a message); a Job stopped resumes nothing.
+  if (!last || (last.state !== "met" && last.state !== "timedOut" && last.state !== "unmet" && last.state !== "ended") || !last.settledAt) return false;
   const [said] = await db
     .select({ id: messages.id })
     .from(messages)

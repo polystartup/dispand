@@ -129,6 +129,7 @@ const OTHERS: Record<string, string[]> = {
     ...paths("harnesses", "create update delete setLimit"),
     ...paths("spending", "setBudget setJobLimit setTimeZone setPrice dropItems topUp"),
     "agents.setNativePlugins",
+    "agents.setCanWait",
     "triggers.closed",
     "agents.closed",
     "questions.letGoOn",
@@ -144,7 +145,10 @@ const OTHERS: Record<string, string[]> = {
   "the values of a plugin's element, a table among them by id alone": ["plugins.conflicts"],
   "what a marketplace publishes, not what the workspace made of it": ["plugins.discover", "plugins.preview", "plugins.nativePreview", "marketplaces.list"],
   "a run's record, or what a person says in one: what a Job was given of a table stays in it": [
-    ...paths("runs", "access moved agentUpdated instructions start sendChat setChatSelection steerQueued editQueued removeQueued interruptChat stop"),
+    ...paths(
+      "runs",
+      "access moved agentUpdated instructions start sendChat setChatSelection steerQueued editQueued removeQueued interruptChat stop goOn changeDeadline",
+    ),
     ...paths("runs", "share unshare list conversations failures acknowledge"),
     ...paths("jobs", "start def consults list get did rerun continueOnSubscription continuePastPlanLimit"),
     ...paths("cases", "keep list forJob delete run results"),

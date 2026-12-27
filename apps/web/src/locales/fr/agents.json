@@ -1055,5 +1055,11 @@
     "unlinked": "{{name}} est délié de {{plugin}}. Ses instructions sont à vous.",
     "extra": "Instructions supplémentaires",
     "extraHint": "Envoyées après les instructions de {{plugin}}. Les mises à jour ne les changent jamais."
+  },
+  "canWait": {
+    "label": "Peut attendre avant de continuer",
+    "text": "Le désactiver ne met pas fin aux attentes déjà ouvertes.",
+    "managers": "Seul un gestionnaire peut le changer. Le désactiver ne met pas fin aux attentes déjà ouvertes.",
+    "failed": "Impossible d’enregistrer ce réglage."
   }
 }

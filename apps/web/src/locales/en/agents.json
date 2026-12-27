@@ -1055,5 +1055,11 @@
     "unlinked": "{{name}} is unlinked from {{plugin}}. Its instructions are yours to edit.",
     "extra": "Additional instructions",
     "extraHint": "Sent after {{plugin}}'s instructions. Updates never change them."
+  },
+  "canWait": {
+    "label": "Can wait before going on",
+    "text": "Turning this off doesn't end waits already open.",
+    "managers": "Only a manager changes this. Turning it off doesn't end waits already open.",
+    "failed": "Couldn’t save this setting."
   }
 }

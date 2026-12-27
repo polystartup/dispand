@@ -1,10 +1,10 @@
 import { call } from "@orpc/server";
 import { eq } from "drizzle-orm";
 import { expect, test } from "vitest";
-import { audit, proposals } from "../db/schema.ts";
+import { agents, audit, proposals } from "../db/schema.ts";
 import { previewDraft } from "../plugins/setup-draft.ts";
 import { router } from "../rpc/router.ts";
-import { asCli, ownerContext, personContext, runnerWithClis, stemOf } from "../runners/test-support.ts";
+import { approveAs, asCli, ownerContext, personContext, runnerWithClis, stemOf } from "../runners/test-support.ts";
 import { callPlatformTool, type JobIdentity, type ToolResult } from "./call.ts";
 import { proposalView } from "./proposals.ts";
 
@@ -128,4 +128,15 @@ test("a draft an AI app wrote with a field its workflow's step doesn't have is s
   const [row] = await s.owner.db.select({ items: proposals.items }).from(proposals).where(eq(proposals.id, made.proposalId));
   expect(row!.items.map((i) => i.tool)).toContain("workflows_save");
   expect(JSON.stringify(row!.items)).not.toContain("madeUp");
+});
+
+test("an exported agent that can't wait is drafted, approved and made unable to wait", async () => {
+  const s = await stem();
+  const d = draft({ agents: [{ name: "Intake", systemPrompt: "Open a client.", tables: ["Clients"], canWait: false }], triggers: [], pages: [] });
+  const made = output(await s.tool(ask(d)));
+  await approveAs(s.owner.db, made.proposalId, s.owner.ownerId);
+  expect(await callPlatformTool(s.context, s.job, "proposal_apply", { proposalId: made.proposalId })).toMatchObject({ ok: true });
+  expect(await s.owner.db.select({ name: agents.name, canWait: agents.canWait }).from(agents).where(eq(agents.name, "Intake"))).toEqual([
+    { name: "Intake", canWait: false },
+  ]);
 });

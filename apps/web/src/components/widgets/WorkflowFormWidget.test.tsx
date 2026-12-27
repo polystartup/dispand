@@ -52,6 +52,7 @@ test("a run keeps the trigger of its own version: the chat stays a chat after it
     managersOnly: false,
     canManage: false,
     canStop: false,
+    canContinueWait: false,
     startedBy: null,
     acknowledged: null,
     canAcknowledge: false,

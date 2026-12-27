@@ -115,6 +115,7 @@ test("a chat on a dashboard says who reads it, and its person shares it and stop
     managersOnly: false,
     canManage: false,
     canStop: false,
+    canContinueWait: false,
     startedBy: null,
     acknowledged: null,
     canAcknowledge: false,

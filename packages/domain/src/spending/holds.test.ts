@@ -6,6 +6,7 @@ import { agents, audit, cloudSessions, modelPrices, runs, spending, spendingLimi
 import { Paused } from "../db/jsonb.ts";
 import { createEngine } from "../engine/cli-harness.ts";
 import type { Engine } from "../engine/engine.ts";
+import { stepView } from "../engine/views.ts";
 import { router } from "../rpc/router.ts";
 import { ownerContext } from "../runners/test-support.ts";
 import type { WorkflowDef } from "../workflows/model.ts";
@@ -299,7 +300,7 @@ const chat = (agentId: string): WorkflowDef => ({
   edges: [],
 });
 
-test("a chat message under a reached budget is kept, and its reply waits until the budget lets it", async () => {
+test("a chat message under a reached budget is kept, told held at once, and goes by itself, once, when the budget lets it", async () => {
   const model = fakeModel(paid, say("Hello."), say("Reply."));
   const { context, engine, agent } = await setup(model, 5);
   const workflow = await call(router.workflows.create, { name: "Talk" }, { context });
@@ -313,11 +314,17 @@ test("a chat message under a reached budget is kept, and its reply waits until t
   await engine.sendChat(runId, "Second.");
   await engine.idle();
   expect(model.inputs).toHaveLength(1);
-  expect((await chatStep(engine, runId)).pendingAction?.paused).toBe("budget");
+  // Its person sees at once that it is held, and why: the step's line as before the message.
+  expect(stepView(await chatStep(engine, runId))).toMatchObject({ paused: "budget" });
 
   await raise(engine, context.workspaceId, 1000);
   await vi.waitFor(() => expect(model.inputs).toHaveLength(3));
-  expect(model.inputs[2]!.items).toContainEqual({ role: "user", text: "Second." });
+  await vi.waitFor(async () => expect((await chatStep(engine, runId)).turnStatus).not.toBe("running"));
+  await engine.idle();
+  // Sent by itself, once: no later message needed, none lost or repeated.
+  expect(model.inputs).toHaveLength(3);
+  const said = (n: number) => model.inputs[n]!.items.filter((i) => i.role === "user" && i.text === "Second.").length;
+  expect([said(1), said(2)]).toEqual([0, 1]);
 });
 
 const chatStep = async (engine: Engine, runId: string) => (await engine.db.select().from(stepRuns).where(eq(stepRuns.runId, runId)))[0]!;
