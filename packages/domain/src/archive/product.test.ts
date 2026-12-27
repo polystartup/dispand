@@ -308,6 +308,7 @@ async function historyOf(
     if (r.kind === "switch") return { kind: r.kind, from: r.from, to: r.to };
     if (r.kind === "limit") return { kind: r.kind, outcome: r.outcome, rule: r.rule ?? null };
     if (r.event === "steps-changed") return { kind: r.event };
+    if (r.event === "answer-may-have-run") return { kind: r.event, questionId: named("questions", r.questionId) };
     if ("toolId" in r) return { kind: r.event, toolId: named("tools", r.toolId), name: r.name };
     if ("harnessId" in r) return { kind: r.event, harnessId: named("harnesses", r.harnessId), name: r.name };
     return { kind: r.event, agentId: named("agents", r.agentId), name: r.name };
@@ -584,7 +585,9 @@ async function historyOf(
       },
       remember: q.remember && {
         ...{ scopes: q.remember.scopes, subject: subject(q.remember.subject), decisions: q.remember.decisions ?? null },
-        marked: tools.some((t) => q.remember!.subject.kind === "tool" && t.id === q.remember!.subject.toolId && toolMark(secrets, { tool: t, mine: null }) === q.remember!.mark),
+        marked: tools.some(
+          (t) => q.remember!.subject.kind === "tool" && t.id === q.remember!.subject.toolId && toolMark(secrets, { tool: t, mine: null }) === q.remember!.mark,
+        ),
       },
       ...{ status: q.status, answer: q.answer && answer(q.answer), outcome: q.outcome, createdAt: iso(q.createdAt), answeredAt: when(q.answeredAt) },
       answeredBy:

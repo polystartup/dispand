@@ -450,6 +450,8 @@ const Shown = oneOf("kind", [
   ...(["model-connected", "runner-connected"] as const).map((kind) => z.strictObject({ kind: z.literal(kind), harnessId: Named("harnesses"), name: Name })),
   z.strictObject({ kind: z.literal("agent-set-up"), agentId: Named("agents"), name: Name }),
   z.strictObject({ kind: z.literal("steps-changed") }),
+  /** An answer a lost session was given, which its resume carries again: what it allowed may already have been done. */
+  z.strictObject({ kind: z.literal("answer-may-have-run"), questionId: Named("questions") }),
   /** Its person picked another harness or model: what it ran on and runs on next, by name. */
   z.strictObject({ kind: z.literal("switch"), from: Side, to: Side }),
   /** A call its limits let run unasked, or refused, by the rule that did. */

@@ -222,6 +222,7 @@ const PLACES: Record<Kind, Record<string, Kind | readonly Kind[]>> = {
     "shown.jobId": "jobs",
     "shown.fileId": "files",
     "shown.toolId": "tools",
+    "shown.questionId": "questions",
     "shown.harnessId": "harnesses",
     "shown.agentId": "agents",
   },
