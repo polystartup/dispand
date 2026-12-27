@@ -9,6 +9,7 @@ import { refuseChange, refuseNaming } from "../data/managers-only.ts";
 import { markedTables, namedTables } from "../data/table-access.ts";
 import type { Db } from "../db/client.ts";
 import {
+  AGENT_ACCESS,
   agentNativePlugins,
   agents as agentsTable,
   agentSkills,
@@ -20,6 +21,7 @@ import {
   skillPackages,
   tables as tablesTable,
   tools as toolsTable,
+  user,
 } from "../db/schema.ts";
 import { message } from "../messages/index.ts";
 import { MEMORY_TARGETS } from "../memory/model.ts";
@@ -56,9 +58,13 @@ import { overriddenAfter, refuseOwnDelete, sameValue } from "../plugins/override
 import { forgetConflicts } from "../plugins/conflicts.ts";
 import { agentValues } from "../plugins/update.ts";
 import { personOfCall } from "../runners/grants.ts";
-import { triggerReader } from "../triggers/access.ts";
 import { closeTheirs, holdsPrivate, privateAmong } from "../triggers/private-use.ts";
-import { recordTrigger } from "../triggers/procedures.ts";
+import { managing, recordTrigger } from "../triggers/procedures.ts";
+import { openAgent, privateAgents, triggerReader } from "../triggers/access.ts";
+import { hasRole } from "../workspace/authorize.ts";
+import { AGENTS, recordingReads } from "../workspace/private-reads.ts";
+import { openingOf, setAccess } from "./access.ts";
+import { holdAgent } from "./hold.ts";
 
 type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
 
@@ -166,6 +172,7 @@ function toAgent(row: AgentRow) {
   const {
     id,
     ownerId,
+    access,
     name,
     description,
     harnessId,
@@ -185,6 +192,7 @@ function toAgent(row: AgentRow) {
   return {
     id,
     ownerId,
+    access,
     name,
     description,
     harnessId,
@@ -227,11 +235,25 @@ async function requireHarness(db: Db, workspaceId: string, harnessId: string, ef
   return row;
 }
 
-async function find(context: Pick<InitialContext, "db"> & Pick<Admitted, "access">, id: string) {
-  const [row] = await agentsWithTables(context.db).where(and(eq(agentsTable.id, id), eq(agentsTable.workspaceId, context.access.workspaceId)));
+type Caller = Pick<InitialContext, "db" | "job" | "approvedBy"> & Pick<Admitted, "access" | "actorId">;
+
+/** Holds the workspace's agent `id` for a change the caller may make of it (`holdAgent`), or refuses it as one that isn't there. */
+async function hold(tx: Tx, context: Caller, id: string, how: Pick<Parameters<typeof holdAgent>[2], "lock" | "manages"> = {}) {
+  if (!(await holdAgent(tx, triggerReader(context), { id, workspaceId: context.access.workspaceId, ...how })))
+    throw new ORPCError("NOT_FOUND", message("agent.notFound"));
+}
+
+/** The agent, open to the caller, or one a manager may delete (`toDelete`). */
+async function find(context: Caller, id: string, toDelete = false) {
+  const ofWorkspace = and(eq(agentsTable.id, id), eq(agentsTable.workspaceId, context.access.workspaceId));
+  const [row] = await agentsWithTables(context.db).where(and(ofWorkspace, toDelete && managing(context) ? undefined : openAgent(triggerReader(context))));
   if (!row) throw new ORPCError("NOT_FOUND", message("agent.notFound"));
   return row;
 }
+
+/** What `rows` say, `value`, given to the caller; for a Job, that its conversation read its person's private agents is kept with it (`recordingReads`). */
+const told = <T>(context: Caller, rows: Pick<AgentRow, "access">[], value: T): Promise<T> =>
+  recordingReads(context, () => Promise.resolve({ value, from: rows.some((r) => r.access === "private") ? [AGENTS] : [] }));
 
 /**
  * Replaces the agent's skill packages and explicit tools. Each id must be its workspace's; the rows
@@ -375,8 +397,11 @@ async function withSkillsAndTools(db: Db, row: AgentRow) {
   };
 }
 
-const create = memberProcedure.input(AgentFields).handler(async ({ input, context }) => {
-  const { skillPackageIds, toolIds, toolPermissions, bundles, selfLearning, consults: entries, escalations: people, ...fields } = input;
+/** An agent's fields, and who may open it, which is its maker's to say: no plugin and no Job does. */
+const NewAgent = AgentFields.extend({ access: z.enum(AGENT_ACCESS).optional() });
+
+const create = memberProcedure.input(NewAgent).handler(async ({ input, context }) => {
+  const { access = "workspace", skillPackageIds, toolIds, toolPermissions, bundles, selfLearning, consults: entries, escalations: people, ...fields } = input;
   const harness = await requireHarness(context.db, context.access.workspaceId, fields.harnessId, fields.effort);
   const row = await context.db.transaction(async (tx) => {
     // A plugin's agent names its plugin: held before the tables, as the plugin's removal takes them.
@@ -388,6 +413,7 @@ const create = memberProcedure.input(AgentFields).handler(async ({ input, contex
       .insert(agentsTable)
       .values({
         ...fields,
+        access: context.job ? "workspace" : access,
         model: fields.model ?? null,
         bundles: bundles ?? [],
         selfLearning: selfLearning ?? [],
@@ -550,12 +576,7 @@ const update = memberProcedure
       await lockConsults(tx, current.workspaceId);
       // Then its tables, before its row (`ownTables`).
       const dataTables = await ownTables(tx, current.workspaceId, input.dataTables);
-      const [locked] = await tx
-        .select({ id: agentsTable.id })
-        .from(agentsTable)
-        .where(and(eq(agentsTable.id, id), ofWorkspace))
-        .for("no key update");
-      if (!locked) throw new ORPCError("NOT_FOUND", message("agent.notFound"));
+      await hold(tx, context, id, { lock: "no key update" });
       await refuseChange(tx, context, { agentIds: [id] });
       await refuseNaming(tx, context, namedTables(dataTables), "data.table.managersOnlyAgent");
       // Read whole once held: no save changes its row or its tables meanwhile.
@@ -642,17 +663,18 @@ const update = memberProcedure
   });
 
 const remove = memberProcedure.input(z.object({ id: z.string() })).handler(async ({ input, context }) => {
-  const row = await find(context, input.id);
+  // Its owner's, or a manager's, who may delete one they can't read.
+  const row = await find(context, input.id, true);
   await refuseOwnDelete(context.db, row.pluginId);
   await guard(context.db, context.access.workspaceId, input.id, "delete");
-  if (await agentInUse(context.db, context.access.workspaceId, input.id)) {
-    throw new ORPCError("CONFLICT", message("agent.workflowUses"));
-  }
   // Its Jobs stay: one still going stops first, as a person's stop does (`deleteAgents`).
   const out = await context.db.transaction(async (tx) => {
     // First, as the deletion takes it: no agent is given this one to ask once those that have it are read.
     await lockConsults(tx, context.access.workspaceId);
+    // Held from here: made private meanwhile, it is a colleague's to delete no more, nor once a workflow saved meanwhile uses it.
+    await hold(tx, context, input.id, { lock: "update", manages: managing(context) });
     await refuseChange(tx, context, { agentIds: [input.id] });
+    if (await agentInUse(tx, context.access.workspaceId, input.id)) throw new ORPCError("CONFLICT", message("agent.workflowUses"));
     const recordLoss = await beforeRemoval(tx, { agents: [input.id] });
     const out = await context.engine.deleteAgents(tx, calledBy(context), [input.id]);
     await recordLoss(calledBy(context));
@@ -663,13 +685,58 @@ const remove = memberProcedure.input(z.object({ id: z.string() })).handler(async
 
 const list = memberProcedure.handler(async ({ context }) => {
   const rows = await agentsWithTables(context.db)
-    .where(eq(agentsTable.workspaceId, context.access.workspaceId))
+    .where(and(eq(agentsTable.workspaceId, context.access.workspaceId), openAgent(triggerReader(context))))
     .orderBy(asc(agentsTable.createdAt), asc(agentsTable.id));
-  return withPlugins(context.db, rows);
+  return told(context, rows, await withPlugins(context.db, rows));
 });
 
+/**
+ * To who manages the workspace, the agents they can't open, other people's private ones: that each is there, and whose (`owner` null once they
+ * may no longer open the workspace). What it costs is in `spending.month`, by its id; they may delete it. Never a Job's read.
+ */
+const closed = managerProcedure.use(notJob).handler(async ({ context }) => {
+  const { db, access } = context;
+  const rows = (await privateAgents(triggerReader(context), access.workspaceId)).filter((a) => !a.open);
+  const owners = rows.length
+    ? await db
+        .select({ id: user.id, name: user.name })
+        .from(user)
+        .where(
+          and(
+            inArray(
+              user.id,
+              rows.flatMap((a) => a.ownerId ?? []),
+            ),
+            hasRole(db, user.id, access.workspaceId),
+          ),
+        )
+    : [];
+  return rows.map(({ id, ownerId }) => {
+    const owner = owners.find((o) => o.id === ownerId);
+    return { id, owner: owner ? { name: owner.name } : null };
+  });
+});
+
+/** Who may open the agent, set by its owner in their own name: a private one's triggers are private, and it is opened alone (`setAccess`). */
+const access = memberProcedure
+  .use(notJob)
+  .input(z.object({ id: z.string().max(64), access: z.enum(AGENT_ACCESS) }))
+  .handler(async ({ input, context }) => {
+    await setAccess(context, input.id, input.access);
+    return { ok: true as const };
+  });
+
+/** What the owner of a private agent is told before they open it: whether it has memory, and how many requests that wait opening drops. */
+const opening = memberProcedure
+  .use(notJob)
+  .input(z.object({ id: z.string().max(64) }))
+  .handler(async ({ input, context }) => openingOf(context.db, context.access.workspaceId, (await find(context, input.id)).id, context.actorId));
+
 const get = memberProcedure.input(z.object({ id: z.string() })).handler(async ({ input, context }) => {
-  return withSkillsAndTools(context.db, await find(context, input.id));
+  const row = await find(context, input.id);
+  // To a person: whether who has access is theirs to say (`setAccess`).
+  const yours = context.job ? {} : { yours: row.ownerId === context.actorId };
+  return told(context, [row], { ...(await withSkillsAndTools(context.db, row)), ...yours });
 });
 
 /**
@@ -723,7 +790,7 @@ const toolAsk = memberProcedure.input(z.object({ id: z.string() })).handler(asyn
   const saved = await savedPermissions(context.db, { workspaceId: agent.workspaceId, agentId: agent.id, toolRows });
   const counts = await actionCounts(context.db, agent, toolRows);
   const listed = toolRows.map((tool) => ({ tool, ...saved.get(tool.id)! })).sort((a, b) => a.tool.name.localeCompare(b.tool.name));
-  return listed.map(({ tool, unasked, denied, limits }) => ({
+  const actions = listed.map(({ tool, unasked, denied, limits }) => ({
     toolId: tool.id,
     name: tool.name,
     actions: enabledActions(tool).map((a) => {
@@ -746,6 +813,7 @@ const toolAsk = memberProcedure.input(z.object({ id: z.string() })).handler(asyn
       };
     }),
   }));
+  return told(context, [agent], actions);
 });
 
 /**
@@ -755,13 +823,12 @@ const toolAsk = memberProcedure.input(z.object({ id: z.string() })).handler(asyn
 const setToolPermission = memberProcedure
   .input(z.object({ agentId: z.string(), toolId: z.string(), action: z.string(), permission: Permission }))
   .handler(async ({ input, context }) => {
-    // The caller's agent, as the other agent procedures find it; the write then checks its workspace.
-    const agent = await find(context, input.agentId);
     await context.db.transaction(async (tx) => {
-      await refuseChange(tx, context, { agentIds: [agent.id] });
-      const written = await setPermission(tx, agent.workspaceId, input);
+      await hold(tx, context, input.agentId);
+      await refuseChange(tx, context, { agentIds: [input.agentId] });
+      const written = await setPermission(tx, context.access.workspaceId, input);
       if (!written) throw new ORPCError("NOT_FOUND", message("agent.notFound"));
-      await recordAgentUpdated(tx, calledBy(context), agent.id, written.changed ? { permissions: "changed", toolId: input.toolId } : {});
+      await recordAgentUpdated(tx, calledBy(context), input.agentId, written.changed ? { permissions: "changed", toolId: input.toolId } : {});
     });
     // A Run too: it may drop the tool's older grants, which strict permissions had stopped honouring but a running session still has.
     await context.engine.narrowSessions(input.agentId, context.db);
@@ -776,11 +843,11 @@ const setToolLimits = memberProcedure
   .use(notJob)
   .input(z.object({ agentId: z.string(), toolId: z.string(), action: z.string(), schema: z.string(), runWhen: LimitRules, neverWhen: LimitRules }))
   .handler(async ({ input, context }) => {
-    const agent = await find(context, input.agentId);
     await context.db.transaction(async (tx) => {
-      await refuseChange(tx, context, { agentIds: [agent.id] });
-      if (!(await setLimits(tx, agent.workspaceId, input))) throw new ORPCError("NOT_FOUND", message("agent.notFound"));
-      await recordAgentUpdated(tx, calledBy(context), agent.id, { permissions: "changed", toolId: input.toolId });
+      await hold(tx, context, input.agentId);
+      await refuseChange(tx, context, { agentIds: [input.agentId] });
+      if (!(await setLimits(tx, context.access.workspaceId, input))) throw new ORPCError("NOT_FOUND", message("agent.notFound"));
+      await recordAgentUpdated(tx, calledBy(context), input.agentId, { permissions: "changed", toolId: input.toolId });
     });
     return { ok: true as const };
   });
@@ -803,7 +870,6 @@ const setNativePlugins = managerProcedure
   )
   .handler(async ({ input, context }) => {
     const { workspaceId } = context.access;
-    const ofWorkspace = eq(agentsTable.workspaceId, context.access.workspaceId);
     await context.db.transaction(async (tx) => {
       // Shared locks: a plugin can't be removed while it is being granted. The plugins before the agent, as a
       // plugin's removal takes them.
@@ -814,23 +880,18 @@ const setNativePlugins = managerProcedure
             .where(and(inArray(plugins.id, input.pluginIds), eq(plugins.workspaceId, workspaceId), eq(plugins.source, "marketplace")))
             .for("share")
         : [];
-      const [agent] = await tx
-        .select({ id: agentsTable.id })
-        .from(agentsTable)
-        .where(and(eq(agentsTable.id, input.agentId), ofWorkspace))
-        .for("update");
-      if (!agent) throw new ORPCError("NOT_FOUND", message("agent.notFound"));
+      await hold(tx, context, input.agentId, { lock: "update" });
       if (found.length !== input.pluginIds.length) throw new ORPCError("NOT_FOUND", message("plugins.notFound"));
-      const had = (await tx.delete(agentNativePlugins).where(eq(agentNativePlugins.agentId, agent.id)).returning()).map((p) => p.pluginId);
-      if (input.pluginIds.length) await tx.insert(agentNativePlugins).values(input.pluginIds.map((pluginId) => ({ agentId: agent.id, pluginId })));
+      const had = (await tx.delete(agentNativePlugins).where(eq(agentNativePlugins.agentId, input.agentId)).returning()).map((p) => p.pluginId);
+      if (input.pluginIds.length) await tx.insert(agentNativePlugins).values(input.pluginIds.map((pluginId) => ({ agentId: input.agentId, pluginId })));
       await recordAudit(tx, {
         workspaceId,
         ownerId: context.actorId,
         actor: { type: "user", userId: context.actorId },
         action: "plugin.nativeGranted",
-        resource: { type: "agent", id: agent.id },
+        resource: { type: "agent", id: input.agentId },
         details: {
-          agentId: agent.id,
+          agentId: input.agentId,
           items: input.pluginIds.length,
           ...(sameValue("agent", "nativePlugins", had, input.pluginIds) ? {} : { access: "changed" }),
         },
@@ -860,14 +921,10 @@ const removeCliRule = memberProcedure
   .handler(async ({ input, context }) => {
     const ofWorkspace = eq(agentsTable.workspaceId, context.access.workspaceId);
     await context.db.transaction(async (tx) => {
-      const [agent] = await tx
-        .select({ cliRules: agentsTable.cliRules })
-        .from(agentsTable)
-        .where(and(eq(agentsTable.id, input.id), ofWorkspace))
-        .for("update");
-      if (!agent) throw new ORPCError("NOT_FOUND", message("agent.notFound"));
+      await hold(tx, context, input.id, { lock: "update" });
       await refuseChange(tx, context, { agentIds: [input.id] });
-      const cliRules = agent.cliRules.filter((entry) => entry.cli !== input.cli || entry.rule !== input.rule);
+      const [agent] = await tx.select({ cliRules: agentsTable.cliRules }).from(agentsTable).where(eq(agentsTable.id, input.id));
+      const cliRules = agent!.cliRules.filter((entry) => entry.cli !== input.cli || entry.rule !== input.rule);
       await tx
         .update(agentsTable)
         .set({ cliRules })
@@ -876,7 +933,7 @@ const removeCliRule = memberProcedure
         tx,
         calledBy(context),
         input.id,
-        cliRules.length === agent.cliRules.length ? {} : { permissions: "changed", harnessKind: input.cli },
+        cliRules.length === agent!.cliRules.length ? {} : { permissions: "changed", harnessKind: input.cli },
       );
     });
     return { ok: true as const };
@@ -925,8 +982,7 @@ const chat = memberProcedure
   .use(notJob)
   .input(z.object({ agentId: z.string().max(64) }))
   .handler(async ({ input, context }) => {
-    const agent = await find(context, input.agentId);
-    const triggerId = await ensureChat(context.db, agent.id, context.actorId);
+    const triggerId = await ensureChat(context.db, context.access.workspaceId, input.agentId, context.actorId);
     if (!triggerId) throw new ORPCError("NOT_FOUND", message("agent.notFound"));
     return { triggerId };
   });
@@ -949,6 +1005,9 @@ export const agents = {
   create,
   update,
   delete: remove,
+  setAccess: access,
+  opening,
+  closed,
   list,
   get,
   record,

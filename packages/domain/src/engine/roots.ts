@@ -71,11 +71,11 @@ export async function refusedRun(db: Db | Tx, runId: string, refused: Refused): 
  */
 export async function askCheckpoint(tx: Tx, root: typeof roots.$inferSelect, onJob: string): Promise<string> {
   const involved = await tx
-    .selectDistinct({ name: jobAgentNameSql })
+    .selectDistinct({ name: jobAgentNameSql() })
     .from(runs)
     .leftJoin(agents, eq(agents.id, runs.agentId))
     .where(and(eq(runs.rootId, root.id), eq(runs.source, "agent")))
-    .orderBy(asc(jobAgentNameSql))
+    .orderBy(asc(jobAgentNameSql()))
     .limit(MAX_AGENTS);
   const [chat] =
     root.kind === "chat" && root.runId

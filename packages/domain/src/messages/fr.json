@@ -57,9 +57,12 @@
     "guard": {
       "delete": "Stem ne peut pas être supprimé.",
       "managersOnlyTable": "Stem ne peut pas travailler sur une table que seuls les gestionnaires peuvent ouvrir : donnez-la à un autre agent.",
-      "rename": "Stem ne peut pas être renommé."
+      "rename": "Stem ne peut pas être renommé.",
+      "private": "Stem ne peut pas être rendu privé."
     },
-    "itemCutShort": "Cet élément a pris trop de temps et a été clos comme interrompu : cet appel n’a rien créé. Appelez proposal_apply pour voir où en est la proposition."
+    "itemCutShort": "Cet élément a pris trop de temps et a été clos comme interrompu : cet appel n’a rien créé. Appelez proposal_apply pour voir où en est la proposition.",
+    "ownAccess": "Seul le propriétaire de l’agent peut changer qui y a accès.",
+    "privateChat": "Un agent privé a travaillé dans cette conversation : elle ne peut pas être partagée."
   },
   "tools": {
     "notFound": "Cet outil n’existe pas.",
@@ -104,11 +107,13 @@
     "catalogOnMachineImage": "{{name}} s’exécute sur le runner en conteneur du propriétaire, dans un conteneur à lui, et seulement sur un runner à jour : il l’ajoute depuis le catalogue dans Plugins › Outils, qui affiche sa configuration dès qu’un de ses runners la prend.",
     "holder": {
       "agent": "L’agent « {{name}} » utilise cet outil.",
+      "anAgent": "Un agent utilise cet outil.",
       "skill": "La compétence « {{name}} » exige cet outil.",
       "workflow": "Le workflow « {{name}} » utilise cet outil.",
       "run": "Une exécution du workflow « {{name}} » utilise encore cet outil.",
       "stays": {
         "agent": "L’agent « {{name}} » utilise cet outil : il reste sur son runner.",
+        "anAgent": "Un agent utilise cet outil : il reste sur son runner.",
         "skill": "La compétence « {{name}} » exige cet outil : il reste sur son runner.",
         "workflow": "Le workflow « {{name}} » utilise cet outil : il reste sur son runner.",
         "run": "Une exécution du workflow « {{name}} » utilise encore cet outil : il reste sur son runner."
@@ -392,7 +397,8 @@
       "triggerJob": "Un Job qu’il a lancé est en cours ou en attente.",
       "held_one": "Il a {{count}} changement mis en attente de son tour.",
       "held_other": "Il a {{count}} changements mis en attente de leur tour.",
-      "pageStarts": "Une page le lance."
+      "pageStarts": "Une page le lance.",
+      "privateAgentUses": "L’agent privé de quelqu’un utilise un élément que cette opération supprime."
     },
     "auto": {
       "moved": "{{plugin}} a changé pendant sa mise à jour automatique : elle sera retentée.",
@@ -603,7 +609,8 @@
     "droppedOnHold": "il a été abandonné pendant que son déclencheur était suspendu",
     "doneWhen": {
       "tableGone": "Sa table a été supprimée."
-    }
+    },
+    "agentPrivate": "Cet agent est privé, donc ses déclencheurs aussi : ouvrez d’abord l’agent à l’espace de travail."
   },
   "workflows": {
     "notFound": "Ce workflow n’existe pas.",
@@ -812,7 +819,9 @@
     "fire": {
       "changed": "Le déclencheur a été modifié : il lit autre chose maintenant.",
       "notWatching": "Le déclencheur ne surveille plus ce changement."
-    }
+    },
+    "agentPrivate": "{{agent}} est privé désormais : seul son propriétaire l’utilise.",
+    "agentPrivateShared": "Cet agent est désormais privé : arrêtez de partager cette conversation pour continuer."
   },
   "harness": {
     "cliNotReported": "Le runner n’a pas signalé {{cli}}.",
@@ -927,6 +936,7 @@
     "editedFromForm": "Cette compétence se modifie depuis son formulaire.",
     "fileNotFound": "Ce fichier n’existe pas.",
     "usedByAgent": "L’agent « {{agent}} » utilise cette compétence.",
+    "usedByAnAgent": "Un agent utilise cette compétence.",
     "package": {
       "empty": "Un paquet de compétences a besoin d’au moins une compétence.",
       "tooManyFiles": "Un paquet de compétences contient au plus {{max}} fichiers.",

@@ -51,6 +51,7 @@ const ALSO = new Set([
   "schedules.enabled", // a flag
   "triggers.enabled", // a flag
   "triggers.access", // who it is open to: a kind
+  "agents.access", // the same
   "step_runs.working", // a flag
   "runs.managers_only", // a flag
   "audit.action", // a kind: an item's last hand-over, for the push flush

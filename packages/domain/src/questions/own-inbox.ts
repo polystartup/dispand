@@ -1,8 +1,9 @@
 import { and, desc, eq, isNotNull, isNull, ne, or, sql } from "drizzle-orm";
 import type { Db, Tx } from "../db/client.ts";
 import { agents, questions, roots, runs } from "../db/schema.ts";
-import { jobAgentNameSql } from "../jobs/agent-name.ts";
+import { jobAgentNameFor } from "../jobs/agent-name.ts";
 import { runBound } from "../engine/views.ts";
+import { runReader } from "../triggers/access.ts";
 import { readableRun } from "../workspace/access.ts";
 
 /** The most items an agent's inbox gives, newest first. */
@@ -28,7 +29,7 @@ export async function ownInbox(db: Db | Tx, runId: string, questionId?: string) 
   const ownerId = caller.ownerId ?? "";
   const configure = caller.snapshot?.bundles?.includes("configure") ?? false;
   const items = await db
-    .select({ q: questions, agentId: runs.agentId, agentName: jobAgentNameSql, conversationId: runs.conversationId })
+    .select({ q: questions, agentId: runs.agentId, agentName: jobAgentNameFor(runReader(db, { id: runId, ownerId })), conversationId: runs.conversationId })
     .from(questions)
     .innerJoin(runs, eq(runs.id, questions.runId))
     .innerJoin(roots, eq(roots.id, runs.rootId))

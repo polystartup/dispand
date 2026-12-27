@@ -11,20 +11,20 @@ import { message } from "../messages/index.ts";
 import { type Admitted, type InitialContext, memberProcedure, notJob } from "../rpc/context.ts";
 import { runMarks } from "../spending/job.ts";
 import { engineError } from "../workflows/procedures.ts";
-import { openTrigger, triggerReader } from "../triggers/access.ts";
+import { openAgent, openTrigger, triggerReader } from "../triggers/access.ts";
 import { readableIds } from "../workspace/access.ts";
 import { inputRefused } from "./rerun.ts";
 
 // An agent's saved cases run again on the agent as it is now, to read beside what it did then. Each is a trial
 // (`Engine.startCases`): steered, on the workspace's model key, over at its first proposed change or question, with nobody asked.
 
-/** The agent, of the person's workspace: whoever is a member there may edit it (`agents.update`), and so runs its cases. */
-async function agentOf(context: Pick<InitialContext, "db"> & Pick<Admitted, "access">, agentId: string) {
+/** The agent, of the person's workspace and open to them: whoever is a member there may edit it (`agents.update`), and so runs its cases. */
+async function agentOf(context: Pick<InitialContext, "db" | "job"> & Admitted, agentId: string) {
   const [agent] = await context.db
     .select({ id: agents.id, modelRule: agents.modelRule, harness: harnesses.type })
     .from(agents)
     .innerJoin(harnesses, eq(harnesses.id, agents.harnessId))
-    .where(and(eq(agents.id, agentId), eq(agents.workspaceId, context.access.workspaceId)));
+    .where(and(eq(agents.id, agentId), eq(agents.workspaceId, context.access.workspaceId), openAgent(triggerReader(context))));
   if (!agent) throw new ORPCError("NOT_FOUND", message("agent.notFound"));
   return agent;
 }

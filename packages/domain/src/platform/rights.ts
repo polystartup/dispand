@@ -8,6 +8,7 @@ import { message } from "../messages/index.ts";
 import { overriddenAfter } from "../plugins/overrides.ts";
 import { emitLog } from "../telemetry/index.ts";
 import { inScope, markedIn, mayOpenTable, type TableCaller, type TableMark } from "../data/table-access.ts";
+import { closedToRun, openToRun } from "../triggers/access.ts";
 import { MAX_AGENT_TABLES, type TableScope } from "./bundles.ts";
 
 // What a Job, or an agent, may use now: the one place the platform's authorization reads it.
@@ -65,7 +66,7 @@ export function narrow(a: TableScope, b: TableScope, marked: string[]): TableSco
 /**
  * What the Job may use now: the bundles, tables and self-learning targets of its snapshot that its agent still has.
  * Rights shrink with the agent at once and never grow after the Job was created. Null once the
- * Job is over (or when the identity names no Job of that workspace and agent).
+ * Job is over (or when the identity names no Job of that workspace and agent), or its agent is no longer open to it (`closedToRun` says so).
  */
 export async function rightsOf(db: Db | Tx, job: Pick<JobIdentity, "runId" | "workspaceId" | "agentId">): Promise<(Rights & { workspaceId: string }) | null> {
   const [row] = await db
@@ -80,7 +81,7 @@ export async function rightsOf(db: Db | Tx, job: Pick<JobIdentity, "runId" | "wo
       marked: markedIn(runs.workspaceId),
     })
     .from(runs)
-    .innerJoin(agents, eq(agents.id, runs.agentId))
+    .innerJoin(agents, and(eq(agents.id, runs.agentId), openToRun(db, job.runId)))
     .where(and(eq(runs.id, job.runId), eq(runs.workspaceId, job.workspaceId), eq(runs.agentId, job.agentId), eq(runs.source, "agent")));
   if (!row || (row.status !== "running" && row.status !== "waiting")) return null;
   const snapshot = row.snapshot;
@@ -123,7 +124,7 @@ export async function callerReaches(
  * nothing else. Both rows are locked first (the agent, then the run: the order an agent's
  * delete takes them in, `deleteAgents`), and the agent's list is read after, so two Jobs creating
  * tables at once each add theirs. A table whose deletion hasn't committed yet still counts toward
- * `MAX_AGENT_TABLES`. On a plugin's agent, the tables become the owner's override.
+ * `MAX_AGENT_TABLES`. Refused, the table with it, once the agent is no longer open to the Job. On a plugin's agent, the tables become the owner's override.
  */
 export async function joinCreatedTable(tx: Tx, job: JobIdentity, tableId: string): Promise<void> {
   const [agent] = await tx
@@ -131,6 +132,8 @@ export async function joinCreatedTable(tx: Tx, job: JobIdentity, tableId: string
     .from(agents)
     .where(and(eq(agents.id, job.agentId), eq(agents.workspaceId, job.workspaceId)))
     .for("update");
+  const closed = await closedToRun(tx, job.runId, job.agentId);
+  if (closed) throw new ORPCError("FORBIDDEN", message(closed.key, closed.values));
   const [run] = await tx
     .select({ snapshot: runs.snapshot })
     .from(runs)

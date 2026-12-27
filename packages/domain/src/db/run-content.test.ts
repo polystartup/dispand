@@ -43,6 +43,7 @@ const COUNTS = "answers amounts, counts and ids, never a run's words";
 const LISTED: [string, string][] = [
   ["packages/domain/src/agents/action-counts.ts", COUNTS],
   ["packages/domain/src/agents/record.ts", RULE],
+  ["packages/domain/src/agents/access.ts", "counts the consults that wait of the agent its owner opens, and answers how many"],
   ["packages/domain/src/agents/remember.ts", OWN_JOB],
   ["packages/domain/src/api/router.ts", "`readableRun` (`visibleJobs`), and no run of a conversation at all"],
   ["packages/domain/src/artifacts/procedures.ts", RULE],
@@ -130,6 +131,10 @@ const LISTED: [string, string][] = [
   ["packages/domain/src/tools/ask-later.ts", "asks a person about their own account, and ends what it asked, found by that account"],
   ["packages/domain/src/tools/procedures.ts", "uses up the approvals asked in the runs of the person who calls, and answers nothing of them"],
   ["packages/domain/src/tools/sign-in-for.ts", "marks the live chats that use a tool, found by its id, and answers nothing of them"],
+  [
+    "packages/domain/src/triggers/access.ts",
+    "the name its own run began with, in what tells its session, or who may write in it, that its agent is private now",
+  ],
   ["packages/domain/src/workflows/conversation-runners.ts", RULE],
   ["packages/domain/src/workflows/conversations.ts", RULE],
   ["packages/domain/src/workflows/procedures.ts", RULE],

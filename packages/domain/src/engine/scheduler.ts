@@ -43,7 +43,7 @@ import { signInOf } from "../tools/catalog.ts";
 import { removedFrom, signInFor } from "../tools/sign-in-for.ts";
 import { signInBy } from "../tools/store.ts";
 import { covers, ownTrigger } from "../runners/grants.ts";
-import { recordedName, recordedPrivate, standing, stands } from "../triggers/access.ts";
+import { recordedAgentNameSql, recordedName, recordedPrivate, standing, stands } from "../triggers/access.ts";
 import { canonicalJson, JOB, leavesOut, takesItems, type TriggerConfig } from "../triggers/model.ts";
 import { MAX_HELD_POLL_ITEMS } from "../triggers/webhooks.ts";
 import { latestFireBetween, nextFireAfter } from "../workflows/schedule.ts";
@@ -314,7 +314,7 @@ type Page = { status: Exclude<PollStatus, "calling">; runIds: string[]; token: s
 /** An agent's name now, for a Job event's outputs; empty when it is gone. */
 async function agentNameOf(tx: Tx, agentId: unknown): Promise<string> {
   if (typeof agentId !== "string") return "";
-  const [agent] = await tx.select({ name: agents.name }).from(agents).where(eq(agents.id, agentId));
+  const [agent] = await tx.select({ name: recordedAgentNameSql }).from(agents).where(eq(agents.id, agentId));
   return agent?.name ?? "";
 }
 

@@ -4,6 +4,7 @@ import { Bot, Plus } from "lucide-react";
 import { z } from "zod";
 import { Button } from "@/components/ui/button";
 import { StemMark } from "../components/assistant/StemMark.tsx";
+import { ClosedAgents } from "../components/agents/ClosedAgents.tsx";
 import { AgentSaved } from "../components/settings/AgentEditor.tsx";
 import { Empty, List } from "../components/settings/parts.tsx";
 import { PageHeader } from "../components/Placeholder.tsx";
@@ -66,6 +67,7 @@ function Agents() {
                 </span>
                 <span className="flex min-w-0 flex-1 flex-wrap items-center justify-between gap-x-3">
                   <span className="truncate font-semibold">{qualifiedName(a.plugin?.name ?? null, a.name)}</span>
+                  {a.access === "private" && <span className="shrink-0 text-sm text-muted">{t("access.private")}</span>}
                   <span className="truncate text-sm text-muted">{harnessName.get(a.harnessId)}</span>
                 </span>
               </Link>
@@ -73,6 +75,7 @@ function Agents() {
           ))}
         </List>
       )}
+      <ClosedAgents />
     </>
   );
 }

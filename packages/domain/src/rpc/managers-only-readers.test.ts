@@ -108,6 +108,7 @@ const REFUSED: Record<string, (s: Setup) => unknown[]> = {
   "triggers.release": (s) => [{ id: s.trigger }],
   "triggers.dropWaiting": (s) => [{ id: s.trigger, expected: 0 }],
   "triggers.allowAccount": (s) => [{ id: s.ownTrigger, accounts: [] }],
+  "agents.setAccess": (s) => [{ id: s.free, access: "private" }],
 };
 
 const paths = (group: string, names: string) => names.split(" ").map((name) => `${group}.${name}`);
@@ -124,11 +125,12 @@ const OTHERS: Record<string, string[]> = {
     ...paths("spending", "setBudget setJobLimit setTimeZone setPrice dropItems topUp"),
     "agents.setNativePlugins",
     "triggers.closed",
+    "agents.closed",
     "questions.letGoOn",
     ...paths("workspace", "setCheckpoint setStrictPermissions"),
   ],
   "a table of its own that it makes, which every member opens": ["tables.create", "rows.importNew"],
-  "an agent, with its tables by id alone": paths("agents", "list get toolAsk nativePlugins cliRules people assistant ensureAssistant chat draft"),
+  "an agent, with its tables by id alone": paths("agents", "list get toolAsk nativePlugins cliRules people assistant ensureAssistant chat draft opening"),
   "the values of a plugin's element, a table among them by id alone": ["plugins.conflicts"],
   "what a marketplace publishes, not what the workspace made of it": ["plugins.discover", "plugins.preview", "plugins.nativePreview", "marketplaces.list"],
   "a run's record, or what a person says in one: what a Job was given of a table stays in it": [

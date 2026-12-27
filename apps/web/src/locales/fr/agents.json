@@ -645,6 +645,8 @@
     "short_month": "Il reste trop peu du budget mensuel de {{name}} pour le prochain appel",
     "shortAt_day": "Il reste trop peu du budget quotidien de {{name}} pour le prochain appel, depuis {{time}}",
     "shortAt_month": "Il reste trop peu du budget mensuel de {{name}} pour le prochain appel, depuis {{time}}",
+    "setBy_budget": "Budget fixé par {{person}}.",
+    "setBy_jobLimit": "Limite par Job fixée par {{person}}.",
     "alsoLimited": "Aussi limité par :",
     "otherLine": "{{name}} : {{state}}",
     "other_workspace_month": "Le budget mensuel de cet espace de travail",
@@ -913,5 +915,42 @@
       },
       "thenBare": "Alors"
     }
+  },
+  "access": {
+    "label": "Qui y a accès",
+    "private": "Privé",
+    "workspace": "Espace de travail",
+    "privateText": "Vous seul voyez, modifiez et utilisez cet agent, ses déclencheurs et ses Jobs.",
+    "workspaceText": "Tout l’espace de travail peut voir, modifier et utiliser cet agent.",
+    "failed": "Impossible de changer qui y a accès. Réessayez.",
+    "open": {
+      "title": "Ouvrir {{agent}} à l’espace de travail ?",
+      "text": "Tout l’espace de travail verra ses instructions, ses compétences et ses outils, pourra les modifier et l’utiliser. Ses déclencheurs et ses Jobs passés restent privés, mais les gestionnaires verront dans l’Audit ce qu’il a fait pendant qu’il était privé, et un chat à vous qui l’a consulté montre ces consultations à ceux avec qui vous le partagez.",
+      "triggers": "Les modifications de vos collègues s’appliqueront aussi à vos déclencheurs privés, avec vos comptes.",
+      "memory": "L’espace de travail lira aussi ce qu’il a appris. <look>Le parcourir et l’effacer d’abord</look>",
+      "dropped_one": "{{count}} demande en attente sera supprimée.",
+      "dropped_other": "{{count}} demandes en attente seront supprimées.",
+      "confirm": "Ouvrir à l’espace de travail",
+      "keep": "Le garder privé"
+    },
+    "close": {
+      "title": "Rendre {{agent}} privé ?",
+      "text": "Vous seul le verrez, le modifierez et l’utiliserez. Les consultations de vos collègues s’arrêtent, leurs déclencheurs sur cet agent s’arrêtent, et il quitte son plugin.",
+      "skills": "Il continue d’utiliser les compétences partagées de l’espace de travail (<skills></skills>) : les modifications de vos collègues s’y appliquent toujours.",
+      "newTab": " (s’ouvre dans un nouvel onglet)",
+      "harness": "Les modifications de son harnais par un gestionnaire s’appliquent aussi.",
+      "confirm": "Le rendre privé",
+      "keep": "Le laisser ouvert"
+    },
+    "someone": "quelqu’un",
+    "managerRow": "Privé, de {{person}}",
+    "budget_day": "Budget : {{amount}} par jour",
+    "budget_month": "Budget : {{amount}} par mois",
+    "jobLimit": "Limite par Job : {{amount}}",
+    "managerDelete": "Supprimer",
+    "managerDeleteNamed": "Supprimer l’agent privé de {{person}}",
+    "deleteTitle": "Supprimer l’agent privé de {{person}} ?",
+    "deleteText": "Ses déclencheurs, sa mémoire et son budget sont supprimés avec lui, et ses Jobs en cours s’arrêtent. Cette action est définitive.",
+    "deleteCancel": "Annuler"
   }
 }

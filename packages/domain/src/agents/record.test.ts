@@ -316,6 +316,7 @@ test("each of an agent's settings a person can change is a mark at its next Job,
     modelRule: save({ modelRule: { v: 1, class: [], provider: [], billing: [], harness: [second.harnessId], effort: null } }),
     ...{ id: SELF, workspaceId: SELF, ownerId: SELF, builtIn: SELF, createdAt: SELF, pluginId: SELF, pluginComponent: SELF, upstream: SELF, overridden: SELF },
     revision: "counts the saves",
+    access: "who may open it, not what its Jobs do",
   };
   // A new field fails until it is here.
   expect(Object.keys(changes).sort()).toEqual([...new Set([...Object.keys(AgentFields.shape), ...Object.keys(getTableColumns(agents))])].sort());

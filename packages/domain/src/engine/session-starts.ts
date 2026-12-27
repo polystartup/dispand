@@ -32,8 +32,9 @@ import { rootGoing } from "./roots.ts";
 import { sessionHarness } from "./session-harness.ts";
 import type { Waiting } from "../models/resolve.ts";
 import { next, refusedOf, take, type Refused } from "./slots.ts";
+import { openAgent, runReader } from "../triggers/access.ts";
 import { isSteered, sessionTakesSteering } from "./steering.ts";
-import { steerByCommunity } from "./tooling.ts";
+import { closedToStep, steerByCommunity } from "./tooling.ts";
 import { deliveredTranscript, resumeOwned, undeliveredMessages } from "./step-rows.ts";
 import { NOTES_PROPOSE_NAME } from "./job-def.ts";
 import { ACTIVE_STEP, holdsSlot } from "./step-status.ts";
@@ -69,9 +70,15 @@ type Shared = {
  * descriptions as they are now. `sameSide`: a session that can't run steered (`sessionTakesSteering`), which gets
  * no answer from the other side of `configure`.
  */
-async function agentTargets(db: Db, entries: ConsultEntry[], agentId: string, sameSide: boolean): Promise<AskTarget[]> {
+async function agentTargets(
+  db: Db,
+  entries: ConsultEntry[],
+  run: { id: string; ownerId: string | null },
+  agentId: string,
+  sameSide: boolean,
+): Promise<AskTarget[]> {
   const then = new Set(entries.map((e) => e.agentId));
-  return (await consultRights(db, agentId, undefined, sameSide))
+  return (await consultRights(db, agentId, undefined, sameSide, openAgent(runReader(db, run))))
     .filter((a) => then.has(a.id))
     .map(({ id, name, description }) => ({ kind: "agent", id, name, description }));
 }
@@ -195,7 +202,7 @@ export class SessionStarts {
     // checked again, `consultProblem`); a workflow's agent step, or a restricted Job, has no `ask`.
     const job = run.snapshot && !run.snapshot.only ? run.snapshot : null;
     const steerable = await sessionTakesSteering(this.db, harness, step.placement ?? placement);
-    const consults = job ? await agentTargets(this.db, job.consults ?? [], run.agentId!, !steerable) : [];
+    const consults = job ? await agentTargets(this.db, job.consults ?? [], run, run.agentId!, !steerable) : [];
     // And the people of its snapshot it may still ask (each ask is routed again, `firstHop`).
     const people = job ? await escalationTargets(this.db, job.escalations ?? [], run.agentId!) : [];
     // A runner session lists as many as the protocol carries (sorted by name), and offers only those.
@@ -554,12 +561,14 @@ export class SessionStarts {
   /**
    * Rights shrink at once: a Job told of a row's change never gets it once its agent may no
    * longer read that table, nor a Job told of a poll's item once its agent lost the tool or the
-   * action stopped being pollable, however long its start waited (a runner offline, a resume).
+   * action stopped being pollable, nor any run once its agent was made private to someone else
+   * (`closedToStep`), however long its start waited (a runner offline, a resume).
    * Called right before each start of its session is sent; fails the step and says so when it must not go.
    */
   /** `runnerId`: the runner it goes to, by default the one on its row. */
   async refusedForScope(step: StepRow, runnerId = step.runnerId): Promise<boolean> {
-    const problem = await lostScope(this.db, step.runId, runnerId);
+    const closed = await closedToStep(this.db, step);
+    const problem = closed ? stored(closed.key, closed.values) : await lostScope(this.db, step.runId, runnerId);
     if (!problem) return false;
     await this.host.failNow(step, problem);
     return true;

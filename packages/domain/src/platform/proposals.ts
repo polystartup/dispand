@@ -62,7 +62,7 @@ import { type ById, NEW_TABLE, tableOf, toFieldIds } from "./field-names.ts";
 import { FieldWalk, madeId, type Shape } from "./proposal-fields.ts";
 import { tableScope } from "./rights.ts";
 import { serverName, splitSecretUrl } from "../tools/store.ts";
-import { jobReader, nameFor, openTrigger, recordedNameSql, type TriggerReader } from "../triggers/access.ts";
+import { agentNameFor, jobReader, nameFor, openAgent, openTrigger, recordedAgentNameSql, recordedNameSql, type TriggerReader } from "../triggers/access.ts";
 import { type DropKinds, type Drops, dropsAny, itemDrops } from "../triggers/drops.ts";
 import { configChecked, needsPrimitive, startsByItself, type TriggerConfig } from "../triggers/model.ts";
 import { connectedOn, isChat, privateAmong, privateHeld } from "../triggers/private-use.ts";
@@ -1750,7 +1750,7 @@ async function beforesOf(db: Db, workspaceId: string, items: ProposalItem[], rea
       ? await db
           .select({ ...getTableColumns(agents), dataTables: tableScope })
           .from(agents)
-          .where(and(inArray(agents.id, updated), eq(agents.workspaceId, workspaceId)))
+          .where(and(inArray(agents.id, updated), eq(agents.workspaceId, workspaceId), reader ? openAgent(reader) : eq(agents.access, "workspace")))
       : []
     ).map((a) => [a.id, a]),
   );
@@ -2117,7 +2117,7 @@ async function closedItems(db: Db, caller: TableCaller, hidden: Set<string>, ite
  * Items as a person deciding on them reads them, as in a proposal (`proposalView`): a plugin's setup shows its own so. Only
  * what the reader may open is named, whoever made it. `reader`: the person who reads, and the run whose files they may open, if any; or a Job,
  * which reads its own items by their ids, and is told nothing of rows its tables may leave out, nor the names of people.
- * `triggersOf`: who they are, for the private triggers that are theirs; none, for none of anyone's.
+ * `triggersOf`: who they are, for the private agents and triggers that are theirs; none, for none of anyone's.
  */
 export async function itemsView(
   db: Db,
@@ -2155,7 +2155,7 @@ export async function itemsView(
     "agent",
     (w) =>
       db
-        .select({ id: agents.id, name: agents.name })
+        .select({ id: agents.id, name: triggersOf ? agentNameFor(triggersOf) : recordedAgentNameSql })
         .from(agents)
         .where(and(inArray(agents.id, w), eq(agents.workspaceId, workspaceId))),
     (r) => ({ name: r.name }),

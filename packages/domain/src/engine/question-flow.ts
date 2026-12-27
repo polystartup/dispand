@@ -18,6 +18,7 @@ import { meter } from "../telemetry/index.ts";
 import { mayReceive, reachedAt, staysPut, takeOverAfter } from "../questions/receive.ts";
 import { manages } from "../workspace/authorize.ts";
 import { keepAskedApart } from "../tools/ask-later.ts";
+import { closedToRun } from "../triggers/access.ts";
 import { addresseeOf } from "./addressee.ts";
 import { answerText, REPLIED } from "./answers.ts";
 import type { Checkpoints } from "./checkpoints.ts";
@@ -451,7 +452,11 @@ export class QuestionFlow {
         // An agent only a manager may change saves nothing from anyone else's answer: it holds for this run alone.
         const subject = pending.remember?.subject;
         const managers = scope === "always" && run && subject && by?.type === "user" && (await mayNotChange(tx, run.workspaceId, by.userId, subject.agentId));
-        if (!managers || !(await kept("run"))) throw new EngineError("INVALID", message("questions.answer.cannotRemember"));
+        if (!managers || !(await kept("run"))) {
+          // Its agent was made private to someone else: said so, as nothing is kept on it any more.
+          const closed = pending.remember && (await closedToRun(tx, pending.runId, pending.remember.subject.agentId));
+          throw closed ? new EngineError("CLOSED", message(closed.key, closed.values)) : new EngineError("INVALID", message("questions.answer.cannotRemember"));
+        }
         answer = { ...answer, remember: "run" };
       }
     }

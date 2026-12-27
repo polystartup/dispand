@@ -19,7 +19,7 @@ import {
 } from "../db/schema.ts";
 import { detached, eachScope, inScope, type Scope, SYSTEM } from "../db/scope.ts";
 import { ANY_WORKSPACE, type Engine } from "../engine/engine.ts";
-import { jobAgentNameSql } from "../jobs/agent-name.ts";
+import { jobAgentNameFor } from "../jobs/agent-name.ts";
 import { failureItemsOf, failureNeedsYou, sourceOf, unacknowledgedFailure } from "../jobs/failures.ts";
 import { emailTargets, sendEmails } from "../notifications/email.ts";
 import { claimSummary, dueDay, dueSummaries, type DueSummary, mailSummary, reachable, recordPeriod, returnClaim } from "../notifications/summary.ts";
@@ -240,10 +240,11 @@ function waitingItems(db: Db) {
       itemId: questions.id,
       kind: questions.kind,
       payload: questions.payload,
+      spendingId: questions.spendingId,
       route: questions.route,
       trial: sql<boolean>`(${runs.trigger}->>'trial') is not null`,
       managersOnly: runs.managersOnly,
-      agentName: jobAgentNameSql,
+      agentName: jobAgentNameFor({ db, ownerId: pushSubscriptions.ownerId }),
       workflowName: workflows.name,
       subscriptionId: pushSubscriptions.id,
       ownerId: pushSubscriptions.ownerId,
@@ -274,7 +275,7 @@ function failedItems(db: Db) {
       organizationId: workspaces.organizationId,
       workspaceId: workspaces.id,
       itemId: runs.id,
-      agentName: jobAgentNameSql,
+      agentName: jobAgentNameFor({ db, ownerId: pushSubscriptions.ownerId }),
       workflowName: workflows.name,
       subscriptionId: pushSubscriptions.id,
       ownerId: pushSubscriptions.ownerId,
@@ -302,7 +303,7 @@ function noteItems(db: Db) {
       organizationId: workspaces.organizationId,
       workspaceId: workspaces.id,
       itemId: notes.id,
-      agentName: jobAgentNameSql,
+      agentName: jobAgentNameFor({ db, ownerId: pushSubscriptions.ownerId }),
       subscriptionId: pushSubscriptions.id,
       ownerId: pushSubscriptions.ownerId,
       endpoint: pushSubscriptions.endpoint,
