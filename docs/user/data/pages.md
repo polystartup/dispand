@@ -24,7 +24,7 @@ Only an agent with **Change tables and fields**, such as Stem, builds pages (see
 Once approved, the card says "Refund tracker is ready" with **Open page**. The page is pinned in the sidebar of the person who approved it. Other people pin it with **Pin** in the list of pages.
 
 :::caution[No second confirmation]
-Anyone in the workspace can open an approved page and do everything it was approved to do, without being asked again. The card says so: "Anyone in this workspace can open this page and do all of this. It won't ask again." Read the list of powers before you approve.
+Anyone in the workspace can open an approved page and do everything it was approved to do, without being asked again. The card says so: "Anyone in this workspace can open this page and do all of this. It won't ask again." For a page with [manager rights](#pages-with-manager-rights), each person does what their own rights allow: "Anyone in this workspace can open this page and do all of this that their own rights allow. It won't ask again." Read the list of powers before you approve.
 :::
 
 ### What a page can do
@@ -82,7 +82,7 @@ People who have the page open see "A new version is ready" and click **Reload**.
 
 Page menu, **Versions**. Each version was approved by a person, and the list says who ("Approved by" and the person's name). The list keeps the last 20 and marks the one **In use**.
 
-**Use this version** shows what that version can do, then puts it back for everyone: "It replaces the page for everyone. The rows in your tables stay as they are." It becomes a new version, approved by you.
+**Use this version** shows what that version can do, then puts it back for everyone: "It replaces the page for everyone. The rows in your tables stay as they are." It becomes a new version, approved by you. A version with manager rights only someone who manages the workspace can bring back: for others, the button is off and the dialog says why.
 
 ## Other actions
 
