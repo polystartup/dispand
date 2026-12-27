@@ -22,6 +22,7 @@ import { queryProblem } from "../data/query.ts";
 import { fieldSchemas, whereOf } from "../data/rows.ts";
 import { inScope as tableInScope, markOf, mayOpenTable, tableMark } from "../data/table-access.ts";
 import { newId } from "../ids.ts";
+import { errorCode } from "../log.ts";
 import { notHeld } from "../workspace/gate.ts";
 import { tableScope } from "../platform/rights.ts";
 import { placementFor, type RunFacts } from "../runners/grants.ts";
@@ -499,29 +500,36 @@ export async function takeOn(
   }
   for (const c of candidates.values())
     if (!decided.has(c.trigger.id)) decided.set(c.trigger.id, { outcome: !c.task ? "empty" : use && use.queued > 0 ? "queued" : "full" });
+  // In a savepoint: a trigger deleted since it was listed fails its row's key: this pick goes unrecorded (the next records it), and its Jobs stay.
   if (decided.size > 0)
     await tx
-      .insert(takeDecisions)
-      .values(
-        [...decided].map(([triggerId, d]) => ({
-          triggerId,
-          workspaceId: harness.workspaceId,
-          outcome: d.outcome,
-          until: d.until ?? null,
-          places: harness.maxWorking,
-          working: use?.working ?? 0,
-          decidedAt: now,
-        })),
-      )
-      .onConflictDoUpdate({
-        target: takeDecisions.triggerId,
-        set: {
-          outcome: sql`excluded.outcome`,
-          until: sql`excluded.until`,
-          places: sql`excluded.places`,
-          working: sql`excluded.working`,
-          decidedAt: sql`excluded.decided_at`,
-        },
+      .transaction(async (sp) => {
+        await sp
+          .insert(takeDecisions)
+          .values(
+            [...decided].map(([triggerId, d]) => ({
+              triggerId,
+              workspaceId: harness.workspaceId,
+              outcome: d.outcome,
+              until: d.until ?? null,
+              places: harness.maxWorking,
+              working: use?.working ?? 0,
+              decidedAt: now,
+            })),
+          )
+          .onConflictDoUpdate({
+            target: takeDecisions.triggerId,
+            set: {
+              outcome: sql`excluded.outcome`,
+              until: sql`excluded.until`,
+              places: sql`excluded.places`,
+              working: sql`excluded.working`,
+              decidedAt: sql`excluded.decided_at`,
+            },
+          });
+      })
+      .catch((err: unknown) => {
+        if (errorCode(err) !== "23503") throw err;
       });
   spanEvent("engine.take", { "dispand.harness.id": harnessId, "dispand.take.lists": listed.length, "dispand.take.picked": taken.length });
   return taken;

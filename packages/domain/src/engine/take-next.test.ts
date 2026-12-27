@@ -1,7 +1,7 @@
 import { call } from "@orpc/server";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { expect, onTestFinished, test } from "vitest";
-import { agents, eventFires, events, harnesses, roots, rows as rowsTable, runs, takeRows, triggers } from "../db/schema.ts";
+import { agents, eventFires, events, harnesses, roots, rows as rowsTable, runs, takeDecisions, takeRows, triggers } from "../db/schema.ts";
 import { newId } from "../ids.ts";
 import { router } from "../rpc/router.ts";
 import { wouldDrop } from "../triggers/procedures.ts";
@@ -272,6 +272,28 @@ test("two pickers racing on one harness: never more Jobs than places, never a ro
   expect(entries).toHaveLength(2);
   const [listed] = await s.context.db.select().from(triggers).where(eq(triggers.id, trigger.id));
   expect(await takeWaiting(s.context.db, listed!)).toMatchObject({ n: 4 });
+});
+
+test("a listed trigger deleted during a pick: that pick goes unrecorded until the next, and the Jobs it made stay", async () => {
+  const s = await setup(2);
+  await s.create("Lead", 1);
+  const first = await s.list();
+  const second = await s.list();
+  await s.context.db.update(events).set({ processedAt: new Date() });
+  // The first Job made deletes the other trigger, as a person might meanwhile: its pick can't be recorded.
+  let deleted = false;
+  const createJob = async (sp: Parameters<typeof s.engine.createJob>[0], input: Parameters<typeof s.engine.createJob>[1]) => {
+    const made = await s.engine.createJob(sp, input);
+    if (!deleted) {
+      deleted = true;
+      await sp.delete(triggers).where(eq(triggers.id, input.triggerId === first.id ? second.id : first.id));
+    }
+    return made;
+  };
+  const taken = await s.context.db.transaction((tx) => takeOn(tx, s.harness.id, createJob, new Date()));
+  expect(taken).toHaveLength(1);
+  expect(await s.context.db.select({ id: runs.id }).from(runs).where(eq(runs.id, taken[0]!))).toHaveLength(1);
+  expect(await s.context.db.select({ id: takeDecisions.triggerId }).from(takeDecisions)).toEqual([]);
 });
 
 test("a row a declined chain put on the list makes no Job and says stopped; taken again, a seeded change counts toward the cap", async () => {
