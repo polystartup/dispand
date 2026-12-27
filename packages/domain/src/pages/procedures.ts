@@ -27,7 +27,7 @@ import { StorableText } from "../text.ts";
 import { ChartConfig, GridConfig, NumberConfig, TableConfig, type WidgetConfig } from "./config.ts";
 import { BREAKPOINTS, fits, GridPos, placeBelow } from "./layout.ts";
 import { use } from "./use.ts";
-import { tableIdsOf } from "./powers.ts";
+import { closesExits, tableIdsOf } from "./powers.ts";
 import { missingTable, restore, versions } from "./versions.ts";
 import { openAgent, openTrigger, type TriggerReader, triggerReader } from "../triggers/access.ts";
 
@@ -135,7 +135,7 @@ const get = readerProcedure.input(z.object({ id: z.string() })).handler(async ({
     const tableGone = (await missingTable(context.db, context.access.workspaceId, powers)) !== undefined;
     if ((await hiddenTables(context.db, tableCaller(context), tableIdsOf(powers))).size > 0)
       return { id, ownerId, title, built: { version: version.version, code: "", tableGone, managersOnly: true as const }, widgets: [] };
-    return { id, ownerId, title, built: { ...version, tableGone }, widgets: [] };
+    return { id, ownerId, title, built: { ...version, tableGone, ...(closesExits(powers) ? { closed: true as const } : {}) }, widgets: [] };
   }
   const rows = await context.db.select().from(widgetsTable).where(eq(widgetsTable.pageId, id)).orderBy(asc(widgetsTable.createdAt), asc(widgetsTable.id));
   const hidden = await hiddenTables(

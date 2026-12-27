@@ -46,6 +46,8 @@ A page is approved with a list of powers. A page has only the powers on the card
 
 See Jobs never gives a page a chat, a Job a chat consulted, or a Job of a [private agent](../agents/agents.md#private-agents) or [private trigger](../automate/triggers.md#private-triggers), the opener's own included, nor a Job that used a table only managers open, even to a manager. It never gives what a Job was told, what it answered or why it failed: the page can only link to the Job. A Read-only person gets nothing from it.
 
+A page that sees Jobs runs closed: it can't open a link, write in your chat, hold another page or make a call of its own to another computer, so what it reads stays in it.
+
 Powers that can lose data (delete rows, change tables, delete tables) show first, in red, under "This page can destroy data" and "This can't be undone." The card also says which agents will start when the page changes rows they wait for, as in "Start Billing agent, when rows change in Refunds. This can cost money".
 
 A page runs in a sandboxed frame with no session or storage of its own, and its forms never submit. Each call it makes goes through Dispand, which lets through only the powers of its approved version, with the rights of the person who has it open. Under **Try the page**, the card warns: "The agent wrote its code, which may send anything it holds outside Dispand." Agents a page starts work for the person who has it open, without that person's manager rights, and on that person's own [subscription](../runners/subscriptions.md) when they enrolled one for that agent's CLI and runner, as if they had started them by hand. Each change a page makes is recorded in the [Audit](../workspace/audit.md).

@@ -108,8 +108,11 @@ table that the agent watches.
 status, cause, createdAt, finishedAt, waiting }`: `cause` says what started it (`user`, `schedule`, `event`,
 `poll`, `webhook`, `consult`, `page`...), and `waiting` how many of its Questions and Approvals wait for a person.
 Unlike your own `jobs_list`, it never gives a conversation's Job (a chat, what a chat consulted, a private
-agent's or trigger's), nor what a Job was told, said or failed with: link to the Job in the app for that.
+agent's or trigger's), nor what a Job was told, said or failed with: the person opens the Job in the app for that.
 A person with read-only access gets an error from it: catch it and show nothing.
+A page that sees Jobs runs closed: no `<iframe>`, `<object>`, `<embed>` or `<link>` (they are taken out, and adding
+one throws), no `document.write`, no WebRTC, and links out and prompts to the chat do nothing. Use inline styles and plain
+elements, and write the list with `textContent` or `append`.
 
 ## Examples
 

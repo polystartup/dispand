@@ -10,6 +10,7 @@ import type { ROW_OPERATIONS } from "../triggers/model.ts";
  * the approval card, in each language (`questions:proposal.page.powers`): a test fails without it.
  * In the card's order. `destroys`: it can lose data, so the card opens on it, in red. `fires`: the
  * changes of rows it makes, which start the agents that wait for them. `reads`: it changes nothing.
+ * `dispand`: it reaches Dispand itself, beyond tables and starts, so the page runs with its exits closed (`closesExits`).
  */
 export const PAGE_POWERS = {
   deleteTables: { calls: ["tables_delete"], destroys: true },
@@ -20,9 +21,12 @@ export const PAGE_POWERS = {
   changeRows: { calls: ["rows_update"], fires: ["updated"] },
   startAgents: { calls: ["jobs_start"] },
   startWorkflows: { calls: ["runs_start"] },
-  seeJobs: { calls: ["jobs_list"], reads: true },
+  seeJobs: { calls: ["jobs_list"], reads: true, dispand: true },
   read: { calls: ["tables_list", "tables_get", "rows_list", "rows_get", "rows_summary"], reads: true },
-} as const satisfies Record<string, { calls: readonly string[]; destroys?: true; reads?: true; fires?: readonly (typeof ROW_OPERATIONS)[number][] }>;
+} as const satisfies Record<
+  string,
+  { calls: readonly string[]; destroys?: true; reads?: true; dispand?: true; fires?: readonly (typeof ROW_OPERATIONS)[number][] }
+>;
 
 export type PagePower = keyof typeof PAGE_POWERS;
 
@@ -58,6 +62,9 @@ export const tableIdsOf = ({ startAgents: _agents, startWorkflows: _workflows, .
 /** Whether these powers reach the table, by id or as one of all. */
 export const reachesTable = (powers: Powers, tableId: string): boolean =>
   tableIdsOf(powers).includes(tableId) || Object.values(powers).some((on) => on === "all");
+
+/** Whether a page with these powers runs with its exits closed: it holds one that reaches Dispand itself. */
+export const closesExits = (powers: Powers): boolean => declared(powers).some((power) => "dispand" in PAGE_POWERS[power]);
 
 /** Whether a power changes nothing. */
 export const reads = (power: PagePower): boolean => "reads" in PAGE_POWERS[power];
