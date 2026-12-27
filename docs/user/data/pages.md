@@ -31,21 +31,21 @@ Anyone in the workspace can open an approved page and do everything it was appro
 
 A page is approved with a list of powers. A page has only the powers on the card, and nothing else. Each power on tables names its tables, or covers every table in the workspace, tables made later included. Start agents and Start workflows always name each button or workflow.
 
-| Power | What it allows |
-| --- | --- |
-| Read | Read the rows of the tables |
-| Add rows | Create rows in the tables |
-| Change rows | Change values of rows in the tables |
-| Delete rows | Delete rows in the tables |
-| Change tables | Rename the tables, add, change, retype and delete their fields |
-| Delete tables | Delete the tables with all their rows and their memory |
-| Create tables | Make new tables |
-| Start agents | Press named buttons of agents, but no [private trigger](../automate/triggers.md#private-triggers). "This can cost money" |
-| Start workflows | Start named workflows. "This can cost money" |
+| Power           | What it allows                                                                                                           |
+| --------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| Read            | Read the rows of the tables                                                                                              |
+| Add rows        | Create rows in the tables                                                                                                |
+| Change rows     | Change values of rows in the tables                                                                                      |
+| Delete rows     | Delete rows in the tables                                                                                                |
+| Change tables   | Rename the tables, add, change, retype and delete their fields                                                           |
+| Delete tables   | Delete the tables with all their rows and their memory                                                                   |
+| Create tables   | Make new tables                                                                                                          |
+| Start agents    | Press named buttons of agents, but no [private trigger](../automate/triggers.md#private-triggers). "This can cost money" |
+| Start workflows | Start named workflows. "This can cost money"                                                                             |
 
 Powers that can lose data (delete rows, change tables, delete tables) show first, in red, under "This page can destroy data" and "This can't be undone." The card also says which agents will start when the page changes rows they wait for, as in "Start Billing agent, when rows change in Refunds. This can cost money".
 
-A page runs in a sandboxed frame with no session or storage of its own, and its forms never submit. Each call it makes goes through Dispand, which lets through only the powers of its approved version, with the rights of the person who has it open. Under **Try the page**, the card warns: "The agent wrote its code, which may send anything it holds outside Dispand." Agents a page starts work for the person who has it open, without that person's manager rights, and never on that person's own subscription. Each change a page makes is recorded in the [Audit](../workspace/audit.md).
+A page runs in a sandboxed frame with no session or storage of its own, and its forms never submit. Each call it makes goes through Dispand, which lets through only the powers of its approved version, with the rights of the person who has it open. Under **Try the page**, the card warns: "The agent wrote its code, which may send anything it holds outside Dispand." Agents a page starts work for the person who has it open, without that person's manager rights, and on that person's own [subscription](../runners/subscriptions.md) when they enrolled one for that agent's CLI and runner, as if they had started them by hand. Each change a page makes is recorded in the [Audit](../workspace/audit.md).
 
 A page makes at most 60 calls a minute while it is open. Past it, further calls are refused until the minute passes.
 
@@ -123,15 +123,15 @@ A chart shows one measure of one table. Creation times follow the workspace's ti
 
 ## Limits
 
-| What | Limit |
-| --- | --- |
-| Built pages per workspace | 50 |
-| Widget pages per person in a workspace | 50 |
-| Versions kept per built page | 20 |
-| Calls a page makes | 60 a minute |
-| Fields in a Grid or Table widget | 20 |
-| Filters in a Number or Chart widget | 20 |
-| Groups in a Chart widget | The 200 with the most rows |
-| Page title | 1 to 100 characters |
+| What                                   | Limit                      |
+| -------------------------------------- | -------------------------- |
+| Built pages per workspace              | 50                         |
+| Widget pages per person in a workspace | 50                         |
+| Versions kept per built page           | 20                         |
+| Calls a page makes                     | 60 a minute                |
+| Fields in a Grid or Table widget       | 20                         |
+| Filters in a Number or Chart widget    | 20                         |
+| Groups in a Chart widget               | The 200 with the most rows |
+| Page title                             | 1 to 100 characters        |
 
 Past 50 pages you get "At most 50 pages." Delete one first. Every other limit is in [Limits and defaults](../reference/limits.md).

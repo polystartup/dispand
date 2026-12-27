@@ -368,7 +368,7 @@ test("only the run's person continues past the limit, on a run they started by h
   expect(s.startsOf(byHand)).toHaveLength(1);
 });
 
-test("a consult under a chat that continued goes, one under a Job that didn't waits; one under a schedule never was on the subscription", async () => {
+test("a consult under a chat that continued goes, one under a Job that didn't waits, and one under her schedule's Job waits too", async () => {
   const s = await setup();
   const chat = await s.chat();
   await s.turn(chat, "t1");
@@ -385,9 +385,10 @@ test("a consult under a chat that continued goes, one under a Job that didn't wa
   expect(await s.shown(waiting)).toMatchObject({ paused: "planLimit" });
   // Nobody continues a consult: it isn't a run its person started by hand.
   await expect(s.goOn(waiting)).rejects.toMatchObject({ code: "CONFLICT" });
+  // Her schedule's work is hers, its consults too: on her subscription, so it waits at her limit.
   const scheduled = await s.consult(schedule);
-  expect((await s.step(scheduled)).placement).toEqual({ kind: "workspace" });
-  expect(s.startsOf(scheduled)[0]!.grant).toBeUndefined();
+  expect(s.startsOf(scheduled)).toEqual([]);
+  expect(await s.shown(scheduled)).toMatchObject({ paused: "planLimit" });
 });
 
 test("a consult held under a chat mid-turn shows on the chat, and goes on once its person continues there, whoever else asks", async () => {

@@ -737,43 +737,45 @@ export type RunStatus = (typeof RUN_STATUSES)[number];
 type CaseMark = { trial?: true; case?: string };
 /** `byOther`: a failed Job someone other than its person ran again (`jobs/rerun.ts`): on the workspace's credential, never their subscription. */
 type OthersRerun = { byOther?: true };
-export type RunTrigger = (
-  | ({ type: "manual"; timezone?: string; own?: true } & OthersRerun)
-  /** `trial`: a person tried the trigger (`Engine.startFromInput`); it runs steered, on the workspace's credential. */
-  | ({ type: "schedule"; scheduledFor: string; trial?: true } & OthersRerun)
-  /** A primitive trigger's event, with what the trigger node gives the Job: the change. */
-  | ({ type: "event"; eventId: string; outputs: Record<string, string> } & CaseMark & OthersRerun)
-  /**
-   * A poll trigger's new item, with the action that found it and what the trigger node gives the Job: the item. `source`:
-   * the call that read it, as one hash (`pollSource`); absent on Jobs made before it was kept.
-   */
-  | ({
-      type: "poll";
-      triggerId: string;
-      itemId: string;
-      toolId: string;
-      action: string;
-      source?: string;
-      outputs: Record<string, string>;
-    } & CaseMark &
-      OthersRerun)
-  /** A webhook trigger's delivery (`triggers/webhooks.ts`), with what the trigger node gives the Job: what was sent. */
-  | ({ type: "webhook"; triggerId: string; itemId: string; outputs: Record<string, string> } & CaseMark & OthersRerun)
-  /** Another Job's consult (`engine/consults.ts`): its question row, and what the trigger node gives the Job (the question, who asks). */
-  | { type: "consult"; questionId: string; outputs: Record<string, string> }
-  /** An update's conflicts the owner handed to Stem (`plugins/resolve.ts`), as the trigger node gives them to the Job. */
-  | { type: "stem"; pluginId: string; outputs: Record<string, string> }
-  /**
-   * A person's Stem conversation from an AI host (`connector/conversations.ts`), under one connector grant: made without
-   * steps, as the host's model does the thinking. Nothing starts a session for it.
-   */
-  | { type: "connector"; grantId: string }
-  /** A plugin's newer version for Stem to read (`plugins/release-notes-job.ts`): its reading, and what the trigger node gives the Job. */
-  | { type: "notes"; pluginId: string; readingId: string; outputs: Record<string, string> }
-) & {
-  /** The check of its trigger it started with (`engine/done-when.ts`): a later change of the trigger's isn't this Job's. */
-  doneWhen?: DoneWhen;
-};
+export type RunTrigger =
+  /** `own`: a workflow run its person started themselves or from a page; `job`: one the Job `job` started, which it follows (`ownActor`). */
+  (
+    | ({ type: "manual"; timezone?: string; own?: true; job?: string } & OthersRerun)
+    /** `trial`: a person tried the trigger (`Engine.startFromInput`); it runs steered, on the workspace's credential. */
+    | ({ type: "schedule"; scheduledFor: string; trial?: true } & OthersRerun)
+    /** A primitive trigger's event, with what the trigger node gives the Job: the change. */
+    | ({ type: "event"; eventId: string; outputs: Record<string, string> } & CaseMark & OthersRerun)
+    /**
+     * A poll trigger's new item, with the action that found it and what the trigger node gives the Job: the item. `source`:
+     * the call that read it, as one hash (`pollSource`); absent on Jobs made before it was kept.
+     */
+    | ({
+        type: "poll";
+        triggerId: string;
+        itemId: string;
+        toolId: string;
+        action: string;
+        source?: string;
+        outputs: Record<string, string>;
+      } & CaseMark &
+        OthersRerun)
+    /** A webhook trigger's delivery (`triggers/webhooks.ts`), with what the trigger node gives the Job: what was sent. */
+    | ({ type: "webhook"; triggerId: string; itemId: string; outputs: Record<string, string> } & CaseMark & OthersRerun)
+    /** Another Job's consult (`engine/consults.ts`): its question row, and what the trigger node gives the Job (the question, who asks). */
+    | { type: "consult"; questionId: string; outputs: Record<string, string> }
+    /** An update's conflicts the owner handed to Stem (`plugins/resolve.ts`), as the trigger node gives them to the Job. */
+    | { type: "stem"; pluginId: string; outputs: Record<string, string> }
+    /**
+     * A person's Stem conversation from an AI host (`connector/conversations.ts`), under one connector grant: made without
+     * steps, as the host's model does the thinking. Nothing starts a session for it.
+     */
+    | { type: "connector"; grantId: string }
+    /** A plugin's newer version for Stem to read (`plugins/release-notes-job.ts`): its reading, and what the trigger node gives the Job. */
+    | { type: "notes"; pluginId: string; readingId: string; outputs: Record<string, string> }
+  ) & {
+    /** The check of its trigger it started with (`engine/done-when.ts`): a later change of the trigger's isn't this Job's. */
+    doneWhen?: DoneWhen;
+  };
 /**
  * What a case run asked for when it was stopped: the changes, each a tool with its input as an Approval shows them
  * (`action`: which of an outside tool's), or the text of its questions.

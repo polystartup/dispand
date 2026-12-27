@@ -52,7 +52,9 @@ as "Authors of what agents read" below say, within what its agent was given. The
 trigger, so the agent, its instructions, tools, harness and permissions are the trigger's. One header reaches the agent, as data in a block of its own: the event's name GitHub
 gives (`X-GitHub-Event`), at most 100 letters, digits and `.` `_` `:` `-`, read only once the delivery's signature holds.
 The Job runs as work nobody started by hand: for the trigger's owner (whoever edited it since, until someone takes it
-over), on the workspace's credentials, never on a personal subscription.
+over), on their own subscription when they enrolled that CLI there and the trigger isn't kept on the workspace's model
+key, else on the workspace's credentials. A sender calling the URL in a loop spends at most what the trigger's Jobs per
+hour and one-at-a-time settings let start, and the owner's own limit on their subscription stops it there.
 
 **What Dispand does:** the URL's secret is 32 random bytes, kept only as its SHA-256 and compared in constant time; it is
 never logged, traced (the request makes no HTTP span; its own span names the route `/hooks/:secret`) or shown again, and a

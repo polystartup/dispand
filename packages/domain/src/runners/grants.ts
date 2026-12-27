@@ -13,6 +13,7 @@ import {
   stepRuns,
   subscriptionEnrollments,
   type TriggerAccess,
+  type TriggerKind,
   triggers,
   workspaces,
   type Placement,
@@ -101,12 +102,6 @@ async function firstOf(db: Db | Tx, run: RunFacts): Promise<RunFacts | null> {
     at = asker;
   }
   return at;
-}
-
-/** The Job its person started by hand, in Dispand or in a connected AI app, that this run is, or was consulted from by Jobs that are all theirs; null for any other. */
-async function firstByHand(db: Db | Tx, run: RunFacts): Promise<RunFacts | null> {
-  const first = await firstOf(db, run);
-  return first && started(first) ? first : null;
 }
 
 /**
@@ -203,37 +198,57 @@ export async function ownWork(
 }
 
 /**
- * The person whose own work this run's action on CLI `kind` (one of `OPEN`) is, read now; null for anyone else's and
- * for no one's: a Job they started by hand, a workflow run they started themselves (not a page's code or a Job,
- * recorded as the run was made), a consult whose every Job up its chain is theirs and whose first one they
- * started by hand, and the Jobs and runs of a schedule they own (whoever edited it or what it runs since) while it isn't
- * kept on the workspace's model key (`workspaceKey`). Never a trigger's, an event's, a poll's or a page's work, nor a
- * consult under a schedule, nor a connected AI app's conversation or what it consults.
+ * The trigger kinds whose Jobs, and the consults and runs they start, run on their owner's subscription whoever or
+ * whatever sets them off: a colleague's table change, another Job's write, a webhook, a poll item, the clock. We decided
+ * this (2026-12-27); a trigger kept on the workspace's model key (`workspaceKey`) never does.
  */
-export async function ownActor(db: Db | Tx, run: RunFacts, kind: string): Promise<string | null> {
+const FOLLOW_OWNER: Readonly<Record<string, TriggerKind>> = { schedule: "schedule", event: "primitive", poll: "poll", webhook: "webhook" };
+
+/** How far a run started by a Job is followed back to the Job that started it. */
+const MAX_FOLLOW = 8;
+
+/**
+ * The person whose own work this run's action on CLI `kind` (one of `OPEN`) is, read now; null for anyone else's and
+ * for no one's. Their own: a Job they started by hand or from a page they had open, a workflow run they started
+ * themselves or from a page, the Jobs and runs of a trigger or schedule they own (`FOLLOW_OWNER`) while it isn't kept on
+ * the workspace's model key, a workflow run one of these Jobs started, and a consult whose every Job up its chain is
+ * theirs, from one of these. Never a trial, a Job someone else ran again, Stem's own work, nor a connected AI app's
+ * conversation or what it consults.
+ */
+export async function ownActor(db: Db | Tx, run: RunFacts, kind: string, depth = 0): Promise<string | null> {
   const person = run.ownerId;
-  if (!personalSwitch.on || !OPEN.has(kind) || !person) return null;
+  if (!personalSwitch.on || !OPEN.has(kind) || !person || depth > MAX_FOLLOW) return null;
+  const first = await firstOf(db, run);
   // A trial runs steered, which a personal worker can't: always on the workspace's credential.
-  if ("trial" in run.trigger && run.trigger.trial) return null;
-  if (byOther(run)) return null;
-  if (run.trigger.type === "schedule") return (await onSubscription(db, run)) ? person : null;
-  if (run.source === "workflow") return run.trigger.type === "manual" && run.trigger.own ? person : null;
-  return (await firstByHand(db, run))?.trigger.type === "manual" ? person : null;
+  if (!first || [run, first].some((r) => byOther(r) || ("trial" in r.trigger && r.trigger.trial))) return null;
+  if (first.source === "workflow") {
+    if (first.trigger.type === "schedule") return (await onSubscription(db, first, "schedule")) ? person : null;
+    if (first.trigger.type !== "manual") return null;
+    if (first.trigger.own) return person;
+    // A run a Job started follows that Job: its person's own work only when that Job is theirs and their own work.
+    const [job] = first.trigger.job ? await db.select(RUN_FACTS).from(runs).where(eq(runs.id, first.trigger.job)) : [];
+    return job?.ownerId === person && (await ownActor(db, job, kind, depth + 1)) === person ? person : null;
+  }
+  if (first.source !== "agent") return null;
+  if (byHand(first) || (first.cause?.kind === "page" && first.trigger.type === "manual")) return person;
+  const of = FOLLOW_OWNER[first.trigger.type];
+  return of && (await onSubscription(db, first, of)) ? person : null;
 }
 
-/** Whether the schedule that made this run, read now, is still there and not kept on the workspace's model key. */
-async function onSubscription(db: Db | Tx, run: RunFacts): Promise<boolean> {
+/** Whether the trigger (of kind `kind`) or schedule that made this run, read now, is still there, still its person's and not kept on the workspace's model key. */
+async function onSubscription(db: Db | Tx, run: RunFacts, kind: TriggerKind): Promise<boolean> {
   const [s] =
     run.source === "workflow"
       ? await db
-          .select({ workspaceKey: schedules.workspaceKey })
+          .select({ workspaceKey: schedules.workspaceKey, ownerId: schedules.ownerId })
           .from(schedules)
           .where(eq(schedules.workflowId, run.workflowId ?? ""))
       : await db
-          .select({ workspaceKey: triggers.workspaceKey })
+          .select({ workspaceKey: triggers.workspaceKey, ownerId: triggers.ownerId })
           .from(triggers)
-          .where(and(eq(triggers.id, run.triggerId ?? ""), eq(triggers.kind, "schedule")));
-  return !!s && !s.workspaceKey;
+          .where(and(eq(triggers.id, run.triggerId ?? ""), eq(triggers.kind, kind)));
+  // Its owner still: once someone takes it over, even its Jobs already made stop spending the former owner's subscription.
+  return !!s && !s.workspaceKey && s.ownerId === run.ownerId;
 }
 
 /** What a save changed of its owner and key, for its Audit row: kinds only. */

@@ -610,7 +610,8 @@ const start = memberProcedure.input(z.object({ workflowId: z.string(), chatSelec
   // Asked again here: the workflow may have changed since the page was approved.
   if (context.fromPage && def.trigger.field.type === "chat") throw new ORPCError("FORBIDDEN", message("pages.notAllowed"));
   const runId = await context.engine
-    .startRun(workflow.id, context.actorId, input.chatSelection, context.auditCall, !context.job && !context.fromPage)
+    // A page's start is its presser's own, as by hand; a Job's run follows that Job (`ownActor`).
+    .startRun(workflow.id, context.actorId, input.chatSelection, context.auditCall, context.job ? { job: context.job.runId } : { own: true })
     .catch(engineError);
   if (def.trigger.field.type !== "chat") return { runId };
   const [chat] = await context.db
