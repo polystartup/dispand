@@ -755,9 +755,9 @@
     "key": "Workspace model key",
     "mineHint": "Its Jobs use your subscription, even after someone else edits it, its agent or its instructions.",
     "ownerHint": "Its Jobs use {{name}}'s subscription, even after you edit it. Only {{name}} can put it back once it leaves.",
-    "takesOver": "Saving with your subscription makes this schedule yours, not {{name}}'s: its future Jobs and their approval requests come to you.",
+    "takesOver": "Saving with your subscription makes it yours, not {{name}}'s: its future Jobs and their approval requests come to you.",
     "keyHint": "Its Jobs use the workspace's model key.",
-    "enroll": "Its Jobs use the workspace's model key. Once you enroll your Claude or ChatGPT subscription on a runner, your schedules run on it.",
+    "enroll": "Its Jobs use the workspace's model key. Once you enroll your Claude or ChatGPT subscription on a runner, the triggers you own that start by themselves run on it.",
     "changedBy": "Last changed by {{name}}, {{when}}"
   },
   "schedule": {

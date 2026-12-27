@@ -267,7 +267,8 @@ export function TriggerSheet({ agentId, trigger: given, tableId, onClose }: Prop
     setSchedule(scheduleOf(saved.config));
     setConfigsTaken((n) => n + 1);
   }
-  // Whose it is and what a schedule runs on: changed only by these explicit choices, never by saving.
+  // Whose it is and what a trigger that starts by itself runs on: changed only by these explicit choices, never by saving.
+  const followsOwner = starts === "schedule" || starts === "change" || starts === "poll" || starts === "webhook";
   const enrolled = useEnrolled();
   const current: Ownership | null =
     trigger && "owner" in trigger ? { owner: trigger.owner, workspaceKey: trigger.workspaceKey, changedBy: trigger.changedBy } : null;
@@ -279,7 +280,7 @@ export function TriggerSheet({ agentId, trigger: given, tableId, onClose }: Prop
   const takeItOver = (on: boolean) => {
     setTakeOver(on);
     if (!on && runsOn === "mine" && theirs) setPicked(null);
-    if (on && starts === "schedule" && runsOn === "owner") setPicked(enrolled ? "mine" : "key");
+    if (on && followsOwner && runsOn === "owner") setPicked(enrolled ? "mine" : "key");
   };
   const pick = (choice: RunsOnChoice) => {
     setPicked(choice);
@@ -366,7 +367,7 @@ export function TriggerSheet({ agentId, trigger: given, tableId, onClose }: Prop
                 ? events.config()
                 : { kind: "manual" as const, placement: starts },
     };
-    const ask = starts === "schedule" ? ownershipAsk(current, runsOn, takeOver, enrolled) : takeOver ? { takeOver: true as const } : {};
+    const ask = followsOwner ? ownershipAsk(current, runsOn, takeOver, enrolled) : takeOver ? { takeOver: true as const } : {};
     const check = starts === "chat" ? null : doneWhenOf(doneWhen, rowTableId);
     // Sent only when changed: a check a deletion broke since is kept as it is (and skipped) until it is changed.
     const changed = JSON.stringify(check) !== JSON.stringify(trigger?.doneWhen ?? null);
@@ -438,6 +439,7 @@ export function TriggerSheet({ agentId, trigger: given, tableId, onClose }: Prop
               <WebhookTriggerPanel trigger={trigger} rateCap={rateCap} onRateCap={setRateCap} makeNow={!!created} events={events} />
               <DropsWaiting trigger={trigger} config={events.config()} />
               <OneAtATime checked={oneAtATime} onChange={setOneAtATime} hint="oneAtATimeWebhook" />
+              <RunsOn id="trigger-runs-on" current={current} choice={runsOn} onChoice={pick} />
               {trigger && <Enabled enabled={enabled} onChange={setEnabled} />}
             </>
           ) : starts === "poll" ? (
@@ -445,6 +447,7 @@ export function TriggerSheet({ agentId, trigger: given, tableId, onClose }: Prop
               <PollTriggerPanel agentId={agentId} trigger={trigger} config={poll} rateCap={rateCap} onChange={setPoll} onRateCap={setRateCap} />
               <DropsWaiting trigger={trigger} config={{ kind: "poll", ...poll }} />
               <OneAtATime checked={oneAtATime} onChange={setOneAtATime} hint="oneAtATimePoll" />
+              <RunsOn id="trigger-runs-on" current={current} choice={runsOn} onChoice={pick} />
               {trigger && <Enabled enabled={enabled} onChange={setEnabled} />}
             </>
           ) : starts === "change" ? (
@@ -461,6 +464,7 @@ export function TriggerSheet({ agentId, trigger: given, tableId, onClose }: Prop
               <DropsWaiting trigger={trigger} config={{ kind: "primitive", ...change }} />
               {trigger?.config.kind === "primitive" && trigger.config.tableId !== "job" && <TryChange trigger={trigger} />}
               <OneAtATime checked={oneAtATime} onChange={setOneAtATime} hint="oneAtATimeChange" />
+              <RunsOn id="trigger-runs-on" current={current} choice={runsOn} onChoice={pick} />
               {trigger && <Enabled enabled={enabled} onChange={setEnabled} />}
             </>
           ) : starts === "schedule" ? (

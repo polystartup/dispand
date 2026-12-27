@@ -1350,9 +1350,7 @@ test("TriggerSheet › on someone else's schedule, picking your subscription say
   expect(field.textContent).toBe("Ada's subscription");
   await user.click(field);
   await user.click(await screen.findByRole("option", { name: "Your subscription" }));
-  expect(
-    screen.getByText("Saving with your subscription makes this schedule yours, not Ada's: its future Jobs and their approval requests come to you."),
-  ).toBeTruthy();
+  expect(screen.getByText("Saving with your subscription makes it yours, not Ada's: its future Jobs and their approval requests come to you.")).toBeTruthy();
   await user.click(screen.getByRole("button", { name: "Save" }));
   expect(fake.triggers.update.mock.calls[0]![0]).toMatchObject({ takeOver: true });
   expect(fake.triggers.update.mock.calls[0]![0]).not.toHaveProperty("workspaceKey");
@@ -1390,6 +1388,17 @@ test("TriggerSheet › its owner takes it off the key; Make it mine takes over a
   await again.user.click(screen.getByRole("button", { name: "Save" }));
   expect(fake.triggers.update.mock.calls[1]![0]).toMatchObject({ takeOver: true });
   expect(fake.triggers.update.mock.calls[1]![0]).not.toHaveProperty("workspaceKey");
+});
+
+test("TriggerSheet › a table change, a poll and a webhook say what they run on, as a schedule does", async () => {
+  fake.runners.subscriptions.mockResolvedValue(mine);
+  fake.triggers.update.mockResolvedValue(triggerRow());
+  const webhook = { kind: "webhook" as const, config: { kind: "webhook" } as never, webhookUrlAt: null, lastDeliveries: [], webhookSignature: null };
+  const { user } = mount(triggerRow({ ...webhook, owner: { name: "Me", you: true }, workspaceKey: true } as never));
+  await user.click(screen.getByRole("combobox", { name: "Runs on" }));
+  await user.click(await screen.findByRole("option", { name: "Your subscription" }));
+  await user.click(screen.getByRole("button", { name: "Save" }));
+  expect(fake.triggers.update.mock.calls[0]![0]).toMatchObject({ workspaceKey: false });
 });
 
 test("TriggerSheet › Keep it theirs undoes picking your subscription, and Make it mine shows it on yours", async () => {

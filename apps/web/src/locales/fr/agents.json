@@ -755,9 +755,9 @@
     "key": "Clé de modèle de l’espace de travail",
     "mineHint": "Ses Jobs utilisent votre abonnement, même quand quelqu’un d’autre le modifie, ou modifie son agent ou ses instructions.",
     "ownerHint": "Ses Jobs utilisent l’abonnement de {{name}}, même après vos modifications. Seul(e) {{name}} peut l’y remettre une fois qu’il en sort.",
-    "takesOver": "Enregistrer avec votre abonnement fait de cette planification la vôtre, et non plus celle de {{name}} : ses prochains Jobs et leurs demandes d’approbation vous reviennent.",
+    "takesOver": "Enregistrer avec votre abonnement le rend vôtre, et non plus celui de {{name}} : ses prochains Jobs et leurs demandes d’approbation vous reviennent.",
     "keyHint": "Ses Jobs utilisent la clé de modèle de l’espace de travail.",
-    "enroll": "Ses Jobs utilisent la clé de modèle de l’espace de travail. Une fois votre abonnement Claude ou ChatGPT inscrit sur un runner, vos planifications l’utilisent.",
+    "enroll": "Ses Jobs utilisent la clé de modèle de l’espace de travail. Une fois votre abonnement Claude ou ChatGPT inscrit sur un runner, les déclencheurs à vous qui démarrent seuls l’utilisent.",
     "changedBy": "Modifié en dernier par {{name}}, {{when}}"
   },
   "schedule": {
