@@ -5,7 +5,7 @@ import { audit, questions, rows as rowsTable } from "../db/schema.ts";
 import { router } from "../rpc/router.ts";
 import { ownerContext, personContext, runnerWithClis } from "../runners/test-support.ts";
 import { buildPage } from "./build.ts";
-import type { Powers } from "./powers.ts";
+import { Powers } from "./powers.ts";
 import { OPEN_PER_PERSON } from "./requests.ts";
 import { addVersion } from "./versions.ts";
 
@@ -140,4 +140,31 @@ test("a person has at most a few requests waiting on a page", async () => {
     data: { key: "pages.tooManyRequests" },
   });
   expect(await s.inbox(s.ben)).toHaveLength(OPEN_PER_PERSON);
+});
+
+test("a call its procedure refuses is refused as it would be, and so is a person who can't make the change, asked by one who can", async () => {
+  const s = await setup();
+  await expect(s.use("approvals_ask", { to: "ben", yes: { call: "rows_update", input: { values: {} } } })).rejects.toMatchObject({ code: "BAD_REQUEST" });
+  // The owner may change a table only managers open; Ben may not, so he is never asked to.
+  await call(router.tables.setManagersOnly, { id: s.table, managersOnly: true }, { context: s.owner });
+  await expect(s.use("approvals_ask", { to: "ben", yes: s.set("Approved") }, s.owner)).rejects.toMatchObject({
+    code: "BAD_REQUEST",
+    data: { key: "pages.requestReceiverCant" },
+  });
+  expect(Powers.safeParse({ askApproval: { to: ["ben"], changes: {} } }).success).toBe(false);
+});
+
+test("a request answered stays in its addressee's history and the asker's, and is never passed on", async () => {
+  const s = await setup();
+  await s.use("approvals_ask", { to: "ben", yes: s.set("Approved") });
+  const [item] = await s.inbox(s.ben);
+  // It stays with the person the page named: nobody else is offered.
+  await expect(call(router.questions.receivers, { questionId: item!.id }, { context: s.ben })).rejects.toMatchObject({
+    code: "BAD_REQUEST",
+    data: { key: "questions.move.kind" },
+  });
+  await s.answer(s.ben, item!.id, "deny");
+  expect(await s.inbox(s.ben)).toEqual([]);
+  expect(await s.inbox(s.ben, "all")).toMatchObject([{ id: item!.id, status: "answered", answer: { kind: "permission", decision: "deny" } }]);
+  expect(await s.use("approvals_mine", {}, s.pat, false)).toMatchObject([{ state: "declined" }]);
 });
