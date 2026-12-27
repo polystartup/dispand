@@ -466,6 +466,7 @@ function shownBy(h: Ground) {
     if (r.kind === "switch") return { kind: r.kind, from: r.from, to: r.to };
     if (r.kind === "limit") return { kind: r.kind, outcome: r.outcome, rule: r.rule ?? null };
     if (r.event === "steps-changed" || r.event === "session-ended") return { kind: r.event };
+    if (r.event === "answer-may-have-run") return { kind: r.event, questionId: named("questions", r.questionId) };
     if ("toolId" in r) return { kind: r.event, toolId: named("tools", r.toolId), name: r.name };
     if ("harnessId" in r) return { kind: r.event, harnessId: named("harnesses", r.harnessId), name: r.name };
     return { kind: r.event, agentId: named("agents", r.agentId), name: r.name };

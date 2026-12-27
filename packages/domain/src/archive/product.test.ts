@@ -66,7 +66,6 @@ import { writeArchive } from "./write.ts";
 
 type Context = Awaited<ReturnType<typeof ownerContext>>;
 
-    if (r.event === "answer-may-have-run") return { kind: r.event, questionId: named("questions", r.questionId) };
 /** The workspace once exported and read back, and the archive's id of a thing of it. */
 async function exported(context: Context) {
   const archive = memoryArchive();
