@@ -87,7 +87,9 @@ export async function writeAccounts(
       return;
     }
     await rows.add(schema.account, {
-      ...(a as typeof a & Record<"accessToken" | "refreshToken" | "idToken", string | null>),
+      ...a,
+      // No file holds a provider's tokens: the next sign-in there gets new ones.
+      ...{ accessToken: null, refreshToken: null, idToken: null, accessTokenExpiresAt: null, refreshTokenExpiresAt: null },
       id: map.of(id),
       userId,
       // A password's is the person's own id, whatever the file says; and only that one has a password.
