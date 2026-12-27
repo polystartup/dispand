@@ -295,6 +295,46 @@ function run(s: SessionStart, q: typeof query, answer?: (e: Extract<HarnessEvent
 const resultFor = (uuids: string[], terminal_reason = "completed") => ({ ...result(), user_message_uuids: uuids, terminal_reason }) as SDKMessage;
 const started = (uuid: string) => ({ type: "command_lifecycle", command_uuid: uuid, state: "started", session_id: "cli-1" }) as unknown as SDKMessage;
 
+test("each result says which of Dispand's inputs its turn answered: a message taken mid-turn waits for its own, one never answered isn't said", async () => {
+  let asked!: () => void;
+  const answeredOnce = new Promise<void>((resolve) => (asked = resolve));
+  const fake = fakeQuery(async function* (io) {
+    await io.next();
+    yield init;
+    yield delta("Working");
+    // Taken while the start's turn runs: that turn's result doesn't answer it.
+    expect(await io.next()).toBe("Also this");
+    yield resultFor([io.uuids[0]!]);
+    yield init;
+    await io.options.canUseTool!("Bash", { command: "npm test" }, ctx());
+    asked();
+    yield resultFor([io.uuids[1]!]);
+    // Taken, and lost before its turn ends.
+    await io.next();
+    await new Promise(() => {});
+  });
+  const { events, session } = run({ ...start, expectedOutputs: [] }, fake.query, undefined, { startInput: 1 });
+  await vi.waitFor(() => expect(events).toContainEqual({ type: "text", delta: "Working" }));
+  session.send("Also this", 2);
+  const question = await vi.waitFor(() => {
+    const asking = events.find((e) => e.type === "question");
+    if (!asking) throw new Error("not asked yet");
+    return asking;
+  });
+  session.answer(question.questionId, { kind: "permission", decision: "allow" }, 3);
+  await answeredOnce;
+  session.send("Then that", 4);
+  await vi.waitFor(() => expect(events.filter((e) => e.type === "answered")).toHaveLength(2));
+  expect(events.filter((e) => e.type === "answered")).toEqual([
+    { type: "answered", n: [1] },
+    { type: "answered", n: [2, 3] },
+  ]);
+  // An answer that finds no question open (late) is no turn's.
+  session.answer("gone", { kind: "permission", decision: "allow" }, 5);
+  session.abort();
+  expect(events.filter((e) => e.type === "answered")).toHaveLength(2);
+});
+
 test("a steer cuts the CLI's turn with priority now, and Dispand reports one turn that took it", async () => {
   let priorities: (string | undefined)[] = [];
   const fake = fakeQuery(async function* (io) {

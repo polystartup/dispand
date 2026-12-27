@@ -2387,8 +2387,8 @@ export class Engine {
         await tx.update(stepRuns).set({ cliSessionId: event.cliSessionId }).where(eq(stepRuns.id, step.id));
         return null;
       case "received":
-        await this.delivery.receipt(tx, step, event.n, "receipt");
-        return null;
+      case "answered":
+        return this.delivery.reported(tx, step, event);
       case "text":
         await this.text(tx, step, event, out);
         return null;

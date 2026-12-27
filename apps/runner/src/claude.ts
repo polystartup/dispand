@@ -73,6 +73,8 @@ export type ClaudeSession = HarnessSession;
 
 export type ClaudeDeps = {
   query?: typeof query;
+  /** Dispand's input number of the start (protocol 43), whose prompt is the session's first message. */
+  startInput?: number;
   /** Where the CLI runs: a worker's launch (`sandbox/worker.ts`), else the SDK spawns it here. */
   launch?: Launch;
   /** A sandboxed session's tools, connected by the supervisor: offered in-process, each call decided by the relay. */
@@ -386,12 +388,16 @@ function claudeInput(ctx: { queryReady: Promise<ReturnType<typeof query>>; gate:
    */
   const steers = new Map<string, (outcome: "steered" | "queued") => void>();
 
-  /** Every user message starts (or joins) a turn. */
-  function say(text: string, priority?: "now"): string | null {
+  /** Dispand's input number of each message it numbered (protocol 62), by uuid, until a result answers it. */
+  const numbers = new Map<string, number>();
+
+  /** Every user message starts (or joins) a turn; `n`: Dispand's number for it, if it has one. */
+  function say(text: string, priority?: "now", n?: number): string | null {
     const uuid = input.push(text, priority);
     if (uuid) {
       unanswered.push(uuid);
       unansweredBytes.set(uuid, Buffer.byteLength(text));
+      if (n !== undefined) numbers.set(uuid, n);
     }
     return uuid;
   }
@@ -413,11 +419,20 @@ function claudeInput(ctx: { queryReady: Promise<ReturnType<typeof query>>; gate:
     }
   }
 
-  /** A result answers the messages it lists (several may have run as one turn), or else the oldest. */
-  function answered(msg: Extract<SDKMessage, { type: "result" }>) {
+  /**
+   * A result answers the messages it lists (several may have run as one turn), or else the oldest.
+   * Returns Dispand's numbers of those it answered: they are in the CLI's transcript now.
+   */
+  function answered(msg: Extract<SDKMessage, { type: "result" }>): number[] {
     const uuids = msg.user_message_uuids ?? (msg.user_message_uuid ? [msg.user_message_uuid] : []);
+    const done: number[] = [];
     const drop = (n: number) => {
-      for (const uuid of unanswered.splice(0, n)) unansweredBytes.delete(uuid);
+      for (const uuid of unanswered.splice(0, n)) {
+        unansweredBytes.delete(uuid);
+        const number = numbers.get(uuid);
+        if (number !== undefined) done.push(number);
+        numbers.delete(uuid);
+      }
     };
     if (uuids.length === 0) drop(1);
     for (const uuid of uuids) {
@@ -425,6 +440,7 @@ function claudeInput(ctx: { queryReady: Promise<ReturnType<typeof query>>; gate:
       // Messages before it were folded into this turn or an earlier one.
       if (i >= 0) drop(i + 1);
     }
+    return done;
   }
 
   return {
@@ -451,21 +467,22 @@ function claudeInput(ctx: { queryReady: Promise<ReturnType<typeof query>>; gate:
       input.close();
       unanswered.length = 0;
       unansweredBytes.clear();
+      numbers.clear();
     },
-    send: (text: string) => {
-      if (admit(text)) say(text);
+    send: (text: string, n?: number) => {
+      if (admit(text)) say(text, undefined, n);
     },
     /** A steer joins the turn running now (`running`: the one the steer targets) only as its only message. */
-    steer(text: string, running: () => boolean): Promise<"steered" | "queued"> {
+    steer(text: string, running: () => boolean, n?: number): Promise<"steered" | "queued"> {
       if (!admit(text)) return Promise.resolve("queued");
       // Only into the turn running now, as its only message: `now` cuts whatever turn the CLI
       // runs, so with another message waiting it could cut that one's. Otherwise an ordinary message.
       if (!running() || unanswered.length !== 1) {
-        say(text);
+        say(text, undefined, n);
         return Promise.resolve("queued");
       }
       return new Promise((settle) => {
-        const uuid = say(text, "now");
+        const uuid = say(text, "now", n);
         if (uuid) steers.set(uuid, settle);
         else settle("queued");
       });
@@ -1001,6 +1018,8 @@ export function turnEnded(
     state: ClaudeState;
     input: Pick<ReturnType<typeof claudeInput>, "answered" | "steersTaken" | "steering" | "steersQueued" | "waiting" | "inCli">;
     outcome: Pick<ReturnType<typeof sessionOutcome>, "turnEnded">;
+    /** Dispand's numbers of the messages the result answered, before the turn's end is reported. */
+    answered?: (numbers: number[]) => void;
   },
 ) {
   const { state, input, outcome } = ctx;
@@ -1009,7 +1028,9 @@ export function turnEnded(
   state.approval = null;
   const wasInterrupted = state.interrupted;
   state.interrupted = false;
-  input.answered(msg);
+  const done = input.answered(msg);
+  // A failed result that ran no turn (`--resume` of a missing transcript) put nothing in the transcript.
+  if (!msg.is_error || msg.num_turns !== 0) ctx.answered?.(done);
   input.steersTaken(msg.user_message_uuids ?? []);
   const aborted = msg.terminal_reason === "aborted_streaming" || msg.terminal_reason === "aborted_tools";
   // Cut by a steer, not by an interrupt: the turn goes on with it, in the CLI's next turn.
@@ -1181,6 +1202,22 @@ function planLimitsReads(q: ReturnType<typeof query>, deps: ClaudeDeps, login: (
   };
 }
 
+/** What a turn's result answered (protocol 62): its messages, and the answers a question of that turn took. */
+function turnInputs(emit: (e: HarnessEvent) => void) {
+  const answers: number[] = [];
+  return {
+    /** An answer that reached a question of the turn running (`reached`) is answered with that turn. */
+    answer(reached: boolean, n: number | undefined) {
+      if (reached && n !== undefined) answers.push(n);
+    },
+    /** The inputs it answered are in the CLI's transcript now, which a resume of it has. */
+    report(messages: number[]) {
+      const all = [...messages, ...answers.splice(0)].sort((a, b) => a - b);
+      if (all.length) emit({ type: "answered", n: all });
+    },
+  };
+}
+
 /**
  * Runs one Claude Code session through the Agent SDK, which spawns the machine's signed-in
  * `claude`. Permission prompts and `AskUserQuestion` become `question` events; the agent hands
@@ -1233,6 +1270,7 @@ export function startClaudeSession(start: ClaudeSessionStart, cwd: string, sessi
   };
   const questions = ownerQuestions(emit);
   const ask = questions.ask;
+  const answeredInputs = turnInputs(emit);
   const outcome = sessionOutcome(start, { emit, ask, finish, say: input.say });
   const metering = claudeMetering(start, deps, emit);
   const { submitOutputs, expectApproval, turnApproved, requestApprovalTool, asks, askingTool } = dispandTools({ start, state, outcome, ask });
@@ -1285,7 +1323,7 @@ export function startClaudeSession(start: ClaudeSessionStart, cwd: string, sessi
   const account = metering.account(q);
   // An empty prompt (a chat whose trigger has no instructions) is no turn: the owner's first
   // message is. Until it comes, the chat waits between turns, like after any turn.
-  if (start.prompt || !start.interactive) input.say(start.prompt);
+  if (start.prompt || !start.interactive) input.say(start.prompt, undefined, deps.startInput);
   else emit({ type: "turn-end" });
   connectServers({ q, start, deps, nativePlugins, sdkServers, taken, openGate: () => void account.then(openGate), finish });
 
@@ -1312,7 +1350,7 @@ export function startClaudeSession(start: ClaudeSessionStart, cwd: string, sessi
     emit,
     finish,
     turnStarted,
-    turnEnded: (msg) => turnEnded(msg, { state, input, outcome }),
+    turnEnded: (msg) => turnEnded(msg, { state, input, outcome, answered: (n) => answeredInputs.report(n) }),
     input,
     usage: metering.usage,
     keySource: metering.keySource,
@@ -1328,9 +1366,9 @@ export function startClaudeSession(start: ClaudeSessionStart, cwd: string, sessi
     },
     send: input.send,
     // Not while a question waits either: the engine would keep it open.
-    steer: (target, text) => input.steer(text, () => target === state.reportedTurnId && questions.waiting() === 0),
+    steer: (target, text, n) => input.steer(text, () => target === state.reportedTurnId && questions.waiting() === 0, n),
     narrowPermissions: tools.narrow,
-    answer: questions.answer,
+    answer: (questionId, answer, n) => answeredInputs.answer(questions.answer(questionId, answer), n),
     interrupt: async (target) => {
       // The SDK cannot bind its interrupt to a turn. Only legacy internal calls may use it.
       if (target !== undefined) return target === state.reportedTurnId ? "failed" : "stale";

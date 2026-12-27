@@ -620,8 +620,10 @@ export class Sessions {
 
   /** `at` and `stops`: the `disconnects` and `stops` counts when `msg` arrived. */
   private async dispatch(msg: Unnumbered<SessionMessage>, at: number, stops: number): Promise<void> {
+    // Its input number, when it has one (protocol 43): what the session says it answered (`answered`, protocol 62).
+    const n = (msg as { n?: number }).n;
     if (msg.type === "session.start") {
-      const attempt = { live: false, grants: { at }, stops };
+      const attempt = { live: false, grants: { at }, stops, n };
       // A steered start is run the strictest way from here on, whatever it holds (`asRun`).
       const started = this.start(asRun(msg.start), attempt);
       this.inFlight.add(started);
@@ -666,12 +668,12 @@ export class Sessions {
       // Stopped while its files were fetched: the message goes nowhere.
       if (gone()) return;
       const text = failed ? `${msg.text}\n\n${failed}` : msg.text;
-      if (!msg.steer) return session.send(text);
+      if (!msg.steer) return session.send(text, n);
       const { turnId, requestId } = msg.steer;
       // Not awaited: an answer the turn waits for must not queue behind it.
-      const outcome = session.steer ? session.steer(turnId, text) : (session.send(text), Promise.resolve("queued" as const));
+      const outcome = session.steer ? session.steer(turnId, text, n) : (session.send(text, n), Promise.resolve("queued" as const));
       void outcome.then((outcome) => this.emit(msg.sessionId, { type: "steer-result", turnId, requestId, outcome }));
-    } else if (msg.type === "session.answer") session.answer(msg.questionId, msg.answer);
+    } else if (msg.type === "session.answer") session.answer(msg.questionId, msg.answer, n);
     else if (msg.hold) {
       console.log(`dispand-runner: session ${msg.sessionId} held (${msg.hold})`);
       this.held.add(msg.sessionId);
@@ -754,7 +756,7 @@ export class Sessions {
    * `attempt.live`: set once the session is live, which then holds what it took until it ends.
    * `attempt.grants`: when its tool grants last came (`grantsAt`). `attempt.stops`: the `stops` count when it arrived.
    */
-  private async start(start: SessionStart, attempt: { live: boolean; grants: { at: number }; stops: number }) {
+  private async start(start: SessionStart, attempt: { live: boolean; grants: { at: number }; stops: number; n?: number }) {
     this.grantsAt.set(start, attempt.grants);
     // Taken as its message arrived: a `stopAll` (a revoked runner, say) while it waits, in its queue or below, cancels it too.
     const stops = attempt.stops;
@@ -1085,12 +1087,13 @@ export class Sessions {
               ...(relay && worker?.relayUrl ? { subscriptionRelay: { url: worker.relayUrl, grant: relay.token } } : {}),
               mcpServers: claudeMcp,
               usage: this.usage,
+              ...(attempt.n !== undefined ? { startInput: attempt.n } : {}),
               ...shared,
             });
       const send = session.send.bind(session);
-      session.send = (text) => send(resolve(text));
+      session.send = (text, n) => send(resolve(text), n);
       const steer = session.steer?.bind(session);
-      if (steer) session.steer = (turnId, text) => steer(turnId, resolve(text));
+      if (steer) session.steer = (turnId, text, n) => steer(turnId, resolve(text), n);
       this.live.set(start.sessionId, session);
       this.grantsAt.set(session, attempt.grants);
       attempt.live = true;

@@ -54,12 +54,18 @@ function fakeQuery(onStart?: (options: Options) => void) {
   const inputs: string[] = [];
   /** What each session's `setMcpServers` got. */
   const servers: Record<string, unknown>[] = [];
+  /** CLI sessions whose transcript is gone: resuming one gives the real CLI's error result that ran no turn. */
+  const gone = new Set<string>();
   const fn = ({ prompt, options }: { prompt: AsyncIterable<SDKUserMessage>; options?: Options }) => {
     calls.push(options!);
     onStart?.(options!);
     async function* script(): AsyncGenerator<SDKMessage> {
       const input = await prompt[Symbol.asyncIterator]().next();
       if (!input.done) inputs.push(String(input.value.message.content));
+      if (gone.has(options!.resume ?? "")) {
+        yield { type: "result", subtype: "error_during_execution", is_error: true, num_turns: 0, errors: ["No conversation found"] } as unknown as SDKMessage;
+        return;
+      }
       yield { type: "system", subtype: "init", session_id: options!.resume ?? "cli-1" } as SDKMessage;
       yield { type: "result", subtype: "success", result: "ok", session_id: "cli-1" } as SDKMessage;
     }
@@ -71,7 +77,7 @@ function fakeQuery(onStart?: (options: Options) => void) {
       }),
     });
   };
-  return { query: fn as unknown as typeof query, calls, servers, inputs };
+  return { query: fn as unknown as typeof query, calls, servers, inputs, gone };
 }
 
 async function setup(
@@ -225,6 +231,17 @@ test("an id mapped to another run's folder is refused", async () => {
   expect(events.at(-1)).toEqual(["ses_2", { type: "error", kind: "cannot-resume", message: expect.stringContaining("resume") }]);
   expect(fake.calls).toHaveLength(1);
   await expect(stat(join(base, "root", "runs", "run_b"))).rejects.toThrow();
+});
+
+test("a resumed CLI whose transcript is gone fails as cannot-resume and reports its prompt unanswered", async () => {
+  const { events, fake, sessions } = await setup();
+  await sessions.handle({ type: "session.start", start: start("ses_1", "run_a") });
+  await ended(events, "ses_1");
+  fake.gone.add("cli-1");
+  await sessions.receive({ type: "session.start", n: 1, start: start("ses_2", "run_a", "cli-1") });
+  await waitFor(() => expect(events.some(([id, e]) => id === "ses_2" && e.type === "error")).toBe(true));
+  expect(events.find(([id, e]) => id === "ses_2" && e.type === "error")).toEqual(["ses_2", expect.objectContaining({ kind: "cannot-resume" })]);
+  expect(events.filter(([id, e]) => id === "ses_2" && e.type === "answered")).toEqual([]);
 });
 
 /** Sessions whose CLI keeps running until it is aborted, with every event they emit and each CLI's options. */

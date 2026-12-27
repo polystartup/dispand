@@ -86,6 +86,10 @@
   transaction that writes them, and they go with the enrollment. A window kept from an earlier report, or
   reported again as it is stored (same key, percent and reset: the runner sends the ones an update left out), says when it
   first came (`reportedAt`), so it never passes for newer than another runner's. Only its subscriber reads them (`spending.mine`).
+- **Answered inputs (protocol 62):** a Claude Code session sends `answered` with the input numbers a turn's result answered:
+  the messages the CLI lists in that result (and those it folded in before them), and the answers a question of that turn took.
+  A message taken mid-turn waits for the result that lists it; one taken whose turn never ended, and any input of a Codex
+  session, is never listed. They are in the CLI's transcript, which a resume of that CLI session has.
 - **Disk (protocol 61):** after each `hello` and each cleanup sweep, the runner sends `runner.disk` (not a session event, not
   acked): the free and total bytes of its first root's file system, the bytes its run folders held at the last sweep (null, not
   measured yet, until the first one of its process has summed them) and `keepRunsDays`, null while cleanup is off. The

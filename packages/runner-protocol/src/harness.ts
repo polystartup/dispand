@@ -161,6 +161,9 @@ export const HarnessEvent = z.discriminatedUnion("type", [
   // The session took every input numbered up to `n` into its own ordered queue (protocol 43): what makes
   // a start, a chat message or an answer delivered. It goes before the events those inputs cause.
   z.object({ type: z.literal("received"), n: InputNumber }),
+  // The session's CLI answered the inputs numbered `n` in a turn it finished (protocol 62): they are in its
+  // transcript, which a resume of that CLI session has. One taken whose turn never ended isn't listed.
+  z.object({ type: z.literal("answered"), n: z.array(InputNumber).min(1).max(1000) }),
   z.object({ type: z.literal("cli-session"), cliSessionId: id() }),
   // `newMessage`: the first delta of an assistant message of its own (after a message the CLI took mid-turn, its reply is one).
   z.object({ type: z.literal("text"), delta: text(), newMessage: z.literal(true).optional() }),

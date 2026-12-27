@@ -1,3 +1,4 @@
+import type { HarnessEvent } from "@dispand/runner-protocol";
 import { and, asc, eq, exists, gte, inArray, isNotNull, isNull, lte, notExists, or, sql } from "drizzle-orm";
 import { toolAnswerPermission } from "../agents/remember.ts";
 import type { Db, Tx } from "../db/client.ts";
@@ -633,6 +634,15 @@ export class Delivery {
       if (now.codexInputId && [...answers, ...owed].includes(now.codexInputId))
         await tx.update(stepRuns).set({ codexInputId: null }).where(eq(stepRuns.id, step.id));
     });
+  }
+
+  /**
+   * What a runner session reports of its inputs: their receipt (`receipt`), or what a finished turn
+   * answered (protocol 62), kept for a resume of its CLI session (`toCarry`).
+   */
+  async reported(tx: Tx, step: StepRow, event: Extract<HarnessEvent, { type: "received" | "answered" }>): Promise<null> {
+    if (event.type === "received") await this.receipt(tx, step, event.n, "receipt");
+    return null;
   }
 
   /**
