@@ -311,6 +311,8 @@ test("a tool's call is open until it answers, however it is made, and a token re
   expect(await atWork(db, workspaceId, new Date())).toEqual([{ kind: "tool", name: "Mail" }]);
   connection.release();
   await vi.waitFor(async () => expect(await atWork(db, workspaceId, new Date())).toEqual([]));
+  // A tool changed since it was read (its server, its sign-in) has no row to open: nothing goes out to the one read.
+  await expect(oauthStore(db, context.secrets, { ...tool!, url: "https://old.example.com/mcp" }).claim()).rejects.toThrow("the tool changed");
 
   // A person's sign-in, whether its server answers or not.
   const authorizing = vi.spyOn(context.tools, "authorize");

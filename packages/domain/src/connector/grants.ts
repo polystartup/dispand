@@ -105,10 +105,12 @@ export async function endGrant(stores: GrantStores, grantId: string, reason: Gra
       "domainFirst",
     ),
   ).catch(async (err: unknown) => {
-    // Its workspace held, the grant ends with the first pass after the release, and its tokens, no workspace's, go now. A person who asked is told instead.
-    if (!heldRefusal(err) || reason === "person" || reason === "manager") throw err;
+    // Its workspace held, its tokens, no workspace's, go now, whoever asked; the grant ends with the first pass after the
+    // release, and a person who asked is told it waits.
+    if (!heldRefusal(err)) throw err;
     done = false;
     await deleteTokens(stores.authDb);
+    if (reason === "person" || reason === "manager") throw err;
   });
   return done;
 }

@@ -22,7 +22,7 @@ import {
   workspaces,
 } from "../db/schema.ts";
 import { Engine } from "../engine/engine.ts";
-import { testDb } from "../runners/test-support.ts";
+import { setHeld, testDb } from "../runners/test-support.ts";
 import { captureTelemetry } from "../telemetry/testing.ts";
 import { endGrant, storedToken } from "./grants.ts";
 import { memoryRateLimits } from "./limits.ts";
@@ -175,6 +175,18 @@ test("a revoked grant's token stops at once; the end path runs once, and leaves 
   expect(await revokedRows(db)).toEqual([{ resourceId: "g1", details: { clientLabel: "Claude", reason: "person" }, actor: { type: "user", userId: "pat" } }]);
   // Deleted, not revoked: presented again, a revoked refresh token would be a reuse, ending g2 too.
   expect(await db.select({ id: oauthRefreshToken.id }).from(oauthRefreshToken)).toEqual([{ id: "r-g2" }]);
+});
+
+test("revoked while its workspace is held, a grant's tokens go at once; the person is told the rest waits, and it ends after the release", async () => {
+  const { db, app } = await install();
+  const token = await grant(db, "g1");
+  await setHeld({ db, workspaceId: "ws", ownerId: "pat" }, true);
+  await expect(endGrant(app, "g1", "person", { type: "user", userId: "pat" })).rejects.toMatchObject({ cause: { code: "P0D03" } });
+  expect(await db.select({ id: oauthRefreshToken.id }).from(oauthRefreshToken)).toEqual([]);
+  expect(await ended(db, "g1")).toBe(null);
+  await setHeld({ db, workspaceId: "ws", ownerId: "pat" }, false);
+  expect((await call(app, token)).status).toBe(401);
+  expect(await endGrant(app, "g1", "person", { type: "user", userId: "pat" })).toBe(true);
 });
 
 test("a grant whose refresh tokens died behind Dispand's back is refused and ended; one mid-rotation is not", async () => {

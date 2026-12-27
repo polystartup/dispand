@@ -13,17 +13,20 @@ export const OPEN_CALL_MS = 10 * 60_000;
 
 /**
  * Writes that a call of the tool, or a refresh of its tokens, is about to go, and returns its id; what a dead process left
- * goes with the write. A held workspace refuses it (`heldRefusal`): nothing goes out then.
+ * goes with the write. A held workspace refuses it (`heldRefusal`): nothing goes out then. Nor when `where` matches no
+ * tool any more (changed or gone since it was read): a call without its row would go out unseen by a hold.
  */
 export async function openCall(db: Db | Tx, where: SQL | undefined, now = new Date()): Promise<string> {
   const id = newId("call");
-  await db
+  const opened = await db
     .update(tools)
     .set({
       openCalls: sql`(select coalesce(jsonb_object_agg(o.key, o.value), '{}') from jsonb_each(${tools.openCalls}) o
         where (o.value #>> '{}')::timestamptz > ${new Date(now.getTime() - OPEN_CALL_MS).toISOString()}::timestamptz) || jsonb_build_object(${id}::text, ${now.toISOString()}::text)`,
     })
-    .where(where);
+    .where(where)
+    .returning({ id: tools.id });
+  if (opened.length === 0) throw new Error("the tool changed since it was read");
   return id;
 }
 
