@@ -64,21 +64,21 @@ DECLARE
 BEGIN
   FOR p IN SELECT * FROM (VALUES
     ('workspace', 'workspace_id', 'k.workspace_id', '',
-      'access_tokens agents attachment_texts attachments audit cases connector_grants directory_skills email_sends events harnesses marketplaces memories morning_summaries pages personal_grants plugin_readings plugins roots runner_pair_requests runners runs skill_packages spending spending_calls spending_limits spending_reservations subscription_challenges subscription_enrollments subscription_limits subscription_plan_caps tables teams tool_sign_ins tools workflows workspace_invitations workspace_members workspace_settings'),
+      'access_tokens agents attachment_texts attachments audit cases connector_grants directory_skills email_sends events harnesses marketplaces memories morning_summaries page_requests pages personal_grants plugin_readings plugins roots runner_pair_requests runners runs skill_packages spending spending_calls spending_limits spending_reservations subscription_challenges subscription_enrollments subscription_limits subscription_plan_caps tables teams tool_sign_ins tools workflows workspace_invitations workspace_members workspace_settings'),
     ('run', 'run_id', 'r.workspace_id', 'JOIN public.runs r ON r.id = k.run_id', 'artifacts chat_queue email_failure_deliveries messages notes proposals setup_steps step_runs'),
     ('conversation', 'conversation_id', 'r.workspace_id', 'JOIN public.runs r ON r.id = k.conversation_id', 'conversation_reads'),
     ('step', 'step_run_id', 'r.workspace_id', 'JOIN public.step_runs s ON s.id = k.step_run_id JOIN public.runs r ON r.id = s.run_id', 'cloud_sessions'),
     ('message', 'message_id', 'r.workspace_id', 'JOIN public.messages m ON m.id = k.message_id JOIN public.runs r ON r.id = m.run_id', 'message_parts'),
     ('artifact', 'artifact_id', 'r.workspace_id', 'JOIN public.artifacts a ON a.id = k.artifact_id JOIN public.runs r ON r.id = a.run_id', 'artifact_consents'),
-    -- A question is of a Job, or, a notice, of what was spent or of a plugin.
-    ('question', 'run_id, spending_id, plugin_id', 'coalesce(r.workspace_id, s.workspace_id, g.workspace_id)',
-      'LEFT JOIN public.runs r ON r.id = k.run_id LEFT JOIN public.spending s ON s.id = k.spending_id LEFT JOIN public.plugins g ON g.id = k.plugin_id', 'questions'),
-    ('asked', 'question_id', 'coalesce(r.workspace_id, s.workspace_id, g.workspace_id)',
-      'JOIN public.questions q ON q.id = k.question_id LEFT JOIN public.runs r ON r.id = q.run_id LEFT JOIN public.spending s ON s.id = q.spending_id LEFT JOIN public.plugins g ON g.id = q.plugin_id',
+    -- A question is of a Job, or, a notice, of what was spent or of a plugin, or a page's request.
+    ('question', 'run_id, spending_id, plugin_id, page_request_id', 'coalesce(r.workspace_id, s.workspace_id, g.workspace_id, pr.workspace_id)',
+      'LEFT JOIN public.runs r ON r.id = k.run_id LEFT JOIN public.spending s ON s.id = k.spending_id LEFT JOIN public.plugins g ON g.id = k.plugin_id LEFT JOIN public.page_requests pr ON pr.id = k.page_request_id', 'questions'),
+    ('asked', 'question_id', 'coalesce(r.workspace_id, s.workspace_id, g.workspace_id, pr.workspace_id)',
+      'JOIN public.questions q ON q.id = k.question_id LEFT JOIN public.runs r ON r.id = q.run_id LEFT JOIN public.spending s ON s.id = q.spending_id LEFT JOIN public.plugins g ON g.id = q.plugin_id LEFT JOIN public.page_requests pr ON pr.id = q.page_request_id',
       'email_deliveries'),
     -- With the browser it reached: one a person turns off goes, whatever it was sent.
-    ('delivery', 'question_id, subscription_id', 'coalesce(r.workspace_id, s.workspace_id, g.workspace_id)',
-      'JOIN public.push_subscriptions b ON b.id = k.subscription_id JOIN public.questions q ON q.id = k.question_id LEFT JOIN public.runs r ON r.id = q.run_id LEFT JOIN public.spending s ON s.id = q.spending_id LEFT JOIN public.plugins g ON g.id = q.plugin_id',
+    ('delivery', 'question_id, subscription_id', 'coalesce(r.workspace_id, s.workspace_id, g.workspace_id, pr.workspace_id)',
+      'JOIN public.push_subscriptions b ON b.id = k.subscription_id JOIN public.questions q ON q.id = k.question_id LEFT JOIN public.runs r ON r.id = q.run_id LEFT JOIN public.spending s ON s.id = q.spending_id LEFT JOIN public.plugins g ON g.id = q.plugin_id LEFT JOIN public.page_requests pr ON pr.id = q.page_request_id',
       'push_deliveries'),
     ('failure', 'run_id, subscription_id', 'r.workspace_id',
       'JOIN public.push_subscriptions b ON b.id = k.subscription_id JOIN public.runs r ON r.id = k.run_id', 'push_failure_deliveries'),
