@@ -158,7 +158,7 @@
   writes the `page.used` row. The power's ids are checked when the page is proposed, and its list (`triggers_status`) gives name, agent,
   kind and on or off only.
   Asking for approval (`askApproval`, `pages/requests.ts`) asks one of the people the power names (`to`, members who answer
-  Approvals when the page is proposed and when it asks, never a read-only person) to approve a call of a change of rows the power
+  Approvals when the page is proposed and when it asks, never a read-only person), or one of the teams it names, to approve a call of a change of rows the power
   names (`changes`): its tables, checked then for both the person who asks and the one asked, so a request never names a table
   its addressee may not open. Asking and withdrawing go through only on a click, as the acts above, each with its `page.used`
   row. The request is an Approval with no run (`questions.page_request_id`, its `page_requests` row): listed only to its
@@ -167,10 +167,14 @@
   read in the transaction that records the answer, while the page is still at the version that asked: one they may not make
   refuses the answer, and the request still waits. On no, the change the page gave for a no, if any, the same way. A Job never
   answers one. The page gains no right, and its person neither. A new version withdraws the requests that wait
-  (`page.requestWithdrawn`); a person has at most 10 waiting on a page, and a page 50. Only a person asked
+  (`page.requestWithdrawn`); a person has at most 10 waiting on a page, and a page 50, a team's counting once. Only a person asked
   may stop a page's requests (`questions.stopPageRequests`, `page.requestsStopped`): what waits on them is withdrawn (reason `stopped`),
   and the page can't ask them again, read under the page's lock that asking takes too, until they take its requests again
   (`questions.resumePageRequests`, `page.requestsResumed`). The stops (`page_request_stops`) are their workspace's rows, held with it.
+  A team's request is a question for
+  each of its people who can be asked then (the checks above, and not stopped), the team and its people held until the
+  questions are in; with none, it is refused. Its answer takes the request's lock, is refused to someone no longer in the team,
+  and settles every question of it that waits as that person's answer. Leaving the team closes theirs (`left_team`).
   A power marked `manager` (`pages/powers.ts`: Stop anyone's Jobs, `jobs_stop_any`, Read the Audit, `audit_list`, and the agents' powers below) uses the opener's manager rights: a version
   holding one is approved only by someone who manages the workspace, read in the transaction that writes it (`buildPageTool`), its
   Approval goes only to a manager (`managerOnly`) and the proposal is refused up front otherwise; bringing it back (`pages.restore`)

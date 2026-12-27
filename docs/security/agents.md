@@ -467,7 +467,8 @@
 - **An Approval is answered through one path, its checks read at use.** The Inbox's answer, from the Inbox or a chat,
   goes through one function (`answerItem`, `questions/answer.ts`); what answers in a person's place later calls it too.
   In the transaction that records the answer, with the question locked, it checks that the answerer is the Approval's
-  addressee and that it still waits: the first answer settles it, and a later one is refused (CONFLICT). Every item tool
+  addressee and that it still waits: the first answer settles it, and a later one is refused (CONFLICT). A page's request to a
+  team is a question for each of its people, answered only by one still in the team, whose answer settles the others. Every item tool
   says whether only a manager may make it (`PlatformTool.manager`, the tool's procedure's `manager` middleware, or a
   spending change), and a test enumerates the marks against the procedures. An approval of a proposal holding such an
   item passes only while its answerer manages the workspace: one who stopped since it was asked is refused, told the
