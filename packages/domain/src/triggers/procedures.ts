@@ -482,7 +482,11 @@ async function view(context: Caller, row: Row) {
     updatedAt: row.updatedAt,
     // Who its Jobs are, so who gets their approval requests first: its owner, whoever edits it (`ownershipAfter`). A chat's or
     // a button's are whoever starts them, so none is named, but where its agent has a private account: only its owner says who may open a button.
-    ...(waits !== null ? { owner: { name: waits, you: false } } : kind === "manual" && !uses.any && !(isChat(config) && (await holdsPrivate(db, agentId))) ? {} : { owner: await ownerOf(context, row) }),
+    ...(waits !== null
+      ? { owner: { name: waits, you: false } }
+      : kind === "manual" && !uses.any && !(isChat(config) && (await holdsPrivate(db, agentId)))
+        ? {}
+        : { owner: await ownerOf(context, row) }),
     // A chat or a button is never held: nothing starts it but a person.
     ...(kind === "manual" ? {} : await holdView(db, row)),
     // A trigger that starts by itself, kept on the workspace's model key: its Jobs never use its owner's subscription (`ownActor`).
