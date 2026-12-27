@@ -91,7 +91,7 @@ export async function signingUpAgain(at: Pick<Source, "tx" | "workspaceId" | "or
   const { rows } = (await at.tx.execute(sql`select p.user_id as "userId" from (${present(at)}) p(user_id)`)) as unknown as { rows: { userId: string }[] };
   const people = rows.map((r) => r.userId).filter((id) => id !== at.ownerId);
   if (people.length === 0) return new Set();
-  // In the database: an install that row-secures memberships provides its own, and this one refuses there (migration 0283).
+  // In the database: an install that row-secures memberships provides its own, and this one refuses there (migration 0294).
   const found = (await at.tx.execute(
     sql`select p as "userId" from dispand_members_elsewhere(${at.organizationId}, array[${sql.join(
       people.map((id) => sql`${id}`),
