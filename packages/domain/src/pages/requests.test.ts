@@ -102,7 +102,7 @@ test("a no makes the page's change for a no, or nothing; a yes the approver can'
   await s.answer(s.ben, second!.id, "deny");
   expect(await s.valueNow()).toBe("Declined");
   // Once the table is for managers only, Ben may no longer change it: his yes is refused, and he may still decline.
-  await s.use("approvals_ask", { to: "ben", yes: s.set("Approved") });
+  await s.use("approvals_ask", { to: "ben", yes: s.set("Approved"), note: "Salary advance" });
   const [third] = await s.inbox(s.ben);
   await call(router.tables.setManagersOnly, { id: s.table, managersOnly: true }, { context: s.owner });
   // Its changes are no longer shown to him: only that he can't see them.

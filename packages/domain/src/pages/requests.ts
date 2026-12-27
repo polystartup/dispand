@@ -216,6 +216,22 @@ async function touchedBy(db: Db | Tx, workspaceId: string, asked: PageCall): Pro
   return touched.length > 0 && touched.every((id): id is string => !!id) ? touched : null;
 }
 
+/** Whether `caller` may not see what a request asks: a change on a table they may not open now, or one whose table can't be told (its row deleted). */
+async function hiddenFrom(db: Db | Tx, caller: Parameters<typeof hiddenTables>[1], asked: PageCall[]): Promise<boolean> {
+  // shortcut: a few reads per request; batch them if a person's Inbox ever holds many.
+  const touched = await Promise.all(asked.map((call) => touchedBy(db, caller.workspaceId, call)));
+  return (
+    touched.some((ids) => ids === null) ||
+    (
+      await hiddenTables(
+        db,
+        caller,
+        touched.flatMap((ids) => ids ?? []),
+      )
+    ).size > 0
+  );
+}
+
 /**
  * What the Inbox shows `caller` of the requests `of` selects: who asked, from which page as it is named now, what and with which
  * note. Of one whose changes touch a table they may not open now, not the changes: only that they can't see them (`hidden`).
@@ -247,18 +263,7 @@ export async function requestsFor(db: Db, caller: Parameters<typeof hiddenTables
   const rows = [...(await select(true)), ...(status === "all" ? await select(false).limit(done) : [])];
   const out = [];
   for (const row of rows) {
-    // shortcut: a few reads per request listed; batch them if a person's Inbox ever holds many.
-    const touched = await Promise.all([row.yes, ...(row.no ? [row.no] : [])].map((asked) => touchedBy(db, caller.workspaceId, asked)));
-    // One whose tables can't be told any more (its row deleted) is hidden too: its table may be one they may not open.
-    const hidden =
-      touched.some((ids) => ids === null) ||
-      (
-        await hiddenTables(
-          db,
-          caller,
-          touched.flatMap((ids) => ids ?? []),
-        )
-      ).size > 0;
+    const hidden = await hiddenFrom(db, caller, [row.yes, ...(row.no ? [row.no] : [])]);
     out.push(hidden ? { ...row, yes: null, no: null, note: null, hidden: true as const } : row);
   }
   return out;
@@ -310,6 +315,9 @@ export async function answerPageRequest(context: Approver, questionId: string, a
       : [];
     if (!now?.powers.askApproval || now.version !== request.version) throw new ORPCError("CONFLICT", message("pages.requestPageChanged"));
     const made = delivered.kind === "permission" && delivered.decision === "deny" ? request.no : request.yes;
+    // Never a change they can't see on the card (`requestsFor`): what they answer is what they read.
+    if (made && (await hiddenFrom(tx, tableCaller(context), [request.yes, ...(request.no ? [request.no] : [])])))
+      throw new ORPCError("FORBIDDEN", message("pages.requestApproverCant"));
     if (made)
       await makeAsApprover(
         { ...context, db: tx, dataEvents },
