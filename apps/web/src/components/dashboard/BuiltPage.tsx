@@ -132,7 +132,7 @@ export function BuiltPage({
           </p>
         )
       ) : (
-        <ArtifactFrame key={version} code={built.code} onFailed={() => setFailed(true)} onCall={ask} expanded approved />
+        <ArtifactFrame key={version} code={built.code} onFailed={() => setFailed(true)} onCall={ask} expanded approved closed={"closed" in built} />
       )}
     </div>
   );

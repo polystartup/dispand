@@ -30,18 +30,21 @@ export const DraftPrompt = createContext<((text: string, focus?: boolean) => voi
  * An agent's code, running alone in its frame: in the chat as soon as its reader clicks Run, or as
  * an approved page (`approved`), where only the scripts a person approved run. Its calls go to `onCall`, which
  * only a page in use has (it must keep its identity); anywhere else they get the examples in the code itself.
+ * `closed`: a page with Dispand powers, whose exits are closed (`closed-exits.ts`): it opens no link and writes no prompt.
  */
 export function ArtifactFrame({
   code,
   onFailed,
   expanded = false,
   approved = false,
+  closed = false,
   onCall,
 }: {
   code: string;
   onFailed: () => void;
   expanded?: boolean;
   approved?: boolean;
+  closed?: boolean;
   onCall?: (call: PageCall) => Promise<unknown>;
 }) {
   const { t } = useTranslation(["chat", "common"]);
@@ -49,7 +52,7 @@ export function ArtifactFrame({
   const [link, setLink] = useState<string | null>(null);
   const tokens = useThemeTokens(undefined, THEME_SOURCES);
   // Self-contained either way: no CDN, no connections, no nested frames, no eval.
-  const run = useMemo(() => (approved ? approvedOnly(code) : { code, csp: { cdnOrigins: [] } }), [approved, code]);
+  const run = useMemo(() => (approved ? approvedOnly(code, closed) : { code, csp: { cdnOrigins: [] } }), [approved, closed, code]);
   // An approved page in use: its frame goes from edge to edge, under the app's bar.
   const fills = expanded && approved;
   const [paused, setPaused] = useState(false);
@@ -63,11 +66,12 @@ export function ArtifactFrame({
     // sizes it (below) through every window resize. So it scrolls whenever its content is taller, whatever the frame would decide.
     css: `html { overflow-y: auto !important; ${fills ? "overscroll-behavior: contain; " : ""}}`,
     ...(expanded ? {} : { maxHeight: 480 }),
-    ...(prompt ? { onPrompt: (text: string) => prompt(text) } : {}),
+    // A closed page's prompt is dropped, as its links are: no error that would show the page as broken.
+    ...(closed ? { onPrompt: () => {} } : prompt ? { onPrompt: (text: string) => prompt(text) } : {}),
     onCallTool: calls,
     onOpenLink: (url) => {
       // The address the owner reads stays the one Open opens: a later request waits for the dialog to close.
-      if (new URL(url).protocol === "https:") setLink((shown) => shown ?? url);
+      if (!closed && new URL(url).protocol === "https:") setLink((shown) => shown ?? url);
     },
     onError: ({ kind }) => {
       // What a page shows can hold markup its policy blocks (a cell with an image's address): the page itself works.

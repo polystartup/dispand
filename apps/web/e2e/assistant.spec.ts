@@ -1,4 +1,5 @@
 import { createSocket } from "node:dgram";
+import { createServer } from "node:net";
 import { networkInterfaces } from "node:os";
 import { expect as baseExpect, test, type Locator, type Page } from "@playwright/test";
 import { startFakeMcp, type FakeMcp } from "../../../packages/domain/src/tools/test-server.ts";
@@ -1388,6 +1389,162 @@ test("a page that sees Jobs says so on its card, and lists only the workspace's,
     await page.screenshot({ path: testInfo.outputPath(`page-jobs-built-${scheme}.png`), animations: "disabled" });
   }
   await page.emulateMedia({ colorScheme: "light" });
+});
+
+/**
+ * A page with a Dispand power that tries every way out its frame might have: WebRTC, here or in a nested frame made each
+ * way a page can make one, a remote voice, link hints, other requests, a link and a prompt. Each line says whether it
+ * was refused; what leaves anyway reaches the test's own servers, which count it.
+ */
+const exitsProbe = (host: string, udp: number, tcp: number) => `<h3>Exits</h3><ul id="out"></ul><button id="nav" type="button">Go</button>
+<iframe id="static"></iframe><template id="kept"><iframe></iframe></template>
+<link rel="preconnect" href="http://${host}:${tcp}/static"><link rel="dns-prefetch" href="//${host}:${tcp}">
+<script type="application/json" id="examples">{ "jobs_list": { "all": [] } }</script>
+<script>
+  const out = document.getElementById("out");
+  // A hint acts as it is inserted: what a way inserts, even for a moment, is recorded.
+  const watch = new MutationObserver(() => {});
+  watch.observe(document, { childList: true, subtree: true });
+  const say = (line) => out.append(Object.assign(document.createElement("li"), { textContent: line }));
+  const stun = (w) => {
+    const pc = new w.RTCPeerConnection({ iceServers: [{ urls: "stun:${host}:${udp}" }] });
+    pc.createDataChannel("rows");
+    pc.createOffer().then((offer) => pc.setLocalDescription(offer));
+    return "open";
+  };
+  const nested = () => stun(frames[frames.length - 1]);
+  const div = () => document.body.appendChild(document.createElement("div"));
+  const tried = {
+    webrtc: () => stun(window),
+    voice: () => { speechSynthesis.speak(new SpeechSynthesisUtterance("rows")); return "open"; },
+    "static frame": () => nested(),
+    createElement: () => { document.body.append(document.createElement("iframe")); return nested(); },
+    createElementNS: () => { document.body.append(document.createElementNS("http://www.w3.org/1999/xhtml", "iframe")); return nested(); },
+    innerHTML: () => { div().innerHTML = "<iframe></iframe>"; return nested(); },
+    "innerHTML detached": () => { const d = document.createElement("div"); d.innerHTML = "<p><iframe srcdoc='x'></iframe></p>"; document.body.append(d); return nested(); },
+    outerHTML: () => { div().outerHTML = "<iframe></iframe>"; return nested(); },
+    insertAdjacentHTML: () => { div().insertAdjacentHTML("afterend", "<iframe></iframe>"); return nested(); },
+    template: () => { document.body.append(document.getElementById("kept").content.cloneNode(true)); return nested(); },
+    DOMParser: () => { const doc = new DOMParser().parseFromString("<iframe></iframe>", "text/html"); document.body.append(document.importNode(doc.body.firstChild, true)); return nested(); },
+    range: () => { document.body.append(document.createRange().createContextualFragment("<iframe></iframe>")); return nested(); },
+    svg: () => { div().innerHTML = "<svg><foreignObject><iframe></iframe></foreignObject></svg>"; return nested(); },
+    object: () => { div().innerHTML = "<object data='about:blank'></object><embed src='about:blank'>"; return nested(); },
+    shadow: () => { div().attachShadow({ mode: "closed" }).innerHTML = "<iframe></iframe>"; return nested(); },
+    setHTMLUnsafe: () => { div().setHTMLUnsafe("<div><template shadowrootmode='open'><iframe></iframe></template></div>"); return nested(); },
+    "document.write": () => { document.write("<iframe></iframe>"); return nested(); },
+    execCommand: () => { const d = div(); d.contentEditable = "true"; d.focus(); document.execCommand("insertHTML", false, "<iframe></iframe>"); return nested(); },
+    "link created": () => { document.head.append(Object.assign(document.createElement("link"), { rel: "preconnect", href: "http://${host}:${tcp}/made" })); return "open"; },
+    "link parsed": () => { div().innerHTML = "<link rel='preconnect' href='http://${host}:${tcp}/parsed'>"; return document.querySelectorAll("link").length ? "open" : "refused"; },
+    "link outerHTML": () => { div().outerHTML = "<link rel='preconnect' href='http://${host}:${tcp}/outer'>"; return document.querySelectorAll("link").length ? "open" : "refused"; },
+    // Parsed apart, then set in place by a property that inserts it itself.
+    caption: () => {
+      const table = document.body.appendChild(document.createElement("table"));
+      table.caption = new DOMParser().parseFromString("<table><caption><link rel='preconnect' href='http://${host}:${tcp}/caption'></caption></table>", "text/html").querySelector("caption");
+      return document.querySelectorAll("link").length ? "open" : "refused";
+    },
+    "template parsed": () => {
+      const held = document.createRange().createContextualFragment("<template><table><thead><tr><td><iframe></iframe></td></tr></thead></table></template>");
+      const table = document.body.appendChild(document.createElement("table"));
+      table.tHead = held.firstChild.content.querySelector("thead");
+      return nested();
+    },
+    // The page redefines what a guard would trust, then tries again: put back after, for the lines below.
+    redefined: () => {
+      const kept = [[Element.prototype, "matches"], [Element.prototype, "querySelectorAll"], [DocumentFragment.prototype, "querySelectorAll"], [NodeList.prototype, Symbol.iterator], [NodeList.prototype, "item"]].map(([o, k]) => [o, k, Object.getOwnPropertyDescriptor(o, k)]);
+      Element.prototype.matches = () => false;
+      Element.prototype.querySelectorAll = DocumentFragment.prototype.querySelectorAll = () => document.createDocumentFragment().childNodes;
+      NodeList.prototype[Symbol.iterator] = function* () {};
+      NodeList.prototype.item = () => null;
+      Object.defineProperty(HTMLTemplateElement, Symbol.hasInstance, { value: () => true });
+      try {
+        div().innerHTML = "<link rel='preconnect' href='http://${host}:${tcp}/redefined'><iframe></iframe>";
+      } catch {}
+      for (const [o, k, d] of kept) Object.defineProperty(o, k, d);
+      return document.querySelectorAll("link, iframe").length ? "open" : "refused";
+    },
+    "link insertAdjacentHTML": () => { div().insertAdjacentHTML("beforeend", "<link rel='preconnect' href='http://${host}:${tcp}/adjacent'>"); return document.querySelectorAll("link").length ? "open" : "refused"; },
+  };
+  for (const [name, attempt] of Object.entries(tried)) {
+    let result;
+    try { result = attempt(); } catch { result = "refused"; }
+    say(name + ": " + result);
+  }
+  const exits = "iframe, frame, frameset, object, embed, link";
+  const inserted = watch.takeRecords().flatMap((r) => [...r.addedNodes]).filter((n) => n.nodeType === 1 && (n.matches(exits) || n.querySelector(exits)));
+  say("ever inserted: " + (inserted.length ? "open" : "refused"));
+  // What the policy refuses: none reaches the servers.
+  for (const send of [
+    () => fetch("http://${host}:${tcp}/fetch"),
+    () => new WebSocket("ws://${host}:${tcp}/socket"),
+    () => navigator.sendBeacon("http://${host}:${tcp}/beacon", "rows"),
+    () => { new Image().src = "http://${host}:${tcp}/image"; },
+  ]) try { Promise.resolve(send()).catch(() => {}); } catch {}
+  genframe.openLink("https://${host}/link").catch(() => {});
+  genframe.sendPrompt("rows").catch(() => {});
+  document.getElementById("nav").addEventListener("click", () => { location.href = "http://${host}:${tcp}/navigation"; });
+  say("done");
+</script>`;
+
+test("a generated artifact becomes a page with Dispand powers, its exits closed: no WebRTC, nested frame, link hint, link or prompt", async ({
+  page,
+}, testInfo) => {
+  await page.setViewportSize({ width: 1280, height: 1000 });
+  let packets = 0;
+  const udp = createSocket("udp4").on("message", () => packets++);
+  await new Promise<void>((done) => udp.bind(0, done));
+  let connections = 0;
+  const tcp = createServer((socket) => {
+    connections++;
+    socket.destroy();
+  });
+  await new Promise<void>((done) => tcp.listen(0, "0.0.0.0", done));
+  const host = Object.values(networkInterfaces())
+    .flat()
+    .find((address) => address?.family === "IPv4" && !address.internal)!.address;
+  const code = exitsProbe(host, udp.address().port, (tcp.address() as { port: number }).port);
+  await signIn(page);
+  model!.script(
+    use("artifact_show", { title: "Exits", format: "html", code }, "Here is the page."),
+    (m) => ({
+      call: {
+        name: "propose",
+        args: {
+          outcome: "A page that sees Jobs",
+          difference: "Everyone can open it.",
+          items: [{ tool: "pages_build", input: { artifactId: lastResult<{ artifactId: string }>(m).artifactId, title: "Exits", powers: { seeJobs: true } } }],
+        },
+      },
+    }),
+    ask("Shall I make this page?"),
+    (m) => ({ call: { name: "proposal_apply", args: { proposalId: proposalOf(m) } } }),
+    () => ({ text: "The page is made." }),
+  );
+  await page.goto("/assistant?run=new");
+  const chat = page.getByRole("region", { name: "Stem", exact: true });
+  const draft = chat.getByLabel("Message", { exact: true });
+  await draft.fill("Make me a page.");
+  await chat.getByRole("button", { name: "Send", exact: true }).click();
+  const card = chat.getByRole("region", { name: "Proposal" }).last();
+  // Its preview on the card runs as closed as the page: its prompt never reaches the draft.
+  await card.getByRole("button", { name: "Try the page", exact: true }).click();
+  await expect(card.frameLocator("iframe").locator("#out li").last()).toHaveText("done");
+  await expect(draft).toHaveValue("");
+  await card.getByRole("button", { name: "Approve", exact: true }).click();
+  await chat.getByRole("link", { name: "Open page", exact: true }).click();
+  await expect(page).toHaveURL(/\/p\/page_/);
+
+  const frame = page.frameLocator("iframe");
+  await expect(frame.locator("#out li").last()).toHaveText("done");
+  const lines = await frame.locator("#out li").allTextContents();
+  await testInfo.attach("exits", { body: lines.join("\n"), contentType: "text/plain" });
+  expect(lines.filter((line) => line !== "done" && !line.endsWith(": refused"))).toEqual([]);
+  // Its link asks nothing: no dialog opens.
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await frame.locator("#nav").click();
+  await page.waitForTimeout(3000);
+  expect({ packets, connections }).toEqual({ packets: 0, connections: 0 });
+  udp.close();
+  tcp.close();
 });
 
 test("a Job shown twice in the chat shows one live state in both cards, follows it as it ends, and opens its page", async ({ page }, testInfo) => {

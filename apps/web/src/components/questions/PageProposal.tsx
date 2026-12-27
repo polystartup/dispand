@@ -4,7 +4,7 @@ import { Link } from "@tanstack/react-router";
 import { Code, Play, TriangleAlert } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import { declared, destroys, type PagePower, type PageShown, type Powers, reads } from "@dispand/domain/pages/powers";
+import { closesExits, declared, destroys, type PagePower, type PageShown, type Powers, reads } from "@dispand/domain/pages/powers";
 import { orpc } from "../../lib/api.ts";
 import { useFormat } from "../../lib/format.ts";
 import { useText } from "../../lib/message.ts";
@@ -109,7 +109,7 @@ export function PagePreview({ page }: { page: Item }) {
     <div className="flex min-w-0 flex-col gap-2">
       {running ? (
         <div role="group" aria-label={t("proposal.page.preview")} className="min-w-0 rounded-2xl bg-soft p-2">
-          <ArtifactFrame code={code} onFailed={() => setFailed(true)} approved />
+          <ArtifactFrame code={code} onFailed={() => setFailed(true)} approved closed={closesExits(powersOf(page))} />
           {failed && (
             <p role="status" className="p-2 text-[13px] text-danger">
               {t("proposal.page.broken")}
