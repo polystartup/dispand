@@ -1007,6 +1007,7 @@ const HISTORY: History = {
     message("m8", { role: "user", text: "", shown: { kind: "model-connected", harnessId: "h3", name: "Anthropic" } }),
     message("m9", { role: "user", text: "", shown: { kind: "agent-set-up", agentId: "ag1", name: "Greeter" } }),
     message("m10", { role: "user", text: "", shown: { kind: "steps-changed" } }),
+    message("m15", { role: "user", text: "", shown: { kind: "answer-may-have-run", questionId: "qu1" } }),
     message("m14", {
       role: "user",
       text: "",
