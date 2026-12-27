@@ -1923,29 +1923,29 @@
     {
       "idx": 274,
       "version": "7",
-      "when": 1798389662114,
-      "tag": "0281_hold_triggers",
+      "when": 1798398378905,
+      "tag": "0300_row_version",
       "breakpoints": true
     },
     {
       "idx": 275,
       "version": "7",
-      "when": 1798389663114,
-      "tag": "0291_workspace_hold",
+      "when": 1798398379905,
+      "tag": "0301_workspace_hold",
       "breakpoints": true
     },
     {
       "idx": 276,
       "version": "7",
-      "when": 1798389664114,
-      "tag": "0292_hold_triggers",
+      "when": 1798398380905,
+      "tag": "0302_hold_triggers",
       "breakpoints": true
     },
     {
       "idx": 277,
       "version": "7",
-      "when": 1798389665114,
-      "tag": "0293_runner_open_sessions",
+      "when": 1798398381905,
+      "tag": "0303_runner_open_sessions",
       "breakpoints": true
     }
   ]
