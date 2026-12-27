@@ -80,6 +80,9 @@ function sourceOf({ toolId, action, arguments: args, itemsPath = "", idPath }: S
 
 /** Whether a table-change trigger may no longer watch a change it watched before. */
 const watchesLess = (from: ChangeConfig, to: ChangeConfig) =>
+  // A Take next list's waiting rows go as it leaves Take next or its table, whatever else changes (`wouldDrop`).
+  from.take ? !to.take || from.tableId !== to.tableId : watchesLessEach(from, to);
+const watchesLessEach = (from: ChangeConfig, to: ChangeConfig) =>
   from.tableId !== to.tableId ||
   from.operations.some((op) => !to.operations.includes(op)) ||
   (from.operations.includes("updated") && !!to.fields && (!from.fields || from.fields.some((f) => !to.fields!.includes(f))));
