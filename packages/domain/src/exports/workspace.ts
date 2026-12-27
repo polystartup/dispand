@@ -23,6 +23,8 @@ export type Exported = {
   auth: Pick<Auth, "$context">;
   workspaceId: string;
   organizationId: string;
+  /** The organization's owner who exports it. */
+  ownerId: string;
   address: string;
   heldAt?: Date;
 };
@@ -30,16 +32,16 @@ export type Exported = {
 export const released = () => new Error("The workspace was released since it was held to be exported");
 
 /** Gives `work` the workspace as the archive's writer takes it, all of it as it is at one moment, for as long as `work` lasts. */
-export function withWorkspace<T>(from: Exported, work: (model: Model, names: Names) => Promise<T>): Promise<T> {
-  const { db, authDb, address, files, secrets, auth, workspaceId, organizationId } = from;
+export function withWorkspace<T>(from: Exported, work: (model: Model, names: Names, source: Source) => Promise<T>): Promise<T> {
+  const { db, authDb, address, files, secrets, auth, workspaceId, organizationId, ownerId } = from;
   const givesPushKeys = !isSharedBySeveral(db);
   return underHold(from, (begun) =>
     inSnapshot(db, async (tx) => {
       await begun(tx);
       const names = new Names();
-      const read = async (source: Source) => work(await modelOf(source, names, address), names);
+      const read = async (source: Source) => work(await modelOf(source, names, address), names, source);
       const authKey = (await auth.$context).secretConfig;
-      const source = { files, secrets, authKey, workspaceId, organizationId, tx, givesPushKeys };
+      const source = { files, secrets, authKey, workspaceId, organizationId, ownerId, tx, givesPushKeys };
       return authDb === db ? read({ ...source, authTx: tx }) : inSnapshot(authDb, (authTx) => read({ ...source, authTx }));
     }),
   );

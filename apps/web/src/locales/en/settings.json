@@ -350,6 +350,8 @@
     "changes_other": "{{count}} things change in the file, not here:",
     "more_one": "And {{count}} more.",
     "more_other": "And {{count}} more.",
+    "signUpAgain_one": "{{count}} person will have to sign up again, with the same e-mail address, where the copy is loaded.",
+    "signUpAgain_other": "{{count}} people will have to sign up again, with the same e-mail address, where the copy is loaded.",
     "purpose": "What is this copy for?",
     "move": "Move with this file: {{workspace}} stops working here and stays read-only until you release it.",
     "backup": "Keep a backup: {{workspace}} keeps working here.",

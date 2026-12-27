@@ -104,7 +104,7 @@ function Checked({ workspace }: { workspace: Space }) {
         {t("exportCopy.checking")}
       </p>
     );
-  const { changes, more } = plan.data;
+  const { changes, more, signUpAgain } = plan.data;
   return (
     <>
       {changes.length > 0 && (
@@ -121,6 +121,7 @@ function Checked({ workspace }: { workspace: Space }) {
           </ul>
         </section>
       )}
+      {signUpAgain > 0 && <p className="text-[13px] text-muted">{t("exportCopy.signUpAgain", { count: signUpAgain })}</p>}
       <ExportForm workspace={workspace} onCut={() => void plan.refetch()} />
     </>
   );

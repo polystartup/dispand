@@ -1,4 +1,4 @@
-import { and, eq, exists, isNull, not, or, type SQL, sql } from "drizzle-orm";
+import { and, eq, exists, isNull, ne, not, or, type SQL, sql } from "drizzle-orm";
 import type { PgColumn } from "drizzle-orm/pg-core";
 import type { symmetricDecrypt } from "better-auth/crypto";
 import type { Tx } from "../db/client.ts";
@@ -19,6 +19,8 @@ export type Source = {
   authKey: Parameters<typeof symmetricDecrypt>[0]["key"];
   workspaceId: string;
   organizationId: string;
+  /** The organization's owner who exports it. */
+  ownerId: string;
   /** Whether the notification keys go too: they are the install's, so never from one shared by several organizations. */
   givesPushKeys: boolean;
 };
@@ -80,6 +82,19 @@ export const present = ({ workspaceId, organizationId }: Pick<Source, "workspace
   sql`select ${db.workspaceMembers.userId} from ${db.workspaceMembers} where ${eq(db.workspaceMembers.workspaceId, workspaceId)}
     union select ${db.organizationMembers.userId} from ${db.organizationMembers}
     where ${eq(db.organizationMembers.organizationId, organizationId)} and ${eq(db.organizationMembers.role, "owner")}`;
+
+/**
+ * Of whoever is in the workspace now, who signs up again where it goes: in another organization of the install too, their sign-in
+ * isn't this one's to hand over. The owner who exports keeps theirs. What the file writes and what the check counts, each in its read.
+ */
+export async function signingUpAgain(at: Pick<Source, "tx" | "workspaceId" | "organizationId" | "ownerId">): Promise<Set<string>> {
+  const { organizationMembers: m } = db;
+  const found = await at.tx
+    .selectDistinct({ userId: m.userId })
+    .from(m)
+    .where(and(sql`${m.userId} in (${present(at)})`, ne(m.organizationId, at.organizationId), ne(m.userId, at.ownerId)));
+  return new Set(found.map((r) => r.userId));
+}
 
 /** Whoever a record of the workspace names, in it or not any more. */
 export function namedPeople(at: Pick<Source, "workspaceId" | "organizationId">): SQL {

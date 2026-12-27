@@ -36,7 +36,7 @@ const app: string[] = [];
 while (process.memoryUsage().heapUsed < 220e6) app.push(Buffer.alloc(1e6, app.length).toString("latin1"));
 
 const from = {
-  ...{ db: at, authDb: at, workspaceId, organizationId, address: "https://dispand.test", secrets: createSecretBox(randomBytes(32)) },
+  ...{ db: at, authDb: at, workspaceId, organizationId, ownerId, address: "https://dispand.test", secrets: createSecretBox(randomBytes(32)) },
   files: { stream: () => Promise.resolve(null) } as never,
   // No one here signs in with a second factor: nothing is opened with it.
   auth: { $context: Promise.resolve({ secretConfig: randomBytes(32).toString("hex") }) } as never,

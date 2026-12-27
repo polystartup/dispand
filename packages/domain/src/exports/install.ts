@@ -8,7 +8,7 @@ import * as db from "../db/schema.ts";
 import { subscriptionKeysAad, vapidAad } from "../push/keys.ts";
 import { again, all, pagesOf, type Raw, recordsOf, rowsOf } from "./cursor.ts";
 import type { Names } from "./names.ts";
-import { present, type Source, within } from "./scope.ts";
+import { present, signingUpAgain, type Source, within } from "./scope.ts";
 import { capsOf, openedOr } from "./setup.ts";
 
 // What the install holds for the workspace (`archive/install.ts`), what grows with its use a page at a time: only of the people in it now and of the AI apps connected to
@@ -30,12 +30,15 @@ export async function numberInstall(at: Source, names: Names) {
   const here = ((await tx.execute(present(at))) as unknown as { rows: { user_id: string }[] }).rows.map((r) => r.user_id);
   const { oauthClient, oauthClientResource, oauthResource, oauthRefreshToken, oauthAccessToken, oauthConsent } = db;
 
-  const accounts = await read(authTx, "accounts", db.account, among(db.account.userId, here), db.account.createdAt, db.account.id);
+  // Someone else's who also belongs to another organization go as no sign-in at all: they sign up again, as anyone without one.
+  const again = await signingUpAgain(at);
+  const signing = here.filter((id) => !again.has(id));
+  const accounts = await read(authTx, "accounts", db.account, among(db.account.userId, signing), db.account.createdAt, db.account.id);
   // Opened here, sealed again with the secret of the install it moves to: it goes with the password's account.
   const open = (data: string) => symmetricDecrypt({ key: at.authKey, data });
   const twoFactors = new Map(
     await Promise.all(
-      (await all(rowsOf(authTx, db.twoFactor, { where: among(db.twoFactor.userId, here), order: [db.twoFactor.userId] }))).map(
+      (await all(rowsOf(authTx, db.twoFactor, { where: among(db.twoFactor.userId, signing), order: [db.twoFactor.userId] }))).map(
         async (t) => [t.userId, { secret: await open(t.secret), backupCodes: await open(t.backupCodes), verified: t.verified }] as const,
       ),
     ),

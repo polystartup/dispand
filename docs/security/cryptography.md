@@ -47,7 +47,8 @@ updates this page.
   is refused at the entry it lies about".
 - **What it holds is as good as the install's own secrets.** With the workspace's secrets in clear, it has the hashes of its
   people's passwords, those of the tokens of runners and connected apps, and the key that signs notifications and each person's
-  two-factor secret and backup codes, opened, so that people and machines sign in on another install as before. Never such a
+  two-factor secret and backup codes, opened, so that people and machines sign in on another install as before. Not those of
+  someone else who also belongs to another organization of the install: they sign up again there. Never such a
   password or token itself: whoever opens one can guess at passwords offline, but finds no token to present to Dispand, and a
   second factor found there helps only someone who also has its person's password. Tests, in `packages/domain/src/archive/`: "no problem, repair
   or word the writer throws holds a value of a kind of secrets, and none is outside their folder" (`install.test.ts`) and "how

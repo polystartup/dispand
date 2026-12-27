@@ -350,6 +350,8 @@
     "changes_other": "{{count}} éléments changent dans le fichier, pas ici :",
     "more_one": "Et {{count}} de plus.",
     "more_other": "Et {{count}} de plus.",
+    "signUpAgain_one": "{{count}} personne devra recréer son compte, avec la même adresse e-mail, là où la copie sera chargée.",
+    "signUpAgain_other": "{{count}} personnes devront recréer leur compte, avec la même adresse e-mail, là où la copie sera chargée.",
     "purpose": "À quoi sert cette copie ?",
     "move": "Déplacer avec ce fichier : {{workspace}} cesse de fonctionner ici et reste en lecture seule jusqu’à ce que vous le libériez.",
     "backup": "Garder une sauvegarde : {{workspace}} continue de fonctionner ici.",

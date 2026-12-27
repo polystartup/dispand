@@ -133,6 +133,36 @@ test("a person's two-factor goes opened with their password's account, inside th
   expect(accounts.filter((a) => a.providerId !== "credential").every((a) => a.twoFactor === null)).toBe(true);
 });
 
+test("someone else who also belongs to another organization goes as one who never had a sign-in; who is only here, and the owner, keep theirs", async () => {
+  const key = (await context.auth.$context).secretConfig;
+  const { ownerId } = context;
+  await personContext(context, "max", "member");
+  for (const userId of [ownerId, "mia", "max"])
+    await context.db.insert(db.twoFactor).values({
+      ...{ id: `tf_${userId}`, userId, verified: true },
+      ...{ secret: await symmetricEncrypt({ key, data: `${MARK}-${userId}` }), backupCodes: await symmetricEncrypt({ key, data: `${MARK}-codes` }) },
+    });
+  await context.db.insert(db.organizations).values({ id: "org_other" });
+  await context.db.insert(db.organizationMembers).values(["mia", ownerId].map((userId) => ({ organizationId: "org_other", userId, role: "member" as const })));
+  await confirmed(context);
+  const archived = async () => {
+    const read = await opened(await bytesOf((await start(context)).body));
+    if (!read.ok) throw new Error(JSON.stringify(read.problems));
+    return { kinds: Object.keys(read.model).sort(), people: await all(read.model.people), accounts: await all(read.model.accounts) };
+  };
+  expect((await planOf(context)).signUpAgain).toBe(1);
+  const elsewhere = await archived();
+  const idOf = (name: string) => elsewhere.people.find((p) => p.email === `${name}@example.com`)!.id;
+  const signsIn = (personId: string) => elsewhere.accounts.filter((a) => a.personId === personId).map((a) => a.twoFactor?.secret ?? null);
+  expect([signsIn(idOf("ada")), signsIn(idOf("max")), signsIn(idOf("mia"))]).toEqual([[`${MARK}-${ownerId}`], [`${MARK}-max`], []]);
+  // The same file as when she had no sign-in at all: nothing says why.
+  await context.db.delete(db.organizationMembers).where(and(eq(db.organizationMembers.organizationId, "org_other"), eq(db.organizationMembers.userId, "mia")));
+  await context.db.delete(db.twoFactor).where(eq(db.twoFactor.userId, "mia"));
+  await context.db.delete(db.account).where(eq(db.account.userId, "mia"));
+  expect((await planOf(context)).signUpAgain).toBe(0);
+  expect(await archived()).toEqual(elsewhere);
+});
+
 test("only the organization's owner exports a workspace or releases it: not a manager, a member or a Job", async () => {
   await confirmed(context);
   const manager = { ...context, ...naming(await personContext(context, "max", "manager"), context) };
@@ -267,7 +297,7 @@ test("a file the store has lost is refused by its name before anything is given"
     data: { key: "export.fileLost", values: { file: "notes.txt" } },
   });
   // The next check isn't kept out by the one refused.
-  await expect(planOf(context)).resolves.toEqual({ changes: [], more: 0 });
+  await expect(planOf(context)).resolves.toEqual({ changes: [], more: 0, signUpAgain: 0 });
 });
 
 test("the check names each change the format needs by its item, and never by a value; one of a private thing without its name", async () => {
@@ -289,7 +319,7 @@ test("the check names each change the format needs by its item, and never by a v
     },
   });
   const plan = await planOf(context);
-  expect(plan).toEqual({ changes: [{ key: "export.unnamed.removed", values: { at: "fieldIds" } }], more: 0 });
+  expect(plan).toEqual({ changes: [{ key: "export.unnamed.removed", values: { at: "fieldIds" } }], more: 0, signUpAgain: 0 });
   expect(JSON.stringify(plan)).not.toContain(MARK);
 });
 
@@ -603,6 +633,7 @@ test.runIf(onPostgres)(
       auth: context.auth,
       workspaceId,
       organizationId: context.organizationId,
+      ownerId,
       address: "https://dispand.test",
       heldAt,
     };

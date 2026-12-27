@@ -276,7 +276,7 @@ import writes depends on what the receiving install already holds, and isn't sai
 
 | Kind | Ids | A record holds |
 | --- | --- | --- |
-| `accounts` ° | `ac1` | A way a person signs in: the hash of their password, or a provider's account, without the tokens it gave (nothing reads them, and the next sign-in there gets new ones). `accountId` is `null` where the product keeps the person's own id there |
+| `accounts` ° | `ac1` | A way a person signs in: the hash of their password, or a provider's account, without the tokens it gave (nothing reads them, and the next sign-in there gets new ones). `accountId` is `null` where the product keeps the person's own id there. None of someone else who also belongs to another organization of the install: theirs isn't this organization's to hand over, so they go as anyone without one, and sign up again with their address (the owner who exports keeps theirs). Nothing says why, and the check counts them alone (`signingUpAgain`, `scope.ts`) |
 | `organizations` | `or1` | At most one: its name, its limit on files (`null` for none) and the three retention periods. Who is in it is with each person |
 | `enrollments` | `en1` | A person's own subscription on a runner's CLI, with its plan's limits as last reported. `enrolledAs` is its id in the install it comes from: the runner keeps the sign-in by it and refuses any other, so an import can reuse it |
 | `personalGrants` | `ps1` | What lets a step spend one, for minutes |
@@ -602,7 +602,7 @@ anyone can encrypt to a public key or choose a passphrase. Each is a problem `re
   secret, or browser's subscription, isn't in it, and the plan lists it (`unopened`). Without the key that opens it, the notifications' key pair stays too.
 - **The notifications' keys go with an install's one organization.** One shared by several organizations writes no pair ([bound to the install](#what-is-bound-to-the-install)).
 - **Of one workspace.** Every table is read by the workspace's id or by what hangs on it (`scope.ts`). `people` are its members and whoever a
-  record names; how someone signs in, and their browsers, only of who is in it now.
+  record names; how someone signs in, and their browsers, only of who is in it now, and the sign-in of someone else than the owner who exports only if they belong to no other organization.
 - **As it is read.** The response gives what `sealArchive` makes when the browser asks for more. What waits on disk is in `.exports`, in the
   folder of the install's files, encrypted (below), and emptied at each start. A browser that takes nothing for two minutes, or goes away, ends the export. A
   failure past the first byte cuts the response, and the reader refuses a file cut short. One export or check at a time in a process: a passphrase takes 256 MiB.

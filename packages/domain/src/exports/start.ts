@@ -22,6 +22,7 @@ import { refuseAtWork } from "../workspace/at-work.ts";
 import { heldSince, holding, lockHold, markHeld, pastHold } from "../workspace/hold.ts";
 import { requireConfirmed } from "./confirm.ts";
 import type { Names } from "./names.ts";
+import { signingUpAgain } from "./scope.ts";
 import { type Exported, released, withWorkspace } from "./workspace.ts";
 
 // An organization's owner downloads an encrypted copy of a workspace, to move it or to keep it
@@ -46,8 +47,8 @@ function alone(): () => void {
 }
 
 type Placed = Pick<InitialContext, "db" | "authDb" | "auth" | "files" | "secrets"> & { ownerId: string; access: { organizationId: string } };
-const sourceOf = ({ db, authDb, auth, files, secrets, access }: Placed, workspaceId: string): Exported => ({
-  ...{ db, authDb, auth, files, secrets, workspaceId, organizationId: access.organizationId },
+const sourceOf = ({ db, authDb, auth, files, secrets, access, ownerId }: Placed, workspaceId: string): Exported => ({
+  ...{ db, authDb, auth, files, secrets, workspaceId, organizationId: access.organizationId, ownerId },
   address: auth.options.baseURL,
 });
 const scopeOf = ({ ownerId, access }: Placed, workspaceId: string) => ({ userId: ownerId, organizationId: access.organizationId, workspaceId });
@@ -68,8 +69,11 @@ const SHARED = new Set<Kind>([
   "harnesses",
 ]);
 
-/** What an export would change: the first of the changes, and how many more. Named, so that the router's own type stays short enough to be written out. */
-export type ExportPlan = { changes: Message[]; more: number };
+/**
+ * What an export would change: the first of the changes, and how many more; and how many people sign up again where it goes, never
+ * who or why. Named, so that the router's own type stays short enough to be written out.
+ */
+export type ExportPlan = { changes: Message[]; more: number; signUpAgain: number };
 
 /**
  * What an export would change to fit the format, each by its item and never by a value; what can't be exported is refused by
@@ -81,17 +85,20 @@ export const exportPlan = orgOwnerProcedure.input(z.object({ workspaceId: z.stri
   const done = alone();
   // At once, whether the stream is read or not: what ends it frees the next.
   const planned = inScope(scopeOf(context, input.workspaceId), () =>
-    withWorkspace(sourceOf(context, input.workspaceId), (model) => planArchive(model, signal)),
+    withWorkspace(sourceOf(context, input.workspaceId), async (model, _names, at) => ({
+      ...(await planArchive(model, signal)),
+      signUpAgain: (await signingUpAgain(at)).size,
+    })),
   ).finally(done);
   planned.catch(() => {});
   return (async function* (): AsyncGenerator<ExportPlan, void, void> {
-    const { repairs, more } = await planned.catch((err: unknown) => {
+    const { repairs, more, signUpAgain } = await planned.catch((err: unknown) => {
       throw saidError(err);
     });
     const changes = repairs.map(({ kind, at, change, name }) =>
       SHARED.has(kind) && name !== null ? say(`archive.repair.${change}`, { item: name, at }) : say(`export.unnamed.${change}`, { at }),
     );
-    yield { changes, more };
+    yield { changes, more, signUpAgain };
   })();
 });
 

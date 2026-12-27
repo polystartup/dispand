@@ -16,9 +16,9 @@ const { MoveWorkspace } = await import("./MoveWorkspace.tsx");
 
 const refused = (message: string, code = "FORBIDDEN") => Object.assign(new Error(message), { code });
 
-type Plan = { changes: { key: "export.unnamed.removed"; values: { at: string } }[]; more: number };
+type Plan = { changes: { key: "export.unnamed.removed"; values: { at: string } }[]; more: number; signUpAgain: number };
 /** The check's stream of one answer. */
-const planned = async function* (plan: Plan | Error | Promise<Plan> = { changes: [], more: 0 }) {
+const planned = async function* (plan: Plan | Error | Promise<Plan> = { changes: [], more: 0, signUpAgain: 0 }) {
   if (plan instanceof Error) throw plan;
   yield await plan;
 };
@@ -75,14 +75,22 @@ test("the check comes first: what would change is listed, and nothing is chosen 
   expect(dialog.getByRole("status").textContent).toBe("Checking that everything can go in…");
   expect(dialog.queryByRole("radio")).toBeNull();
   expect(dialog.queryByRole("button", { name: "Download" })).toBeNull();
-  answer({ changes: [{ key: "export.unnamed.removed", values: { at: "fieldIds" } }], more: 2 });
+  answer({ changes: [{ key: "export.unnamed.removed", values: { at: "fieldIds" } }], more: 2, signUpAgain: 2 });
   const list = await dialog.findByRole("list", { name: "3 things change in the file, not here:" });
   expect(
     within(list)
       .getAllByRole("listitem")
       .map((i) => i.textContent),
   ).toEqual([expect.stringContaining("“fieldIds” is left out"), "And 2 more."]);
+  // How many, never who or why.
+  expect(dialog.getByText("2 people will have to sign up again, with the same e-mail address, where the copy is loaded.")).toBeTruthy();
   expect(dialog.getAllByRole("radio")).toHaveLength(2);
+});
+
+test("nobody to sign up again: the dialog doesn't say it", async () => {
+  const { dialog } = await open();
+  expect(await dialog.findAllByRole("radio")).toHaveLength(2);
+  expect(dialog.queryByText(/sign up again/)).toBeNull();
 });
 
 test("what can't be exported is refused by its name, and checked again once it is fixed", async () => {
