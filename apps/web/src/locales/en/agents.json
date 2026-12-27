@@ -986,7 +986,7 @@
   },
   "workList": {
     "takeAgain": "Take again",
-    "takeAgainRow": "Take {{row}} again",
+    "takeAgainRow": "Take again: {{row}}",
     "longWait": "The longest has waited {{duration}}.",
     "title": "Work list",
     "next": "Next",

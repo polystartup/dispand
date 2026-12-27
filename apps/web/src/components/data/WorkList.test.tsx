@@ -44,7 +44,7 @@ test("the work list names its rows, in the order they are taken, and why they wa
   expect(fake.triggers.workList.mock.calls[0]![0]).toEqual({ id: "trigger_1" });
   // A failed row goes back on the list without a pretend edit.
   fake.triggers.takeAgain.mockResolvedValue({ ok: true });
-  await userEvent.click(within(list).getByRole("button", { name: "Take Old again" }));
+  await userEvent.click(within(list).getByRole("button", { name: "Take again: Old" }));
   expect(fake.triggers.takeAgain.mock.calls[0]![0]).toEqual({ id: "trigger_1", rowId: "r4" });
 });
 
