@@ -1,4 +1,4 @@
-import { and, count, desc, eq, inArray, isNull, not } from "drizzle-orm";
+import { and, desc, eq, isNull, not, sql } from "drizzle-orm";
 import { z } from "zod";
 import type { Db } from "../db/client.ts";
 import { agents, questions, RUN_STATUSES, runs } from "../db/schema.ts";
@@ -43,8 +43,9 @@ const jobsList: PageRead = {
   input: z.object({ agentId: Id.optional(), triggerId: Id.optional(), status: z.enum(RUN_STATUSES).optional() }),
   output: z.array(PageJob),
   read: async (context, input: { agentId?: string; triggerId?: string; status?: (typeof RUN_STATUSES)[number] }) => {
-    const { db } = context;
-    const jobs = await db
+    // Counted in the statement that checks the Job may be read: one asked apart is its person's own, in their Inbox (`tools/ask-later.ts`).
+    const waiting = sql<number>`(select count(*)::int from ${questions} where ${questions.runId} = ${runs.id} and ${questions.status} = 'pending' and not ${questions.apart})`;
+    const jobs = await context.db
       .select({
         id: runs.id,
         agentId: runs.agentId,
@@ -54,6 +55,7 @@ const jobsList: PageRead = {
         cause: runs.cause,
         createdAt: runs.createdAt,
         finishedAt: runs.finishedAt,
+        waiting,
       })
       .from(runs)
       .leftJoin(agents, eq(agents.id, runs.agentId))
@@ -69,16 +71,7 @@ const jobsList: PageRead = {
       )
       .orderBy(desc(runs.createdAt), desc(runs.id))
       .limit(JOBS_PAGE);
-    const ids = jobs.map((j) => j.id);
-    // One asked apart is its person's own, in their Inbox (`tools/ask-later.ts`): no Job waits for it.
-    const open = ids.length
-      ? await db
-          .select({ runId: questions.runId, n: count() })
-          .from(questions)
-          .where(and(inArray(questions.runId, ids), eq(questions.status, "pending"), eq(questions.apart, false)))
-          .groupBy(questions.runId)
-      : [];
-    return jobs.map(({ cause, ...job }) => ({ ...job, cause: cause?.kind ?? null, waiting: open.find((o) => o.runId === job.id)?.n ?? 0 }));
+    return jobs.map(({ cause, ...job }) => ({ ...job, cause: cause?.kind ?? null }));
   },
 };
 

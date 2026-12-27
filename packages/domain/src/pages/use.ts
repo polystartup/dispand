@@ -10,6 +10,7 @@ import { hiddenTables, reachOf, tableCaller } from "../data/table-access.ts";
 import { message } from "../messages/index.ts";
 import type { PlatformTool } from "../platform/tools.ts";
 import { readerProcedure, validationKey } from "../rpc/context.ts";
+import { inSpan, tracer } from "../telemetry/index.ts";
 import { powerOf, tableIdsOf } from "./powers.ts";
 
 type Call = Pick<PlatformTool, "name" | "path" | "input" | "tables" | "filter" | "write" | "grant">;
@@ -90,7 +91,11 @@ export const use = readerProcedure
         // A member's read, as its tool's procedure is: a person who only reads the workspace is told so.
         const { role } = access;
         if (role === "reader") throw new ORPCError("FORBIDDEN", message("workspace.readOnly"));
-        return read.output.parse(await read.read({ db, actorId: context.actorId, access: { ...access, role } }, parsed.data as never));
+        const reader = { db, actorId: context.actorId, access: { ...access, role } };
+        // Its own span, as a procedure's call is: the call's name, never what it was given or answers.
+        return await inSpan(tracer("pages"), "page.read", { "dispand.page.call": read.name }, errorKind, async () =>
+          read.output.parse(await read.read(reader, parsed.data as never)),
+        );
       }
       const touched = await tool.tables(db, access.workspaceId, parsed.data);
       // A table that is gone, one the page doesn't declare and one the person may not open: the same answer. What a start names is no table.
@@ -138,3 +143,6 @@ function changedBy(tool: PlatformTool, input: unknown, made: string | undefined,
     ...(ids ? { items: ids.length } : {}),
   };
 }
+
+/** A failed read's kind for its span: an oRPC code, never the error's words. */
+const errorKind = (err: unknown): string => (err instanceof ORPCError ? err.code : "error");
