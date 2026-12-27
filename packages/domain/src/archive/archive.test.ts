@@ -252,7 +252,8 @@ test("the writer refuses what the reader would refuse in a record: a database id
   });
 });
 
-test("100,000 rows and their files stream through without being held", { timeout: 120_000 }, async () => {
+// Its bound is on memory, not time: on a busy runner, with coverage, it takes minutes.
+test("100,000 rows and their files stream through without being held", { timeout: 600_000 }, async () => {
   const gc = (globalThis as { gc?: () => void }).gc!;
   const count = 100_000;
   let peak = 0;

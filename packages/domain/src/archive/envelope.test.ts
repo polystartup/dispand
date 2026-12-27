@@ -379,6 +379,9 @@ test("an extended header whose size can't be read counts as empty: a body is ref
 });
 
 /** The longest the event loop was held while `work` ran, in ms. */
+/** How much slower the code runs here: CI's unit jobs measure coverage (`vitest.config.ts`), which about doubles it. */
+const SLOWER = process.env.CI && !process.env.DISPAND_TEST_DATABASE_URL ? 2 : 1;
+
 async function longestBlock(work: () => Promise<void>): Promise<number> {
   let longest = 0;
   let last = performance.now();
@@ -417,7 +420,7 @@ test("extended headers are refused before they hold the event loop for half a se
     const keys = paxKeys(bytes);
     const tar = Buffer.concat([raw("pax", octal(keys.length), keys, "g"), ...Array<Buffer>(count).fill(pax), END]);
     const longest = await longestBlock(async () => expect(await refused(tar)).toEqual([{ key: "archive.container" }]));
-    expect(longest).toBeLessThan(500);
+    expect(longest).toBeLessThan(500 * SLOWER);
   }
 });
 
@@ -425,7 +428,7 @@ test("an age header full of recipients is refused before it holds the event loop
   // In one buffer, just under what the reader takes of a header, and with no end.
   const header = Buffer.from("age-encryption.org/v1\n" + "-> a\n\n".repeat(174_000));
   const longest = await longestBlock(async () => expect(await problems(header, PASSPHRASE)).toEqual([{ key: "archive.notArchive" }]));
-  expect(longest).toBeLessThan(300);
+  expect(longest).toBeLessThan(300 * SLOWER);
 });
 
 test("an archive of many small files is read, though most of it is their headers", async () => {
