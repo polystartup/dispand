@@ -133,7 +133,7 @@ const LISTED: Record<string, string[]> = {
   "agents/escalations.ts": ["insert agentEscalations"],
   // One agent each, its path's first wait among these rows: an edit, after the consult lock; a native grant, after its plugins; a CLI rule's removal, alone. A creation names the agents it
   // consults by id (`lockAgents`) before its skills and tools. A deletion, after the consult lock, before the workflows it reads. A save key-shares its tables after the consult
-  // lock, before its agent. Then rows of the agent it holds or made.
+  // lock, before its agent. Then rows of the agent it holds or made. Its "Can wait" switch, one agent's row alone.
   "agents/procedures.ts": [
     "insert agentNativePlugins",
     "insert agentSkills",
@@ -145,6 +145,7 @@ const LISTED: Record<string, string[]> = {
     "lockAgents",
     // An agent's deletion: its triggers after its row (`lockAgents`), as `deleteAgents` takes them.
     "lockTriggers",
+    "update agents",
     "update agents",
     "update agents",
   ],

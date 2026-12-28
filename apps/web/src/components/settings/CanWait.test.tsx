@@ -28,7 +28,7 @@ function mount(canWait: boolean) {
   return (value: boolean) => rerender(tree(value));
 }
 
-const toggle = () => screen.getByRole("switch", { name: "Can wait before going on" }) as HTMLInputElement;
+const toggle = () => screen.getByRole<HTMLInputElement>("switch", { name: "Can wait before going on" });
 
 test("the switch shows the server's value as it changes, the change on its way meanwhile, and the server's again after a refusal", async () => {
   const user = userEvent.setup();

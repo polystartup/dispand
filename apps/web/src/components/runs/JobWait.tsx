@@ -1,10 +1,11 @@
 import { useMutation } from "@tanstack/react-query";
 import { Hourglass } from "lucide-react";
-import { type FormEvent, useEffect, useId, useRef, useState } from "react";
+import { type SubmitEvent, useEffect, useId, useRef, useState } from "react";
 import { Trans, useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import { SaveButton } from "@/components/ui/save";
 import { orpc } from "../../lib/api.ts";
 import { useFormat } from "../../lib/format.ts";
 import type { RunSnapshot } from "../../lib/run-state.ts";
@@ -63,10 +64,12 @@ export function JobWait({ runId, step, canAct, chat = false }: { runId: string; 
   const date = wait && format.dateTime(wait.until, DEADLINE);
   return (
     <>
-      {/* Mounted before and after the line, so the end of the wait is heard. */}
-      <p aria-live="polite" className="sr-only">
-        {announced}
-      </p>
+      {/* Mounted once a wait shows, and kept after it, so its end is heard; none for a step that never waited here. */}
+      {lastId !== undefined && (
+        <p aria-live="polite" className="sr-only">
+          {announced}
+        </p>
+      )}
       {(wait || step?.waitOver || saying) && (
         <div className={chat ? "mt-3 rounded-xl bg-hover px-4 py-3 text-[14px] text-fg" : "mt-1 text-[13px] text-fg"}>
           <div ref={line} tabIndex={-1} className="outline-none">
@@ -201,7 +204,7 @@ function ChangeDeadline({ onOpenChange, runId, wait, onGone }: { onOpenChange: (
       },
     }),
   );
-  const submit = (event: FormEvent) => {
+  const submit = (event: SubmitEvent) => {
     event.preventDefault();
     setFailed(false);
     const at = new Date(value);
@@ -245,9 +248,8 @@ function ChangeDeadline({ onOpenChange, runId, wait, onGone }: { onOpenChange: (
             <Button type="button" variant="ghost" onClick={() => onOpenChange(false)}>
               {t("wait.cancel")}
             </Button>
-            <Button type="submit" disabled={save.isPending}>
-              {t("wait.save")}
-            </Button>
+            {/* Its outcomes are the form's own: a refused time marks the field, a failure says so above. */}
+            <SaveButton pending={save.isPending}>{t("wait.save")}</SaveButton>
           </div>
         </form>
       </DialogContent>

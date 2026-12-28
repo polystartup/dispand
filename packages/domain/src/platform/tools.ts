@@ -1672,6 +1672,8 @@ export const NOT_TOOLS: string[] = [
   // That other people have private triggers: a manager's to know, never a Job's.
   "triggers.closed",
   "agents.closed",
+  // Whether an agent's Jobs may wait: a manager's switch, never an agent's (a proposal may only turn it off, as it makes one: `agents.create`).
+  "agents.setCanWait",
   // Who may open an agent: its owner's own act, on its form, never an agent's.
   "agents.setAccess",
   "agents.opening",
@@ -1865,6 +1867,9 @@ export const NOT_TOOLS: string[] = [
   "runs.removeQueued",
   "runs.interruptChat",
   "runs.stop",
+  // Ending a Job's wait or moving its deadline: a person's call on that Job, never an agent's for them.
+  "runs.goOn",
+  "runs.changeDeadline",
   // Past the limit a person set on their own subscription: theirs to decide, never an agent's.
   "jobs.continuePastPlanLimit",
   // Continuing work on an enrollment its subscriber stopped: theirs alone.

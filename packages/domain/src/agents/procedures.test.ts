@@ -37,6 +37,7 @@ test("agent create, get, list, update, delete", async () => {
     consultMode: "disabled",
     escalateMode: "disabled",
     preferAgents: false,
+    canWait: true,
     plugin: null,
   });
   expect(await call(router.agents.get, { id: created.id }, { context })).toEqual({ ...created, skills: [], tools: [], consults: [], escalations: [] });

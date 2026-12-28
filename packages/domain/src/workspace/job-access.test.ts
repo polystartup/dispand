@@ -64,6 +64,7 @@ test("a signed-in person's job reads follow current workspace access, including 
     workspaceId: engineeringId,
     canManage: false,
     canStop: false,
+    canContinueWait: false,
     startedBy: null,
     acknowledged: null,
     canAcknowledge: false,
