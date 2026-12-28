@@ -21,6 +21,7 @@ import {
 import type { AuditDetails } from "../audit/model.ts";
 import { calledBy, recordAudit } from "../audit/record.ts";
 import { recordSignedIn } from "../audit/tool-call.ts";
+import { withServed } from "../git/actions.ts";
 import type { Tx } from "../db/client.ts";
 import { lockAgents, lockTriggers } from "../engine/step-rows.ts";
 import { newId } from "../ids.ts";
@@ -207,7 +208,7 @@ const fromEntry = (entry: HttpEntry, name: string | undefined) => ({
   catalogId: entry.id,
   pollable: entry.pollable,
   disabled: defaultDisabled(entry),
-  actions: declaredActions(entry),
+  actions: withServed(entry.id, declaredActions(entry)),
 });
 
 /** A listing's failure as the caller's refusal, in Dispand's words. */

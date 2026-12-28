@@ -90,6 +90,7 @@ export const TABLES: Record<string, Place[]> = {
   page_versions: setup("pages"),
   // Its `yes` and `no` are page calls whose inputs name rows and fields: its Approvals stay with it, counted in the manifest.
   page_requests: stays("An open request is its page's to make again on the new install"),
+  job_repositories: stays("What a running Job opened for its Git gateway: nothing runs while a workspace moves, and a Job's ended"),
   memories: [
     { to: "setup", as: ["memories"], which: "Shared: the workspace's, a table's or an agent's" },
     { to: "history", as: ["privateMemories"], which: "A person's private memory" },

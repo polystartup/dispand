@@ -278,6 +278,8 @@ Dropbox, Zoom, Calendly and DocuSign publish no read-only marks for their action
 
 GitHub acts as the token's account, with the token's permissions, for every agent you give the tool to. Give the token access only to the repositories and with the permissions those agents need: read access for what they read, write access for what they change, such as labels or comments on issues. See GitHub's [documentation on personal access tokens](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/managing-your-personal-access-tokens). Besides GitHub's default tools, the entry turns on its label tools, so agents can list a repository's labels without asking; creating, changing or deleting a label asks. A GitHub tool installed before this gets the label tools once a manager opens it, enters the token again and clicks **Save settings**.
 
+The GitHub tool also has **checkout_repository**, which Dispand answers itself: it opens one repository for the Job, which can then clone and fetch it with `git` through Dispand, using the tool's token. A Job can only clone the repositories it opened this way, ten at most. It asks before each use, like the tool's writes: to let an agent open some repositories without asking, add a limit on `repository` (see [Tool permissions](../inbox/permissions.md)). The token never reaches the runner. Pushing isn't available yet.
+
 A tool you later point at another URL, transport or runner server stops being a catalog tool, and the catalog's defaults no longer apply to it.
 
 ## Run a tool on a runner

@@ -2,7 +2,20 @@ import { and, count, eq, inArray, isNull, ne, sql, type Table } from "drizzle-or
 import { recordAudit } from "../audit/record.ts";
 import { BY_HAND } from "../engine/errors.ts";
 import type { Db, Tx } from "../db/client.ts";
-import { artifacts, chatQueue, cloudSessions, messageParts, messages, notes, proposals, questions, runs, setupSteps, stepRuns } from "../db/schema.ts";
+import {
+  artifacts,
+  chatQueue,
+  cloudSessions,
+  jobRepositories,
+  messageParts,
+  messages,
+  notes,
+  proposals,
+  questions,
+  runs,
+  setupSteps,
+  stepRuns,
+} from "../db/schema.ts";
 import { pastContentPeriod, runPast } from "./period.ts";
 import { CONTENT_ITEM_KEPT, CONTENT_ITEMS } from "./words.ts";
 
@@ -209,9 +222,9 @@ export const RUN_ROWS = [
 /**
  * Rows deleted with the content: the text still streaming into a message, a cloud session's
  * history as its model saw it (the step keeps its session's id and token counts), and the notes the
- * Job left its person (their `platform.call` Audit rows keep the ids).
+ * Job left its person (their `platform.call` Audit rows keep the ids), and the names of the repositories it opened.
  */
-export const RUN_ROWS_DELETED = [messageParts, cloudSessions, notes] as const;
+export const RUN_ROWS_DELETED = [messageParts, cloudSessions, notes, jobRepositories] as const;
 
 /**
  * A run whose content its organization's period has passed: not emptied yet, and over and last

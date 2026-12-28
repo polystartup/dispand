@@ -1258,6 +1258,27 @@ export const conversationReads = pgTable(
   (t) => [primaryKey({ columns: [t.conversationId, t.source] })],
 );
 
+/**
+ * The repositories a Job opened with `checkout_repository` (`git/open.ts`): its Git gateway serves it these alone, while it runs,
+ * each with the tool that opened it (`git/gateway.ts`). `repository`: `owner/name`, lowercased. `bytes`: what the gateway has
+ * streamed this Job from it, counted against the Job's limit.
+ */
+export const jobRepositories = pgTable(
+  "job_repositories",
+  {
+    runId: text("run_id")
+      .notNull()
+      .references(() => runs.id, { onDelete: "cascade" }),
+    repository: text("repository").notNull(),
+    toolId: text("tool_id")
+      .notNull()
+      .references(() => tools.id, { onDelete: "cascade" }),
+    bytes: bigint("bytes", { mode: "number" }).notNull().default(0),
+    openedAt: timestamp("opened_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.runId, t.repository] }), index("job_repositories_tool_idx").on(t.toolId)],
+);
+
 export const SCHEDULE_FIRE_STATUSES = ["started", "skipped-overlap", "refused"] as const;
 export type ScheduleFireStatus = (typeof SCHEDULE_FIRE_STATUSES)[number];
 export const TRIGGER_KINDS = ["manual", "schedule", "primitive", "poll", "webhook"] as const;
