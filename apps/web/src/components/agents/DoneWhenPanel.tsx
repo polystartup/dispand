@@ -10,7 +10,7 @@ import { FilterRows } from "../data/ViewBar.tsx";
 import { FormField } from "../settings/parts.tsx";
 
 /** A command run on the branch's latest commit, on the runner the Job used (`PassesCheck` on the server). */
-export type Passes = { command: string; repository: string; branch: string; minutes?: number };
+export type Passes = { command: string; repository: string; branch: string; minutes?: number; tries?: number };
 /**
  * A trigger's check on what each Job leaves behind: a table it adds or changes a row in, what the row that started it
  * says, and a command that passes on a commit.
@@ -30,6 +30,7 @@ export function doneWhenOf(check: DoneWhen | null, rowTableId: string | null): D
       ? {
           ...{ command: p.command.trim(), repository: p.repository.trim(), branch: p.branch.trim() },
           ...(p.minutes !== undefined ? { minutes: p.minutes } : {}),
+          ...(p.tries !== undefined ? { tries: p.tries } : {}),
         }
       : undefined;
   return wroteIn || rowMeets || passes ? { ...(wroteIn ? { wroteIn } : {}), ...(rowMeets ? { rowMeets } : {}), ...(passes ? { passes } : {}) } : null;
@@ -153,6 +154,17 @@ function PassesFields({ value, onChange }: { value: Passes | undefined; onChange
             placeholder="20"
             value={p.minutes ?? ""}
             onChange={(e) => set({ minutes: e.target.value === "" ? undefined : Number(e.target.value) })}
+          />
+        </FormField>
+        <FormField label={t("doneWhen.passes.tries")} htmlFor="trigger-done-tries" hint={t("doneWhen.passes.triesHint")}>
+          <Input
+            id="trigger-done-tries"
+            type="number"
+            min={1}
+            max={6}
+            placeholder="3"
+            value={p.tries ?? ""}
+            onChange={(e) => set({ tries: e.target.value === "" ? undefined : Number(e.target.value) })}
           />
         </FormField>
       </div>

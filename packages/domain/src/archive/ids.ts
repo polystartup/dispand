@@ -178,6 +178,8 @@ const PLACES: Record<Kind, Record<string, Kind | readonly Kind[]>> = {
     "doneWhen.rowMeets[].fieldId": "fields",
     "proof[].tableId": "tables",
     "proof[].runnerId": "runners",
+    "proof[].askingId": "questions",
+    "proof[].decided.personId": "people",
     rerunOfId: "jobs",
     "trigger.triggerId": "triggers",
     "trigger.itemId": "items",

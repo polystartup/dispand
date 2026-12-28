@@ -315,6 +315,8 @@
     "checking": "Vérification de {{branch}}…",
     "checkStarted": "Lancée {{when}}",
     "checkOutput": "Ce que la vérification a écrit",
-    "checkingWord": "Vérification…"
+    "checkingWord": "Vérification…",
+    "accepted": "Accepté sans preuve par {{name}}, {{when}}",
+    "markedFailed": "Marqué en échec, {{when}}"
   }
 }

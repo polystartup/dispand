@@ -117,7 +117,7 @@ import { reEnroll } from "./re-enroll.ts";
 import { SessionResumes } from "./session-resumes.ts";
 import { SessionStarts } from "./session-starts.ts";
 import { ToolCalls } from "./tool-calls.ts";
-import { checkOutcome, RunnerChecks } from "./runner-check.ts";
+import { checkOutcome, type CorrectionTurn, RunnerChecks } from "./runner-check.ts";
 import { checkpointOf, newRoot, pause, refusedRun, rootGoing } from "./roots.ts";
 import { recordInteraction } from "./interactions.ts";
 import { recordJobEvent } from "./jobs-events.ts";
@@ -451,6 +451,12 @@ export class Engine {
         runTx: (runId, work) => this.runTx(runId, work),
         publish: (out) => this.publish(out),
         refused: (tx, runId) => refusedRun(tx, runId, this.refused),
+        correct: (tx, runId, text, out) => this.correct(tx, runId, text, out),
+        corrected: (turn) => this.corrected(turn),
+        syncWaiting: async (tx, runId, out) => {
+          const [last] = await tx.select({ id: stepRuns.id }).from(stepRuns).where(eq(stepRuns.runId, runId)).orderBy(desc(stepRuns.startedAt)).limit(1);
+          if (last) await this.syncWaiting(tx, last.id, runId, out);
+        },
       },
     );
     this.chats = new Chats(
@@ -1221,6 +1227,8 @@ export class Engine {
       .where(and(eq(stepRuns.runId, runId), inArray(stepRuns.status, OPEN_STEP)));
     const error = reason === "stopped-move" ? STOPPED_BY_MOVE : STOPPED;
     for (const step of open) await this.fail(tx, step, error, out, reason);
+    // Between two steps, as a check's Question waits (`check-tries.ts`), its questions expire as a failed step's would.
+    await this.consults.expire(tx, and(eq(questions.runId, runId), eq(questions.apart, false))!, out, reason);
     await this.checks.stopped(tx, runId);
     // A run with no step open (between two steps) is closed here.
     await this.finishRun(tx, runId, "failed", error, out, reason);
@@ -3071,6 +3079,7 @@ export class Engine {
         if (event.kind === "cannot-resume") {
           await transcriptGone(tx, step);
           if (await freshAfterWake(tx, step, out, this.refused)) return "advance";
+          if (await this.correctionGone(tx, step, out)) return "advance";
         }
         await this.fail(tx, step, own ? event.message : ((await keyRefused(tx, step, event.message)) ?? plainText(event.message)), out);
         return null;
@@ -3625,6 +3634,51 @@ export class Engine {
       closed.push(s);
     }
     if (closed.length) out.push({ type: "end", steps: closed });
+  }
+
+  /**
+   * Its Done when's check failed: the Job's last step, which succeeded, goes on in its CLI session with `text` as a new turn, the
+   * way a wait's wake-up resumes it (`settleHere`). Its ended session is stopped once this commits (`corrected`), which
+   * releases the resume. Null when no runner session can take one (a cloud one, a personal worker's, a transcript gone).
+   */
+  private async correct(tx: Tx, runId: string, text: string, out: Out[]): Promise<CorrectionTurn | null> {
+    expectRunLocked(tx, runId);
+    // The step its check ran for, as `RunnerChecks.waits` found it: the last one on a runner.
+    const [step] = await tx
+      .select()
+      .from(stepRuns)
+      .where(and(eq(stepRuns.runId, runId), isNotNull(stepRuns.runnerId)))
+      .orderBy(desc(stepRuns.startedAt))
+      .limit(1)
+      .for("update");
+    if (step?.status !== "succeeded" || !step.sessionId || !step.cliSessionId || !step.harnessId || !step.runnerId || step.runnerId === CLOUD_SOURCE)
+      return null;
+    if (step.placement?.kind === "personal") return null;
+    const action: PendingAction = { kind: "resume" };
+    await tx
+      .update(stepRuns)
+      .set({ status: "running", finishedAt: null, pendingAction: action, resumeAfterSession: { sessionId: step.sessionId, ended: false } })
+      .where(eq(stepRuns.id, step.id));
+    await writeWaitOver(tx, step, text, out);
+    const got = await take(tx, { id: step.id, harnessId: step.harnessId }, "resume", this.refused, action);
+    if (got === "queued") await pushStep(tx, step.id, out);
+    const [row] = await tx.select().from(stepRuns).where(eq(stepRuns.id, step.id));
+    out.push({ type: "step", step: stepView(row!) });
+    return { stepId: step.id, sessionId: step.sessionId, runnerId: step.runnerId, got };
+  }
+
+  /** A correction turn whose transcript is gone: the step ends as it had, and its person decides on its check rather than the Job failing. */
+  private async correctionGone(tx: Tx, step: StepRow, out: Out[]): Promise<boolean> {
+    if (!(await this.checks.uncorrected(tx, step.runId))) return false;
+    await release(tx, step, out, this.refused);
+    await endStep(tx, step, { status: "succeeded", outputs: step.outputs ?? {} }, out);
+    return true;
+  }
+
+  /** Once its correction committed (`correct`): its old session is told to end (a runner says so even of one it no longer has). */
+  private async corrected(turn: CorrectionTurn) {
+    this.stopSession(turn.sessionId, turn.runnerId);
+    if (turn.got === "working") await this.handOver(turn.stepId);
   }
 
   /**

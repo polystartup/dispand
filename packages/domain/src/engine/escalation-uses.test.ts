@@ -52,6 +52,8 @@ const NOT_USES: Record<string, string> = {
     "passing an item, taking one over and whom it may go to: `QuestionFlow.reassign` checks the item at use in the transaction that moves it, before anything else",
   "engine/discovery.ts": "finds the workspaces with a question to move on (a lapsed hop, or an addressee deleted): moves nothing itself",
   "engine/interactions.ts": "the Audit row of a question as it is recorded",
+  "engine/check-tries.ts":
+    "writes a check's end-of-tries Question to the Job's person, which is no escalation: it has no route and never moves; only that person or a manager decides it (`settleTries`)",
   "engine/views.ts": "shows a question's addressee and hop on its Job's page, to whoever may read the run: never answers or notifies",
   "workflows/procedures.ts": "tells whoever reads the run whom a pending question waits for: never answers or notifies one",
   "runners/test-support.ts": "a test helper's insert",

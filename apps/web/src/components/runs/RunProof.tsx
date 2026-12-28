@@ -15,6 +15,9 @@ export function RunProof({ proof }: { proof: Proof[] | undefined }) {
   const format = useFormat();
   const hasWrote = !!proof?.some((p) => p.kind === "wrote");
   const tables = useQuery({ ...orpc.tables.list.queryOptions(), enabled: hasWrote });
+  const accepted = proof?.some((p) => p.kind === "check" && p.decided?.outcome === "accepted");
+  // Its decider by name, from the workspace's people: someone who left has none.
+  const people = useQuery({ ...orpc.agents.people.queryOptions(), enabled: !!accepted });
   if (!proof?.length) return null;
   const tableName = (id: string) => tables.data?.find((x) => x.id === id)?.name ?? t("proof.aTable");
   const checks = proof.filter((p) => p.kind !== "claim");
@@ -26,6 +29,14 @@ export function RunProof({ proof }: { proof: Proof[] | undefined }) {
     if (p.error) return p.error;
     if (p.timedOut) return t("proof.checkTimedOut", of);
     return t(p.passed ? "proof.checkPassed" : "proof.checkFailed", { ...of, code: p.exitCode });
+  };
+  // Its person's decision at the end of its tries, under the check it is about: accepting is never proof.
+  const decidedLine = (p: Extract<Proof, { kind: "check" }>) => {
+    const d = p.decided;
+    if (!d) return null;
+    if (d.outcome === "failed") return t("proof.markedFailed", { when: format.dateTimeSeconds(d.at) });
+    const name = people.data ? (people.data.find((x) => x.id === d.by)?.name ?? t("formerMember")) : t("someone");
+    return t("proof.accepted", { name, when: format.dateTimeSeconds(d.at) });
   };
   const line = (p: Exclude<Proof, { kind: "claim" }>) =>
     p.kind === "check"
@@ -47,6 +58,7 @@ export function RunProof({ proof }: { proof: Proof[] | undefined }) {
                 ? t("proof.byDispand", { when: format.dateTimeSeconds(p.at) })
                 : p.kind === "check" && t("proof.checkStarted", { when: format.dateTimeSeconds(p.startedAt) })}
             </p>
+            {p.kind === "check" && p.decided && <p className="text-[13px] font-medium">{decidedLine(p)}</p>}
             {p.kind === "check" && p.output && (
               <details className="mt-1">
                 <summary className="cursor-pointer text-[13px] text-muted">{t("proof.checkOutput")}</summary>

@@ -851,6 +851,16 @@ export type JobCheckProof = {
   output?: string;
   startedAt: string;
   at: string | null;
+  /** A failed check (`passed` false) whose agent was sent its correction turn: its next finish runs a new check. */
+  corrected?: true;
+  /** The end-of-tries Question about this failed check, while it waits for its person. */
+  asking?: string;
+  /** A check that couldn't run whose person had it run again (Run the check again): a new check follows it. */
+  retried?: true;
+  /** Tries its person gave after it (Give it 2 more tries), each answer adding `MORE_TRIES`. */
+  more?: number;
+  /** What its person decided at the end of the tries: the Job succeeds, accepted without proof (never counted as proof), or fails. */
+  decided?: { outcome: "accepted" | "failed"; by: string; at: string };
 };
 export const STEP_STATUSES = ["pending", "running", "waiting", "succeeded", "failed", "skipped"] as const;
 export type StepStatus = (typeof STEP_STATUSES)[number];

@@ -53,6 +53,9 @@
       "failed": "Job failed",
       "skipped": "No Job started",
       "failureAcknowledged": "Failure acknowledged",
+      "acceptedWithoutProof": "Job accepted without proof",
+      "checkMoreTries": "More tries given to fix the check",
+      "checkRunAgain": "Check run again",
       "rerun": "Failed Job run again"
     },
     "note": {

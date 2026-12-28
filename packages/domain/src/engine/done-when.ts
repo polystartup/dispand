@@ -4,7 +4,7 @@ import { audit, events, type JobCheckProof, type JobProof, rows, type RunTrigger
 import { queryProblem } from "../data/query.ts";
 import { fieldSchemas, valuesMeet } from "../data/rows.ts";
 import { stored } from "../messages/index.ts";
-import type { DoneWhen } from "../triggers/model.ts";
+import type { DoneWhen, PassesCheck } from "../triggers/model.ts";
 
 // A trigger's "Done when": what a Job of it must leave behind, checked by the server when the Job ends, never by a model.
 
@@ -24,7 +24,8 @@ export type CheckResult = { missed: string | null; proof: JobProof[] };
 export async function checkResult(tx: Tx, run: { id: string; workspaceId: string; trigger: RunTrigger; proof: JobProof[] | null }): Promise<CheckResult> {
   const result: CheckResult = { missed: null, proof: [] };
   const check = "doneWhen" in run.trigger ? run.trigger.doneWhen : undefined;
-  if (!check) return result;
+  const missed = ranMissed(run.proof, check?.passes);
+  if (!check) return { ...result, missed };
   const at = new Date().toISOString();
   if (check.wroteIn !== undefined) {
     const [table] = await tx
@@ -60,18 +61,22 @@ export async function checkResult(tx: Tx, run: { id: string; workspaceId: string
       result.missed ??= row.missed;
     }
   }
-  // Its runner's check, which `RunnerChecks.waits` made before this and keeps in the proof itself: the latest one counts.
-  const ran = check.passes && (run.proof ?? []).findLast((p): p is JobCheckProof => p.kind === "check");
-  if (check.passes && ran && ran.at !== null && !ran.passed) {
-    const sha = (ran.sha ?? "").slice(0, 7);
-    result.missed ??=
-      ran.error !== undefined
-        ? stored("engine.fail.doneWhen.checkCouldntRun", { reason: ran.error })
-        : ran.timedOut
-          ? stored("engine.fail.doneWhen.checkTimedOut", { minutes: check.passes.minutes, sha })
-          : stored("engine.fail.doneWhen.checkFailed", { sha, code: ran.exitCode ?? 0 });
-  }
+  result.missed ??= missed;
   return result;
+}
+
+/**
+ * Why the Job's runner check, which `RunnerChecks.waits` made before this and keeps in the proof itself, fails it: the latest
+ * one counts, while its trigger asks for one, or once its person marked it failed (an imported Job keeps none: `imports/values.ts`).
+ * Accepted without proof by its person (`check-tries.ts`), it succeeds, its failed check kept as it was.
+ */
+function ranMissed(proof: JobProof[] | null, passes: PassesCheck | undefined): string | null {
+  const ran = (proof ?? []).findLast((p): p is JobCheckProof => p.kind === "check");
+  if (!ran || ran.at === null || ran.passed || ran.decided?.outcome === "accepted" || (!passes && ran.decided?.outcome !== "failed")) return null;
+  const sha = (ran.sha ?? "").slice(0, 7);
+  if (ran.error !== undefined) return stored("engine.fail.doneWhen.checkCouldntRun", { reason: ran.error });
+  if (ran.timedOut && passes) return stored("engine.fail.doneWhen.checkTimedOut", { minutes: passes.minutes, sha });
+  return stored("engine.fail.doneWhen.checkFailed", { sha, code: ran.exitCode ?? 0 });
 }
 
 /**

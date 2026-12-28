@@ -18,6 +18,7 @@ import { meter } from "../telemetry/index.ts";
 import { mayReceive, reachedAt, staysPut, takeOverAfter } from "../questions/receive.ts";
 import { manages } from "../workspace/authorize.ts";
 import { keepAskedApart } from "../tools/ask-later.ts";
+import { asksTries, settleTries } from "./check-tries.ts";
 import { privateCallAsked, type Settled, settleFromAnswer } from "../tools/effect-settling.ts";
 import { addresseeOf } from "./addressee.ts";
 import { answerText, REPLIED } from "./answers.ts";
@@ -159,7 +160,8 @@ export class QuestionFlow {
    */
   private async readdress(tx: Tx, q: QuestionRow, actor: AuditActor, out: Out[]): Promise<string | null> {
     // An organization whose owner was deleted has no one to ask: the question waits, and the tick goes on.
-    const to = await addresseeOf(tx, q.runId, { checkpoint: q.rootId !== null }).catch(
+    const decides = await asksTries(tx, q);
+    const to = await addresseeOf(tx, q.runId, { checkpoint: q.rootId !== null, decides }).catch(
       (err: unknown) => void logError("question.readdress failed", err, { ref: q.id }),
     );
     if (!to) return null;
@@ -373,12 +375,14 @@ export class QuestionFlow {
       // What came of a call whose answer was lost: a Tool step waiting on it is done again, or fails.
       const again = await this.settleEffect(tx, q, answer, by, out);
       if (again) return { q, step: null, again };
-      // An Approval no session asked (a manager's step sent, `platform/manager-steps.ts`): nothing to deliver; its run waits no more for it.
+      // An Approval no session asked (a manager's step sent, `platform/manager-steps.ts`), or a check's end of tries (`settleTries`):
+      // nothing to deliver; its run waits no more for it, and goes on with that check's decision.
       if (!q.stepRunId) {
+        const tries = await settleTries(tx, q, answer, by);
         out.push({ type: "question", question: questionView(q) });
         const [last] = await tx.select({ id: stepRuns.id }).from(stepRuns).where(eq(stepRuns.runId, q.runId)).orderBy(desc(stepRuns.startedAt)).limit(1);
         if (last) await this.host.syncWaiting(tx, last.id, q.runId, out);
-        return { q, step: null };
+        return { q, step: null, ...(tries ? { tries } : {}) };
       }
       // Stop on a Job's Approval at the bound of model calls stops the whole Job, as its page's Stop does: every branch,
       // in this transaction, so neither the session's own end nor a restart leaves one going.
@@ -403,7 +407,7 @@ export class QuestionFlow {
       this.host.endSessions(root.stopped.sessions);
     }
     if (root?.goOn) await this.host.goOn(root.goOn);
-    if (settled && "again" in settled) await this.host.advance(q.runId);
+    if (settled && ("again" in settled || "tries" in settled)) await this.host.advance(q.runId);
   }
 
   /**

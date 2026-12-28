@@ -315,6 +315,8 @@
     "checking": "Checking {{branch}}…",
     "checkStarted": "Started {{when}}",
     "checkOutput": "What the check wrote",
-    "checkingWord": "Checking…"
+    "checkingWord": "Checking…",
+    "accepted": "Accepted without proof by {{name}}, {{when}}",
+    "markedFailed": "Marked failed, {{when}}"
   }
 }

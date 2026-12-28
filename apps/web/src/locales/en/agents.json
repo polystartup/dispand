@@ -645,7 +645,9 @@
       "command": "Command",
       "repository": "Repository",
       "branch": "Branch",
-      "minutes": "Time limit, in minutes"
+      "minutes": "Time limit, in minutes",
+      "tries": "Tries",
+      "triesHint": "From 1 to 6. Each failed check sends the agent back to fix it, until its tries are used up; then you decide."
     }
   },
   "escalations": {

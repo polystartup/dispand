@@ -218,6 +218,8 @@ const LISTED: Record<string, string[]> = {
   "engine/question-flow.ts": ["lockAgents", "lockAgents"],
   // A checkpoint's Approval: a question naming no agent.
   "engine/roots.ts": ["insert questions"],
+  // A check's end-of-tries Question, under its run's lock (`RunnerChecks.waits`): a question naming no agent.
+  "engine/check-tries.ts": ["insert questions"],
   // The tick: each trigger's claim, and each event's, in a transaction of its own. Its agents first, shared
   // (`lockAgents`: an event's together; a claim that never waits skips one held), then claims that never wait
   // (`skipLocked`; a batch's ids, by one statement whose locks end with it), an event's matching triggers through
