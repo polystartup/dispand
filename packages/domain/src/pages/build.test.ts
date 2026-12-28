@@ -1,7 +1,7 @@
 import { call } from "@orpc/server";
 import { and, eq } from "drizzle-orm";
 import { expect, test } from "vitest";
-import { audit, pageVersions, proposals } from "../db/schema.ts";
+import { audit, directorySkills, pageVersions, proposals } from "../db/schema.ts";
 import { callPlatformTool, type JobIdentity } from "../platform/call.ts";
 import { proposalView } from "../platform/proposals.ts";
 import { router } from "../rpc/router.ts";
@@ -170,6 +170,11 @@ test("pages build › a page that installs plugins is proposed only as plugins_p
     expect(await offer({ entryName: "other" })).toMatchObject({ ok: false, error: expect.stringContaining("no marketplace") });
     expect(await offer({ skills: ["nope"] })).toMatchObject({ ok: false, error: expect.stringContaining("nope") });
     expect(await offer({ reviewed: "x".repeat(64) })).toMatchObject({ ok: false, error: expect.stringContaining("changed since") });
+    // From a repository the skill directory found: a Job's install item shows its files, a page's card never does.
+    const listed = { workspaceId: s.context.workspaceId, skillId: "acme/law-firm/legal-research", name: "legal-research", page: "https://skills.example/x" };
+    await s.context.db.insert(directorySkills).values({ ...listed, repository: fx.repo.url, installs: 1, audits: [] });
+    expect(await offer({})).toMatchObject({ ok: false, error: expect.stringContaining("skill directory") });
+    await s.context.db.delete(directorySkills).where(eq(directorySkills.workspaceId, s.context.workspaceId));
     const proposed = await offer({});
     expect(proposed, JSON.stringify(proposed)).toMatchObject({ ok: true });
     const view = await proposalView(s.context.db, s.context.ownerId, (proposed as { output: { proposalId: string } }).output.proposalId);

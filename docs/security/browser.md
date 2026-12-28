@@ -216,6 +216,8 @@
   its files and scripts are reviewed where they are shown (Plugins, or a Job's install item), never on a page's card. With plugin scans, only a finished
   scan with nothing found (`clean`) passes, given as the one shown; else the person installs it in Plugins. Its
   `page.used` row is written in the install's transaction (`pageAct`), with the opener's manager role read there.
+  **Accepted:** an install or update click makes the server read the marketplace before any refusal, so a page that also reads
+  something private could tell that marketplace's host one bit per click by whether it clicks; a manager approved both the page and that marketplace.
   **Accepted:** a table given to the trigger's agent while a switch is being saved isn't seen by it: holding the agent would take it after
   the trigger, against the order every path locks them in (agent first, `engine/step-rows.ts`). The tables it names are held.
   **Accepted:** this proves the person was acting in the page a moment ago, not which button they meant; the server can't check it, as the page's code runs in their browser.

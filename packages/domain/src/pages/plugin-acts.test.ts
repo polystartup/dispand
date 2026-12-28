@@ -1,7 +1,7 @@
 import { call } from "@orpc/server";
 import { and, eq } from "drizzle-orm";
 import { expect, test } from "vitest";
-import { audit, plugins, skillPackages, tools } from "../db/schema.ts";
+import { audit, directorySkills, plugins, skillPackages, tools } from "../db/schema.ts";
 import { router } from "../rpc/router.ts";
 import { ownerContext, personContext, runnerWithClis } from "../runners/test-support.ts";
 import { installReviewed, lawFirm, lawFirmMarket } from "../plugins/test-support.ts";
@@ -208,6 +208,11 @@ test("a page installs only the skills of the entries its card named, each as rea
     await expect(use("plugin_add", entry, pat)).rejects.toMatchObject({ code: "FORBIDDEN", data: { key: "pages.managersOnly" } });
     await expect(use("plugin_add", entry, mia, false)).rejects.toMatchObject({ code: "FORBIDDEN", data: { key: "pages.needsClick" } });
     await expect(use("plugin_add", { ...entry, entryName: "other" })).rejects.toMatchObject({ code: "FORBIDDEN", data: { key: "pages.notAllowed" } });
+    // From a repository the skill directory found since: its files are reviewed where they are shown, never on the page's card.
+    const listed = { workspaceId: owner.workspaceId, skillId: "acme/law-firm/legal-research", name: "legal-research", page: "https://skills.example/x" };
+    await owner.db.insert(directorySkills).values({ ...listed, repository: fx.repo.url, installs: 1, audits: [] });
+    await expect(use("plugin_add", entry)).rejects.toMatchObject({ code: "CONFLICT", data: { key: "pages.pluginInstallReview" } });
+    await owner.db.delete(directorySkills).where(eq(directorySkills.workspaceId, owner.workspaceId));
     expect(await use("plugin_add", entry)).toEqual({ ok: true });
     // Its skills alone: never its MCP server.
     const [made] = await owner.db.select({ id: plugins.id, ownerId: plugins.ownerId }).from(plugins).where(eq(plugins.workspaceId, owner.workspaceId));
