@@ -1,0 +1,329 @@
+import { call } from "@orpc/server";
+import { spawn, spawnSync } from "node:child_process";
+import { randomUUID } from "node:crypto";
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { createServer, type IncomingMessage, type Server } from "node:http";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { Readable } from "node:stream";
+import { and, eq, sql } from "drizzle-orm";
+import { expect, onTestFinished, test } from "vitest";
+import { jobRepositories, runs, stepRuns, tools } from "../db/schema.ts";
+import { seenPrint } from "../agents/tool-ask.ts";
+import { removeRunContent } from "../retention/runs.ts";
+import { router } from "../rpc/router.ts";
+import { asCli, ownerContext, runnerWithClis } from "../runners/test-support.ts";
+import { InstalledTools } from "../tools/executor.ts";
+import type { ToolConnector } from "../tools/mcp.ts";
+import { jobTokenOf } from "../platform/token.ts";
+import { GIT_LIMITS, handleGitGateway } from "./gateway.ts";
+
+const git = (cwd: string, ...args: string[]) => {
+  const r = spawnSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "init.defaultBranch=main", ...args], { cwd, encoding: "utf8" });
+  return { ok: r.status === 0, out: `${r.stdout}${r.stderr}` };
+};
+
+/** Git as a session runs it, without blocking this process, which serves both ends: no prompt, no credential helper. */
+const gitAsync = (cwd: string, ...args: string[]) =>
+  new Promise<{ ok: boolean; out: string }>((resolve) => {
+    const child = spawn("git", ["-c", "credential.helper=", ...args], {
+      cwd,
+      env: { ...process.env, GIT_TERMINAL_PROMPT: "0", GIT_ASKPASS: "", SSH_ASKPASS: "" },
+    });
+    let out = "";
+    child.stdout.on("data", (d: Buffer) => (out += d.toString()));
+    child.stderr.on("data", (d: Buffer) => (out += d.toString()));
+    const timer = setTimeout(() => child.kill(), 30_000);
+    child.on("close", (code) => {
+      clearTimeout(timer);
+      resolve({ ok: code === 0, out });
+    });
+  });
+
+const listen = (server: Server) =>
+  new Promise<string>((resolve) => server.listen(0, "127.0.0.1", () => resolve(`http://127.0.0.1:${(server.address() as { port: number }).port}`)));
+
+const one = (req: IncomingMessage, name: string) => {
+  const value = req.headers[name];
+  return typeof value === "string" ? value : "";
+};
+
+/** A host serving bare repositories under `root` with `git http-backend`, as GitHub's smart HTTP; it keeps each request's Authorization. */
+async function host(root: string) {
+  const seen: string[] = [];
+  const server = createServer((req, res) => {
+    seen.push(req.headers.authorization ?? "");
+    // A host that fails, as one may.
+    if (req.url?.includes("/acme/broken.git/")) return void res.writeHead(500).end();
+    const url = new URL(req.url!, "http://host");
+    const cgi = spawn("git", ["http-backend"], {
+      env: {
+        PATH: process.env.PATH ?? "",
+        GIT_PROJECT_ROOT: root,
+        GIT_HTTP_EXPORT_ALL: "1",
+        PATH_INFO: url.pathname,
+        QUERY_STRING: url.search.slice(1),
+        REQUEST_METHOD: req.method ?? "GET",
+        CONTENT_TYPE: one(req, "content-type"),
+        GIT_PROTOCOL: one(req, "git-protocol"),
+        HTTP_CONTENT_ENCODING: one(req, "content-encoding"),
+        REMOTE_ADDR: "127.0.0.1",
+      },
+    });
+    req.pipe(cgi.stdin);
+    let head = Buffer.alloc(0);
+    let started = false;
+    cgi.stdout.on("data", (chunk: Buffer) => {
+      if (started) return void res.write(chunk);
+      head = Buffer.concat([head, chunk]);
+      const end = head.indexOf("\r\n\r\n");
+      if (end < 0) return;
+      started = true;
+      let status = 200;
+      for (const line of head.subarray(0, end).toString().split("\r\n")) {
+        const [name, ...rest] = line.split(":");
+        if (name!.toLowerCase() === "status") status = Number(rest.join(":").trim().split(" ")[0]);
+        else res.setHeader(name!, rest.join(":").trim());
+      }
+      res.writeHead(status);
+      res.write(head.subarray(end + 4));
+    });
+    cgi.stdout.on("end", () => res.end());
+  });
+  const url = await listen(server);
+  onTestFinished(() => void server.close());
+  return { url, seen };
+}
+
+/** The gateway at a local address, as the app serves it, for a real git to clone from. */
+async function gateway(app: Parameters<typeof handleGitGateway>[1]) {
+  const server = createServer(async (req: IncomingMessage, res) => {
+    const body = req.method === "POST" ? (Readable.toWeb(req) as ReadableStream<Uint8Array>) : undefined;
+    const headers = new Headers(Object.entries(req.headers).flatMap(([k, v]) => (typeof v === "string" ? [[k, v] as [string, string]] : [])));
+    const answer = await handleGitGateway(new Request(`http://gateway${req.url}`, { method: req.method, headers, body, duplex: "half" }), app);
+    res.writeHead(answer.status, Object.fromEntries(answer.headers));
+    try {
+      if (answer.body) for await (const chunk of answer.body as unknown as AsyncIterable<Uint8Array>) res.write(chunk);
+      res.end();
+    } catch {
+      // Cut mid-stream, as the app's server would: the connection ends.
+      res.destroy();
+    }
+  });
+  const url = await listen(server);
+  onTestFinished(() => void server.close());
+  return url;
+}
+
+async function setup() {
+  const listing: ToolConnector = {
+    listActions: async () => [],
+    callAction: async () => ({ text: "the server's", isError: false }),
+    authorize: async () => null,
+    finishAuthorization: async () => undefined,
+  };
+  const context = { ...(await ownerContext()), tools: listing };
+  const root = mkdtempSync(join(tmpdir(), "gateway-host-"));
+  const work = mkdtempSync(join(tmpdir(), "gateway-work-"));
+  onTestFinished(() => void spawnSync("/bin/rm", ["-rf", root, work]));
+  // `acme/api` on the host, with one commit; `acme/other` too.
+  git(work, "init", "-q", "src");
+  writeFileSync(join(work, "src", "README.md"), "hello from acme\n");
+  git(join(work, "src"), "add", ".");
+  git(join(work, "src"), "commit", "-qm", "first");
+  git(work, "clone", "-q", "--bare", "src", join(root, "acme", "api.git"));
+  git(work, "clone", "-q", "--bare", "src", join(root, "acme", "other.git"));
+  const upstream = await host(root);
+
+  const result = await call(router.tools.installFromCatalog, { catalogId: "github", settings: { token: "ghp_secret123" } }, { context });
+  if (!("tool" in result)) throw new Error("expected a tool");
+  const { runnerId } = await runnerWithClis(context);
+  const harness = asCli(await call(router.harnesses.create, { name: "Claude", runnerId, kind: "claude-code", permissionMode: "default" }, { context }));
+  const agent = await call(router.agents.create, { name: "Coder", harnessId: harness.id, systemPrompt: "", toolIds: [result.tool.id] }, { context });
+  const trigger = await call(
+    router.triggers.create,
+    { agentId: agent.id, name: "Go", instructions: "Work.", config: { kind: "manual", placement: "button" } },
+    { context },
+  );
+  const { runId } = await call(router.jobs.start, { triggerId: trigger.id }, { context });
+  const [run] = await context.db.select().from(runs).where(eq(runs.id, runId));
+  const token = jobTokenOf(context.secrets, run!)!;
+  const installed = new InstalledTools(context.db, context.secrets, context.tools);
+  // The tool as it is now, as a session lists it again after a change.
+  const checkout = async (args: Record<string, unknown>) => {
+    const [now] = await context.db.select().from(tools).where(eq(tools.id, result.tool.id));
+    return installed.call(now!, { runId, agentId: agent.id }, "checkout_repository", args, { signal: AbortSignal.timeout(5000) });
+  };
+  const url = await gateway({ ...context, gitHosts: { "github.com": upstream.url } });
+  const clone = (repository: string, bearer = token) =>
+    gitAsync(
+      work,
+      "-c",
+      `http.extraHeader=Authorization: Bearer ${bearer}`,
+      "clone",
+      "-q",
+      `${url}/git/job/github.com/${repository}.git`,
+      join(work, `clone-${randomUUID()}`),
+    );
+  return { context, runId, agentId: agent.id, work, url, upstream, token, checkout, clone, toolId: result.tool.id };
+}
+
+/** A clone of `repository` from `url`, with the Job's token, as a session runs it. */
+function cloneFrom(work: string, url: string, token: string, repository: string) {
+  return gitAsync(
+    work,
+    "-c",
+    `http.extraHeader=Authorization: Bearer ${token}`,
+    "clone",
+    "-q",
+    `${url}/git/job/github.com/${repository}.git`,
+    join(work, `clone-${randomUUID()}`),
+  );
+}
+
+test("a Job clones a repository it opened through the gateway, with the tool's token, and nothing it didn't open", async () => {
+  const s = await setup();
+  // Before it is opened, the gateway says what to do.
+  const before = await s.clone("acme/api");
+  expect(before.ok).toBe(false);
+  expect(before.out).toContain("This Job hasn't opened acme/api: call checkout_repository first.");
+  expect(s.upstream.seen).toEqual([]);
+
+  const opened = await s.checkout({ repository: "Acme/api" });
+  expect(opened).toMatchObject({
+    ok: true,
+    result: { isError: false, text: "Opened Acme/api. Run: git clone --filter=blob:none https://github.com/Acme/api.git" },
+  });
+  const cloned = await s.clone("acme/api");
+  expect(cloned.out).toBe("");
+  expect(cloned.ok).toBe(true);
+  // The host got the tool's token, as git takes one; the Job's token never left the server.
+  expect(new Set(s.upstream.seen)).toEqual(new Set([`Basic ${Buffer.from("x-access-token:ghp_secret123").toString("base64")}`]));
+  const [row] = await s.context.db.select().from(jobRepositories).where(eq(jobRepositories.runId, s.runId));
+  expect(row).toMatchObject({ repository: "acme/api", toolId: s.toolId });
+  expect(row!.bytes).toBeGreaterThan(0);
+  // What a fetch reserved and didn't use went back: what stays is what it streamed.
+  expect(row!.bytes).toBeLessThan(1024 * 1024);
+
+  // Another repository of the same host stays closed, a push is refused, and a wrong token gets nothing.
+  expect((await s.clone("acme/other")).out).toContain("This Job hasn't opened acme/other");
+  // The test's own gateway on the loopback (a Semgrep SSRF false positive), here and below.
+  // nosemgrep
+  const push = await fetch(`${s.url}/git/job/github.com/acme/api.git/info/refs?service=git-receive-pack`, { headers: { authorization: `Bearer ${s.token}` } });
+  expect(push.status).toBe(403);
+  expect(await push.text()).toBe("Dispand doesn't take pushes yet.\n");
+  // nosemgrep
+  expect((await fetch(`${s.url}/git/job/github.com/acme/api.git/info/refs?service=git-upload-pack`)).status).toBe(401);
+  expect((await s.clone("acme/api", "dj_wrong")).ok).toBe(false);
+  // A path the gateway doesn't serve: another host, or a name git wouldn't make.
+  for (const path of ["gitlab.com/acme/api.git", "github.com/acme/../api.git", "github.com/-acme/api.git"])
+    // nosemgrep
+    expect((await fetch(`${s.url}/git/job/${path}/info/refs?service=git-upload-pack`, { headers: { authorization: `Bearer ${s.token}` } })).status).toBe(404);
+
+  // Steered, it asks again: what it opened before serves it no more until it is opened again.
+  await new Promise((r) => setTimeout(r, 5));
+  await s.context.db.update(runs).set({ steeredAt: new Date() }).where(eq(runs.id, s.runId));
+  // Its session, started again steered (`Engine.steerSession`), keeps the Job's token.
+  await s.context.db
+    .update(stepRuns)
+    .set({ start: sql`coalesce(${stepRuns.start}, '{}'::jsonb) || '{"steered": true}'::jsonb` })
+    .where(eq(stepRuns.runId, s.runId));
+  expect((await s.clone("acme/api")).out).toContain("This Job hasn't opened acme/api");
+  await new Promise((r) => setTimeout(r, 5));
+  expect(await s.checkout({ repository: "acme/api" })).toMatchObject({ result: { isError: false } });
+  expect((await s.clone("acme/api")).ok).toBe(true);
+
+  // Its tool's key changed since: refused at the next request, until the Job opens the repository again, with that key.
+  await call(router.tools.update, { id: s.toolId, headers: { authorization: "Bearer ghp_other456" } }, { context: s.context });
+  expect((await s.clone("acme/api")).out).toContain("changed since this Job opened the repository");
+  expect(await s.checkout({ repository: "acme/api" })).toMatchObject({ result: { isError: false } });
+  expect((await s.clone("acme/api")).ok).toBe(true);
+  expect(s.upstream.seen.at(-1)).toBe(`Basic ${Buffer.from("x-access-token:ghp_other456").toString("base64")}`);
+
+  // Its access revoked (the action turned off): refused at the next request, and served again once it is back on.
+  await s.context.db
+    .update(tools)
+    .set({ disabled: ["checkout_repository"] })
+    .where(eq(tools.id, s.toolId));
+  expect((await s.clone("acme/api")).out).toContain("The tool that opened this repository isn't this Job's any more.");
+  await s.context.db.update(tools).set({ disabled: [] }).where(eq(tools.id, s.toolId));
+  expect((await s.clone("acme/api")).ok).toBe(true);
+  // Or a Never when rule refusing the repository: likewise at the next request.
+  const action = (await s.context.db.select().from(tools).where(eq(tools.id, s.toolId)))[0]!;
+  const limit = (neverWhen: { argument: string; operator: "oneOf"; value: string[] }[]) =>
+    call(
+      router.agents.setToolLimits,
+      {
+        agentId: s.agentId,
+        toolId: s.toolId,
+        action: "checkout_repository",
+        schema: seenPrint(action, action.actions.find((a) => a.name === "checkout_repository")!.inputSchema),
+        runWhen: [],
+        neverWhen,
+      },
+      { context: s.context },
+    );
+  await limit([{ argument: "repository", operator: "oneOf", value: ["acme/api"] }]);
+  expect((await s.clone("acme/api")).out).toContain("A rule of this tool now refuses acme/api");
+  await limit([]);
+  expect((await s.clone("acme/api")).ok).toBe(true);
+
+  // A Job that fetched all it may gets no more, whichever repository it asks for.
+  await s.context.db.update(jobRepositories).set({ bytes: GIT_LIMITS.jobBytes }).where(eq(jobRepositories.runId, s.runId));
+  expect((await s.clone("acme/api")).out).toContain("all it may (2 GiB)");
+  await s.context.db.update(jobRepositories).set({ bytes: 0 }).where(eq(jobRepositories.runId, s.runId));
+
+  // Once the Job ends, its token opens nothing.
+  await s.context.db.update(runs).set({ status: "succeeded", finishedAt: new Date() }).where(eq(runs.id, s.runId));
+  await s.context.db.update(stepRuns).set({ status: "succeeded" }).where(eq(stepRuns.runId, s.runId));
+  expect((await s.clone("acme/api")).ok).toBe(false);
+  // Its content's end takes the names it opened with it.
+  expect(await removeRunContent(s.context.db, s.runId, new Date("2100-01-01"))).toBe(true);
+  expect(await s.context.db.select().from(jobRepositories).where(eq(jobRepositories.runId, s.runId))).toEqual([]);
+});
+
+test("checkout_repository checks what it opens, at most ten a Job, and isn't sent to the tool's server", async () => {
+  const s = await setup();
+  for (const repository of ["acme", "acme/api/x", "-acme/api", "acme/..", "acme/api.git"])
+    expect(await s.checkout({ repository })).toMatchObject({ ok: true, result: { isError: true } });
+  // The whole repository: no branch to name, which a limit would take for one the gateway keeps.
+  expect(await s.checkout({ repository: "acme/api", ref: "release/1.2" })).toMatchObject({ result: { isError: true } });
+  expect(await s.checkout({ repository: "acme/api" })).toMatchObject({
+    result: { isError: false, text: "Opened acme/api. Run: git clone --filter=blob:none https://github.com/acme/api.git" },
+  });
+  for (let i = 1; i < 10; i++) expect(await s.checkout({ repository: `acme/r${i}` })).toMatchObject({ result: { isError: false } });
+  // Opened again: still ten.
+  expect(await s.checkout({ repository: "acme/api" })).toMatchObject({ result: { isError: false } });
+  expect(await s.checkout({ repository: "acme/r10" })).toMatchObject({ result: { isError: true, text: expect.stringContaining("10 repositories") } });
+  expect(
+    await s.context.db
+      .select()
+      .from(jobRepositories)
+      .where(and(eq(jobRepositories.runId, s.runId))),
+  ).toHaveLength(10);
+  // Its listing keeps the action whatever the server lists.
+  const view = await call(router.tools.refresh, { id: s.toolId }, { context: s.context });
+  expect(view.actions.map((a) => a.name)).toContain("checkout_repository");
+  expect(readFileSync(join(s.work, "src", "README.md"), "utf8")).toBe("hello from acme\n");
+});
+
+test("what the host answers otherwise reaches git as a reason: refused, failed, unreachable, or the Job's bytes spent mid-fetch", async () => {
+  const s = await setup();
+  for (const repository of ["acme/missing", "acme/broken", "acme/api"]) expect(await s.checkout({ repository })).toMatchObject({ result: { isError: false } });
+  expect((await s.clone("acme/missing")).out).toContain("The tool's account can't read acme/missing on github.com.");
+  expect((await s.clone("acme/broken")).out).toContain("github.com didn't answer as expected");
+  // A host nobody answers at.
+  const closed = await gateway({ ...s.context, gitHosts: { "github.com": "http://127.0.0.1:9" } });
+  expect((await cloneFrom(s.work, closed, s.token, "acme/api")).out).toContain("github.com couldn't be reached");
+  // A few bytes left of what the Job may fetch: the stream is cut there, and what it streamed stays charged.
+  await s.context.db
+    .update(jobRepositories)
+    .set({ bytes: GIT_LIMITS.jobBytes - 100 })
+    .where(and(eq(jobRepositories.runId, s.runId), eq(jobRepositories.repository, "acme/api")));
+  expect((await s.clone("acme/api")).ok).toBe(false);
+  const [row] = await s.context.db
+    .select()
+    .from(jobRepositories)
+    .where(and(eq(jobRepositories.runId, s.runId), eq(jobRepositories.repository, "acme/api")));
+  expect(row!.bytes).toBeLessThanOrEqual(GIT_LIMITS.jobBytes);
+});

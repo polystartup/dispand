@@ -1,6 +1,6 @@
 {
-  "id": "a0b559fa-ceed-4a1a-8a0c-ee3e083ba86e",
-  "prevId": "9e1b6446-5684-42cd-971b-1a7cc60b4a86",
+  "id": "2cff789c-d441-43c3-8494-39d29c3e5006",
+  "prevId": "9d65dee7-65ee-40b9-b43e-d2cb64abd3c9",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -4059,6 +4059,108 @@
           ]
         }
       },
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.job_repositories": {
+      "name": "job_repositories",
+      "schema": "",
+      "columns": {
+        "run_id": {
+          "name": "run_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "repository": {
+          "name": "repository",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "tool_id": {
+          "name": "tool_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "bytes": {
+          "name": "bytes",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "mark": {
+          "name": "mark",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "opened_at": {
+          "name": "opened_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "job_repositories_tool_idx": {
+          "name": "job_repositories_tool_idx",
+          "columns": [
+            {
+              "expression": "tool_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "job_repositories_run_id_runs_id_fk": {
+          "name": "job_repositories_run_id_runs_id_fk",
+          "tableFrom": "job_repositories",
+          "tableTo": "runs",
+          "columnsFrom": [
+            "run_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "job_repositories_tool_id_tools_id_fk": {
+          "name": "job_repositories_tool_id_tools_id_fk",
+          "tableFrom": "job_repositories",
+          "tableTo": "tools",
+          "columnsFrom": [
+            "tool_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "job_repositories_run_id_repository_pk": {
+          "name": "job_repositories_run_id_repository_pk",
+          "columns": [
+            "run_id",
+            "repository"
+          ]
+        }
+      },
+      "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {},
       "isRLSEnabled": false
@@ -15375,6 +15477,22 @@
           ],
           "isUnique": false,
           "where": "\"waits\".\"state\" = 'waiting'",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "waits_recheck_idx": {
+          "name": "waits_recheck_idx",
+          "columns": [
+            {
+              "expression": "coalesce(\"checked_at\", \"created_at\")",
+              "asc": true,
+              "isExpression": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"waits\".\"state\" = 'waiting' and \"waits\".\"kind\" <> 'time'",
           "concurrently": false,
           "method": "btree",
           "with": {}

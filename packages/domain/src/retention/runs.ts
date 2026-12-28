@@ -2,7 +2,21 @@ import { and, count, eq, inArray, isNull, ne, sql, type Table } from "drizzle-or
 import { recordAudit } from "../audit/record.ts";
 import { BY_HAND } from "../engine/errors.ts";
 import type { Db, Tx } from "../db/client.ts";
-import { artifacts, chatQueue, cloudSessions, messageParts, messages, notes, proposals, questions, runs, setupSteps, stepRuns, waits } from "../db/schema.ts";
+import {
+  artifacts,
+  chatQueue,
+  cloudSessions,
+  jobRepositories,
+  messageParts,
+  messages,
+  notes,
+  proposals,
+  questions,
+  runs,
+  setupSteps,
+  stepRuns,
+  waits,
+} from "../db/schema.ts";
 import { pastContentPeriod, runPast } from "./period.ts";
 import { CONTENT_ITEM_KEPT, CONTENT_ITEMS } from "./words.ts";
 
@@ -238,9 +252,9 @@ export const RUN_ROWS = [
 /**
  * Rows deleted with the content: the text still streaming into a message, a cloud session's
  * history as its model saw it (the step keeps its session's id and token counts), and the notes the
- * Job left its person (their `platform.call` Audit rows keep the ids).
+ * Job left its person (their `platform.call` Audit rows keep the ids), and the names of the repositories it opened.
  */
-export const RUN_ROWS_DELETED = [messageParts, cloudSessions, notes] as const;
+export const RUN_ROWS_DELETED = [messageParts, cloudSessions, notes, jobRepositories] as const;
 
 /**
  * A run whose content its organization's period has passed: not emptied yet, and over and last
@@ -321,6 +335,7 @@ export async function removeRunContent(db: Db, runId: string, now: Date): Promis
     await tx.update(waits).set({ filters: null }).where(eq(waits.runId, runId));
     await tx.delete(cloudSessions).where(inArray(cloudSessions.stepRunId, steps));
     await tx.delete(notes).where(eq(notes.runId, runId));
+    await tx.delete(jobRepositories).where(eq(jobRepositories.runId, runId));
     // No start left to resume: a reopened chat starts a fresh session, told only what is left.
     await tx.update(stepRuns).set({ start: null, outputs: null, error: null }).where(eq(stepRuns.runId, runId));
     await tx

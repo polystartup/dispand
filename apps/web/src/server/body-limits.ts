@@ -8,6 +8,8 @@ import { MAX_RESULT_BODY_BYTES } from "@dispand/runner-protocol";
 // browsers and the runner always send the length. `/runner/pair` reads at most 1 KiB itself.
 const MAX_REQUEST_BODY_BYTES = 1024 * 1024;
 export const MAX_UPLOAD_BODY_BYTES = 11 * 1024 * 1024;
+// A Git fetch's negotiation through the gateway (`git/gateway.ts`'s `requestBytes`): the runner sends its length.
+const MAX_GIT_BODY_BYTES = 16 * 1024 * 1024;
 // `/mcp`'s largest legal call (the domain's `connector/mcp.ts`, where the SDK caps it again): kept here, as this entry loads no domain code.
 const MAX_CONNECTOR_BODY_BYTES = 1.25 * 1024 * 1024;
 /** Every procedure that takes a file is here (`body-limits.test.ts`). */
@@ -24,6 +26,7 @@ export const capOf = (request: Request) => {
   const path = URL.parse(request.url)?.pathname ?? "";
   if (path === "/mcp" || path === "/mcp/") return MAX_CONNECTOR_BODY_BYTES;
   if (path === "/mcp/job/files") return MAX_RESULT_BODY_BYTES;
+  if (path.startsWith("/git/job/")) return MAX_GIT_BODY_BYTES;
   return UPLOAD_PATHS.has(path) || path.startsWith("/runner/files/") ? MAX_UPLOAD_BODY_BYTES : MAX_REQUEST_BODY_BYTES;
 };
 export const refuseLargeBodies = (request: Request, next: () => Response | Promise<Response>) => {
