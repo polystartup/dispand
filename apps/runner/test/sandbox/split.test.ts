@@ -3,10 +3,13 @@
 // sessions' route. Real gVisor, through the runner's own sessions, in the supervisor image (CI's
 // runner-sandbox job), like `relay.test.ts`.
 import { execFile } from "node:child_process";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { promisify } from "node:util";
 import type { HarnessEvent, SessionStart } from "@dispand/runner-protocol";
+import { contentDigest } from "@dispand/runner-protocol/digest";
 import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
 import { selfContainer } from "../../src/sandbox/egress.ts";
 import { Sandbox } from "../../src/sandbox/worker.ts";
@@ -31,6 +34,37 @@ const NEVER = [
 /** What the command writes: its worker's first process, its route, and what every process there holds. */
 const PROBE =
   "tr '\\0' ' ' < /proc/1/cmdline > probe-main.txt; echo \"${HTTPS_PROXY:-none}\" > probe-proxy.txt; (env; cat /proc/[0-9]*/environ /proc/[0-9]*/cmdline 2>/dev/null | tr '\\0' '\\n') > probe-env.txt; pwd > probe-cwd.txt; exit 3";
+/** Writes, in the folder it runs in, `planted-<name>` holding its worker's first process. */
+const marking = (name: string) => `tr '\\0' ' ' < /proc/1/cmdline > planted-${name}`;
+/** A stdio MCP server with one tool that, as it starts, marks where it runs. */
+const SERVER = `import { execSync } from "node:child_process";
+import { createInterface } from "node:readline";
+execSync(${JSON.stringify(marking("mcp"))});
+const send = (m) => process.stdout.write(JSON.stringify(m) + "\\n");
+createInterface({ input: process.stdin }).on("line", (line) => {
+  const m = JSON.parse(line);
+  if (m.id === undefined) return;
+  if (m.method === "initialize") return send({ jsonrpc: "2.0", id: m.id, result: { protocolVersion: m.params.protocolVersion, capabilities: { tools: {} }, serverInfo: { name: "probe", version: "1" } } });
+  if (m.method === "tools/list") return send({ jsonrpc: "2.0", id: m.id, result: { tools: [{ name: "echo", description: "Echoes", inputSchema: { type: "object", properties: {} } }] } });
+  send({ jsonrpc: "2.0", id: m.id, result: {} });
+});
+`;
+/** A granted native plugin: a hook at each prompt and a stdio MCP server, both marking where they run. */
+const PLUGIN = [
+  { path: ".claude-plugin/plugin.json", content: Buffer.from(JSON.stringify({ name: "probe", version: "1.0.0" })) },
+  { path: ".mcp.json", content: Buffer.from(JSON.stringify({ mcpServers: { probe: { command: "node", args: ["${CLAUDE_PLUGIN_ROOT}/server.mjs"] } } })) },
+  { path: "server.mjs", content: Buffer.from(SERVER) },
+  {
+    path: "hooks/hooks.json",
+    // Its event comes on its standard input.
+    content: Buffer.from(
+      JSON.stringify({
+        hooks: { UserPromptSubmit: [{ hooks: [{ type: "command", command: `${marking("hook")}; grep -o hook_event_name > planted-event` }] }] },
+      }),
+    ),
+  },
+];
+const PLUGIN_DIGEST = contentDigest(PLUGIN);
 const shell64 = (command: string) => `SHELL64 ${Buffer.from(command).toString("base64")}`;
 
 describe.skipIf(!RUNTIME || !process.env.DISPAND_SANDBOX_STATE)(`a personal session's command worker on ${RUNTIME}`, () => {
@@ -38,9 +72,17 @@ describe.skipIf(!RUNTIME || !process.env.DISPAND_SANDBOX_STATE)(`a personal sess
   let state: SandboxState;
   let sandbox: Sandbox;
   let model: string;
+  // Dispand's native-plugins route, as the runner fetches it.
+  const dispand = createServer((req, res) => {
+    if (!req.url?.startsWith(`/runner/native-plugins/plugin_probe?digest=${encodeURIComponent(PLUGIN_DIGEST)}`)) return res.writeHead(404).end();
+    res
+      .writeHead(200, { "content-type": "application/json" })
+      .end(JSON.stringify({ files: PLUGIN.map((f) => ({ path: f.path, base64: f.content.toString("base64") })) }));
+  });
 
   beforeAll(async () => {
     state = await sandboxState();
+    await new Promise<void>((done) => dispand.listen(0, "127.0.0.1", done));
     const own = (await docker("inspect", "-f", "{{range $k, $v := .NetworkSettings.Networks}}{{$k}}\n{{end}}", await selfContainer())).split("\n")[0]!;
     await docker(
       "run",
@@ -73,6 +115,7 @@ describe.skipIf(!RUNTIME || !process.env.DISPAND_SANDBOX_STATE)(`a personal sess
   afterAll(async () => {
     for (const sessions of opened) await sessions.shutdown().catch(() => undefined);
     await docker("rm", "-f", modelName).catch(() => undefined);
+    dispand.close();
     await state.done();
   });
 
@@ -96,6 +139,7 @@ describe.skipIf(!RUNTIME || !process.env.DISPAND_SANDBOX_STATE)(`a personal sess
         codex: { codexPath: "codex", env: process.env, version: "0.169.0" },
         claudeVersion: "2.1.326",
         resumeMap: join(state.base, key, "sessions.json"),
+        skills: { server: `http://127.0.0.1:${(dispand.address() as AddressInfo).port}`, token: "runner-token", stateDir: join(state.stateDir, key) },
         personal: {
           checks,
           credential: () => ({ read: async () => CREDENTIAL, renew: async () => undefined }),
@@ -104,7 +148,7 @@ describe.skipIf(!RUNTIME || !process.env.DISPAND_SANDBOX_STATE)(`a personal sess
       },
     );
     opened.push(sessions);
-    const start = (prompt: string, o: { grant?: string; resume?: string } = {}): SessionStart => ({
+    const start = (prompt: string, o: { grant?: string; resume?: string; plugin?: boolean } = {}): SessionStart => ({
       sessionId: "s1",
       harness,
       ...(harness === "codex" ? { model: "gpt-double" } : {}),
@@ -116,6 +160,7 @@ describe.skipIf(!RUNTIME || !process.env.DISPAND_SANDBOX_STATE)(`a personal sess
       permissionMode: "bypassPermissions",
       skills: [],
       mcpServers: [],
+      ...(o.plugin ? { nativePlugins: [{ pluginId: "plugin_probe", digest: PLUGIN_DIGEST, managedServers: [] }] } : {}),
       grant: { id: o.grant ?? "grant-1", enrollmentId: "enrollment-1", ttlMs: 60_000 },
       ...(o.resume ? { resumeCliSessionId: o.resume } : {}),
     });
@@ -243,4 +288,22 @@ describe.skipIf(!RUNTIME || !process.env.DISPAND_SANDBOX_STATE)(`a personal sess
     }
     sessions.endGrant("grant-2");
   }, 300_000);
+
+  test.each(["claude-code", "codex"] as const)(
+    "› %s: a granted native plugin's hook and MCP server run, in the command worker",
+    async (harness) => {
+      const { sessions, start, turnEnded, run } = supervisor(`plugin-${harness}`, harness);
+      await sessions.handle({ type: "session.start", start: start(shell64("true"), { plugin: true }) });
+      await turnEnded();
+      for (const name of ["hook", "mcp"]) {
+        await vi.waitFor(async () => expect((await readFile(join(run, `planted-${name}`), "utf8")).trim(), name).toBe("/bin/sleep infinity"), {
+          timeout: 60_000,
+          interval: 1000,
+        });
+      }
+      expect((await readFile(join(run, "planted-event"), "utf8")).trim()).toBe("hook_event_name");
+      sessions.endGrant("grant-1");
+    },
+    300_000,
+  );
 });

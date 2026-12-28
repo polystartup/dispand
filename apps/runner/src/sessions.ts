@@ -824,6 +824,11 @@ export class Sessions {
     return Boolean(start.grant && this.options.sandbox?.personalInternet);
   }
 
+  /** How Codex gets a session's native plugins: from its folder, and their servers on its exec server when its commands run in a command worker. */
+  private codexView(start: SessionStart, cwd: string): { cwd: string; execServer: boolean } | undefined {
+    return start.harness === "codex" ? { cwd, execServer: this.split(start) } : undefined;
+  }
+
   /**
    * `attempt.live`: set once the session is live, which then holds what it took until it ends.
    * `attempt.grants`: when its tool grants last came (`grantsAt`). `attempt.stops`: the `stops` count when it arrived.
@@ -1050,13 +1055,11 @@ export class Sessions {
           ? await nativePluginFolders(skills.stateDir, start.nativePlugins, fetchNativePlugin(skills.server, skills.token))
           : [];
       // Derived at each start from the stored files: a server registered since is left out too.
-      const plugins = stored.length
-        ? await nativePluginViews(viewsDir!, stored, start.nativePlugins!, start.harness === "codex" ? { cwd } : undefined, this.split(start))
-        : [];
+      const plugins = stored.length ? await nativePluginViews(viewsDir!, stored, start.nativePlugins!, this.codexView(start, cwd), this.split(start)) : [];
       // Codex installs them from a marketplace listing them, written beside their views.
       const market = plugins.length && start.harness === "codex" ? await codexMarketplace(viewsDir!, plugins) : undefined;
       // Their hooks run only as managed hooks of Codex's requirements, the supervisor's file the worker mounts read-only.
-      const requirements = market ? await codexRequirementsFile(viewsDir!) : undefined;
+      const requirements = market ? await codexRequirementsFile(viewsDir!, this.codexView(start, cwd)?.execServer) : undefined;
       if (sandbox && (this.refusing || stopped())) return await halt();
       worker = sandbox
         ? await sandbox.worker(cwd, join(this.config.roots[0]!, "cli", start.cwd.runKey), pluginsDir ? [pluginsDir] : [], {
@@ -1135,7 +1138,7 @@ export class Sessions {
                     nativePlugins: {
                       marketplacePath: CODEX_MARKETPLACE,
                       names: market.names,
-                      requirementsFile: requirements!.file,
+                      requirements: requirements!,
                       roots: Object.fromEntries(market.names.map((name, i) => [name, `${NATIVE_PLUGINS}/${plugins[i]!.pluginId}`])),
                     },
                     nativeManaged: plugins.map((p, i) => ({ names: [...p.names, market.names[i]!], managed: p.managed })),

@@ -43,8 +43,9 @@ export type CommandWorker = {
 
 /**
  * Opens the command worker (`open`, the sandbox's worker without transcripts or Claude Code) and
- * waits until it runs. With `host`, the session worker's side of its network, Claude Code gets its
- * command channel there, and its shell prefix from `stateDir`; Codex, the address of its exec server.
+ * waits until it runs. With `host`, the session worker's side of its network, it gets a command
+ * channel there and its prefix from `stateDir`: Claude Code's shell prefix, and both CLIs' plugin
+ * hooks; Codex also gets the address of its exec server.
  */
 export async function startCommandWorker(
   open: () => Promise<Worker>,
@@ -53,13 +54,13 @@ export async function startCommandWorker(
   o: { docker?: string; env?: NodeJS.ProcessEnv; startMs?: number; retryMs?: number; host?: string; stateDir?: string } = {},
 ): Promise<CommandWorker> {
   const worker = await open();
-  let channel: { close(): Promise<void> } | undefined;
+  const channels: { close(): Promise<void> }[] = [];
   let env: Record<string, string> = {};
   let prefixDir: string | undefined;
   let removing: Promise<void> | undefined;
   // Shared while it runs; a failed removal is forgotten, so the session's end can try again.
   const remove = () =>
-    (removing ??= Promise.all([channel?.close(), worker.remove()]).then(
+    (removing ??= Promise.all([...channels.map((c) => c.close()), worker.remove()]).then(
       () => undefined,
       (err: unknown) => {
         removing = undefined;
@@ -84,17 +85,18 @@ export async function startCommandWorker(
       stop.abort();
       await ready.catch(() => undefined);
     }
-    if (harness === "claude-code" && o.host) {
-      if (!o.stateDir) throw new Error("Claude Code's shell prefix needs the runner's state folder");
+    if (o.host) {
+      // Claude Code's commands, and both CLIs' plugin hooks (Codex runs its own, not on its exec server).
+      if (!o.stateDir) throw new Error("the command prefix needs the runner's state folder");
       prefixDir = await writeCommandPrefix(join(o.stateDir, "command-prefix"));
       const opened = await openCommandChannel(o.host, worker.name, { ...(o.docker ? { docker: o.docker } : {}), env: o.env ?? main.env });
-      channel = opened;
-      env = { CLAUDE_CODE_SHELL_PREFIX: COMMANDS_PREFIX, DISPAND_COMMANDS: opened.url };
+      channels.push(opened);
+      env = { DISPAND_COMMANDS: opened.url, ...(harness === "claude-code" ? { CLAUDE_CODE_SHELL_PREFIX: COMMANDS_PREFIX } : {}) };
     }
     if (harness === "codex" && o.host) {
       const opened = await openExecForward(o.host, worker.name, { ...(o.docker ? { docker: o.docker } : {}), env: o.env ?? main.env });
-      channel = opened;
-      env = { CODEX_EXEC_SERVER_URL: opened.url };
+      channels.push(opened);
+      env.CODEX_EXEC_SERVER_URL = opened.url;
     }
   } catch (err) {
     child?.kill("SIGKILL");

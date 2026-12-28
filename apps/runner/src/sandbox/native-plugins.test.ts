@@ -11,6 +11,7 @@ import { StartAgain } from "../failure.ts";
 import { unlock } from "../skills.ts";
 import {
   codexMarketplace,
+  codexRequirementsFile,
   fetchNativePlugin,
   managedLoaded,
   nativePluginFolders,
@@ -481,6 +482,27 @@ test("only Codex's view has the variables expanded; Claude Code expands them its
   await unlock(views);
 });
 
+test("with a command worker, Codex starts a plugin's servers on its exec server, in the session's folder or their own; its hooks run through the command prefix", async () => {
+  state = await mkdtemp(join(tmpdir(), "native-"));
+  const declared = [
+    { path: ".mcp.json", content: json({ mcpServers: { a: { command: "node" }, b: { command: "node", cwd: "sub" }, c: { url: "https://mcp.test" } } }) },
+  ];
+  const d = contentDigest(declared);
+  const stored = await nativePluginFolders(state, [{ pluginId: "plugin_a", digest: d }], serve(declared).fetchFiles);
+  const views = join(state, "views");
+  const [view] = await nativePluginViews(views, stored, [{ pluginId: "plugin_a", digest: d }], { cwd: "/work/runs/r1", execServer: true });
+  const servers = JSON.parse(await readFile(join(view!.dir, ".mcp.json"), "utf8")).mcpServers;
+  expect(servers.a).toEqual({ command: "node", environment_id: expect.any(String), cwd: "/work/runs/r1" });
+  expect(servers.b.cwd).toBe("/work/runs/r1/sub");
+  expect(servers.c).toEqual({ url: "https://mcp.test" });
+  await unlock(views);
+  for (const commands of [false, true]) {
+    const requirements = await codexRequirementsFile(join(state, `req-${commands}`), commands);
+    expect(await readFile(requirements.file, "utf8")).toBe("");
+    expect(requirements.hookPrefix).toBe(commands ? "/run/dispand-commands/run" : undefined);
+  }
+});
+
 test("a manifest's file reference is resolved as the CLIs resolve it, and dropped when it doesn't lead to a filtered file", () => {
   const servers = json({ mcpServers: { notes: { command: "n" }, kept: { command: "k" } } });
   for (const ref of ["./servers.json/", "servers.json//", ".//servers.json", "./sub/../servers.json", "${CLAUDE_PLUGIN_ROOT}/servers.json"]) {
@@ -660,4 +682,28 @@ test("a plugin's view holds only what the review screen shows, and the screen sh
   expect(text("server:.claude-plugin/plugin.json:remote")).toBe("https://example.com/mcp\nheaders from: ./bin/token");
   expect(text("command:bin/token")).toBe("#!/bin/sh\necho token");
   expect(text("file:watch.sh")).toBe("echo watch");
+});
+
+test("with an exec server, each server Codex starts itself starts there, in its own folder, resolved against the session's; others stay as they are", () => {
+  const servers = {
+    mcpServers: {
+      local: { command: "node", args: ["server.mjs"] },
+      placed: { command: "node", cwd: "/run/plugins/p/tool" },
+      relative: { command: "node", cwd: "tool" },
+      rooted: { command: "node", cwd: "${CLAUDE_PLUGIN_ROOT}" },
+      remote: { url: "https://tools.example/mcp" },
+    },
+  };
+  const [file] = withoutServers([{ path: ".mcp.json", content: Buffer.from(JSON.stringify(servers)) }], [], true, "/runs/r1");
+  expect(JSON.parse(file!.content.toString()).mcpServers).toEqual({
+    local: { command: "node", args: ["server.mjs"], environment_id: "remote", cwd: "/runs/r1" },
+    placed: { command: "node", cwd: "/run/plugins/p/tool", environment_id: "remote" },
+    relative: { command: "node", cwd: "/runs/r1/tool", environment_id: "remote" },
+    // Expanded next to its plugin's read-only mount, never the session's folder.
+    rooted: { command: "node", cwd: "${CLAUDE_PLUGIN_ROOT}", environment_id: "remote" },
+    remote: { url: "https://tools.example/mcp" },
+  });
+  // Without one, nothing changes.
+  const [plain] = withoutServers([{ path: ".mcp.json", content: Buffer.from(JSON.stringify(servers)) }], [], true);
+  expect(JSON.parse(plain!.content.toString())).toEqual(servers);
 });

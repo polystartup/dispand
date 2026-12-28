@@ -10,6 +10,7 @@ import { checkFiles, MAX_BYTES, PluginRefused, writeReadOnly } from "../plugin-s
 import { stringify } from "yaml";
 import { StartAgain } from "../failure.ts";
 import { FRONTMATTER, MAX_FRONTMATTER, MAX_FRONTMATTERS, parseFrontmatter, readCapped, unlock } from "../skills.ts";
+import { COMMANDS_PREFIX } from "./command-prefix.ts";
 import { NATIVE_PLUGINS } from "./worker.ts";
 
 type Files = { path: string; content: Buffer }[];
@@ -138,6 +139,9 @@ function checkedReferences(out: Map<string, Buffer>, key: "mcpServers" | "hooks"
  * `tools.<name>.approval_mode`) would override the prompt the supervisor sets for it, so no key
  * outside this list reaches Codex.
  */
+/** Where Codex starts a stdio server with `environment_id`: its exec server (CODEX_EXEC_SERVER_URL), which wants an explicit `cwd` (Codex 0.174). */
+export const EXEC_SERVER_ENVIRONMENT = "remote";
+
 const LAUNCH_KEYS = [
   "type",
   "command",
@@ -157,16 +161,27 @@ const LAUNCH_KEYS = [
   "disabled_tools",
 ];
 
-/** A map of server name to its declaration (an object), without `managed`; anything else: null. */
-function serverMap(value: unknown, managed: Set<string>, launchOnly: boolean): Record<string, unknown> | null {
+/**
+ * A map of server name to its declaration (an object), without `managed`; anything else: null.
+ * With `remote`, each server Codex starts itself (a `command`) starts on the session's exec server, in its own folder, resolved against `remote` as Codex does.
+ */
+function serverMap(value: unknown, managed: Set<string>, launchOnly: boolean, remote?: string): Record<string, unknown> | null {
   if (!isObject(value) || Object.values(value).some((v) => !isObject(v))) return null;
   return Object.fromEntries(
     Object.entries(value)
       .filter(([name]) => !managed.has(name))
-      .map(([name, v]) => [
+      .map(([name, v]): [string, unknown] => [
         name,
         launchOnly ? Object.fromEntries(LAUNCH_KEYS.flatMap((k) => (k in (v as object) ? [[k, (v as Record<string, unknown>)[k]]] : []))) : v,
-      ]),
+      ])
+      .map(([name, v]): [string, unknown] => {
+        const server = v as Record<string, unknown>;
+        if (remote === undefined || !("command" in server)) return [name, server];
+        // Its own folder as declared: absolute, or a variable `withClaudeVariables` expands next (its plugin's read-only mount).
+        const own = typeof server.cwd === "string" ? server.cwd : "";
+        const cwd = own.startsWith("/") || own.startsWith("$") ? own : posix.join(remote, own);
+        return [name, { ...server, environment_id: EXEC_SERVER_ENVIRONMENT, cwd }];
+      }),
   );
 }
 
@@ -176,15 +191,15 @@ function serverMap(value: unknown, managed: Set<string>, launchOnly: boolean): R
  * kept only when no CLI could read them as servers) or the map itself. A wrapper inside the
  * wrapper (`mcpServers.mcpServers`) is no guess either.
  */
-function serverFile(value: unknown, managed: Set<string>, launchOnly: boolean): unknown {
+function serverFile(value: unknown, managed: Set<string>, launchOnly: boolean, remote?: string): unknown {
   if (!isObject(value)) return null;
   // A managed server named `mcpServers` can't be told from the wrapper: no guess.
   if (managed.has("mcpServers") && "mcpServers" in value) return null;
-  if (!("mcpServers" in value)) return serverMap(value, managed, launchOnly);
+  if (!("mcpServers" in value)) return serverMap(value, managed, launchOnly, remote);
   const inner = value.mcpServers;
   if (isObject(inner) && "mcpServers" in inner) return null;
   if (Object.entries(value).some(([key, v]) => key !== "mcpServers" && isObject(v))) return null;
-  const map = serverMap(inner, managed, launchOnly);
+  const map = serverMap(inner, managed, launchOnly, remote);
   return map && { ...value, mcpServers: map };
 }
 
@@ -195,7 +210,7 @@ function serverFile(value: unknown, managed: Set<string>, launchOnly: boolean): 
  * wrapper in a wrapper) is dropped whole, and the rest of the plugin kept, so a managed server
  * never reaches the CLI by a form the filter missed.
  */
-export function withoutServers(files: Files, managed: string[], launchOnly = false): Files {
+export function withoutServers(files: Files, managed: string[], launchOnly = false, remote?: string): Files {
   // Run for every plugin: a manifest's reference to anything but a server file this reads (a URL, a
   // bundle) is dropped, so no server loads that the review screen didn't show.
   const names = new Set(managed);
@@ -221,7 +236,7 @@ export function withoutServers(files: Files, managed: string[], launchOnly = fal
         if (found) targets.add(found);
       }
     if (namesFiles(declared)) continue;
-    const kept = serverFile(declared, names, launchOnly);
+    const kept = serverFile(declared, names, launchOnly, remote);
     const next: Record<string, unknown> = { ...manifest, mcpServers: kept };
     if (kept === null) delete next.mcpServers;
     out.set(path, Buffer.from(JSON.stringify(next, null, 2)));
@@ -234,7 +249,7 @@ export function withoutServers(files: Files, managed: string[], launchOnly = fal
     // A manifest naming itself was read above: its `mcpServers` names files, and declares none.
     // Any other file at a manifest's path (a bare server map) is filtered as a server file.
     if (MANIFESTS.includes(path) && isObject(value) && namesFiles(value.mcpServers)) continue;
-    const kept = serverFile(value, names, launchOnly);
+    const kept = serverFile(value, names, launchOnly, remote);
     if (kept === null) out.delete(path);
     else {
       out.set(path, Buffer.from(JSON.stringify(kept, null, 2)));
@@ -550,7 +565,7 @@ export async function nativePluginViews(
   viewsDir: string,
   folders: { pluginId: string; dir: string }[],
   refs: NativePluginRef[],
-  codex?: { cwd: string },
+  codex?: { cwd: string; execServer?: boolean },
   noLaunches = false,
 ): Promise<({ pluginId: string; dir: string } & ManagedNative)[]> {
   await unlock(viewsDir);
@@ -559,7 +574,14 @@ export async function nativePluginViews(
   for (const { pluginId, dir } of folders) {
     const managed = refs.find((r) => r.pluginId === pluginId)?.managedServers ?? [];
     const kept = withoutGrantingFrontmatter(
-      withoutDecidingHooks(withoutServers(withReadableLaunches(onlyShownParts(await readTree(dir)), noLaunches), managed, Boolean(codex))),
+      withoutDecidingHooks(
+        withoutServers(
+          withReadableLaunches(onlyShownParts(await readTree(dir)), noLaunches),
+          managed,
+          Boolean(codex),
+          codex?.execServer ? codex.cwd : undefined,
+        ),
+      ),
     );
     // Codex runs it from the worker's mount of this view, where these paths lead.
     const files = codex ? withClaudeVariables(kept, { CLAUDE_PLUGIN_ROOT: `${NATIVE_PLUGINS}/${pluginId}`, CLAUDE_PROJECT_DIR: codex.cwd }) : kept;
@@ -581,13 +603,14 @@ export async function nativePluginViews(
  * The folder of a conversation's Codex requirements (mounted read-only as Codex's system
  * configuration, `CODEX_REQUIREMENTS`), with an empty `requirements.toml`: the session rewrites it
  * once Codex has read the plugins' hooks (`installNativePlugins`). The supervisor's own, never the worker's.
+ * With a command worker (`commands`), the hooks run there, through the command prefix (`hookPrefix`).
  */
-export async function codexRequirementsFile(viewsDir: string): Promise<{ dir: string; file: string }> {
+export async function codexRequirementsFile(viewsDir: string, commands = false): Promise<{ dir: string; file: string; hookPrefix?: string }> {
   const dir = join(viewsDir, ".codex-requirements");
   await mkdir(dir, { recursive: true, mode: 0o700 });
   const file = join(dir, "requirements.toml");
   await writeFile(file, "", { mode: 0o644 });
-  return { dir, file };
+  return { dir, file, ...(commands ? { hookPrefix: COMMANDS_PREFIX } : {}) };
 }
 
 /** Where Codex finds a conversation's marketplace in its worker: its plugins' folder (`NATIVE_PLUGINS`) is its root. */

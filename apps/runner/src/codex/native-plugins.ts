@@ -45,9 +45,9 @@ const shellQuoted = (s: string) => `'${s.replace(/'/g, `'\\''`)}'`;
  * which it doesn't give a managed one. Its root is the plugin's read-only mount (`roots`, by plugin
  * name), never Codex's writable install copy, whose path is replaced wherever the command holds it:
  * a managed hook has no hash check, so its code must be what can't change. A hook of a plugin
- * without a mount runs nowhere.
+ * without a mount runs nowhere. With `prefix` (a command worker's), each runs through it, there.
  */
-export function managedRequirements(hooks: HookMetadata[], codexHome: string, roots: Record<string, string>): string {
+export function managedRequirements(hooks: HookMetadata[], codexHome: string, roots: Record<string, string>, prefix?: string): string {
   const lines = ["allow_managed_hooks_only = true"];
   for (const h of hooks) {
     const event = EVENTS.find((e) => e.toLowerCase() === h.eventName.toLowerCase());
@@ -62,7 +62,7 @@ export function managedRequirements(hooks: HookMetadata[], codexHome: string, ro
     lines.push(
       `[[hooks.${event}.hooks]]`,
       'type = "command"',
-      `command = ${tomlString(vars + command)}`,
+      `command = ${tomlString(prefix ? `${prefix} ${shellQuoted(vars + command)}` : vars + command)}`,
       `timeout = ${String(h.timeoutSec)}`,
       `async = ${h.async}`,
     );
@@ -82,7 +82,7 @@ export async function installNativePlugins(
   rpc: Pick<CodexRpc, "request">,
   marketplacePath: string,
   names: string[],
-  requirements: { file: string; cwd: string; codexHome: string; roots: Record<string, string> },
+  requirements: { file: string; cwd: string; codexHome: string; roots: Record<string, string>; hookPrefix?: string },
 ): Promise<Record<string, JsonValue>> {
   for (const pluginName of names) {
     await rpc.request("plugin/install", { marketplacePath, pluginName }).catch(() => {
@@ -100,7 +100,7 @@ export async function installNativePlugins(
   const ours = new Set(names.map((name) => `${name}@${MARKETPLACE}`));
   const listed = async () => (await rpc.request("hooks/list", { cwds: [requirements.cwd] })).data.flatMap((entry) => entry.hooks);
   const hooks = (await listed()).filter((h) => h.source === "plugin" && h.pluginId !== null && ours.has(h.pluginId) && h.enabled);
-  const content = managedRequirements(hooks, requirements.codexHome, requirements.roots);
+  const content = managedRequirements(hooks, requirements.codexHome, requirements.roots, requirements.hookPrefix);
   await writeFile(requirements.file, content);
   // Checked at use: what Codex runs now is exactly what was written, managed, and nothing else.
   const now = await listed();

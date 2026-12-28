@@ -85,7 +85,7 @@ export type CodexDeps = {
   pluginsDir?: string;
   pluginRoots?: string[];
   /** The conversation's native plugins (the image only): its marketplace in the worker and their names, installed before the first turn. */
-  nativePlugins?: { marketplacePath: string; names: string[]; requirementsFile: string; roots: Record<string, string> };
+  nativePlugins?: { marketplacePath: string; names: string[]; requirements: { file: string; hookPrefix?: string }; roots: Record<string, string> };
   /** Each native plugin's names and the servers Dispand manages for it: checked against what Codex loaded (`managedLoaded`). */
   nativeManaged?: ManagedNative[];
   /** Where each plugin server of the session starts, by its name: paths in its arguments are read from there. */
@@ -905,7 +905,7 @@ async function openThread(
   const nativePrompts =
     deps.nativePlugins?.names.length && !restricted
       ? await installNativePlugins(codex, deps.nativePlugins.marketplacePath, deps.nativePlugins.names, {
-          file: deps.nativePlugins.requirementsFile,
+          ...deps.nativePlugins.requirements,
           cwd,
           codexHome: (deps.env ?? process.env).CODEX_HOME ?? "",
           roots: deps.nativePlugins.roots,
