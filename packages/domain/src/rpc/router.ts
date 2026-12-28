@@ -44,6 +44,7 @@ import { draft } from "../plugins/drafts.ts";
 import { exportSetup } from "../plugins/setup-export.ts";
 import { tools } from "../tools/procedures.ts";
 import { triggers } from "../triggers/procedures.ts";
+import { workList } from "../triggers/work-list.ts";
 import { skills } from "../skills/procedures.ts";
 import { spending } from "../spending/procedures.ts";
 import { runs, workflows } from "../workflows/procedures.ts";
@@ -223,7 +224,7 @@ export const router: {
   runners: typeof runners;
   harnesses: typeof harnesses;
   agents: typeof agents & { draft: typeof draft };
-  triggers: typeof triggers;
+  triggers: typeof triggers & { workList: typeof workList };
   jobs: typeof jobs;
   cases: typeof cases & typeof caseRuns;
   skills: typeof skills;
@@ -263,7 +264,8 @@ export const router: {
   harnesses,
   // `draft`: a Job's drafted agent, kept in its setup's plugin (`plugins/drafts.ts`).
   agents: { ...agents, draft },
-  triggers,
+  // `workList`: a Take next trigger's list (`triggers/work-list.ts`).
+  triggers: { ...triggers, workList },
   jobs,
   cases: { ...cases, ...caseRuns },
   skills,

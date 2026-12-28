@@ -1489,6 +1489,8 @@ export const NOT_TOOLS: string[] = [
   "help.page",
   // A webhook trigger's URL: made and shown to a person only, so no agent ever holds one.
   "triggers.replaceUrl",
+  // A Take next list as its trigger's Triggers tab shows it, to a person; an agent reads its rows with the table's tools.
+  "triggers.workList",
   // That other people have private triggers: a manager's to know, never a Job's.
   "triggers.closed",
   "agents.closed",

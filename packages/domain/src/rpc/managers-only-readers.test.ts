@@ -107,6 +107,7 @@ const REFUSED: Record<string, (s: Setup) => unknown[]> = {
   "triggers.hold": (s) => [{ id: s.trigger }],
   "triggers.release": (s) => [{ id: s.trigger }],
   "triggers.dropWaiting": (s) => [{ id: s.trigger, expected: 0 }],
+  "triggers.workList": (s) => [{ id: s.trigger }],
   "triggers.allowAccount": (s) => [{ id: s.ownTrigger, accounts: [] }],
   "agents.setAccess": (s) => [{ id: s.free, access: "workspace" }],
   "agents.privateCopy": (s) => [{ id: s.agent, name: "x" }],

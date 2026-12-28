@@ -640,7 +640,7 @@ async function rowOf(reader: TriggerReader, workspaceId: string, id: string) {
 }
 
 /** The trigger, open to the caller (`openTrigger`), or one a manager may delete (`toDelete`). */
-async function find(context: { db: Db | Tx } & Pick<InitialContext, "job" | "approvedBy"> & Admitted, id: string, toDelete = false) {
+export async function find(context: { db: Db | Tx } & Pick<InitialContext, "job" | "approvedBy"> & Admitted, id: string, toDelete = false) {
   const { db } = context;
   const [row] = await db
     .select()
