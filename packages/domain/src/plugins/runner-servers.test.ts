@@ -2,10 +2,10 @@ import { call } from "@orpc/server";
 import { inEnglish } from "./test-notes.ts";
 import { contentDigest } from "@dispand/runner-protocol/digest";
 import type { ServerToRunner } from "@dispand/runner-protocol";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { expect, test } from "vitest";
-import { audit, pluginFiles, plugins as pluginsTable, tools } from "../db/schema.ts";
-import { toolingOf } from "../engine/tooling.ts";
+import { audit, pluginFiles, plugins as pluginsTable, runners, tools } from "../db/schema.ts";
+import { runnerServers, toolingOf } from "../engine/tooling.ts";
 import { router } from "../rpc/router.ts";
 import { addRunner, failingAudit, runnerWithClis, ownerContext } from "../runners/test-support.ts";
 import { InstalledTools } from "../tools/executor.ts";
@@ -230,6 +230,49 @@ test("the same stdio server on another runner is another tool, named for that ru
     expect((await toolingOf(fx.ctx.db, { id: "run_none", workspaceId: fx.ctx.workspaceId, snapshot: null }, agent.id)).runnerTools).toMatchObject([
       { id: second.id, runnerId: laptop, plugin: { tool: second.id, plugin: "law-firm" } },
     ]);
+  } finally {
+    fx.remove();
+  }
+});
+
+test("a Match tags agent given a copy per runner saves, and is matched only where its runner has a copy of each", async () => {
+  const fx = await installed();
+  try {
+    const { pluginId } = await installReviewed(fx.ctx, { marketplaceId: fx.market.id, entryName: "law-firm" });
+    await addOnRunner(fx, pluginId);
+    const [plugin] = await fx.ctx.db.select().from(pluginsTable).where(eq(pluginsTable.id, pluginId));
+    const { runnerId: laptop } = await runnerWithClis(fx.ctx, "Laptop");
+    const { runnerId: desk } = await runnerWithClis(fx.ctx, "Desk");
+    const second = await call(router.plugins.addServer, { pluginId, server: "notes", runnerId: laptop, digest: plugin!.digest! }, { context: fx.ctx });
+    const [first] = await fx.ctx.db
+      .select()
+      .from(tools)
+      .where(and(eq(tools.pluginId, pluginId), eq(tools.runnerId, fx.runnerId)));
+    const claude = (name: string, runnerId: string) =>
+      call(router.harnesses.create, { name, runnerId, kind: "claude-code", permissionMode: "default" }, { context: fx.ctx });
+    const [onFirst, onLaptop, onDesk] = [await claude("Claude here", fx.runnerId), await claude("Claude laptop", laptop), await claude("Claude desk", desk)];
+    const modelRule = { v: 1 as const, class: [], provider: [], billing: [], harness: [onFirst.id, onLaptop.id, onDesk.id], effort: null };
+
+    const toolIds = [first!.id, second.id];
+    const agent = await call(router.agents.create, { name: "Clerk", harnessId: onFirst.id, systemPrompt: "", toolIds, modelRule }, { context: fx.ctx });
+    expect(agent.modelRule).toMatchObject({ harness: modelRule.harness });
+    const preview = await call(router.agents.previewRule, { rule: modelRule, toolIds }, { context: fx.ctx });
+    expect([...new Set(preview.rows.map((r) => r.harnessName))].sort()).toEqual(["Claude here", "Claude laptop"]);
+    expect(preview.missing).toEqual([{ harnessId: onDesk.id, harnessName: "Claude desk", tools: ["notes"] }]);
+
+    // Its sessions on the laptop run the laptop's copy only.
+    const tooling = await toolingOf(fx.ctx.db, { id: "run_none", workspaceId: fx.ctx.workspaceId, snapshot: null }, agent.id);
+    expect(runnerServers(tooling, laptop).map((t) => t.id)).toEqual([second.id]);
+
+    // Two different runner tools on two runners: no runner has both, so it can't be saved.
+    await fx.ctx.db
+      .update(runners)
+      .set({ tools: ["files"] })
+      .where(eq(runners.id, desk));
+    const other = await call(router.tools.create, { kind: "runner", name: "Desk files", runnerId: desk, runnerTool: "files" }, { context: fx.ctx });
+    await expect(
+      call(router.agents.create, { name: "Split", harnessId: onFirst.id, systemPrompt: "", toolIds: [first!.id, other.id], modelRule }, { context: fx.ctx }),
+    ).rejects.toMatchObject({ code: "BAD_REQUEST", data: { key: "agent.runnerToolsApart" } });
   } finally {
     fx.remove();
   }

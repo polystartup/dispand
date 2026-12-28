@@ -64,11 +64,15 @@ export async function resolveRule(
     return { waiting, wake };
   }
   if (!chosen) {
-    const why = await noMatchReason(db, run, rule);
+    // Read as if nobody were enrolled: a failure others read never tells where its person's subscription is.
+    const missing = toolIds.length ? await missingCopies(db, run, rule, toolIds, { matched: new Set(), enrollments: false }) : [];
+    const why = missing.length ? "runnerTools" : await noMatchReason(db, run, rule);
     resolved.add(1, { "dispand.result": "no_match" });
     spanEvent("models.rule", { "dispand.step.id": step.id, "dispand.result": "no_match" });
     emitLog("models", "info", "model rule matched nothing", { "dispand.step.id": step.id, "dispand.reason": why, "dispand.count": facts.length });
-    return { problem: stored(`engine.fail.noMatch.${why}`) };
+    // The tools whose copy a matching CLI's runner lacks; never the harnesses, which could tell whose subscription is enrolled where.
+    const values = missing.length ? { missing: [...new Set(missing.flatMap((m) => m.tools))].join(", ") } : undefined;
+    return { problem: stored(`engine.fail.noMatch.${why}`, values) };
   }
   resolved.add(1, {
     "dispand.result": outcome(chosen),
@@ -139,12 +143,62 @@ async function noMatchReason(db: Db | Tx, run: RunRow, rule: ModelRule): Promise
   return asker ? "subscription" : "noRequester";
 }
 
+/** A runner tool as the match reads it: its runner, and the server it is a copy of. */
+export type BoundTool = {
+  id: string;
+  name: string;
+  runnerId: string | null;
+  pluginId: string | null;
+  pluginComponent: string | null;
+  runnerTool: string | null;
+};
+
+/** Of `toolIds`, the runner tools of the workspace. */
+export async function boundTools(db: Db | Tx, workspaceId: string, toolIds: string[]): Promise<BoundTool[]> {
+  if (!toolIds.length) return [];
+  return (
+    db
+      .select({
+        id: tools.id,
+        name: tools.name,
+        runnerId: tools.runnerId,
+        pluginId: tools.pluginId,
+        pluginComponent: tools.pluginComponent,
+        runnerTool: tools.runnerTool,
+      })
+      .from(tools)
+      .where(and(eq(tools.workspaceId, workspaceId), eq(tools.kind, "runner"), inArray(tools.id, toolIds)))
+      // By name: a server's first copy (`notes`) before the ones named for their runner (`notes (Laptop)`), which names it in `missingOn`.
+      .orderBy(tools.name, tools.id)
+  );
+}
+
+/**
+ * The tools `runnerId` lacks, one name per server: a plugin's server on several runners is one tool per runner, its
+ * copies (`addRunnerServer`), and an agent given them runs where it has one; any other runner tool is its own server.
+ */
+export function missingOn(bound: BoundTool[], runnerId: string | null): string[] {
+  const servers = new Map<string, { name: string; here: boolean }>();
+  for (const t of bound) {
+    const key = t.pluginId && t.pluginComponent && t.runnerTool === null ? `plugin:${t.pluginId}:${t.pluginComponent}` : t.id;
+    const seen = servers.get(key) ?? { name: t.name, here: false };
+    servers.set(key, { name: seen.name, here: seen.here || (runnerId !== null && t.runnerId === runnerId) });
+  }
+  return [...servers.values()].filter((s) => !s.here).map((s) => s.name);
+}
+
 /** The workspace's harnesses that pass what a Fixed choice passes, each as the match needs it, read now. */
 async function factsOf(
   db: Db | Tx,
   run: RunFacts,
   rule: ModelRule,
-  { toolIds, online, held, runId }: { toolIds: string[]; online?: (runnerId: string) => boolean; held: boolean; runId?: string },
+  {
+    toolIds,
+    online,
+    held,
+    runId,
+    enrollments = true,
+  }: { toolIds: string[]; online?: (runnerId: string) => boolean; held: boolean; runId?: string; enrollments?: boolean },
 ): Promise<HarnessFacts[]> {
   const rows = await db
     .select({ h: harnesses, runner: runners })
@@ -156,19 +210,14 @@ async function factsOf(
         or(eq(harnesses.type, "cloud"), and(isNull(runners.revokedAt), eq(runners.workspaceId, run.workspaceId))),
       ),
     );
-  // Its runner-bound tools run only on their own runner: only a CLI there can take it.
-  const bound = toolIds.length
-    ? await db
-        .select({ runnerId: tools.runnerId })
-        .from(tools)
-        .where(and(eq(tools.workspaceId, run.workspaceId), eq(tools.kind, "runner"), inArray(tools.id, toolIds)))
-    : [];
+  // Its runner-bound tools run only on their own runner: only a CLI on a runner with a copy of each can take it.
+  const bound = await boundTools(db, run.workspaceId, toolIds);
   // Only a Job's (`resolveRule`): a preview is of work started by hand, which somebody waits for.
   const unattended = runId ? await nobodyWaits(db, runId) : false;
   const facts: HarnessFacts[] = [];
   for (const { h, runner } of rows) {
     if (h.type !== "cloud" && (!runner || !h.permissionMode)) continue;
-    if (bound.some((t) => t.runnerId !== h.runnerId)) continue;
+    if (missingOn(bound, h.runnerId).length) continue;
     if (rule.effort && h.kind === "openai-compatible") continue;
     facts.push({
       id: h.id,
@@ -184,7 +233,7 @@ async function factsOf(
       held: held && !(await chargesNothing(db, h.id, h.model)),
       loginHeld: unattended && !!runner && !!loginHold(runner, h.kind),
       // With a Job's id only (`resolveRule`): neither a preview nor a trigger's gate (`ruleHeld`) reads a plan limit.
-      enrollment: runner ? await enrollmentOf(db, run, h.kind, runner.id, runId ?? null) : null,
+      enrollment: runner && enrollments ? await enrollmentOf(db, run, h.kind, runner.id, runId ?? null) : null,
     });
   }
   return facts;
@@ -237,7 +286,12 @@ export async function previewRule(
   viewer: { userId: string; workspaceId: string },
   rule: ModelRule,
   { toolIds, online }: { toolIds: string[]; online?: (runnerId: string) => boolean },
-): Promise<{ rows: PreviewRow[]; connect: { harnessId: string; harnessName: string; runnerId: string }[] }> {
+): Promise<{
+  rows: PreviewRow[];
+  connect: { harnessId: string; harnessName: string; runnerId: string }[];
+  /** The harnesses the rule matches but for its runner tools: each with the tools its runner has no copy of. */
+  missing: { harnessId: string; harnessName: string; tools: string[] }[];
+}> {
   const asker: RunFacts = {
     source: "agent",
     cause: { kind: "user", depth: 0 },
@@ -269,5 +323,33 @@ export async function previewRule(
       ? (await db.select({ id: harnesses.id, runnerId: harnesses.runnerId }).from(harnesses).where(inArray(harnesses.id, ids))).map((h) => [h.id, h.runnerId!])
       : [],
   );
-  return { rows, connect: ids.map((id) => ({ harnessId: id, harnessName: byId.get(id)!.name, runnerId: runnerOf.get(id)! })) };
+  return {
+    rows,
+    connect: ids.map((id) => ({ harnessId: id, harnessName: byId.get(id)!.name, runnerId: runnerOf.get(id)! })),
+    missing: await missingCopies(db, asker, rule, toolIds, { matched: new Set(rows.map((r) => r.harnessId)) }),
+  };
+}
+
+/** The harnesses `rule` would match but for `toolIds`'s runner tools, outside `matched`, with the copies their runner lacks. */
+async function missingCopies(
+  db: Db | Tx,
+  run: RunFacts | RunRow,
+  rule: ModelRule,
+  toolIds: string[],
+  { matched, enrollments = true }: { matched: Set<string>; enrollments?: boolean },
+) {
+  const bound = await boundTools(db, run.workspaceId, toolIds);
+  if (!bound.length) return [];
+  const all = await factsOf(db, run, rule, { toolIds: [], held: false, enrollments });
+  const names = new Map(all.map((f) => [f.id, f.name]));
+  const ids = [...new Set(matches(rule, all).map((c) => c.harnessId))].filter((id) => !matched.has(id));
+  if (!ids.length) return [];
+  const runnerOf = new Map(
+    (await db.select({ id: harnesses.id, runnerId: harnesses.runnerId }).from(harnesses).where(inArray(harnesses.id, ids))).map((h) => [h.id, h.runnerId]),
+  );
+  // A cloud harness never runs a runner tool: no copy to add there.
+  return ids
+    .filter((id) => runnerOf.get(id))
+    .map((id) => ({ harnessId: id, harnessName: names.get(id)!, tools: missingOn(bound, runnerOf.get(id)!) }))
+    .filter((m) => m.tools.length);
 }

@@ -232,6 +232,9 @@
   The same server on another runner is another tool (`<name> (<runner>)`, once per runner: `addRunnerServer`), with
   its own permissions, limits and listing: on another machine it may act with other keys and list other actions, so
   nothing a person allowed for one runner's copy applies to another's.
+  An agent on Match tags may hold one copy per runner: it is matched only on a harness whose runner has a copy of
+  each of its runner tools (`missingOn` in `models/resolve.ts`), and its session there gets that runner's copies only;
+  a permission question from that session can offer to remember an answer only for those (`offerForQuestion`).
 - **Workspace plugin imports bring files, never code that runs.** Marketplaces and plugins are fetched with
   `fetchGit` (`packages/domain/src/plugins/git.ts`): `https://` only (no credentials in the URL;
   `file://` only in a development build with `DISPAND_GIT_FILE_URLS=1`, for e2e fixtures),

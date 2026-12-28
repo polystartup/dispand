@@ -7,7 +7,7 @@ import { type QuestionRow, runBound } from "../engine/views.ts";
 import { ASK, mcpActionName, parseRule, type QuestionPayload, REQUEST_APPROVAL } from "@dispand/runner-protocol";
 import { TURN_LIMIT } from "../cloud/builtins.ts";
 import { exposedName } from "../platform/exposed.ts";
-import { judgeCall, runnerServerName, sessionTooling } from "../engine/tooling.ts";
+import { judgeCall, runnerServerName, runnerServers, sessionTooling } from "../engine/tooling.ts";
 import { type Message, say } from "../messages/index.ts";
 import type { SecretBox } from "../secrets.ts";
 import { meter, tracer } from "../telemetry/index.ts";
@@ -222,6 +222,7 @@ export async function offerForQuestion(
       snapshot: runs.snapshot,
       workspaceId: runs.workspaceId,
       steeredAt: runs.steeredAt,
+      runnerId: stepRuns.runnerId,
     })
     .from(stepRuns)
     .innerJoin(runs, eq(runs.id, stepRuns.runId))
@@ -247,8 +248,9 @@ export async function offerForQuestion(
         .filter((a) => (asked?.toolId === tool.id && asked.action === a.name) || named === `mcp__job_tools__${exposedName(tool, a.name)}`)
         .map((action) => ({ tool, action })),
     ),
-    ...tooling.runnerTools.flatMap((tool) =>
-      tool.actions.filter((a) => named === `mcp__${runnerServerName(tool)}__${mcpActionName(a.name, input.harness)}`).map((action) => ({ tool, action })),
+    // Only the servers its session was given (`runnerServers`): its own runner's copies, within the session's cap.
+    ...(run.runnerId ? runnerServers(tooling, run.runnerId) : []).flatMap((tool) =>
+      tool.actions.filter((a) => named === `mcp__${tool.server}__${mcpActionName(a.name, input.harness)}`).map((action) => ({ tool, action })),
     ),
   ];
   if (candidates.length !== 1) return null;

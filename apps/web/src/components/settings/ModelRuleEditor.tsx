@@ -128,6 +128,7 @@ export function ModelRuleEditor({
       ) : (
         <Matches rows={rows} />
       )}
+      {!empty && <MissingCopies missing={preview.data?.missing ?? []} />}
       <div className="flex flex-wrap items-center justify-between gap-1 text-[13px] text-muted">
         <label className="inline-flex items-center gap-2">
           {t("rule.reasoning")}
@@ -266,4 +267,14 @@ function Matches({ rows }: { rows: Row[] }) {
       )}
     </div>
   );
+}
+
+/** The harnesses left out because their runner lacks a copy of one of the agent's runner tools. */
+function MissingCopies({ missing }: { missing: { harnessId: string; harnessName: string; tools: string[] }[] }) {
+  const { t } = useTranslation("agents");
+  return missing.map((m) => (
+    <p key={m.harnessId} className="text-[13px] text-muted">
+      {t("rule.missingCopy", { harness: m.harnessName, tools: m.tools.join(", "), count: m.tools.length })}
+    </p>
+  ));
 }

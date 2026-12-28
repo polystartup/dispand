@@ -304,7 +304,7 @@ While the agent works with Browser, **Watch the browser** under its working line
 
 If the runner reports no server, you see "This runner reports no MCP server: add one under mcpServers in its config.json, then restart it." Listing the actions goes through the runner, so these can fail: "The runner is offline.", "The runner didn't answer in time.", "The runner listed no actions."
 
-An agent can use a runner tool only on a harness of that runner. Otherwise the agent page refuses: "The tool “`<tool>`” runs on another runner than the agent's harness."
+An agent can use a runner tool only on a harness of that runner. Otherwise the agent page refuses: "The tool “`<tool>`” runs on another runner than the agent's harness." An agent on **Match tags** runs only on runners with a copy of each of its runner tools.
 
 A CLI session gets at most 20 runner tools. The agent page warns when some are left out.
 

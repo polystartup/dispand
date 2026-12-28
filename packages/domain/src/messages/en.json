@@ -46,6 +46,7 @@
     "permissionOnce": "List each tool's permissions once.",
     "runnerNeedsCli": "Runner tools only work with CLI harnesses: “{{tool}}” runs on a runner.",
     "runnerElsewhere": "The tool “{{tool}}” runs on another runner than the agent's harness.",
+    "runnerToolsApart": "No runner has a copy of each of this agent's runner tools: “{{tool}}” isn't on the same runner as the others. Add it on that runner (the tool's page), or take it off.",
     "actionDisabled": "An action is disabled workspace-wide.",
     "actionDenied": "An action is disabled: change its permission explicitly before granting it.",
     "limits": {
@@ -778,7 +779,8 @@
       "noMatch": {
         "other": "Nothing in the workspace matches this agent's model tags: change its tags, or add the connection they ask for.",
         "subscription": "This agent runs only on its requester's own subscription, and they have none enrolled on a matching runner: connect your subscription on a runner.",
-        "noRequester": "This agent runs only on a person's own subscription, and this work has no requester of its own, so it can't use one."
+        "noRequester": "This agent runs only on a person's own subscription, and this work has no requester of its own, so it can't use one.",
+        "runnerTools": "No connection matching this agent's model tags is on a runner with a copy of each of its runner tools ({{missing}}): add the tool on that runner (Tools, then the tool's page), or take it off the agent."
       },
       "codexMissing": "Codex isn't installed on {{runner}}.",
       "cliTooOld": "{{cli}} on {{runner}} is too old: update it to {{min}} or later there, then refresh the CLIs in Harnesses › Runners.",

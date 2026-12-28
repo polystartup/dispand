@@ -4,7 +4,7 @@ import { MAX_CLI_RULE_LENGTH, McpAction } from "@dispand/runner-protocol";
 import { and, asc, eq, inArray, notInArray, sql } from "drizzle-orm";
 import { z } from "zod";
 import { ModelRule } from "../models/match.ts";
-import { previewRule as preview } from "../models/resolve.ts";
+import { boundTools, missingOn, previewRule as preview } from "../models/resolve.ts";
 import { refuseChange, refuseNaming } from "../data/managers-only.ts";
 import { markedTables, namedTables } from "../data/table-access.ts";
 import type { Db } from "../db/client.ts";
@@ -315,16 +315,12 @@ async function attach(
   if (targets && found.some((tool) => targets.find((t) => t.toolId === tool.id)?.target !== toolPermissionTarget(tool)))
     throw new ORPCError("CONFLICT", message("agent.toolChanged"));
   const effective = effectiveTools(toolIds, pkgs).map((t) => t.toolId);
-  const runnerTools = effective.length
-    ? await tx
-        .select({ name: toolsTable.name, runnerId: toolsTable.runnerId })
-        .from(toolsTable)
-        .where(and(inArray(toolsTable.id, effective), eq(toolsTable.workspaceId, workspaceId), eq(toolsTable.kind, "runner")))
-        .orderBy(asc(toolsTable.name))
-    : [];
-  // Matched, its Jobs can still run its runner's tools only on one runner: they must share it.
-  const elsewhere = harnessRunnerId === undefined && runnerTools.find((t) => t.runnerId !== runnerTools[0]!.runnerId);
-  if (elsewhere) throw new ORPCError("BAD_REQUEST", message("agent.runnerElsewhere", { tool: elsewhere.name }));
+  const runnerTools = (await boundTools(tx, workspaceId, effective)).sort((a, b) => a.name.localeCompare(b.name));
+  // Matched, a Job runs on a runner with a copy of each of its runner tools (`missingOn`): at least one runner must have them all.
+  const runnersOf = [...new Set(runnerTools.map((t) => t.runnerId))];
+  const everywhere = runnersOf.some((r) => missingOn(runnerTools, r).length === 0);
+  if (harnessRunnerId === undefined && runnerTools.length && !everywhere)
+    throw new ORPCError("BAD_REQUEST", message("agent.runnerToolsApart", { tool: missingOn(runnerTools, runnersOf[0]!)[0]! }));
   for (const tool of harnessRunnerId === undefined ? [] : runnerTools) {
     if (harnessRunnerId === null) throw new ORPCError("BAD_REQUEST", message("agent.runnerNeedsCli", { tool: tool.name }));
     if (tool.runnerId !== harnessRunnerId) throw new ORPCError("BAD_REQUEST", message("agent.runnerElsewhere", { tool: tool.name }));
