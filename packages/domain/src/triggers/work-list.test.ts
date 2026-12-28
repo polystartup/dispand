@@ -127,3 +127,19 @@ test("a row's Job state is shown only to who may read that Job: a managers-only 
   const gone = await call(router.triggers.workList, { id: s.trigger.id }, { context: s.context });
   expect(gone.on && gone.taken).toEqual([]);
 });
+
+test("rows of a table the agent wasn't given wait with notGiven; to whoever may not open the table, the list answers as opening the table does", async () => {
+  const s = await setup();
+  const tableId = s.trigger.config.kind === "primitive" ? s.trigger.config.tableId : "";
+  // Only managers open it now, and the agent's All tables leaves such a table out: it must be named.
+  await call(router.tables.setManagersOnly, { id: tableId, managersOnly: true }, { context: s.context });
+  await s.scheduler.tick();
+  const list = await call(router.triggers.workList, { id: s.trigger.id }, { context: s.context });
+  expect(list.on && list.decision).toMatchObject({ outcome: "refused", notGiven: true });
+  expect(list.on && list.rule).toBe(false);
+  const member = await personContext(s.context, "member", "member");
+  const opened = await call(router.tables.get, { id: tableId }, { context: member }).catch((e: unknown) => e);
+  const listed = await call(router.triggers.workList, { id: s.trigger.id }, { context: member }).catch((e: unknown) => e);
+  expect(listed).toMatchObject({ code: "NOT_FOUND" });
+  expect({ ...(listed as object), message: (listed as Error).message }).toMatchObject({ ...(opened as object), message: (opened as Error).message });
+});

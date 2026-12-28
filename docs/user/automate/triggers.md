@@ -254,8 +254,11 @@ On the table's **Triggers** tab, a Take next trigger shows its **Work list**: wh
 other work first, the trigger on hold, the hour's cap or a budget reached), whether capacity is idle, the rows being
 worked on, the waiting rows in the order they will be taken, and the last ones that ended. When a row has waited 15
 minutes or more, it also says how long the longest has waited: other work goes first, and a list kept waiting by a
-steady stream of it shows so. It shows what Dispand decided at its last pick, which may be a few seconds old: it decides
-nothing. People with read-only access don't see it.
+steady stream of it shows so. When the agent hasn't been given the table (see
+[What its Jobs may do](../agents/agents.md#what-its-jobs-may-do)), it says so and what to change. For an agent on Match
+tags it doesn't count places, which are spread over the harnesses its tags match. It shows what Dispand decided at its
+last pick, which may be a few seconds old: it decides nothing. People with read-only access don't see it, nor does anyone
+who can't open the table.
 
 Turning **Take next** off, or choosing another table, removes the list; Jobs already started go on. Turning the trigger
 off leaves its rows waiting: turned on again, it takes them as they are then.
