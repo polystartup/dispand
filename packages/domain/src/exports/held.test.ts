@@ -1,3 +1,4 @@
+// @module-tag long-running
 import { call } from "@orpc/server";
 import { and, eq } from "drizzle-orm";
 import { expect, test } from "vitest";

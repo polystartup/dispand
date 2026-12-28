@@ -1,3 +1,4 @@
+// @module-tag long-running
 import { createHash } from "node:crypto";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -176,31 +177,27 @@ const HOSTILE: Record<SetupKind, { id: string; named?: [at: string, id: string, 
   secrets: { id: "s1", named: ["harnessId", "h9"], over: ["value", "x".repeat(4001), 4000] },
 };
 
-test(
-  "in each kind, an id that names nothing, a value over its limit and a key the format doesn't have are each their own problem",
-  { timeout: 120_000 },
-  async () => {
-    for (const kind of SETUP_KINDS) {
-      const { id, named, over } = HOSTILE[kind];
-      if (named)
-        expect(await forged(kind, id, (r) => put(r, named[0], named[1])), kind).toContainEqual({
-          key: "archive.noRecord",
-          values: { record: id, at: named[2] ?? named[0], id: named[1] },
-        });
-      // A long text has a test of its own, below.
-      else
-        expect(
-          Object.values(IDS[kind]).filter((to) => to !== "texts"),
-          kind,
-        ).toEqual([]);
-      // Fields of a change that aren't there are left out, however many.
-      expect(await forged(kind, id, (r) => put(r, over[0], over[1]), kind === "changes"), kind).toEqual([
-        { key: "archive.limit", values: { record: id, at: over[0], max: over[2] } },
-      ]);
-      expect(await forged(kind, id, (r) => (r.somethingElse = 1)), kind).toEqual([{ key: "archive.unknownKey", values: { record: id, key: "somethingElse" } }]);
-    }
-  },
-);
+test("in each kind, an id that names nothing, a value over its limit and a key the format doesn't have are each their own problem", async () => {
+  for (const kind of SETUP_KINDS) {
+    const { id, named, over } = HOSTILE[kind];
+    if (named)
+      expect(await forged(kind, id, (r) => put(r, named[0], named[1])), kind).toContainEqual({
+        key: "archive.noRecord",
+        values: { record: id, at: named[2] ?? named[0], id: named[1] },
+      });
+    // A long text has a test of its own, below.
+    else
+      expect(
+        Object.values(IDS[kind]).filter((to) => to !== "texts"),
+        kind,
+      ).toEqual([]);
+    // Fields of a change that aren't there are left out, however many.
+    expect(await forged(kind, id, (r) => put(r, over[0], over[1]), kind === "changes"), kind).toEqual([
+      { key: "archive.limit", values: { record: id, at: over[0], max: over[2] } },
+    ]);
+    expect(await forged(kind, id, (r) => (r.somethingElse = 1)), kind).toEqual([{ key: "archive.unknownKey", values: { record: id, key: "somethingElse" } }]);
+  }
+});
 
 test("an unknown key is refused at any depth, and an id of another kind isn't one", async () => {
   expect(await forged("workflows", "w1", (r) => put(r, "def.steps.4.inputs.0.rowId", "r1"))).toEqual([
@@ -374,7 +371,7 @@ function strings(value: unknown, path: string[] = []): string[][] {
   return Object.entries(value).flatMap(([key, v]) => strings(v, [...path, key]));
 }
 
-test("no problem, and nothing the writer throws, holds a secret's value", { timeout: 120_000 }, async () => {
+test("no problem, and nothing the writer throws, holds a secret's value", async () => {
   const { secrets } = setup();
   expect(secrets.filter((s) => JSON.stringify(s).includes(MARK))).toHaveLength(10);
   const holds = (text: string) => text.includes(MARK) || text.includes(HASH);
@@ -869,7 +866,7 @@ const TEXTS = Array.from({ length: 6 }, (_, i) => ({
   ...{ id: `f${i + 10}`, ownerId: null, tableId: "t1", name: `Text ${i}`, type: "long-text" as const, choices: [], position: i + 3, referencesTableId: null },
 }));
 
-test("each kind whose record may pass the ceiling of a line is written in parts, and reads back whole", { timeout: 60_000 }, async () => {
+test("each kind whose record may pass the ceiling of a line is written in parts, and reads back whole", async () => {
   const over = large();
   const archive = await written(over, TEXTS);
   for (const kind of Object.keys(over) as SetupKind[]) {
@@ -1020,7 +1017,7 @@ test("the parts of one record have a ceiling together, and JSON nested deep in t
 /** A list of empty objects, of about this many bytes: each takes three, and fifty of memory. */
 const empties = (bytes: number) => `[${"{},".repeat(bytes / 3 - 1)}{}]`;
 
-test("a record of more values than one may have is refused before its parts are joined, in every kind", { timeout: 60_000 }, async () => {
+test("a record of more values than one may have is refused before its parts are joined, in every kind", async () => {
   const list = empties(MAX_LINE_BYTES / 4);
   const key = { changes: "waitingTriggerIds", tools: "actions", rows: "cells" };
   for (const kind of ["changes", "tools", "rows"] as const) {
@@ -1056,7 +1053,7 @@ test("a record of more values than one may have is refused before its parts are 
   });
 });
 
-test("no record of the setup is held, while it is read or after, and JSON someone else defines is never parsed whole", { timeout: 120_000 }, async () => {
+test("no record of the setup is held, while it is read or after, and JSON someone else defines is never parsed whole", async () => {
   let k = 0;
   // Each takes some ten bytes of text, and 176 of memory once parsed.
   const chain = () => `${Array.from({ length: 400 }, () => `{"k${(k++).toString(36)}":`).join("")}0${"}".repeat(400)}`;
@@ -1284,7 +1281,7 @@ const REPEATABLE = new Set([
   "pages approvals[].approvedById",
 ]);
 
-test("every list of ids or of files' paths refuses a repeat, whichever record it is in", { timeout: 60_000 }, async () => {
+test("every list of ids or of files' paths refuses a repeat, whichever record it is in", async () => {
   const listed: string[] = [];
   for (const kind of KINDS)
     for (const { path, schema } of placesOf(RECORDS[kind])) {

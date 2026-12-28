@@ -1,3 +1,4 @@
+// @module-tag long-running
 import { expect, test } from "vitest";
 import { type Message, SayError } from "../messages/index.ts";
 import type { Attempt } from "./format.ts";

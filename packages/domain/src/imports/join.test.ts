@@ -1,3 +1,4 @@
+// @module-tag long-running
 import { readFile } from "node:fs/promises";
 import { call } from "@orpc/server";
 import { symmetricEncrypt } from "better-auth/crypto";
@@ -47,60 +48,56 @@ async function strangers(at: Owner): Promise<string[]> {
 }
 
 // Loads a whole file twice: past a minute on a CI shard measuring coverage.
-test(
-  "a file that names one address with an account here and one without is answered the same for both, and makes neither a member",
-  { timeout: 180_000 },
-  async () => {
-    const at = await withOthers();
-    const known = "known@example.com";
-    const unknown = "wholy@example.com";
-    await at.db.insert(db.user).values({ id: "known", name: "Known", email: known });
-    await at.db.insert(db.organizationMembers).values({ organizationId: at.organizationId, userId: "known", role: "member" });
-    await confirmed(at);
-    const file = async (bob: string) =>
-      sealed(
-        await fixture((given) => {
-          his(given);
-          given.people[1]!.email = bob;
-          given.people.push({ ...given.people[1]!, id: "p3", name: "Cleo Example", email: bob === known ? unknown : known });
-          given.accounts = given.accounts.filter((a) => a.personId !== "p3");
-        }),
-      );
-    /** What was answered, but for each address and what is drawn anew each time. */
-    const said = (answer: unknown, bob: string) =>
-      JSON.stringify(answer)
-        .replaceAll(bob, "<bob>")
-        .replaceAll(bob === known ? unknown : known, "<cleo>")
-        .replaceAll(/invitation#[\w-]{43}/g, "invitation#")
-        .replaceAll(/runner_[0-9A-Z]{26}/g, "runner_");
-    const before = (await everything(at))["account"];
-    const answers: string[][] = [];
-    for (const bob of [known, unknown]) {
-      // The same workspace, emptied by the next load once it was moved away.
-      if (answers.length > 0) {
-        await setHeld(at, true);
-        await at.db.transaction(async (tx) => {
-          await pastHold(tx, "mark", at.workspaceId);
-          await tx.update(db.workspaces).set({ exportedAt: new Date(), name: "Main workspace" }).where(eq(db.workspaces.id, at.workspaceId));
-        });
-      }
-      await upload(at, await file(bob));
-      const reviewed = accepted(await review(at));
-      expect(reviewed.accounts).toMatchObject({ rule: "shared", invitations: { listed: [bob, bob === known ? unknown : known], more: 0 } });
-      expect(Object.keys(reviewed.accounts).toSorted()).toEqual(["held", "invitations", "rule"]);
-      const done = accepted(await run({ ...at, gitFileUrls: true } as Owner));
-      expect(done.people.listed.map((p) => p.is)).toEqual(["invited", "invited", "invited"]);
-      answers.push([said({ ...reviewed, target: "" }, bob), said(done, bob)]);
-      const members = await at.db.select().from(db.workspaceMembers).where(eq(db.workspaceMembers.workspaceId, at.workspaceId));
-      expect(members.map((m) => m.userId)).toEqual([at.ownerId]);
-      expect(
-        JSON.stringify(await call(router.workspace.invitations, { organizationId: at.organizationId, workspaceId: at.workspaceId }, { context: at })),
-      ).toContain(known);
+test("a file that names one address with an account here and one without is answered the same for both, and makes neither a member", async () => {
+  const at = await withOthers();
+  const known = "known@example.com";
+  const unknown = "wholy@example.com";
+  await at.db.insert(db.user).values({ id: "known", name: "Known", email: known });
+  await at.db.insert(db.organizationMembers).values({ organizationId: at.organizationId, userId: "known", role: "member" });
+  await confirmed(at);
+  const file = async (bob: string) =>
+    sealed(
+      await fixture((given) => {
+        his(given);
+        given.people[1]!.email = bob;
+        given.people.push({ ...given.people[1]!, id: "p3", name: "Cleo Example", email: bob === known ? unknown : known });
+        given.accounts = given.accounts.filter((a) => a.personId !== "p3");
+      }),
+    );
+  /** What was answered, but for each address and what is drawn anew each time. */
+  const said = (answer: unknown, bob: string) =>
+    JSON.stringify(answer)
+      .replaceAll(bob, "<bob>")
+      .replaceAll(bob === known ? unknown : known, "<cleo>")
+      .replaceAll(/invitation#[\w-]{43}/g, "invitation#")
+      .replaceAll(/runner_[0-9A-Z]{26}/g, "runner_");
+  const before = (await everything(at))["account"];
+  const answers: string[][] = [];
+  for (const bob of [known, unknown]) {
+    // The same workspace, emptied by the next load once it was moved away.
+    if (answers.length > 0) {
+      await setHeld(at, true);
+      await at.db.transaction(async (tx) => {
+        await pastHold(tx, "mark", at.workspaceId);
+        await tx.update(db.workspaces).set({ exportedAt: new Date(), name: "Main workspace" }).where(eq(db.workspaces.id, at.workspaceId));
+      });
     }
-    expect(answers[0]).toEqual(answers[1]);
-    expect((await everything(at))["account"]).toEqual(before);
-  },
-);
+    await upload(at, await file(bob));
+    const reviewed = accepted(await review(at));
+    expect(reviewed.accounts).toMatchObject({ rule: "shared", invitations: { listed: [bob, bob === known ? unknown : known], more: 0 } });
+    expect(Object.keys(reviewed.accounts).toSorted()).toEqual(["held", "invitations", "rule"]);
+    const done = accepted(await run({ ...at, gitFileUrls: true } as Owner));
+    expect(done.people.listed.map((p) => p.is)).toEqual(["invited", "invited", "invited"]);
+    answers.push([said({ ...reviewed, target: "" }, bob), said(done, bob)]);
+    const members = await at.db.select().from(db.workspaceMembers).where(eq(db.workspaceMembers.workspaceId, at.workspaceId));
+    expect(members.map((m) => m.userId)).toEqual([at.ownerId]);
+    expect(
+      JSON.stringify(await call(router.workspace.invitations, { organizationId: at.organizationId, workspaceId: at.workspaceId }, { context: at })),
+    ).toContain(known);
+  }
+  expect(answers[0]).toEqual(answers[1]);
+  expect((await everything(at))["account"]).toEqual(before);
+});
 
 test("someone who has an account accepts with it: it stays as it is, and their chats, things and triggers are theirs, each trigger as it was", async () => {
   const at = await withOthers();

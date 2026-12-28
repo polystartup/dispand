@@ -1,3 +1,4 @@
+// @module-tag long-running
 import { readdirSync, readFileSync } from "node:fs";
 import { expect, test } from "vitest";
 import { MAX_CONSULTS } from "../agents/consults.ts";
@@ -428,7 +429,7 @@ test("every limit of the folders the setup and the history are made in is one th
   for (const [name, because] of Object.entries(ELSEWHERE)) expect(because.length, name).toBeGreaterThan(10);
 });
 
-test("the reader and the writer take as many as the product does, and not one more", { timeout: 120_000 }, async () => {
+test("the reader and the writer take as many as the product does, and not one more", async () => {
   for (const [name, limits] of Object.entries(LIMITS))
     for (const { max, of } of [limits].flat()) {
       const most = of(max);
@@ -449,7 +450,7 @@ test("the reader and the writer take as many as the product does, and not one mo
   }
 });
 
-test("the reader refuses each limit alone, in an archive made by hand", { timeout: 60_000 }, async () => {
+test("the reader refuses each limit alone, in an archive made by hand", async () => {
   const limit = (record: string, at: string, max: number) => [{ key: "archive.limit", values: { record, at, max } }];
   // An address that isn't one, and one of 30,000 characters: as it is, and as a template of no whole address.
   expect(await forged("tools", "tl1", (r) => (r.url = "not an address"))).toContainEqual({ key: "archive.record", values: { record: "tl1", at: "url" } });

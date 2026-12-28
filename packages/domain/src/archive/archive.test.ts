@@ -1,3 +1,4 @@
+// @module-tag long-running
 import { createHash } from "node:crypto";
 import { getHeapStatistics } from "node:v8";
 import { call } from "@orpc/server";
@@ -254,7 +255,7 @@ test("the writer refuses what the reader would refuse in a record: a database id
 });
 
 // Its bound is on memory, not time: on a busy runner, with coverage, it takes minutes.
-test("100,000 rows and their files stream through without being held", { timeout: 600_000 }, async () => {
+test("100,000 rows and their files stream through without being held", async () => {
   const gc = (globalThis as { gc?: () => void }).gc!;
   const count = 100_000;
   let peak = 0;
@@ -557,7 +558,7 @@ test("a field's choices and referenced table go with its type", async () => {
 type Part = { id: string; tableId: string; cells: Record<string, unknown>; more?: boolean };
 const rowLines = (archive: MemoryArchive) => decode(archive.bytes.get("workspace/rows.jsonl")).split("\n").slice(0, -1);
 
-test("a row as large as the product allows is written in parts, and reads back whole", { timeout: 180_000 }, async () => {
+test("a row as large as the product allows is written in parts, and reads back whole", async () => {
   const context = await ownerContext();
   const table = await call(router.tables.create, { name: "Texts" }, { context });
   const ids = [table.fields[0]!.id];
@@ -785,7 +786,7 @@ test("names an install took for different, and no other would, are told apart as
   expect((await all(read.model.fields)).map((f) => f.name)).toEqual([long("\u24B6"), `${"\u24D0".repeat(96)} (2)`, "\u24B6", "Field f4"]);
 });
 
-test("a workspace of more tables, fields and files than an archive once took is written and read", { timeout: 120_000 }, async () => {
+test("a workspace of more tables, fields and files than an archive once took is written and read", async () => {
   const [tables, files] = [12_000, 20_000];
   const archive = await written({
     tables: Array.from({ length: tables }, (_, i) => ({ ...TABLES[0]!, id: `t${i + 1}`, name: `T${i}` })),
@@ -815,7 +816,7 @@ async function soon(archive: MemoryArchive): Promise<Message[]> {
 const zeros = (max: number) => `[${"0,".repeat((max - 1000) / 2)}0]`;
 const manyKeys = (max: number) => Array.from({ length: Math.floor((max - 1000) / 17) }, (_, i) => `"k${String(i).padStart(11, "0")}":0`).join(",");
 
-test("a list as long as a record or the manifest may be is refused by its length, not item by item", { timeout: 120_000 }, async () => {
+test("a list as long as a record or the manifest may be is refused by its length, not item by item", async () => {
   const choices = await written();
   forge(choices, "workspace/fields.jsonl", (text) => text.replace('[{"id":"c1","label":"Active"}]', zeros(MAX_LINE_BYTES / 4)));
   expect(await soon(choices)).toEqual([{ key: "archive.limit", values: { record: "f8", at: "choices", max: MAX_CHOICES } }]);
@@ -827,7 +828,7 @@ test("a list as long as a record or the manifest may be is refused by its length
   expect(await soon(entries)).toHaveLength(1);
 });
 
-test("a record as long as it may be, of keys the format doesn't have, is refused at the first", { timeout: 120_000 }, async () => {
+test("a record as long as it may be, of keys the format doesn't have, is refused at the first", async () => {
   const cells = await written();
   forge(cells, "workspace/rows.jsonl", (text) => text.replace('"cells":{}', `"cells":{${manyKeys(MAX_LINE_BYTES)}}`));
   expect(await soon(cells)).toEqual([{ key: "archive.noField", values: { record: "r4", id: "k00000000000" } }]);
@@ -854,7 +855,7 @@ test("a manifest larger than any is refused without being held", async () => {
   expect(megabytes).toBeLessThan(10);
 });
 
-test("a record of more lists and objects than its kind can hold is refused before it is parsed, in every kind", { timeout: 120_000 }, async () => {
+test("a record of more lists and objects than its kind can hold is refused before it is parsed, in every kind", async () => {
   const half = (MAX_LINE_BYTES - 100) / 2;
   const line = `{"id":"x1","cells":${"[".repeat(half)}${"]".repeat(half)}}\n`;
   for (const kind of ["tables", "fields", "rows", "files"]) {

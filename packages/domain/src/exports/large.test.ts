@@ -1,3 +1,4 @@
+// @module-tag long-running
 import { execFile } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
@@ -23,7 +24,7 @@ const COMPILED = `
 /** Node's heap in a container of 1 GB, of which the process keeps what the app uses (`test-support-large.ts`). */
 const HEAP_MB = 536;
 
-test("a workspace whose rows are as large as the product stores is exported in the heap a container of 1 GB leaves", { timeout: 180_000 }, async () => {
+test("a workspace whose rows are as large as the product stores is exported in the heap a container of 1 GB leaves", async () => {
   const server = process.env.DISPAND_TEST_DATABASE_URL;
   let url = "pglite://memory";
   if (server) {
@@ -35,7 +36,7 @@ test("a workspace whose rows are as large as the product stores is exported in t
     onTestFinished(async () => {
       await db.execute(sql.raw(`drop database if exists ${name} with (force)`));
       await closeDb(db);
-    }, 60_000);
+    }, 600_000);
     url = Object.assign(new URL(server), { pathname: `/${name}` }).toString();
   }
   // The rows of one page of as many as there may be would be past the heap.

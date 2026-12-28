@@ -1,3 +1,4 @@
+// @module-tag long-running
 import { createReadStream, createWriteStream } from "node:fs";
 import { mkdtemp, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -336,7 +337,7 @@ async function textOf(archive: MemoryArchive, named: unknown): Promise<string> {
   throw new Error(`${JSON.stringify(named)} is no text`);
 }
 
-test("whatever the product stores travels whole, however long: a row twice, a model's turn, a tool's answer, a conflict", { timeout: 120_000 }, async () => {
+test("whatever the product stores travels whole, however long: a row twice, a model's turn, a tool's answer, a conflict", async () => {
   const past = history();
   const wide = (n: number, word = "漢") => `${word.repeat(n / word.length)} \u{1F600} ${inCode("t1")}`;
   const long = {
@@ -396,7 +397,7 @@ test("whatever the product stores travels whole, however long: a row twice, a mo
     ]);
 });
 
-test("a record of many long texts gives its own entries to as many as it takes to be held", { timeout: 120_000 }, async () => {
+test("a record of many long texts gives its own entries to as many as it takes to be held", async () => {
   const past = history();
   const outputs = Array.from({ length: 60 }, (_, i) => ({ name: `o${i}`, value: String.fromCharCode(97 + (i % 26)).repeat(900_000) }));
   const archive = await withHistory({ steps: past.steps.with(2, { ...past.steps[2]!, outputs }) });
@@ -409,7 +410,7 @@ test("a record of many long texts gives its own entries to as many as it takes t
   expect(mixed.map((o) => (o.value as { textId?: string }).textId)).toEqual(longer.map((_, i) => `tx${i + 1}`));
 });
 
-test("a record as large as one may be, less what its parts repeat, is one the reader takes", { timeout: 120_000 }, async () => {
+test("a record as large as one may be, less what its parts repeat, is one the reader takes", async () => {
   const past = history();
   const outputs = Array.from({ length: 46 }, (_, i) => ({ name: `o${i}`, value: "x".repeat(890_000) }));
   const step = { ...past.steps[2]!, outputs };
@@ -456,7 +457,7 @@ async function onDisk(): Promise<EntryWriter & EntryReader> {
   };
 }
 
-test("the reader's memory doesn't grow with what the history says, only by its ids", { timeout: 120_000 }, async () => {
+test("the reader's memory doesn't grow with what the history says, only by its ids", async () => {
   const collect = globalThis.gc!;
   const now = () => (collect(), process.memoryUsage().heapUsed);
   /** The most memory held while an archive of `n` messages of 10,000 characters is read, over what was before. */

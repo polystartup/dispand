@@ -1,3 +1,4 @@
+// @module-tag long-running
 import { readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { call } from "@orpc/server";
@@ -331,7 +332,7 @@ test("a page's approval never widens on the way: a power this install doesn't kn
 });
 
 // Loads or checks a whole file more than once: past a minute on a CI shard.
-test("a wrong passphrase, and a file over what the organization may keep, are refused by the procedure as its answer", { timeout: 180_000 }, async () => {
+test("a wrong passphrase, and a file over what the organization may keep, are refused by the procedure as its answer", async () => {
   await confirmed(context);
   await upload(context, await sealed(await withHistory()));
   expect(await review(context, "another passphrase")).toEqual({ ok: false, refused: [{ key: "archive.wrongPassphrase" }] });

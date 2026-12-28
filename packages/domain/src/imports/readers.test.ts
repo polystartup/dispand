@@ -1,3 +1,4 @@
+// @module-tag long-running
 import { call } from "@orpc/server";
 import { eq, getTableColumns, getTableName, inArray, is, isNotNull, sql } from "drizzle-orm";
 import { PgTable } from "drizzle-orm/pg-core";
@@ -140,57 +141,53 @@ async function readers(people: { owner: Reader; bob: Reader }) {
 }
 
 // Loads or checks a whole file more than once: past a minute on a CI shard.
-test(
-  "who reads each kind only some may read is the same after an import as before its export, alone and beside other workspaces",
-  { timeout: 180_000 },
-  async () => {
-    const first = await setUp();
-    const bob = await withBob(first);
-    await load(first, await fixture(shaped));
-    const before = await readers({ owner: first, bob });
-    // Each kind says something to someone, and something is kept from Bob.
-    for (const [kind, by] of Object.entries(before)) expect(by.owner.length + by.bob.length, kind).toBeGreaterThan(0);
-    expect(before["tables.managers_only"]!.bob.length).toBeLessThan(before["tables.managers_only"]!.owner.length);
-    expect(before["runs.managers_only"]!.owner).not.toEqual(before["runs.managers_only"]!.bob);
-    // The marks are there before the export, each read as they say: the file can't drop one unseen.
-    const [marked] = await first.db.select().from(db.runs).where(eq(db.runs.managersOnly, true));
-    expect(await readableIds(first, [marked!.id])).toEqual(new Set([marked!.id]));
-    expect(await readableIds(bob, [marked!.id])).toEqual(new Set());
-    const [passed] = await first.db
-      .select()
-      .from(db.questions)
-      .where(sql`${db.questions.route}->>'reason' = 'passed'`);
-    expect(passed!.addresseeId).toBe("bob");
-    expect(before["questions.addressee_id"]!.bob).toContain(passed!.createdAt.toISOString());
-    expect(passed!.apart).toBe(true);
-    // Bob's private agent and triggers are his alone, and the tool says each connects their own.
-    seesNoneOfBobs(before);
-    expect(before["agents.access"]!.bob).toContain("Bob's notes");
-    expect(before["triggers.access"]!.bob).toEqual(expect.arrayContaining(["Bob's notes: Bob's button", expect.stringMatching(/: Bob's morning$/)]));
-    expect(before["tools.sign_in_mode"]!.owner).toContain("Own mail private");
-    const file = await exported(first);
+test("who reads each kind only some may read is the same after an import as before its export, alone and beside other workspaces", async () => {
+  const first = await setUp();
+  const bob = await withBob(first);
+  await load(first, await fixture(shaped));
+  const before = await readers({ owner: first, bob });
+  // Each kind says something to someone, and something is kept from Bob.
+  for (const [kind, by] of Object.entries(before)) expect(by.owner.length + by.bob.length, kind).toBeGreaterThan(0);
+  expect(before["tables.managers_only"]!.bob.length).toBeLessThan(before["tables.managers_only"]!.owner.length);
+  expect(before["runs.managers_only"]!.owner).not.toEqual(before["runs.managers_only"]!.bob);
+  // The marks are there before the export, each read as they say: the file can't drop one unseen.
+  const [marked] = await first.db.select().from(db.runs).where(eq(db.runs.managersOnly, true));
+  expect(await readableIds(first, [marked!.id])).toEqual(new Set([marked!.id]));
+  expect(await readableIds(bob, [marked!.id])).toEqual(new Set());
+  const [passed] = await first.db
+    .select()
+    .from(db.questions)
+    .where(sql`${db.questions.route}->>'reason' = 'passed'`);
+  expect(passed!.addresseeId).toBe("bob");
+  expect(before["questions.addressee_id"]!.bob).toContain(passed!.createdAt.toISOString());
+  expect(passed!.apart).toBe(true);
+  // Bob's private agent and triggers are his alone, and the tool says each connects their own.
+  seesNoneOfBobs(before);
+  expect(before["agents.access"]!.bob).toContain("Bob's notes");
+  expect(before["triggers.access"]!.bob).toEqual(expect.arrayContaining(["Bob's notes: Bob's button", expect.stringMatching(/: Bob's morning$/)]));
+  expect(before["tools.sign_in_mode"]!.owner).toContain("Own mail private");
+  const file = await exported(first);
 
-    const alone = await setUp();
-    const bobAlone = await withBob(alone);
-    await load(alone, file);
-    expect(await readers({ owner: alone, bob: bobAlone })).toEqual(before);
-    await noOwnAccount(alone);
+  const alone = await setUp();
+  const bobAlone = await withBob(alone);
+  await load(alone, file);
+  expect(await readers({ owner: alone, bob: bobAlone })).toEqual(before);
+  await noOwnAccount(alone);
 
-    const beside = await withOthers();
-    const bobBeside = await withBob(beside);
-    const done = await load(beside, file);
-    // Until Bob accepts, nobody reads his private things, nothing of them runs, and no account of his is here.
-    seesNoneOfBobs({ "agents.access": { owner: await agentsRead(beside) }, "triggers.access": { owner: await READERS["triggers.access"]!(beside) } });
-    const bobs = await beside.db.select().from(db.agents).where(eq(db.agents.name, "Bob's notes"));
-    expect(bobs.map((a) => [a.access, a.ownerId])).toEqual([["private", null]]);
-    const waiting = await beside.db.select().from(db.triggers).where(inArray(db.triggers.name, BOBS));
-    expect(waiting.map((t) => [t.name, t.access, t.ownerId, t.kind === "manual" || !t.enabled]).sort()).toEqual([
-      ["Bob's button", "private", null, true],
-      ["Bob's morning", "private", null, true],
-    ]);
-    await noOwnAccount(beside);
-    await call(router.workspace.acceptInvitation, { token: linkOf(done, "bob@example.com") }, { context: bobBeside });
-    expect(await readers({ owner: beside, bob: bobBeside })).toEqual(before);
-    await noOwnAccount(beside);
-  },
-);
+  const beside = await withOthers();
+  const bobBeside = await withBob(beside);
+  const done = await load(beside, file);
+  // Until Bob accepts, nobody reads his private things, nothing of them runs, and no account of his is here.
+  seesNoneOfBobs({ "agents.access": { owner: await agentsRead(beside) }, "triggers.access": { owner: await READERS["triggers.access"]!(beside) } });
+  const bobs = await beside.db.select().from(db.agents).where(eq(db.agents.name, "Bob's notes"));
+  expect(bobs.map((a) => [a.access, a.ownerId])).toEqual([["private", null]]);
+  const waiting = await beside.db.select().from(db.triggers).where(inArray(db.triggers.name, BOBS));
+  expect(waiting.map((t) => [t.name, t.access, t.ownerId, t.kind === "manual" || !t.enabled]).sort()).toEqual([
+    ["Bob's button", "private", null, true],
+    ["Bob's morning", "private", null, true],
+  ]);
+  await noOwnAccount(beside);
+  await call(router.workspace.acceptInvitation, { token: linkOf(done, "bob@example.com") }, { context: bobBeside });
+  expect(await readers({ owner: beside, bob: bobBeside })).toEqual(before);
+  await noOwnAccount(beside);
+});

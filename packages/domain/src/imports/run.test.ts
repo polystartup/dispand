@@ -1,3 +1,4 @@
+// @module-tag long-running
 import { createHash } from "node:crypto";
 import { readdir } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -331,35 +332,31 @@ test("a load whose request closed as it wrote commits nothing, and leaves the fi
 });
 
 // Loads or checks a whole file more than once: past a minute on a CI shard.
-test(
-  "an install takes the file's notification keys only when it is alone and answers at the file's address: with another workspace of its organization it keeps its own, and says to turn notifications on again",
-  { timeout: 180_000 },
-  async () => {
-    const file = await fixture();
-    const [given] = history().pushKeys;
-    const alone = answering(await setUp());
-    await vapidKeys(alone.db, alone.secrets);
-    const here = await load(alone, file);
-    expect(await vapidKeys(alone.db, alone.secrets)).toEqual({ publicKey: given!.publicKey, privateKey: given!.privateKey });
-    expect(here.turnNotificationsOn).toBe(0);
-    const [browser] = await alone.db.select().from(db.pushSubscriptions);
-    expect(JSON.parse(alone.secrets.open(browser!.keys, subscriptionKeysAad(browser!.endpoint)))).toEqual(history().pushSubscriptions[0]!.keys);
+test("an install takes the file's notification keys only when it is alone and answers at the file's address: with another workspace of its organization it keeps its own, and says to turn notifications on again", async () => {
+  const file = await fixture();
+  const [given] = history().pushKeys;
+  const alone = answering(await setUp());
+  await vapidKeys(alone.db, alone.secrets);
+  const here = await load(alone, file);
+  expect(await vapidKeys(alone.db, alone.secrets)).toEqual({ publicKey: given!.publicKey, privateKey: given!.privateKey });
+  expect(here.turnNotificationsOn).toBe(0);
+  const [browser] = await alone.db.select().from(db.pushSubscriptions);
+  expect(JSON.parse(alone.secrets.open(browser!.keys, subscriptionKeysAad(browser!.endpoint)))).toEqual(history().pushSubscriptions[0]!.keys);
 
-    for (const install of [async () => answering(await withOthers()), setUp]) {
-      const at = await install();
-      const own = await vapidKeys(at.db, at.secrets);
-      const done = await load(at, file);
-      expect(await vapidKeys(at.db, at.secrets)).toEqual(own);
-      expect(done.turnNotificationsOn).toBe(1);
-      expect(done.repairs.listed).toContainEqual({ key: "archive.repair.notifications", values: { item: "pb1" } });
-      expect(await at.db.select().from(db.pushSubscriptions)).toEqual([]);
-      // Nor do the apps connected there go on.
-      expect(done.signInAgain.apps.listed.length).toBeGreaterThan(0);
-      expect(await at.db.select().from(db.oauthRefreshToken)).toEqual([]);
-      expect((await at.db.select().from(db.connectorGrants)).every((g) => g.endedAt !== null)).toBe(true);
-    }
-  },
-);
+  for (const install of [async () => answering(await withOthers()), setUp]) {
+    const at = await install();
+    const own = await vapidKeys(at.db, at.secrets);
+    const done = await load(at, file);
+    expect(await vapidKeys(at.db, at.secrets)).toEqual(own);
+    expect(done.turnNotificationsOn).toBe(1);
+    expect(done.repairs.listed).toContainEqual({ key: "archive.repair.notifications", values: { item: "pb1" } });
+    expect(await at.db.select().from(db.pushSubscriptions)).toEqual([]);
+    // Nor do the apps connected there go on.
+    expect(done.signInAgain.apps.listed.length).toBeGreaterThan(0);
+    expect(await at.db.select().from(db.oauthRefreshToken)).toEqual([]);
+    expect((await at.db.select().from(db.connectorGrants)).every((g) => g.endedAt !== null)).toBe(true);
+  }
+});
 
 test("another organization's owner, a plain member of this one, can do nothing with its imports: each procedure answers as for none, and nothing is read or changed", async () => {
   const at = await setUp();

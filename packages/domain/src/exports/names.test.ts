@@ -1,3 +1,4 @@
+// @module-tag long-running
 import { expect, test } from "vitest";
 import { newId } from "../ids.ts";
 import { Names } from "./names.ts";
@@ -27,7 +28,7 @@ test("each id has its number again, whatever its form, and one that is gone the 
   expect(names.text(`See ${first}, not ${gone[0]}.`)).toMatch(new RegExp(`^See \\S*j1\\S*, not ${gone[0]}\\.$`));
 });
 
-test("a million ids take 21 MB, outside the heap", { timeout: 60_000 }, () => {
+test("a million ids take 21 MB, outside the heap", () => {
   const million = 1_000_000;
   const used = () => {
     globalThis.gc!();

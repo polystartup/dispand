@@ -1,3 +1,4 @@
+// @module-tag long-running
 import { Encrypter } from "age-encryption";
 import { once } from "node:events";
 import { mkdtemp, readdir, readFile, rm, stat } from "node:fs/promises";
@@ -412,7 +413,7 @@ function paxKeys(bytes: number): string {
   return records.join("");
 }
 
-test("extended headers are refused before they hold the event loop for half a second", { timeout: 120_000 }, async () => {
+test("extended headers are refused before they hold the event loop for half a second", async () => {
   const pax = raw("pax", octal(8), "8 a=bcd\n", "x");
   // A global header at the library's own ceiling, then the costliest one that fits this reader's.
   for (const [bytes, count] of [
@@ -516,7 +517,7 @@ test.for([
 });
 
 // Its bound is on memory, not time: 200 MB through the cipher, with a collection every 10,000 rows, takes minutes on a busy runner.
-test("100,000 rows and some files go through a file on disk with bounded memory", { timeout: 600_000 }, async () => {
+test("100,000 rows and some files go through a file on disk with bounded memory", async () => {
   const gc = (globalThis as { gc?: () => void }).gc!;
   const used = () => {
     gc();

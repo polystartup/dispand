@@ -1,3 +1,4 @@
+// @module-tag long-running
 import { getTableName, is } from "drizzle-orm";
 import { getTableConfig, PgTable } from "drizzle-orm/pg-core";
 import { expect, test } from "vitest";
@@ -380,7 +381,7 @@ test("every column of a table an archive holds that may have an id says which pl
   expect(Object.keys(COLUMNS).filter((place) => !seen.has(place))).toEqual([]);
 });
 
-test("ten million ids take eight bytes each, outside the heap, and as many new ones are all different", { timeout: 120_000 }, () => {
+test("ten million ids take eight bytes each, outside the heap, and as many new ones are all different", () => {
   const many = 10_000_000;
   const used = () => {
     globalThis.gc!();

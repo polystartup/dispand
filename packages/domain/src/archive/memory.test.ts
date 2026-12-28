@@ -1,3 +1,4 @@
+// @module-tag long-running
 import { expect, test } from "vitest";
 import { CELL_LIMITS, MAX_FIELDS } from "../data/fields.ts";
 import { heldBytes } from "./checks.ts";
@@ -22,7 +23,7 @@ test("what the reader holds is the sum of its ceilings, which leaves the app the
   expect(heldBytes({ steps: 10, sessions: 10, messages: 10, questions: 10, proposals: 10 }, 0)).toBe(10 * (57 + 12 + 12 + 16 + 12) + 10 * 30);
 });
 
-test("two of the largest records, one after the other, are never held at once", { timeout: 120_000 }, async () => {
+test("two of the largest records, one after the other, are never held at once", async () => {
   const more = MAX_FIELDS - DATA.fields.filter((f) => f.tableId === "t1").length;
   const texts = Array.from({ length: more }, (_, i) => ({
     ...{ id: `f${i + 10}`, ownerId: null, tableId: "t1", name: `Text ${i}`, type: "long-text" as const, choices: [], position: i + 3, referencesTableId: null },

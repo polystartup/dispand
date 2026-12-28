@@ -1,3 +1,4 @@
+// @module-tag long-running
 import { createHash, generateKeyPairSync } from "node:crypto";
 import { call } from "@orpc/server";
 import { and, asc, eq, sql } from "drizzle-orm";

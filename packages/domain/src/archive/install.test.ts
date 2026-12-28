@@ -1,3 +1,4 @@
+// @module-tag long-running
 import { expect, test } from "vitest";
 import { heldBytes } from "./checks.ts";
 import { memoryArchive } from "./entries.ts";
@@ -175,7 +176,7 @@ const texts = (value: unknown, path: string[] = []): string[][] =>
       ? Object.entries(value).flatMap(([key, item]) => texts(item, [...path, key]))
       : [];
 
-test("no problem, repair or word the writer throws holds a value of a kind of secrets, and none is outside their folder", { timeout: 120_000 }, async () => {
+test("no problem, repair or word the writer throws holds a value of a kind of secrets, and none is outside their folder", async () => {
   const held = history();
   const kinds = INSTALL_KINDS.filter(holdsSecrets);
   expect(kinds.map(recordsEntry).every((name) => name.startsWith("secrets/"))).toBe(true);

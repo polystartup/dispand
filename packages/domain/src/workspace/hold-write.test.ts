@@ -1,3 +1,4 @@
+// @module-tag long-running
 import { eq, like, sql } from "drizzle-orm";
 import { call } from "@orpc/server";
 import { readdirSync, readFileSync } from "node:fs";
@@ -421,7 +422,7 @@ test.runIf(onPostgres)("a write that began before the hold, with nothing written
   expect(await db.select().from(tables)).toEqual([]);
 });
 
-test.runIf(onPostgres)("a hold that waits too long for the workspace's writes says to try again, and holds nothing", { timeout: 30_000 }, async () => {
+test.runIf(onPostgres)("a hold that waits too long for the workspace's writes says to try again, and holds nothing", async () => {
   const owner = named(await ownerContext());
   const { db, workspaceId, ownerId } = owner;
   const [wrote, finish] = [gate(), gate()];

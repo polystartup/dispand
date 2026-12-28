@@ -1,3 +1,4 @@
+// @module-tag long-running
 import { expect, test } from "vitest";
 import { allStorable } from "../plugins/marketplace.ts";
 import { isJson, JsonReader } from "./json.ts";

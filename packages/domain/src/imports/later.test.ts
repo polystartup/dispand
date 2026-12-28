@@ -1,3 +1,4 @@
+// @module-tag long-running
 import { call } from "@orpc/server";
 import { asc, eq, isNotNull, sql } from "drizzle-orm";
 import { expect, test } from "vitest";
@@ -10,7 +11,6 @@ import { fixture, load, type Owner, setUp, withOthers } from "./test-support.ts"
 import { differences, exported } from "./test-support-compare.ts";
 
 // Each loads a whole file, some twice: past a minute on a CI shard measuring coverage beside the archive's 100,000 rows.
-const LOADS = { timeout: 180_000 };
 
 // What the product keeps beside a workspace's own setup and history, moved: teams, saved cases, morning summaries, holds, and how someone signs in elsewhere.
 
@@ -136,88 +136,80 @@ const arrives = async (at: Owner, id: string) => {
   return await signedInAs(at, id);
 };
 
-test(
-  "teams, saved cases, morning summaries, what a run would have done, filtered deliveries, setup notes and holds come back equal, and a held trigger still held",
-  LOADS,
-  async () => {
-    const first = await source();
-    const was = await kept(first);
-    expect(was).toMatchObject({
-      ...{
-        members: [{ team: "Finance" }, { email: BOB }],
-        cases: [{ by: BOB, ofRow: true }],
-        ran: [{ wouldHave: WOULD, ofCase: true }],
-        summaries: [{ email: BOB }],
-      },
-      ...{
-        held: [
-          { name: "tr2", by: BOB, byAgent: false },
-          { name: "tr6", by: null, byAgent: true },
-        ],
-        filtered: FILTERED,
-        proposal: { notes: NOTES },
-      },
-    });
-    const file = await exported(first);
-    const at = await setUp();
-    await load(at, file);
-    expect(await kept(at)).toEqual(was);
-    expect(await differences(file, await exported(at))).toEqual({});
-  },
-);
-
-test(
-  "where another workspace is, a waiting person's place in a team, their summary and the hold they set are theirs as they accept, and a trigger is held meanwhile",
-  LOADS,
-  async () => {
-    const file = await exported(await source());
-    const at = await withOthers();
-    const done = await load(at, file);
-    const [owner] = await at.db.select().from(db.user).where(eq(db.user.id, at.ownerId));
-    const before = await kept(at);
-    expect(before.members).toEqual([{ team: "Finance", email: owner!.email }]);
-    expect(before.summaries).toEqual([]);
-    expect(before.held).toMatchObject([
-      { name: "tr2", heldAt: HELD, by: null, byAgent: false },
-      { name: "tr6", heldAt: HELD, by: null, byAgent: true },
-    ]);
-    // Its Job's content goes by this install's period, and so does the case.
-    const [due] = await at.db
-      .select({ case: db.cases.contentUntil, job: runContentUntil })
-      .from(db.cases)
-      .innerJoin(db.runs, eq(db.runs.id, db.cases.sourceRunId));
-    expect(due!.case).toEqual(due!.job);
-
-    // An install in between keeps all of it for them.
-    const again = await exported(at);
-    await call(router.workspace.acceptInvitation, { token: linkOf(done, BOB) }, { context: await arrives(at, "bob") });
-    const after = await kept(at);
-    expect(after.members.map((m) => m.email).toSorted()).toEqual([owner!.email, BOB].toSorted());
-    expect(after).toMatchObject({
-      summaries: [{ email: BOB, on: "2026-03-04", at: HELD }],
-      cases: [{ by: BOB }],
-      held: [
-        { name: "tr2", by: BOB },
-        { name: "tr6", by: null },
-      ],
-    });
-
-    const third = await setUp();
-    await load(third, again);
-    const there = await kept(third);
-    expect(there).toMatchObject({
+test("teams, saved cases, morning summaries, what a run would have done, filtered deliveries, setup notes and holds come back equal, and a held trigger still held", async () => {
+  const first = await source();
+  const was = await kept(first);
+  expect(was).toMatchObject({
+    ...{
+      members: [{ team: "Finance" }, { email: BOB }],
+      cases: [{ by: BOB, ofRow: true }],
+      ran: [{ wouldHave: WOULD, ofCase: true }],
       summaries: [{ email: BOB }],
-      cases: [{ by: BOB }],
+    },
+    ...{
       held: [
-        { name: "tr2", by: BOB },
+        { name: "tr2", by: BOB, byAgent: false },
         { name: "tr6", by: null, byAgent: true },
       ],
-    });
-    expect(there.members).toHaveLength(2);
-  },
-);
+      filtered: FILTERED,
+      proposal: { notes: NOTES },
+    },
+  });
+  const file = await exported(first);
+  const at = await setUp();
+  await load(at, file);
+  expect(await kept(at)).toEqual(was);
+  expect(await differences(file, await exported(at))).toEqual({});
+});
 
-test("a hold ended before its person accepts stays ended, and names nobody, there and in a copy", LOADS, async () => {
+test("where another workspace is, a waiting person's place in a team, their summary and the hold they set are theirs as they accept, and a trigger is held meanwhile", async () => {
+  const file = await exported(await source());
+  const at = await withOthers();
+  const done = await load(at, file);
+  const [owner] = await at.db.select().from(db.user).where(eq(db.user.id, at.ownerId));
+  const before = await kept(at);
+  expect(before.members).toEqual([{ team: "Finance", email: owner!.email }]);
+  expect(before.summaries).toEqual([]);
+  expect(before.held).toMatchObject([
+    { name: "tr2", heldAt: HELD, by: null, byAgent: false },
+    { name: "tr6", heldAt: HELD, by: null, byAgent: true },
+  ]);
+  // Its Job's content goes by this install's period, and so does the case.
+  const [due] = await at.db
+    .select({ case: db.cases.contentUntil, job: runContentUntil })
+    .from(db.cases)
+    .innerJoin(db.runs, eq(db.runs.id, db.cases.sourceRunId));
+  expect(due!.case).toEqual(due!.job);
+
+  // An install in between keeps all of it for them.
+  const again = await exported(at);
+  await call(router.workspace.acceptInvitation, { token: linkOf(done, BOB) }, { context: await arrives(at, "bob") });
+  const after = await kept(at);
+  expect(after.members.map((m) => m.email).toSorted()).toEqual([owner!.email, BOB].toSorted());
+  expect(after).toMatchObject({
+    summaries: [{ email: BOB, on: "2026-03-04", at: HELD }],
+    cases: [{ by: BOB }],
+    held: [
+      { name: "tr2", by: BOB },
+      { name: "tr6", by: null },
+    ],
+  });
+
+  const third = await setUp();
+  await load(third, again);
+  const there = await kept(third);
+  expect(there).toMatchObject({
+    summaries: [{ email: BOB }],
+    cases: [{ by: BOB }],
+    held: [
+      { name: "tr2", by: BOB },
+      { name: "tr6", by: null, byAgent: true },
+    ],
+  });
+  expect(there.members).toHaveLength(2);
+});
+
+test("a hold ended before its person accepts stays ended, and names nobody, there and in a copy", async () => {
   const file = await exported(await source());
   const at = await withOthers();
   const done = await load(at, file);
@@ -232,7 +224,7 @@ test("a hold ended before its person accepts stays ended, and names nobody, ther
   expect((await kept(third)).held).toMatchObject([{ name: "tr6" }]);
 });
 
-test("someone who isn't in the workspace is in none of its teams, whatever the file says", LOADS, async () => {
+test("someone who isn't in the workspace is in none of its teams, whatever the file says", async () => {
   const at = await setUp();
   await load(
     at,
@@ -267,7 +259,7 @@ async function carol(at: Owner) {
   return at.db.select().from(db.account).orderBy(asc(db.account.id));
 }
 
-test("a forged link gives no sign-in to an account that is here, nor to the one it comes with, on an install that holds nothing else", LOADS, async () => {
+test("a forged link gives no sign-in to an account that is here, nor to the one it comes with, on an install that holds nothing else", async () => {
   const at = await setUp();
   await carol(at);
   const done = await load(at, await fixture(forged));
@@ -276,7 +268,7 @@ test("a forged link gives no sign-in to an account that is here, nor to the one 
   expect(done.signInAgain.people.listed).toEqual([{ person: "Bob Example", provider: "Google" }]);
 });
 
-test("nor where another workspace is, which takes no way to sign in from a file, whoever accepts", LOADS, async () => {
+test("nor where another workspace is, which takes no way to sign in from a file, whoever accepts", async () => {
   const at = await withOthers();
   const before = await carol(at);
   const done = await load(at, await fixture(forged));
@@ -290,7 +282,7 @@ test("nor where another workspace is, which takes no way to sign in from a file,
   expect(done.signInAgain.people.listed).toEqual([]);
 });
 
-test("a link moves with its account only where its provider names a person alike to every app, and to one person; any other is said", LOADS, async () => {
+test("a link moves with its account only where its provider names a person alike to every app, and to one person; any other is said", async () => {
   const at = await setUp();
   const done = await load(
     at,

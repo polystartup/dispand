@@ -1,3 +1,4 @@
+// @module-tag long-running
 import { createHash, randomBytes } from "node:crypto";
 import { mkdtemp, readdir, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -682,7 +683,7 @@ test("while the workspace is checked the file goes on coming, and nobody is told
   // What kept it coming is no part of the archive.
   expect(await opened(Buffer.concat(given))).toMatchObject({ ok: true, model: { workspace: "Main workspace" } });
   expect(await auditOf(context, "workspace.exported")).toHaveLength(1);
-}, 60_000);
+});
 
 test("a Tool step's call that hadn't ended is in the copy as one that may have run, its run failed with it: nothing runs it again there", async () => {
   await confirmed(context);
@@ -904,7 +905,7 @@ test("a secret that no key of the install opens any more is left out and listed,
   expect((await all(read.model.pushSubscriptions)).map((s) => s.endpoint)).toEqual(["https://push.example.com/2"]);
 });
 
-test("what an export keeps of each thing it numbers, and of each that is gone, isn't in the heap", { timeout: 120_000 }, async () => {
+test("what an export keeps of each thing it numbers, and of each that is gone, isn't in the heap", async () => {
   const many = 100_000;
   // Each names a Job deleted since, of its own.
   await context.db.execute(sql`insert into ${db.audit} (id, workspace_id, owner_id, actor, action, resource_type, resource_id, result, details)

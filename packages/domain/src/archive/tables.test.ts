@@ -1,3 +1,4 @@
+// @module-tag long-running
 import { readdirSync, readFileSync } from "node:fs";
 import { getTableName, is } from "drizzle-orm";
 import { PgTable } from "drizzle-orm/pg-core";
