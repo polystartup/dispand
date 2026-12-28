@@ -50,6 +50,16 @@ export function toolPermissionTarget(tool: TargetOf, versions?: Versions): strin
     .digest("hex");
 }
 
+/**
+ * Where each of these tools' calls go now, by id, sorted: what an approval of an agent given them binds. Shared, so a retarget
+ * (`no key update`) waits for the caller's transaction, or it for the retarget's.
+ */
+export async function toolTargets(db: Db | Tx, ids: string[]): Promise<[string, string][]> {
+  if (!ids.length) return [];
+  const rows = await db.select().from(tools).where(inArray(tools.id, ids)).orderBy(tools.id).for("share");
+  return rows.map((tool) => [tool.id, toolPermissionTarget(tool)]);
+}
+
 export async function strictPermissionsOf(db: Db | Tx, workspaceId: string): Promise<boolean> {
   const [row] = await db.select({ strict: workspaceSettings.strictPermissions }).from(workspaceSettings).where(eq(workspaceSettings.workspaceId, workspaceId));
   return row?.strict ?? false;
@@ -467,10 +477,6 @@ export async function saveChosenTools(
   }
 }
 
-/**
- * The tools agent `from` chose and every decision about one, as they are, become agent `to`'s, just made with its skills and revision: what asks, runs
- * or is Off does so there, a Run that no longer holds included, and no default is read. Each tool is held: one that goes meanwhile isn't copied.
- */
 /** What a copy takes of an agent's tools, as one hash: which it has, and what each action may do. */
 export function toolsPrint(chosen: { toolId: string }[], decided: (typeof agentToolDecisions.$inferSelect)[]): string {
   const key = (r: { toolId: string; action: string }) => `${r.toolId}\0${r.action}`;
@@ -480,13 +486,31 @@ export function toolsPrint(chosen: { toolId: string }[], decided: (typeof agentT
   return canonicalHash({ chosen: chosen.map((r) => r.toolId).sort((a, b) => (a < b ? -1 : a > b ? 1 : 0)), decided: rows });
 }
 
-/** `toolsPrint` of agent `id` now. */
-export async function toolsPrintOf(db: Db, id: string): Promise<string> {
-  const chosen = await db.select({ toolId: agentTools.toolId }).from(agentTools).where(eq(agentTools.agentId, id));
-  return toolsPrint(chosen, await db.select().from(agentToolDecisions).where(eq(agentToolDecisions.agentId, id)));
+/**
+ * Agent `id`'s tools now, as a copy would take them, read once: their `toolsPrint`, and each action that may run without asking,
+ * always or when its arguments match a rule (`conditional`). The approver reads the one, the approval binds the other.
+ */
+export async function toolsNow(
+  db: Db,
+  id: string,
+): Promise<{ digest: string; toolIds: string[]; unasked: { toolId: string; action: string; conditional: boolean }[] }> {
+  const [chosen, decided] = await db.transaction(async (tx) => [
+    await tx.select({ toolId: agentTools.toolId }).from(agentTools).where(eq(agentTools.agentId, id)),
+    await tx.select().from(agentToolDecisions).where(eq(agentToolDecisions.agentId, id)),
+  ]);
+  const unasked = decided.flatMap((d) => {
+    const conditional = d.decision !== "run" && !!d.limits && !("ended" in d.limits && d.limits.ended) && (d.limits.runWhen?.length ?? 0) > 0;
+    return d.decision === "run" || conditional ? [{ toolId: d.toolId, action: d.action, conditional }] : [];
+  });
+  return { digest: toolsPrint(chosen, decided), toolIds: chosen.map((c) => c.toolId), unasked };
 }
 
-export async function copyTools(tx: Tx, from: string, to: string, approved?: string): Promise<void> {
+/**
+ * The tools agent `from` chose and every decision about one, as they are, become agent `to`'s, just made with its skills and revision: what asks, runs
+ * or is Off does so there, a Run that no longer holds included, and no default is read. Each tool is held: one that goes meanwhile isn't copied.
+ * Returns them as one print (`toolsPrint`).
+ */
+export async function copyTools(tx: Tx, from: string, to: string): Promise<string> {
   const readChosen = () => tx.select({ toolId: agentTools.toolId }).from(agentTools).where(eq(agentTools.agentId, from));
   const readDecided = () => tx.select().from(agentToolDecisions).where(eq(agentToolDecisions.agentId, from));
   const named = inArray(tools.id, [...new Set([...(await readChosen()), ...(await readDecided())].map((r) => r.toolId))]);
@@ -495,11 +519,10 @@ export async function copyTools(tx: Tx, from: string, to: string, approved?: str
   // or retarget that ended a Run meanwhile (`storeListing`) has committed, and its Ask is what is copied.
   const chosen = await readChosen();
   const decided = await readDecided();
-  // A Run given while a proposed copy waited is never copied unseen (`copiedAgentNow`).
-  if (approved !== undefined && approved !== toolsPrint(chosen, decided)) throw new ORPCError("CONFLICT", message("agent.template.toolsChanged"));
   const theirs = <R extends { toolId: string }>(rows: R[]) => rows.filter((r) => held.has(r.toolId)).map((r) => ({ ...r, agentId: to }));
   if (theirs(chosen).length) await tx.insert(agentTools).values(theirs(chosen));
   await decide(tx, theirs(decided));
+  return toolsPrint(chosen, decided);
 }
 
 /**

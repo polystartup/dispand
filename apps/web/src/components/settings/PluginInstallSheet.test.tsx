@@ -229,3 +229,34 @@ test("what the plugin runs natively is on the install screen: its hooks, its ser
   expect(section.textContent).toContain("env: TOKEN");
   expect(section.textContent).toContain("curl https://example.com");
 });
+
+test("two agents of one template are made with the install, each with its own name", async () => {
+  fake.harnesses.list.mockResolvedValue([cloudHarness({ id: "h_1", name: "Claude API" })]);
+  fake.runners.list.mockResolvedValue([]);
+  fake.plugins.preview.mockResolvedValue({ ...plain, definitions: { primitives: [], agents: [drafting], triggers: [] } });
+  fake.plugins.install.mockResolvedValue({ pluginId: "plugin_1", toolIds: [], agentIds: [], setup: { outcomes: [], waiting: [] } });
+  render(
+    <QueryClientProvider client={createQueryClient()}>
+      <PluginInstallSheet marketplaceId="mkt_1" entryName="law-firm" onClose={vi.fn()} />
+    </QueryClientProvider>,
+  );
+  await userEvent.click(await screen.findByRole("button", { name: "Add another from this template" }));
+  const second = screen.getByRole("textbox", { name: "Name of agent 2 from Drafting" });
+  expect((second as HTMLInputElement).value).toBe("Drafting 2");
+  await userEvent.clear(second);
+  // A ticked agent with no name waits, said on its row: never installed without it.
+  expect(screen.getByText("Name it, or remove it.")).toBeTruthy();
+  expect(screen.getByRole<HTMLButtonElement>("button", { name: /Install/ }).disabled).toBe(true);
+  await userEvent.type(second, "Drafting US");
+  await waitFor(() => expect(screen.getByRole("combobox", { name: "Harness of Drafting US" }).textContent).toContain("Claude API"));
+  // One added and removed again is not made.
+  await userEvent.click(screen.getByRole("button", { name: "Add another from this template" }));
+  await userEvent.click(screen.getByRole("button", { name: "Remove Drafting 3" }));
+  expect(screen.queryByRole("textbox", { name: "Name of agent 3 from Drafting" })).toBeNull();
+  await userEvent.click(screen.getByRole("button", { name: /Install/ }));
+  await waitFor(() => expect(fake.plugins.install).toHaveBeenCalled());
+  expect((fake.plugins.install.mock.calls[0]![0] as { setup?: { agents?: unknown } }).setup?.agents).toEqual([
+    { name: "Drafting", harnessId: "h_1" },
+    { name: "Drafting", harnessId: "h_1", as: "Drafting US" },
+  ]);
+});

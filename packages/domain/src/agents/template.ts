@@ -3,12 +3,13 @@ import { and, eq, inArray, isNotNull, sql } from "drizzle-orm";
 import { calledBy } from "../audit/record.ts";
 import { refuseChange, triggerTables } from "../data/managers-only.ts";
 import type { Db } from "../db/client.ts";
-import { agents, triggers } from "../db/schema.ts";
+import { agents, pluginConflicts, triggers } from "../db/schema.ts";
 import { lockTriggers } from "../engine/step-rows.ts";
 import { forgetConflicts } from "../plugins/conflicts.ts";
 import { errorKind } from "../log.ts";
 import { message } from "../messages/index.ts";
-import type { Admitted } from "../rpc/context.ts";
+import { canonicalHash } from "../platform/canonical.ts";
+import type { Admitted, InitialContext } from "../rpc/context.ts";
 import { inSpan, meter, tracer } from "../telemetry/index.ts";
 import { openAgent, openTrigger, triggerReader } from "../triggers/access.ts";
 import { recordAgentUpdated } from "./audit.ts";
@@ -36,7 +37,14 @@ export const UNLINKED = {
   revision: sql`${agents.revision} + 1`,
 };
 
-type Caller = Parameters<typeof calledBy>[0] & Pick<Admitted, "access" | "actorId"> & { db: Db };
+type Caller = Parameters<typeof calledBy>[0] & Pick<Admitted, "access" | "actorId"> & Pick<InitialContext, "approvedOver"> & { db: Db };
+
+/** What unlinking an agent takes from its plugin: its plugin's triggers and the decisions waiting on them, as one print an approval binds. */
+export const unlinkPrint = (triggerIds: string[], conflictIds: string[]) =>
+  canonicalHash({
+    triggers: [...triggerIds].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0)),
+    conflicts: [...conflictIds].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0)),
+  });
 
 /**
  * Unlinks agent `id`, which the caller may edit, from the plugin whose template it follows: it keeps everything it has, its instructions
@@ -66,6 +74,26 @@ export function unlinkAgent(context: Caller, id: string): Promise<void> {
         opened.map((t) => t.id),
       );
       await refuseChange(tx, context, { agentIds: [id], tableIds: opened.flatMap((t) => triggerTables(t.config, t.doneWhen)) });
+      // Proposed by a Job: the triggers it detaches and the decisions that go with them are those the approver read (`unlinkedNow`); one
+      // an earlier item made, which the card couldn't show, detaches nothing.
+      if (context.job) {
+        const waiting = opened.length
+          ? await tx
+              .select({ id: pluginConflicts.id })
+              .from(pluginConflicts)
+              .where(
+                inArray(
+                  pluginConflicts.elementId,
+                  opened.map((t) => t.id),
+                ),
+              )
+          : [];
+        const print = unlinkPrint(
+          opened.map((t) => t.id),
+          waiting.map((c) => c.id),
+        );
+        if ((context.approvedOver?.digest ?? unlinkPrint([], [])) !== print) throw new ORPCError("CONFLICT", message("agent.template.unlinkChanged"));
+      }
       await tx.update(agents).set(UNLINKED).where(eq(agents.id, id));
       await tx.update(triggers).set({ pluginId: null, pluginComponent: null, upstream: null, overridden: [] }).where(own);
       await forgetConflicts(

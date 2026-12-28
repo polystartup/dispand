@@ -25,7 +25,12 @@
     "pickHarness": "Choisir un harnais",
     "harnessFirst": "Ajoutez d’abord un harnais pour mettre en place des agents.",
     "triggers": "Déclencheurs",
-    "startsJobs": "Lance des Jobs de {{agent}}"
+    "startsJobs": "Lance des Jobs de {{agent}}",
+    "agentName": "Nom de l’agent {{n}} de {{template}}",
+    "nameFirst": "Nommez-le, ou retirez-le.",
+    "agentsIntro": "Chacun est créé à partir d’un des modèles du plugin. Nommez-les comme vous voulez : le plugin tient leurs instructions à jour. Vous pourrez en créer d’autres à partir d’un modèle plus tard, dans Nouvel agent.",
+    "addAnother": "En ajouter un autre à partir de ce modèle",
+    "removeAgent": "Retirer {{name}}"
   },
   "tabs": {
     "discover": "Découvrir",
@@ -371,7 +376,8 @@
     "submit": "Mettre à jour",
     "cancel": "Annuler",
     "stemTable": "{{assistant}} choisit lesquels de ces changements s’appliquent après la mise à jour. Celui qui retire des valeurs attend votre approbation ; ce qu’il écarte est refusé, comme une case non cochée.",
-    "titleAt": "Mettre à jour {{name}} en {{sha}}"
+    "titleAt": "Mettre à jour {{name}} en {{sha}}",
+    "templateReaches": "Modèle « {{name}} » : atteint {{agents}}, et les agents créés à partir de lui ensuite"
   },
   "skillSheet": {
     "notText": "{{path}} n’est pas du texte : il peut être retiré, pas modifié ici",

@@ -59,6 +59,18 @@ test("agent create, get, list, update, delete", async () => {
   await expect(call(router.agents.get, { id: created.id }, { context })).rejects.toMatchObject({ code: "NOT_FOUND" });
 });
 
+test("additional instructions belong to an agent made from a template: one of its own has one text, never a second unseen one", async () => {
+  const { context, harness } = await setup();
+  const base = { name: "Writer", harnessId: harness.id, systemPrompt: "Be brief." };
+  await expect(call(router.agents.create, { ...base, extraInstructions: "Sign as the firm." }, { context })).rejects.toThrow(/made from a template/);
+  const created = await call(router.agents.create, base, { context });
+  await expect(call(router.agents.update, { ...base, id: created.id, extraInstructions: "Sign as the firm." }, { context })).rejects.toThrow(
+    /made from a template/,
+  );
+  // Empty is no second text: a save that sends it as it is goes through.
+  await call(router.agents.update, { ...base, id: created.id, extraInstructions: "" }, { context });
+});
+
 test("an agent retains its effort across unrelated edits and clears it when switching to a harness without effort", async () => {
   const { context, harness } = await setup();
   const fields = { name: "Writer", harnessId: harness.id, systemPrompt: "" };

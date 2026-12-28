@@ -41,6 +41,7 @@ const OTHERS: Record<string, string> = {
     "runners.setup runners.pairing runners.approvePairing runners.refusePairing runners.update runners.revoke runners.installUpdate runners.refreshClis runners.startEnrollment runners.subscriptions runners.endSubscription runners.move runners.setPlanLimit agents.previewRule spending.setPlanLimit harnesses.create harnesses.models harnesses.detect harnesses.setLimit",
   "makes a new agent, Stem, a plugin's draft, or one from a plugin's template, which consults no private agent":
     "agents.ensureAssistant agents.draft agents.createFromTemplate",
+  "a plugin's agent templates, which no private agent is of": "agents.templates agents.templatePreview",
   "makes a new skill, which no agent has yet; writes one of its files and answers nothing; or a marketplace, which holds plugins only":
     "skills.create skills.setFile skills.removeFile marketplaces.list marketplaces.add marketplaces.remove marketplaces.sync",
   "a plugin, which no private agent is of":

@@ -970,6 +970,24 @@
       "coversOne": "Approuver permet à Dispand de faire exactement cette modification, une fois.",
       "covers": "Approuver permet à Dispand de faire chaque modification listée, une fois chacune. Si l’une ne peut pas être faite, celles déjà faites restent faites.",
       "order": "l’ordre de ses étapes"
+    },
+    "granted": {
+      "instructions": "Ce qu’on lui dit",
+      "managersOnlyTables_one": "Ouvre aussi {{count}} table réservée aux gestionnaires, non nommée ici",
+      "managersOnlyTables_other": "Ouvre aussi {{count}} tables réservées aux gestionnaires, non nommées ici",
+      "privateConsults_one": "Peut consulter {{count}} agent privé, non nommé ici",
+      "privateConsults_other": "Peut consulter {{count}} agents privés, non nommés ici",
+      "consults_one": "Peut consulter {{count}} agent",
+      "consults_other": "Peut consulter {{count}} agents",
+      "unasked": "S’exécute sans demander, comme sur l’original : {{list}}",
+      "unaskedWhen": "S’exécute sans demander quand ses arguments correspondent à une règle, comme sur l’original : {{list}}",
+      "missingTables": "Créé sans, car non configuré ou non accessible à ce Job : {{list}}"
+    },
+    "detaches": {
+      "triggers": "Ses déclencheurs venus du plugin cessent aussi de le suivre : {{list}}",
+      "noTriggers": "Aucun de ses déclencheurs ne suit le plugin",
+      "decisions_one": "{{count}} décision en attente du plugin disparaît avec eux",
+      "decisions_other": "{{count}} décisions en attente du plugin disparaissent avec eux"
     }
   },
   "pageRequest": {

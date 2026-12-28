@@ -67,7 +67,7 @@ import { hasRole } from "../workspace/authorize.ts";
 import { AGENTS, recordingReads } from "../workspace/private-reads.ts";
 import { openingOf, openToWorkspace } from "./access.ts";
 import { copyAgent } from "./copy.ts";
-import { unlinkAgent } from "./template.ts";
+import { unlinkAgent, withAdditional } from "./template.ts";
 
 type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
 
@@ -255,8 +255,8 @@ async function withPlugins(db: Db, rows: AgentRow[]) {
 
 /** What an agent's instructions and additional instructions hold together, as one agent's instructions may. */
 const MAX_INSTRUCTIONS = 100_000;
-/** Whether instructions and additional instructions fit in one agent's, joined as an unlink joins them (`UNLINKED`). */
-export const tooLong = (systemPrompt: string, extra: string) => systemPrompt.length + (extra ? extra.length + 2 : 0) > MAX_INSTRUCTIONS;
+/** Whether instructions and additional instructions fit in one agent's as a session is told them (`withAdditional`), heading included. */
+export const tooLong = (systemPrompt: string, extra: string) => withAdditional(systemPrompt, extra).length > MAX_INSTRUCTIONS;
 
 /**
  * Refuses a person's change of what an agent's plugin locks while it follows the template: its instructions, and the plugin's skills
@@ -270,8 +270,15 @@ async function refuseLocked(
   packageIds: string[],
 ) {
   const [plugin] = await tx.select({ name: plugins.name, definitions: plugins.definitions }).from(plugins).where(eq(plugins.id, held.pluginId!));
+  // As the version its agents have: an update not yet taken by them all (`pending`) leaves them on the one before (`baseline`).
+  const component = held.pluginComponent?.toLowerCase();
   const named =
-    plugin?.definitions.agents.find((d) => held.pluginComponent !== null && d.name.toLowerCase() === held.pluginComponent.toLowerCase())?.skills ?? [];
+    (component === undefined
+      ? undefined
+      : Object.hasOwn(plugin?.definitions.pending ?? {}, component)
+        ? plugin!.definitions.pending![component]
+        : plugin?.definitions.agents.find((d) => d.name.toLowerCase() === component)
+    )?.skills ?? [];
   const theirs = named.length
     ? await tx
         .selectDistinct({ id: agentSkills.packageId })
@@ -471,6 +478,8 @@ const create = memberProcedure.input(NewAgent).handler(async ({ input, context }
       const sha = await holdPlugin(tx, context.pluginRecord.pluginId);
       if (context.pluginRecord.sha && sha !== context.pluginRecord.sha) throw new ORPCError("CONFLICT", message("plugins.setup.changed"));
     }
+    // Additional instructions go after a template's: an agent of its own has one text, which its owner reads and changes whole.
+    if (fields.extraInstructions?.trim() && !context.pluginRecord) throw new ORPCError("BAD_REQUEST", message("agent.template.extraNotLinked"));
     // Its tables first, as every agent's save takes them.
     const dataTables = await ownTables(tx, context.access.workspaceId, input.dataTables);
     await refuseNaming(tx, context, namedTables(dataTables), "data.table.managersOnlyAgent");
@@ -595,6 +604,8 @@ export const READ_FIELDS = [
   "consults",
   "escalations",
   "modelRule",
+  // The template it follows: a save from a page read before an unlink elsewhere is refused, its fields being another's then.
+  "template",
 ] as const;
 
 const update = memberProcedure
@@ -638,7 +649,7 @@ const update = memberProcedure
         // Who it may ask is a right too, kept apart from its settings.
         const now = { ...before, ...("escalations" in read ? { escalations: (await escalationsOf(tx, id)).map(({ userId }) => ({ userId })) } : {}) };
         // Its model rule too, as the row holds it.
-        const current = { ...now, modelRule: held!.modelRule };
+        const current = { ...now, modelRule: held!.modelRule, template: held!.pluginComponent };
         if (Object.entries(read).some(([field, value]) => !sameValue("agent", field, current[field as keyof typeof current] ?? null, value ?? null)))
           throw new ORPCError("CONFLICT", message("agent.changedSinceRead"));
       }
@@ -646,6 +657,7 @@ const update = memberProcedure
       if (held!.pluginId !== null && context.pluginUpstream === undefined) await refuseLocked(tx, held!, fields.systemPrompt, skillPackageIds);
       // Unlinked since the update read it: what was planned is no longer the plugin's to write.
       if (held!.pluginId === null && context.pluginUpstream !== undefined) throw new ORPCError("CONFLICT", message("agent.template.notLinked"));
+      if (fields.extraInstructions?.trim() && held!.pluginId === null) throw new ORPCError("BAD_REQUEST", message("agent.template.extraNotLinked"));
       if (tooLong(fields.systemPrompt, fields.extraInstructions ?? held!.extraInstructions))
         throw new ORPCError("BAD_REQUEST", message("agent.template.tooLong"));
       const [row] = await tx
@@ -663,7 +675,7 @@ const update = memberProcedure
         .where(and(eq(agentsTable.id, id), ofWorkspace))
         .returning();
       if (!row) throw new ORPCError("NOT_FOUND", message("agent.notFound"));
-      if (dataTables) await setTables(tx, id, dataTables, context.pluginUpstream?.dataTables);
+      if (dataTables) await setTables(tx, id, dataTables, context.pluginUpstream?.templateTables);
       await attach(tx, {
         workspaceId: row.workspaceId,
         agentId: id,

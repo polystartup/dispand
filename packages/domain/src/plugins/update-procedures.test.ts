@@ -19,6 +19,9 @@ const CHANGED = "com.dispand/triggers/matter-changed.json";
 const INTAKE = "com.dispand/agents/intake-and-research.md";
 const RESEARCH_TABLE = "com.dispand/primitives/research.json";
 
+/** What a session is told between an agent's instructions and its additional instructions (`withAdditional`). */
+const HEADING = "\n\n## Additional instructions\n\n".length;
+
 /** The law-firm plugin installed and set up, with the way to publish a new version of some of its files. */
 async function setUp() {
   const owner_ = await ownerContext();
@@ -226,7 +229,7 @@ test("an agent whose update is refused gets the whole change again at the next l
         { context: ctx },
       );
     // Its additional instructions leave no room for longer ones of the plugin's.
-    await save("x".repeat(100_000 - upkeep.systemPrompt.length - 2));
+    await save("x".repeat(100_000 - upkeep.systemPrompt.length - HEADING));
     publish({
       [UPKEEP]: edited(files[UPKEEP]!, "bundles: [data]\n", "").replace(
         "Keep each matter's conclusions up to date.\n",
@@ -281,7 +284,7 @@ test("a server the update drops and its owner keeps leaves the template's agents
     await ctx.db.insert(schema.agentToolDecisions).values({ agentId: intake.id, toolId: caseLaw!.id, action: "lookup", decision: "run" });
     // Its additional instructions leave no room for the longer ones of the new version: its write is refused.
     const room = (extraInstructions: string) => ctx.db.update(schema.agents).set({ extraInstructions }).where(eq(schema.agents.id, intake.id));
-    await room("x".repeat(100_000 - intake.systemPrompt.length - 2));
+    await room("x".repeat(100_000 - intake.systemPrompt.length - HEADING));
     publish(
       {
         [INTAKE]: edited(files[INTAKE]!, 'tools: ["catalog:gmail", case-law]', 'tools: ["catalog:gmail"]').replace(
@@ -447,7 +450,7 @@ test("an agent keeps the owner's table they renamed through updates; one they to
   }
 });
 
-test("a table the template gave, renamed since, goes when a version stops naming it; one its owner gave stays", async () => {
+test("a table the template gave, renamed since, goes when a version stops naming it; one its owner gave stays, one they took off stays off", async () => {
   const { ctx, pluginId, files, agent, publish, remove } = await setUp();
   try {
     const table = (name: string) => call(router.tables.create, { name }, { context: ctx });
@@ -482,6 +485,130 @@ test("a table the template gave, renamed since, goes when a version stops naming
       expect(dataTables).not.toContain(contacts.id);
       expect(dataTables).toContain(notes.id);
     }
+
+    // A table its template still names, taken off the agent by its owner, doesn't come back with a later version.
+    const now = await call(router.agents.get, { id: before.id }, { context: ctx });
+    const matters = (now.dataTables as string[]).find((id) => id !== notes.id)!;
+    await call(
+      router.agents.update,
+      {
+        id: now.id,
+        name: now.name,
+        harnessId: now.harnessId,
+        systemPrompt: now.systemPrompt,
+        dataTables: [notes.id],
+        skillPackageIds: now.skills.map((s) => s.packageId),
+        toolIds: now.tools.filter((t) => t.explicit).map((t) => t.toolId),
+      },
+      { context: ctx },
+    );
+    publish({ [UPKEEP]: `${upkeep("Matters")}\nBe brief.\n` });
+    await updatePlugin(ctx, pluginId);
+    expect((await call(router.agents.get, { id: before.id }, { context: ctx })).dataTables).toEqual([notes.id]);
+    expect((await call(router.agents.get, { id: copy.id }, { context: ctx })).dataTables).toContain(matters);
+  } finally {
+    remove();
+  }
+});
+
+test("a table the template gave, renamed, stays when another is made under its old name; the newcomer isn't given", async () => {
+  const { ctx, pluginId, files, agent, publish, remove } = await setUp();
+  try {
+    const contacts = await call(router.tables.create, { name: "Contacts" }, { context: ctx });
+    const upkeep = edited(files[UPKEEP]!, "tables: [Matters]", "tables: [Matters, Contacts]");
+    publish({ [UPKEEP]: upkeep });
+    await updatePlugin(ctx, pluginId);
+    expect((await agent("Matter upkeep")).dataTables).toContain(contacts.id);
+    await call(router.tables.rename, { id: contacts.id, name: "People" }, { context: ctx });
+    const newcomer = await call(router.tables.create, { name: "Contacts" }, { context: ctx });
+    publish({ [UPKEEP]: `${upkeep}\nBe brief.\n` });
+    await updatePlugin(ctx, pluginId);
+    const after = await agent("Matter upkeep");
+    expect(after.systemPrompt).toContain("Be brief.");
+    expect(after.dataTables).toContain(contacts.id);
+    expect(after.dataTables).not.toContain(newcomer.id);
+  } finally {
+    remove();
+  }
+});
+
+test("a table the template gave, renamed, goes when the next version names only another its owner took off; neither comes back", async () => {
+  const { ctx, pluginId, files, agent, publish, remove } = await setUp();
+  try {
+    const table = (name: string) => call(router.tables.create, { name }, { context: ctx });
+    const [contacts, leads] = [await table("Contacts"), await table("Leads")];
+    const upkeep = (names: string) => edited(files[UPKEEP]!, "tables: [Matters]", `tables: [${names}]`);
+    publish({ [UPKEEP]: upkeep("Matters, Contacts, Leads") });
+    await updatePlugin(ctx, pluginId);
+    const before = await agent("Matter upkeep");
+    expect(before.dataTables).toEqual(expect.arrayContaining([contacts.id, leads.id]));
+    await call(router.tables.rename, { id: contacts.id, name: "People" }, { context: ctx });
+    await call(
+      router.agents.update,
+      {
+        id: before.id,
+        name: before.name,
+        harnessId: before.harnessId,
+        systemPrompt: before.systemPrompt,
+        dataTables: (before.dataTables as string[]).filter((id) => id !== leads.id),
+        skillPackageIds: before.skills.map((s) => s.packageId),
+        toolIds: before.tools.filter((t) => t.explicit).map((t) => t.toolId),
+      },
+      { context: ctx },
+    );
+    publish({ [UPKEEP]: `${upkeep("Matters, Leads")}\nBe brief.\n` });
+    await updatePlugin(ctx, pluginId);
+    const after = await agent("Matter upkeep");
+    expect(after.systemPrompt).toContain("Be brief.");
+    expect(after.dataTables).not.toContain(contacts.id);
+    expect(after.dataTables).not.toContain(leads.id);
+  } finally {
+    remove();
+  }
+});
+
+test("a table change that waited is taken later, from the tables the agent had: one dropped meanwhile still goes", async () => {
+  const { ctx, pluginId, files, agent, publish, remove } = await setUp();
+  try {
+    const table = (name: string) => call(router.tables.create, { name }, { context: ctx });
+    const [contacts, leads] = [await table("Contacts"), await table("Leads")];
+    const upkeep = (names: string) => edited(files[UPKEEP]!, "tables: [Matters]", `tables: [${names}]`);
+    const CONTACTS = "com.dispand/primitives/contacts.json";
+    publish({ [UPKEEP]: upkeep("Matters, Contacts, Leads") });
+    await updatePlugin(ctx, pluginId);
+    expect((await agent("Matter upkeep")).dataTables).toEqual(expect.arrayContaining([contacts.id, leads.id]));
+    // Contacts becomes the plugin's, not set up yet: the agent's tables wait, Leads with them.
+    publish({ [UPKEEP]: upkeep("Matters, Contacts"), [CONTACTS]: NEW_TABLE.replace("Invoices", "Contacts") });
+    await updatePlugin(ctx, pluginId);
+    expect((await agent("Matter upkeep")).dataTables).toContain(leads.id);
+    // The next version names the owner's Contacts again: Leads, still marked as the template's, goes with the change taken now.
+    publish({ [UPKEEP]: `${upkeep("Matters, Contacts")}\nBe brief.\n` }, [CONTACTS]);
+    await updatePlugin(ctx, pluginId);
+    const after = await agent("Matter upkeep");
+    expect(after.systemPrompt).toContain("Be brief.");
+    expect(after.dataTables).toContain(contacts.id);
+    expect(after.dataTables).not.toContain(leads.id);
+  } finally {
+    remove();
+  }
+});
+
+test("a template going from every table to some, while a table it names waits, narrows its agents once that table is read", async () => {
+  const { ctx, pluginId, files, agent, publish, remove } = await setUp();
+  try {
+    const INVOICES = "com.dispand/primitives/invoices.json";
+    publish({ [UPKEEP]: edited(files[UPKEEP]!, "tables: [Matters]", "tables: all") });
+    await updatePlugin(ctx, pluginId);
+    expect((await agent("Matter upkeep")).dataTables).toBe("all");
+    // Its Invoices file can't be read: the agent keeps every table meanwhile.
+    publish({ [UPKEEP]: files[UPKEEP]!.replace("tables: [Matters]", "tables: [Matters, Invoices]"), [INVOICES]: "{" });
+    await updatePlugin(ctx, pluginId);
+    expect((await agent("Matter upkeep")).dataTables).toBe("all");
+    publish({ [UPKEEP]: `${files[UPKEEP]!}\nBe brief.\n` }, [INVOICES]);
+    await updatePlugin(ctx, pluginId);
+    const after = await agent("Matter upkeep");
+    expect(after.systemPrompt).toContain("Be brief.");
+    expect(after.dataTables).toEqual([expect.any(String)]);
   } finally {
     remove();
   }

@@ -6,6 +6,7 @@ import { call, ORPCError } from "@orpc/server";
 import { and, asc, eq, inArray, notInArray, sql } from "drizzle-orm";
 import { z } from "zod";
 import { type Db } from "../db/client.ts";
+import { catalogEntry } from "../tools/catalog.ts";
 import { endRunsLostOf } from "../agents/tool-ask.ts";
 import { recordAgentUpdated } from "../agents/audit.ts";
 import { type InitialContext, managerProcedure, memberProcedure } from "../rpc/context.ts";
@@ -512,6 +513,14 @@ export const updatePreview = memberProcedure
     const { sha, conflicts, changes, templates, additions, later, removals, shownTables, reviewed, releaseNotes, runsNatively } = plan;
     const shown = await shownScan(context, plan.read, { ...plan.where, ...(input.scanAgain ? { again: true } : {}) });
     const used = managing(context) ? await privatelyUsed(context.db, context.access.workspaceId, removals) : null;
+    // The workspace's agents each changed template reaches, by name: a private agent follows none.
+    const reaches = templates.length
+      ? await context.db
+          .select({ id: agentsTable.id, template: agentsTable.pluginComponent, name: agentsTable.name })
+          .from(agentsTable)
+          .where(and(eq(agentsTable.workspaceId, row.workspaceId), eq(agentsTable.pluginId, row.id), eq(agentsTable.access, "workspace")))
+          .orderBy(asc(agentsTable.name), asc(agentsTable.id))
+      : [];
     return {
       ...(used ? { privateTriggers: used } : {}),
       ...shown,
@@ -520,6 +529,7 @@ export const updatePreview = memberProcedure
       conflicts,
       changes,
       templates,
+      reaches,
       additions,
       later,
       removals,
@@ -533,9 +543,19 @@ export const updatePreview = memberProcedure
         /** Whether code that runs on runners changes: the native revision beyond markdown no hook or server names, or its stdio servers' files (`plugins.digest`). */
         code: runsNatively.code || (plan.files?.length ? contentDigest(plan.files) : null) !== row.digest,
       },
-      names: await namesIn(context.db, tableCaller(context), [conflicts, changes]),
+      // A template names a catalog tool by its entry: said by the catalog's name.
+      names: { ...(await namesIn(context.db, tableCaller(context), [conflicts, changes])), ...catalogNames(templates) },
     };
   });
+
+/** The catalog's name of each `catalog:` entry a template change names. */
+const catalogNames = (templates: { before: unknown; after: unknown }[]): Record<string, string> =>
+  Object.fromEntries(
+    templates
+      .flatMap((c) => [c.before, c.after])
+      .flatMap((v): unknown[] => (Array.isArray(v) ? v : []))
+      .flatMap((n) => (typeof n === "string" && n.startsWith("catalog:") ? [[n, catalogEntry(n.slice(8))?.name ?? n.slice(8)]] : [])),
+  );
 
 /** A name for each id of the owner's agents, tools, tables, fields and skill packages found in `values`, so the screen reads names: none of a table the reader may not open. */
 async function namesIn(db: Db, caller: TableCaller, values: unknown): Promise<Record<string, string>> {
@@ -907,7 +927,10 @@ async function writeElements(
             if (err instanceof ORPCError) stop.refused = { name: e.name, reason: reasonOf(err) };
             throw err;
           });
-        const { [template]: _taken, ...rest } = locked.definitions.pending ?? {};
+        const { [template]: taken, ...rest } = locked.definitions.pending ?? {};
+        // A table it names that waited leaves it pending at this version but for its tables: their change is taken later, from what they were.
+        const now = locked.definitions.agents.find((a) => a.name.toLowerCase() === template);
+        if (taken && now && elements.some((e) => ofTemplate(e) && e.tablesWait)) rest[template] = { ...now, tables: taken.tables };
         const { pending: _was, ...definitions } = locked.definitions;
         await tx
           .update(pluginsTable)
@@ -984,8 +1007,8 @@ async function writeElement(context: PluginContext, e: Awaited<ReturnType<typeof
     : { ...e.plan.set, id: e.id };
   // The plugin's new values go underneath in the same write: refused or cut, the next update offers the change again.
   // For an agent, it marks the write as its plugin's, which alone may write what it locks (`agents.update`).
-  // An agent's tables from its template go with it, by id (`agent_tables.template_name`).
-  const upstream = e.kind === "agent" ? { ...e.plan.upstream, dataTables: e.templateTables } : e.plan.upstream;
+  // An agent's tables from its template go with it, by id with the template's name for each (`agent_tables.template_name`).
+  const upstream = e.kind === "agent" ? { ...e.plan.upstream, templateTables: e.templateTables } : e.plan.upstream;
   // The rest held to as read just above, under the agent's lock (`expectState`): a save meanwhile is never undone.
   const state = now ? { expectState: canonicalHash({ id: e.id, ...now }) } : {};
   await call(procedure as never, written as never, { context: { ...context, ...state, pluginUpstream: upstream, pageAct: undefined } as never });

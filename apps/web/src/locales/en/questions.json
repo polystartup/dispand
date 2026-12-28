@@ -970,6 +970,24 @@
       "coversOne": "Approving lets Dispand make exactly this change, once.",
       "covers": "Approving lets Dispand make every change listed, once each. If one can’t be made, the changes already made stay made.",
       "order": "the order of its steps"
+    },
+    "granted": {
+      "instructions": "What it is told",
+      "managersOnlyTables_one": "Also opens {{count}} table only managers open, not named here",
+      "managersOnlyTables_other": "Also opens {{count}} tables only managers open, not named here",
+      "privateConsults_one": "May consult {{count}} private agent, not named here",
+      "privateConsults_other": "May consult {{count}} private agents, not named here",
+      "consults_one": "May consult {{count}} agent",
+      "consults_other": "May consult {{count}} agents",
+      "unasked": "Runs without asking, as on the original: {{list}}",
+      "unaskedWhen": "Runs without asking when its arguments match a rule, as on the original: {{list}}",
+      "missingTables": "Made without, as not set up or not open to this Job: {{list}}"
+    },
+    "detaches": {
+      "triggers": "Its triggers from the plugin stop following it too: {{list}}",
+      "noTriggers": "No trigger of it follows the plugin",
+      "decisions_one": "{{count}} decision waiting on the plugin goes with them",
+      "decisions_other": "{{count}} decisions waiting on the plugin go with them"
     }
   },
   "pageRequest": {

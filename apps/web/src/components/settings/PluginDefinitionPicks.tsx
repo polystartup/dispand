@@ -2,6 +2,8 @@ import { visibleDeep, visibleText } from "@dispand/domain/visible-text";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useFormat } from "../../lib/format.ts";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import type { api } from "../../lib/api.ts";
 import { Check, Section, toggled } from "./parts.tsx";
@@ -64,7 +66,12 @@ export function AgentRights({ d: askedD }: { d: AgentDefinition }) {
  * shows what each ticked agent may do, for a sheet that has no proposal to show it.
  */
 /** A setup as a proposal names it: the tables, the agents on their harnesses and the triggers it picked. */
-export type DefinitionPick = { primitives?: string[]; agents?: { name: string; harnessId: string }[]; triggers?: string[] };
+export type DefinitionPick = { primitives?: string[]; agents?: { name: string; harnessId: string; as?: string }[]; triggers?: string[] };
+/**
+ * One agent to make from a template: its own name, and the harness picked for it (none: the template's kind). `fallback`: its name is
+ * the template's own, sent as no name, so a setup cut short resumes with the agent it made whatever its owner renamed it.
+ */
+type Row = { as: string; harnessId?: string; fallback?: boolean };
 
 /** `initial`: what starts ticked instead (a proposal's setup); a name matches whatever its case, as on the server. */
 export function useDefinitionPicks(definitions: Offered, harnesses: Harness[] | undefined, rights = false, initial?: DefinitionPick) {
@@ -89,17 +96,35 @@ export function useDefinitionPicks(definitions: Offered, harnesses: Harness[] | 
           .map((d) => d.name),
       ),
   );
-  const [chosen, setChosen] = useState<Record<string, string>>(() =>
+  // Each template's agents to make, each with its own name: two of one template need two names.
+  // Shown after its plugin's name, as every plugin's agent is. Within the 100 characters a name has, its number kept.
+  const nameOf = (d: AgentDefinition, n = 1) => (n > 1 ? `${d.name.slice(0, 100 - ` ${n}`.length)} ${n}` : d.name);
+  const [rows, setRows] = useState<Record<string, Row[]>>(() =>
     Object.fromEntries(
-      agents.flatMap((d) => initial?.agents?.filter((a) => a.name.toLowerCase() === d.name.toLowerCase()).map((a) => [d.name, a.harnessId]) ?? []),
+      agents.map((d) => {
+        const asked = initial?.agents?.filter((a) => a.name.toLowerCase() === d.name.toLowerCase()) ?? [];
+        return [
+          d.name,
+          asked.length ? asked.map((a) => ({ as: a.as ?? d.name, harnessId: a.harnessId, fallback: a.as === undefined })) : [{ as: nameOf(d), fallback: true }],
+        ];
+      }),
     ),
   );
+  const setRow = (d: AgentDefinition, i: number, row: Partial<Row>) =>
+    setRows((prev) => ({ ...prev, [d.name]: prev[d.name]!.map((r, j) => (j === i ? { ...r, ...row } : r)) }));
   // The harness picked for an agent, else the first of the kind its definition is written for.
-  const harnessOf = (d: AgentDefinition) => chosen[d.name] ?? (harnesses?.find((h) => h.type === d.harness) ?? harnesses?.[0])?.id;
-  const agentPicks = agents.flatMap((d) => {
-    const harnessId = harnessOf(d);
-    return pickedAgents.has(d.name) && harnessId ? [{ name: d.name, harnessId }] : [];
-  });
+  const harnessOf = (d: AgentDefinition, row: Row) => row.harnessId ?? (harnesses?.find((h) => h.type === d.harness) ?? harnesses?.[0])?.id;
+  const agentPicks = agents.flatMap((d) =>
+    pickedAgents.has(d.name)
+      ? (rows[d.name] ?? []).flatMap((row) => {
+          const harnessId = harnessOf(d, row);
+          if (!harnessId || !row.as.trim()) return [];
+          return [{ name: d.name, harnessId, ...(row.fallback && row.as === d.name ? {} : { as: row.as.trim() }) }];
+        })
+      : [],
+  );
+  // A ticked agent with no name is never left out unsaid: the sheet waits until it is named or removed.
+  const blank = agents.some((d) => pickedAgents.has(d.name) && (rows[d.name] ?? []).some((row) => !row.as.trim()));
   // A trigger goes with its agent: ticked while its agent is ticked or made, unless the owner unticks it.
   const [unticked, setUnticked] = useState(() => new Set<string>(triggers.filter((tr) => !named(initial?.triggers, tr.name)).map((tr) => tr.name)));
   // Names match as the server matches them: whatever their case.
@@ -134,6 +159,7 @@ export function useDefinitionPicks(definitions: Offered, harnesses: Harness[] | 
       )}
       {agents.length > 0 && (
         <Section id="setup-agents" title={t("picks.agents")}>
+          <p className="text-[13px] text-muted">{t("picks.agentsIntro")}</p>
           <ul className="space-y-2">
             {agents.map((d) => (
               <li key={d.name} className="space-y-1">
@@ -148,21 +174,18 @@ export function useDefinitionPicks(definitions: Offered, harnesses: Harness[] | 
                     .filter(Boolean)
                     .join(" · ")}
                 />
-                {pickedAgents.has(d.name) && !d.setUp && harnesses && harnesses.length > 0 && (
-                  <Select value={harnessOf(d) ?? ""} onValueChange={(id) => setChosen((prev) => ({ ...prev, [d.name]: id }))}>
-                    <SelectTrigger aria-label={t("picks.harnessOf", { name: visibleText(d.name) })} className="ml-7 w-[calc(100%-1.75rem)]">
-                      <SelectValue placeholder={t("picks.pickHarness")} />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {harnesses.map((h) => (
-                        <SelectItem key={h.id} value={h.id}>
-                          {h.name}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
+                {pickedAgents.has(d.name) && (
+                  <AgentRows
+                    d={d}
+                    rows={rows[d.name] ?? []}
+                    harnesses={harnesses}
+                    harnessOf={(row) => harnessOf(d, row)}
+                    onChange={(i, row) => setRow(d, i, row)}
+                    onAdd={() => setRows((prev) => ({ ...prev, [d.name]: [...(prev[d.name] ?? []), { as: nameOf(d, (prev[d.name]?.length ?? 0) + 1) }] }))}
+                    onRemove={(i) => setRows((prev) => ({ ...prev, [d.name]: prev[d.name]!.filter((_, j) => j !== i) }))}
+                  />
                 )}
-                {rights && pickedAgents.has(d.name) && !d.setUp && <AgentRights d={d} />}
+                {rights && pickedAgents.has(d.name) && <AgentRights d={d} />}
               </li>
             ))}
           </ul>
@@ -187,5 +210,58 @@ export function useDefinitionPicks(definitions: Offered, harnesses: Harness[] | 
       )}
     </>
   );
-  return { pick, any, sections };
+  return { pick, any, sections, blank };
+}
+
+/** The agents to make from one template: each its name and harness, a second one added on request. */
+function AgentRows(props: {
+  d: AgentDefinition;
+  rows: Row[];
+  harnesses: Harness[] | undefined;
+  harnessOf: (row: Row) => string | undefined;
+  onChange: (i: number, row: Partial<Row>) => void;
+  onAdd: () => void;
+  onRemove: (i: number) => void;
+}) {
+  const { d, rows, harnesses, harnessOf, onChange, onAdd, onRemove } = props;
+  const { t } = useTranslation("plugins");
+  return (
+    <div className="ml-7 space-y-2">
+      {rows.map((row, i) => (
+        <div key={i} className="flex flex-wrap items-center gap-2">
+          <Input
+            aria-label={t("picks.agentName", { template: visibleText(d.name), n: i + 1 })}
+            value={row.as}
+            onChange={(e) => onChange(i, { as: e.target.value })}
+            maxLength={100}
+            aria-invalid={!row.as.trim() || undefined}
+            className="min-w-0 flex-1"
+          />
+          {!row.as.trim() && <p className="w-full text-[13px] text-danger">{t("picks.nameFirst")}</p>}
+          {harnesses && harnesses.length > 0 && (
+            <Select value={harnessOf(row) ?? ""} onValueChange={(id) => onChange(i, { harnessId: id })}>
+              <SelectTrigger aria-label={t("picks.harnessOf", { name: visibleText(row.as || d.name) })} className="w-full sm:w-56">
+                <SelectValue placeholder={t("picks.pickHarness")} />
+              </SelectTrigger>
+              <SelectContent>
+                {harnesses.map((h) => (
+                  <SelectItem key={h.id} value={h.id}>
+                    {h.name}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          )}
+          {i > 0 && (
+            <Button type="button" variant="ghost" onClick={() => onRemove(i)}>
+              {t("picks.removeAgent", { name: visibleText(row.as || d.name) })}
+            </Button>
+          )}
+        </div>
+      ))}
+      <Button type="button" variant="ghost" onClick={onAdd}>
+        {t("picks.addAnother")}
+      </Button>
+    </div>
+  );
 }

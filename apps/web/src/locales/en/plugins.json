@@ -25,7 +25,12 @@
     "pickHarness": "Pick a harness",
     "harnessFirst": "Add a harness first to set up agents.",
     "triggers": "Triggers",
-    "startsJobs": "Starts Jobs of {{agent}}"
+    "startsJobs": "Starts Jobs of {{agent}}",
+    "agentName": "Name of agent {{n}} from {{template}}",
+    "nameFirst": "Name it, or remove it.",
+    "agentsIntro": "Each is made from one of the plugin's templates. Name them as you like: the plugin keeps their instructions up to date. You can make more from a template later, in New agent.",
+    "addAnother": "Add another from this template",
+    "removeAgent": "Remove {{name}}"
   },
   "tabs": {
     "discover": "Discover",
@@ -371,7 +376,8 @@
     "submit": "Update",
     "cancel": "Cancel",
     "stemTable": "{{assistant}} picks which of these changes apply after the update. One that removes values waits for your approval; what it leaves out is declined, as an unticked box.",
-    "titleAt": "Update {{name}} to {{sha}}"
+    "titleAt": "Update {{name}} to {{sha}}",
+    "templateReaches": "Template “{{name}}”: reaches {{agents}}, and the agents made from it next"
   },
   "skillSheet": {
     "notText": "{{path}} isn't text: it can be removed, not edited here",

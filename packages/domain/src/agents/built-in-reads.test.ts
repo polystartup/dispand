@@ -14,6 +14,8 @@ const DIRS = ["packages/domain/src", "apps/web/src"];
 
 /** [file, the declaration it is in, how many reads there, why]. */
 const LISTED: [string, string, number, string][] = [
+  ["apps/web/src/components/agents/AgentTemplate.tsx", "Duplicate", 1, "never duplicated: it has no such action"],
+  ["apps/web/src/components/agents/NewAgentStart.tsx", "ExistingStart", 1, "never offered to start from: it is no agent to copy"],
   ["apps/web/src/components/agents/PrivateCopy.tsx", "PrivateCopy", 1, "never copied: it has no such action"],
   ["apps/web/src/components/settings/AgentEditor.tsx", "AgentEditor", 1, "its name can't be typed over, and it has no Delete"],
   ["apps/web/src/components/settings/AgentEditor.tsx", "WhoHasAccess", 1, "not told of Stem, the workspace's"],

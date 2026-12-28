@@ -5,6 +5,7 @@ import { Tabs as TabsPrimitive } from "radix-ui";
 import { type ComponentProps, useState } from "react";
 import { CaseList } from "../components/cases/CaseList.tsx";
 import { JobList } from "../components/agents/JobList.tsx";
+import { Duplicate, TemplateWell } from "../components/agents/AgentTemplate.tsx";
 import { PrivateCopy } from "../components/agents/PrivateCopy.tsx";
 import { TriggerList } from "../components/agents/TriggerList.tsx";
 import { RecordTab } from "../components/agents/RecordTab.tsx";
@@ -14,7 +15,7 @@ import { StateTabs } from "../components/settings/Tabs.tsx";
 import { PageHeader } from "../components/Placeholder.tsx";
 import { orpc } from "../lib/api.ts";
 import { useTranslation } from "react-i18next";
-import { qualifiedName } from "@dispand/domain/plugins/names";
+import { visibleText } from "@dispand/domain/visible-text";
 
 const TABS = ["settings", "triggers", "jobs", "record", "cases", "memory"] as const;
 
@@ -53,12 +54,12 @@ function EditAgent() {
   const navigate = Route.useNavigate();
   const agent = useQuery(orpc.agents.get.queryOptions({ input: { id } }));
   const [unsaved, setUnsaved] = useState(false);
+  // The form starts again on an unlink made here alone: one made elsewhere leaves a draft as it is, and its save is refused as changed since read.
+  const [unlinks, setUnlinks] = useState(0);
+  const [unlinked, setUnlinked] = useState<{ name: string; plugin: string } | null>(null);
   return (
     <>
-      <PageHeader
-        title={agent.data ? qualifiedName(agent.data.plugin?.name ?? null, agent.data.name) : t("page.fallbackTitle")}
-        subtitle={t("page.subtitle")}
-      />
+      <PageHeader title={agent.data ? agent.data.name : t("page.fallbackTitle")} subtitle={t("page.subtitle")} />
       {agent.error && (
         <p role="alert" className="text-[14px] text-danger">
           {t("page.failed")}
@@ -70,8 +71,24 @@ function EditAgent() {
             <Link to="/inbox" search={{ actor: agent.data.id }} className="inline-flex min-h-11 items-center text-accent hover:underline">
               {t("page.inbox")}
             </Link>
-            <PrivateCopy key={agent.data.id} agent={agent.data} unsaved={unsaved} />
+            <div className="flex flex-wrap items-center gap-2">
+              {!agent.data.template && <Duplicate agent={agent.data} />}
+              <PrivateCopy key={agent.data.id} agent={agent.data} unsaved={unsaved} />
+            </div>
           </div>
+          <TemplateWell
+            agent={agent.data}
+            unsaved={unsaved}
+            onUnlinked={(plugin) => {
+              setUnlinked({ name: agent.data.name, plugin });
+              setUnlinks((n) => n + 1);
+            }}
+          />
+          {unlinked && (
+            <p role="status" className="mb-4 rounded-xl bg-stripe p-4 text-[14px]">
+              {t("template.unlinked", { name: visibleText(unlinked.name), plugin: unlinked.plugin })}
+            </p>
+          )}
           <StateTabs
             label={t("page.tabs")}
             tabs={TABS.map((tab) => [tab, t(`page.tab.${tab}`)] as const)}
@@ -84,7 +101,12 @@ function EditAgent() {
           >
             {/* Kept mounted: switching tabs must not drop an unsaved draft. Keyed: moving between two agents (history) must not keep the previous one's. */}
             <TabsPrimitive.Content value="settings" forceMount className="data-[state=inactive]:hidden">
-              <EditorOnceRead key={agent.data.id} agent={agent.data} read={agent.isFetchedAfterMount && agent.isSuccess} onUnsaved={setUnsaved} />
+              <EditorOnceRead
+                key={`${agent.data.id}:${unlinks}`}
+                agent={agent.data}
+                read={agent.isFetchedAfterMount && agent.isSuccess}
+                onUnsaved={setUnsaved}
+              />
             </TabsPrimitive.Content>
             <TabsPrimitive.Content value="triggers">
               <TriggerList agentId={agent.data.id} />
