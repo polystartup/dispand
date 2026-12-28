@@ -9,6 +9,7 @@ import { expect, test } from "vitest";
 // files, each created once (O_EXCL) in a fresh folder renamed whole into place, never replaced.
 // attachments.ts neither: a chat message's files in a run folder, each created once (O_EXCL) and renamed whole into place, never replaced.
 // claude-code.ts neither: the image's Claude Code, installed in a fresh folder renamed whole into place.
+// file-args.ts neither: a plugin call's copies of Job files, each created once (O_EXCL) in a fresh folder, removed after the call.
 test("no runner source writes or renames a file except through writeDurable", () => {
   const dir = join(import.meta.dirname);
   const offenders = readdirSync(dir)
@@ -21,7 +22,8 @@ test("no runner source writes or renames a file except through writeDurable", ()
         f !== "memory.ts" &&
         f !== "plugin-servers.ts" &&
         f !== "attachments.ts" &&
-        f !== "claude-code.ts",
+        f !== "claude-code.ts" &&
+        f !== "file-args.ts",
     )
     .filter((f) =>
       /\b(writeFileSync|renameSync|writeFile|rename|appendFileSync|appendFile|copyFileSync|copyFile)\s*\(/.test(readFileSync(join(dir, f), "utf8")),
