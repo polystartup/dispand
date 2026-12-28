@@ -205,6 +205,8 @@ export type InitialContext = {
    * itself, whose checks passed on that preview. Server-owned.
    */
   asPreviewed?: boolean;
+  /** A page's change of a tool permission: the action's permission as the page showed it, held to under the write's locks. Server-owned. */
+  permissionSeen?: "run" | "ask" | "off";
   headers: Headers;
   /** Headers the web server adds to the response (refreshed session cookies). */
   resHeaders: Headers;

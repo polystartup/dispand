@@ -115,5 +115,12 @@ test("with strict permissions, a Run is given only for what it was shown for: it
     .where(eq(agents.id, agent.id));
   await expect(use("tool_permissions_set", { ...set, seen: stale })).rejects.toMatchObject({ code: "CONFLICT", data: { key: "pages.toolMoved" } });
   await use("tool_permissions_set", { ...set, seen: await seen() });
-  expect(((await use("tool_permissions", {}, false)) as { tools: { actions: { permission: string }[] }[] }[])[0]!.tools[0]!.actions[0]!.permission).toBe("run");
+  const permission = async () =>
+    ((await use("tool_permissions", {}, false)) as { tools: { actions: { permission: string }[] }[] }[])[0]!.tools[0]!.actions[0]!.permission;
+  expect(await permission()).toBe("run");
+  // Turned Off in Dispand after the page read it as Run: the stale page can't give the Run back.
+  const asRun = await seen();
+  await call(router.agents.setToolPermission, { agentId: agent.id, toolId: tool.id, action: "echo", permission: "off" }, { context: owner });
+  await expect(use("tool_permissions_set", { ...set, seen: asRun })).rejects.toMatchObject({ code: "CONFLICT", data: { key: "pages.toolMoved" } });
+  expect(await permission()).toBe("off");
 });

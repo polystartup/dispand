@@ -77,13 +77,16 @@ export const toolPermissions: PageRead = {
               return {
                 toolId: tool.id,
                 name: tool.name,
-                actions: enabledActions(tool).map((a) => ({
-                  name: a.name,
-                  description: a.description,
-                  readOnly: a.readOnly === true,
-                  seen: shownToken(context.secrets, "action", tool.id, shownOf(agent.id, tool, a, strict)),
-                  permission: denied.includes(a.name) ? "off" : unasked.includes(a.name) ? "run" : "ask",
-                })),
+                actions: enabledActions(tool).map((a) => {
+                  const permission: Permission = denied.includes(a.name) ? "off" : unasked.includes(a.name) ? "run" : "ask";
+                  return {
+                    name: a.name,
+                    description: a.description,
+                    readOnly: a.readOnly === true,
+                    seen: shownToken(context.secrets, "action", tool.id, shownOf(agent.id, tool, a, strict, permission)),
+                    permission,
+                  };
+                }),
               };
             })
             .sort((a, b) => a.name.localeCompare(b.name)),
@@ -96,14 +99,30 @@ export const toolPermissions: PageRead = {
 /**
  * What a page read of an action: all of it as its tool lists it now (its description, whether it only reads, its input and
  * output), the tool's revision, which a repoint moves, and with strict permissions what a Run is given for (`strictTargets`:
- * the plugin's commit, the skills' files, the agent's revision). A Run is given only for the action and target the manager saw.
+ * the plugin's commit, the skills' files, the agent's revision), and its permission as shown. A Run is given only for the action
+ * and target the manager saw, over the decision they saw.
  */
-const shownOf = (agentId: string, tool: Parameters<StrictTargets>[0] & { permissionRevision: number }, action: object, strict: StrictTargets | null) => ({
-  agentId,
-  action,
-  revision: tool.permissionRevision,
-  target: strict?.(tool) ?? null,
-});
+const shownOf = (
+  agentId: string,
+  tool: Parameters<StrictTargets>[0] & { permissionRevision: number },
+  action: object,
+  strict: StrictTargets | null,
+  permission: Permission,
+) => ({ agentId, action, revision: tool.permissionRevision, target: strict?.(tool) ?? null, permission });
+
+/** The permission an action's token was shown with, read as it is now; refused when it holds none of the three (`pages.toolMoved`). */
+async function shownAs(context: Parameters<PageAct["act"]>[0], input: { agentId: string; toolId: string; action: string; seen: string }): Promise<Permission> {
+  const [tool] = await context.db
+    .select()
+    .from(tools)
+    .where(and(eq(tools.id, input.toolId), eq(tools.workspaceId, context.access.workspaceId)));
+  const action = tool && enabledActions(tool).find((a) => a.name === input.action);
+  const strict = tool ? await strictTargets(context.db, context.access.workspaceId, input.agentId, [tool]) : null;
+  const found =
+    action && Permission.options.find((p) => shownToken(context.secrets, "action", tool.id, shownOf(input.agentId, tool, action, strict, p)) === input.seen);
+  if (!found) throw new ORPCError("CONFLICT", message("pages.toolMoved"));
+  return found;
+}
 
 /** One action of one of an agent's tools set to Run, Ask or Off, as the agent's page sets it. */
 const toolPermissionsSet: PageAct = {
@@ -114,6 +133,8 @@ const toolPermissionsSet: PageAct = {
     const { workspaceId } = context.access;
     await inReach(context.db, workspaceId, input.agentId);
     const { router } = await import("../rpc/router.ts");
+    // Which permission the page showed, of the three its token can hold: the write holds to it under its locks (`permissionSeen`).
+    const seenAs = await shownAs(context, { ...input, seen });
     const pageAct = async (tx: Tx, id: string) => {
       await page.hold(tx);
       // Read in the save's transaction, after its lock: one made private or given to a plugin meanwhile is out of reach.
@@ -126,11 +147,11 @@ const toolPermissionsSet: PageAct = {
       if (!action) throw new ORPCError("CONFLICT", message("pages.toolMoved"));
       // The target the Run was just written for, read in the same transaction (`runOn`): a plugin updated since is refused.
       const strict = await strictTargets(tx, workspaceId, id, [tool]);
-      asShown(context.secrets, { kind: "action", id: tool.id, value: shownOf(id, tool, action, strict) }, seen, "pages.toolMoved");
+      asShown(context.secrets, { kind: "action", id: tool.id, value: shownOf(id, tool, action, strict, seenAs) }, seen, "pages.toolMoved");
       await page.ok(tx, null, { agentId: id, toolId: input.toolId, action: input.action, decision: input.permission });
     };
     await call(router.agents.setToolPermission as never, input as never, {
-      context: { ...context, pageAct } as never,
+      context: { ...context, pageAct, permissionSeen: seenAs } as never,
       path: ["agents", "setToolPermission"],
     });
     // shortcut: told committed once the procedure returns, as an agent's change is (`agent-acts.ts`).

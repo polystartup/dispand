@@ -108,7 +108,11 @@ test.each(["en", "fr"] as const)("what a page reads with no click is said in one
     expect(i18n.getResource(language, "questions", `proposal.page.unclicked.${call}`), call).toEqual(expect.any(String));
   show(<ProposalSummary proposal={proposal([build("<p>People</p>", { removePeople: true, changeTeams: true })])} />, language);
   if (language === "en")
-    expect(screen.getByText("Without a click, its code can also read the workspace's people with their roles and the teams and who is in each.")).toBeTruthy();
+    expect(
+      screen.getByText(
+        "Without a click, its code can also read the workspace's people with their roles and the teams and who is in each, and the names of everyone in the workspace.",
+      ),
+    ).toBeTruthy();
   cleanup();
   // A page that only reads says nothing more: its lines already say what it reads.
   show(<ProposalSummary proposal={proposal([build("<p>Audit</p>", { readAudit: true })])} />, language);

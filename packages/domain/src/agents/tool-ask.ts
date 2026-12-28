@@ -257,7 +257,8 @@ export async function unaskedByAgent(db: Db | Tx, workspaceId: string, tool: Too
 
 export const Permission = z.enum(["run", "ask", "off"]);
 export type Permission = z.infer<typeof Permission>;
-type Change = { agentId: string; toolId: string; action: string; permission: Permission };
+/** `seenAs`: what the action was shown as where it is changed (a page's), refused once it is not so any more. */
+type Change = { agentId: string; toolId: string; action: string; permission: Permission; seenAs?: Permission };
 
 /** A permission written: whether it wasn't so already. */
 type Written = { changed: boolean };
@@ -316,6 +317,9 @@ async function writePermission(db: Db | Tx, workspaceId: string, to: Change, rem
       .where(and(eq(agentToolDecisions.agentId, agentId), eq(agentToolDecisions.toolId, toolId), eq(agentToolDecisions.action, action)));
     if (remembering && was?.decision === "off") return null;
     const strict = await strictTargets(tx, workspaceId, agentId, [tool]);
+    // As the agent's page shows it (`savedPermissions`), read with its locks held: a decision made since is never replaced unseen.
+    const now = was?.decision === "off" ? "off" : was?.decision === "run" && holds(strict, was, tool) ? "run" : "ask";
+    if (to.seenAs && to.seenAs !== now) throw new ORPCError("CONFLICT", message("pages.toolMoved"));
     await decide(tx, [{ agentId, toolId, action, ...(decision === "run" ? runOn(tool, strict) : { decision }) }]);
     // A Run that had stopped holding may still run in a conversation begun before: one that goes is a change, and so is one that holds again.
     return { changed: (was?.decision ?? "ask") !== decision || (decision === "run" && !holds(strict, was!, tool)) };

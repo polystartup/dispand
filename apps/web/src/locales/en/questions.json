@@ -891,7 +891,7 @@
         "budgets_overview": "the budgets and limits per Job of the workspace and its agents",
         "prices_overview": "the prices of the cloud harnesses' models",
         "people_list": "the workspace's people with their roles",
-        "teams_overview": "the teams and who is in each",
+        "teams_overview": "the teams and who is in each, and the names of everyone in the workspace",
         "tool_permissions": "the agents' tools and what each may do without asking",
         "plugins_installed": "the workspace's plugins",
         "plugin_removal": "what uninstalling a plugin would remove"
