@@ -575,7 +575,10 @@ const SETUP: Omit<SetupModel, "items" | "changes" | "takes"> & {
         {
           version: 2,
           code: "<p>Hi</p>",
-          powers: { read: ["t1"], deleteTables: ["t1"], deleteRows: ["t1"], changeTables: ["t1"], changeRows: ["t1"] },
+          powers: {
+            ...{ read: ["t1"], deleteTables: ["t1"], deleteRows: ["t1"], changeTables: ["t1"], changeRows: ["t1"] },
+            invitePeople: { people: [{ email: "ana@example.com", role: "member" }] },
+          },
           agentId: null,
           approvedById: null,
           approvedAt: T(3),

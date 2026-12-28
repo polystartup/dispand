@@ -42,7 +42,7 @@ import { MaxWorking, ModelName } from "../harnesses/procedures.ts";
 import { MEMORY_TARGETS, MemoryEntryInput } from "../memory/model.ts";
 import { ModelRule } from "../models/match.ts";
 import { PageTitle } from "../pages/procedures.ts";
-import type { PagePower } from "../pages/powers.ts";
+import { Powers, type PagePower } from "../pages/powers.ts";
 import { KEPT_VERSIONS } from "../pages/versions.ts";
 import { BUNDLES, MAX_AGENT_TABLES } from "../platform/bundles.ts";
 import { AgentFrontmatter, MAX_DEFINITIONS, PrimitiveDefinition } from "../plugins/definitions.ts";
@@ -777,6 +777,8 @@ const PageRecord = only({
           changeTeams: z.literal(true).optional(),
           changeToolPermissions: z.literal(true).optional(),
           managePlugins: z.literal(true).optional(),
+          // Addresses, no id: the archive is the workspace's, as its invitations are.
+          invitePeople: Powers.shape.invitePeople,
           read: Tables.optional(),
         } satisfies Record<PagePower, z.ZodType>),
         /** The agent that built it. */
