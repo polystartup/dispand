@@ -48,7 +48,14 @@ const HOP = new Set(["proxy-connection", "proxy-authorization"]);
  */
 export function ownAppRoute(address: () => Promise<string | undefined>) {
   const refuse = (res: ServerResponse, status: number, text: string) => void res.writeHead(status, { "content-type": "text/plain; charset=utf-8" }).end(text);
-  return {
+  const route = {
+    /** The proxy's handler: a plain http request to one of `OWN_APP_HOSTS` goes to the app, any other to `next`. */
+    before(next: (req: IncomingMessage, res: ServerResponse) => Promise<void>) {
+      return async (req: IncomingMessage, res: ServerResponse): Promise<void> => {
+        const target = /^http:\/\//i.test(req.url ?? "") ? URL.parse(req.url!) : null;
+        return target && OWN_APP_HOSTS.has(target.hostname) ? route.request(req, res, target) : next(req, res);
+      };
+    },
     /** A plain http request through the proxy (absolute form), to `target`, one of `OWN_APP_HOSTS`. */
     async request(req: IncomingMessage, res: ServerResponse, target: URL): Promise<void> {
       // An upgrade comes through a tunnel (`tunnel`), where its Origin is checked.
@@ -64,7 +71,7 @@ export function ownAppRoute(address: () => Promise<string | undefined>) {
       const upstream = request({ host, port, method: req.method, path: `${target.pathname}${target.search}`, headers, setHost: false, agent: false });
       upstream.once("response", (answer) => {
         try {
-          res.writeHead(answer.statusCode ?? 502, answer.rawHeaders);
+          res.writeHead(answer.statusCode!, answer.rawHeaders);
         } catch {
           // A status or header Node's parser took but won't send: the app's failure, never the supervisor's.
           answer.destroy();
@@ -105,12 +112,15 @@ export function ownAppRoute(address: () => Promise<string | undefined>) {
         if (!line.startsWith("GET ") || !named("upgrade").some((u) => u.toLowerCase() === "websocket") || !ownAppOrigin(named("origin")))
           return deny("403 Forbidden", REFUSED_NOTE);
         const host = await address();
-        if (client.destroyed) return;
+        // Gone meanwhile (the proxy's sockets stay half open, so its end is enough): nothing is opened for it.
+        if (client.destroyed || client.readableEnded) return;
         if (!host) return deny("502 Bad Gateway", unanswered(port));
         const upstream = connect({ host, port });
         track(upstream);
-        upstream.once("error", () => (upstream.readyState === "opening" ? deny("502 Bad Gateway", unanswered(port)) : client.destroy()));
+        let connected = false;
+        upstream.once("error", () => (connected ? client.destroy() : deny("502 Bad Gateway", unanswered(port))));
         upstream.once("connect", () => {
+          connected = true;
           upstream.write(held);
           upstream.pipe(client);
           client.pipe(upstream);
@@ -122,4 +132,5 @@ export function ownAppRoute(address: () => Promise<string | undefined>) {
       if (head.length) read(Buffer.alloc(0));
     },
   };
+  return route;
 }

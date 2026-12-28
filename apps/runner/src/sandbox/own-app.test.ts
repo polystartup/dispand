@@ -16,7 +16,7 @@ const listen = (server: Server) => new Promise<number>((done) => server.listen(0
 beforeAll(async () => {
   app = createServer((req, res) => {
     let body = "";
-    req.on("data", (d: Buffer) => (body += d));
+    req.on("data", (d: Buffer) => (body += d.toString()));
     req.on("end", () => {
       reached.push({ method: req.method!, url: req.url!, host: req.headers.host!, body });
       res.writeHead(200, { "content-type": "text/plain", "x-app": "1" }).end(`app ${req.url}`);
@@ -49,7 +49,7 @@ const send = (path: string, headers: OutgoingHttpHeaders, method = "GET", body =
     });
     req.once("response", (res) => {
       let text = "";
-      res.on("data", (d: Buffer) => (text += d));
+      res.on("data", (d: Buffer) => (text += d.toString()));
       res.on("end", () => done({ status: res.statusCode!, text, headers: res.headers }));
     });
     req.once("error", fail);
@@ -63,7 +63,7 @@ const tunnel = (handshake: string) =>
     let all = "";
     let sent = false;
     s.on("data", (d: Buffer) => {
-      all += d;
+      all += d.toString();
       if (!sent && all.includes("\r\n\r\n")) {
         sent = true;
         all = "";
@@ -172,7 +172,7 @@ test("an answer the browser can't be given, or one cut midway, fails that reques
         const req = request({ host: "127.0.0.1", port: proxyPort, path: `http://localhost:${port}/`, headers: { "sec-fetch-site": "none" } });
         req.once("response", (res) => {
           let text = "";
-          res.on("data", (d: Buffer) => (text += d));
+          res.on("data", (d: Buffer) => (text += d.toString()));
           res.once("end", () => done(`${res.statusCode} ended`));
           res.once("error", () => done(`${res.statusCode} cut`));
           res.once("aborted", () => done(`${res.statusCode} cut`));
@@ -197,5 +197,69 @@ test("an answer the browser can't be given, or one cut midway, fails that reques
     expect((await send("/after", { "sec-fetch-site": "none" })).status).toBe(200);
   } finally {
     raw.close();
+  }
+});
+
+test("a tunnel is refused without the session's worker or with nothing listening, and takes a handshake however it arrives", async () => {
+  worker = undefined;
+  expect(await tunnel(ws(`http://localhost:${appPort}`))).toBe("HTTP/1.1 502 Bad Gateway");
+  worker = "127.0.0.1";
+  // The handshake sent with the CONNECT, then in two pieces.
+  const raw = (pieces: string[]) =>
+    new Promise<string>((done) => {
+      const s = connect(proxyPort, "127.0.0.1", () => {
+        for (const [i, piece] of pieces.entries()) setTimeout(() => s.write(piece), i * 50);
+      });
+      let all = "";
+      s.on("data", (d: Buffer) => (all += d.toString()));
+      s.on("close", () => done(all.split("\r\n\r\n").slice(1).join("\r\n\r\n").split("\r\n")[0]!));
+      setTimeout(() => s.destroy(), 1500);
+    });
+  const connectLine = `CONNECT localhost:${appPort} HTTP/1.1\r\nhost: localhost:${appPort}\r\n\r\n`;
+  const handshake = ws(`http://localhost:${appPort}`);
+  expect(await raw([connectLine + handshake])).toBe("HTTP/1.1 101 Switching Protocols");
+  expect(await raw([connectLine, handshake.slice(0, 40), handshake.slice(40)])).toBe("HTTP/1.1 101 Switching Protocols");
+  // Past 16 KiB with no end in sight.
+  expect(await raw([connectLine, `GET /hmr HTTP/1.1\r\nx-pad: ${"a".repeat(17_000)}`])).toBe("HTTP/1.1 431 Request Header Fields Too Large");
+  // Nothing listening on that port.
+  const closed = createServer();
+  const port = await listen(closed);
+  closed.close();
+  const line = await new Promise<string>((done) => {
+    const s = connect(proxyPort, "127.0.0.1", () =>
+      s.write(`CONNECT localhost:${port} HTTP/1.1\r\n\r\n${ws(`http://localhost:${port}`).replace(`localhost:${appPort}`, `localhost:${port}`)}`),
+    );
+    let all = "";
+    s.on("data", (d: Buffer) => (all += d.toString()));
+    s.on("close", () => done(all.split("\r\n\r\n")[1]!.split("\r\n")[0]!));
+  });
+  expect(line).toBe("HTTP/1.1 502 Bad Gateway");
+});
+
+test("a request or a tunnel gone while the worker's address is read opens nothing", async () => {
+  let answer: (host: string) => void = () => {};
+  const route = ownAppRoute(() => new Promise<string>((done) => (answer = done)));
+  const slow = createServer((req, res) => void route.request(req, res, new URL(req.url!)));
+  slow.on("connect", (req, client, head) => route.tunnel(client, head, appPort, () => {}));
+  const port = await listen(slow);
+  reached.length = 0;
+  try {
+    const req = request({ host: "127.0.0.1", port, path: `http://localhost:${appPort}/gone`, headers: { "sec-fetch-site": "none" } });
+    req.on("error", () => {});
+    req.end();
+    await new Promise((r) => setTimeout(r, 200));
+    req.destroy();
+    await new Promise((r) => setTimeout(r, 200));
+    answer("127.0.0.1");
+    const s = connect(port, "127.0.0.1", () => s.write(`CONNECT localhost:${appPort} HTTP/1.1\r\n\r\n${ws(`http://localhost:${appPort}`)}`));
+    s.on("error", () => {});
+    await new Promise((r) => setTimeout(r, 200));
+    s.destroy();
+    await new Promise((r) => setTimeout(r, 200));
+    answer("127.0.0.1");
+    await new Promise((r) => setTimeout(r, 300));
+    expect(reached).toEqual([]);
+  } finally {
+    slow.close();
   }
 });

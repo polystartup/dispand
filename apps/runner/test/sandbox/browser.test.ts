@@ -267,11 +267,16 @@ describe.skipIf(!RUNTIME || !process.env.DISPAND_SANDBOX_STATE)(`the Browser run
     };
     const [mine] = [await session("a"), await session("b")];
     const b = await browser(() => mine.address());
+    /** Opens an address as the agent types it, and gives the page's own words (the result names a file for its snapshot). */
+    const page = async (url: string) => {
+      await b.call("browser_navigate", { url });
+      return text(await b.call("browser_evaluate", { function: "() => document.title + ' ' + document.body.innerText" }));
+    };
     const open8080 = async (path: string) => {
       // The app may still be starting.
       for (let i = 0; ; i++) {
-        const result = text(await b.call("browser_navigate", { url: `http://localhost:8080${path}` }));
-        if (!result.includes("listening on 0.0.0.0") || i === 10) return result;
+        const words = await page(`http://localhost:8080${path}`);
+        if (!words.includes("Nothing answers") || i === 15) return words;
         await new Promise((r) => setTimeout(r, 1000));
       }
     };
@@ -284,7 +289,7 @@ describe.skipIf(!RUNTIME || !process.env.DISPAND_SANDBOX_STATE)(`the Browser run
     );
     expect(fromApp, fromApp).toContain("fetch 200, ws open");
     // A server bound to its worker's loopback alone can't be reached: the agent is told how to start it.
-    expect(text(await b.call("browser_navigate", { url: "http://localhost:8081/" }))).toContain("listening on 0.0.0.0");
+    expect(await page("http://localhost:8081/")).toContain("listening on 0.0.0.0");
     // A public page reaches nothing of it: requests, an image, a frame, a WebSocket, a navigation.
     await b.call("browser_tabs", { action: "new" });
     expect(text(await b.call("browser_navigate", { url: "https://example.com/" }))).toContain("Example Domain");

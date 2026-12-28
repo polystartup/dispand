@@ -533,13 +533,9 @@ export async function openEgress(o: EgressOptions): Promise<Egress> {
   );
   const sockets = new Set<Socket>();
   const aborts = new Set<AbortController>();
-  const forward = o.relay ?? modelForwarder(o.keys, aborts, o.origins, o.meter);
+  const forward = modelForwarder(o.keys, aborts, o.origins, o.meter);
   const ownApp = o.ownApp && ownAppRoute(o.ownApp);
-  const server = createServer((req, res) => {
-    const target = ownApp && /^http:\/\//i.test(req.url ?? "") ? URL.parse(req.url!) : null;
-    if (ownApp && target && OWN_APP_HOSTS.has(target.hostname)) return void ownApp.request(req, res, target);
-    return void forward(req, res);
-  });
+  const server = createServer(o.relay ?? ownApp?.before(forward) ?? forward);
   const removeNetwork = async () => {
     await run(docker, ["network", "disconnect", "-f", o.network, self], { env: dockerEnv }).catch(() => undefined);
     await run(docker, ["network", "rm", o.network], { env: dockerEnv }).catch(() => undefined);

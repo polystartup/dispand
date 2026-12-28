@@ -352,7 +352,7 @@ test("a session's tool route opens `localhost` to its session's worker alone, an
       const req = request({ host: "127.0.0.1", port: 3128, path: url, headers: site ? { "sec-fetch-site": site } : {} });
       req.once("response", (res) => {
         let text = "";
-        res.on("data", (d: Buffer) => (text += d)).on("end", () => done(`${res.statusCode} ${text}`));
+        res.on("data", (d: Buffer) => (text += d.toString())).on("end", () => done(`${res.statusCode} ${text}`));
       });
       req.end();
     });
@@ -378,6 +378,14 @@ test("a session's tool route opens `localhost` to its session's worker alone, an
   try {
     expect(without.env.PLAYWRIGHT_MCP_PROXY_SERVER).toBeUndefined();
     expect(await get(`http://localhost:${appPort}/page`, "none")).toBe("403 ");
+    // A tunnel to a loopback name is a loopback address like any other there.
+    const { connect } = await import("node:net");
+    const line = await new Promise<string>((done) => {
+      const sock = connect(3128, "127.0.0.1", () => sock.write(`CONNECT localhost:${appPort} HTTP/1.1\r\n\r\n`));
+      let out = "";
+      sock.on("data", (d: Buffer) => (out += d.toString())).on("close", () => done(out.split("\r\n")[0]!));
+    });
+    expect(line).toBe("HTTP/1.1 403 Forbidden");
   } finally {
     await without.close();
   }

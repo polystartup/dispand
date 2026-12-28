@@ -236,7 +236,8 @@ export function addressOn(docker: string, name: string, none: boolean): { read()
   return {
     read: async () => {
       if (address || revoked) return address;
-      await (looking ??= lookup().finally(() => (looking = undefined)));
+      looking ??= lookup().finally(() => (looking = undefined));
+      await looking;
       return address;
     },
     revoke: () => {
