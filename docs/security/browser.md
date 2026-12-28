@@ -125,6 +125,14 @@
   name, one the opener may not open, and one only managers open under "all" (`reachOf`) are not found. Never a private trigger's list or a private agent's, whoever opens it; a row's state only of a Job the rule above lets
   through (no conversation's, none marked for managers, even to a manager); rows, Jobs and the pick by id, position, kind, count and
   time, and the pick's reason as the Work list's own sentence: never a value of a row nor a Job's id.
+  What a page's triggers did (`pages/trigger-events-read.ts`, See what triggers did) is read in one snapshot: each fire of a
+  table change, a schedule and a poll or webhook item, of workspace triggers of workspace agents only, by id, kind, status and time.
+  Never a fire's message, an event's values, an item's content or its id (which is the sender's text), nor a poll's first items or
+  a Job's own. A Job is named only when the rule above lets it through; the power names no table, so, as "all", a table change
+  shows only for a table open to all, whoever opens the page (a member may have approved it): one only managers open, or one deleted
+  since, is left out in the statement that counts the lines, so not even a gap tells of it; a Take next list on such a table tells none of its changes. A Job's start or end that a trigger received
+  is there only for a Job the rule above lets through. A trigger made workspace from private shows its earlier table changes and due
+  times, as its own settings do.
   A page's acts in Dispand itself (`pages/acts.ts`: Stop your Jobs, and turning triggers on and off) run as the person who has it open with a member's reach, even for a manager: it stops only
   a Job they started themselves (by hand, through Stem or from a page they had open), never one that only runs for them or that another person ran again for them, a conversation's or one marked for managers, checked again under the Job's lock. Its transaction first holds the page's row and checks that the version that allowed it is still the page's, so a new version or a deletion waits for the stop or refuses it. Each leaves a `page.used` Audit row, written in the transaction that stops it. The app lets one through
   only on the person's click or key press in the page (`clickedOnly` in `apps/web/src/lib/page-calls.ts`). A click in the frame activates the app's window too,

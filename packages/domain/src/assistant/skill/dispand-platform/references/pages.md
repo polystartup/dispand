@@ -140,6 +140,18 @@ Rows come by id: give the page `read` on the same table and name each row from `
 never given, and a row's state shows only for a Job the person may see in a page. A table it doesn't name, or one the
 person may not open, gets an error. It runs closed, as a page that sees Jobs.
 
+## Showing what triggers did
+
+`seeTriggerEvents: true` lets the page read what the workspace's triggers did, for a log of what came in and what it
+started. The code calls `trigger_events` with `{ triggerId, agentId, before, beforeId }`, each optional.
+It answers the 50 latest, newest first, each as `{ id, triggerId, triggerName, agentId, agentName, kind, at, status,
+detail, heldBy, startedAt, jobId, tableId, rowId }`. `status` is `started`, `held` (it waits its turn), `skipped`,
+`refused` or `stopped`; `detail` says why it was skipped (`skipped-same-agent`, `skipped-overlap` or `out-of-scope`);
+`heldBy` is `{ scope, period }` while a budget holds it; a schedule's `at` is the time it was due. `jobId` names its Job when the person may see it in a page, and
+`tableId` and `rowId` the row a table change was about: name it from `rows_get`
+with `read`. For more, call again with `before` and `beforeId` set to the last line's `at` and `id`. It never gives a private trigger's, nor what
+came: no row values, no mail, no delivery. A change of a table only managers open, or one deleted since, is never there, even to a manager. It runs closed, as a page that sees Jobs.
+
 ## Stopping Jobs
 
 `stopJobs: true` lets the page stop a Job that the person who has it open started themselves, never another's or a
