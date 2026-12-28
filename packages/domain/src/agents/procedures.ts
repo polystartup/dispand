@@ -469,6 +469,7 @@ const create = memberProcedure.input(NewAgent).handler(async ({ input, context }
     // A rule it is made with says who chose it, as a later change of it does.
     if (row!.modelRule) await recordAgentUpdated(tx, calledBy(context), row!.id, ruleChange(row!.modelRule));
     if (context.pluginRecord) await recordCreated(tx, context.pluginRecord.pluginId, "agent", row!.id, context.pluginRecord.from);
+    await context.pageAct?.(tx, row!.id);
     // As saved: its row and its tables, read together.
     const [saved] = await agentsWithTables(tx).where(eq(agentsTable.id, row!.id));
     return saved!;
@@ -642,6 +643,7 @@ const update = memberProcedure
       const [first, ...others] = await changesOf(tx, before, (await settingsOf(tx, id))!);
       const rule = JSON.stringify(held!.modelRule) === JSON.stringify(row.modelRule) ? {} : ruleChange(row.modelRule);
       for (const changes of [{ ...first, ...rule }, ...others]) await recordAgentUpdated(tx, calledBy(context), id, changes);
+      await context.pageAct?.(tx, id);
       // As saved: its row and its tables, read together.
       const [saved] = await agentsWithTables(tx).where(eq(agentsTable.id, id));
       return { row: saved!, ended, closed };
@@ -662,12 +664,14 @@ const remove = memberProcedure.input(z.object({ id: z.string() })).handler(async
     // First, as the deletion takes it: no agent is given this one to ask once those that have it are read.
     await lockConsults(tx, context.access.workspaceId);
     // Held from here, as a workflow's save holds the agents it names: one saved meanwhile is seen.
-    await lockAgents(tx, eq(agentsTable.id, input.id));
+    // Deleted by another call meanwhile: nothing to delete, never told deleted twice.
+    if (!(await lockAgents(tx, eq(agentsTable.id, input.id))).length) throw new ORPCError("NOT_FOUND", message("agent.notFound"));
     await refuseChange(tx, context, { agentIds: [input.id] });
     if (await agentInUse(tx, context.access.workspaceId, input.id)) throw new ORPCError("CONFLICT", message("agent.workflowUses"));
     const recordLoss = await beforeRemoval(tx, { agents: [input.id] });
     const out = await context.engine.deleteAgents(tx, calledBy(context), [input.id]);
     await recordLoss(calledBy(context));
+    await context.pageAct?.(tx, input.id);
     return out;
   });
   context.engine.settled(out);

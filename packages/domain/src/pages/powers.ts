@@ -32,6 +32,13 @@ export const PAGE_POWERS = {
   stopJobs: { calls: ["jobs_stop"], dispand: true, clicks: ["jobs_stop"] },
   stopAnyJobs: { calls: ["jobs_stop_any"], dispand: true, manager: true, clicks: ["jobs_stop_any"] },
   readAudit: { calls: ["audit_list"], reads: true, dispand: true, manager: true },
+  deleteAgents: { calls: ["agents_remove"], destroys: true, dispand: true, manager: true, clicks: ["agents_remove"] },
+  changeAgents: {
+    calls: ["agents_overview", "agents_add", "agents_change"],
+    dispand: true,
+    manager: true,
+    clicks: ["agents_add", "agents_change"],
+  },
   read: { calls: ["tables_list", "tables_get", "rows_list", "rows_get", "rows_summary"], reads: true },
 } as const satisfies Record<
   string,
@@ -106,6 +113,18 @@ export const Powers = z.strictObject({
     .literal(true)
     .optional()
     .describe("Manager rights: it reads the workspace's Audit as a manager does, never people's sign-ins and password changes. Only a manager approves it"),
+  deleteAgents: z
+    .literal(true)
+    .optional()
+    .describe(
+      "Manager rights: it deletes the workspace's agents (never a private one, Stem or a plugin's), only on its person's click and when they manage the workspace. Give changeAgents too, to list them. Only a manager approves it",
+    ),
+  changeAgents: z
+    .literal(true)
+    .optional()
+    .describe(
+      "Manager rights: it lists the workspace's agents (never a private one, Stem or a plugin's), makes new ones with no table, tool or skill, and changes their name, model and instructions, only on its person's click and when they manage the workspace. Only a manager approves it",
+    ),
   read: Tables.optional().describe('The tables it reads, by id, or "all": every table of the workspace, those made later included'),
 } satisfies Record<PagePower, z.ZodType>);
 export type Powers = z.infer<typeof Powers>;

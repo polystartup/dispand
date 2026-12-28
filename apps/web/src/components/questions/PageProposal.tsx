@@ -67,12 +67,16 @@ export function PagePowers({ page, names }: { page: Item; names: ProposalView["n
       : switched
         ? format.list([...(switched.triggers ?? []).map(named), ...(switched.agents ?? []).map((id) => t("proposal.page.everyTrigger", { agent: nameOf(id) }))])
         : "";
-    return <li key={power}>{t(`proposal.page.powers.${power}`, { tables, names: started })}</li>;
+    const said = t(`proposal.page.powers.${power}`, { tables, names: started });
+    // One that destroys with manager rights says so on its own line, apart from what members may destroy.
+    return <li key={power}>{destroys(power) && manager(power) ? t("proposal.page.managerPart", { power: said }) : said}</li>;
   };
   const losing = powers.filter(destroys);
   // After the ones that destroy, those that use the opener's manager rights, under their own heading.
   const managing = powers.filter((power) => !destroys(power) && manager(power));
   const others = powers.filter((power) => !destroys(power) && !manager(power));
+  // One that destroys may use manager rights too: what the card says of them holds whatever heading it is under.
+  const usesManager = powers.some(manager);
   const onlyReads = powers.every(reads);
   return (
     <div className="flex flex-col gap-2 text-[14px] [overflow-wrap:anywhere]">
@@ -91,8 +95,15 @@ export function PagePowers({ page, names }: { page: Item; names: ProposalView["n
           <p className="font-semibold">{t("proposal.page.manager")}</p>
           <ul className="list-disc pl-5">{managing.map(line)}</ul>
           <p>{t("proposal.page.managerNote")}</p>
+          {/* What agents are told reaches every Job and every member: said plainly, and louder beside the Audit it could copy. */}
+          {powers.includes("changeAgents") && (
+            <p className={powers.includes("readAudit") ? "font-semibold text-danger" : undefined}>
+              {t(powers.includes("readAudit") ? "proposal.page.agentsInstructionsAudit" : "proposal.page.agentsInstructions")}
+            </p>
+          )}
         </div>
       )}
+      {managing.length === 0 && usesManager && <p>{t("proposal.page.managerOnlyNote")}</p>}
       {others.length + starts.length > 0 && (
         <div className="flex flex-col gap-1">
           <p>{t(losing.length > 0 ? "proposal.page.also" : "proposal.page.can")}</p>
@@ -106,7 +117,7 @@ export function PagePowers({ page, names }: { page: Item; names: ProposalView["n
         </div>
       )}
       {onlyReads && <p>{t(powers.length > 0 ? "proposal.page.onlyReads" : "proposal.page.noPowers")}</p>}
-      <p>{t(onlyReads ? "proposal.page.who" : managing.length > 0 ? "proposal.page.whoManager" : "proposal.page.whoDoes")}</p>
+      <p>{t(onlyReads ? "proposal.page.who" : usesManager ? "proposal.page.whoManager" : "proposal.page.whoDoes")}</p>
     </div>
   );
 }

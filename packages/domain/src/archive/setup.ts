@@ -740,6 +740,8 @@ const PageRecord = only({
           stopJobs: z.literal(true).optional(),
           stopAnyJobs: z.literal(true).optional(),
           readAudit: z.literal(true).optional(),
+          deleteAgents: z.literal(true).optional(),
+          changeAgents: z.literal(true).optional(),
           read: Tables.optional(),
         } satisfies Record<PagePower, z.ZodType>),
         /** The agent that built it. */

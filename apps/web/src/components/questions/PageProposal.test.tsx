@@ -116,6 +116,25 @@ test("a page that reads says which tables, by name, and that its preview uses ex
   expect(screen.getByText("Read Stock and Deleted table")).toBeTruthy();
 });
 
+test("a page whose only manager power destroys still says only a manager approves it, and that each does what their rights allow", () => {
+  show(<ProposalSummary proposal={proposal([build("<p>Agents</p>", { deleteAgents: true })])} />);
+  expect(
+    screen.getByText(
+      "Delete the workspace's agents with their triggers, everyone's private triggers and private memory with them included, and stop their Jobs, on your click in the page (uses manager rights)",
+    ),
+  ).toBeTruthy();
+  expect(screen.getByText(/^Only a manager can approve this page\. What uses manager rights/)).toBeTruthy();
+  expect(screen.getByText(/do all of this that their own rights allow/)).toBeTruthy();
+});
+
+test("a page that rewrites agents' instructions says so, and louder when it also reads the Audit", () => {
+  show(<ProposalSummary proposal={proposal([build("<p>Agents</p>", { changeAgents: true })])} />);
+  expect(screen.getByText(/^It can rewrite the instructions of the workspace's agents: they follow them/)).toBeTruthy();
+  cleanup();
+  show(<ProposalSummary proposal={proposal([build("<p>Agents</p>", { changeAgents: true, readAudit: true })])} />);
+  expect(screen.getByText(/it could copy what the Audit says into them/).className).toContain("text-danger");
+});
+
 test("a page that can lose data says so first, then the rest, whom it starts, and that nothing asks again", () => {
   const powers = { read: "all", addRows: ["table_1"], createTables: true, deleteTables: "all", deleteRows: ["table_1"] };
   const item = build("<p>Reset</p>", powers, { starts: [{ agentId: "agent_1", tableIds: ["table_1"] }] });

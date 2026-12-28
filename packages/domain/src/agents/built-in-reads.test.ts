@@ -37,6 +37,7 @@ const LISTED: [string, string, number, string][] = [
   ["packages/domain/src/imports/start.ts", "MADE_WITH.marketplace", 1, "a marketplace's, alike"],
   ["packages/domain/src/imports/write.ts", "Writer.#agents", 1, "written as the archive has it: a workspace has one"],
   ["packages/domain/src/imports/write.ts", "Writer.#toolsAndSkills", 1, "a skill's"],
+  ["packages/domain/src/pages/agent-acts.ts", "manageable", 1, "a page never manages it, as it manages no plugin's agent"],
   [
     "packages/domain/src/platform/rights.ts",
     "agentRights",
