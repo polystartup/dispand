@@ -57,7 +57,7 @@ const CLASSIFIED: Record<string, [Kind, number, string]> = {
   "engine/waits.ts#writeWaitOver": [
     "own",
     1,
-    "the platform's text that a wait is over (`waitOverText`): its time, the linked Jobs' ids and outcomes, their agents' names in a data block",
+    "the platform's text that a wait is over (`waitOverText`): its time, the linked Jobs' ids and outcomes, their agents' names in a data block; a source wait's (`wakeText`): its id, and the labels and values people or agents wrote in a data block",
   ],
   "engine/delivery.ts#Delivery.writeAnswer": ["answers", 1, "an orphaned answer as words (`answerText`)"],
   "engine/delivery.ts#Delivery.writeMessage": ["own", 2, "the person's own message"],

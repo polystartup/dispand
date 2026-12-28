@@ -2,7 +2,7 @@ import { and, count, eq, inArray, isNull, ne, sql, type Table } from "drizzle-or
 import { recordAudit } from "../audit/record.ts";
 import { BY_HAND } from "../engine/errors.ts";
 import type { Db, Tx } from "../db/client.ts";
-import { artifacts, chatQueue, cloudSessions, messageParts, messages, notes, proposals, questions, runs, setupSteps, stepRuns } from "../db/schema.ts";
+import { artifacts, chatQueue, cloudSessions, messageParts, messages, notes, proposals, questions, runs, setupSteps, stepRuns, waits } from "../db/schema.ts";
 import { pastContentPeriod, runPast } from "./period.ts";
 import { CONTENT_ITEM_KEPT, CONTENT_ITEMS } from "./words.ts";
 
@@ -204,6 +204,35 @@ export const RUN_ROWS = [
   ),
   // What the agent asked its person to do goes; that it did, and whether it was done, stays.
   rows(setupSteps, ["title", "note", "instructions", "otherwise", "manager"], ["id", "position", "runId", "required", "state", "createdAt", "changedAt"]),
+  // A wait's filters hold values a person or the agent wrote; the rest are ids, kinds, versions and times.
+  rows(
+    waits,
+    ["filters"],
+    [
+      "id",
+      "stepRunId",
+      "runId",
+      "workspaceId",
+      "kind",
+      "runIds",
+      "match",
+      "tableId",
+      "rowId",
+      "triggerId",
+      "operation",
+      "floor",
+      "snapshot",
+      "systemId",
+      "delivered",
+      "dueAt",
+      "state",
+      "metBy",
+      "sessionId",
+      "checkedAt",
+      "createdAt",
+      "settledAt",
+    ],
+  ),
 ] as const;
 
 /**
@@ -289,6 +318,7 @@ export async function removeRunContent(db: Db, runId: string, now: Date): Promis
       .set({ outcome: null, difference: null, groups: null, items: itemsKept, notes: null, setupNotes: null })
       .where(eq(proposals.runId, runId));
     await tx.update(setupSteps).set({ title: "", note: null, instructions: [], otherwise: null, manager: null }).where(eq(setupSteps.runId, runId));
+    await tx.update(waits).set({ filters: null }).where(eq(waits.runId, runId));
     await tx.delete(cloudSessions).where(inArray(cloudSessions.stepRunId, steps));
     await tx.delete(notes).where(eq(notes.runId, runId));
     // No start left to resume: a reopened chat starts a fresh session, told only what is left.

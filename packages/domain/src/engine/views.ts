@@ -112,7 +112,7 @@ export function stepView(s: StepRow) {
       ? { scope: mark.scope, period: mark.period, name: mark.name, never: mark.never }
       : undefined;
   const plan = paused === "planLimit" ? s.pendingAction?.plan : undefined;
-  // Waiting (`jobs_wait`), holding no place: for how many linked Jobs (none: a time), and until when; or queued once it is over.
+  // Waiting (`jobs_wait`), holding no place: for how many linked Jobs, an event or a row (none: a time), and until when; or queued once it is over.
   const wait = going(s) && !paused && !s.working && !s.queuedAt ? s.pendingAction?.wait : undefined;
   return {
     id,
@@ -147,7 +147,17 @@ export function stepView(s: StepRow) {
       ? { usage: { input: s.inputTokens, output: s.outputTokens ?? 0, cacheRead: s.cacheReadTokens ?? 0, cacheWrite: s.cacheWriteTokens ?? 0 } }
       : {}),
     ...(paused ? { paused } : {}),
-    ...(wait ? { wait: { id: wait.id, ...(wait.jobs ? { jobs: wait.jobs } : {}), until: wait.until, ...(wait.made ? { made: wait.made } : {}) } } : {}),
+    ...(wait
+      ? {
+          wait: {
+            id: wait.id,
+            ...(wait.jobs ? { jobs: wait.jobs } : {}),
+            ...(wait.kind ? { kind: wait.kind } : {}),
+            until: wait.until,
+            ...(wait.made ? { made: wait.made } : {}),
+          },
+        }
+      : {}),
     ...(s.pendingAction?.over && s.queuedAt ? { waitOver: s.pendingAction.over } : {}),
     // Held at its person's own plan limit: which window, and when it resets.
     ...(plan ? { plan: { harness: plan.harness, window: plan.window, until: plan.until } } : {}),

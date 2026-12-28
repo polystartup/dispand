@@ -273,7 +273,7 @@ export const AuditDetails = z
     triggerId: id,
     rootId: id,
     questionId: id,
-    /** A Job's wait and its kind (`engine/waits.ts`): `time` or `linked`. */
+    /** A Job's wait and its kind (`engine/waits.ts`): `time`, `linked`, `event` or `row`. */
     waitId: id,
     waitKind: kind,
     // The wait a new one replaced, in the same turn.

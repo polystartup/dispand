@@ -441,6 +441,21 @@ const ALLOWED: [string, string, string, number, Kind][] = [
     1,
     "identity",
   ],
+  // An event or a row wait: its source read with its Job's rights at each check, a trigger as open to that Job.
+  [
+    "engine/source-waits.ts",
+    "readerOf",
+    "return run?.ownerId && run.agentId ? { runId, ownerId: run.ownerId, workspaceId: run.workspaceId, agentId: run.agentId } : null;",
+    1,
+    "identity",
+  ],
+  [
+    "engine/source-waits.ts",
+    "sourceTrigger",
+    "const [trigger] = await db.select({ id: triggers.id, enabled: triggers.enabled, config: triggers.config }).from(triggers).where( and( eq(triggers.id, triggerId), eq(triggers.agentId, job.agentId), inArray(triggers.kind, [...ITEM_SOURCES]), openTrigger(runReader(db, { id: runId, ownerId: job.ownerId })), ), );",
+    1,
+    "identity",
+  ],
   [
     "platform/jobs-wait.ts",
     "waitTool",

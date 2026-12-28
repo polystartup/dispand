@@ -35,6 +35,7 @@ import { errorKind, logError } from "../log.ts";
 import { say, stored } from "../messages/index.ts";
 import { heldRefusal, organizationRefusal } from "../workspace/gate.ts";
 import { inScope as tableInScope, markOf, mayOpenTable, tableMark } from "../data/table-access.ts";
+import { sourcesClaimed } from "./source-waits.ts";
 import { markManagersOnly } from "./managers-mark.ts";
 import { shareHolds } from "../workspace/hold.ts";
 import { replayDeliveries } from "../triggers/webhooks.ts";
@@ -43,9 +44,8 @@ import { annotate, meter, recordError, spanEvent, tracer } from "../telemetry/in
 import { fillLastPoll, itemsOf, MAX_ITEM_BYTES, nextToken, noPolls, type PollCaller } from "../tools/poll.ts";
 import { pollProblemText } from "../tools/pollable.ts";
 import { signInOf } from "../tools/catalog.ts";
-import { removedFrom, signInFor } from "../tools/sign-in-for.ts";
-import { signInBy } from "../tools/store.ts";
-import { covers, ownTrigger } from "../runners/grants.ts";
+import { signInFor } from "../tools/sign-in-for.ts";
+import { beforeSignIn, pollSignIn } from "./poll-sign-in.ts";
 import { recordedAgentNameSql, recordedName, recordedPrivate, standing, stands } from "../triggers/access.ts";
 import { canonicalJson, JOB, leavesOut, takesItems, type TriggerConfig } from "../triggers/model.ts";
 import { MAX_HELD_POLL_ITEMS } from "../triggers/webhooks.ts";
@@ -248,25 +248,6 @@ async function signInProblem(db: Db | Tx, tool: typeof tools.$inferSelect, trigg
   const chosen = await signInFor(db, tool, { triggerId });
   return "refused" in chosen ? chosen.refused : null;
 }
-
-/**
- * Which OAuth sign-in the trigger's polls of a tool read with now, its tokens refreshed or not: the tool's own, another once someone
- * signs in, ends it, or has the tool sign in otherwise; on a tool of private accounts, that of the trigger's owner while its private
- * use holds (`ownTrigger`), another once they connect anew, none while they removed its agent from it. `since`: when it was made; `none`: it has none.
- */
-async function pollSignIn(db: Db | Tx, tool: typeof tools.$inferSelect, triggerId: string): Promise<{ key: string; none: boolean; since: Date | null }> {
-  if (tool.signInMode !== "private") {
-    const none = tool.auth === "oauth" && tool.oauthStatus === "authorize";
-    return { key: canonicalJson([tool.auth, none, tool.signedInAt?.getTime() ?? null]), none, since: tool.auth === "oauth" ? tool.signedInAt : null };
-  }
-  const own = await ownTrigger(db, triggerId);
-  const mine = own && (await signInBy(db, tool.id, own.person));
-  const made = mine && covers(own.openedFor, tool.id, mine) && mine.oauthStatus !== "authorize" && !(await removedFrom(db, mine.id, own.agentId)) ? mine : null;
-  return { key: canonicalJson(["private", made?.id ?? null]), none: !made, since: made?.createdAt ?? null };
-}
-
-/** Whether what was read at `at` came from a sign-in the trigger's polls have no more. */
-const beforeSignIn = (now: { none: boolean; since: Date | null }, at: Date) => now.none || (now.since !== null && now.since > at);
 
 /** Refuses the items waiting on a poll trigger, held locked: found with a sign-in its tool has no more. */
 async function dropWaiting(tx: Tx, triggerId: string): Promise<void> {
@@ -490,7 +471,7 @@ export class Scheduler {
       await this.engine.wakeWaiting();
     }).catch((err: unknown) => logError("engine.wakeWaiting failed", err));
     // Jobs' waits whose time or deadline came, or whose linked Jobs are over as they asked (`dueWaits`). Any failure is logged, never the tick's.
-    await (async () => this.engine.settleWaits(now))().catch((err: unknown) => logError("engine.settleWaits failed", err));
+    await this.settleWaits(now);
     // Jobs held at their limit per Job each sit on their source's Approval (`spending/job-items.ts`).
     await eachScope(this.db, heldScopes, async () => {
       for (const workspaceId of await reconcileHeldJobLimits(this.db, now)) this.engine.questionChanged(workspaceId);
@@ -509,6 +490,8 @@ export class Scheduler {
       await this.engine.announceCheckpoints();
       await this.continueRuns([...this.stalled, ...started]);
       await this.drainEvents(now, allowed, claims);
+      // The event and row waits whose sources this tick's claims touched, checked once those committed (`sourcesClaimed`).
+      await this.settleWaits(now);
     } catch (err) {
       // The runs its claims committed before it failed go on from the next tick.
       for (const runId of started) this.stalled.add(runId);
@@ -1307,6 +1290,11 @@ export class Scheduler {
     for (const { until, ...scope } of due) await this.claimBatch({ scope, until }, now, allowed, claims);
   }
 
+  /** The Jobs' waits due now (`Engine.settleWaits`): any failure, a synchronous one included, is logged, never the tick's. */
+  private async settleWaits(now: Date): Promise<void> {
+    await (async () => this.engine.settleWaits(now))().catch((err: unknown) => logError("engine.settleWaits failed", err));
+  }
+
   /**
    * The rest of the events due as the tick's claims began, a batch of each workspace in turn, until none
    * is left or `EVENT_BUDGET_MS` is spent. After the first batches' Jobs went on, and each round's go on
@@ -1367,6 +1355,12 @@ export class Scheduler {
         .orderBy(asc(events.createdAt), asc(events.id))
         .limit(EVENT_BATCH)
         .for("update", { of: events, skipLocked: true });
+      // Every claimed change, watched by a trigger or not, has the open waits on its table checked again (`source-waits.ts`).
+      await sourcesClaimed(
+        tx,
+        workspaceId,
+        due.map((e) => e.tableId),
+      );
       // Read after its events: a trigger made before one of them is seen. An event is its workspace's: the
       // triggers of that workspace's agents watch it, whoever made them.
       const rows = await tx

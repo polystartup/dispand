@@ -365,7 +365,7 @@ const ELSEWHERE: Record<string, string> = {
       [
         "What a session is told or asks of more",
         "engine",
-        "roots.ts MAX_AGENTS|cli-harness.ts MAX_DENIED|scheduler.ts MAX_WALK_PAGES|scheduler.ts MAX_CUT_SHORT|scheduler.ts MAX_QUICK_POLLS|cli-harness.ts MAX_FRAME_BYTES",
+        "roots.ts MAX_AGENTS|cli-harness.ts MAX_DENIED|scheduler.ts MAX_WALK_PAGES|scheduler.ts MAX_CUT_SHORT|scheduler.ts MAX_QUICK_POLLS|cli-harness.ts MAX_FRAME_BYTES|source-waits.ts MAX_TOLD",
       ],
       [
         "What one call sends or names, kept nowhere",

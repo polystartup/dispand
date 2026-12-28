@@ -51,7 +51,7 @@ export function JobWait({ runId, step, canAct, chat = false }: { runId: string; 
     seen.current = wait;
     // Gone before the answer to their Go on now: that answer tells it (`onEnded`).
     if (!was || wait || pending.current === was.id) return;
-    const deadline = step?.waitOver === "timedOut" || (!!was.jobs && Date.parse(was.until) <= Date.now());
+    const deadline = step?.waitOver === "timedOut" || ((!!was.jobs || !!was.kind) && Date.parse(was.until) <= Date.now());
     setAnnounced(endedBy.current === was.id ? t("wait.announce.youEnded") : t(deadline ? "wait.announce.deadline" : "wait.announce.over"));
   }, [wait, step?.waitOver, t]);
   // Once their confirmation shows, the focus goes to it: the buttons may have gone with the wait.
@@ -80,6 +80,10 @@ export function JobWait({ runId, step, canAct, chat = false }: { runId: string; 
                   {wait.jobs ? (
                     <>
                       {t("wait.jobs", { count: wait.jobs })} · <Trans t={t} i18nKey="wait.until" values={{ date }} components={[until!]} />
+                    </>
+                  ) : wait.kind ? (
+                    <>
+                      {t(`wait.${wait.kind}`)} · <Trans t={t} i18nKey="wait.until" values={{ date }} components={[until!]} />
                     </>
                   ) : (
                     <Trans t={t} i18nKey="wait.time" values={{ date }} components={[until!]} />

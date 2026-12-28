@@ -1,8 +1,8 @@
-import { and, count, desc, eq, gt, inArray, lte, not, or, type SQL, sql } from "drizzle-orm";
+import { and, count, desc, eq, gt, inArray, isNull, lte, not, or, type SQL, sql } from "drizzle-orm";
 import { recordAudit } from "../audit/record.ts";
 import type { Db, Tx } from "../db/client.ts";
-import { agents, messages, runs, waits, type WaitKind } from "../db/schema.ts";
-import { inScope, SYSTEM } from "../db/scope.ts";
+import { agents, messages, runs, WAIT_KINDS, waits, type WaitKind } from "../db/schema.ts";
+import { inRunScope, inScope, SYSTEM } from "../db/scope.ts";
 import { dataBlock, dataRule, dataTag } from "@dispand/runner-protocol";
 import { newId } from "../ids.ts";
 import { jobAgentNameSql } from "../jobs/agent-name.ts";
@@ -10,7 +10,8 @@ import type { JobIdentity } from "../platform/call.ts";
 import { meter } from "../telemetry/index.ts";
 import { notHeld } from "../workspace/gate.ts";
 import { recordReads } from "../workspace/private-reads.ts";
-import { type Outcome, outcomes, readableOf, readerOf } from "./conditions.ts";
+import { type Condition, type Outcome, outcomes, readableOf, readerOf } from "./conditions.ts";
+import { type Found, itemDue, itemWaiting, sourceEndedText, sourceOverText, systemIdOf } from "./source-waits.ts";
 import { ACTIVE_RUN } from "./discovery.ts";
 import { messageView, type Out, type StepRow } from "./views.ts";
 
@@ -57,15 +58,18 @@ export async function openWaits(db: Db | Tx, workspaceId: string): Promise<numbe
 export async function openGauge(db: Db) {
   const rows = await inScope(SYSTEM, () => db.select({ kind: waits.kind, n: count() }).from(waits).where(eq(waits.state, "waiting")).groupBy(waits.kind));
   const gauge = counts.gauge("dispand.waits.open", { description: "Waits of Jobs open now" });
-  for (const kind of ["time", "linked"] as const) gauge.record(rows.find((r) => r.kind === kind)?.n ?? 0, { "dispand.wait.kind": kind });
+  for (const kind of WAIT_KINDS) gauge.record(rows.find((r) => r.kind === kind)?.n ?? 0, { "dispand.wait.kind": kind });
 }
 
 /**
  * The waits the tick settles, each of which settles once read: a deadline or a time due, or a linked wait whose Jobs are, as they
- * are now, deleted (one), over (one for any, all for all). Decided from their state only, never from when they ended: an end whose
- * own check (`settleLinked`) was lost is met here. The open waits (`waits_due_idx`), each linked id by its run's key. Ids only, read under SYSTEM.
+ * are now, deleted (one), over (one for any, all for all); or an event or a row wait not checked since it was made or since a
+ * change of its source was claimed (`checked_at` null), or an event wait on a trigger with an item above its floor (`source-waits.ts`). Decided from their state only, never from when
+ * they ended or were checked: an end or a change whose own check was lost is met here. The open waits (`waits_due_idx`), each
+ * linked id by its run's key. Ids only, read under SYSTEM.
  */
-export function dueWaits(db: Db, now: Date): Promise<{ id: string; runId: string }[]> {
+export async function dueWaits(db: Db, now: Date): Promise<{ id: string; runId: string }[]> {
+  const systemId = await systemIdOf(db);
   const going = sql.join(
     ACTIVE_RUN.map((s) => sql`${s}`),
     sql`, `,
@@ -76,13 +80,31 @@ export function dueWaits(db: Db, now: Date): Promise<{ id: string; runId: string
     and(eq(waits.match, "any"), linked(sql`${runs.status} not in (${going})`)),
     and(eq(waits.match, "all"), not(linked(sql`${runs.status} in (${going})`))),
   );
-  return inScope(SYSTEM, () =>
+  const settles = or(lte(waits.dueAt, now), and(eq(waits.kind, "linked"), over), and(inArray(waits.kind, ["event", "row"]), isNull(waits.checkedAt)));
+  const found = await inScope(SYSTEM, () =>
     db
-      .select({ id: waits.id, runId: waits.runId })
+      .select({
+        id: waits.id,
+        runId: waits.runId,
+        settles: sql<boolean>`coalesce(${settles}, false)`,
+        kind: waits.kind,
+        dueAt: waits.dueAt,
+        triggerId: waits.triggerId,
+        floor: waits.floor,
+        snapshot: waits.snapshot,
+        systemId: waits.systemId,
+        delivered: waits.delivered,
+      })
       .from(waits)
       // A held workspace's wait for its release: settling it would write in it.
-      .where(and(eq(waits.state, "waiting"), notHeld(waits.workspaceId), or(lte(waits.dueAt, now), and(eq(waits.kind, "linked"), over)))),
+      .where(and(eq(waits.state, "waiting"), notHeld(waits.workspaceId), or(settles, and(eq(waits.kind, "event"), itemWaiting(systemId))))),
   );
+  const due: { id: string; runId: string }[] = [];
+  // A trigger's item above the floor that the scheduler wouldn't hand on (`itemDue`) makes it due no more than none: read in
+  // its run's workspace, as its settle reads it, not under SYSTEM.
+  for (const { triggerId, ...w } of found)
+    if (w.settles || (triggerId && (await inRunScope(db, w.runId, () => itemDue(db, { ...w, triggerId }, systemId))))) due.push({ id: w.id, runId: w.runId });
+  return due;
 }
 
 /** The open linked waits that name the run `runId`: its end may meet them. */
@@ -135,6 +157,9 @@ export function settledCount(wait: { kind: WaitKind; createdAt: Date }, outcome:
     .record(Date.now() - wait.createdAt.getTime(), { "dispand.wait.kind": wait.kind, "dispand.wait.outcome": outcome });
 }
 
+// The CLI's own transcript tells the stop that ended its turn as an interruption: this says it was jobs_wait's.
+const WAIT_HEAD = "[Dispand, not the person] You called jobs_wait, which ended your turn so the Job could wait.";
+
 const OUTCOME_WORDS: Record<Exclude<Outcome, "ended">, string> = { done: "done", failed: "failed", stopped: "stopped", going: "still going" };
 
 /**
@@ -144,12 +169,12 @@ const OUTCOME_WORDS: Record<Exclude<Outcome, "ended">, string> = { done: "done",
  */
 export async function waitOverText(
   tx: Tx,
-  wait: { kind: WaitKind; dueAt: Date; runIds: string[] | null; match: "all" | "any" | null },
+  wait: Condition & { id: string; metBy?: string | null; found?: Found },
   state: "met" | "timedOut" | "unmet",
   runId: string,
+  head = WAIT_HEAD,
 ): Promise<string> {
-  // The CLI's own transcript tells the stop that ended its turn as an interruption: this says it was jobs_wait's.
-  const head = "[Dispand, not the person] You called jobs_wait, which ended your turn so the Job could wait.";
+  if (wait.kind === "event" || wait.kind === "row") return sourceOverText(tx, wait, state, head, runId);
   const jobs = wait.runIds ?? [];
   const { list, names } = jobs.length ? await linkedLines(tx, jobs, await readerOf(tx, runId), runId) : { list: "", names: "" };
   if (state === "unmet") return `${head} It can't be met. The linked Jobs now: ${list}. Decide what to do next.${names}`;
@@ -160,8 +185,9 @@ export async function waitOverText(
 }
 
 /** What the agent is told when a person ended its wait: with Go on now, or with a message in its chat. */
-export function waitEndedText(why: "goOn" | "message"): string {
-  const head = "[Dispand, not the person] You called jobs_wait, which ended your turn so the Job could wait.";
+export function waitEndedText(wait: { id: string; kind: WaitKind }, why: "goOn" | "message"): string {
+  const head = WAIT_HEAD;
+  if (wait.kind === "event" || wait.kind === "row") return sourceEndedText({ id: wait.id, kind: wait.kind }, why, head);
   return why === "goOn"
     ? `${head} A person had you go on now, before what you waited for happened. Decide what to do next.`
     : `${head} Your person sent a message, which ended the wait before what you waited for happened. Read it and decide what to do next.`;

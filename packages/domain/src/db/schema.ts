@@ -49,6 +49,7 @@ import type { Powers } from "../pages/powers.ts";
 import type { AgentSnapshot, Paused, PendingAction } from "./jsonb.ts";
 import type { ModelRule } from "../models/match.ts";
 import type { Matched, Waiting } from "../models/resolve.ts";
+import type { Filter } from "../data/query.ts";
 
 /** Their schemas are in `jsonb.ts`. */
 export type { AgentSnapshot, PendingAction };
@@ -57,6 +58,9 @@ export type { AgentSnapshot, PendingAction };
  * A text column's check: one of `values`, the column's `enum` list (which also types it), or a
  * `legacy` value that rows written before may still hold. Migration 0137 added them `NOT VALID`.
  */
+/** A transaction's id (`pg_current_xact_id()`): which transaction wrote a change, read against a wait's snapshot. */
+const xid8 = customType<{ data: string }>({ dataType: () => "xid8" });
+
 function oneOf(column: ExtraConfigColumn, values: readonly string[], legacy: readonly string[] = []) {
   const list = [...values, ...legacy].map((v) => `'${v}'`).join(", ");
   return check(`${getTableName(column.table)}_${column.name}_check`, sql`${column} in (${sql.raw(list)})`);
@@ -1939,8 +1943,8 @@ export const setupSteps = pgTable(
   (t) => [index("setup_steps_run_idx").on(t.runId, t.position), oneOf(t.state, SETUP_STEP_STATES)],
 );
 
-/** What a wait waits for (`engine/conditions.ts`): a moment, or given Jobs ending. */
-export const WAIT_KINDS = ["time", "linked"] as const;
+/** What a wait waits for (`engine/conditions.ts`): a moment, given Jobs ending, a change or item on a source, or a row meeting filters. */
+export const WAIT_KINDS = ["time", "linked", "event", "row"] as const;
 export type WaitKind = (typeof WAIT_KINDS)[number];
 /**
  * `met` and `timedOut` settle it; `unmet`: a linked Job its Job may no longer read; `ended`: its Job stopped; `cancelled`: a
@@ -1972,15 +1976,33 @@ export const waits = pgTable(
     // A linked wait's Jobs, and whether all of them or any one must end.
     runIds: text("run_ids").array(),
     match: text("match", { enum: WAIT_MATCHES }),
-    // The version above which what happens counts; none for a time or a linked wait.
+    // What an event or a row wait watches (`engine/source-waits.ts`): a table, one of its rows, or a webhook or poll trigger.
+    // No foreign key: a source deleted leaves the wait to settle, told, rather than vanish with it.
+    tableId: text("table_id"),
+    rowId: text("row_id"),
+    triggerId: text("trigger_id"),
+    // An event wait on a table: only rows created, or only changed; none, either.
+    operation: text("operation", { enum: ["created", "updated"] }),
+    // The values a change or the row must meet, by field id, as the agent wrote them: content, removed with its run's.
+    filters: jsonb("filters").$type<Filter[]>(),
+    // The version above which what happens counts (a row's or an item's, `rows_version_seq`); none for a time or a linked wait.
     floor: text("floor"),
+    // An event wait's snapshot as its floor was read (`pg_current_snapshot()`): what wasn't committed then counts above it too.
+    // Only in the database whose system identifier (`pg_control_system()`) it was taken in: elsewhere, the floor alone decides.
+    snapshot: text("snapshot"),
+    systemId: text("system_id"),
+    // An event wait that goes on from earlier ones of its Job (`since`): what met each, already told, never counted again. The
+    // chain keeps its first wait's floor and snapshot (`floorSince`).
+    delivered: text("delivered").array(),
     // Its deadline: a time wait's moment, or when it times out.
     dueAt: timestamp("due_at", { withTimezone: true }).notNull(),
     state: text("state", { enum: WAIT_STATES }).notNull().default("waiting"),
-    // What met it: a linked Job's id, or none.
+    // What met it: a linked Job's id, an event's or an item's id, a row's version; or none.
     metBy: text("met_by"),
     // The CLI session its call cut (none on a cloud session): what that session hands back until its resume is ignored (`cutByWait`).
     sessionId: text("session_id"),
+    // An event or a row wait: set once checked and not met, cleared as a change or item of its source is claimed. Never compared
+    // with a time: null is what the tick checks again (`dueWaits`).
     checkedAt: timestamp("checked_at", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     settledAt: timestamp("settled_at", { withTimezone: true }),
@@ -1996,9 +2018,16 @@ export const waits = pgTable(
       .on(t.workspaceId)
       .where(sql`${t.state} = 'waiting'`),
     index("waits_run_idx").on(t.runId),
+    index("waits_table_idx")
+      .on(t.tableId)
+      .where(sql`${t.state} = 'waiting'`),
+    index("waits_trigger_idx")
+      .on(t.triggerId)
+      .where(sql`${t.state} = 'waiting'`),
     oneOf(t.kind, WAIT_KINDS),
     oneOf(t.match, WAIT_MATCHES),
     oneOf(t.state, WAIT_STATES),
+    oneOf(t.operation, ["created", "updated"]),
   ],
 );
 
@@ -2323,6 +2352,10 @@ export const events = pgTable(
     // The row's version this change made (`events_row_version`, a database trigger, from the row as written in its transaction):
     // the order of a row's changes, whatever order their transactions began in. None for a deleted row's, and before it was kept.
     rowVersion: bigint("row_version", { mode: "number" }),
+    // The transaction that recorded it: an event wait made while it wasn't committed counts it whatever its version
+    // (`engine/source-waits.ts`). Meaningless in another database, read only with its wait's system identifier. None on a
+    // change recorded before it was kept (added without rewriting the table): unknown, its version alone decides.
+    xid: xid8("xid").default(sql`pg_current_xact_id()`),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     processedAt: timestamp("processed_at", { withTimezone: true }),
     // When retention removed its values (`before`, `after`), its record staying.
@@ -2520,6 +2553,11 @@ export const pollItems = pgTable(
     startedAt: timestamp("started_at", { withTimezone: true }),
     // When its content was removed, by retention or as its trigger was opened; the row stays, so the item is never taken for new.
     contentRemovedAt: timestamp("content_removed_at", { withTimezone: true }),
+    // Its place among what arrived, from rows' sequence: what an event wait on its trigger counts above its floor
+    // (`engine/source-waits.ts`). None on an item stored before it was kept (added without rewriting the table): never counted.
+    version: bigint("version", { mode: "number" }).default(sql`nextval('rows_version_seq')`),
+    // The transaction that stored it, as a change's (`events.xid`).
+    xid: xid8("xid").default(sql`pg_current_xact_id()`),
   },
   (t) => [
     // A run deleted past the Audit's period clears or cascades through this column (`retention/records.ts`): indexed, so it reads no whole table.

@@ -26,13 +26,14 @@ export type Paused = z.infer<typeof Paused>;
 export const PendingAction = z.object({
   kind: z.enum(["start", "deliver", "resume"]),
   /**
-   * The step's open wait, for the Job page's line only: how many linked Jobs it waits for (none: a time), and until when. The
-   * `waits` table, not this, holds the step and settles it (`engine/waits.ts`).
+   * The step's open wait, for the Job page's line only: how many linked Jobs it waits for, or that it waits for an event or a row
+   * (neither: a time), and until when. The `waits` table, not this, holds the step and settles it (`engine/waits.ts`).
    */
   wait: z
     .strictObject({
       id: z.string().max(200),
       jobs: z.number().int().optional(),
+      kind: z.enum(["event", "row"]).optional(),
       until: z.iso.datetime({ offset: true }),
       // When it was made: a new deadline may be at most `MAX_WAIT_DAYS` after it.
       made: z.iso.datetime({ offset: true }).optional(),

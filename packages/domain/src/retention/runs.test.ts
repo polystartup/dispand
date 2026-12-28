@@ -56,7 +56,6 @@ const OUTSIDE: Record<string, string> = {
   email_deliveries: "ids and times of a notice e-mail",
   email_failure_deliveries: "ids and times of a failed Job's notice e-mail",
   note_push_deliveries: "ids and times of a note's push",
-  waits: "ids, kinds and times of a Job's waits; one still open holds its run out of the sweep, its step waiting",
 };
 
 test("every column of a run's rows is either its record or its content, and every table pointing at them is listed", () => {
@@ -211,6 +210,21 @@ async function pastRun(
     state: "done",
     changedAt: finishedAt,
   });
+  // A row wait it settled: its filters hold what the agent wrote.
+  await db.insert(waits).values({
+    id: `${id}_wait`,
+    stepRunId: `${id}_step`,
+    runId: id,
+    workspaceId,
+    kind: "row",
+    tableId: "table_1",
+    rowId: "row_1",
+    filters: [{ fieldId: "fld_1", op: "is", value: "Salary" }],
+    floor: "1",
+    dueAt: finishedAt ?? new Date(),
+    state: "met",
+    metBy: "2",
+  });
   await db.insert(cloudSessions).values({
     id: `${id}_ses`,
     stepRunId: `${id}_step`,
@@ -232,6 +246,7 @@ async function rowsOf(db: Db, id: string) {
     questions: await db.select().from(questions).where(eq(questions.runId, id)).orderBy(questions.id),
     proposals: await db.select().from(proposals).where(eq(proposals.runId, id)).orderBy(proposals.id),
     setup_steps: await db.select().from(setupSteps).where(eq(setupSteps.runId, id)),
+    waits: await db.select().from(waits).where(eq(waits.runId, id)),
   } as Record<string, Record<string, unknown>[]>;
 }
 
