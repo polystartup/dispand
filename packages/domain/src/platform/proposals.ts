@@ -64,7 +64,7 @@ import { tableScope } from "./rights.ts";
 import { serverName, splitSecretUrl } from "../tools/store.ts";
 import { agentNameFor, jobReader, nameFor, openAgent, openTrigger, recordedAgentNameSql, recordedNameSql, type TriggerReader } from "../triggers/access.ts";
 import { type DropKinds, type Drops, dropsAny, itemDrops } from "../triggers/drops.ts";
-import { configChecked, needsPrimitive, startsByItself, type TriggerConfig } from "../triggers/model.ts";
+import { configChecked, filterFieldsOf, needsPrimitive, startsByItself, type TriggerConfig } from "../triggers/model.ts";
 import { connectedOn, isChat, privateAmong, privateHeld } from "../triggers/private-use.ts";
 import { personsHoldOf, wouldDrop } from "../triggers/procedures.ts";
 import { tableIdsOf } from "../workflows/data-steps.ts";
@@ -1576,6 +1576,14 @@ async function tablesOf(db: Db, caller: TableCaller, items: ProposalItem[]) {
 }
 
 /** What approving a proposal does that its person must see before opening any item, by kind. */
+/** Whether a trigger's config changes the fields agents may filter on: one added lets them learn its values, one removed ends the waits on it. */
+const changesFilters = (config: unknown, before: unknown): boolean => {
+  if (config === undefined) return false;
+  const now = filterFieldsOf(config as TriggerConfig);
+  const was = filterFieldsOf(before as TriggerConfig | undefined);
+  return now.length !== was.length || now.some((field) => !was.includes(field));
+};
+
 export type ConsequenceKind = "access" | "instructions" | "information" | "running" | "costs" | "loss";
 type Input = Record<string, unknown>;
 const AUTO_STARTS = new Set(["schedule", "poll", "primitive", "webhook"]);
@@ -1625,9 +1633,10 @@ export const CONSEQUENCES: Record<string, (input: Input, before: Input) => (Cons
   workspace_delete_team: () => ["loss"],
   // A Job's trigger that starts by itself is made off unless the item turns it on (`triggers.create`).
   // Open to the workspace with its owner's private account (`reachPrivate`): everyone reads what its Jobs read there.
+  // A field agents may filter on: an agent can learn its value by trying values (`FilterFields`); one removed ends the waits on it.
   triggers_create: (input, { reachesPrivate }) => [
     ...(starts(input.config) && input.enabled === true ? (["running"] as const) : []),
-    ...(input.access === "workspace" && reachesPrivate === true ? (["information"] as const) : []),
+    ...((input.access === "workspace" && reachesPrivate === true) || changesFilters(input.config, undefined) ? (["information"] as const) : []),
   ],
   // As it will be: its enabled state and config, where the item doesn't give them, as they are now.
   // Turned on with values the person can't read here (another member's trigger): it may start, so it says so.
@@ -1636,8 +1645,8 @@ export const CONSEQUENCES: Record<string, (input: Input, before: Input) => (Cons
     ((input.enabled ?? before.enabled) !== false && starts(input.config ?? before.config) && (input.enabled === true || input.config !== undefined))
       ? (["running"] as const)
       : []),
-    // Opened to the workspace: everyone reads it and its Jobs from then on.
-    ...(input.access === "workspace" ? (["information"] as const) : []),
+    // Opened to the workspace: everyone reads it and its Jobs from then on. A change of the fields agents may filter on, as above.
+    ...(input.access === "workspace" || changesFilters(input.config, before.config) ? (["information"] as const) : []),
   ],
   triggers_hold: () => [],
   // What waited starts.

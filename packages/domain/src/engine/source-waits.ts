@@ -9,7 +9,7 @@ import { rightsOf } from "../platform/rights.ts";
 import { openTrigger, runReader } from "../triggers/access.ts";
 import { pollProblem } from "../tools/pollable.ts";
 import { recordReads, TRIGGERS } from "../workspace/private-reads.ts";
-import { type TriggerConfig, webhookEvents } from "../triggers/model.ts";
+import { filterFieldsOf, type TriggerConfig, webhookEvents } from "../triggers/model.ts";
 import { pollSignIn } from "./poll-sign-in.ts";
 import { defOf } from "./step-rows.ts";
 import { triggerNotHeld } from "./discovery.ts";
@@ -204,8 +204,41 @@ async function fitting(db: Db | Tx, tableId: string, filters: Source["filters"])
 
 const meet = (schemas: Awaited<ReturnType<typeof fieldSchemas>>, filters: Source["filters"]): SQL => (filters?.length ? whereOf(schemas, filters) : sql`true`);
 
+/** What a wait's filter on a trigger's items compares with: equality only (`Filter`'s `is` and `is-not`). */
+export const ITEM_FILTER_OPS: readonly string[] = ["is", "is-not"];
+
+/** The item's JSON its filters read: a poll's item, a webhook delivery's body; none once retention removed it, or when PostgreSQL's jsonb can't hold it (a `\u0000`): a cast would throw, for every wait of the tick. */
+const itemJson = (kind: string): SQL =>
+  kind === "webhook"
+    ? sql`(case when ${pollItems.contentRemovedAt} is null and pg_input_is_valid(${pollItems.content}, 'jsonb') then (case when pg_input_is_valid(${pollItems.content}::jsonb ->> 'body', 'jsonb') then (${pollItems.content}::jsonb ->> 'body')::jsonb end) end)`
+    : sql`(case when ${pollItems.contentRemovedAt} is null and pg_input_is_valid(${pollItems.content}, 'jsonb') then ${pollItems.content}::jsonb end)`;
+
+/** A wait's filters on its trigger's items as a condition on `poll_items`: each field (a dot path) read as text, compared as given. */
+function itemMeets(kind: string, filters: Source["filters"]): SQL | undefined {
+  if (!filters?.length) return undefined;
+  const json = itemJson(kind);
+  return and(
+    sql`${json} is not null`,
+    // A string, a number or a boolean only: an object or an array would compare its whole subtree, unlisted fields included.
+    ...filters.flatMap((f) => {
+      const path = sql`string_to_array(${f.fieldId}, '.')`;
+      const value = sql`(${json} #>> ${path})`;
+      return [
+        sql`jsonb_typeof(${json} #> ${path}) in ('string', 'number', 'boolean')`,
+        f.op === "is" ? sql`${value} = ${f.value ?? ""}` : sql`${value} <> ${f.value ?? ""}`,
+      ];
+    }),
+  );
+}
+
+/** The fields a wait's filters name that its trigger doesn't list now (`filterFieldsOf`): read at each check, as the list may change. */
+export function unlistedFields(filters: Source["filters"], config: TriggerConfig): string[] {
+  const listed = filterFieldsOf(config);
+  return [...new Set((filters ?? []).map((f) => f.fieldId))].filter((field) => !listed.includes(field));
+}
+
 /**
- * The first item of the trigger above the wait's floor that it takes: one the scheduler hands on (`deliverable`), never one it
+ * The first item of the trigger above the wait's floor that it takes, and that meets its filters (`itemMeets`): one the scheduler hands on (`deliverable`), never one it
  * refused nor one this wait's chain was told already. What `sourceMatch` reads, and what makes a trigger's wait due (`itemDue`).
  */
 async function nextItem(db: Db | Tx, wait: Source, triggerId: string, config: TriggerConfig, systemId: string | null) {
@@ -220,6 +253,7 @@ async function nextItem(db: Db | Tx, wait: Source, triggerId: string, config: Tr
         notInArray(pollItems.status, [...NOT_TAKEN]),
         delivered.length ? notInArray(pollItems.id, delivered) : undefined,
         await deliverable(db, triggerId, config),
+        itemMeets(config.kind, wait.filters),
       ),
     )
     .orderBy(asc(pollItems.version))
@@ -227,9 +261,16 @@ async function nextItem(db: Db | Tx, wait: Source, triggerId: string, config: Tr
   return item;
 }
 
-/** Whether a trigger's open wait has an item it would take (`nextItem`): what the tick settles, none it would only check again. */
-export async function itemDue(db: Db | Tx, wait: Source & { triggerId: string }, systemId: string | null): Promise<boolean> {
+/**
+ * Whether a trigger's open wait has an item it would take (`nextItem`): what the tick settles, none it would only check again. Or
+ * whether its filters name a field its trigger no longer lists: it can't be met, and its check says so.
+ */
+export async function itemDue(db: Db | Tx, due: Omit<Source, "filters"> & { id: string; triggerId: string }, systemId: string | null): Promise<boolean> {
+  // Its filters hold values: read here, in its run's workspace, never under SYSTEM (`dueWaits`).
+  const [own] = await db.select({ filters: waits.filters }).from(waits).where(eq(waits.id, due.id));
+  const wait = { ...due, filters: own?.filters ?? null };
   const [trigger] = await db.select({ config: triggers.config }).from(triggers).where(eq(triggers.id, wait.triggerId));
+  if (trigger && unlistedFields(wait.filters, trigger.config).length) return true;
   return !!trigger && !!(await nextItem(db, wait, wait.triggerId, trigger.config, systemId));
 }
 
@@ -246,6 +287,8 @@ export async function sourceMatch(db: Db | Tx, condition: Source, runId: string)
     const trigger = await sourceTrigger(db, runId, triggerId);
     if (!trigger) return "noAccess";
     if (!trigger.enabled) return "sourceGone";
+    // A field its trigger no longer lists is filtered on no more: the wait can't be met (`sourceOverText` names it).
+    if (unlistedFields(condition.filters, trigger.config).length) return "sourceGone";
     const item = await nextItem(db, condition, triggerId, trigger.config, systemId);
     if (!item) return "notYet";
     const content = item.removed ? null : item.content;
@@ -346,7 +389,7 @@ async function kept(db: Db | Tx, triggerId: string, config: TriggerConfig): Prom
   if (config.kind === "webhook") {
     const kept = webhookEvents(config);
     return kept.length
-      ? sql`(case when ${pollItems.contentRemovedAt} is null then ${pollItems.content}::jsonb ->> 'event' end) in (${sql.join(
+      ? sql`(case when ${pollItems.contentRemovedAt} is null and pg_input_is_valid(${pollItems.content}, 'jsonb') then ${pollItems.content}::jsonb ->> 'event' end) in (${sql.join(
           kept.map((e) => sql`${e}`),
           sql`, `,
         )})`
@@ -377,9 +420,17 @@ export async function sourcesClaimed(tx: Tx, workspaceId: string, tableIds: stri
     .where(and(eq(waits.workspaceId, workspaceId), eq(waits.state, "waiting"), inArray(waits.tableId, [...new Set(tableIds)])));
 }
 
+/** The trigger's fields agents may filter on changed: its open waits are checked at the next tick (`dueWaits`), in the save's transaction. */
+export async function filtersRelisted(tx: Tx, triggerId: string): Promise<void> {
+  await tx
+    .update(waits)
+    .set({ checkedAt: null })
+    .where(and(eq(waits.triggerId, triggerId), eq(waits.state, "waiting")));
+}
+
 /**
  * The open event waits on a trigger with an item above their floor, as a statement's condition on `waits` (`dueWaits`), before
- * `itemDue` reads each with the scheduler's checks: items have no filters, so each such wait settles once checked. No claim
+ * `itemDue` reads each with the scheduler's checks and its filters. No claim
  * follows an item's commit: the tick reads them.
  */
 export const itemWaiting = (systemId: string | null): SQL =>
@@ -448,6 +499,17 @@ export async function sourceOverText(
     const [watched] = await db.select({ access: triggers.access }).from(triggers).where(eq(triggers.id, wait.triggerId));
     if (watched?.access === "private") await recordReads(db, runId, [TRIGGERS]);
   }
+  // A field its filters name that its trigger no longer lists: named, as its settings name it, only while the Job may read the trigger.
+  if (state === "unmet" && wait.triggerId && wait.filters?.length) {
+    const trigger = await sourceTrigger(db, runId, wait.triggerId);
+    const unlisted = trigger ? unlistedFields(wait.filters, trigger.config) : [];
+    if (unlisted.length)
+      return wake(
+        `It can't be met: its filters name a field that trigger ${wait.triggerId} no longer lets agents filter on (Fields agents may filter on, in its settings).`,
+        "decide",
+        { labels: unlisted.map((field) => ["Field no longer allowed", field] as [string, string]) },
+      );
+  }
   if (state === "unmet")
     return wake(
       `It can't be met: what it watched (${what}) is deleted or turned off, a field its filters name was deleted or changed so that they no longer fit it, or you may no longer read it.`,
@@ -467,7 +529,7 @@ export async function sourceOverText(
         config?.kind === "poll" ? config.action : config && found?.item?.event && webhookEvents(config).includes(found.item.event) ? found.item.event : null;
       const labels: [string, string][] = [["Trigger name", trigger?.name ?? ""], ...(itemKind ? [["Item kind", itemKind] as [string, string]] : [])];
       return wake(
-        `What you waited for happened: an item arrived on trigger ${wait.triggerId}, at ${found?.item?.firstSeen.toISOString() ?? "an unknown time"}. Its content is only for the Jobs that trigger starts: check the result with your own tools.`,
+        `What you waited for happened: an item${wait.filters?.length ? " that meets your filters" : ""} arrived on trigger ${wait.triggerId}, at ${found?.item?.firstSeen.toISOString() ?? "an unknown time"}. Its content is only for the Jobs that trigger starts: check the result with your own tools.`,
         "go",
         { labels },
       );

@@ -25,7 +25,7 @@ import { MAX_ACTIONS } from "../tools/inbound.ts";
 import { MAX_SCHEMA_BYTES } from "../tools/mcp.ts";
 import { MAX_ITEM_BYTES, MAX_ITEM_ID, MAX_TOKEN } from "../tools/poll.ts";
 import { MAX_HEADERS } from "../tools/store.ts";
-import { MAX_CONDITIONS, MAX_EVENTS, MAX_POLL_ARGUMENTS } from "../triggers/model.ts";
+import { MAX_CONDITIONS, MAX_EVENTS, MAX_FILTER_FIELDS, MAX_POLL_ARGUMENTS } from "../triggers/model.ts";
 import { MAX_WAITING_DELIVERIES, MAX_WEBHOOK_BODY_BYTES } from "../triggers/webhooks.ts";
 import { MAX_ITERATIONS } from "../workflows/loop.ts";
 import { memoryArchive } from "./entries.ts";
@@ -303,6 +303,7 @@ const LISTS: Record<string, [kind: RecordKind, id: string, path: string, max: nu
   "skills/package.ts MAX_FILES": ["skills", "sk1", "files", MAX_FILES, (i) => ({ path: `greet/${i}.md`, fileId: "a1" })],
   "plugins/fs.ts MAX_RUNNER_FILES": ["plugins", "pl1", "native.files", MAX_RUNNER_FILES, (i) => ({ path: `${i}.md`, fileId: "a1" })],
   "triggers/model.ts MAX_EVENTS": ["triggers", "tr6", "config.events", MAX_EVENTS, (i) => `e${i}`],
+  "triggers/model.ts MAX_FILTER_FIELDS": ["triggers", "tr6", "config.filterFields", MAX_FILTER_FIELDS, (i) => `f${i}`],
   "plugins/definitions.ts MAX_DEFINITIONS": [
     "plugins",
     "pl3",
@@ -347,6 +348,7 @@ const ELSEWHERE: Record<string, string> = {
   "questions/away.ts MAX_AWAY_MS": "What a summary of a person's time away reads, kept nowhere",
   "questions/away.ts MAX_MOVING_ON": "What a summary of a person's time away lists, kept nowhere",
   "triggers/model.ts MAX_EVENT_NAME": "In the pattern of an event's name (`EVENT_NAME`), which a record takes whole",
+  "triggers/model.ts MAX_FILTER_FIELD": "A field agents may filter on, which a record takes whole, as the product's own schema does",
   "engine/take-next.ts MAX_PASSED": "The rows of one list a pick passes over before it leaves the list to the next, kept nowhere",
   "engine/waits.ts MAX_OPEN_WAITS": "A workspace's open waits, which stay in their install: the archive holds none",
   "workflows/model.ts MAX_WAIT_DAYS":

@@ -65,6 +65,9 @@ import {
   JOB_OPERATIONS,
   MAX_CONDITIONS,
   MAX_EVENTS,
+  MAX_FILTER_FIELD,
+  MAX_FILTER_FIELDS,
+  FILTER_FIELD,
   MAX_POLL_ARGUMENTS,
   PollContinuation,
   ROW_OPERATIONS,
@@ -519,6 +522,7 @@ const Check = only({
   .refine((d) => d.wroteIn !== null || d.rowMeets !== null, { path: ["wroteIn"] })
   .nullable();
 const [Manual, Schedule, Primitive, Poll] = TriggerConfig.options;
+const FilterFields = z.array(z.string().max(MAX_FILTER_FIELD).regex(FILTER_FIELD)).max(MAX_FILTER_FIELDS).optional();
 const Config = oneOf("kind", [
   z.strictObject({ kind: z.literal("manual"), placement: Manual.shape.placement }),
   z.strictObject({ kind: z.literal("schedule"), cron: Schedule.shape.cron, timezone: Schedule.shape.timezone }),
@@ -545,9 +549,15 @@ const Config = oneOf("kind", [
     idPath: Poll.shape.idPath,
     interval: Poll.shape.interval.unwrap(),
     continuation: only(PollContinuation.shape).nullable(),
+    /** The fields of its items a Job's wait may filter on, checked at use (`filterFieldsOf`); left out, none. */
+    filterFields: FilterFields,
   }),
   /** `events`: the only ones that start a Job; left out, every one does. */
-  z.strictObject({ kind: z.literal("webhook"), events: z.array(z.string().regex(EVENT_NAME)).max(MAX_EVENTS).optional() }),
+  z.strictObject({
+    kind: z.literal("webhook"),
+    events: z.array(z.string().regex(EVENT_NAME)).max(MAX_EVENTS).optional(),
+    filterFields: FilterFields,
+  }),
 ]);
 const fires = {
   name: TriggerFields.shape.name,

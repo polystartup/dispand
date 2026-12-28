@@ -620,7 +620,7 @@ const ALLOWED: [string, string, string, number, Kind][] = [
   [
     "engine/waits.ts",
     "recordWait",
-    'await recordAudit(tx, { workspaceId: run.workspaceId, ownerId: run.ownerId, actor, agentId: run.agentId, jobId: wait.runId, action, resource: { type: "job", id: wait.runId }, details: { waitId: wait.id, waitKind: wait.kind, ...(replaces ? { replaces } : {}) } });',
+    'await recordAudit(tx, { workspaceId: run.workspaceId, ownerId: run.ownerId, actor, agentId: run.agentId, jobId: wait.runId, action, resource: { type: "job", id: wait.runId }, details: { waitId: wait.id, waitKind: wait.kind, ...(replaces ? { replaces } : {}), ...(wait.filters?.length ? { waitFilters: wait.filters.map(({ op }) => op) } : {}), }, });',
     1,
     "identity",
   ],

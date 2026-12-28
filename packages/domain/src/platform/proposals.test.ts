@@ -180,6 +180,15 @@ test("every write a proposal may list has its consequences classified", () => {
   expect(
     consequencesOf([{ tool: "triggers_update", input: { id: "t", enabled: true } }], () => ({ enabled: false, config: schedule })).map((c) => c.kind),
   ).toEqual(["running"]);
+  // A field agents may filter on lets them learn its values, and one dropped ends the waits filtering on it: both are told.
+  const hook = (filterFields: string[]) => ({ kind: "webhook", filterFields });
+  expect(at("triggers_create", { config: hook(["pull_request.number"]) })).toEqual(["information"]);
+  const fields = (now: string[], were: string[]) =>
+    consequencesOf([{ tool: "triggers_update", input: { id: "t", config: hook(now) } }], () => ({ enabled: false, config: hook(were) })).map((c) => c.kind);
+  expect(fields(["a", "b"], ["a"])).toEqual(["information"]);
+  expect(fields(["a"], ["a", "b"])).toEqual(["information"]);
+  expect(fields([], ["a"])).toEqual(["information"]);
+  expect(fields(["b", "a"], ["a", "b"])).toEqual([]);
   expect(at("agents_update", { consults: [{ agentId: "a" }] })).toEqual(["access", "information"]);
   expect(at("triggers_update", { id: "t", enabled: true })).toEqual(["running"]);
   expect(at("agents_set_tool_permission", { permission: "run" })).toEqual(["access"]);

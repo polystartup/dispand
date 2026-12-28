@@ -105,3 +105,65 @@ test("a waiting Job's line, Go on now and Change deadline; a waiting chat's card
   await expect.poll(async () => (await rpc<{ canWait: boolean }>(page, "agents/get", { id: agent.id })).canWait).toBe(false);
   await rpc(page, "agents/setCanWait", { agentId: agent.id, on: true });
 });
+
+test("a webhook trigger's fields agents may filter on, and the approval card of an agent's change of them", async ({ page }) => {
+  await openApp(page);
+  const box = await FakeRunner.pair(page, "Filters box");
+  try {
+    const harness = await rpc<{ id: string }>(page, "harnesses/create", {
+      name: "Claude on Filters box",
+      runnerId: box.runnerId,
+      kind: "claude-code",
+      permissionMode: "default",
+    });
+    const agent = await rpc<{ id: string }>(page, "agents/create", { name: "Review keeper", harnessId: harness.id, systemPrompt: "", bundles: ["configure"] });
+    const hook = await rpc<{ id: string }>(page, "triggers/create", {
+      agentId: agent.id,
+      name: "Pull requests",
+      instructions: "Review it.",
+      config: { kind: "webhook", filterFields: ["pull_request.number", "action"] },
+    });
+    const button = await rpc<{ id: string }>(page, "triggers/create", {
+      agentId: agent.id,
+      name: "Tidy",
+      instructions: "Tidy the triggers.",
+      config: { kind: "manual", placement: "button" },
+    });
+
+    // The setting, in the trigger's sheet.
+    await page.goto(`/settings/agents/${agent.id}?tab=triggers`);
+    await page.getByRole("button", { name: /^Pull requests/ }).click();
+    await expect(page.getByRole("heading", { name: "Edit trigger" })).toBeVisible();
+    const fields = page.getByLabel("Fields agents may filter on");
+    await expect(fields).toBeVisible();
+    await shots(page, "trigger-filter-fields", fields);
+    await page.keyboard.press("Escape");
+
+    // An agent's change of them is a proposal: its card says what listing a field allows.
+    await rpc(page, "jobs/start", { triggerId: button.id });
+    const { start } = await box.waitFor("session.start", WAIT_MS);
+    const { proposalId } = await jobTool<{ proposalId: string }>(page, start.jobToken!, "propose", {
+      outcome: "Let agents wait for one pull request",
+      difference: "Agents can wait for the next delivery about a given pull request's title.",
+      items: [{ tool: "triggers_update", input: { id: hook.id, config: { kind: "webhook", filterFields: ["pull_request.number", "pull_request.title"] } } }],
+    });
+    box.emit(start.sessionId, {
+      type: "question",
+      questionId: "rq_filters",
+      payload: {
+        kind: "permission",
+        toolName: "request_approval",
+        input: { message: "May agents filter on the title?", proposal: proposalId },
+        canAlwaysAllow: false,
+      },
+    });
+    await page.goto("/inbox");
+    const card = page.getByRole("article").filter({ hasText: "Let agents wait for one pull request" });
+    await expect(card.getByText("The fields of its items agents may filter their waits on change:")).toBeVisible();
+    await expect(card.getByText("Taken off:")).toBeVisible();
+    expect(await axeViolations(page)).toEqual([]);
+    await shots(page, "trigger-filter-approval", card);
+  } finally {
+    box.close();
+  }
+});

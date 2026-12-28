@@ -104,9 +104,9 @@ async function workspace() {
   return { context, agent, scheduler };
 }
 
-test("a webhook's delivery that came while the workspace was held goes with it as one its trigger still waits for", async () => {
+test("a webhook's delivery that came while the workspace was held goes with it as one its trigger still waits for, and its fields agents may filter on", async () => {
   const { context, agent } = await workspace();
-  const config = { kind: "webhook" as const };
+  const config = { kind: "webhook" as const, filterFields: ["order"] };
   const hook = await call(router.triggers.create, { agentId: agent.id, name: "Hook", instructions: "Look.", config }, { context });
   const { path } = await call(router.triggers.replaceUrl, { id: hook.id }, { context });
   await setHeld(context, true);
@@ -129,6 +129,7 @@ test("a webhook's delivery that came while the workspace was held goes with it a
       content: JSON.stringify({ contentType: "application/json", event: null, body }),
     },
   ]);
+  expect(out.triggers.find((t) => t.id === out.its("triggers", hook.id))!.config).toEqual({ kind: "webhook", filterFields: ["order"] });
 });
 
 test("a skill site's plugin goes with the files the site gave, whichever its owner changed, and one installed for none of its skills with none", async () => {

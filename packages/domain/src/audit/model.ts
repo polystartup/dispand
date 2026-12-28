@@ -285,6 +285,10 @@ export const AuditDetails = z
     waitKind: kind,
     // The wait a new one replaced, in the same turn.
     replaces: id,
+    /** How a wait's filters compare, each its op only: never the field or path it names, nor the value. */
+    waitFilters: z.array(z.string().max(300)).max(20),
+    /** How many "Fields agents may filter on" a webhook or poll trigger's save set, never the paths. */
+    filterFields: n,
     consultedJobId: id,
     /** The failed Job a Job runs again (`job.rerun`). */
     rerunOfJobId: id,

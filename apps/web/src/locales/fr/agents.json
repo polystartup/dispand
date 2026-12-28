@@ -802,6 +802,13 @@
       "row_other": "{{count}} fois · dernière {{when}}"
     }
   },
+  "filterFields": {
+    "label": "Champs que les agents peuvent filtrer",
+    "hint": "Un champ par ligne, sous forme de chemin dans un élément avec des points entre les clés (pour un webhook, dans son corps JSON), par exemple pull_request.number. Un Job qui attend sur ce déclencheur peut attendre un élément ayant une valeur donnée de ces champs, et d’aucun autre. Un agent peut découvrir la valeur d’un champ listé en essayant des valeurs : ne listez que ce que ses Jobs peuvent savoir.",
+    "problem": "{{name}} n’est pas un chemin de champ : utilisez des lettres, des chiffres, _, -, $ ou @, avec des points entre les clés, jusqu’à 100 caractères.",
+    "count": "Listez au plus {{count}} champs.",
+    "placeholder": "pull_request.number"
+  },
   "runsOn": {
     "label": "S’exécute sur",
     "mine": "Votre abonnement",

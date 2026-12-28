@@ -57,6 +57,28 @@ export const PollContinuation = z.object({
 });
 export type PollContinuation = z.infer<typeof PollContinuation>;
 
+/** A field of a trigger's item that a Job's wait may filter on: a dot path into it, as `idPath` (a webhook's: into its body). */
+export const FILTER_FIELD = /^[A-Za-z0-9_$@-]+(\.[A-Za-z0-9_$@-]+)*$/;
+export const MAX_FILTER_FIELD = 100;
+export const MAX_FILTER_FIELDS = 20;
+
+/**
+ * "Fields agents may filter on": the only fields of its items a Job's wait on the trigger may filter on (`jobs_wait`), none by
+ * default. Listing one is the consent: an agent can learn its value by trying values.
+ */
+const FilterFields = z
+  .array(z.string().max(MAX_FILTER_FIELD).regex(FILTER_FIELD))
+  .overwrite((paths) => [...new Set(paths)])
+  .max(MAX_FILTER_FIELDS)
+  .optional()
+  .describe(
+    "The fields of its items (dot paths, as idPath; a webhook's into the delivery's JSON body) a Job's wait on it may filter on: an agent can learn a listed field's value by trying values. Left out, none",
+  );
+
+/** The fields of its items a wait on the trigger may filter on (`FilterFields`); none for a kind without items. */
+export const filterFieldsOf = (config: { kind: string; filterFields?: string[] } | undefined): string[] =>
+  config && (config.kind === "poll" || config.kind === "webhook") ? (config.filterFields ?? []) : [];
+
 /**
  * Fired by a poll: every `interval` seconds the scheduler calls `action` of the tool with
  * `arguments` (where `{{lastPoll}}` stands for the time the newest recorded item was found, and
@@ -79,6 +101,7 @@ export const PollConfig = z.object({
   idPath: z.string().trim().min(1).max(200),
   interval: z.number().int().min(60).max(86_400).default(300),
   continuation: PollContinuation.optional(),
+  filterFields: FilterFields,
 });
 export type PollConfig = z.infer<typeof PollConfig>;
 
@@ -155,6 +178,7 @@ export const TriggerConfig = z.discriminatedUnion("kind", [
         .optional()
         .describe("The only events that start a Job, named as the sender (GitHub, Stripe or a Standard Webhooks one) sends them; left out, every event does"),
     ),
+    filterFields: FilterFields,
   }),
 ]);
 export type TriggerConfig = z.infer<typeof TriggerConfig>;

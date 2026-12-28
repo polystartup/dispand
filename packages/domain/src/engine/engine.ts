@@ -1753,7 +1753,10 @@ export class Engine {
                   checkedAt: now,
                   settledAt: now,
                 });
-                await recordWait(tx, { id, kind: condition.kind, runId }, "job.waitMet", { type: "job", runId });
+                await recordWait(tx, { id, kind: condition.kind, runId, filters: condition.filters }, "job.waitMet", {
+                  type: "job",
+                  runId,
+                });
                 // Told what met it as this reading found it, under the access it was checked with.
                 return {
                   id,

@@ -19,7 +19,7 @@ The actions are grouped in families, which are also the options of the **What** 
 
 | Family | Examples |
 | --- | --- |
-| **Jobs** | Job created, queued, started, waiting for an answer, paused at a budget or its limit per Job, or while its runner restarted, its session ended to move the workspace, finished, failed, reopened; conversation settings changed. |
+| **Jobs** | Job created, queued, started, waiting for an answer, paused at a budget or its limit per Job, or while its runner restarted, its session ended to move the workspace, finished, failed, reopened; conversation settings changed. A Job's wait records how its filters compare (is, is not), never the fields they name or their values. |
 | **Checkpoints** | Checkpoint reached and answered. |
 | **Questions and Approvals** | Question asked, answered, expired, moved to the next person. |
 | **Consults** | Agent consulted, consult ended. |
@@ -32,7 +32,7 @@ The actions are grouped in families, which are also the options of the **What** 
 | **Memory writes** | Writes to memory. |
 | **Agents** | Agents changed or deleted. |
 | **Harnesses**, **Skills** | Harnesses or skills changed. |
-| **Triggers** | Triggers created, changed or deleted. |
+| **Triggers** | Triggers created, changed or deleted, with how many fields agents may filter on when they change, never their names. |
 | **Pages** | Pages renamed, deleted or put back to an earlier version; changes made from a page. |
 | **Plugin changes** | Plugin changes decided; native plugins granted, approved, requested or removed. |
 | **Workspace access** | Invitations issued, revoked and accepted; access given and removed; removal from the organization; ownership transfers; people deleted, purged and restored; runners registered and revoked; a stopping runner's wait cut short; harnesses moved to another runner; personal subscriptions enrolled and ended; data retention changed; strict permissions switched on or off; automations put on hold and released; the workspace held, exported, loaded from a copy and released; the checkpoint or the files limit changed, with the values before and after; content removed by retention. |

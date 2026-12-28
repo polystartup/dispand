@@ -14,6 +14,7 @@ import { recordReads } from "../workspace/private-reads.ts";
 import { type Condition, type Outcome, outcomes, readableOf, readerOf } from "./conditions.ts";
 import { type Found, itemDue, itemWaiting, sourceEndedText, sourceOverText, systemIdOf } from "./source-waits.ts";
 import { ACTIVE_RUN } from "./discovery.ts";
+import { logError } from "../log.ts";
 import { messageView, type Out, type StepRow } from "./views.ts";
 
 // A Job's step waiting for a time or for linked Jobs to end, holding no place and no session
@@ -108,8 +109,17 @@ export async function dueWaits(db: Db, now: Date): Promise<{ id: string; runId: 
   const due: { id: string; runId: string }[] = [];
   // A trigger's item above the floor that the scheduler wouldn't hand on (`itemDue`) makes it due no more than none: read in
   // its run's workspace, as its settle reads it, not under SYSTEM.
+  // One wait's failure is its own: the others are still read.
   for (const { triggerId, ...w } of found)
-    if (w.settles || (triggerId && (await inRunScope(db, w.runId, () => itemDue(db, { ...w, triggerId }, systemId))))) due.push({ id: w.id, runId: w.runId });
+    if (
+      w.settles ||
+      (triggerId &&
+        (await inRunScope(db, w.runId, () => itemDue(db, { ...w, triggerId }, systemId)).catch((err: unknown) => {
+          logError("wait check failed", err, { ref: w.id });
+          return false;
+        })))
+    )
+      due.push({ id: w.id, runId: w.runId });
   // Then the waits not checked for `RECHECK_MS`, oldest first, a page a tick (`waits_recheck_idx`): what only a check notices (its
   // table or trigger deleted, the Job's access to it or to a linked Job lost) settles then, not at the deadline. Time only picks
   // them: the check decides from state, as any other.
@@ -134,10 +144,10 @@ export function waitsOn(db: Db | Tx, runId: string): Promise<{ id: string; runId
     .where(and(eq(waits.state, "waiting"), eq(waits.kind, "linked"), sql`${runId} = any(${waits.runIds})`));
 }
 
-/** The Audit row of a wait's life, on its Job: ids, kinds and times only. */
+/** The Audit row of a wait's life, on its Job: ids, kinds, times, and how its filters compare, never their fields or values. */
 export async function recordWait(
   tx: Tx,
-  wait: { id: string; kind: WaitKind; runId: string },
+  wait: { id: string; kind: WaitKind; runId: string; filters?: { op: string }[] | null },
   action: "job.waiting" | "job.waitMet" | "job.waitTimedOut" | "job.waitUnmet" | "job.waitEnded" | "job.waitDeadline",
   actor: { type: "job"; runId: string } | { type: "scheduler" } | { type: "user"; userId: string },
   replaces?: string,
@@ -152,7 +162,12 @@ export async function recordWait(
     jobId: wait.runId,
     action,
     resource: { type: "job", id: wait.runId },
-    details: { waitId: wait.id, waitKind: wait.kind, ...(replaces ? { replaces } : {}) },
+    details: {
+      waitId: wait.id,
+      waitKind: wait.kind,
+      ...(replaces ? { replaces } : {}),
+      ...(wait.filters?.length ? { waitFilters: wait.filters.map(({ op }) => op) } : {}),
+    },
   });
 }
 
@@ -176,7 +191,7 @@ export async function openWait(
   const id = newId("wait");
   await tx.insert(waits).values({ ...wait, id });
   // Every wait its own row, whatever the run waited on already (`syncWaiting` writes none for it).
-  await recordWait(tx, { id, kind: wait.kind, runId: wait.runId }, "job.waiting", actor, replaced[0]?.id);
+  await recordWait(tx, { id, kind: wait.kind, runId: wait.runId, filters: wait.filters }, "job.waiting", actor, replaced[0]?.id);
   return id;
 }
 

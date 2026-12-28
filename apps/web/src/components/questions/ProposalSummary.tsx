@@ -222,7 +222,10 @@ const KIND_ICONS = { access: ShieldCheck, instructions: ScrollText, information:
  */
 function Consequences({ proposal, brief }: { proposal: ProposalView; brief: boolean }) {
   const { t } = useTranslation("questions");
-  const list = proposal.consequences ?? [];
+  // Alone, a change whose start `Starts` has nothing to say of (an enabled webhook's config edited, its events as they were) shows no empty heading.
+  const list = (proposal.consequences ?? []).filter(
+    (c) => !(brief && c.kind === "running" && proposal.items[c.item]!.tool !== "workflows_save" && !startsSays(proposal.items[c.item]!)),
+  );
   if (list.length === 0) return null;
   // What can't be taken back or acts with nobody asked stays in view, as the private accounts a trigger is opened with, what opening it deletes and what the Audit keeps of it, and the table changes that then start Jobs; the rest is told by the overview and folded.
   const open = (c: (typeof list)[number]) =>
@@ -230,7 +233,10 @@ function Consequences({ proposal, brief }: { proposal: ProposalView; brief: bool
     !FOLDED.has(c.kind) ||
     proposal.items[c.item]!.tool === "workflows_save" ||
     (c.kind === "information" &&
-      (!!proposal.items[c.item]!.accounts || opensTrigger(proposal.items[c.item]!, proposal) || !!proposal.items[c.item]!.privateDrops?.changes));
+      (!!proposal.items[c.item]!.accounts ||
+        changesFilters(proposal.items[c.item]!) ||
+        opensTrigger(proposal.items[c.item]!, proposal) ||
+        !!proposal.items[c.item]!.privateDrops?.changes));
   // The Schedules section above says when these start.
   const folded = list.filter((c) => !open(c) && !(c.kind === "running" && isSchedule(proposal.items[c.item]!)));
   const grants = list.flatMap((c) => (c.kind === "access" ? [grantOf(proposal.items[c.item]!, c.item)] : [])).filter((g) => g !== null);
@@ -447,6 +453,7 @@ function Consequence({ kind, item, proposal, brief }: { kind: Kind; item: Item; 
       ) : (
         kind === "running" && <Starts input={input} before={item.before} {...at} />
       )}
+      {kind === "information" && item.tool.startsWith("triggers_") && <FilterFieldsChange input={input} before={item.before} />}
       {/* Third-party text becomes instructions: every Job of the agents given it asks before each change. */}
       {kind === "instructions" && (
         <p className="mt-1 font-medium">{t(item.tool === "plugins_install" ? "proposal.thirdParty.install" : "proposal.thirdParty.agent")}</p>
@@ -504,6 +511,84 @@ const listed = (list: unknown): list is unknown[] => Array.isArray(list) && list
 function eventsOf(config: unknown): string[] {
   const { kind, events } = (config ?? {}) as { kind?: unknown; events?: unknown };
   return kind === "webhook" && Array.isArray(events) ? events.filter((e) => typeof e === "string") : [];
+}
+
+/** The fields of a webhook or poll trigger's items agents may filter their waits on; none: no field. */
+function filterFieldsOf(config: unknown): string[] {
+  const { kind, filterFields } = (config ?? {}) as { kind?: unknown; filterFields?: unknown };
+  return (kind === "webhook" || kind === "poll") && Array.isArray(filterFields) ? filterFields.filter((f) => typeof f === "string") : [];
+}
+
+/** Whether a trigger change changes the fields agents may filter on. */
+function changesFilters(item: { tool: string; input: unknown; before?: Record<string, unknown> }): boolean {
+  const config = (item.input as { config?: unknown } | null)?.config;
+  if (!item.tool.startsWith("triggers_") || config === undefined) return false;
+  return filterFieldsOf(config).toSorted().join() !== filterFieldsOf(item.before?.config).toSorted().join();
+}
+
+/** The fields agents may filter on, as made or as changed: listing one is the consent, since an agent can learn its value by trying values. */
+function FilterFieldsChange({ input, before }: { input: Record<string, unknown>; before?: Record<string, unknown> }) {
+  const { t } = useTranslation("questions");
+  if (input.config === undefined) return null;
+  const fields = filterFieldsOf(input.config);
+  const were = filterFieldsOf(before?.config);
+  if (fields.toSorted().join() === were.toSorted().join()) return null;
+  const added = fields.filter((field) => !were.includes(field));
+  const removed = were.filter((field) => !fields.includes(field));
+  const consent = added.length > 0 && (
+    <p className="mt-1 flex gap-2 text-warning [overflow-wrap:anywhere]">
+      <TriangleAlert aria-hidden className="mt-0.5 size-4 shrink-0" />
+      {t("proposal.filterFields.consent")}
+    </p>
+  );
+  // Its waits on a field taken off end at their next check.
+  const ends = removed.length > 0 && <p className="mt-1 font-medium">{t("proposal.filterFields.ends")}</p>;
+  const named = (label: string, list: string[]) =>
+    list.length > 0 && (
+      <p className="mt-1 [overflow-wrap:anywhere]">
+        <span className="font-medium">{label}</span> <span className="font-mono text-[12.5px]">{list.join(", ")}</span>
+      </p>
+    );
+  // A change names what it adds and what it takes off; a new trigger, what it lists.
+  if (before)
+    return (
+      <>
+        <p className="mt-1 font-medium">{t(fields.length ? "proposal.filterFields.changed" : "proposal.filterFields.none")}</p>
+        {named(t("proposal.filterFields.added"), added)}
+        {named(t("proposal.filterFields.removed"), removed)}
+        {consent}
+        {ends}
+      </>
+    );
+  return (
+    <>
+      <p className="mt-1 font-medium">{t("proposal.filterFields.only")}</p>
+      <ul className="mt-1 font-mono text-[12.5px]">
+        {fields.map((field) => (
+          <li key={field} className="break-all">
+            {field}
+          </li>
+        ))}
+      </ul>
+      {consent}
+    </>
+  );
+}
+
+/** Whether `Starts` shows anything for the change: as it decides, without drawing it. */
+function startsSays({ input, before }: Pick<Item, "input" | "before">): boolean {
+  const given = (input ?? {}) as Record<string, unknown>;
+  const kind = ((given.config ?? before?.config) as { kind?: string } | undefined)?.kind;
+  if (kind === "schedule" || kind === "poll" || kind === "primitive") return true;
+  if (
+    kind === "webhook" &&
+    (!before ||
+      eventsOf(given.config ?? before.config)
+        .toSorted()
+        .join() !== eventsOf(before.config).toSorted().join())
+  )
+    return true;
+  return given.enabled === true;
 }
 
 /** When a trigger's Jobs start: its schedule, its poll, the change it waits for or the events it is sent. */

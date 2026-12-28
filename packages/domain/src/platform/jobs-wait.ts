@@ -4,7 +4,8 @@ import { ID } from "@dispand/runner-protocol";
 import { fields, rows, runs, tables } from "../db/schema.ts";
 import { Filter, queryProblem } from "../data/query.ts";
 import { fieldSchemas } from "../data/rows.ts";
-import { floorSince, opensSource, recordsChanges, sourceTrigger } from "../engine/source-waits.ts";
+import { floorSince, ITEM_FILTER_OPS, opensSource, recordsChanges, sourceTrigger } from "../engine/source-waits.ts";
+import { filterFieldsOf } from "../triggers/model.ts";
 import type { Condition } from "../engine/conditions.ts";
 import { toFieldIds } from "./field-names.ts";
 import { DAY_MS, DEFAULT_WAIT_DAYS, MAX_WAIT_DAYS, WAITING_TEXT } from "../engine/waits.ts";
@@ -29,7 +30,9 @@ export const WaitInput = z.strictObject({
       table: z.string().min(1).max(ID).optional().describe("A table's id: go on once one of its rows is created or changed by anyone but this Job."),
       trigger: z.string().min(1).max(ID).optional().describe("A webhook or poll trigger's id: go on once a new item arrives on it. Give table or trigger."),
       operation: z.enum(["created", "updated"]).optional().describe("With table: only a row created, or only one changed. Either, without it."),
-      filters: Filters.optional().describe("With table: the values the row must have once changed. fieldId takes the field's name."),
+      filters: Filters.optional().describe(
+        "With table: the values the row must have once changed; fieldId takes the field's name. With trigger: the values the item must have, only on the fields its trigger lists as Fields agents may filter on; fieldId takes the field's path, op is or is-not.",
+      ),
       since: z
         .string()
         .min(1)
@@ -62,7 +65,9 @@ const FULL = "This workspace has too many waits open: go on without waiting, or 
 const BOTH = "Give one of until, jobs, event or row; all goes with jobs only, deadline not with until";
 /** A table, row or trigger it may not read, or that isn't there: told as the platform's other calls tell it. */
 const NO_SOURCE = "Not found";
-const ONE_SOURCE = "event takes table or trigger, not both; operation and filters go with table";
+const ONE_SOURCE = "event takes table or trigger, not both; operation goes with table";
+const UNLISTED = "A filter names a field its trigger doesn't let agents filter on: use only the fields its settings list (Fields agents may filter on)";
+const ITEM_OPS = "A filter on a trigger's item compares with is or is-not, and gives a value";
 const NO_SINCE = "since names no earlier event wait of this Job on that source";
 const NOT_EVENTS = "Only a primitive table's rows can be waited for: its changes must be events (Changes to its rows are events, in its menu)";
 const OFF = "That trigger is turned off: nothing arrives on it";
@@ -116,13 +121,17 @@ async function sourceCondition(app: PlatformApp, job: JobIdentity, input: z.infe
   const base = { runIds: null, match: null, dueAt };
   const event = input.event;
   if (event?.trigger) {
-    if (event.table || event.operation || event.filters) return ONE_SOURCE;
+    if (event.table || event.operation) return ONE_SOURCE;
     const trigger = await sourceTrigger(app.db, job.runId, event.trigger);
     if (!trigger) return NO_SOURCE;
     if (!trigger.enabled) return OFF;
+    // Only on the fields its trigger lists (`FilterFields`): one more is refused, never kept.
+    const filters = event.filters ?? [];
+    if (filters.some((f) => !filterFieldsOf(trigger.config).includes(f.fieldId))) return UNLISTED;
+    if (filters.some((f) => !ITEM_FILTER_OPS.includes(f.op) || f.value === undefined)) return ITEM_OPS;
     const floor = event.since ? await floorSince(app.db, job.runId, event.since, { triggerId: trigger.id }) : null;
     if (event.since && floor === null) return NO_SINCE;
-    return { ...base, kind: "event", triggerId: trigger.id, ...floor };
+    return { ...base, kind: "event", triggerId: trigger.id, filters: filters.length ? filters : null, ...floor };
   }
   let tableId = event?.table;
   if (input.row) {

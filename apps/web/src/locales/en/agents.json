@@ -802,6 +802,13 @@
       "row_other": "{{count}} times · last {{when}}"
     }
   },
+  "filterFields": {
+    "label": "Fields agents may filter on",
+    "hint": "One field per line, as a path into an item with dots between keys (a webhook's into its JSON body), such as pull_request.number. A Job waiting on this trigger may wait for an item with a given value of these fields, and of no others. An agent can learn a listed field's value by trying values, so list only what its Jobs may know.",
+    "problem": "{{name}} isn't a field path: use letters, digits, _, -, $ or @, with dots between keys, up to 100 characters.",
+    "count": "List up to {{count}} fields.",
+    "placeholder": "pull_request.number"
+  },
   "runsOn": {
     "label": "Runs on",
     "mine": "Your subscription",
