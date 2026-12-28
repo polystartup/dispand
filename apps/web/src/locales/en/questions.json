@@ -1515,5 +1515,45 @@
     "at": "{{day}} at {{time}}",
     "moment": "{{day}} {{time}}",
     "date": "{{date}}"
+  },
+  "publish": {
+    "label": "What this push lands",
+    "gone": "This push isn't staged any more (published, or pushed again since): allowing it would do nothing. Deny it, and the agent pushes again for a new Approval.",
+    "new_one": "Creates the branch {{branch}} on {{repository}} with {{count}} new commit.",
+    "new_other": "Creates the branch {{branch}} on {{repository}} with {{count}} new commits.",
+    "onto_one": "Adds {{count}} commit to {{branch}} of {{repository}}, after {{from}}.",
+    "onto_other": "Adds {{count}} commits to {{branch}} of {{repository}}, after {{from}}.",
+    "from": "It grows from {{from}}, not the default branch: it also carries what {{from}} changed, which isn't listed below except its CI configuration.",
+    "flagsTitle": "Look at these twice",
+    "flag": {
+      "ci-config": "CI configuration, which runs on the host",
+      "submodule": "Submodule",
+      "symlink": "Symbolic link",
+      "large-file": "File over 10 MiB",
+      "lfs-pointer": "Git LFS pointer: its content isn't in this push",
+      "in-history": "Changed in a commit, not in the result: its content stays in the branch's history"
+    },
+    "commits_one": "{{count}} commit",
+    "commits_other": "{{count}} commits",
+    "moreCommits_one": "And {{count}} older commit, not listed.",
+    "moreCommits_other": "And {{count}} older commits, not listed.",
+    "files_one": "{{count}} file changed",
+    "files_other": "{{count}} files changed",
+    "moreFiles_one": "And {{count}} more file, not listed.",
+    "moreFiles_other": "And {{count}} more files, not listed.",
+    "status": {
+      "A": "Added",
+      "M": "Changed",
+      "D": "Deleted",
+      "R": "Renamed",
+      "T": "Type changed"
+    },
+    "renamed": "{{from}} → {{path}}",
+    "binary": "binary",
+    "pullRequest": "Then opens a pull request from {{branch}} into {{base}}:",
+    "draftPullRequest": "Then opens a draft pull request from {{branch}} into {{base}}:",
+    "pullRequestBody": "Pull request description",
+    "noPullRequest": "Opens no pull request.",
+    "remembered": "If you remember it, the agent's later pushes go to GitHub without anyone seeing their commits first."
   }
 }

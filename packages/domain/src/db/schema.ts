@@ -1318,12 +1318,18 @@ export const stagedPushes = pgTable(
     runId: text("run_id")
       .notNull()
       .references(() => runs.id, { onDelete: "cascade" }),
+    /** Its run's: whose organization its pack counts in (`dispand_staged_push_usage`), read once its run is gone too. */
+    workspaceId: text("workspace_id")
+      .notNull()
+      .references(() => workspaces.id, { onDelete: "cascade" }),
     /** `owner/name` as the gateway keys it (`job_repositories`). */
     repository: text("repository").notNull(),
     /** The tool whose credential read the host's tips: the one that opened the repository. */
     toolId: text("tool_id")
       .notNull()
       .references(() => tools.id, { onDelete: "cascade" }),
+    /** Its credential then (`toolMark`): publishing needs the same, as a checkout grant's fetches do. */
+    mark: text("mark").notNull(),
     /** Without `refs/heads/`. */
     branch: text("branch").notNull(),
     /** The branch's tip on the host when it was staged; null for a new branch. Publishing lands only on that tip. */

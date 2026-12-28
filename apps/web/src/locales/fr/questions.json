@@ -1515,5 +1515,45 @@
     "at": "{{day}} à {{time}}",
     "moment": "{{day}} à {{time}}",
     "date": "le {{date}}"
+  },
+  "publish": {
+    "label": "Ce que ce push envoie",
+    "gone": "Ce push n’est plus en attente (publié, ou poussé à nouveau depuis) : l’autoriser ne ferait rien. Refusez-le, et l’agent pousse à nouveau pour une nouvelle approbation.",
+    "new_one": "Crée la branche {{branch}} sur {{repository}} avec {{count}} nouveau commit.",
+    "new_other": "Crée la branche {{branch}} sur {{repository}} avec {{count}} nouveaux commits.",
+    "onto_one": "Ajoute {{count}} commit à {{branch}} de {{repository}}, après {{from}}.",
+    "onto_other": "Ajoute {{count}} commits à {{branch}} de {{repository}}, après {{from}}.",
+    "from": "Elle part de {{from}}, pas de la branche par défaut : elle porte aussi ce que {{from}} a changé, qui n’est pas listé ci-dessous, sauf sa configuration CI.",
+    "flagsTitle": "À regarder de près",
+    "flag": {
+      "ci-config": "Configuration de CI, exécutée chez l’hébergeur",
+      "submodule": "Sous-module",
+      "symlink": "Lien symbolique",
+      "large-file": "Fichier de plus de 10 Mio",
+      "lfs-pointer": "Pointeur Git LFS : son contenu n’est pas dans ce push",
+      "in-history": "Modifié dans un commit, pas dans le résultat : son contenu reste dans l’historique de la branche"
+    },
+    "commits_one": "{{count}} commit",
+    "commits_other": "{{count}} commits",
+    "moreCommits_one": "Et {{count}} commit plus ancien, non listé.",
+    "moreCommits_other": "Et {{count}} commits plus anciens, non listés.",
+    "files_one": "{{count}} fichier modifié",
+    "files_other": "{{count}} fichiers modifiés",
+    "moreFiles_one": "Et {{count}} autre fichier, non listé.",
+    "moreFiles_other": "Et {{count}} autres fichiers, non listés.",
+    "status": {
+      "A": "Ajouté",
+      "M": "Modifié",
+      "D": "Supprimé",
+      "R": "Renommé",
+      "T": "Type modifié"
+    },
+    "renamed": "{{from}} → {{path}}",
+    "binary": "binaire",
+    "pullRequest": "Puis ouvre une pull request de {{branch}} vers {{base}} :",
+    "draftPullRequest": "Puis ouvre une pull request brouillon de {{branch}} vers {{base}} :",
+    "pullRequestBody": "Description de la pull request",
+    "noPullRequest": "N’ouvre aucune pull request.",
+    "remembered": "Si vous le retenez, les pushs suivants de l’agent partent sur GitHub sans que personne n’en voie les commits avant."
   }
 }

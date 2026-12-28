@@ -414,6 +414,7 @@ test("a message answers the proposal it is written under, and leaves another con
             createdAt: at,
             about: null,
             proposalId: "prop_1",
+            publish: null,
             rootId: null,
             proposal: {
               id: "prop_1",

@@ -284,6 +284,7 @@ test("while the chat's question waits, sending is off with a hint", async () => 
           id: "q1",
           about: null,
           proposalId: null,
+          publish: null,
           proposal: null,
           rootId: null,
 
@@ -309,6 +310,7 @@ test("an emptied chat still shows a question waiting in it, which the hint under
       id: "q1",
       about: null,
       proposalId: null,
+      publish: null,
       proposal: null,
       rootId: null,
       runId: "run_1",
@@ -648,6 +650,7 @@ function proposalQuestion(shown = true): RunSnapshot["questions"][number] {
     id: "q1",
     about: null,
     proposalId: "prop_1",
+    publish: null,
     proposal: shown
       ? {
           id: "prop_1",

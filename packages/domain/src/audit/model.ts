@@ -62,6 +62,8 @@ export const AUDIT_ACTIONS = [
   "tool.call",
   "tool.uncertain",
   "tool.settled",
+  // A Job's git push Dispand staged for publish_branch, and the staging it replaced (`git/push.ts`): ids and counts only.
+  "tool.pushStaged",
   "tool.moved",
   "poll.run",
   "poll.itemRetried",
@@ -306,6 +308,9 @@ export const AuditDetails = z
     memoryId: id,
     /** A file a Job read (`files_read`). */
     attachmentId: id,
+    /** A push a Job staged (`tool.pushStaged`), and the one it replaced for the same branch. */
+    stagedPushId: id,
+    replacedPushId: id,
     /** A personal action's grant and the enrollment it spends (`runners/grants.ts`); a connector conversation's grant (`connector/`). */
     grantId: id,
     enrollmentId: id,
@@ -423,8 +428,10 @@ export const AuditDetails = z
     purpose: z.enum(["move", "backup"]),
     people: n,
     rows: n,
-    /** Or how many a skill holds once saved (`skills_write`). */
+    /** Or how many a skill holds once saved (`skills_write`), or a staged push changes (`tool.pushStaged`). */
     files: n,
+    /** The new commits of a staged push (`tool.pushStaged`). */
+    commits: n,
     messages: n,
     privateMemories: n,
     /** How many searches a skill directory search sent (`skills_search`): never their words. */

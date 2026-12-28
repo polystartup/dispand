@@ -151,6 +151,7 @@
     "readOnly": "lecture seule, selon l’outil",
     "ask": "Demander avant usage",
     "askLabel": "Demander avant {{tool}} {{action}}",
+    "publishRuns": "Sans demander : les pushs de l’agent partent sur GitHub sans que personne n’en voie les commits avant.",
     "asked_nobody_one": "Demandée {{count}} fois en 30 jours : autorisée {{allowed}} fois, refusée {{declined}} fois.",
     "asked_nobody_other": "Demandée {{count}} fois en 30 jours : autorisée {{allowed}} fois, refusée {{declined}} fois.",
     "asked_single_one": "Demandée {{count}} fois en 30 jours : autorisée {{allowed}} fois, refusée {{declined}} fois, par {{people}} personne.",

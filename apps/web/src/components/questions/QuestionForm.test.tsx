@@ -331,3 +331,63 @@ test.each([
   expect(screen.queryByText(said)).toBeNull();
   expect(screen.queryByText(/with your account|avec votre compte/)).toBeNull();
 });
+
+test("a publish_branch Approval shows the staged commits, files and flags it lands, and only Deny once the push is gone", async () => {
+  const input = { repository: "acme/api", branch: "dispand/hello", staged: "push_01", pull_request: { base: "main", title: "Say hello", draft: true } };
+  const payload: QuestionPayload = { kind: "permission", toolName: "mcp__job_tools__github_publish_branch", input, canAlwaysAllow: false };
+  const about = { tool: "GitHub", action: "publish_branch", description: "Pushes a staged branch." };
+  const publish = {
+    repository: "acme/api",
+    branch: "dispand/hello",
+    oldSha: null,
+    newSha: "b".repeat(40),
+    summary: {
+      commits: [{ sha: "a".repeat(40), subject: "Say hello", author: "Agent" }],
+      commitCount: 3,
+      files: [
+        { path: "README.md", added: 2, removed: 1, status: "M" as const },
+        { path: ".github/workflows/ci.yml", added: 4, removed: 0, status: "A" as const },
+        { path: "logo.png", added: null, removed: null, status: "A" as const },
+        { path: "docs/old.md", from: "old.md", added: 0, removed: 0, status: "R" as const },
+      ],
+      fileCount: 4,
+      flags: [
+        { flag: "ci-config" as const, path: ".github/workflows/ci.yml" },
+        { flag: "in-history" as const, path: "secret.env" },
+      ],
+      from: "release",
+    },
+    pullRequest: { base: "main", title: "Say hello", body: "Adds a\u200b greeting.", draft: true },
+  };
+  const onAnswer = vi.fn<(a: Answer) => void>();
+  const remember = { scopes: ["run" as const, "always" as const], label: "GitHub · publish_branch" };
+  const { rerender } = render(<QuestionForm question={{ payload, about, publish, remember }} onAnswer={onAnswer} />);
+  // Remembering it says what that means for the pushes after this one.
+  expect(screen.getByText("If you remember it, the agent's later pushes go to GitHub without anyone seeing their commits first.")).toBeTruthy();
+  expect(screen.getByText("Creates the branch dispand/hello on acme/api with 3 new commits.")).toBeTruthy();
+  expect(
+    screen.getByText(
+      "It grows from release, not the default branch: it also carries what release changed, which isn't listed below except its CI configuration.",
+    ),
+  ).toBeTruthy();
+  const [hidden, flags] = screen.getAllByRole("note");
+  expect(hidden!.textContent).toContain("each is written out as ⟨U+…⟩");
+  expect(flags!.textContent).toBe(
+    "Look at these twiceCI configuration, which runs on the host: .github/workflows/ci.ymlChanged in a commit, not in the result: its content stays in the branch's history: secret.env",
+  );
+  expect(screen.getByLabelText("3 commits").textContent).toContain("aaaaaaa Say hello · Agent");
+  expect(screen.getByLabelText("3 commits").textContent).toContain("And 2 older commits, not listed.");
+  const files = screen.getByLabelText("4 files changed").textContent;
+  expect(files).toContain("R old.md → docs/old.md +0 −0");
+  expect(files).toContain("M README.md +2 −1");
+  expect(files).toContain("A logo.png binary");
+  expect(screen.getByText("Then opens a draft pull request from dispand/hello into main:")).toBeTruthy();
+  expect(screen.getByLabelText("Pull request description").textContent).toBe("Adds a⟨U+200B⟩ greeting.");
+  await userEvent.setup().click(screen.getByRole("button", { name: "Allow" }));
+  expect(onAnswer).toHaveBeenCalledWith({ kind: "permission", decision: "allow" });
+
+  rerender(<QuestionForm question={{ payload, about, publish: { gone: true } }} onAnswer={onAnswer} />);
+  expect(screen.getByRole("alert").textContent).toContain("This push isn't staged any more");
+  expect(screen.queryByRole("button", { name: "Allow" })).toBeNull();
+  expect(screen.getByRole("button", { name: "Deny" })).toBeTruthy();
+});

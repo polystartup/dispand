@@ -47,6 +47,7 @@ const question = (given: Partial<RunSnapshot["questions"][number]>): RunSnapshot
   proposal: null,
   about: null,
   proposalId: null,
+  publish: null,
   rootId: null,
   createdAt: at,
   ...given,

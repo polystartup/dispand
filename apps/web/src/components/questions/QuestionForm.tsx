@@ -13,6 +13,7 @@ import { useText } from "../../lib/message.ts";
 import { pageOf } from "./PageProposal.tsx";
 import type { ProposalView } from "./ProposalItems.tsx";
 import { ProposalSummary } from "./ProposalSummary.tsx";
+import { PublishCard, type PublishView } from "./PublishCard.tsx";
 import { NO_GATE, ProposalScanGate, type ScanGate, scannedInstalls } from "./ProposalScan.tsx";
 
 /** For a call of one of an agent's tools: the tool and the action it is for, in full (the name it is asked under is cut short). `note`: what else allowing it means. */
@@ -30,6 +31,8 @@ export type QuestionFormProps = {
     about?: About | null;
     proposalId?: string | null;
     proposal?: ProposalView | null;
+    /** A publish_branch Approval's: the staged push it lands, as the server read it. */
+    publish?: PublishView | null;
     rootId?: string | null;
     /** Its Job is a trial of a trigger (`jobs.try`): what is approved happens for real all the same. */
     trial?: boolean;
@@ -70,6 +73,7 @@ export function QuestionForm({ question, onAnswer, busy, error, inChat, onStarte
           about={shown.about ?? null}
           proposalId={question.proposalId ?? null}
           proposal={question.proposal ?? null}
+          publish={shown.publish ?? null}
           onAnswer={onAnswer}
           busy={busy}
           inChat={inChat}
@@ -332,6 +336,7 @@ function Permission({
   about,
   proposalId,
   proposal,
+  publish,
   onAnswer,
   busy,
   inChat,
@@ -341,6 +346,7 @@ function Permission({
   about: About | null;
   proposalId: string | null;
   proposal: ProposalView | null;
+  publish: PublishView | null;
   inChat?: boolean;
   trial?: boolean;
   onStarted?: (started: boolean) => void;
@@ -379,14 +385,16 @@ function Permission({
   // The agent named a proposal, but none is attached to this request (not its own, already asked, or no such one).
   const unattached = asked !== null && !proposalId && (payload.input as { proposal?: unknown } | null)?.proposal !== undefined;
   // A plugin it installs: Approve waits for its scan, and malware leaves only Decline (`ProposalScanGate`).
+  // A push no longer staged: publishing it is refused, so only Deny is offered.
+  const gone = publish !== null && "gone" in publish;
   const actions = (gate: ScanGate = NO_GATE) => (
     <div className="flex flex-wrap gap-2">
-      {!gate.blocked && (
+      {!gate.blocked && !gone && (
         <Button disabled={busy || gate.waiting} aria-describedby={trial ? trialNote : undefined} onClick={() => send("allow")}>
           {trial ? t("trial.doIt") : approval ? t("approve") : t("allow")}
         </Button>
       )}
-      {payload.canAlwaysAllow && !offer && !gate.blocked && (
+      {payload.canAlwaysAllow && !offer && !gate.blocked && !gone && (
         <Button variant="outline" disabled={busy || gate.waiting} onClick={() => send("allow-always")}>
           {t("alwaysAllow")}
         </Button>
@@ -425,6 +433,7 @@ function Permission({
               />
             </p>
           )}
+          {publish && <PublishCard card={publish} />}
           {input && <ToolInput label={t("toolInput")}>{input}</ToolInput>}
         </>
       )}
@@ -435,6 +444,7 @@ function Permission({
           </legend>
           {offer.decisions?.length === 1 && offer.decisions[0] === "allow" && <p className="text-muted">{t("denyOnlyCall")}</p>}
           <p className="break-words text-muted">{offer.label}</p>
+          {publish && !gone && <p className="text-danger">{t("publish.remembered")}</p>}
           {[["", t("justThisCall")], ...offer.scopes.map((s) => [s, s === "run" ? t("rememberRun") : t("rememberAlways")])].map(([value, label]) => (
             <label key={value} className="flex items-start gap-2">
               <input

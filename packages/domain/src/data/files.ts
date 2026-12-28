@@ -191,7 +191,7 @@ async function storeAttachments(tx: Tx, store: FileStore, files: NewFile[]) {
   return rows;
 }
 
-const overQuota = (err: unknown) => {
+export const overQuota = (err: unknown) => {
   const e = err as { code?: unknown; cause?: { code?: unknown } };
   return e.code === "P0D02" || e.cause?.code === "P0D02";
 };

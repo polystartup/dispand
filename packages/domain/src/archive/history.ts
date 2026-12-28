@@ -1153,6 +1153,9 @@ const DETAIL_IDS = {
   /** A Job's waits stay in their install (`tables.ts`). */
   waitId: Gone.optional(),
   replaces: Gone.optional(),
+  /** So do its staged pushes (`tables.ts`). */
+  stagedPushId: Gone.optional(),
+  replacedPushId: Gone.optional(),
   agentId: Named("agents").optional(),
   harnessId: Named("harnesses").optional(),
   runnerId: Named("runners").optional(),

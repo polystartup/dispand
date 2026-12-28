@@ -1,6 +1,8 @@
-import { and, count, eq, ne, or } from "drizzle-orm";
+import { and, eq, ne, or } from "drizzle-orm";
 import type { Scope } from "../db/scope.ts";
-import { stagedPushes } from "../db/schema.ts";
+import { runs, stagedPushes } from "../db/schema.ts";
+import { overQuota } from "../data/files.ts";
+import { recordAudit } from "../audit/record.ts";
 import { newId } from "../ids.ts";
 import { logError } from "../log.ts";
 import type { PlatformApp } from "../platform/call.ts";
@@ -33,20 +35,21 @@ export async function servePush(
   });
   const grant = await grantOf(app, job, repo);
   if ("refused" in grant) return no(grant.result, 403, grant.refused);
-  const tips = await hostTips(remote, grant.authorization, request.signal);
-  if (tips === "refused") return no("host-refused", 403, `The tool's account can't read ${repo.owner}/${repo.name} on ${host}.`);
-  if (tips === "failed") return no("host-failed", 502, `${host} didn't answer as expected: try again later.`);
-  if (discovery)
-    return {
-      result: "ok",
-      response: new Response(new Uint8Array(receiveAdvertisement(tips.refs)), {
-        headers: { "content-type": "application/x-git-receive-pack-advertisement", "cache-control": "no-cache" },
-      }),
-    };
-
-  // A slot before the body is read: what stagings hold at once stays bounded, its body included.
-  const staged = await inGitSlot(() => stage(request, app, job, { host, repo, remote, insecure }, { grant, tips }));
-  return staged ?? no("busy", 503, "Dispand is busy with other pushes: try again in a minute.");
+  // A slot before the host's refs are read, and the body: what discovery and stagings hold at once stays bounded.
+  const served = await inGitSlot(async () => {
+    const tips = await hostTips(remote, grant.authorization, request.signal);
+    if (tips === "refused") return no("host-refused", 403, `The tool's account can't read ${repo.owner}/${repo.name} on ${host}.`);
+    if (tips === "failed") return no("host-failed", 502, `${host} didn't answer as expected: try again later.`);
+    if (discovery)
+      return {
+        result: "ok" as Result,
+        response: new Response(new Uint8Array(receiveAdvertisement(tips.refs)), {
+          headers: { "content-type": "application/x-git-receive-pack-advertisement", "cache-control": "no-cache" },
+        }),
+      };
+    return stage(request, app, job, { host, repo, remote, insecure }, { grant, tips });
+  });
+  return served ?? no("busy", 503, "Dispand is busy with other pushes: try again in a minute.");
 }
 
 async function stage(
@@ -54,7 +57,7 @@ async function stage(
   app: PlatformApp,
   job: JobIdentity & { scope: Scope },
   { host, repo, remote, insecure }: Omit<Place, "discovery">,
-  { grant, tips }: { grant: { toolId: string; authorization: string }; tips: Advertised },
+  { grant, tips }: { grant: { toolId: string; mark: string; authorization: string }; tips: Advertised },
 ): Promise<{ result: Result; response: Response }> {
   const no = (result: Result, status: number, text: string) => ({ result, response: refuse("git-receive-pack", status, text, "git-receive-pack") });
   const body = await readAtMost(request, PUSH_LIMITS.packBytes + 1024 * 1024);
@@ -78,7 +81,9 @@ async function stage(
   const branch = command.ref.startsWith("refs/heads/") ? command.ref.slice("refs/heads/".length) : null;
   if (!branch || !BRANCH.test(branch)) return answer(command.ref, "Dispand takes pushes to branches only, with a plain name");
   if (!command.newSha) return answer(command.ref, "Dispand doesn't delete branches");
-  if (tips.head && command.ref === tips.head)
+  // No default branch told (an empty repository): the first branch pushed would become it, so none is staged.
+  if (!tips.head) return answer(command.ref, "the repository has no default branch yet: Dispand pushes only beside one, so add a first commit on GitHub first");
+  if (command.ref === tips.head)
     return answer(command.ref, "that's the repository's default branch: push to a new branch, then open a pull request with publish_branch");
   // The host's real tip, never the one the push claims: what is approved lands only on it.
   const tip = tips.refs.get(command.ref) ?? null;
@@ -89,39 +94,88 @@ async function stage(
         ? `the branch on ${host} is at ${tip.slice(0, 7)}: fetch it, rebase onto it and push again`
         : `the branch isn't on ${host} any more: push it as a new branch`,
     );
-  const [others] = await app.db
-    .select({ n: count() })
-    .from(stagedPushes)
-    .where(and(eq(stagedPushes.runId, job.runId), or(ne(stagedPushes.repository, repo.key), ne(stagedPushes.branch, branch))));
-  if (others!.n >= PUSH_LIMITS.staged) return answer(command.ref, `this Job has ${PUSH_LIMITS.staged} pushes waiting: publish or drop one first`);
   try {
     const headTip = tips.head ? (tips.refs.get(tips.head) ?? null) : null;
-    const staged = await stagePush({ remote, authorization: grant.authorization, tip, defaultTip: headTip, newSha: command.newSha, pack: read.pack, insecure });
+    const staged = await stagePush({
+      remote,
+      authorization: grant.authorization,
+      tip,
+      defaultTip: headTip,
+      advertised: [...tips.refs].filter(([ref]) => ref.startsWith("refs/heads/")).map(([ref, sha]) => ({ branch: ref.slice("refs/heads/".length), sha })),
+      newSha: command.newSha,
+      pack: read.pack,
+      insecure,
+    });
     if ("refused" in staged) return answer(command.ref, staged.refused.replace(/\.$/, ""));
     const id = newId("push");
     await app.files.put(job.runId, id, staged.pack);
     // Pushed again: the latest replaces what was staged for that branch, and its pack goes.
-    const before = await app.db.transaction(async (tx) => {
-      const [had] = await tx
-        .select({ id: stagedPushes.id })
-        .from(stagedPushes)
-        .where(and(eq(stagedPushes.runId, job.runId), eq(stagedPushes.repository, repo.key), eq(stagedPushes.branch, branch)))
-        .for("update");
-      if (had) await tx.delete(stagedPushes).where(eq(stagedPushes.id, had.id));
-      await tx.insert(stagedPushes).values({
-        id,
-        runId: job.runId,
-        repository: repo.key,
-        toolId: grant.toolId,
-        branch,
-        oldSha: tip,
-        newSha: command.newSha!,
-        base: staged.base,
-        summary: staged.summary,
-        bytes: staged.pack.length,
+    const before = await app.db
+      .transaction(async (tx) => {
+        // The Job's row, locked: two pushes to two branches can't both pass the count below, nor both replace one staging.
+        const [run] = await tx
+          .select({ workspaceId: runs.workspaceId, ownerId: runs.ownerId, agentId: runs.agentId })
+          .from(runs)
+          .where(eq(runs.id, job.runId))
+          .for("no key update");
+        const others = await tx
+          .select({ id: stagedPushes.id })
+          .from(stagedPushes)
+          .where(and(eq(stagedPushes.runId, job.runId), or(ne(stagedPushes.repository, repo.key), ne(stagedPushes.branch, branch))));
+        if (!run || others.length >= PUSH_LIMITS.staged) return { many: true as const };
+        const [had] = await tx
+          .select({ id: stagedPushes.id })
+          .from(stagedPushes)
+          .where(and(eq(stagedPushes.runId, job.runId), eq(stagedPushes.repository, repo.key), eq(stagedPushes.branch, branch)));
+        if (had) await tx.delete(stagedPushes).where(eq(stagedPushes.id, had.id));
+        await tx.insert(stagedPushes).values({
+          id,
+          runId: job.runId,
+          workspaceId: run.workspaceId,
+          repository: repo.key,
+          toolId: grant.toolId,
+          mark: grant.mark,
+          branch,
+          oldSha: tip,
+          newSha: command.newSha!,
+          base: staged.base,
+          summary: staged.summary,
+          bytes: staged.pack.length,
+        });
+        // In the Audit with the change: ids and counts, never the repository, the branch or what the commits hold.
+        await recordAudit(tx, {
+          workspaceId: run.workspaceId,
+          ownerId: run.ownerId,
+          actor: { type: "job", runId: job.runId },
+          agentId: run.agentId,
+          jobId: job.runId,
+          action: "tool.pushStaged",
+          resource: { type: "tool", id: grant.toolId },
+          details: {
+            stagedPushId: id,
+            ...(had ? { replacedPushId: had.id } : {}),
+            commits: staged.summary.commitCount,
+            files: staged.summary.fileCount,
+          },
+        });
+        return had?.id ?? null;
+      })
+      .catch(async (err: unknown) => {
+        // Not kept: its pack goes with it. Past the organization's files limit, the agent is told so.
+        await app.files.delete(job.runId, id);
+        if (overQuota(err)) return { full: true as const };
+        throw err;
       });
-      return had?.id;
-    });
+    if (before && typeof before === "object") {
+      // Past the count, the pack was kept and goes now; past the files limit, it went with the failed write.
+      if ("many" in before) await app.files.delete(job.runId, id);
+      return answer(
+        command.ref,
+        "many" in before
+          ? `this Job has ${PUSH_LIMITS.staged} pushes waiting: publish or drop one first`
+          : "this organization's files are at their limit (a setting of its owner): publish or drop a push, or free some files",
+      );
+    }
     if (before) await app.files.delete(job.runId, before);
     const { commitCount, fileCount } = staged.summary;
     return answer(command.ref, "staged: call publish_branch", [

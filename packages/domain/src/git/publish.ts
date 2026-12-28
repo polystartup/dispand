@@ -17,7 +17,8 @@ import { inGitSlot, publishPack } from "./stage.ts";
 export type GitPlaces = { git: string; api: string };
 const GITHUB: GitPlaces = { git: "https://github.com", api: "https://api.github.com" };
 
-const Args = z.strictObject({
+/** What a call takes; its Approval's card reads the same (`publishCard`). */
+export const PublishArgs = z.strictObject({
   repository: z.string().max(200),
   branch: z.string().min(1).max(200),
   staged: z.string().regex(/^push_[0-9A-Z]{26}$/),
@@ -36,7 +37,7 @@ const refusal = (text: string): ToolResult => ({ text, isError: true });
 /** Publishes the push the Job of `work` staged for `args.branch`, with the GitHub tool `toolId` and its token. */
 export async function publishBranch(
   deps: { db: Db; files?: FileStore; places?: GitPlaces },
-  { toolId, token }: { toolId: string; token: string | undefined },
+  { toolId, mark, token }: { toolId: string; mark: string; token: string | undefined },
   work: Work,
   args: Record<string, unknown>,
   signal: AbortSignal,
@@ -44,7 +45,7 @@ export async function publishBranch(
   if (!("runId" in work)) return refusal("Only a Job's session can publish a branch.");
   const files = deps.files;
   if (!files) return refusal("Publishing a branch isn't available here.");
-  const parsed = Args.safeParse(args);
+  const parsed = PublishArgs.safeParse(args);
   if (!parsed.success)
     return refusal(
       "Give `repository` as owner/name, `branch` as the Job pushed it and `staged` as its push's answer named it; `pull_request` needs `base` and `title`.",
@@ -64,6 +65,9 @@ export async function publishBranch(
     );
   // The credential that read the tips it builds on: another tool is another account, which this approval didn't cover.
   if (staged.toolId !== toolId) return refusal("This push was staged through another GitHub tool: call publish_branch on that one, or push again.");
+  // Its credential changed since (another token, account or sign-in): what was staged with one account isn't published with another.
+  if (staged.mark !== mark)
+    return refusal("The tool's credential changed since this push was staged: push it again, then call publish_branch with what its answer names.");
   if (!token) return refusal("The tool has no token: add one on its page.");
   // A slot before the pack is read: what publications and stagings hold at once stays bounded.
   const done = await inGitSlot(() => send({ ...deps, files }, { staged, token, repo, branch, pr }, signal));
@@ -83,7 +87,7 @@ async function send(
     token: string;
     repo: { owner: string; name: string };
     branch: string;
-    pr: z.infer<typeof Args>["pull_request"];
+    pr: z.infer<typeof PublishArgs>["pull_request"];
   },
   signal: AbortSignal,
 ): Promise<ToolResult> {
@@ -95,6 +99,7 @@ async function send(
   // Read again now: the branch may have become the default one since it was staged.
   const tips = await hostTips(remote, authorization, signal);
   if (typeof tips === "string") return refusal("GitHub couldn't be read: try again later.");
+  if (!tips.head) return refusal("The repository has no default branch any more (emptied, or none told): Dispand pushes only beside one.");
   if (tips.head === `refs/heads/${branch}`) return refusal(`${branch} is now the repository's default branch: Dispand doesn't push to it.`);
   const sent = await publishPack({
     remote,
@@ -115,14 +120,23 @@ async function send(
   const pushed = `Pushed ${n} commit${n === 1 ? "" : "s"} to ${branch} of ${repo.owner}/${repo.name}: https://github.com/${repo.owner}/${repo.name}/tree/${branch}`;
   if (!pr) return { text: `${pushed}.`, isError: false };
   if (signal.aborted) return { text: `${pushed}; the call was stopped before the pull request opened.`, isError: true };
-  const opened = await openPullRequest(places.api, token, repo, { head: branch, ...pr }, signal);
-  return "url" in opened
-    ? { text: `${pushed}. Opened pull request #${opened.number}: ${opened.url}`, isError: false }
-    : { text: `${pushed}, but the pull request wasn't opened: ${opened.error}`, isError: true, ...(opened.lost ? { unanswered: true as const } : {}) };
+  return publishedText(pushed, await openPullRequest(places.api, token, repo, { head: branch, ...pr }, signal));
+}
+
+/** What the agent is told once the branch landed: the pull request, or why not; one whose answer was lost is uncertain, never failed. */
+export function publishedText(pushed: string, opened: Awaited<ReturnType<typeof openPullRequest>>): ToolResult {
+  if ("url" in opened) return { text: `${pushed}. Opened pull request #${opened.number}: ${opened.url}`, isError: false };
+  if (opened.lost)
+    return {
+      text: `${pushed}, but ${opened.error} Whether the pull request opened is unknown: check on GitHub before asking again.`,
+      isError: true,
+      unanswered: true,
+    };
+  return { text: `${pushed}, but the pull request wasn't opened: ${opened.error}`, isError: true };
 }
 
 /** Opens a pull request through GitHub's REST API: its number and address, or why not, in a few words. */
-async function openPullRequest(
+export async function openPullRequest(
   api: string,
   token: string,
   repo: { owner: string; name: string },
@@ -144,6 +158,9 @@ async function openPullRequest(
     if (answer.status === 422) return { error: "GitHub refused it (a pull request from this branch may exist already, or the base branch doesn't)." };
     if (answer.status === 401 || answer.status === 403 || answer.status === 404)
       return { error: "the tool's account can't open pull requests on this repository." };
+    // A 201 whose answer can't be read, or a server error: it may have opened.
+    if (answer.status === 201) return { error: "GitHub's answer couldn't be read.", lost: true };
+    if (answer.status >= 500) return { error: `GitHub answered ${answer.status}.`, lost: true };
     return { error: `GitHub answered ${answer.status}.` };
   } catch {
     // Sent, maybe taken: whether it opened is unknown.

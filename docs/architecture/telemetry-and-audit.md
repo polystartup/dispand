@@ -102,7 +102,9 @@
   `InstalledTools`, which serves Tool steps too): on the tool, by the Job, with the tool's name
   and the action, `ok`, `failed` (`reason` `tool-error` when the tool reported an error,
   `call-failed` when it couldn't be reached) or `refused` (`not-approved`, a runner call with no
-  approval of its own); and each poll that ends (`poll.run`, on the trigger, by the scheduler for
+  approval of its own); a Job's git push Dispand staged for `publish_branch` (`tool.pushStaged`, `git/push.ts`, in the
+  transaction that keeps it: on the tool, by the Job, with the staging's id, the one it replaced and its counts of
+  commits and files, never the repository, the branch or what the commits hold); and each poll that ends (`poll.run`, on the trigger, by the scheduler for
   the trigger's agent, with the tool, the action, `status` `baseline`, `polled`, `skipped` or
   `failed`, and `found`, the new items it recorded; in the claim's transaction for a poll skipped
   before its call, after the call otherwise); and each event of a primitive table, when

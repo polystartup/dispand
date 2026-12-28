@@ -25,6 +25,7 @@ import { awaitsConsentOf, isRunBound, movedBy, type QuestionRow, questionView } 
 import { jobAgentNameFor } from "../jobs/agent-name.ts";
 import { consultsAbove } from "../jobs/consults.ts";
 import { MAX_ITEMS, proposalView } from "../platform/proposals.ts";
+import { publishCard } from "../git/card.ts";
 import { setupsWaiting } from "../platform/setup-inbox.ts";
 import {
   acknowledgeNotice,
@@ -383,6 +384,8 @@ const list = memberProcedure.input(z.object({ status: z.enum(["pending", "all"])
       step: { name: (await stepName(r)) ?? r.nodeId ?? "" },
       // What the addressee approves when the Approval is for a proposal: its items, from the server's row.
       proposal: r.q.proposalId ? await proposalView(context.db, context.actorId, r.q.proposalId) : null,
+      // A publish_branch Approval's: the commits, files and flags of the staged push it lands, from the server's row.
+      publish: await publishCard(context.db, r.q),
       // A plugin update's Approval: the plugin, and each of Stem's values still waiting, answered on its own.
       update:
         r.q.payload.kind === "permission" && r.q.payload.toolName === PLUGIN_UPDATE

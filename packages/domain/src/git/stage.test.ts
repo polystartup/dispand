@@ -48,9 +48,42 @@ function setup() {
   const thinPack = (newSha: string, against: string[]) =>
     git(work, ["pack-objects", "--thin", "--stdout", "--revs", "-q"], `${newSha}\n${against.map((a) => `^${a}`).join("\n")}\n`);
   const stage = (o: { tip: string | null; newSha: string; pack: Buffer }) =>
-    stagePush({ remote: `file://${join(root, "host.git")}`, authorization: "Basic eA==", defaultTip: sha(work, "origin/main"), insecure: true, ...o });
+    stagePush({
+      remote: `file://${join(root, "host.git")}`,
+      authorization: "Basic eA==",
+      defaultTip: sha(work, "origin/main"),
+      // As the host advertises them now.
+      advertised: git(join(root, "host.git"), ["for-each-ref", "--format=%(refname:lstrip=2) %(objectname)", "refs/heads"])
+        .toString()
+        .split("\n")
+        .filter(Boolean)
+        .map((l) => ({ branch: l.split(" ")[0]!, sha: l.split(" ")[1]! })),
+      insecure: true,
+      ...o,
+    });
   return { root, work, commit, thinPack, stage, main: sha(work, "origin/main") };
 }
+
+test("every changed path of a push is on the card with its own line counts: names with tabs or a line break, beside a rename", async () => {
+  const s = setup();
+  git(s.work, ["checkout", "-qb", "dispand/names"]);
+  s.commit("Odd names", { "\tlead.txt": "a\n", "mid\tdle.txt": "b\nc\n", "new\nline.txt": "d\ne\nf\n" });
+  git(s.work, ["mv", "README.md", "docs.md"]);
+  git(s.work, ["commit", "-qm", "Move"]);
+  const head = sha(s.work, "HEAD");
+  const staged = await s.stage({ tip: null, newSha: head, pack: s.thinPack(head, [s.main]) });
+  if ("refused" in staged) throw new Error(staged.refused);
+  expect(staged.summary.fileCount).toBe(4);
+  expect(staged.summary.files).toHaveLength(4);
+  expect(staged.summary.files).toEqual(
+    expect.arrayContaining([
+      { path: "\tlead.txt", added: 1, removed: 0, status: "A" },
+      { path: "mid\tdle.txt", added: 2, removed: 0, status: "A" },
+      { path: "new\nline.txt", added: 3, removed: 0, status: "A" },
+      { path: "docs.md", from: "README.md", added: 0, removed: 0, status: "R" },
+    ]),
+  );
+});
 
 test("a new branch is staged from a thin pack: its commits, files and flags, and a pack that holds its objects", async () => {
   const s = setup();
@@ -59,6 +92,8 @@ test("a new branch is staged from a thin pack: its commits, files and flags, and
   const newSha = s.commit("Add CI", {
     ".github/workflows/ci.yml": "on: push\n",
     "data.bin": "version https://git-lfs.github.com/spec/v1\noid sha256:x\nsize 1\n",
+    // A pointer with extension records, longer than a plain one.
+    "ext.bin": `version https://git-lfs.github.com/spec/v1\next-0-foo sha256:${"a".repeat(64)}\next-1-bar sha256:${"b".repeat(64)}\noid sha256:${"c".repeat(64)}\nsize 12345\n`,
   });
   symlinkSync("README.md", join(s.work, "link"));
   git(s.work, ["add", "link"]);
@@ -80,6 +115,7 @@ test("a new branch is staged from a thin pack: its commits, files and flags, and
     expect.arrayContaining([
       { flag: "ci-config", path: ".github/workflows/ci.yml" },
       { flag: "lfs-pointer", path: "data.bin" },
+      { flag: "lfs-pointer", path: "ext.bin" },
       { flag: "symlink", path: "link" },
     ]),
   );
@@ -128,4 +164,160 @@ test("a file past the host's most is refused even when a later commit of the pus
   git(s.work, ["commit", "-qm", "Remove it"]);
   const head = sha(s.work, "HEAD");
   expect(await s.stage({ tip: s.main, newSha: head, pack: s.thinPack(head, [s.main]) })).toEqual({ refused: expect.stringContaining("larger than 100 MiB") });
+});
+
+test("a new branch from another branch than the default is staged on that one: the commits it builds on are fetched, and counted from", async () => {
+  const s = setup();
+  // The host has `release`, ahead of main; the Job branches from it.
+  git(s.work, ["checkout", "-qb", "release"]);
+  const release = s.commit("Prepare the release", { "CHANGELOG.md": "1.0\n", ".github/workflows/release.yml": "on: push\n" });
+  git(s.work, ["push", "-q", "origin", "release"]);
+  git(s.work, ["checkout", "-qb", "dispand/hotfix"]);
+  const head = s.commit("Fix the release", { "README.md": "fixed\n" });
+  // As git pushes it to Dispand's discovery (`no-thin`): without what any branch the host advertised holds, and no delta on it.
+  const pack = git(s.work, ["pack-objects", "--revs", "--stdout", "-q"], `${head}\n^${s.main}\n^${release}\n`);
+  const staged = await s.stage({ tip: null, newSha: head, pack });
+  if ("refused" in staged) throw new Error(staged.refused);
+  expect(staged.base).toBe(release);
+  expect(staged.summary.commitCount).toBe(1);
+  expect(staged.summary.files).toEqual([{ path: "README.md", added: 1, removed: 1, status: "M" }]);
+  // The card names the branch it grew from, and flags the CI configuration it carries from it, which no commit of the push changed.
+  expect(staged.summary.from).toBe("release");
+  expect(staged.summary.flags).toEqual([{ flag: "ci-config", path: ".github/workflows/release.yml" }]);
+
+  // Once the host no longer advertises it, the commit it builds on is no base: the push is refused, not cut short.
+  git(join(s.root, "host.git"), ["branch", "-D", "release"]);
+  expect(await s.stage({ tip: null, newSha: head, pack })).toEqual({
+    refused: expect.stringContaining("objects Dispand doesn't have"),
+  });
+});
+
+test("the flags read every new commit: a file added then removed, and a workflow renamed away, are on the card", async () => {
+  const s = setup();
+  s.commit("Add CI", { ".github/workflows/ci.yml": "on: push\n" });
+  git(s.work, ["push", "-q", "origin", "main"]);
+  const main = sha(s.work, "origin/main");
+  git(s.work, ["checkout", "-qb", "dispand/tidy"]);
+  s.commit("Add a key", { "secret.env": "TOKEN=abc\n" });
+  git(s.work, ["rm", "-q", "secret.env"]);
+  mkdirSync(join(s.work, "archive"));
+  git(s.work, ["mv", ".github/workflows/ci.yml", "archive/ci.yml"]);
+  git(s.work, ["commit", "-qm", "Tidy"]);
+  const head = sha(s.work, "HEAD");
+  const staged = await s.stage({ tip: null, newSha: head, pack: s.thinPack(head, [main]) });
+  if ("refused" in staged) throw new Error(staged.refused);
+  expect(staged.summary.files).toEqual([{ path: "archive/ci.yml", from: ".github/workflows/ci.yml", added: 0, removed: 0, status: "R" }]);
+  expect(staged.summary.flags).toEqual(
+    expect.arrayContaining([
+      { flag: "in-history", path: "secret.env" },
+      { flag: "ci-config", path: ".github/workflows/ci.yml" },
+    ]),
+  );
+  expect(staged.summary.flags).not.toContainEqual({ flag: "in-history", path: ".github/workflows/ci.yml" });
+});
+
+test("an earlier version of a file the push keeps is flagged: overwriting a key doesn't take it out of the history", async () => {
+  const s = setup();
+  git(s.work, ["checkout", "-qb", "dispand/config"]);
+  s.commit("Add a key", { "config.json": '{"token":"abc"}\n' });
+  const head = s.commit("Drop the key", { "config.json": "{}\n", "notes.md": "only once\n" });
+  const staged = await s.stage({ tip: null, newSha: head, pack: s.thinPack(head, [s.main]) });
+  if ("refused" in staged) throw new Error(staged.refused);
+  expect(staged.summary.flags).toEqual([{ flag: "in-history", path: "config.json" }]);
+});
+
+test("a path with a line break is flagged rather than looked up line by line, and the others stay unflagged", async () => {
+  const s = setup();
+  git(s.work, ["checkout", "-qb", "dispand/odd"]);
+  const blob = git(s.work, ["hash-object", "-w", "--stdin"], "odd\n").toString().trim();
+  git(s.work, ["update-index", "--add", "--cacheinfo", `100644,${blob},a\nb.txt`]);
+  git(s.work, ["commit", "-qm", "Odd"]);
+  const head = s.commit("Plain", { "plain.txt": "plain\n" });
+  const staged = await s.stage({ tip: null, newSha: head, pack: s.thinPack(head, [s.main]) });
+  if ("refused" in staged) throw new Error(staged.refused);
+  expect(staged.summary.flags).toEqual([{ flag: "in-history", path: "a\nb.txt" }]);
+});
+
+test("the card's summary is bounded: a long subject is cut, a path too long to show whole is refused", async () => {
+  const s = setup();
+  git(s.work, ["checkout", "-qb", "dispand/long"]);
+  const head = s.commit("x".repeat(5000), { "README.md": "long\n" });
+  const staged = await s.stage({ tip: null, newSha: head, pack: s.thinPack(head, [s.main]) });
+  if ("refused" in staged) throw new Error(staged.refused);
+  expect(staged.summary.commits[0]!.subject).toHaveLength(300);
+  expect(staged.summary.commits[0]!.subject.endsWith("…")).toBe(true);
+  // Never between the halves of a character outside the basic plane.
+  const emoji = s.commit(`${"x".repeat(298)}😀 and more`, { "README.md": "emoji\n" });
+  const cut = await s.stage({ tip: null, newSha: emoji, pack: s.thinPack(emoji, [s.main]) });
+  if ("refused" in cut) throw new Error(cut.refused);
+  expect(cut.summary.commits[0]!.subject).toBe(`${"x".repeat(298)}…`);
+  const deep = Array.from({ length: 12 }, () => "d".repeat(100)).join("/");
+  // Through the index: no file system takes a path that long.
+  const blob = git(s.work, ["hash-object", "-w", "--stdin"], "deep\n").toString().trim();
+  git(s.work, ["update-index", "--add", "--cacheinfo", `100644,${blob},${deep}/f.txt`]);
+  git(s.work, ["commit", "-qm", "Deep"]);
+  const far = sha(s.work, "HEAD");
+  expect(await s.stage({ tip: null, newSha: far, pack: s.thinPack(far, [s.main]) })).toEqual({
+    refused: expect.stringContaining("longer than 1024 characters"),
+  });
+});
+
+/** `PUSH_LIMITS` with `changed` for this test only. */
+function limits(changed: Partial<typeof PUSH_LIMITS>) {
+  const was = { ...PUSH_LIMITS };
+  Object.assign(PUSH_LIMITS, changed);
+  onTestFinished(() => void Object.assign(PUSH_LIMITS, was));
+}
+
+test("a push past a limit is refused in words: too many commits, or nothing new", async () => {
+  const s = setup();
+  git(s.work, ["checkout", "-qb", "dispand/many"]);
+  s.commit("One", { "a.txt": "1\n" });
+  const head = s.commit("Two", { "b.txt": "2\n" });
+  const stage = () => s.stage({ tip: null, newSha: head, pack: s.thinPack(head, [s.main]) });
+  limits({ commits: 1 });
+  expect(await stage()).toEqual({ refused: expect.stringContaining("2 new commits, more than 1") });
+  limits({ commits: 1000 });
+  // The default branch's own tip: nothing new to stage.
+  expect(await s.stage({ tip: null, newSha: s.main, pack: s.thinPack(s.main, []) })).toEqual({ refused: "The push has no new commit." });
+});
+
+test("a submodule, a large file and a branch of its own history are on the card; past the flags it shows, the push is refused", async () => {
+  const s = setup();
+  limits({ largeFile: 100 });
+  git(s.work, ["checkout", "-q", "--orphan", "dispand/own"]);
+  git(s.work, ["rm", "-rq", "--cached", "."]);
+  const head = s.commit("Its own", { ".gitmodules": '[submodule "x"]\n', "large.txt": "y".repeat(500) });
+  const staged = await s.stage({ tip: null, newSha: head, pack: s.thinPack(head, []) });
+  if ("refused" in staged) throw new Error(staged.refused);
+  // Of no branch the host has: counted from nothing.
+  expect(staged.base).toBeNull();
+  expect(staged.summary.flags).toEqual(
+    expect.arrayContaining([
+      { flag: "submodule", path: ".gitmodules" },
+      { flag: "large-file", path: "large.txt" },
+    ]),
+  );
+  limits({ summaryFiles: 1 });
+  expect(await s.stage({ tip: null, newSha: head, pack: s.thinPack(head, []) })).toEqual({
+    refused: expect.stringContaining("more than 1 files to look at twice"),
+  });
+});
+
+test("a merge into the branch from the default one flags what it brings in, though no first-parent diff shows it", async () => {
+  const s = setup();
+  git(s.work, ["checkout", "-qb", "dispand/feat"]);
+  const feat = s.commit("Feature", { "feature.txt": "f\n" });
+  git(s.work, ["push", "-q", "origin", "dispand/feat"]);
+  git(s.work, ["checkout", "-q", "main"]);
+  s.commit("Add CI", { ".github/workflows/ci.yml": "on: push\n" });
+  git(s.work, ["push", "-q", "origin", "main"]);
+  // On main, the branch merged in: main is the first parent, the branch the second.
+  git(s.work, ["merge", "-q", "--no-edit", "dispand/feat"]);
+  const merge = sha(s.work, "HEAD");
+  const main = sha(s.work, "origin/main");
+  const staged = await s.stage({ tip: feat, newSha: merge, pack: s.thinPack(merge, [main, feat]) });
+  if ("refused" in staged) throw new Error(staged.refused);
+  expect(staged.summary.files).toEqual([{ path: ".github/workflows/ci.yml", added: 1, removed: 0, status: "A" }]);
+  expect(staged.summary.flags).toEqual([{ flag: "ci-config", path: ".github/workflows/ci.yml" }]);
 });

@@ -162,6 +162,7 @@ test("the last activity is the latest thing recorded, a question asked after the
       proposal: null,
       about: null,
       proposalId: null,
+      publish: null,
       rootId: null,
       createdAt: asked,
     },

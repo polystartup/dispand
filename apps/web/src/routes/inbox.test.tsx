@@ -76,6 +76,7 @@ const approval = (status: Question["status"], items: NonNullable<Question["updat
   consults: [],
   about: null,
   proposalId: null,
+  publish: null,
   rootId: null,
   update: { plugin: { id: "plugin_1", name: "law-firm" }, items },
 });
