@@ -32,8 +32,9 @@ export async function openRepository(db: Db, toolId: string, work: Work, args: R
   if (!("runId" in work)) return refusal("Only a Job's session can check out a repository.");
   const parsed = Args.safeParse(args);
   if (!parsed.success) return refusal("Give `repository` as owner/name, and `ref` only as a branch or tag name.");
-  const repo = repositoryKey(parsed.data.repository);
-  if (!repo) return refusal("`repository` must be owner/name, such as octo-org/api.");
+  // Without `.git`: a limit on the call reads the name the gateway serves, not another spelling of it.
+  const repo = parsed.data.repository.endsWith(".git") ? null : repositoryKey(parsed.data.repository);
+  if (!repo) return refusal("`repository` must be owner/name, such as octo-org/api, without .git.");
   const ref = parsed.data.ref;
   if (ref !== undefined && !REF.test(ref)) return refusal("`ref` must be a branch or tag name.");
   const opened = await db.transaction(async (tx) => {

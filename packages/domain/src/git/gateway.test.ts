@@ -7,13 +7,14 @@ import { join } from "node:path";
 import { Readable } from "node:stream";
 import { and, eq } from "drizzle-orm";
 import { expect, onTestFinished, test } from "vitest";
-import { jobRepositories, runs, tools } from "../db/schema.ts";
+import { jobRepositories, runs, stepRuns, tools } from "../db/schema.ts";
+import { removeRunContent } from "../retention/runs.ts";
 import { router } from "../rpc/router.ts";
 import { asCli, ownerContext, runnerWithClis } from "../runners/test-support.ts";
 import { InstalledTools } from "../tools/executor.ts";
 import type { ToolConnector } from "../tools/mcp.ts";
 import { jobTokenOf } from "../platform/token.ts";
-import { handleGitGateway } from "./gateway.ts";
+import { GIT_LIMITS, handleGitGateway } from "./gateway.ts";
 
 const git = (cwd: string, ...args: string[]) => {
   const r = spawnSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "init.defaultBranch=main", ...args], { cwd, encoding: "utf8" });
@@ -177,6 +178,8 @@ test("a Job clones a repository it opened through the gateway, with the tool's t
   const [row] = await s.context.db.select().from(jobRepositories).where(eq(jobRepositories.runId, s.runId));
   expect(row).toMatchObject({ repository: "acme/api", toolId: s.toolId });
   expect(row!.bytes).toBeGreaterThan(0);
+  // What a fetch reserved and didn't use went back: what stays is what it streamed.
+  expect(row!.bytes).toBeLessThan(1024 * 1024);
 
   // Another repository of the same host stays closed, a push is refused, and a wrong token gets nothing.
   expect((await s.clone("acme/other")).out).toContain("This Job hasn't opened acme/other");
@@ -189,14 +192,23 @@ test("a Job clones a repository it opened through the gateway, with the tool's t
   for (const path of ["gitlab.com/acme/api.git", "github.com/acme/../api.git", "github.com/-acme/api.git"])
     expect((await fetch(`${s.url}/git/job/${path}/info/refs?service=git-upload-pack`, { headers: { authorization: `Bearer ${s.token}` } })).status).toBe(404);
 
+  // A Job that fetched all it may gets no more, whichever repository it asks for.
+  await s.context.db.update(jobRepositories).set({ bytes: GIT_LIMITS.jobBytes }).where(eq(jobRepositories.runId, s.runId));
+  expect((await s.clone("acme/api")).out).toContain("all it may (2 GiB)");
+  await s.context.db.update(jobRepositories).set({ bytes: 0 }).where(eq(jobRepositories.runId, s.runId));
+
   // Once the Job ends, its token opens nothing.
-  await s.context.db.update(runs).set({ status: "succeeded" }).where(eq(runs.id, s.runId));
+  await s.context.db.update(runs).set({ status: "succeeded", finishedAt: new Date() }).where(eq(runs.id, s.runId));
+  await s.context.db.update(stepRuns).set({ status: "succeeded" }).where(eq(stepRuns.runId, s.runId));
   expect((await s.clone("acme/api")).ok).toBe(false);
+  // Its content's end takes the names it opened with it.
+  expect(await removeRunContent(s.context.db, s.runId, new Date("2100-01-01"))).toBe(true);
+  expect(await s.context.db.select().from(jobRepositories).where(eq(jobRepositories.runId, s.runId))).toEqual([]);
 });
 
 test("checkout_repository checks what it opens, at most ten a Job, and isn't sent to the tool's server", async () => {
   const s = await setup();
-  for (const repository of ["acme", "acme/api/x", "-acme/api", "acme/.."])
+  for (const repository of ["acme", "acme/api/x", "-acme/api", "acme/..", "acme/api.git"])
     expect(await s.checkout({ repository })).toMatchObject({ ok: true, result: { isError: true } });
   expect(await s.checkout({ repository: "acme/api", ref: "--upload-pack=x" })).toMatchObject({ result: { isError: true } });
   expect(await s.checkout({ repository: "acme/api", ref: "release/1.2" })).toMatchObject({

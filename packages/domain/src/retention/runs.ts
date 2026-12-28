@@ -304,6 +304,7 @@ export async function removeRunContent(db: Db, runId: string, now: Date): Promis
     await tx.update(setupSteps).set({ title: "", note: null, instructions: [], otherwise: null, manager: null }).where(eq(setupSteps.runId, runId));
     await tx.delete(cloudSessions).where(inArray(cloudSessions.stepRunId, steps));
     await tx.delete(notes).where(eq(notes.runId, runId));
+    await tx.delete(jobRepositories).where(eq(jobRepositories.runId, runId));
     // No start left to resume: a reopened chat starts a fresh session, told only what is left.
     await tx.update(stepRuns).set({ start: null, outputs: null, error: null }).where(eq(stepRuns.runId, runId));
     await tx

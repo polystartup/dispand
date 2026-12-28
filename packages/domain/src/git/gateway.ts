@@ -10,6 +10,8 @@ import { inJobTrace, inSpan, meter, tracer } from "../telemetry/index.ts";
 import { signInFor } from "../tools/sign-in-for.ts";
 import { connectionTarget } from "../tools/store.ts";
 import { organizationRefusal } from "../workspace/gate.ts";
+import type { Db } from "../db/client.ts";
+import { CHECKOUT_REPOSITORY } from "./actions.ts";
 import { repositoryKey } from "./open.ts";
 
 // The Git gateway's read path (`/git/job/<host>/<owner>/<name>.git/…`): a Job's session fetches the repositories it opened
@@ -101,22 +103,25 @@ async function serve(
     .from(jobRepositories)
     .where(and(eq(jobRepositories.runId, job.runId), eq(jobRepositories.repository, repo.key)));
   if (!opened) return no("not-opened", 403, `This Job hasn't opened ${repo.owner}/${repo.name}: call checkout_repository first.`);
-  const [spent] = await app.db
-    .select({ bytes: sql<string>`coalesce(sum(${jobRepositories.bytes}), 0)` })
-    .from(jobRepositories)
-    .where(eq(jobRepositories.runId, job.runId));
-  const left = GIT_LIMITS.jobBytes - Number(spent!.bytes);
-  if (left <= 0) return no("limit", 403, "This Job has fetched all it may (2 GiB): Dispand serves it no more.");
   const authorization = await credentialOf(app, job, opened.toolId);
   if (typeof authorization !== "string") return no("refused", 403, authorization.refused);
   if (streaming >= GIT_LIMITS.atOnce) return no("busy", 503, "Dispand is busy fetching for other Jobs: try again in a minute.");
   streaming++;
   let held = true;
-  const release = () => {
+  let reserved = 0;
+  const charge = (bytes: number) => chargeBytes(app.db, job.runId, repo.key, bytes);
+  const release = async () => {
     if (held) streaming--;
     held = false;
+    if (reserved) await charge(-reserved);
+    reserved = 0;
   };
   try {
+    reserved = await reserve(app.db, job.runId, repo.key);
+    if (!reserved) {
+      await release();
+      return no("limit", 403, "This Job has fetched, or is fetching, all it may (2 GiB): Dispand serves it no more now.");
+    }
     const signal = AbortSignal.any([request.signal, AbortSignal.timeout(GIT_LIMITS.timeoutMs)]);
     const target = `${app.gitHosts?.[host] ?? HOSTS[host]}/${repo.owner}/${repo.name}.git/${endpoint}${endpoint === "info/refs" ? "?service=git-upload-pack" : ""}`;
     const headers = new Headers({ authorization, "user-agent": "git/dispand", accept: request.headers.get("accept") ?? "*/*" });
@@ -135,24 +140,21 @@ async function serve(
       ...(endpoint === "git-upload-pack" && request.body ? { body: capped(request.body, GIT_LIMITS.requestBytes), duplex: "half" } : {}),
     } as RequestInit);
     if (upstream.status === 401 || upstream.status === 403 || upstream.status === 404) {
-      release();
+      await release();
       await upstream.body?.cancel();
       return no("host-refused", 403, `The tool's account can't read ${repo.owner}/${repo.name} on ${host}.`);
     }
     if (upstream.status !== 200 || !upstream.body) {
-      release();
+      await release();
       await upstream.body?.cancel();
       return no("host-failed", 502, `${host} didn't answer as expected: try again later.`);
     }
-    const body = counted(upstream.body, Math.min(GIT_LIMITS.responseBytes, left), async (bytes, cut) => {
-      release();
+    const body = counted(upstream.body, { max: reserved, signal }, async (bytes, cut) => {
+      // What it fetched stays charged; the rest of what it reserved goes back.
+      reserved -= bytes;
+      await release();
       count(cut ? "cut" : "ok");
       counts.counter("dispand.git.bytes").add(bytes, { "dispand.result": cut ? "cut" : "ok" });
-      await app.db
-        .update(jobRepositories)
-        .set({ bytes: sql`${jobRepositories.bytes} + ${bytes}` })
-        .where(and(eq(jobRepositories.runId, job.runId), eq(jobRepositories.repository, repo.key)))
-        .catch((err: unknown) => logError("git fetch bytes not counted", err, { ref: job.runId }));
     });
     const type = upstream.headers.get("content-type");
     return {
@@ -160,7 +162,7 @@ async function serve(
       response: new Response(body, { headers: { "content-type": type ?? "application/octet-stream", "cache-control": "no-cache" } }),
     };
   } catch (err) {
-    release();
+    await release();
     if (request.signal.aborted) return no("cut", 499, "The request ended.");
     logError("git fetch failed", err, { ref: job.runId });
     return no("host-failed", 502, `${host} couldn't be reached: try again later.`);
@@ -179,7 +181,8 @@ async function credentialOf(app: PlatformApp, job: JobIdentity, toolId: string):
     .where(and(eq(runs.id, job.runId), eq(runs.agentId, job.agentId), inArray(runs.status, ["running", "waiting"])));
   if (!run) return { refused: "This Job has ended." };
   const tool = (await toolingOf(app.db, run, job.agentId)).httpTools.find((t) => t.id === toolId);
-  if (!tool || tool.catalogId !== "github") return { refused: "The tool that opened this repository isn't this Job's any more." };
+  if (!tool || tool.catalogId !== "github" || !tool.actions.some((a) => a.name === CHECKOUT_REPOSITORY))
+    return { refused: "The tool that opened this repository isn't this Job's any more." };
   const chosen = await signInFor(app.db, tool, { runId: job.runId, agentId: job.agentId });
   if ("refused" in chosen || chosen.asks || chosen.mine) return { refused: "This Job may not use the tool's account." };
   let token: string | undefined;
@@ -206,8 +209,15 @@ function capped(body: ReadableStream<Uint8Array>, max: number): ReadableStream<U
   );
 }
 
-/** `body`, cut once it passes `max` bytes; `done` is told the bytes it gave and whether it was cut, once, however it ends. */
-function counted(body: ReadableStream<Uint8Array>, max: number, done: (bytes: number, cut: boolean) => Promise<void>): ReadableStream<Uint8Array> {
+/**
+ * `body`, cut once it passes `max` bytes or `signal` aborts, whether or not its reader is reading; `done` is told the bytes it
+ * gave and whether it was cut, once, however it ends.
+ */
+function counted(
+  body: ReadableStream<Uint8Array>,
+  { max, signal }: { max: number; signal: AbortSignal },
+  done: (bytes: number, cut: boolean) => Promise<void>,
+): ReadableStream<Uint8Array> {
   const reader = body.getReader();
   let bytes = 0;
   let ended = false;
@@ -217,6 +227,21 @@ function counted(body: ReadableStream<Uint8Array>, max: number, done: (bytes: nu
     void done(bytes, cut);
   };
   return new ReadableStream<Uint8Array>({
+    start(controller) {
+      signal.addEventListener(
+        "abort",
+        () => {
+          end(true);
+          reader.cancel().catch(() => undefined);
+          try {
+            controller.error(new Error("fetch ended"));
+          } catch {
+            // Already closed.
+          }
+        },
+        { once: true },
+      );
+    },
     async pull(controller) {
       try {
         const { done: last, value } = await reader.read();
@@ -243,4 +268,35 @@ function counted(body: ReadableStream<Uint8Array>, max: number, done: (bytes: nu
       await reader.cancel();
     },
   });
+}
+
+/**
+ * Reserves what one request may stream for the Job: at most `responseBytes`, and no more than the Job has left. The Job's row
+ * is locked first, so requests at once never spend the same bytes. 0: nothing left. The reservation is charged on `repository`'s
+ * row, and what the stream didn't use is given back (`chargeBytes`); a server that stops mid-stream keeps it charged.
+ */
+async function reserve(db: Db, runId: string, repository: string): Promise<number> {
+  return db.transaction(async (tx) => {
+    await tx.select({ id: runs.id }).from(runs).where(eq(runs.id, runId)).for("no key update");
+    const [spent] = await tx
+      .select({ bytes: sql<string>`coalesce(sum(${jobRepositories.bytes}), 0)` })
+      .from(jobRepositories)
+      .where(eq(jobRepositories.runId, runId));
+    const take = Math.max(0, Math.min(GIT_LIMITS.responseBytes, GIT_LIMITS.jobBytes - Number(spent!.bytes)));
+    if (take)
+      await tx
+        .update(jobRepositories)
+        .set({ bytes: sql`${jobRepositories.bytes} + ${take}` })
+        .where(and(eq(jobRepositories.runId, runId), eq(jobRepositories.repository, repository)));
+    return take;
+  });
+}
+
+/** Adds `bytes` (negative: gives back) to what `repository`'s row says the Job fetched. */
+async function chargeBytes(db: Db, runId: string, repository: string, bytes: number): Promise<void> {
+  await db
+    .update(jobRepositories)
+    .set({ bytes: sql`${jobRepositories.bytes} + ${bytes}` })
+    .where(and(eq(jobRepositories.runId, runId), eq(jobRepositories.repository, repository)))
+    .catch((err: unknown) => logError("git fetch bytes not counted", err, { ref: runId }));
 }
