@@ -170,6 +170,8 @@ Each server has a `type`, which is required, and the fields of that type. A fiel
 | `env` | object of text | The environment. It can't set `PLUGIN_ROOT` or `PLUGIN_DATA`. |
 | `cwd` | text | The working directory: a `./` path, or a path under `${PLUGIN_ROOT}` or `${PLUGIN_DATA}`, that stays inside that folder. |
 
+A `stdio` server can take a file of the Job. When the agent puts `file:` and an attachment id (`file:att_…`) where a tool takes a file's path, the server gets the path of a read-only copy instead, in a folder of that call's own that is removed once the call is answered. The agent is told so in each tool's description. Only files the Job may read, up to 20 a call and 10 MiB each; the copy keeps the file's name, made safe. So, to take a file, take a path in a string argument and open it.
+
 Put no secret in `headers` or anywhere else in the repository: whoever can read it can read the secret. A person adds headers and sign-in on the tool after installing. A `stdio` server becomes a runner tool, not a workspace tool, as [Plugins](plugins.md#set-up-a-plugins-definitions) explains.
 
 All of `mcp.json` is not imported when it isn't a regular file of at most 1 MiB, isn't a JSON object, has a missing, unknown or different `$schema` version than `plugin.json`, or has a key other than `$schema` and `mcpServers`. A server alone is not imported when it breaks a rule above or its key is empty or longer than 100 characters.

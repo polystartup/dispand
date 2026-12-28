@@ -105,6 +105,7 @@ export { sweepGrants } from "./connector/grants.ts";
 export { viewHtml, viewResource } from "./connector/view.ts";
 export { handleJobToolsMcp } from "./platform/tools-mcp.ts";
 export { handleJobFiles } from "./platform/job-files.ts";
+export { handleJobFileGive } from "./platform/job-file-give.ts";
 export { handleRunnerAttachment, handleRunnerFile } from "./runners/attachments.ts";
 
 export { flushTelemetry, startTelemetry, stopTelemetry } from "./telemetry/index.ts";

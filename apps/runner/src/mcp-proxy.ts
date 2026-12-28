@@ -12,6 +12,7 @@ import { createInterface } from "node:readline";
 import type { Readable, Writable } from "node:stream";
 import { resultRefusal, TOOL_TEXTS } from "@dispand/runner-protocol";
 import { z } from "zod";
+import { handIn, noteFileArgs, removeFolder } from "./file-args.ts";
 
 /**
  * Marks the supervisor's own screenshot of a watched browser (`browser-watch.ts`): its result goes through untouched, the
@@ -33,6 +34,10 @@ export const ProxySpec = z.object({
   note: z.string().optional(),
   /** The longest one `tools/call` may take, for a CLI that would cut it without saying its action may have completed (Codex). */
   callTimeoutMs: z.number().int().positive().optional(),
+  /** A plugin's server: in a Job's session, its calls' `att_…` arguments become paths of read-only copies (`file-args.ts`). */
+  fileArgs: z.boolean().optional(),
+  /** Where those copies go: a folder its worker mounts read-only at the same path (`serveInWorker`); else the system's temporary folder. */
+  inbox: z.string().min(1).optional(),
 });
 export type ProxySpec = z.infer<typeof ProxySpec>;
 
@@ -163,6 +168,23 @@ export function runProxy(spec: ProxySpec, token: string | undefined, input: Read
   // The CLI stopping the proxy stops its server, as when it ran the server itself.
   for (const signal of ["SIGTERM", "SIGINT"] as const) process.once(signal, () => child.kill(signal));
   const keep = spec.files && token ? (files: FileOut[]) => sendFiles(spec.files!, token, files) : undefined;
+  const handing = spec.fileArgs && spec.files && token ? { url: spec.files, token, inbox: spec.inbox } : undefined;
+  /** The ids of the CLI's `tools/list` requests, whose tools are told how to take a file (`FILE_ARGS_NOTE`). */
+  const lists = new Set<string>();
+  /** The ids of calls whose files are being copied, not sent yet. */
+  const copying = new Set<string>();
+  /** Each call's folder of copied files, by its id: removed once it is answered. */
+  const folders = new Map<string, string>();
+  /** Removals under way: the proxy ends only once they are done, so no copy outlives it. */
+  const removing = new Set<Promise<void>>();
+  const release = (id: string) => {
+    const folder = folders.get(id);
+    folders.delete(id);
+    if (!folder) return Promise.resolve();
+    const removal = removeFolder(folder).catch(() => undefined);
+    removing.add(removal);
+    return removal.finally(() => removing.delete(removal));
+  };
   const watch = keep !== undefined || spec.note !== undefined || spec.callTimeoutMs !== undefined;
   /** The ids of the CLI's `tools/call` requests still waiting for their response, each with its limit's timer. */
   const calls = new Map<string, NodeJS.Timeout | undefined>();
@@ -170,6 +192,7 @@ export function runProxy(spec: ProxySpec, token: string | undefined, input: Read
   const late = new Set<string>();
   const cut = (id: unknown) => {
     calls.delete(JSON.stringify(id));
+    void release(JSON.stringify(id));
     late.add(JSON.stringify(id));
     // Written at once, not after a result still being kept: each line is one write, so none is split.
     output.write(`${JSON.stringify({ jsonrpc: "2.0", id, result: { content: [{ type: "text", text: CALL_TIMED_OUT }], isError: true } })}\n`);
@@ -177,14 +200,61 @@ export function runProxy(spec: ProxySpec, token: string | undefined, input: Read
   };
   const limit = (id: unknown, ms: number) => setTimeout(() => cut(id), ms);
   const fromCli = createInterface({ input, crlfDelay: Infinity });
+  // Every line to the server in the order the CLI sent it: a call whose files are being copied holds back what follows.
+  let toChild = Promise.resolve();
+  /** The calls the server has: a cancellation of one goes at once, past any call still waiting for its files. */
+  const sent = new Set<string>();
   fromCli.on("line", (line) => {
     const msg = watch ? parse(line) : null;
     const watching = (msg?.params as { _meta?: Json } | undefined)?._meta?.[WATCH_META] === true;
-    if (msg?.method === "tools/call" && msg.id !== undefined && !watching)
-      calls.set(JSON.stringify(msg.id), spec.callTimeoutMs ? limit(msg.id, spec.callTimeoutMs) : undefined);
-    child.stdin.write(`${line}\n`);
+    const call = msg?.method === "tools/call" && msg.id !== undefined && !watching;
+    if (handing && msg?.method === "tools/list" && msg.id !== undefined) lists.add(JSON.stringify(msg.id));
+    // Cancelled while its files are copied: at once, so it is never sent (`calls` no longer holds it). One sent already
+    // is the server's to stop, as the cancellation reaches it after the call.
+    const cancelled = msg?.method === "notifications/cancelled" ? JSON.stringify((msg.params as Json | undefined)?.requestId) : undefined;
+    if (handing && cancelled !== undefined && copying.has(cancelled)) {
+      clearTimeout(calls.get(cancelled));
+      calls.delete(cancelled);
+      // Nor is its cancellation: the server never had it.
+      return;
+    }
+    // Cancelled once sent: its copies go now, whatever the server answers later.
+    if (cancelled !== undefined && folders.has(cancelled)) void release(cancelled);
+    if (cancelled !== undefined && sent.delete(cancelled)) {
+      child.stdin.write(`${line}\n`);
+      return;
+    }
+    if (call) calls.set(JSON.stringify(msg.id), spec.callTimeoutMs ? limit(msg.id, spec.callTimeoutMs) : undefined);
+    if (!call || !handing) {
+      toChild = toChild.then(() => {
+        child.stdin.write(`${line}\n`);
+        if (call) sent.add(JSON.stringify(msg.id));
+      });
+      return;
+    }
+    const id = JSON.stringify(msg.id);
+    copying.add(id);
+    toChild = toChild.then(async () => {
+      const got = await handIn(msg, { ...handing, wanted: () => calls.has(id) }).catch(() => ({
+        refused: "The tool wasn't called: its files couldn't be copied for it.",
+      }));
+      copying.delete(id);
+      if (!("refused" in got)) {
+        if (got.folder) folders.set(id, got.folder);
+        // Cut at its limit while its files were copied: it isn't sent.
+        if (calls.has(id)) {
+          child.stdin.write(`${JSON.stringify(got.msg)}\n`);
+          sent.add(id);
+        } else void release(id);
+        return;
+      }
+      if (!calls.has(id)) return;
+      clearTimeout(calls.get(id));
+      calls.delete(id);
+      output.write(`${JSON.stringify({ jsonrpc: "2.0", id: msg.id, result: { content: [{ type: "text", text: got.refused }], isError: true } })}\n`);
+    });
   });
-  fromCli.on("close", () => child.stdin.end());
+  fromCli.on("close", () => void toChild.then(() => child.stdin.end()));
   child.stdin.on("error", () => undefined);
   // Every line to the CLI in the order the server sent it: a result being kept holds back what follows.
   let written = Promise.resolve();
@@ -194,17 +264,23 @@ export function runProxy(spec: ProxySpec, token: string | undefined, input: Read
     const msg = watch ? parse(line) : null;
     const id = msg && msg.method === undefined && msg.id !== undefined ? JSON.stringify(msg.id) : undefined;
     // The response of a call already answered at its limit.
+    if (id !== undefined) sent.delete(id);
     if (id !== undefined && late.delete(id)) return;
     queued++;
     child.stdout.pause();
     const response = id !== undefined && calls.has(id);
+    const listed =
+      msg && id !== undefined && lists.delete(id) && typeof msg.result === "object" && msg.result !== null
+        ? JSON.stringify({ ...msg, result: noteFileArgs(msg.result as Json) })
+        : undefined;
     written = written.then(async () => {
       const out =
         msg && response && typeof msg.result === "object" && msg.result !== null
           ? JSON.stringify({ ...msg, result: noted(keep ? await withoutFiles(msg.result as Json, keep) : (msg.result as Json), spec.note) })
-          : line;
+          : (listed ?? line);
       // Cut while its files were on their way, or while it waited for another's: its response is dropped.
       const cutMeanwhile = response && (clearTimeout(calls.get(id)), !calls.delete(id));
+      if (response) void release(id);
       if (cutMeanwhile) late.delete(id);
       // Written out before the next: the proxy exits once the last line is through.
       else await new Promise<void>((done) => output.write(`${out}\n`, () => done()));
@@ -220,6 +296,12 @@ export function runProxy(spec: ProxySpec, token: string | undefined, input: Read
       console.error(`dispand-runner: mcp-proxy: the server didn't start`);
       resolve(1);
     });
-    child.on("close", (code) => void written.then(() => resolve(code ?? 1)));
+    child.on(
+      "close",
+      (code) =>
+        void Promise.all([written, toChild])
+          .then(() => Promise.all([...[...folders.keys()].map(release), ...removing]))
+          .then(() => resolve(code ?? 1)),
+    );
   });
 }

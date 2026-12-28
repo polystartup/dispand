@@ -2,7 +2,8 @@
  * Where a Job's CLI session hands Dispand the files its runner tools return, with the Job's
  * token (`POST`, JSON `{ files: [{ name, base64 }] }`): they become the Job's attachments, and
  * the reply's `text` takes their place in the result. Over HTTP, not the runner's WebSocket: a
- * file may be ten times a frame.
+ * file may be ten times a frame. `GET <path>/<id>`, with the same token: a Job file the runner's MCP proxy hands to a
+ * plugin tool for a `file:att_…` argument, its name in `x-dispand-file-name` (only a file the Job may read now, else 404).
  */
 export const JOB_FILES_PATH = "/mcp/job/files";
 /**

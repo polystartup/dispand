@@ -213,6 +213,8 @@ export function mcpConfigFor(
     const spec: ProxySpec =
       (launch ?? own) ? { ...(launch ?? own)! } : { command: server!.command, args: server!.args ?? [], env: server!.env ?? {}, cwd: dir };
     if (files) spec.files = files.url;
+    // A plugin's server takes Job files as arguments (`file-args.ts`); the machine's own servers get their arguments as sent.
+    if (files && launch) spec.fileArgs = true;
     // Its worker's only route is the public-only one: a refused address fails as a bare network error, which this explains.
     if (own) spec.note = PUBLIC_ONLY_NOTE;
     if (callTimeoutMs) spec.callTimeoutMs = callTimeoutMs;

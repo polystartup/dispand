@@ -8,6 +8,7 @@ import { inScope, SYSTEM } from "../db/scope.ts";
 import { router } from "../rpc/router.ts";
 import { runnerWithClis, asCli, ownerContext, recordScopes } from "../runners/test-support.ts";
 import type { PlatformApp } from "./call.ts";
+import { handleJobFileGive } from "./job-file-give.ts";
 import { handleJobFiles } from "./job-files.ts";
 import { handleJobMcp } from "./mcp.ts";
 import { jobTokenOf } from "./token.ts";
@@ -24,8 +25,8 @@ const listTools = (path: string, token: string) =>
     body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }),
   });
 
-/** [module, handler, the request it answers]: every entry that takes a Job's token. */
-const ENTRIES: [string, (request: Request, app: PlatformApp) => Promise<Response>, (token: string) => Request][] = [
+/** [module, handler, the request it answers, its status if not 200]: every entry that takes a Job's token. */
+const ENTRIES: [string, (request: Request, app: PlatformApp) => Promise<Response>, (token: string) => Request, number?][] = [
   ["platform/mcp.ts", handleJobMcp, (token) => listTools("/mcp/job", token)],
   ["platform/tools-mcp.ts", handleJobToolsMcp, (token) => listTools("/mcp/job/tools", token)],
   [
@@ -37,6 +38,13 @@ const ENTRIES: [string, (request: Request, app: PlatformApp) => Promise<Response
         headers: { "content-type": "application/json", authorization: `Bearer ${token}` },
         body: JSON.stringify({ files: [{ name: "note.txt", base64: Buffer.from("hi").toString("base64") }] }),
       }),
+  ],
+  // An id that names no file the Job may read: still a 404 from the Job's scope, after the token's lookup.
+  [
+    "platform/job-file-give.ts",
+    (request, app) => handleJobFileGive(request, app, "att_none"),
+    (token) => new Request("https://dispand.test/mcp/job/files/att_none", { headers: { authorization: `Bearer ${token}` } }),
+    404,
   ],
 ];
 
@@ -50,7 +58,7 @@ test("every module that reads a Job's token from a request is listed here", () =
   expect(callers).toEqual(ENTRIES.map(([module]) => module).sort());
 });
 
-for (const [module, handle, request] of ENTRIES) {
+for (const [module, handle, request, status = 200] of ENTRIES) {
   test(`${module} runs in the Job's scope on the guarded db, whatever scope its caller is in`, { tags: ["pglite-only"] }, async () => {
     const context = await ownerContext();
     const { runnerId } = await runnerWithClis(context);
@@ -65,7 +73,7 @@ for (const [module, handle, request] of ENTRIES) {
     const [run] = await context.db.select().from(runs).where(eq(runs.id, runId));
     const recorder = await recordScopes(context.db);
     const res = await inScope({ workspaceId: "ws_other" }, () => handle(request(jobTokenOf(context.secrets, run!)!), { ...context, db: recorder.db }));
-    expect(res.status).toBe(200);
+    expect(res.status).toBe(status);
     const jobScope = { userId: context.ownerId, organizationId: context.organizationId, workspaceId: context.workspaceId };
     expect(recorder.statements[0]!.scope).toBe(SYSTEM);
     expect(recorder.statements.length).toBeGreaterThan(1);

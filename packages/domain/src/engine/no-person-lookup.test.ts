@@ -410,6 +410,14 @@ const ALLOWED: [string, string, string, number, Kind][] = [
     1,
     "identity",
   ],
+  // A Job file handed to a plugin tool: its Audit row names the Job's person, as a `files_read` row does.
+  [
+    "platform/job-file-give.ts",
+    "giveEntry",
+    'return { ownerId: job.ownerId, actor: { type: "job", runId: job.runId }, agentId: job.agentId, jobId: job.runId, action: "platform.call", resource: file.tableId ? { type: "table", id: file.tableId } : { type: "job", id: job.runId }, result: "ok", details: { tool: "files_read", ...readFileDetails(undefined, { attachmentId: file.id, tableId: file.tableId, size: file.size }) }, };',
+    1,
+    "identity",
+  ],
   // `files_save`: the person written on the message that hands its file over.
   [
     "platform/files-save.ts",
