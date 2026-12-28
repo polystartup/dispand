@@ -27,6 +27,7 @@ import {
 } from "./egress.ts";
 import { writeDurable } from "../durable.ts";
 import { Told } from "../failure.ts";
+import { gitRoute } from "./git-route.ts";
 
 const run = promisify(execFile);
 
@@ -265,6 +266,8 @@ type WorkerOptions = {
   outbox?: string;
   marketplace?: string;
   requirements?: string;
+  /** A Job's session: its git reaches the hosts through the supervisor's route to its server's gateway (`git-route.ts`). */
+  git?: { server: string; token: () => string | undefined };
 };
 
 export class Sandbox {
@@ -285,7 +288,7 @@ export class Sandbox {
     workspace: string,
     cliHome: string,
     readOnly: string[] = [],
-    { model = true, relay, plugins = [], outbox, marketplace, requirements, meter, tool, ownApp }: WorkerOptions = {},
+    { model = true, relay, plugins = [], outbox, marketplace, requirements, meter, tool, ownApp, git }: WorkerOptions = {},
   ): Promise<Worker> {
     if (relay && this.options.network) throw new Error("a personal worker needs its own route to its relay");
     // A fresh CLI home at each launch (nothing restored loads as settings, hooks or plugins);
@@ -336,6 +339,7 @@ export class Sandbox {
           hostAddresses: this.hostAddresses(),
           ...(tool ? { publicOnly: true, ...(ownApp ? { ownApp } : {}) } : {}),
           ...(relay ? { relay } : meter ? { meter } : {}),
+          ...(git && !tool ? { git: gitRoute(git) } : {}),
           ...(this.options.origins ? { origins: this.options.origins } : {}),
           ...(this.options.docker ? { docker: this.options.docker } : {}),
         });

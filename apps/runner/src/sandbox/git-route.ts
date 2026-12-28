@@ -1,0 +1,82 @@
+// A worker's Git, through its supervisor to Dispand's Git gateway (`git/gateway.ts` on the server): the worker's git
+// rewrites the hosts' URLs to this route (`gitConfigEnv`), which forwards git's smart HTTP alone to
+// `<server>/git/job/<host>/…` with the Job's token. The worker holds no token and no credential: the server adds the
+// tool's, for the repositories the Job opened. Bodies stream through unread; the server sets every limit.
+import type { IncomingMessage, ServerResponse } from "node:http";
+import { Readable } from "node:stream";
+
+/** The hosts whose URLs a worker's git sends through its supervisor: those the gateway serves. */
+const GIT_HOSTS = ["github.com"] as const;
+
+/** Only git's smart HTTP, on a path of letters, digits, `.`, `-` and `_`: nothing else reaches the server. */
+const PATH = /^\/git\/([a-z0-9.-]+)\/([A-Za-z0-9._-]{1,100})\/([A-Za-z0-9._-]{1,100})\/(info\/refs|git-upload-pack|git-receive-pack)$/;
+const SERVICES = new Set(["git-upload-pack", "git-receive-pack"]);
+/** What git sends that the gateway reads; anything else, cookies and authorization included, stays behind. */
+const SENT = ["accept", "content-type", "content-encoding", "git-protocol", "user-agent"];
+const KEPT = ["content-type", "cache-control"];
+
+/** The environment that makes a worker's git send `https://`, `git@` and `ssh://` URLs of `hosts` to `origin`'s route. */
+export function gitConfigEnv(origin: string, hosts: readonly string[] = GIT_HOSTS): Record<string, string> {
+  const entries = hosts.flatMap((host) =>
+    [`https://${host}/`, `git@${host}:`, `ssh://git@${host}/`].map((from) => [`url.${origin}/git/${host}/.insteadOf`, from] as const),
+  );
+  const env: Record<string, string> = { GIT_CONFIG_COUNT: String(entries.length) };
+  for (const [i, [key, value]] of entries.entries()) Object.assign(env, { [`GIT_CONFIG_KEY_${i}`]: key, [`GIT_CONFIG_VALUE_${i}`]: value });
+  return env;
+}
+
+/**
+ * The route: answers a request under `/git/` (true), or leaves it to the listener's other routes (false). `token`: the
+ * Job's, read at each request, so a session without one gets a 404 as for a path the gateway doesn't serve.
+ */
+export function gitRoute(o: { server: string; token: () => string | undefined }) {
+  return (req: IncomingMessage, res: ServerResponse): boolean => {
+    if (!req.url?.startsWith("/git/")) return false;
+    void forward(req, res);
+    return true;
+  };
+
+  async function forward(req: IncomingMessage, res: ServerResponse) {
+    const url = new URL(req.url!, "http://worker");
+    const m = PATH.exec(url.pathname);
+    const service = url.searchParams.get("service");
+    const token = o.token();
+    const discovery = m?.[4] === "info/refs";
+    if (!m || !token || (discovery ? req.method !== "GET" || !service || !SERVICES.has(service) : req.method !== "POST")) return void res.writeHead(404).end();
+    const headers: Record<string, string> = { authorization: `Bearer ${token}` };
+    for (const name of SENT) {
+      const value = req.headers[name];
+      if (typeof value === "string") headers[name] = value;
+    }
+    const abort = new AbortController();
+    res.once("close", () => abort.abort());
+    try {
+      const target = new URL(`/git/job/${m[1]}/${m[2]}/${m[3]}/${m[4]}${discovery ? `?service=${service}` : ""}`, o.server);
+      const upstream = await fetch(target, {
+        method: req.method,
+        headers,
+        redirect: "manual",
+        signal: abort.signal,
+        ...(discovery ? {} : { body: Readable.toWeb(req) as ReadableStream<Uint8Array>, duplex: "half" }),
+      });
+      // Never followed: the Job's token goes to its server alone.
+      if (upstream.status >= 300 && upstream.status < 400) {
+        await upstream.body?.cancel();
+        return void res.writeHead(502).end();
+      }
+      const out: Record<string, string> = {};
+      for (const name of KEPT) {
+        const value = upstream.headers.get(name);
+        if (value) out[name] = value;
+      }
+      res.writeHead(upstream.status, out);
+      if (!upstream.body) return void res.end();
+      Readable.fromWeb(upstream.body as never)
+        .on("error", () => res.destroy())
+        .pipe(res);
+    } catch {
+      if (!res.headersSent) res.writeHead(502);
+      res.end();
+    }
+  }
+}

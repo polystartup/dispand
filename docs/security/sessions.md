@@ -53,8 +53,14 @@
   count the same calls. It reads each request whole (at most 32 MiB, 413 past it) before sending it: once the server holds the session at a
   limit, it refuses every call (403) until the session ends, and it refuses an OpenAI response asked to run in
   the background, which would go on where it can neither count nor stop it. Not counted: a provider's fees
-  per use of its own server tools (such as web search or image generation), which the CLIs' reports never held either. When the
-  worker ends, its listener, every connection through it and its network go.
+  per use of its own server tools (such as web search or image generation), which the CLIs' reports never held either.
+  A Job's worker also gets a `/git/` route on that listener, a personal relay's too (`git-route.ts`): its git's own
+  config (`GIT_CONFIG_*` in its environment) sends `https://github.com/`, `git@github.com:` and `ssh://git@github.com/`
+  there, and the supervisor forwards only git's smart HTTP (`info/refs` with a `service`, `git-upload-pack`,
+  `git-receive-pack`) on a path of plain names to its server's Git gateway (`/git/job/<host>/…`) with the Job's token,
+  which the worker never holds, nothing else of the request's headers but git's own, never following a redirect. The
+  server decides the rest (`docs/security/services.md`); a worker that changes the config only loses its own access.
+  When the worker ends, its listener, every connection through it and its network go.
   Every process the runner starts is classified in `apps/runner/src/sandbox/launch-sites.test.ts`:
   in the image, a session's CLI, command and model discovery each run in a worker, and a
   plugin's server (code from Dispand, in a session or a poll) runs in a worker of its own, its

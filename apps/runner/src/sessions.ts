@@ -1057,6 +1057,8 @@ export class Sessions {
             ...(market ? { marketplace: market.dir } : {}),
             ...(requirements ? { requirements: requirements.dir } : {}),
             ...(relay ? { relay: relay.handle } : { meter: this.meter(start.sessionId, emit) }),
+            // A Job's git, through the supervisor to its server's gateway with the Job's token (`git-route.ts`).
+            ...(start.jobToken === undefined ? {} : { git: { server: this.config.server, token: () => start.jobToken } }),
           })
         : undefined;
       if (relay) {

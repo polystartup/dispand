@@ -28,7 +28,7 @@
   `checkout_repository`, an action Dispand serves itself on the GitHub tool (`git/actions.ts`), checked as any of its
   actions (Run, Ask, Off, limits) and never sent to its server, opens one `owner/name` for its Job, ten at most
   (`git/open.ts`, `job_repositories`). The gateway (`/git/job/<host>/<owner>/<name>.git/…`, `git/gateway.ts`) takes the
-  Job's token, the same 401 as `/mcp/job/*` without one, and answers only git's smart fetch (`info/refs` and
+  Job's token, which a Job's worker adds through its supervisor (`docs/security/sessions.md`), the same 401 as `/mcp/job/*` without one, and answers only git's smart fetch (`info/refs` and
   `git-upload-pack`) for a repository that Job opened, while it runs: pushes are refused. It adds the credential of
   the tool that opened it, as that tool's call of this Job would have it now (`signInFor`; a private account isn't
   used), checked again at each request: the tool no longer the agent's, the action turned off or a Never when rule now
