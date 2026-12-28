@@ -3,7 +3,9 @@ import { eq } from "drizzle-orm";
 import { expect, test } from "vitest";
 import { runners, runs } from "../db/schema.ts";
 import { jobOfToken, jobTokenOf } from "../platform/token.ts";
+import { checkGrant } from "../runners/grants.ts";
 import { type Numbered, startedJob, waitFor } from "../runners/test-support-runner.ts";
+import { MAY_HAVE_RUN } from "./answers.ts";
 import { STEERED_ON_CLI } from "./errors.ts";
 import { takesSteering } from "./steering.ts";
 
@@ -14,8 +16,8 @@ import { takesSteering } from "./steering.ts";
 type Start = Extract<Numbered, { type: "session.start" }>;
 
 /** A Job on a runner, its session started unsteered, then steered (as a consult's answer from the other side marks it). */
-async function steeredJob(chat = false) {
-  const s = await startedJob({ chat });
+async function steeredJob(chat = false, personal = false) {
+  const s = await startedJob({ chat, personal });
   const token = async () => {
     const [run] = await s.context.db.select({ id: runs.id, tokenSealed: runs.tokenSealed }).from(runs).where(eq(runs.id, s.runId));
     return jobTokenOf(s.context.secrets, run!)!;
@@ -85,9 +87,53 @@ test("a steered Job whose runner doesn't take steered starts never gets the text
   expect(JSON.stringify(s.machine.seen)).not.toContain("sentinel-never-sent");
 });
 
-test("a Job on a personal subscription takes no steering text: its worker can't resume with an answer it never got", async () => {
+test("a Job on a personal subscription takes steering text: its unsteered worker ends, and the conversation goes on in a steered worker of its own grant", async () => {
+  const s = await steeredJob(false, true);
+  expect(await takesSteering(s.context.db, s.runId)).toBe(true);
+  const first = (s.machine.took[0] as Start).start.grant!;
+  const id = await s.consulted("Plan B, sentinel-personal-answer.");
+  // The unsteered worker gets nothing more: it is told to end.
+  await waitFor(() => expect(s.machine.frames).toContain("session.stop"));
+  expect(s.machine.took.filter((m) => m.type === "session.answer")).toEqual([]);
+  s.ends();
+  // A steered start on the same subscription, with a grant of its own, carrying the answer as words.
+  await waitFor(() => expect(s.machine.took.map((m) => m.type)).toEqual(["session.start", "session.start"]));
+  const resumed = s.machine.took.at(-1) as Start;
+  expect(resumed.start).toMatchObject({ sessionId: s.sessionId, steered: true, resumeCliSessionId: "cli-1", grant: { enrollmentId: first.enrollmentId } });
+  expect(resumed.start.grant!.id).not.toBe(first.id);
+  expect(resumed.start.prompt).toContain("sentinel-personal-answer");
+  await waitFor(async () => expect((await s.question(id)).deliveredAt).not.toBeNull());
+  await waitFor(async () =>
+    expect(await s.row()).toMatchObject({ status: "running", resumeAfterSession: null, pendingAction: null, start: { steered: true } }),
+  );
+  // Nothing granted to the old worker outlives it: its grant is over.
+  expect(await checkGrant(s.context.db, s.runnerId, first.id)).toBeFalsy();
+  expect(await checkGrant(s.context.db, s.runnerId, resumed.start.grant!.id)).toBeTruthy();
+});
+
+test("a personal worker's approval written but never acknowledged before the switch is told as may already have run, and the steered session asks again", async () => {
   const s = await startedJob({ personal: true });
-  expect(await takesSteering(s.context.db, s.runId)).toBe(false);
-  const ordinary = await startedJob();
-  expect(await takesSteering(ordinary.context.db, ordinary.runId)).toBe(true);
+  // The approval is written to the unsteered worker; its receipt never comes back.
+  s.runner().cut = { type: "session.answer", at: "receipt" };
+  const allowed = await s.allow();
+  await s.runner().closed;
+  expect((await s.question(allowed)).deliveredAt).toBeNull();
+  // Meanwhile the Job is steered: a consult's answer from the other side waits.
+  await s.context.db.update(runs).set({ steeredAt: new Date() }).where(eq(runs.id, s.runId));
+  await s.consulted("sentinel-after-approval", false);
+  const runner = await s.reconnect([{ id: s.sessionId, received: 1 }]);
+  await waitFor(() => expect(s.machine.frames).toContain("session.stop"));
+  runner.emit(s.sessionId, { type: "error", message: "the session was stopped" });
+  runner.emit(s.sessionId, { type: "session-ended" });
+  await waitFor(() => expect(s.machine.took.filter((m) => m.type === "session.start")).toHaveLength(2));
+  const resumed = s.machine.took.at(-1) as Start;
+  expect(resumed.start.steered).toBe(true);
+  // The approval rides the steered start as words, with Dispand's warning, and the consult's answer with it.
+  expect(resumed.start.prompt).toContain(`The owner allowed Bash.\n\n${MAY_HAVE_RUN}`);
+  expect(resumed.start.prompt).toContain("sentinel-after-approval");
+  // The same action asked again is a new question for the subscriber: the old approval answers nothing more.
+  await waitFor(async () => expect((await s.row()).startDeliveredAt).not.toBeNull());
+  const again = await s.allow();
+  expect(again).not.toBe(allowed);
+  await waitFor(() => expect(s.machine.took.at(-1)).toMatchObject({ type: "session.answer", sessionId: s.sessionId }));
 });

@@ -103,6 +103,10 @@ If someone else answers a question in your personal step, the step goes on with 
 
 If the sandbox ends while the step waits for your own answer, or after you answered, the step goes on in a new sandbox with your answer, as any step does when its session is lost (see [An answer may already have been acted on](troubleshooting.md#an-answer-may-already-have-been-acted-on)). Steps an earlier version paused with **Paused: its worker is gone** for this reason go on too: a chat with your next message, a Job when Dispand restarts.
 
+## Steered conversations
+
+A chat or Job on your subscription becomes steered in the same cases as on the workspace's model key, for example when an agent that can't change the workspace answers its consult ([Steered Jobs](../inbox/permissions.md#steered-jobs)). It goes on, still on your subscription: its sandbox ends and it continues in a new one with the answer and anything it was owed. From then on every change and every tool action asks you, and nothing is remembered. An approval you gave just before the switch may already have run: Dispand says so in the conversation, and the agent asks again before it acts (see [An answer may already have been acted on](troubleshooting.md#an-answer-may-already-have-been-acted-on)).
+
 ## See your usage
 
 Open the account menu and choose **Your usage**. It shows only your own subscriptions in this workspace, one block per subscription, with its CLI and runner, so two subscriptions of one provider are told apart.

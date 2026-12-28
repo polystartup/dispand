@@ -105,7 +105,7 @@ Before writing an agent from scratch, Stem can search a skill directory (`skills
 - A search keeps 8 results for each query.
 - Only skills in a GitHub repository, with at least 100 installs and no scanner audit that flags them (a failed audit, or a medium risk or higher), are offered. You can still add a flagged skill's repository by hand.
 - Installing one takes two more proposals: one adds its repository as a marketplace, the next installs it. The install card shows the source, the commit, the license, whether it has scripts, the directory's installs and audits, and every file with its text. Read it before approving: "This text becomes instructions to the agents given this skill."
-- A community skill steers the agents it is given to. "Every Job of an agent given it asks you before each change it makes." On Claude Code or Codex, such a Job runs only on an up-to-date runner, and not on a personal subscription.
+- A community skill steers the agents it is given to. "Every Job of an agent given it asks you before each change it makes." On Claude Code or Codex, such a Job runs only on an up-to-date runner, on the workspace's model key or on a personal subscription.
 - The search works in conversations on a cloud harness only. A CLI Job is refused the search.
 
 :::self-hosted

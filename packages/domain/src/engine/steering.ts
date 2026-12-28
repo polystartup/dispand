@@ -88,18 +88,17 @@ export async function heldInHost(db: Db | Tx, runId: string): Promise<boolean> {
 
 /**
  * Whether steering text may reach the Job now: its one session step (its agent's, or a chat's trigger node), as last
- * started, runs on a cloud harness, or on a runner that takes a steered start (`runnerTakesSteering`) and not on a personal
- * subscription. Otherwise the Job keeps the same-side reach and gets no steering text: an older runner would run its session
- * as it was started.
+ * started, runs on a cloud harness, or on a runner that takes a steered start (`runnerTakesSteering`). Otherwise the Job
+ * keeps the same-side reach and gets no steering text: an older runner would run its session as it was started.
  */
 export async function takesSteering(db: Db | Tx, runId: string): Promise<boolean> {
   if (await heldInHost(db, runId)) return true;
   const started = await db
-    .select({ harness: stepRuns.harness, placement: stepRuns.placement })
+    .select({ harness: stepRuns.harness })
     .from(stepRuns)
     .where(and(eq(stepRuns.runId, runId), isNotNull(stepRuns.harness)));
   if (!started.length) return false;
-  for (const { harness, placement } of started) if (!(await sessionTakesSteering(db, harness!, placement))) return false;
+  for (const { harness } of started) if (!(await sessionTakesSteering(db, harness!))) return false;
   return true;
 }
 
@@ -118,13 +117,13 @@ export async function onCloudHarness(db: Db | Tx, runId: string): Promise<boolea
 }
 
 /**
- * Whether a session on `harness`, placed so, may run steered: a cloud one, or one on a runner that takes a steered start and
- * not on a personal subscription, whose worker pauses rather than resume with an answer it never got (`resumeHere`). The one
- * check of starts (`launchHere`), ask lists (`openSession`) and steering text (`takesSteering`).
+ * Whether a session on `harness` may run steered: a cloud one, or one on a runner that takes a steered start. A personal
+ * subscription's too: its switch ends the unsteered worker, and the steered start gets a grant of its own (`issueGrant`) and
+ * carries what was owed as words (`resumeHere`), as a workspace step's does. The one check of starts (`launchHere`), ask
+ * lists (`openSession`) and steering text (`takesSteering`).
  */
-export async function sessionTakesSteering(db: Db | Tx, harness: Harness, placement: StepRow["placement"]): Promise<boolean> {
-  if (isCloud(harness)) return true;
-  return placement?.kind !== "personal" && (await runnerTakesSteering(db, harness.runnerId));
+export async function sessionTakesSteering(db: Db | Tx, harness: Harness): Promise<boolean> {
+  return isCloud(harness) || (await runnerTakesSteering(db, harness.runnerId));
 }
 
 /**
