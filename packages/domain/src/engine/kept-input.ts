@@ -35,7 +35,7 @@ const HOUR_MS = 3_600_000;
  */
 export async function hourRoom(
   tx: Db | Tx,
-  trigger: Pick<typeof triggers.$inferSelect, "id" | "kind" | "rateCap" | "concurrency">,
+  trigger: Pick<typeof triggers.$inferSelect, "id" | "agentId" | "kind" | "rateCap" | "concurrency">,
   now: Date,
 ): Promise<number> {
   const hourAgo = new Date(now.getTime() - HOUR_MS);
@@ -60,6 +60,8 @@ export async function hourRoom(
           .from(runs)
           .where(
             and(
+              // Read by its agent's recent Jobs (`runs_agent_idx`): a trigger's Jobs are its agent's, which it never changes.
+              eq(runs.agentId, trigger.agentId),
               eq(runs.triggerId, trigger.id),
               isNull(runs.rerunOf),
               gt(runs.createdAt, hourAgo),
