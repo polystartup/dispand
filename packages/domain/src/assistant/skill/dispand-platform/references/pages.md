@@ -204,7 +204,15 @@ OpenAI-compatible harness only) or null for the list price; `before` the price a
 the person's click, `teams_add` with `{ name, description?, people }`, `teams_change` with
 `{ teamId, name?, description?, add?, remove? }` (only what it names) and `teams_remove` with `{ teamId }`.
 `removePeople: true` adds `people_list` with `{}`, answering each person's `userId`, `name` and `role`, and, on a click,
-`people_remove` with `{ userId }`, which removes them from the workspace as People does. Inviting people is not a page power.
+`people_remove` with `{ userId }`, which removes them from the workspace as People does.
+
+`invitePeople: { people: [{ email, role }] }` uses manager rights too: name every address the page may invite, each with its
+role (`"member"`, `"reader"` or `"manager"`); it can invite no other, and the approval card lists them. `invitations_status`
+with `{}` answers each named address's `email`, `role` and `status`: `"invited"` (an invitation waits), `"member"` (already in
+the workspace) or `"none"`. On the person's click, `people_invite` with `{ email }` invites it with its role and answers
+`{ emailed }` (`"sent"`, `"limited"`, `"failed"`, or `"off"` when Dispand sends no e-mail: the person copies the link from
+People); it is refused while an invitation waits ("This address already has an invitation waiting"). `invitations_revoke` with
+`{ email }` revokes the one waiting. The page never gets an invitation's link.
 
 `changeToolPermissions: true` uses manager rights too. `tool_permissions` with `{}` answers, for each of the workspace's
 agents (never a private one, Stem or a plugin's), `agentId`, `agentName` and `tools`: each `{ toolId, name, actions }`, an

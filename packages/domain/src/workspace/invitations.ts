@@ -117,10 +117,17 @@ export const invite = signedInProcedure
         const [row] = await tx
           .insert(workspaceInvitations)
           .values({ ...fields, email: input.email, workspaceId: input.workspaceId })
-          .onConflictDoUpdate({ target: [workspaceInvitations.workspaceId, workspaceInvitations.email], set: fields })
+          .onConflictDoUpdate({
+            target: [workspaceInvitations.workspaceId, workspaceInvitations.email],
+            set: fields,
+            // A page's invitation is only ever a new one: one still pending stays as it is, its link and its e-mail sent once.
+            ...(context.pageAct ? { setWhere: sql`${workspaceInvitations.expiresAt} <= clock_timestamp()` } : {}),
+          })
           .returning({ expiresAt: workspaceInvitations.expiresAt });
+        if (!row) throw new ORPCError("CONFLICT", message("pages.alreadyInvited"));
         await auditChange(tx, context.ownerId, input.workspaceId, "workspace.invited");
-        return { id, token, expiresAt: row!.expiresAt };
+        await context.pageAct?.(tx, id);
+        return { id, token, expiresAt: row.expiresAt };
       });
       return { ...made, emailed: await emailInvitation(context, { ...made, email: input.email, workspaces: [input] }) };
     }),
@@ -221,6 +228,7 @@ export const revokeInvitation = signedInProcedure
           .returning({ id: workspaceInvitations.id });
         if (!row) throw missing();
         await auditChange(tx, context.ownerId, input.workspaceId, "workspace.invitationRevoked");
+        await context.pageAct?.(tx, row.id);
         return { revoked: true };
       }),
     ),

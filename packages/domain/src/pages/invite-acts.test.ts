@@ -1,0 +1,82 @@
+import { call } from "@orpc/server";
+import { and, eq } from "drizzle-orm";
+import { expect, test, vi } from "vitest";
+import { audit, workspaceInvitations } from "../db/schema.ts";
+import { router } from "../rpc/router.ts";
+import { ownerContext, personContext, runnerWithClis } from "../runners/test-support.ts";
+import { buildPage } from "./build.ts";
+
+// A page with manager rights invites the people its approved version names, as the manager who has it open, on their click.
+
+test("a page invites only the addresses it names, each once while it waits, never seeing its link, only for a manager, on a click", async () => {
+  const owner = await ownerContext();
+  const { runnerId } = await runnerWithClis(owner);
+  const harness = await call(router.harnesses.create, { name: "Claude", runnerId, kind: "claude-code", permissionMode: "default" }, { context: owner });
+  const agent = await call(router.agents.create, { name: "Clerk", harnessId: harness.id, systemPrompt: "" }, { context: owner });
+  const [pat, mia_] = [await personContext(owner, "pat", "member"), await personContext(owner, "mia", "manager")];
+  const sent: string[] = [];
+  const mia = { ...mia_, inviteEmail: vi.fn(async (invitation: { email: string }) => (sent.push(invitation.email), "sent" as const)) };
+  const people = [
+    { email: "ana@example.com", role: "member" as const },
+    { email: "bo@example.com", role: "reader" as const },
+  ];
+  const { id } = await owner.db.transaction((tx) =>
+    buildPage(tx, {
+      workspaceId: owner.workspaceId,
+      title: "Invite",
+      code: "<p>Invite</p>",
+      powers: { invitePeople: { people } },
+      agentId: agent.id,
+      approvedBy: owner.ownerId,
+    }),
+  );
+  const use = (name: string, input: Record<string, unknown>, context: object = mia, clicked = true) =>
+    call(router.pages.use, { id, version: 1, call: name, input, ...(clicked ? { clicked: true as const } : {}) }, { context: context as never });
+  const status = () => use("invitations_status", {}, mia, false);
+  const waiting = () =>
+    owner.db
+      .select({ role: workspaceInvitations.role, tokenHash: workspaceInvitations.tokenHash })
+      .from(workspaceInvitations)
+      .where(and(eq(workspaceInvitations.workspaceId, owner.workspaceId), eq(workspaceInvitations.email, "ana@example.com")));
+
+  expect(await status()).toEqual([
+    { email: "ana@example.com", role: "member", status: "none" },
+    { email: "bo@example.com", role: "reader", status: "none" },
+  ]);
+  await expect(use("people_invite", { email: "ana@example.com" }, pat)).rejects.toMatchObject({ code: "FORBIDDEN", data: { key: "pages.managersOnly" } });
+  await expect(use("people_invite", { email: "ana@example.com" }, mia, false)).rejects.toMatchObject({ code: "FORBIDDEN", data: { key: "pages.needsClick" } });
+  // An address the card didn't name is no page's to invite.
+  await expect(use("people_invite", { email: "zed@example.com" })).rejects.toMatchObject({ code: "FORBIDDEN", data: { key: "pages.notAllowed" } });
+
+  // As named, with the role the card gave, and never its link.
+  expect(await use("people_invite", { email: " Ana@Example.com" })).toEqual({ emailed: "sent" });
+  expect(sent).toEqual(["ana@example.com"]);
+  const [first] = await waiting();
+  expect(first).toMatchObject({ role: "member" });
+  expect(await status()).toMatchObject([{ email: "ana@example.com", status: "invited" }, { status: "none" }]);
+
+  // Only a new invitation goes out: while one waits, the same link stays and nothing is sent again.
+  await expect(use("people_invite", { email: "ana@example.com" })).rejects.toMatchObject({ code: "CONFLICT", data: { key: "pages.alreadyInvited" } });
+  expect(sent).toEqual(["ana@example.com"]);
+  expect(await waiting()).toEqual([first]);
+
+  await use("invitations_revoke", { email: "ana@example.com" });
+  expect(await waiting()).toEqual([]);
+  await expect(use("invitations_revoke", { email: "ana@example.com" })).rejects.toMatchObject({ code: "NOT_FOUND", data: { key: "pages.notInvited" } });
+  // Revoked, a new one may go.
+  await use("people_invite", { email: "ana@example.com" });
+  expect(sent).toEqual(["ana@example.com", "ana@example.com"]);
+
+  const used = await owner.db
+    .select({ actor: audit.actor, details: audit.details })
+    .from(audit)
+    .where(and(eq(audit.resourceId, id), eq(audit.action, "page.used"), eq(audit.result, "ok")))
+    .orderBy(audit.at);
+  expect(used).toMatchObject([
+    { actor: { type: "user", userId: "mia" }, details: { tool: "people_invite" } },
+    { details: { tool: "invitations_revoke" } },
+    { details: { tool: "people_invite" } },
+  ]);
+  // The page's rows never hold an address.
+  expect(JSON.stringify(used)).not.toContain("@");
+});

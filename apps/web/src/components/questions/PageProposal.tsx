@@ -61,6 +61,12 @@ export function PagePowers({ page, names }: { page: Item; names: ProposalView["n
       });
       return <li key={power}>{t("proposal.page.powers.askApproval", { names: format.list(to.map(nameOf)), tables: format.list(asked) })}</li>;
     }
+    if (power === "invitePeople") {
+      // Each address it may invite, as typed, with the role it gives: the page can invite no other.
+      const { people } = on as NonNullable<Powers["invitePeople"]>;
+      const invited = people.map((p) => t("proposal.page.invited", { email: p.email, role: t(`proposal.page.roles.${p.role}`) }));
+      return <li key={power}>{t("proposal.page.powers.invitePeople", { people: format.list(invited) })}</li>;
+    }
     const switched = power === "switchTriggers" ? (on as NonNullable<Powers["switchTriggers"]>) : undefined;
     const started = Array.isArray(on)
       ? format.list(on.map(named))

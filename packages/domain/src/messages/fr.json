@@ -1033,6 +1033,8 @@
     "agentRebuild": "Cette page a été créée pour une version antérieure de Dispand et ne peut plus modifier les agents : demandez à son agent de la refaire.",
     "agentMoved": "Cet agent a changé depuis que la page l’a lu : relisez-le.",
     "toolMoved": "Cet outil a changé depuis que la page l’a lu : relisez-le.",
+    "alreadyInvited": "Cette adresse a déjà une invitation en attente : révoquez-la d’abord pour en envoyer une nouvelle.",
+    "notInvited": "Cette adresse n’a aucune invitation en attente.",
     "pluginMoved": "Ce plugin a changé depuis que la page l’a lu : relisez-le.",
     "pluginReview": "Cette mise à jour de {{plugin}} demande une décision : mettez-le à jour dans Plugins.",
     "pluginChoices": "Indiquez pour chaque élément du plugin s’il est conservé ou supprimé.",

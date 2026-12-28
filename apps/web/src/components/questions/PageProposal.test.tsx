@@ -89,10 +89,14 @@ test.each(["en", "fr"] as const)("every power has its own line on the card, in %
     const words = i18n.getResource(language, "questions", `proposal.page.powers.${power}`) as string | undefined;
     expect(words, key).toEqual(expect.any(String));
     // A power given tables, triggers or people names them on its line; a power given `true` has nothing to name.
-    const given = [["table_1", "table_2"], { triggers: ["table_1", "table_2"] }, { to: ["table_1"], changes: { addRows: ["table_2"] } }, true].find(
-      (value) => Powers.safeParse({ [power]: value }).success,
-    );
-    expect(/\{\{(tables|names)\}\}/.test(words!), key).toBe(given !== true);
+    const given = [
+      ["table_1", "table_2"],
+      { triggers: ["table_1", "table_2"] },
+      { to: ["table_1"], changes: { addRows: ["table_2"] } },
+      { people: [{ email: "ana@example.com", role: "member" }] },
+      true,
+    ].find((value) => Powers.safeParse({ [power]: value }).success);
+    expect(/\{\{(tables|names|people)\}\}/.test(words!), key).toBe(given !== true);
     show(<ProposalSummary proposal={proposal([build("<p>Stock</p>", { [power]: given })])} />, language);
     const line = screen.getByRole("listitem").textContent;
     expect(screen.queryByText(i18n.t("questions:proposal.page.destroys")) !== null, key).toBe(destroys(power as PagePower));
@@ -142,6 +146,19 @@ test("a page whose only manager power destroys still says only a manager approve
   ).toBeTruthy();
   expect(screen.getByText(/^Only a manager can approve this page\. What uses manager rights/)).toBeTruthy();
   expect(screen.getByText(/do all of this that their own rights allow/)).toBeTruthy();
+});
+
+test("a page that invites people names each address with its role", () => {
+  const people = [
+    { email: "ana@example.com", role: "member" },
+    { email: "bo@example.com", role: "reader" },
+  ];
+  show(<ProposalSummary proposal={proposal([build("<p>Invite</p>", { invitePeople: { people } })])} />);
+  expect(
+    screen.getByText(
+      "Invite ana@example.com as member and bo@example.com as read-only to this workspace, and revoke their invitations, on your click in the page. Each new invitation goes out once, by e-mail where Dispand sends them",
+    ),
+  ).toBeTruthy();
 });
 
 test("a page that rewrites agents' instructions says so, and louder when it also reads the Audit", () => {

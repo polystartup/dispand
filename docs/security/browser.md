@@ -187,8 +187,13 @@
   checked again with the harness share-locked in the write, so a price never lands on an endpoint pointed elsewhere since.
   Change teams and Remove people (`pages/people-acts.ts`) go through `workspace.createTeam`, `updateTeam`, `deleteTeam` and
   `removePerson` and their checks, the `page.used` row written in their transaction (`pageAct`). Their reads give people's
-  names and roles, never an email; inviting people, whose calls carry emails, is no page power until a page's exits are
-  proven closed in every browser, and roles stay the organization owner's.
+  names and roles, never an email, and roles stay the organization owner's.
+  Invite people (`pages/invite-acts.ts`) invites only the addresses the approved version names, each with the role it gives,
+  which the card lists one by one, through `workspace.invite` and `revokeInvitation` and their checks, the `page.used` row (no
+  address) written in their transaction with the opener's manager role read there. Only a new invitation goes out: while one
+  waits, `invite` leaves it as it is (its token and its e-mail sent once, `setWhere`) and the page is refused. The page never gets an
+  invitation's link, and the e-mail is the app's own, with no text from the page. It reads only the addresses it names, as invited,
+  in the workspace or neither. Its calls carry addresses only since a page's exits are proven closed in Chromium, Firefox and WebKit.
   Change tool permissions (`pages/tool-acts.ts`) sets one action of a tool to Run, Ask or Off through
   `agents.setToolPermission` and its checks, only for the agents Change agents reaches, checked again in its transaction with the opener's manager role and the action as the page read it (all it lists of the action, the tool's
   revision and, with strict permissions, what a Run is given for: the plugin's commit, the skills' files, the agent's revision), given the page only as a digest keyed by the server and the tool; it never sets limits by arguments (`setToolLimits`, a person's own act) nor touches a tool's set-up. It is red on the card:
