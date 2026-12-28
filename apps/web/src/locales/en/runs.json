@@ -80,6 +80,13 @@
     "personal": "Personal subscription",
     "workspace": "Workspace credential"
   },
+  "wait": {
+    "jobs_one": "Waiting for {{count}} linked Job",
+    "jobs_other": "Waiting for {{count}} linked Jobs",
+    "until": "Until {{date}}",
+    "time": "Waiting until {{date}}",
+    "over": "The wait is over. Waiting in the queue for a place to go on."
+  },
   "paused": {
     "off": "Paused: personal subscriptions are off",
     "actor": "Paused: it no longer acts for its subscriber",

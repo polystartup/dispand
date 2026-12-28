@@ -73,7 +73,7 @@ When your [retention](../workspace/retention.md) settings remove a Job's content
 | State | Meaning |
 | --- | --- |
 | running | The agent is working. |
-| waiting | The Job waits for an answer from a person or an agent. A [Question or Approval](../inbox/inbox.md) is open. |
+| waiting | The Job waits for an answer from a person or an agent (a [Question or Approval](../inbox/inbox.md) is open), or for a time or other Jobs. See [When a Job waits for a time or other Jobs](#when-a-job-waits-for-a-time-or-other-jobs). |
 | queued | It waits for a free session on its harness. See [Harnesses](../agents/harnesses.md). |
 | paused | A budget, a limit per Job or a [checkpoint](checkpoints.md) holds it. The page says which. |
 | succeeded | It finished. |
@@ -84,6 +84,17 @@ A Job started by **Try it** on a trigger is tagged **Trial** in every list, and 
 In the sidebar's **Conversations**, chats show finer states, such as **Needs approval** or **Stopped**. See [Getting around](../get-started/navigation.md).
 
 A chat Job completes by itself after 30 minutes without activity. Writing in the chat again reopens it.
+
+## When a Job waits for a time or other Jobs
+
+An agent can pause its own Job with the `jobs_wait` tool: until a time, or until other Jobs end (all of them, or the first one), with a deadline of 7 days by default and 90 days at most. While it waits, the Job holds no session of its harness and no place in its queue, so other Jobs can run.
+
+- The step says "Waiting until {date}", or "Waiting for 2 linked Jobs" and "Until {date}", the deadline.
+- When the time comes, the Jobs end or the deadline passes, the agent is told in its transcript and its session goes on where it was. Until a place is free on its harness, the step says "The wait is over. Waiting in the queue for a place to go on."
+- If the earlier session can't be resumed by then, a new one goes on, told the conversation so far, and the transcript says so.
+- The agent can wait only for Jobs it may read. If, when the wait is checked, one of them can no longer be read (or was deleted), the wait can't be met: the agent is told so, without how that Job ended.
+- A workspace holds at most 1,000 waits at once. Chats don't wait, nor does Stem in a connected AI app.
+- **Stop** ends the wait with the Job.
 
 ## Stop a Job
 

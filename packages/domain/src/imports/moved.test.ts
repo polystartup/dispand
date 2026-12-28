@@ -12,6 +12,8 @@ import { and, eq, inArray } from "drizzle-orm";
 import { expect, onTestFinished, test } from "vitest";
 import type { History, Setup } from "../archive/test-fixture.ts";
 import * as db from "../db/schema.ts";
+import { WAIT_MOVED_TEXT, wokenFromWait } from "../engine/waits.ts";
+import { callPlatformTool } from "../platform/call.ts";
 import { router } from "../rpc/router.ts";
 import { findRunnerByToken } from "../runners/pairing.ts";
 import { launchedStep, personContext, signedInAs } from "../runners/test-support.ts";
@@ -274,4 +276,45 @@ test("a moved conversation is its person's to go on with: their message starts i
     expect(said.at(-1)).toBe("Still here.");
   });
   expect(await listed()).toMatchObject({ canContinue: true });
+});
+
+test("a Job that waited arrives with its wait ended: its agent is told it can't be met here, and goes on in a new session if its transcript stayed behind", async () => {
+  const s = await startedJob();
+  await waitFor(async () => expect((await s.row()).cliSessionId).toBe("cli-1"));
+  const identity = { runId: s.runId, ownerId: s.context.ownerId, workspaceId: s.context.workspaceId, agentId: s.agentId };
+  const until = new Date(Date.now() + 60 * 60_000).toISOString();
+  expect(await callPlatformTool(s.context, identity, "jobs_wait", { until })).toMatchObject({ ok: true });
+  const file = await exported(s.context as unknown as Owner);
+
+  const at = await setUp();
+  await load(at, file);
+  // Its trigger's node has a step too: the one that waited is its wait's.
+  const [made] = await at.db.select().from(db.waits);
+  expect(made).toMatchObject({ kind: "time", state: "unmet" });
+  const [step] = await at.db.select().from(db.stepRuns).where(eq(db.stepRuns.id, made!.stepRunId));
+  expect(step).toMatchObject({ status: "running", working: false, queueClass: "resume", pendingAction: { kind: "resume", over: true } });
+  expect(step!.queuedAt).not.toBeNull();
+  expect(await wokenFromWait(at.db, step!.id)).toBe(true);
+  expect((await at.db.select().from(db.runs))[0]!.status).toBe("running");
+  const told = await at.db.select().from(db.messages).where(eq(db.messages.stepRunId, step!.id)).orderBy(db.messages.position);
+  expect(told.at(-1)).toMatchObject({ role: "user", text: WAIT_MOVED_TEXT, result: { kind: "event", event: "wait-over" } });
+  const ended = await at.db.select({ action: db.audit.action }).from(db.audit).where(eq(db.audit.jobId, step!.runId));
+  expect(ended.map((a) => a.action)).toContain("job.waitUnmet");
+
+  // Its runner comes back without the transcript: the resume fails, and a new session starts, told the conversation.
+  const token = "token-its-machine-has-kept";
+  await at.db.update(db.runners).set({ tokenHash: createHash("sha256").update(token).digest("hex") });
+  const { of, runner } = connect(await serving(at), token);
+  runner.onTaken = (msg) => {
+    if (msg.type === "session.start" && msg.start.resumeCliSessionId)
+      runner.emit(msg.start.sessionId, { type: "error", kind: "cannot-resume", message: "no transcript" });
+  };
+  await waitFor(() => expect(at.hub.isOnline(step!.runnerId!)).toBe(true));
+  await at.engine.redrainReleased(new Date());
+  const starts = () => of.took.flatMap((m) => (m.type === "session.start" ? [m.start] : []));
+  await waitFor(() => expect(starts().length).toBe(2));
+  const [resumed, fresh] = starts();
+  expect(resumed!.resumeCliSessionId).toBe("cli-1");
+  expect(fresh!.resumeCliSessionId).toBeUndefined();
+  expect(fresh!.prompt).toContain(WAIT_MOVED_TEXT);
 });

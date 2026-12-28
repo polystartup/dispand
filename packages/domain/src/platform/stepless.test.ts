@@ -34,9 +34,17 @@ async function twoStems() {
 const alike = (result: unknown, ids: string[]) =>
   JSON.parse(ids.reduce((text, id) => text.replaceAll(id, "RUN"), JSON.stringify(result)).replace(/"\d{4}-\d\d-\d\dT[^"]+"/g, '"AT"'));
 
-test("every tool Stem has answers a connector conversation as it answers Stem's cloud chat", async () => {
+/** Stem's tools a connector conversation doesn't have, and why. */
+const CLOUD_ONLY: Record<string, string> = {
+  // It parks a session to wake it later: a connected AI app's conversation has no session of Dispand's to park (`Rights.host`).
+  jobs_wait: "a wait holds a session of Dispand's",
+};
+
+test("every tool Stem has answers a connector conversation as it answers Stem's cloud chat, but those it can't hold", async () => {
   const { context, cloud, host } = await twoStems();
-  const tools = await toolsOf(context.db, cloud);
+  const all = await toolsOf(context.db, cloud);
+  expect(Object.keys(CLOUD_ONLY).filter((name) => !all.some((t) => t.name === name))).toEqual([]);
+  const tools = all.filter((t) => !(t.name in CLOUD_ONLY));
   expect((await toolsOf(context.db, host)).map((t) => t.name)).toEqual(tools.map((t) => t.name));
   const differ: string[] = [];
   for (const tool of tools) {

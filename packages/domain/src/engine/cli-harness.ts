@@ -562,6 +562,7 @@ export function createEngine(db: Db, hub: RunnerHub, secrets: SecretBox, dataEve
     tools,
     claimTurn: (sessionId): Promise<boolean> => inSessionRun(sessionId, () => engine.claimCloudTurn(sessionId)),
     reserve: (sessionId, call): Promise<Gate> => inSessionRun(sessionId, () => engine.reserveCall(sessionId, call, cloud.connection)),
+    waiting: (sessionId): Promise<boolean> => inSessionRun(sessionId, () => engine.waiting(sessionId)),
     ...(deps.gate ? { gate: deps.gate } : {}),
     ...(deps.client ? { client: deps.client } : {}),
     ...(deps.files ? { files: deps.files } : {}),

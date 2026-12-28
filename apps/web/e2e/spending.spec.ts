@@ -65,8 +65,9 @@ test("a manager pauses the workspace at a $0 budget, tops it up apart from its r
     await shoot(page, "spending-paused-phone");
     await page.setViewportSize({ width: 1280, height: 900 });
     await alert.getByRole("button", { name: "Top up this period" }).click();
-    await alert.getByRole("textbox", { name: "Add for this month" }).fill("1");
-    await expect(alert.getByText(/^This month's limit becomes \$1\.00, with \$/)).toBeVisible();
+    // Above what the specs before it spent this month on the shared workspace, at unpriced models' dearest rates (about $1).
+    await alert.getByRole("textbox", { name: "Add for this month" }).fill("5");
+    await expect(alert.getByText(/^This month's limit becomes \$5\.00, with \$/)).toBeVisible();
     await expect(alert.getByText("Then it's back to the recurring $0 a month.")).toBeVisible();
     expect(await axeViolations(page)).toEqual([]);
     await alert.getByRole("button", { name: "Top up", exact: true }).click();

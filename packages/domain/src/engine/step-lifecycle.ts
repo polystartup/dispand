@@ -20,8 +20,9 @@ import { newRoot } from "./roots.ts";
 import { sessionHarness } from "./session-harness.ts";
 import type { Refused } from "./slots.ts";
 import { defOf, expectRunLocked, noHold, release } from "./step-rows.ts";
-import { continuationNode, type Out, runView, type StepRow, stepView } from "./views.ts";
+import { continuationNode, messageView, type Out, runView, type StepRow, stepView } from "./views.ts";
 import { ACTIVE_STEP, OPEN_STEP } from "./step-status.ts";
+import { wokenFromWait } from "./waits.ts";
 
 // A step's life where several columns move together under one rule: its session replaced, its
 // chat continued after it ended, its end. Each transition holds its own guard; continuing a chat
@@ -272,9 +273,44 @@ export async function followUnseen(tx: Tx, step: StepRow, runnerId: string, out:
   return row!;
 }
 
+const FRESH_AFTER_WAKE = "[Dispand, not the person] The earlier session was gone when the wait ended: this one was told the conversation so far.";
+
+/**
+ * A step woken from a wait whose transcript is gone (`wokenFromWait`): its next session starts fresh where it ran, told the
+ * conversation so far and the wake, as a chat's reopen is (`openSession`), rather than failing. False for any other step.
+ */
+export async function freshAfterWake(tx: Tx, step: StepRow, out: Out[], refused: Refused): Promise<boolean> {
+  expectRunLocked(tx, step.runId);
+  // Only a wake, which may come weeks later: any other resume whose transcript is gone fails as before.
+  if (!(await wokenFromWait(tx, step.id))) return false;
+  await release(tx, step, out, refused);
+  await retell(tx, step.id);
+  await forgetInputs(tx, step.id);
+  const [row] = await tx.update(stepRuns).set(freshSession(step.runnerId)).where(eq(stepRuns.id, step.id)).returning();
+  out.push({ type: "step", step: stepView(row!) });
+  // The transcript's line of it (delivered: the new session is told it with the conversation).
+  const [note] = await tx
+    .insert(messages)
+    .values({
+      id: newId("msg"),
+      ownerId: null,
+      runId: step.runId,
+      stepRunId: step.id,
+      role: "user",
+      text: FRESH_AFTER_WAKE,
+      deliveredAt: new Date(),
+      result: { kind: "event", event: "fresh-session" },
+    })
+    .returning();
+  out.push({ type: "message", message: messageView(note!) });
+  spanEvent("engine.transcript", { "dispand.transcript.action": "fresh", "dispand.step.id": step.id });
+  return true;
+}
+
 /** The harness said the step's transcript can't resume: its next session starts fresh (`reopen`). */
 export async function transcriptGone(tx: Tx, step: StepRow) {
   await tx.update(stepRuns).set({ cliSessionId: null, transcriptLost: true }).where(eq(stepRuns.id, step.id));
+  spanEvent("engine.transcript", { "dispand.transcript.action": "gone", "dispand.step.id": step.id });
 }
 
 /** Ends an open step, succeeded with its outputs or failed with its error; undefined if it had ended already. */

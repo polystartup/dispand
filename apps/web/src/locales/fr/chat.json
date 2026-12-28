@@ -330,6 +330,8 @@
     "signed-in": "{{tool}} est connecté",
     "steps-changed": "Étapes de la mise en place mises à jour",
     "answer-may-have-run": "La session de l’agent a été perdue après avoir reçu votre réponse : ce que vous avez permis a peut-être déjà été fait",
+    "wait-over": "L’attente est terminée : l’agent continue",
+    "fresh-session": "Reprise dans une nouvelle session. L’ancienne n’existait plus, l’agent a donc reçu la conversation jusqu’ici.",
     "settings-saved": "Les réglages de {{tool}} sont enregistrés",
     "model-connected": "{{tool}} est connecté",
     "runner-connected": "{{tool}} est connecté sur son runner",

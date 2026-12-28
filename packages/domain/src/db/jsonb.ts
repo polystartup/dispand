@@ -25,6 +25,13 @@ export type Paused = z.infer<typeof Paused>;
  */
 export const PendingAction = z.object({
   kind: z.enum(["start", "deliver", "resume"]),
+  /**
+   * The step's open wait, for the Job page's line only: how many linked Jobs it waits for (none: a time), and until when. The
+   * `waits` table, not this, holds the step and settles it (`engine/waits.ts`).
+   */
+  wait: z.strictObject({ id: z.string().max(200), jobs: z.number().int().optional(), until: z.iso.datetime({ offset: true }) }).optional(),
+  /** Its wait just settled: it queues for a place to go on (the Job page says so). */
+  over: z.literal(true).optional(),
   paused: Paused.optional(),
   need: z.number().int().nonnegative().optional(),
   call: z.object({ tokens: z.number().int().nonnegative(), cap: z.number().int().nonnegative(), model: z.string().max(256) }).optional(),

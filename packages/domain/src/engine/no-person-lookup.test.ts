@@ -433,6 +433,21 @@ const ALLOWED: [string, string, string, number, Kind][] = [
     1,
     "copy",
   ],
+  // `jobs_wait`: the Jobs it may wait for are those `jobs_show` may show, read again with its Job's rights when its wait is over.
+  [
+    "engine/conditions.ts",
+    "readerOf",
+    "return run?.ownerId && run.agentId ? { runId, ownerId: run.ownerId, workspaceId: run.workspaceId, agentId: run.agentId } : null;",
+    1,
+    "identity",
+  ],
+  [
+    "platform/jobs-wait.ts",
+    "waitTool",
+    'const seen = await app.db.select({ id: runs.id }).from(runs).where(and(inArray(runs.id, ids), eq(runs.source, "agent"), readableRun({ db: app.db, ownerId: job.ownerId, job })));',
+    1,
+    "identity",
+  ],
   // `jobs_show`: what its Job may read is its person's Jobs (`readableRun`, the Job's own reader), and the person written on its message.
   [
     "jobs/show.ts",
@@ -559,7 +574,14 @@ const ALLOWED: [string, string, string, number, Kind][] = [
   [
     "engine/engine.ts",
     "Engine.syncWaiting",
-    'await recordAudit(tx, { workspaceId: run.workspaceId, ownerId: run.ownerId, actor: { type: "job", runId }, agentId: run.agentId, jobId: runId, action: "job.waiting", resource: { type: "job", id: runId }, details: asked ? { questionId: asked.id } : {} });',
+    'if (!wait) await recordAudit(tx, { workspaceId: run.workspaceId, ownerId: run.ownerId, actor: { type: "job", runId }, agentId: run.agentId, jobId: runId, action: "job.waiting", resource: { type: "job", id: runId }, details: asked ? { questionId: asked.id } : {}, });',
+    1,
+    "identity",
+  ],
+  [
+    "engine/waits.ts",
+    "recordWait",
+    'await recordAudit(tx, { workspaceId: run.workspaceId, ownerId: run.ownerId, actor, agentId: run.agentId, jobId: wait.runId, action, resource: { type: "job", id: wait.runId }, details: { waitId: wait.id, waitKind: wait.kind, ...(replaces ? { replaces } : {}) } });',
     1,
     "identity",
   ],

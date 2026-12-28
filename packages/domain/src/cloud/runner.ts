@@ -293,6 +293,8 @@ export class CloudRunner implements HarnessAdapter<CloudHarness> {
   private readonly claimTurn: (sessionId: string) => Promise<boolean>;
   /** Asked before each model call with what it sends, priced at the gate: reserved, wait, or held, the engine then holding the session's step (`Engine.reserveCall`). */
   private readonly reserve: (sessionId: string, call: HeldCall) => Promise<Gate>;
+  /** Asked before each tool call: whether the session's step waits (`Engine.waiting`), its next calls then not run. */
+  private readonly waiting: (sessionId: string) => Promise<boolean>;
   /** Aborted, then replaced, as a model call of this process ends: the calls waiting for room ask again at once. */
   private settled = new AbortController();
   /** Asked at every entry and for each session recovery finds (`PlaceGate.drives`); without one, nothing is asked. */
@@ -310,6 +312,7 @@ export class CloudRunner implements HarnessAdapter<CloudHarness> {
       files?: FileStore;
       claimTurn?: (sessionId: string) => Promise<boolean>;
       reserve?: (sessionId: string, call: HeldCall) => Promise<Gate>;
+      waiting?: (sessionId: string) => Promise<boolean>;
       gate?: PlaceGate;
       /** Its connection, named by the embedder (hosted: the process's lease); a new one by default. */
       connection?: string;
@@ -322,6 +325,7 @@ export class CloudRunner implements HarnessAdapter<CloudHarness> {
     this.client = deps.client ?? ((h) => createModelClient(h));
     this.claimTurn = deps.claimTurn ?? (async () => true);
     this.reserve = deps.reserve ?? (async () => ({ kind: "go", ids: [], at: new Date() }));
+    this.waiting = deps.waiting ?? (async () => false);
   }
 
   onEvent(h: Handler): void {
@@ -588,6 +592,16 @@ export class CloudRunner implements HarnessAdapter<CloudHarness> {
     await this.emit(id, { items: answered, inFlight: null, approvedCall: null }, { type: "tool", name: await this.labelOf(id, inFlight.key), status: "done" });
   }
 
+  /** The call answered as not run, its step waiting (`drive`): the model reads why once the wait is over. */
+  private async answerWaiting(id: string, call: ToolCall, execution: Execution) {
+    await this.active(id, execution, async () => {
+      const [now] = await this.db.select({ status: cloudSessions.status, items: cloudSessions.items }).from(cloudSessions).where(eq(cloudSessions.id, id));
+      if (now?.status !== "running" || nextCall(now.items)?.id !== call.id) return;
+      const items: ChatItem[] = [...now.items, { role: "tool", callId: call.id, name: call.name, result: TEXTS.waiting, isError: true }];
+      await this.emit(id, { items }, { type: "tool", name: call.name, status: "done" });
+    });
+  }
+
   /** Whether a model call of the session is under way here, not yet recorded. */
   private calling(id: string): boolean {
     return [...this.calls.values()].includes(id);
@@ -727,7 +741,9 @@ export class CloudRunner implements HarnessAdapter<CloudHarness> {
       const done = await cancellable(execution.controller.signal, () =>
         inJobTrace(found, async (): Promise<"held" | undefined> => {
           if (!call) return this.trackedModelCall(row, found.workspaceId, execution);
-          await this.handleCall(row, call, execution);
+          // A call after jobs_wait in the same response: the Job waits, holding no place, so it isn't run; the next model call lets go.
+          if (await this.waiting(id)) await this.answerWaiting(id, call, execution);
+          else await this.handleCall(row, call, execution);
         }),
       );
       // Held at a limit before its model call: the loop lets go; the turn goes on where it stopped once released.
@@ -893,7 +909,7 @@ export class CloudRunner implements HarnessAdapter<CloudHarness> {
         if (gate.kind === "wait")
           await sleep(ROOM_RETRY_MS, undefined, { signal: AbortSignal.any([execution.controller.signal, this.settled.signal]) }).catch(() => {});
         await text.done();
-        return gate.kind === "held" ? "held" : undefined;
+        return gate.kind === "held" || gate.kind === "paused" ? "held" : undefined;
       }
       execution.reservation = gate.ids;
       // A model whose endpoint stopped or started charging since its cap was chosen: made again, with the cap that goes with its price.

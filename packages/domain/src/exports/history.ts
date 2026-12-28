@@ -16,7 +16,7 @@ import { toolMark } from "../tools/store.ts";
 import { type DoneWhen, INTERACTION, JOB } from "../triggers/model.ts";
 import type { WorkflowDef } from "../workflows/model.ts";
 import { MEMORY, RAN_ON } from "../workspace/private-reads.ts";
-import { again, pagesOf, type Raw, recordsOf } from "./cursor.ts";
+import { again, pagesOf, type Raw, recordsOf, utc } from "./cursor.ts";
 import type { Names } from "./names.ts";
 import { cutAt, type Source, within } from "./scope.ts";
 import { definitionOf, numberedIn, type SetupRows } from "./setup.ts";
@@ -79,6 +79,8 @@ const DETAIL: Record<string, Kind[]> = {
   ...{
     userId: ["people"],
     workspaceId: [],
+    waitId: [],
+    replaces: [],
     agentId: ["agents"],
     harnessId: ["harnesses"],
     runnerId: ["runners"],
@@ -398,8 +400,11 @@ function stepKinds(h: Ground): Pick<HistoryModel, "steps"> {
   /** The step whose call it is, and the loop it is in, which nothing else would close. */
   const cut = sql<string | null>`case when ${stepRuns.status} = 'running' and ${stepRuns.harnessId} is null and ${stepRuns.sessionId} is null
     then ${cutAt(stepRuns.runId)} end`;
+  /** Its open wait, which stays in this install. */
+  const wait = sql<{ kind: db.WaitKind; until: string } | null>`(select jsonb_build_object('kind', ${db.waits.kind}, 'until', ${utc(db.waits.dueAt)})
+    from ${db.waits} where ${db.waits.stepRunId} = ${stepRuns.id} and ${db.waits.state} = 'waiting')`;
   return {
-    steps: each(stepRuns, { where: in_.run(stepRuns.runId), order: [stepRuns.id], more: { lastBefore, cut } }, (s) => ({
+    steps: each(stepRuns, { where: in_.run(stepRuns.runId), order: [stepRuns.id], more: { lastBefore, cut, wait } }, (s) => ({
       ...{
         id: named("steps", s.id),
         jobId: job(s.runId),
@@ -442,6 +447,7 @@ function stepKinds(h: Ground): Pick<HistoryModel, "steps"> {
         by: s.pendingAction.by ? { ...holder(s.pendingAction.by), name: s.pendingAction.by.name ?? null, never: !!s.pendingAction.by.never } : null,
         plan: s.pendingAction.plan ? { ...s.pendingAction.plan, runnerId: nameOrNull("runners", s.pendingAction.plan.runnerId) } : null,
       },
+      wait: s.wait,
       placement:
         s.placement &&
         (s.placement.kind === "workspace"
@@ -480,7 +486,7 @@ function shownBy(h: Ground) {
     if (r.kind === "file") return { kind: r.kind, fileId: named("files", r.attachmentId), name: r.name, size: r.size };
     if (r.kind === "switch") return { kind: r.kind, from: r.from, to: r.to };
     if (r.kind === "limit") return { kind: r.kind, outcome: r.outcome, rule: r.rule ?? null };
-    if (r.event === "steps-changed" || r.event === "session-ended") return { kind: r.event };
+    if (r.event === "steps-changed" || r.event === "session-ended" || r.event === "wait-over" || r.event === "fresh-session") return { kind: r.event };
     if (r.event === "answer-may-have-run") return { kind: r.event, questionId: named("questions", r.questionId) };
     if ("toolId" in r) return { kind: r.event, toolId: named("tools", r.toolId), name: r.name };
     if ("harnessId" in r) return { kind: r.event, harnessId: named("harnesses", r.harnessId), name: r.name };

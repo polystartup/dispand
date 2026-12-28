@@ -9,6 +9,7 @@ import type { HeldSession } from "../runners/hub.ts";
 import type { SecretBox } from "../secrets.ts";
 import type { Hold } from "../spending/holds.ts";
 import { recapPrompt, resumePrompt, withRecap } from "./answers.ts";
+import { wokenFromWait } from "./waits.ts";
 import type { Delivery } from "./delivery.ts";
 import { ACTIVE_RUN, idleChat } from "./discovery.ts";
 import { RUN_ENDED, RUNNER_REVOKED } from "./errors.ts";
@@ -489,8 +490,16 @@ export class SessionResumes {
       const unsent = owed[0]?.text.startsWith("/") ? owed : withRecap(owed);
       // Received by the CLI session it resumes, and answered by none of its finished turns: maybe in its transcript.
       const doubtful = step.cliSessionId ? unsent.map((m) => (m.deliveredAt ? { ...m, doubtful: true } : m)) : unsent;
+      // Woken from a planned wait, with nothing lost: no interruption to tell of, the wait's own line comes first.
+      const woken = !!step.cliSessionId && !lost && (await wokenFromWait(this.db, step.id));
       const built = resumePrompt(
-        step.cliSessionId ? null : step.start!.recap ? recapPrompt(step.start!.prompt, answered.length + unsent.length > 0, undefined) : step.start!.prompt,
+        step.cliSessionId
+          ? woken
+            ? ""
+            : null
+          : step.start!.recap
+            ? recapPrompt(step.start!.prompt, answered.length + unsent.length > 0, undefined)
+            : step.start!.prompt,
         await withWarnings(this.db, step.id, answered),
         doubtful,
         waiting,

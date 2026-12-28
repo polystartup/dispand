@@ -444,7 +444,7 @@ const OTHER_TOOLS: Record<string, string[]> = {
   "each item it lists is one of the tools here, checked as that one when proposed and when made": ["propose", "setup_propose", "proposal_apply"],
   "a signal on a table no agent works on: a Job opens none its agent doesn't name, so none is told": ["workspace_review"],
   "a run's record, which no other Job reads once it used the table (`managers-only-runs.test.ts`)": [
-    ...["jobs_list", "jobs_get", "jobs_def", "jobs_show", "questions_list", "questions_get", "questions_answer"],
+    ...["jobs_list", "jobs_get", "jobs_def", "jobs_show", "jobs_wait", "questions_list", "questions_get", "questions_answer"],
     ...["spending_job", "setup_readiness", "setup_steps"],
   ],
   "a workflow or a page by its own name, which holds no table's": ["workflows_list", "pages_list"],

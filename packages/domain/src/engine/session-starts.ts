@@ -20,6 +20,7 @@ import { deriveExpectedOutputs } from "../workflows/derive.ts";
 import { dataSources, type WorkflowDef, type WorkflowNode } from "../workflows/model.ts";
 import { toolIdsOf } from "../workflows/tool-steps.ts";
 import { earlierConversation, RECAP_END, recapPrompt, RESUME_PROMPT, resumePrompt, withRecap } from "./answers.ts";
+import { wokenFromWait } from "./waits.ts";
 import { withWarnings } from "./may-have-run.ts";
 import type { Delivery } from "./delivery.ts";
 import { STATE_UNREADABLE, STEERED_ON_CLI } from "./errors.ts";
@@ -159,13 +160,14 @@ export class SessionStarts {
     const { systemPrompt, h, harness, runnerRow, placement, matched } = resolved;
     const values = valuesFor(def, steps, node.id, step.iteration);
     const prompt = renderPrompt(node.prompt ?? "", values, othersValues(def, run.source === "agent", node.id));
-    // A chat started again without its transcript (gone, or its harness changed) is told the
-    // conversation so far: a session's own transcript is the only history it reads.
-    const owed = node.kind === "trigger" && step.startedAt ? await undeliveredMessages(this.db, step.id) : [];
+    // A chat started again without its transcript (gone, or its harness changed), or a Job's step woken from a wait with its
+    // transcript gone (`freshAfterWake`), is told the conversation so far: a session's own transcript is the only history it reads.
+    const retold = node.kind === "trigger" || (!!step.startedAt && (await wokenFromWait(this.db, step.id)));
+    const owed = retold && step.startedAt ? await undeliveredMessages(this.db, step.id) : [];
     // A runner's start carries the messages it answers: they keep their room in its prompt.
     const asked = isCloud(harness) ? 0 : 2 + resumePrompt("", [], withRecap(owed), [], true).prompt.length;
     const room = TEXT - prompt.length - 2 - RECAP_END - asked;
-    const earlier = node.kind === "trigger" ? earlierConversation(await deliveredTranscript(this.db, step.id), room) : "";
+    const earlier = retold ? earlierConversation(await deliveredTranscript(this.db, step.id), room) : "";
     const told = [prompt, earlier].filter(Boolean).join("\n\n");
     // A cloud session takes it as history when a message is owed, else goes on with the turn its last session was lost in.
     const seedCloudChat = isCloud(harness) && owed.length > 0;
@@ -188,7 +190,8 @@ export class SessionStarts {
       systemPrompt,
       prompt: seedCloudChat ? "" : initialPrompt,
       ...(seedCloudChat && initialPrompt ? { initialContext: initialPrompt } : {}),
-      ...(!isCloud(harness) && earlier ? { recap: true as const } : {}),
+      // A Job's step has no queue to drain after its start: what it is owed goes in the start, even with nothing to recap.
+      ...(!isCloud(harness) && (earlier || (node.kind !== "trigger" && owed.length)) ? { recap: true as const } : {}),
       expectedOutputs:
         deriveExpectedOutputs(
           def,

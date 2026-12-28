@@ -48,7 +48,7 @@ export const NEW_IDS: Record<Kind, string | null> = {
 };
 
 /** Places that name only what is gone, whatever its kind: `IDS` has those that name a kind. */
-export const GONE_ONLY: Partial<Record<Kind, string[]>> = { endedBudgets: ["triggerId"], audit: ["details.workspaceId"] };
+export const GONE_ONLY: Partial<Record<Kind, string[]>> = { endedBudgets: ["triggerId"], audit: ["details.workspaceId", "details.waitId", "details.replaces"] };
 
 /** Where an archive is loaded, all of it from the session that asks and never from the file. */
 export type Into = { organizationId: string; workspaceId: string; ownerId: string };

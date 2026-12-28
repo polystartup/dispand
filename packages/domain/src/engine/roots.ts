@@ -12,6 +12,7 @@ import { meter, spanEvent } from "../telemetry/index.ts";
 import { recordInteraction } from "./interactions.ts";
 import type { Refused } from "./slots.ts";
 import { budgetHolds } from "../spending/holds.ts";
+import { waitOpen } from "./waits.ts";
 
 // A root cause and its checkpoints. Every Job is counted against its root in
 // `Engine.createJob`, with the root's row locked (`lockRoot`, before the trigger's and the
@@ -50,11 +51,16 @@ export async function newRoot(db: Db | Tx, ownerId: string | null, workspaceId: 
 /**
  * Whether the run may work: its root cause is going (a workflow run has none, and goes), and its
  * install doesn't refuse its organization; and, asked for one of its steps, no limit holds that
- * step (`spending/holds.ts`), a workflow run's agent step included. `starting`: it would start a new turn (`heldBy`).
+ * step (`spending/holds.ts`), a workflow run's agent step included, nor its open wait (`engine/waits.ts`): every path that
+ * resumes, starts or sends to a step asks here, so only settling the wait lets it go. `starting`: it would start a new turn (`heldBy`).
  */
 export async function rootGoing(db: Db | Tx, runId: string, refused: Refused, stepId?: string, starting = false): Promise<boolean> {
   const [row] = await db.select({ state: roots.state }).from(runs).innerJoin(roots, eq(roots.id, runs.rootId)).where(eq(runs.id, runId));
-  return (!row || row.state === "going") && !(await refusedRun(db, runId, refused)) && !(stepId && (await budgetHolds(db, stepId, undefined, starting)));
+  return (
+    (!row || row.state === "going") &&
+    !(await refusedRun(db, runId, refused)) &&
+    !(stepId && ((await waitOpen(db, stepId)) || (await budgetHolds(db, stepId, undefined, starting))))
+  );
 }
 
 /** Whether the install refuses the run's organization now; read only when it may refuse one. */

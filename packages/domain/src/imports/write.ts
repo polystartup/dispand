@@ -1,4 +1,4 @@
-import { and, eq, getTableName, sql } from "drizzle-orm";
+import { and, eq, getTableName, inArray, not, sql } from "drizzle-orm";
 import type { PgTable } from "drizzle-orm/pg-core";
 import { FROZEN_REVISION, schemaPrint, type StrictTargets, strictTargets, toolPermissionTarget } from "../agents/tool-ask.ts";
 import type { EntryReader } from "../archive/entries.ts";
@@ -10,6 +10,7 @@ import type { Tx } from "../db/client.ts";
 import * as schema from "../db/schema.ts";
 import { agentPrint } from "../engine/agent-print.ts";
 import { pollSource } from "../engine/kept-input.ts";
+import { recordWait, WAIT_MOVED_TEXT } from "../engine/waits.ts";
 import { apiKeyAad } from "../harnesses/cloud.ts";
 import { errorCode } from "../log.ts";
 import { type Message, say } from "../messages/index.ts";
@@ -107,6 +108,8 @@ export class Writer {
   readonly #asksFewer = new Set<string>();
   /** The first node of a trigger's Jobs, by the id the trigger had in its install: that node has its trigger's (`jobDef`). */
   readonly #nodes = new Map<string, string>();
+  /** The steps that waited on a wait, which stays behind: each goes on here, told it can't be met (`#waitsEnded`). */
+  readonly #waited: { id: string; runId: string; kind: schema.WaitKind; dueAt: string }[] = [];
   constructor(at: Writing) {
     this.#at = at;
     this.#rows = new Rows(at.tx, { late: !!at.joined });
@@ -134,7 +137,31 @@ export class Writer {
     await this.#data();
     await this.#holder.end();
     await this.#rows.flush();
+    await this.#waitsEnded();
     await this.#versions();
+  }
+
+  /**
+   * The steps whose wait stayed behind (`#steps`), with their runs, waiting only on their pending Questions, as `syncWaiting` sets
+   * them; each wait's end in the Audit.
+   */
+  async #waitsEnded(): Promise<void> {
+    const { tx } = this.#at;
+    if (!this.#waited.length) return;
+    const pending = (key: typeof schema.questions.stepRunId | typeof schema.questions.runId, of: typeof schema.stepRuns.id | typeof schema.runs.id) =>
+      sql`exists (select 1 from ${schema.questions} q where q.${sql.identifier(key.name)} = ${of} and q.status = 'pending' and q.root_id is null and not q.apart)`;
+    const steps = this.#waited.map((w) => w.id);
+    const ran = [...new Set(this.#waited.map((w) => w.runId))];
+    await tx
+      .update(schema.stepRuns)
+      .set({ status: "waiting" })
+      .where(and(inArray(schema.stepRuns.id, steps), pending(schema.questions.stepRunId, schema.stepRuns.id)));
+    await tx
+      .update(schema.runs)
+      .set({ status: "running" })
+      .where(and(inArray(schema.runs.id, ran), eq(schema.runs.status, "waiting"), not(pending(schema.questions.runId, schema.runs.id))));
+    const ended = await tx.select().from(schema.waits).where(inArray(schema.waits.stepRunId, steps));
+    for (const w of ended) await recordWait(tx, w, "job.waitUnmet", { type: "scheduler" });
   }
 
   /** Each change's row version as the file gives it, then the sequence past every row's: a later write numbers above them. */
@@ -814,6 +841,7 @@ export class Writer {
       interrupted ||= s.interruptedAfter !== null;
       // A chat whose session ended, its runner never having said how its last turn did: it is between turns, or nothing would ever complete it.
       const quiet = s.start?.interactive && status === "running" && s.resumeAfter?.ended && !working && turnStatus === "unknown";
+      if (s.wait) this.#waited.push({ id, runId, kind: s.wait.kind, dueAt: s.wait.until });
       await this.#add(schema.stepRuns, {
         ...({ id, runId, iteration, status, sessionId, startDeliveredAt, lastActivityAt, idleSince, shareVersion, eventSeq } as const),
         nodeId: this.#nodes.get(nodeId) ?? nodeId,
@@ -821,6 +849,11 @@ export class Writer {
         ...{ turnId: s.turnId, interruptible: s.interruptible, codexInputId: s.codexInputId, workerStartedFor: s.workerStartedForId },
         ...{ queuedAt: s.queuedAt, queueClass: s.queueClass, nativePlugins: s.nativePlugins, ...(values.stepValues(s) as object) },
         ...(quiet && { turnStatus: "idle" as const, idleSince: idleSince ?? lastActivityAt ?? this.#at.now.toISOString() }),
+        // Its wait ended, as `settleWait` ends one: it queues to go on, and its status is its Questions' (`#waitsEnded`).
+        ...(s.wait && {
+          ...{ status: "running" as const, working: false, queuedAt: this.#at.now.toISOString(), queueClass: "resume" as const },
+          pendingAction: { kind: s.runsOn === "cloud" ? ("deliver" as const) : ("resume" as const), over: true as const },
+        }),
       });
     });
     await this.#all("messages", async (m) => {
@@ -840,6 +873,17 @@ export class Writer {
         ...{ createdAt, endedAt, doneAt, denied, deliveredAt, writtenAt, input, carriedIn },
       });
     });
+    const now = this.#at.now.toISOString();
+    for (const w of this.#waited) {
+      const { workspaceId } = this.#at.into;
+      // Settled, so that a resume whose transcript stayed behind goes on in a new session (`wokenFromWait`).
+      const wait = { id: newId("wait"), stepRunId: w.id, runId: w.runId, workspaceId, kind: w.kind, dueAt: w.dueAt, state: "unmet" as const };
+      await this.#add(schema.waits, { ...wait, checkedAt: now, createdAt: now, settledAt: now });
+      await this.#add(schema.messages, {
+        ...{ id: newId("msg"), ownerId: null, runId: w.runId, stepRunId: w.id, role: "user", text: WAIT_MOVED_TEXT },
+        ...{ result: { kind: "event", event: "wait-over" }, createdAt: now },
+      });
+    }
     if (interrupted)
       await each(model.steps, async (s) => {
         if (s.interruptedAfter === null || ground.isHeld(s.jobId)) return;

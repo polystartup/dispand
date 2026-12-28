@@ -57,6 +57,7 @@ import {
   toolSignInAgents,
   type TriggerAccess,
   triggers,
+  waits,
   workflows,
   workflowVersions,
   workspaces,
@@ -150,7 +151,22 @@ import {
 import { sessionSource } from "./session-harness.ts";
 import { addresseeOf } from "./addressee.ts";
 import { answerBy, firstHop, startedByHand } from "./routing.ts";
-import { ACTIVE_STEP, endStep, OPEN_STEP, transcriptGone } from "./step-lifecycle.ts";
+import { ACTIVE_STEP, endStep, freshAfterWake, OPEN_STEP, transcriptGone } from "./step-lifecycle.ts";
+import { type Condition, outcomes, whyNot } from "./conditions.ts";
+import {
+  cutByWait,
+  dueWaits,
+  endWaits,
+  MAX_OPEN_WAITS,
+  openGauge,
+  openWaits,
+  recordWait,
+  settledCount,
+  waitOpen,
+  waitOverText,
+  waitsOn,
+  writeWaitOver,
+} from "./waits.ts";
 import { atRest, endingAtRest, endingHeld, heldAtLimit, holdsSlot, turnUnderWay } from "./step-status.ts";
 import { addPart, foldParts, lastOfStep, MAX_MESSAGE_TEXT, StreamedCopies, turnEndShown, wholeText } from "./message-parts.ts";
 import { budgetHolds, callHeld, type Hold } from "../spending/holds.ts";
@@ -1294,6 +1310,10 @@ export class Engine {
     if (resumes) {
       const then = await this.delivery.inTurn(claimed.sessionId, () => this.resumes.resumeHere(claimed));
       await then?.();
+    } else if (claimed.runnerId === CLOUD_SOURCE && step.pendingAction.over) {
+      // A wake: its line is queued before the turn goes on, so the next model call reads it.
+      await this.delivery.sender(claimed.id, async () => true);
+      this.cloud?.resumeQueued?.(claimed.sessionId);
     } else {
       this.ask(claimed.id);
       if (claimed.runnerId === CLOUD_SOURCE) this.cloud?.resumeQueued?.(claimed.sessionId);
@@ -1590,8 +1610,16 @@ export class Engine {
   }
 
   /** Before a cloud session's model call: its worst case reserved, or its step held (`BudgetHolds.reserveCall`). */
-  reserveCall(sessionId: string, call: HeldCall, connection: string): Promise<Gate> {
+  async reserveCall(sessionId: string, call: HeldCall, connection: string): Promise<Gate> {
+    // Its step waits (`waitFor`): its turn lets go before its next call, and goes on once the wait settles (`settleWait`).
+    if (await this.waiting(sessionId)) return { kind: "paused" };
     return this.budgets.reserveCall(sessionId, call, connection);
+  }
+
+  /** Whether the step of the session `sessionId` has an open wait (`waitOpen`): its cloud loop runs no more calls. */
+  async waiting(sessionId: string): Promise<boolean> {
+    const [step] = await this.db.select({ id: stepRuns.id }).from(stepRuns).where(eq(stepRuns.sessionId, sessionId));
+    return !!step && (await waitOpen(this.db, step.id));
   }
 
   /** What budgets held goes on once none holds it (`BudgetHolds.releaseBudgets`). */
@@ -1600,6 +1628,122 @@ export class Engine {
     // A rule step waiting on harnesses some of whose connections a budget held.
     await this.wakeWaiting(workspaceId ? { workspaceId } : {});
     return resumed;
+  }
+
+  /**
+   * The Job `runId`'s agent waits for `condition` (`jobs_wait`): in one transaction, its step's earlier open wait is
+   * cancelled and the new one made, its place given back, and its step and run wait, holding nothing. A runner session is
+   * told to end once this commits, its transcript kept for the resume (`resumeAfterSession`); a cloud one lets go before its
+   * next call (`reserveCall`). "met": the condition holds already, and nothing waits; "full": the workspace has
+   * `MAX_OPEN_WAITS` open; "none": no step of the Job may wait (over, or a chat, whose waits come later).
+   */
+  waitFor(runId: string, condition: Condition): Promise<"waiting" | "met" | "full" | "none"> {
+    return traces.startActiveSpan("engine.wait", { attributes: { "dispand.job.id": runId, "dispand.wait.kind": condition.kind } }, async (span) => {
+      try {
+        const out: Out[] = [];
+        const made = await this.runTx(runId, async (tx) => {
+          const [run] = await tx.select({ workspaceId: runs.workspaceId }).from(runs).where(eq(runs.id, runId));
+          const [step] = await tx
+            .select()
+            .from(stepRuns)
+            .where(and(eq(stepRuns.runId, runId), isNotNull(stepRuns.sessionId), inArray(stepRuns.status, ACTIVE_STEP)))
+            .for("update");
+          if (!run || !step?.sessionId || step.start?.interactive) return "none" as const;
+          const now = new Date();
+          if (!(await whyNot(tx, condition, now, runId))) return "met" as const;
+          const replaced = await tx
+            .update(waits)
+            .set({ state: "cancelled", settledAt: now })
+            .where(and(eq(waits.stepRunId, step.id), eq(waits.state, "waiting")))
+            .returning({ id: waits.id });
+          if (!replaced.length && (await openWaits(tx, run.workspaceId)) >= MAX_OPEN_WAITS) return "full" as const;
+          const id = newId("wait");
+          const cloud = step.runnerId === CLOUD_SOURCE;
+          // The CLI session cut here: what it hands back after is ignored (`cutByWait`); a cloud session goes on, uncut.
+          await tx
+            .insert(waits)
+            .values({ id, stepRunId: step.id, runId, workspaceId: run.workspaceId, ...condition, sessionId: cloud ? null : step.sessionId });
+          // Every wait its own row, whatever the run waited on already (`syncWaiting` writes none for it).
+          await recordWait(tx, { id, kind: condition.kind, runId }, "job.waiting", { type: "job", runId }, replaced[0]?.id);
+          await release(tx, step, out, this.refused);
+          await tx
+            .update(stepRuns)
+            .set({
+              // A cloud session's turn goes on where it let go, told by its delivery; a runner session's resumes its transcript.
+              pendingAction: {
+                kind: cloud ? "deliver" : "resume",
+                wait: { id, ...(condition.runIds ? { jobs: condition.runIds.length } : {}), until: condition.dueAt.toISOString() },
+              },
+              ...(cloud ? {} : { resumeAfterSession: { sessionId: step.sessionId, ended: false } }),
+            })
+            .where(eq(stepRuns.id, step.id));
+          await this.syncWaiting(tx, step.id, runId, out);
+          return { step };
+        });
+        const outcome = typeof made === "object" ? "waiting" : (made ?? "none");
+        span.setAttribute("dispand.wait.outcome", outcome);
+        this.publish(out);
+        if (typeof made === "object" && made.step.runnerId && made.step.runnerId !== CLOUD_SOURCE) this.stopSession(made.step.sessionId!, made.step.runnerId);
+        if (outcome === "waiting") await openGauge(this.db);
+        return outcome;
+      } catch (err) {
+        recordError(span, errorKind(err));
+        throw err;
+      } finally {
+        span.end();
+      }
+    });
+  }
+
+  /**
+   * Settles the wait `waitId` of the run `runId` if it is met, or past its deadline, now: under its run's lock and its own, only
+   * while it is still `waiting` (the step's one, `waits_open_step_idx`): a replaced wait is `cancelled`, so a stale or second
+   * settle changes nothing. Its agent is told (`waitOverText`), and its step takes a place to go on, or queues as a resume,
+   * whatever its `pending_action` held then.
+   */
+  private async settleWait(waitId: string, runId: string, now: Date): Promise<void> {
+    const out: Out[] = [];
+    const settled = await this.runTx(runId, async (tx) => {
+      const [wait] = await tx.select().from(waits).where(eq(waits.id, waitId)).for("update", { skipLocked: true });
+      if (wait?.state !== "waiting") return null;
+      const [step] = await tx.select().from(stepRuns).where(eq(stepRuns.id, wait.stepRunId)).for("update");
+      if (!step) return null;
+      const why = await whyNot(tx, wait, now, runId);
+      if (why === "notYet" && wait.dueAt > now) {
+        await tx.update(waits).set({ checkedAt: now }).where(eq(waits.id, wait.id));
+        return null;
+      }
+      // A linked Job it may no longer read can't meet it, whenever it ends: told as hidden and missing ones are.
+      const state = why === null ? "met" : why === "noAccess" ? "unmet" : "timedOut";
+      const metBy = state === "met" && wait.kind === "linked" ? ((await outcomes(tx, wait.runIds ?? [])).find((o) => o.outcome !== "going")?.id ?? null) : null;
+      await tx.update(waits).set({ state, metBy, checkedAt: now, settledAt: now }).where(eq(waits.id, wait.id));
+      await writeWaitOver(tx, step, await waitOverText(tx, wait, state, runId), out);
+      await recordWait(tx, wait, state === "met" ? "job.waitMet" : state === "unmet" ? "job.waitUnmet" : "job.waitTimedOut", { type: "scheduler" });
+      settledCount(wait, state);
+      await this.syncWaiting(tx, step.id, runId, out);
+      const action: PendingAction = { kind: step.runnerId === CLOUD_SOURCE ? "deliver" : "resume", over: true };
+      const got = step.harnessId ? await take(tx, { id: step.id, harnessId: step.harnessId }, "resume", this.refused, action) : "working";
+      if (got === "working") await tx.update(stepRuns).set({ pendingAction: action }).where(eq(stepRuns.id, step.id));
+      else await pushStep(tx, step.id, out);
+      spanEvent("engine.wait", { "dispand.wait.id": wait.id, "dispand.wait.kind": wait.kind, "dispand.wait.outcome": state });
+      return { stepId: step.id, got };
+    });
+    this.publish(out);
+    if (settled?.got === "working") await this.handOver(settled.stepId);
+  }
+
+  /** The scheduler's tick: every wait whose time or deadline came, or one of whose linked Jobs ended, is settled if it may be. */
+  async settleWaits(now: Date): Promise<void> {
+    for (const { id, runId } of await dueWaits(this.db, now))
+      await inRunScope(this.db, runId, () => this.settleWait(id, runId, now)).catch((err: unknown) => logError("wait settle failed", err, { ref: id }));
+    await openGauge(this.db);
+  }
+
+  /** The run `endedId` ended: the open linked waits that name it are settled if they may be now (the tick's sweep catches one missed). */
+  private async settleLinked(endedId: string): Promise<void> {
+    // Read in the ended run's scope: a wait names only Jobs its own Job may read, of its workspace.
+    const on = await inRunScope(this.db, endedId, () => waitsOn(this.db, endedId));
+    for (const { id, runId } of on) await inRunScope(this.db, runId, () => this.settleWait(id, runId, new Date()));
   }
 
   /** Its person lets a run they started by hand go on past their own plan limit (`BudgetHolds.continuePastPlanLimit`). */
@@ -1997,7 +2141,7 @@ export class Engine {
     // answers as words (`resumeHere`).
     const lostWorker = await this.db
       .update(stepRuns)
-      .set({ pendingAction: { kind: "resume" } })
+      .set({ pendingAction: sql`jsonb_strip_nulls(jsonb_build_object('kind', 'resume', 'wait', ${stepRuns.pendingAction}->'wait'))` })
       .where(and(eq(stepRuns.pendingPaused, "worker"), eq(stepRuns.working, false), inArray(stepRuns.status, ACTIVE_STEP)))
       .returning();
     for (const step of lostWorker) await inRunScope(this.db, step.runId, () => this.wake(step));
@@ -2478,8 +2622,8 @@ export class Engine {
   private async apply(tx: Tx, step: StepRow, event: CloudEvent, out: Out[], own = false): Promise<"advance" | "resume" | "wake" | "limits" | "stop" | null> {
     // What a session's calls used counts whatever became of its step: its outputs may have completed it first.
     if (event.type === "usage") return this.meterUsage(tx, step, event);
-    // A closed step keeps its transcript and questions as they were, but for a CLI's words after its outputs (`lateAnswer`).
-    if (!OPEN_STEP.includes(step.status) && !lateAnswer(step, event)) return null;
+    // A closed step keeps its transcript and questions, but for a CLI's words after its outputs (`lateAnswer`); a turn a wait cut too.
+    if ((!OPEN_STEP.includes(step.status) && !lateAnswer(step, event)) || (await cutByWait(tx, step, event))) return null;
     switch (event.type) {
       case "record-start": {
         if (!own || (step.start?.interactive && step.turnId !== event.turnId)) return null;
@@ -2644,7 +2788,7 @@ export class Engine {
         // Its transcript is gone: the next session of this step starts fresh (`reopen`).
         if (event.kind === "cannot-resume") {
           await transcriptGone(tx, step);
-          spanEvent("engine.transcript", { "dispand.transcript.action": "gone", "dispand.step.id": step.id });
+          if (await freshAfterWake(tx, step, out, this.refused)) return "advance";
         }
         await this.fail(tx, step, own ? event.message : ((await keyRefused(tx, step, event.message)) ?? plainText(event.message)), out);
         return null;
@@ -3156,6 +3300,9 @@ export class Engine {
         if (caseOf(row.trigger) !== undefined && row.agentId) out.push({ type: "nextCase", runId: row.id, agentId: row.agentId });
       }
       await this.consults.answerConsult(tx, row, out);
+      await endWaits(tx, row.id);
+      // The waits of other Jobs on this one are settled once this commits, each under its own run's lock (`settleLinked`).
+      out.push({ type: "linked", runId: row.id });
       // A Stem Job's conflicts it didn't decide are the owner's again, however it ended; its merged values wait in one Inbox Approval.
       const approval = row.trigger.type === "stem" ? await closeStemJob(tx, row.id) : null;
       // A reading of release notes says what it found, however it ended.
@@ -3165,7 +3312,10 @@ export class Engine {
     }
   }
 
-  /** A step, and its run, wait while one of their questions is pending (a checkpoint's is its root's, and one asked apart holds nothing, `tools/ask-later.ts`); a step waiting holds no slot. */
+  /**
+   * A step, and its run, wait while one of their questions is pending (a checkpoint's is its root's, and one asked apart holds
+   * nothing, `tools/ask-later.ts`) or while it has an open wait (`engine/waits.ts`); a step waiting holds no slot.
+   */
   private async syncWaiting(tx: Tx, stepId: string, runId: string, out: Out[]) {
     expectRunLocked(tx, runId);
     const pending = async (column: typeof questions.stepRunId | typeof questions.runId, id: string) => {
@@ -3173,7 +3323,12 @@ export class Engine {
         .select({ n: count() })
         .from(questions)
         .where(and(eq(column, id), eq(questions.status, "pending"), isNull(questions.rootId), eq(questions.apart, false)));
-      return (row?.n ?? 0) > 0;
+      const [open] = await tx
+        .select({ id: waits.id })
+        .from(waits)
+        .where(and(eq(column === questions.stepRunId ? waits.stepRunId : waits.runId, id), eq(waits.state, "waiting")))
+        .limit(1);
+      return (row?.n ?? 0) > 0 || !!open;
     };
     const stepStatus = (await pending(questions.stepRunId, stepId)) ? "waiting" : "running";
     const [step] = await tx
@@ -3196,7 +3351,7 @@ export class Engine {
       .where(and(eq(runs.id, runId), inArray(runs.status, ACTIVE_RUN), sql`${runs.status} <> ${runStatus}`))
       .returning();
     if (run) out.push({ type: "run", run: runView(run) });
-    // A Job's run turning `waiting` (not each question: those have rows of their own).
+    // A Job's run turning `waiting` (not each question: those have rows of their own). A wait writes its own as it is made (`waitFor`).
     if (run?.status === "waiting" && run.source === "agent") {
       const [asked] = await tx
         .select({ id: questions.id })
@@ -3204,16 +3359,23 @@ export class Engine {
         .where(and(eq(questions.runId, runId), eq(questions.status, "pending"), isNull(questions.rootId), eq(questions.apart, false)))
         .orderBy(desc(questions.createdAt))
         .limit(1);
-      await recordAudit(tx, {
-        workspaceId: run.workspaceId,
-        ownerId: run.ownerId,
-        actor: { type: "job", runId },
-        agentId: run.agentId,
-        jobId: runId,
-        action: "job.waiting",
-        resource: { type: "job", id: runId },
-        details: asked ? { questionId: asked.id } : {},
-      });
+      const [wait] = asked
+        ? []
+        : await tx
+            .select({ id: waits.id })
+            .from(waits)
+            .where(and(eq(waits.runId, runId), eq(waits.state, "waiting")));
+      if (!wait)
+        await recordAudit(tx, {
+          workspaceId: run.workspaceId,
+          ownerId: run.ownerId,
+          actor: { type: "job", runId },
+          agentId: run.agentId,
+          jobId: runId,
+          action: "job.waiting",
+          resource: { type: "job", id: runId },
+          details: asked ? { questionId: asked.id } : {},
+        });
     }
   }
 
@@ -3245,6 +3407,7 @@ export class Engine {
         const next = inRunScope(this.db, runId, () => currentCaseRun(this.db, agentId)).then((id) => id && this.publish([{ type: "job", runId: id }]));
         this.keep(next.then(() => undefined).catch((err: unknown) => logError("next case start failed", err, { ref: runId })));
       } else if (e.type === "end") this.endSessions(e.steps);
+      else if (e.type === "linked") this.keep(this.settleLinked(e.runId).catch((err: unknown) => logError("linked waits failed", err, { ref: e.runId })));
       else if (e.type === "reached") {
         const { runId, workspaceId, budgets, need } = e;
         const told = inRunScope(this.db, runId, () =>

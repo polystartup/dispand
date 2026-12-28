@@ -803,6 +803,7 @@ const stepOf = (id: string, jobId: string, over: Partial<HistoryRecord<"steps">>
   queuedAt: null,
   queueClass: null,
   pendingAction: null,
+  wait: null,
   placement: null,
   nativePlugins: null,
   narrowed: null,

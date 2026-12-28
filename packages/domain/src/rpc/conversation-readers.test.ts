@@ -115,6 +115,8 @@ const CHANGES = new Set(
 );
 
 const TOOL_CHANGES = [
+  // Makes its own Job wait; how the Jobs it waits for ended is told only of those it may read (`engine/waits.test.ts`).
+  "jobs_wait",
   "propose",
   "skills_write",
   "setup_propose",

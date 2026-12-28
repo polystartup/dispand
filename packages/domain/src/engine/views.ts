@@ -112,6 +112,8 @@ export function stepView(s: StepRow) {
       ? { scope: mark.scope, period: mark.period, name: mark.name, never: mark.never }
       : undefined;
   const plan = paused === "planLimit" ? s.pendingAction?.plan : undefined;
+  // Waiting (`jobs_wait`), holding no place: for how many linked Jobs (none: a time), and until when; or queued once it is over.
+  const wait = going(s) && !paused && !s.working && !s.queuedAt ? s.pendingAction?.wait : undefined;
   return {
     id,
     runId,
@@ -145,6 +147,8 @@ export function stepView(s: StepRow) {
       ? { usage: { input: s.inputTokens, output: s.outputTokens ?? 0, cacheRead: s.cacheReadTokens ?? 0, cacheWrite: s.cacheWriteTokens ?? 0 } }
       : {}),
     ...(paused ? { paused } : {}),
+    ...(wait ? { wait: { ...(wait.jobs ? { jobs: wait.jobs } : {}), until: wait.until } } : {}),
+    ...(s.pendingAction?.over && s.queuedAt ? { waitOver: true as const } : {}),
     // Held at its person's own plan limit: which window, and when it resets.
     ...(plan ? { plan: { harness: plan.harness, window: plan.window, until: plan.until } } : {}),
     ...(by ? { pausedBy: { scope: by.scope, period: by.period, ...(by.name ? { name: by.name } : {}), ...(by.never ? { never: by.never } : {}) } } : {}),
@@ -267,4 +271,6 @@ export type Out =
   | { type: "nextCase"; runId: string; agentId: string }
   | { type: "end"; steps: StepRow[] }
   | { type: "reached"; runId: string; workspaceId: string; budgets: Applying[]; need?: number }
-  | { type: "attention"; workspaceId: string; ownerId: string };
+  | { type: "attention"; workspaceId: string; ownerId: string }
+  /** A run ended: the open waits of other Jobs on it may be met (`Engine.settleLinked`). */
+  | { type: "linked"; runId: string };

@@ -128,6 +128,8 @@ const LISTED: Record<string, [Kind, string]> = {
   "questions.page_request_id → page_requests": ["child", "a page request's Approval"],
   "page_versions.agent_id → agents": ["written", "buildPage: the agent of the Job that proposed it"],
   "page_versions.page_id → pages": ["child", "the page's versions"],
+  "waits.run_id → runs": ["written", "Engine.waitFor: the Job's own run, its workspace taken from it"],
+  "waits.step_run_id → step_runs": ["written", "Engine.waitFor: the Job's own step"],
   "widgets.page_id → pages": ["child", "the page's widgets"],
   "widgets.table_id → tables": ["checked", "checkConfig (pages)"],
   "widgets.trigger_id → triggers": ["one workspace", "pages/procedures.ts"],

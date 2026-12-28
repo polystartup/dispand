@@ -48,6 +48,7 @@ import {
   spending,
   STEP_STATUSES,
   TURN_STATUSES,
+  WAIT_KINDS,
 } from "../db/schema.ts";
 import { ChatSelection, EFFORTS } from "../harnesses/model.ts";
 import { MEMORY_TARGETS, MemoryEntryInput } from "../memory/model.ts";
@@ -420,6 +421,8 @@ const StepRecord = only({
     /** The window of a plan's limit that holds it, and when that one ends: its person's own, or `runnerId`'s login's. */
     plan: only({ harness: heldPlan.harness, window: heldPlan.window, until: Time, runnerId: Named("runners").nullable() }).nullable(),
   }).nullable(),
+  /** The wait it waited on as the workspace was exported, which doesn't travel: it ends where it lands, its agent told so (`Writer`). */
+  wait: only({ kind: z.enum(WAIT_KINDS), until: Time }).nullable(),
   /** On whose credential: the workspace's, or its person's own subscription. */
   placement: oneOf("kind", [
     z.strictObject({ kind: z.literal("workspace") }),
@@ -489,6 +492,9 @@ const Shown = oneOf("kind", [
   z.strictObject({ kind: z.literal("limit"), outcome: z.enum(["allowed", "refused"]), rule: LimitRule.nullable() }),
   /** A chat's session was ended as its workspace got ready to be moved. */
   z.strictObject({ kind: z.literal("session-ended") }),
+  /** A wait its agent made settled, or ended as its workspace moved; and its resume going on in a new session. */
+  z.strictObject({ kind: z.literal("wait-over") }),
+  z.strictObject({ kind: z.literal("fresh-session") }),
 ]);
 /** One of a conversation or a step, in their order. Its text is whole, with what was still streaming into it. */
 const MessageRecord = only({
@@ -1116,6 +1122,9 @@ const BuiltIn = z.enum([JOB, INTERACTION]);
 const DETAIL_IDS = {
   userId: Named("people").optional(),
   workspaceId: Gone.optional(),
+  /** A Job's waits stay in their install (`tables.ts`). */
+  waitId: Gone.optional(),
+  replaces: Gone.optional(),
   agentId: Named("agents").optional(),
   harnessId: Named("harnesses").optional(),
   runnerId: Named("runners").optional(),

@@ -595,6 +595,7 @@ test("on upgrade one Stem stays, the organization owner's, and every person read
       "tool_sign_ins": 0,
       "triggers": -7,
       "two_factor": 0,
+      "waits": 0,
     }
   `);
   expect(await read(db, sql`select tablename from pg_tables where schemaname = 'public' and tablename like 'merging%'`)).toEqual([]);
