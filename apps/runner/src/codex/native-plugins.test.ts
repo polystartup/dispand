@@ -98,6 +98,13 @@ test("its hooks run only as managed hooks of the requirements written from Codex
   );
 });
 
+test("with a command worker's prefix, each hook runs through it, its plugin's variables inside", async () => {
+  const { rpc, requirements, read } = await fake([hook("demo@dispand", "plugin", "stop", "echo 'it'")]);
+  await installNativePlugins(rpc, "/m.json", ["demo"], { ...requirements, hookPrefix: "/run/dispand-commands/run" });
+  const vars = `export PLUGIN_ROOT='/run/plugins/plugin_a' CLAUDE_PLUGIN_ROOT='/run/plugins/plugin_a' PLUGIN_DATA='${HOME}/plugins/data/demo-dispand' CLAUDE_PLUGIN_DATA='${HOME}/plugins/data/demo-dispand'; `;
+  expect(await read()).toContain(`command = ${tomlString(`/run/dispand-commands/run '${`${vars}echo 'it'`.replace(/'/g, "'\\''")}'`)}`);
+});
+
 test("no hook of its plugins: only managed hooks, and none", async () => {
   const { rpc, requirements, read } = await fake([hook(null, "user", "stop", "planted")]);
   await installNativePlugins(rpc, "/m", ["demo"], requirements);

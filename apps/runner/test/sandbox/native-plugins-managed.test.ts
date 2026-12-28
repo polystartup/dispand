@@ -117,7 +117,7 @@ describe.skipIf(!RUNTIME)(`a managed server loaded from a native plugin on ${RUN
               nativePlugins: {
                 marketplacePath: CODEX_MARKETPLACE,
                 names: market!.names,
-                requirementsFile: requirements!.file,
+                requirements: requirements!,
                 roots: Object.fromEntries(market!.names.map((name, i) => [name, `${NATIVE_PLUGINS}/${views[i]!.pluginId}`])),
               },
               nativeManaged,

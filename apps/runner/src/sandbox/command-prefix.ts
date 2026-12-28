@@ -2,7 +2,7 @@
 // the supervisor into its state folder and bound read-only into the worker at COMMANDS_DIR. The
 // command Claude Code gives it runs in the session's command worker, through the supervisor's
 // channel (DISPAND_COMMANDS, command-channel.ts) with its standard input; its output, exit code and
-// working folder come back, and ending the prefix ends the command.
+// working folder come back, and ending the prefix ends the command. Codex's plugin hooks run through it too.
 import { mkdir, rename, writeFile } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";

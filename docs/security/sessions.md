@@ -224,14 +224,20 @@
   stops the worker and its whole process tree, and the next grant waits until the runtime
   confirms it gone. With the runner's `personalInternet` (off unless set), the CLI still runs in that
   worker, and the commands it runs go to a second worker of the same image beside it: Claude
-  Code's shell commands, hooks and stdio MCP servers through its shell prefix, Codex's commands
-  and file changes through an exec server on stdio that listens on nothing. That worker has the
+  Code's shell commands, hooks and stdio MCP servers through its shell prefix, Codex's commands,
+  file changes and plugins' stdio MCP servers through an exec server on stdio that listens on
+  nothing, and its plugins' managed hooks through the same prefix as Claude Code's. That worker has the
   run folder as its only storage, the workspace sessions' route (the same tunnel and refusals) on
   a network of its own with no address where the relay is, and none of the first worker's
-  variables that name its paths, its route or its grant. A stopped command's process group ends;
+  variables that name its paths, its route or its grant. A stopped Claude Code command's process group ends,
+  and every process still holding its run's variable (one that cleared it lasts until the session ends).
+  When Codex drops a connection to its exec server, that server and every process under it end
+  before the connection's place is free again; a
+  process one of its commands left running on its own lasts until the session ends, as Codex's
+  commands don't inherit the server's variable;
   the second worker goes with the first, whatever ends it. In the first, a login shell's startup
   files are empty and read-only, Claude Code loads only the settings the runner writes, and Codex
-  never trusts the project. Tested in
+  never trusts the project. Its plugins' language servers and monitors, which the CLI would start in the first worker, are left out. Tested in
   [`split.test.ts`](../../apps/runner/test/sandbox/split.test.ts). An answer, whoever gave it, goes as an answer only to the worker that asked while its
   grant holds. Another person's to a request whose worker is gone is never delivered into a replacement,
   and the action stays paused. The subscriber's own goes to the step's next worker as words, as a
