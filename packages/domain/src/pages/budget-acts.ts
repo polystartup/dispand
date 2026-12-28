@@ -28,7 +28,7 @@ import { manages } from "../workspace/authorize.ts";
 import type { ActPage, PageAct } from "./acts.ts";
 import { inReach, manageable } from "./agent-acts.ts";
 import type { PageRead } from "./reads.ts";
-import { shownToken } from "./shown.ts";
+import { sameToken, shownToken } from "./shown.ts";
 
 // What a page with manager rights sets of what the workspace may spend (`setBudgets`): the workspace's budget, limit per Job and
 // time zone, and those of the agents a page may manage (`agent-acts.ts`), never a private agent's nor a trigger's. Settings ›
@@ -211,7 +211,7 @@ const pricesSet: PageAct = {
       // The harness share-locked before its price is written, at the provider and address the page read: a repoint, which drops
       // its prices, comes wholly before (refused) or after (dropping this one), as for a proposed price.
       async (tx) => {
-        if ((await digestOf(context.secrets, tx, change.harnessId, true)) !== endpoint) throw new ORPCError("CONFLICT", message("pages.spendingMoved"));
+        if (!sameToken(await digestOf(context.secrets, tx, change.harnessId, true), endpoint)) throw new ORPCError("CONFLICT", message("pages.spendingMoved"));
       },
     ),
 };

@@ -11,7 +11,7 @@ import { enabledActions } from "../tools/catalog.ts";
 import type { PageAct } from "./acts.ts";
 import { inReach, manageable } from "./agent-acts.ts";
 import type { PageRead } from "./reads.ts";
-import { asShown, shownToken } from "./shown.ts";
+import { asShown, sameToken, shownToken } from "./shown.ts";
 
 // What a page with manager rights changes of what the workspace's agents may do without asking (`changeToolPermissions`):
 // each action of a tool an agent has, Run, Ask or Off, through the agents' own procedure and its checks, as the manager who
@@ -119,7 +119,8 @@ async function shownAs(context: Parameters<PageAct["act"]>[0], input: { agentId:
   const action = tool && enabledActions(tool).find((a) => a.name === input.action);
   const strict = tool ? await strictTargets(context.db, context.access.workspaceId, input.agentId, [tool]) : null;
   const found =
-    action && Permission.options.find((p) => shownToken(context.secrets, "action", tool.id, shownOf(input.agentId, tool, action, strict, p)) === input.seen);
+    action &&
+    Permission.options.find((p) => sameToken(shownToken(context.secrets, "action", tool.id, shownOf(input.agentId, tool, action, strict, p)), input.seen));
   if (!found) throw new ORPCError("CONFLICT", message("pages.toolMoved"));
   return found;
 }

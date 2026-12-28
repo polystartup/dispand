@@ -2,7 +2,7 @@ import { randomBytes } from "node:crypto";
 import { expect, test } from "vitest";
 import { createSecretBox } from "../secrets.ts";
 import { PAGE_ACTS } from "./acts.ts";
-import { asShown, shownToken } from "./shown.ts";
+import { asShown, sameToken, shownToken } from "./shown.ts";
 
 // What was shown is what is applied: every act a page makes says how it holds to what its page read (`PageAct.applies`).
 
@@ -41,4 +41,9 @@ test("a token holds for the one thing it was read of, as it was read", () => {
     ["action", "agt_1", { name: "Clerk" }],
   ] as const)
     expect(() => asShown(secrets, { kind, id, value }, token, "pages.agentMoved")).toThrow(expect.objectContaining({ code: "CONFLICT" }));
+});
+
+test("a token compares whole, whatever its length", () => {
+  expect(sameToken("abc", "abc")).toBe(true);
+  expect([sameToken("abc", "abd"), sameToken("abc", "ab"), sameToken("abc", "")]).toEqual([false, false, false]);
 });
