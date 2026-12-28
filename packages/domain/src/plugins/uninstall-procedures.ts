@@ -58,7 +58,7 @@ export async function lockElements(tx: Tx, workspaceId: string, pluginId: string
   await tx.select({ id: toolsTable.id }).from(toolsTable).where(eq(toolsTable.pluginId, pluginId)).for("update");
 }
 
-const removalReview = (elements: Element[]) => canonicalHash(elements);
+export const removalReview = (elements: Element[]) => canonicalHash(elements);
 
 /**
  * What removing the plugin would ask about: each of its elements with why (its owner changed
@@ -228,6 +228,7 @@ export const uninstall = managerProcedure
           kept: elements.filter((e) => input.choices[e.key] === "keep").length,
         });
         await tx.delete(pluginsTable).where(eq(pluginsTable.id, row.id));
+        await context.pageAct?.(tx, row.id);
         return out;
       });
       context.engine.settled(out);

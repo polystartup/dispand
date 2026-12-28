@@ -97,6 +97,53 @@ async function turnedOff(tx: Tx, row: PluginRow) {
 type App = Omit<InitialContext, "headers" | "resHeaders" | "autoUpdate" | "job">;
 type Place = { organizationId: string; workspaceId: string };
 
+/** What of `updatePreview`'s answer says whether a move needs a decision. */
+type Shown = {
+  sha: string;
+  additions: unknown[];
+  removals: unknown[];
+  tables: unknown[];
+  conflicts: unknown[];
+  changes: { class: string; kind: string }[];
+  runsNatively: { code: boolean };
+  /** Its read's scan: one with its report (`ScanState`) is what a move compares, a shorter view is waited on. */
+  scan?: { status: string } | ScanState | null;
+};
+
+/** The installed version's scan when it lets the plugin follow newer versions (finished, not malware, its digest kept), else null. */
+export async function followedScan(scans: PluginScans, row: PluginRow): Promise<Extract<ScanState, { status: "scanned" }> | null> {
+  const scan = await installedScan(scans, row);
+  return followable(scan) && row.contentDigest ? scan : null;
+}
+
+/**
+ * Whether the newer version `updatePreview` showed moves with no decision, and with plugin scans the scan its update names; else
+ * why it waits. `installed`: with plugin scans, the installed version's scan (`followedScan`). `notes`: whether Stem's reading holds it.
+ */
+export async function quietGate(
+  row: PluginRow,
+  shown: Shown,
+  installed: Extract<ScanState, { status: "scanned" }> | undefined,
+  gitFileUrls: boolean,
+  notes: () => Promise<AutoWait | null>,
+): Promise<{ waits: AutoWait } | { scan?: { scanId: string } }> {
+  // With plugin scans `atCommit` checked it already.
+  if (!installed && !(row.sha && row.url && (await isDescendant(row.url, row.sha, shown.sha, gitFileUrls)))) return { waits: "history" };
+  if (shown.additions.length || shown.removals.length || shown.tables.length || shown.changes.some((c) => c.class === "widening")) return { waits: "rights" };
+  if (shown.changes.some((c) => c.class === "wording" && c.kind !== "skill")) return { waits: "instructions" };
+  if (shown.conflicts.length) return { waits: "edited" };
+  const held = await notes();
+  if (held) return { waits: held };
+  if (installed) {
+    const next = shown.scan;
+    if (next?.status !== "scanned" || !("report" in next)) return { waits: "scan" };
+    if (worse(installed, next)) return { waits: "warning" };
+    return { scan: { scanId: next.scanId } };
+  }
+  if (shown.runsNatively.code || shown.changes.some((c) => c.kind === "tool")) return { waits: "code" };
+  return {};
+}
+
 async function attempt(app: App, place: Place, pluginId: string, sha: string | undefined): Promise<AutoOutcome> {
   const scans = app.pluginScans;
   const row = await inScope(place, () => findPlugin(app.db, place.workspaceId, pluginId));
@@ -105,8 +152,8 @@ async function attempt(app: App, place: Place, pluginId: string, sha: string | u
   if (scans) {
     // Nothing scanned is newer.
     if (!sha) return "current";
-    const scan = await installedScan(scans, row);
-    if (!followable(scan) || !row.contentDigest) return "stopped";
+    const scan = await followedScan(scans, row);
+    if (!scan) return "stopped";
     installed = scan;
   }
   // As the manager who turned it on, in this workspace: `member` and `manager` read their role there live at each call.
@@ -131,21 +178,9 @@ async function attempt(app: App, place: Place, pluginId: string, sha: string | u
   }
   if (shown.sha === row.sha) return "current";
   const step = { from: row.sha, to: shown.sha };
-  const waits = (wait: AutoWait): AutoOutcome => ({ waits: wait, ...step });
-  // With plugin scans `atCommit` checked it already.
-  if (!scans && !(row.sha && row.url && (await isDescendant(row.url, row.sha, shown.sha, !!app.gitFileUrls)))) return waits("history");
-  if (shown.additions.length || shown.removals.length || shown.tables.length || shown.changes.some((c) => c.class === "widening")) return waits("rights");
-  if (shown.changes.some((c) => c.class === "wording" && c.kind !== "skill")) return waits("instructions");
-  if (shown.conflicts.length) return waits("edited");
-  const notes = await inScope(place, () => notesWait(app.db, place.workspaceId, pluginId, shown.sha));
-  if (notes) return waits(notes);
-  let scan: { scanId: string } | undefined;
-  if (installed) {
-    const next = shown.scan;
-    if (next?.status !== "scanned" || !("report" in next)) return waits("scan");
-    if (worse(installed, next)) return waits("warning");
-    scan = { scanId: next.scanId };
-  } else if (shown.runsNatively.code || shown.changes.some((c) => c.kind === "tool")) return waits("code");
+  const gate = await quietGate(row, shown, installed, !!app.gitFileUrls, () => inScope(place, () => notesWait(app.db, place.workspaceId, pluginId, shown.sha)));
+  if ("waits" in gate) return { waits: gate.waits, ...step };
+  const { scan } = gate;
   try {
     // What was looked at, and nothing else: its commit, its token, and with plugin scans its digest's scan, checked again at use.
     await call(

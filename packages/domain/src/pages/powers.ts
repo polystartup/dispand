@@ -61,6 +61,13 @@ export const PAGE_POWERS = {
     manager: true,
     clicks: ["tool_permissions_set"],
   },
+  managePlugins: {
+    calls: ["plugins_installed", "plugin_removal", "plugins_update", "plugins_uninstall"],
+    destroys: true,
+    dispand: true,
+    manager: true,
+    clicks: ["plugins_update", "plugins_uninstall"],
+  },
   read: { calls: ["tables_list", "tables_get", "rows_list", "rows_get", "rows_summary"], reads: true },
 } as const satisfies Record<
   string,
@@ -176,6 +183,12 @@ export const Powers = z.strictObject({
     .optional()
     .describe(
       "Manager rights: it lists what each of the workspace's agents (never a private one, Stem or a plugin's) may do with its tools, and sets an action to Run (without asking), Ask or Off, only on its person's click and when they manage the workspace; never a tool's set-up, keys or sign-in. Only a manager approves it",
+    ),
+  managePlugins: z
+    .literal(true)
+    .optional()
+    .describe(
+      "Manager rights: it lists the workspace's plugins, updates one to the newer version Dispand offers only when that needs no decision (as update by itself would), and uninstalls one with a stated keep or delete for each of its elements (what is deleted is gone, its rows and memory with it), only on its person's click and when they manage the workspace; never an install. Only a manager approves it",
     ),
   read: Tables.optional().describe('The tables it reads, by id, or "all": every table of the workspace, those made later included'),
 } satisfies Record<PagePower, z.ZodType>);
