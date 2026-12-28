@@ -69,6 +69,7 @@ import { SetupPart } from "./SetupPart.tsx";
 import { EventPart } from "./EventPart.tsx";
 import { SwitchPart } from "./SwitchPart.tsx";
 import { StemTurn, WorkPart } from "./WorkPart.tsx";
+import { BrowserRun } from "./BrowserLive.tsx";
 import { MessageAttachment } from "./Attachment.tsx";
 import { ConversationPerson, useConversationPerson } from "./reader.ts";
 import { StemGreeting } from "../assistant/StemGreeting.tsx";
@@ -672,6 +673,8 @@ function ChatThreadView({
   // Emptied by retention: what it said is gone, and the thread says so where it was.
   const removed = run?.run.contentRemovedAt;
   // Nothing said yet, and nothing went wrong: the invitation to start.
+  const runId = run?.run.id;
+  const browserTarget = useMemo(() => (runId ? { runId, ...(chatStepId ? { stepRunId: chatStepId } : {}) } : null), [runId, chatStepId]);
   const messages = threadMessages(run, chatStepId);
   const step = run?.steps.find((s) => s.id === chatStepId);
   const empty = !!removed || (messages.length === 0 && step?.status !== "failed");
@@ -743,7 +746,9 @@ function ChatThreadView({
                     onAnimationEnd={(event) => event.target === event.currentTarget.firstElementChild && setGreetingLeaves(false)}
                   >
                     <StemTurn.Provider value={stemTurn}>
-                      <ThreadPrimitive.Messages>{threadMessage}</ThreadPrimitive.Messages>
+                      <BrowserRun.Provider value={browserTarget}>
+                        <ThreadPrimitive.Messages>{threadMessage}</ThreadPrimitive.Messages>
+                      </BrowserRun.Provider>
                     </StemTurn.Provider>
                   </div>
                   <div className={`mx-auto w-full max-w-[50rem] ${centeredWelcome ? "px-5 sm:px-6" : ""}`}>
