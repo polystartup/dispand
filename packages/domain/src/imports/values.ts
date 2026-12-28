@@ -34,8 +34,11 @@ export function checkOf(check: SetupRecord<"triggers">["doneWhen"]): DoneWhen | 
   return left && Object.keys(left).length > 0 ? (left as DoneWhen) : null;
 }
 /** The check of a Job, which names its table without an object around it. */
-const jobCheckOf = (check: HistoryRecord<"jobs">["doneWhen"]): DoneWhen | null =>
-  check && (kept({ wroteIn: check.wroteInId, rowMeets: conditionsOf(check.rowMeets), passes: check.passes }) as DoneWhen);
+const jobCheckOf = (check: HistoryRecord<"jobs">["doneWhen"]): DoneWhen | null => {
+  // Never its command, as for a trigger (`checkOf`): a Job still going would run it. What was checked stays, in its proof.
+  const left = check && kept({ wroteIn: check.wroteInId, rowMeets: conditionsOf(check.rowMeets) });
+  return left && Object.keys(left).length > 0 ? (left as DoneWhen) : null;
+};
 
 export function configOf(config: SetupRecord<"triggers">["config"]): TriggerConfig {
   if (config.kind === "job") return { kind: "primitive", tableId: JOB, operations: config.operations };

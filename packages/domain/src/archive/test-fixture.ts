@@ -372,7 +372,7 @@ const SETUP: Omit<SetupModel, "items" | "changes" | "takes"> & {
       doneWhen: {
         wroteIn: { tableId: "t2" },
         rowMeets: [{ fieldId: "f1", op: "contains", value: "A" }],
-        // A command is read, never restored (`imports/values.ts`): its Job's copy below carries one.
+        // A command is read, never restored (`imports/values.ts`).
         passes: null,
       },
       plugin: {
@@ -1049,7 +1049,8 @@ const HISTORY: Omit<History, InstallKind> = {
         doneWhen: {
           wroteInId: "t1",
           rowMeets: [{ fieldId: "f1", op: "is", value: "Acme" }],
-          passes: { command: "pnpm test", repository: "https://github.com/acme/shop", branch: "fix/login", directory: "shop", minutes: 20 },
+          // Read, never restored (`imports/values.ts`): what was checked stays in its proof below.
+          passes: null,
         },
       },
       proof: [

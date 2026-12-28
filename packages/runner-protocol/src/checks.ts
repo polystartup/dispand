@@ -43,8 +43,11 @@ export const CheckRepository = string(300).refine((value) => {
   }
 }, "a public repository's https address, such as https://github.com/owner/name");
 
-/** A branch's name as git takes it, in a safe subset: no leading dash, no `..`, no trailing `/` or `.lock`. */
-export const CheckBranch = string(200).regex(/^(?!-)(?!.*\.\.)(?!.*\/\/)(?!.*[/.]$)(?!.*\.lock$)[A-Za-z0-9._/-]+$/, "a branch's name");
+/**
+ * A branch's name as git takes it, in a safe subset: no leading dash or `/`, no `..` or `//`, no trailing `/` or `.`, and
+ * no part that starts with `.` or ends with `.lock`.
+ */
+export const CheckBranch = string(200).regex(/^(?![-/])(?!.*\.\.)(?!.*\/\/)(?!.*[/.]$)(?!(?:.*\/)?\.)(?!.*\.lock(?:\/|$))[A-Za-z0-9._/-]+$/, "a branch's name");
 
 /** Where the repository's copy is in the run folder: `.` for the folder itself, else a relative path with plain parts. */
 export const CheckDirectory = string(500).refine(

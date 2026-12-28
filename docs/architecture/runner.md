@@ -90,10 +90,9 @@
   on a draining connection, as a start is) asks the runner a Job's step last ran on to run a trigger's check command on a
   branch's latest commit (`check.ts`). The runner refuses it while it drains or stops, without a sandbox (a plain install),
   past `MAX_CHECKS` (4) at once, and for a run folder that is gone; it marks the folder in use so no sweep removes it
-  meanwhile, and runs a POSIX script in a worker of its own (the run folder read-only, no model route) with git's hooks,
-  `fsmonitor`, credential helpers and global configuration off: the copy in the run folder must have `origin` set to the
+  meanwhile, and runs a POSIX script in a worker of its own (the run folder read-only, no model route, the public internet only: `publicOnly`) with git's hooks, `fsmonitor`, credential helpers, ssh commands, lazy fetches and global configuration off: the copy in the run folder must have `origin` set to the
   repository, the repository must answer an `ls-remote` with no credential (public), and `refs/heads/<branch>` must name a
-  commit; that commit alone is cloned into a scratch folder under the root's `checks`, and the command runs there, its
+  commit; that commit alone is fetched, one deep, into a scratch folder under the root's `checks`, and the command runs there, its
   errors on its output. Its time limit (1 to 120 minutes, 20 by default), the runner's stop and a `stopAll` (a revocation)
   remove its worker, retried until the runtime confirms it (`removed`); `check.ran` carries the commit, the exit code,
   whether it ran out of time and the last 16 KiB of its output, or why it couldn't run. The engine records the check in the

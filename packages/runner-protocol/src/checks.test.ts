@@ -10,7 +10,9 @@ test("a check names a public repository's https address, a plain branch, a folde
     Array(8).fill(false),
   );
   expect(ok(CheckBranch, ["main", "fix/login-2", "release-1.0"])).toEqual([true, true, true]);
-  expect(ok(CheckBranch, ["-x", "a..b", "a//b", "a/", "a.lock", "a b", "a;rm", "HEAD@{1}", ""])).toEqual(Array(9).fill(false));
+  expect(ok(CheckBranch, ["-x", "a..b", "a//b", "a/", "a.lock", "a b", "a;rm", "HEAD@{1}", "", "/main", ".hidden", "fix/.hidden", "a.lock/b"])).toEqual(
+    Array(13).fill(false),
+  );
   expect(ok(CheckDirectory, [".", "shop", "apps/web"])).toEqual([true, true, true]);
   expect(ok(CheckDirectory, ["", "/etc", "../x", "a/../b", "a//b", "./a", "a/."])).toEqual(Array(7).fill(false));
   expect(CheckCommand.parse("  npm test ")).toBe("npm test");

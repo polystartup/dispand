@@ -227,6 +227,25 @@ export const NATIVE_PLUGINS = "/run/plugins";
 /** Where a conversation's Codex requirements go in its worker: Codex's system configuration folder. */
 export const CODEX_REQUIREMENTS = "/etc/codex";
 
+/** What `Sandbox.worker` makes a worker for, past its folders. */
+type WorkerOptions = {
+  model?: boolean;
+  publicOnly?: boolean;
+  /** The session's: refusals while it is held, and a report for each call its forwarder sends on the runner's key. */
+  meter?: Meter;
+  /**
+   * A runner tool's own worker (`toolWorker`): from `image`, with `workspace` its only folder (no
+   * transcripts, no Claude Code), the public internet only, `argv[0]` its entrypoint, and `TOOL_LIMITS`.
+   */
+  tool?: { image: string };
+  /** A session's runner tool: the session's worker, which its route reaches at `localhost` (`EgressOptions.ownApp`). */
+  ownApp?: () => Promise<string | undefined>;
+  relay?: (req: IncomingMessage, res: ServerResponse) => void;
+  plugins?: { pluginId: string; dir: string }[];
+  marketplace?: string;
+  requirements?: string;
+};
+
 /** A worker's address on its own network (named as the worker), read from the runtime once it runs, then kept (fixed for its life) until its removal starts. */
 export function addressOn(docker: string, name: string, none: boolean): { read(): Promise<string | undefined>; revoke(): void } {
   let address: string | undefined;
@@ -308,7 +327,7 @@ export class Sandbox {
     workspace: string,
     cliHome: string,
     readOnly: string[] = [],
-    { model = true, relay, plugins = [], outbox, marketplace, requirements, meter, tool, ownApp, commands, isCommandWorker = false, ...o }: WorkerOptions = {},
+    { model = true, relay, plugins = [], outbox, marketplace, requirements, meter, tool, ownApp, commands, isCommandWorker = false, publicOnly = false, ...o }: WorkerOptions = {},
   ): Promise<Worker> {
     if (relay && this.options.network) throw new Error("a personal worker needs its own route to its relay");
     if (commands && !relay) throw new Error("only a personal worker gets a command worker");
@@ -359,9 +378,9 @@ export class Sandbox {
           owner,
           keys: model && !relay && !tool ? (this.options.keys ?? {}) : {},
           hostAddresses: this.hostAddresses(),
-          // A tool's worker reaches the public internet only; a Job's session, its git through the route to its server.
-          ...(tool ? { publicOnly: true, ...(ownApp ? { ownApp } : {}) } : {}),
-          ...(!tool && o.git ? { git: gitRoute(o.git) } : {}),
+          // A tool's or a check's worker reaches the public internet only; a Job's session, its git through the route to its server.
+          ...(tool || publicOnly ? { publicOnly: true, ...(ownApp ? { ownApp } : {}) } : {}),
+          ...(!tool && !publicOnly && o.git ? { git: gitRoute(o.git) } : {}),
           ...(relay ? { relay } : meter ? { meter } : {}),
           ...(o.narrowing ? { narrowing: o.narrowing } : {}),
           ...(this.options.origins ? { origins: this.options.origins } : {}),

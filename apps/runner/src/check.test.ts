@@ -52,11 +52,11 @@ function setup() {
  * group of its own, and a removal that ends it (`removals` counted).
  */
 function localSandbox() {
-  const made: { mounts: string[] }[] = [];
+  const made: { mounts: string[]; options: unknown }[] = [];
   let removals = 0;
   const sandbox = {
-    worker: async (work: string, _cli: string, mounts: string[]) => {
-      made.push({ mounts });
+    worker: async (work: string, _cli: string, mounts: string[], options: unknown) => {
+      made.push({ mounts, options });
       let pid: number | undefined;
       return {
         probe: (argv: string[]) => {
@@ -86,7 +86,12 @@ function localSandbox() {
 test("a check runs on a clean copy of the branch's commit, and says the commit, its exit code and the end of its output", async () => {
   const s = setup();
   const local = localSandbox();
-  const passed = await runCheck(s.msg("test -f fix.txt && test ! -f loose.txt && echo fine"), s.folder, local.deps(s.root));
+  // That commit alone: none of the copy's history.
+  const passed = await runCheck(
+    s.msg('test -f fix.txt && test ! -f loose.txt && test "$(git rev-list --count HEAD)" = 1 && echo fine'),
+    s.folder,
+    local.deps(s.root),
+  );
   expect(passed).toMatchObject({ type: "check.ran", requestId: "req_1", sha: s.sha, exitCode: 0, output: "fine\n" });
   expect(passed.error).toBeUndefined();
   const failed = await runCheck(s.msg("echo broken >&2; exit 3"), s.folder, local.deps(s.root));
@@ -150,8 +155,8 @@ test("a runner takes a check only with a sandbox, at most a few at once; never r
   expect(await sessions().runCheck(s.msg("true"))).toMatchObject({ error: CHECK_NO_SANDBOX });
   const runner = sessions(local.sandbox);
   expect(await runner.runCheck(s.msg("echo fine"))).toMatchObject({ sha: s.sha, exitCode: 0 });
-  // Its worker sees the run folder, and was removed after.
-  expect(local.made.at(-1)!.mounts).toEqual([s.folder]);
+  // Its worker sees the run folder, reaches only the public internet with no model key, and was removed after.
+  expect(local.made.at(-1)).toEqual({ mounts: [s.folder], options: { model: false, publicOnly: true } });
   expect(local.removals()).toBe(1);
   // A file where the folder was: refused, not thrown.
   expect(await runner.runCheck(s.msg("true", { directory: "shop/README.md/x" }))).toMatchObject({ error: expect.any(String) });

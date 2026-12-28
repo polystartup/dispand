@@ -24,15 +24,17 @@ const MARK = "::dispand-check:: ";
 export const CHECK_SCRIPT = `
 set -u
 src="$1"; branch="$2"; repo="$3"; command="$4"; work="$5"
-export GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null GIT_TERMINAL_PROMPT=0 GIT_ASKPASS=/bin/false SSH_ASKPASS=/bin/false
-g() { git -c safe.directory='*' -c core.hooksPath=/dev/null -c core.fsmonitor=false -c credential.helper= -c protocol.ext.allow=never "$@"; }
+export GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null GIT_TERMINAL_PROMPT=0 GIT_ASKPASS=/bin/false SSH_ASKPASS=/bin/false GIT_NO_LAZY_FETCH=1
+g() { git -c safe.directory='*' -c core.hooksPath=/dev/null -c core.fsmonitor=false -c credential.helper= -c core.sshCommand=false -c protocol.ext.allow=never -c protocol.ssh.allow=never "$@"; }
 say() { printf '${MARK}%s\\n' "$1"; }
 norm() { printf '%s' "$1" | sed -e 's#/$##' -e 's#[.]git$##'; }
 origin=$(g -C "$src" config --get remote.origin.url 2>/dev/null) || { say "refused origin"; exit 0; }
 [ "$(norm "$origin")" = "$(norm "$repo")" ] || { say "refused origin"; exit 0; }
 g ls-remote --exit-code "$repo" HEAD >/dev/null 2>&1 || { say "refused public"; exit 0; }
 sha=$(g -C "$src" rev-parse --verify --quiet "refs/heads/$branch^{commit}") || { say "refused branch"; exit 0; }
-{ g clone -q --no-checkout --no-hardlinks "$src" "$work/repo" && g -C "$work/repo" checkout -q --detach "$sha"; } >/dev/null 2>&1 || { say "refused copy"; exit 0; }
+# That commit alone, none of the copy's history: the branch fetched one commit deep, then checked it is the one read.
+{ g init -q "$work/repo" && g -C "$work/repo" fetch -q --no-tags --depth 1 "file://$src" "refs/heads/$branch" &&
+  [ "$(g -C "$work/repo" rev-parse FETCH_HEAD)" = "$sha" ] && g -C "$work/repo" checkout -q --detach "$sha"; } >/dev/null 2>&1 || { say "refused copy"; exit 0; }
 say "sha $sha"
 # Its errors in its output, on one pipe: in the order it wrote them, after the mark.
 cd "$work/repo" && exec sh -c "$command" 2>&1
@@ -106,8 +108,9 @@ export async function runCheck(msg: CheckRunMessage, folder: string, deps: Check
     let child: ChildProcessWithoutNullStreams;
     const argv = ["sh", "-c", CHECK_SCRIPT, "check", src, msg.branch, msg.repository, msg.command, work];
     try {
-      // The run folder read-only; the scratch folder its only writable one. No model route, no key.
-      worker = await deps.sandbox.worker(work, join(work, ".cli"), [folder], { model: false });
+      // The run folder read-only; the scratch folder its only writable one. No model route, no key; the public internet
+      // only (`publicOnly`, as a tool's worker): it runs a Job's commit.
+      worker = await deps.sandbox.worker(work, join(work, ".cli"), [folder], { model: false, publicOnly: true });
       // Stopped while its worker was made: nothing runs.
       if (deps.signal?.aborted) return ran({ error: CHECK_STOPPING });
       child = worker.probe(argv);
