@@ -21,6 +21,7 @@ import { INVITE_READS } from "./invite-acts.ts";
 import { PLUGIN_READS } from "./plugin-acts.ts";
 import { toolPermissions } from "./tool-acts.ts";
 import { approvalsMine } from "./requests.ts";
+import { timelineRead } from "./timeline-read.ts";
 import { triggerEventsRead } from "./trigger-events-read.ts";
 import { workListRead } from "./work-list-read.ts";
 
@@ -284,4 +285,5 @@ export const PAGE_READS: PageRead[] = [
   peopleList,
   workListRead,
   triggerEventsRead,
+  timelineRead,
 ];

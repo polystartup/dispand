@@ -71,14 +71,14 @@ A page changes what its `powers` declare, and the approval is the consent: once 
 again, for whoever opens it. So declare exactly what the person wants, and never more. Where a button
 loses data and the person would want a second look, draw that confirmation in the page.
 
-| Power | What it gives | Calls |
-| --- | --- | --- |
-| `addRows` | adds rows | `rows_create` |
-| `changeRows` | changes values of rows | `rows_update` |
-| `deleteRows` | deletes rows; name the tables that refer to them too, whose cells it clears | `rows_delete` |
-| `changeTables` | renames tables, adds, changes and deletes their fields | `tables_rename`, `fields_create`, `fields_update`, `fields_reorder`, `fields_retype`, `fields_delete` |
-| `deleteTables` | deletes tables with their rows | `tables_delete` |
-| `createTables` | creates tables: `true`, not a list | `tables_create` |
+| Power          | What it gives                                                               | Calls                                                                                                 |
+| -------------- | --------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
+| `addRows`      | adds rows                                                                   | `rows_create`                                                                                         |
+| `changeRows`   | changes values of rows                                                      | `rows_update`                                                                                         |
+| `deleteRows`   | deletes rows; name the tables that refer to them too, whose cells it clears | `rows_delete`                                                                                         |
+| `changeTables` | renames tables, adds, changes and deletes their fields                      | `tables_rename`, `fields_create`, `fields_update`, `fields_reorder`, `fields_retype`, `fields_delete` |
+| `deleteTables` | deletes tables with their rows                                              | `tables_delete`                                                                                       |
+| `createTables` | creates tables: `true`, not a list                                          | `tables_create`                                                                                       |
 
 Each but `createTables` takes a list of table ids or `"all"`, as `read` does, and gives only its own calls: a page that
 shows the rows it changes declares `read` too. To work on the tables it creates, its other powers must
@@ -151,6 +151,27 @@ detail, heldBy, startedAt, jobId, tableId, rowId }`. `status` is `started`, `hel
 `tableId` and `rowId` the row a table change was about: name it from `rows_get`
 with `read`. For more, call again with `before` and `beforeId` set to the last line's `at` and `id`. It never gives a private trigger's, nor what
 came: no row values, no mail, no delivery. A change of a table only managers open, or one deleted since, is never there, even to a manager. It runs closed, as a page that sees Jobs.
+
+## Following a row
+
+`seeTimeline` lets the page follow a row of the tables it names, by id, or `"all"`, from start to end: one task's
+story. The code calls `row_timeline` with `{ tableId, rowId }`. It answers the steps oldest first, each with a `kind`
+and its `at`:
+
+- `change`: `{ changeId, operation, personName, jobId }`, the row created, changed or deleted, by a person or a Job;
+- `fire`: `{ changeId, triggerId, triggerName, agentName, status, detail, jobId }`, what a trigger did with the change `changeId`, in the
+  words of `trigger_events`;
+- `take`: `{ triggerId, triggerName, agentName, state, jobId }`, where a work list's last pick left it (a row changed since
+  waits again, which `work_list` tells);
+- `job`: `{ jobId, agentName, status, finishedAt }`, a Job it started;
+- `question` and `approval`: `{ jobId, status, answeredAt, answeredBy }`, asked by one of those Jobs, `answeredBy`
+  being a name, or null while it waits, when nobody answered, when a private agent did or when the person has left the workspace.
+  Only changes made while the table's changes were events (a primitive table, "Changes to its rows are events") are
+  there, kept if that is turned off later. It gives the first 100 of each part, Questions and Approvals together; a row taken again names its latest Job only. A Job is named only when the
+  person may see it in a page, and a take only then (or while it waits);
+  a private trigger's steps are never given, nor what changed
+  or a question's words. Name the row with `read` on the same table. A table it doesn't name, or one the person may not
+  open, gets an error. It runs closed, as a page that sees Jobs.
 
 ## Stopping Jobs
 
@@ -280,10 +301,73 @@ an `id`. Give one for `tables_create` when the code uses the new table's fields:
 ```html
 <script type="application/json" id="examples">
   {
-    "rows_list": { "<tableId>": { "rows": [{ "id": "row_1", "tableId": "<tableId>", "values": { "<fieldId>": "Blue chair" }, "createdAt": "2026-01-05T09:00:00Z", "updatedAt": "2026-01-05T09:00:00Z" }], "total": 1, "attachments": {}, "references": {} } },
-    "work_list": { "<tableId>": [{ "triggerId": "trg_2", "triggerName": "Next ticket", "agentId": "agent_2", "agentName": "Support", "decision": { "outcome": "full", "reason": "Waiting for a free place: the agent is using 1 of 1", "until": null, "places": 1, "working": 1, "notGiven": false, "decidedAt": "2026-01-05T09:00:00Z" }, "waiting": [{ "rowId": "row_2", "position": 1, "waitingSince": "2026-01-05T08:00:00Z" }], "taken": [{ "rowId": "row_1", "takenAt": "2026-01-05T08:30:00Z" }], "ended": [] }] },
-    "jobs_list": { "all": [{ "id": "run_1", "agentId": "agent_1", "agentName": "Order drafter", "triggerId": "trg_1", "status": "running", "cause": "schedule", "createdAt": "2026-01-05T09:00:00Z", "finishedAt": null, "waiting": 1, "mine": false }] },
-    "rows_summary": { "<tableId>": { "value": "1540.5", "decimals": 1, "rows": 3, "groups": [{ "key": "<choiceId>", "label": "Paid", "value": "1200", "rows": 1 }, { "key": null, "value": "340.5", "rows": 2 }], "truncated": false, "references": {} } }
+    "rows_list": {
+      "<tableId>": {
+        "rows": [
+          {
+            "id": "row_1",
+            "tableId": "<tableId>",
+            "values": { "<fieldId>": "Blue chair" },
+            "createdAt": "2026-01-05T09:00:00Z",
+            "updatedAt": "2026-01-05T09:00:00Z"
+          }
+        ],
+        "total": 1,
+        "attachments": {},
+        "references": {}
+      }
+    },
+    "work_list": {
+      "<tableId>": [
+        {
+          "triggerId": "trg_2",
+          "triggerName": "Next ticket",
+          "agentId": "agent_2",
+          "agentName": "Support",
+          "decision": {
+            "outcome": "full",
+            "reason": "Waiting for a free place: the agent is using 1 of 1",
+            "until": null,
+            "places": 1,
+            "working": 1,
+            "notGiven": false,
+            "decidedAt": "2026-01-05T09:00:00Z"
+          },
+          "waiting": [{ "rowId": "row_2", "position": 1, "waitingSince": "2026-01-05T08:00:00Z" }],
+          "taken": [{ "rowId": "row_1", "takenAt": "2026-01-05T08:30:00Z" }],
+          "ended": []
+        }
+      ]
+    },
+    "jobs_list": {
+      "all": [
+        {
+          "id": "run_1",
+          "agentId": "agent_1",
+          "agentName": "Order drafter",
+          "triggerId": "trg_1",
+          "status": "running",
+          "cause": "schedule",
+          "createdAt": "2026-01-05T09:00:00Z",
+          "finishedAt": null,
+          "waiting": 1,
+          "mine": false
+        }
+      ]
+    },
+    "rows_summary": {
+      "<tableId>": {
+        "value": "1540.5",
+        "decimals": 1,
+        "rows": 3,
+        "groups": [
+          { "key": "<choiceId>", "label": "Paid", "value": "1200", "rows": 1 },
+          { "key": null, "value": "340.5", "rows": 2 }
+        ],
+        "truncated": false,
+        "references": {}
+      }
+    }
   }
 </script>
 ```
