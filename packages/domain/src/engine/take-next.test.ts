@@ -143,6 +143,23 @@ test("a list whose harness's runner is offline takes nothing, and says it is ref
   expect(await s.namesOf(await pick(true))).toEqual(["Lead"]);
 });
 
+test("a Job paused at a checkpoint before it starts holds no place: the next row is taken meanwhile", async () => {
+  const s = await setup(1);
+  await s.list();
+  await s.create("First", 2);
+  await s.create("Second", 1);
+  await s.context.db.update(events).set({ processedAt: new Date() });
+  const createJob = (sp: Parameters<typeof s.engine.createJob>[0], input: Parameters<typeof s.engine.createJob>[1]) => s.engine.createJob(sp, input);
+  const pick = () => s.context.db.transaction((tx) => takeOn(tx, s.harness.id, createJob, new Date(), { online: () => true }));
+  const first = await pick();
+  expect(await s.namesOf(first)).toEqual(["First"]);
+  // Made but not started, it holds the place; paused for an Approval, it doesn't start until approved.
+  expect(await pick()).toEqual([]);
+  const [{ rootId }] = (await s.context.db.select({ rootId: runs.rootId }).from(runs).where(eq(runs.id, first[0]!))) as [{ rootId: string }];
+  await s.context.db.update(roots).set({ state: "paused" }).where(eq(roots.id, rootId));
+  expect(await s.namesOf(await pick())).toEqual(["Second"]);
+});
+
 test("priority is live: raised while it waits, a row goes first; the running Job is neither stopped nor moved", async () => {
   const s = await setup(1);
   const trigger = await s.list();
