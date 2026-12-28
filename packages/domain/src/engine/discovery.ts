@@ -16,6 +16,7 @@ import {
   runs,
   schedules,
   stepRuns,
+  takeRows,
   triggers,
   type RunStatus,
   workflows,
@@ -276,9 +277,12 @@ export function eventScopes(db: Db): Promise<Scope[]> {
   );
 }
 
-/** Workspaces with a Take next list on (`Scheduler.claimTakes`): what waits on it is read from its rows at its pick. */
+/** A Take next list a pick reads: one on, or one turned off while a Job it took is open, whose entry its pick closes (`closeEnded`). */
+export const picked = or(eq(triggers.enabled, true), sql`exists (select 1 from ${takeRows} k where k.trigger_id = ${triggers.id} and k.state = 'taken')`)!;
+
+/** Workspaces with a Take next list a pick reads (`Scheduler.claimTakes`, `picked`): what waits on it is read from its rows at its pick. */
 export function takeScopes(db: Db): Promise<Scope[]> {
-  return listed(() => ofTriggers(db).where(and(eq(triggers.kind, "primitive"), eq(triggers.enabled, true), eq(triggers.takes, true))));
+  return listed(() => ofTriggers(db).where(and(eq(triggers.kind, "primitive"), picked, eq(triggers.takes, true))));
 }
 
 /** Workspaces with a poll due or a deferred poll item (`Scheduler.poll`, `Scheduler.claim`). */

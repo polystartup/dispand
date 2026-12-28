@@ -33,6 +33,8 @@ export type HarnessFacts = {
   id: string;
   name: string;
   kind: "claude-code" | "codex" | "anthropic" | "openai" | "openai-compatible";
+  /** Its runner as read with the rest (none for a cloud harness): a harness moved since is no longer what was matched (`availableNow`). Absent: not asked. */
+  runnerId?: string | null;
   /** A CLI in `bypassPermissions` mode: it skips approvals, so only a rule naming it matches it. */
   bypass: boolean;
   /** Its default model; null: the CLI's own. */

@@ -1,17 +1,18 @@
 import { call } from "@orpc/server";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { expect, onTestFinished, test } from "vitest";
-import { agents, eventFires, events, harnesses, roots, rows as rowsTable, runs, takeDecisions, takeRows, triggers } from "../db/schema.ts";
+import { eventFires, events, harnesses, roots, rows as rowsTable, runs, takeDecisions, takeRows, triggers } from "../db/schema.ts";
 import { newId } from "../ids.ts";
 import { router } from "../rpc/router.ts";
 import { wouldDrop } from "../triggers/procedures.ts";
-import { asCli, ownerContext, personContext, runnerWithClis } from "../runners/test-support.ts";
+import { asCli, ownerContext, personContext, runnerWithClis, setHeld } from "../runners/test-support.ts";
 import type { Filter } from "../data/query.ts";
 import { message } from "../messages/index.ts";
 import { Engine } from "./engine.ts";
 import { EngineError } from "./errors.ts";
 import { Scheduler } from "./scheduler.ts";
 import { hourRoom } from "./kept-input.ts";
+import { takeScopes } from "./discovery.ts";
 import { before, bestCandidate, listState, takeOn, takeWaiting, type Task } from "./take-next.ts";
 import { FakeAdapter } from "./test-support.ts";
 
@@ -118,6 +119,48 @@ test("one place: the highest priority goes first, then the longest waiting at eq
   expect(order).toEqual(["High too", "Low", "Unset"]);
 });
 
+test("a held workspace's list takes nothing and decides nothing until it is released", async () => {
+  const s = await setup(1);
+  const { id } = await s.list();
+  await s.create("Lead", 1);
+  await setHeld(s.context, true);
+  expect(await s.scheduler.tick()).toEqual([]);
+  expect(await s.context.db.select().from(takeDecisions).where(eq(takeDecisions.triggerId, id))).toEqual([]);
+  await setHeld(s.context, false);
+  expect(await s.namesOf(await s.scheduler.tick())).toEqual(["Lead"]);
+});
+
+test("a list whose harness's runner is offline takes nothing, and says it is refused, until the runner is back", async () => {
+  const s = await setup(1);
+  const { id } = await s.list();
+  await s.create("Lead", 1);
+  await s.context.db.update(events).set({ processedAt: new Date() });
+  const createJob = (sp: Parameters<typeof s.engine.createJob>[0], input: Parameters<typeof s.engine.createJob>[1]) => s.engine.createJob(sp, input);
+  const pick = (up: boolean) => s.context.db.transaction((tx) => takeOn(tx, s.harness.id, createJob, new Date(), { online: () => up }));
+  expect(await pick(false)).toEqual([]);
+  expect(await s.context.db.select({ outcome: takeDecisions.outcome }).from(takeDecisions).where(eq(takeDecisions.triggerId, id))).toEqual([
+    { outcome: "refused" },
+  ]);
+  expect(await s.namesOf(await pick(true))).toEqual(["Lead"]);
+});
+
+test("a Job paused at a checkpoint before it starts holds no place: the next row is taken meanwhile", async () => {
+  const s = await setup(1);
+  await s.list();
+  await s.create("First", 2);
+  await s.create("Second", 1);
+  await s.context.db.update(events).set({ processedAt: new Date() });
+  const createJob = (sp: Parameters<typeof s.engine.createJob>[0], input: Parameters<typeof s.engine.createJob>[1]) => s.engine.createJob(sp, input);
+  const pick = () => s.context.db.transaction((tx) => takeOn(tx, s.harness.id, createJob, new Date(), { online: () => true }));
+  const first = await pick();
+  expect(await s.namesOf(first)).toEqual(["First"]);
+  // Made but not started, it holds the place; paused for an Approval, it doesn't start until approved.
+  expect(await pick()).toEqual([]);
+  const [{ rootId }] = (await s.context.db.select({ rootId: runs.rootId }).from(runs).where(eq(runs.id, first[0]!))) as [{ rootId: string }];
+  await s.context.db.update(roots).set({ state: "paused" }).where(eq(roots.id, rootId));
+  expect(await s.namesOf(await pick())).toEqual(["Second"]);
+});
+
 test("priority is live: raised while it waits, a row goes first; the running Job is neither stopped nor moved", async () => {
   const s = await setup(1);
   const trigger = await s.list();
@@ -196,6 +239,67 @@ test("a done row its Job wrote isn't taken again once retention deletes that Job
   expect(await s.scheduler.tick()).toEqual([]);
   expect(await s.stateOf(trigger.id, lead.id)).toBe("done");
   await s.update(lead.id, { [s.priority.id]: 3 });
+  expect(await s.namesOf(await s.scheduler.tick())).toEqual(["Lead"]);
+});
+
+test("a Job's own write stays behind its row's entry when its list was turned off before the Job ended and retention deleted it", async () => {
+  const s = await setup(1);
+  const trigger = await s.list();
+  const lead = await s.create("Lead", 1);
+  const [run] = await s.scheduler.tick();
+  await s.jobWrite(run!, lead.id, { [s.priority.id]: 2 });
+  await call(router.triggers.update, { id: trigger.id, enabled: false }, { context: s.context });
+  await s.end(run!);
+  // Off, it is still found while its Job's entry is open, by a claim per workspace too.
+  expect((await takeScopes(s.context.db)).map((x) => x.workspaceId)).toContain(s.context.workspaceId);
+  await s.scheduler.tick();
+  expect(await s.stateOf(trigger.id, lead.id)).toBe("done");
+  expect((await takeScopes(s.context.db)).map((x) => x.workspaceId)).not.toContain(s.context.workspaceId);
+  await s.context.db.delete(runs).where(eq(runs.id, run!));
+  await call(router.triggers.update, { id: trigger.id, enabled: true }, { context: s.context });
+  expect(await s.scheduler.tick()).toEqual([]);
+});
+
+test("a Job's write to another done row of its list stays behind that row's entry once retention deletes the Job", async () => {
+  const s = await setup(1);
+  const trigger = await s.list();
+  const first = await s.create("First", 2);
+  await s.create("Second", 1);
+  const [one] = await s.scheduler.tick();
+  await s.end(one!);
+  const [two] = await s.scheduler.tick();
+  expect(await s.stateOf(trigger.id, first.id)).toBe("done");
+  await s.jobWrite(two!, first.id, { [s.priority.id]: 4 });
+  await s.end(two!);
+  expect(await s.scheduler.tick()).toEqual([]);
+  await s.context.db.delete(runs).where(eq(runs.id, two!));
+  expect(await s.scheduler.tick()).toEqual([]);
+  await s.update(first.id, { [s.priority.id]: 5 });
+  expect(await s.namesOf(await s.scheduler.tick())).toEqual(["First"]);
+});
+
+test("another agent's change stays on the list once retention deletes that agent's Job", async () => {
+  const s = await setup(1);
+  const trigger = await s.list();
+  const lead = await s.create("Lead", 1);
+  const [first] = await s.scheduler.tick();
+  await s.end(first!);
+  await s.scheduler.tick();
+  expect(await s.stateOf(trigger.id, lead.id)).toBe("done");
+  // Another agent's Job writes the row; then retention deletes that Job before the next pick.
+  const other = await call(router.agents.create, { name: "Writer", harnessId: s.harness.id, systemPrompt: "", bundles: ["data"] }, { context: s.context });
+  const writer = newId("run");
+  await s.context.db.insert(runs).values({
+    id: writer,
+    workspaceId: s.context.workspaceId,
+    ownerId: s.context.ownerId,
+    source: "agent",
+    agentId: other.id,
+    version: 1,
+    status: "succeeded",
+  });
+  await s.jobWrite(writer, lead.id, { [s.priority.id]: 5 });
+  await s.context.db.delete(runs).where(eq(runs.id, writer));
   expect(await s.namesOf(await s.scheduler.tick())).toEqual(["Lead"]);
 });
 
@@ -594,7 +698,7 @@ test("a Job the tick made before its picks holds its place: the list takes none 
     }),
   );
   const createJob = (sp: Parameters<typeof s.engine.createJob>[0], input: Parameters<typeof s.engine.createJob>[1]) => s.engine.createJob(sp, input);
-  expect(await s.context.db.transaction((tx) => takeOn(tx, s.harness.id, createJob, new Date(), [made]))).toEqual([]);
+  expect(await s.context.db.transaction((tx) => takeOn(tx, s.harness.id, createJob, new Date(), { madeThisTick: [made] }))).toEqual([]);
   expect(await s.context.db.transaction((tx) => takeOn(tx, s.harness.id, createJob, new Date()))).toHaveLength(1);
 });
 
@@ -647,15 +751,6 @@ test("a row changed while its trigger was off and its Job still going waits agai
   await s.jobWrite(second!, row.id, { [s.priority.id]: 5 });
   await call(router.triggers.update, { id: trigger.id, enabled: true }, { context: s.context });
   expect(await s.stateOf(trigger.id, row.id)).toBe("done");
-});
-
-test("Take next needs an agent on a fixed model: one a model rule places is refused", async () => {
-  const s = await setup(1);
-  await s.context.db
-    .update(agents)
-    .set({ modelRule: {} as never })
-    .where(eq(agents.id, s.agent.id));
-  await expect(s.list()).rejects.toMatchObject({ code: "BAD_REQUEST" });
 });
 
 test("rows seeded on hold and dropped before their changes are matched don't come back when they are", async () => {

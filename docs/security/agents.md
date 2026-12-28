@@ -69,6 +69,9 @@
   (`mayOpenTable`). The Job is a managers' record when the table is one, or when a value a managers' record wrote is still in the row, whoever changed it last.
   The list itself (`take_rows`) holds ids, a state, times and the row's version at the last decision, never a value; work under SYSTEM finds the lists by
   `triggers.takes`, a column the database generates from the config, and reads no more of them.
+  An agent placed by a "Match tags" rule takes the place its rule chooses for the trigger owner's Job (`ruleCandidates`, the same reading as `resolveRule`),
+  read again under those locks; the Job's step is pinned to that connection with the credential `availableNow` finds for it, so a list spends only a
+  subscription the Job itself may use, and never API money a subscription-only rule rules out.
   Once the table is deleted, its name is on no agent: a change of its rows still waiting starts a Job of an agent on every table, and a page that names it is read
   to a Job of any agent but Stem, both only for a person who manages the workspace and marked first (`markOf`).
   Every yes to a Job marks its run first (`runs.managers_only`), in `mayOpenTable` itself, so nothing of the table reaches an unmarked run: a tool call, a proposal of an

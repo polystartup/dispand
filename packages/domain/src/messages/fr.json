@@ -594,7 +594,6 @@
       "interaction": "Les Questions et les Approbations ne lancent plus de Jobs.",
       "noFields": "Un Job n’a pas de champs.",
       "noConditions": "Un Job n’a pas de valeurs sur lesquelles poser des conditions.",
-      "takeFixedModel": "« Prendre la suivante » demande pour l’instant un agent sur un modèle fixe : la règle de cet agent choisit où chaque Job s’exécute.",
       "noTake": "Les Jobs ne sont pas une table : il n’y a pas de lignes à prendre.",
       "argumentsTooLarge": "Les arguments dépassent 16 Kio.",
       "pollSource": "Une interrogation nomme un serveur ou une entrée du catalogue, pas les deux.",
