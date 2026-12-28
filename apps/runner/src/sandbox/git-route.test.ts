@@ -4,7 +4,7 @@ import { createServer, type IncomingMessage, type Server } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, onTestFinished, test } from "vitest";
-import { gitConfigEnv, gitRoute } from "./git-route.ts";
+import { gitConfigEnv, gitRoute, MAX_GIT_REQUEST } from "./git-route.ts";
 
 const git = (cwd: string, ...args: string[]) =>
   spawnSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "init.defaultBranch=main", ...args], { cwd, encoding: "utf8" });
@@ -39,11 +39,18 @@ const one = (req: IncomingMessage, name: string) => {
 
 /** A stand-in for the server's gateway: `/git/job/<host>/…` served by `git http-backend` from `root/<host>`, keeping what each request carried. */
 async function server(root: string) {
-  const seen: { path: string; authorization: string; cookie: string }[] = [];
+  const seen: { path: string; authorization: string; cookie: string; length: string }[] = [];
   const url = await listen(
     createServer((req, res) => {
       const at = new URL(req.url!, "http://server");
-      seen.push({ path: `${at.pathname}${at.search}`, authorization: one(req, "authorization"), cookie: one(req, "cookie") });
+      seen.push({
+        path: `${at.pathname}${at.search}`,
+        authorization: one(req, "authorization"),
+        cookie: one(req, "cookie"),
+        length: one(req, "content-length"),
+      });
+      // As the app does (`refuseLargeBodies`): a body without its length is refused.
+      if (req.method === "POST" && !req.headers["content-length"]) return void res.writeHead(411).end();
       if (at.pathname === "/git/job/github.com/acme/moved.git/info/refs") return void res.writeHead(302, { location: "https://elsewhere.example/" }).end();
       const m = /^\/git\/job\/(.+)$/.exec(at.pathname);
       if (!m) return void res.writeHead(404).end();
@@ -143,6 +150,21 @@ test("only git's smart HTTP goes through, never a redirect, and nothing without 
   // Not under /git/: the listener's other routes.
   expect((await fetch(`${origin}/anthropic/v1/messages`)).status).toBe(418);
   expect((await fetch(`${origin}/git/github.com/acme/moved.git/info/refs?service=git-upload-pack`)).status).toBe(502);
+  // A negotiation sent in chunks, as git sends a long one, reaches the server with its length.
+  const stream = new ReadableStream<Uint8Array>({
+    start(c) {
+      c.enqueue(new TextEncoder().encode("00"));
+      c.enqueue(new TextEncoder().encode("00"));
+      c.close();
+    },
+  });
+  await fetch(`${origin}/git/github.com/acme/api.git/git-upload-pack`, { method: "POST", body: stream, duplex: "half" });
+  expect(s.seen.at(-1)).toMatchObject({ path: "/git/job/github.com/acme/api.git/git-upload-pack", length: "4" });
+  // Past the gateway's limit, refused before anything is sent.
+  const sent = s.seen.length;
+  const big = await fetch(`${origin}/git/github.com/acme/api.git/git-upload-pack`, { method: "POST", body: Buffer.alloc(MAX_GIT_REQUEST + 1) });
+  expect(big.status).toBe(413);
+  expect(s.seen.length).toBe(sent);
 
   const none = await setup(null);
   expect((await fetch(`${none.origin}/git/github.com/acme/api.git/info/refs?service=git-upload-pack`)).status).toBe(404);

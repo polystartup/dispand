@@ -1,7 +1,8 @@
 // A worker's Git, through its supervisor to Dispand's Git gateway (`git/gateway.ts` on the server): the worker's git
 // rewrites the hosts' URLs to this route (`gitConfigEnv`), which forwards git's smart HTTP alone to
 // `<server>/git/job/<host>/…` with the Job's token. The worker holds no token and no credential: the server adds the
-// tool's, for the repositories the Job opened. Bodies stream through unread; the server sets every limit.
+// tool's, for the repositories the Job opened. A negotiation is read whole (16 MiB at most) and sent with its length; an
+// answer streams back unread. The server sets every other limit.
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { Readable } from "node:stream";
 
@@ -14,6 +15,8 @@ const SERVICES = new Set(["git-upload-pack", "git-receive-pack"]);
 /** What git sends that the gateway reads; anything else, cookies and authorization included, stays behind. */
 const SENT = ["accept", "content-type", "content-encoding", "git-protocol", "user-agent"];
 const KEPT = ["content-type", "cache-control"];
+/** A negotiation's most, as the gateway takes it (`GIT_LIMITS.requestBytes`): read whole, sent with its length. */
+export const MAX_GIT_REQUEST = 16 * 1024 * 1024;
 
 /** The environment that makes a worker's git send `https://`, `git@` and `ssh://` URLs of `hosts` to `origin`'s route. */
 export function gitConfigEnv(origin: string, hosts: readonly string[] = GIT_HOSTS): Record<string, string> {
@@ -51,13 +54,25 @@ export function gitRoute(o: { server: string; token: () => string | undefined })
     const abort = new AbortController();
     res.once("close", () => abort.abort());
     try {
+      // Whole, with its length: git sends a long one in chunks, which the server refuses without one (411).
+      let body: Buffer | undefined;
+      if (!discovery) {
+        const chunks: Buffer[] = [];
+        let size = 0;
+        for await (const chunk of req) {
+          size += (chunk as Buffer).length;
+          if (size > MAX_GIT_REQUEST) return void res.writeHead(413).end();
+          chunks.push(chunk as Buffer);
+        }
+        body = Buffer.concat(chunks, size);
+      }
       const target = new URL(`/git/job/${m[1]}/${m[2]}/${m[3]}/${m[4]}${discovery ? `?service=${service}` : ""}`, o.server);
       const upstream = await fetch(target, {
         method: req.method,
         headers,
         redirect: "manual",
         signal: abort.signal,
-        ...(discovery ? {} : { body: Readable.toWeb(req) as ReadableStream<Uint8Array>, duplex: "half" }),
+        ...(body ? { body } : {}),
       });
       // Never followed: the Job's token goes to its server alone.
       if (upstream.status >= 300 && upstream.status < 400) {

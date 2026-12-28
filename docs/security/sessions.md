@@ -58,7 +58,8 @@
   config (`GIT_CONFIG_*` in its environment) sends `https://github.com/`, `git@github.com:` and `ssh://git@github.com/`
   there, and the supervisor forwards only git's smart HTTP (`info/refs` with a `service`, `git-upload-pack`,
   `git-receive-pack`) on a path of plain names to its server's Git gateway (`/git/job/<host>/…`) with the Job's token,
-  which the worker never holds, nothing else of the request's headers but git's own, never following a redirect. The
+  which the worker never holds, nothing else of the request's headers but git's own, never following a redirect;
+  a negotiation is read whole, at most 16 MiB (413 past it), and sent with its length. The
   server decides the rest (`docs/security/services.md`); a worker that changes the config only loses its own access.
   When the worker ends, its listener, every connection through it and its network go.
   Every process the runner starts is classified in `apps/runner/src/sandbox/launch-sites.test.ts`:
