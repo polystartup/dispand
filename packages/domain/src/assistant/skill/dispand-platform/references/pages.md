@@ -179,6 +179,11 @@ the person's click, `teams_add` with `{ name, description?, people }`, `teams_ch
 `removePeople: true` adds `people_list` with `{}`, answering each person's `userId`, `name` and `role`, and, on a click,
 `people_remove` with `{ userId }`, which removes them from the workspace as People does. Inviting people is not a page power.
 
+`changeToolPermissions: true` uses manager rights too. `tool_permissions` with `{}` answers, for each of the workspace's
+agents (never a private one, Stem or a plugin's), `agentId`, `agentName` and `tools`: each `{ toolId, name, actions }`, an
+action being `{ name, description, readOnly, permission }` with `permission` `"run"`, `"ask"` or `"off"`. On the person's
+click, `tool_permissions_set` with `{ agentId, toolId, action, permission }` sets one.
+
 ## Turning triggers on and off
 
 `switchTriggers: { triggers: [ids], agents: [ids] }` (either or both) lets the page turn on and off the workspace triggers

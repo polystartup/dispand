@@ -1,0 +1,107 @@
+import { call } from "@orpc/server";
+import { and, asc, eq, inArray } from "drizzle-orm";
+import { z } from "zod";
+import type { Tx } from "../db/client.ts";
+import { agents, agentSkills, agentTools, skillPackages, tools } from "../db/schema.ts";
+import { requiredToolIds } from "../agents/skills-and-tools.ts";
+import { Permission, savedPermissions } from "../agents/tool-ask.ts";
+import { enabledActions } from "../tools/catalog.ts";
+import type { PageAct } from "./acts.ts";
+import { inReach, manageable } from "./agent-acts.ts";
+import type { PageRead } from "./reads.ts";
+
+// What a page with manager rights changes of what the workspace's agents may do without asking (`changeToolPermissions`):
+// each action of a tool an agent has, Run, Ask or Off, through the agents' own procedure and its checks, as the manager who
+// has the page open, on their click. Only the agents a page may manage (`agent-acts.ts`); never a limit by arguments, a
+// tool's set-up, its headers, keys or sign-in.
+
+/** Each manageable agent's tools reached by URL or a runner, with each enabled action's permission, as the agent's page shows them. */
+export const toolPermissions: PageRead = {
+  name: "tool_permissions",
+  input: z.object({}),
+  output: z.array(
+    z.object({
+      agentId: z.string(),
+      agentName: z.string(),
+      tools: z.array(
+        z.object({
+          toolId: z.string(),
+          name: z.string(),
+          actions: z.array(z.object({ name: z.string(), description: z.string(), readOnly: z.boolean(), permission: Permission })),
+        }),
+      ),
+    }),
+  ),
+  read: async (context) => {
+    const { workspaceId } = context.access;
+    const found = await context.db
+      .select({ id: agents.id, name: agents.name })
+      .from(agents)
+      .where(manageable(workspaceId))
+      .orderBy(asc(agents.name), asc(agents.id));
+    // shortcut: one set of reads per agent, as its page makes them; one statement once a workspace has hundreds of agents.
+    return Promise.all(
+      found.map(async (agent) => {
+        const chosen = await context.db.select({ id: agentTools.toolId }).from(agentTools).where(eq(agentTools.agentId, agent.id));
+        const packages = await context.db
+          .select({ requiredToolIds })
+          .from(agentSkills)
+          .innerJoin(skillPackages, eq(skillPackages.id, agentSkills.packageId))
+          .where(and(eq(agentSkills.agentId, agent.id), eq(skillPackages.workspaceId, workspaceId)));
+        const ids = [...new Set([...chosen.map((t) => t.id), ...packages.flatMap((p) => p.requiredToolIds)])];
+        const toolRows = ids.length
+          ? await context.db
+              .select()
+              .from(tools)
+              .where(and(inArray(tools.id, ids), eq(tools.workspaceId, workspaceId), inArray(tools.kind, ["http", "runner"])))
+          : [];
+        const saved = await savedPermissions(context.db, { workspaceId, agentId: agent.id, toolRows });
+        return {
+          agentId: agent.id,
+          agentName: agent.name,
+          tools: toolRows
+            .map((tool) => {
+              const { unasked, denied } = saved.get(tool.id)!;
+              return {
+                toolId: tool.id,
+                name: tool.name,
+                actions: enabledActions(tool).map((a) => ({
+                  name: a.name,
+                  description: a.description,
+                  readOnly: a.readOnly === true,
+                  permission: denied.includes(a.name) ? "off" : unasked.includes(a.name) ? "run" : "ask",
+                })),
+              };
+            })
+            .sort((a, b) => a.name.localeCompare(b.name)),
+        };
+      }),
+    );
+  },
+};
+
+/** One action of one of an agent's tools set to Run, Ask or Off, as the agent's page sets it. */
+const toolPermissionsSet: PageAct = {
+  name: "tool_permissions_set",
+  input: z.object({ agentId: z.string().max(64), toolId: z.string().max(64), action: z.string().max(200), permission: Permission }),
+  act: async (context, input: { agentId: string; toolId: string; action: string; permission: Permission }, page) => {
+    const { workspaceId } = context.access;
+    await inReach(context.db, workspaceId, input.agentId);
+    const { router } = await import("../rpc/router.ts");
+    const pageAct = async (tx: Tx, id: string) => {
+      await page.hold(tx);
+      // Read in the save's transaction, after its lock: one made private or given to a plugin meanwhile is out of reach.
+      await inReach(tx, workspaceId, id);
+      await page.ok(tx, null, { agentId: id, toolId: input.toolId, action: input.action, decision: input.permission });
+    };
+    await call(router.agents.setToolPermission as never, input as never, {
+      context: { ...context, pageAct } as never,
+      path: ["agents", "setToolPermission"],
+    });
+    // shortcut: told committed once the procedure returns, as an agent's change is (`agent-acts.ts`).
+    page.committed();
+    return { ok: true };
+  },
+};
+
+export const TOOL_ACTS: PageAct[] = [toolPermissionsSet];

@@ -54,6 +54,13 @@ export const PAGE_POWERS = {
     manager: true,
     clicks: ["teams_add", "teams_change", "teams_remove"],
   },
+  changeToolPermissions: {
+    calls: ["tool_permissions", "tool_permissions_set"],
+    destroys: true,
+    dispand: true,
+    manager: true,
+    clicks: ["tool_permissions_set"],
+  },
   read: { calls: ["tables_list", "tables_get", "rows_list", "rows_get", "rows_summary"], reads: true },
 } as const satisfies Record<
   string,
@@ -163,6 +170,12 @@ export const Powers = z.strictObject({
     .optional()
     .describe(
       "Manager rights: it lists the workspace's teams and people by name, never an email, and makes, changes and deletes teams (a deleted team is gone, with who was in it and the requests that waited on it), only on its person's click and when they manage the workspace. Only a manager approves it",
+    ),
+  changeToolPermissions: z
+    .literal(true)
+    .optional()
+    .describe(
+      "Manager rights: it lists what each of the workspace's agents (never a private one, Stem or a plugin's) may do with its tools, and sets an action to Run (without asking), Ask or Off, only on its person's click and when they manage the workspace; never a tool's set-up, keys or sign-in. Only a manager approves it",
     ),
   read: Tables.optional().describe('The tables it reads, by id, or "all": every table of the workspace, those made later included'),
 } satisfies Record<PagePower, z.ZodType>);
