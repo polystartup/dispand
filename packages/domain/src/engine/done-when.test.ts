@@ -9,6 +9,7 @@ import { router } from "../rpc/router.ts";
 import { asCli, launchedStep, ownerContext, personContext, refusing, runnerWithClis } from "../runners/test-support.ts";
 import type { DoneWhen, TriggerConfig } from "../triggers/model.ts";
 import { MAX_CLAIMS } from "../jobs/proof.ts";
+import { atWork } from "../workspace/at-work.ts";
 import { IMPORT, ROW_WRITES } from "./done-when.ts";
 import { CHECK_LOST, CHECK_NOT_IN_TRIAL, CHECK_STOPPED } from "./runner-check.ts";
 import { Engine } from "./engine.ts";
@@ -271,6 +272,26 @@ test("a Job whose organization the install refuses starts no check until the ref
   await s.engine.recover();
   await vi.waitFor(async () => expect((await s.runOf(runId)).status).toBe("succeeded"));
   expect(s.adapter.checks).toHaveLength(1);
+});
+
+test("a Job whose runner may still run its check is at work for a hold, stopped or not; one its runner answered isn't", async () => {
+  const s = await setup();
+  const go = await s.trigger({ kind: "manual", placement: "button" }, { passes });
+  const working = async () => (await atWork(s.context.db, s.context.workspaceId, new Date())).flatMap((w) => (w.kind === "job" ? [w.runId] : []));
+  let reply!: () => void;
+  s.adapter.checkReply = () => new Promise((resolve) => (reply = () => resolve({ sha: "a".repeat(40), exitCode: 0, durationMs: 1 })));
+  const checking = await s.start(go.id);
+  await s.end(checking, false);
+  await vi.waitFor(async () => expect((await s.runOf(checking)).proof).toMatchObject([{ kind: "check", at: null }]));
+  expect(await working()).toContain(checking);
+  // Stopped, its check ends here; the runner may run it on to its time limit.
+  await s.engine.stopRun(checking);
+  expect(await working()).toContain(checking);
+  reply();
+  s.adapter.checkReply = async () => ({ sha: "a".repeat(40), exitCode: 0, durationMs: 1 });
+  const answered = await s.start(go.id);
+  await s.end(answered);
+  expect(await working()).not.toContain(answered);
 });
 
 test("a trial of a trigger runs no check: nobody started a Job to run the branch's code, and it fails as not run", async () => {

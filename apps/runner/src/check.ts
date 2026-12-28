@@ -132,6 +132,8 @@ export async function runCheck(msg: CheckRunMessage, deps: CheckDeps): Promise<C
     let stopping = false;
     // Its worker gone, with every process it held: confirmed, retried until it is.
     const stop = () => void remove();
+    // a function, not code from a string (a Semgrep eval false positive)
+    // nosemgrep
     const timer = setTimeout(() => {
       timedOut = true;
       stop();

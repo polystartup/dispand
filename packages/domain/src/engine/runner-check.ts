@@ -1,4 +1,4 @@
-import type { CheckRanMessage } from "@dispand/runner-protocol";
+import { CHECK_MINUTES, type CheckRanMessage } from "@dispand/runner-protocol";
 import { and, desc, eq, isNotNull } from "drizzle-orm";
 import type { Db, Tx } from "../db/client.ts";
 import { type JobCheckProof, runs, stepRuns } from "../db/schema.ts";
@@ -23,6 +23,8 @@ export const CHECK_NOT_IN_TRIAL = "The check couldn't run: a trial of the trigge
 export const CHECK_STOPPED = "The check was stopped with its Job.";
 /** How long past its time limit a check may still answer before its Job stops waiting (`waits`, after a restart). */
 const GRACE_MS = 5 * 60_000;
+/** The longest a runner may run a check (its longest time limit and `GRACE_MS`): a hold waits for it (`workspace/at-work.ts`). */
+export const CHECK_OPEN_MS = CHECK_MINUTES.max * 60_000 + GRACE_MS;
 /** How often a Job whose organization the install refuses looks again before its check starts (`waits`). */
 const REFUSED_RETRY_MS = 60_000;
 
