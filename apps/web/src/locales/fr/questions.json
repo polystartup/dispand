@@ -910,6 +910,7 @@
         "agents_overview": "les agents de l'espace de travail avec leurs instructions et leurs modèles",
         "budgets_overview": "les budgets et limites par Job de l'espace de travail et de ses agents",
         "prices_overview": "les prix des modèles des harnais cloud",
+        "invitations_status": "le statut d'invitation des adresses qu'elle nomme",
         "people_list": "les personnes de l'espace de travail avec leurs rôles",
         "teams_overview": "les équipes et qui en fait partie, et les noms de toutes les personnes de l'espace de travail",
         "tool_permissions": "les outils des agents et ce que chacun peut faire sans demander",

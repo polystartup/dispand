@@ -64,6 +64,7 @@ const asOpener = (context: Parameters<PageAct["act"]>[0], page: Pick<ActPage, "h
 /** Invites one of the addresses the approved version names, with its role: refused while an invitation to it waits. */
 const peopleInvite: PageAct = {
   name: "people_invite",
+  applies: "names",
   input: z.object({ email: z.string().max(254) }),
   act: async (context, input: { email: string }, page) => {
     const { email, role } = declaredOf(context.given, input.email);
