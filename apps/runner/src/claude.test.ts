@@ -1734,6 +1734,35 @@ test("a tool call goes out with what it was given, its command, path or search f
   await session.done;
 });
 
+test("a subagent's call counts in flight until its result, never reported as the session's", async () => {
+  let release!: () => void;
+  const finished = new Promise<void>((r) => (release = r));
+  const fake = fakeQuery(async function* ({ next }) {
+    await next();
+    yield {
+      type: "assistant",
+      parent_tool_use_id: "tu_task",
+      message: { id: "m_sub", model: "claude-haiku-4-5", content: [{ type: "tool_use", id: "tu_sub", name: "Bash", input: { command: "make deploy" } }] },
+    } as unknown as SDKMessage;
+    await finished;
+    yield {
+      type: "user",
+      parent_tool_use_id: "tu_task",
+      message: { role: "user", content: [{ type: "tool_result", tool_use_id: "tu_sub", content: "ok" }] },
+    } as unknown as SDKMessage;
+    yield result();
+    await next();
+  });
+  const { events, session } = run(start, fake.query);
+  await vi.waitFor(() => expect(session.toolsInFlight()).toBe(1));
+  release();
+  await vi.waitFor(() => expect(events.at(-1)).toEqual(expect.objectContaining({ type: "turn-end" })));
+  expect(session.toolsInFlight()).toBe(0);
+  expect(events.filter((e) => e.type === "tool")).toEqual([]);
+  session.close();
+  await session.done;
+});
+
 test("finished tool calls leave nothing behind", async () => {
   const fake = fakeQuery(async function* ({ next }) {
     await next();

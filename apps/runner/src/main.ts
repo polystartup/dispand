@@ -26,7 +26,7 @@ import { claudeTokenProblem, typedLine } from "./sign-in.ts";
 import { codexRequired, codexStatus } from "./codex/version.ts";
 import { NativePlugins } from "./plugins.ts";
 import { prepareSkillshare } from "./skillshare.ts";
-import { shutdown } from "./shutdown.ts";
+import { type Drain, stopOnSignals } from "./drain.ts";
 import { writeDurable } from "./durable.ts";
 import { ENROLLMENT_CHALLENGE, pairCommand } from "./pair.ts";
 import { refuseLaunch, workerImage } from "./image-gate.ts";
@@ -450,6 +450,8 @@ async function run(args: string[]) {
 
   const native = prepareSkillshare(dir, config.pluginTargets, env);
   const plugins = new NativePlugins(native.targets, native.env);
+  /** Set once a signal started the drain (`drain.ts`). */
+  let draining: Drain | undefined;
   const conn: Connection = new Connection({
     server: config.server,
     token,
@@ -464,6 +466,7 @@ async function run(args: string[]) {
       if (msg.type === "subscription.enrolled") return subscriptions.enrolled(msg);
       if (msg.type === "grant.checked") return grantChecks.checked(msg);
       if (msg.type === "grant.end") return sessions.endGrant(msg.grantId);
+      if (msg.type === "runner.hold") return draining?.holdNow();
       // The image starts what the server asks only once this host passed its self-test, and no native plugin operation.
       const refused = image && (!verified || msg.type === "plugin.request") ? refuseLaunch(msg) : undefined;
       if (refused) return "reply" in refused ? conn.reply(refused.reply) : conn.emit(refused.sessionId, refused.event);
@@ -580,16 +583,7 @@ async function run(args: string[]) {
     personal: { checks: grantChecks, credential },
     planLimits: (harness, limits, enrollmentId) => conn.reply({ type: "plan.limits", harness, limits, ...(enrollmentId ? { enrollmentId } : {}) }),
   });
-  // Stopping (within 10 s, well inside systemd's stop timeout): live CLIs are
-  // aborted without errors, so Dispand resumes them once the runner is back.
-  let stopping = false;
-  for (const signal of ["SIGINT", "SIGTERM"] as const) {
-    process.on(signal, () => {
-      if (stopping) return;
-      stopping = true;
-      void shutdown(sessions, conn, 10_000).finally(() => process.exit(0));
-    });
-  }
+  stopOnSignals(sessions, conn, (d) => (draining = d));
   // Printed once the handlers are in place: from this line on, a signal stops the runner cleanly.
   startUpdates(config.server, token, dir);
   // What a previous run left (killed with workers running): gone, as the runtime confirms, before

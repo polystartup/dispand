@@ -1965,6 +1965,28 @@ test("codex › held while its thread opens, it says held at once, and its stop 
   expect(s.events.filter((e) => e.type === "error")).toEqual([]);
 });
 
+test("codex › a subagent's call counts in flight, as a hold would cut it, until it is done", async () => {
+  const cmd = {
+    type: "commandExecution",
+    id: "c_sub",
+    command: "make deploy",
+    cwd: "/w",
+    status: "inProgress",
+    commandActions: [],
+    aggregatedOutput: null,
+    exitCode: null,
+    durationMs: null,
+  };
+  const s = await run({
+    start: { interactive: true },
+    turns: [[{ notify: "item/started", params: { threadId: "thr_sub", item: cmd } }, message("Started a helper")]],
+  });
+  await waitFor(() => expect(s.events.at(-1)).toEqual({ type: "turn-end", turnId: "turn_0" }));
+  expect(s.session.toolsInFlight()).toBe(1);
+  // Never reported: a subagent's tools stay inside the tool that runs them.
+  expect(s.events.filter((e) => e.type === "tool")).toEqual([]);
+});
+
 test("codex › a hold cuts its subagents' turns too, and says held only once every turn has ended", async () => {
   const subStarted: Step = { notify: "turn/started", params: { threadId: "thr_sub", turn: { id: "turn_sub" } } };
   const subEnded = {
