@@ -110,6 +110,10 @@ test("a worker's address is read once it runs, kept, and given no more once its 
   expect(await own.read()).toBe("198.19.0.3");
   expect(await own.read()).toBe("198.19.0.3");
   expect((await readFile(join(dir, "calls"), "utf8")).split("\n").filter(Boolean)).toHaveLength(2);
+  // Requests together share one lookup.
+  const shared = addressOn(docker, "dispand-worker-z", false);
+  await Promise.all([shared.read(), shared.read(), shared.read()]);
+  expect((await readFile(join(dir, "calls"), "utf8")).split("\n").filter(Boolean)).toHaveLength(3);
   own.revoke();
   expect(await own.read()).toBeUndefined();
   // Revoked while a first lookup runs: its answer is dropped.

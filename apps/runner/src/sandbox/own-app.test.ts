@@ -137,6 +137,10 @@ test("a WebSocket reaches the app only from the app's own origin", async () => {
     "\u0016\u0003\u0001\u0002\u0000\u0001\u0000\u0001\u00fc\u0003\u0003\r\n\r\n",
   ])
     expect(await tunnel(handshake)).toBe("HTTP/1.1 403 Forbidden");
+  // Past 16 KiB of handshake, even sent whole.
+  expect(await tunnel(ws(`http://localhost:${appPort}`).replace("\r\n\r\n", `\r\nx-pad: ${"a".repeat(17_000)}\r\n\r\n`))).toBe(
+    "HTTP/1.1 431 Request Header Fields Too Large",
+  );
   expect(reached).toEqual([]);
 });
 

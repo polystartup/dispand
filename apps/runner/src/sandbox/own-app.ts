@@ -55,6 +55,8 @@ export function ownAppRoute(address: () => Promise<string | undefined>) {
       if (!ownAppAllowed(req.headers) || req.headers.upgrade) return refuse(res, 403, REFUSED_NOTE);
       const port = Number(target.port || 80);
       const host = await address();
+      // Gone while the address was read: nothing is opened for it.
+      if (res.destroyed) return;
       if (!host) return refuse(res, 502, unanswered(port));
       const headers = Object.fromEntries(Object.entries(req.headers).filter(([k]) => !HOP.has(k)));
       // The app sees the Host the browser sent (`localhost:<port>`), which dev servers check.
@@ -84,10 +86,8 @@ export function ownAppRoute(address: () => Promise<string | undefined>) {
       const read = (chunk: Buffer) => {
         held = Buffer.concat([held, chunk]);
         const end = held.indexOf("\r\n\r\n");
-        if (end < 0) {
-          if (held.length > MAX_HANDSHAKE) finish(() => deny("431 Request Header Fields Too Large", REFUSED_NOTE));
-          return;
-        }
+        if (end < 0 ? held.length > MAX_HANDSHAKE : end > MAX_HANDSHAKE) return finish(() => deny("431 Request Header Fields Too Large", REFUSED_NOTE));
+        if (end < 0) return;
         finish(() => void forward(held.subarray(0, end).toString("latin1")));
       };
       const finish = (then: () => void) => {
@@ -102,6 +102,7 @@ export function ownAppRoute(address: () => Promise<string | undefined>) {
         if (!line.startsWith("GET ") || !named("upgrade").some((u) => u.toLowerCase() === "websocket") || !ownAppOrigin(named("origin")))
           return deny("403 Forbidden", REFUSED_NOTE);
         const host = await address();
+        if (client.destroyed) return;
         if (!host) return deny("502 Bad Gateway", unanswered(port));
         const upstream = connect({ host, port });
         track(upstream);

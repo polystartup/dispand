@@ -222,16 +222,21 @@ export function addressOn(docker: string, name: string, none: boolean): { read()
   let address: string | undefined;
   // Without a network of its own (a test's), it has none to give.
   let revoked = none;
+  // One lookup at a time, whatever the requests waiting on it: a tool's worker can't make the supervisor fan out processes.
+  let looking: Promise<void> | undefined;
+  const lookup = async () => {
+    const env = { PATH: process.env.PATH, ...dockerEnv() };
+    const ip = await run(docker, ["inspect", "-f", `{{(index .NetworkSettings.Networks "${name}").IPAddress}}`, name], { env }).then(
+      (o) => o.stdout.trim(),
+      () => "",
+    );
+    // Revoked meanwhile: its network may already be another worker's.
+    if (isIP(ip) === 4 && !revoked) address = ip;
+  };
   return {
     read: async () => {
-      if (address || revoked) return revoked ? undefined : address;
-      const env = { PATH: process.env.PATH, ...dockerEnv() };
-      const ip = await run(docker, ["inspect", "-f", `{{(index .NetworkSettings.Networks "${name}").IPAddress}}`, name], { env }).then(
-        (o) => o.stdout.trim(),
-        () => "",
-      );
-      // Revoked meanwhile: its network may already be another worker's.
-      if (isIP(ip) === 4 && !revoked) address = ip;
+      if (address || revoked) return address;
+      await (looking ??= lookup().finally(() => (looking = undefined)));
       return address;
     },
     revoke: () => {
