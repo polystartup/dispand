@@ -674,13 +674,14 @@ function ChatThreadView({
   const removed = run?.run.contentRemovedAt;
   // Nothing said yet, and nothing went wrong: the invitation to start.
   const runId = run?.run.id;
-  const turn = run?.messages.findLast((m) => m.stepRunId === chatStepId && m.role === "user")?.id;
+  // The running turn: its own id, which a message steering it keeps; else the owner's last message.
+  const step = run?.steps.find((s) => s.id === chatStepId);
+  const turn = step?.turnId ?? run?.messages.findLast((m) => m.stepRunId === chatStepId && m.role === "user")?.id;
   const browserTarget = useMemo(
     () => (runId ? { runId, ...(chatStepId ? { stepRunId: chatStepId } : {}), ...(turn ? { turn } : {}) } : null),
     [runId, chatStepId, turn],
   );
   const messages = threadMessages(run, chatStepId);
-  const step = run?.steps.find((s) => s.id === chatStepId);
   const empty = !!removed || (messages.length === 0 && step?.status !== "failed");
   const stemTurn = useStemTurn(stem && run?.run.status === "running" ? step : undefined, stoppedTurn);
   // A trial's Approvals say that what is approved happens for real.

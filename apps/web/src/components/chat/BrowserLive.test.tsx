@@ -6,7 +6,7 @@ import { afterEach, expect, test, vi } from "vitest";
 
 vi.mock("../../lib/api.ts", async () => (await import("../../test/fake-api.ts")).apiModule());
 const { fake } = await import("../../test/fake-api.ts");
-const { BrowserLive, RunBrowser, browserStep, usesBrowser, watching } = await import("./BrowserLive.tsx");
+const { BrowserLive, RunBrowser, browsedIn, browserStep, usesBrowser, watching } = await import("./BrowserLive.tsx");
 
 afterEach(() => {
   cleanup();
@@ -112,10 +112,11 @@ test("a view opened in a turn stays open past a card, even with no work part liv
   expect(watching(next)).toBe(false);
   render(<BrowserLive target={next} />);
   expect(screen.getByRole("button", { name: "Watch the browser" }).getAttribute("aria-expanded")).toBe("false");
-  // Hidden by hand, it stays hidden past the next card.
+  // Hidden by hand, it stays hidden past the next card, and its button stays to watch again.
   await userEvent.click(screen.getByRole("button", { name: "Watch the browser" }));
   await userEvent.click(screen.getByRole("button", { name: "Hide the browser" }));
   expect(watching(next)).toBe(false);
+  expect(browsedIn(next)).toBe(true);
 });
 
 test("with two steps, a Job's page watches the live step that last used Browser, never an ended one", async () => {

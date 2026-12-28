@@ -79,21 +79,26 @@ function Screen({ target }: { target: BrowserTarget }) {
   );
 }
 
-// The turn each run's view is open in. A card splitting a running turn ends its work part, and the next one (after the
-// card's own render, with no work part live) opens again on it (`watching`), even before its first Browser action. By run,
-// not step: a Job's page that moves to another step's browser keeps it open, and hiding it hides it for the run.
-const openIn = new Map<string, string | undefined>();
-/** Whether a view of this run is open in this turn. */
-export const watching = (target: BrowserTarget) => openIn.has(target.runId) && openIn.get(target.runId) === target.turn;
+// Per run: the turn whose work offered the view, and whether it is open. A card splitting a running turn ends its work
+// part, and the next one (after the card's own render, with no work part live) offers it again (`browsedIn`), open or
+// hidden as it was, even before its first Browser action. By run, not step: a Job's page that moves to another step's
+// browser keeps it as it was. A new turn starts closed.
+const views = new Map<string, { turn: string | undefined; open: boolean }>();
+/** Whether this turn of the run already offered its view. */
+export const browsedIn = (target: BrowserTarget) => views.has(target.runId) && views.get(target.runId)!.turn === target.turn;
+/** Whether this turn's view of the run is open. */
+export const watching = (target: BrowserTarget) => browsedIn(target) && views.get(target.runId)!.open;
 
 /** A button to watch the agent's browser, and the view once opened. */
 export function BrowserLive({ target }: { target: BrowserTarget }) {
   const { t } = useTranslation("chat");
   const open = watching(target);
   const [, render] = useReducer((n: number) => n + 1, 0);
+  useEffect(() => {
+    if (!browsedIn(target)) views.set(target.runId, { turn: target.turn, open: false });
+  }, [target]);
   const toggle = () => {
-    if (open) openIn.delete(target.runId);
-    else openIn.set(target.runId, target.turn);
+    views.set(target.runId, { turn: target.turn, open: !open });
     render();
   };
   const id = useId();
