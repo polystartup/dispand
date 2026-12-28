@@ -886,6 +886,37 @@ test("the notification keys go with a workspace whose install holds its organiza
   }
 });
 
+test("of what the install holds for everyone, a copy from one several organizations share holds only its workspace's apps, and no key pair nor proof of an app", async () => {
+  const { ownerId, organizationId, workspaceId } = context;
+  const other = { organizationId: "org_other", workspaceId: "ws_other" };
+  await context.db.execute(sql`alter table workspaces disable trigger workspaces_limit`);
+  await context.db.insert(db.organizations).values({ id: other.organizationId });
+  await context.db.insert(db.workspaces).values({ id: other.workspaceId, name: "Other", organizationId: other.organizationId });
+  await context.db.insert(db.user).values({ id: "olga", name: "Olga", email: "olga@example.com" });
+  for (const [n, userId, at] of [["here", ownerId, { organizationId, workspaceId }] as const, ["there", "olga", other] as const]) {
+    await context.db.insert(db.oauthClient).values({ id: `cl_${n}`, clientId: `https://${n}.example.com/app`, name: n, redirectUris: [`https://${n}.example.com/cb`] });
+    await context.db.insert(db.oauthResource).values({ id: `rs_${n}`, identifier: `https://${n}.example.com/mcp`, name: n });
+    await context.db.insert(db.oauthClientResource).values({ id: `cr_${n}`, clientId: `https://${n}.example.com/app`, resourceId: `https://${n}.example.com/mcp` });
+    await context.db.insert(db.connectorGrants).values({ id: `cg_${n}`, userId, ...at, clientId: `https://${n}.example.com/app`, label: n });
+    await context.db.insert(db.oauthClientAssertion).values({ id: `digest-${n}`, expiresAt: new Date(Date.now() + 60_000) });
+  }
+  await call(router.push.subscribe, { endpoint: "https://push.example.com/1", keys: { p256dh: "k", auth: "a" }, language: "en" }, { context });
+  await vapidKeys(context.db, context.secrets);
+  onTestFinished(() => setTenancy(context.db, shared));
+  setTenancy(context.db, { ...shared, severalOrganizations: true });
+  await confirmed(context);
+  const read = await opened(await bytesOf((await start(context)).body));
+  if (!read.ok) throw new Error(JSON.stringify(read.problems));
+  const { model } = read;
+  expect((await all(model.clients)).map((c) => c.identifier)).toEqual(["https://here.example.com/app"]);
+  expect((await all(model.resources)).map((r) => r.identifier)).toEqual(["https://here.example.com/mcp"]);
+  expect(await all(model.clientResources)).toHaveLength(1);
+  expect((await all(model.connections)).map((c) => c.label)).toEqual(["here"]);
+  expect(await all(model.organizations)).toHaveLength(1);
+  expect(await all(model.pushKeys)).toEqual([]);
+  expect(await all(model.assertions)).toEqual([]);
+});
+
 test("a secret that no key of the install opens any more is left out and listed, and the rest goes", async () => {
   const NOWHERE = "http://127.0.0.1:9/mcp";
   await call(router.tools.create, { name: "Mail", url: `${NOWHERE}?token=${MARK}`, transport: "streamable-http", headers: { "x-key": MARK } }, { context });
