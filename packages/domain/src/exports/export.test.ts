@@ -308,6 +308,17 @@ test("an export that fails midway ends as an error, what was given reads as cut 
   expect(read.ok).toBe(true);
 });
 
+test("an export's transaction says it is the export of its workspace, and says nothing once it ends", async () => {
+  const exporting = async (on: { execute: typeof context.db.execute }) =>
+    ((await on.execute(sql`select current_setting('dispand.export', true) as v`)) as unknown as { rows: { v: string | null }[] }).rows[0]!.v;
+  const said = await withWorkspace({ ...context, address: context.auth.options.baseURL }, async (_model, _names, { tx, authTx }) => [
+    await exporting(tx),
+    await exporting(authTx),
+  ]);
+  expect(said).toEqual([context.workspaceId, context.workspaceId]);
+  expect([null, ""]).toContain(await exporting(context.db));
+});
+
 test("each table's cursors are closed once read: none waits for the end of the export's transaction", async () => {
   await fill(context);
   const left = await withWorkspace({ ...context, address: context.auth.options.baseURL }, async (model, _names, { tx }) => {
@@ -894,9 +905,13 @@ test("of what the install holds for everyone, a copy from one several organizati
   await context.db.insert(db.workspaces).values({ id: other.workspaceId, name: "Other", organizationId: other.organizationId });
   await context.db.insert(db.user).values({ id: "olga", name: "Olga", email: "olga@example.com" });
   for (const [n, userId, at] of [["here", ownerId, { organizationId, workspaceId }] as const, ["there", "olga", other] as const]) {
-    await context.db.insert(db.oauthClient).values({ id: `cl_${n}`, clientId: `https://${n}.example.com/app`, name: n, redirectUris: [`https://${n}.example.com/cb`] });
+    await context.db
+      .insert(db.oauthClient)
+      .values({ id: `cl_${n}`, clientId: `https://${n}.example.com/app`, name: n, redirectUris: [`https://${n}.example.com/cb`] });
     await context.db.insert(db.oauthResource).values({ id: `rs_${n}`, identifier: `https://${n}.example.com/mcp`, name: n });
-    await context.db.insert(db.oauthClientResource).values({ id: `cr_${n}`, clientId: `https://${n}.example.com/app`, resourceId: `https://${n}.example.com/mcp` });
+    await context.db
+      .insert(db.oauthClientResource)
+      .values({ id: `cr_${n}`, clientId: `https://${n}.example.com/app`, resourceId: `https://${n}.example.com/mcp` });
     await context.db.insert(db.connectorGrants).values({ id: `cg_${n}`, userId, ...at, clientId: `https://${n}.example.com/app`, label: n });
     await context.db.insert(db.oauthClientAssertion).values({ id: `digest-${n}`, expiresAt: new Date(Date.now() + 60_000) });
   }
