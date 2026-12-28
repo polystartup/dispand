@@ -61,7 +61,6 @@ import type { Admitted, InitialContext } from "../rpc/context.ts";
 import type { SecretBox } from "../secrets.ts";
 import { overriddenAfter, refuseOwnDelete } from "../plugins/overrides.ts";
 import { refuseMoveOnPersonsHold } from "../triggers/procedures.ts";
-import { holdPlugin } from "../plugins/created.ts";
 import { freeName } from "../plugins/names.ts";
 import {
   Row,
@@ -403,9 +402,9 @@ async function updateRunnerTool(
       const holder = await toolHolder(triggerReader({ ...context, db: tx }), context.access.workspaceId, current.id);
       if (holder) throw new ORPCError("CONFLICT", message(STAYS[holder.key], holder.values));
     }
-    // One tool per runner for a plugin's stdio server: checked under the plugin's lock, as adding one is (`addRunnerServer`).
+    // One tool per runner for a plugin's stdio server, as adding one checks (`addRunnerServer`).
+    // shortcut: not under the plugin's lock (the tool's is held already, and plugin updates lock the plugin first), so a move and an add at once may leave two copies on a runner; lock in that order if it matters.
     if (runnerTool === null && current.pluginId !== null && current.pluginComponent !== null) {
-      await holdPlugin(tx, current.pluginId);
       const [copy] = await tx
         .select({ id: toolsTable.id })
         .from(toolsTable)

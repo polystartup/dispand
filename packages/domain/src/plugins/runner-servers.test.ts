@@ -4,7 +4,7 @@ import { contentDigest } from "@dispand/runner-protocol/digest";
 import type { ServerToRunner } from "@dispand/runner-protocol";
 import { eq } from "drizzle-orm";
 import { expect, test } from "vitest";
-import { agents, agentTools, audit, pluginFiles, plugins as pluginsTable, tools } from "../db/schema.ts";
+import { audit, pluginFiles, plugins as pluginsTable, tools } from "../db/schema.ts";
 import { toolingOf } from "../engine/tooling.ts";
 import { router } from "../rpc/router.ts";
 import { addRunner, failingAudit, runnerWithClis, ownerContext } from "../runners/test-support.ts";
@@ -226,30 +226,6 @@ test("the same stdio server on another runner is another tool, named for that ru
     expect((await toolingOf(fx.ctx.db, { id: "run_none", workspaceId: fx.ctx.workspaceId, snapshot: null }, agent.id)).runnerTools).toMatchObject([
       { id: second.id, runnerId: laptop, plugin: { tool: second.id, plugin: "law-firm" } },
     ]);
-  } finally {
-    fx.remove();
-  }
-});
-
-test("the plugin's own agent set up on another runner gets that runner's copy of its server", async () => {
-  const clerk = "---\nname: Clerk\ndescription: Keeps notes.\nharness: cli\ntools: [notes]\n---\n\nKeep the notes.\n";
-  const fx = await installed({ "com.dispand/agents/clerk.md": clerk });
-  try {
-    const { pluginId } = await installReviewed(fx.ctx, { marketplaceId: fx.market.id, entryName: "law-firm" });
-    await addOnRunner(fx, pluginId);
-    const [plugin] = await fx.ctx.db.select().from(pluginsTable).where(eq(pluginsTable.id, pluginId));
-    const { runnerId: laptop } = await runnerWithClis(fx.ctx, "Laptop");
-    const second = await call(router.plugins.addServer, { pluginId, server: "notes", runnerId: laptop, digest: plugin!.digest! }, { context: fx.ctx });
-    const harness = await call(
-      router.harnesses.create,
-      { name: "Claude", runnerId: laptop, kind: "claude-code", permissionMode: "default" },
-      { context: fx.ctx },
-    );
-    const pick = { agents: [{ name: "Clerk", harnessId: harness.id }] };
-    const { reviewed } = await call(router.plugins.setupPreview, { id: pluginId, pick }, { context: fx.ctx });
-    await call(router.plugins.setUp, { id: pluginId, pick, reviewed }, { context: fx.ctx });
-    const [agent] = await fx.ctx.db.select({ id: agents.id }).from(agents).where(eq(agents.pluginComponent, "Clerk"));
-    expect(await fx.ctx.db.select({ toolId: agentTools.toolId }).from(agentTools).where(eq(agentTools.agentId, agent!.id))).toEqual([{ toolId: second.id }]);
   } finally {
     fx.remove();
   }

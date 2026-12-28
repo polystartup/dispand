@@ -85,7 +85,14 @@ async function addRunnerServer(
   if (!runner) throw new ORPCError("NOT_FOUND", message("tools.runnerNotFound"));
   const row = await context.db.transaction(async (tx) => {
     await holdPlugin(tx, input.pluginId);
-    // Read under the plugin's lock, which every tool it adds takes first.
+    // Read under the plugin's lock, which every tool it adds and every update takes first: the owner added what they reviewed.
+    const [now] = await tx
+      .select({ digest: pluginsTable.digest, components: pluginsTable.components })
+      .from(pluginsTable)
+      .where(eq(pluginsTable.id, input.pluginId));
+    const same = now?.components.mcpServers.find((s) => s.name === server.name);
+    if (now?.digest !== input.digest || !same || same.type !== "stdio" || JSON.stringify(same.entry) !== JSON.stringify(server.entry))
+      throw new ORPCError("CONFLICT", message("plugins.server.changed", { name: server.name }));
     const siblings = await tx
       .select({ name: toolsTable.name, runnerId: toolsTable.runnerId, component: toolsTable.pluginComponent, runnerTool: toolsTable.runnerTool })
       .from(toolsTable)

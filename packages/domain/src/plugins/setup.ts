@@ -391,13 +391,7 @@ async function agentSetup(
   const toolNames = [...new Set([...(pick.servers ?? []).map((s) => s.name), ...ordered.flatMap((a) => a.definition.tools), ...triggers.flatMap(pollTool)])];
   const catalogIds = toolNames.filter((t) => t.startsWith("catalog:")).map((t) => t.slice("catalog:".length));
   const toolRows = await db
-    .select({
-      id: toolsTable.id,
-      pluginId: toolsTable.pluginId,
-      component: toolsTable.pluginComponent,
-      catalogId: toolsTable.catalogId,
-      runnerId: toolsTable.runnerId,
-    })
+    .select({ id: toolsTable.id, pluginId: toolsTable.pluginId, component: toolsTable.pluginComponent, catalogId: toolsTable.catalogId })
     .from(toolsTable)
     .where(
       and(
@@ -406,6 +400,7 @@ async function agentSetup(
       ),
     )
     .orderBy(asc(toolsTable.createdAt));
+  // The plugin's first copy of a server: copies on other runners serve the owner's own agents (`addRunnerServer`).
   const toolOf = new Map<string, Ref>();
   for (const name of toolNames) {
     const id = name.startsWith("catalog:") ? name.slice("catalog:".length) : null;
@@ -455,26 +450,6 @@ async function agentSetup(
     items.push({ tool: "plugins_add_server", input: { pluginId, server: name, url: server.url, transport: server.transport }, from: `server:${name}` });
   }
 
-  // A server added on several runners is a tool on each: an agent gets the one on its harness's runner.
-  const harnessRunners = ordered.length
-    ? await db
-        .select({ id: harnessesTable.id, runnerId: harnessesTable.runnerId })
-        .from(harnessesTable)
-        .where(
-          and(
-            eq(harnessesTable.workspaceId, workspaceId),
-            inArray(
-              harnessesTable.id,
-              ordered.map((a) => a.harnessId),
-            ),
-          ),
-        )
-    : [];
-  const toolFor = (name: string, harnessId: string): Ref | undefined => {
-    const runnerId = harnessRunners.find((h) => h.id === harnessId)?.runnerId;
-    const here = runnerId ? toolRows.find((t) => t.pluginId === pluginId && t.component === name && t.runnerId === runnerId) : undefined;
-    return here?.id ?? toolOf.get(name);
-  };
   for (const { definition: d, harnessId } of ordered) {
     const key = `agent:${d.name}`;
     // Written out even when the definition leaves it out (`agents.create` takes all then), so the owner reads the grant.
@@ -491,7 +466,7 @@ async function agentSetup(
       waiting.push({ definition: key, reason: say("plugins.setup.waiting.noSkill", { skill: s }) });
     const toolIds: Ref[] = [];
     for (const t of new Set(d.tools)) {
-      const tool = toolFor(t, harnessId);
+      const tool = toolOf.get(t);
       if (tool && !toolIds.some((id) => canonicalRef(id) === canonicalRef(tool))) toolIds.push(tool);
       else
         waiting.push({
