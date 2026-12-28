@@ -1,5 +1,5 @@
 import { ChevronRight, Globe } from "lucide-react";
-import { createContext, useEffect, useId, useState } from "react";
+import { createContext, useEffect, useId, useReducer, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { api } from "../../lib/api.ts";
 import type { WorkStep } from "../../lib/assistant-runtime.ts";
@@ -79,22 +79,22 @@ function Screen({ target }: { target: BrowserTarget }) {
   );
 }
 
-// The turn each view is open in, by run and step. A card splitting a running turn ends its work part, and the next one
-// (after the card's own render, with no work part live) opens again on it (`watching`), even before its first Browser action.
+// The turn each run's view is open in. A card splitting a running turn ends its work part, and the next one (after the
+// card's own render, with no work part live) opens again on it (`watching`), even before its first Browser action. By run,
+// not step: a Job's page that moves to another step's browser keeps it open, and hiding it hides it for the run.
 const openIn = new Map<string, string | undefined>();
-const keyOf = (target: BrowserTarget) => `${target.runId}:${target.stepRunId ?? ""}`;
-/** Whether a view of this target is open in its turn. */
-export const watching = (target: BrowserTarget) => openIn.has(keyOf(target)) && openIn.get(keyOf(target)) === target.turn;
+/** Whether a view of this run is open in this turn. */
+export const watching = (target: BrowserTarget) => openIn.has(target.runId) && openIn.get(target.runId) === target.turn;
 
 /** A button to watch the agent's browser, and the view once opened. */
 export function BrowserLive({ target }: { target: BrowserTarget }) {
   const { t } = useTranslation("chat");
-  const key = keyOf(target);
-  const [open, setOpen] = useState(() => watching(target));
+  const open = watching(target);
+  const [, render] = useReducer((n: number) => n + 1, 0);
   const toggle = () => {
-    if (open) openIn.delete(key);
-    else openIn.set(key, target.turn);
-    setOpen(!open);
+    if (open) openIn.delete(target.runId);
+    else openIn.set(target.runId, target.turn);
+    render();
   };
   const id = useId();
   return (
@@ -112,7 +112,7 @@ export function BrowserLive({ target }: { target: BrowserTarget }) {
       </button>
       <div id={id}>
         {/* A new target starts from nothing, never with the last one's frame. */}
-        {open && <Screen key={key} target={target} />}
+        {open && <Screen key={`${target.runId}:${target.stepRunId ?? ""}`} target={target} />}
       </div>
     </div>
   );

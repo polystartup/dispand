@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { ORPCError } from "@orpc/client";
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, expect, test, vi } from "vitest";
 
@@ -127,7 +127,7 @@ test("with two steps, a Job's page watches the live step that last used Browser,
   // The step that browsed has ended: nothing to watch.
   const { rerender } = render(
     <RunBrowser
-      runId="run_1"
+      runId="run_job"
       messages={rows}
       steps={[
         { id: "s1", status: "succeeded" },
@@ -139,7 +139,7 @@ test("with two steps, a Job's page watches the live step that last used Browser,
   // An earlier step browsed, the live one too: the live one's.
   rerender(
     <RunBrowser
-      runId="run_1"
+      runId="run_job"
       messages={[
         ...rows,
         { role: "tool", text: "mcp__web__browser_click", stepRunId: "s2" },
@@ -152,5 +152,19 @@ test("with two steps, a Job's page watches the live step that last used Browser,
     />,
   );
   await userEvent.click(screen.getByRole("button", { name: "Watch the browser" }));
-  expect(fake.runs.browser).toHaveBeenCalledWith({ runId: "run_1", stepRunId: "s2" }, expect.anything());
+  expect(fake.runs.browser).toHaveBeenCalledWith({ runId: "run_job", stepRunId: "s2" }, expect.anything());
+  // Another step browses next: the view stays open on its browser, and hidden there, it is hidden for the run.
+  rerender(
+    <RunBrowser
+      runId="run_job"
+      messages={[...rows, { role: "tool", text: "mcp__web__browser_click", stepRunId: "s3" }]}
+      steps={[
+        { id: "s2", status: "running" },
+        { id: "s3", status: "running" },
+      ]}
+    />,
+  );
+  await waitFor(() => expect(fake.runs.browser).toHaveBeenLastCalledWith({ runId: "run_job", stepRunId: "s3" }, expect.anything()));
+  await userEvent.click(screen.getByRole("button", { name: "Hide the browser" }));
+  expect(watching({ runId: "run_job" })).toBe(false);
 });
