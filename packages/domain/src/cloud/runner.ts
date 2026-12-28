@@ -295,6 +295,8 @@ export class CloudRunner implements HarnessAdapter<CloudHarness> {
   private readonly held = new Set<string>();
   /** Set by `close`: no session's loop runs again in this process. */
   private closed = false;
+  /** Set by `drain`: no loop goes on past the call it is making, nor starts. */
+  private draining = false;
   private readonly client: (h: ClientHarness) => ModelClient;
   private readonly tools: ToolCaller;
   private readonly claimTurn: (sessionId: string) => Promise<boolean>;
@@ -663,6 +665,18 @@ export class CloudRunner implements HarnessAdapter<CloudHarness> {
    * would, and waits for their loops to end, so none writes after. Their rows stay as they are:
    * `recover` goes on with them on the next start.
    */
+  /**
+   * Server shutdown (`Engine.drain`): each session's loop lets go before its next model or tool call, its session left running
+   * for `recover` after the restart; a model call under way is cut (only its tokens, already recorded), a tool call finishes.
+   * Settles once every loop has let go.
+   */
+  async drain(): Promise<void> {
+    this.draining = true;
+    const inModelCall = new Set(this.calls.values());
+    for (const [id, execution] of this.executions) if (inModelCall.has(id)) execution.controller.abort();
+    while (this.driving.size) await Promise.allSettled([...this.driving.values()]);
+  }
+
   async close(): Promise<void> {
     this.closed = true;
     for (const execution of this.executions.values()) execution.controller.abort();
@@ -674,7 +688,7 @@ export class CloudRunner implements HarnessAdapter<CloudHarness> {
 
   /** Makes sure the session's loop runs (once). */
   private kick(id: string) {
-    if (this.closed) return;
+    if (this.closed || this.draining) return;
     this.held.delete(id);
     if (this.driving.has(id)) {
       this.again.add(id);
@@ -747,7 +761,7 @@ export class CloudRunner implements HarnessAdapter<CloudHarness> {
         }
         return found;
       });
-      if (!found) return;
+      if (!found || this.draining) return;
       const row = found.row;
       const call = nextCall(row.items);
       const done = await cancellable(execution.controller.signal, () =>

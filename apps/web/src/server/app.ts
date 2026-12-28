@@ -426,6 +426,23 @@ export async function closeHub(): Promise<void> {
   await app?.hub.close();
 }
 
+/**
+ * Server shutdown, before `closeApp`: no scheduled run starts any more, then the engine drains until `until` (`Engine.drain`):
+ * what it lets go is taken up after the restart. Its runners' sockets and the HTTP server stay open meanwhile.
+ */
+export async function drainApp(until: Date): Promise<void> {
+  const app = await globalForApp.__dispandApp?.catch(() => undefined);
+  if (!app) return;
+  // Together: a slow tick or poll walk mustn't let the engine start more meanwhile. The deadline bounds the scheduler's
+  // wait (`closeApp` waits for what is left of it); the engine's drain bounds itself, the calls it cuts at the deadline included.
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<void>((resolve) => (timer = setTimeout(resolve, Math.max(0, until.getTime() - Date.now()))));
+  await Promise.all([Promise.race([app.scheduler.stop(), late]), app.engine.drain(until)]);
+  clearTimeout(timer);
+  // Again once the scheduler is done: a call a CLI session started meanwhile is waited for, or cut at the deadline, too.
+  await app.engine.drain(until, { last: true });
+}
+
 /** Closes the database and releases its lock if the app was started, so a stopped server exits at once. */
 export async function closeApp(): Promise<void> {
   const app = await globalForApp.__dispandApp?.catch(() => undefined);

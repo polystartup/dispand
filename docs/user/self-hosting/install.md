@@ -219,6 +219,10 @@ What to know about this screen:
 ## Stop and start
 
 `docker compose stop` stops the project and `docker compose start` starts it again. On a stop the
-app has 20 seconds: it closes the runners' connections, lets requests finish for up to 5 seconds,
-cuts the streams still open and closes the database. `restart: unless-stopped` brings both
+app has 60 seconds. First it starts no new work: no scheduled Job, no workflow Tool step, no new
+turn on a cloud harness. For up to 50 seconds it lets the tool calls under way
+finish; a model answer being written is cut. Then it closes the runners' connections, lets requests
+finish for up to 5 seconds, cuts the streams still open and closes the database. What it stopped
+goes on once it is back. Runners keep their sessions running and reconnect. Stopping it a second
+time skips the wait. `restart: unless-stopped` brings both
 containers back after a reboot of the host, unless you stopped them: they then stay stopped.

@@ -47,6 +47,17 @@ export async function setApp(app: App | Promise<App>): Promise<void> {
   (await import("./server/app.ts")).setApp(app);
 }
 
+/** Called on shutdown (see `serve`), first: what is under way may finish until `until` (`drainApp`). */
+export async function drainApp(until: Date): Promise<void> {
+  await (await import("./server/app.ts")).drainApp(until);
+}
+
+/**
+ * How long a stopping server lets the outside calls under way finish (`Engine.drain`), inside its container's stop timeout
+ * (`stop_grace_period: 60s` in `deploy/compose.yaml`), the rest of which closes it.
+ */
+export const DRAIN_MS = 50_000;
+
 /** Called on shutdown (see `serve`), after the runners' connections: the database. */
 export async function closeApp(): Promise<void> {
   await (await import("./server/app.ts")).closeApp();
@@ -72,8 +83,8 @@ function keepServing(): void {
  * runner hub's WebSocket upgrade on `/runner/ws`, with per-path body caps. `app` is the entry's own
  * (built and started, see `buildApp`), supplied with `setApp`; without one, the server opens,
  * migrates and starts its own right after listening (`startOwnApp`), and exits with code 1 when
- * another process runs the engine on its database. On SIGINT or SIGTERM it closes the runners'
- * sockets, the server, then the app, and exits. `middleware`, from another entry, runs after the body caps and
+ * another process runs the engine on its database. On SIGINT or SIGTERM it drains first (`drainApp`, up to `DRAIN_MS`; a
+ * second signal stops waiting), then closes the runners' sockets, the server, then the app, and exits. `middleware`, from another entry, runs after the body caps and
  * before the client files and the routes.
  */
 export async function serve(
@@ -102,9 +113,18 @@ export async function serve(
 
   // Open runner WebSockets and the database's connections (a pool's idle sockets, PGlite's timer)
   // would keep the process alive after the server stops: close them too, runner sockets first.
+  // Aborted by a second signal: the drain stops waiting, and the server closes now.
+  let stopping: AbortController | undefined;
   for (const signal of ["SIGINT", "SIGTERM"] as const) {
-    process.once(signal, () => {
+    process.on(signal, () => {
+      if (stopping) return stopping.abort();
+      const now = (stopping = new AbortController());
       void (async () => {
+        // No new work, and what is under way may finish, with requests and runners still served.
+        const stopped = new Promise<void>((resolve) => now.signal.addEventListener("abort", () => resolve()));
+        await Promise.race([drainApp(new Date(Date.now() + DRAIN_MS)), stopped]).catch(async (err: unknown) =>
+          (await import("@dispand/domain")).logError("drain failed", err),
+        );
         // Upgraded WebSockets are not closed by the HTTP server: close the runners' first.
         await closeRunnerHub();
         // Requests in progress get up to 5 s to finish; then the rest (long-lived streams) are cut.

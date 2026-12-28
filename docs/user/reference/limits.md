@@ -275,7 +275,7 @@ Deleted people are purged once a day, at 03:00 on the server's clock. Audit rows
 | Idle connection kept by the app | 150 seconds | Fixed |
 | Heartbeat of run and Question streams | Every 25 seconds, so the proxy's read timeout must be above 30 seconds | Fixed |
 | Request body | 1 MiB; 11 MiB for file uploads and skills; about 268 MiB for the files a runner tool returns | Fixed |
-| Shutdown grace period | 20 seconds, of which requests get up to 5 to finish | `stop_grace_period` in `compose.yaml` |
+| Shutdown grace period | 60 seconds: tool calls under way get up to 50 to finish, then requests up to 5 | `stop_grace_period` in `compose.yaml`; the 50 seconds are fixed |
 | Processes in the app container | 256 | `pids_limit` in `compose.yaml` |
 | Database connection that stops answering | The app exits after about 20 seconds; the lock of an app whose host died is free within about 15 seconds | Fixed |
 | Metrics export | Every 60 seconds | `OTEL_METRIC_EXPORT_INTERVAL` |

@@ -309,3 +309,17 @@ test("the purge waits for the next 03:00 of the server's clock", async () => {
   expect(untilPurge(at(3))).toBe(24 * 3600_000);
   expect(untilPurge(at(23, 30))).toBe(3.5 * 3600_000);
 });
+
+test("drainApp stops the scheduler and drains the engine together, until the deadline however slow the scheduler, then drains once more", async () => {
+  const { drainApp, setApp } = await import("./app.ts");
+  await drainApp(new Date()); // No app started: nothing to drain.
+  const calls: string[] = [];
+  const until = new Date(Date.now() + 50);
+  const app = {
+    scheduler: { stop: () => (calls.push("scheduler"), new Promise<void>(() => {})) },
+    engine: { drain: async (at: Date, options?: { last?: boolean }) => void calls.push(`${options?.last ? "last" : "drain"} ${at === until}`) },
+  };
+  setApp(app as unknown as Parameters<typeof setApp>[0]);
+  await drainApp(until);
+  expect(calls).toEqual(["scheduler", "drain true", "last true"]);
+});

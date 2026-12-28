@@ -5,7 +5,7 @@ import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { expect, test, vi } from "vitest";
-import { BypassRefused, type ClaudeDeps, type ClaudeSession, DISPAND_TOOL_TIMEOUT_MS, pluginFailure, startClaudeSession } from "./claude.ts";
+import { BypassRefused, type ClaudeDeps, type ClaudeSession, DISPAND_TOOL_TIMEOUT_MS, pluginFailure, startClaudeSession, TASK_WAKE_MS } from "./claude.ts";
 import { cutTurn, mainCall, resultWith, resumedTurn, subagentTurn, threeCalls } from "./fixtures/claude-usage.ts";
 import type { ClaudeTotals } from "./usage.ts";
 import { claudeEnv } from "./config.ts";
@@ -3125,5 +3125,46 @@ test("claude › a hold stops the CLI's background tasks without waiting for the
   // Each once, though every snapshot lists it again.
   await vi.waitFor(() => expect(stoppedTasks).toEqual(["agent_1", "teammate_1"]));
   session.endHeld();
+  await session.done;
+});
+
+test("claude › a session works while its background agent outlives its turn, and until the turn that reads its result starts, so a drain waits for it", async () => {
+  const gates = [0, 1, 2].map(() => {
+    let open!: () => void;
+    const p = new Promise<void>((resolve) => (open = resolve));
+    return { p, open };
+  });
+  const fake = fakeQuery(async function* ({ next }) {
+    await next();
+    yield init;
+    yield tasks("agent_1");
+    yield result();
+    await gates[0]!.p;
+    yield tasks();
+    await gates[1]!.p;
+    // The CLI starts the turn that reads the agent's result by itself.
+    yield init;
+    await gates[2]!.p;
+    yield result();
+    await next();
+  });
+  const { events, session } = run(start, fake.query);
+  await vi.waitFor(() => expect(events.at(-1)).toEqual(expect.objectContaining({ type: "turn-end" })));
+  expect(session.working?.()).toBe(true);
+  gates[0]!.open();
+  await new Promise((r) => setTimeout(r, 20));
+  // Its last task ended, its result not read yet.
+  expect(session.working?.()).toBe(true);
+  const now = Date.now();
+  const clock = vi.spyOn(Date, "now").mockReturnValue(now + TASK_WAKE_MS);
+  expect(session.working?.()).toBe(false);
+  clock.mockRestore();
+  gates[1]!.open();
+  await vi.waitFor(() => expect(events.filter((e) => e.type === "turn-start")).toHaveLength(2));
+  // Its turn runs now, which the drain sees as a turn.
+  expect(session.working?.()).toBe(false);
+  gates[2]!.open();
+  await vi.waitFor(() => expect(events.filter((e) => e.type === "turn-end")).toHaveLength(2));
+  session.close();
   await session.done;
 });

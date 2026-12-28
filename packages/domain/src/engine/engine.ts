@@ -77,7 +77,7 @@ import type { DataEvents } from "../data/events.ts";
 import { uncertainCalls } from "../tools/effects.ts";
 import type { Settled } from "../tools/effect-settling.ts";
 import { OPEN_CALL_MS } from "../workspace/open-calls.ts";
-import { countLimit, heldSettles, noToolSteps, type ToolExecutor } from "../tools/executor.ts";
+import { callsUnderWay, countLimit, cutCallsUnderWay, heldSettles, noToolSteps, type ToolExecutor } from "../tools/executor.ts";
 import { loopOf, nodesOf, type WorkflowDef } from "../workflows/model.ts";
 import { CLOUD_SOURCE, type HarnessAdapter, type InterruptOutcome, isCloud } from "./harness.ts";
 import type { HeldSession } from "../runners/hub.ts";
@@ -266,6 +266,8 @@ const activeEvent = prepared("engine.active_event", (db) =>
     )
     .returning(),
 );
+/** How long a drain past its deadline waits for the calls it cut to be answered and recorded (`Engine.drain`). */
+const CUT_CALLS_MS = 3_000;
 /** Events after which a chat may be idle, its queue to drain. */
 const SETTLING = new Set<HarnessEvent["type"]>(["turn-end", "steer-result", "interrupt-result", "session-ended", "result", "outputs-accepted", "error"]);
 
@@ -398,6 +400,7 @@ export class Engine {
     private readonly cloud?: {
       recover(going: (runId: string) => Promise<boolean>, among?: SQL): Promise<string[]>;
       resumeQueued?(sessionId: string): void;
+      drain?(): Promise<void>;
       close?(): Promise<void>;
       connection?: string;
     },
@@ -2563,6 +2566,28 @@ export class Engine {
           logError("waiting consults failed", err, { ref: runId }),
         );
     return consults.length;
+  }
+
+  /**
+   * Server shutdown (SIGTERM), before `stop`: no Tool step's call or cloud turn starts any more, and each cloud session lets go
+   * before its next model or tool call (a model call under way is cut: only tokens, already recorded). Outside calls under way
+   * here may finish until `until`. Runner sessions go on: their runner keeps its backlog and reconnects. After the restart,
+   * `recover` takes up what was let go.
+   */
+  async drain(until: Date, { last = false }: { last?: boolean } = {}): Promise<void> {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const late = new Promise<void>((resolve) => (timer = setTimeout(resolve, Math.max(0, until.getTime() - Date.now()))));
+    // Then every tool call under way in this process, last: its CLI sessions' too (`platform/tools-mcp.ts`), which go on and
+    // may start more meanwhile.
+    const drained = Promise.all([this.tools.drain(), this.cloud?.drain?.()]).then(() => callsUnderWay());
+    if ((await Promise.race([drained.then(() => true), late.then(() => false)])) === false) {
+      // Past it, a call still under way is answered as one whose outcome is unknown: told so, and recorded, before the server closes.
+      cutCallsUnderWay();
+      // Up to a while past the deadline, however many passes: a later one waits only for what is left of it.
+      const left = Math.max(0, until.getTime() + CUT_CALLS_MS - Date.now());
+      await Promise.race([callsUnderWay(), new Promise((resolve) => setTimeout(resolve, left).unref())]);
+    } else if (last) cutCallsUnderWay(); // Nothing under way: no call starts any more, as the server closes now.
+    clearTimeout(timer);
   }
 
   /**

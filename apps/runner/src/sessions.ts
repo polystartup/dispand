@@ -460,7 +460,10 @@ export class Sessions {
   /** For a drain (`drain.ts`): every session starting or live, whether a turn runs in it, and its calls in flight. */
   drainView(): DrainSession[] {
     const starting = [...this.starting.keys()].filter((id) => !this.live.has(id)).map((id) => ({ id, starting: true, turn: false, calls: 0 }));
-    return [...starting, ...[...this.live].map(([id, s]) => ({ id, starting: false, turn: this.turning.has(id), calls: s.toolsInFlight() }))];
+    return [
+      ...starting,
+      ...[...this.live].map(([id, s]) => ({ id, starting: false, turn: this.turning.has(id) || !!s.working?.(), calls: s.toolsInFlight() })),
+    ];
   }
 
   /** Holds a live session for a drain (`drain.ts`): its running turn is cut once no call is in flight, and no other starts. */

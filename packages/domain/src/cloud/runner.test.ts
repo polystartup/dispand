@@ -97,6 +97,40 @@ async function cloudChat(
   return { context, runner, sessionId, session };
 }
 
+test("a draining server lets a cloud session's tool call finish, then lets go before its next model call; the next start goes on", async () => {
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => (release = resolve));
+  const { tools, calls } = fakeTools();
+  const call = tools.call;
+  const started: string[] = [];
+  tools.call = async (...args) => (started.push(args[1]), await held, call(...args));
+  const model = fakeModel(use("GitHub_create_repo", { name: "x" }, "c1"), say("Done."));
+  const { context, runner, sessionId, session } = await cloudChat(model, tools);
+  await tools.allowAlways!(sessionId, "t1:create_repo");
+  await runner.send(sessionId, "Make it.");
+  await vi.waitFor(() => expect(started).toHaveLength(1));
+  let drained = false;
+  const drain = runner.drain().then(() => (drained = true));
+  await new Promise((resolve) => setTimeout(resolve, 100));
+  // Its tool call is waited for.
+  expect(drained).toBe(false);
+  release();
+  await drain;
+  // Answered, and no model call after it: the session still runs, for the next start.
+  expect(lastTool((await session()).items)).toMatchObject({ callId: "c1", result: "ran t1:create_repo" });
+  expect(model.inputs).toHaveLength(1);
+  expect((await session()).status).toBe("running");
+  await runner.close();
+
+  const next = new CloudRunner(context.db, context.secrets, { client: model.client, tools });
+  const engine = new Engine(context.db, new RoutingAdapter(context.db, new CliHarnessAdapter(context.db, context.hub, context.secrets), next), next);
+  onTestFinished(() => engine.stop());
+  next.onEvent((id, event, seq) => engine.onCloudEvent(id, event, seq));
+  await engine.recover();
+  await vi.waitFor(() => expect(model.inputs).toHaveLength(2));
+  expect(calls).toHaveLength(1);
+});
+
 test.each([false, true])(
   "interrupt fences late model output and errors, preserves partial text, and resumes the same session (late failure: %s)",
   async (fail) => {

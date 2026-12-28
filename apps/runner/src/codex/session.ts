@@ -1292,6 +1292,8 @@ export function startCodexSession(start: CodexSessionStart, cwd: string, session
     hold: () => holdSession(state, emit),
     close,
     toolsInFlight: notifications.toolsInFlight,
+    // From `turn/start` going out, before Codex says it started, and while a subagent's turn outlives the session's own.
+    working: () => state.running || state.others.size > 0,
     // Ended once its cut turn has, with no error, as nothing failed.
     endHeld: () => state.held && (close(), true),
     stop: (message) => finish({ type: "error", message }),
