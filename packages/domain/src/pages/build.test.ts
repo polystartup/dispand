@@ -147,6 +147,15 @@ test("pages build › only whoever decides is given the code, and only while it 
   expect(await seen(s.context.ownerId)).not.toHaveProperty("code");
 });
 
+test("pages build › the addresses a page would invite are shown to a manager deciding, never to the Job", async () => {
+  const s = await setup();
+  const people = [{ email: "ana@example.com", role: "member" }];
+  const { proposalId } = ((await s.propose(await s.show(CODE), { invitePeople: { people } })) as { output: { proposalId: string } }).output;
+  const seen = async (reader: string | JobIdentity) => (await proposalView(s.context.db, reader, proposalId))!.items[0]!;
+  expect(await seen(s.context.ownerId)).toMatchObject({ input: { powers: { invitePeople: { people } } } });
+  expect(await seen(s.job)).toMatchObject({ input: { powers: { invitePeople: { people: [{ email: "", role: "member" }] } } } });
+});
+
 test("pages build › a page may do what its approved card said, on tables of its workspace", async () => {
   const s = await setup();
   const artifactId = await s.show(CODE);
