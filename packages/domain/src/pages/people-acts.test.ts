@@ -80,4 +80,13 @@ test("a page lists people and teams by name, never an email, changes teams and r
     { result: "ok", details: { tool: "teams_remove", teamName: "Purchasing" } },
   ]);
   void rae;
+
+  // A manager may leave through the page, as through People: their removal takes the rights the check would read.
+  await use("people_remove", { userId: "mia" });
+  expect(
+    await owner.db
+      .select()
+      .from(workspaceMembers)
+      .where(and(eq(workspaceMembers.workspaceId, owner.workspaceId), eq(workspaceMembers.userId, "mia"))),
+  ).toEqual([]);
 });
