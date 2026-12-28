@@ -2,7 +2,7 @@ import { call } from "@orpc/server";
 import { and, eq, inArray } from "drizzle-orm";
 import { expect, onTestFinished, test, vi } from "vitest";
 import { CHECK_REFUSALS, STEERED_START_PROTOCOL } from "@dispand/runner-protocol";
-import { audit, events, rows, runners, runs } from "../db/schema.ts";
+import { audit, events, rows, runners, runs, stepRuns } from "../db/schema.ts";
 import { stored } from "../messages/index.ts";
 import { callPlatformTool } from "../platform/call.ts";
 import { router } from "../rpc/router.ts";
@@ -13,6 +13,7 @@ import { atWork } from "../workspace/at-work.ts";
 import { IMPORT, ROW_WRITES } from "./done-when.ts";
 import { CHECK_LOST, CHECK_NOT_IN_TRIAL, CHECK_STOPPED } from "./runner-check.ts";
 import { Engine } from "./engine.ts";
+import { CLOUD_SOURCE } from "./harness.ts";
 import { Scheduler } from "./scheduler.ts";
 import { FakeAdapter } from "./test-support.ts";
 
@@ -266,6 +267,21 @@ test("a Job whose trigger asks for a check is checked by its runner on the branc
   await new Promise((resolve) => setTimeout(resolve, 200));
   expect((await s.runOf(stopped)).proof).toMatchObject([{ error: CHECK_STOPPED, sha: null }]);
   expect(await ended(stopped)).toMatchObject({ reason: "stopped", check: "stopped", runnerId });
+});
+
+test("a Job whose last step ran in a cloud session has no runner for its check, and fails as not run", async () => {
+  const s = await setup();
+  const go = await s.trigger({ kind: "manual", placement: "button" }, { passes });
+  const runId = await s.start(go.id);
+  const { sessionId } = await launchedStep(s.context.db, runId);
+  await s.context.db.update(stepRuns).set({ runnerId: CLOUD_SOURCE }).where(eq(stepRuns.runId, runId));
+  await s.engine.onHarnessEvent(sessionId, { type: "result", text: "Done." }, { runnerId: CLOUD_SOURCE, seq: 1 });
+  await vi.waitFor(async () => expect((await s.runOf(runId)).status).not.toBe("running"));
+  expect(s.adapter.checks).toEqual([]);
+  expect(await s.runOf(runId)).toMatchObject({
+    status: "failed",
+    proof: [{ kind: "check", runnerId: null, error: expect.stringMatching(/ran on no runner/) }],
+  });
 });
 
 test("a Job whose organization the install refuses starts no check until the refusal ends", async () => {

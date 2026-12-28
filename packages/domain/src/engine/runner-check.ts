@@ -7,7 +7,7 @@ import { newId } from "../ids.ts";
 import { ACTIVE_RUN } from "./discovery.ts";
 import { logError } from "../log.ts";
 import { inRunScope } from "../db/scope.ts";
-import type { HarnessAdapter } from "./harness.ts";
+import { CLOUD_SOURCE, type HarnessAdapter } from "./harness.ts";
 import { type Out, runView } from "./views.ts";
 
 // A trigger's "Done when" check on a commit (`passes`): as a Job that ended well is about to succeed, its runner checks the
@@ -108,18 +108,20 @@ export class RunnerChecks {
         .where(and(eq(stepRuns.runId, runId), isNotNull(stepRuns.runnerId)))
         .orderBy(desc(stepRuns.startedAt))
         .limit(1);
+      // A cloud session's step names no runner of the workspace's: none runs its check.
+      const runnerId = step?.runnerId && step.runnerId !== CLOUD_SOURCE ? step.runnerId : null;
       const now = new Date().toISOString();
       const item: JobCheckProof = {
-        ...{ kind: "check", requestId: newId("req"), runnerId: step?.runnerId ?? null, repository: passes.repository, branch: passes.branch },
+        ...{ kind: "check", requestId: newId("req"), runnerId, repository: passes.repository, branch: passes.branch },
         ...{ sha: null, passed: null, startedAt: now, at: null },
       };
-      if (!step?.runnerId) {
+      if (!runnerId) {
         await addProof(tx, runId, [{ ...item, error: NO_RUNNER, at: now }]);
         return false;
       }
       await addProof(tx, runId, [item]);
       await this.shown(tx, runId, out);
-      return { runnerId: step.runnerId, requestId: item.requestId, passes, startedAt: now };
+      return { runnerId, requestId: item.requestId, passes, startedAt: now };
     });
     this.host.publish(out);
     if (send === "refused") {
