@@ -808,8 +808,11 @@ test("a failed Job's row is retried once: Take again refuses a Job run again, an
   await s.end(first!, "error");
   const [second] = await s.scheduler.tick();
   expect(await s.stateOf(trigger.id, a.id)).toBe("failed");
-  await call(router.jobs.rerun, { runId: first! }, { context: s.context });
+  const { runId: again } = await call(router.jobs.rerun, { runId: first! }, { context: s.context });
   await expect(call(router.triggers.takeAgain, { id: trigger.id, rowId: a.id }, { context: s.context })).rejects.toMatchObject({ code: "CONFLICT" });
+  // The row is the new Job's now: taken by it, and not taken again for an edit while it goes.
+  expect((await s.context.db.select().from(takeRows).where(eq(takeRows.rowId, a.id)))[0]).toMatchObject({ state: "taken", runId: again });
+  await s.update(a.id, { [s.name.id]: "A, renamed" });
   await s.end(second!, "error");
   await s.scheduler.tick();
   expect(await call(router.triggers.takeAgain, { id: trigger.id, rowId: b.id }, { context: s.context })).toEqual({ ok: true });

@@ -154,6 +154,11 @@ export async function rerunJob(
         const [root] = await tx.select({ state: roots.state }).from(runs).innerJoin(roots, eq(roots.id, runs.rootId)).where(eq(runs.id, run.id));
         if (root && root.state !== "going") throw new RerunRefused("jobs.rerunCheckpoint");
         await tx.update(runs).set({ rerunOf: run.id }).where(eq(runs.id, id));
+        // A Take next row's entry follows it: taken by the new Job until it ends (`closeEnded`), so no pick takes the row meanwhile, and it shows.
+        await tx
+          .update(takeRows)
+          .set({ runId: id, state: "taken", takenAt: now })
+          .where(and(eq(takeRows.triggerId, triggerId), eq(takeRows.runId, run.id)));
         // A managers' record stays one: what marked it (a managers-only Job's value in the row a list took) isn't all read again from its change.
         if (failed.managersOnly && kept.kind === "event") await markManagersOnly(tx, id, { eventId: kept.eventId });
         const seen = await tx
