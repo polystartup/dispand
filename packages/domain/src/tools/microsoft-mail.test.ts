@@ -219,8 +219,9 @@ test("a write Graph may have taken without an answer says so and where to look, 
   await connect(s);
   const message = { to: ["ada@example.com"], subject: "Hi", body: "Hello" };
   const said = async (action: string) => (await callAction(s, action, message)).result;
-  const sent = { isError: true, text: "Microsoft didn't confirm: the message may have been sent. Check Sent Items before sending it again." };
-  const saved = { isError: true, text: "Microsoft didn't confirm: the draft may have been saved. Check Drafts before saving it again." };
+  // Marked unanswered too: the call's record says its outcome is unknown (`tool_effects`).
+  const sent = { isError: true, unanswered: true, text: "Microsoft didn't confirm: the message may have been sent. Check Sent Items before sending it again." };
+  const saved = { isError: true, unanswered: true, text: "Microsoft didn't confirm: the draft may have been saved. Check Drafts before saving it again." };
   for (const how of ["lost", 500, 503] as const) {
     s.ms.answer(how);
     expect(await said("send_message")).toEqual(sent);

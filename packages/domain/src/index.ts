@@ -34,6 +34,7 @@ export { clearExports, exportsDirIn, startExport } from "./exports/start.ts";
 export { MAX_PART_BYTES, sweepImports } from "./imports/staged.ts";
 export { openUpgradeNotices } from "./spending/items.ts";
 export { releaseReservationsOf } from "./spending/reservations.ts";
+export { uncertainCallsOf } from "./tools/effects.ts";
 export { sweepContent } from "./retention/sweep.ts";
 export { auditPerson } from "./workspace/profile.ts";
 export { purgeArchivedPeople } from "./workspace/purge.ts";

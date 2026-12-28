@@ -17,6 +17,7 @@ import {
   schedules,
   stepRuns,
   takeRows,
+  toolEffects,
   triggers,
   type RunStatus,
   workflows,
@@ -338,6 +339,8 @@ export function recoverScopes(db: Db): Promise<Scope[]> {
     () => ofRuns(db).innerJoin(stepRuns, eq(stepRuns.runId, runs.id)).innerJoin(roots, eq(roots.id, runs.rootId)).where(heldStep),
     () => ofRuns(db).innerJoin(questions, eq(questions.consultRunId, runs.id)).where(unansweredConsult),
     () => ofRuns(db).innerJoin(stepRuns, eq(stepRuns.runId, runs.id)).innerJoin(cloudSessions, eq(cloudSessions.stepRunId, stepRuns.id)).where(liveCloudStep),
+    // A call still under way when the process stopped, whatever its Job does now (`uncertainCalls`).
+    () => ofRuns(db).innerJoin(toolEffects, eq(toolEffects.runId, runs.id)).where(eq(toolEffects.state, "calling")),
   );
 }
 

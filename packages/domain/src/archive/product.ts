@@ -426,6 +426,8 @@ export const PRODUCT: { [K in SetupKind | LaterKind]: Record<string, Check<K>> }
   spending: engineWritten,
   // What a provider or a CLI reported, at the price then.
   calls: engineWritten,
+  // What the engine recorded around a call.
+  toolEffects: engineWritten,
   endedBudgets: { fields: (budget) => budgetProblem({ scope: "trigger", triggerId: GONE }, budget) },
   questions: {
     // A notice's words are the engine's.

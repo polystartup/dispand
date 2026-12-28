@@ -56,6 +56,7 @@ const OUTSIDE: Record<string, string> = {
   email_deliveries: "ids and times of a notice e-mail",
   email_failure_deliveries: "ids and times of a failed Job's notice e-mail",
   note_push_deliveries: "ids and times of a note's push",
+  tool_effects: "ids, an action's name, a keyed fingerprint of its input and a state: deleted with its Job's record",
 };
 
 test("every column of a run's rows is either its record or its content, and every table pointing at them is listed", () => {

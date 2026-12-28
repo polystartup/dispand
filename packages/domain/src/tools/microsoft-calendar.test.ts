@@ -220,6 +220,19 @@ test("a malformed event is refused before Graph is asked, and Graph's refusals i
   expect(s.ms.posted).toEqual([]);
 });
 
+test("a change or deletion Graph may have taken without an answer says so and where to look, never to try again", async () => {
+  const s = await calendarSetup();
+  await connect(s);
+  s.ms.answer(503);
+  expect(await said(s, "update_event", { id: "e1", subject: "Moved" })).toEqual({
+    isError: true,
+    unanswered: true,
+    text: "Microsoft didn't confirm: the event may have been changed. Check it before changing it again.",
+  });
+  s.ms.answer(503);
+  expect(await said(s, "delete_event", { id: "e1" })).toMatchObject({ unanswered: true, text: expect.stringContaining("Check the calendar") });
+});
+
 test("a look-alike address gets neither the install's client nor the in-process server", async () => {
   const s = await calendarSetup();
   await call(router.tools.update, { id: s.id, url: "https://graph.microsoft.com.evil.example/v1.0/me" }, { context: s.ctx });

@@ -61,6 +61,7 @@ const PLACES: Record<string, Place[]> = {
   "queued authorId": [{ table: schema.chatQueue, column: schema.chatQueue.ownerId }],
   "spending toppedUpById": [{ table: schema.spending, column: schema.spending.toppedUpBy }],
   "calls personId": [{ table: schema.spendingCalls, column: schema.spendingCalls.userId }],
+  "toolEffects personId": [{ table: schema.toolEffects, column: schema.toolEffects.ownUserId }],
   "questions addresseeId": [{ table: schema.questions, column: schema.questions.addresseeId }],
 };
 /** The places that are a row of their own, which nobody's took. */

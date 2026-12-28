@@ -285,5 +285,9 @@
     "seeCases": "See the agent's cases",
     "full": "An agent keeps at most 20 cases: delete one first."
   },
-  "managersOnlyJob": "Managers only: this Job read a table only managers can open."
+  "managersOnlyJob": "Managers only: this Job read a table only managers can open.",
+  "uncertain": {
+    "line": "Outcome unknown: {{action}} on {{tool}}, {{when}}. It may or may not have happened: check the service before doing it again.",
+    "goneTool": "a deleted tool"
+  }
 }

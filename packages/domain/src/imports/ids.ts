@@ -28,7 +28,17 @@ export const NEW_IDS: Record<Kind, string | null> = {
     reads: null,
     queued: "msg",
   },
-  ...{ sessions: "ses", transcript: null, spending: "spend", calls: "call", endedBudgets: "limit", questions: "q", proposals: "prop", setupSteps: "sts" },
+  ...{
+    sessions: "ses",
+    transcript: null,
+    spending: "spend",
+    calls: "call",
+    toolEffects: "eff",
+    endedBudgets: "limit",
+    questions: "q",
+    proposals: "prop",
+    setupSteps: "sts",
+  },
   ...{ conflicts: "conflict", releaseNotes: "read", fires: "fire", events: "evt", eventFires: "fire", polls: "poll", notes: "note", audit: "aud" },
   ...{ privateMemories: "mem", revisions: "memrev", ownPages: "page", widgets: "widget", pins: null },
   // An organization is never made: it is the one that receives (`IdMap.of`).

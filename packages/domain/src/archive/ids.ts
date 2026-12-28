@@ -289,6 +289,11 @@ const PLACES: Record<Kind, Record<string, Kind | readonly Kind[]>> = {
     personId: "people",
     enrollmentId: "enrollments",
   },
+  toolEffects: {
+    jobId: "jobs",
+    toolId: "tools",
+    personId: "people",
+  },
   endedBudgets: {
     setById: "people",
   },

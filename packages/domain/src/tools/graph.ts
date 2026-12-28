@@ -1,6 +1,7 @@
 import { UnauthorizedError, withOAuth } from "@modelcontextprotocol/client";
 import { McpServer } from "@modelcontextprotocol/server";
 import { SayError } from "../messages/index.ts";
+import { UNANSWERED } from "./errors.ts";
 import type { InProcessServer } from "./mcp.ts";
 import { GRAPH_URL } from "./oauth-provider.ts";
 
@@ -56,6 +57,9 @@ type Attachment = { content: { type: "resource"; resource: { uri: string; mimeTy
 /** For Graph's answer to a write: well under the call's own deadline, which would end it before it says the write may have gone through. */
 const WRITE_TIMEOUT_MS = 45_000;
 
+/** A request that may change something at Microsoft's: anything but a read. */
+const writes = (init: RequestInit) => init.method !== undefined && init.method !== "GET";
+
 /** Runs an action, its failures told in Dispand's words only; `unanswered`: when Microsoft gave no answer to go by. */
 export const run =
   <A>(work: (args: A) => Promise<ReturnType<typeof result> | Attachment>, unanswered = "Microsoft couldn't be reached: try again in a moment.") =>
@@ -63,8 +67,13 @@ export const run =
     try {
       return await work(args);
     } catch (error) {
-      const text = error instanceof Refusal || error instanceof SayError ? error.message : unanswered;
-      return { content: [{ type: "text" as const, text }], isError: true };
+      const answered = error instanceof Refusal || error instanceof SayError;
+      // No answer to go by: the call's record says its outcome is unknown (`tool_effects`).
+      return {
+        content: [{ type: "text" as const, text: answered ? error.message : unanswered }],
+        isError: true,
+        ...(answered ? {} : { _meta: { [UNANSWERED]: true } }),
+      };
     }
   };
 
@@ -94,7 +103,7 @@ export function graphServer(catalogId: string, place: Place, register: (server: 
         )(async (input, options) => {
           try {
             // The write alone, each try of it: not the token's renewal between them.
-            const write = input === target.href && init.method === "POST";
+            const write = input === target.href && writes(init);
             // The connection's screened fetch, to Graph alone, checked above (a Semgrep SSRF false positive).
             // nosemgrep
             return await fetch(input, write ? { ...options, signal: AbortSignal.any([signal, AbortSignal.timeout(WRITE_TIMEOUT_MS)]) } : options);
@@ -113,7 +122,7 @@ export function graphServer(catalogId: string, place: Place, register: (server: 
           throw error;
         }
         // A write Graph failed on may still have been taken: no refusal, no answer to go by.
-        if (init.method === "POST" && response.status >= 500) throw new Error("unanswered");
+        if (writes(init) && response.status >= 500) throw new Error("unanswered");
         if (!response.ok) throw new Refusal(refusalFor(response.status, place), response.status);
         return response;
       }

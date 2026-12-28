@@ -766,6 +766,21 @@ const CallRecord = only({
   enrollmentId: Named("enrollments").nullable(),
   provider: Name.nullable(),
 }).refine((c) => c.enrollmentId === null || c.personal, { path: ["enrollmentId"] });
+/**
+ * A Job's call that may change something, as `tool_effects` records it: the tool, the action and how it ended, never its
+ * input. One still under way is said `uncertain`: its answer can't come here.
+ */
+const ToolEffectRecord = only({
+  id: Id("toolEffects"),
+  jobId: Job,
+  toolId: Named("tools"),
+  action: Name,
+  state: z.enum(["done", "failed", "uncertain"]),
+  /** Whose private account it was made with, while they are there: only they are told of it. */
+  personId: Person,
+  startedAt: Time,
+  settledAt: Time.nullable(),
+});
 /** A deleted trigger's budget or limit per Job: it holds the Jobs that one started until its period ends. */
 const EndedBudgetRecord = only({
   id: Id("endedBudgets"),
@@ -1277,6 +1292,7 @@ export const HISTORY = {
   transcript: TranscriptRecord,
   spending: SpendingRecord,
   calls: CallRecord,
+  toolEffects: ToolEffectRecord,
   endedBudgets: EndedBudgetRecord,
   questions: QuestionRecord,
   proposals: ProposalRecord,

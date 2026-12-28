@@ -411,7 +411,7 @@ function writeActions(server: McpServer, { graph, json }: Graph) {
         body: JSON.stringify(eventOf(e)),
       });
       return result({ id: made.id });
-    }),
+    }, "Microsoft didn't confirm: the event may have been created. Check the calendar before creating it again."),
   );
   server.registerTool(
     "update_event",
@@ -432,7 +432,7 @@ function writeActions(server: McpServer, { graph, json }: Graph) {
       if (Object.keys(change).length === 0) throw new Refusal("Give at least one field to change.");
       await send("PATCH", `/events/${segment(id)}`, change);
       return result({ id, updated: true });
-    }),
+    }, "Microsoft didn't confirm: the event may have been changed. Check it before changing it again."),
   );
   server.registerTool(
     "delete_event",
@@ -443,7 +443,7 @@ function writeActions(server: McpServer, { graph, json }: Graph) {
     run(async ({ id }) => {
       await send("DELETE", `/events/${segment(id)}`);
       return result({ id, deleted: true });
-    }),
+    }, "Microsoft didn't confirm: the event may have been deleted. Check the calendar before deleting it again."),
   );
   server.registerTool(
     "respond_to_event",
@@ -462,6 +462,6 @@ function writeActions(server: McpServer, { graph, json }: Graph) {
       if (comment && !sendResponse) throw new Refusal("A `comment` goes with the answer: leave it out when `sendResponse` is false.");
       await send("POST", `/events/${segment(id)}/${RESPONSES[response]}`, { ...(comment ? { comment } : {}), sendResponse });
       return result({ id, response });
-    }),
+    }, "Microsoft didn't confirm: the response may have been sent. Check the event before responding again."),
   );
 }

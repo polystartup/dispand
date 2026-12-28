@@ -41,7 +41,7 @@ const handlers = new WeakMap<PlatformApp, ReturnType<typeof createMcpHandler>>()
 function toolsHandler(app: PlatformApp) {
   let handler = handlers.get(app);
   if (!handler) {
-    const installed = new InstalledTools(app.db, app.secrets, app.tools, (workspaceId) => app.engine.questionChanged(workspaceId));
+    const installed = new InstalledTools(app.db, app.secrets, app.tools, (workspaceId) => app.engine.questionChanged(workspaceId), app.engine.connection);
     handler = createMcpHandler(
       (ctx) => {
         // The low-level server: a tool's own JSON Schema is shown as it is and never compiled here
@@ -100,7 +100,7 @@ function toolsHandler(app: PlatformApp) {
           );
           // Kept apart from the call: a failed write never hides the tool's result from the session. Only what the tool answered:
           // a call it never answered (timed out, its reply lost, never sent) may still have acted, so nothing is said of it.
-          if (approved && called.ok)
+          if (approved && called.ok && !called.result.unanswered)
             await recordOutcome(app.db, approved, !called.result.isError).catch((err: unknown) =>
               logError("approval outcome not recorded", err, { ref: job.runId }),
             );

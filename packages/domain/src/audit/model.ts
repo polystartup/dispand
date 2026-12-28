@@ -60,6 +60,7 @@ export const AUDIT_ACTIONS = [
   "conversation.setupPostponed",
   "platform.call",
   "tool.call",
+  "tool.uncertain",
   "tool.moved",
   "poll.run",
   "poll.itemRetried",

@@ -95,6 +95,9 @@ export function fakeMicrosoft() {
       if (path === "/calendar") return Response.json({ id: "c1", owner: { name: "Ada", address: person.address } });
       // Graph failing while it reads an event in its own zone.
       if (req.headers.get("prefer")?.includes("Busy Standard Time")) return new Response(null, { status: 503 });
+      // A calendar write Graph fails on, as asked (`answer`).
+      if (req.method !== "GET" && typeof answers === "number" && path.startsWith("/events/"))
+        return Response.json({ error: { code: "x" } }, { status: answers });
       const calendar = calendarRoute(req.method, path, url.searchParams, body, farReading(req.headers.get("prefer"), allDay.moved));
       if (calendar) {
         if (req.method !== "GET" && calendar.status < 400)

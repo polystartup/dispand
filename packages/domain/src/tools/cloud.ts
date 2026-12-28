@@ -110,12 +110,14 @@ export function installedToolCaller(db: Db, secrets: SecretBox, installed: Insta
       const note = limited ? { limit: { kind: "limit" as const, outcome: "allowed" as const } } : {};
       // Refused before calling (the tool changed), it surely didn't act.
       if (!called.ok) return { text: storedSentence(called.error), isError: true, ...(current ? { unanswered: true as const } : {}), ...note };
-      if (!jobId || !filesOwnerId || !files) return { text: called.result.agentText ?? called.result.text, isError: called.result.isError, ...note };
+      // Its server couldn't tell whether it acted: said so, as for a call that got no answer.
+      const lost = called.result.unanswered ? { unanswered: true as const } : {};
+      if (!jobId || !filesOwnerId || !files) return { text: called.result.agentText ?? called.result.text, isError: called.result.isError, ...lost, ...note };
       const result = await keepJobFiles(db, files, { ownerId: filesOwnerId, runId: jobId }, called.result).catch((err: unknown) => {
         logError("tool files not kept", err, { ref: jobId });
         return null;
       });
-      return result ? { text: result.text, isError: result.isError, ...note } : { text: TOOL_TEXTS.filesNotKept, isError: true, ...note };
+      return result ? { text: result.text, isError: result.isError, ...lost, ...note } : { text: TOOL_TEXTS.filesNotKept, isError: true, ...lost, ...note };
     },
   };
 }

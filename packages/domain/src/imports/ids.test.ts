@@ -193,6 +193,8 @@ const COLUMNS: Record<string, From> = {
   "spending.agent_id": from("spending agentId"),
   "spending.trigger_id": from("spending triggerId"),
   "spending.run_id": from("spending jobId"),
+  "tool_effects.tool_id": from("toolEffects toolId"),
+  "tool_effects.own_user_id": from("toolEffects personId"),
   "spending_calls.run_id": from("calls jobId"),
   "spending_calls.step_run_id": from("calls stepId"),
   "spending_calls.harness_id": from("calls harnessId"),

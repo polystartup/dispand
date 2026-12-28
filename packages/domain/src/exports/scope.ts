@@ -153,6 +153,7 @@ export function namedPeople(at: Pick<Source, "workspaceId" | "organizationId">):
       ...from(db.spendingLimits, eq(db.spendingLimits.workspaceId, w), db.spendingLimits.setBy),
       ...from(db.spending, eq(db.spending.workspaceId, w), db.spending.toppedUpBy),
       ...from(db.spendingCalls, eq(db.spendingCalls.workspaceId, w), db.spendingCalls.userId),
+      ...from(db.toolEffects, in_.run(db.toolEffects.runId), db.toolEffects.ownUserId),
       ...from(db.modelPrices, in_.harness(db.modelPrices.harnessId), db.modelPrices.setBy),
       ...from(db.pages, eq(db.pages.workspaceId, w), db.pages.ownerId),
       ...from(db.pageVersions, in_.page(db.pageVersions.pageId), db.pageVersions.approvedBy),

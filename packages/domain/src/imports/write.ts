@@ -982,6 +982,12 @@ export class Writer {
       // Whose subscription it used, which is nobody else's.
       await this.#add(schema.spendingCalls, { ...rest, workspaceId, runId, stepRunId, userId: await this.#by("calls", c.id, "personId", personId, null) });
     });
+    await this.#all("toolEffects", async (e) => {
+      const { id, jobId: runId, toolId, action, state, personId, startedAt, settledAt } = e;
+      // Its input's fingerprint was keyed by the old install and named the tool's id there: it matches no call here.
+      const ownUserId = await this.#by("toolEffects", id, "personId", personId, null);
+      await this.#add(schema.toolEffects, { id, workspaceId, runId, toolId, action, inputHash: "", state, ownUserId, startedAt, settledAt });
+    });
     await this.#all("questions", async (q) => {
       const { id, jobId: runId, spendingId, pluginId, stepId: stepRunId, sessionId, sessionQuestion, placement, kind, remember, status, about, route } = q;
       const { outcome, createdAt, answeredAt, proposalId, consumedAt, deliveredAt, input, carriedIn, orphaned, rootId, addresseeAgentId, answerBy, grantId } =

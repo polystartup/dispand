@@ -14,7 +14,14 @@ function upsert<T extends { id: string }>(list: T[], row: T): T[] {
 /** Applies one `runs.stream` event: a snapshot replaces everything, any other event upserts its row. */
 export function applyRunEvent(state: RunSnapshot | null, event: RunStreamEvent): RunSnapshot | null {
   if (event.type === "snapshot") {
-    return { run: event.run, steps: event.steps, messages: event.messages, questions: event.questions, queue: event.queue };
+    return {
+      run: event.run,
+      steps: event.steps,
+      messages: event.messages,
+      questions: event.questions,
+      queue: event.queue,
+      ...(event.uncertain ? { uncertain: event.uncertain } : {}),
+    };
   }
   if (!state) return state;
   switch (event.type) {

@@ -43,6 +43,7 @@ import {
 } from "./oauth-provider.ts";
 
 export { refusedListing, ToolError } from "./errors.ts";
+import { UNANSWERED } from "./errors.ts";
 
 export { inboundProblem, MAX_MESSAGE_VALUES, MAX_RESPONSE_BYTES } from "./inbound.ts";
 
@@ -98,6 +99,8 @@ export type ToolResult = {
   files?: ToolFile[];
   hasMore?: boolean;
   confirmed?: true;
+  /** Its server says it couldn't tell whether the action was carried out (`_meta` `dispand/unanswered`: Graph's "didn't confirm"). */
+  unanswered?: true;
 };
 
 /**
@@ -867,6 +870,7 @@ export function createMcpConnector(opts: ConnectorOptions = {}): ToolConnector {
         // Once sent, its action may have run: whoever called is told to check before calling again.
         if (error instanceof ToolError && error.say.key === "tools.fail.timeout" && confirming.calling)
           error = new ToolError("tools.fail.callTimeout", { host: new URL(target.url).host });
+        if (error instanceof ToolError && confirming.calling && unansweredFailure(error)) error.unanswered = true;
         // A server that fails the call once declined doesn't hide why, nor one that fails it once confirmed that it was.
         throw kept(confirming.declined ? declined(target, confirming.declined) : error, confirming);
       });
@@ -885,7 +889,27 @@ function resultOf(result: CallToolResult, clean: <T>(value: T) => T): ToolResult
     isError: result.isError === true,
     ...(files.length > 0 ? { files } : {}),
     ...(result._meta?.result_has_more === true ? { hasMore: true } : {}),
+    ...(result.isError === true && result._meta?.[UNANSWERED] === true ? { unanswered: true as const } : {}),
   };
+}
+
+/**
+ * Whether a call that was sent failed with no answer to go by: timed out, cancelled, its connection lost, its answer too large
+ * to read, or its server failing (5xx). A refusal, a redirect, a missing sign-in or capability is an answer: the action didn't run.
+ */
+function unansweredFailure(error: ToolError): boolean {
+  const key = error.say.key;
+  // Its answer came, but too large or too many values to read: whatever it said is lost.
+  const lost = [
+    "tools.fail.callTimeout",
+    "tools.fail.timeout",
+    "tools.fail.cancelled",
+    "tools.fail.unreachable",
+    "tools.fail.tooLarge",
+    "tools.fail.tooManyValues",
+  ];
+  if (lost.includes(key)) return true;
+  return (key === "tools.fail.answered" || key === "tools.fail.answeredSaying") && Number(error.say.values?.status) >= 500;
 }
 
 /** `error`, marked when Dispand gave the call's server a confirmation before it failed. */

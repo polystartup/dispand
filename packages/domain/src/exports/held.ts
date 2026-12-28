@@ -47,7 +47,15 @@ export async function numberWaiting(at: Source, names: Names, people: SetupRows[
 /** What a held record hangs on: without it, it is gone too. */
 const NEEDS: { [K in Kind]?: string[] } = {
   ...{ items: ["triggerId"], jobs: ["workflowId"], steps: ["jobId"], messages: ["jobId"], artifacts: ["jobId", "messageId"], reads: ["conversationId"] },
-  ...{ queued: ["jobId", "stepId"], sessions: ["stepId"], transcript: ["sessionId"], questions: ["jobId"], proposals: ["jobId"], setupSteps: ["jobId"] },
+  ...{
+    queued: ["jobId", "stepId"],
+    sessions: ["stepId"],
+    transcript: ["sessionId"],
+    questions: ["jobId"],
+    proposals: ["jobId"],
+    setupSteps: ["jobId"],
+    toolEffects: ["jobId"],
+  },
   ...{ eventFires: ["triggerId", "eventId"], notes: ["jobId"], privateMemories: ["agentId"], revisions: ["memoryId"], pins: ["pageId"] },
   ...{ widgets: ["pageId", "workflowId", "triggerId", "tableId"], enrollments: ["runnerId"], personalGrants: ["stepId", "runnerId"] },
 };

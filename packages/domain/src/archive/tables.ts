@@ -131,6 +131,7 @@ export const TABLES: Record<string, Place[]> = {
   audit: history("audit"),
   spending: history("spending"),
   spending_calls: history("calls"),
+  tool_effects: history("toolEffects"),
   notes: history("notes"),
   // What an import keeps for someone who hasn't accepted their invitation yet: each as the kind it was, some of the setup and of the install too.
   held_records: history("jobs", "privateMemories", "ownPages"),

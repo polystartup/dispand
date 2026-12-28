@@ -44,6 +44,7 @@ import {
 import { waitOf } from "../questions/move.ts";
 import { memberName } from "../questions/receive.ts";
 import { proposalView } from "../platform/proposals.ts";
+import { uncertainOf } from "../tools/effects.ts";
 import { loadToolSchemas } from "../tools/executor.ts";
 import { newId } from "../ids.ts";
 import { message, type Message } from "../messages/index.ts";
@@ -548,7 +549,10 @@ async function snapshot(reader: RunReader, run: typeof runsTable.$inferSelect) {
   // What its person is asked apart is about their own account: told to them alone.
   const theirs = ownerId === run.ownerId && !reader.job;
   const told = asked.filter(isRunBound).filter((q) => theirs || !q.apart);
+  // Its calls whose outcome is unknown (`tool_effects`): the tool and the action, never what was sent. Only when there are some.
+  const uncertain = (await uncertainOf(db, runId, reader.job ? null : ownerId)).map((u) => ({ id: u.id, tool: u.toolName, action: u.action, at: u.startedAt }));
   return {
+    ...(uncertain.length ? { uncertain } : {}),
     run: shownRun(runView(run, def), hidden),
     steps: steps.map((s) => shownStep(stepView(s), hidden)),
     messages: transcript.map(messageView),

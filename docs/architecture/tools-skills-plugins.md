@@ -153,6 +153,18 @@
   taken to register one. For a person (`mine`: the `signIn` and `oauthStatus` of the tool's view, the setup card's step for the
   conversation's person, and `setup_readiness`'s; in a conversation they shared, for them alone: anyone else, and the Job, are told how it stands for the workspace, and their sign-in wakes no one), it is then their own sign-in: the step clears, and wakes the agent, as they connect, never as a manager enters the client.
   A person picks the mode (`tools.create`, `installFromCatalog`): what an agent may propose names none.
+  **What a call may have changed is recorded around it** (`tools/effects.ts`, `tool_effects`): a Job's call of an action not
+  marked read-only (one nobody can classify counts as changing) gets a row in its Job's workspace, `calling`, committed before
+  the call goes out, then `done` or `failed` once its server answered, or `uncertain` when no answer came to go by: sent and then
+  timed out, cut or its connection lost, an answer too large to read, a 5xx, or a server Dispand runs saying it couldn't confirm (Graph's writes, `_meta`
+  `dispand/unanswered`, `ToolResult.unanswered`). A row holds no input: only a fingerprint of the tool, the action and the
+  arguments, keyed with the install's secret (`SecretBox.fingerprint`), so the same call is told again without the row saying
+  what it sent. Its `connection` is the process's (`CloudRunner.connection`): one process alone on its database takes every
+  row still `calling` as `uncertain` as it starts (`Engine.recover`); processes that share one (a `PlaceGate`) leave that to
+  their embedder, for a process that is gone (`uncertainCallsOf`, as `releaseReservationsOf`). Each `uncertain` one leaves an
+  Audit row (`tool.uncertain`: the Job, the tool and the action) in the same transaction, and a line on its Job's page (`uncertain`
+  in `runs.get`); one made with a person's private account (`own_user_id`) is on the page for them alone, as its result was. Rows
+  go with their Job's record. A poll's calls, and a runner's own tools, get none.
   **Which sign-in a call uses** is one choice, `signInFor(db, tool, work)` (`tools/sign-in-for.ts`), read at each call: every
   `InstalledTools.call` says whose work it is (`Work`: a run and the agent calling, or a poll's trigger), and `connectionTarget`
   and `toolMark` take what it chose. `shared`: the tool's own. `private`: the row of the person whose own, private work the run is
