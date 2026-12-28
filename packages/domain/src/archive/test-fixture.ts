@@ -562,6 +562,7 @@ const SETUP: Omit<SetupModel, "items" | "changes" | "takes"> & {
             addRows: ["t1"],
             seeWorkLists: ["t1"],
             seeTriggerEvents: true,
+            seeTimeline: ["t1"],
             startAgents: ["tr1"],
             startWorkflows: ["w1"],
             switchTriggers: { triggers: ["tr1"], agents: ["ag1"] },

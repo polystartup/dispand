@@ -770,6 +770,7 @@ const PageRecord = only({
           seeSpending: z.literal(true).optional(),
           seeWorkLists: Tables.optional(),
           seeTriggerEvents: z.literal(true).optional(),
+          seeTimeline: Tables.optional(),
           stopJobs: z.literal(true).optional(),
           stopAnyJobs: z.literal(true).optional(),
           readAudit: z.literal(true).optional(),

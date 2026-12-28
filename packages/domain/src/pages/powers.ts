@@ -31,6 +31,7 @@ export const PAGE_POWERS = {
   seeSpending: { calls: ["spending_month"], reads: true, dispand: true },
   seeWorkLists: { calls: ["work_list"], reads: true, dispand: true },
   seeTriggerEvents: { calls: ["trigger_events"], reads: true, dispand: true },
+  seeTimeline: { calls: ["row_timeline"], reads: true, dispand: true },
   stopJobs: { calls: ["jobs_stop"], dispand: true, clicks: ["jobs_stop"] },
   stopAnyJobs: { calls: ["jobs_stop_any"], dispand: true, manager: true, clicks: ["jobs_stop_any"] },
   readAudit: { calls: ["audit_list"], reads: true, dispand: true, manager: true },
@@ -152,6 +153,9 @@ export const Powers = z.strictObject({
     .describe(
       "It reads what the workspace's triggers did: each change, due time, poll item and delivery they received, and whether it started a Job, waited, or was skipped, refused or stopped; never a private trigger's, nor what came",
     ),
+  seeTimeline: Tables.optional().describe(
+    "The tables whose rows it follows from start to end, by id, or \"all\": a row's changes, what triggers did with them, its takes, the Jobs they started and who answered their Questions and Approvals, and when; never what changed, nor a question's words",
+  ),
   stopJobs: z.literal(true).optional().describe("It stops Jobs the person who has it open started, never another's, and only on their click"),
   stopAnyJobs: z
     .literal(true)

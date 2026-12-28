@@ -133,6 +133,15 @@
   since, is left out in the statement that counts the lines, so not even a gap tells of it; a Take next list on such a table tells none of its changes. A Job's start or end that a trigger received
   is there only for a Job the rule above lets through. A trigger made workspace from private shows its earlier table changes and due
   times, as its own settings do.
+  A row's timeline (`pages/timeline-read.ts`, Follow a row) is of a table its power names (`seeTimeline`, one of the page's
+  tables), read in one snapshot with the checks as the work lists are: the row's changes (the operation, the person by name or
+  the Job), the fires of workspace triggers of workspace agents and its takes, the Jobs those started, and the Questions and
+  Approvals those Jobs asked but one asked apart: whether and when answered, and by whom by name (an agent's only if it is a
+  workspace agent, a person's only while they may open the workspace). Never a value, a question's words or answer; a Job only when the rule above lets it through, and the
+  questions and a take's state only of such a Job (one with no Job left goes, as a Job deleted since and a drop before one ran look alike; one waiting says only that);
+  a Take next list on a table the opener may not open, or that the page wasn't given (under "all", one only managers open, even to a
+  manager), tells none of its fires, takes or Jobs, left out before each part is cut at
+  its first 100. A row taken again names its latest Job only.
   A page's acts in Dispand itself (`pages/acts.ts`: Stop your Jobs, and turning triggers on and off) run as the person who has it open with a member's reach, even for a manager: it stops only
   a Job they started themselves (by hand, through Stem or from a page they had open), never one that only runs for them or that another person ran again for them, a conversation's or one marked for managers, checked again under the Job's lock. Its transaction first holds the page's row and checks that the version that allowed it is still the page's, so a new version or a deletion waits for the stop or refuses it. Each leaves a `page.used` Audit row, written in the transaction that stops it. The app lets one through
   only on the person's click or key press in the page (`clickedOnly` in `apps/web/src/lib/page-calls.ts`). A click in the frame activates the app's window too,

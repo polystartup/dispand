@@ -15,9 +15,9 @@ import type { PageRead } from "./reads.ts";
 /** The lines a read gives at most, newest first: the next are read with `before`. */
 const SHOWN = 50;
 
-const STATUSES = ["started", "held", "skipped", "refused", "stopped"] as const;
+export const STATUSES = ["started", "held", "skipped", "refused", "stopped"] as const;
 /** What each recorded status is, in the page's words: `deferred` waits for its turn (`held`); the skipped ones say why in `detail`. */
-const statusOf: Record<string, (typeof STATUSES)[number]> = {
+export const statusOf: Record<string, (typeof STATUSES)[number]> = {
   started: "started",
   deferred: "held",
   "skipped-same-agent": "skipped",
@@ -26,7 +26,7 @@ const statusOf: Record<string, (typeof STATUSES)[number]> = {
   refused: "refused",
   stopped: "stopped",
 };
-const DETAILS = ["skipped-same-agent", "skipped-overlap", "out-of-scope"] as const;
+export const DETAILS = ["skipped-same-agent", "skipped-overlap", "out-of-scope"] as const;
 
 const TriggerEvent = z.object({
   id: z.string(),
