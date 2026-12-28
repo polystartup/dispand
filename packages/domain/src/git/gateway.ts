@@ -1,5 +1,5 @@
 import { and, eq, inArray, sql } from "drizzle-orm";
-import { inScope } from "../db/scope.ts";
+import { inScope, type Scope } from "../db/scope.ts";
 import { jobRepositories, runs } from "../db/schema.ts";
 import { toolingOf } from "../engine/tooling.ts";
 import { errorKind, logError } from "../log.ts";
@@ -94,7 +94,7 @@ export async function handleGitGateway(request: Request, app: PlatformApp & { gi
 async function serve(
   request: Request,
   app: PlatformApp & { gitHosts?: Record<string, string> },
-  job: JobIdentity,
+  job: JobIdentity & { scope: Scope },
   { endpoint, host, repo }: { endpoint: Endpoint; host: string; repo: { owner: string; name: string; key: string } },
 ): Promise<{ result: Result; response: Response }> {
   const no = (result: Result, status: number, text: string) => ({ result, response: refuse(endpoint, status, text) });
@@ -109,7 +109,8 @@ async function serve(
   streaming++;
   let held = true;
   let reserved = 0;
-  const charge = (bytes: number) => chargeBytes(app.db, job.runId, repo.key, bytes);
+  // In the Job's scope again: a stream ends after the request's own scope has gone.
+  const charge = (bytes: number) => inScope(job.scope, () => chargeBytes(app.db, job.runId, repo.key, bytes));
   const release = async () => {
     if (held) streaming--;
     held = false;
