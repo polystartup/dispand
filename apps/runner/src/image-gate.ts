@@ -1,4 +1,4 @@
-import type { HarnessEvent, RunnerToServer, ServerToRunner } from "@dispand/runner-protocol";
+import { CHECK_REFUSALS, type HarnessEvent, type RunnerToServer, type ServerToRunner } from "@dispand/runner-protocol";
 
 /**
  * The supervisor image names its worker image by digest (`DISPAND_WORKER_IMAGE`, set in
@@ -13,7 +13,7 @@ export function workerImage(env: NodeJS.ProcessEnv = process.env): string | unde
 }
 
 export const SANDBOX_PENDING = "this runner image starts no session, CLI or tool until its sandbox is available";
-export const CHECK_SANDBOX_PENDING = "The check couldn't run: this runner's sandbox isn't ready yet.";
+export const CHECK_SANDBOX_PENDING = CHECK_REFUSALS.sandboxPending;
 export const NO_NATIVE_INSTALL = "this runner installs no plugin on its machine: each session loads its agent's plugins";
 
 /**

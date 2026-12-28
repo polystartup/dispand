@@ -1,7 +1,7 @@
 import { call } from "@orpc/server";
-import { and, eq } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import { expect, onTestFinished, test, vi } from "vitest";
-import { STEERED_START_PROTOCOL } from "@dispand/runner-protocol";
+import { CHECK_REFUSALS, STEERED_START_PROTOCOL } from "@dispand/runner-protocol";
 import { audit, events, rows, runners, runs } from "../db/schema.ts";
 import { stored } from "../messages/index.ts";
 import { callPlatformTool } from "../platform/call.ts";
@@ -217,15 +217,23 @@ test("a Job whose trigger asks for a check is checked by its runner on the branc
     status: "succeeded",
     proof: [{ kind: "check", runnerId, repository: passes.repository, branch: passes.branch, sha: "a".repeat(40), passed: true, exitCode: 0, output: "ok" }],
   });
+  // Its last Audit row says how its check ended, and on which runner: never its words.
+  const ended = async (runId: string) =>
+    (
+      await s.context.db
+        .select()
+        .from(audit)
+        .where(and(eq(audit.jobId, runId), inArray(audit.action, ["job.finished", "job.failed"])))
+    )[0]?.details;
+  expect(await ended(good)).toEqual({ check: "passed", runnerId });
 
   // A failure, a time limit and a check that couldn't run each fail the Job, with why.
   const failing = [
     [{ sha: "b".repeat(40), exitCode: 1, output: "1 failed", durationMs: 9 }, stored("engine.fail.doneWhen.checkFailed", { sha: "bbbbbbb", code: 1 })],
     [{ sha: "c".repeat(40), timedOut: true, durationMs: 9 }, stored("engine.fail.doneWhen.checkTimedOut", { minutes: 20, sha: "ccccccc" })],
-    [
-      { error: "The check couldn't run: the runner is stopping.", durationMs: 0 },
-      stored("engine.fail.doneWhen.checkCouldntRun", { reason: "The check couldn't run: the runner is stopping." }),
-    ],
+    [{ error: CHECK_REFUSALS.stopping, durationMs: 0 }, stored("engine.fail.doneWhen.checkCouldntRun", { reason: CHECK_REFUSALS.stopping })],
+    // A runner's own words are kept as none of its refusals: they would outlive the content period.
+    [{ error: "secret words of the runner's", durationMs: 0 }, stored("engine.fail.doneWhen.checkCouldntRun", { reason: CHECK_REFUSALS.notStarted })],
   ] as const;
   for (const [reply, error] of failing) {
     s.adapter.checkReply = async () => reply;
@@ -257,6 +265,7 @@ test("a Job whose trigger asks for a check is checked by its runner on the branc
   );
   await new Promise((resolve) => setTimeout(resolve, 200));
   expect((await s.runOf(stopped)).proof).toMatchObject([{ error: CHECK_STOPPED, sha: null }]);
+  expect(await ended(stopped)).toMatchObject({ reason: "stopped", check: "stopped", runnerId });
 });
 
 test("a Job whose organization the install refuses starts no check until the refusal ends", async () => {

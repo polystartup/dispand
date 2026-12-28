@@ -8,7 +8,7 @@ import { randomUUID } from "node:crypto";
 import { mkdir, rm } from "node:fs/promises";
 import { constants } from "node:os";
 import { join } from "node:path";
-import { type CheckRanMessage, type CheckRunMessage, MAX_CHECK_OUTPUT } from "@dispand/runner-protocol";
+import { CHECK_REFUSALS, type CheckRanMessage, type CheckRunMessage, MAX_CHECK_OUTPUT } from "@dispand/runner-protocol";
 import { realOf } from "./boundary.ts";
 import type { Sandbox, Worker } from "./sandbox/worker.ts";
 
@@ -40,16 +40,12 @@ cd "$work/repo" && exec sh -c "$command" 2>&1
 `;
 
 /** What a refusal of the script's tells the person, in English: nobody's failure. */
-const REFUSED: Record<string, string> = {
-  public: "The check couldn't run: the repository isn't public, or couldn't be reached. Checks run only on public repositories for now.",
-  branch: "The check couldn't run: the repository has no such branch. The Job must push its work there first.",
-  copy: "The check couldn't run: the runner couldn't copy the commit.",
-};
-export const CHECK_STOPPING = "The check couldn't run: the runner is stopping. Run the Job again once it's back.";
-export const CHECK_NOT_STARTED = "The check couldn't run: the runner couldn't start it.";
+const REFUSED: Record<string, string> = { public: CHECK_REFUSALS.public, branch: CHECK_REFUSALS.branch, copy: CHECK_REFUSALS.copy };
+export const CHECK_STOPPING = CHECK_REFUSALS.stopping;
+export const CHECK_NOT_STARTED = CHECK_REFUSALS.notStarted;
 const NOT_STARTED = CHECK_NOT_STARTED;
 /** A check runs only in a worker of its own under gVisor: a plain install, or a runner image on runc, runs none. */
-export const CHECK_NO_SANDBOX = "The check couldn't run: this runner has no gVisor sandbox. Checks run only on a runner image under gVisor.";
+export const CHECK_NO_SANDBOX = CHECK_REFUSALS.noSandbox;
 /** Checks a runner runs at once: each holds a worker of its own. */
 export const MAX_CHECKS = 4;
 /** A check's folder: a tmpfs of this size in its worker, counted in the worker's memory; nothing it writes reaches the runner's disk. */
@@ -58,8 +54,8 @@ export const CHECK_SCRATCH = "2g";
 const RETRY_REMOVE_MS = 1000;
 /** How long past its time limit a check's worker ends itself, its supervisor gone: the supervisor's own stop comes first. */
 const KILL_MARGIN_MS = 30_000;
-const NO_TIME = "The check couldn't run: it didn't start within its time limit.";
-export const CHECK_BUSY = `The check couldn't run: its runner already runs ${MAX_CHECKS} checks. Run the Job again later.`;
+const NO_TIME = CHECK_REFUSALS.noTime;
+export const CHECK_BUSY = CHECK_REFUSALS.busy;
 
 /** The last `max` characters of what it wrote, storable: no NUL, no half of a pair. */
 export class Tail {

@@ -95,6 +95,7 @@ export { MAX_FRAME_BASE64, type BrowserFrameMessage } from "./browser.ts";
 export {
   CHECK_MINUTES,
   CHECK_PROTOCOL,
+  CHECK_REFUSALS,
   CheckBranch,
   CheckCommand,
   type CheckRanMessage,

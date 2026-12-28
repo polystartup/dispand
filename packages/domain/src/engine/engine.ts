@@ -65,6 +65,7 @@ import {
   type AgentSnapshot,
   type AnsweredBy,
   type JobCause,
+  type JobCheckProof,
   type RootKind,
   type RunTrigger,
   type TurnStatus,
@@ -116,7 +117,7 @@ import { reEnroll } from "./re-enroll.ts";
 import { SessionResumes } from "./session-resumes.ts";
 import { SessionStarts } from "./session-starts.ts";
 import { ToolCalls } from "./tool-calls.ts";
-import { RunnerChecks } from "./runner-check.ts";
+import { checkOutcome, RunnerChecks } from "./runner-check.ts";
 import { checkpointOf, newRoot, pause, refusedRun, rootGoing } from "./roots.ts";
 import { recordInteraction } from "./interactions.ts";
 import { recordJobEvent } from "./jobs-events.ts";
@@ -3662,6 +3663,7 @@ export class Engine {
         .record(row.finishedAt!.getTime() - row.createdAt.getTime(), attributes);
       if (row.source === "agent") {
         await recordJobEvent(tx, row, status === "succeeded" ? "finished" : "failed");
+        const check = row.proof?.findLast((p): p is JobCheckProof => p.kind === "check");
         await inJobTrace(row, () =>
           recordAudit(tx, {
             workspaceId: row.workspaceId,
@@ -3672,7 +3674,13 @@ export class Engine {
             action: status === "succeeded" ? "job.finished" : "job.failed",
             resource: { type: "job", id: row.id },
             result: status === "succeeded" ? "ok" : "failed",
-            ...(status === "failed" ? { details: { reason: stop ?? (stoppedByHand({ error }) ? "stopped" : "failed") } } : {}),
+            ...((status === "failed" || check) && {
+              details: {
+                ...(status === "failed" ? { reason: stop ?? (stoppedByHand({ error }) ? "stopped" : "failed") } : {}),
+                // Its check, run or not, and by which runner: it may have run on past a stop.
+                ...(check ? { check: checkOutcome(check), ...(check.runnerId ? { runnerId: check.runnerId } : {}) } : {}),
+              },
+            }),
           }),
         );
         if (status === "failed") await retryPollItem(tx, row);

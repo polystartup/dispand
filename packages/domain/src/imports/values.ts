@@ -175,6 +175,8 @@ export const wouldHaveOf = (w: HistoryRecord<"jobs">["wouldHave"]): db.WouldHave
  * A row's version is its workspace's own: one checked before the move names none here, but a deleted row stays so. A
  * Job whose content was removed keeps no claim, as retention would have left it.
  */
+/** A check its workspace's export caught running (`proofOf`). */
+export const CHECK_INTERRUPTED = "The check couldn't finish: its workspace was moved while it ran.";
 export const proofOf = (p: HistoryRecord<"jobs">["proof"], contentRemoved: boolean): db.JobProof[] | null =>
   p &&
   p.flatMap((i): db.JobProof[] => {
@@ -182,12 +184,15 @@ export const proofOf = (p: HistoryRecord<"jobs">["proof"], contentRemoved: boole
     if (i.kind === "claim") return contentRemoved ? [] : [{ ...i, text: words(i.text) }];
     if (i.kind === "check") {
       const { exitCode, timedOut, error, output, ...check } = i;
-      // A new request's id: the runner's answer to the old one never comes here.
+      // A new request's id: the runner's answer to the old one never comes here. One still running when it was exported
+      // never ends here: it ends as interrupted, with no result.
+      const open = check.at === null;
       return [
         {
           ...check,
           requestId: newId("req"),
-          ...kept({ exitCode, error }),
+          ...(open ? { passed: null, sha: null, at: check.startedAt } : {}),
+          ...kept({ exitCode, error: open ? CHECK_INTERRUPTED : error }),
           ...flag("timedOut", timedOut),
           ...(output !== null && !contentRemoved ? { output: words(output) } : {}),
         },

@@ -1,4 +1,4 @@
-import { CHECK_MINUTES, type CheckRanMessage } from "@dispand/runner-protocol";
+import { CHECK_MINUTES, CHECK_REFUSALS, type CheckRanMessage } from "@dispand/runner-protocol";
 import { and, desc, eq, isNotNull } from "drizzle-orm";
 import type { Db, Tx } from "../db/client.ts";
 import { type JobCheckProof, runs, stepRuns } from "../db/schema.ts";
@@ -25,6 +25,19 @@ export const CHECK_STOPPED = "The check was stopped with its Job.";
 const GRACE_MS = 5 * 60_000;
 /** The longest a runner may run a check (its longest time limit and `GRACE_MS`): a hold waits for it (`workspace/at-work.ts`). */
 export const CHECK_OPEN_MS = CHECK_MINUTES.max * 60_000 + GRACE_MS;
+/** The errors a check keeps: a runner's words that aren't one of them are its failure to start (`settle`). */
+const KNOWN_ERRORS = new Set<string>([...Object.values(CHECK_REFUSALS), CHECK_LOST]);
+
+/** A check's outcome as a code, for its Job's last Audit row: never its words. */
+export function checkOutcome(check: JobCheckProof): string {
+  if (check.at === null) return "running";
+  if (check.passed) return "passed";
+  if (check.passed === false) return check.timedOut ? "timed_out" : "failed";
+  if (check.error === CHECK_STOPPED) return "stopped";
+  if (check.error === CHECK_LOST) return "lost";
+  return "not_run";
+}
+
 /** How often a Job whose organization the install refuses looks again before its check starts (`waits`). */
 const REFUSED_RETRY_MS = 60_000;
 
@@ -168,7 +181,7 @@ export class RunnerChecks {
         passed,
         ...(reply.exitCode !== undefined ? { exitCode: reply.exitCode } : {}),
         ...(reply.timedOut ? { timedOut: true } : {}),
-        ...(reply.error !== undefined ? { error: reply.error } : {}),
+        ...(reply.error !== undefined ? { error: KNOWN_ERRORS.has(reply.error) ? reply.error : CHECK_REFUSALS.notStarted } : {}),
         ...(reply.output ? { output: reply.output } : {}),
         at: new Date().toISOString(),
       });

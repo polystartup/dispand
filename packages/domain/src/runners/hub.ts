@@ -5,6 +5,7 @@ import type { Socket } from "node:net";
 import type { Duplex } from "node:stream";
 import {
   CHECK_PROTOCOL,
+  CHECK_REFUSALS,
   DRAIN_PROTOCOL,
   type HarnessEvent,
   MAX_PLAN_WINDOWS,
@@ -117,9 +118,9 @@ type SessionNarrow = Extract<ServerToRunner, { type: "session.narrow" }>;
 type SessionNarrowed = Extract<RunnerToServer, { type: "session.narrowed" }>;
 type FilesSent = Extract<RunnerToServer, { type: "files.sent" }>;
 /** What a check on a runner older than `CHECK_PROTOCOL` says. */
-export const CHECK_NEEDS_UPDATE = "The check couldn't run: its runner needs an update to run checks.";
+export const CHECK_NEEDS_UPDATE = CHECK_REFUSALS.needsUpdate;
 /** What a check on a draining runner says, as the runner itself would. */
-export const CHECK_RUNNER_STOPPING = "The check couldn't run: the runner is stopping. Run the Job again once it's back.";
+export const CHECK_RUNNER_STOPPING = CHECK_REFUSALS.stopping;
 type CheckRun = Extract<ServerToRunner, { type: "check.run" }>;
 type CheckRan = Extract<RunnerToServer, { type: "check.ran" }>;
 /** A `request` waiting for its reply, from that runner only. */

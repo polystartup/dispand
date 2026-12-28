@@ -68,8 +68,26 @@ export const CheckRunMessage = z.object({
 export type CheckRunMessage = z.infer<typeof CheckRunMessage>;
 
 /**
+ * Why a runner couldn't run a check, in English, for the person: the only `check.ran` errors the server keeps
+ * (`RunnerChecks.settle`), so a runner's reply puts none of its own words in a Job's proof past the content period.
+ */
+export const CHECK_REFUSALS = {
+  public: "The check couldn't run: the repository isn't public, or couldn't be reached. Checks run only on public repositories for now.",
+  branch: "The check couldn't run: the repository has no such branch. The Job must push its work there first.",
+  copy: "The check couldn't run: the runner couldn't copy the commit.",
+  stopping: "The check couldn't run: the runner is stopping. Run the Job again once it's back.",
+  notStarted: "The check couldn't run: the runner couldn't start it.",
+  noSandbox: "The check couldn't run: this runner has no gVisor sandbox. Checks run only on a runner image under gVisor.",
+  sandboxPending: "The check couldn't run: this runner's sandbox isn't ready yet.",
+  noTime: "The check couldn't run: it didn't start within its time limit.",
+  busy: "The check couldn't run: its runner already runs as many checks as it can at once. Run the Job again later.",
+  /** The server's, for a runner before `CHECK_PROTOCOL`. */
+  needsUpdate: "The check couldn't run: its runner needs an update to run checks.",
+} as const;
+
+/**
  * The reply to `check.run`: the commit it checked, and the command's exit code (`timedOut`: stopped at its limit), with the
- * end of its output; or why it couldn't run (`error`, in English, for the person), which is nobody's failure.
+ * end of its output; or why it couldn't run (`error`, one of `CHECK_REFUSALS`), which is nobody's failure.
  */
 export const CheckRanMessage = z
   .object({
