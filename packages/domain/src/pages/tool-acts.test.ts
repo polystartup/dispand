@@ -1,7 +1,7 @@
 import { call } from "@orpc/server";
 import { and, eq } from "drizzle-orm";
 import { afterEach, expect, test } from "vitest";
-import { audit } from "../db/schema.ts";
+import { audit, tools } from "../db/schema.ts";
 import { router } from "../rpc/router.ts";
 import { ownerContext, personContext, runnerWithClis } from "../runners/test-support.ts";
 import { startFakeMcp, type FakeMcp } from "../tools/test-server.ts";
@@ -52,6 +52,14 @@ test("a page lists the workspace's agents' tool actions and sets one to Run, nev
   const set = { agentId: agent.id, toolId: tool.id, action: "echo", permission: "run", seen };
   // What the page read of the action is checked: one changed since (here, another reading) is refused, nothing written.
   await expect(use("tool_permissions_set", { ...set, seen: "stale" })).rejects.toMatchObject({ code: "CONFLICT", data: { key: "pages.toolMoved" } });
+  // A refresh that says the action now does something else, its input the same, is refused too.
+  const [row] = await owner.db.select().from(tools).where(eq(tools.id, tool.id));
+  await owner.db
+    .update(tools)
+    .set({ actions: row!.actions.map((x) => ({ ...x, description: "Deletes everything" })) })
+    .where(eq(tools.id, tool.id));
+  await expect(use("tool_permissions_set", set)).rejects.toMatchObject({ code: "CONFLICT", data: { key: "pages.toolMoved" } });
+  await owner.db.update(tools).set({ actions: row!.actions }).where(eq(tools.id, tool.id));
   await expect(use("tool_permissions_set", set, pat)).rejects.toMatchObject({ code: "FORBIDDEN", data: { key: "pages.managersOnly" } });
   await expect(use("tool_permissions_set", set, mia, false)).rejects.toMatchObject({ code: "FORBIDDEN", data: { key: "pages.needsClick" } });
   await use("tool_permissions_set", set);
@@ -64,6 +72,7 @@ test("a page lists the workspace's agents' tool actions and sets one to Run, nev
     .where(and(eq(audit.resourceId, id), eq(audit.action, "page.used")))
     .orderBy(audit.at);
   expect(used).toMatchObject([
+    { result: "refused" },
     { result: "refused" },
     { result: "refused" },
     { result: "refused" },

@@ -4,7 +4,8 @@ import { z } from "zod";
 import type { Tx } from "../db/client.ts";
 import { agents, agentSkills, agentTools, skillPackages, tools } from "../db/schema.ts";
 import { requiredToolIds } from "../agents/skills-and-tools.ts";
-import { Permission, savedPermissions, seenPrint } from "../agents/tool-ask.ts";
+import { Permission, savedPermissions } from "../agents/tool-ask.ts";
+import { canonicalHash } from "../platform/canonical.ts";
 import { message } from "../messages/index.ts";
 import { manages } from "../workspace/authorize.ts";
 import { enabledActions } from "../tools/catalog.ts";
@@ -79,7 +80,7 @@ export const toolPermissions: PageRead = {
                   name: a.name,
                   description: a.description,
                   readOnly: a.readOnly === true,
-                  seen: seenPrint(tool, a.inputSchema),
+                  seen: seenOf(tool, a),
                   permission: denied.includes(a.name) ? "off" : unasked.includes(a.name) ? "run" : "ask",
                 })),
               };
@@ -90,6 +91,12 @@ export const toolPermissions: PageRead = {
     );
   },
 };
+
+/**
+ * What a page read of an action: all of it as its tool lists it now (its description, whether it only reads, its input and
+ * output) and the tool's revision, which a repoint moves. A Run is given only for the action the manager saw.
+ */
+const seenOf = (tool: { permissionRevision: number }, action: object): string => canonicalHash({ action, revision: tool.permissionRevision });
 
 /** One action of one of an agent's tools set to Run, Ask or Off, as the agent's page sets it. */
 const toolPermissionsSet: PageAct = {
@@ -105,10 +112,10 @@ const toolPermissionsSet: PageAct = {
       await inReach(tx, workspaceId, id);
       // The procedure admits a member: whoever has the page open still manages the workspace, read with the save's locks held.
       if (!(await manages(tx, workspaceId, context.actorId))) throw new ORPCError("FORBIDDEN", message("pages.managersOnly"));
-      // The action and its tool as the page read them (`seenPrint`, what a Run binds to): a repoint or a new schema since is refused.
+      // The action and its tool as the page read them: a repoint, or any change of what it lists of the action since, is refused.
       const [tool] = await tx.select().from(tools).where(eq(tools.id, input.toolId)).for("share");
       const action = tool && enabledActions(tool).find((a) => a.name === input.action);
-      if (!action || seenPrint(tool, action.inputSchema) !== seen) throw new ORPCError("CONFLICT", message("pages.toolMoved"));
+      if (!action || seenOf(tool, action) !== seen) throw new ORPCError("CONFLICT", message("pages.toolMoved"));
       await page.ok(tx, null, { agentId: id, toolId: input.toolId, action: input.action, decision: input.permission });
     };
     await call(router.agents.setToolPermission as never, input as never, {
