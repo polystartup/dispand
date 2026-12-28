@@ -17,6 +17,7 @@ import { PRIVATE_AGENT, triggerReader } from "../triggers/access.ts";
 import { agentsOverview } from "./agent-acts.ts";
 import { budgetsOverview, pricesOverview } from "./budget-acts.ts";
 import { peopleList, teamsOverview } from "./people-acts.ts";
+import { toolPermissions } from "./tool-acts.ts";
 import { approvalsMine } from "./requests.ts";
 
 // What a page reads of Dispand itself, beyond its tables. A page's code is someone else's, approved by someone else, and
@@ -273,5 +274,6 @@ export const PAGE_READS: PageRead[] = [
   budgetsOverview,
   pricesOverview,
   teamsOverview,
+  toolPermissions,
   peopleList,
 ];

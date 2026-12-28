@@ -866,6 +866,7 @@
         "setPrices": "Read and set the prices of the models of the workspace's cloud harnesses, on your click in the page",
         "removePeople": "Remove people from this workspace, on your click in the page",
         "changeTeams": "Make, change and delete workspace teams, on your click in the page",
+        "changeToolPermissions": "Change what the workspace's agents may do without asking: set their tools' actions to Run, Ask or Off, on your click in the page",
         "read": "Read {{tables}}"
       },
       "destroys": "This page can destroy data",

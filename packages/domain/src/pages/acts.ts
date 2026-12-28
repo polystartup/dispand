@@ -16,6 +16,7 @@ import type { Powers } from "./powers.ts";
 import { AGENT_ACTS } from "./agent-acts.ts";
 import { BUDGET_ACTS, PRICE_ACTS } from "./budget-acts.ts";
 import { PEOPLE_ACTS } from "./people-acts.ts";
+import { TOOL_ACTS } from "./tool-acts.ts";
 import { approvalsAsk, approvalsWithdraw } from "./requests.ts";
 
 // What a page does in Dispand itself, beyond its tables and starts: as the person who has it open, with no more than a member's
@@ -181,4 +182,5 @@ export const PAGE_ACTS: PageAct[] = [
   ...BUDGET_ACTS,
   ...PRICE_ACTS,
   ...PEOPLE_ACTS,
+  ...TOOL_ACTS,
 ];

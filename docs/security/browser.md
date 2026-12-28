@@ -171,6 +171,10 @@
   `removePerson` and their checks, the `page.used` row written in their transaction (`pageAct`). Their reads give people's
   names and roles, never an email; inviting people, whose calls carry emails, is no page power until a page's exits are
   proven closed in every browser, and roles stay the organization owner's.
+  Change tool permissions (`pages/tool-acts.ts`) sets one action of a tool to Run, Ask or Off through
+  `agents.setToolPermission` and its checks, only for the agents Change agents reaches, checked again in its transaction with the opener's manager role and the action as the page read it (all it lists of the action, and the tool's
+  revision), given the page only as a digest keyed by the server and the tool; it never sets limits by arguments (`setToolLimits`, a person's own act) nor touches a tool's set-up. It is red on the card:
+  Run lets an agent use an action without anyone asked.
   **Accepted:** a table given to the trigger's agent while a switch is being saved isn't seen by it: holding the agent would take it after
   the trigger, against the order every path locks them in (agent first, `engine/step-rows.ts`). The tables it names are held.
   **Accepted:** this proves the person was acting in the page a moment ago, not which button they meant; the server can't check it, as the page's code runs in their browser.

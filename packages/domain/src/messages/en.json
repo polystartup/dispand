@@ -995,6 +995,7 @@
     "triggerHeld": "This trigger is on hold: change it in Dispand.",
     "agentModelByTags": "This agent picks its model by tags for each Job: change its model in Dispand.",
     "spendingMoved": "This setting changed since the page read it: read it again.",
+    "toolMoved": "This tool changed since the page read it: read it again.",
     "triggerOwnerGone": "This trigger's owner has left: take it over in Dispand first.",
     "notAllowed": "This page wasn't approved to do that.",
     "widgetNotFound": "This widget doesn't exist.",
