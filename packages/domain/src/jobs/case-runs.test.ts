@@ -579,6 +579,8 @@ test("the results hide the earlier Job from who may not open it, and retention t
   await s.db.update(runs).set({ conversationId: runId }).where(eq(runs.id, runId));
   expect((await s.results())[0]).toMatchObject({ run: { id: ran!.id }, job: null });
   expect((await s.results(s.owner))[0]).toMatchObject({ job: { id: runId } });
+  // The ended session is still told to end: its event locks the run, which a sweep would skip (`removeRunContent`).
+  await s.engine.idle();
   expect(await removeRunContent(s.db, ran!.id, new Date(Date.now() + 91 * 86_400_000))).toBe(true);
   expect(await s.db.select().from(runs).where(isNotNull(runs.wouldHave))).toEqual([]);
 });
