@@ -467,7 +467,8 @@
       "unsaved": {
         "signature": "Le secret de signature n’est pas enregistré : choisissez Enregistrer le secret, ou effacez-le.",
         "budget": "Les limites de dépenses ne sont pas appliquées : choisissez Appliquer les limites de dépenses, ou remettez-les comme avant."
-      }
+      },
+      "passes": "Renseignez la commande, le dépôt et la branche de la commande de « Terminé quand », ou videz les trois."
     },
     "overridden": {
       "name": "Nom",

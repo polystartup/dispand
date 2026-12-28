@@ -5,7 +5,7 @@ import { audit, events, rows, runs } from "../db/schema.ts";
 import { stored } from "../messages/index.ts";
 import { callPlatformTool } from "../platform/call.ts";
 import { router } from "../rpc/router.ts";
-import { asCli, launchedStep, ownerContext, runnerWithClis } from "../runners/test-support.ts";
+import { asCli, launchedStep, ownerContext, personContext, runnerWithClis } from "../runners/test-support.ts";
 import type { DoneWhen, TriggerConfig } from "../triggers/model.ts";
 import { MAX_CLAIMS } from "../jobs/proof.ts";
 import { IMPORT, ROW_WRITES } from "./done-when.ts";
@@ -259,7 +259,7 @@ test("a Job whose trigger asks for a check is checked by its runner on its run f
   expect((await s.runOf(stopped)).proof).toMatchObject([{ error: CHECK_STOPPED, sha: null }]);
 });
 
-test("a check command is a person's, for an agent on a runner: never one a Job sets", async () => {
+test("a check command is a manager's, for an agent on a runner: never one a member or a Job sets", async () => {
   const s = await setup();
   const go = await s.trigger({ kind: "manual", placement: "button" }, { wroteIn: s.reminders.id });
   const runId = await s.start(go.id);
@@ -267,6 +267,12 @@ test("a check command is a person's, for an agent on a runner: never one a Job s
   await expect(call(router.triggers.update, { id: go.id, doneWhen: { wroteIn: s.reminders.id, passes } }, { context: asJob })).rejects.toMatchObject({
     data: { key: "triggers.invalid.doneWhenByJob" },
   });
+  // A member may make a trigger, but not one whose check runs a command: that is a manager's, as a harness's permissions are.
+  const member = await personContext(s.context, "pat", "member");
+  const button0 = { kind: "manual" as const, placement: "button" as const };
+  await expect(
+    call(router.triggers.create, { agentId: s.clerk.id, name: "Mine", instructions: "Work.", config: button0, doneWhen: { passes } }, { context: member }),
+  ).rejects.toMatchObject({ data: { key: "triggers.invalid.doneWhenByJob" } });
   // An agent on Dispand's cloud has no run folder to check.
   const cloud = await call(
     router.harnesses.create,
@@ -278,7 +284,7 @@ test("a check command is a person's, for an agent on a runner: never one a Job s
   await expect(
     call(router.triggers.create, { agentId: remote.id, name: "Go", instructions: "", config: button, doneWhen: { passes } }, { context: s.context }),
   ).rejects.toMatchObject({ data: { key: "triggers.invalid.doneWhenRunner" } });
-  // A person sets it; a Job keeping it as it is may still save the trigger.
+  // A manager sets it; a Job keeping it as it is may still save the trigger.
   await call(router.triggers.update, { id: go.id, doneWhen: { wroteIn: s.reminders.id, passes } }, { context: s.context });
   expect(await call(router.triggers.update, { id: go.id, name: "Go on" }, { context: asJob })).toMatchObject({ name: "Go on", doneWhen: { passes } });
 });

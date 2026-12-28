@@ -519,6 +519,10 @@ export class RunnerHub {
         span.setAttribute("dispand.result", result);
         span.end();
         counts.counter("dispand.runner.checks").add(1, { "dispand.result": result });
+        // Its outcome only: never the command or what it wrote.
+        emitLog("runners", result === "passed" || result === "failed" ? "info" : "warn", "runner check completed", {
+          ...{ "dispand.runner.id": runnerId, "dispand.request.id": msg.requestId, "dispand.result": result },
+        });
       }
     });
   }

@@ -467,7 +467,8 @@
       "unsaved": {
         "signature": "The signing secret isn't saved: choose Save secret, or clear it.",
         "budget": "The spending limits aren't applied: choose Apply spending limits, or put them back."
-      }
+      },
+      "passes": "Fill in the command, the repository and the branch of Done when's command, or clear all three."
     },
     "overridden": {
       "name": "Name",

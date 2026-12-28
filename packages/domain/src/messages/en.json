@@ -622,7 +622,7 @@
       "doneWhenRow": "Only a Table change trigger checks the row that started it, and not when a row is deleted.",
       "doneWhenTable": "The agent can't change this table, so the check would fail every Job.",
       "doneWhenRunner": "A check command runs on a runner: this agent's harness has none.",
-      "doneWhenByJob": "A check command is set by a person, on the trigger's sheet: an agent can't set or change one."
+      "doneWhenByJob": "A check command is set by a workspace manager, on the trigger's sheet: an agent, a plugin or a member can't set or change one."
     },
     "notWebhook": "Only a Webhook trigger has a URL.",
     "notStandardSecret": "That doesn't look like a Standard Webhooks secret. Copy it again from the sender, starting with whsec_.",

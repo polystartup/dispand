@@ -36,6 +36,13 @@ export function doneWhenOf(check: DoneWhen | null, rowTableId: string | null): D
   return wroteIn || rowMeets || passes ? { ...(wroteIn ? { wroteIn } : {}), ...(rowMeets ? { rowMeets } : {}), ...(passes ? { passes } : {}) } : null;
 }
 
+/** A command part with some of its command, repository and branch set, but not all: never saved as none. */
+export function passesIncomplete(check: DoneWhen | null): boolean {
+  const p = check?.passes;
+  const set = p ? [p.command, p.repository, p.branch].map((x) => x.trim() !== "") : [];
+  return set.some(Boolean) && !set.every(Boolean);
+}
+
 /**
  * "Done when": what the server checks when a Job of the trigger ends, never a model. `rowTableId` is the table whose row
  * starts the Job (a Table change of rows that aren't deleted), else null: only then can the row be checked.

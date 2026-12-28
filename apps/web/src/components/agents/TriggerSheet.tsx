@@ -22,7 +22,7 @@ import { type PollForm, PollTriggerPanel } from "./PollTriggerPanel.tsx";
 import { type ChangeConfig, PrimitiveTriggerPanel } from "./PrimitiveTriggerPanel.tsx";
 import { TryChange, TryTrigger } from "./TryTrigger.tsx";
 import { type Access, accountsShown, Drops, isYours, TriggerAccess, usePrivateTools } from "./TriggerAccess.tsx";
-import { type DoneWhen, doneWhenOf, DoneWhenPanel } from "./DoneWhenPanel.tsx";
+import { type DoneWhen, doneWhenOf, DoneWhenPanel, passesIncomplete } from "./DoneWhenPanel.tsx";
 import { useEventList } from "./WebhookEvents.tsx";
 import { FilterFields, useFilterFields } from "./FilterFields.tsx";
 import { WebhookTriggerPanel } from "./WebhookTriggerPanel.tsx";
@@ -351,6 +351,7 @@ export function TriggerSheet({ agentId, trigger: given, tableId, onClose }: Prop
       if (change.fields?.length === 0) return setProblem(t("sheet.problem.fields"));
       if (!Number.isInteger(rateCap) || rateCap < 1 || rateCap > 1000) return setProblem(t("sheet.problem.cap"));
     }
+    if (starts !== "chat" && passesIncomplete(doneWhen)) return setProblem(t("sheet.problem.passes"));
     let pollArguments: Record<string, unknown> = {};
     if (starts === "poll") {
       if (!poll.toolId || !poll.action) return setProblem(t("sheet.problem.tool"));

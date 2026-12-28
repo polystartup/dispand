@@ -170,8 +170,9 @@ async function checkDoneWhen(db: Db | Tx, agent: Awaited<ReturnType<typeof requi
  * A check command is a person's, set on the trigger's sheet: never one a Job (an approved proposal, a drafted setup) or a
  * plugin sets or changes, which would choose what proves its own work or run its own command on a runner.
  */
-function checkPassesBy(context: { job?: unknown; pluginRecord?: unknown }, before: DoneWhen | null, after: DoneWhen | null) {
-  if ((context.job || context.pluginRecord) && canonicalJson(before?.passes ?? null) !== canonicalJson(after?.passes ?? null))
+function checkPassesBy(context: Pick<Admitted, "access"> & { job?: unknown; pluginRecord?: unknown }, before: DoneWhen | null, after: DoneWhen | null) {
+  // A manager's, as a harness's permissions are: on a plain install it runs as the runner's user, past what they set.
+  if ((context.pluginRecord || !managing(context)) && canonicalJson(before?.passes ?? null) !== canonicalJson(after?.passes ?? null))
     throw new ORPCError("BAD_REQUEST", message("triggers.invalid.doneWhenByJob"));
 }
 

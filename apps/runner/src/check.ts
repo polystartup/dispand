@@ -102,8 +102,11 @@ export async function runCheck(msg: CheckRunMessage, folder: string, deps: Check
       if (deps.sandbox) {
         // The run folder read-only; the scratch folder its only writable one. No model route, no key.
         worker = await deps.sandbox.worker(work, join(work, ".cli"), [folder], { model: false });
+        // Stopped while its worker was made: nothing runs.
+        if (deps.signal?.aborted) return ran({ error: CHECK_STOPPING });
         child = worker.probe(argv);
       } else {
+        if (deps.signal?.aborted) return ran({ error: CHECK_STOPPING });
         const env = { PATH: process.env.PATH ?? "/usr/bin:/bin", HOME: work, LANG: "C.UTF-8" };
         child = spawn(argv[0]!, argv.slice(1), { cwd: work, env, detached: true, stdio: ["pipe", "pipe", "pipe"] });
       }

@@ -319,7 +319,7 @@ test("TriggerSheet sets what a Job must leave behind: a row in a table, the row 
   expect(fake.triggers.update.mock.calls[1]![0]).toMatchObject({ doneWhen: null });
 });
 
-test("TriggerSheet sets a command that must pass on the branch; saved once its command, repository and branch are set", async () => {
+test("TriggerSheet sets a command that must pass on the branch; half of one is refused, never dropped", async () => {
   fake.triggers.create.mockResolvedValue(triggerRow());
   fake.tables.list.mockResolvedValue([]);
   const { user } = mount();
@@ -330,9 +330,10 @@ test("TriggerSheet sets a command that must pass on the branch; saved once its c
   await user.type(within(passes).getByLabelText("Command"), " npm test ");
   await user.type(within(passes).getByLabelText("Repository"), "https://github.com/owner/repository");
   await user.type(within(passes).getByLabelText("Time limit, in minutes"), "5");
-  // No branch yet: no command to check.
+  // No branch yet: refused, never saved without its command.
   await user.click(screen.getByRole("button", { name: "Create trigger" }));
-  expect(fake.triggers.create.mock.calls.at(-1)?.[0]).not.toHaveProperty("doneWhen");
+  expect(await screen.findByText("Fill in the command, the repository and the branch of Done when's command, or clear all three.")).toBeTruthy();
+  expect(fake.triggers.create).not.toHaveBeenCalled();
   await user.type(within(passes).getByLabelText("Branch"), "main");
   await user.click(screen.getByRole("button", { name: "Create trigger" }));
   expect(fake.triggers.create.mock.calls.at(-1)![0]).toMatchObject({

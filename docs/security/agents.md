@@ -634,7 +634,7 @@
   `platform.call` row holds no words. Accepted: a steered Job may report one (it changes nothing of the workspace, as a
   message in its chat doesn't), so a claim may mislead; it is labelled as the agent's own and counts for nothing.
 - **A check command is a person's, runs with no secret, and only on a public repository.** A trigger's **Done when** may
-  name a command (`PassesCheck`): only a person sets or changes it, on the sheet (`checkPassesBy`; an agent's proposal, a
+  name a command (`PassesCheck`): only a manager sets or changes it, on the sheet (`checkPassesBy`, as a harness's permissions are a manager's; a member, an agent's proposal, a
   Job's own call and a plugin's trigger are refused), and only for an agent whose harness has a runner (`doneWhenRunner`).
   When a Job ends well, the server sends it to the runner the Job's last step ran on (`RunnerHub.runCheck`, protocol 65;
   refused on a draining connection, and by the runner while it drains or stops). The runner checks that the run folder's

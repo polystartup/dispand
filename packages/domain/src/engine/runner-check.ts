@@ -4,6 +4,7 @@ import type { Db, Tx } from "../db/client.ts";
 import { type JobCheckProof, runs, stepRuns } from "../db/schema.ts";
 import { addProof, setCheck } from "../jobs/proof.ts";
 import { newId } from "../ids.ts";
+import { ACTIVE_RUN } from "./discovery.ts";
 import { logError } from "../log.ts";
 import type { HarnessAdapter } from "./harness.ts";
 import { type Out, runView } from "./views.ts";
@@ -46,7 +47,8 @@ export class RunnerChecks {
     const send = await this.host.runTx(runId, async (tx) => {
       const [run] = await tx.select().from(runs).where(eq(runs.id, runId));
       const passes = run && "doneWhen" in run.trigger ? run.trigger.doneWhen?.passes : undefined;
-      if (!run || !passes) return false;
+      // A Job stopped since its caller read it: no check is sent for it.
+      if (!run || !passes || !ACTIVE_RUN.includes(run.status)) return false;
       const check = (run.proof ?? []).findLast((p): p is JobCheckProof => p.kind === "check");
       if (check && check.at !== null) return false;
       if (check) {
