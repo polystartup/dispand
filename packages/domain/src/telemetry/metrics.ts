@@ -4,6 +4,7 @@ export const METRICS = {
   "dispand.permissions.remembered": ["dispand.permission.scope", "dispand.answer.decision", "dispand.result"],
   "dispand.runner.command_lists": ["dispand.result"],
   "dispand.runner.model_lists": ["dispand.result"],
+  "dispand.runner.drain_holds": ["dispand.result"],
   // A grant check a runner sent while personal execution is off (`runners/hub.ts`): its message type.
   "dispand.runner.personal_refusals": ["dispand.message.type"],
   "dispand.runner.personal_limits": ["dispand.result"],

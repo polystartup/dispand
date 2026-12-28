@@ -684,6 +684,8 @@ function codexNotifications(ctx: {
   /** The agent message item whose text went out last. */
   let textItem: string | undefined;
   const inFlight = new Map<string, string>();
+  /** Subagents' calls started and not finished yet. */
+  const othersInFlight = new Set<string>();
 
   function onNotification(n: ServerNotification) {
     if (n.method === "item/started" || n.method === "item/completed") {
@@ -695,11 +697,15 @@ function codexNotifications(ctx: {
       }
       // A subagent's thread, and the model its calls are reported under.
       if (item.type === "subAgentActivity") usage.subagent(item.agentThreadId, item.model, item.kind === "started");
-      // Subagents' own text and tools stay inside the tool that runs them.
-      if (n.params.threadId !== state.threadId) return;
+      const name = toolName(item);
+      // Subagents' own text and tools stay inside the tool that runs them; their calls count in flight all the same, as a hold cuts their turns too.
+      if (n.params.threadId !== state.threadId) {
+        if (name && n.method === "item/started") othersInFlight.add(item.id);
+        else othersInFlight.delete(item.id);
+        return;
+      }
       input.steerJoined(item);
       if (item.type === "agentMessage" && n.method === "item/completed") state.lastText = item.text;
-      const name = toolName(item);
       if (!name) return;
       if (n.method === "item/started") {
         inFlight.set(item.id, name);
@@ -772,7 +778,7 @@ function codexNotifications(ctx: {
 
   return {
     receive: (n: ServerNotification) => guarded(n.method, () => onNotification(n)),
-    toolsInFlight: () => inFlight.size,
+    toolsInFlight: () => inFlight.size + othersInFlight.size,
   };
 }
 

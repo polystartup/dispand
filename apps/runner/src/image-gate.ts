@@ -39,6 +39,7 @@ const LAUNCHES = {
   "subscription.enrolled": false,
   "grant.checked": false,
   "grant.end": false,
+  "runner.hold": false,
 } as const satisfies Record<ServerToRunner["type"], boolean>;
 
 type Reply = Extract<RunnerToServer, { type: "clis.replied" | "tool.discovered" | "tool.called" | "plugin.replied" | "models.replied" | "commands.replied" }>;

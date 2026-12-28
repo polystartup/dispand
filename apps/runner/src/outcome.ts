@@ -50,7 +50,7 @@ export type HarnessSession = {
   abort(): void;
   /** Settles when the CLI has exited. */
   done: Promise<void>;
-  /** Tool calls started and not finished yet (their names are kept until their result). */
+  /** Tool calls started and not finished yet, its subagents' included (their names are kept until their result). */
   toolsInFlight(): number;
 };
 

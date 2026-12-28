@@ -447,7 +447,8 @@ export class Connection {
           | "subscription.enroll"
           | "grant.check"
           | "plan.limits"
-          | "runner.disk";
+          | "runner.disk"
+          | "runner.draining";
       }
     >,
   ): boolean {
