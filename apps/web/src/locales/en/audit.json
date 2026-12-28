@@ -351,6 +351,7 @@
     "decision": "Decision",
     "answeredBy": "Answered by",
     "outcome": "Outcome",
+    "check": "Runner check",
     "confirmation": "Server's confirmation request",
     "personAsked": "A person was asked",
     "reason": "Reason",

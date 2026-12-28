@@ -351,6 +351,7 @@
     "decision": "Décision",
     "answeredBy": "Réponse de",
     "outcome": "Résultat",
+    "check": "Vérification par le runner",
     "confirmation": "Demande de confirmation du serveur",
     "personAsked": "Une personne a été consultée",
     "reason": "Raison",
