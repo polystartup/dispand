@@ -756,8 +756,12 @@ export const update = managerProcedure
             const now = agent ? await agentValues(context.db, agent) : null;
             // A tool the update gives it starts with every action on Ask: the screen showed the tool, not what of it would run unasked.
             const gained = now && Array.isArray(e.plan.set.toolIds) ? (e.plan.set.toolIds as string[]).filter((toolId) => !now.toolIds.includes(toolId)) : [];
+            // Each field it changes as the update planned from (`read`), without what the update itself removed: one moved since,
+            // a table taken away included, is refused, never given back.
+            const planned = withoutGone(e.current, gone);
+            const read = Object.fromEntries(Object.keys(e.plan.set).map((field) => [field, planned[field] ?? null]));
             const written = now
-              ? { ...now, ...e.plan.set, id: e.id, ...(gained.length ? { toolPermissions: gained.map((toolId) => ({ toolId, unasked: [] })) } : {}) }
+              ? { ...now, ...e.plan.set, id: e.id, read, ...(gained.length ? { toolPermissions: gained.map((toolId) => ({ toolId, unasked: [] })) } : {}) }
               : { ...e.plan.set, id: e.id };
             // The plugin's new values go underneath in the same write: refused or cut, the next update offers the change again.
             await call(procedure as never, written as never, { context: { ...context, pluginUpstream: e.plan.upstream, pageAct: undefined } as never });

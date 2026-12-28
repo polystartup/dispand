@@ -41,8 +41,25 @@ async function stateOf(db: Db | Tx, id: string) {
   return { row, values, hash: canonicalHash({ id, ...values }) };
 }
 
-/** What a page read of an agent: all of its settings, as a token (`shown.ts`). */
-const seenOf = async (secrets: SecretBox, db: Db | Tx, id: string) => shownToken(secrets, "agent", id, (await stateOf(db, id)).hash);
+/** What `agents_overview` shows of an agent. */
+type Shown = { id: string; name: string; description: string; instructions: string; model: string | null; matchesTags: boolean; harnessId: string };
+
+/**
+ * What a page read of an agent, as a token (`shown.ts`): what it was shown and all of its settings, read apart: a save between
+ * the two reads leaves a token no agent matches, refused at its change.
+ */
+const seenOf = async (secrets: SecretBox, db: Db | Tx, shown: Shown) =>
+  shownToken(secrets, "agent", shown.id, { hash: (await stateOf(db, shown.id)).hash, shown: shownOf(shown) });
+
+/** The fields the page was shown, by their names there. */
+const shownOf = (a: Shown) => ({
+  name: a.name,
+  description: a.description,
+  instructions: a.instructions,
+  model: a.model,
+  matchesTags: a.matchesTags,
+  harnessId: a.harnessId,
+});
 
 /** The agents a page may manage and the harnesses a new one may run on, by name: what an agent is told, its model, never its tools' accounts. */
 export const agentsOverview: PageRead = {
@@ -89,7 +106,7 @@ export const agentsOverview: PageRead = {
         .orderBy(asc(harnesses.name), asc(harnesses.id)),
     ]);
     // shortcut: one set of reads per agent, as tool_permissions makes them; one statement once a workspace has hundreds of agents.
-    const seen = await Promise.all(found.map((a) => seenOf(context.secrets, context.db, a.id)));
+    const seen = await Promise.all(found.map((a) => seenOf(context.secrets, context.db, a)));
     return { agents: found.map((a, i) => ({ ...a, seen: seen[i]! })), harnesses: runsOn };
   },
 };
@@ -175,7 +192,8 @@ const agentsChange: PageAct = {
     const { workspaceId } = context.access;
     await inReach(context.db, workspaceId, input.agentId);
     const { row, values, hash } = await stateOf(context.db, input.agentId);
-    asShown(context.secrets, { kind: "agent", id: input.agentId, value: hash }, input.seen, "pages.agentMoved");
+    const shown = shownOf({ ...row, instructions: row.systemPrompt, matchesTags: row.modelRule !== null });
+    asShown(context.secrets, { kind: "agent", id: input.agentId, value: { hash, shown } }, input.seen, "pages.agentMoved");
     // Its model is matched by tags at each Job's start: a fixed one written here would change nothing.
     if (input.model !== undefined && row.modelRule) throw new ORPCError("BAD_REQUEST", message("pages.agentModelByTags"));
     const changes = {
