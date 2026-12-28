@@ -162,6 +162,20 @@ const SITES: Site[] = [
     why: "a plugin's inbox and outbox, when a tree too deep for full paths stays: `chmod -R`, `rm -rf`",
   },
   {
+    file: "src/sandbox/command-worker.ts",
+    in: "startCommandWorker",
+    code: 'const started = spawn(main.command, main.args, { env: main.env, stdio: ["pipe", "ignore", "ignore"] });',
+    where: "supervisor",
+    why: "the docker client starting a personal session's command worker, through its worker's `command`",
+  },
+  {
+    file: "src/sandbox/command-worker.ts",
+    in: "run",
+    code: "const run = promisify(execFile);",
+    where: "supervisor",
+    why: "the docker client: whether a command worker runs",
+  },
+  {
     file: "src/sandbox/egress.ts",
     in: "hostAddressesFrom",
     code:

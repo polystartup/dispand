@@ -37,6 +37,7 @@ The runner also keeps its state (the last event number, events Dispand has not a
 | `allowedPlugins` | List of up to 100 records | The plugin servers this machine allows. Written by `allow-plugin`. |
 | `pluginTargets` | `"managed"` or an object | Bare installs only: turns on native plugin management. Absent or `{}` means off. |
 | `workerLimits` | Object, optional | Container runner only: what each session's worker may use. See below. |
+| `personalInternet` | `true` or `false`, default `false` | Container runner only, not ready for use yet: each session on a person's own Claude or Codex subscription gets a second worker beside its own, under the same `workerLimits`, with the internet access of the workspace's sessions. |
 | `token`, `runnerId` | Strings | Written by `pair`. Do not edit. |
 
 The runner refuses to start when a root contains, or sits inside, its own configuration folder, the CLIs' configuration (`~/.claude` or `$CLAUDE_CONFIG_DIR`, `~/.claude.json`, `~/.codex` or `$CODEX_HOME`), or the state folder. Do not use your home folder (`~`) as a root. The message reads `root <path> must not contain or be inside <path>`. `CLAUDE_CONFIG_DIR` and `CODEX_HOME`, when set, must exist.

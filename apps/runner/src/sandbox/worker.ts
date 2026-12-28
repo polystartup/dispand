@@ -26,6 +26,8 @@ import {
   openEgress,
 } from "./egress.ts";
 import { writeDurable } from "../durable.ts";
+import type { SubscriptionHarness } from "../subscriptions/relay.ts";
+import { type CommandWorker, startCommandWorker } from "./command-worker.ts";
 import { Told } from "../failure.ts";
 
 const run = promisify(execFile);
@@ -170,6 +172,8 @@ export type SandboxOptions = {
    * network reads at each check: needed only where Docker's network isn't the machine's.
    */
   hostAddresses?: string[];
+  /** The runner's config `personalInternet`: a personal worker that names its CLI (`commands`) gets a command worker. */
+  personalInternet?: boolean;
   /** The runner's config `workerLimits`, over `WORKER_LIMITS`. */
   limits?: RunnerConfig["workerLimits"];
   /** Tests only: an existing network instead of the worker's own route through the supervisor. */
@@ -186,6 +190,10 @@ export type SandboxOptions = {
 };
 
 export type Worker = {
+  /** Its container's name. */
+  name: string;
+  /** A personal session's command worker (`commands`), which ends with this one. */
+  commands?: CommandWorker;
   /** The CLI home the conversation's transcripts live in (`CLAUDE_CONFIG_DIR`, `CODEX_HOME` under it). */
   claudeConfigDir: string;
   codexHome: string;
@@ -260,6 +268,10 @@ type WorkerOptions = {
   /** A session's runner tool: the session's worker, which its route reaches at `localhost` (`EgressOptions.ownApp`). */
   ownApp?: () => Promise<string | undefined>;
   relay?: (req: IncomingMessage, res: ServerResponse) => void;
+  /** A personal worker's CLI: with `personalInternet`, its commands run in a command worker (`command-worker.ts`). */
+  commands?: SubscriptionHarness;
+  /** This is a command worker: the run folder (and `readOnly`, `plugins`) its only storage, no transcripts, no Claude Code. */
+  isCommandWorker?: boolean;
   plugins?: { pluginId: string; dir: string }[];
   /** A plugin's worker: the folder its server writes the files it returns in (`out-files.ts`), writable, at the same path. */
   outbox?: string;
@@ -285,19 +297,21 @@ export class Sandbox {
     workspace: string,
     cliHome: string,
     readOnly: string[] = [],
-    { model = true, relay, plugins = [], outbox, marketplace, requirements, meter, tool, ownApp }: WorkerOptions = {},
+    { model = true, relay, plugins = [], outbox, marketplace, requirements, meter, tool, ownApp, commands, isCommandWorker = false }: WorkerOptions = {},
   ): Promise<Worker> {
     if (relay && this.options.network) throw new Error("a personal worker needs its own route to its relay");
+    if (commands && !relay) throw new Error("only a personal worker gets a command worker");
+    const bare = tool !== undefined || isCommandWorker;
     // A fresh CLI home at each launch (nothing restored loads as settings, hooks or plugins);
     // only each CLI's transcripts are kept, in the conversation's storage.
     const { claude: claudeConfigDir, codex: codexHome } = CLI_HOMES;
     const transcripts = { claude: join(cliHome, "claude-projects"), codex: join(cliHome, "codex-sessions") };
-    if (!tool) await Promise.all(Object.values(transcripts).map((dir) => mkdir(dir, { recursive: true, mode: 0o700 })));
-    const claudeCode = tool ? [] : await this.claudeCode();
+    if (!bare) await Promise.all(Object.values(transcripts).map((dir) => mkdir(dir, { recursive: true, mode: 0o700 })));
+    const claudeCode = bare ? [] : await this.claudeCode();
     // A symlink anywhere on these paths would mount another folder: each must be its own real path.
     for (const dir of [
       workspace,
-      ...(tool ? [] : [transcripts.claude, transcripts.codex]),
+      ...(bare ? [] : [transcripts.claude, transcripts.codex]),
       ...readOnly,
       ...plugins.map((p) => p.dir),
       ...(outbox ? [outbox] : []),
@@ -339,6 +353,16 @@ export class Sandbox {
           ...(this.options.origins ? { origins: this.options.origins } : {}),
           ...(this.options.docker ? { docker: this.options.docker } : {}),
         });
+    let commandWorker: CommandWorker | undefined;
+    if (commands && this.options.personalInternet) {
+      const open = () => this.worker(workspace, cliHome, readOnly, { model: false, isCommandWorker: true, plugins });
+      commandWorker = await startCommandWorker(open, commands, workspace, this.options.docker ? { docker: this.options.docker } : {}).catch(
+        async (err: unknown) => {
+          await egress?.close();
+          throw err;
+        },
+      );
+    }
     let launched = false;
     let envDir: string | undefined;
     const command = (argv: string[], cwd: string, env: NodeJS.ProcessEnv) => {
@@ -358,7 +382,7 @@ export class Sandbox {
         { mode: 0o600 },
       );
       // The worker's own: paths, no secret, so on the command line.
-      const own = { HOME: "/tmp", CLAUDE_CONFIG_DIR: claudeConfigDir, CODEX_HOME: codexHome, ...egress?.env, ...this.options.extraEnv };
+      const own = { HOME: "/tmp", CLAUDE_CONFIG_DIR: claudeConfigDir, CODEX_HOME: codexHome, ...egress?.env, ...commandWorker?.env, ...this.options.extraEnv };
       const flags = [
         "run",
         "-i",
@@ -384,7 +408,7 @@ export class Sandbox {
         "--network",
         this.options.network ?? name,
         ...limitFlags(tool ? { ...this.options.limits, memory: TOOL_LIMITS.memory, pids: TOOL_LIMITS.pids, tmpfs: TOOL_LIMITS.tmpfs } : this.options.limits),
-        ...this.ownFlags(tool, argv, workspace, transcripts, hostState),
+        ...this.ownFlags(tool, argv, workspace, isCommandWorker ? undefined : transcripts, hostState),
         ...readOnly.flatMap((dir) => ["--mount", `${this.mount(dir, hostState)},readonly`]),
         // A plugin's outbox, writable: a folder the supervisor made, so the server can't put a link where it is.
         ...(outbox ? ["--mount", this.mount(outbox, hostState)] : []),
@@ -409,6 +433,8 @@ export class Sandbox {
     const start = (argv: string[], cwd: string, env: NodeJS.ProcessEnv, signal?: AbortSignal) => {
       const run = command(argv, cwd, env);
       const child = spawn(run.command, run.args, { env: run.env, stdio: ["pipe", "pipe", "pipe"] });
+      // Its command worker ends with it, whatever ends it.
+      if (commandWorker) child.once("exit", () => void commandWorker.remove().catch(() => undefined));
       // The session's end confirms the removal (and retries it): this one only starts it sooner.
       signal?.addEventListener("abort", () => void this.removeContainer(docker, name).catch(() => undefined), { once: true });
       return child;
@@ -422,6 +448,8 @@ export class Sandbox {
     const openaiBaseUrl = egress?.baseUrl("openai") ?? (egress ? undefined : this.options.openaiBaseUrl);
     const own = addressOn(docker, name, !egress);
     return {
+      name,
+      ...(commandWorker ? { commands: commandWorker } : {}),
       claudeConfigDir,
       codexHome,
       launch,
@@ -429,11 +457,13 @@ export class Sandbox {
       command,
       ...(openaiBaseUrl ? { openaiBaseUrl } : {}),
       ...(relay && egress ? { relayUrl: egress.origin } : {}),
-      address: () => own.read(),
+      // Once the CLI's commands run in the command worker (it gave the CLI their address), the servers they start listen there: a tool's route to the session's own app leads to it.
+      address: () => (commandWorker && Object.keys(commandWorker.env).length > 0 ? commandWorker.address() : own.read()),
       // The route closes only after the runtime confirms the worker is gone; a tool's route to it, before anything else.
       remove: async () => {
         own.revoke();
         await this.removeContainer(docker, name);
+        await commandWorker?.remove();
         await egress?.close();
         if (envDir) rmSync(envDir, { recursive: true, force: true });
       },
@@ -508,7 +538,7 @@ export class Sandbox {
     tool: { image: string } | undefined,
     argv: string[],
     workspace: string,
-    transcripts: { claude: string; codex: string },
+    transcripts: { claude: string; codex: string } | undefined,
     hostState: string,
   ): string[] {
     const bound = this.mount(workspace, hostState);
@@ -525,6 +555,7 @@ export class Sandbox {
         "--entrypoint",
         argv[0]!,
       ];
+    if (!transcripts) return ["--mount", bound];
     return [
       "--mount",
       bound,
