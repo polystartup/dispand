@@ -1502,6 +1502,8 @@ export const NOT_TOOLS: string[] = [
   "agents.opening",
   // A private agent, which none makes: a person's own.
   "agents.privateCopy",
+  // A copy of an agent: its person's act, on the agent's page; a Job proposes it (`proposals.ts`).
+  "agents.duplicate",
   // Unlinking an agent from its plugin: its person's choice on its page, never an agent's.
   "agents.unlink",
   // An agent made from a plugin's template, on a person's form: a Job proposes it (`proposals.ts`).

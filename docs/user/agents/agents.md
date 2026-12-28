@@ -144,11 +144,15 @@ An agent of the workspace never becomes private: colleagues may be using it. To 
 The copy is a new [private agent](#private-agents) of yours. The original stays as it is, and a later change to one doesn't reach the other. The copy has:
 
 - the original's instructions, model, skills, tools, rights and permissions as they are saved: an action that asks before use still asks, and one that is off stays off;
-- the original's own [memory](memory.md), and your private memory with it, as they are at that moment. Entries that were removed, earlier versions and other people's private memory aren't copied;
+- none of the original's [memory](memory.md), nor the commands you allowed it on your computer for good: it starts remembering nothing, and asks again;
 - the workspace's shared accounts, and your own private ones. It asks you before it first uses a private account, even if you allowed the original. See [Agents allowed to use it](../tools/tools.md#agents-allowed-to-use-it);
 - no budget or limit per Job of its own: it counts against the workspace's budget and takes the workspace's limit per Job. Managers can set its own.
 
 It runs as any new agent of yours does, never on the subscription of the original's owner. If a plugin brought the original, the copy's instructions are the plugin's followed by the original's additional instructions, and the plugin's updates don't change the copy.
+
+### Duplicate an agent
+
+**Duplicate** makes a copy that keeps the original's **Who has access**: a copy of an agent of the workspace is the workspace's, a copy of your private agent is private. It works on any agent you can open, but not on Stem, and on a private agent only for its owner. The copy is yours, holds what [a private copy](#make-a-private-copy) holds, and runs on your subscription. A copy of an agent of the workspace made from a plugin's template still follows that template, with the original's additional instructions: the plugin's updates reach it as they reach the original. The original's triggers don't come along.
 
 ### Open an agent to the workspace
 
