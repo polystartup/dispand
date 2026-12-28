@@ -917,6 +917,7 @@
         "plugin_removal": "ce que désinstaller un plugin supprimerait"
       },
       "managerPart": "{{power}} (utilise des droits de gestionnaire)",
+      "invitedVisible": "La page elle-même, et le Job qui l’a écrite, peuvent montrer ces adresses à tout l’espace de travail.",
       "hiddenAddress": "une adresse que seuls les gestionnaires voient",
       "invited": "{{email}} comme {{role}}",
       "roles": { "manager": "gestionnaire", "member": "membre", "reader": "lecture seule" },

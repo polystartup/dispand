@@ -98,3 +98,34 @@ test("a page invites only the addresses it names, each once while it waits, neve
   // The page's rows never hold an address.
   expect(JSON.stringify(used)).not.toContain("@");
 });
+
+test("a page's invitation is never the owner's handoff: it enrolls no new account, even opened by the owner, until reissued from People", async () => {
+  const owner_ = await ownerContext();
+  const { runnerId } = await runnerWithClis(owner_);
+  const harness = await call(router.harnesses.create, { name: "Claude", runnerId, kind: "claude-code", permissionMode: "default" }, { context: owner_ });
+  const agent = await call(router.agents.create, { name: "Clerk", harnessId: harness.id, systemPrompt: "" }, { context: owner_ });
+  const links: string[] = [];
+  const owner = { ...owner_, inviteEmail: vi.fn(async (invitation: { link: string }) => (links.push(invitation.link), "sent" as const)) };
+  const email = "new@example.test";
+  const { id } = await owner.db.transaction((tx) =>
+    buildPage(tx, {
+      workspaceId: owner.workspaceId,
+      title: "Invite",
+      code: "<p>Invite</p>",
+      powers: { invitePeople: { people: [{ email, role: "member" }] } },
+      agentId: agent.id,
+      approvedBy: owner.ownerId,
+    }),
+  );
+  await call(router.pages.use, { id, version: 1, call: "people_invite", input: { email }, clicked: true }, { context: owner as never });
+  const anonymous = { ...owner_, headers: new Headers() };
+  const tokenOf = (link: string) => new URL(link).hash.slice(1);
+  await expect(call(router.workspace.registrationPreview, { token: tokenOf(links[0]!), email }, { context: anonymous })).rejects.toMatchObject({
+    code: "NOT_FOUND",
+  });
+  // Reissued by the owner in People, it is their own handoff again.
+  await call(router.workspace.invite, { organizationId: owner.organizationId, workspaceId: owner.workspaceId, email, role: "member" }, { context: owner });
+  expect(await call(router.workspace.registrationPreview, { token: tokenOf(links[1]!), email }, { context: anonymous })).toMatchObject({
+    workspaces: [{ workspaceId: owner.workspaceId, role: "member" }],
+  });
+});

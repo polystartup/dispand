@@ -918,6 +918,7 @@
         "plugin_removal": "what uninstalling a plugin would remove"
       },
       "managerPart": "{{power}} (uses manager rights)",
+      "invitedVisible": "The page itself, and the Job that wrote it, may show these addresses to everyone in the workspace.",
       "hiddenAddress": "an address only managers see",
       "invited": "{{email}} as {{role}}",
       "roles": { "manager": "manager", "member": "member", "reader": "read-only" },

@@ -107,6 +107,8 @@ export function PagePowers({ page, names }: { page: Item; names: ProposalView["n
           <ul className="list-disc pl-5">{managing.map(line)}</ul>
           <p>{t("proposal.page.managerNote")}</p>
           {/* What agents are told reaches every Job and every member: said plainly, and louder beside the Audit it could copy. */}
+          {/* The card hides nothing the page's own code and its Job's transcript may show everyone. */}
+          {powers.includes("invitePeople") && <p>{t("proposal.page.invitedVisible")}</p>}
           {powers.includes("changeAgents") && (
             <p className={powers.includes("readAudit") ? "font-semibold text-danger" : undefined}>
               {t(powers.includes("readAudit") ? "proposal.page.agentsInstructionsAudit" : "proposal.page.agentsInstructions")}

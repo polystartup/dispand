@@ -1,0 +1,1 @@
+ALTER TABLE "workspace_invitations" ADD COLUMN "from_page" boolean DEFAULT false NOT NULL;
