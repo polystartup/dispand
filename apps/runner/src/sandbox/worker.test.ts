@@ -4,7 +4,7 @@ import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, onTestFinished, test, vi } from "vitest";
-import { detectRuntime, Sandbox } from "./worker.ts";
+import { addressOn, detectRuntime, Sandbox } from "./worker.ts";
 
 const IMAGE = `worker@sha256:${"0".repeat(64)}`;
 
@@ -99,4 +99,27 @@ test("a host without gVisor is told at once, with no probe", async () => {
   const docker = await dockerDouble(dir, `echo "$1" >> "${dir}/asked"\necho '{"runc":{}}'`);
   expect(await detectRuntime(IMAGE, docker, 1)).toBe("runc");
   expect(await readFile(join(dir, "asked"), "utf8")).toBe("info\n");
+});
+
+test("a worker's address is read once it runs, kept, and given no more once its removal starts, a lookup under way included", async () => {
+  const dir = await scratch();
+  const docker = await dockerDouble(dir, `echo x >> "${dir}/calls"; [ -e "${dir}/running" ] || exit 1; sleep 0.3; echo 198.19.0.3`);
+  const own = addressOn(docker, "dispand-worker-x", false);
+  expect(await own.read()).toBeUndefined();
+  await writeFile(join(dir, "running"), "");
+  expect(await own.read()).toBe("198.19.0.3");
+  expect(await own.read()).toBe("198.19.0.3");
+  expect((await readFile(join(dir, "calls"), "utf8")).split("\n").filter(Boolean)).toHaveLength(2);
+  // Requests together share one lookup.
+  const shared = addressOn(docker, "dispand-worker-z", false);
+  await Promise.all([shared.read(), shared.read(), shared.read()]);
+  expect((await readFile(join(dir, "calls"), "utf8")).split("\n").filter(Boolean)).toHaveLength(3);
+  own.revoke();
+  expect(await own.read()).toBeUndefined();
+  // Revoked while a first lookup runs: its answer is dropped.
+  const late = addressOn(docker, "dispand-worker-y", false);
+  const reading = late.read();
+  late.revoke();
+  expect(await reading).toBeUndefined();
+  expect(await addressOn(docker, "n", true).read()).toBeUndefined();
 });

@@ -569,6 +569,11 @@ export class Sessions {
 
   /** Whether another session of this run is starting, or live until its worker is confirmed gone. */
   /** The runner tool with its own image (`sandbox.image`) a ref names: in a worker of its own under gVisor, or the session doesn't start. */
+  /** Where the runner keeps its runs and state (`roots[0]`). */
+  private get root(): string {
+    return this.config.roots[0]!;
+  }
+
   private ownImage(ref: McpServerRef): SandboxedTool | undefined {
     const server = ref.type === "runner" && Object.hasOwn(this.config.mcpServers ?? {}, ref.tool) ? this.config.mcpServers![ref.tool] : undefined;
     return server?.sandbox ? (server as SandboxedTool) : undefined;
@@ -987,8 +992,8 @@ export class Sessions {
         if (!sandbox) launches.set(ref.name, launch!);
         else {
           if (this.refusing || stopped()) return await halt();
-          // Its code, or its image, runs in a worker of its own, which goes with the session.
-          const served = await (tool ? serveToolInWorker(sandbox, tool, this.config.roots[0]!) : serveInWorker(sandbox, launch!, this.config.roots[0]!));
+          // Its code, or its image, runs in a worker of its own, which goes with the session; an image's reaches its worker (`own-app.ts`).
+          const served = await (tool ? serveToolInWorker(sandbox, tool, this.root, async () => worker?.address()) : serveInWorker(sandbox, launch!, this.root));
           pluginWorkers.push(served);
           launches.set(ref.name, served.launch);
         }

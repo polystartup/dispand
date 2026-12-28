@@ -17,6 +17,7 @@ import { promisify } from "node:util";
 import type { HarnessEvent } from "@dispand/runner-protocol";
 import { Told } from "../failure.ts";
 import { forwardedCall } from "../usage.ts";
+import { OWN_APP_HOSTS, ownAppRoute } from "./own-app.ts";
 
 const run = promisify(execFile);
 
@@ -364,6 +365,11 @@ export type EgressOptions = {
    */
   relay?: (req: IncomingMessage, res: ServerResponse) => void;
   meter?: Meter;
+  /**
+   * A session's runner tool (`publicOnly`): its session's worker, which `http://localhost:<port>` reaches
+   * (`own-app.ts`), as the supervisor reads its address. Without it, those names are refused like any loopback.
+   */
+  ownApp?: () => Promise<string | undefined>;
   docker?: string;
 };
 
@@ -527,7 +533,9 @@ export async function openEgress(o: EgressOptions): Promise<Egress> {
   );
   const sockets = new Set<Socket>();
   const aborts = new Set<AbortController>();
-  const server = createServer(o.relay ?? modelForwarder(o.keys, aborts, o.origins, o.meter));
+  const forward = modelForwarder(o.keys, aborts, o.origins, o.meter);
+  const ownApp = o.ownApp && ownAppRoute(o.ownApp);
+  const server = createServer(o.relay ?? ownApp?.before(forward) ?? forward);
   const removeNetwork = async () => {
     await run(docker, ["network", "disconnect", "-f", o.network, self], { env: dockerEnv }).catch(() => undefined);
     await run(docker, ["network", "rm", o.network], { env: dockerEnv }).catch(() => undefined);
@@ -560,6 +568,7 @@ export async function openEgress(o: EgressOptions): Promise<Egress> {
     const host = target?.[1] ?? target?.[2];
     const port = Number(target?.[3]);
     if (!host || !(port > 0 && port < 65536)) return deny("400 Bad Request");
+    if (ownApp && OWN_APP_HOSTS.has(host)) return ownApp.tunnel(client, head, port, track);
     const addresses = await tunnelAddress(host, port, o.hostAddresses, o.publicOnly);
     if (typeof addresses === "string") return deny(addresses);
     const upstream = connect({ host: addresses[0]!.address, port });
@@ -583,6 +592,9 @@ export async function openEgress(o: EgressOptions): Promise<Egress> {
   const proxy = `http://${address}:${PROXY_PORT}`;
   const baseUrl = (provider: Provider) => (!o.relay && o.keys[provider] ? `${proxy}/${provider}` : undefined);
   const env: Record<string, string> = o.relay ? {} : { HTTPS_PROXY: proxy, https_proxy: proxy, NO_PROXY: address, no_proxy: address };
+  // Playwright MCP (the Browser) then gives Chromium the proxy itself, loopback names included (`<-loopback>`):
+  // from the environment alone, Chromium would open `localhost` in its own worker, with no route to the session.
+  if (o.ownApp) env.PLAYWRIGHT_MCP_PROXY_SERVER = proxy;
   // The CLI needs a key to send: the supervisor replaces it with the runner's.
   if (!o.relay && o.keys.anthropic) Object.assign(env, { ANTHROPIC_BASE_URL: baseUrl("anthropic")!, ANTHROPIC_API_KEY: "dispand-supervisor" });
   return {

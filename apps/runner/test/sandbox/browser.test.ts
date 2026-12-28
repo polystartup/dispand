@@ -93,8 +93,8 @@ describe.skipIf(!RUNTIME || !process.env.DISPAND_SANDBOX_STATE)(`the Browser run
   });
 
   /** One session's browser: its own worker, connected as the supervisor connects to a session's tools. */
-  const browser = async () => {
-    const served = await serveToolInWorker(sandbox, BROWSER, join(state.base, "root"));
+  const browser = async (ownApp?: () => Promise<string | undefined>) => {
+    const served = await serveToolInWorker(sandbox, BROWSER, join(state.base, "root"), ownApp);
     const client = new Client({ name: "test", version: "1" });
     await client.connect(
       new StdioClientTransport({ command: served.launch.command, args: served.launch.args, env: served.launch.env, cwd: served.launch.cwd, stderr: "ignore" }),
@@ -239,5 +239,77 @@ describe.skipIf(!RUNTIME || !process.env.DISPAND_SANDBOX_STATE)(`the Browser run
       await s.close();
       await expect(docker("container", "inspect", s.name)).rejects.toThrow();
     }
+  }, 300_000);
+
+  test("opens its own session's app at localhost, from the agent's navigation and the app itself, never from a public page nor another session's", async () => {
+    // Two sessions' workers, each running an app on 8080; the first also one bound to its loopback alone.
+    const APP = (name: string) => `
+      const http = require("node:http"), crypto = require("node:crypto");
+      let hits = 0;
+      const s = http.createServer((q, r) => {
+        if (q.url === "/secret") hits++;
+        r.setHeader("content-type", "text/html");
+        r.end(q.url === "/hits" ? "<title>hits " + hits + "</title>" : "<title>own app ${name}</title>own app ${name}");
+      });
+      s.on("upgrade", (q, sock) => {
+        const accept = crypto.createHash("sha1").update(q.headers["sec-websocket-key"] + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11").digest("base64");
+        sock.write("HTTP/1.1 101 Switching Protocols\\r\\nUpgrade: websocket\\r\\nConnection: Upgrade\\r\\nSec-WebSocket-Accept: " + accept + "\\r\\n\\r\\n");
+      });
+      s.listen(8080, "0.0.0.0");
+      http.createServer((q, r) => r.end("loopback only")).listen(8081, "127.0.0.1");`;
+    const session = async (name: string) => {
+      const run = join(state.base, "apps", "runs", name);
+      await mkdir(run, { recursive: true });
+      const worker = await sandbox.worker(run, join(state.base, "apps", "cli", name));
+      const app = worker.probe(["node", "-e", APP(name)]);
+      open.push({ close: async () => (app.kill(), await worker.remove()) });
+      return worker;
+    };
+    const [mine] = [await session("a"), await session("b")];
+    const b = await browser(() => mine.address());
+    /** Opens an address as the agent types it, and gives the page's own words (the result names a file for its snapshot). */
+    const page = async (url: string) => {
+      await b.call("browser_navigate", { url });
+      return text(await b.call("browser_evaluate", { function: "() => document.title + ' ' + document.body.innerText" }));
+    };
+    const open8080 = async (path: string) => {
+      // The app may still be starting.
+      for (let i = 0; ; i++) {
+        const words = await page(`http://localhost:8080${path}`);
+        if (!words.includes("Nothing answers") || i === 15) return words;
+        await new Promise((r) => setTimeout(r, 1000));
+      }
+    };
+    expect(await open8080("/")).toContain("own app a");
+    // From the app itself: its own requests, and its hot-reload WebSocket.
+    const fromApp = text(
+      await b.call("browser_evaluate", {
+        function: `async () => [await fetch("/x").then((r) => "fetch " + r.status), await new Promise((d) => { const w = new WebSocket("ws://localhost:8080/ws"); w.onopen = () => d("ws open"); w.onerror = () => d("ws error"); })].join(", ")`,
+      }),
+    );
+    expect(fromApp, fromApp).toContain("fetch 200, ws open");
+    // A server bound to its worker's loopback alone can't be reached: the agent is told how to start it.
+    expect(await page("http://localhost:8081/")).toContain("listening on 0.0.0.0");
+    // A public page reaches nothing of it: requests, an image, a frame, a WebSocket, a navigation.
+    await b.call("browser_tabs", { action: "new" });
+    expect(text(await b.call("browser_navigate", { url: "https://example.com/" }))).toContain("Example Domain");
+    const fromPublic = text(
+      await b.call("browser_evaluate", {
+        function: `async () => {
+          const u = "http://localhost:8080/secret", out = [];
+          out.push(await fetch(u).then((r) => "cors " + r.status).catch(() => "cors failed"));
+          await fetch(u, { mode: "no-cors" }).catch(() => {});
+          await new Promise((d) => { const i = new Image(); i.onload = i.onerror = d; i.src = u; });
+          await new Promise((d) => { const f = document.createElement("iframe"); f.onload = d; f.src = u; document.body.append(f); setTimeout(d, 3000); });
+          out.push(await new Promise((d) => { const w = new WebSocket("ws://localhost:8080/ws"); w.onopen = () => d("ws open"); w.onerror = () => d("ws error"); }));
+          return out.join(", ");
+        }`,
+      }),
+    );
+    expect(fromPublic, fromPublic).toContain("ws error");
+    expect(fromPublic, fromPublic).not.toContain("cors 200");
+    await b.call("browser_evaluate", { function: `() => { location.href = "http://localhost:8080/secret"; }` }).catch(() => undefined);
+    await new Promise((r) => setTimeout(r, 2000));
+    expect(await open8080("/hits")).toContain("hits 0");
   }, 300_000);
 });

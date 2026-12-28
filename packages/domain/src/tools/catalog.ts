@@ -1708,7 +1708,7 @@ export const CATALOG: readonly CatalogEntry[] = [
     group: "web",
     name: "Browser",
     description:
-      "Opens public HTTPS sites in a headless Chromium on your runner, in a container cut off from your network and your runner's files. No sign-in. Nothing kept after the chat. Needs the container runner under gVisor.",
+      "Opens public HTTPS sites, and the app its agent runs in the same chat at http://localhost, in a headless Chromium on your runner, in a container cut off from your network and your runner's files. No sign-in. Nothing kept after the chat. Needs the container runner under gVisor.",
     kind: "runner",
     // `@playwright/mcp` 0.0.88, Microsoft's official image (amd64 and arm64), started as its own entrypoint does, with an in-memory profile.
     server: {

@@ -50,6 +50,8 @@ export async function serveToolInWorker(
   sandbox: Sandbox,
   server: SandboxedTool,
   root: string,
+  /** A session's: its worker, which the tool's route reaches at `localhost` (`EgressOptions.ownApp`). */
+  ownApp?: () => Promise<string | undefined>,
 ): Promise<{ launch: PluginLaunch & { secrets: string[] }; remove(): Promise<void> }> {
   const scratch = join(root, "cli", `tool-${randomUUID()}`);
   await mkdir(scratch, { recursive: true, mode: 0o700 });
@@ -57,7 +59,7 @@ export async function serveToolInWorker(
   const env = server.env ?? {};
   let worker: Worker | undefined;
   try {
-    const started = (worker = await sandbox.toolWorker(server.sandbox.image, scratch));
+    const started = (worker = await sandbox.toolWorker(server.sandbox.image, scratch, ownApp));
     const run = started.command([server.command, ...(server.args ?? [])], scratch, env);
     return {
       // Its own values stay the supervisor's to redact (they reach the worker by file only).

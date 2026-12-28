@@ -200,6 +200,8 @@ export type Worker = {
   command(argv: string[], cwd: string, env: NodeJS.ProcessEnv): { command: string; args: string[]; env: Record<string, string> };
   /** Removes the container and waits until the runtime says it is gone, with every process it held. */
   remove(): Promise<void>;
+  /** Its address on its own network, read from the runtime once it runs (none before, or without a network of its own). */
+  address(): Promise<string | undefined>;
 };
 
 /** Why a runner tool with its own image doesn't start: said before any session starts. */
@@ -208,12 +210,42 @@ export const TOOL_NEEDS_GVISOR =
 
 /** Added to each failed result of a runner tool with its own image: what its public-only route refuses, for the agent to tell the person. */
 export const PUBLIC_ONLY_NOTE =
-  "If this failed to reach an address: this tool runs on Dispand's runner, which lets it reach only public websites over https (port 443). Addresses on a private or local network, the runner's own machine, and plain http pages are refused by design, and show up as a connection or name resolution error such as net::ERR_TUNNEL_CONNECTION_FAILED or net::ERR_NAME_NOT_RESOLVED.";
+  "If this failed to reach an address: this tool runs on Dispand's runner, which lets it reach only public websites over https (port 443), and, in a session, http://localhost:<port>, which is that session's own worker (a server you started there, listening on 0.0.0.0). Other addresses on a private or local network, the runner's own machine, and plain http pages are refused by design, and show up as a connection or name resolution error such as net::ERR_TUNNEL_CONNECTION_FAILED or net::ERR_NAME_NOT_RESOLVED.";
 
 /** Where a worker finds each of its conversation's native plugins: `<this>/<plugin id>`, read-only. */
 export const NATIVE_PLUGINS = "/run/plugins";
 /** Where a conversation's Codex requirements go in its worker: Codex's system configuration folder. */
 export const CODEX_REQUIREMENTS = "/etc/codex";
+
+/** A worker's address on its own network (named as the worker), read from the runtime once it runs, then kept (fixed for its life) until its removal starts. */
+export function addressOn(docker: string, name: string, none: boolean): { read(): Promise<string | undefined>; revoke(): void } {
+  let address: string | undefined;
+  // Without a network of its own (a test's), it has none to give.
+  let revoked = none;
+  // One lookup at a time, whatever the requests waiting on it: a tool's worker can't make the supervisor fan out processes.
+  let looking: Promise<void> | undefined;
+  const lookup = async () => {
+    const env = { PATH: process.env.PATH, ...dockerEnv() };
+    const ip = await run(docker, ["inspect", "-f", `{{(index .NetworkSettings.Networks "${name}").IPAddress}}`, name], { env }).then(
+      (o) => o.stdout.trim(),
+      () => "",
+    );
+    // Revoked meanwhile: its network may already be another worker's.
+    if (isIP(ip) === 4 && !revoked) address = ip;
+  };
+  return {
+    read: async () => {
+      if (address || revoked) return address;
+      looking ??= lookup().finally(() => (looking = undefined));
+      await looking;
+      return address;
+    },
+    revoke: () => {
+      revoked = true;
+      address = undefined;
+    },
+  };
+}
 
 export class Sandbox {
   private readonly options: SandboxOptions;
@@ -241,6 +273,7 @@ export class Sandbox {
       requirements,
       meter,
       tool,
+      ownApp,
     }: {
       model?: boolean;
       /** The session's: refusals while it is held, and a report for each call its forwarder sends on the runner's key. */
@@ -250,6 +283,8 @@ export class Sandbox {
        * transcripts, no Claude Code), the public internet only, `argv[0]` its entrypoint, and `TOOL_LIMITS`.
        */
       tool?: { image: string };
+      /** A session's runner tool: the session's worker, which its route reaches at `localhost` (`EgressOptions.ownApp`). */
+      ownApp?: () => Promise<string | undefined>;
       relay?: (req: IncomingMessage, res: ServerResponse) => void;
       plugins?: { pluginId: string; dir: string }[];
       marketplace?: string;
@@ -302,7 +337,7 @@ export class Sandbox {
           owner,
           keys: model && !relay && !tool ? (this.options.keys ?? {}) : {},
           hostAddresses: this.hostAddresses(),
-          ...(tool ? { publicOnly: true } : {}),
+          ...(tool ? { publicOnly: true, ...(ownApp ? { ownApp } : {}) } : {}),
           ...(relay ? { relay } : meter ? { meter } : {}),
           ...(this.options.origins ? { origins: this.options.origins } : {}),
           ...(this.options.docker ? { docker: this.options.docker } : {}),
@@ -386,6 +421,7 @@ export class Sandbox {
     };
     const probe = (argv: string[], env: NodeJS.ProcessEnv = {}) => start(argv, workspace, env);
     const openaiBaseUrl = egress?.baseUrl("openai") ?? (egress ? undefined : this.options.openaiBaseUrl);
+    const own = addressOn(docker, name, !egress);
     return {
       claudeConfigDir,
       codexHome,
@@ -394,8 +430,10 @@ export class Sandbox {
       command,
       ...(openaiBaseUrl ? { openaiBaseUrl } : {}),
       ...(relay && egress ? { relayUrl: egress.origin } : {}),
-      // The route closes only after the runtime confirms the worker is gone.
+      address: () => own.read(),
+      // The route closes only after the runtime confirms the worker is gone; a tool's route to it, before anything else.
       remove: async () => {
+        own.revoke();
         await this.removeContainer(docker, name);
         await egress?.close();
         if (envDir) rmSync(envDir, { recursive: true, force: true });
@@ -409,14 +447,14 @@ export class Sandbox {
    * internet only. Only under gVisor: the server inside may run what any page sends it, and under
    * runc it would share the host's kernel. Its image must be pulled already (`pull`).
    */
-  async toolWorker(image: string, scratch: string): Promise<Worker> {
+  async toolWorker(image: string, scratch: string, ownApp?: () => Promise<string | undefined>): Promise<Worker> {
     if (this.options.runtime !== "runsc") throw new Told(TOOL_NEEDS_GVISOR);
     if (!PINNED_IMAGE.test(image)) throw new Told("a runner tool's image must be pinned by its digest (name@sha256:…)");
     const held = await this.pulled(image);
     if (held === undefined) throw new Told("this runner tool's image isn't ready yet: the runner is pulling it, try again in a few minutes");
     // Docker backs an image's declared volume with the host's disk, past every limit of the worker's.
     if (held) throw new Told("this runner tool's image declares a volume: the runner runs only images without one");
-    return this.worker(scratch, scratch, [], { model: false, tool: { image } });
+    return this.worker(scratch, scratch, [], { model: false, tool: { image }, ...(ownApp ? { ownApp } : {}) });
   }
 
   /**
