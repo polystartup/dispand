@@ -9,8 +9,8 @@ import { Readable } from "node:stream";
 /** The hosts whose URLs a worker's git sends through its supervisor: those the gateway serves. */
 const GIT_HOSTS = ["github.com"] as const;
 
-/** Only git's smart HTTP, on a path of letters, digits, `.`, `-` and `_`: nothing else reaches the server. */
-const PATH = /^\/git\/([a-z0-9.-]+)\/([A-Za-z0-9._-]{1,100})\/([A-Za-z0-9._-]{1,100})\/(info\/refs|git-upload-pack|git-receive-pack)$/;
+/** Only git's smart HTTP, on a path of letters, digits, `.`, `-` and `_` (a name of 100, and `.git`): nothing else reaches the server. */
+const PATH = /^\/git\/([a-z0-9.-]+)\/([A-Za-z0-9._-]{1,100})\/([A-Za-z0-9._-]{1,104})\/(info\/refs|git-upload-pack|git-receive-pack)$/;
 const SERVICES = new Set(["git-upload-pack", "git-receive-pack"]);
 /** What git sends that the gateway reads; anything else, cookies and authorization included, stays behind. */
 const SENT = ["accept", "content-type", "content-encoding", "git-protocol", "user-agent"];
