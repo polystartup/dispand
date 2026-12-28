@@ -922,6 +922,7 @@
       "invitedVisible": "La page elle-même, et le Job qui l’a écrite, peuvent montrer ces adresses à tout l’espace de travail.",
       "hiddenAddress": "une adresse que seuls les gestionnaires voient",
       "plugin": "les skills {{skills}} de {{plugin}}, depuis {{marketplace}} au commit {{commit}}",
+      "pluginElsewhere": "les skills {{skills}} de {{plugin}}, listé par {{marketplace}}, depuis {{source}} au commit {{commit}}",
       "pluginApproved": "les skills {{skills}} de {{plugin}}, depuis {{marketplace}} au commit approuvé alors",
       "pluginGone": "les skills {{skills}} de {{plugin}}, depuis une marketplace supprimée depuis",
       "invited": "{{email}} comme {{role}}",

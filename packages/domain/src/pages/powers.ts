@@ -315,7 +315,7 @@ export type PageShown = {
    * What `installPlugins` installs: each entry's marketplace (null: removed since) and commit, as its token binds them, read when
    * it was proposed. A page's history has no commit (`sha`): its token still installs that one or nothing.
    */
-  plugins?: { marketplaceId: string; entryName: string; marketplace: string | null; sha?: string; skills: string[] }[];
+  plugins?: { marketplaceId: string; entryName: string; marketplace: string | null; source?: string; sha?: string; skills: string[] }[];
 };
 
 /** The power that gives a call, if any does. */

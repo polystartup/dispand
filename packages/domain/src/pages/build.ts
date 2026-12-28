@@ -160,7 +160,9 @@ async function shownPlugins(app: PlatformApp, job: JobIdentity, offered: NonNull
       return `${p.entryName} comes from a repository the skill directory found: a page can't install it; propose plugins_install instead`;
     const unknown = p.skills.find((name) => !found.read.contents.skills.some((s) => s.name === name));
     if (unknown) return `powers.installPlugins names the skill ${unknown}, which ${p.entryName} doesn't have: give names plugins_preview listed`;
-    shown.push({ marketplaceId: p.marketplaceId, entryName: p.entryName, marketplace: found.market.url, sha: found.read.sha, skills: p.skills });
+    // The repository its token binds, where the marketplace lists one held elsewhere.
+    const source = found.read.url !== found.market.url ? { source: found.read.url } : {};
+    shown.push({ marketplaceId: p.marketplaceId, entryName: p.entryName, marketplace: found.market.url, ...source, sha: found.read.sha, skills: p.skills });
   }
   return shown;
 }

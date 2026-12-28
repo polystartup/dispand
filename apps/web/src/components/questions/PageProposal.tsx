@@ -69,7 +69,10 @@ export function PagePowers({ page, names }: { page: Item; names: ProposalView["n
         const named = { plugin: p.entryName, marketplace: read?.marketplace, skills: format.list(p.skills) };
         // In a page's history: the commit its token binds, which it installs or nothing; a marketplace removed since, said so.
         if (!read?.marketplace) return t("proposal.page.pluginGone", named);
-        return read.sha ? t("proposal.page.plugin", { ...named, commit: read.sha.slice(0, 7) }) : t("proposal.page.pluginApproved", named);
+        if (!read.sha) return t("proposal.page.pluginApproved", named);
+        const commit = read.sha.slice(0, 7);
+        // Listed by the marketplace, held in another repository: the one its token binds is named too.
+        return read.source ? t("proposal.page.pluginElsewhere", { ...named, source: read.source, commit }) : t("proposal.page.plugin", { ...named, commit });
       });
       return <li key={power}>{t("proposal.page.powers.installPlugins", { plugins: format.list(each) })}</li>;
     }

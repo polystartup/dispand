@@ -177,6 +177,11 @@ test("a page that installs plugins names each one's skills, marketplace and comm
     ),
   ).toBeTruthy();
   cleanup();
+  // Listed by the marketplace, held elsewhere: the repository its token binds is named.
+  const elsewhere = { starts: [], plugins: [{ ...shown.plugins[0]!, source: "https://github.com/someone/skills" }] };
+  show(<ProposalSummary proposal={proposal([build("<p>Install</p>", { installPlugins: { plugins: [plugin] } }, elsewhere)])} />);
+  expect(screen.getByText(/listed by https:\/\/github\.com\/acme\/plugins, from https:\/\/github\.com\/someone\/skills at 1a2b3c4/)).toBeTruthy();
+  cleanup();
   // In its history: the commit approved then, and a marketplace removed since said so.
   const later = { starts: [], plugins: [{ ...plugin, marketplace: "https://github.com/acme/plugins" }] };
   show(<ProposalSummary proposal={proposal([build("<p>Install</p>", { installPlugins: { plugins: [plugin] } }, later)])} />);
