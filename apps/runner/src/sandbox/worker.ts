@@ -269,6 +269,7 @@ export class Sandbox {
       model = true,
       relay,
       plugins = [],
+      outbox,
       marketplace,
       requirements,
       meter,
@@ -287,6 +288,8 @@ export class Sandbox {
       ownApp?: () => Promise<string | undefined>;
       relay?: (req: IncomingMessage, res: ServerResponse) => void;
       plugins?: { pluginId: string; dir: string }[];
+      /** A plugin's worker: the folder its server writes the files it returns in (`out-files.ts`), writable, at the same path. */
+      outbox?: string;
       marketplace?: string;
       requirements?: string;
     } = {},
@@ -304,6 +307,7 @@ export class Sandbox {
       ...(tool ? [] : [transcripts.claude, transcripts.codex]),
       ...readOnly,
       ...plugins.map((p) => p.dir),
+      ...(outbox ? [outbox] : []),
       ...(marketplace ? [marketplace] : []),
       ...(requirements ? [requirements] : []),
     ]) {
@@ -389,6 +393,8 @@ export class Sandbox {
         ...limitFlags(tool ? { ...this.options.limits, memory: TOOL_LIMITS.memory, pids: TOOL_LIMITS.pids, tmpfs: TOOL_LIMITS.tmpfs } : this.options.limits),
         ...this.ownFlags(tool, argv, workspace, transcripts, hostState),
         ...readOnly.flatMap((dir) => ["--mount", `${this.mount(dir, hostState)},readonly`]),
+        // A plugin's outbox, writable: a folder the supervisor made, so the server can't put a link where it is.
+        ...(outbox ? ["--mount", this.mount(outbox, hostState)] : []),
         // The conversation's native plugins, each read-only at a fixed path: nothing else of the store.
         ...plugins.flatMap(({ pluginId, dir }) => ["--mount", `${this.mount(dir, hostState, `${NATIVE_PLUGINS}/${pluginId}`)},readonly`]),
         // Codex's list of them (`codexMarketplace`), read-only beside them: their folder is its root.

@@ -1,0 +1,70 @@
+import { mkdir, mkdtemp, readdir, symlink, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { pathToFileURL } from "node:url";
+import { MAX_FILE_BYTES } from "@dispand/runner-protocol";
+import { expect, test, vi } from "vitest";
+import { withoutFiles } from "./mcp-proxy.ts";
+import { linkedFile } from "./out-files.ts";
+
+const link = (path: string, name?: string) => ({ type: "resource_link", uri: pathToFileURL(path).href, ...(name ? { name } : {}) });
+
+async function outbox() {
+  const dir = await mkdtemp(join(tmpdir(), "outbox-"));
+  const outside = join(await mkdtemp(join(tmpdir(), "host-")), "secret.txt");
+  await writeFile(outside, "the runner's own");
+  return { dir, outside };
+}
+
+test("only a regular file directly in the outbox is read: not a link, not one in a folder, not one elsewhere", async () => {
+  const { dir, outside } = await outbox();
+  await writeFile(join(dir, "report.pdf"), "%PDF-1.7");
+  await symlink(outside, join(dir, "link.txt"));
+  await mkdir(join(dir, "sub"));
+  await writeFile(join(dir, "sub", "deep.txt"), "deep");
+  await symlink(dir, join(dir, "loop"));
+
+  expect(await linkedFile(link(join(dir, "report.pdf"), "Report.pdf"), dir)).toEqual({
+    name: "Report.pdf",
+    base64: Buffer.from("%PDF-1.7").toString("base64"),
+    path: join(dir, "report.pdf"),
+  });
+  expect(await linkedFile(link(join(dir, "link.txt")), dir)).toBeNull();
+  expect(await linkedFile(link(join(dir, "sub", "deep.txt")), dir)).toBeNull();
+  expect(await linkedFile(link(join(dir, "loop", "report.pdf")), dir)).toBeNull();
+  expect(await linkedFile(link(join(dir, "sub")), dir)).toBeNull();
+  expect(await linkedFile(link(outside), dir)).toBeNull();
+  expect(await linkedFile({ type: "resource_link", uri: "https://example.com/report.pdf" }, dir)).toBeNull();
+  expect(await linkedFile({ type: "text", text: pathToFileURL(join(dir, "report.pdf")).href }, dir)).toBeNull();
+});
+
+test("a linked file is kept for the Job like an embedded one, then removed; a file past the limit is refused whole and removed too", async () => {
+  const { dir } = await outbox();
+  await writeFile(join(dir, "report.pdf"), "%PDF-1.7");
+  const keep = vi.fn(async () => "Files in this result, kept for this Job: att_1");
+  const result = await withoutFiles({ content: [{ type: "text", text: "Done." }, link(join(dir, "report.pdf"))] }, keep, dir);
+  expect(keep).toHaveBeenCalledWith([{ name: "report.pdf", base64: Buffer.from("%PDF-1.7").toString("base64") }]);
+  expect(result).toEqual({
+    content: [
+      { type: "text", text: "Done." },
+      { type: "text", text: "Files in this result, kept for this Job: att_1" },
+    ],
+  });
+  expect(await readdir(dir)).toEqual([]);
+
+  await writeFile(join(dir, "huge.bin"), Buffer.alloc(MAX_FILE_BYTES + 5));
+  const refused = await withoutFiles({ content: [link(join(dir, "huge.bin"))] }, keep, dir);
+  expect((refused.content as { text: string }[])[0]!.text).toContain("larger than 10 MiB");
+  expect(keep).toHaveBeenCalledTimes(1);
+  expect(await readdir(dir)).toEqual([]);
+});
+
+test("without an outbox (the machine's own server, or no Job), a link goes through as the server gave it", async () => {
+  const { dir } = await outbox();
+  await writeFile(join(dir, "report.pdf"), "%PDF-1.7");
+  const keep = vi.fn(async () => "kept");
+  const result = { content: [link(join(dir, "report.pdf"))] };
+  expect(await withoutFiles(result, keep)).toBe(result);
+  expect(keep).not.toHaveBeenCalled();
+  expect(await readdir(dir)).toEqual(["report.pdf"]);
+});

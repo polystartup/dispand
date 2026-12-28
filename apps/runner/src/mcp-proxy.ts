@@ -13,6 +13,7 @@ import type { Readable, Writable } from "node:stream";
 import { resultRefusal, TOOL_TEXTS } from "@dispand/runner-protocol";
 import { z } from "zod";
 import { handIn, noteFileArgs, removeFolder } from "./file-args.ts";
+import { linkedFile, removeLinked } from "./out-files.ts";
 
 /**
  * Marks the supervisor's own screenshot of a watched browser (`browser-watch.ts`): its result goes through untouched, the
@@ -38,6 +39,8 @@ export const ProxySpec = z.object({
   fileArgs: z.boolean().optional(),
   /** Where those copies go: a folder its worker mounts read-only at the same path (`serveInWorker`); else the system's temporary folder. */
   inbox: z.string().min(1).optional(),
+  /** A plugin's outbox: a `resource_link` to a file directly in it is kept as a Job file (`out-files.ts`). */
+  outbox: z.string().min(1).optional(),
 });
 export type ProxySpec = z.infer<typeof ProxySpec>;
 
@@ -120,15 +123,18 @@ export async function sendFiles(url: string, token: string, files: FileOut[]): P
 /**
  * The result with its files taken out and one text in their place: Dispand's (`keep`), or why
  * none is kept when the result passes a per-result limit, checked here before anything is sent.
+ * With a plugin's `outbox`, a link to a file in it counts as one, and the file is removed once handed on.
  * A result without files is returned as it is.
  */
-export async function withoutFiles(result: Json, keep: (files: FileOut[]) => Promise<string>): Promise<Json> {
+export async function withoutFiles(result: Json, keep: (files: FileOut[]) => Promise<string>, outbox?: string): Promise<Json> {
   const content = Array.isArray(result.content) ? (result.content as unknown[]) : [];
-  const files = content.map(fileOf);
-  const found = files.filter((f): f is FileOut => f !== null);
+  const linked = await Promise.all(content.map((part) => (outbox ? linkedFile(part, outbox) : null)));
+  const files = content.map((part, i) => fileOf(part) ?? linked[i] ?? null);
+  const found = files.filter((f): f is FileOut => f !== null).map((f) => ({ name: f.name, base64: f.base64 }));
   if (found.length === 0) return result;
   const refused = resultRefusal(found.map((f) => ({ name: f.name, size: Buffer.byteLength(f.base64, "base64") })));
   const text = refused ?? (await keep(found));
+  await removeLinked(linked.filter((f) => f !== null));
   // Counts only: no name, no content (the CLI keeps a server's stderr in its logs).
   console.error(`dispand-runner: mcp-proxy: ${found.length} files in a result, ${refused ? "refused" : "sent to Dispand"}`);
   // Files lost on the way are an error, as on Dispand's own tools endpoint; a refusal is the result's text.
@@ -276,7 +282,7 @@ export function runProxy(spec: ProxySpec, token: string | undefined, input: Read
     written = written.then(async () => {
       const out =
         msg && response && typeof msg.result === "object" && msg.result !== null
-          ? JSON.stringify({ ...msg, result: noted(keep ? await withoutFiles(msg.result as Json, keep) : (msg.result as Json), spec.note) })
+          ? JSON.stringify({ ...msg, result: noted(keep ? await withoutFiles(msg.result as Json, keep, spec.outbox) : (msg.result as Json), spec.note) })
           : (listed ?? line);
       // Cut while its files were on their way, or while it waited for another's: its response is dropped.
       const cutMeanwhile = response && (clearTimeout(calls.get(id)), !calls.delete(id));
