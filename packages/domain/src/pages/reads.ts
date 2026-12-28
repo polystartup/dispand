@@ -1,4 +1,5 @@
 import { and, desc, eq, gte, isNull, lt, not, sql } from "drizzle-orm";
+import type { SecretBox } from "../secrets.ts";
 import { z } from "zod";
 import type { Db } from "../db/client.ts";
 import { agents, questions, RUN_STATUSES, runs, spendingCalls, TRIGGER_KINDS, triggers } from "../db/schema.ts";
@@ -14,7 +15,7 @@ import { add, NONE, type Spend, spendColumns, spendOf, total } from "../spending
 import { workspaceSpending } from "../spending/settings.ts";
 import { PRIVATE_AGENT, triggerReader } from "../triggers/access.ts";
 import { agentsOverview } from "./agent-acts.ts";
-import { budgetsOverview } from "./budget-acts.ts";
+import { budgetsOverview, pricesOverview } from "./budget-acts.ts";
 import { approvalsMine } from "./requests.ts";
 
 // What a page reads of Dispand itself, beyond its tables. A page's code is someone else's, approved by someone else, and
@@ -45,8 +46,8 @@ export type PageRead = {
   name: string;
   input: z.ZodType;
   output: z.ZodType;
-  /** `pageId`: the page whose power allows the read. */
-  read: (context: { db: Db; given: unknown; pageId: string } & Pick<Admitted, "actorId" | "access">, input: never) => Promise<unknown>;
+  /** `pageId`: the page whose power allows the read; `secrets`: to key a digest, never to open a secret. */
+  read: (context: { db: Db; secrets: SecretBox; given: unknown; pageId: string } & Pick<Admitted, "actorId" | "access">, input: never) => Promise<unknown>;
 };
 
 /**
@@ -261,4 +262,4 @@ const auditList: PageRead = {
 };
 
 /** Every read a page makes of Dispand itself, by its call's name: each given by one power (`pages/powers.ts`). */
-export const PAGE_READS: PageRead[] = [jobsList, spendingMonth, triggersStatus, auditList, approvalsMine, agentsOverview, budgetsOverview];
+export const PAGE_READS: PageRead[] = [jobsList, spendingMonth, triggersStatus, auditList, approvalsMine, agentsOverview, budgetsOverview, pricesOverview];

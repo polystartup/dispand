@@ -126,7 +126,7 @@ export const use = readerProcedure
         }
         // A member's read: a person who only reads the workspace is told so.
         if (role === "reader") throw new ORPCError("FORBIDDEN", message("workspace.readOnly"));
-        const reader = { db, actorId: context.actorId, access: { ...access, role }, given, pageId: input.id };
+        const reader = { db, secrets: context.secrets, actorId: context.actorId, access: { ...access, role }, given, pageId: input.id };
         // Its own span, as a procedure's call is: the call's name, never what it was given or answers.
         return await inSpan(tracer("pages"), "page.read", { "dispand.page.call": read.name }, errorKind, async () =>
           read.output.parse(await read.read(reader, parsedRead.data as never)),

@@ -162,7 +162,11 @@
   Set budgets and limits per Job (`pages/budget-acts.ts`) makes Settings › Spending's own writes (`changeBudget`,
   `changeJobLimit`, `changeTimeZone`) as the opener, for the workspace and the agents Change agents reaches, never a trigger;
   in the write's transaction, its locks held, it checks the opener still manages the workspace, the agent is still in reach,
-  and the setting is what the page read (`before`), then writes its `page.used` row. It reads settings, never spending.
+  and the setting is what the page read (`before`), then writes its `page.used` row. It reads settings, never spending. Set model prices does the same with `changePrice`; its list of models leaves out every
+  model only a private agent picks, the opener's own included, unless a manager priced it (as Settings › Spending shows every
+  member). It gives a harness's provider and address only as the digest a proposed price is checked against (`endpointOf`), keyed by the server's
+  secret key and bound to the harness (`SecretBox.mac`), so page code can't confirm a guessed address nor match two harnesses',
+  checked again with the harness share-locked in the write, so a price never lands on an endpoint pointed elsewhere since.
   **Accepted:** a table given to the trigger's agent while a switch is being saved isn't seen by it: holding the agent would take it after
   the trigger, against the order every path locks them in (agent first, `engine/step-rows.ts`). The tables it names are held.
   **Accepted:** this proves the person was acting in the page a moment ago, not which button they meant; the server can't check it, as the page's code runs in their browser.

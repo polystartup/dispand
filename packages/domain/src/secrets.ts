@@ -23,6 +23,8 @@ export type SecretBox = {
   readonly current: string;
   /** Whether the ring holds a previous key: start-up then seals again what isn't under the current one. */
   readonly rotating: boolean;
+  /** A digest of `value` keyed by the current key, for `purpose`: nobody without the key can confirm a guess of `value` from it. */
+  mac(purpose: string, value: string): string;
 };
 
 /** Never carries the plaintext or the sealed text. */
@@ -91,6 +93,7 @@ export function createSecretBox(key: Buffer, previous?: Buffer): SecretBox {
     reseal: (sealed, aad) => seal(unseal(sealed, aad), aad),
     current,
     rotating: ring.size > 1,
+    mac: (purpose, value) => createHmac("sha256", box).update(`dispand mac ${purpose}\0${value}`).digest("base64url"),
   };
 }
 

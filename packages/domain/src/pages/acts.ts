@@ -14,7 +14,7 @@ import { runNotFound } from "../workspace/access.ts";
 import { authorize } from "../workspace/authorize.ts";
 import type { Powers } from "./powers.ts";
 import { AGENT_ACTS } from "./agent-acts.ts";
-import { BUDGET_ACTS } from "./budget-acts.ts";
+import { BUDGET_ACTS, PRICE_ACTS } from "./budget-acts.ts";
 import { approvalsAsk, approvalsWithdraw } from "./requests.ts";
 
 // What a page does in Dispand itself, beyond its tables and starts: as the person who has it open, with no more than a member's
@@ -170,4 +170,4 @@ const triggersSwitch: PageAct = {
 };
 
 /** Every act a page makes in Dispand itself, by its call's name: each given by one power (`pages/powers.ts`). */
-export const PAGE_ACTS: PageAct[] = [jobsStop, jobsStopAny, triggersSwitch, approvalsAsk, approvalsWithdraw, ...AGENT_ACTS, ...BUDGET_ACTS];
+export const PAGE_ACTS: PageAct[] = [jobsStop, jobsStopAny, triggersSwitch, approvalsAsk, approvalsWithdraw, ...AGENT_ACTS, ...BUDGET_ACTS, ...PRICE_ACTS];
