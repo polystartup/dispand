@@ -29,6 +29,7 @@ export const PAGE_POWERS = {
   askApproval: { calls: ["approvals_ask", "approvals_withdraw", "approvals_mine"], dispand: true, clicks: ["approvals_ask", "approvals_withdraw"] },
   seeJobs: { calls: ["jobs_list"], reads: true, dispand: true },
   seeSpending: { calls: ["spending_month"], reads: true, dispand: true },
+  seeWorkLists: { calls: ["work_list"], reads: true, dispand: true },
   stopJobs: { calls: ["jobs_stop"], dispand: true, clicks: ["jobs_stop"] },
   stopAnyJobs: { calls: ["jobs_stop_any"], dispand: true, manager: true, clicks: ["jobs_stop_any"] },
   readAudit: { calls: ["audit_list"], reads: true, dispand: true, manager: true },
@@ -131,6 +132,9 @@ export const Powers = z.strictObject({
     .literal(true)
     .optional()
     .describe("It reads what the workspace spent this month, in total and by agent, as a member does: the opener's own private agents in one unnamed line"),
+  seeWorkLists: Tables.optional().describe(
+    'The tables whose work lists it reads, by id, or "all": what is next, what is being worked on since when, and why rows wait, never a private trigger\'s',
+  ),
   stopJobs: z.literal(true).optional().describe("It stops Jobs the person who has it open started, never another's, and only on their click"),
   stopAnyJobs: z
     .literal(true)

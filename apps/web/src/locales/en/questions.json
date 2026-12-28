@@ -856,6 +856,7 @@
         "switchTriggers": "Turn on and off, on your click in the page: {{names}}. Turning on can cost money",
         "askApproval": "Ask {{names}} to approve, on your click in the page: {{tables}}. Whoever approves makes the change with their own rights",
         "seeJobs": "See the workspace's Jobs and how they go, never a conversation's",
+        "seeWorkLists": "See the work lists of {{tables}}: what is next, what is being worked on, and why rows wait",
         "seeSpending": "See what the workspace spent this month, by agent, your private agents in one unnamed line",
         "stopJobs": "Stop Jobs you started yourself, on your click in the page",
         "stopAnyJobs": "Stop anyone's Jobs, on your click in the page",

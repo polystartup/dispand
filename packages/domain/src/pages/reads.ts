@@ -20,6 +20,7 @@ import { peopleList, teamsOverview } from "./people-acts.ts";
 import { PLUGIN_READS } from "./plugin-acts.ts";
 import { toolPermissions } from "./tool-acts.ts";
 import { approvalsMine } from "./requests.ts";
+import { workListRead } from "./work-list-read.ts";
 
 // What a page reads of Dispand itself, beyond its tables. A page's code is someone else's, approved by someone else, and
 // it may send what it holds anywhere: so, as the read API's (`api/router.ts`), each read answers its output schema alone,
@@ -278,4 +279,5 @@ export const PAGE_READS: PageRead[] = [
   toolPermissions,
   ...PLUGIN_READS,
   peopleList,
+  workListRead,
 ];
