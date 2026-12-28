@@ -229,6 +229,13 @@ export type Powers = z.infer<typeof Powers>;
 /** The powers these declare, in the card's order. */
 export const declared = (powers: Powers): PagePower[] => (Object.keys(PAGE_POWERS) as PagePower[]).filter((power) => powers[power] !== undefined);
 
+/**
+ * These powers as someone who doesn't manage the workspace may read them: the addresses a page invites (`invitePeople`) are
+ * managers' to see, as the invitations People lists. Each keeps its role, its address left empty.
+ */
+export const withoutAddresses = (powers: Powers): Powers =>
+  powers.invitePeople ? { ...powers, invitePeople: { people: powers.invitePeople.people.map((p) => ({ ...p, email: "" })) } } : powers;
+
 /** The tables these powers name, by id. */
 export const tableIdsOf = ({ startAgents: _agents, startWorkflows: _workflows, switchTriggers: _switched, askApproval, ...onTables }: Powers): string[] =>
   [...Object.values(onTables), ...Object.values(askApproval?.changes ?? {})].flatMap((on) => (Array.isArray(on) ? on : []));

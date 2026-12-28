@@ -32,6 +32,11 @@ test("a page invites only the addresses it names, each once while it waits, neve
       approvedBy: owner.ownerId,
     }),
   );
+  // Its history shows the addresses to a manager only, as People lists invitations; a member sees the roles.
+  const historyOf = async (context: object) =>
+    JSON.stringify((await call(router.pages.versions, { id }, { context: context as never })).versions[0]!.page.input);
+  expect(await historyOf(mia)).toContain("ana@example.com");
+  expect(await historyOf(pat)).not.toContain("@");
   const use = (name: string, input: Record<string, unknown>, context: object = mia, clicked = true) =>
     call(router.pages.use, { id, version: 1, call: name, input, ...(clicked ? { clicked: true as const } : {}) }, { context: context as never });
   const status = () => use("invitations_status", {}, mia, false);

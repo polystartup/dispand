@@ -212,7 +212,8 @@ with `{}` answers each named address's `email`, `role` and `status`: `"invited"`
 the workspace) or `"none"`. On the person's click, `people_invite` with `{ email }` invites it with its role and answers
 `{ emailed }` (`"sent"`, `"limited"`, `"failed"`, or `"off"` when Dispand sends no e-mail: unless `"sent"`, tell the person
 to invite them again from People, which shows a new link to hand over); it is refused while an invitation waits ("This address already has an invitation waiting"). `invitations_revoke` with
-`{ email }` revokes the one waiting. The page never gets an invitation's link.
+`{ email }` revokes the one waiting. The page never gets an invitation's link. `pages_get` gives this power's addresses
+empty: to change such a page, ask the person for the addresses again and name them all.
 
 `changeToolPermissions: true` uses manager rights too. `tool_permissions` with `{}` answers, for each of the workspace's
 agents (never a private one, Stem or a plugin's), `agentId`, `agentName` and `tools`: each `{ toolId, name, actions }`, an

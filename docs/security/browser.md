@@ -192,7 +192,7 @@
   which the card lists one by one, through `workspace.invite` and `revokeInvitation` and their checks, the `page.used` row (no
   address) written in their transaction with the opener's manager role read there. Only a new invitation goes out: while one
   waits, `invite` leaves it as it is (its token and its e-mail sent once, `setWhere`) and the page is refused. The page never gets an
-  invitation's link (not sent, the manager invites again from People, which gives a new one), and the e-mail is the app's own, with no text from the page. It reads only the addresses it names, as invited,
+  invitation's link (not sent, the manager invites again from People, which gives a new one), and the e-mail is the app's own, with no text from the page. Its addresses are managers' to read: a page's history (`pages.versions`) and `pages_get` give them empty to anyone else, roles kept (`withoutAddresses`). It reads only the addresses it names, as invited,
   in the workspace or neither. Its calls carry addresses only since a page's exits are proven closed in Chromium, Firefox and WebKit.
   Change tool permissions (`pages/tool-acts.ts`) sets one action of a tool to Run, Ask or Off through
   `agents.setToolPermission` and its checks, only for the agents Change agents reaches, checked again in its transaction with the opener's manager role and the action as the page read it (all it lists of the action, the tool's

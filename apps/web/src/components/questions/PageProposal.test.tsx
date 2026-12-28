@@ -159,6 +159,10 @@ test("a page that invites people names each address with its role", () => {
       "Invite ana@example.com as member and bo@example.com as read-only to this workspace, and revoke their invitations, on your click in the page. Each new invitation goes out once, by e-mail where Dispand sends them",
     ),
   ).toBeTruthy();
+  cleanup();
+  // As someone who doesn't manage the workspace reads its history: the roles, never the addresses.
+  show(<ProposalSummary proposal={proposal([build("<p>Invite</p>", { invitePeople: { people: people.map((p) => ({ ...p, email: "" })) } })])} />);
+  expect(screen.getByText(/^Invite an address only managers see as member and an address only managers see as read-only to this workspace/)).toBeTruthy();
 });
 
 test("a page that rewrites agents' instructions says so, and louder when it also reads the Audit", () => {

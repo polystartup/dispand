@@ -10,7 +10,7 @@ import { inScope, type TableMark, tableMark } from "../data/table-access.ts";
 import { itemsView } from "../platform/proposals.ts";
 import { memberProcedure } from "../rpc/context.ts";
 import { JOB } from "../triggers/model.ts";
-import { declared, managerPage, PAGE_POWERS, type PageShown, type Powers, tableIdsOf } from "./powers.ts";
+import { declared, managerPage, PAGE_POWERS, type PageShown, type Powers, tableIdsOf, withoutAddresses } from "./powers.ts";
 import { withdrawOpen } from "./requests.ts";
 import { manages } from "../workspace/authorize.ts";
 
@@ -86,14 +86,16 @@ export async function startedBy(db: Db, workspaceId: string, given: Powers[]): P
 /** A built page's kept versions, the latest first: who approved each and what it may do, as its card would say it today. */
 export const versions = memberProcedure.input(z.object({ id: z.string() })).handler(async ({ input, context }) => {
   const { db, access } = context;
-  const rows = await db
+  const found = await db
     .select({ version: pageVersions.version, createdAt: pageVersions.createdAt, powers: pageVersions.powers, approvedBy: user.name })
     .from(pageVersions)
     .innerJoin(pages, eq(pages.id, pageVersions.pageId))
     .leftJoin(user, eq(user.id, pageVersions.approvedBy))
     .where(and(eq(pages.id, input.id), isNull(pages.ownerId), eq(pages.workspaceId, access.workspaceId)))
     .orderBy(desc(pageVersions.version));
-  if (rows.length === 0) throw new ORPCError("NOT_FOUND", message("pages.notFound"));
+  if (found.length === 0) throw new ORPCError("NOT_FOUND", message("pages.notFound"));
+  const shown = await manages(db, access.workspaceId, context.actorId);
+  const rows = shown ? found : found.map((row) => ({ ...row, powers: withoutAddresses(row.powers) }));
   const starts = await startedBy(
     db,
     access.workspaceId,

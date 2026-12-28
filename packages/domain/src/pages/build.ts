@@ -11,7 +11,7 @@ import { message, say, sentence } from "../messages/index.ts";
 import type { JobIdentity, PlatformApp, ToolResult } from "../platform/call.ts";
 import { inSpan, tracer } from "../telemetry/index.ts";
 import { hiddenTables } from "../data/table-access.ts";
-import { managerPage, type PageShown, Powers, tableIdsOf } from "./powers.ts";
+import { managerPage, type PageShown, Powers, tableIdsOf, withoutAddresses } from "./powers.ts";
 import { manages, roleIn } from "../workspace/authorize.ts";
 import { MAX_PAGES, PageTitle } from "./procedures.ts";
 import { addVersion, holdPage, missingTable, startedBy } from "./versions.ts";
@@ -70,7 +70,8 @@ export function readPageTool(app: PlatformApp, job: JobIdentity, input: unknown)
     if (!page) return { ok: false, error: NO_PAGE };
     // Its code may say what a table holds: one the Job may not open isn't there for it.
     const hidden = await hiddenTables(app.db, { type: "job", runId: job.runId, workspaceId: job.workspaceId }, tableIdsOf(page.powers));
-    return hidden.size > 0 ? { ok: false, error: "Not found" } : { ok: true, output: page };
+    // The addresses it invites are managers' to see: a Job is told only that there are some, with their roles.
+    return hidden.size > 0 ? { ok: false, error: "Not found" } : { ok: true, output: { ...page, powers: withoutAddresses(page.powers) } };
   });
 }
 

@@ -49,7 +49,7 @@ const invitationsStatus: PageRead = {
         .where(and(inArray(sql`lower(${person.email})`, emails), canRead(context.db, person.id, workspaceId))),
     ]);
     const has = (rows: { email: string }[], email: string) => rows.some((r) => r.email.toLowerCase() === email);
-    return people.map((p) => ({ ...p, status: has(members, p.email) ? "member" : has(waiting, p.email) ? "invited" : "none" }));
+    return people.map((p) => ({ ...p, status: has(waiting, p.email) ? "invited" : has(members, p.email) ? "member" : "none" }));
   },
 };
 

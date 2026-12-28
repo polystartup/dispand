@@ -918,6 +918,7 @@
         "plugin_removal": "what uninstalling a plugin would remove"
       },
       "managerPart": "{{power}} (uses manager rights)",
+      "hiddenAddress": "an address only managers see",
       "invited": "{{email}} as {{role}}",
       "roles": { "manager": "manager", "member": "member", "reader": "read-only" },
       "agentsInstructions": "It can rewrite the instructions of the workspace's agents: they follow them from their next Job, and everyone in the workspace can read them.",

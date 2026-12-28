@@ -917,6 +917,7 @@
         "plugin_removal": "ce que désinstaller un plugin supprimerait"
       },
       "managerPart": "{{power}} (utilise des droits de gestionnaire)",
+      "hiddenAddress": "une adresse que seuls les gestionnaires voient",
       "invited": "{{email}} comme {{role}}",
       "roles": { "manager": "gestionnaire", "member": "membre", "reader": "lecture seule" },
       "agentsInstructions": "Elle peut réécrire les instructions des agents de l'espace de travail : ils les suivent dès leur prochain Job, et tout le monde dans l'espace de travail peut les lire.",
