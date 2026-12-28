@@ -194,14 +194,20 @@ test("the same file where another workspace is makes no account: its people are 
   const at = Object.assign(await withOthers(), { inviteEmail });
   await confirmed(at);
   const before = await rowsOf(at, ...IDENTITY);
-  // Bob, a member, has an invitation a page made waiting too: he gets one link, as the member he was.
-  const done = await load(
+  // Bob, a member, has an invitation a page made waiting too: he gets one link, as the member he was, listed once in the review.
+  await confirmed(at);
+  await upload(
     at,
-    await fixture((given) => {
-      marked(given);
-      given.invitations.push({ ...given.invitations[0]!, id: "in2", email: "bob@example.com", role: "reader", fromPage: true });
-    }),
+    await sealed(
+      await fixture((given) => {
+        marked(given);
+        given.invitations.push({ ...given.invitations[0]!, id: "in2", email: "bob@example.com", role: "reader", fromPage: true });
+      }),
+    ),
   );
+  const { invitations } = accepted(await review(at)).accounts as { invitations: { listed: string[] } };
+  expect(invitations.listed.filter((email) => email === "bob@example.com")).toEqual(["bob@example.com"]);
+  const done = accepted(await run({ ...at, gitFileUrls: true } as Owner));
   expect(inviteEmail.mock.calls.map(([invitation, allowance]) => [invitation.email, allowance]).sort()).toEqual([
     ["bob@example.com", "move"],
     ["eve@example.com", "move"],

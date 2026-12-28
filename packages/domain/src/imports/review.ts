@@ -181,15 +181,20 @@ async function reviewed(
   ground.countHeld();
   const held = { conversations: 0, memories: 0, pages: 0 };
   let accounts = 0;
+  // One line each, by address: someone who left is invited as the member they were, a page's pending invitation to them included (`run.ts`).
+  const members = new Set<string>();
   for (const person of ground.people.values()) {
     // Whoever left is only a name in what they made, though something private may still be theirs.
     for (const what of ["conversations", "memories", "pages"] as const) held[what] += ground.heldFor(person)?.[what] ?? 0;
     if (person.archived !== null || person.is === "owner") continue;
     if (person.is === "absent") {
-      if (person.role !== null) add(invitations, person.email);
+      if (person.role !== null) {
+        add(invitations, person.email);
+        members.add(person.email);
+      }
     } else if (person.role !== null || person.organizationRole !== null) accounts++;
   }
-  for (const email of pending.listed) add(invitations, email);
+  for (const email of pending.listed) if (!members.has(email)) add(invitations, email);
   invitations.more += pending.more;
   const accepted: Accepted = {
     ok: true,
