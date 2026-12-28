@@ -141,6 +141,8 @@ async function serve(
       const encoding = request.headers.get("content-encoding");
       if (encoding === "gzip") headers.set("content-encoding", "gzip");
     }
+    // To the host's own address (`HOSTS`), with a path of the gateway's checked names: a Semgrep SSRF false positive.
+    // nosemgrep
     const upstream = await fetch(target, {
       method: request.method,
       headers,

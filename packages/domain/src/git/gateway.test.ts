@@ -1,5 +1,6 @@
 import { call } from "@orpc/server";
 import { spawn, spawnSync } from "node:child_process";
+import { randomUUID } from "node:crypto";
 import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer, type IncomingMessage, type Server } from "node:http";
 import { tmpdir } from "node:os";
@@ -155,7 +156,7 @@ async function setup() {
       "clone",
       "-q",
       `${url}/git/job/github.com/${repository}.git`,
-      join(work, `clone-${Math.random()}`),
+      join(work, `clone-${randomUUID()}`),
     );
   return { context, runId, agentId: agent.id, work, url, upstream, token, checkout, clone, toolId: result.tool.id };
 }
@@ -186,13 +187,17 @@ test("a Job clones a repository it opened through the gateway, with the tool's t
 
   // Another repository of the same host stays closed, a push is refused, and a wrong token gets nothing.
   expect((await s.clone("acme/other")).out).toContain("This Job hasn't opened acme/other");
+  // The test's own gateway on the loopback (a Semgrep SSRF false positive), here and below.
+  // nosemgrep
   const push = await fetch(`${s.url}/git/job/github.com/acme/api.git/info/refs?service=git-receive-pack`, { headers: { authorization: `Bearer ${s.token}` } });
   expect(push.status).toBe(403);
   expect(await push.text()).toBe("Dispand doesn't take pushes yet.\n");
+  // nosemgrep
   expect((await fetch(`${s.url}/git/job/github.com/acme/api.git/info/refs?service=git-upload-pack`)).status).toBe(401);
   expect((await s.clone("acme/api", "dj_wrong")).ok).toBe(false);
   // A path the gateway doesn't serve: another host, or a name git wouldn't make.
   for (const path of ["gitlab.com/acme/api.git", "github.com/acme/../api.git", "github.com/-acme/api.git"])
+    // nosemgrep
     expect((await fetch(`${s.url}/git/job/${path}/info/refs?service=git-upload-pack`, { headers: { authorization: `Bearer ${s.token}` } })).status).toBe(404);
 
   // Steered, it asks again: what it opened before serves it no more until it is opened again.
