@@ -573,7 +573,25 @@
       "conditions": ", but only if {{conditions}}"
     },
     "recent": "Recent",
-    "hiddenTable": "A table only managers can open"
+    "hiddenTable": "A table only managers can open",
+    "take": {
+      "mode": "How rows start Jobs",
+      "each": {
+        "label": "Each change",
+        "text": "One Job for each matching change, at once."
+      },
+      "take": {
+        "label": "Take next",
+        "text": "Rows wait; the best one is taken when the agent has room."
+      },
+      "priority": "Priority",
+      "priorityHint": "Higher numbers, or the choice listed first, go first. Empty cells go last.",
+      "noPriority": "None: oldest first",
+      "goneField": "A column that can no longer be a priority",
+      "sentence": "Takes the next row of {{table}}{{only}}, {{priority}}, whenever the agent has room.",
+      "sentenceBy": "highest {{field}} first",
+      "sentenceOldest": "the longest waiting first"
+    }
   },
   "doneWhen": {
     "legend": "Done when",
@@ -965,5 +983,33 @@
     "deleteTitle": "Delete {{person}}'s private agent?",
     "deleteText": "Its triggers, its memory and its budget are deleted with it, and its Jobs still going stop. This can't be undone.",
     "deleteCancel": "Cancel"
+  },
+  "workList": {
+    "title": "Work list",
+    "next": "Next",
+    "ahead_one": "{{count}} ahead",
+    "ahead_other": "{{count}} ahead",
+    "taken": "Being worked on",
+    "done": "Done",
+    "failed": "Its last Job failed. Change the row to try again.",
+    "stopped": "Its last Job was stopped. Change the row to try again.",
+    "empty": "No row waits.",
+    "loading": "Loading the list…",
+    "reason": {
+      "took": "Capacity in use: {{working}} of {{places}} places",
+      "full": "Waiting for a free place: the agent is using {{working}} of {{places}}",
+      "queued": "Waiting: other work goes first on the agent's runner",
+      "held": "Waiting: the trigger is on hold",
+      "cap": "Waiting: the hour's cap of Jobs is reached",
+      "budget": "Waiting: the agent's budget is reached until {{until}}",
+      "budgetNoEnd": "Waiting: the agent's budget is reached",
+      "refused": "Waiting: the agent can't take these rows now",
+      "empty": "Nothing matches the conditions now"
+    },
+    "idle_one": "Capacity idle: {{count}} free place",
+    "idle_other": "Capacity idle: {{count}} free places",
+    "noIdle": "No free place",
+    "checked": "checked {{when}}",
+    "row": "Row {{id}}"
   }
 }

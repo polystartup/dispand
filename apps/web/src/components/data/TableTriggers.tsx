@@ -15,6 +15,7 @@ import type { Trigger } from "../agents/TriggerList.tsx";
 import { TriggerSheet } from "../agents/TriggerSheet.tsx";
 import { Status } from "../workflow/Runs.tsx";
 import { selectClass } from "./NewFieldPopover.tsx";
+import { WorkList } from "./WorkList.tsx";
 
 /** A table's Triggers tab reads the same list: its count in the tab's name, its lines here. */
 export const tableTriggers = (tableId: string) => orpc.triggers.list.queryOptions({ input: { tableId } });
@@ -113,6 +114,7 @@ export function TableTriggers({
                     <span className={tr.enabled ? "text-fg" : "font-medium"}>{t(tr.enabled ? "triggers.on" : "triggers.off")}</span>
                   </span>
                   {tr.config.kind === "primitive" && <StartsWhen config={tr.config} table={tableName} fields={fields} />}
+                  {tr.config.kind === "primitive" && tr.config.take && <WorkList triggerId={tr.id} tableId={tableId} fields={fields} />}
                   {why && <span className="text-[13px] text-danger">{why}</span>}
                   {job && (
                     <span className="inline-flex flex-wrap items-center gap-x-2 text-[13px] text-muted">

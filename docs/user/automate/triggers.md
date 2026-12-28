@@ -237,6 +237,14 @@ that moment, checks its conditions again, and starts one Job for it.
 
 Take next needs an agent on a fixed model for now: an agent whose model rule picks where each Job runs can't use it.
 
+To turn it on, open the trigger and choose **Take next** under **How rows start Jobs**, then pick a **Priority**
+column, or none to take the longest waiting row first.
+
+On the table's **Triggers** tab, a Take next trigger shows its **Work list**: why its rows wait now (no free place,
+other work first, the trigger on hold, the hour's cap or a budget reached), whether capacity is idle, the rows being
+worked on, the waiting rows in the order they will be taken, and the last ones that ended. It shows what Dispand
+decided at its last pick, which may be a few seconds old; it changes nothing. People with read-only access don't see it.
+
 Turning **Take next** off, or choosing another table, removes the list; Jobs already started go on. Turning the trigger
 off leaves its rows waiting: turned on again, it takes them as they are then.
 

@@ -573,7 +573,25 @@
       "conditions": ", mais seulement si {{conditions}}"
     },
     "recent": "Récents",
-    "hiddenTable": "Une table que seuls les gestionnaires peuvent ouvrir"
+    "hiddenTable": "Une table que seuls les gestionnaires peuvent ouvrir",
+    "take": {
+      "mode": "Comment les lignes lancent des Jobs",
+      "each": {
+        "label": "À chaque changement",
+        "text": "Un Job par changement qui correspond, tout de suite."
+      },
+      "take": {
+        "label": "Prendre la suivante",
+        "text": "Les lignes attendent ; la meilleure est prise quand l’agent a de la place."
+      },
+      "priority": "Priorité",
+      "priorityHint": "Les nombres les plus hauts, ou le premier choix de la liste, passent en premier. Les cellules vides passent en dernier.",
+      "noPriority": "Aucune : la plus ancienne d’abord",
+      "goneField": "Une colonne qui ne peut plus être une priorité",
+      "sentence": "Prend la ligne suivante de {{table}}{{only}}, {{priority}}, dès que l’agent a de la place.",
+      "sentenceBy": "{{field}} la plus haute d’abord",
+      "sentenceOldest": "celle qui attend depuis le plus longtemps d’abord"
+    }
   },
   "doneWhen": {
     "legend": "Terminé quand",
@@ -965,5 +983,33 @@
     "deleteTitle": "Supprimer l’agent privé de {{person}} ?",
     "deleteText": "Ses déclencheurs, sa mémoire et son budget sont supprimés avec lui, et ses Jobs en cours s’arrêtent. Cette action est définitive.",
     "deleteCancel": "Annuler"
+  },
+  "workList": {
+    "title": "Liste de travail",
+    "next": "Suivante",
+    "ahead_one": "{{count}} avant",
+    "ahead_other": "{{count}} avant",
+    "taken": "En cours",
+    "done": "Fait",
+    "failed": "Son dernier Job a échoué. Modifiez la ligne pour réessayer.",
+    "stopped": "Son dernier Job a été arrêté. Modifiez la ligne pour réessayer.",
+    "empty": "Aucune ligne n’attend.",
+    "loading": "Chargement de la liste…",
+    "reason": {
+      "took": "Capacité utilisée : {{working}} places sur {{places}}",
+      "full": "En attente d’une place libre : l’agent en utilise {{working}} sur {{places}}",
+      "queued": "En attente : d’autres travaux passent d’abord sur le runner de l’agent",
+      "held": "En attente : le déclencheur est en pause",
+      "cap": "En attente : le plafond de Jobs de l’heure est atteint",
+      "budget": "En attente : le budget de l’agent est atteint jusqu’au {{until}}",
+      "budgetNoEnd": "En attente : le budget de l’agent est atteint",
+      "refused": "En attente : l’agent ne peut pas prendre ces lignes pour l’instant",
+      "empty": "Rien ne correspond aux conditions pour l’instant"
+    },
+    "idle_one": "Capacité libre : {{count}} place",
+    "idle_other": "Capacité libre : {{count}} places",
+    "noIdle": "Aucune place libre",
+    "checked": "vérifié {{when}}",
+    "row": "Ligne {{id}}"
   }
 }
