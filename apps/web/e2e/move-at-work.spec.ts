@@ -34,8 +34,8 @@ async function move(page: Page, name: string) {
 test("a move ends every session and waits until their runner says they are gone: a turn ends, is stopped, or the owner cancels the move", async ({ page }) => {
   test.setTimeout(240_000);
   await openApp(page);
-  const [scope] = await rpc<{ workspaceName: string }[]>(page, "workspace/managed");
-  const name = scope!.workspaceName;
+  const [scope] = await rpc<{ workspaceName: string; workspaceId: string }[]>(page, "workspace/managed");
+  const { workspaceName: name, workspaceId } = scope!;
   await leftRunnersGone(page);
   const runner = await FakeRunner.pair(page, "Move box", { claude: MIN_CLAUDE, sandboxed: true, modelKeys: ["anthropic"] });
   const harness = await rpc<{ id: string }>(page, "harnesses/create", {
@@ -50,6 +50,13 @@ test("a move ends every session and waits until their runner says they are gone:
     return { runId, sessionId: (await runner.waitFor("session.start", 40_000)).start.sessionId };
   };
   const ended = (sessionId: string) => runner.emit(sessionId, { type: "session-ended" });
+  /** The stop of this session: the server tells each session again until its runner says it is gone, in no promised order. */
+  const stopOf = async (sessionId: string) => {
+    for (;;) {
+      const stop = await runner.waitFor("session.stop");
+      if (stop.sessionId === sessionId) return stop;
+    }
+  };
   /** The saved copy, then the workspace released and its notices closed. */
   const movedThenReleased = async (dialog: Awaited<ReturnType<typeof move>>["dialog"]) => {
     await expect(dialog.getByText(`${name} is now read-only here`)).toBeVisible();
@@ -98,7 +105,7 @@ test("a move ends every session and waits until their runner says they are gone:
     await waiting.dialog.getByRole("button", { name: "Mark it gone" }).click();
     await page.clock.fastForward(5_000);
     await expect(waiting.dialog.getByText(/^Bare box/)).toHaveCount(0);
-    expect(await runner.waitFor("session.stop")).toMatchObject({ sessionId: idle.sessionId });
+    await stopOf(idle.sessionId);
     ended(idle.sessionId);
     await page.clock.fastForward("10:00");
     await expect(waiting.dialog.getByText(/^Wait 10 minutes more, stop them now, or cancel the move\./)).toBeVisible();
@@ -107,7 +114,7 @@ test("a move ends every session and waits until their runner says they are gone:
     await expect(waiting.dialog.getByText(session, { exact: true })).toHaveCount(1);
     // Its result isn't its end: it is told to, and the move waits for its runner's word.
     runner.emit(first.sessionId, { type: "result", text: "Done." });
-    expect(await runner.waitFor("session.stop")).toMatchObject({ sessionId: first.sessionId });
+    await stopOf(first.sessionId);
     await page.clock.fastForward(5_000);
     await expect(waiting.dialog.getByText(session, { exact: true })).toBeVisible();
     ended(first.sessionId);
@@ -119,7 +126,7 @@ test("a move ends every session and waits until their runner says they are gone:
     const stopping = await move(page, name);
     await stopping.start();
     await stopping.dialog.getByRole("button", { name: "Stop it" }).click();
-    expect(await runner.waitFor("session.stop")).toMatchObject({ sessionId: second.sessionId });
+    await stopOf(second.sessionId);
     await expect(stopping.dialog.getByText(session, { exact: true })).toBeVisible();
     ended(second.sessionId);
     await page.clock.fastForward(5_000);
@@ -149,6 +156,13 @@ test("a move ends every session and waits until their runner says they are gone:
     await hydrated(page);
     await expect(page.getByText("Stopped while getting ready for a move that was cancelled: you can run it again here.").first()).toBeVisible();
   } finally {
+    // Never leaves the shared workspace getting ready or held for the specs after it, whatever failed.
+    const left = await rpc<{ held: boolean; readying: boolean }>(page, "workspace/held").catch(() => null);
+    if (left?.readying) await rpc(page, "organization/cancelReadying", { workspaceId }).catch(() => {});
+    if (left?.held) {
+      await rpc(page, "organization/confirm", { password: "correct horse battery" }).catch(() => {});
+      await rpc(page, "organization/releaseWorkspace", { workspaceId }).catch(() => {});
+    }
     await rpc(page, "agents/delete", { id: agent.id }).catch(() => {});
     runner.close();
     bare.close();
