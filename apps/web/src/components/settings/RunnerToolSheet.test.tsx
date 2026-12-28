@@ -140,3 +140,17 @@ test("a plugin's server is added on another runner as another tool; the sheet ha
   await waitFor(() => expect(onSaved).toHaveBeenCalledWith(added));
   expect(fake.plugins.addServer.mock.calls[0]![0]).toEqual({ pluginId: "plugin_1", server: "notes", runnerId: "runner_2", digest });
 });
+
+test("adding on another runner waits until the tool's own edits are saved", async () => {
+  fake.runners.list.mockResolvedValue([runnerRow({ id: "runner_1", name: "Workstation" }), runnerRow({ id: "runner_2", name: "Laptop" })]);
+  fake.tools.pollable.mockResolvedValue([]);
+  render(
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <RunnerToolSheet tool={tool} onClose={() => {}} onSaved={() => {}} />
+    </QueryClientProvider>,
+  );
+  const user = userEvent.setup();
+  await screen.findByLabelText("Add it on another runner");
+  await user.type(screen.getByLabelText("Name"), " 2");
+  expect(screen.queryByLabelText("Add it on another runner")).toBeNull();
+});

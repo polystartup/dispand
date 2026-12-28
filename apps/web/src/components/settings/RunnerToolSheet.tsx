@@ -188,7 +188,8 @@ export function RunnerToolSheet({ tool, suggested, onClose, onSaved }: Props) {
                   <p className="text-[13px] font-medium text-muted">{t("runnerSheet.allow")}</p>
                   <RunnerCommand kind={runner?.kind ?? "unknown"} label={t("runnerSheet.allow")} command={allowArgs} />
                 </div>
-                {current.plugin && (
+                {/* Offered once the form is saved: adding opens the new tool, which would drop unsaved edits. */}
+                {current.plugin && name === current.name && runnerId === (current.runnerId ?? "") && (
                   <AddElsewhere
                     runners={(runners.data ?? []).filter((r) => r.id !== current.runnerId)}
                     add={(runnerId) => addServer.mutateAsync({ pluginId: current.plugin!.id, server: server.server, runnerId, digest: server.digest })}
