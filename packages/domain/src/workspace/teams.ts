@@ -62,13 +62,14 @@ export const teams = memberProcedure.handler(async ({ context }) => {
  * One change of a team, in its transaction: a person's, or a Job's only as an item whose approver (`approvedBy`) manages
  * the workspace, read once the write is made, whoever stands behind the Job. A name another team has is refused by name, a built-in team's (`keptTeamName`) too.
  */
-async function change<T>(context: Caller, name: string | undefined, work: (tx: Tx) => Promise<T>): Promise<T> {
+async function change<T extends { id: string }>(context: Caller, name: string | undefined, work: (tx: Tx) => Promise<T>): Promise<T> {
   if (name !== undefined && keptTeamName(name)) throw new ORPCError("CONFLICT", message("workspace.teamNameKept"));
   try {
     return await context.db.transaction(async (tx) => {
       const done = await work(tx);
       if (context.job && !(await manages(tx, context.access.workspaceId, context.approvedBy)))
         throw new ORPCError("FORBIDDEN", message("workspace.approverOnly"));
+      await context.pageAct?.(tx, done.id);
       return done;
     });
   } catch (err) {

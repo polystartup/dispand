@@ -200,6 +200,7 @@ export const removePerson = signedInProcedure
           resource: { type: "workspace", id: workspace.id },
           details: { userId: input.userId },
         });
+        await context.pageAct?.(tx, input.userId);
         return { removed: true };
       }),
     ),

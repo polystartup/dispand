@@ -167,6 +167,10 @@
   member). It gives a harness's provider and address only as the digest a proposed price is checked against (`endpointOf`), keyed by the server's
   secret key and bound to the harness (`SecretBox.mac`), so page code can't confirm a guessed address nor match two harnesses',
   checked again with the harness share-locked in the write, so a price never lands on an endpoint pointed elsewhere since.
+  Change teams and Remove people (`pages/people-acts.ts`) go through `workspace.createTeam`, `updateTeam`, `deleteTeam` and
+  `removePerson` and their checks, the `page.used` row written in their transaction (`pageAct`). Their reads give people's
+  names and roles, never an email; inviting people, whose calls carry emails, is no page power until a page's exits are
+  proven closed in every browser, and roles stay the organization owner's.
   **Accepted:** a table given to the trigger's agent while a switch is being saved isn't seen by it: holding the agent would take it after
   the trigger, against the order every path locks them in (agent first, `engine/step-rows.ts`). The tables it names are held.
   **Accepted:** this proves the person was acting in the page a moment ago, not which button they meant; the server can't check it, as the page's code runs in their browser.
