@@ -53,6 +53,7 @@ import { Route as ApiRpcSplatRouteImport } from './routes/api/rpc.$'
 import { Route as ApiV1SplatRouteImport } from './routes/api/v1.$'
 import { Route as ConnectRequestHandleRouteImport } from './routes/connect/request.$handle'
 import { Route as McpJobFilesRouteImport } from './routes/mcp/job_.files'
+import { Route as McpJobFilesIdRouteImport } from './routes/mcp/job_.files_.$id'
 import { Route as McpJobToolsRouteImport } from './routes/mcp/job_.tools'
 import { Route as RunnerAttachmentsIdRouteImport } from './routes/runner/attachments.$id'
 import { Route as RunnerFilesIdRouteImport } from './routes/runner/files.$id'
@@ -297,6 +298,11 @@ const McpJobFilesRoute = McpJobFilesRouteImport.update({
   path: '/mcp/job/files',
   getParentRoute: () => rootRouteImport,
 } as any)
+const McpJobFilesIdRoute = McpJobFilesIdRouteImport.update({
+  id: '/mcp/job_/files_/$id',
+  path: '/mcp/job/files/$id',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const McpJobToolsRoute = McpJobToolsRouteImport.update({
   id: '/mcp/job_/tools',
   path: '/mcp/job/tools',
@@ -461,6 +467,7 @@ export interface FileRoutesByFullPath {
   '/api/v1/$': typeof ApiV1SplatRoute
   '/connect/request/$handle': typeof ConnectRequestHandleRoute
   '/mcp/job/files': typeof McpJobFilesRoute
+  '/mcp/job/files/$id': typeof McpJobFilesIdRoute
   '/mcp/job/tools': typeof McpJobToolsRoute
   '/runner/attachments/$id': typeof RunnerAttachmentsIdRoute
   '/runner/files/$id': typeof RunnerFilesIdRoute
@@ -528,6 +535,7 @@ export interface FileRoutesByTo {
   '/api/v1/$': typeof ApiV1SplatRoute
   '/connect/request/$handle': typeof ConnectRequestHandleRoute
   '/mcp/job/files': typeof McpJobFilesRoute
+  '/mcp/job/files/$id': typeof McpJobFilesIdRoute
   '/mcp/job/tools': typeof McpJobToolsRoute
   '/runner/attachments/$id': typeof RunnerAttachmentsIdRoute
   '/runner/files/$id': typeof RunnerFilesIdRoute
@@ -597,6 +605,7 @@ export interface FileRoutesById {
   '/api/v1/$': typeof ApiV1SplatRoute
   '/connect/request/$handle': typeof ConnectRequestHandleRoute
   '/mcp/job_/files': typeof McpJobFilesRoute
+  '/mcp/job_/files_/$id': typeof McpJobFilesIdRoute
   '/mcp/job_/tools': typeof McpJobToolsRoute
   '/runner/attachments/$id': typeof RunnerAttachmentsIdRoute
   '/runner/files/$id': typeof RunnerFilesIdRoute
@@ -666,6 +675,7 @@ export interface FileRouteTypes {
     | '/api/v1/$'
     | '/connect/request/$handle'
     | '/mcp/job/files'
+    | '/mcp/job/files/$id'
     | '/mcp/job/tools'
     | '/runner/attachments/$id'
     | '/runner/files/$id'
@@ -733,6 +743,7 @@ export interface FileRouteTypes {
     | '/api/v1/$'
     | '/connect/request/$handle'
     | '/mcp/job/files'
+    | '/mcp/job/files/$id'
     | '/mcp/job/tools'
     | '/runner/attachments/$id'
     | '/runner/files/$id'
@@ -801,6 +812,7 @@ export interface FileRouteTypes {
     | '/api/v1/$'
     | '/connect/request/$handle'
     | '/mcp/job_/files'
+    | '/mcp/job_/files_/$id'
     | '/mcp/job_/tools'
     | '/runner/attachments/$id'
     | '/runner/files/$id'
@@ -850,6 +862,7 @@ export interface RootRouteChildren {
   ApiV1SplatRoute: typeof ApiV1SplatRoute
   ConnectRequestHandleRoute: typeof ConnectRequestHandleRoute
   McpJobFilesRoute: typeof McpJobFilesRoute
+  McpJobFilesIdRoute: typeof McpJobFilesIdRoute
   McpJobToolsRoute: typeof McpJobToolsRoute
   RunnerAttachmentsIdRoute: typeof RunnerAttachmentsIdRoute
   RunnerFilesIdRoute: typeof RunnerFilesIdRoute
@@ -1169,6 +1182,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof McpJobFilesRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/mcp/job_/files_/$id': {
+      id: '/mcp/job_/files_/$id'
+      path: '/mcp/job/files/$id'
+      fullPath: '/mcp/job/files/$id'
+      preLoaderRoute: typeof McpJobFilesIdRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/mcp/job_/tools': {
       id: '/mcp/job_/tools'
       path: '/mcp/job/tools'
@@ -1430,6 +1450,7 @@ const rootRouteChildren: RootRouteChildren = {
   ApiV1SplatRoute: ApiV1SplatRoute,
   ConnectRequestHandleRoute: ConnectRequestHandleRoute,
   McpJobFilesRoute: McpJobFilesRoute,
+  McpJobFilesIdRoute: McpJobFilesIdRoute,
   McpJobToolsRoute: McpJobToolsRoute,
   RunnerAttachmentsIdRoute: RunnerAttachmentsIdRoute,
   RunnerFilesIdRoute: RunnerFilesIdRoute,
