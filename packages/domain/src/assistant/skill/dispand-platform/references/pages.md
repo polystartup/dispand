@@ -125,6 +125,21 @@ runner's plan login, and `limitMicros` the month's budget, null without one. The
 person who has the page open is one line with `private: true` and no id or name: show it as "Your private work".
 Another person's private agents are only in the month's total, so the lines may add up to less. It runs closed, as a page that sees Jobs.
 
+## Showing work lists
+
+`seeWorkLists` lets the page read the work lists of the tables it names, by id, or `"all"`: what a team of agents has
+to do. The code calls `work_list` with `{ tableId }`. It answers one entry per Take next trigger on that table, by name, 20 at most:
+`{ triggerId, triggerName, agentId, agentName, decision, waiting, taken, ended }`. `waiting` holds the rows in the order
+they will be taken, each `{ rowId, position, waitingSince }`, `position` 1 being the next. `taken` holds what the agent
+works on, each `{ rowId, takenAt }`. `ended` holds the latest that ended, each `{ rowId, state, takenAt }`, `state` being
+`done`, `failed` or `stopped`. `decision` is null before the first pick, else
+`{ outcome, reason, until, places, working, notGiven, decidedAt }`: `reason` says in a sentence why rows wait, as the
+table's own Work list does, in the person's language, so show it as it is. `until` is when a budget that holds the list
+ends, if it has an end; `places` and `working` are null for an agent on tags.
+Rows come by id: give the page `read` on the same table and name each row from `rows_list`. A private trigger's list is
+never given, and a row's state shows only for a Job the person may see in a page. A table it doesn't name, or one the
+person may not open, gets an error. It runs closed, as a page that sees Jobs.
+
 ## Stopping Jobs
 
 `stopJobs: true` lets the page stop a Job that the person who has it open started themselves, never another's or a
@@ -236,6 +251,7 @@ an `id`. Give one for `tables_create` when the code uses the new table's fields:
 <script type="application/json" id="examples">
   {
     "rows_list": { "<tableId>": { "rows": [{ "id": "row_1", "tableId": "<tableId>", "values": { "<fieldId>": "Blue chair" }, "createdAt": "2026-01-05T09:00:00Z", "updatedAt": "2026-01-05T09:00:00Z" }], "total": 1, "attachments": {}, "references": {} } },
+    "work_list": { "<tableId>": [{ "triggerId": "trg_2", "triggerName": "Next ticket", "agentId": "agent_2", "agentName": "Support", "decision": { "outcome": "full", "reason": "Waiting for a free place: the agent is using 1 of 1", "until": null, "places": 1, "working": 1, "notGiven": false, "decidedAt": "2026-01-05T09:00:00Z" }, "waiting": [{ "rowId": "row_2", "position": 1, "waitingSince": "2026-01-05T08:00:00Z" }], "taken": [{ "rowId": "row_1", "takenAt": "2026-01-05T08:30:00Z" }], "ended": [] }] },
     "jobs_list": { "all": [{ "id": "run_1", "agentId": "agent_1", "agentName": "Order drafter", "triggerId": "trg_1", "status": "running", "cause": "schedule", "createdAt": "2026-01-05T09:00:00Z", "finishedAt": null, "waiting": 1, "mine": false }] },
     "rows_summary": { "<tableId>": { "value": "1540.5", "decimals": 1, "rows": 3, "groups": [{ "key": "<choiceId>", "label": "Paid", "value": "1200", "rows": 1 }, { "key": null, "value": "340.5", "rows": 2 }], "truncated": false, "references": {} } }
   }

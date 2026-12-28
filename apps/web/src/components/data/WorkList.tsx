@@ -20,7 +20,7 @@ const NAMED = 500;
  * server's pick decided (`triggers.workList`); it decides nothing.
  */
 export function WorkList({ triggerId, tableId, fields }: { triggerId: string; tableId: string; fields: FieldSchema[] }) {
-  const { t } = useTranslation(["agents", "data"]);
+  const { t } = useTranslation(["agents", "data", "messages"]);
   const format = useFormat();
   const listOptions = orpc.triggers.workList.queryOptions({ input: { id: triggerId } });
   const list = useQuery({ ...listOptions, refetchInterval: REFRESH_MS });
@@ -43,14 +43,14 @@ export function WorkList({ triggerId, tableId, fields }: { triggerId: string; ta
     decision &&
     (decision.outcome === "budget"
       ? decision.until
-        ? t("workList.reason.budget", { until: format.dateTime(decision.until, { dateStyle: "medium", timeStyle: "short" }) })
-        : t("workList.reason.budgetNoEnd")
+        ? t("messages:triggers.take.reason.budget", { until: format.dateTime(decision.until, { dateStyle: "medium", timeStyle: "short" }) })
+        : t("messages:triggers.take.reason.budgetNoEnd")
       : decision.outcome === "refused" && decision.notGiven
-        ? t("workList.reason.notGiven")
+        ? t("messages:triggers.take.reason.notGiven")
         : // On tags, the counts are the one harness the pick tried, not all those the tags match: none is said.
           decision.outcome === "full" && rule
-          ? t("workList.reason.fullRule")
-          : t(`workList.reason.${decision.outcome}`, { working: decision.working, places: decision.places }));
+          ? t("messages:triggers.take.reason.fullRule")
+          : t(`messages:triggers.take.reason.${decision.outcome}`, { working: decision.working, places: decision.places }));
   // The longest a row has waited, whatever its place: one passed over again and again behind other work shows here.
   const oldest = waiting.reduce<Date | null>((o, w) => (!o || w.waitingSince < o ? w.waitingSince : o), null);
   // As of the last pick, as the rest of the line.

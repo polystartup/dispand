@@ -621,7 +621,23 @@
     "doneWhen": {
       "tableGone": "Its table was deleted."
     },
-    "agentPrivate": "This agent is private, so its triggers are too: open the agent to the workspace first."
+    "agentPrivate": "This agent is private, so its triggers are too: open the agent to the workspace first.",
+    "take": {
+      "reason": {
+        "took": "Capacity in use: {{working}} of {{places}} places",
+        "tookRule": "Capacity in use on a harness its tags match",
+        "full": "Waiting for a free place: the agent is using {{working}} of {{places}}",
+        "queued": "Waiting: other work goes first on the agent's runner",
+        "held": "Waiting: the trigger is on hold",
+        "cap": "Waiting: the hour's cap of Jobs is reached",
+        "budget": "Waiting: the agent's budget is reached until {{until}}",
+        "budgetNoEnd": "Waiting: the agent's budget is reached",
+        "refused": "Waiting: the agent can't take these rows now",
+        "notGiven": "Waiting: the agent hasn't been given this table. On the agent's page, under What its Jobs may do, turn on Work on data and add the table, or choose All tables (a table only managers open is added by name)",
+        "fullRule": "Waiting for a free place on the harnesses its tags match",
+        "empty": "Nothing matches the conditions now"
+      }
+    }
   },
   "workflows": {
     "notFound": "This workflow doesn't exist.",
