@@ -198,8 +198,12 @@ test("Claude Code's command worker gives the session's worker its shell prefix, 
     CLAUDE_CODE_SHELL_PREFIX: "/run/dispand-commands/run",
     DISPAND_COMMANDS: expect.stringMatching(/^http:\/\/127\.0\.0\.1:\d+$/),
   });
-  expect(commands.mounts).toEqual([{ dir: join(stateDir, "command-prefix"), dst: "/run/dispand-commands" }]);
+  expect(commands.mounts).toEqual([
+    { dir: join(stateDir, "command-prefix"), dst: "/run/dispand-commands" },
+    ...["/tmp/.bash_profile", "/tmp/.bash_login", "/tmp/.profile", "/tmp/.bashrc"].map((dst) => ({ dir: join(stateDir, "command-prefix", "empty"), dst })),
+  ]);
   expect(await readFile(join(stateDir, "command-prefix", "run"), "utf8")).toContain("env -u NODE_OPTIONS");
+  expect(await readFile(join(stateDir, "command-prefix", "empty"), "utf8")).toBe("");
   await commands.remove();
   await expect(fetch(`${commands.env.DISPAND_COMMANDS}/run`, { method: "POST" })).rejects.toThrow();
 });
