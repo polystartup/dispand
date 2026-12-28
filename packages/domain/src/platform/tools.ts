@@ -12,6 +12,7 @@ import { z } from "zod";
 import type { Db } from "../db/client.ts";
 import {
   agentConsults,
+  agentEscalations,
   agents,
   agentSkills,
   agentTables,
@@ -378,11 +379,20 @@ async function copiedAgentNow(app: PlatformApp, job: JobIdentity, input: unknown
       ? (await app.db.select({ id: toolsTable.id, name: toolsTable.name }).from(toolsTable).where(inArray(toolsTable.id, ids))).map((t) => [t.id, t.name])
       : [],
   );
-  const unasked = (conditional: boolean) =>
-    tools.unasked
-      .filter((u) => u.conditional === conditional)
-      .map((u) => `${names.get(u.toolId) ?? u.toolId} › ${u.action}`)
-      .sort((a, b) => a.localeCompare(b));
+  const actionName = (u: (typeof tools.unasked)[number]) => `${names.get(u.toolId) ?? u.toolId} › ${u.action}`;
+  const unasked = tools.unasked
+    .filter((u) => !u.conditional)
+    .map(actionName)
+    .sort((a, b) => a.localeCompare(b));
+  // One that runs unasked when its arguments match, with the rules that say when: the approver reads what the copy inherits.
+  const unaskedWhen = tools.unasked
+    .filter((u) => u.conditional)
+    .map((u) => ({ name: actionName(u), runWhen: u.runWhen, neverWhen: u.neverWhen }))
+    .sort((a, b) => a.name.localeCompare(b.name));
+  // Whom its Jobs may ask, which the copy inherits as they are now: by id, named for each reader of the card (`itemsView`).
+  const escalations = (await app.db.select({ id: agentEscalations.userId }).from(agentEscalations).where(eq(agentEscalations.agentId, id)))
+    .map((p) => p.id)
+    .sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
   const scope = allTables
     ? { tables: "all" as const }
     : // By id: each reader of the card is told the names of those they may open, and how many others (`itemsView`).
@@ -393,7 +403,7 @@ async function copiedAgentNow(app: PlatformApp, job: JobIdentity, input: unknown
   };
   const skillPackageIds = skills.map((s) => s.id).sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
   const toolNames = byName([...new Set([...tools.toolIds, ...required])].map((toolId) => names.get(toolId) ?? toolId));
-  const grants = { ...access, ...scope, ...consults, tools: toolNames, skillPackageIds, instructions, unasked: unasked(false), unaskedWhen: unasked(true) };
+  const grants = { ...access, ...scope, ...consults, escalations, tools: toolNames, skillPackageIds, instructions, unasked, unaskedWhen };
   const digest = copyPrint(
     tools.digest,
     allTables,

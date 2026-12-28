@@ -1,5 +1,7 @@
 import { useTranslation } from "react-i18next";
+import type { LimitRule } from "@dispand/domain/agents/limits";
 import { useFormat } from "../../lib/format.ts";
+import { useLimitWords } from "../../lib/limits.ts";
 import { visibleText } from "@dispand/domain/visible-text";
 
 type Grants = {
@@ -10,15 +12,19 @@ type Grants = {
   missingTables?: string[];
   tools?: string[];
   consultMode?: string;
-  /** A template's, how many; a copy's, the workspace agents by name. */
-  consults?: number | string[];
+  /** The workspace agents it may consult, by name. */
+  consults?: string[];
   /** How many private agents a copy may consult, never which. */
   privateConsults?: number;
   escalateMode?: string;
+  /** A copy's: the people its Jobs may ask, by name, and how many the reader isn't told of. */
+  escalations?: string[];
+  otherEscalations?: number;
   preferAgents?: boolean;
   selfLearning?: string[];
   unasked?: string[];
-  unaskedWhen?: string[];
+  /** What runs unasked when its arguments match: each action with the rules that say when, as the copy inherits them. */
+  unaskedWhen?: { name: string; runWhen: LimitRule[]; neverWhen: LimitRule[] }[];
   instructions?: string;
 };
 
@@ -28,7 +34,8 @@ type Grants = {
  */
 export function ProposalGrants({ item }: { item: { tool: string; shown?: unknown } }) {
   const { t, i18n } = useTranslation(["questions", "plugins", "agents"]);
-  const { list } = useFormat();
+  const { list, listOr } = useFormat();
+  const limits = useLimitWords();
   if (item.tool === "agents_unlink") {
     const d = (item.shown as { detaches?: { triggers: string[]; decisions: number } } | undefined)?.detaches;
     if (!d) return null;
@@ -47,6 +54,15 @@ export function ProposalGrants({ item }: { item: { tool: string; shown?: unknown
   if (item.tool !== "agents_create_from_template" && item.tool !== "agents_duplicate") return null;
   const g = (item.shown as { grants?: Grants } | undefined)?.grants;
   if (!g) return null;
+  // Each argument and value as a literal, as the rule compares it: quotes escaped, hidden characters shown, spaces kept (`whitespace-pre-wrap`),
+  // a number unrounded. So one value never reads as two, nor a name as part of the rule.
+  const literal = (v: string) => JSON.stringify(visibleText(v));
+  const rule = (r: LimitRule) =>
+    limits.rule({
+      ...r,
+      argument: literal(r.argument),
+      value: Array.isArray(r.value) ? r.value.map(literal) : typeof r.value === "string" ? literal(r.value) : String(r.value),
+    } as LimitRule);
   const word = (key: string, fallback: string): string => (i18n.exists(key) ? t(key as never) : fallback);
   const lines = [
     ...(g.bundles
@@ -66,27 +82,47 @@ export function ProposalGrants({ item }: { item: { tool: string; shown?: unknown
     ...(g.tools?.length ? [t("plugins:picks.rights.tools", { list: list(g.tools) })] : []),
     ...(g.consultMode === "auto"
       ? [t("plugins:picks.rights.consultsAuto")]
-      : g.consultMode === "whitelist" && Array.isArray(g.consults)
+      : g.consultMode === "whitelist"
         ? [
-            ...(g.consults.length ? [t("plugins:picks.rights.consults", { list: list(g.consults) })] : []),
+            ...(g.consults?.length ? [t("plugins:picks.rights.consults", { list: list(g.consults.map(visibleText)) })] : []),
             ...(g.privateConsults ? [t("questions:proposal.granted.privateConsults", { count: g.privateConsults })] : []),
           ]
-        : g.consultMode === "whitelist" && g.consults
-          ? [t("questions:proposal.granted.consults", { count: g.consults })]
-          : []),
+        : []),
     ...(g.escalateMode === "auto"
       ? [t("plugins:picks.rights.escalationsAuto")]
-      : g.escalateMode === "whitelist"
-        ? [t("plugins:picks.rights.escalations")]
-        : []),
+      : g.escalateMode === "whitelist" && g.escalations
+        ? [
+            g.escalations.length
+              ? t("questions:proposal.granted.escalations", { list: list(g.escalations) })
+              : g.otherEscalations
+                ? null
+                : t("questions:proposal.granted.noEscalations"),
+            ...(g.otherEscalations ? [t("questions:proposal.granted.otherEscalations", { count: g.otherEscalations })] : []),
+          ].filter((line): line is string => line !== null)
+        : g.escalateMode === "whitelist"
+          ? [t("plugins:picks.rights.escalations")]
+          : []),
     ...(g.preferAgents ? [t("plugins:picks.rights.preferAgents")] : []),
     ...(g.selfLearning?.length ? [t("plugins:picks.rights.learns", { list: list(g.selfLearning.map((x) => word(`agents:learns.${x}.label`, x))) })] : []),
     ...(g.unasked?.length ? [t("questions:proposal.granted.unasked", { list: list(g.unasked) })] : []),
-    ...(g.unaskedWhen?.length ? [t("questions:proposal.granted.unaskedWhen", { list: list(g.unaskedWhen) })] : []),
+    ...(g.unaskedWhen ?? []).map((u) =>
+      t(
+        !u.runWhen.length
+          ? "questions:proposal.granted.unaskedUnless"
+          : u.neverWhen.length
+            ? "questions:proposal.granted.unaskedWhenUnless"
+            : "questions:proposal.granted.unaskedWhen",
+        {
+          action: u.name,
+          rules: list(u.runWhen.map(rule)),
+          never: listOr(u.neverWhen.map(rule)),
+        },
+      ),
+    ),
   ];
   return (
     <>
-      <ul className="mt-1 list-disc pl-5 text-[13px] text-muted">
+      <ul className="mt-1 list-disc whitespace-pre-wrap pl-5 text-[13px] text-muted">
         {lines.map((line, i) => (
           <li key={i}>{line}</li>
         ))}

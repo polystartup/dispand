@@ -977,11 +977,15 @@
       "managersOnlyTables_other": "Ouvre aussi {{count}} tables réservées aux gestionnaires, non nommées ici",
       "privateConsults_one": "Peut consulter {{count}} agent privé, non nommé ici",
       "privateConsults_other": "Peut consulter {{count}} agents privés, non nommés ici",
-      "consults_one": "Peut consulter {{count}} agent",
-      "consults_other": "Peut consulter {{count}} agents",
       "unasked": "S’exécute sans demander, comme sur l’original : {{list}}",
-      "unaskedWhen": "S’exécute sans demander quand ses arguments correspondent à une règle, comme sur l’original : {{list}}",
-      "missingTables": "Créé sans, car non configuré ou non accessible à ce Job : {{list}}"
+      "missingTables": "Créé sans, car non configuré ou non accessible à ce Job : {{list}}",
+      "unaskedWhen": "S’exécute sans demander, comme sur l’original : {{action}}, quand {{rules}}",
+      "unaskedUnless": "S’exécute sans demander, comme sur l’original : {{action}}, sauf si {{never}}",
+      "unaskedWhenUnless": "S’exécute sans demander, comme sur l’original : {{action}}, quand {{rules}}, sauf si {{never}}",
+      "escalations": "Peut solliciter : {{list}}",
+      "noEscalations": "Peut solliciter : personne n’est choisi",
+      "otherEscalations_one": "Peut solliciter {{count}} autre personne, non nommée ici",
+      "otherEscalations_other": "Peut solliciter {{count}} autres personnes, non nommées ici"
     },
     "detaches": {
       "triggers": "Ses déclencheurs venus du plugin cessent aussi de le suivre : {{list}}",

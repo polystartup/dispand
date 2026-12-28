@@ -1854,7 +1854,7 @@ function pointsAt(item: ProposalItem, before: Record<string, unknown> | undefine
     points.push(["agent", agentIdsOf(def).flatMap(strings)], ["tool", toolIdsOf(def).flatMap(strings)], ["table", tableIdsOf(def).flatMap(strings)]);
   }
   // A copy's tables and the triggers an unlink detaches, stored by id: named for each reader (`namedFor`).
-  if (tool === "agents_duplicate") points.push(["table", strings(grantsOf(item).tableIds)]);
+  if (tool === "agents_duplicate") points.push(["table", strings(grantsOf(item).tableIds)], ["person", strings(grantsOf(item).escalations)]);
   if (tool === "agents_unlink") points.push(["trigger", strings((item.shown as { detaches?: { triggerIds?: unknown } } | undefined)?.detaches?.triggerIds)]);
   // A primitive table's parent is a table too.
   if (tool === "tables_set_primitive") points.push(["table", strings(input.parent?.tableId)]);
@@ -2032,11 +2032,13 @@ async function cellsOf(
 function namedFor<T extends { tool: string; shown?: unknown }>(view: T, names: Record<string, ProposalName>): T {
   const named = (ids: unknown) => strings(ids).flatMap((id) => (names[id] ? [names[id].name] : []));
   const byName = (list: string[]) => list.sort((a, b) => a.localeCompare(b));
-  const shown = view.shown as { grants?: { tableIds?: unknown }; detaches?: { triggerIds?: unknown } } | undefined;
-  if (view.tool === "agents_duplicate" && shown?.grants?.tableIds) {
-    const { tableIds, ...grants } = shown.grants;
-    const tables = byName(named(tableIds));
-    return { ...view, shown: { ...shown, grants: { ...grants, tables, managersOnlyTables: strings(tableIds).length - tables.length } } };
+  const shown = view.shown as { grants?: { tableIds?: unknown; escalations?: unknown }; detaches?: { triggerIds?: unknown } } | undefined;
+  if (view.tool === "agents_duplicate" && shown?.grants) {
+    const { tableIds, escalations: people, ...grants } = shown.grants;
+    // Its tables by id (none for every table), and whom its Jobs may ask: by name, with how many the reader isn't told of.
+    const tables = tableIds === undefined ? {} : { tables: byName(named(tableIds)), managersOnlyTables: strings(tableIds).length - named(tableIds).length };
+    const escalations = byName(named(people));
+    return { ...view, shown: { ...shown, grants: { ...grants, ...tables, escalations, otherEscalations: strings(people).length - escalations.length } } };
   }
   if (view.tool === "agents_unlink" && shown?.detaches?.triggerIds) {
     const { triggerIds, ...detaches } = shown.detaches;

@@ -9,7 +9,7 @@ import { message } from "../messages/index.ts";
 import { canonicalHash } from "../platform/canonical.ts";
 import { defaultUnasked } from "../tools/catalog.ts";
 import type { ToolAction } from "../tools/mcp.ts";
-import { fitsInput, type Limits, type LimitsEnded, type LimitsNow } from "./limits.ts";
+import { fitsInput, type LimitRule, type Limits, type LimitsEnded, type LimitsNow } from "./limits.ts";
 
 // What each agent may do with its tools' actions (Run, Ask or Off), as saved (`agent_tool_decisions`): every read and write
 // of it goes through here (`tool-ask-only.test.ts`). Other files read `agent_tools` only for which tools an agent chose.
@@ -493,14 +493,24 @@ export function toolsPrint(chosen: { toolId: string }[], decided: (typeof agentT
 export async function toolsNow(
   db: Db,
   id: string,
-): Promise<{ digest: string; toolIds: string[]; unasked: { toolId: string; action: string; conditional: boolean }[] }> {
+): Promise<{
+  digest: string;
+  toolIds: string[];
+  /** What runs unasked: always, or `conditional`ly, when every `runWhen` rule holds and no `neverWhen` one does (a Run reads only `neverWhen`). */
+  unasked: { toolId: string; action: string; conditional: boolean; runWhen: LimitRule[]; neverWhen: LimitRule[] }[];
+}> {
   const [chosen, decided] = await db.transaction(async (tx) => [
     await tx.select({ toolId: agentTools.toolId }).from(agentTools).where(eq(agentTools.agentId, id)),
     await tx.select().from(agentToolDecisions).where(eq(agentToolDecisions.agentId, id)),
   ]);
   const unasked = decided.flatMap((d) => {
-    const conditional = d.decision !== "run" && !!d.limits && !("ended" in d.limits && d.limits.ended) && (d.limits.runWhen?.length ?? 0) > 0;
-    return d.decision === "run" || conditional ? [{ toolId: d.toolId, action: d.action, conditional }] : [];
+    const live = !!d.limits && !("ended" in d.limits && d.limits.ended);
+    // A Run is judged by its "never when" rules alone (`judge`), an Ask runs unasked only when its "run when" ones hold.
+    const runWhen = live && d.decision !== "run" ? (d.limits!.runWhen ?? []) : [];
+    const neverWhen = live ? (d.limits!.neverWhen ?? []) : [];
+    const conditional = d.decision === "run" ? neverWhen.length > 0 : runWhen.length > 0;
+    const rules = conditional ? { runWhen, neverWhen } : { runWhen: [], neverWhen: [] };
+    return d.decision === "run" || conditional ? [{ toolId: d.toolId, action: d.action, conditional, ...rules }] : [];
   });
   return { digest: toolsPrint(chosen, decided), toolIds: chosen.map((c) => c.toolId), unasked };
 }

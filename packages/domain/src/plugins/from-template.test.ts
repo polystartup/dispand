@@ -1,7 +1,15 @@
 import { call } from "@orpc/server";
 import { eq, inArray } from "drizzle-orm";
 import { expect, test } from "vitest";
-import { agents as agentsTable, plugins as pluginsTable, proposals as proposalsTable, tables as tablesTable, tools as toolsTable } from "../db/schema.ts";
+import {
+  agentEscalations,
+  agents as agentsTable,
+  agentToolDecisions,
+  plugins as pluginsTable,
+  proposals as proposalsTable,
+  tables as tablesTable,
+  tools as toolsTable,
+} from "../db/schema.ts";
 import { say } from "../messages/index.ts";
 import { router } from "../rpc/router.ts";
 import { type JobIdentity, callPlatformTool } from "../platform/call.ts";
@@ -97,9 +105,12 @@ test("New agent lists each template with how many agents follow it, and says wha
 });
 
 test("what its template names that isn't there yet is said, and the agent works without it; a consult goes to the oldest agent of its template", async () => {
-  const { member, make, remove } = await installed();
+  const { member, pluginId, harness, make, remove } = await installed();
   try {
     const intake = await make(member, { template: "Intake and research", name: "Intake" });
+    // The agent Drafting would consult is named on what the person reads, as on a Job's card.
+    const drafted = await call(router.agents.templatePreview, { pluginId, template: "Drafting", harnessId: harness.id }, { context: member });
+    expect(drafted.grants).toMatchObject({ consultMode: "whitelist", consults: ["Intake"] });
     // The case-law server isn't a tool yet, nor the catalog's mail: adding a tool is a manager's.
     expect(intake.waiting).toEqual(expect.arrayContaining([say("plugins.setup.waiting.noTool", { tool: "case-law" })]));
     const got = await call(router.agents.get, { id: intake.id }, { context: member });
@@ -463,6 +474,29 @@ test("a copy a Job proposed isn't made once its original's tool may run unasked,
     const pick = { servers: [{ name: "case-law" }] };
     const preview = await call(router.plugins.setupPreview, { id: pluginId, pick }, { context: owner });
     await call(router.plugins.setUp, { id: pluginId, pick, reviewed: preview.reviewed, give: [{ tool: "case-law", agentId: intake.id }] }, { context: owner });
+    // Whom its Jobs may ask, and a tool action that runs unasked when its arguments match: the copy inherits both as they are.
+    await owner.db.update(agentsTable).set({ escalateMode: "whitelist" }).where(eq(agentsTable.id, intake.id));
+    await owner.db.insert(agentEscalations).values({ agentId: intake.id, userId: member.ownerId });
+    const [caseLawTool] = await owner.db.select({ id: toolsTable.id }).from(toolsTable).where(eq(toolsTable.pluginComponent, "case-law"));
+    const runWhen = [{ argument: "court", operator: "oneOf" as const, value: ["Paris"] }];
+    await owner.db.insert(agentToolDecisions).values({
+      agentId: intake.id,
+      toolId: caseLawTool!.id,
+      action: "search",
+      decision: "ask",
+      strictTarget: null,
+      limits: { runWhen, neverWhen: [], schema: "{}", strictTarget: null },
+    });
+    // A Run with a "never when" rule runs unasked unless it holds: the approver reads that rule, not an unconditional Run.
+    const neverWhen = [{ argument: "court", operator: "oneOf" as const, value: ["Lyon"] }];
+    await owner.db.insert(agentToolDecisions).values({
+      agentId: intake.id,
+      toolId: caseLawTool!.id,
+      action: "summarize",
+      decision: "run",
+      strictTarget: null,
+      limits: { runWhen: [], neverWhen, schema: "{}", strictTarget: null },
+    });
     const { tool, approved } = await aJob(owner);
     const proposalId = await approved({ tool: "agents_duplicate", input: { id: intake.id, name: "Intake, again" } });
     // One of its tables only managers open, since it was proposed: named to a manager, counted to a member, never named.
@@ -479,6 +513,13 @@ test("a copy a Job proposed isn't made once its original's tool may run unasked,
       privateConsults: 0,
       tools: ["case-law"],
       unasked: [],
+      escalateMode: "whitelist",
+      escalations: [expect.any(String)],
+      otherEscalations: 0,
+      unaskedWhen: [
+        { name: "case-law › search", runWhen, neverWhen: [] },
+        { name: "case-law › summarize", runWhen: [], neverWhen },
+      ],
     });
     expect(grants).toMatchObject({ tables: ["Clients", "Matters", "Research"], managersOnlyTables: 0 });
     const [stored] = await owner.db.select({ items: proposalsTable.items }).from(proposalsTable).where(eq(proposalsTable.id, proposalId));

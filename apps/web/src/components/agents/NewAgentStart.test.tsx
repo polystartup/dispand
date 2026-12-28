@@ -48,7 +48,7 @@ beforeEach(() => {
       missingTables: [],
       tools: [],
       consultMode: "auto",
-      consults: 0,
+      consults: [],
       escalateMode: "disabled",
       preferAgents: false,
       selfLearning: [],
