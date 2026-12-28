@@ -1,10 +1,12 @@
-import { call } from "@orpc/server";
+import { call, ORPCError } from "@orpc/server";
 import { and, asc, eq, inArray } from "drizzle-orm";
 import { z } from "zod";
 import type { Tx } from "../db/client.ts";
 import { agents, agentSkills, agentTools, skillPackages, tools } from "../db/schema.ts";
 import { requiredToolIds } from "../agents/skills-and-tools.ts";
-import { Permission, savedPermissions } from "../agents/tool-ask.ts";
+import { Permission, savedPermissions, seenPrint } from "../agents/tool-ask.ts";
+import { message } from "../messages/index.ts";
+import { manages } from "../workspace/authorize.ts";
 import { enabledActions } from "../tools/catalog.ts";
 import type { PageAct } from "./acts.ts";
 import { inReach, manageable } from "./agent-acts.ts";
@@ -27,7 +29,15 @@ export const toolPermissions: PageRead = {
         z.object({
           toolId: z.string(),
           name: z.string(),
-          actions: z.array(z.object({ name: z.string(), description: z.string(), readOnly: z.boolean(), permission: Permission })),
+          actions: z.array(
+            z.object({
+              name: z.string(),
+              description: z.string(),
+              readOnly: z.boolean(),
+              permission: Permission,
+              seen: z.string().describe("What the page read of the action and its tool, opaque: give it back to tool_permissions_set"),
+            }),
+          ),
         }),
       ),
     }),
@@ -69,6 +79,7 @@ export const toolPermissions: PageRead = {
                   name: a.name,
                   description: a.description,
                   readOnly: a.readOnly === true,
+                  seen: seenPrint(tool, a.inputSchema),
                   permission: denied.includes(a.name) ? "off" : unasked.includes(a.name) ? "run" : "ask",
                 })),
               };
@@ -83,8 +94,8 @@ export const toolPermissions: PageRead = {
 /** One action of one of an agent's tools set to Run, Ask or Off, as the agent's page sets it. */
 const toolPermissionsSet: PageAct = {
   name: "tool_permissions_set",
-  input: z.object({ agentId: z.string().max(64), toolId: z.string().max(64), action: z.string().max(200), permission: Permission }),
-  act: async (context, input: { agentId: string; toolId: string; action: string; permission: Permission }, page) => {
+  input: z.object({ agentId: z.string().max(64), toolId: z.string().max(64), action: z.string().max(200), permission: Permission, seen: z.string().max(128) }),
+  act: async (context, { seen, ...input }: { agentId: string; toolId: string; action: string; permission: Permission; seen: string }, page) => {
     const { workspaceId } = context.access;
     await inReach(context.db, workspaceId, input.agentId);
     const { router } = await import("../rpc/router.ts");
@@ -92,6 +103,12 @@ const toolPermissionsSet: PageAct = {
       await page.hold(tx);
       // Read in the save's transaction, after its lock: one made private or given to a plugin meanwhile is out of reach.
       await inReach(tx, workspaceId, id);
+      // The procedure admits a member: whoever has the page open still manages the workspace, read with the save's locks held.
+      if (!(await manages(tx, workspaceId, context.actorId))) throw new ORPCError("FORBIDDEN", message("pages.managersOnly"));
+      // The action and its tool as the page read them (`seenPrint`, what a Run binds to): a repoint or a new schema since is refused.
+      const [tool] = await tx.select().from(tools).where(eq(tools.id, input.toolId)).for("share");
+      const action = tool && enabledActions(tool).find((a) => a.name === input.action);
+      if (!action || seenPrint(tool, action.inputSchema) !== seen) throw new ORPCError("CONFLICT", message("pages.toolMoved"));
       await page.ok(tx, null, { agentId: id, toolId: input.toolId, action: input.action, decision: input.permission });
     };
     await call(router.agents.setToolPermission as never, input as never, {

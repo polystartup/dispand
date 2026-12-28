@@ -42,13 +42,16 @@ test("a page lists the workspace's agents' tool actions and sets one to Run, nev
   );
   const use = (name: string, input: Record<string, unknown>, context = mia, clicked = true) =>
     call(router.pages.use, { id, version: 1, call: name, input, ...(clicked ? { clicked: true as const } : {}) }, { context });
-  type Listed = { agentId: string; tools: { toolId: string; actions: { name: string; permission: string }[] }[] }[];
+  type Listed = { agentId: string; tools: { toolId: string; actions: { name: string; permission: string; seen: string }[] }[] }[];
   const listed = async () => (await use("tool_permissions", {}, mia, false)) as Listed;
 
   // Never a private agent, its opener's own included.
   expect((await listed()).map((a) => a.agentId)).toEqual([agent.id]);
   expect((await listed())[0]!.tools).toMatchObject([{ toolId: tool.id, actions: [{ name: "echo", permission: "ask" }] }]);
-  const set = { agentId: agent.id, toolId: tool.id, action: "echo", permission: "run" };
+  const seen = (await listed())[0]!.tools[0]!.actions[0]!.seen;
+  const set = { agentId: agent.id, toolId: tool.id, action: "echo", permission: "run", seen };
+  // What the page read of the action is checked: one changed since (here, another reading) is refused, nothing written.
+  await expect(use("tool_permissions_set", { ...set, seen: "stale" })).rejects.toMatchObject({ code: "CONFLICT", data: { key: "pages.toolMoved" } });
   await expect(use("tool_permissions_set", set, pat)).rejects.toMatchObject({ code: "FORBIDDEN", data: { key: "pages.managersOnly" } });
   await expect(use("tool_permissions_set", set, mia, false)).rejects.toMatchObject({ code: "FORBIDDEN", data: { key: "pages.needsClick" } });
   await use("tool_permissions_set", set);
@@ -61,6 +64,7 @@ test("a page lists the workspace's agents' tool actions and sets one to Run, nev
     .where(and(eq(audit.resourceId, id), eq(audit.action, "page.used")))
     .orderBy(audit.at);
   expect(used).toMatchObject([
+    { result: "refused" },
     { result: "refused" },
     { result: "refused" },
     { actor: { type: "user", userId: "mia" }, result: "ok", details: { tool: "tool_permissions_set", agentId: agent.id, toolId: tool.id, decision: "run" } },

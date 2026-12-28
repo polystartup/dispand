@@ -181,8 +181,9 @@ the person's click, `teams_add` with `{ name, description?, people }`, `teams_ch
 
 `changeToolPermissions: true` uses manager rights too. `tool_permissions` with `{}` answers, for each of the workspace's
 agents (never a private one, Stem or a plugin's), `agentId`, `agentName` and `tools`: each `{ toolId, name, actions }`, an
-action being `{ name, description, readOnly, permission }` with `permission` `"run"`, `"ask"` or `"off"`. On the person's
-click, `tool_permissions_set` with `{ agentId, toolId, action, permission }` sets one.
+action being `{ name, description, readOnly, permission, seen }` with `permission` `"run"`, `"ask"` or `"off"`. On the
+person's click, `tool_permissions_set` with `{ agentId, toolId, action, permission, seen }` sets one, `seen` as read: it is
+refused when the tool or the action changed since ("This tool changed since the page read it").
 
 ## Turning triggers on and off
 
