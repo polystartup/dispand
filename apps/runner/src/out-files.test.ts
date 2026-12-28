@@ -5,7 +5,7 @@ import { pathToFileURL } from "node:url";
 import { MAX_FILE_BYTES } from "@dispand/runner-protocol";
 import { expect, test, vi } from "vitest";
 import { withoutFiles } from "./mcp-proxy.ts";
-import { linkedFile } from "./out-files.ts";
+import { linkedFiles, removeLinked } from "./out-files.ts";
 
 const link = (path: string, name?: string) => ({ type: "resource_link", uri: pathToFileURL(path).href, ...(name ? { name } : {}) });
 
@@ -16,26 +16,48 @@ async function outbox() {
   return { dir, outside };
 }
 
-test("only a regular file directly in the outbox is read: not a link, not one in a folder, not one elsewhere", async () => {
+test("only a regular file directly in the outbox is read, claimed first: not a link, not one in a folder, not one elsewhere", async () => {
   const { dir, outside } = await outbox();
   await writeFile(join(dir, "report.pdf"), "%PDF-1.7");
   await symlink(outside, join(dir, "link.txt"));
   await mkdir(join(dir, "sub"));
   await writeFile(join(dir, "sub", "deep.txt"), "deep");
   await symlink(dir, join(dir, "loop"));
+  const parts = [
+    link(join(dir, "report.pdf"), "Report.pdf"),
+    link(join(dir, "link.txt")),
+    link(join(dir, "sub", "deep.txt")),
+    link(join(dir, "loop", "report.pdf")),
+    link(join(dir, "sub")),
+    link(outside),
+    { type: "resource_link", uri: "https://example.com/report.pdf" },
+    { type: "text", text: pathToFileURL(join(dir, "report.pdf")).href },
+  ];
+  const got = await linkedFiles(parts, dir, 0);
+  expect("refused" in got).toBe(false);
+  const [report, ...others] = got.files;
+  expect(report).toMatchObject({ name: "Report.pdf", base64: Buffer.from("%PDF-1.7").toString("base64") });
+  expect(others).toEqual([null, null, null, null, null, null, null]);
+  // Claimed under the proxy's own name: a later file of the same name is never the one removed.
+  expect(report!.path.startsWith(join(dir, ".taken-"))).toBe(true);
+  await writeFile(join(dir, "report.pdf"), "the next call's");
+  await removeLinked([report!]);
+  expect((await readdir(dir)).sort()).toEqual(["link.txt", "loop", "report.pdf", "sub"]);
+  // The link's target is untouched, and still the runner's.
+  expect((await readdir(join(outside, ".."))).length).toBe(1);
+});
 
-  expect(await linkedFile(link(join(dir, "report.pdf"), "Report.pdf"), dir)).toEqual({
-    name: "Report.pdf",
-    base64: Buffer.from("%PDF-1.7").toString("base64"),
-    path: join(dir, "report.pdf"),
-  });
-  expect(await linkedFile(link(join(dir, "link.txt")), dir)).toBeNull();
-  expect(await linkedFile(link(join(dir, "sub", "deep.txt")), dir)).toBeNull();
-  expect(await linkedFile(link(join(dir, "loop", "report.pdf")), dir)).toBeNull();
-  expect(await linkedFile(link(join(dir, "sub")), dir)).toBeNull();
-  expect(await linkedFile(link(outside), dir)).toBeNull();
-  expect(await linkedFile({ type: "resource_link", uri: "https://example.com/report.pdf" }, dir)).toBeNull();
-  expect(await linkedFile({ type: "text", text: pathToFileURL(join(dir, "report.pdf")).href }, dir)).toBeNull();
+test("more links than a result keeps are refused before any is read", async () => {
+  const { dir } = await outbox();
+  const names = Array.from({ length: 20 }, (_, i) => `f${i}.txt`);
+  for (const n of names) await writeFile(join(dir, n), n);
+  const got = await linkedFiles(
+    names.map((n) => link(join(dir, n))),
+    dir,
+    1,
+  );
+  expect(got).toMatchObject({ refused: "None of the 21 files in this result were kept: a result keeps at most 20." });
+  expect((await readdir(dir)).sort()).toEqual(names.sort());
 });
 
 test("a linked file is kept for the Job like an embedded one, then removed; a file past the limit is refused whole and removed too", async () => {

@@ -13,7 +13,7 @@ import type { Readable, Writable } from "node:stream";
 import { resultRefusal, TOOL_TEXTS } from "@dispand/runner-protocol";
 import { z } from "zod";
 import { handIn, noteFileArgs, removeFolder } from "./file-args.ts";
-import { linkedFile, removeLinked } from "./out-files.ts";
+import { linkedFiles, removeLinked } from "./out-files.ts";
 
 /**
  * Marks the supervisor's own screenshot of a watched browser (`browser-watch.ts`): its result goes through untouched, the
@@ -128,11 +128,13 @@ export async function sendFiles(url: string, token: string, files: FileOut[]): P
  */
 export async function withoutFiles(result: Json, keep: (files: FileOut[]) => Promise<string>, outbox?: string): Promise<Json> {
   const content = Array.isArray(result.content) ? (result.content as unknown[]) : [];
-  const linked = await Promise.all(content.map((part) => (outbox ? linkedFile(part, outbox) : null)));
-  const files = content.map((part, i) => fileOf(part) ?? linked[i] ?? null);
-  const found = files.filter((f): f is FileOut => f !== null).map((f) => ({ name: f.name, base64: f.base64 }));
-  if (found.length === 0) return result;
-  const refused = resultRefusal(found.map((f) => ({ name: f.name, size: Buffer.byteLength(f.base64, "base64") })));
+  const embedded = content.map(fileOf);
+  const links = outbox ? await linkedFiles(content, outbox, embedded.filter((f) => f !== null).length) : { files: content.map(() => null) };
+  const linked = links.files;
+  const files = content.map((_, i) => embedded[i] ?? linked[i] ?? null);
+  const found = files.filter((f) => f !== null).map((f) => ({ name: f.name, base64: f.base64 }));
+  if (found.length === 0 && !("refused" in links)) return result;
+  const refused = "refused" in links ? links.refused : resultRefusal(found.map((f) => ({ name: f.name, size: Buffer.byteLength(f.base64, "base64") })));
   const text = refused ?? (await keep(found));
   await removeLinked(linked.filter((f) => f !== null));
   // Counts only: no name, no content (the CLI keeps a server's stderr in its logs).
