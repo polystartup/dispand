@@ -1,5 +1,5 @@
 import type { FileStore } from "../data/file-store.ts";
-import { and, count, eq, isNull } from "drizzle-orm";
+import { and, count, eq, isNull, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { type Db, hasOneConnection, inSnapshot, type Tx } from "../db/client.ts";
 import { pageRequests, questions, runs, user, workspaces } from "../db/schema.ts";
@@ -33,24 +33,33 @@ export type Exported = {
 
 export const released = () => new Error("The workspace was released since it was held to be exported");
 
+/** Says, for the rest of `tx` alone, that it is the export of `workspaceId`: every transaction an export reads the workspace in, and no other, says so first. */
+const exporting = (tx: Tx, workspaceId: string) => tx.execute(sql`select set_config('dispand.export', ${workspaceId}, true)`);
+
 /** Gives `work` the workspace as the archive's writer takes it, all of it as it is at one moment, for as long as `work` lasts. */
 export function withWorkspace<T>(from: Exported, work: (model: Model, names: Names, source: Source) => Promise<T>): Promise<T> {
   const { db, authDb, address, files, secrets, auth, workspaceId, organizationId, ownerId } = from;
   const givesPushKeys = !isSharedBySeveral(db);
   return underHold(from, (begun) =>
     inSnapshot(db, async (tx) => {
+      await exporting(tx, workspaceId);
       await begun(tx);
       const names = new Names();
       const read = async (source: Source) => work(await modelOf(source, names, address), names, source);
       const authKey = (await auth.$context).secretConfig;
       const source = { files, secrets, authKey, workspaceId, organizationId, ownerId, tx, givesPushKeys };
-      return authDb === db ? read({ ...source, authTx: tx }) : inSnapshot(authDb, (authTx) => read({ ...source, authTx }));
+      return authDb === db
+        ? read({ ...source, authTx: tx })
+        : inSnapshot(authDb, async (authTx) => {
+            await exporting(authTx, workspaceId);
+            return read({ ...source, authTx });
+          });
     }),
   );
 }
 
 /**
- * Runs `read`, whose transaction calls `begun` first: that takes its snapshot. To move, the workspace's row stays locked until
+ * Runs `read`, whose transaction calls `begun` before it reads anything: its snapshot is taken by then. To move, the workspace's row stays locked until
  * then and the same hold must stand, so no release comes between the two; anything else stops before a row is read.
  */
 async function underHold<T>({ db, workspaceId, heldAt }: Exported, read: (begun: (tx: Tx) => Promise<void>) => Promise<T>): Promise<T> {
@@ -62,6 +71,7 @@ async function underHold<T>({ db, workspaceId, heldAt }: Exported, read: (begun:
   // With one connection, a transaction can't wait for another: the snapshot's own read of the hold says the same.
   if (!heldAt || hasOneConnection(db)) return read(begin);
   let reading: Promise<T> | undefined;
+  // This transaction reads only the workspace's own row, to lock it: what the export reads, it reads in `read`'s.
   await db.transaction(async (tx) => {
     stands(await rowOf(tx).for("update"));
     await new Promise<void>((resolve, reject) => {

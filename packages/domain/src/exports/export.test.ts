@@ -11,7 +11,7 @@ import { openArchive } from "../archive/envelope.ts";
 import { readArchive } from "../archive/read.ts";
 import { planArchive } from "../archive/write.ts";
 import { all } from "../archive/test-support.ts";
-import { closeDb, openDb } from "../db/client.ts";
+import { closeDb, createDb, openDb } from "../db/client.ts";
 import { TOOL_RESTARTED } from "../engine/errors.ts";
 import * as db from "../db/schema.ts";
 import { ALL_TOOLS } from "../platform/call.ts";
@@ -306,6 +306,23 @@ test("an export that fails midway ends as an error, what was given reads as cut 
   expect(await readdir(context.exportsDir)).toEqual([]);
   const read = await opened(await bytesOf((await start(context)).body));
   expect(read.ok).toBe(true);
+});
+
+test("an export's transaction says it is the export of its workspace, and says nothing once it ends", async () => {
+  const exporting = async (on: { execute: typeof context.db.execute }) =>
+    ((await on.execute(sql`select current_setting('dispand.export', true) as v`)) as unknown as { rows: { v: string | null }[] }).rows[0]!.v;
+  const said = await withWorkspace({ ...context, address: context.auth.options.baseURL }, async (_model, _names, { tx, authTx }) => [
+    await exporting(tx),
+    await exporting(authTx),
+  ]);
+  expect(said).toEqual([context.workspaceId, context.workspaceId]);
+  expect([null, ""]).toContain(await exporting(context.db));
+  // Its sign-ins read on an install's own database for them, in a transaction that says so too.
+  const authDb = await createDb("pglite://memory");
+  onTestFinished(() => closeDb(authDb));
+  const onAuth = await withWorkspace({ ...context, authDb, address: context.auth.options.baseURL }, (_model, _names, { authTx }) => exporting(authTx));
+  expect(onAuth).toBe(context.workspaceId);
+  expect([null, ""]).toContain(await exporting(authDb));
 });
 
 test("each table's cursors are closed once read: none waits for the end of the export's transaction", async () => {
@@ -884,6 +901,41 @@ test("the notification keys go with a workspace whose install holds its organiza
     expect(await all(read.model.pushSubscriptions)).toMatchObject([{ endpoint: "https://push.example.com/1" }]);
     expect((await all(read.repairs)).map((r) => r.say.key)).toEqual(severalOrganizations ? ["archive.repair.notifications"] : []);
   }
+});
+
+test("of what the install holds for everyone, a copy from one several organizations share holds only its workspace's apps, and no key pair nor proof of an app", async () => {
+  const { ownerId, organizationId, workspaceId } = context;
+  const other = { organizationId: "org_other", workspaceId: "ws_other" };
+  await context.db.execute(sql`alter table workspaces disable trigger workspaces_limit`);
+  await context.db.insert(db.organizations).values({ id: other.organizationId });
+  await context.db.insert(db.workspaces).values({ id: other.workspaceId, name: "Other", organizationId: other.organizationId });
+  await context.db.insert(db.user).values({ id: "olga", name: "Olga", email: "olga@example.com" });
+  for (const [n, userId, at] of [["here", ownerId, { organizationId, workspaceId }] as const, ["there", "olga", other] as const]) {
+    await context.db
+      .insert(db.oauthClient)
+      .values({ id: `cl_${n}`, clientId: `https://${n}.example.com/app`, name: n, redirectUris: [`https://${n}.example.com/cb`] });
+    await context.db.insert(db.oauthResource).values({ id: `rs_${n}`, identifier: `https://${n}.example.com/mcp`, name: n });
+    await context.db
+      .insert(db.oauthClientResource)
+      .values({ id: `cr_${n}`, clientId: `https://${n}.example.com/app`, resourceId: `https://${n}.example.com/mcp` });
+    await context.db.insert(db.connectorGrants).values({ id: `cg_${n}`, userId, ...at, clientId: `https://${n}.example.com/app`, label: n });
+    await context.db.insert(db.oauthClientAssertion).values({ id: `digest-${n}`, expiresAt: new Date(Date.now() + 60_000) });
+  }
+  await call(router.push.subscribe, { endpoint: "https://push.example.com/1", keys: { p256dh: "k", auth: "a" }, language: "en" }, { context });
+  await vapidKeys(context.db, context.secrets);
+  onTestFinished(() => setTenancy(context.db, shared));
+  setTenancy(context.db, { ...shared, severalOrganizations: true });
+  await confirmed(context);
+  const read = await opened(await bytesOf((await start(context)).body));
+  if (!read.ok) throw new Error(JSON.stringify(read.problems));
+  const { model } = read;
+  expect((await all(model.clients)).map((c) => c.identifier)).toEqual(["https://here.example.com/app"]);
+  expect((await all(model.resources)).map((r) => r.identifier)).toEqual(["https://here.example.com/mcp"]);
+  expect(await all(model.clientResources)).toHaveLength(1);
+  expect((await all(model.connections)).map((c) => c.label)).toEqual(["here"]);
+  expect(await all(model.organizations)).toHaveLength(1);
+  expect(await all(model.pushKeys)).toEqual([]);
+  expect(await all(model.assertions)).toEqual([]);
 });
 
 test("a secret that no key of the install opens any more is left out and listed, and the rest goes", async () => {

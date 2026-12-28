@@ -42,8 +42,8 @@ test("a table in two places says what splits it, one that stays says why, and ev
   }
   for (const [name, [place]] of places) if (place?.to === "stays") expect(place.because.length, name).toBeGreaterThan(20);
   const kinds = places.flatMap(([, to]) => to.flatMap((p) => ("as" in p && p.as !== "manifest" ? p.as : [])));
-  // A long text is of whichever record names it.
-  expect([...new Set(kinds), "texts"].sort()).toEqual([...KINDS].sort());
+  // A long text is of whichever record names it; an older file's `assertions` are read and dropped.
+  expect([...new Set(kinds), "texts", "assertions"].sort()).toEqual([...KINDS].sort());
 });
 
 test("the document lists each table where the map puts it", () => {

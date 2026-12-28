@@ -154,7 +154,7 @@ export const TABLES: Record<string, Place[]> = {
   // nosemgrep
   oauth_access_token: install("accessTokens"),
   oauth_consent: install("consents"),
-  oauth_client_assertion: install("assertions"),
+  oauth_client_assertion: stays(`${BRIEF}: an app's proof of itself, used once`),
   connector_grants: install("connections"),
   push_keys: install("pushKeys"),
   push_subscriptions: install("pushSubscriptions"),

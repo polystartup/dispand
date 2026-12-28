@@ -169,7 +169,6 @@ const COLUMNS: Record<string, From> = {
   ),
   "oauth_consent.reference_id": from("consents connectionId"),
   ...Object.fromEntries(["resources", "requested_user_info_claims", "scopes"].map((name) => [`oauth_consent.${name}`, none(APP)])),
-  "oauth_client_assertion.id": none("a digest"),
   "push_keys.id": none("the install's own, one pair"),
   "connector_grants.client_id": from("connections clientId"),
   "runners.clis": none(SAID_AGAIN),

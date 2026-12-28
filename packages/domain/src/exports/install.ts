@@ -130,7 +130,8 @@ const among = (column: PgColumn, ids: string[]) => (ids.length ? inArray(column,
 
 const lastSummary = (s: Raw<typeof db.morningSummaries>) => ({ on: s.summarizedOn, from: s.summarizedFrom, at: s.summarizedAt });
 
-export function installOf(at: Source, rows: Awaited<ReturnType<typeof numberInstall>>, names: Names): InstallModel {
+// Never `assertions`: an app's proof of itself, used once, lives minutes and names no app nor workspace.
+export function installOf(at: Source, rows: Awaited<ReturnType<typeof numberInstall>>, names: Names): Omit<InstallModel, "assertions"> {
   const { named, nameOrNull, its } = names;
   const { tx, authTx } = at;
   const person = (id: string) => named("people", id);
@@ -146,7 +147,6 @@ export function installOf(at: Source, rows: Awaited<ReturnType<typeof numberInst
     oauthRefreshToken,
     oauthAccessToken,
     oauthConsent,
-    oauthClientAssertion,
     pushDeliveries,
     pushFailureDeliveries,
     notePushDeliveries,
@@ -256,14 +256,6 @@ export function installOf(at: Source, rows: Awaited<ReturnType<typeof numberInst
       recordsOf(pagesOf(authTx, oauthConsent, { where: rows.consents, order: [oauthConsent.id] }), (c, n) => ({
         ...{ ...c, id: `cn${n}`, clientId: client(c.clientId), personId: its("people", c.userId) },
         ...{ connectionId: nameOrNull("connections", c.referenceId), createdAt: c.createdAt, updatedAt: c.updatedAt },
-      })),
-    ),
-    // An app's proof of itself names no app: those of the install still taken once, by their digests alone, where one is connected.
-    assertions: again(() =>
-      recordsOf(pagesOf(authTx, oauthClientAssertion, { where: rows.clients.length ? undefined : sql`false`, order: [oauthClientAssertion.id] }), (a, n) => ({
-        id: `as${n}`,
-        digest: a.id,
-        expiresAt: a.expiresAt,
       })),
     ),
     pushKeys: each(rows.pushKeys, ({ publicKey, privateKey, createdAt }) => ({ id: "pk1", publicKey, privateKey, createdAt })),

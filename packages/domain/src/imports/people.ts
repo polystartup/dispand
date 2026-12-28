@@ -189,7 +189,6 @@ export async function writeAccounts(
     const { referenceId } = await issued({ clientId, connectionId, code: null, confirmation: null });
     await rows.add(schema.oauthConsent, { ...c, id: map.of(id), clientId: named.get(clientId)!, userId: person(personId), referenceId });
   });
-  await each(model.assertions, ({ digest, expiresAt }) => rows.add(schema.oauthClientAssertion, { id: digest, expiresAt }, again));
   await rows.flush();
   return left;
 }
