@@ -1,5 +1,5 @@
 import { call } from "@orpc/server";
-import { and, eq, isNotNull } from "drizzle-orm";
+import { and, eq, isNotNull, sql } from "drizzle-orm";
 import { expect, onTestFinished, test } from "vitest";
 import {
   agents,
@@ -238,4 +238,30 @@ test("a rule that matches no harness takes nothing: every harness says the agent
   expect(await s.scheduler.tick()).toEqual([]);
   expect(await s.context.db.select().from(runs)).toHaveLength(0);
   expect(await s.decisionOf(trigger.id)).toBe("refused");
+});
+
+test("a harness switched to skip approvals between the claim and the start: the pinned Job doesn't run there unless its rule names it", async () => {
+  const s = await setup((ids) => rule({ billing: ["user"], harness: [ids.a, ids.b] }));
+  await s.list();
+  await s.create("Lead", 1);
+  await s.context.db.update(events).set({ processedAt: new Date() });
+  const createJob = (sp: Parameters<typeof s.engine.createJob>[0], input: Parameters<typeof s.engine.createJob>[1]) => s.engine.createJob(sp, input);
+  // Claimed and pinned, not started yet.
+  const [runId] = await s.context.db.transaction((tx) => takeOn(tx, s.a.id, createJob, new Date()));
+  const [pinned] = await s.context.db
+    .select()
+    .from(stepRuns)
+    .where(and(eq(stepRuns.runId, runId!), isNotNull(stepRuns.harnessId)));
+  // A rule naming the harness chose it in either mode: name only the other one, then switch the pinned one.
+  await s.context.db.update(harnesses).set({ permissionMode: "bypassPermissions" }).where(eq(harnesses.id, pinned!.harnessId!));
+  const other = pinned!.harnessId === s.a.id ? s.b.id : s.a.id;
+  await s.context.db
+    .update(runs)
+    .set({ snapshot: sql`jsonb_set(${runs.snapshot}, '{modelRule,harness}', ${JSON.stringify([other])}::jsonb)` })
+    .where(eq(runs.id, runId!));
+  await s.engine.continueRun(runId!);
+  await s.engine.idle();
+  const [step] = await s.context.db.select().from(stepRuns).where(eq(stepRuns.id, pinned!.id));
+  expect(step!.status).toBe("failed");
+  expect(s.adapter.starts).toHaveLength(0);
 });

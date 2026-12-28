@@ -129,6 +129,10 @@ export async function sessionHarness(
         .where(and(eq(runners.id, h.runnerId), eq(runners.workspaceId, run.workspaceId)))
     : [];
   if (!runner || runner.revokedAt || !h.permissionMode) return { problem: RUNNER_REVOKED };
+  // A pin made before its step first started (Take next's claim, a start held at a checkpoint) was matched on the harness as
+  // it was then: one switched since to skip approvals, which its rule doesn't name, is no harness the rule would choose.
+  if (rule && pin && !matched && !step.startedAt && h.permissionMode === "bypassPermissions" && !rule.harness.includes(h.id))
+    return { problem: stored("engine.fail.noMatch.other") };
   // Its credential, chosen once (`runners/grants.ts`): a step already placed keeps its placement.
   // A rule's choice says who pays: a metered choice never moves onto a subscription, nor a subscription onto a key.
   // A choice made now says its own credential, whatever an earlier read left on the step.
