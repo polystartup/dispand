@@ -56,6 +56,7 @@ describe.skipIf(!RUNTIME)(`a check's worker on ${RUNTIME}`, () => {
 
   test("ends itself at its deadline, with what it left running, though nobody removes it", async () => {
     const sandbox = sandboxOf();
+    await sandbox.sweep();
     const work = join(state.base, "checks", "c2");
     await mkdir(work, { recursive: true });
     const worker = await sandbox.worker(work, join(work, ".cli"), [], { model: false, scratch: CHECK_SCRATCH });
