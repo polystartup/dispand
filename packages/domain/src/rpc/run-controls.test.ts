@@ -64,6 +64,8 @@ const READS = [
   "cases.forJob",
   "spending.job",
 ];
+/** What the run's Browser shows live: whoever may open the run, as `READS`, but never a Job (`workflows/browser.test.ts`). */
+const WATCHES = ["runs.browser"];
 /** The workspace's Audit, its managers' to read, narrowed to one Job. */
 const AUDIT = ["audit.list", "audit.download"];
 /** Acts on the run, or on what a person has in it: its person's alone. */
@@ -118,7 +120,7 @@ test("run controls › every procedure that takes a run, a step, a question, a q
     const input = procedureOf(router, path)["~orpc"].inputSchema;
     return BY_ID.includes(path) || (!!input && OF_A_RUN.test(JSON.stringify(z.toJSONSchema(input, { io: "input", unrepresentable: "any" }))));
   });
-  expect(taking.sort()).toEqual([...READS, ...AUDIT, ...STARTERS, ...ADDRESSEES, ...MANAGERS, ...JOB_FILES].sort());
+  expect(taking.sort()).toEqual([...READS, ...WATCHES, ...AUDIT, ...STARTERS, ...ADDRESSEES, ...MANAGERS, ...JOB_FILES].sort());
   // A Job reads runs, and no tool of its gives it a control of one: not even in its own person's conversation.
   const tools = PLATFORM_TOOLS.map((t) => t.path);
   expect(tools.filter((path) => [...STARTERS, ...ADDRESSEES, ...MANAGERS].includes(path))).toEqual([]);

@@ -108,7 +108,10 @@
   once a second over the supervisor's own connection to the browser, outside the agent's calls and transcript, and only while the
   agent's own calls left a browser open (a screenshot would open one), and sends `browser.frame` when it changed: the JPEG and
   the page's origin, never its path. A frame with no JPEG says there is nothing to show. Playwright MCP keeps each screenshot as
-  a file in the browser's scratch folder, the oldest removed past 32 MiB. The hub drops frames until the server shows them.
+  a file in the browser's scratch folder, the oldest removed past 32 MiB. The hub hands frames to `BrowserViews`, which gives them to the people
+  watching (`runs.browser`) and keeps the last one for whoever comes next, never in the database. This process's own
+  reaches only runners connected to it; an installation with several processes replaces it with one that carries frames
+  between them, and otherwise a view on another process says live view isn't available.
 - **Disk (protocol 61):** after each `hello` and each cleanup sweep, the runner sends `runner.disk` (not a session event, not
   acked): the free and total bytes of its first root's file system, the bytes its run folders held at the last sweep (null, not
   measured yet, until the first one of its process has summed them) and `keepRunsDays`, null while cleanup is off. The

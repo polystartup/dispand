@@ -104,6 +104,18 @@
   ready yet. Only the runner's own config names the image and the limits: the server only names
   the tool. Out of scope: what any internet client can do, browsing public sites and sending them
   what the agent typed (those actions ask, see the catalog's Browser entry).
+
+  **Watching it live** (`apps/runner/src/browser-watch.ts`, `packages/domain/src/workflows/browser.ts`). Whoever may
+  open the run (`readableRun`, as `runs.stream`) may watch its Browser while its session runs; a Job never does. Watching
+  follows that right, not the agent's permission on an action: the runner takes these screenshots itself, over the
+  supervisor's own connection, outside the agent's calls, its transcript and the permission broker, and only while the
+  agent's own calls left a browser open (it never opens one). A frame is the page's JPEG and its origin, never its path or
+  query. It goes from the runner's connection to the people watching (`BrowserViews`) and nowhere else: no table, no
+  Job attachment (`mcp-proxy` passes the marked screenshot through), no log, no span or metric attribute. Only frames
+  from the runner the watch was sent to count. Each frame is checked before it goes: the person must still open the run, and a session that began
+  before its conversation was last shared or stopped shows only to its person. With no frame coming, the view checks
+  again every 5 seconds (`BROWSER_RECHECK_MS`). A runner sends frames for at most 60
+  seconds after the server last asked.
 - **A worker's session reaches its tools only through the CLI's own channel**
   (`apps/runner/src/sandbox/tools.ts`). The supervisor connects to every MCP server the session
   gets (the Job's `job`, and `job_tools` unless the Job is restricted, with the Job's token; runner tools through `mcp-proxy`) and

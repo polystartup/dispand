@@ -41,6 +41,7 @@ const USAGE_RANGE = () => ({
 export const READERS: Record<string, (s: Ids) => unknown[]> = {
   "runs.get": eachRun,
   "runs.stream": eachRun,
+  "runs.browser": eachRun,
   "runs.access": eachRun,
   "runs.moved": eachRun,
   "runs.agentUpdated": eachRun,
