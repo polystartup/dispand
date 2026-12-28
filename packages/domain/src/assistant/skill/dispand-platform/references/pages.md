@@ -172,6 +172,13 @@ millionths of a dollar per million tokens; `set`: a manager set it, else the lis
 person's click, `prices_set` with `{ harnessId, model, price, before, endpoint }` sets it, refused when the harness was pointed elsewhere since: `price` the four rates, `{ free: true }` (an
 OpenAI-compatible harness only) or null for the list price; `before` the price a manager set as the page read it (null: none).
 
+`changeTeams: true` uses manager rights too. `teams_overview` with `{}` answers `{ teams, people }`: each team's `id`, `name`,
+`description` and `people` (`{ userId, name }`), and the workspace's people a team may take, by name, never an email. On
+the person's click, `teams_add` with `{ name, description?, people }`, `teams_change` with
+`{ teamId, name?, description?, add?, remove? }` (only what it names) and `teams_remove` with `{ teamId }`.
+`removePeople: true` adds `people_list` with `{}`, answering each person's `userId`, `name` and `role`, and, on a click,
+`people_remove` with `{ userId }`, which removes them from the workspace as People does. Inviting people is not a page power.
+
 ## Turning triggers on and off
 
 `switchTriggers: { triggers: [ids], agents: [ids] }` (either or both) lets the page turn on and off the workspace triggers
