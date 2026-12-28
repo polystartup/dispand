@@ -69,6 +69,7 @@ type SessionMessage = Exclude<
       | "tool.discover"
       | "tool.call"
       | "files.fetch"
+      | "browser.watch"
       | "files.send"
       | "plugin.request"
       | "models.request"
@@ -490,8 +491,8 @@ export class Sessions {
     }
   }
 
-  /** A sandboxed live session's tools, narrowed with its permissions. */
-  private readonly bridges = new Map<string, (servers: { name: string }[]) => void>();
+  /** A sandboxed live session's tools, narrowed with its permissions (`keep`); a watch of its browser reads them (`browser-watch.ts`). */
+  private readonly bridges = new Map<string, { tools: SessionTools; keep: (servers: { name: string }[]) => void }>();
 
   /** Each session's messages, in order: one session's slow start (fetching its skills) holds up only its own messages. */
   private readonly queues = new Map<string, Promise<void>>();
@@ -574,15 +575,29 @@ export class Sessions {
     return this.config.roots[0]!;
   }
 
+  /** The tools of a live sandboxed session, while it runs. */
+  toolsOf(sessionId: string): SessionTools | undefined {
+    return this.bridges.get(sessionId)?.tools;
+  }
+
   private ownImage(ref: McpServerRef): SandboxedTool | undefined {
     const server = ref.type === "runner" && Object.hasOwn(this.config.mcpServers ?? {}, ref.tool) ? this.config.mcpServers![ref.tool] : undefined;
     return server?.sandbox ? (server as SandboxedTool) : undefined;
   }
 
   /** Why a start that names a runner tool with its own image can't run here: no gVisor sandbox. */
+  /** The `fetch` a sandboxed session's tool server at `url` is reached with: Dispand's own, or the supervisor's guarded one. */
+  private toolFetch(sandbox: Sandbox, url: URL): Promise<typeof fetch> {
+    return url.origin === new URL(this.config.server).origin ? Promise.resolve(dispandFetch) : sandbox.fetchFor(url);
+  }
+
+  /** The names of a start's runner tools with an image of their own (the Browser), each in a worker of its own. */
+  private imageTools(start: SessionStart): Set<string> {
+    return new Set((start.restricted ? [] : start.mcpServers.filter((r) => this.ownImage(r))).map((r) => r.name));
+  }
+
   private needsGvisor(start: SessionStart): string | undefined {
-    const tools = start.restricted ? [] : start.mcpServers.filter((r) => this.ownImage(r));
-    return tools.length > 0 && this.options.sandbox?.runtime !== "runsc" ? TOOL_NEEDS_GVISOR : undefined;
+    return this.imageTools(start).size > 0 && this.options.sandbox?.runtime !== "runsc" ? TOOL_NEEDS_GVISOR : undefined;
   }
 
   private runInUse(runKey: string, sessionId: string): boolean {
@@ -709,7 +724,7 @@ export class Sessions {
     }
     if (msg.type === "session.permissions") {
       session.narrowPermissions?.(msg.servers);
-      this.bridges.get(msg.sessionId)?.(msg.servers);
+      this.bridges.get(msg.sessionId)?.keep(msg.servers);
       const seen = this.grantsAt.get(session);
       if (seen) seen.at = Math.max(seen.at, at);
     } else if (msg.type === "session.send") {
@@ -1065,8 +1080,7 @@ export class Sessions {
       prepareMcp();
       // A sandboxed session's tools: connected here, offered over the CLI's own channel, never to the worker.
       if (sandbox) {
-        const own = new URL(this.config.server).origin;
-        sessionTools = await connectTools(claudeMcp, (url) => (url.origin === own ? Promise.resolve(dispandFetch) : sandbox.fetchFor(url)), stopped);
+        sessionTools = await connectTools(claudeMcp, (url) => this.toolFetch(sandbox, url), stopped, this.imageTools(start));
         // A narrowing that came while they connected counts, and so do stops.
         prepareMcp();
         sessionTools.keep(Object.keys(claudeMcp));
@@ -1157,7 +1171,7 @@ export class Sessions {
           this.config.server,
           start.jobToken,
         ).map((ref) => ref.name);
-        this.bridges.set(start.sessionId, (servers) => tools.keep([...byUrl, ...servers.map((s) => s.name)]));
+        this.bridges.set(start.sessionId, { tools, keep: (servers) => tools.keep([...byUrl, ...servers.map((s) => s.name)]) });
       }
       this.folders.set(start.sessionId, cwd);
       this.staged.set(start.sessionId, fallback);

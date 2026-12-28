@@ -594,7 +594,9 @@ export async function openEgress(o: EgressOptions): Promise<Egress> {
   const env: Record<string, string> = o.relay ? {} : { HTTPS_PROXY: proxy, https_proxy: proxy, NO_PROXY: address, no_proxy: address };
   // Playwright MCP (the Browser) then gives Chromium the proxy itself, loopback names included (`<-loopback>`):
   // from the environment alone, Chromium would open `localhost` in its own worker, with no route to the session.
-  if (o.ownApp) env.PLAYWRIGHT_MCP_PROXY_SERVER = proxy;
+  // Each screenshot also leaves a file in its scratch folder, a watched browser's one a second (`browser-watch.ts`):
+  // Playwright MCP removes the oldest past 32 MiB.
+  if (o.ownApp) Object.assign(env, { PLAYWRIGHT_MCP_PROXY_SERVER: proxy, PLAYWRIGHT_MCP_OUTPUT_MAX_SIZE: String(32 * 1024 * 1024) });
   // The CLI needs a key to send: the supervisor replaces it with the runner's.
   if (!o.relay && o.keys.anthropic) Object.assign(env, { ANTHROPIC_BASE_URL: baseUrl("anthropic")!, ANTHROPIC_API_KEY: "dispand-supervisor" });
   return {

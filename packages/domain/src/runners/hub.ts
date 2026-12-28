@@ -784,10 +784,10 @@ export class RunnerHub {
     }
     const type = msg.type === "event" ? `event.${msg.event.type}` : msg.type;
     counts.counter("dispand.runner.messages").add(1, { "dispand.message.type": type });
-    // Streamed words are counted only; every other message is a span (the engine's work inside it).
+    // Streamed words and browser frames are counted only; every other message is a span (the engine's work inside it).
     const handled = () => this.handle(conn, state, msg);
     try {
-      await (msg.type === "event" && msg.event.type === "text"
+      await ((msg.type === "event" && msg.event.type === "text") || msg.type === "browser.frame"
         ? handled()
         : traces.startActiveSpan("runner.message", { attributes: { "dispand.runner.id": conn.runnerId, "dispand.message.type": type } }, async (span) => {
             try {
@@ -819,6 +819,8 @@ export class RunnerHub {
     else if (msg.type === "runner.disk") await this.disk(conn, msg);
     else if (msg.type === "runner.draining") this.drainingNow(conn, msg);
     else if ("requestId" in msg) await this.reply(conn, msg);
+    // A watched browser's frame (protocol 63): dropped until the server shows them.
+    else if (msg.type === "browser.frame") return;
     else await this.event(conn, state, msg);
     await this.catchUp(conn, state);
   }

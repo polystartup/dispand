@@ -53,6 +53,7 @@ import { askControl, controlSocket, serveControl } from "./subscriptions/control
 import { GrantChecks, type SubscriptionHarness } from "./subscriptions/relay.ts";
 import { CodexSubscription } from "./codex/personal.ts";
 import { ClaudeSubscription } from "./claude-personal.ts";
+import { BrowserWatches } from "./browser-watch.ts";
 
 const USAGE = `Usage:
   [DISPAND_MODEL_KEY=<key>] dispand-runner model-key [--config <dir>] anthropic|openai
@@ -514,6 +515,7 @@ async function run(args: string[]) {
       if (msg.type === "tool.call") return call(msg.requestId, msg.tool, msg.action, msg.arguments);
       if (msg.type === "files.fetch") return void sessions.fetchFiles(msg).then((reply) => conn.reply(reply));
       if (msg.type === "files.send") return void sessions.handBackFile(msg).then((reply) => conn.reply(reply));
+      if (msg.type === "browser.watch") return watches.watch(msg.sessionId, msg.seconds);
       // In order per session (`Sessions.handle`): one session's slow start holds up no other.
       sessions.receive(msg).catch((err: unknown) => console.error("dispand-runner:", err));
     },
@@ -584,6 +586,10 @@ async function run(args: string[]) {
     planLimits: (harness, limits, enrollmentId) => conn.reply({ type: "plan.limits", harness, limits, ...(enrollmentId ? { enrollmentId } : {}) }),
   });
   stopOnSignals(sessions, conn, (d) => (draining = d));
+  const watches = new BrowserWatches(
+    (id) => sessions.toolsOf(id),
+    (msg) => conn.reply(msg),
+  );
   // Printed once the handlers are in place: from this line on, a signal stops the runner cleanly.
   startUpdates(config.server, token, dir);
   // What a previous run left (killed with workers running): gone, as the runtime confirms, before

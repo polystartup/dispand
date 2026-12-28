@@ -367,6 +367,7 @@ test("a session's tool route opens `localhost` to its session's worker alone, an
   });
   try {
     expect(withApp.env.PLAYWRIGHT_MCP_PROXY_SERVER).toBe(withApp.origin);
+    expect(withApp.env.PLAYWRIGHT_MCP_OUTPUT_MAX_SIZE).toBe(String(32 * 1024 * 1024));
     expect(await get(`http://localhost:${appPort}/page`, "none")).toBe(`200 app /page`);
     expect(await get(`http://localhost:${appPort}/page`, "cross-site")).toMatch(/^403 /);
     // Plain http elsewhere has no route still.

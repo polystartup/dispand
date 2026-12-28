@@ -103,6 +103,12 @@
   the messages the CLI lists in that result (and those it folded in before them), and the answers a question of that turn took.
   A message taken mid-turn waits for the result that lists it; one taken whose turn never ended, and any input of a Codex
   session, is never listed. They are in the CLI's transcript, which a resume of that CLI session has.
+- **A watched browser (`BROWSER_WATCH_PROTOCOL`):** while someone watches a session's Browser, the server sends
+  `browser.watch` (for at most 60 seconds, said again while they watch; 0 stops). The runner then takes a JPEG screenshot about
+  once a second over the supervisor's own connection to the browser, outside the agent's calls and transcript, and only while the
+  agent's own calls left a browser open (a screenshot would open one), and sends `browser.frame` when it changed: the JPEG and
+  the page's origin, never its path. A frame with no JPEG says there is nothing to show. Playwright MCP keeps each screenshot as
+  a file in the browser's scratch folder, the oldest removed past 32 MiB. The hub drops frames until the server shows them.
 - **Disk (protocol 61):** after each `hello` and each cleanup sweep, the runner sends `runner.disk` (not a session event, not
   acked): the free and total bytes of its first root's file system, the bytes its run folders held at the last sweep (null, not
   measured yet, until the first one of its process has summed them) and `keepRunsDays`, null while cleanup is off. The

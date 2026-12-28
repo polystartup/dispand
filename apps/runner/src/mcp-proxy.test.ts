@@ -14,7 +14,7 @@ import { attachments, runs } from "../../../packages/domain/src/db/schema.ts";
 import { jobTokenOf } from "../../../packages/domain/src/platform/token.ts";
 import { runnerWithClis, asCli, ownerContext } from "../../../packages/domain/src/runners/test-support.ts";
 import { mcpConfigFor } from "./mcp.ts";
-import { boundedLines, CALL_TIMED_OUT, MAX_LINE, runProxy } from "./mcp-proxy.ts";
+import { boundedLines, CALL_TIMED_OUT, MAX_LINE, runProxy, WATCH_META } from "./mcp-proxy.ts";
 
 const entry = { command: process.execPath, args: [resolve("src/main.ts"), "mcp-proxy"] };
 const echo = (env: Record<string, string>) => ({ command: process.execPath, args: [resolve("src/fixtures/echo-mcp.ts")], env });
@@ -260,4 +260,19 @@ test("a call whose files are still on their way to Dispand at its limit is answe
   const { got, send } = lines(script, { callTimeoutMs: 1000, files: `http://127.0.0.1:${(http.address() as AddressInfo).port}/files` });
   send({ id: 1, method: "tools/call", params: { name: "draw" } });
   await vi.waitFor(() => expect(got).toEqual([{ jsonrpc: "2.0", id: 1, result: TIMED_OUT }]), { timeout: 10_000 });
+});
+
+test("the supervisor's screenshot of a watched browser goes through untouched: the Job keeps no file of it, and an agent's call still does", async () => {
+  let kept = 0;
+  const http = createServer((_req, res) => (kept++, res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ text: "kept" }))));
+  await new Promise<void>((done) => http.listen(0, "127.0.0.1", done));
+  onTestFinished(() => new Promise<void>((done) => (http.closeAllConnections(), http.close(() => done()))));
+  const script = `require("node:readline").createInterface({ input: process.stdin }).on("line", (line) => { const m = JSON.parse(line); process.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: m.id, result: { content: [{ type: "image", mimeType: "image/jpeg", data: "/9j/" }] } }) + "\\n"); });`;
+  const { got, send } = lines(script, { callTimeoutMs: 10_000, files: `http://127.0.0.1:${(http.address() as AddressInfo).port}/files` });
+  send({ id: 1, method: "tools/call", params: { name: "browser_take_screenshot", arguments: {}, _meta: { [WATCH_META]: true } } });
+  send({ id: 2, method: "tools/call", params: { name: "browser_take_screenshot", arguments: {} } });
+  await vi.waitFor(() => expect(got).toHaveLength(2), { timeout: 10_000 });
+  expect(got[0]).toEqual({ jsonrpc: "2.0", id: 1, result: { content: [{ type: "image", mimeType: "image/jpeg", data: "/9j/" }] } });
+  expect(got[1]).toEqual({ jsonrpc: "2.0", id: 2, result: { content: [{ type: "text", text: "kept" }] } });
+  expect(kept).toBe(1);
 });
