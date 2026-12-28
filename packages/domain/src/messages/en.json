@@ -1016,6 +1016,7 @@
     "unavailable": "Runner unavailable or operation timed out. Refresh inventory before retrying; native changes may have completed.",
     "cliRefreshFailed": "Could not refresh the runner’s CLI list.",
     "noUpdate": "No update available or runner unreachable.",
+    "notDraining": "This runner isn’t stopping, or it is too old to stop waiting for.",
     "move": {
       "sameRunner": "Pick another runner to move to.",
       "targetUnseen": "{{runner}} hasn't connected yet: pair it, then move to it.",

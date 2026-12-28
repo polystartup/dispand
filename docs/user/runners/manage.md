@@ -44,6 +44,12 @@ When less than 10 % of the disk is free, the free line turns red, the block says
 
 When an update is available, the sheet offers **Update runner**. See [Update a runner](update.md).
 
+## Stopping
+
+A runner started with `DISPAND_RUNNER_DRAIN=1` ([Configuration](config.md)) finishes its work before it stops, for an update or a restart. Meanwhile the runners list shows `Stopping…` next to its name, and its sheet has a **Stopping** block: it takes no new work, lets running turns end for up to 5 minutes, then pauses those still running at a safe point. Under **Still running on this runner, or waiting for it**, each Job it still waits for says whether it is finishing its turn, waiting for a tool call to finish, or pausing. Paused Jobs continue once the runner is back.
+
+A workspace owner or manager can click **Stop waiting**: the turns pause now, each once its tool calls have finished. A tool call still running 2 minutes after the click is stopped, and whether it took effect is unknown. The [Audit](../workspace/audit.md) records who stopped waiting, and for which runner.
+
 ## Move harnesses to another runner
 
 Use this to retire a machine without recreating harnesses. Under **Move to another runner**, pick the **Other runner** and choose **Move the harnesses**. Dispand asks `Move the harnesses of <from> to <to>?`: choose **Move the harnesses** again, or **Keep them here**.

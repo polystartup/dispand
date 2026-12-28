@@ -129,9 +129,12 @@ const move = managerProcedure
  * manager, who alone can revoke it, is also told whether others remain, never how many.
  */
 const work = memberProcedure.input(z.object({ runnerId: z.string() })).handler(async ({ input, context }) => {
+  // Read before who may read each Job: a report that comes after a Job stops being shared is not shown.
+  const waiting = context.hub.draining(input.runnerId)?.sessions ?? [];
   const rows = await context.db
     .select({
       runId: runs.id,
+      sessionId: stepRuns.sessionId,
       agentName: runs.agentName,
       status: stepRuns.status,
       live: isNotNull(stepRuns.startDeliveredAt).mapWith(Boolean),
@@ -157,7 +160,13 @@ const work = memberProcedure.input(z.object({ runnerId: z.string() })).handler(a
     .orderBy(asc(tools.name));
   return {
     tools: left,
-    work: rows.filter((r) => r.readable).map(({ runId, agentName, status, live }) => ({ runId, agentName, status, live })),
+    // While the runner stops (protocol 63): what each session it still waits for is doing.
+    work: rows
+      .filter((r) => r.readable)
+      .map(({ runId, sessionId, agentName, status, live }) => {
+        const drain = waiting.find((s) => s.id === sessionId)?.state;
+        return { runId, agentName, status, live, ...(drain ? { drain } : {}) };
+      }),
     ...(manager ? { otherWork: rows.some((r) => !r.readable) } : {}),
   };
 });

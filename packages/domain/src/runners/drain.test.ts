@@ -1,10 +1,14 @@
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
+import { call } from "@orpc/server";
 import { PROTOCOL_VERSION } from "@dispand/runner-protocol";
 import { expect, onTestFinished, test, vi } from "vitest";
 import { WebSocket } from "ws";
+import { eq } from "drizzle-orm";
+import { audit } from "../db/schema.ts";
+import { router } from "../rpc/router.ts";
 import { captureTelemetry } from "../telemetry/testing.ts";
-import { ownerContext, pairRunner } from "./test-support.ts";
+import { harnessIn, liveSession, ownerContext, pairRunner, personContext } from "./test-support.ts";
 import { upgradeRunner } from "./upgrade.ts";
 
 /** A paired runner connected to the hub on `protocol`: what it sends as is, and what it got. */
@@ -24,7 +28,7 @@ async function connected(protocol = PROTOCOL_VERSION) {
   const send = (msg: unknown) => ws.send(JSON.stringify(msg));
   send({ type: "hello", runnerVersion: "0.1.0", clis: {}, tools: [], sessions: [], lastSeq: 0 });
   await vi.waitFor(() => expect(context.hub.isOnline(runnerId)).toBe(true));
-  return { hub: context.hub, runnerId, send, got };
+  return { context, hub: context.hub, runnerId, send, got };
 }
 
 test("a draining runner's last word on what it waits for is kept, and stopping the wait holds its turns", async () => {
@@ -63,4 +67,45 @@ test("stopping the wait is traced and counted by outcome", async () => {
       .filter((s) => s.name === "runner.drain_hold")
       .map((s) => s.attributes["dispand.result"]),
   ).toEqual(["not-draining", "ok"]);
+});
+
+test("runners.list says how long a stopping runner still lets its turns end, and runners.work what each of its sessions does", async () => {
+  const { context, runnerId, send } = await connected();
+  const listed = async () => (await call(router.runners.list, undefined, { context })).find((r) => r.id === runnerId)?.draining;
+  const { harnessId } = await harnessIn(context.db, context.workspaceId, context.ownerId);
+  const agent = await call(router.agents.create, { name: "A", harnessId, systemPrompt: "" }, { context });
+  const session = await liveSession(context.db, context, runnerId, agent.id);
+  expect(await listed()).toBeNull();
+  send({ type: "runner.draining", leftMs: 120_000, sessions: [{ id: session, state: "calling" }] });
+  await vi.waitFor(async () => expect(await listed()).toBeTruthy());
+  const { leftMs } = (await listed())!;
+  expect(leftMs).toBeLessThanOrEqual(120_000);
+  expect(leftMs).toBeGreaterThan(100_000);
+  expect((await call(router.runners.work, { runnerId }, { context })).work).toMatchObject([{ drain: "calling" }]);
+});
+
+test("runners.stopWaiting is a manager's, says so when the runner isn't stopping, and the Audit says who and how many Jobs still worked", async () => {
+  const { context, runnerId, send, got } = await connected();
+  await expect(call(router.runners.stopWaiting, { runnerId }, { context })).rejects.toMatchObject({ code: "CONFLICT" });
+  send({
+    type: "runner.draining",
+    leftMs: 60_000,
+    sessions: [
+      { id: "ses_1", state: "turn" },
+      { id: "ses_2", state: "calling" },
+    ],
+  });
+  await vi.waitFor(() => expect(context.hub.draining(runnerId)).not.toBeNull());
+  const pat = await personContext(context, "pat", "member");
+  await expect(call(router.runners.stopWaiting, { runnerId }, { context: pat })).rejects.toMatchObject({ code: "FORBIDDEN" });
+  expect(got.filter((m) => m.type === "runner.hold")).toEqual([]);
+  await call(router.runners.stopWaiting, { runnerId }, { context });
+  await vi.waitFor(() => expect(got).toContainEqual({ type: "runner.hold" }));
+  // Past the deadline: nothing to cut short, and no second row.
+  send({ type: "runner.draining", leftMs: 0, sessions: [{ id: "ses_1", state: "holding" }] });
+  await vi.waitFor(() => expect(context.hub.draining(runnerId)?.leftMs).toBe(0));
+  await expect(call(router.runners.stopWaiting, { runnerId }, { context })).rejects.toMatchObject({ code: "CONFLICT" });
+  const rows = await context.db.select().from(audit).where(eq(audit.action, "workspace.runnerWaitStopped"));
+  expect(rows).toMatchObject([{ actor: { type: "user", userId: context.ownerId }, details: { runnerId } }]);
+  expect(rows[0]!.details).not.toHaveProperty("jobs");
 });

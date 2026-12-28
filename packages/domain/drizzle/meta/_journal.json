@@ -2017,6 +2017,13 @@
       "when": 1798484469830,
       "tag": "0322_invitation_from_page",
       "breakpoints": true
+    },
+    {
+      "idx": 288,
+      "version": "7",
+      "when": 1798490115095,
+      "tag": "0330_runner_wait_stopped",
+      "breakpoints": true
     }
   ]
 }

@@ -1016,6 +1016,7 @@
     "unavailable": "Runner indisponible ou opération expirée. Actualisez l’inventaire avant de réessayer : les changements natifs ont pu aboutir.",
     "cliRefreshFailed": "Impossible d’actualiser la liste des CLI du runner.",
     "noUpdate": "Aucune mise à jour disponible ou runner injoignable.",
+    "notDraining": "Ce runner ne s’arrête pas, ou il est trop ancien pour cesser de l’attendre.",
     "move": {
       "sameRunner": "Choisissez un autre runner vers lequel déplacer.",
       "targetUnseen": "{{runner}} ne s’est pas encore connecté : appairez-le, puis déplacez vers lui.",

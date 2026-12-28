@@ -15,7 +15,8 @@ import { FormField } from "./parts.tsx";
  */
 export function RunnerWork({ runner }: { runner: Runner }) {
   const { t } = useTranslation("harnesses");
-  const { data } = useQuery(orpc.runners.work.queryOptions({ input: { runnerId: runner.id } }));
+  // While it stops, what each Job waits for changes by the second.
+  const { data } = useQuery(orpc.runners.work.queryOptions({ input: { runnerId: runner.id }, refetchInterval: runner.draining ? 5000 : false }));
   if (!data || (!data.work.length && !data.otherWork && !data.tools.length)) return null;
   return (
     <section aria-labelledby="runner-work" className="space-y-2 text-[14px]">
@@ -28,7 +29,7 @@ export function RunnerWork({ runner }: { runner: Runner }) {
             <Link to="/settings/workflows/runs/$runId" params={{ runId: w.runId }} className="underline">
               {w.agentName ?? t("move.job")}
             </Link>{" "}
-            <span className="text-muted">{t(w.live ? "move.live" : "move.waiting")}</span>
+            <span className="text-muted">{w.drain && runner.draining ? t(`drain.${w.drain}`) : t(w.live ? "move.live" : "move.waiting")}</span>
           </li>
         ))}
       </ul>
