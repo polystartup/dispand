@@ -71,6 +71,7 @@ const NO_RUN_CONTENT: Record<string, string[]> = {
   "text from outside the workspace": ["plugins_discover", "plugins_preview", "skills_search"],
   "a write: what it answers is what it made": [
     "notes_leave",
+    "settle_call",
     "rows_create",
     "rows_update",
     "rows_delete",

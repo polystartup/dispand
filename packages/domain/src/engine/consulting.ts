@@ -365,6 +365,8 @@ export class Consulting {
     for (const q of expired) {
       if (q.proposalId) await withdrawProposal(tx, q.id);
       out.push({ type: "question", question: questionView(q) });
+      // A Question about a call whose answer was lost: its Job's page stops saying a person is asked (`uncertainOf`).
+      if (q.kind === "question" && q.about?.toolId) out.push({ type: "effects", runId: q.runId });
     }
     for (const q of expired) {
       if (q.kind !== "consult") continue;

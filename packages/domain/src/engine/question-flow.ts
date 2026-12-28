@@ -18,6 +18,7 @@ import { meter } from "../telemetry/index.ts";
 import { mayReceive, reachedAt, staysPut, takeOverAfter } from "../questions/receive.ts";
 import { manages } from "../workspace/authorize.ts";
 import { keepAskedApart } from "../tools/ask-later.ts";
+import { privateCallAsked, type Settled, settleFromAnswer } from "../tools/effect-settling.ts";
 import { addresseeOf } from "./addressee.ts";
 import { answerText, REPLIED } from "./answers.ts";
 import type { Checkpoints } from "./checkpoints.ts";
@@ -26,7 +27,7 @@ import { EngineError } from "./errors.ts";
 import { recordInteraction } from "./interactions.ts";
 import { admitted, type PlaceGate, type PlaceWork } from "./places.ts";
 import { rootGoing } from "./roots.ts";
-import { answerBy, HOP_MS, nextMove, qualifies } from "./routing.ts";
+import { answerBy, HOP_MS, nextMove, NOBODY_TEXT, qualifies } from "./routing.ts";
 import { refusedOf, take, type Refused } from "./slots.ts";
 import { lockAgents, lockRun, pushStep } from "./step-rows.ts";
 import { isRunBound, type Out, type QuestionRow, questionView, runBound, type StepRow } from "./views.ts";
@@ -49,6 +50,8 @@ type Host = {
   hold(tx: Tx, stepId: string, action: PendingAction, out: Out[]): Promise<void>;
   settleRoot: Checkpoints["settleRoot"];
   stopIn(tx: Tx, runId: string, out: Out[]): Promise<StepRow[]>;
+  toolSettled(tx: Tx, stepId: string, state: Settled, byNobody: boolean, out: Out[]): Promise<boolean>;
+  advance(runId: string): Promise<void>;
 };
 
 /** What the engine shares with its questions: its database and its gate. */
@@ -231,6 +234,8 @@ export class QuestionFlow {
   /** `checkEscalation` on a pending question already locked in `tx`: its addressee now, or null once it no longer waits. */
   private async checkLocked(tx: Tx, q: QuestionRow, actor: AuditActor, out: Out[]): Promise<string | null> {
     if (await qualifies(tx, q)) return q.addresseeId;
+    // About a call made with a person's private account: theirs alone, never given to anyone else. Ends unanswered instead.
+    if (await privateCallAsked(tx, q)) return this.closeUnanswered(tx, q, actor, out);
     if (!q.route || q.kind === "approval") return this.readdress(tx, q, actor, out);
     return this.moveOn(tx, { ...q, route: q.route }, { actor, left: "notAllowed" }, out);
   }
@@ -289,6 +294,12 @@ export class QuestionFlow {
       details: { ...details, hops: q.route.tried.length },
     });
     counts.counter("dispand.questions.rerouted").add(1, { "dispand.question.reroute": "unanswered" });
+    // Whether a call whose answer was lost happened, asked of nobody now: it isn't made again (`tools/effect-settling.ts`).
+    await this.settleEffect(tx, runBound(settled!), answer, { type: "nobody" }, out);
+    if (!settled!.stepRunId) {
+      out.push({ type: "question", question: questionView(runBound(settled!)) });
+      return null;
+    }
     const step = await this.toSession(tx, runBound(settled!), out);
     if (step) {
       await tx
@@ -297,6 +308,32 @@ export class QuestionFlow {
         .where(eq(stepRuns.id, step.id));
       out.push({ type: "slot", runId: step.runId, stepId: step.id });
     }
+    return null;
+  }
+
+  /**
+   * A Question about a private account's call whose person may no longer be asked, locked in `tx`: answered by nobody, listed by
+   * no one, and its call settled as not made again (`settleEffect`), which the agent can still lift once it checked. Gives null.
+   */
+  private async closeUnanswered(tx: Tx, q: QuestionRow, actor: AuditActor, out: Out[]): Promise<null> {
+    if (q.payload.kind !== "choice") return null;
+    const answer: Answer = { kind: "choice", answers: Object.fromEntries(q.payload.questions.map((x) => [x.question, NOBODY_TEXT])) };
+    const [settled] = await tx
+      .update(questions)
+      .set({ status: "answered", answer, answeredAt: new Date(), answeredBy: { type: "nobody" }, answerBy: null, addresseeId: null })
+      .where(eq(questions.id, q.id))
+      .returning();
+    await recordAudit(tx, {
+      ownerId: settled!.ownerId,
+      actor,
+      jobId: q.runId,
+      action: "question.unanswered",
+      resource: { type: "question", id: q.id },
+      result: "failed",
+      details: { ...(q.addresseeId ? { from: q.addresseeId } : {}), reason: "not_allowed" },
+    });
+    await this.settleEffect(tx, runBound(settled!), answer, { type: "nobody" }, out);
+    out.push({ type: "question", question: questionView(runBound(settled!)) });
     return null;
   }
 
@@ -333,6 +370,9 @@ export class QuestionFlow {
         return { q, step: null, root: await this.host.settleRoot(tx, q, answer, actor) };
       }
       await this.grantFromAnswer(tx, q, answer, by);
+      // What came of a call whose answer was lost: a Tool step waiting on it is done again, or fails.
+      const again = await this.settleEffect(tx, q, answer, by, out);
+      if (again) return { q, step: null, again };
       // An Approval no session asked (a manager's step sent, `platform/manager-steps.ts`): nothing to deliver; its run waits no more for it.
       if (!q.stepRunId) {
         out.push({ type: "question", question: questionView(q) });
@@ -363,6 +403,30 @@ export class QuestionFlow {
       this.host.endSessions(root.stopped.sessions);
     }
     if (root?.goOn) await this.host.goOn(root.goOn);
+    if (settled && "again" in settled) await this.host.advance(q.runId);
+  }
+
+  /**
+   * An answer to a Question about a call whose answer was lost (`askAboutEffect`), in its transaction: the call's outcome, and its
+   * Tool step's, if it is one's. True when that step goes again: its run advances once committed.
+   */
+  private async settleEffect(tx: Tx, q: QuestionRow, answer: Answer, by: AnsweredBy | undefined, out: Out[]): Promise<boolean> {
+    const row = await settleFromAnswer(tx, q, answer, by);
+    if (!row) return false;
+    // Asked again (their answer was words of their own): the new Question shows where the old one did, its step still waiting.
+    if ("again" in row) {
+      out.push({ type: "question", question: questionView(runBound(row.again)) }, { type: "effects", runId: q.runId });
+      return false;
+    }
+    out.push({ type: "effects", runId: row.runId });
+    if (!row.stepRunId) return false;
+    const again = await this.host.toolSettled(tx, row.stepRunId, row.state as Settled, row.settledBy === "nobody", out);
+    if (again) {
+      // Its run waits no more on this Question.
+      out.push({ type: "question", question: questionView(q) });
+      await this.host.syncWaiting(tx, row.stepRunId, q.runId, out);
+    }
+    return again;
   }
 
   /**

@@ -269,6 +269,22 @@ const ALLOWED: [string, string, string, number, Kind][] = [
     1,
     "identity",
   ],
+  // A settled call's Audit row is filed under the run's person, or a private account's own, as `recordUncertain`'s is.
+  [
+    "tools/effect-settling.ts",
+    "recordSettled",
+    'await recordAudit(tx, { workspaceId: row.workspaceId, ownerId: own?.id ?? run?.ownerId ?? null, actor: by.kind === "user" && by.id ? { type: "user", userId: by.id } : { type: "job", runId: row.runId }, agentId: run?.agentId ?? null, jobId: row.runId, action: "tool.settled", resource: { type: "tool", id: row.toolId }, details: { toolId: row.toolId, ...(tool ? { toolName: tool.name } : {}), action: row.action,  outcome: state === "notHappened" ? "not_happened" : state, answeredBy: by.kind, ...(row.ownUserId ? { scope: "person" } : {}), }, });',
+    1,
+    "identity",
+  ],
+  // A question about a call whose answer was lost is written to its first hop, or else to the run's person: never read back to find rows.
+  [
+    "tools/effect-settling.ts",
+    "askAboutEffect",
+    'const [q] = await tx .insert(questions) .values({ id: newId("q"), ownerId: hop.addresseeId ?? run?.ownerId ?? null, addresseeId: hop.addresseeId, runId: row.runId, placement: "notifications", kind: "question", ...(row.stepRunId ? { stepRunId: row.stepRunId } : { apart: true }), route: hop.route, answerBy: hop.route ? answerBy(hop.route.hop) : null, payload: { kind: "choice", questions: [ { question: `Did this happen? ${row.action} on ${name}, at ${when(row)} (call ${row.id}). Its answer was lost, so Dispand can\'t tell.`, header: "Outcome unknown",  options: row.stepRunId ? [ { label: OPTIONS.happened, description: "Its step fails, as its result can\'t be read back." }, { label: OPTIONS.notHappened, description: "Its step makes the call once more, asked as usual." }, { label: OPTIONS.declined, description: "Its step fails, and the workflow with it." }, ] : [ { label: OPTIONS.happened, description: "Nothing is done again." }, { label: OPTIONS.notHappened, description: "The agent may make this call once more, asked as usual: nothing runs by itself." }, { label: OPTIONS.declined, description: "The agent goes on without it." }, ], multiSelect: false, }, ], }, about: { tool: name, toolId: row.toolId, action: row.action, description: "" }, status: "pending", }) .returning();',
+    1,
+    "copy",
+  ],
   // The Audit row of a run whose content retention removed is filed under the run's person, as its own rows are.
   [
     "retention/runs.ts",

@@ -107,6 +107,10 @@ function alike(contents: Contents): Contents {
   // A file enrolls no subscription: each waits for its person to enroll it again here.
   for (const e of of("enrollments")) Object.assign(e, { enrolledAs: "", signInNeeded: true });
   for (const i of of("invitations")) i.expiresAt = "";
+  // A call whose outcome nobody knew is declined by nobody as it loads (`imports/write.ts`).
+  for (const e of of("toolEffects"))
+    if (e.state === "uncertain" || (e.state === "declined" && e.settledBy === "nobody"))
+      Object.assign(e, { state: "declined", settledBy: "nobody", settledAt: "" });
   // The first node of a trigger's Job has the id its trigger has in the database: said by what it names.
   const nodes = new Map<unknown, unknown>();
   for (const { def, triggerId } of of("jobs") as { def: { trigger: { field: { id: unknown } }; edges: { from: unknown }[] } | null; triggerId: unknown }[]) {

@@ -17,6 +17,7 @@ import type { SecretBox } from "../secrets.ts";
 import { countLimit, type InstalledTools, type ToolCalled } from "./executor.ts";
 import { toolMark } from "./store.ts";
 import { workspaceRefusal } from "../workspace/gate.ts";
+import { uncertainNotice } from "./effect-settling.ts";
 
 const PREFIX = "tool:";
 /** The tool as it is (`toolMark`) and the action: a call asked about under it is never made of the tool once it is another. */
@@ -64,7 +65,7 @@ export function installedToolCaller(db: Db, secrets: SecretBox, installed: Insta
         }));
       });
     },
-    async call(sessionId, key, args, signal, approved) {
+    async call(sessionId, key, args, signal, { approved = false, callId } = {}) {
       if (!key.startsWith(PREFIX)) return GONE;
       const { toolId, mark, action: actionName } = ofToolKey(key);
       const { httpTools, work, jobId, jobOwnerId, filesOwnerId, agentId } = await sessionTooling(db, sessionId);
@@ -101,23 +102,28 @@ export function installedToolCaller(db: Db, secrets: SecretBox, installed: Insta
       const called: ToolCalled =
         // With no sign-in to use now, the call says why.
         asListed || "refused" in signIn
-          ? await installed.call(tool, work, actionName, args as Record<string, unknown>, { signal, approved, mark })
+          ? await installed.call(tool, work, actionName, args as Record<string, unknown>, { signal, approved, mark, ...(callId ? { callId } : {}) })
           : { ok: false as const, error: stored("tools.changed") };
       // A Job's call leaves its Audit row; a workflow run's session writes none.
       if (job) await recordToolCall(db, job, tool, actionName, { ...called, asked: approved === true, limited });
       if (jobId) await recordOwnItems(db, jobId, tool, actionName, called).catch((err: unknown) => logError("own poll item not recorded", err, { ref: jobId }));
       if (limited) countLimit("allowed");
       const note = limited ? { limit: { kind: "limit" as const, outcome: "allowed" as const } } : {};
+      // Its answer lost: the agent is told how to settle it (`settle_call`).
+      const told = (text: string) => (called.uncertain ? `${text}\n\n${uncertainNotice(called.uncertain, called.askedFor)}` : text);
       // Refused before calling (the tool changed), it surely didn't act.
-      if (!called.ok) return { text: storedSentence(called.error), isError: true, ...(current ? { unanswered: true as const } : {}), ...note };
+      if (!called.ok) return { text: told(storedSentence(called.error)), isError: true, ...(current ? { unanswered: true as const } : {}), ...note };
       // Its server couldn't tell whether it acted: said so, as for a call that got no answer.
       const lost = called.result.unanswered ? { unanswered: true as const } : {};
-      if (!jobId || !filesOwnerId || !files) return { text: called.result.agentText ?? called.result.text, isError: called.result.isError, ...lost, ...note };
+      if (!jobId || !filesOwnerId || !files)
+        return { text: told(called.result.agentText ?? called.result.text), isError: called.result.isError, ...lost, ...note };
       const result = await keepJobFiles(db, files, { ownerId: filesOwnerId, runId: jobId }, called.result).catch((err: unknown) => {
         logError("tool files not kept", err, { ref: jobId });
         return null;
       });
-      return result ? { text: result.text, isError: result.isError, ...lost, ...note } : { text: TOOL_TEXTS.filesNotKept, isError: true, ...lost, ...note };
+      return result
+        ? { text: told(result.text), isError: result.isError, ...lost, ...note }
+        : { text: told(TOOL_TEXTS.filesNotKept), isError: true, ...lost, ...note };
     },
   };
 }

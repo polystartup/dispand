@@ -123,7 +123,7 @@ async function setup({ unasked = true, known = true } = {}) {
   const cloud = async (id = runId, approved = false) => {
     const { sessionId } = await jobStepOf(db, id);
     const [spec] = await caller.specs(sessionId!);
-    return (await caller.call(sessionId!, spec!.key, {}, AbortSignal.timeout(5000), approved)).text;
+    return (await caller.call(sessionId!, spec!.key, {}, AbortSignal.timeout(5000), { approved })).text;
   };
   const toolStep = async (id = runId) => {
     const step = { id: "n", key: "n", type: "tool" as const, name: "Mail", toolId, action: "echo", inputs: [] };

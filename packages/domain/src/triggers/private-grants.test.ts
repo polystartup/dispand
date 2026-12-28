@@ -314,7 +314,7 @@ const ANSWERS: Record<string, (s: Awaited<ReturnType<typeof calling>>) => Promis
         // Approved, as a session that has the answer calls it: only what was asked about goes.
         says: async (toolId) => {
           const spec = (await caller.specs(sessionId!)).find((x) => x.key.includes(toolId));
-          return spec ? (await caller.call(sessionId!, spec.key, {}, AbortSignal.timeout(5000), true)).text : "gone";
+          return spec ? (await caller.call(sessionId!, spec.key, {}, AbortSignal.timeout(5000), { approved: true })).text : "gone";
         },
       };
     },
@@ -648,6 +648,7 @@ const WRITERS: Record<string, string[] | string> = {
   "tools/ask-later.ts | askLater | insert questions": ["in the Inbox, for a trigger's Job"],
   "tools/ask-later.ts | subjectIs | sql.raw()": `${PIECE} one of two keys, as its type says, in a condition.`,
   "tools/ask-later.ts | keepAskedApart | keepAnswer()": ["in the Inbox, for a trigger's Job"],
+  "tools/effect-settling.ts | askAboutEffect | insert questions": "A Question whether a call happened: a choice, which asks for no account and allows none.",
   // Another account's, or none's: only what a person removed goes on to it.
   "tools/oauth-store.ts | renamed | update toolSignInAgents": RENEWED,
   "tools/oauth-store.ts | renamed | update toolSignIns": RENEWED,

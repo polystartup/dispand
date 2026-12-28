@@ -44,7 +44,7 @@ Select a Job to open its page. It shows:
 - the spend so far, its limit per Job and what holds it, if anything. See [Budgets and spending](budgets.md);
 - **Stop**, on a Job that is yours, while it runs or waits;
 - on a failure, the reason, **Acknowledge** and **Run again**. See [Run a failed Job again](#run-a-failed-job-again);
-- "Outcome unknown", for each tool action whose answer was lost: the action, the tool and when. It may or may not have happened, such as a mail that may have been sent, so check the service before doing it again. Actions that only read get no such line;
+- "Outcome unknown", for each tool action whose answer was lost: the action, the tool and when. It may or may not have happened, such as a mail that may have been sent, so check the service before doing it again. Actions that only read get no such line. Until it is settled, the agent can't make that same call again: it checks the service itself, or asks you. In your Inbox, answer **It happened**, **It didn't happen: do it again** (the agent may make it once more, asking for approval as usual; nothing runs by itself) or **Don't do it again**. A Tool step of a workflow waits for that answer: "do it again" makes its call once more, and the other two fail the step and the workflow;
 - **What it did**: in each table, the rows created, changed and deleted, each tool action with how often it ran and how it ended, the questions and approvals it asked and how they were answered, memory written, files handed over in its chat, consults and refused calls. See [What it did](#what-it-did);
 - **Consults** and **Consulted by**, each with **Open its Job**;
 - **Files**, the files the Job handed over, each with **Download**. See [Files agents hand over](../data/files.md#files-agents-hand-over);
@@ -57,7 +57,7 @@ On a manager's own Jobs, the page also shows the Job's [Audit](../workspace/audi
 
 Everyone who can read a Job sees **What it did**, read from the Job's own [Audit](../workspace/audit.md) rows. A change the Job had to ask its person for first, as a trial's changes do, counts under its approvals, not as a refused call, though Audit lists it as refused. What a tool did outside Dispand, such as a mail it sent, shows as a call, not as its effect. A write to your private memory shows only to you.
 
-When a Job finishes having changed nothing (a file it handed over counts as a change), the block says "Finished without changing anything." This is not a warning: a poll item that needed nothing is normal. Your work, the agent's **Jobs** tab and **Runs** mark such a Job "Changed nothing". Conversations don't get this line. On Claude Code or Codex it says "No row changed and no tool action through Dispand." instead, because Dispand doesn't see what the CLI did in its own shell or through its runner's own tools.
+When a Job finishes having changed nothing (a file it handed over counts as a change, and so does a tool call whose outcome was unknown, as it may have happened), the block says "Finished without changing anything." This is not a warning: a poll item that needed nothing is normal. Your work, the agent's **Jobs** tab and **Runs** mark such a Job "Changed nothing". Conversations don't get this line. On Claude Code or Codex it says "No row changed and no tool action through Dispand." instead, because Dispand doesn't see what the CLI did in its own shell or through its runner's own tools.
 
 In a chat, you can ask Stem what a Job did, such as "what did last night's Job do": it reads the same counts.
 

@@ -266,7 +266,9 @@ export type RowEvent =
  * its row event: `changed` itself never reaches a client. Dispand never publishes it (`Out` has
  * none); a process that embeds Dispand publishes it for changes it learns of another way.
  */
-export type RunEvent = RowEvent | { type: "changed"; rows: { kind: RowEvent["type"]; id: string }[] };
+export type RunEvent = RowEvent | EffectsEvent | { type: "changed"; rows: { kind: RowEvent["type"]; id: string }[] };
+/** A call of the run whose outcome is unknown was recorded or settled (`tool_effects`): `runs.stream` reads its line again for its reader. */
+export type EffectsEvent = { type: "effects"; runId: string };
 
 /**
  * What a transaction leaves to do once it commits: its runs' events, the steps it handed a slot
@@ -278,6 +280,7 @@ export type RunEvent = RowEvent | { type: "changed"; rows: { kind: RowEvent["typ
  */
 export type Out =
   | RowEvent
+  | EffectsEvent
   | { type: "slot"; runId: string; stepId: string }
   | { type: "job"; runId: string }
   | { type: "nextCase"; runId: string; agentId: string }

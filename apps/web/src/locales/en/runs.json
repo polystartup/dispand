@@ -287,7 +287,8 @@
   },
   "managersOnlyJob": "Managers only: this Job read a table only managers can open.",
   "uncertain": {
-    "line": "Outcome unknown: {{action}} on {{tool}}, {{when}}. It may or may not have happened: check the service before doing it again.",
+    "line": "Outcome unknown: {{action}} on {{tool}}, {{when}} (call {{id}}). It may or may not have happened: check the service before doing it again.",
+    "asked": "Outcome unknown: {{action}} on {{tool}}, {{when}} (call {{id}}). A person was asked whether it happened; until they answer, it isn't done again.",
     "goneTool": "a deleted tool"
   }
 }

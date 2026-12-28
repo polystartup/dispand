@@ -27,6 +27,7 @@ import {
   runners,
   runs,
   stepRuns,
+  toolEffects,
   tools,
   workspaces,
   organizations,
@@ -44,6 +45,7 @@ import type { AgentStep, ToolStep, WorkflowDef } from "../workflows/model.ts";
 import type { RunnerHub } from "../runners/hub.ts";
 import { CloudRunner, noTools } from "../cloud/runner.ts";
 import { CliHarnessAdapter } from "./cli-harness.ts";
+import type { PlaceGate } from "./places.ts";
 import { RoutingAdapter } from "./routing-adapter.ts";
 import { exposedName } from "../platform/exposed.ts";
 import { jobTokenOf, jobOfToken } from "../platform/token.ts";
@@ -54,7 +56,8 @@ import { Engine } from "./engine.ts";
 import type { Db } from "../db/client.ts";
 import type { QuestionRow, StepRow } from "./views.ts";
 import { ASK_AGAIN, REPLIED, RESUME_PROMPT, resumePrompt, UNASKED } from "./answers.ts";
-import { STATE_UNREADABLE, STOPPED, TOOL_RESTARTED } from "./errors.ts";
+import { STATE_UNREADABLE, STOPPED, TOOL_DECLINED, TOOL_DONE, TOOL_HAPPENED, TOOL_NOBODY, TOOL_RESTARTED } from "./errors.ts";
+import { OPTIONS } from "../tools/effect-settling.ts";
 import type { PendingAction } from "../db/jsonb.ts";
 import { CLOUD_SOURCE, type CliHarness, type Harness, type StartParams } from "./harness.ts";
 import { FakeAdapter as Fake } from "./test-support.ts";
@@ -319,10 +322,12 @@ test("a cloud chat's resume carries no file in its start: its message with files
 /** Records each Tool step call; answers with `answer`, or, without one, only when the engine stops (a call under way). */
 class FakeTools implements ToolExecutor {
   calls: { step: ToolStep; values: Map<string, ArgValue> }[] = [];
+  /** Where a fake records its calls (`losingOnce`). */
+  db?: Db;
   /** The signal each call got: aborted when its call is cut. */
   signals: AbortSignal[] = [];
   constructor(private readonly answer?: (values: Map<string, ArgValue>) => Awaited<ReturnType<ToolExecutor["run"]>>) {}
-  run(_run: unknown, step: ToolStep, values: Map<string, ArgValue>, signal: AbortSignal): ReturnType<ToolExecutor["run"]> {
+  run(_run: unknown, step: ToolStep, values: Map<string, ArgValue>, signal: AbortSignal, _stepRunId?: string): ReturnType<ToolExecutor["run"]> {
     this.calls.push({ step, values });
     this.signals.push(signal);
     if (this.answer) return Promise.resolve(this.answer(values));
@@ -2626,6 +2631,313 @@ test("a call that settles after another process failed its step changes nothing"
   const state = await runOf(engine, runId);
   expect(state.steps.n_repo).toMatchObject({ status: "failed", error: TOOL_RESTARTED, outputs: null });
   expect(adapter.starts).toHaveLength(1);
+});
+
+test("a call that settles after another process put its step on waiting for a person changes nothing: the Question stands", async () => {
+  let settle!: () => void;
+  const late = new Promise<void>((resolve) => (settle = resolve));
+  const fake = new FakeTools();
+  fake.run = (_run, step, values) => {
+    fake.calls.push({ step, values });
+    return late.then(() => ({ ok: true, outputs: { result: "done", html_url: "https://x" } }));
+  };
+  const s = await setup(chatToolAgent, fake);
+  const runId = await s.engine.startRun(s.workflow.id);
+  await s.emit(s.adapter.starts[0]!.start.sessionId, { type: "outputs-accepted", values: { name: "acme" } });
+  await vi.waitFor(() => expect(fake.calls).toHaveLength(1));
+  const step = (await runOf(s.engine, runId)).steps.n_repo!;
+  await s.context.db.insert(toolEffects).values({
+    id: "eff_late",
+    workspaceId: s.context.workspaceId,
+    runId,
+    toolId: "tool_gh",
+    action: "create_repository",
+    inputHash: "h",
+    state: "calling",
+    stepRunId: step.id,
+  });
+  // A crash: another process recovers while this one's call is still under way, and asks its person.
+  await new Engine(s.context.db, new FakeAdapter(), undefined, undefined, fake).recover();
+  expect((await runOf(s.engine, runId)).steps.n_repo).toMatchObject({ status: "waiting" });
+  settle();
+  // Its late result lands (before this process stops, which would cut it).
+  await new Promise((resolve) => setTimeout(resolve, 300));
+  await s.engine.stop();
+  expect((await runOf(s.engine, runId)).steps.n_repo).toMatchObject({ status: "waiting", outputs: null });
+  const [q] = await s.context.db.select().from(questions).where(eq(questions.runId, runId));
+  expect(q).toMatchObject({ status: "pending" });
+  expect(s.adapter.starts).toHaveLength(1);
+});
+
+test("'do it again' answered while a superseded attempt's call is still out runs the retry: the late result changes nothing", async () => {
+  let settle!: () => void;
+  const late = new Promise<void>((resolve) => (settle = resolve));
+  const fake = new FakeTools();
+  fake.run = (_run, step, values) => {
+    fake.calls.push({ step, values });
+    const outputs = { result: `call ${fake.calls.length}`, html_url: "https://x" };
+    return fake.calls.length === 1 ? late.then(() => ({ ok: true, outputs })) : Promise.resolve({ ok: true, outputs });
+  };
+  const s = await setup(chatToolAgent, fake);
+  const runId = await s.engine.startRun(s.workflow.id);
+  await s.emit(s.adapter.starts[0]!.start.sessionId, { type: "outputs-accepted", values: { name: "acme" } });
+  await vi.waitFor(() => expect(fake.calls).toHaveLength(1));
+  const step = (await runOf(s.engine, runId)).steps.n_repo!;
+  await s.context.db.insert(toolEffects).values({
+    id: "eff_superseded",
+    workspaceId: s.context.workspaceId,
+    runId,
+    toolId: "tool_gh",
+    action: "create_repository",
+    inputHash: "h",
+    state: "calling",
+    stepRunId: step.id,
+  });
+  await new Engine(s.context.db, new FakeAdapter(), undefined, undefined, fake).recover();
+  const q = await waitingOn(s, runId);
+  await s.engine.answer(q.id, said(q, OPTIONS.notHappened), { type: "user", userId: s.context.ownerId });
+  await vi.waitFor(async () => expect((await runOf(s.engine, runId)).steps.n_repo).toMatchObject({ status: "succeeded", outputs: { result: "call 2" } }));
+  settle();
+  await new Promise((resolve) => setTimeout(resolve, 300));
+  expect((await runOf(s.engine, runId)).steps.n_repo).toMatchObject({ status: "succeeded", outputs: { result: "call 2" } });
+  expect(fake.calls).toHaveLength(2);
+});
+
+test("a recovery pass that read a step before another recovered it and a retry began leaves the retry's call alone", async () => {
+  let finish!: () => void;
+  const second = new Promise<void>((resolve) => (finish = resolve));
+  const fake = new FakeTools();
+  fake.run = async (run, step, values, signal, stepRunId) => {
+    fake.calls.push({ step, values });
+    if (fake.calls.length === 1) return new Promise((resolve) => signal.addEventListener("abort", () => resolve({ ok: false, error: "cancelled" })));
+    const { id, workspaceId } = run as { id: string; workspaceId: string };
+    await fake.db!.insert(toolEffects).values({
+      id: "eff_retry",
+      workspaceId,
+      runId: id,
+      toolId: "tool_gh",
+      action: "create_repository",
+      inputHash: "h",
+      state: "calling",
+      stepRunId: stepRunId!,
+    });
+    await second;
+    return { ok: true, outputs: { result: "done", html_url: "https://x" } };
+  };
+  const s = await setup(chatToolAgent, fake);
+  fake.db = s.context.db;
+  const runId = await s.engine.startRun(s.workflow.id);
+  await s.emit(s.adapter.starts[0]!.start.sessionId, { type: "outputs-accepted", values: { name: "acme" } });
+  await vi.waitFor(() => expect(fake.calls).toHaveLength(1));
+  const step = (await runOf(s.engine, runId)).steps.n_repo!;
+  await s.context.db.insert(toolEffects).values({
+    id: "eff_first",
+    workspaceId: s.context.workspaceId,
+    runId,
+    toolId: "tool_gh",
+    action: "create_repository",
+    inputHash: "h",
+    state: "calling",
+    stepRunId: step.id,
+  });
+  // A pass held after it read the running step, before it acts on it.
+  let reached!: () => void;
+  const read = new Promise<void>((resolve) => (reached = resolve));
+  let release!: () => void;
+  const held = new Promise<boolean>((resolve) => (release = () => resolve(true)));
+  const gate: PlaceGate = {
+    admits: (work) => (work === "failTool" ? (reached(), held) : true),
+    drives: () => true,
+    carry: { interrupt: async () => "failed", steer: async () => false, stop: async () => false },
+  };
+  const stale = new Engine(s.context.db, new FakeAdapter(), undefined, undefined, fake, undefined, gate);
+  onTestFinished(() => stale.stop());
+  const staleDone = stale.recover();
+  await read;
+  // Another pass recovers it; its person says "do it again", and the retry's call goes out.
+  const other = new Engine(s.context.db, new FakeAdapter(), undefined, undefined, fake);
+  onTestFinished(() => other.stop());
+  await other.recover();
+  const q = await waitingOn(s, runId);
+  await s.engine.answer(q.id, said(q, OPTIONS.notHappened), { type: "user", userId: s.context.ownerId });
+  await vi.waitFor(() => expect(fake.calls).toHaveLength(2));
+  await vi.waitFor(async () => expect(await s.context.db.select().from(toolEffects).where(eq(toolEffects.id, "eff_retry"))).toHaveLength(1));
+  release();
+  await staleDone;
+  const [retry] = await s.context.db.select().from(toolEffects).where(eq(toolEffects.id, "eff_retry"));
+  expect(retry).toMatchObject({ state: "calling" });
+  expect((await runOf(s.engine, runId)).steps.n_repo).toMatchObject({ status: "running" });
+  finish();
+  await vi.waitFor(async () => expect((await runOf(s.engine, runId)).steps.n_repo).toMatchObject({ status: "succeeded" }));
+});
+
+/** A Tool step whose call loses its answer the first time (`tool_effects`, `uncertain`, as `InstalledTools` records it), then is carried out. */
+function losingOnce() {
+  const fake = new FakeTools();
+  fake.run = async (run, step, values, _signal, stepRunId) => {
+    fake.calls.push({ step, values });
+    if (fake.calls.length > 1) return { ok: true, outputs: { result: "done", html_url: "https://x" } };
+    const { id, workspaceId } = run as { id: string; workspaceId: string };
+    const [lost] = await fake
+      .db!.insert(toolEffects)
+      .values({
+        id: `eff_${fake.calls.length}`,
+        workspaceId,
+        runId: id,
+        toolId: "tool_gh",
+        action: "create_repository",
+        inputHash: "h",
+        state: "uncertain",
+        stepRunId: stepRunId!,
+      })
+      .returning();
+    return { ok: false, error: "lost", uncertain: lost!.id };
+  };
+  return fake;
+}
+
+/** Until the run's Tool step waits on its Question: that Question. */
+async function waitingOn(s: Awaited<ReturnType<typeof setup>>, runId: string) {
+  await vi.waitFor(async () => expect((await runOf(s.engine, runId)).steps.n_repo).toMatchObject({ status: "waiting" }));
+  const [q] = await s.context.db.select().from(questions).where(eq(questions.runId, runId));
+  return q!;
+}
+const said = (q: typeof questions.$inferSelect, label: string): Parameters<Engine["answer"]>[1] =>
+  q.payload.kind === "choice" ? { kind: "choice", answers: { [q.payload.questions[0]!.question]: label } } : { kind: "choice", answers: {} };
+
+test("a Tool step whose call's answer was lost waits for its person, neither redone nor taken as done: 'do it again' calls it once more", async () => {
+  const fake = losingOnce();
+  const s = await setup(chatToolAgent, fake);
+  fake.db = s.context.db;
+  const runId = await s.engine.startRun(s.workflow.id);
+  await s.emit(s.adapter.starts[0]!.start.sessionId, { type: "outputs-accepted", values: { name: "acme" } });
+  const q = await waitingOn(s, runId);
+  expect(q).toMatchObject({ kind: "question", apart: false, stepRunId: (await runOf(s.engine, runId)).steps.n_repo!.id, status: "pending" });
+  expect((await runOf(s.engine, runId)).run.status).toBe("waiting");
+  expect(fake.calls).toHaveLength(1);
+  await s.engine.answer(q.id, said(q, OPTIONS.notHappened), { type: "user", userId: s.context.ownerId });
+  await vi.waitFor(() => expect(s.adapter.starts).toHaveLength(2));
+  expect(fake.calls).toHaveLength(2);
+  expect((await runOf(s.engine, runId)).steps.n_repo).toMatchObject({ status: "succeeded" });
+  const [effect] = await s.context.db.select().from(toolEffects).where(eq(toolEffects.runId, runId));
+  expect(effect).toMatchObject({ state: "notHappened", settledBy: s.context.ownerId });
+});
+
+test("a waiting Tool step whose person answers in words of their own keeps waiting on a new Question, which its page is sent", async () => {
+  const fake = losingOnce();
+  const s = await setup(chatToolAgent, fake);
+  fake.db = s.context.db;
+  const runId = await s.engine.startRun(s.workflow.id);
+  const seen: unknown[] = [];
+  const unsubscribe = s.engine.events.subscribe(runId, (e) => seen.push(e));
+  onTestFinished(unsubscribe);
+  await s.emit(s.adapter.starts[0]!.start.sessionId, { type: "outputs-accepted", values: { name: "acme" } });
+  const q = await waitingOn(s, runId);
+  await s.engine.answer(q.id, said(q, "I checked, please retry"), { type: "user", userId: s.context.ownerId });
+  const pending = await s.context.db
+    .select()
+    .from(questions)
+    .where(and(eq(questions.runId, runId), eq(questions.status, "pending")));
+  expect(pending).toHaveLength(1);
+  expect(pending[0]!.id).not.toBe(q.id);
+  expect((await runOf(s.engine, runId)).steps.n_repo).toMatchObject({ status: "waiting" });
+  expect(seen).toContainEqual(expect.objectContaining({ type: "question", question: expect.objectContaining({ id: pending[0]!.id, status: "pending" }) }));
+  await s.engine.answer(pending[0]!.id, said(pending[0]!, OPTIONS.notHappened), { type: "user", userId: s.context.ownerId });
+  await vi.waitFor(async () => expect((await runOf(s.engine, runId)).steps.n_repo).toMatchObject({ status: "succeeded" }));
+  expect(fake.calls).toHaveLength(2);
+});
+
+test("a stopped Job whose Tool step waits on a person about a lost answer tells its page the call is no longer asked about", async () => {
+  const fake = losingOnce();
+  const s = await setup(chatToolAgent, fake);
+  fake.db = s.context.db;
+  const runId = await s.engine.startRun(s.workflow.id);
+  const seen: unknown[] = [];
+  const unsubscribe = s.engine.events.subscribe(runId, (e) => seen.push(e));
+  onTestFinished(unsubscribe);
+  await s.emit(s.adapter.starts[0]!.start.sessionId, { type: "outputs-accepted", values: { name: "acme" } });
+  const q = await waitingOn(s, runId);
+  // The Question names the call, so two alike calls of one minute are told apart.
+  expect(JSON.stringify(q.payload)).toMatch(/\(call eff_[^)]+\)/);
+  await s.engine.stopRun(runId);
+  expect(seen).toContainEqual({ type: "effects", runId });
+});
+
+test("a waiting Tool step fails saying why on 'it happened', on 'don't do it again', and once nobody is left to answer", async () => {
+  for (const [answer, error] of [
+    [OPTIONS.happened, TOOL_HAPPENED],
+    [OPTIONS.declined, TOOL_DECLINED],
+    [null, TOOL_NOBODY],
+  ] as const) {
+    const fake = losingOnce();
+    const s = await setup(chatToolAgent, fake);
+    fake.db = s.context.db;
+    const runId = await s.engine.startRun(s.workflow.id);
+    await s.emit(s.adapter.starts[0]!.start.sessionId, { type: "outputs-accepted", values: { name: "acme" } });
+    const q = await waitingOn(s, runId);
+    if (answer) await s.engine.answer(q.id, said(q, answer), { type: "user", userId: s.context.ownerId });
+    else {
+      const later = new Date(Date.now() + 365 * 24 * 3600_000);
+      for (let i = 0; i < 5 && (await runOf(s.engine, runId)).run.status === "waiting"; i++) await s.engine.sweepEscalations(later);
+    }
+    const state = await runOf(s.engine, runId);
+    expect(state.steps.n_repo).toMatchObject({ status: "failed", error });
+    expect(state.run).toMatchObject({ status: "failed" });
+    expect(fake.calls).toHaveLength(1);
+  }
+});
+
+test("a Tool step whose run ended while its call was under way asks nobody when its answer is lost: it fails, its call still uncertain", async () => {
+  const fake = losingOnce();
+  const lose = fake.run.bind(fake);
+  // A branch beside it failed the run meanwhile (`closeEnded` leaves running Tool calls to finish).
+  fake.run = async (run, ...rest) => {
+    await fake
+      .db!.update(runs)
+      .set({ status: "failed" })
+      .where(eq(runs.id, (run as { id: string }).id));
+    return lose(run, ...rest);
+  };
+  const s = await setup(chatToolAgent, fake);
+  fake.db = s.context.db;
+  const runId = await s.engine.startRun(s.workflow.id);
+  await s.emit(s.adapter.starts[0]!.start.sessionId, { type: "outputs-accepted", values: { name: "acme" } });
+  await vi.waitFor(async () => expect((await runOf(s.engine, runId)).steps.n_repo).toMatchObject({ status: "failed", error: TOOL_NOBODY }));
+  expect(await s.context.db.select().from(questions).where(eq(questions.runId, runId))).toHaveLength(0);
+  const [effect] = await s.context.db.select().from(toolEffects).where(eq(toolEffects.runId, runId));
+  expect(effect).toMatchObject({ state: "uncertain", questionId: null });
+});
+
+test("a Tool step running at restart waits when its call's outcome is unknown, and says it was carried out when it was", async () => {
+  for (const state of ["calling", "done"] as const) {
+    const fake = new FakeTools();
+    const s = await setup(chatToolAgent, fake);
+    const runId = await s.engine.startRun(s.workflow.id);
+    await s.emit(s.adapter.starts[0]!.start.sessionId, { type: "outputs-accepted", values: { name: "acme" } });
+    await s.engine.stop();
+    const step = (await runOf(s.engine, runId)).steps.n_repo!;
+    await s.context.db.insert(toolEffects).values({
+      id: `eff_${state}`,
+      workspaceId: s.context.workspaceId,
+      runId,
+      toolId: "tool_gh",
+      action: "create_repository",
+      inputHash: "h",
+      state,
+      stepRunId: step.id,
+    });
+    const engine2 = new Engine(s.context.db, new FakeAdapter(), undefined, undefined, fake);
+    onTestFinished(() => engine2.stop());
+    await engine2.recover();
+    expect(fake.calls).toHaveLength(1);
+    const after = await runOf(engine2, runId);
+    if (state === "done") expect(after.steps.n_repo).toMatchObject({ status: "failed", error: TOOL_DONE });
+    else {
+      expect(after.steps.n_repo).toMatchObject({ status: "waiting" });
+      const [effect] = await s.context.db.select().from(toolEffects).where(eq(toolEffects.id, "eff_calling"));
+      expect(effect).toMatchObject({ state: "uncertain", questionId: expect.any(String) });
+    }
+  }
 });
 
 // Jobs: runs of an agent, started by one of its triggers, with their own definition.

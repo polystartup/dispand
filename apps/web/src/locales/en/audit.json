@@ -97,6 +97,7 @@
     "tool": {
       "call": "Tool action called",
       "uncertain": "Tool action's outcome unknown",
+      "settled": "Tool action's unknown outcome settled",
       "moved": "Runner tool moved to another runner",
       "created": "Tool created",
       "updated": "Tool changed",

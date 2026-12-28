@@ -85,6 +85,7 @@ test("the endpoint lists the Job's tools and runs one", async () => {
     "rows_list",
     "rows_summary",
     "rows_update",
+    "settle_call",
     "skills_read",
     "skills_write",
     "tables_get",
@@ -150,7 +151,7 @@ test("one Job's token never reaches another Job's tables", async () => {
   expect((await call(router.rows.list, { tableId: b.table.id }, { context })).rows).toEqual([]);
 });
 
-test("a Job whose agent has no bundle lists only its inbox, memory_read, artifact_show, the files, jobs_wait, the skills and notes_leave, without an error", async () => {
+test("a Job whose agent has no bundle lists only its inbox, memory_read, artifact_show, the files, settle_call, jobs_wait, the skills and notes_leave, without an error", async () => {
   const { context, job } = await setup();
   const { agent, token } = await job("Clients");
   await call(router.agents.update, { name: agent.name, harnessId: agent.harnessId, systemPrompt: "", id: agent.id, bundles: [] }, { context });
@@ -163,6 +164,7 @@ test("a Job whose agent has no bundle lists only its inbox, memory_read, artifac
     "artifact_show",
     "files_read",
     "files_save",
+    "settle_call",
     "jobs_wait",
     "skills_read",
     "skills_write",

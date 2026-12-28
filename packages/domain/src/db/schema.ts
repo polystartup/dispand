@@ -1750,8 +1750,12 @@ export const chatQueue = pgTable(
   (t) => [index("chat_queue_step_idx").on(t.stepRunId, t.position), index("chat_queue_run_idx").on(t.runId, t.position), oneOf(t.state, CHAT_QUEUE_STATES)],
 );
 
-/** A call's state (`tools/effects.ts`): under way, answered (it acted or refused), or with no answer to go by. */
-export const TOOL_EFFECT_STATES = ["calling", "done", "failed", "uncertain"] as const;
+/**
+ * A call's state (`tools/effects.ts`): under way, answered (it acted or refused), or with no answer to go by; then, once
+ * the agent or a person settled that one: it `happened`, it didn't (`notHappened`: it may be made again), or a person
+ * chose it isn't made again (`declined`).
+ */
+export const TOOL_EFFECT_STATES = ["calling", "done", "failed", "uncertain", "happened", "notHappened", "declined"] as const;
 
 /**
  * A Job's call of an installed tool's action that may change something (one not marked read-only), from the server
@@ -1778,6 +1782,14 @@ export const toolEffects = pgTable(
     connection: text("connection"),
     /** Whose private account it was made with (`signInFor`): only they are told of it. Kept as an id, as `connection`. */
     ownUserId: text("own_user_id"),
+    /** A cloud agent's call id (`cloud_sessions.in_flight`): a cut call's answer reads its record. */
+    callId: text("call_id"),
+    /** The Tool step that made it, which waits for it to be settled. */
+    stepRunId: text("step_run_id"),
+    /** The Question a person was asked about it (`askAboutEffect`). */
+    questionId: text("question_id"),
+    /** Who settled it: `agent`, or the person's id. */
+    settledBy: text("settled_by"),
     startedAt: timestamp("started_at", { withTimezone: true }).notNull().defaultNow(),
     settledAt: timestamp("settled_at", { withTimezone: true }),
   },
@@ -1787,6 +1799,16 @@ export const toolEffects = pgTable(
       .on(t.connection)
       .where(sql`${t.state} = 'calling'`),
     index("tool_effects_workspace_idx").on(t.workspaceId),
+    // A cut call's record (`cutCallText`), a Tool step's (`ToolCalls.failInterruptedTools`), a Question's (`settleFromAnswer`).
+    index("tool_effects_call_idx")
+      .on(t.callId)
+      .where(sql`${t.callId} is not null`),
+    index("tool_effects_step_idx")
+      .on(t.stepRunId)
+      .where(sql`${t.stepRunId} is not null`),
+    index("tool_effects_question_idx")
+      .on(t.questionId)
+      .where(sql`${t.questionId} is not null`),
     oneOf(t.state, TOOL_EFFECT_STATES),
   ],
 );
@@ -1822,7 +1844,8 @@ export const cloudSessions = pgTable(
     // The tool that call was approved for: a name that now maps to another tool isn't run.
     approvedKey: text("approved_key"),
     // The tool call running now: a restart doesn't run it again.
-    inFlight: jsonb("in_flight").$type<{ callId: string; key: string } | null>(),
+    // `ref`: this invocation's own id (its `tool_effects.call_id`), as the model's `callId` may repeat in one session.
+    inFlight: jsonb("in_flight").$type<{ callId: string; key: string; ref: string } | null>(),
     reminded: boolean("reminded").notNull().default(false),
     // The last event's seq, and the event, handed to the engine again on boot (it drops it if handled).
     seq: bigint("seq", { mode: "number" }).notNull().default(0),

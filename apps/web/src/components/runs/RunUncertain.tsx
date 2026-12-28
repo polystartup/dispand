@@ -13,7 +13,14 @@ export function RunUncertain({ calls = [] }: { calls?: RunSnapshot["uncertain"] 
   return (
     <ul role="status" className="mt-3 space-y-1 rounded-xl bg-surface px-4 py-3 text-[14px] shadow-card">
       {calls.map((c) => (
-        <li key={c.id}>{t("uncertain.line", { action: c.action, tool: c.tool ?? t("uncertain.goneTool"), when: format.dateTime(c.at) })}</li>
+        <li key={c.id}>
+          {t(c.asked ? "uncertain.asked" : "uncertain.line", {
+            id: c.id,
+            action: c.action,
+            tool: c.tool ?? t("uncertain.goneTool"),
+            when: format.dateTime(c.at),
+          })}
+        </li>
       ))}
     </ul>
   );

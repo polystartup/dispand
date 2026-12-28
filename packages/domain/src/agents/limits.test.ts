@@ -346,7 +346,7 @@ test("limits › the check is on the arguments that are sent, at the call: ones 
   // What was asked about fits; what is sent doesn't.
   const signal = new AbortController().signal;
   expect(await caller.call(sessionId, spec.key, { ...OK, amount: 900 }, signal)).toMatchObject({ isError: true });
-  expect(await caller.call(sessionId, spec.key, { ...OK, to: "x@example.com" }, signal, true)).toMatchObject({ isError: true });
+  expect(await caller.call(sessionId, spec.key, { ...OK, to: "x@example.com" }, signal, { approved: true })).toMatchObject({ isError: true });
   expect(sent).toEqual([]);
   // The very object checked is the one sent.
   const args = { ...OK };

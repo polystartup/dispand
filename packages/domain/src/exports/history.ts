@@ -657,6 +657,8 @@ function sessionKinds(h: Ground): Pick<HistoryModel, "sessions" | "transcript"> 
 
 function spendingKinds(h: Ground): Pick<HistoryModel, "spending" | "calls" | "toolEffects" | "endedBudgets"> {
   const { w, in_, each, named, nameOrNull, its, job } = h;
+  const settler = (by: string | null): Pick<HistoryRecord<"toolEffects">, "settledBy" | "settledById"> =>
+    by === null || by === "agent" || by === "nobody" ? { settledBy: by, settledById: null } : { settledBy: "person" as const, settledById: its("people", by) };
   return {
     spending: each(db.spending, { where: eq(db.spending.workspaceId, w), order: [db.spending.id] }, (s) => ({
       ...{
@@ -684,6 +686,8 @@ function spendingKinds(h: Ground): Pick<HistoryModel, "spending" | "calls" | "to
       ...{ id: named("toolEffects", e.id), jobId: job(e.runId), toolId: named("tools", e.toolId), action: e.action },
       // Under way here, it gets no answer there.
       ...{ state: e.state === "calling" ? ("uncertain" as const) : e.state, personId: its("people", e.ownUserId) },
+      ...{ stepId: nameOrNull("steps", e.stepRunId), questionId: nameOrNull("questions", e.questionId) },
+      ...settler(e.settledBy),
       ...{ startedAt: e.startedAt, settledAt: e.settledAt },
     })),
     endedBudgets: each(

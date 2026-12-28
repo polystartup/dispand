@@ -96,6 +96,10 @@ test("a workspace loaded where nothing else is comes back whole: every record sa
   // An app's used proofs of itself stay behind: a copy no longer carries them, and an older file's are read and dropped.
   const changed = await differences(first, await exported(at));
   expect(changed).toEqual({ assertions: { lost: [expect.any(String)], made: [] } });
+  // A call whose outcome nobody knew is declined by nobody: nothing makes it again by itself, and its agent can lift that.
+  const effects = await at.db.select({ action: db.toolEffects.action, state: db.toolEffects.state, settledBy: db.toolEffects.settledBy }).from(db.toolEffects);
+  expect(effects.filter((e) => e.action === "create_issue")).toEqual([{ action: "create_issue", state: "declined", settledBy: "nobody" }]);
+  expect(effects.filter((e) => e.state === "happened")).toEqual([{ action: "send", state: "happened", settledBy: expect.stringMatching(/./) }]);
   expect(done).toMatchObject({
     ...{ signInAgain: { tools: { listed: [] }, apps: { listed: [] } }, turnNotificationsOn: 0, stopOldSide: false },
     tokens: { listed: [{ person: "Ada Example", name: "Monthly report" }], more: 0 },

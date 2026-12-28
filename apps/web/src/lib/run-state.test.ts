@@ -185,3 +185,24 @@ test("an answer awaiting its subscriber stays hers across events, until it is gi
   });
   expect(other!.questions[0]).not.toHaveProperty("yoursToConsent");
 });
+
+test("the line of calls whose outcome is unknown is replaced whole as it changes, and goes once all are settled", () => {
+  const call = { id: "eff_1", tool: "Mail", action: "send_message", at };
+  let state = applyRunEvent(snapshot, { type: "effects", uncertain: [call] });
+  expect(state!.uncertain).toEqual([call]);
+  state = applyRunEvent(state, { type: "effects", uncertain: [{ ...call, asked: true }] });
+  expect(state!.uncertain).toEqual([{ ...call, asked: true }]);
+  state = applyRunEvent(state, { type: "effects", uncertain: [] });
+  expect(state).toEqual(snapshot);
+});
+
+test("a finished Job is still listened to while a person is asked about one of its calls, and no longer once it is settled", () => {
+  const done = { ...snapshot, run: { ...snapshot.run, status: "succeeded" as const } };
+  const call = { id: "eff_1", tool: "Mail", action: "send_message", at };
+  expect(afterStream(done, 0)).toEqual({ stop: true });
+  const asked = applyRunEvent(done, { type: "effects", uncertain: [{ ...call, asked: true }] });
+  expect(afterStream(asked, 0)).toEqual({ stop: false, delayMs: 1000 });
+  // Unknown, but nobody asked: nothing will change it here.
+  expect(afterStream(applyRunEvent(done, { type: "effects", uncertain: [call] }), 0)).toEqual({ stop: true });
+  expect(afterStream(applyRunEvent(asked, { type: "effects", uncertain: [] }), 0)).toEqual({ stop: true });
+});

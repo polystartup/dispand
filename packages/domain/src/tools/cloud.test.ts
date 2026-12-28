@@ -280,14 +280,14 @@ test("the caller refuses, without calling the tool, a key it didn't make, a tool
   for (const args of [null, [], "acme", 3])
     expect(await caller.call(sessionId, key, args, signal)).toEqual({ text: "The arguments must be an object.", isError: true });
   // A key made of the tool as it was before it changed.
-  const changed = await caller.call(sessionId, key.replace(/:[0-9a-f]{64}:/, ":0:"), {}, signal, true);
+  const changed = await caller.call(sessionId, key.replace(/:[0-9a-f]{64}:/, ":0:"), {}, signal, { approved: true });
   expect(changed).toEqual({ text: expect.stringContaining("changed"), isError: true });
   expect(called).toEqual([]);
   // An action that asks, called with nobody asked: what let it through was read before.
   expect(await caller.call(sessionId, key, {}, signal)).toEqual({ text: expect.stringContaining("needs a person's approval"), isError: true });
   expect(called).toEqual([]);
   // The same key and an object goes through once approved: the refusals above weren't about the session.
-  expect(await caller.call(sessionId, key, {}, signal, true)).toEqual({ text: "ran", isError: false });
+  expect(await caller.call(sessionId, key, {}, signal, { approved: true })).toEqual({ text: "ran", isError: false });
   expect(called).toEqual(["list_repos"]);
   // Taken back from the agent since: gone, still without a call.
   await call(router.agents.update, { ...s.fields, id: s.agent.id, toolIds: [] }, { context: s.context });
@@ -515,5 +515,5 @@ test("a cloud Job's tool call that a hold cuts runs once: released, the Job goes
   await s.until(runId, "succeeded");
   expect(cut).toHaveBeenCalledTimes(1);
   expect(s.calls).toEqual([["create_repository", { name: "acme" }]]);
-  expect(lastTool(s.model.inputs[1]!.items)).toMatchObject({ isError: true, result: expect.stringContaining("may or may not have run") });
+  expect(lastTool(s.model.inputs[1]!.items)).toMatchObject({ isError: true, result: expect.stringContaining("may or may not have happened") });
 });

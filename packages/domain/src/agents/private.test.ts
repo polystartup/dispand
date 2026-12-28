@@ -67,7 +67,7 @@ const OTHERS: Record<string, string> = {
  * Job, and refuses a Job it may not read as one that doesn't exist, as `jobs_show` reads them (`engine/waits.test.ts`).
  */
 const TOOL_OTHERS =
-  "jobs_wait propose setup_propose proposal_apply questions_answer memory_add memory_update memory_remove plugin_decide artifact_show pages_build setup_steps skills_search skills_write notes_leave notes_propose spending_set_plan_limit spending_set_runner_plan_limit spending_set_budget spending_set_job_limit spending_set_price spending_set_time_zone";
+  "jobs_wait propose setup_propose proposal_apply questions_answer memory_add memory_update memory_remove plugin_decide artifact_show pages_build setup_steps skills_search skills_write notes_leave notes_propose settle_call spending_set_plan_limit spending_set_runner_plan_limit spending_set_budget spending_set_job_limit spending_set_price spending_set_time_zone";
 
 /**
  * Pat's private agent, all of whose words are `WORD`, with a tool, a skill, memory, a schedule and a button, two Jobs, one that

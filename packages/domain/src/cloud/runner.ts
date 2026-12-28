@@ -60,6 +60,7 @@ import { type Gate, type HeldCall, jobSpent, releaseReservation, releaseStepRese
 import { STOPPED } from "../engine/errors.ts";
 import { readSkill, sessionSkills, skillsPrompt } from "../skills/cloud.ts";
 import { toolNames } from "./tool-names.ts";
+import { cutCallId, cutCallText } from "../tools/effect-settling.ts";
 
 /** The agent's tools (MCP), by key. The MCP-backed one is `mcpToolCaller`. */
 export interface ToolCaller {
@@ -76,6 +77,7 @@ export interface ToolCaller {
   >;
   /**
    * `approved`: the owner allowed this very call when it asked (a plain confirmation its tool's server asks for is theirs).
+   * `callId`: what its record is found by once the call is cut (`cutCallText`).
    * `unanswered`: the tool gave no answer (timed out, its reply lost, never sent), so whether it acted is unknown.
    * `limit`: the action's limits let it run, or refused it.
    */
@@ -84,7 +86,7 @@ export interface ToolCaller {
     key: string,
     args: unknown,
     signal: AbortSignal,
-    approved?: boolean,
+    how?: { approved?: boolean; callId?: string },
   ): Promise<{ text: string; isError: boolean; unanswered?: true; limit?: LimitNote }>;
   /** The owner answered "always allow" for this tool: the caller makes it `ask: false` from now on, where that is kept. */
   allowAlways?(sessionId: string, key: string): Promise<void>;
@@ -95,9 +97,9 @@ export interface ToolCaller {
 export function combineToolCallers(...callers: ToolCaller[]): ToolCaller {
   return {
     specs: async (sessionId) => (await Promise.all(callers.map((c) => c.specs(sessionId)))).flat(),
-    async call(sessionId, key, args, signal, approved) {
+    async call(sessionId, key, args, signal, how) {
       for (const caller of callers) {
-        if ((await caller.specs(sessionId)).some((s) => s.key === key)) return caller.call(sessionId, key, args, signal, approved);
+        if ((await caller.specs(sessionId)).some((s) => s.key === key)) return caller.call(sessionId, key, args, signal, how);
       }
       return { text: "This tool is not available.", isError: true };
     },
@@ -591,10 +593,11 @@ export class CloudRunner implements HarnessAdapter<CloudHarness> {
    * (a restart, another process that drove the session), so the call may have run, and never runs
    * again by itself. Call it locked.
    */
-  private async answerCut(id: string, items: ChatItem[], inFlight: { callId: string; key: string }) {
+  private async answerCut(id: string, items: ChatItem[], inFlight: { callId: string; key: string; ref: string }) {
     const call = nextCall(items);
-    const answered: ChatItem[] =
-      call?.id === inFlight.callId ? [...items, { role: "tool", callId: call.id, name: call.name, result: TEXTS.restarted, isError: true }] : items;
+    // What its record says, if it was a call that may change something: carried out, refused, or unknown (with its id to settle).
+    const result = call?.id === inFlight.callId ? ((await cutCallText(this.db, cutCallId(id, inFlight.ref))) ?? TEXTS.restarted) : TEXTS.restarted;
+    const answered: ChatItem[] = call?.id === inFlight.callId ? [...items, { role: "tool", callId: call.id, name: call.name, result, isError: true }] : items;
     await this.emit(id, { items: answered, inFlight: null, approvedCall: null }, { type: "tool", name: await this.labelOf(id, inFlight.key), status: "done" });
   }
 
@@ -1086,6 +1089,8 @@ export class CloudRunner implements HarnessAdapter<CloudHarness> {
     const approved = row.approvedCall === call.id;
     const done = (text: string, isError: boolean, extra: Patch = {}) =>
       this.emit(id, { items: items(text, isError), ...extra }, { type: "tool", name: label, status: "done" });
+    // This invocation's own id, recorded in flight with it and on its record (`cutCallId`): never an earlier one's.
+    let ref = "";
     const run = await this.active(id, execution, async (): Promise<string | null> => {
       // Read at use. Stopped while this call was being prepared: nothing more is asked, written or
       // run. Answered meanwhile (a recovery settled it): the loop reads the session again.
@@ -1169,13 +1174,16 @@ export class CloudRunner implements HarnessAdapter<CloudHarness> {
         return null;
       }
       // Recorded before it runs: a restart meanwhile answers it instead of running it again.
-      await this.write(id, { inFlight: { callId: call.id, key }, approvedCall: null, approvedKey: null });
+      ref = newId("call");
+      await this.write(id, { inFlight: { callId: call.id, key, ref }, approvedCall: null, approvedKey: null });
       return key;
     });
     if (run == null) return;
     let outcome: { text: string; isError: boolean; unanswered?: true; limit?: LimitNote };
     try {
-      outcome = await cancellable(execution.controller.signal, () => this.tools.call(id, run, call.args, execution.controller.signal, approved));
+      outcome = await cancellable(execution.controller.signal, () =>
+        this.tools.call(id, run, call.args, execution.controller.signal, { approved, callId: cutCallId(id, ref) }),
+      );
     } catch (err) {
       if (execution.controller.signal.aborted) return;
       logError("cloud tool call failed", err, { ref: id });

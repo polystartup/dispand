@@ -560,7 +560,10 @@ export function createEngine(db: Db, hub: RunnerHub, secrets: SecretBox, dataEve
   // One for the cloud runner's reservations and its Jobs' tool calls (`tool_effects`): both are this process's.
   const connection = deps.connection ?? newId("cloud");
   const installed = deps.connector
-    ? new InstalledTools(db, secrets, deps.connector, (workspaceId) => engine.questionChanged(workspaceId), connection)
+    ? new InstalledTools(db, secrets, deps.connector, (workspaceId) => engine.questionChanged(workspaceId), {
+        connection,
+        changed: (runId) => engine.effectsChanged(runId),
+      })
     : undefined;
   // A cloud session's tools: the caller's (Dispand's own, in the app) and its agent's HTTP tools, called through the connector.
   const tools = installed ? combineToolCallers(deps.tools ?? noTools, installedToolCaller(db, secrets, installed, deps.files)) : (deps.tools ?? noTools);

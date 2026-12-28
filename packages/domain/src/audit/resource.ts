@@ -53,6 +53,8 @@ export const RESOURCE_OF: Record<string, AuditResource> = {
   starters: "workspace",
   // `notes_leave`: a note the Job left its person, named by its id in its details.
   notes: "job",
+  // `settle_call`: one of the Job's own calls whose answer was lost (its `tool.settled` row names the tool).
+  settle: "job",
 };
 
 /** The key `RESOURCE_OF` holds for a tool. */

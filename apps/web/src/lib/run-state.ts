@@ -37,6 +37,11 @@ export function applyRunEvent(state: RunSnapshot | null, event: RunStreamEvent):
     }
     case "message":
       return { ...state, messages: upsert(state.messages, event.message) };
+    // The Job's calls whose outcome is unknown, read again: the line is replaced whole, gone once all are settled.
+    case "effects": {
+      const { uncertain: _gone, ...rest } = state;
+      return event.uncertain.length ? { ...rest, uncertain: event.uncertain } : rest;
+    }
     case "question": {
       // An event carries no `yoursToConsent` (only a read does): what was hers stays hers while it awaits her.
       const mine = state.questions.find((q) => q.id === event.question.id)?.yoursToConsent && event.question.consent === "awaiting" && !event.question.recovery;
@@ -68,10 +73,13 @@ export function canReopen(state: RunSnapshot | null): boolean {
  * Whether nothing in the run changes any more. A failed run may still have steps at work (parallel
  * branches go on after one fails): their results and questions still come. A checkpoint's Approval
  * still to answer outlives its run (emptied too): its answer is still to come. The run's own
- * questions expire as it ends.
+ * questions expire as it ends, but for one asked apart about a call whose outcome is unknown: its Job
+ * may end first, and the answer still changes its line (`asked`, which a reader who can't see that
+ * question sees too).
  */
 export function runOver(state: RunSnapshot | null): boolean {
   if (canReopen(state) || state?.questions.some((q) => q.status === "pending" && q.rootId)) return false;
+  if (state?.uncertain?.some((u) => u.asked)) return false;
   if (state?.run.status === "succeeded") return true;
   return state?.run.status === "failed" && !state.steps.some((s) => s.status === "running" || s.status === "waiting");
 }

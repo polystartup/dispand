@@ -1,5 +1,6 @@
 import { isProcedure, ORPCError } from "@orpc/server";
 import { LEAVE_NOTE_DESCRIPTION, LeaveNoteInput, leaveNote, leaveNoteDetails } from "../notes/notes.ts";
+import { settleCall } from "../tools/effect-settling.ts";
 import { definedConsultMode } from "../agents/consults.ts";
 import { MadeAgent } from "../agents/procedures.ts";
 import { definedEscalateMode } from "../agents/escalations.ts";
@@ -1487,6 +1488,35 @@ export const NOTES_LEAVE: PlatformTool = {
   tables: none,
   details: leaveNoteDetails,
   run: (app, job, input) => leaveNote(app, job, input as never),
+};
+
+const SettleCallInput = z.object({
+  id: z.string().min(1).max(64).describe("The call's id, as the notice of its lost answer gave it: eff_…"),
+  outcome: z
+    .enum(["happened", "didNotHappen", "cannotTell"])
+    .describe("What you found in the service: it `happened`, it `didNotHappen`, or you `cannotTell` (a person is asked)."),
+});
+
+/**
+ * Any agent says what came of a call of its own Job whose answer was lost, once it read the service (`tools/effect-settling.ts`):
+ * the same call is refused until then. Read from the record alone, so it works whatever became of the tool since.
+ */
+export const SETTLE_CALL: PlatformTool = {
+  path: "",
+  name: "settle_call",
+  bundle: null,
+  available: () => true,
+  description:
+    "Says what came of one of your tool calls whose answer was lost (Dispand told you its id): read the service first (for mail, Sent Items or Drafts), then `happened`, `didNotHappen` (you may then make it again), or `cannotTell` (a person is asked; until they answer, that same call is refused).",
+  input: strictInput(SettleCallInput),
+  tables: none,
+  run: async (app, job, input) => {
+    const { id, outcome } = input as z.infer<typeof SettleCallInput>;
+    const settled = await settleCall(app.db, job.runId, id, outcome);
+    if (settled.changed) app.engine.effectsChanged(job.runId);
+    if (settled.asked) app.engine.questionChanged(settled.asked);
+    return settled.changed ? { ok: true, output: { next: settled.text } } : { ok: false, error: settled.text };
+  },
 };
 
 /**

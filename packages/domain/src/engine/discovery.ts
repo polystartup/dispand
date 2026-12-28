@@ -197,8 +197,9 @@ export const lapsedEscalation = (db: Db | Tx, now: Date) =>
     notHeld(sql`(select ${runs.workspaceId} from ${runs} where ${runs.id} = ${questions.runId})`),
     eq(questions.status, "pending"),
     isNotNull(questions.runId),
-    // About someone's own account: nobody else's to answer.
-    eq(questions.apart, false),
+    // About someone's own account: nobody else's to answer. One asked apart along the Job's chain moves on as any routed one
+    // (whether a call whose answer was lost happened, `tools/effect-settling.ts`).
+    or(eq(questions.apart, false), isNotNull(questions.answerBy)),
     or(lte(questions.answerBy, now), and(goneAddressee(db), ne(questions.kind, "consult"), or(isNotNull(questions.rootId), not(inConversation)))),
   );
 const conversation = alias(runs, "left_conversation");

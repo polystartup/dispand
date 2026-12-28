@@ -2,6 +2,14 @@ import { type message, type Message, stored } from "../messages/index.ts";
 
 /** Why a Tool step that was calling its tool when Dispand stopped fails (it is never called again). */
 export const TOOL_RESTARTED = stored("engine.fail.toolRestarted");
+/** A Tool step's call carried out, its answer lost when Dispand restarted. */
+export const TOOL_DONE = stored("engine.fail.toolDone");
+/** A Tool step's call whose outcome is unknown, with nobody to ask: it isn't made again. */
+export const TOOL_NOBODY = stored("engine.fail.toolNobody");
+/** A person said a Tool step's call whose answer was lost happened: it has no outputs to give. */
+export const TOOL_HAPPENED = stored("engine.fail.toolHappened");
+/** A person chose not to make a Tool step's call whose answer was lost again. */
+export const TOOL_DECLINED = stored("engine.fail.toolDeclined");
 
 /** Why the steps of a run stopped by hand failed, and the run with them. */
 export const STOPPED = stored("engine.fail.stopped");

@@ -17,6 +17,7 @@ import type { PlatformApp } from "./call.ts";
 import { inScope } from "../db/scope.ts";
 import { heldRefusal, organizationRefusal } from "../workspace/gate.ts";
 import { jobOf, jobOfRequest, refuseListing, RESTART_HINT } from "./mcp.ts";
+import { uncertainNotice } from "../tools/effect-settling.ts";
 
 // The tools endpoint (`/mcp/job/tools`): a Job's agent's tools reached by URL, for its CLI
 // sessions. The call runs here, on the server, where the tool's sealed headers stay; the session
@@ -41,7 +42,10 @@ const handlers = new WeakMap<PlatformApp, ReturnType<typeof createMcpHandler>>()
 function toolsHandler(app: PlatformApp) {
   let handler = handlers.get(app);
   if (!handler) {
-    const installed = new InstalledTools(app.db, app.secrets, app.tools, (workspaceId) => app.engine.questionChanged(workspaceId), app.engine.connection);
+    const installed = new InstalledTools(app.db, app.secrets, app.tools, (workspaceId) => app.engine.questionChanged(workspaceId), {
+      connection: app.engine.connection,
+      changed: (runId) => app.engine.effectsChanged(runId),
+    });
     handler = createMcpHandler(
       (ctx) => {
         // The low-level server: a tool's own JSON Schema is shown as it is and never compiled here
@@ -104,13 +108,15 @@ function toolsHandler(app: PlatformApp) {
             await recordOutcome(app.db, approved, !called.result.isError).catch((err: unknown) =>
               logError("approval outcome not recorded", err, { ref: job.runId }),
             );
-          if (!called.ok) return text(storedSentence(called.error), true);
+          // Its answer lost: the agent is told how to settle it (`settle_call`).
+          const told = (said: string) => (called.uncertain ? `${said}\n\n${uncertainNotice(called.uncertain, called.askedFor)}` : said);
+          if (!called.ok) return text(told(storedSentence(called.error)), true);
           // Files in the result are kept for the Job: the session gets their attachment ids, not their bytes.
           const result = await keepJobFiles(app.db, app.files, job, called.result).catch((err: unknown) => {
             logError("tool files not kept", err, { ref: job.runId });
             return null;
           });
-          return result ? text(result.text, result.isError) : text(TOOL_TEXTS.filesNotKept, true);
+          return result ? text(told(result.text), result.isError) : text(told(TOOL_TEXTS.filesNotKept), true);
         };
         // A write its workspace's hold refused, before the tool is called: nothing went out.
         server.setRequestHandler("tools/call", (call) =>

@@ -528,6 +528,16 @@ function shownStep(step: ReturnType<typeof stepView>, hidden: string[]) {
 }
 
 /** Hydrate only an authorized run. The actor's own permissions still apply to related proposals. */
+/** Its calls whose outcome is unknown (`tool_effects`): the tool and the action, never what was sent; whether a person was asked. */
+const uncertainLine = async (reader: RunReader, runId: string) =>
+  (await uncertainOf(reader.db, runId, reader.job ? null : reader.ownerId)).map((u) => ({
+    id: u.id,
+    tool: u.toolName,
+    action: u.action,
+    at: u.startedAt,
+    ...(u.questionId ? { asked: true as const } : {}),
+  }));
+
 async function snapshot(reader: RunReader, run: typeof runsTable.$inferSelect) {
   const { db, ownerId } = reader;
   const runId = run.id;
@@ -549,8 +559,7 @@ async function snapshot(reader: RunReader, run: typeof runsTable.$inferSelect) {
   // What its person is asked apart is about their own account: told to them alone.
   const theirs = ownerId === run.ownerId && !reader.job;
   const told = asked.filter(isRunBound).filter((q) => theirs || !q.apart);
-  // Its calls whose outcome is unknown (`tool_effects`): the tool and the action, never what was sent. Only when there are some.
-  const uncertain = (await uncertainOf(db, runId, reader.job ? null : ownerId)).map((u) => ({ id: u.id, tool: u.toolName, action: u.action, at: u.startedAt }));
+  const uncertain = await uncertainLine(reader, runId);
   return {
     ...(uncertain.length ? { uncertain } : {}),
     run: shownRun(runView(run, def), hidden),
@@ -955,6 +964,16 @@ const stream = signedInProcedure.input(runInput).handler(async function* ({ inpu
         yield { type: "snapshot" as const, ...(await whole()) };
       } else if (queue.length > 0) {
         const change = queue.shift()! satisfies RunEvent;
+        // A call whose outcome is unknown recorded or settled: the line, read again as this reader may see it.
+        if (change.type === "effects") {
+          const uncertain = await scoped(async ({ view }) => {
+            if (!view?.readable) throw runNotFound();
+            // Checked again after it is read: sharing ended meanwhile gives nothing recorded since (`stillReadable`).
+            return stillReadable(context, input.runId, () => uncertainLine(context, input.runId));
+          });
+          yield { type: "effects" as const, uncertain };
+          continue;
+        }
         if (change.type === "changed") {
           // Rows changed elsewhere, read again: each then goes out as a row event, checked like
           // any other. One gone takes a fresh snapshot.

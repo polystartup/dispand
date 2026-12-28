@@ -75,7 +75,9 @@ import { newId } from "../ids.ts";
 import { errorKind, logError } from "../log.ts";
 import type { DataEvents } from "../data/events.ts";
 import { uncertainCalls } from "../tools/effects.ts";
-import { countLimit, noToolSteps, type ToolExecutor } from "../tools/executor.ts";
+import type { Settled } from "../tools/effect-settling.ts";
+import { OPEN_CALL_MS } from "../workspace/open-calls.ts";
+import { countLimit, heldSettles, noToolSteps, type ToolExecutor } from "../tools/executor.ts";
 import { loopOf, nodesOf, type WorkflowDef } from "../workflows/model.ts";
 import { CLOUD_SOURCE, type HarnessAdapter, type InterruptOutcome, isCloud } from "./harness.ts";
 import type { HeldSession } from "../runners/hub.ts";
@@ -124,8 +126,31 @@ import { addLimitNote } from "./limit-notes.ts";
 import { checkPlacement, endStepGrants, stepGrant } from "../runners/grants.ts";
 import type { AuditActor } from "../audit/model.ts";
 import { message, plainText, stored } from "../messages/index.ts";
-import { messageView, type Out, questionView, runBound, type RowEvent, type RunEvent, type RunRow, runView, type StepRow, stepView } from "./views.ts";
-import { EngineError, RUN_ENDED, RUNNER_REVOKED, STATE_UNREADABLE, STOPPED, STOPPED_BY_MOVE, stoppedByHand } from "./errors.ts";
+import {
+  messageView,
+  type EffectsEvent,
+  type Out,
+  questionView,
+  runBound,
+  type RowEvent,
+  type RunEvent,
+  type RunRow,
+  runView,
+  type StepRow,
+  stepView,
+} from "./views.ts";
+import {
+  EngineError,
+  RUN_ENDED,
+  RUNNER_REVOKED,
+  STATE_UNREADABLE,
+  STOPPED,
+  STOPPED_BY_MOVE,
+  stoppedByHand,
+  TOOL_DECLINED,
+  TOOL_HAPPENED,
+  TOOL_NOBODY,
+} from "./errors.ts";
 import { attentionKey } from "../jobs/failures.ts";
 import { runRefusal } from "./problems.ts";
 import { retryPollItem } from "./poll-retry.ts";
@@ -245,7 +270,8 @@ const activeEvent = prepared("engine.active_event", (db) =>
 const SETTLING = new Set<HarnessEvent["type"]>(["turn-end", "steer-result", "interrupt-result", "session-ended", "result", "outputs-accepted", "error"]);
 
 /** The run an event is about, which `publish` sends it to. */
-function runOf(e: RowEvent): string {
+function runOf(e: RowEvent | EffectsEvent): string {
+  if (e.type === "effects") return e.runId;
   if (e.type === "run") return e.run.id;
   if (e.type === "step") return e.step.runId;
   if (e.type === "message") return e.message.runId;
@@ -405,9 +431,9 @@ export class Engine {
         advance: (runId) => this.advance(runId),
         complete: (tx, step, outputs, out) => this.complete(tx, step, outputs, out),
         fail: (tx, step, error, out) => this.fail(tx, step, error, out),
-        failNow: (step, error) => this.failNow(step, error),
         runTx: (runId, work) => this.runTx(runId, work),
         publish: (out) => this.publish(out),
+        syncWaiting: (tx, stepId, runId, out) => this.syncWaiting(tx, stepId, runId, out),
       },
     );
     this.chats = new Chats(
@@ -444,6 +470,8 @@ export class Engine {
         hold: (tx, stepId, action, out) => this.budgets.hold(tx, stepId, action, out),
         settleRoot: (tx, q, answer, actor) => this.checkpoints.settleRoot(tx, q, answer, actor),
         stopIn: (tx, runId, out) => this.stopIn(tx, runId, out),
+        toolSettled: (tx, stepId, state, byNobody, out) => this.toolSettled(tx, stepId, state, byNobody, out),
+        advance: (runId) => this.advance(runId),
       },
     );
     this.consults = new Consulting(db, {
@@ -1532,6 +1560,11 @@ export class Engine {
     return out;
   }
 
+  /** Tells the run's streams that a call of it whose outcome is unknown was recorded or settled (`tool_effects`). */
+  effectsChanged(runId: string): void {
+    this.events.publish(runId, { type: "effects", runId });
+  }
+
   /** Tells the streams of `workspaceId` and the push sender that its questions changed. */
   questionChanged(workspaceId: string): void {
     this.questionChanges.publish(workspaceId, true);
@@ -2262,8 +2295,24 @@ export class Engine {
     // A call still under way when an earlier process stopped got no answer: its outcome is unknown (`tool_effects`). Not this
     // process's own, which may be under way now: a released workspace is recovered again (`redrainReleased`). With a gate,
     // other processes share the database and may be calling now: their embedder marks a gone process's (`uncertainCallsOf`).
-    const gone = this.connection ? or(isNull(toolEffects.connection), ne(toolEffects.connection, this.connection)) : undefined;
-    if (!this.gate) await uncertainCalls(this.db, and(inside(toolEffects.workspaceId), gone));
+    // This process's own whose answer its workspace's hold refused are under way no more (`heldSettles`); nor, with a gate, a
+    // call older than any call lasts (`OPEN_CALL_MS`): its process died while the workspace was held, and wasn't marked then.
+    const refused = [...heldSettles];
+    const mine = refused.length ? inArray(toolEffects.id, refused) : undefined;
+    const stale = lt(toolEffects.startedAt, new Date(Date.now() - OPEN_CALL_MS));
+    const which = this.gate
+      ? or(mine, stale)
+      : this.connection
+        ? or(isNull(toolEffects.connection), ne(toolEffects.connection, this.connection), mine)
+        : sql`true`;
+    await uncertainCalls(this.db, and(inside(toolEffects.workspaceId), which));
+    // Forgotten once seen settled: another workspace's, out of this scope, aren't seen at all.
+    if (mine)
+      for (const { id } of await this.db
+        .select({ id: toolEffects.id })
+        .from(toolEffects)
+        .where(and(mine, ne(toolEffects.state, "calling"))))
+        heldSettles.delete(id);
     // Queued messages whose chat went idle before the process could send them: sent last, below.
     const queued = await this.db
       .selectDistinct({ stepRunId: chatQueue.stepRunId, runId: chatQueue.runId })
@@ -3361,6 +3410,26 @@ export class Engine {
     const out: Out[] = [];
     await this.db.transaction((tx) => this.budgets.hold(tx, stepId, action, out));
     this.publish(out);
+  }
+
+  /**
+   * A Tool step waiting for a person to say what came of its call (`ToolCalls.waitFor`), in their answer's transaction: done
+   * again (back to pending: true, for its run to `advance` once committed), or failed, saying why. Nothing for a step that no longer waits.
+   */
+  private async toolSettled(tx: Tx, stepId: string, state: Settled, byNobody: boolean, out: Out[]): Promise<boolean> {
+    const [step] = await tx
+      .select()
+      .from(stepRuns)
+      .where(and(eq(stepRuns.id, stepId), eq(stepRuns.status, "waiting")))
+      .for("update");
+    if (!step) return false;
+    if (state !== "notHappened") {
+      await this.fail(tx, step, state === "happened" ? TOOL_HAPPENED : byNobody ? TOOL_NOBODY : TOOL_DECLINED, out);
+      return false;
+    }
+    const [again] = await tx.update(stepRuns).set({ status: "pending", startedAt: null }).where(eq(stepRuns.id, stepId)).returning();
+    out.push({ type: "step", step: stepView(again!) });
+    return true;
   }
 
   /** Fails the step and its run; the run's pending questions expire. */

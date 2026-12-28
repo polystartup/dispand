@@ -65,6 +65,8 @@ const NOT_USES: Record<string, string> = {
   "plugins/resolve.ts": "writes a plugin update's Approval, which is no escalation",
   "plugins/readings.ts": "writes the Approvals of Stem's release-notes fixes, each to the owner of the use it edits, which is no escalation",
   "questions/away.ts": "reads whom a waiting question was asked to, for whether its next hop is the last: its callers check the person's escalations first",
+  "tools/effect-settling.ts":
+    "writes the question about a call whose answer was lost, to its Job's first hop (`firstHop`) as the engine does, or to a private account's own person with no route; and whose answer settles it (`settleFromAnswer`, called from `QuestionFlow.answer`, which checks at use): never notifies one",
   "tools/ask-later.ts": "writes the question about a person's own account to that person, which is no escalation: it has no route and goes to nobody else",
   "triggers/test-support-private.ts": "a test helper: writes a proposal's Approval to its own person, which is no escalation: it has no route",
   "spending/items.ts":

@@ -97,6 +97,7 @@
     "tool": {
       "call": "Action d’outil appelée",
       "uncertain": "Résultat d’une action d’outil inconnu",
+      "settled": "Résultat inconnu d’une action d’outil établi",
       "moved": "Outil de runner déplacé vers un autre runner",
       "created": "Outil créé",
       "updated": "Outil modifié",
