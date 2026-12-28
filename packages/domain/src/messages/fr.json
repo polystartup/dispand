@@ -622,7 +622,7 @@
       "doneWhenRow": "Seul un déclencheur sur un changement de table vérifie la ligne qui l’a lancé, et pas quand une ligne est supprimée.",
       "doneWhenTable": "L’agent ne peut pas modifier cette table : la vérification ferait échouer chaque Job.",
       "doneWhenRunner": "Une commande de vérification s’exécute sur un runner : le harnais de cet agent n’en a pas.",
-      "doneWhenByJob": "Une commande de vérification est définie par un responsable de l’espace de travail, sur la fiche du déclencheur : un agent, un plugin ou un membre ne peut ni la définir ni la modifier."
+      "doneWhenByJob": "Une commande de vérification est définie par un gestionnaire de l’espace de travail, sur la fiche du déclencheur : un agent, un plugin ou un membre ne peut ni la définir ni la modifier."
     },
     "notWebhook": "Seul un déclencheur Webhook a une URL.",
     "notStandardSecret": "Ce n’est pas un secret Standard Webhooks. Copiez-le de nouveau depuis l’expéditeur, il commence par whsec_.",

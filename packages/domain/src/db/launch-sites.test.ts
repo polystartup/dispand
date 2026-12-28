@@ -79,6 +79,22 @@ const ALLOWED: [string, string, string, number, Kind, string?][] = [
   // A resume an event (or a message sent from one) asks for, enqueued in its session's write turn as its caller
   // returns: of that caller's run. It never rejects (`resume` logs its failure).
   ["engine/chats.ts", "Chats.chatInput", "this.keep(this.host.resume(chat));", 1, "inherits"],
+  // A check's reply settles in the scope of the advance that sent it (`waits`); its wake-ups re-scope to its run.
+  [
+    "engine/runner-check.ts",
+    "RunnerChecks.waits",
+    'this.shared.keep(ask.then((reply) => this.settle(runId, requestId, reply), (err: unknown) => { logError("runner check lost", err, { runnerId }); return this.settle(runId, requestId, { type: "check.ran", requestId, durationMs: 0, error: CHECK_LOST }); }).catch((err: unknown) => { logError("runner check not recorded", err, { runnerId }); this.wake(runId, requestId, passes.minutes * 60_000 + GRACE_MS); }).finally(() => this.asked.delete(requestId)));',
+    1,
+    "inherits",
+  ],
+  [
+    "engine/runner-check.ts",
+    "RunnerChecks.wake",
+    "setTimeout(() => { this.woken.delete(requestId); this.shared.keep(inRunScope(this.shared.db, runId, () => this.host.advance(runId))); }, ms + 1000).unref();",
+    1,
+    "re-scoped",
+  ],
+  ["engine/runner-check.ts", "RunnerChecks.wake", "this.shared.keep(inRunScope(this.shared.db, runId, () => this.host.advance(runId)));", 1, "re-scoped"],
   ["engine/session-resumes.ts", "SessionResumes.retired", "for (const step of rows) this.keep(this.resume(step));", 1, "inherits"],
   ["engine/engine.ts", "Engine.applyEvent", 'if (result.next === "resume") this.keep(this.resumes.resume(result.step, true));', 1, "inherits"],
   ["engine/session-starts.ts", "SessionStarts.dispatch", "this.keep(failed);", 1, "inherits"],

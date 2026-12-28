@@ -6,6 +6,7 @@ import { addProof, setCheck } from "../jobs/proof.ts";
 import { newId } from "../ids.ts";
 import { ACTIVE_RUN } from "./discovery.ts";
 import { logError } from "../log.ts";
+import { inRunScope } from "../db/scope.ts";
 import type { HarnessAdapter } from "./harness.ts";
 import { type Out, runView } from "./views.ts";
 
@@ -39,7 +40,7 @@ export class RunnerChecks {
   private readonly woken = new Set<string>();
 
   constructor(
-    private readonly shared: { db: Db; adapter: HarnessAdapter; keep(work: Promise<void>): void },
+    private readonly shared: { db: Db; adapter: HarnessAdapter; keep: (work: Promise<void>) => void },
     private readonly host: Host,
   ) {}
 
@@ -140,7 +141,7 @@ export class RunnerChecks {
     this.woken.add(requestId);
     setTimeout(() => {
       this.woken.delete(requestId);
-      this.shared.keep(this.host.advance(runId));
+      this.shared.keep(inRunScope(this.shared.db, runId, () => this.host.advance(runId)));
     }, ms + 1000).unref();
   }
 
