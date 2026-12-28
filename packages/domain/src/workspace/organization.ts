@@ -24,7 +24,7 @@ import { leaveTeams } from "./teams.ts";
 import { inviteToWorkspaces } from "./invitations.ts";
 import { EngineError } from "../engine/errors.ts";
 import { confirm, confirmation, requireConfirmed } from "../exports/confirm.ts";
-import { exportPlan } from "../exports/start.ts";
+import { exportPlan, refuseMove } from "../exports/start.ts";
 import type { RunnerHub } from "../runners/hub.ts";
 import { importRun } from "../imports/run.ts";
 import { importDiscard, importPart, importReview, importStatus } from "../imports/start.ts";
@@ -504,6 +504,7 @@ async function inOwned<T>(context: Caller & { db: Db }, workspaceId: string, wor
  * ends. Asked again, they are given that time again. A held one stays as it is.
  */
 const readyWorkspace = orgOwnerProcedure.input(Held).handler(async ({ context, input: { workspaceId } }) => {
+  refuseMove(context.db);
   const now = context.now?.() ?? new Date();
   await inOwned(context, workspaceId, (tx) => getReady(tx, { workspaceId, ownerId: context.ownerId, now }));
   await context.engine.endAtRest(now, workspaceId);
@@ -540,6 +541,7 @@ const cancelReadying = orgOwnerProcedure.input(Held).handler(({ context, input: 
  * (`STOPPED_BY_MOVE`), and every other session is told to end. A tool's call, a poll or a delivery ends by itself, within minutes.
  */
 const stopAtWork = orgOwnerProcedure.input(Held).handler(async ({ context, input: { workspaceId } }) => {
+  refuseMove(context.db);
   const now = context.now?.() ?? new Date();
   await inOwned(context, workspaceId, async () => {});
   await context.engine.endAtRest(now, workspaceId, true);

@@ -1354,6 +1354,7 @@
     "wrongPassword": "Ce n’est pas votre mot de passe. Réessayez.",
     "signInAgain": "Vous vous connectez ici sans mot de passe. Déconnectez-vous, reconnectez-vous, puis revenez dans les cinq minutes.",
     "tooManyTries": "Trop d’essais. Attendez une minute, puis réessayez.",
+    "onlyExports": "Là où plusieurs organisations partagent cette installation, une copie n'est qu'un export : un espace de travail ne peut pas être déplacé d'ici.",
     "underWay": "Une autre copie est en cours de création ou de vérification. Attendez la fin, puis réessayez.",
     "unnamed": {
       "removed": "Dans l’historique, ou un élément privé : « {{at}} » est laissé de côté, en tout ou partie, car il ne nomme plus ce qui existe.",

@@ -17,9 +17,9 @@ const { MoveWorkspace } = await import("./MoveWorkspace.tsx");
 
 const refused = (message: string, code = "FORBIDDEN") => Object.assign(new Error(message), { code });
 
-type Plan = { changes: { key: "export.unnamed.removed"; values: { at: string } }[]; more: number; signUpAgain: number };
+type Plan = { changes: { key: "export.unnamed.removed"; values: { at: string } }[]; more: number; signUpAgain: number; shared: boolean };
 /** The check's stream of one answer. */
-const planned = async function* (plan: Plan | Error | Promise<Plan> = { changes: [], more: 0, signUpAgain: 0 }) {
+const planned = async function* (plan: Plan | Error | Promise<Plan> = { changes: [], more: 0, signUpAgain: 0, shared: false }) {
   if (plan instanceof Error) throw plan;
   yield await plan;
 };
@@ -64,7 +64,7 @@ test("the dialog says what goes in and who is told, starts at its title, closes 
   const { user, dialog } = await open();
   const title = dialog.getByRole("heading", { name: "Download an encrypted copy of Engineering" });
   await waitFor(() => expect(document.activeElement).toBe(title));
-  expect(dialog.getByText(/^Everything goes in, passwords, keys and each person's private conversations/)).toBeTruthy();
+  expect(dialog.getByText(/^Everything goes in, keys and each person's private conversations, pages and memory included/)).toBeTruthy();
   expect(dialog.getByText("Whoever has the file and the passphrase can read all of it. Everyone in Engineering is told.")).toBeTruthy();
   await user.keyboard("{Escape}");
   expect(screen.queryByRole("dialog")).toBeNull();
@@ -78,7 +78,7 @@ test("the check comes first: what would change is listed, and nothing is chosen 
   expect(dialog.getByRole("status").textContent).toBe("Checking that everything can go in…");
   expect(dialog.queryByRole("radio")).toBeNull();
   expect(dialog.queryByRole("button", { name: "Download" })).toBeNull();
-  answer({ changes: [{ key: "export.unnamed.removed", values: { at: "fieldIds" } }], more: 2, signUpAgain: 2 });
+  answer({ changes: [{ key: "export.unnamed.removed", values: { at: "fieldIds" } }], more: 2, signUpAgain: 2, shared: false });
   const list = await dialog.findByRole("list", { name: "3 things change in the file, not here:" });
   expect(
     within(list)
@@ -91,7 +91,26 @@ test("the check comes first: what would change is listed, and nothing is chosen 
       "2 people have no sign-in in the copy: they will be invited, with their role, where it is loaded, and sign up with the same e-mail address.",
     ),
   ).toBeTruthy();
+  expect(dialog.getByText("How everyone signs in goes in too: their passwords as hashes, never the passwords themselves.")).toBeTruthy();
   expect(dialog.getAllByRole("radio")).toHaveLength(2);
+});
+
+test("on an install several organizations share, there is only the export: no move to choose, and only the owner's own sign-in goes", async () => {
+  fake.organization.exportPlan.mockImplementation(async () => planned({ changes: [], more: 0, signUpAgain: 2, shared: true }));
+  const opened = await open();
+  const { user, dialog } = opened;
+  await fill(opened);
+  expect(dialog.queryByRole("radio")).toBeNull();
+  expect(dialog.queryByText(/^Move with this file/)).toBeNull();
+  expect(
+    dialog.getByText(
+      "Only your own sign-in goes in: no one else's password or second factor. Everyone else is invited, with their role, where the copy is loaded.",
+    ),
+  ).toBeTruthy();
+  expect(dialog.queryByText(/no sign-in in the copy|passwords as hashes/)).toBeNull();
+  await user.click(dialog.getByRole("button", { name: "Download" }));
+  await waitFor(() => expect(downloadExport).toHaveBeenCalledWith({ workspaceId: "w", purpose: "backup", passphrase: "twelve characters" }, expect.anything()));
+  expect(fake.organization.readyWorkspace).not.toHaveBeenCalled();
 });
 
 test("nobody to sign up again: the dialog doesn't say it", async () => {

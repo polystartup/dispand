@@ -11,7 +11,7 @@ import { planArchive } from "../archive/write.ts";
 import { recordAudit } from "../audit/record.ts";
 import { type Db, hasOneConnection } from "../db/client.ts";
 import { agents, heldDeliveries, triggers, workspaces } from "../db/schema.ts";
-import { inScope } from "../db/scope.ts";
+import { inScope, isSharedBySeveral } from "../db/scope.ts";
 import { errorKind, logError } from "../log.ts";
 import { type Message, message, say } from "../messages/index.ts";
 import { type InitialContext, orgOwnerProcedure, saidError } from "../rpc/context.ts";
@@ -73,7 +73,12 @@ const SHARED = new Set<Kind>([
  * What an export would change: the first of the changes, and how many more; and how many people sign up again where it goes, never
  * who or why. Named, so that the router's own type stays short enough to be written out.
  */
-export type ExportPlan = { changes: Message[]; more: number; signUpAgain: number };
+export type ExportPlan = { changes: Message[]; more: number; signUpAgain: number; shared: boolean };
+
+/** Where several organizations share the install, a copy is only an export: no workspace is held, nor anything stopped, to move it. */
+export function refuseMove(db: Db): void {
+  if (isSharedBySeveral(db)) throw new ORPCError("FORBIDDEN", message("export.onlyExports"));
+}
 
 /**
  * What an export would change to fit the format, each by its item and never by a value; what can't be exported is refused by
@@ -88,17 +93,18 @@ export const exportPlan = orgOwnerProcedure.input(z.object({ workspaceId: z.stri
     withWorkspace(sourceOf(context, input.workspaceId), async (model, _names, at) => ({
       ...(await planArchive(model, signal)),
       signUpAgain: (await signingUpAgain(at)).size,
+      shared: at.shared,
     })),
   ).finally(done);
   planned.catch(() => {});
   return (async function* (): AsyncGenerator<ExportPlan, void, void> {
-    const { repairs, more, signUpAgain } = await planned.catch((err: unknown) => {
+    const { repairs, more, signUpAgain, shared } = await planned.catch((err: unknown) => {
       throw saidError(err);
     });
     const changes = repairs.map(({ kind, at, change, name }) =>
       SHARED.has(kind) && name !== null ? say(`archive.repair.${change}`, { item: name, at }) : say(`export.unnamed.${change}`, { at }),
     );
-    yield { changes, more, signUpAgain };
+    yield { changes, more, signUpAgain, shared };
   })();
 });
 
@@ -139,6 +145,7 @@ export const ExportInput = z.object({
  */
 export const startExport = orgOwnerProcedure.input(ExportInput).handler(async ({ context, input }) => {
   const { workspaceId, purpose, passphrase } = input;
+  if (purpose === "move") refuseMove(context.db);
   const { organizationId } = context.access;
   await requireConfirmed(context);
   const { name } = await ownedWorkspace(context.db, organizationId, workspaceId);

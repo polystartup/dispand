@@ -28,6 +28,8 @@ Everyone in the workspace gets a notice in their [Inbox](../inbox/inbox.md): who
 3. Choose what the copy is for:
    - **Move with this file**: the workspace stops working here and stays read-only until you release it.
    - **Keep a backup**: the workspace keeps working here.
+
+   A shared install only exports: where several organizations share the install, there is no choice, and the copy is a backup. The workspace keeps working here, and is moved by loading the copy elsewhere.
 4. Type a **Passphrase** of at least 12 characters, twice, or select **Suggest one** for five random words, then **Copy**.
 5. Enter your password. Dispand asks for it again five minutes later. If you sign in without a password, sign out and in again, then come back within five minutes.
 6. Select **Download**, and keep the window open until the file is saved.
@@ -46,7 +48,7 @@ An export refuses a skill whose `SKILL.md` frontmatter holds more than 50,000 va
 
 ## Move a workspace
 
-With **Move with this file**, the workspace gets ready first: no new Job starts, and every session ends. What is at work has 10 minutes to end. The dialog lists it: sessions, Jobs, runners that hold the move up, calls of a tool, triggers checking for new items, notices on their way. The move goes on by itself once nothing is left. You can also:
+A shared install only exports, so this section is for an install of one organization. With **Move with this file**, the workspace gets ready first: no new Job starts, and every session ends. What is at work has 10 minutes to end. The dialog lists it: sessions, Jobs, runners that hold the move up, calls of a tool, triggers checking for new items, notices on their way. The move goes on by itself once nothing is left. You can also:
 
 - select **Stop it**, or **Stop them**, to end the sessions and the Jobs now, whoever's they are. Each says "Stopped by the move: run it again there." The rest ends by itself within minutes;
 - after 10 minutes, select **Wait** for 10 more;
