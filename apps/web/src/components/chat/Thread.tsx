@@ -674,7 +674,11 @@ function ChatThreadView({
   const removed = run?.run.contentRemovedAt;
   // Nothing said yet, and nothing went wrong: the invitation to start.
   const runId = run?.run.id;
-  const browserTarget = useMemo(() => (runId ? { runId, ...(chatStepId ? { stepRunId: chatStepId } : {}) } : null), [runId, chatStepId]);
+  const turn = run?.messages.findLast((m) => m.stepRunId === chatStepId && m.role === "user")?.id;
+  const browserTarget = useMemo(
+    () => (runId ? { runId, ...(chatStepId ? { stepRunId: chatStepId } : {}), ...(turn ? { turn } : {}) } : null),
+    [runId, chatStepId, turn],
+  );
   const messages = threadMessages(run, chatStepId);
   const step = run?.steps.find((s) => s.id === chatStepId);
   const empty = !!removed || (messages.length === 0 && step?.status !== "failed");

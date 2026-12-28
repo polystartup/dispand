@@ -8,8 +8,11 @@ import { refused } from "../../lib/run-watch.ts";
 // While the agent works with its Browser, a person who may open the run can watch what that browser shows, a frame a
 // second at most (`runs.browser`). Closed by default: an open view holds a connection, and it is closed again with the turn.
 
-/** The run whose thread this is, and its chat's step when it has one, for a view of its Browser. */
-export type BrowserTarget = { runId: string; stepRunId?: string };
+/**
+ * The run whose thread this is, and its chat's step when it has one, for a view of its Browser. `turn`: the owner's
+ * message the running turn answers, so a view opened in it stays open while that turn runs, and the next starts closed.
+ */
+export type BrowserTarget = { runId: string; stepRunId?: string; turn?: string };
 export const BrowserRun = createContext<BrowserTarget | null>(null);
 
 // A Browser action as a CLI names it (mcp__x__browser_click, x.browser_click) or as a stored trace labels it ("Browser browser_click").
@@ -76,10 +79,23 @@ function Screen({ target }: { target: BrowserTarget }) {
   );
 }
 
+// The turn each view is open in, by run and step. A card splitting a running turn ends its work part, and the next one
+// (after the card's own render, with no work part live) opens again on it (`watching`), even before its first Browser action.
+const openIn = new Map<string, string | undefined>();
+const keyOf = (target: BrowserTarget) => `${target.runId}:${target.stepRunId ?? ""}`;
+/** Whether a view of this target is open in its turn. */
+export const watching = (target: BrowserTarget) => openIn.has(keyOf(target)) && openIn.get(keyOf(target)) === target.turn;
+
 /** A button to watch the agent's browser, and the view once opened. */
 export function BrowserLive({ target }: { target: BrowserTarget }) {
   const { t } = useTranslation("chat");
-  const [open, setOpen] = useState(false);
+  const key = keyOf(target);
+  const [open, setOpen] = useState(() => watching(target));
+  const toggle = () => {
+    if (open) openIn.delete(key);
+    else openIn.set(key, target.turn);
+    setOpen(!open);
+  };
   const id = useId();
   return (
     <div className="min-w-0">
@@ -87,7 +103,7 @@ export function BrowserLive({ target }: { target: BrowserTarget }) {
         type="button"
         aria-expanded={open}
         aria-controls={id}
-        onClick={() => setOpen((o) => !o)}
+        onClick={toggle}
         className="group flex min-h-11 items-center gap-2 rounded text-[13px] text-muted hover:text-fg focus-visible:outline-2 focus-visible:outline-accent"
       >
         <Globe size={14} aria-hidden />
@@ -96,15 +112,24 @@ export function BrowserLive({ target }: { target: BrowserTarget }) {
       </button>
       <div id={id}>
         {/* A new target starts from nothing, never with the last one's frame. */}
-        {open && <Screen key={`${target.runId}:${target.stepRunId ?? ""}`} target={target} />}
+        {open && <Screen key={key} target={target} />}
       </div>
     </div>
   );
 }
 
-/** A running Job's page: the browser of the step whose agent last used Browser, not merely the newest step. */
-export function RunBrowser({ runId, messages }: { runId: string; messages: Parameters<typeof browserStep>[0] }) {
-  const browsed = browserStep(messages);
+/** A running Job's page: the browser of the live step whose agent last used Browser, not merely the newest step, nor an ended one. */
+export function RunBrowser({
+  runId,
+  messages,
+  steps,
+}: {
+  runId: string;
+  messages: Parameters<typeof browserStep>[0];
+  steps: readonly { id: string; status: string }[];
+}) {
+  const live = new Set(steps.filter((s) => s.status === "running" || s.status === "waiting").map((s) => s.id));
+  const browsed = browserStep(messages.filter((m) => !m.stepRunId || live.has(m.stepRunId)));
   if (!browsed) return null;
   return (
     <div className="mb-6">
