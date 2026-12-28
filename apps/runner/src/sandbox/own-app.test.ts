@@ -182,6 +182,15 @@ test("an answer the browser can't be given, or one cut midway, fails that reques
       });
     answer = "HTTP/1.1 042 Odd\r\ncontent-length: 0\r\n\r\n";
     expect(await get()).toBe("502 ended");
+    // An event stream's headers reach the browser before any event.
+    answer = "HTTP/1.1 200 OK\r\ncontent-type: text/event-stream\r\n\r\nopencut";
+    const opened = await new Promise<number>((done) => {
+      const req = request({ host: "127.0.0.1", port: proxyPort, path: `http://localhost:${port}/events`, headers: { "sec-fetch-site": "same-origin" } });
+      req.once("response", (res) => (done(res.statusCode!), res.resume()));
+      req.once("error", () => done(0));
+      req.end();
+    });
+    expect(opened).toBe(200);
     answer = "HTTP/1.1 200 OK\r\ncontent-length: 100\r\n\r\nhellocut";
     expect(await get()).toMatch(/cut$/);
     // The proxy still serves.

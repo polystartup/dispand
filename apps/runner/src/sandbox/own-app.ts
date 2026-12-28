@@ -60,7 +60,8 @@ export function ownAppRoute(address: () => Promise<string | undefined>) {
       if (!host) return refuse(res, 502, unanswered(port));
       const headers = Object.fromEntries(Object.entries(req.headers).filter(([k]) => !HOP.has(k)));
       // The app sees the Host the browser sent (`localhost:<port>`), which dev servers check.
-      const upstream = request({ host, port, method: req.method, path: `${target.pathname}${target.search}`, headers, setHost: false });
+      // Its own connection (`agent: false`): straight to the worker, never through a proxy of the runner's environment.
+      const upstream = request({ host, port, method: req.method, path: `${target.pathname}${target.search}`, headers, setHost: false, agent: false });
       upstream.once("response", (answer) => {
         try {
           res.writeHead(answer.statusCode ?? 502, answer.rawHeaders);
@@ -69,6 +70,8 @@ export function ownAppRoute(address: () => Promise<string | undefined>) {
           answer.destroy();
           return refuse(res, 502, unanswered(port));
         }
+        // Sent at once: an event stream's first event may be long to come.
+        res.flushHeaders();
         // An answer cut midway ends the browser's too.
         pipeline(answer, res, () => undefined);
       });
