@@ -19,10 +19,20 @@ export function RunProof({ proof }: { proof: Proof[] | undefined }) {
   const tableName = (id: string) => tables.data?.find((x) => x.id === id)?.name ?? t("proof.aTable");
   const checks = proof.filter((p) => p.kind !== "claim");
   const claims = proof.filter((p) => p.kind === "claim");
+  const checkLine = (p: Extract<Proof, { kind: "check" }>) => {
+    const of = { sha: p.sha?.slice(0, 7), branch: p.branch };
+    if (p.at === null) return t("proof.checking", of);
+    // Its reason is the runner's own sentence ("The check couldn't run: …").
+    if (p.error) return p.error;
+    if (p.timedOut) return t("proof.checkTimedOut", of);
+    return t(p.passed ? "proof.checkPassed" : "proof.checkFailed", { ...of, code: p.exitCode });
+  };
   const line = (p: Exclude<Proof, { kind: "claim" }>) =>
-    p.kind === "wrote"
-      ? t(p.passed ? "proof.wrote" : "proof.wroteNot", { table: tableName(p.tableId) })
-      : t(p.passed ? "proof.row" : p.version === null ? "proof.rowGone" : "proof.rowNot");
+    p.kind === "check"
+      ? checkLine(p)
+      : p.kind === "wrote"
+        ? t(p.passed ? "proof.wrote" : "proof.wroteNot", { table: tableName(p.tableId) })
+        : t(p.passed ? "proof.row" : p.version === null ? "proof.rowGone" : "proof.rowNot");
   return (
     <section aria-labelledby="run-proof" className="mb-6 rounded-2xl bg-surface px-5 py-4 shadow-card">
       <h2 id="run-proof" className="text-[16px] font-medium">
@@ -31,8 +41,18 @@ export function RunProof({ proof }: { proof: Proof[] | undefined }) {
       <ul className="mt-2 flex flex-col divide-y divide-[var(--line)]">
         {checks.map((p, i) => (
           <li key={`c${i}`} className="py-2">
-            <p className={`break-words text-[14px] font-medium ${p.passed ? "" : "text-danger"}`}>{line(p)}</p>
-            <p className="text-[13px] text-muted">{t("proof.byDispand", { when: format.dateTimeSeconds(p.at) })}</p>
+            <p className={`break-words text-[14px] font-medium ${p.passed || p.at === null ? "" : "text-danger"}`}>{line(p)}</p>
+            <p className="text-[13px] text-muted">
+              {p.at !== null
+                ? t("proof.byDispand", { when: format.dateTimeSeconds(p.at) })
+                : p.kind === "check" && t("proof.checkStarted", { when: format.dateTimeSeconds(p.startedAt) })}
+            </p>
+            {p.kind === "check" && p.output && (
+              <details className="mt-1">
+                <summary className="cursor-pointer text-[13px] text-muted">{t("proof.checkOutput")}</summary>
+                <pre className="mt-1 max-h-80 overflow-auto whitespace-pre-wrap break-words rounded-lg bg-[var(--line)] p-2 text-[12px]">{p.output}</pre>
+              </details>
+            )}
           </li>
         ))}
         {claims.map((p, i) => (
@@ -47,7 +67,8 @@ export function RunProof({ proof }: { proof: Proof[] | undefined }) {
 }
 
 /** A list's word for a Job's proof (`proofWord`), after its other marks. */
-export function ProofWord({ word, className }: { word: "checked" | "notChecked" | null | undefined; className: string }) {
+export function ProofWord({ word, className }: { word: "checked" | "notChecked" | "checking" | null | undefined; className: string }) {
   const { t } = useTranslation("runs");
-  return word ? <span className={className}>· {t(word === "checked" ? "proof.checked" : "proof.notChecked")}</span> : null;
+  const key = { checked: "proof.checked", notChecked: "proof.notChecked", checking: "proof.checkingWord" } as const;
+  return word ? <span className={className}>· {t(key[word])}</span> : null;
 }

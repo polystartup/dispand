@@ -13,6 +13,7 @@ import {
   TEXT,
 } from "@dispand/runner-protocol";
 import { z } from "zod";
+import { CheckBranch, CheckRepository } from "@dispand/runner-protocol";
 import { LimitRule } from "../agents/limits.ts";
 import { AgentFields } from "../agents/procedures.ts";
 import { ShowInput } from "../artifacts/show.ts";
@@ -65,7 +66,7 @@ import { allStorable } from "../plugins/marketplace.ts";
 import { MAX_NOTE as MAX_SETUP_NOTE, MAX_NOTES as MAX_SETUP_NOTES } from "../plugins/setup-draft.ts";
 import { Cents, TimeZoneInput } from "../spending/procedures.ts";
 import { StorableText } from "../text.ts";
-import { INTERACTION, JOB, MAX_CONDITIONS } from "../triggers/model.ts";
+import { INTERACTION, JOB, MAX_CONDITIONS, PassesCheck } from "../triggers/model.ts";
 import { AgentStep } from "../workflows/model.ts";
 import { SaveInput } from "../workflows/procedures.ts";
 import {
@@ -234,8 +235,9 @@ const JobCheck = only({
     .min(1)
     .max(MAX_CONDITIONS)
     .nullable(),
+  passes: PassesCheck.nullable(),
 })
-  .refine((d) => d.wroteInId !== null || d.rowMeets !== null, { path: ["wroteInId"] })
+  .refine((d) => d.wroteInId !== null || d.rowMeets !== null || d.passes !== null, { path: ["wroteInId"] })
   .nullable();
 /**
  * A Job, a workflow's run or a conversation. Who may read it is the product's rule (`readableRun`), of these keys alone:
@@ -281,6 +283,19 @@ const JobRecord = only({
         z.strictObject({ kind: z.literal("wrote"), tableId: Named("tables"), passed: z.boolean(), at: Time }),
         z.strictObject({ kind: z.literal("row"), passed: z.boolean(), gone: z.boolean(), at: Time }),
         z.strictObject({ kind: z.literal("claim"), text: Short, at: Time }),
+        // A runner's check, by the runner's name then; its output is content (`LONG`).
+        z.strictObject({
+          ...{ kind: z.literal("check"), runnerId: Named("runners").nullable(), repository: CheckRepository, branch: CheckBranch },
+          ...{
+            sha: z
+              .string()
+              .regex(/^([0-9a-f]{40}|[0-9a-f]{64})$/)
+              .nullable(),
+            passed: z.boolean().nullable(),
+          },
+          ...{ exitCode: z.int().min(0).max(255).nullable(), timedOut: z.boolean(), error: Short.nullable(), output: Long.nullable() },
+          ...{ startedAt: Time, at: Time.nullable() },
+        }),
       ]),
     )
     .max(MAX_LISTED)

@@ -1,9 +1,11 @@
-import { mkdirSync, readFileSync, rmSync } from "node:fs";
+import { lstatSync, mkdirSync, readFileSync, rmSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import {
   atLeast,
   GRANT_ENDED,
   type Answer,
+  type CheckRanMessage,
+  type CheckRunMessage,
   type HarnessEvent,
   JOB_FILES_PATH,
   JOB_SERVER_NAME,
@@ -20,6 +22,7 @@ import {
   type SessionStart,
 } from "@dispand/runner-protocol";
 import { BypassRefused, type ClaudeDeps, startClaudeSession } from "./claude.ts";
+import { CHECK_NO_FOLDER, CHECK_STOPPING, runCheck } from "./check.ts";
 import { asRun } from "./native-permissions.ts";
 import { realOf } from "./boundary.ts";
 import { type CodexDeps, startCodexSession } from "./codex/session.ts";
@@ -74,6 +77,7 @@ type SessionMessage = Exclude<
       | "session.narrow"
       | "browser.watch"
       | "files.send"
+      | "check.run"
       | "plugin.request"
       | "models.request"
       | "commands.request"
@@ -651,7 +655,7 @@ export class Sessions {
         keepDays: this.config.keepRunsDays ?? 0,
         atStart,
         lastUse: this.lastUse,
-        inUse: (runKey) => this.runInUse(runKey, ""),
+        inUse: (runKey) => this.runInUse(runKey, "") || this.checking.has(runKey),
         removing: async (runKey, remove) => {
           this.removing.add(runKey);
           try {
@@ -820,6 +824,41 @@ export class Sessions {
         error = `The runner couldn't hand over the file: ${err instanceof AttachmentsRefused ? err.message : "it couldn't be read or sent"}.`;
       }
     return { type: "files.sent", requestId: msg.requestId, ...(error ? { error } : {}) };
+  }
+
+  /** Run folders a check copies from now, with how many: the sweep leaves them. */
+  private readonly checking = new Map<string, number>();
+
+  /**
+   * Runs a "Done when" check on a commit in a run folder (`check.run`, protocol 66, `check.ts`): refused while the runner
+   * drains or stops, as a start is, and for a run folder that isn't there (or is being removed). Its folder is in use
+   * while it runs, so no sweep removes it.
+   */
+  async runCheck(msg: CheckRunMessage): Promise<CheckRanMessage> {
+    const refused = (error: string): CheckRanMessage => ({ type: "check.ran", requestId: msg.requestId, durationMs: 0, error });
+    if (this.refusing) return refused(CHECK_STOPPING);
+    const root = realOf(this.config.roots[0]!);
+    const folder = join(root, "runs", msg.runKey);
+    if (this.removing.has(msg.runKey) || realOf(folder) !== folder || !lstatSync(folder, { throwIfNoEntry: false })?.isDirectory())
+      return refused(CHECK_NO_FOLDER);
+    if (!this.lastUse.use(msg.runKey)) return refused(CHECK_NO_FOLDER);
+    this.checking.set(msg.runKey, (this.checking.get(msg.runKey) ?? 0) + 1);
+    // A stop ends it (`shutdown`), as it aborts a session: answered, and its worker or process gone before the runner is.
+    const running = runCheck(msg, folder, { root, signal: this.closing.signal, ...(this.options.sandbox ? { sandbox: this.options.sandbox } : {}) });
+    const settled = running.then(
+      () => undefined,
+      () => undefined,
+    );
+    this.inFlight.add(settled);
+    try {
+      return await running;
+    } finally {
+      this.inFlight.delete(settled);
+      const left = this.checking.get(msg.runKey)! - 1;
+      if (left) this.checking.set(msg.runKey, left);
+      else this.checking.delete(msg.runKey);
+      if (!left && !this.runInUse(msg.runKey, "")) this.lastUse.date([msg.runKey]);
+    }
   }
 
   /** Fetches a plugin's server, checked against this machine's record, ready to start. */

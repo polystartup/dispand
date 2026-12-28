@@ -445,6 +445,7 @@ export class Connection {
           | "files.fetched"
           | "files.sent"
           | "session.narrowed"
+          | "check.ran"
           | "subscription.enroll"
           | "grant.check"
           | "plan.limits"

@@ -256,6 +256,7 @@ function jobWords(h: Ground) {
       ? {
           wroteInId: nameOrNull("tables", d.wroteIn),
           rowMeets: d.rowMeets?.map(({ fieldId, op, value }) => ({ fieldId: its("fields", fieldId), op, value: value ?? null })) ?? null,
+          passes: d.passes ?? null,
         }
       : null;
   const firing = (f: db.RunTrigger): HistoryRecord<"jobs">["trigger"] => {
@@ -334,7 +335,13 @@ function jobKinds(h: Ground): Pick<HistoryModel, "roots" | "jobs" | "cases"> {
         ? { ...p, tableId: named("tables", p.tableId) }
         : p.kind === "row"
           ? { kind: p.kind, passed: p.passed, gone: p.version === null, at: p.at }
-          : { ...p, text: text(p.text) },
+          : p.kind === "claim"
+            ? { ...p, text: text(p.text) }
+            : {
+                ...{ kind: p.kind, runnerId: nameOrNull("runners", p.runnerId), repository: p.repository, branch: p.branch, sha: p.sha, passed: p.passed },
+                ...{ exitCode: p.exitCode ?? null, timedOut: !!p.timedOut, error: p.error ?? null, output: p.output === undefined ? null : text(p.output) },
+                ...{ startedAt: p.startedAt, at: p.at },
+              },
     );
   const input = (i: db.CaseInput): HistoryRecord<"cases">["input"] => {
     if (i.kind === "poll") return { kind: i.kind, itemId: named("items", i.itemId), content: text(i.content) };

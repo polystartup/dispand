@@ -637,7 +637,16 @@
     "deletedTable": "A deleted table",
     "row": "The row that started it",
     "addCondition": "Add a check on the row",
-    "broken": "This check is skipped until you fix it. {{reason}}"
+    "broken": "This check is skipped until you fix it. {{reason}}",
+    "passes": {
+      "legend": "A command passes on the branch",
+      "hint": "Run on the runner the Job used, on a fresh copy of the branch's latest commit, with no secret of the workspace. The Job's run folder must hold a copy of the repository, which must be public; the agent must run on a runner.",
+      "command": "Command",
+      "repository": "Repository",
+      "branch": "Branch",
+      "directory": "Folder in the repository",
+      "minutes": "Time limit, in minutes"
+    }
   },
   "escalations": {
     "title": "May escalate",

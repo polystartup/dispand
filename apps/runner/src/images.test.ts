@@ -7,7 +7,7 @@ import { parseRunnerMessage, type ServerToRunner } from "@dispand/runner-protoco
 import { expect, test, vi } from "vitest";
 import { WebSocketServer } from "ws";
 import { CLAUDE_CODE_LOCK, claudeCodeDir, WORKER_CLAUDE_CODE } from "./claude-code.ts";
-import { NO_NATIVE_INSTALL, refuseLaunch, SANDBOX_PENDING } from "./image-gate.ts";
+import { CHECK_SANDBOX_PENDING, NO_NATIVE_INSTALL, refuseLaunch, SANDBOX_PENDING } from "./image-gate.ts";
 
 const dockerfile = (path: string) => readFile(path, "utf8");
 const CLIS = /^COPY apps\/runner\/clis\/package\.json apps\/runner\/clis\/package-lock\.json \/opt\/dispand-clis\/$/m;
@@ -80,6 +80,16 @@ test("› every server-triggered launch is refused by the image until the sandbo
     { type: "plugin.request", requestId: "q_plugin", operation: { action: "list" } },
     { type: "tool.discover", requestId: "q_discover", tool: "echo" },
     { type: "tool.call", requestId: "q_call", tool: plugin, action: "a", arguments: {} },
+    {
+      type: "check.run",
+      requestId: "q_check",
+      runKey: "k",
+      repository: "https://github.com/a/b",
+      branch: "main",
+      directory: ".",
+      command: "true",
+      timeoutMs: 60_000,
+    },
   ];
   const received: unknown[] = [];
   let hello = "";
@@ -140,7 +150,7 @@ test("› every server-triggered launch is refused by the image until the sandbo
         modelKeys: { openai: "sk-runner-openai-0123456789" },
       }),
     );
-    await vi.waitFor(() => expect(received).toHaveLength(7), { timeout: 15_000 });
+    await vi.waitFor(() => expect(received).toHaveLength(8), { timeout: 15_000 });
     // Its key's name, never its value: Dispand offers Codex on it without a login.
     expect(parseRunnerMessage(hello)).toMatchObject({ type: "hello", clis: { modelKeys: ["openai"] } });
     expect(hello).not.toContain("sk-runner-openai");
@@ -154,6 +164,7 @@ test("› every server-triggered launch is refused by the image until the sandbo
         { type: "plugin.replied", requestId: "q_plugin", report: { error: NO_NATIVE_INSTALL } },
         { type: "tool.discovered", requestId: "q_discover", error },
         { type: "tool.called", requestId: "q_call", error },
+        { type: "check.ran", requestId: "q_check", durationMs: 0, error: CHECK_SANDBOX_PENDING },
         expect.objectContaining({ type: "event", sessionId: "s1", event: { type: "error", message: error } }),
       ]),
     );

@@ -277,6 +277,7 @@ test("a field edited, a row deleted and a file swept while changes of rows still
   expect(triggers.find((t) => t.id === its("triggers", watch.id))!.doneWhen).toEqual({
     wroteIn: { tableId: its("tables", table.id) },
     rowMeets: [{ fieldId: null, op: "is", value: "x" }],
+    passes: null,
   });
   expect(workflows[0]!.def.steps).toMatchObject([{ inputs: [{ fieldId: null }] }, { filters: [{ fieldId: null }] }]);
   expect(pages[0]!.approvals[0]!.code).toBe(

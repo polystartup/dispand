@@ -620,7 +620,9 @@
       "doneWhenEmpty": "Une vérification nomme une table, des conditions sur la ligne, ou les deux.",
       "doneWhenChat": "Une conversation n’a pas de vérification de son résultat.",
       "doneWhenRow": "Seul un déclencheur sur un changement de table vérifie la ligne qui l’a lancé, et pas quand une ligne est supprimée.",
-      "doneWhenTable": "L’agent ne peut pas modifier cette table : la vérification ferait échouer chaque Job."
+      "doneWhenTable": "L’agent ne peut pas modifier cette table : la vérification ferait échouer chaque Job.",
+      "doneWhenRunner": "Une commande de vérification s’exécute sur un runner : le harnais de cet agent n’en a pas.",
+      "doneWhenByJob": "Une commande de vérification est définie par une personne, dans la fiche du déclencheur : un agent ne peut ni la définir ni la modifier."
     },
     "notWebhook": "Seul un déclencheur Webhook a une URL.",
     "notStandardSecret": "Ce n’est pas un secret Standard Webhooks. Copiez-le de nouveau depuis l’expéditeur, il commence par whsec_.",
@@ -856,7 +858,10 @@
       "doneWhen": {
         "noRow": "Terminé, mais son résultat n’est pas là : il n’a ajouté ni modifié aucune ligne dans {{table}}.",
         "rowUnmet": "Terminé, mais son résultat n’est pas là : la ligne qui l’a lancé ne répond pas à la vérification du déclencheur.",
-        "rowGone": "Terminé, mais son résultat n’est pas là : la ligne qui l’a lancé a été supprimée."
+        "rowGone": "Terminé, mais son résultat n’est pas là : la ligne qui l’a lancé a été supprimée.",
+        "checkFailed": "Terminé, mais sa vérification échoue sur le commit {{sha}} (code de sortie {{code}}).",
+        "checkTimedOut": "Terminé, mais sa vérification a dépassé sa limite de temps ({{minutes}} min) sur le commit {{sha}}.",
+        "checkCouldntRun": "Terminé, mais sa vérification ne s’est pas exécutée. {{reason}}"
       },
       "waitNoTime": "Le moment que cette étape attend n’est pas une date et une heure avec son décalage (ISO 8601, comme 2027-01-04T09:00:00+01:00).",
       "waitTooFar": "Le moment que cette étape attend est à plus de {{max}} jours.",

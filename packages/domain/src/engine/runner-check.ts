@@ -1,0 +1,118 @@
+import type { CheckRanMessage } from "@dispand/runner-protocol";
+import { and, desc, eq, isNotNull } from "drizzle-orm";
+import type { Db, Tx } from "../db/client.ts";
+import { type JobCheckProof, runs, stepRuns } from "../db/schema.ts";
+import { addProof, setCheck } from "../jobs/proof.ts";
+import { newId } from "../ids.ts";
+import { logError } from "../log.ts";
+import type { HarnessAdapter } from "./harness.ts";
+import { type Out, runView } from "./views.ts";
+
+// A trigger's "Done when" check on a commit (`passes`): as a Job that ended well is about to succeed, its runner checks the
+// branch's commit in the Job's run folder (`check.run`); the Job stays running ("Checking…") until the reply, which is
+// recorded as proof, then ends as `checkResult` says. One check a Job: the correction loop (tries) is a later slice.
+
+/** What the Job is told when no reply came: offline, gone, timed out, or lost with this server. */
+export const CHECK_LOST = "The check couldn't run: no answer came from its runner.";
+const NO_RUNNER = "The check couldn't run: the Job ran on no runner.";
+/** How long past its time limit a check may still answer before its Job stops waiting (`waits`, after a restart). */
+const GRACE_MS = 5 * 60_000;
+
+type Host = {
+  advance(runId: string): Promise<void>;
+  runTx<T>(runId: string, work: (tx: Tx) => Promise<T>): Promise<T | undefined>;
+  publish(out: Out[]): void;
+};
+
+export class RunnerChecks {
+  constructor(
+    private readonly shared: { db: Db; adapter: HarnessAdapter; keep(work: Promise<void>): void },
+    private readonly host: Host,
+  ) {}
+
+  /**
+   * Whether a Job that ended well waits for its check before it ends: its trigger asks for one, and none ended yet. The
+   * first time, the check is recorded as running and sent to the runner its step last ran on; a check this server lost
+   * (past its limit and `GRACE_MS`, a restart since) ends as `CHECK_LOST`.
+   */
+  async waits(runId: string): Promise<boolean> {
+    const out: Out[] = [];
+    const send = await this.host.runTx(runId, async (tx) => {
+      const [run] = await tx.select().from(runs).where(eq(runs.id, runId));
+      const passes = run && "doneWhen" in run.trigger ? run.trigger.doneWhen?.passes : undefined;
+      if (!run || !passes) return false;
+      const check = (run.proof ?? []).findLast((p): p is JobCheckProof => p.kind === "check");
+      if (check && check.at !== null) return false;
+      if (check) {
+        if (Date.parse(check.startedAt) + passes.minutes * 60_000 + GRACE_MS > Date.now()) return true;
+        await setCheck(tx, runId, check.requestId, { ...check, error: CHECK_LOST, at: new Date().toISOString() });
+        return false;
+      }
+      const [step] = await tx
+        .select({ runnerId: stepRuns.runnerId, start: stepRuns.start })
+        .from(stepRuns)
+        .where(and(eq(stepRuns.runId, runId), isNotNull(stepRuns.runnerId)))
+        .orderBy(desc(stepRuns.startedAt))
+        .limit(1);
+      const now = new Date().toISOString();
+      const item: JobCheckProof = {
+        ...{ kind: "check", requestId: newId("req"), runnerId: step?.runnerId ?? null, repository: passes.repository, branch: passes.branch },
+        ...{ sha: null, passed: null, startedAt: now, at: null },
+      };
+      const runKey = step?.start?.runKey;
+      if (!step?.runnerId || !runKey) {
+        await addProof(tx, runId, [{ ...item, error: NO_RUNNER, at: now }]);
+        return false;
+      }
+      await addProof(tx, runId, [item]);
+      await this.shown(tx, runId, out);
+      return { runnerId: step.runnerId, requestId: item.requestId, runKey, passes };
+    });
+    this.host.publish(out);
+    if (typeof send !== "object") return send ?? false;
+    const { runnerId, requestId, runKey, passes } = send;
+    const msg = { type: "check.run" as const, requestId, runKey, ...passes, timeoutMs: passes.minutes * 60_000 };
+    const ask = this.shared.adapter.runCheck ? this.shared.adapter.runCheck(runnerId, msg) : Promise.reject(new Error("no runner adapter"));
+    this.shared.keep(
+      ask.then(
+        (reply) => this.settle(runId, requestId, reply),
+        (err: unknown) => {
+          logError("runner check lost", err, { runnerId });
+          return this.settle(runId, requestId, { type: "check.ran", requestId, durationMs: 0, error: CHECK_LOST });
+        },
+      ),
+    );
+    return true;
+  }
+
+  /** Records the runner's reply on its check, while that one still runs, then lets the Job end. */
+  private async settle(runId: string, requestId: string, reply: CheckRanMessage): Promise<void> {
+    const out: Out[] = [];
+    const settled = await this.host.runTx(runId, async (tx) => {
+      const [run] = await tx.select({ proof: runs.proof }).from(runs).where(eq(runs.id, runId));
+      const check = run?.proof?.find((p): p is JobCheckProof => p.kind === "check" && p.requestId === requestId);
+      if (!check || check.at !== null) return false;
+      const passed = reply.error !== undefined ? null : reply.exitCode === 0 && !reply.timedOut;
+      await setCheck(tx, runId, requestId, {
+        ...check,
+        sha: reply.sha ?? null,
+        passed,
+        ...(reply.exitCode !== undefined ? { exitCode: reply.exitCode } : {}),
+        ...(reply.timedOut ? { timedOut: true } : {}),
+        ...(reply.error !== undefined ? { error: reply.error } : {}),
+        ...(reply.output ? { output: reply.output } : {}),
+        at: new Date().toISOString(),
+      });
+      await this.shown(tx, runId, out);
+      return true;
+    });
+    this.host.publish(out);
+    if (settled) await this.host.advance(runId);
+  }
+
+  /** The run as its page shows it, with its proof as it is now. */
+  private async shown(tx: Tx, runId: string, out: Out[]) {
+    const [row] = await tx.select().from(runs).where(eq(runs.id, runId));
+    if (row) out.push({ type: "run", run: runView(row) });
+  }
+}

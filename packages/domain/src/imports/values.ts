@@ -5,6 +5,7 @@ import type { StartParams } from "../engine/harness.ts";
 import type { HistoryRecord } from "../archive/history.ts";
 import type { SetupRecord } from "../archive/setup.ts";
 import { CLOUD_KINDS } from "../harnesses/model.ts";
+import { newId } from "../ids.ts";
 import { INTERACTION, JOB, type DoneWhen, type TriggerConfig } from "../triggers/model.ts";
 import type { WorkflowDef } from "../workflows/model.ts";
 import { takeOf } from "../archive/product.ts";
@@ -25,10 +26,10 @@ const flag = <K extends string>(key: K, on: boolean) => (on ? { [key]: true as c
 type Conditions = { fieldId: string | null; op: string; value: unknown }[] | null;
 const conditionsOf = (conditions: Conditions) => conditions?.map(({ fieldId, op, value }) => ({ fieldId: fieldId ?? GONE, op, ...kept({ value }) }));
 export const checkOf = (check: SetupRecord<"triggers">["doneWhen"]): DoneWhen | null =>
-  check && (kept({ wroteIn: check.wroteIn && (check.wroteIn.tableId ?? GONE), rowMeets: conditionsOf(check.rowMeets) }) as DoneWhen);
+  check && (kept({ wroteIn: check.wroteIn && (check.wroteIn.tableId ?? GONE), rowMeets: conditionsOf(check.rowMeets), passes: check.passes }) as DoneWhen);
 /** The check of a Job, which names its table without an object around it. */
 const jobCheckOf = (check: HistoryRecord<"jobs">["doneWhen"]): DoneWhen | null =>
-  check && (kept({ wroteIn: check.wroteInId, rowMeets: conditionsOf(check.rowMeets) }) as DoneWhen);
+  check && (kept({ wroteIn: check.wroteInId, rowMeets: conditionsOf(check.rowMeets), passes: check.passes }) as DoneWhen);
 
 export function configOf(config: SetupRecord<"triggers">["config"]): TriggerConfig {
   if (config.kind === "job") return { kind: "primitive", tableId: JOB, operations: config.operations };
@@ -170,6 +171,19 @@ export const proofOf = (p: HistoryRecord<"jobs">["proof"], contentRemoved: boole
   p.flatMap((i): db.JobProof[] => {
     if (i.kind === "row") return [{ kind: i.kind, passed: i.passed, at: i.at, ...(i.gone ? { version: null } : {}) }];
     if (i.kind === "claim") return contentRemoved ? [] : [{ ...i, text: words(i.text) }];
+    if (i.kind === "check") {
+      const { exitCode, timedOut, error, output, ...check } = i;
+      // A new request's id: the runner's answer to the old one never comes here.
+      return [
+        {
+          ...check,
+          requestId: newId("req"),
+          ...kept({ exitCode, error }),
+          ...flag("timedOut", timedOut),
+          ...(output !== null && !contentRemoved ? { output: words(output) } : {}),
+        },
+      ];
+    }
     return [i];
   });
 export const caseInputOf = (i: HistoryRecord<"cases">["input"]): db.CaseInput =>

@@ -92,6 +92,18 @@ export type { RunnerDiskMessage } from "./disk.ts";
 export { DRAIN_PROTOCOL, DRAIN_STATES, type RunnerDrainingMessage } from "./drain.ts";
 export { NarrowHost, NarrowHosts, type SessionNarrowedMessage, type SessionNarrowMessage } from "./narrow.ts";
 export { MAX_FRAME_BASE64, type BrowserFrameMessage } from "./browser.ts";
+export {
+  CHECK_MINUTES,
+  CHECK_PROTOCOL,
+  CheckBranch,
+  CheckCommand,
+  CheckDirectory,
+  type CheckRanMessage,
+  CheckRepository,
+  type CheckRunMessage,
+  MAX_CHECK_COMMAND,
+  MAX_CHECK_OUTPUT,
+} from "./checks.ts";
 export { MAX_PLAN_WINDOWS, PlanLimits, PlanWindow } from "./limits.ts";
 export { PluginHarness, PluginName, PluginSource, PluginOperation, PluginReport, nativeSourceKey, workspacePluginContent } from "./plugins.ts";
 export { JOB_FILES_PATH, RUNNER_ATTACHMENTS_PATH, RUNNER_FILES_PATH, MAX_FILE_BYTES, MAX_RESULT_BODY_BYTES, MAX_RESULT_FILES, resultRefusal } from "./files.ts";

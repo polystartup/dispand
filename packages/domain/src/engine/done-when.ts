@@ -1,6 +1,6 @@
 import { and, eq, inArray, or, sql } from "drizzle-orm";
 import type { Db, Tx } from "../db/client.ts";
-import { audit, events, type JobProof, rows, type RunTrigger, tables } from "../db/schema.ts";
+import { audit, events, type JobCheckProof, type JobProof, rows, type RunTrigger, tables } from "../db/schema.ts";
 import { queryProblem } from "../data/query.ts";
 import { fieldSchemas, valuesMeet } from "../data/rows.ts";
 import { stored } from "../messages/index.ts";
@@ -21,7 +21,7 @@ export type CheckResult = { missed: string | null; proof: JobProof[] };
  * not, as its proof. A check that can't be read any more (its table or a field deleted, a condition that no longer fits
  * its field) is skipped, with no proof: a deletion fails no Job, and the trigger's sheet says so (`doneWhenProblem`).
  */
-export async function checkResult(tx: Tx, run: { id: string; workspaceId: string; trigger: RunTrigger }): Promise<CheckResult> {
+export async function checkResult(tx: Tx, run: { id: string; workspaceId: string; trigger: RunTrigger; proof: JobProof[] | null }): Promise<CheckResult> {
   const result: CheckResult = { missed: null, proof: [] };
   const check = "doneWhen" in run.trigger ? run.trigger.doneWhen : undefined;
   if (!check) return result;
@@ -59,6 +59,17 @@ export async function checkResult(tx: Tx, run: { id: string; workspaceId: string
       result.proof.push({ kind: "row", version: row.version, passed: !row.missed, at });
       result.missed ??= row.missed;
     }
+  }
+  // Its runner's check, which `RunnerChecks.waits` made before this and keeps in the proof itself: the latest one counts.
+  const ran = check.passes && (run.proof ?? []).findLast((p): p is JobCheckProof => p.kind === "check");
+  if (check.passes && ran && ran.at !== null && !ran.passed) {
+    const sha = (ran.sha ?? "").slice(0, 7);
+    result.missed ??=
+      ran.error !== undefined
+        ? stored("engine.fail.doneWhen.checkCouldntRun", { reason: ran.error })
+        : ran.timedOut
+          ? stored("engine.fail.doneWhen.checkTimedOut", { minutes: check.passes.minutes, sha })
+          : stored("engine.fail.doneWhen.checkFailed", { sha, code: ran.exitCode ?? 0 });
   }
   return result;
 }

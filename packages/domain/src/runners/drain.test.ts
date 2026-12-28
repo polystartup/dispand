@@ -8,6 +8,7 @@ import { eq } from "drizzle-orm";
 import { audit, runners } from "../db/schema.ts";
 import { router } from "../rpc/router.ts";
 import { captureTelemetry } from "../telemetry/testing.ts";
+import { CHECK_NEEDS_UPDATE, CHECK_RUNNER_STOPPING } from "./hub.ts";
 import { harnessIn, liveSession, ownerContext, pairRunner, personContext } from "./test-support.ts";
 import { upgradeRunner } from "./upgrade.ts";
 
@@ -171,4 +172,24 @@ test("a drain report sent before a person stopped waiting doesn't put the deadli
   await vi.waitFor(async () => expect((await hub.draining(runnerId))!.sessions).toEqual([{ id: "ses_1", state: "holding" }]));
   expect((await hub.draining(runnerId))!.until.getTime()).toBeLessThanOrEqual(Date.now());
   expect(await hub.holdDrain(runnerId)).toBe(false);
+});
+
+test("a check is sent to a runner on 66 or later and answered by it; an older or draining one is refused it, as a start is", async () => {
+  const check = (requestId: string) => ({
+    ...{ type: "check.run" as const, requestId, runKey: "run_1", repository: "https://github.com/a/b", branch: "main" },
+    ...{ directory: ".", command: "npm test", timeoutMs: 60_000 },
+  });
+  const old = await connected(65);
+  expect(await old.hub.runCheck(old.runnerId, check("req_old"))).toMatchObject({ error: CHECK_NEEDS_UPDATE });
+  expect(old.got.filter((m) => m.type === "check.run")).toEqual([]);
+
+  const { hub, runnerId, send, got } = await connected();
+  const asked = hub.runCheck(runnerId, check("req_1"));
+  await vi.waitFor(() => expect(got).toContainEqual(check("req_1")));
+  send({ type: "check.ran", requestId: "req_1", sha: "a".repeat(40), exitCode: 0, output: "ok", durationMs: 9 });
+  expect(await asked).toMatchObject({ sha: "a".repeat(40), exitCode: 0 });
+  send({ type: "runner.draining", leftMs: 300_000, sessions: [] });
+  await vi.waitFor(() => expect(hub.draining(runnerId)).not.toBeNull());
+  expect(await hub.runCheck(runnerId, check("req_2"))).toMatchObject({ error: CHECK_RUNNER_STOPPING });
+  expect(got.filter((m) => m.type === "check.run")).toHaveLength(1);
 });

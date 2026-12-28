@@ -4,6 +4,7 @@ import type { IncomingMessage } from "node:http";
 import type { Socket } from "node:net";
 import type { Duplex } from "node:stream";
 import {
+  CHECK_PROTOCOL,
   DRAIN_PROTOCOL,
   type HarnessEvent,
   MAX_PLAN_WINDOWS,
@@ -98,6 +99,7 @@ const replies = {
   "files.fetch": "files.fetched",
   "files.send": "files.sent",
   "session.narrow": "session.narrowed",
+  "check.run": "check.ran",
 } as const satisfies Record<Request["type"], Reply["type"]>;
 
 type CommandsRequest = Extract<ServerToRunner, { type: "commands.request" }>;
@@ -114,6 +116,12 @@ type FilesSend = Extract<ServerToRunner, { type: "files.send" }>;
 type SessionNarrow = Extract<ServerToRunner, { type: "session.narrow" }>;
 type SessionNarrowed = Extract<RunnerToServer, { type: "session.narrowed" }>;
 type FilesSent = Extract<RunnerToServer, { type: "files.sent" }>;
+/** What a check on a runner older than `CHECK_PROTOCOL` says. */
+export const CHECK_NEEDS_UPDATE = "The check couldn't run: its runner needs an update to run checks.";
+/** What a check on a draining runner says, as the runner itself would. */
+export const CHECK_RUNNER_STOPPING = "The check couldn't run: the runner is stopping. Run the Job again once it's back.";
+type CheckRun = Extract<ServerToRunner, { type: "check.run" }>;
+type CheckRan = Extract<RunnerToServer, { type: "check.ran" }>;
 /** A `request` waiting for its reply, from that runner only. */
 type Waiting = { runnerId: string; type: Reply["type"]; resolve: (reply: Reply) => void; reject: (err: Error) => void };
 
@@ -481,6 +489,36 @@ export class RunnerHub {
         span.setAttribute("dispand.result", result);
         span.end();
         counts.counter("dispand.runner.file_sends").add(1, { "dispand.result": result });
+      }
+    });
+  }
+
+  /**
+   * Has the runner check a commit in a run folder (`check.run`, protocol 66), waiting up to the check's time limit and two
+   * minutes more for the copy and the worker. Traced and counted by outcome: `passed`, `failed` (its exit code or its time
+   * limit), `refused` (it couldn't run, the runner says why) or `lost` (offline, gone or timed out, thrown).
+   */
+  runCheck(runnerId: string, msg: CheckRun): Promise<CheckRan> {
+    return traces.startActiveSpan("runner.check", { attributes: { "dispand.runner.id": runnerId, "dispand.request.id": msg.requestId } }, async (span) => {
+      let result = "lost";
+      try {
+        const conn = this.connections.get(runnerId);
+        // An older runner would drop the message; a draining one takes no new work, as it takes no start (it says so too).
+        const refusal = conn && conn.protocol < CHECK_PROTOCOL ? CHECK_NEEDS_UPDATE : conn?.draining ? CHECK_RUNNER_STOPPING : undefined;
+        if (refusal) {
+          result = "refused";
+          return { type: "check.ran" as const, requestId: msg.requestId, durationMs: 0, error: refusal };
+        }
+        const reply = (await this.ask(runnerId, msg, msg.timeoutMs + 120_000)) as CheckRan;
+        result = reply.error !== undefined ? "refused" : reply.exitCode === 0 && !reply.timedOut ? "passed" : "failed";
+        return reply;
+      } catch (err) {
+        recordError(span, errorKind(err));
+        throw err;
+      } finally {
+        span.setAttribute("dispand.result", result);
+        span.end();
+        counts.counter("dispand.runner.checks").add(1, { "dispand.result": result });
       }
     });
   }

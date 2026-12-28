@@ -47,7 +47,7 @@ export const LONG: Partial<Record<Kind, Record<string, Long>>> = {
   tools: { "plugin.upstream.url": { max: MAX_PLUGIN_URL } },
   // What an authorization server sent, which the product reads no more of. A plugin's address has a limit of its own, below it.
   secrets: { value: { max: MAX_RESPONSE_BYTES } },
-  jobs: { "def.steps[].prompt": TOLD, "trigger.outputs[].value": FREE, error: TOLD, "wouldHave.items[].input": MADE },
+  jobs: { "def.steps[].prompt": TOLD, "trigger.outputs[].value": FREE, error: TOLD, "wouldHave.items[].input": MADE, "proof[].output": FREE },
   cases: { "input.content": FREE, "input.outputs[].value": FREE },
   steps: { ...START, "outputs[].value": FREE, error: TOLD },
   messages: { text: FREE, "toolCall.asked": FREE, "shown.asked": FREE, "shown.fields[].value": FREE },

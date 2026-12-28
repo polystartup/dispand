@@ -1,5 +1,5 @@
 import type { Db, Tx } from "../db/client.ts";
-import type { Answer, ClaudeSessionStart, Grant, HoldReason, SessionStart } from "@dispand/runner-protocol";
+import type { Answer, CheckRanMessage, CheckRunMessage, ClaudeSessionStart, Grant, HoldReason, SessionStart } from "@dispand/runner-protocol";
 import type { AnsweredBy, MessageFile } from "../db/schema.ts";
 import type { CloudKind } from "../harnesses/cloud.ts";
 import type { Effort } from "../harnesses/model.ts";
@@ -112,6 +112,11 @@ export interface HarnessAdapter<H extends Harness = Harness> {
    * `renumber` asks for a new one (a resume), given in the transaction it runs in.
    */
   start(harness: H, start: StartParams, grant?: Grant, renumber?: Renumber): Promise<string | boolean | null>;
+  /**
+   * Has a runner check a commit in one of its run folders (`check.run`, protocol 66): its reply, or thrown when none came
+   * (offline, gone, timed out). Only a runner's adapter has one.
+   */
+  runCheck?(runnerId: string, msg: CheckRunMessage): Promise<CheckRanMessage>;
   /** Whether this runner is connected now, as this process sees it; absent: taken as connected. */
   runnerOnline?(runnerId: string): boolean;
   /** Whether this runner is stopping (protocol 63, `runners.drain`): it takes no session until its next process's hello; absent: never. */

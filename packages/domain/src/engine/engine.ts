@@ -116,6 +116,7 @@ import { reEnroll } from "./re-enroll.ts";
 import { SessionResumes } from "./session-resumes.ts";
 import { SessionStarts } from "./session-starts.ts";
 import { ToolCalls } from "./tool-calls.ts";
+import { RunnerChecks } from "./runner-check.ts";
 import { checkpointOf, newRoot, pause, refusedRun, rootGoing } from "./roots.ts";
 import { recordInteraction } from "./interactions.ts";
 import { recordJobEvent } from "./jobs-events.ts";
@@ -374,6 +375,7 @@ export class Engine {
   private readonly personal: PersonalGrants;
   /** A run's Tool step calls under way. */
   private readonly tools: ToolCalls;
+  private readonly checks: RunnerChecks;
   /** A run's chat: the owner's messages, sent or queued while it is busy, its queue's dispatch, and its turns. */
   private readonly chats: Chats;
   /** A run's questions: escalations checked at use and moved on, and answers recorded and sent. */
@@ -440,6 +442,10 @@ export class Engine {
         publish: (out) => this.publish(out),
         syncWaiting: (tx, stepId, runId, out) => this.syncWaiting(tx, stepId, runId, out),
       },
+    );
+    this.checks = new RunnerChecks(
+      { db, adapter, keep },
+      { advance: (runId) => this.advance(runId), runTx: (runId, work) => this.runTx(runId, work), publish: (out) => this.publish(out) },
     );
     this.chats = new Chats(
       { db, adapter, secrets, keep },
@@ -3302,6 +3308,8 @@ export class Engine {
         if (i > 0 && !ACTIVE_RUN.includes((await this.db.select({ status: runs.status }).from(runs).where(eq(runs.id, runId)))[0]!.status)) return;
         const out: Out[] = [];
         if (action.type === "finish") {
+          // A Job that ended well waits for its runner's check on its commit, if its trigger asks for one (`runner-check.ts`).
+          if (action.status === "succeeded" && (await this.checks.waits(runId))) return;
           await this.runTx(runId, (tx) => this.finishRun(tx, runId, action.status, null, out));
           this.publish(out);
           return;
@@ -3622,7 +3630,7 @@ export class Engine {
     if (status === "succeeded") {
       // Only while it runs, as its end below: a run ended already keeps its proof as it was.
       const [run] = await tx
-        .select({ id: runs.id, workspaceId: runs.workspaceId, trigger: runs.trigger })
+        .select({ id: runs.id, workspaceId: runs.workspaceId, trigger: runs.trigger, proof: runs.proof })
         .from(runs)
         .where(and(eq(runs.id, runId), inArray(runs.status, ACTIVE_RUN)));
       const checked = run && (await checkResult(tx, run));

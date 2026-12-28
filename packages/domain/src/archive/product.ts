@@ -80,6 +80,7 @@ const conditionsOf = (conditions: DoneWhenRecord["rowMeets"]) =>
 const checkOf = (check: DoneWhenRecord) => ({
   ...(check.wroteIn ? { wroteIn: check.wroteIn.tableId ?? GONE } : {}),
   ...(check.rowMeets ? { rowMeets: conditionsOf(check.rowMeets) } : {}),
+  ...(check.passes ? { passes: check.passes } : {}),
 });
 /** A Take next list's order as the product keeps it: its priority field's id, gone or not, or none. */
 export const takeOf = (take: { byPriority: boolean; priorityFieldId: string | null } | null) =>
@@ -382,7 +383,13 @@ export const PRODUCT: { [K in SetupKind | LaterKind]: Record<string, Check<K>> }
     // Named as its agent was: maybe by spaces alone.
     agent: ({ agent }) => (agent ? said(AgentFields.pick({ systemPrompt: true }), agent, "agent.systemPrompt") : undefined),
     doneWhen: ({ doneWhen }) =>
-      doneWhen ? said(DoneWhen, { wroteIn: doneWhen.wroteInId ?? undefined, rowMeets: conditionsOf(doneWhen.rowMeets) }, "doneWhen") : undefined,
+      doneWhen
+        ? said(
+            DoneWhen,
+            { wroteIn: doneWhen.wroteInId ?? undefined, rowMeets: conditionsOf(doneWhen.rowMeets), passes: doneWhen.passes ?? undefined },
+            "doneWhen",
+          )
+        : undefined,
     timeZone: ({ trigger }) =>
       trigger.type === "manual" && trigger.timezone !== null && !knownTimezone(trigger.timezone) ? { at: "trigger.timezone" } : undefined,
     // Its agent's claims, as `report_proof` takes them; the server's checks are the engine's.

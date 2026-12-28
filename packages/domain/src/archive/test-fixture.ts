@@ -369,7 +369,11 @@ const SETUP: Omit<SetupModel, "items" | "changes" | "takes"> & {
           { fieldId: null, op: "not-empty", value: null },
         ],
       },
-      doneWhen: { wroteIn: { tableId: "t2" }, rowMeets: [{ fieldId: "f1", op: "contains", value: "A" }] },
+      doneWhen: {
+        wroteIn: { tableId: "t2" },
+        rowMeets: [{ fieldId: "f1", op: "contains", value: "A" }],
+        passes: { command: "pnpm test", repository: "https://github.com/acme/shop", branch: "fix/login", directory: "shop", minutes: 20 },
+      },
       plugin: {
         pluginId: "pl1",
         component: "watch",
@@ -383,7 +387,7 @@ const SETUP: Omit<SetupModel, "items" | "changes" | "takes"> & {
             conditions: [{ fieldId: "f1", op: "empty", value: null }],
             take: { byPriority: true, priorityFieldId: "f1" },
           },
-          doneWhen: { wroteIn: { tableId: "t1" }, rowMeets: [{ fieldId: "f1", op: "not-empty", value: null }] },
+          doneWhen: { wroteIn: { tableId: "t1" }, rowMeets: [{ fieldId: "f1", op: "not-empty", value: null }], passes: null },
         },
         overridden: ["config"],
       },
@@ -409,7 +413,7 @@ const SETUP: Omit<SetupModel, "items" | "changes" | "takes"> & {
     // What it watched is gone.
     trigger("tr7", {
       config: { kind: "primitive", tableId: null, operations: ["deleted"], fieldIds: [], conditions: null, take: null },
-      doneWhen: { wroteIn: { tableId: null }, rowMeets: null },
+      doneWhen: { wroteIn: { tableId: null }, rowMeets: null, passes: null },
       enabled: false,
     }),
   ],
@@ -1038,11 +1042,23 @@ const HISTORY: Omit<History, InstallKind> = {
       trigger: { type: "poll", triggerId: "tr5", itemId: "it2", toolId: "tl1", action: "search", current: true, outputs: [] },
       caseId: "sc1",
       wouldHave: { kind: "change", items: [{ tool: "Mail", action: "send", input: `{"to":"${inCode("r1")}"}` }] },
-      ...{ steeredAt: T(3), trial: true, doneWhen: { wroteInId: "t1", rowMeets: [{ fieldId: "f1", op: "is", value: "Acme" }] } },
+      ...{
+        steeredAt: T(3),
+        trial: true,
+        doneWhen: {
+          wroteInId: "t1",
+          rowMeets: [{ fieldId: "f1", op: "is", value: "Acme" }],
+          passes: { command: "pnpm test", repository: "https://github.com/acme/shop", branch: "fix/login", directory: "shop", minutes: 20 },
+        },
+      },
       proof: [
         { kind: "claim", text: "Ran the tests: 12 passed.", at: T(4) },
         { kind: "wrote", tableId: "t1", passed: true, at: T(5) },
         { kind: "row", passed: false, gone: false, at: T(5) },
+        {
+          ...{ kind: "check", runnerId: "rn1", repository: "https://github.com/acme/shop", branch: "fix/login", sha: "b".repeat(40), passed: false },
+          ...{ exitCode: 1, timedOut: false, error: null, output: "1 test failed", startedAt: T(5), at: T(6) },
+        },
       ],
     }),
     job("j8", {
@@ -1064,7 +1080,7 @@ const HISTORY: Omit<History, InstallKind> = {
     // What it failed at is run again, by someone else.
     job("j13", {
       ...{ cause: { kind: "schedule", scheduledFor: T(2), depth: 0 }, trigger: { type: "schedule", scheduledFor: T(2) } },
-      ...{ rerunOfId: "j12", byOther: true, doneWhen: { wroteInId: "x9", rowMeets: null } },
+      ...{ rerunOfId: "j12", byOther: true, doneWhen: { wroteInId: "x9", rowMeets: null, passes: null } },
     }),
   ],
   cases: [

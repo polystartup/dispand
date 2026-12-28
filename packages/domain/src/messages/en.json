@@ -620,7 +620,9 @@
       "doneWhenEmpty": "A check names a table, or conditions on the row, or both.",
       "doneWhenChat": "A chat has no check on its result.",
       "doneWhenRow": "Only a Table change trigger checks the row that started it, and not when a row is deleted.",
-      "doneWhenTable": "The agent can't change this table, so the check would fail every Job."
+      "doneWhenTable": "The agent can't change this table, so the check would fail every Job.",
+      "doneWhenRunner": "A check command runs on a runner: this agent's harness has none.",
+      "doneWhenByJob": "A check command is set by a person, on the trigger's sheet: an agent can't set or change one."
     },
     "notWebhook": "Only a Webhook trigger has a URL.",
     "notStandardSecret": "That doesn't look like a Standard Webhooks secret. Copy it again from the sender, starting with whsec_.",
@@ -856,7 +858,10 @@
       "doneWhen": {
         "noRow": "Finished, but its result isn't there: it added or changed no row in {{table}}.",
         "rowUnmet": "Finished, but its result isn't there: the row that started it doesn't meet the trigger's check.",
-        "rowGone": "Finished, but its result isn't there: the row that started it was deleted."
+        "rowGone": "Finished, but its result isn't there: the row that started it was deleted.",
+        "checkFailed": "Finished, but its check fails on commit {{sha}} (exit code {{code}}).",
+        "checkTimedOut": "Finished, but its check ran past its time limit ({{minutes}} min) on commit {{sha}}.",
+        "checkCouldntRun": "Finished, but its check didn't run. {{reason}}"
       },
       "waitNoTime": "The time this step waits until isn't a date and time with its offset (ISO 8601, such as 2027-01-04T09:00:00+01:00).",
       "waitTooFar": "The time this step waits until is more than {{max}} days away.",
