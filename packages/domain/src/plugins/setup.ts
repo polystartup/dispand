@@ -26,7 +26,7 @@ import { catalogEntry } from "../tools/catalog.ts";
 import { tools } from "../tools/procedures.ts";
 import { pollProblem, toolPollProblem } from "../tools/pollable.ts";
 import { triggers as triggerProcedures } from "../triggers/procedures.ts";
-import type { AgentDefinition, PluginDefinitions, PrimitiveDefinition, TriggerDefinition } from "./definitions.ts";
+import { type AgentDefinition, isPending, type PluginDefinitions, type PrimitiveDefinition, type TriggerDefinition } from "./definitions.ts";
 import { unreadTable } from "./fs.ts";
 import { fieldNamed } from "./table-merge.ts";
 import { definedConsultMode } from "../agents/consults.ts";
@@ -65,7 +65,14 @@ export type SetupPick = z.infer<typeof SetupPick>;
  * A member's agent made from a template (`agents.createFromTemplate`), in place of a manager's setup: no tool is added (what isn't one
  * yet waits), a table it names that isn't made doesn't hold it back, its tools start on Ask, and these are its own.
  */
-export type FromTemplate = { description?: string; model?: string | null; access?: "workspace" | "private"; extraInstructions?: string };
+export type FromTemplate = {
+  description?: string;
+  model?: string | null;
+  access?: "workspace" | "private";
+  extraInstructions?: string;
+  /** The workspace's tables the member doesn't open (only managers do): named, each is as if not there. */
+  unseen?: Set<string>;
+};
 
 /** A definition that can't be made yet, and why. */
 export type Waiting = { definition: string; reason: Text };
@@ -92,12 +99,13 @@ const canonicalRef = (ref: string | { $item: number }) => (typeof ref === "strin
 type Ref = string | { $item: number };
 
 /** The owner's own tables of these names (in lower case): another plugin's table of that name isn't the workspace's. */
-async function ownTables(db: Db | Tx, workspaceId: string, names: string[]) {
+async function ownTables(db: Db | Tx, workspaceId: string, names: string[], unseen?: Set<string>) {
   if (!names.length) return [];
-  return db
+  const rows = await db
     .select({ id: tablesTable.id, name: tablesTable.name })
     .from(tablesTable)
     .where(and(eq(tablesTable.workspaceId, workspaceId), isNull(tablesTable.pluginId), inArray(sql`lower(${tablesTable.name})`, names)));
+  return unseen ? rows.filter((t) => !unseen.has(t.id)) : rows;
 }
 
 /**
@@ -115,9 +123,10 @@ export async function setupItems(
   pluginId: string,
   pick: SetupPick,
   { fromInstall = false, template }: { fromInstall?: boolean; template?: FromTemplate } = {},
-): Promise<{ items: ProposalItem[]; waiting: Waiting[] }> {
+): Promise<{ items: ProposalItem[]; waiting: Waiting[]; sha: string | null }> {
   const [plugin] = await db
     .select({
+      sha: plugins.sha,
       definitions: plugins.definitions,
       created: plugins.created,
       components: plugins.components,
@@ -210,7 +219,7 @@ export async function setupItems(
       ),
     ),
   ];
-  const workspace = await ownTables(db, workspaceId, outside);
+  const workspace = await ownTables(db, workspaceId, outside, template?.unseen);
 
   for (const p of picked) {
     const table = tableOf.get(p.name.toLowerCase())!;
@@ -288,7 +297,7 @@ export async function setupItems(
     if (typeof prepared === "string") refuse("plugins.setup.item", { number: i + 1, tool: item.tool, reason: prepared });
     items[i] = prepared;
   }
-  return { items, waiting };
+  return { items, waiting, sha: plugin.sha };
 }
 
 /** The workspace's tools a plugin's agents may get: never one of private accounts, each person's own. */
@@ -331,7 +340,7 @@ async function agentSetup(
   {
     workspaceId,
     pluginId,
-    definitions: { agents: definitions, triggers: triggerDefinitions },
+    definitions: { agents: definitions, triggers: triggerDefinitions, pending: updating },
     unread,
     servers,
     digest,
@@ -364,6 +373,8 @@ async function agentSetup(
   const first = prior.length;
   const picked: { definition: AgentDefinition; harnessId: string; name: string; named: boolean }[] = [];
   for (const p of pick.agents ?? []) {
+    // An update hasn't reached every agent of it yet: none is made from it until it has.
+    if (isPending({ pending: updating }, p.name)) refuse("agent.template.pending", { template: p.name });
     const definition = definitions.find((d) => same(d.name, p.name));
     if (!definition) refuse("plugins.setup.notAgent", { name: p.name });
     picked.push({ definition, harnessId: p.harnessId, name: p.as ?? definition.name, named: p.as !== undefined });
@@ -409,7 +420,7 @@ async function agentSetup(
     ...triggers.flatMap((t) => (t.doneWhen?.wroteIn === undefined ? [] : [t.doneWhen.wroteIn])),
   ];
   const outside = [...new Set(named.map((n) => n.toLowerCase()).filter((n) => !tableOf.has(n)))];
-  const workspace = await ownTables(db, workspaceId, outside);
+  const workspace = await ownTables(db, workspaceId, outside, template?.unseen);
   const tableNamed = (name: string): Ref | undefined =>
     tableOf.get(name.toLowerCase()) ?? (unread(name) ? undefined : workspace.find((t) => same(t.name, name))?.id);
   const noTable = (table: string) => unread(table) ?? say("plugins.setup.waiting.noTable", { table });
@@ -694,7 +705,12 @@ const idOf = (output: unknown): string | null => {
  * procedure), references replaced by what earlier items created. Stops at the first refusal:
  * nothing is undone, and the next setup resumes from what the plugin recorded.
  */
-export function runItemsAsOwner(context: PluginContext, pluginId: string, items: ProposalItem[]): Promise<{ outcomes: ItemOutcome[] }> {
+export function runItemsAsOwner(
+  context: PluginContext,
+  pluginId: string,
+  items: ProposalItem[],
+  /** The commit the items were read at (`setupItems`): what each create checks again with the plugin held. */ sha?: string | null,
+): Promise<{ outcomes: ItemOutcome[] }> {
   return traces.startActiveSpan("plugins.setup", { attributes: { "dispand.plugin.id": pluginId, "dispand.setup.items": items.length } }, async (span) => {
     let result = "done";
     try {
@@ -732,7 +748,7 @@ export function runItemsAsOwner(context: PluginContext, pluginId: string, items:
                 ...context,
                 approvedToolTargets: permissions,
                 ...(pluginElement ? { pluginElement } : {}),
-                ...(item.from ? { pluginRecord: { pluginId, from: item.from } } : {}),
+                ...(item.from ? { pluginRecord: { pluginId, from: item.from, ...(sha ? { sha } : {}) } } : {}),
               } as never,
               path: [...path],
             });

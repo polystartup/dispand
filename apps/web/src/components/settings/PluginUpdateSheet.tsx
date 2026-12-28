@@ -7,7 +7,7 @@ import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "
 import { api } from "../../lib/api.ts";
 import { type RemovalChoice, RemovalChoices, removalPlan } from "./PluginRemoval.tsx";
 import { RunsNatively, useRun } from "./PluginNative.tsx";
-import { startingTicks, TableChanges, UpdatePlan } from "./PluginUpdate.tsx";
+import { startingTicks, TableChanges, templateRows, UpdatePlan } from "./PluginUpdate.tsx";
 import { acceptedScan, asScan, asScanned, PluginScan, restartScanPolls, scanAllows, useLiveScan } from "./PluginScan.tsx";
 import { scanChanged } from "./PluginInstallSheet.tsx";
 import { useWorkspaces } from "../../lib/workspace.tsx";
@@ -116,7 +116,7 @@ export function PluginUpdateSheet({
               <FoundAndNotes id={id} preview={preview} />
               <UpdatePlan
                 conflicts={preview.conflicts}
-                changes={preview.changes}
+                changes={[...preview.changes, ...templateRows(t, preview.templates)]}
                 names={preview.names}
                 take={take}
                 busy={busy}

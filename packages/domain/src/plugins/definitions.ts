@@ -132,6 +132,14 @@ export type PluginDefinitions = {
   pending?: Record<string, AgentDefinition>;
 };
 
+/** Each template as its agents last all took it: the installed version's, or the one an update left `pending`. */
+export const baseline = (definitions: Pick<PluginDefinitions, "agents" | "pending">): AgentDefinition[] =>
+  definitions.agents.map((d) => (isPending(definitions, d.name) ? definitions.pending![d.name.toLowerCase()]! : d));
+
+/** Whether agents can't be made from this template now: an update hasn't reached every agent of it yet. */
+export const isPending = (definitions: Pick<PluginDefinitions, "pending">, template: string): boolean =>
+  definitions.pending !== undefined && Object.hasOwn(definitions.pending, template.toLowerCase());
+
 export const NO_DEFINITIONS: PluginDefinitions = { agents: [], primitives: [], triggers: [] };
 
 /** What a definition may name in the rest of its plugin. */

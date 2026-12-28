@@ -6,10 +6,13 @@ import { call, ORPCError } from "@orpc/server";
 import { and, asc, eq, inArray, notInArray, sql } from "drizzle-orm";
 import { z } from "zod";
 import { type Db } from "../db/client.ts";
+import { endRunsLostOf } from "../agents/tool-ask.ts";
+import { recordAgentUpdated } from "../agents/audit.ts";
 import { type InitialContext, managerProcedure, memberProcedure } from "../rpc/context.ts";
 import {
   agents as agentsTable,
   agentSkills,
+  agentTools,
   fields as fieldsTable,
   plugins as pluginsTable,
   pluginConflicts,
@@ -27,13 +30,13 @@ import { message, reasonOf, say, type Text } from "../messages/index.ts";
 import { rebaseFiles, store, storeUpstream, type Tx } from "../skills/procedures.ts";
 import { triggerTables } from "../data/managers-only.ts";
 import { hiddenTables, marksOf, type TableCaller, tableCaller } from "../data/table-access.ts";
-import { type After, checkChoices, inUse, privatelyUsed } from "./closure.ts";
+import { type After, checkChoices, type Element, inUse, privatelyUsed } from "./closure.ts";
 import { changelogSection } from "./release-notes.ts";
 import { applyTable, type TablePlan, tablePlan, tablesOf } from "./table-apply.ts";
-import { type PrimitiveDefinition } from "./definitions.ts";
-import { agentValues, type ChangeClass, type ElementPlan, elementPlans, type UpdatableKind } from "./update.ts";
+import { baseline, type PrimitiveDefinition } from "./definitions.ts";
+import { agentValues, type ChangeClass, elementPlans, firstCopy, templateChanges, type UpdatableKind } from "./update.ts";
 import { sameValue, withoutGone } from "./overrides.ts";
-import { agents as agentProcedures } from "../agents/procedures.ts";
+import { agents as agentProcedures, READ_FIELDS } from "../agents/procedures.ts";
 import { recordToolUpdated, tools as toolProcedures } from "../tools/procedures.ts";
 import type { DoneWhen, TriggerConfig } from "../triggers/model.ts";
 import { managing, triggers as triggerProcedures } from "../triggers/procedures.ts";
@@ -263,8 +266,9 @@ async function leavingOf(db: Db | Tx, workspaceId: string, row: PluginRow, conte
   for (const t of triggerRows) {
     if (gone.some((a) => a.id === t.agentId)) continue;
     const d = contents.definitions.triggers.find((d) => lower(d.name) === lower(t.component));
-    const agentId = d && agentRows.find((a) => lower(a.component) === lower(d.agent))?.id;
-    if (agentId !== t.agentId) leaving.add(`trigger:${t.id}`);
+    // Its agent, whichever of the template's: one that follows the template the definition names keeps it.
+    const agent = agentRows.find((a) => a.id === t.agentId);
+    if (!d || !agent || lower(agent.component) !== lower(d.agent)) leaving.add(`trigger:${t.id}`);
   }
   return leaving;
 }
@@ -348,10 +352,13 @@ export async function updatePlan(context: UpdateContext & Parameters<typeof tabl
   );
   // What runs natively, against the pinned revision (not the current commit): the token covers the new one whole.
   const runsNatively = nativeReview(await pinnedFiles(context.db, row.id), read.nativeFiles);
+  // A template's own change, whether or not an agent follows it yet: what a member makes from it next takes it whole.
+  const templates = templateChanges(baseline(row.definitions), read.contents.definitions.agents);
   const reviewed = canonicalHash({
     sha: read.sha,
     conflicts,
     changes,
+    templates,
     additions,
     removals,
     tables: shownTables,
@@ -381,6 +388,7 @@ export async function updatePlan(context: UpdateContext & Parameters<typeof tabl
     where: { ...where, ...(row.contentDigest ? { installed: row.contentDigest } : {}) },
     conflicts,
     changes,
+    templates,
     additions,
     later,
     leaving,
@@ -501,7 +509,7 @@ export const updatePreview = memberProcedure
   .handler(async ({ input, context }) => {
     const row = await findPlugin(context.db, context.access.workspaceId, input.id);
     const plan = await updatePlan(context, row, managing(context), input.sha);
-    const { sha, conflicts, changes, additions, later, removals, shownTables, reviewed, releaseNotes, runsNatively } = plan;
+    const { sha, conflicts, changes, templates, additions, later, removals, shownTables, reviewed, releaseNotes, runsNatively } = plan;
     const shown = await shownScan(context, plan.read, { ...plan.where, ...(input.scanAgain ? { again: true } : {}) });
     const used = managing(context) ? await privatelyUsed(context.db, context.access.workspaceId, removals) : null;
     return {
@@ -511,6 +519,7 @@ export const updatePreview = memberProcedure
       sha,
       conflicts,
       changes,
+      templates,
       additions,
       later,
       removals,
@@ -592,30 +601,6 @@ function handedToStem(shown: Awaited<ReturnType<typeof updatePlan>>, input: { ta
 }
 
 /**
- * One element's new values, through its own procedure and its checks. An agent is written whole: as it is now, not as it was
- * when the plan was made, with the plugin's fields over it.
- */
-async function writeElement(context: InitialContext, e: ElementPlan, gone: Set<string>): Promise<void> {
-  const procedure = e.kind === "tool" ? toolProcedures.update : e.kind === "agent" ? agentProcedures.update : triggerProcedures.update;
-  const [agent] = e.kind === "agent" ? await agentsWithTables(context.db).where(eq(agentsTable.id, e.id)) : [];
-  const now = agent ? await agentValues(context.db, agent) : null;
-  // A tool the update gives it starts with every action on Ask: the screen showed the tool, not what of it would run unasked.
-  const gained = now && Array.isArray(e.plan.set.toolIds) ? (e.plan.set.toolIds as string[]).filter((toolId) => !now.toolIds.includes(toolId)) : [];
-  // Each field it changes as the update planned from (`read`), without what the update itself removed: one moved since,
-  // a table taken away included, is refused, never given back.
-  const planned = withoutGone(e.current, gone);
-  const read = Object.fromEntries(Object.keys(e.plan.set).map((field) => [field, planned[field] ?? null]));
-  const written = now
-    ? { ...now, ...e.plan.set, id: e.id, read, ...(gained.length ? { toolPermissions: gained.map((toolId) => ({ toolId, unasked: [] })) } : {}) }
-    : { ...e.plan.set, id: e.id };
-  // The rest sent as read just above, and held to under the agent's lock (`expectState`): a save meanwhile is never undone.
-  const held = now ? { expectState: canonicalHash({ id: e.id, ...now }) } : {};
-  // The plugin's new values go underneath in the same write: refused or cut, the next update offers the change again.
-  // For an agent, it marks the write as its plugin's, which alone may write what it locks (`agents.update`).
-  await call(procedure as never, written as never, { context: { ...context, ...held, pluginUpstream: e.plan.upstream, pageAct: undefined } as never });
-}
-
-/**
  * Updates the plugin to its entry's current commit. What its owner left alone follows the
  * plugin; what they changed stays, with the plugin's new value underneath, unless its conflict's
  * key is in `take`. An update with a conflict, a widening change or a change of wording applies
@@ -649,6 +634,7 @@ export const update = managerProcedure
       if (
         (shown.runsNatively.changed ||
           shown.conflicts.length ||
+          shown.templates.length ||
           shown.additions.length ||
           shown.removals.length ||
           shown.shownTables.length ||
@@ -666,24 +652,43 @@ export const update = managerProcedure
       const planned =
         context.asPreviewed && !input.take.length ? shown.elements : await elementPlans(context.db, context.access.workspaceId, row, contents, input.take);
       const elements = planned.filter((e) => !shown.leaving.has(`${e.kind}:${e.id}`));
-      // Only what the screen showed is written: an agent made from a template since, or one changed since, waits for another look.
-      const showed = new Set([...shown.changes, ...shown.conflicts].map((c) => c.key));
-      if (elements.some((e) => e.plan.changes.some((c) => !showed.has(c.key))))
-        throw new ORPCError("CONFLICT", message("plugins.update.review", { plugin: row.name }));
+      // Only what the screen showed is written, as it showed it: an agent made from a template since, or one changed since, waits for another look.
+      const showed = new Map(shown.changes.map((c) => [c.key, canonical([c.class, c.before, c.after])]));
+      const unseen = (c: (typeof elements)[number]["plan"]["changes"][number]) =>
+        showed.has(c.key) ? showed.get(c.key) !== canonical([c.class, c.before, c.after]) : !shown.conflicts.some((x) => x.key === c.key);
+      if (elements.some((e) => e.plan.changes.some(unseen))) throw new ORPCError("CONFLICT", message("plugins.update.review", { plugin: row.name }));
       // What the update deletes leaves the plugin's values kept underneath too: an imported agent's are its install's, which name every tool it came with.
       const gone = new Set(shown.removals.filter((r) => input.choices[r.key] !== "keep").map((r) => r.id));
       for (const e of elements) {
         e.previous = withoutGone(e.previous, gone);
         e.plan.upstream = withoutGone(e.plan.upstream, gone);
       }
+      // Each template this version changes is pending, at the version its agents last all took, until every agent of it takes the
+      // change: stopped between, refused, or with an agent made meanwhile, the next update works from there (`baseline`).
+      const was = baseline(row.definitions);
+      const pending = Object.fromEntries(
+        contents.definitions.agents.flatMap((d) => {
+          const o = was.find((a) => a.name.toLowerCase() === d.name.toLowerCase());
+          return o && canonical(o) !== canonical(d) ? [[d.name.toLowerCase(), o]] : [];
+        }),
+      );
+      const held = new Set(Object.keys(pending));
       const out = await context.db.transaction(async (tx) => {
         const locked = await findPlugin(tx, context.access.workspaceId, row.id, true);
-        // Offered as a descendant of the commit installed when it was read: another update since would be undone.
-        if (input.sha && locked.sha !== row.sha) throw new ORPCError("CONFLICT", message("plugins.scan.notOffered", { plugin: row.name }));
-        // Planned from the commit installed when it was read: another update since would be undone.
-        if (locked.sha !== row.sha) throw new ORPCError("CONFLICT", message("plugins.update.changed", { plugin: row.name }));
+        // Planned from the commit installed when it was read: another update since would be undone, and its templates' baselines lost.
+        if (locked.sha !== row.sha)
+          throw new ORPCError("CONFLICT", message(input.sha ? "plugins.scan.notOffered" : "plugins.update.changed", { plugin: row.name }));
         const from = context.pluginFrom;
         if (from && (locked.sha !== from.sha || locked.contentDigest !== from.contentDigest))
+          throw new ORPCError("CONFLICT", message("plugins.update.changed", { plugin: row.name }));
+        // Planned from the versions its templates' agents had then: a template's agents that took theirs since change what this writes.
+        if (canonical(locked.definitions.pending ?? {}) !== canonical(row.definitions.pending ?? {}))
+          throw new ORPCError("CONFLICT", message("plugins.update.changed", { plugin: row.name }));
+        // What leaves, as it is with the plugin held: an agent made from a dropped template since, which nobody was asked about, waits for another look.
+        const leavingNow = await leavingOf(tx, context.access.workspaceId, locked, contents);
+        if (
+          canonical([...leavingNow].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0))) !== canonical([...shown.leaving].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0)))
+        )
           throw new ORPCError("CONFLICT", message("plugins.update.changed", { plugin: row.name }));
         await checkAutoUpdate(tx, context, locked, sha);
         // What leaves, worked out again with the plugin's elements locked: removed only as the screen showed it.
@@ -693,7 +698,9 @@ export const update = managerProcedure
           const removals = await inUse(tx, context.access.workspaceId, row.id, true, { leaving: shown.leaving, after: shown.after });
           if (canonical(removals) !== canonical(shown.removals)) throw new ORPCError("CONFLICT", message("plugins.update.changed", { plugin: row.name }));
           checkChoices(removals, input.choices);
+          const leaveTemplates = await keptTemplateTools(tx, row, { removals, choices: input.choices }, elements, calledBy(context));
           out = await removeElements(tx, context, row, removals, input.choices);
+          await leaveTemplates();
         } else if (Object.keys(input.choices).length) throw new ORPCError("BAD_REQUEST", message("plugins.uninstall.notElement"));
         // An element with nothing to write (its owner's values stay) only gets the plugin's new values underneath. One with
         // changes keeps the earlier ones, without what went, until its own write brings the new: refused, it names nothing gone.
@@ -748,7 +755,7 @@ export const update = managerProcedure
             nativeRoot: nativeRoot ?? null,
             layout: contents.layout,
             components: componentsOf(contents),
-            definitions: contents.definitions,
+            definitions: { ...contents.definitions, ...(held.size ? { pending } : {}) },
             notImported: contents.notImported,
             digest: await storePluginFiles(tx, row.id, files),
             contentDigest: scanned.digest,
@@ -775,18 +782,7 @@ export const update = managerProcedure
         return [...out, ...asked.map((q) => ({ type: "question" as const, question: questionView(q) }))];
       });
       context.engine.settled(out);
-      // Tools first: an agent's new list may name one at its new address.
-      const failed: { name: string; reason: Text }[] = [];
-      for (const kind of ["tool", "agent", "trigger"] as const) {
-        for (const e of elements.filter((e) => e.kind === kind && Object.keys(e.plan.set).length)) {
-          try {
-            await writeElement(context, e, gone);
-          } catch (err) {
-            if (!(err instanceof ORPCError)) throw err;
-            failed.push({ name: e.name, reason: reasonOf(err) });
-          }
-        }
-      }
+      const failed = await writeElements(context, row, { sha, held }, elements, gone);
       // A table handed to Stem keeps the definition it was merged with until Stem decides: what it doesn't decide is offered again.
       for (const plan of shown.tables.filter((t) => !handedTables.includes(t))) {
         const definition = await applyTable(context, row, plan, input.tables[plan.tableId] ?? [], failed);
@@ -799,6 +795,201 @@ export const update = managerProcedure
       return { sha, ...(failed.length ? { failed } : {}), ...(stemJob ? { stemJob } : {}) };
     }),
   );
+
+/** A template's group stopped before any of it was written: an agent made from it meanwhile, or another version installed. */
+class TemplateWaits extends Error {}
+
+/**
+ * A server the update drops and its manager keeps leaves the agents of each template that named it, as their write would: that write
+ * comes after, and refused, a retry no longer finds the server the template named (it is no plugin's then) to take it away.
+ */
+async function keptTemplateTools(
+  tx: Tx,
+  row: PluginRow,
+  { removals, choices }: { removals: Element[]; choices: Record<string, string> },
+  elements: Awaited<ReturnType<typeof elementPlans>>,
+  by: ReturnType<typeof calledBy>,
+) {
+  const kept = removals.filter((e) => e.kind === "tool" && choices[e.key] === "keep").map((e) => e.id);
+  if (!kept.length) return async () => {};
+  // The copy a template gives is the plugin's first of that server (`firstCopy`): one on another runner its owner gave stays.
+  const copies = await tx
+    .select({ id: toolsTable.id, pluginComponent: toolsTable.pluginComponent, createdAt: toolsTable.createdAt })
+    .from(toolsTable)
+    .where(eq(toolsTable.pluginId, row.id));
+  const servers = copies
+    .filter((t) => kept.includes(t.id) && t.pluginComponent !== null && firstCopy(copies, t.pluginComponent)?.id === t.id)
+    .map((t) => ({ id: t.id, name: t.pluginComponent }));
+  const followers = await tx
+    .select({ id: agentsTable.id, template: agentsTable.pluginComponent })
+    .from(agentsTable)
+    .where(and(eq(agentsTable.pluginId, row.id), eq(agentsTable.workspaceId, row.workspaceId)));
+  // An agent leaving with it, kept, keeps what it has: the manager kept the server for it.
+  const leaving = new Set(removals.filter((e) => e.kind === "agent").map((e) => e.id));
+  const drops = servers.flatMap(({ id, name }) => {
+    const named = baseline(row.definitions)
+      .filter((d) => name !== null && d.tools.includes(name))
+      .map((d) => d.name.toLowerCase());
+    const agentIds = followers.filter((a) => a.template !== null && !leaving.has(a.id) && named.includes(a.template.toLowerCase())).map((a) => a.id);
+    return agentIds.length ? [{ id, agentIds }] : [];
+  });
+  return async () => {
+    for (const d of drops) {
+      const lost = await tx
+        .delete(agentTools)
+        .where(and(eq(agentTools.toolId, d.id), inArray(agentTools.agentId, d.agentIds)))
+        .returning({ agentId: agentTools.agentId });
+      // Each agent's change is its own row, as its save would write it: its write after may be refused.
+      for (const { agentId } of lost) await recordAgentUpdated(tx, by, agentId, { access: "changed" });
+      // Its Runs end with it, as an agent's own save ends them: given back later, the tool asks again.
+      await endRunsLostOf(tx, d.agentIds);
+      // Their write reads them without it now, as this left them.
+      for (const e of elements.filter((e) => e.kind === "agent" && d.agentIds.includes(e.id)))
+        if (Array.isArray(e.current.toolIds)) e.current.toolIds = e.current.toolIds.filter((id) => id !== d.id);
+    }
+  };
+}
+
+/**
+ * Writes each element an update changes, through its own procedure, each as the plan read it: tools first, as an agent's new list
+ * may name one at its new address. The agents of each template the update changes are written together, in one transaction with
+ * the plugin held, and the template leaves `pending` in it: all of them take the change, or none does and the next update works
+ * from what they had. What is refused is reported.
+ */
+async function writeElements(
+  context: PluginContext,
+  row: PluginRow,
+  /** The version installed now, and the templates it left pending. */ { sha, held }: { sha: string; held: Set<string> },
+  elements: Awaited<ReturnType<typeof elementPlans>>,
+  gone: Set<string>,
+) {
+  const failed: { name: string; reason: Text }[] = [];
+  const changing = (kind: string) => elements.filter((e) => e.kind === kind && Object.keys(e.plan.set).length);
+  const alone = async (e: (typeof elements)[number]) => {
+    try {
+      await writeElement(context, e, gone);
+    } catch (err) {
+      if (!(err instanceof ORPCError)) throw err;
+      failed.push({ name: e.name, reason: reasonOf(err) });
+    }
+  };
+  for (const e of changing("tool")) await alone(e);
+  for (const template of held) {
+    const ofTemplate = (e: (typeof elements)[number]) => e.kind === "agent" && e.template?.toLowerCase() === template;
+    const group = changing("agent").filter(ofTemplate);
+    const planned = new Set(elements.filter(ofTemplate).map((e) => e.id));
+    const stop: { refused?: { name: string; reason: Text } } = {};
+    // What the writes tell the engine waits for the commit: rolled back, nothing of it happened.
+    const later: (() => unknown)[] = [];
+    try {
+      await context.db.transaction(async (tx) => {
+        const [locked] = await tx
+          .select({ sha: pluginsTable.sha, definitions: pluginsTable.definitions })
+          .from(pluginsTable)
+          .where(eq(pluginsTable.id, row.id))
+          .for("no key update");
+        if (locked?.sha !== sha) throw new TemplateWaits();
+        // Every agent of the template now is one the plan read: one made from it since waits for the next update, with the others.
+        const following = await tx
+          .select({ id: agentsTable.id })
+          .from(agentsTable)
+          .where(and(eq(agentsTable.pluginId, row.id), eq(agentsTable.access, "workspace"), sql`lower(${agentsTable.pluginComponent}) = ${template}`));
+        if (following.some((a) => !planned.has(a.id))) throw new TemplateWaits();
+        // Its writes, in this transaction: as the manager already admitted, with no second sign-in read outside it.
+        const inner = {
+          ...context,
+          db: tx,
+          engine: afterCommit(context, later),
+          ...(context.autoUpdate ? {} : { admitted: { by: context.actorId } }),
+        } as PluginContext;
+        for (const e of group)
+          await writeElement(inner, e, gone).catch((err: unknown) => {
+            if (err instanceof ORPCError) stop.refused = { name: e.name, reason: reasonOf(err) };
+            throw err;
+          });
+        const { [template]: _taken, ...rest } = locked.definitions.pending ?? {};
+        const { pending: _was, ...definitions } = locked.definitions;
+        await tx
+          .update(pluginsTable)
+          .set({ definitions: { ...definitions, ...(Object.keys(rest).length ? { pending: rest } : {}) } })
+          .where(eq(pluginsTable.id, row.id));
+      });
+      for (const run of later) await run();
+    } catch (err) {
+      const name = group[0]?.template ?? template;
+      // One refusal undoes the template's other writes too: said, so none of its agents reads as updated.
+      if (stop.refused) failed.push(stop.refused, { name, reason: say("plugins.update.templateUndone", { template: name, agent: stop.refused.name }) });
+      else if (err instanceof TemplateWaits) failed.push({ name, reason: say("plugins.update.templateWaits", { template: name }) });
+      else throw err;
+    }
+  }
+  // An agent that follows no template the update changes, then the triggers, which may name them.
+  for (const e of changing("agent").filter((e) => !e.template || !held.has(e.template.toLowerCase()))) await alone(e);
+  for (const e of changing("trigger")) await alone(e);
+  return failed;
+}
+
+/** The engine, with what a write tells it once done (sessions to narrow, consults ended, questions changed) kept in `later`. */
+function afterCommit(context: PluginContext, later: (() => unknown)[]): PluginContext["engine"] {
+  const engine = context.engine;
+  return new Proxy(engine, {
+    get(target, prop, receiver) {
+      const value: unknown = Reflect.get(target, prop, receiver);
+      if (typeof value !== "function") return value;
+      if (prop === "narrowSessions")
+        return (id: string) => {
+          later.push(() => (value as (id: string, db: unknown) => unknown).bind(target)(id, context.db));
+          return Promise.resolve();
+        };
+      if (prop === "settled" || prop === "questionChanged")
+        return (...args: unknown[]) => {
+          later.push(() => (value as (...a: unknown[]) => unknown).bind(target)(...args));
+        };
+      return (value as (...a: unknown[]) => unknown).bind(target);
+    },
+  });
+}
+
+/** Writes one element through its own procedure, as the plan read it. */
+async function writeElement(context: PluginContext, e: Awaited<ReturnType<typeof elementPlans>>[number], gone: Set<string>) {
+  const procedure = e.kind === "tool" ? toolProcedures.update : e.kind === "agent" ? agentProcedures.update : triggerProcedures.update;
+  // An agent is written whole: as it is now, not as it was when the plan was made, with the plugin's fields over it.
+  const [agent] = e.kind === "agent" ? await agentsWithTables(context.db).where(eq(agentsTable.id, e.id)) : [];
+  const now = agent ? await agentValues(context.db, agent) : null;
+  // A tool the update gives it starts with every action on Ask: the screen showed the tool, not what of it would run unasked.
+  const gained = now && Array.isArray(e.plan.set.toolIds) ? (e.plan.set.toolIds as string[]).filter((toolId) => !now.toolIds.includes(toolId)) : [];
+  // Every field it sends, as read: what the plugin sets as the plan read it, the rest as read just now. One its owner changed since is
+  // refused, never written over (`agents.update`).
+  const read = now
+    ? Object.fromEntries(
+        READ_FIELDS.filter((field) => field in e.plan.set || field in now).map((field) => {
+          if (!(field in e.plan.set)) return [field, now[field as keyof typeof now] ?? null];
+          // Less what this update removed meanwhile: its tables, tools and agents left the lists with them.
+          const value = e.current[field] ?? null;
+          return [
+            field,
+            Array.isArray(value) ? value.filter((v) => !gone.has(typeof v === "string" ? v : ((v as { agentId?: string }).agentId ?? ""))) : value,
+          ];
+        }),
+      )
+    : {};
+  const written = now
+    ? {
+        ...now,
+        ...e.plan.set,
+        id: e.id,
+        read,
+        ...(gained.length ? { toolPermissions: gained.map((toolId) => ({ toolId, unasked: [] })) } : {}),
+      }
+    : { ...e.plan.set, id: e.id };
+  // The plugin's new values go underneath in the same write: refused or cut, the next update offers the change again.
+  // For an agent, it marks the write as its plugin's, which alone may write what it locks (`agents.update`).
+  // An agent's tables from its template go with it, by id (`agent_tables.template_name`).
+  const upstream = e.kind === "agent" ? { ...e.plan.upstream, dataTables: e.templateTables } : e.plan.upstream;
+  // The rest held to as read just above, under the agent's lock (`expectState`): a save meanwhile is never undone.
+  const state = now ? { expectState: canonicalHash({ id: e.id, ...now }) } : {};
+  await call(procedure as never, written as never, { context: { ...context, ...state, pluginUpstream: upstream, pageAct: undefined } as never });
+}
 
 /** The tables the value of an element's field names: those of an agent, the one a trigger watches, the one its Jobs write in to be done. */
 function tablesNamed(field: string, value: unknown): string[] {

@@ -198,6 +198,7 @@ test("malware with a newer scanned version offers Update to it, which opens the 
     changes: [],
     additions: [],
     later: [],
+    templates: [],
     removals: [],
     tables: [],
     reviewed: "u".repeat(64),

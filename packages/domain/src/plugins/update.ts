@@ -1,7 +1,7 @@
 import { and, asc, eq, isNotNull, isNull } from "drizzle-orm";
 import type { AnyPgColumn } from "drizzle-orm/pg-core";
 import type { Db, Tx } from "../db/client.ts";
-import { agentConsults, agents, agentSkills, agentTools, fields, skillPackages, skills, tables, tools, triggers } from "../db/schema.ts";
+import { agentConsults, agents, agentSkills, agentTables, agentTools, fields, skillPackages, skills, tables, tools, triggers } from "../db/schema.ts";
 import { inScope, tableMark } from "../data/table-access.ts";
 import type { TableScope } from "../platform/bundles.ts";
 import { type AgentRow, agentsWithTables } from "../platform/rights.ts";
@@ -124,6 +124,8 @@ export type ElementPlan = {
   current: Record<string, unknown>;
   /** The plugin's values kept underneath before this update. */ previous: Upstream | null;
   /** What its definition names that only arrives at a later update: said on the screen. */ later: Text[];
+  /** An agent's: the template it follows, by its definition's name. */ template?: string;
+  /** An agent's: the tables its template gives it in this version, by id; none when they wait or the template gives every table. */ templateTables?: string[];
 };
 
 /** An agent's values as `agents.update` takes them, read now. */
@@ -169,6 +171,45 @@ export function followed<T>(current: T[], previous: T[], next: T[]): T[] {
   // An entry the template names twice comes once.
   return [...current.filter((v) => now.has(key(v)) || !was.has(key(v))), ...added.filter((v, i) => added.findIndex((w) => key(w) === key(v)) === i)];
 }
+/** A template's change between the installed version and the next, by field: what an agent made from it next would get. */
+export type TemplateChange = { template: string; field: string; class: ChangeClass; before: unknown; after: unknown };
+
+/**
+ * What each template the installed version has changes in the next: its instructions are wording, a list that gains an entry
+ * (or tables that become all) is widening, as is any change of how it consults or escalates. With no agent of it yet, nothing else
+ * shows it: an agent a member makes from it next takes it whole.
+ */
+export function templateChanges(installed: PluginDefinitions["agents"], next: PluginDefinitions["agents"]): TemplateChange[] {
+  const out: TemplateChange[] = [];
+  const names = (list: string[]) => new Set(list.map(lower));
+  const gains = (was: string[], now: string[]) => [...names(now)].some((n) => !names(was).has(n));
+  // A tool by its exact name, as setup resolves it: a catalog id and a server differ by case alone.
+  const gainsExactly = (was: string[], now: string[]) => now.some((n) => !was.includes(n));
+  for (const d of next) {
+    const o = installed.find((a) => lower(a.name) === lower(d.name));
+    if (!o) continue;
+    const at = (field: string, cls: ChangeClass, before: unknown, after: unknown) => out.push({ template: d.name, field, class: cls, before, after });
+    if (o.systemPrompt !== d.systemPrompt) at("systemPrompt", "wording", o.systemPrompt, d.systemPrompt);
+    const lists: [string, string[], string[]][] = [
+      ["bundles", o.bundles ?? [], d.bundles ?? []],
+      ["selfLearning", o.selfLearning ?? [], d.selfLearning ?? []],
+      ["skills", o.skills, d.skills],
+      ["tools", o.tools, d.tools],
+      ["consults", o.consults.map((c) => c.agent), d.consults.map((c) => c.agent)],
+    ];
+    for (const [field, was, now] of lists) if ((field === "tools" ? gainsExactly : gains)(was, now)) at(field, "widening", was, now);
+    // A skill it loses takes its instructions away: as a skill package an agent loses, a change of wording.
+    if (!gains(o.skills, d.skills) && gains(d.skills, o.skills)) at("skills", "wording", o.skills, d.skills);
+    // Tables left out are all of them: null. All of them, then some by name, waits too: a name may be a table only managers open.
+    const [wasTables, nowTables] = [o.tables, d.tables];
+    if (Array.isArray(wasTables) !== Array.isArray(nowTables) || (Array.isArray(wasTables) && Array.isArray(nowTables) && gains(wasTables, nowTables)))
+      at("tables", "widening", Array.isArray(wasTables) ? wasTables : null, Array.isArray(nowTables) ? nowTables : null);
+    for (const field of ["consultMode", "escalateMode", "preferAgents"] as const)
+      if ((o[field] ?? null) !== (d[field] ?? null)) at(field, "widening", o[field] ?? null, d[field] ?? null);
+  }
+  return out;
+}
+
 const GRANT_LISTS = ["bundles", "selfLearning", "skillPackageIds", "toolIds", "consults"] as const;
 const sameSet = (a: unknown[], b: unknown[]) => {
   const keys = new Set(b.map((v) => JSON.stringify(v)));
@@ -208,6 +249,16 @@ function tablesOf(
   );
   return [...named, ...kept];
 }
+
+/** An agent's tables from its template, by id, as it found them (`agent_tables.template_name`): one renamed since is still the template's. */
+const givenTables = async (db: Db | Tx, agentId: string) =>
+  (
+    await db
+      .select({ id: agentTables.tableId })
+      .from(agentTables)
+      .where(and(eq(agentTables.agentId, agentId), isNotNull(agentTables.templateName)))
+      .orderBy(asc(agentTables.tableId))
+  ).map((t) => t.id);
 
 /** A table's fields, for `fieldNamed`. */
 const fieldsOf = (db: Db | Tx, tableId: string) =>
@@ -251,6 +302,41 @@ function templateGrants(
   };
 }
 
+/** Of a plugin's agents: the oldest the workspace shares of a template, as a setup resolves a consult, and the template each follows. */
+function followers(rows: { id: string; access: string; createdAt: Date; pluginComponent: string | null }[]) {
+  const oldestFirst = rows.filter((a) => a.access === "workspace").sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime() || (a.id < b.id ? -1 : 1));
+  return {
+    agentNamed: (name: string) => oldestFirst.find((a) => a.pluginComponent !== null && lower(a.pluginComponent) === lower(name))?.id,
+    templateOfAgent: (id: string) => rows.find((a) => a.id === id)?.pluginComponent?.toLowerCase(),
+  };
+}
+
+/**
+ * An agent's consults after its template's change from `o` to `d`, by the templates the consulted agents follow; what it has
+ * already is no change (`previous`).
+ */
+function followConsults(
+  o: PluginDefinitions["agents"][number],
+  d: PluginDefinitions["agents"][number],
+  has: { agentId: string }[],
+  previous: unknown,
+  { templateOfAgent: templateOf, agentNamed }: ReturnType<typeof followers>,
+) {
+  const [was, now] = [new Set(o.consults.map((c) => lower(c.agent))), new Set(d.consults.map((c) => lower(c.agent)))];
+  const kept = has.filter((c) => {
+    const t = templateOf(c.agentId);
+    return t === undefined || now.has(t) || !was.has(t);
+  });
+  const added = [...now]
+    .filter((t) => !was.has(t) && !kept.some((c) => templateOf(c.agentId) === t))
+    .flatMap((t) => {
+      const agentId = agentNamed(t);
+      return agentId ? [{ agentId }] : [];
+    });
+  const merged = [...kept, ...added];
+  return sameSet(merged, has) ? previous : merged;
+}
+
 /**
  * The plan of every agent, tool and trigger of a plugin for an update to `contents`. A
  * definition's names are resolved to ids as a setup resolves them, by what the plugin's elements
@@ -258,10 +344,14 @@ function templateGrants(
  * `take`: the keys of the conflicts whose plugin value the owner takes. `added`: the keys (`agent:`, `primitive:`,
  * `server:` and a name) of what this version adds, which a definition may name before it is set up (`later`).
  */
+// definitions.ts's `baseline`, here because a value import of definitions.ts closes a cycle through agents/procedures.ts.
+const lastTaken = ({ agents, pending = {} }: Pick<PluginDefinitions, "agents" | "pending">) =>
+  agents.map((d) => (Object.hasOwn(pending, d.name.toLowerCase()) ? pending[d.name.toLowerCase()]! : d));
+
 export async function elementPlans(
   db: Db | Tx,
   workspaceId: string,
-  plugin: { id: string; layout: string; definitions: Pick<PluginDefinitions, "agents"> },
+  plugin: { id: string; layout: string; definitions: Pick<PluginDefinitions, "agents" | "pending"> },
   contents: PluginContents,
   take: string[],
   added: string[] = [],
@@ -312,7 +402,7 @@ export async function elementPlans(
     .orderBy(asc(tools.createdAt));
   const toolNamed = (name: string) =>
     name.startsWith("catalog:") ? catalog.find((t) => t.catalogId === name.slice("catalog:".length))?.id : firstCopy(toolRows, name)?.id;
-  const agentNamed = (name: string) => agentRows.find((a) => a.pluginComponent !== null && lower(a.pluginComponent) === lower(name))?.id;
+  const { agentNamed, templateOfAgent } = followers(agentRows);
   const installed = pkg ? (await db.select({ name: skills.name }).from(skills).where(eq(skills.packageId, pkg.id))).map((s) => s.name) : [];
   const adds = new Set(added.map(lower));
   // What a definition names that isn't there yet: a catalog tool the owner lacks, or an element this version adds. Neither is linked until a later update.
@@ -328,7 +418,9 @@ export async function elementPlans(
 
   const at = { tableNamed, ownTable, local };
   const names = { skillPackageId: pkg?.id, installed, toolNamed, agentNamed };
-  const was = (name: string) => plugin.definitions.agents.find((a) => lower(a.name) === lower(name))?.tables;
+  // What the agents of each template have: its version they last all took.
+  const base = { agents: lastTaken(plugin.definitions) };
+  const was = (name: string) => base.agents.find((a) => lower(a.name) === lower(name))?.tables;
   const templateOf = (definitions: Pick<PluginDefinitions, "agents">, name: string | null) =>
     definitions.agents.find((a) => name !== null && lower(a.name) === lower(name));
   for (const agent of agentRows) {
@@ -337,28 +429,31 @@ export async function elementPlans(
     const d = templateOf(contents.definitions, agent.pluginComponent);
     // What the installed version gave it, worked out from its template as the new one is: an agent keeps no copy. Its instructions are
     // locked, so they are the installed version's.
-    const o = templateOf(plugin.definitions, agent.pluginComponent);
+    const o = templateOf(base, agent.pluginComponent);
     const previous: Upstream = {
-      ...(o ? { ...templateGrants(o, names), dataTables: Array.isArray(o.tables) ? found(o.tables.map(tableNamed)) : "all" } : {}),
+      ...(o ? { ...templateGrants(o, names), dataTables: Array.isArray(o.tables) ? await givenTables(db, agent.id) : "all" } : {}),
       systemPrompt: agent.systemPrompt,
     };
+    const waiting = !!d && Array.isArray(d.tables) && d.tables.some((n) => waits(n, current.dataTables));
+    const templateTables = d && Array.isArray(d.tables) && !waiting ? tablesOf(d.tables, at, was(d.name), previous, current.dataTables) : undefined;
     const next: Upstream | null = d
-      ? {
-          ...templateGrants(d, names),
-          systemPrompt: d.systemPrompt,
-          ...(Array.isArray(d.tables) && d.tables.some((n) => waits(n, current.dataTables))
-            ? {}
-            : { dataTables: Array.isArray(d.tables) ? tablesOf(d.tables, at, was(d.name), previous, current.dataTables) : "all" }),
-        }
+      ? { ...templateGrants(d, names), systemPrompt: d.systemPrompt, ...(waiting ? {} : { dataTables: templateTables ?? "all" }) }
       : imported
         ? { systemPrompt: imported.systemPrompt }
         : null;
-    if (d && next) followTemplate(previous, next, current);
+    if (d && next) {
+      followTemplate(previous, next, current);
+      // Consults by template: one the template drops goes, whichever agent of it it was given; one it adds goes to the oldest,
+      // unless the agent consults one of that template already.
+      if (o && Array.isArray(current.consults)) next.consults = followConsults(o, d, current.consults, previous.consults, { templateOfAgent, agentNamed });
+    }
     if (next)
       plans.push({
         kind: "agent",
         id: agent.id,
         name: agent.name,
+        ...(agent.pluginComponent ? { template: agent.pluginComponent } : {}),
+        ...(templateTables ? { templateTables } : {}),
         current,
         previous,
         later: later(agent.name, d?.tools ?? [], d?.consults.map((c) => c.agent) ?? [], d && Array.isArray(d.tables) ? d.tables : []),
@@ -370,7 +465,7 @@ export async function elementPlans(
   for (const trigger of triggerRows) {
     const d = contents.definitions.triggers.find((t) => trigger.pluginComponent !== null && lower(t.name) === lower(trigger.pluginComponent));
     // A definition that names another agent now is another trigger: this one is dropped, not moved.
-    if (!d || agentNamed(d.agent) !== trigger.agentId) continue;
+    if (!d || templateOfAgent(trigger.agentId) !== lower(d.agent)) continue;
     const next: Upstream = { name: d.name, instructions: d.instructions ?? "", concurrency: d.concurrency ?? "parallel", rateCap: d.rateCap ?? 60 };
     let config: unknown = d.config;
     // Its check: none when the definition has none; what can't be resolved now leaves it as it is.
@@ -425,6 +520,6 @@ export async function elementPlans(
 }
 
 // shortcut: the plugin's own agents and triggers take its first copy of a server (as set-up does), not their runner's; resolve by the agent's runner if plugins ship agents for several runners.
-function firstCopy<T extends { pluginComponent: string | null; createdAt: Date }>(rows: T[], server: string): T | undefined {
+export function firstCopy<T extends { pluginComponent: string | null; createdAt: Date }>(rows: T[], server: string): T | undefined {
   return rows.filter((t) => t.pluginComponent === server).sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime())[0];
 }

@@ -36,6 +36,7 @@ import { ELEMENT_FIELDS } from "./overrides.ts";
 import { hiddenTables, tableCaller } from "../data/table-access.ts";
 import { itemsView } from "../platform/proposals.ts";
 import { runItemsAsOwner, SetupPick, setupItems } from "./setup.ts";
+import { giveTools, toolOffers } from "./setup-give.ts";
 import { addServer } from "./servers.ts";
 import { writeFields } from "./write-field.ts";
 import { answerConflict, approvalOf, closedConflicts, conflictView, elementTable, fieldNow, ownerChoice, type Refused } from "./resolve.ts";
@@ -308,7 +309,7 @@ export const install = managerProcedure.input(InstallInput).handler(({ input, co
     // Set up as `setUp` does, from the definitions the token covers: an item refused leaves the plugin installed, and Set up goes on from there.
     const items = await setupItems(context.db, context.access.workspaceId, pluginId, input.setup!, { fromInstall: true });
     // From a Job, under its context: its approved item is the owner's approval, and each item's procedure checks it as it does a call of the owner.
-    const { outcomes } = await runItemsAsOwner(context, pluginId, items.items);
+    const { outcomes } = await runItemsAsOwner(context, pluginId, items.items, items.sha);
     return { ...made, setup: { outcomes, waiting: items.waiting } };
   }),
 );
@@ -571,7 +572,9 @@ const setupReview = (items: unknown) => canonicalHash(items);
 const setupPreview = memberProcedure.input(SetupInput).handler(async ({ input, context }) => {
   const setup = await setupItems(context.db, context.access.workspaceId, input.id, input.pick);
   const { items, names } = await itemsView(context.db, context.access.workspaceId, setup.items, { userId: context.actorId });
-  return { items, names, waiting: setup.waiting, reviewed: setupReview(setup.items) };
+  // A tool it adds that templates ask for: offered, ticked, to the agents made from them (`setUp`'s `give`).
+  const offers = await toolOffers(context.db, context.access.workspaceId, input.id, setup.items);
+  return { items, names, waiting: setup.waiting, offers, reviewed: setupReview(setup.items) };
 });
 
 /**
@@ -580,7 +583,17 @@ const setupPreview = memberProcedure.input(SetupInput).handler(async ({ input, c
  */
 const setUp = managerProcedure
   // `runId`: the caller's conversation whose setup card sets up a drafted agent; it wakes once an agent is made.
-  .input(SetupInput.extend({ reviewed: z.string().length(64), runId: z.string().max(100).optional() }))
+  .input(
+    SetupInput.extend({
+      reviewed: z.string().length(64),
+      runId: z.string().max(100).optional(),
+      /** Each tool it adds with an agent it goes to, as the preview offered them (`offers`). */
+      give: z
+        .array(z.object({ tool: z.string().max(200), agentId: z.string().max(64) }))
+        .max(500)
+        .default([]),
+    }),
+  )
   .handler(async ({ input, context }) => {
     if (input.runId !== undefined) await ownRun(context, input.runId);
     // The drafts of this plugin the conversation waits on: only one of them made wakes it.
@@ -592,14 +605,19 @@ const setUp = managerProcedure
       : [];
     const setup = await setupItems(context.db, context.access.workspaceId, input.id, input.pick);
     if (setupReview(setup.items) !== input.reviewed) throw new ORPCError("CONFLICT", message("plugins.setup.changed"));
-    const { outcomes } = await runItemsAsOwner(context, input.id, setup.items);
+    const offers = await toolOffers(context.db, context.access.workspaceId, input.id, setup.items);
+    // Given only to an agent the sheet offered it to, refused before anything is made.
+    const offered = new Set(offers.flatMap((o) => o.agents.map((a) => `${o.tool}\n${a.id}`)));
+    if (input.give.some((g) => !offered.has(`${g.tool}\n${g.agentId}`))) throw new ORPCError("BAD_REQUEST", message("plugins.setup.notOffered"));
+    const { outcomes } = await runItemsAsOwner(context, input.id, setup.items, setup.sha);
+    const given = input.give.length ? await giveTools(context, input.id, offers, outcomes, input.give) : [];
     const agent = outcomes.find((o) => o.outcome === "made" && o.tool === "agents_create" && o.id && waiting.includes(o.from?.toLowerCase() ?? ""));
     // A step of the conversation's setup just done: its agent carries on. A wake that fails never fails the setup.
     if (input.runId && agent)
       await context.engine
         .wakeChat(input.runId, { kind: "event", event: "agent-set-up", agentId: agent.id!, name: agent.from!.slice("agent:".length) }, context.actorId)
         .catch((error: unknown) => logError("setup wake failed", error, { ref: input.runId }));
-    return { outcomes, waiting: setup.waiting };
+    return { outcomes, waiting: setup.waiting, ...(given.length ? { given } : {}) };
   });
 
 /** How many waiting items of a trigger on hold the person was told a change drops (`triggers.update`). */

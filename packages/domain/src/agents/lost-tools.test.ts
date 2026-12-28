@@ -29,6 +29,7 @@ const ADDRESS = ["url", "urlSealed", "transport", "runnerId", "runnerTool", "act
 const TAKES: Record<string, [tables: string, why: string]> = {
   "agents/procedures.ts#attach": ["agentSkills", "the agent's save, whose `saveChosenTools` comes after it"],
   "agents/tool-ask.ts#saveChosenTools": ["agentTools", "`endLostRuns` for the agent"],
+  "plugins/update-procedures.ts#keptTemplateTools": ["agentTools", "`endRunsLostOf` the agents that lose it, in that same transaction"],
   "plugins/uninstall-procedures.ts#removeElements": ["agentSkills agentTools skillPackageTools skillPackages", "`endRunsLostIn` the workspace, once all went"],
   "skills/procedures.ts#remove": ["agentSkills skillPackages", "`endRunsLostIn` the workspace, for the private agents that lose it"],
   "skills/procedures.ts#setRequiredTools": ["skillPackageTools", "the package's save, whose `endRunsLostWith` comes after it"],

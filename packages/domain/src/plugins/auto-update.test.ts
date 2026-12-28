@@ -54,6 +54,7 @@ test("a newer scan is worse with more findings of a kind and severity, a file no
 });
 
 const DRAFTING = "com.dispand/agents/drafting.md";
+const UPKEEP = "com.dispand/agents/matter-upkeep.md";
 const CHANGED = "com.dispand/triggers/matter-changed.json";
 const SKILL = "skills/legal-research/SKILL.md";
 
@@ -193,6 +194,29 @@ test("quietUpdate waits when an agent's or a trigger's instructions change, on a
     const worseScan = scanned("worse", [warning("fetched")]);
     expect(await s.move(await s.publish({ "run.sh": "echo again\n" }, worseScan, ["com.dispand/agents/billing.md"]))).toMatchObject({ waits: "warning" });
     expect((await s.row()).sha).toBe(before);
+  } finally {
+    s.remove();
+  }
+});
+
+test("quietUpdate never gives an agent more than it has: a template that widens waits, with or without agents of it; one that narrows moves", async () => {
+  const s = await setUp();
+  try {
+    await call(router.plugins.setAutoUpdate, { id: s.pluginId, on: true }, { context: s.ctx });
+    const before = (await s.row()).sha;
+    const upkeep = async () =>
+      (await s.ctx.db.select({ bundles: schema.agents.bundles }).from(schema.agents).where(eq(schema.agents.pluginComponent, "Matter upkeep")))[0]!;
+    const wider = edited(s.files[UPKEEP]!, "bundles: [data]", "bundles: [data, configure]");
+    expect(await s.move(await s.publish({ [UPKEEP]: wider }))).toMatchObject({ waits: "rights" });
+    expect(await upkeep()).toEqual({ bundles: ["data"] });
+    // No agent of it yet: a member would make one from the wider template, which nobody looked at.
+    await s.ctx.db.delete(schema.agents).where(eq(schema.agents.pluginComponent, "Matter upkeep"));
+    expect(await s.move(await s.publish({ [UPKEEP]: `${wider}\nAlso tidy the matter.\n` }))).toMatchObject({ waits: expect.any(String) });
+    expect((await s.row()).sha).toBe(before);
+    // Narrower: it moves by itself.
+    const narrower = edited(s.files[UPKEEP]!, "bundles: [data]", "bundles: []");
+    const sha = await s.publish({ [UPKEEP]: narrower });
+    expect(await s.move(sha)).toMatchObject({ moved: true, to: sha });
   } finally {
     s.remove();
   }

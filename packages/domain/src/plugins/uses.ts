@@ -79,19 +79,19 @@ export async function pluginUses(db: Db | Tx, workspaceId: string, pluginId: str
   const tableIds = tablePlans.map((t) => t.tableId);
 
   const out: PluginUse[] = [];
-  /** A use, unless it is the plugin's own and left alone. */
+  /** A use, unless it is the plugin's own and left alone: an agent made from its template is its owner's in its additional instructions. */
   const add = (
     element: string,
     kind: UseKind,
-    row: { id: string; name: string; ownerId: string | null; pluginId?: string | null; overridden?: string[] },
+    row: { id: string; name: string; ownerId: string | null; pluginId?: string | null; overridden?: string[]; extraInstructions?: string },
     via: string,
   ) => {
     const own = row.pluginId === pluginId;
-    const edited = own && (row.overridden?.length ?? 0) > 0;
+    const edited = own && ((row.overridden?.length ?? 0) > 0 || !!row.extraInstructions);
     if (own && !edited) return;
     out.push({ element, use: { kind, id: row.id, name: row.name, ownerId: row.ownerId }, via, edited });
   };
-  const agentCols = { id: agents.id, name: agents.name, ownerId: agents.ownerId, pluginId: agents.pluginId };
+  const agentCols = { id: agents.id, name: agents.name, ownerId: agents.ownerId, pluginId: agents.pluginId, extraInstructions: agents.extraInstructions };
 
   // Someone's private agent or trigger is its owner's alone to read and change, and follows no update.
   const open = eq(agents.access, "workspace");

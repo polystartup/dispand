@@ -95,8 +95,8 @@ test("what only arrives at a later update is said, one sentence each", () => {
       .getAllByRole("listitem")
       .map((li) => li.textContent),
   ).toEqual([
-    "Drafting names the catalog tool “GitHub”, which you haven't added: it joins Drafting at the next update after you add it in Plugins › Tools.",
-    "Drafting names “Billing”, which this version adds: it joins Drafting at the next update after you set “Billing” up.",
+    "Drafting names the catalog tool “GitHub”, which you haven't added: once you add it in Plugins › Tools, give it to Drafting on its page.",
+    "Drafting names “Billing”, which this version adds: once you set “Billing” up, Set up offers to give it to Drafting.",
   ]);
 });
 

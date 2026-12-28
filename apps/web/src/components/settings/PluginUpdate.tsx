@@ -17,6 +17,27 @@ export type UpdateChange = At & {
 export type UpdateConflict = At & { old: unknown; mine: unknown; next: unknown; reaches?: string[] };
 export type UpdateAddition = { key: string; kind: "primitive" | "agent" | "trigger" | "server"; name: string; detail: Said };
 type Names = Record<string, string>;
+/** A template's change, by its definition's field: what an agent made from it next gets. */
+export type TemplateChange = { template: string; field: string; class: UpdateChange["class"]; before: unknown; after: unknown };
+
+/** A template's definition field as an agent's form names it. */
+const TEMPLATE_FIELD: Record<string, string> = { tables: "dataTables", skills: "skillPackageIds", tools: "toolIds" };
+
+/** Template changes shown as changes, under the template's name; tables left out are all of them. */
+export const templateRows = (t: TFunction<"plugins">, templates: TemplateChange[]): UpdateChange[] =>
+  templates.map((c) => {
+    const value = (v: unknown) => (c.field === "tables" && v === null ? t("update.allOf") : v);
+    return {
+      key: `template:${c.template}:${c.field}`,
+      kind: "agent",
+      id: "",
+      name: t("update.template", { name: c.template }),
+      field: TEMPLATE_FIELD[c.field] ?? c.field,
+      class: c.class,
+      before: value(c.before),
+      after: value(c.after),
+    };
+  });
 
 /** Whether an update stops on its screen: a field of the owner's the plugin changed, a change that gives more, a change of wording, or a name that only arrives later. */
 export const needsReview = (plan: {
@@ -27,8 +48,10 @@ export const needsReview = (plan: {
   tables?: unknown[];
   runsNatively?: { changed: boolean };
   later?: unknown[];
+  templates?: unknown[];
 }) =>
   plan.runsNatively?.changed === true ||
+  (plan.templates?.length ?? 0) > 0 ||
   plan.conflicts.length > 0 ||
   plan.changes.some((c) => c.class !== "silent") ||
   (plan.additions?.length ?? 0) > 0 ||
