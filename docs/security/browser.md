@@ -167,7 +167,10 @@
   read in the transaction that records the answer, while the page is still at the version that asked: one they may not make
   refuses the answer, and the request still waits. On no, the change the page gave for a no, if any, the same way. A Job never
   answers one. The page gains no right, and its person neither. A new version withdraws the requests that wait
-  (`page.requestWithdrawn`); a person has at most 10 waiting on a page, and a page 50.
+  (`page.requestWithdrawn`); a person has at most 10 waiting on a page, and a page 50. Only a person asked
+  may stop a page's requests (`questions.stopPageRequests`, `page.requestsStopped`): what waits on them is withdrawn (reason `stopped`),
+  and the page can't ask them again, read under the page's lock that asking takes too, until they take its requests again
+  (`questions.resumePageRequests`, `page.requestsResumed`). The stops (`page_request_stops`) are their workspace's rows, held with it.
   A power marked `manager` (`pages/powers.ts`: Stop anyone's Jobs, `jobs_stop_any`, Read the Audit, `audit_list`, and the agents' powers below) uses the opener's manager rights: a version
   holding one is approved only by someone who manages the workspace, read in the transaction that writes it (`buildPageTool`), its
   Approval goes only to a manager (`managerOnly`) and the proposal is refused up front otherwise; bringing it back (`pages.restore`)
