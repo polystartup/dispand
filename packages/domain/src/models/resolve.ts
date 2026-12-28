@@ -114,16 +114,9 @@ export async function ruleCandidates(
   { toolIds, online, held, free }: { toolIds: string[]; online: (runnerId: string) => boolean; held: boolean; free: (harnessId: string) => Promise<boolean> },
 ): Promise<(Candidate & { runnerId: string | null; bypass: boolean })[]> {
   const facts = await factsOf(db, run, rule, { toolIds, online, held, free, job: null });
-  const candidates = matches(rule, facts);
-  const ids = [...new Set(candidates.map((c) => c.harnessId))];
-  // With its harness's runner and mode as matched: a harness moved or switched before the Job is pinned is passed over (`availableNow`).
-  const runnerOf = new Map(
-    ids.length
-      ? (await db.select({ id: harnesses.id, runnerId: harnesses.runnerId }).from(harnesses).where(inArray(harnesses.id, ids))).map((h) => [h.id, h.runnerId])
-      : [],
-  );
-  const bypassed = new Set(facts.filter((f) => f.bypass).map((f) => f.id));
-  return candidates.map((c) => ({ ...c, runnerId: runnerOf.get(c.harnessId) ?? null, bypass: bypassed.has(c.harnessId) }));
+  // With its harness's runner and mode as the match read them: a harness moved or switched before the Job is pinned is passed over (`availableNow`).
+  const byId = new Map(facts.map((f) => [f.id, f]));
+  return matches(rule, facts).map((c) => ({ ...c, runnerId: byId.get(c.harnessId)!.runnerId ?? null, bypass: byId.get(c.harnessId)!.bypass }));
 }
 
 /** How the choice went, for its counter: taken now, or held by a budget or a plan limit. */
@@ -257,6 +250,7 @@ async function factsOf(
       id: h.id,
       name: h.name,
       kind: h.kind,
+      runnerId: h.runnerId,
       bypass: h.permissionMode === "bypassPermissions",
       model: h.model,
       // Absent: no hub to ask (a reopening), so taken as connected.
