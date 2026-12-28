@@ -480,7 +480,13 @@ async function takeOne(
   // replacing the declined values, say) is above it and puts the row back for the next pick to check again.
   const [checked] = await tx.select({ version: rowsTable.version }).from(rowsTable).where(eq(rowsTable.id, task.rowId));
   if (!checked) return "row";
-  const decline = () => decide(tx, trigger, task, { state: "stopped", version: checked.version });
+  // Under the trigger's lock, as a claim is (roots, then the trigger): one switched off Take next, off, or to another table
+  // since the pick read it gets no decision of the list it was, which would hide the row once it is a list again.
+  const decline = async () => {
+    const [current] = await tx.select().from(triggers).where(eq(triggers.id, trigger.id)).for("no key update", { skipLocked: true });
+    if (!current?.enabled || !takes(current) || current.config.kind !== "primitive" || current.config.tableId !== task.tableId) return;
+    await decide(tx, current, task, { state: "stopped", version: checked.version });
+  };
   // The row's latest change, every one matched (`settled`): its values are the Job's, so its chain is the one checked.
   const [event] = await tx
     .select()
