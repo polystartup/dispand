@@ -28,6 +28,7 @@ import { MAX_WAITING_DELIVERIES, receiveDelivery, replayDeliveries } from "../tr
 import { markHeld } from "../workspace/hold.ts";
 import { listSessions, openSession } from "../workspace/open-sessions.ts";
 import { setUp as anotherInstall, review as loadReview, run as loadRun, upload } from "../imports/test-support.ts";
+import { exported } from "../imports/test-support-compare.ts";
 import { fileName, startExport } from "./start.ts";
 import { type Exported, withWorkspace as readWorkspace } from "./workspace.ts";
 
@@ -169,14 +170,6 @@ test("someone else who also belongs to another organization goes as one who neve
   expect(await archived()).toEqual(elsewhere);
 });
 
-/** Everything an opened archive holds, as one text. */
-async function textOf(model: Record<string, unknown>): Promise<string> {
-  const held = await Promise.all(
-    Object.values(model).map(async (v) => (v && typeof v === "object" && Symbol.asyncIterator in v ? all(v as AsyncIterable<unknown>) : v)),
-  );
-  return JSON.stringify(held);
-}
-
 test("a copy from an install several organizations share carries only its owner's own sign-ins; one whose install holds its organization alone, everyone's", async () => {
   const key = (await context.auth.$context).secretConfig;
   const { ownerId } = context;
@@ -198,7 +191,8 @@ test("a copy from an install several organizations share carries only its owner'
     expect(bytes.includes(MARK)).toBe(false);
     const read = await opened(bytes);
     if (!read.ok) throw new Error(JSON.stringify(read.problems));
-    const text = await textOf(read.model);
+    // The same workspace's archive in plain bytes, before encryption.
+    const text = Buffer.concat([...(await exported(context as never)).bytes.values()]).toString();
     const people = await all(read.model.people);
     const idOf = (name: string) => people.find((p) => p.email === `${name}@example.com`)!.id;
     const accounts = await all(read.model.accounts);

@@ -616,7 +616,7 @@ anyone can encrypt to a public key or choose a passphrase. Each is a problem `re
   record names; how someone signs in, and their browsers, only of who is in it now, and the sign-in of someone else than the owner who exports only if they belong to no other organization and several organizations don't share the install.
 - **What is held moves too.** What an import holds for someone who hasn't accepted their invitation yet ([the load](#the-load)) is in the file as the
   records it was, among the others of their kinds (`exports/held.ts`), so the format has no kind for it and the reader checks it as any other. Their things name them, their
-  triggers and schedules are on or off as the first file had them, a change that waits for one says so, and they have the profile, the sign-ins and the role they were invited with. So the
+  triggers and schedules are on or off as the first file had them, a change that waits for one says so, and they have the profile, the sign-ins (none from an install several organizations share) and the role they were invited with. So the
   next import gives them everything where it is alone, and holds it again where it isn't. The workspace went on meanwhile: what someone took over is theirs, what is
   gone is as for any record that names it, and a held record that hung on it is left out. Someone who was given a role without accepting is one person in the file, with what they have and what is held for their
   address. Past the retention, only who they are, their role and what they made for everyone is left to move.

@@ -14,12 +14,14 @@ import { signedInAs } from "../runners/test-support.ts";
 
 const BOB = "bob@example.com";
 const HASH = "salt:the-hash-of-his-password";
+const TWO_FACTOR = { secret: "his-two-factor-secret", backupCodes: "his-backup-codes", verified: true };
 
 /** Bob's: what he keeps to himself, his triggers with what waits for them, and a hash of his password to look for. */
 function his(given: Setup & History) {
   marked(given);
   for (const t of given.triggers) if (["tr1", "tr2", "tr4", "tr5", "tr6"].includes(t.id) || (t.config.kind === "primitive" && t.enabled)) t.ownerId = "p2";
-  for (const a of (given as unknown as { accounts: { personId: string; password: string | null }[] }).accounts) if (a.personId === "p2") a.password = HASH;
+  for (const a of (given as unknown as { accounts: { personId: string; password: string | null; twoFactor: unknown }[] }).accounts)
+    if (a.personId === "p2") Object.assign(a, { password: HASH, twoFactor: TWO_FACTOR });
 }
 const linkOf = (done: Awaited<ReturnType<typeof load>>, email: string) => {
   const person = done.people.listed.find((p) => p.email === email);
@@ -112,7 +114,8 @@ test("where several organizations share the install, how they sign in stays held
   onTestFinished(() => setTenancy(at.db, shared));
   setTenancy(at.db, { ...shared, severalOrganizations: true });
   const again = await exported(at);
-  expect([...again.bytes.values()].some((bytes) => Buffer.from(bytes).includes(HASH))).toBe(false);
+  const text = Buffer.concat([...again.bytes.values()]).toString();
+  for (const secret of [HASH, TWO_FACTOR.secret, TWO_FACTOR.backupCodes]) expect(text).not.toContain(secret);
   // Loaded where its organization is alone: the test database is the same one, emptied.
   setTenancy(at.db, shared);
   const there = await setUp();
