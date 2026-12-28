@@ -235,6 +235,9 @@ those under `apps/runner/test/sandbox/` run in the Runner sandbox workflow, on r
   "a wrong setup code resets nothing and counts with setup's wrong codes; with setup turned off, a reset is refused";
   [`two-factor.test.ts`](packages/domain/src/two-factor.test.ts): "the setup code's reset turns two-factor off with the old password: the new one signs in alone";
   [`providers.test.ts`](packages/domain/src/providers.test.ts): "the setup code's reset unlinks every provider: the old link makes no session, and each workspace gets an Audit row per provider".
+- **A page uses manager rights only for a manager who has it open, on their click, read again in the change's own transaction.** It updates a plugin only to the version Dispand offers and only when update by itself would move it, never moving the approved native revision without plugin scans; it uninstalls one only with keep or delete stated for each element; it never installs one.
+  [`acts.test.ts`](packages/domain/src/pages/acts.test.ts): "a page with manager rights stops anyone's Job, one marked for managers too, only for an opener who manages the workspace";
+  [`plugin-acts.test.ts`](packages/domain/src/pages/plugin-acts.test.ts): "a page updates a plugin only to the version offered with nothing to decide, and uninstalls it only with every element stated".
 - **The app is reachable only through the reverse proxy.** No test enforces this: it is how the
   install is deployed (`docs/user/self-hosting/reverse-proxy.md`). That setup counts its caller by `X-Real-IP` alone is tested in
   [`rpc.test.ts`](apps/web/src/server/rpc.test.ts): "wrong setup codes are counted by X-Real-IP, whatever X-Forwarded-For says".
@@ -260,10 +263,10 @@ those under `apps/runner/test/sandbox/` run in the Runner sandbox workflow, on r
   [`private-agent.test.ts`](packages/domain/src/spending/private-agent.test.ts): "a private agent's use › a member is told of no private agent: its calls are in “Other”, with no harness; who manages the workspace reads that one made them, on no harness either, its owner of which model";
   [`private-told.test.ts`](packages/domain/src/agents/private-told.test.ts): "private agent told › who prices models reads a private agent's only when it has no list price, its owner always, and nobody else".
 - **A private copy of an agent gives its maker nothing they couldn't read or do: only who may open the original makes one, decided in the copy's transaction, and Stem has none.**
-  Each action asks, runs or is off as on the original. It takes only the memory its maker may read then, no yes to a private account, nobody's subscription, and native plugins only from who may grant them, those the original still has once it is held.
+  Each action asks, runs or is off as on the original. It takes none of the original's memory, no yes to a private account, nobody's subscription, and native plugins only from who may grant them, those the original still has once it is held.
   [`copy.test.ts`](packages/domain/src/agents/copy.test.ts): "private copy › refuses who can't read the original, and Stem, and makes nothing",
   "private copy › its native plugins come along only for who may grant them",
-  "private copy › it remembers only what its maker may read of the original's memory, as it is now, and nothing of what it said before";
+  "private copy › it remembers nothing of the original's, whose memory stays as it was";
   [`personal-placement.test.ts`](packages/domain/src/engine/personal-placement.test.ts): "a private copy of a colleague's agent runs on its maker's own subscription, never on the original owner's".
 - **Workspace access to a job is checked against the current membership.**
   [`job-access.test.ts`](packages/domain/src/workspace/job-access.test.ts): "a signed-in person's job reads follow current workspace access, including an open stream".
@@ -338,7 +341,7 @@ those under `apps/runner/test/sandbox/` run in the Runner sandbox workflow, on r
   workspace reads, and itself. A session that began before may still hold private things, so it writes to no shared memory, nor does what it consults,
   until the person's next message starts a new one, given none of them. What people already read or copied, and what agents already used, stays.
   [`conversation-readers.test.ts`](packages/domain/src/rpc/conversation-readers.test.ts): "conversation readers › every procedure and tool is listed: called below, or with why it shows nothing of a conversation",
-  "conversation readers › nobody else reads a private conversation by any of them; shared, that one alone opens; no longer shared, none again",
+  "conversation readers › nobody else reads a private conversation by any of them",
   "conversation readers › a colleague's read under way when its person stops sharing gives nothing written after, wherever it was";
   [`sharing.test.ts`](packages/domain/src/workflows/sharing.test.ts) (who may, a late request, the open pages that close);
   [`shared-chat.test.ts`](packages/domain/src/engine/shared-chat.test.ts) (its sessions and their memory).
@@ -363,7 +366,7 @@ those under `apps/runner/test/sandbox/` run in the Runner sandbox workflow, on r
   [`steering.test.ts`](packages/domain/src/engine/steering.test.ts): "consults › from a private chat with any agent that has configure, what it consults is its person's alone: nobody else reads or answers it, and it reads only itself and saves nothing".
 - **Nobody who left keeps an agent working in their conversations**, shared or not, however they left: the scheduler's next tick stops them, with
   what they consulted, their questions and their queues. A shared one can still be read.
-  [`leaving.test.ts`](packages/domain/src/engine/leaving.test.ts): "someone archived: their chat stops in the middle of its turn, with its questions, its queue, whom it consulted and the proposal behind"
+  [`leaving.test.ts`](packages/domain/src/engine/leaving.test.ts): "someone %s: their chat stops in the middle of its turn, with its questions, its queue, whom it consulted and the proposal behind"
   (and the same for someone removed from the workspace, and out of the organization), "a conversation someone shared stops too when they leave, and stays readable",
   "a checkpoint whose Approval was erased with its person is asked of whoever the Job's questions go to now, once".
 - **Deleting a person erases their conversations that aren't shared**, with what they consulted.
@@ -525,6 +528,58 @@ those under `apps/runner/test/sandbox/` run in the Runner sandbox workflow, on r
   [`case-runs.test.ts`](packages/domain/src/jobs/case-runs.test.ts): "a run stops at its first change, kept as it was called: no row, nobody asked",
   "a run stops at an outside tool's action, which is never called, and at a memory it would write",
   "a run that asks a question stops, its text kept, routed to nobody".
+- **Only a Job with a session of Dispand's waits, and only while its agent may.** A connected AI app's Stem is never offered `jobs_wait`; an agent
+  whose "Can wait" switch is off isn't offered it and a call is refused, and only a manager sets the switch; an approved setup keeps it off.
+  [`waits.test.ts`](packages/domain/src/engine/waits.test.ts): "a Job of Stem with a session of Dispand's may wait; a connected AI app, which has none, is never offered jobs_wait";
+  [`waits-people.test.ts`](packages/domain/src/engine/waits-people.test.ts): "an agent whose switch a manager turned off isn't offered jobs_wait, and a call is refused; only a manager sets it";
+  [`setup-propose.test.ts`](packages/domain/src/platform/setup-propose.test.ts): "an exported agent that can't wait is drafted, approved and made unable to wait".
+- **Who ends a wait or moves its deadline is who may stop the Job, narrowed to its subscriber on a personal subscription (`mayContinueWait`).**
+  Anyone else is told the Job isn't there. Stopping is unchanged, and ends the wait in the stop's transaction.
+  [`waits-people.test.ts`](packages/domain/src/engine/waits-people.test.ts): "Go on now: whoever may stop the Job ends its wait at once; the agent is told a person had it go on, and the Audit names them",
+  "someone's Job on their subscription: only they end its wait or move its deadline; a manager and another member are told it isn't there",
+  "an automation's Job on the workspace key: its trigger's owner and a manager continue its wait, another member can't",
+  "a private conversation's wait is its person's alone";
+  [`waits.test.ts`](packages/domain/src/engine/waits.test.ts): "stopping a waiting Job ends its wait in the stop's transaction; nothing resumes".
+- **What a wait watches is read again when it is checked, with the Job's access then.** A Job or a source it can no longer read leaves the wait
+  unmet; a linked Job it may not read is counted, without its id; a table only managers open marks the run before its values are told; and a read
+  of the person's other private conversations or private triggers is recorded in the same transaction, for the warning before sharing.
+  [`waits.test.ts`](packages/domain/src/engine/waits.test.ts): "jobs_wait refuses alike a Job it may not read and one that doesn't exist, the cap, and a deadline out of range",
+  "a linked Job its waiting Job may no longer read can't meet the wait: it settles unmet, told only as one not shown, without its id",
+  "a wake that names a Job of another private conversation of its person records that read, in its transaction";
+  [`source-waits.test.ts`](packages/domain/src/engine/source-waits.test.ts): "a table or row it may not read, or that isn't there, is refused alike; filters must fit; a table must record its changes",
+  "access lost by the check leaves event and row waits unmet, told as a source gone is",
+  "a manager's Job that waits on a table only managers open is marked before it is told its values; a member still can't read it",
+  "a chat that waits on its person's private trigger keeps that it read it, for the warning before it is shared".
+- **A wait on a trigger is for its own agent's Jobs, on items the scheduler would hand on.** Another agent's Job is refused as if the trigger
+  were missing; only the Job the trigger started is told an item's content, any other Job or chat a notice without a word of it or its id; an
+  item the scheduler wouldn't hand on meets nothing, and one that arrives while its trigger is held counts only once it is released.
+  [`source-waits.test.ts`](packages/domain/src/engine/source-waits.test.ts): "an event wait on a trigger is only for its own agent's Jobs: another agent's is refused as one missing",
+  "an event wait on a webhook trigger is met by an item the scheduler would hand on, stored after it; the trigger's own Job is told its content",
+  "another Job or a chat of the trigger's agent may wait on it, woken with a notice only: never a word of the item, nor its id",
+  "an item above the floor that the scheduler wouldn't hand on doesn't make the wait due",
+  "an item that arrives while a person holds its trigger counts for no wait until they release it".
+- **A wake states Dispand's words apart from what people write.** Agents' names, trigger names, labels and values a person can edit are only
+  inside a data block, never in Dispand's sentence.
+  [`waits.test.ts`](packages/domain/src/engine/waits.test.ts): "a linked wait past its deadline times out: the agent is told the Jobs as they are";
+  [`source-waits.test.ts`](packages/domain/src/engine/source-waits.test.ts): "every source wait's wake states its wait id and keeps every label and value a person can edit inside its data block".
+- **A wake never reopens a transcript from before its conversation was shared.** A chat shared after its wake was handed, before its runner
+  acknowledged the old session's end, starts a fresh session.
+  [`waits-people.test.ts`](packages/domain/src/engine/waits-people.test.ts): "a chat shared after its wake was handed but before its runner acknowledged the old session's end starts fresh, never reopening the old transcript".
+- **A wait's Audit rows hold ids and kinds**, with the person who acted as their actor: never what was waited for or told.
+  [`waits.test.ts`](packages/domain/src/engine/waits.test.ts): "a time wait holds nothing until the tick meets it; then the step resumes its transcript, told why",
+  "a replaced wait never settles, and a second settle of one changes nothing";
+  [`waits-people.test.ts`](packages/domain/src/engine/waits-people.test.ts): "Change deadline: within now and 90 days of the wait's start; the tick honours the new time; the Audit holds ids only",
+  "Go on now: whoever may stop the Job ends its wait at once; the agent is told a person had it go on, and the Audit names them".
+- **An open wait doesn't travel, and a held workspace's waits don't settle.** A moved Job that waited arrives with its wait ended, its agent told
+  it can't be met there; a held workspace makes no wait and settles none until it is released.
+  [`moved.test.ts`](packages/domain/src/imports/moved.test.ts): "a Job that waited arrives with its wait ended: its agent is told it can't be met here, and goes on in a new session if its transcript stayed behind";
+  [`waits.test.ts`](packages/domain/src/engine/waits.test.ts): "a held workspace makes no wait and settles none: its due wait settles once it is released".
+- **Take again is for whoever may change the trigger, on a row whose Job they can open, and is recorded in the Audit.** A failed row is retried once (Take again and Run again exclude each other), a rerun of a managers-only Job stays managers-only, and a Job paused at a checkpoint before its step starts holds no place.
+  [`take-again.test.ts`](packages/domain/src/triggers/take-again.test.ts): "Take again puts a failed row back on the list, waiting from now, recorded in Audit; a row not ended is refused",
+  "a row whose Job is managers-only is taken again by a manager, and refused to a member as a row not ended is";
+  [`take-next.test.ts`](packages/domain/src/engine/take-next.test.ts): "a failed Job's row is retried once: Take again refuses a Job run again, and Run again a row taken again",
+  "a managers-only Job a list took, failed and run again by a manager, makes a managers' record again",
+  "a Job paused at a checkpoint before it starts holds no place: the next row is taken meanwhile".
 
 ### [Tool servers, model providers and push services](docs/security/services.md)
 
@@ -726,6 +781,9 @@ those under `apps/runner/test/sandbox/` run in the Runner sandbox workflow, on r
 - **Skill files never name a path outside their skill.**
   [`package.test.ts`](packages/domain/src/skills/package.test.ts): "refuses unsafe paths";
   [`skills.test.ts`](apps/runner/src/skills.test.ts): "an unsafe path is refused before anything is written".
+- **An agent made from a plugin's template is locked, not overridden: only the plugin's own update writes its instructions and the skills the plugin brings.** Its owner writes additional instructions, read after them; unlinking joins the two into the agent's own and ends the link for good.
+  [`procedures.test.ts`](packages/domain/src/plugins/procedures.test.ts): "an agent made from a template keeps its plugin's instructions; everything else is its owner's",
+  "unlinked, an agent's instructions are one text of its owner's, and its plugin's update no longer reaches it".
 - **Skill files reach a session readable, never editable, and only that session's.** In the container image:
   [`skills.test.ts`](apps/runner/test/sandbox/skills.test.ts): "the packages are read-only in the worker and gone after the session",
   "a conversation can't see another conversation's packages", "a package's hook or settings file doesn't load in a %s session".
@@ -767,22 +825,29 @@ those under `apps/runner/test/sandbox/` run in the Runner sandbox workflow, on r
   [`egress.test.ts`](apps/runner/test/sandbox/egress.test.ts): "reaches no metadata, host, supervisor or other worker address, by any form or name; a public host, and the model forwarder".
 - **Every charged call a worker sends on the runner's model key is counted, and none goes out once a limit holds its session.**
   [`egress.test.ts`](apps/runner/src/sandbox/egress.test.ts): "each charged call through the forwarder is reported by its provider's counts, and none goes out once held".
-- **A runner tool with its own image (`sandbox.image`) runs only in a worker of its own under gVisor, on the public internet only.**
-  It holds an empty scratch folder in memory and nothing of the runner's, reaches port 443 only, gets no model route and no polls, and is refused under runc and on the bare install.
+- **A runner tool with its own image (`sandbox.image`) runs only in a worker of its own under gVisor, on the public internet only, plus, in a session, its own session's worker at `localhost`.**
+  It holds an empty scratch folder in memory and nothing of the runner's, reaches port 443 only, gets no model route and no polls, and is refused under runc and on the bare install. In a session, `http://localhost:<port>` and `http://127.0.0.1:<port>` reach that port of the session's own worker and nothing else, only for the agent's own navigation and the app's own requests (Chromium's fetch metadata, a WebSocket's Origin); a listing's worker has no such route.
   [`browser.test.ts`](apps/runner/test/sandbox/browser.test.ts): "holds no runner file or login, no Docker socket and no capability; a screenshot's path can't reach the runner's config",
   "reaches no local network, by address or by a name resolving to one, nor plain http; the public internet only", "a page can't use the supervisor's model forwarder",
-  "sees no other session, and each worker is gone once its session ends", "a runner tool with its own image is refused under runc";
+  "sees no other session, and each worker is gone once its session ends", "a runner tool with its own image is refused under runc",
+  "opens its own session's app at localhost, from the agent's navigation and the app itself, never from a public page nor another session's";
+  [`own-app.test.ts`](apps/runner/src/sandbox/own-app.test.ts): "a request from another site, or saying nothing of where it comes from, never reaches the app", "a WebSocket reaches the app only from the app's own origin";
   [`egress.test.ts`](apps/runner/src/sandbox/egress.test.ts): "a public-only list refuses every private and special-purpose range, in every form, and still lets public addresses through",
-  "a CONNECT to a name resolving to a private address is refused on a public-only route, not on another";
+  "a CONNECT to a name resolving to a private address, or to a port but https's, is refused on a public-only route, not on another",
+  "a session's tool route opens `localhost` to its session's worker alone, and hands Playwright the proxy; another route refuses it";
   [`sessions.test.ts`](apps/runner/src/sessions.test.ts): "a runner tool with its own image ends the start on a runner without gVisor, before the CLI starts or any folder is made".
+- **Watching an agent's Browser live follows the right to open its run, not the agent's permission on Browser; a Job's own credentials can't watch.** That is its starter, a manager, or a colleague it is shared with, for sessions begun after the sharing; frames and their origin are never stored, logged or sent to telemetry.
+  [`browser.test.ts`](packages/domain/src/workflows/browser.test.ts): "only someone who may open the run watches it, never a Job; one who loses access sees no frame past the next check",
+  "a colleague watches a shared conversation's browser only once its session began after the sharing";
+  [`browser-watch.test.ts`](apps/runner/src/browser-watch.test.ts): "a page's origin is shown, never its path, and nothing for a page with none".
 - **A cloud model call that is stopped or cut is counted at least as what it streamed back, and never below its provider's counts.**
   [`runner.test.ts`](packages/domain/src/cloud/runner.test.ts): "a call cut mid-answer counts what it streamed when the provider's counts say less, and never less than they say";
   [`clients.test.ts`](packages/domain/src/cloud/clients.test.ts): "the %s client sizes every streamed delta, its tool arguments too, for a call cut before its counts".
 - **A personal subscription is spent only on its subscriber's own work, and never enters a worker.** Their own work: a Job
-  or chat they start by hand (or run again themselves when it failed), a workflow run they start themselves (not a page's code or a Job), a consult whose
-  every Job up its chain is theirs, the first one started by hand, and the Jobs and runs of a schedule they own unless it
-  is kept on the workspace's model key. Others may edit the schedule, its agent or its workflow without telling them, and
-  it stays theirs; only the person themselves takes a schedule over or takes it off the workspace key (an agent only
+  or chat they start by hand or from a page they have open, a workflow run they start themselves or from a page, the Jobs and runs of a trigger they own
+  (a schedule, a table change, a poll item or a webhook, whoever or whatever sets it off) unless it is kept on the workspace's model key, a workflow run
+  one of these Jobs starts, and a consult whose every Job up its chain is theirs; read again at each use. Others may edit the trigger, its agent or its
+  workflow without telling them, and it stays theirs; only the person themselves takes a trigger over or takes it off the workspace key (an agent only
   proposes it, applied when that person approves it), and anyone who may edit it may put it on the key.
   [`personal-placement.test.ts`](packages/domain/src/engine/personal-placement.test.ts): "a schedule's run from no schedule of hers, a run with a missing actor and a run whose actor lost access never get a grant";
   "each origin is placed by whose work it is and who started it";
@@ -793,6 +858,10 @@ those under `apps/runner/test/sandbox/` run in the Runner sandbox workflow, on r
   [`proposals.test.ts`](packages/domain/src/platform/proposals.test.ts): "Runs on in a proposal: its owner approves their own subscription; someone else's approval can't set it, nor an agent alone";
   [`rerun.test.ts`](packages/domain/src/jobs/rerun.test.ts): "a manager runs a member's failed Job again as theirs, on the workspace's credential; another member may not";
   [`supervisor.test.ts`](apps/runner/src/subscriptions/supervisor.test.ts): "the subscription logins are never among a worker's mounts".
+- **A session on a person's own subscription runs its CLI in a worker that reaches only its model's relay.** With the runner's `personalInternet` (off unless set), the CLI's commands, hooks and stdio MCP servers run in a second worker of the same image, with the workspace sessions' route and refusals, on a network of its own; it holds none of the first worker's sign-in, grant, relay route or paths, and ends with the session. A plugin's language servers and monitors don't run in such a session.
+  [`command-worker.test.ts`](apps/runner/src/sandbox/command-worker.test.ts): "with personalInternet, a personal worker gets a command worker, removed with it; one whose docker run fails fails the worker's start",
+  "a command worker's only storage is the run folder and the read-only folders it is given: no transcripts, no Claude Code, no model route";
+  [`native-plugins.test.ts`](apps/runner/src/sandbox/native-plugins.test.ts): "a plugin's view holds only what the review screen shows, and the screen shows each launch the view keeps".
 - **A personal step whose enrollment ended moves only to its own subscriber's new enrollment of the same CLI on the same runner**,
   never to another person's, another runner's or the workspace's credential: by itself after a new sign-in, and only on that
   person's Continue after they stopped using it.
@@ -855,11 +924,11 @@ those under `apps/runner/test/sandbox/` run in the Runner sandbox workflow, on r
   [`plan-limit.test.ts`](packages/domain/src/engine/plan-limit.test.ts): "only the run's person continues past the limit, on a run they started by hand, while it is held for it";
   "a chat waits, its person continues past the limit, its next turns go until the reset it waited for, then it holds again";
   "a consult held under a chat mid-turn shows on the chat, and goes on once its person continues there, whoever else asks";
-  "a consult under a chat that continued goes, one under a Job that didn't waits; one under a schedule never was on the subscription".
+  "a consult under a chat that continued goes, one under a Job that didn't waits, and one under her schedule's Job waits too".
 - **A call is attributed to whoever paid for it when it is recorded, never later.** A personal call keeps the subscriber
   and enrollment its step was placed on; an older one, or a deleted person's, stays unknown; nothing is read from today's logins.
   [`cli.test.ts`](packages/domain/src/spending/cli.test.ts): "an enrollment replaced halfway keeps its calls: a report that comes late still names the one that served it";
-  [`spending-attribution-migration.test.ts`](packages/domain/src/db/spending-attribution-migration.test.ts): "an older call keeps what was recorded: its amount as its value, a personal one's person unknown, its provider from its harness while it exists".
+  [`spending-attribution-migration.test.ts`](packages/domain/src/db/spending-attribution-migration.test.ts): "an older call keeps what was recorded: its amount as its value, a personal one's person unknown, its provider from its step's harness while it exists".
 - **A session's tool calls reach Dispand without the tokens Dispand gave the session.** A call's arguments are
   conversation content; the runner masks its session's tokens (its Job's, its grant's relay's) and its own in them
   before the event leaves the machine, and refuses a call whose approval would show one, asking nobody.
