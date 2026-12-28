@@ -38,6 +38,7 @@ export function gitConfigEnv(origin: string, hosts: readonly string[] = GIT_HOST
 export function gitRoute(o: { server: string; token: () => string | undefined }) {
   /** Negotiation bytes read and not yet sent, across the worker's requests: what it makes the supervisor hold stays bounded. */
   let buffered = 0;
+  const origin = new URL(o.server).origin;
   return (req: IncomingMessage, res: ServerResponse): boolean => {
     if (!req.url?.startsWith("/git/")) return false;
     void forward(req, res);
@@ -84,7 +85,8 @@ export function gitRoute(o: { server: string; token: () => string | undefined })
         body = Buffer.concat(chunks, size);
       }
       const [host, owner, name] = [m[1]!, m[2]!, m[3]!].map(encodeURIComponent);
-      const target = new URL(`/git/job/${host}/${owner}/${name}/${m[4]}${discovery ? `?service=${encodeURIComponent(service ?? "")}` : ""}`, o.server);
+      // After the server's origin, fixed: nothing of the request can change where it goes.
+      const target = `${origin}/git/job/${host}/${owner}/${name}/${m[4]}${discovery ? `?service=${encodeURIComponent(service ?? "")}` : ""}`;
       // To the runner's own server, on a path of checked names (`PATH`), each encoded: a Semgrep SSRF false positive.
       // nosemgrep
       const upstream = await fetch(target, {
