@@ -383,7 +383,10 @@ test("run controls › only its person sends in a chat, changes its model or its
   // Every one of the lists, but a top-up, which names a budget's item, and a stop of a page's requests, which names one of those:
   // never a run (`spending/budget-item.test.ts`, `pages/requests.test.ts`).
   const runless = ["spending.topUp", "questions.stopPageRequests"];
-  expect([...new Set(controls.map(([path]) => path))].sort()).toEqual([...STARTERS, ...ADDRESSEES].filter((path) => !runless.includes(path)).sort());
+  const byName = (a: string, b: string) => a.localeCompare(b);
+  expect([...new Set(controls.map(([path]) => path))].sort(byName)).toEqual(
+    [...STARTERS, ...ADDRESSEES].filter((path) => !runless.includes(path)).sort(byName),
+  );
   const before = await state(s.owner.db);
   const refusals = new Map<string, object>();
   for (const [path, input] of controls) {
