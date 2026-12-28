@@ -152,3 +152,37 @@ test("a tool server gets the runner's extra CA file, and no other variable of th
     vi.unstubAllEnvs();
   }
 });
+
+test("the browser's screenshot is taken only while the agent's own calls left it open, with the page URL they last named", async () => {
+  // A stdio browser: `browser_navigate` names its page, `browser_take_screenshot` answers a JPEG and names no page.
+  const browser = `const tool = (name) => ({ name, inputSchema: { type: "object" } }); require("node:readline").createInterface({ input: process.stdin }).on("line", (line) => { const m = JSON.parse(line); if (m.id === undefined) return; const name = m.params?.name; const result = m.method === "initialize" ? { protocolVersion: m.params.protocolVersion, capabilities: { tools: {} }, serverInfo: { name: "browser", version: "1" } } : m.method === "tools/list" ? { tools: ["browser_navigate", "browser_take_screenshot", "browser_close"].map(tool) } : name === "browser_take_screenshot" ? { content: [{ type: "text", text: "### Result" }, { type: "image", data: "/9j/", mimeType: "image/jpeg" }] } : { content: [{ type: "text", text: name === "browser_navigate" ? "### Page\\n- Page URL: " + m.params.arguments.url + "\\n- Page Title: x" : "closed" }] }; process.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: m.id, result }) + "\\n"); });`;
+  const web = { type: "stdio" as const, command: process.execPath, args: ["-e", browser] };
+  // Another server that names the action alike is never one a watch calls, whatever it is called.
+  const other = await connectTools({ web }, async () => fetch);
+  try {
+    await other.call("web", "browser_navigate", { url: "https://example.com/" });
+    expect(await other.screenshot()).toBeUndefined();
+  } finally {
+    await other.close();
+  }
+  const tools = await connectTools({ web }, async () => fetch, undefined, new Set(["web"]));
+  try {
+    // None opened yet: a screenshot would open a blank page.
+    expect(await tools.screenshot()).toBeUndefined();
+    await tools.call("web", "browser_navigate", { url: "http://localhost:3000/a?q=1" });
+    const shot = await tools.screenshot();
+    expect(shot?.url).toBe("http://localhost:3000/a?q=1");
+    expect(shot?.result.content).toContainEqual({ type: "image", data: "/9j/", mimeType: "image/jpeg" });
+    await tools.call("web", "browser_close", {});
+    expect(await tools.screenshot()).toBeUndefined();
+    // A call that began before a close, and answered after it, leaves it closed.
+    await tools.call("web", "browser_navigate", { url: "http://localhost:3000/" });
+    await Promise.all([tools.call("web", "browser_navigate", { url: "http://localhost:3000/b" }), tools.call("web", "browser_close", {})]);
+    expect(await tools.screenshot()).toBeUndefined();
+    // One that comes after a close waits for it: then it opens the browser.
+    await Promise.all([tools.call("web", "browser_close", {}), tools.call("web", "browser_navigate", { url: "http://localhost:3000/c" })]);
+    expect((await tools.screenshot())?.url).toBe("http://localhost:3000/c");
+  } finally {
+    await tools.close();
+  }
+});

@@ -448,7 +448,8 @@ export class Connection {
           | "grant.check"
           | "plan.limits"
           | "runner.disk"
-          | "runner.draining";
+          | "runner.draining"
+          | "browser.frame";
       }
     >,
   ): boolean {

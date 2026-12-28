@@ -13,7 +13,7 @@ import type { DynamicToolSpec } from "../codex/protocol/v2/DynamicToolSpec.ts";
 import type { JsonValue } from "../codex/protocol/serde_json/JsonValue.ts";
 import { Told } from "../failure.ts";
 import { SESSION_CALL_TIMEOUT_MS } from "./egress.ts";
-import { CALL_TIMED_OUT } from "../mcp-proxy.ts";
+import { CALL_TIMED_OUT, WATCH_META } from "../mcp-proxy.ts";
 
 type Listed = { name: string; description?: string; inputSchema: Record<string, unknown> };
 type Result = Awaited<ReturnType<Client["callTool"]>>;
@@ -33,12 +33,26 @@ export type SessionTools = {
   has(server: string, tool: string): boolean;
   /** Runs a call the broker allowed. A failure's message is the runner's own words, for the agent. */
   call(server: string, tool: string, args: Record<string, unknown>, signal?: AbortSignal): Promise<Result>;
+  /**
+   * A screenshot of the session's browser (the server with `browser_take_screenshot`), outside the agent's calls and its
+   * transcript, with the last page URL its results named; undefined while the agent has no browser open: it opened none
+   * yet, or closed it, as a screenshot would open one.
+   */
+  screenshot(): Promise<{ result: Result; url?: string } | undefined>;
   /** Keeps only these servers (a narrowing of the session's tools): the others are gone at once. */
   keep(names: Iterable<string>): void;
   close(): Promise<void>;
 };
 
 const CALL_FAILED = "the tool call failed";
+const SCREENSHOT = "browser_take_screenshot";
+const PAGE_URL = /^- Page URL: (\S+)$/m;
+
+/** The page URL a browser result names, when its page changed (Playwright MCP's "Page" section). */
+const pageUrl = (result: Result) => {
+  for (const c of result.content ?? []) if (c.type === "text") return PAGE_URL.exec(c.text)?.[1];
+  return undefined;
+};
 
 /** The runner's words for a failed call, without its cause: that may quote the server. */
 const callError = (err: unknown) => new Error(err instanceof SdkError && err.code === SdkErrorCode.RequestTimeout ? CALL_TIMED_OUT : CALL_FAILED);
@@ -56,6 +70,8 @@ export async function connectTools(
   fetchFor: (url: URL) => Promise<typeof fetch>,
   /** Its session stopped meanwhile: no further server is connected (and so none launched); its caller ends it. */
   stopped?: () => boolean,
+  /** The servers a watch may take a screenshot of: the runner's own tools with an image of their own (the Browser). */
+  watchable?: ReadonlySet<string>,
 ): Promise<SessionTools> {
   const servers = new Map<string, { client: Client; tools: Listed[] }>();
   const close = async () => {
@@ -95,13 +111,49 @@ export async function connectTools(
   }
   // Checked at each use: a server the session no longer has is gone from every listing and call.
   const has = (server: string, tool: string) => servers.get(server)?.tools.some((t) => t.name === tool) ?? false;
-  const call = async (server: string, tool: string, args: Record<string, unknown>, signal?: AbortSignal): Promise<Result> => {
+  const raw = async (server: string, tool: string, args: Record<string, unknown>, signal?: AbortSignal, watch = false): Promise<Result> => {
     if (!has(server, tool)) throw new Error(CALL_FAILED);
     try {
-      return await servers.get(server)!.client.callTool({ name: tool, arguments: args }, { timeout: SESSION_CALL_TIMEOUT_MS, ...(signal ? { signal } : {}) });
+      const params = { name: tool, arguments: args, ...(watch ? { _meta: { [WATCH_META]: true } } : {}) };
+      return await servers.get(server)!.client.callTool(params, { timeout: SESSION_CALL_TIMEOUT_MS, ...(signal ? { signal } : {}) });
     } catch (err) {
       throw callError(err);
     }
+  };
+  // The agent's browser, as its own calls left it: open once one answered, closed from its `browser_close` on.
+  // Only a runner tool with an image of its own (`watchable`): never another server that names the action alike.
+  const watched = [...servers.keys()].find((name) => watchable?.has(name) && has(name, SCREENSHOT));
+  // `closes`: how many closes began; a call that began before one never marks it open again. `closing`: the last close,
+  // which the agent's next calls wait for. `shot`: a watch's screenshot on its way, which a close waits for, or that
+  // screenshot could open a blank page again behind it.
+  const browser: { open: boolean; url?: string; closes: number; closing?: Promise<unknown>; shot?: Promise<unknown> } = { open: false, closes: 0 };
+  const call = async (server: string, tool: string, args: Record<string, unknown>, signal?: AbortSignal): Promise<Result> => {
+    const mine = server === watched;
+    if (mine && tool === "browser_close") {
+      browser.closes++;
+      browser.open = false;
+      const closing = (async () => {
+        await browser.shot?.catch(() => undefined);
+        return raw(server, tool, args, signal);
+      })();
+      browser.closing = closing.catch(() => undefined);
+      return closing;
+    }
+    const closes = browser.closes;
+    if (mine) await browser.closing;
+    const result = await raw(server, tool, args, signal);
+    if (mine && !result.isError && closes === browser.closes) Object.assign(browser, { open: true }, pageUrl(result) ? { url: pageUrl(result) } : {});
+    return result;
+  };
+  const screenshot = async () => {
+    const server = watched;
+    if (!server || !browser.open || !has(server, SCREENSHOT)) return undefined;
+    // Marked: `mcp-proxy` keeps no file of it for the Job, and gives the JPEG back.
+    const shot = raw(server, SCREENSHOT, { type: "jpeg" }, undefined, true);
+    browser.shot = shot;
+    const result = await shot;
+    browser.url = pageUrl(result) ?? browser.url;
+    return { result, ...(browser.url ? { url: browser.url } : {}) };
   };
   const refusal = (text: string) => ({ content: [{ type: "text" as const, text }], isError: true });
   return {
@@ -140,6 +192,7 @@ export async function connectTools(
         })),
     has,
     call,
+    screenshot,
     keep: (names) => {
       const kept = new Set(names);
       for (const [name, { client }] of servers) {
