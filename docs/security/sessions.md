@@ -222,7 +222,17 @@
   live, on each request, at renewal and before an answer, a message or a resume is delivered. A
   grant's end, a lost connection or its deadline closes the relay's streams; revocation also
   stops the worker and its whole process tree, and the next grant waits until the runtime
-  confirms it gone. An answer, whoever gave it, goes as an answer only to the worker that asked while its
+  confirms it gone. With the runner's `personalInternet` (off unless set), the CLI still runs in that
+  worker, and the commands it runs go to a second worker of the same image beside it: Claude
+  Code's shell commands, hooks and stdio MCP servers through its shell prefix, Codex's commands
+  and file changes through an exec server on stdio that listens on nothing. That worker has the
+  run folder as its only storage, the workspace sessions' route (the same tunnel and refusals) on
+  a network of its own with no address where the relay is, and none of the first worker's
+  variables that name its paths, its route or its grant. A stopped command's process group ends;
+  the second worker goes with the first, whatever ends it. In the first, a login shell's startup
+  files are empty and read-only, Claude Code loads only the settings the runner writes, and Codex
+  never trusts the project. Tested in
+  [`split.test.ts`](../../apps/runner/test/sandbox/split.test.ts). An answer, whoever gave it, goes as an answer only to the worker that asked while its
   grant holds. Another person's to a request whose worker is gone is never delivered into a replacement,
   and the action stays paused. The subscriber's own goes to the step's next worker as words, as a
   workspace step's does after a lost session: words grant nothing, so that worker's permissions are its
