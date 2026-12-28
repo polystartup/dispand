@@ -47,12 +47,14 @@ export const clickedCall = (call: PageCall): boolean => clicked(call.name);
 export const CLICK_WINDOW = 5_000;
 /** The most such changes in that time. */
 export const CLICK_CHANGES = 10;
+/** Changes that are the only one of their click: whether an invitation's e-mail goes out tells its address one bit, so one per click (docs/security/browser.md). */
+const ALONE: ReadonlySet<string> = new Set(["people_invite"]);
 
 /**
  * Lets a call of a power's `clicks` through only on its person's click or key press in the page, and refuses it with `refusal.click`
  * otherwise, or `refusal.wait` when a click came but too soon after the app's own, or after too many changes. A click in the frame activates the app's window too (`active`), whatever the frame's origin, and a script can make
  * none; the app's own clicks and keys activate it as well, and the frame's never reach the app's document, so a call while the
- * app's own input (`ownInput`, its time) is the recent one is refused. Up to `CLICK_CHANGES` in `CLICK_WINDOW`.
+ * app's own input (`ownInput`, its time) is the recent one is refused. Up to `CLICK_CHANGES` in `CLICK_WINDOW`, or one of `ALONE` by itself.
  */
 export function clickedOnly(active: () => boolean, ownInput: () => number, refusal: { click: string; wait: string }) {
   let made: number[] = [];
@@ -61,7 +63,8 @@ export function clickedOnly(active: () => boolean, ownInput: () => number, refus
     const now = Date.now();
     made = made.filter((at) => at > now - CLICK_WINDOW);
     if (!active()) throw new Error(refusal.click);
-    if (now - ownInput() < CLICK_WINDOW || made.length >= CLICK_CHANGES) throw new Error(refusal.wait);
-    made.push(now);
+    const alone = ALONE.has(call.name);
+    if (now - ownInput() < CLICK_WINDOW || made.length >= CLICK_CHANGES || (alone && made.length > 0)) throw new Error(refusal.wait);
+    made.push(...(alone ? Array<number>(CLICK_CHANGES).fill(now) : [now]));
   };
 }

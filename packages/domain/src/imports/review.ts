@@ -137,9 +137,10 @@ async function reviewed(
 
   /** Everyone the load invites, by their address, in its order: whoever comes without an account, then the file's pending invitations. */
   const invitations = list<string>();
-  const pending = list<string>();
+  // Every pending address, listed only once those who come without an account are known (one line each, below).
+  const pending: string[] = [];
   const see: { [K in Kind]?: (record: RecordOf<K>) => void } = {
-    invitations: (i) => add(pending, i.email),
+    invitations: (i) => pending.push(i.email),
     files: (f) => (files += f.size),
     runners: (r) => {
       if (r.revokedAt !== null) return;
@@ -194,8 +195,7 @@ async function reviewed(
       }
     } else if (person.role !== null || person.organizationRole !== null) accounts++;
   }
-  for (const email of pending.listed) if (!members.has(email)) add(invitations, email);
-  invitations.more += pending.more;
+  for (const email of pending) if (!members.has(email)) add(invitations, email);
   const accepted: Accepted = {
     ok: true,
     from: { workspace: model.workspace, address: model.address, purpose: model.purpose },
