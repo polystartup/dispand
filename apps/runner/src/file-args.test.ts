@@ -64,11 +64,13 @@ async function dispand() {
   return { asked, url: `http://127.0.0.1:${(http.address() as AddressInfo).port}/files` };
 }
 
-// Answers each call with what it found at its `file` argument: the content, whether it could write there, the path.
+// Answers each call with what it found at its `file` argument: the content, whether it could write there, the path; a
+// call on `hang` only once it is cancelled.
 const PLUGIN = `const fs = require("fs"); require("readline").createInterface({ input: process.stdin }).on("line", (l) => {
   const m = JSON.parse(l);
   if (m.method === "tools/list") return process.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: m.id, result: { tools: [{ name: "read" }] } }) + "\\n");
-  if (m.method !== "tools/call") return;
+  if (m.method === "notifications/cancelled") return process.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: m.params.requestId, result: { content: [{ type: "text", text: "stopped" }] } }) + "\\n");
+  if (m.method !== "tools/call" || m.params.arguments.file === "hang") return;
   const p = m.params.arguments.file; let content = null, writable = false;
   try { content = fs.readFileSync(p, "utf8"); } catch {}
   try { fs.writeFileSync(p, "x"); writable = true; } catch {}
@@ -135,4 +137,21 @@ test("a call cancelled while its files are fetched never reaches the plugin, and
   expect(p.got.map((m) => m.id)).toEqual([2]);
   expect(await p.end()).toBe(0);
   expect(await readdir(inbox)).toEqual([]);
+});
+
+test("a call the plugin has is cancelled at once, not behind another call's files", async () => {
+  const d = await dispand();
+  const inbox = await mkdtemp(join(tmpdir(), "inbox-"));
+  const p = await proxy({ fileArgs: true, inbox, files: d.url });
+  p.send({ id: 1, method: "tools/call", params: { name: "read", arguments: { file: "hang" } } });
+  await vi.waitFor(() => expect(d.asked).toEqual([]));
+  await new Promise((r) => setTimeout(r, 50));
+  p.send({ id: 2, method: "tools/call", params: { name: "read", arguments: { file: "file:att_slow" } } });
+  await vi.waitFor(() => expect(d.asked).toEqual(["/files/att_slow"]));
+  p.send({ method: "notifications/cancelled", params: { requestId: 1, reason: "user" } });
+  // The plugin hears it while the other call's file is still on its way (500 ms).
+  await vi.waitFor(() => expect(p.got.map((m) => m.id)).toEqual([1]), { timeout: 400 });
+  expect(p.got[0]!.result.content[0]!.text).toBe("stopped");
+  await vi.waitFor(() => expect(p.got.map((m) => m.id)).toEqual([1, 2]));
+  expect(await p.end()).toBe(0);
 });

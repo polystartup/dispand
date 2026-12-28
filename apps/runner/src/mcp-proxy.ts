@@ -202,6 +202,8 @@ export function runProxy(spec: ProxySpec, token: string | undefined, input: Read
   const fromCli = createInterface({ input, crlfDelay: Infinity });
   // Every line to the server in the order the CLI sent it: a call whose files are being copied holds back what follows.
   let toChild = Promise.resolve();
+  /** The calls the server has: a cancellation of one goes at once, past any call still waiting for its files. */
+  const sent = new Set<string>();
   fromCli.on("line", (line) => {
     const msg = watch ? parse(line) : null;
     const watching = (msg?.params as { _meta?: Json } | undefined)?._meta?.[WATCH_META] === true;
@@ -213,12 +215,21 @@ export function runProxy(spec: ProxySpec, token: string | undefined, input: Read
     if (handing && cancelled !== undefined && copying.has(cancelled)) {
       clearTimeout(calls.get(cancelled));
       calls.delete(cancelled);
+      // Nor is its cancellation: the server never had it.
+      return;
     }
     // Cancelled once sent: its copies go now, whatever the server answers later.
     if (cancelled !== undefined && folders.has(cancelled)) void release(cancelled);
+    if (cancelled !== undefined && sent.delete(cancelled)) {
+      child.stdin.write(`${line}\n`);
+      return;
+    }
     if (call) calls.set(JSON.stringify(msg.id), spec.callTimeoutMs ? limit(msg.id, spec.callTimeoutMs) : undefined);
     if (!call || !handing) {
-      toChild = toChild.then(() => void child.stdin.write(`${line}\n`));
+      toChild = toChild.then(() => {
+        child.stdin.write(`${line}\n`);
+        if (call) sent.add(JSON.stringify(msg.id));
+      });
       return;
     }
     const id = JSON.stringify(msg.id);
@@ -231,8 +242,10 @@ export function runProxy(spec: ProxySpec, token: string | undefined, input: Read
       if (!("refused" in got)) {
         if (got.folder) folders.set(id, got.folder);
         // Cut at its limit while its files were copied: it isn't sent.
-        if (calls.has(id)) child.stdin.write(`${JSON.stringify(got.msg)}\n`);
-        else void release(id);
+        if (calls.has(id)) {
+          child.stdin.write(`${JSON.stringify(got.msg)}\n`);
+          sent.add(id);
+        } else void release(id);
         return;
       }
       if (!calls.has(id)) return;
@@ -251,6 +264,7 @@ export function runProxy(spec: ProxySpec, token: string | undefined, input: Read
     const msg = watch ? parse(line) : null;
     const id = msg && msg.method === undefined && msg.id !== undefined ? JSON.stringify(msg.id) : undefined;
     // The response of a call already answered at its limit.
+    if (id !== undefined) sent.delete(id);
     if (id !== undefined && late.delete(id)) return;
     queued++;
     child.stdout.pause();
