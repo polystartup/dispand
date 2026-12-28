@@ -179,6 +179,9 @@ test("the browser's screenshot is taken only while the agent's own calls left it
     await tools.call("web", "browser_navigate", { url: "http://localhost:3000/" });
     await Promise.all([tools.call("web", "browser_navigate", { url: "http://localhost:3000/b" }), tools.call("web", "browser_close", {})]);
     expect(await tools.screenshot()).toBeUndefined();
+    // One that comes after a close waits for it: then it opens the browser.
+    await Promise.all([tools.call("web", "browser_close", {}), tools.call("web", "browser_navigate", { url: "http://localhost:3000/c" })]);
+    expect((await tools.screenshot())?.url).toBe("http://localhost:3000/c");
   } finally {
     await tools.close();
   }

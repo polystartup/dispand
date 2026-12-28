@@ -123,19 +123,26 @@ export async function connectTools(
   // The agent's browser, as its own calls left it: open once one answered, closed from its `browser_close` on.
   // Only a runner tool with an image of its own (`watchable`): never another server that names the action alike.
   const watched = [...servers.keys()].find((name) => watchable?.has(name) && has(name, SCREENSHOT));
-  // `closes`: how many closes began; a call that began before one never marks it open again. `shot`: a watch's screenshot
-  // on its way, which a close waits for, or that screenshot could open a blank page again behind it.
-  const browser: { open: boolean; url?: string; closes: number; shot?: Promise<unknown> } = { open: false, closes: 0 };
+  // `closes`: how many closes began; a call that began before one never marks it open again. `closing`: the last close,
+  // which the agent's next calls wait for. `shot`: a watch's screenshot on its way, which a close waits for, or that
+  // screenshot could open a blank page again behind it.
+  const browser: { open: boolean; url?: string; closes: number; closing?: Promise<unknown>; shot?: Promise<unknown> } = { open: false, closes: 0 };
   const call = async (server: string, tool: string, args: Record<string, unknown>, signal?: AbortSignal): Promise<Result> => {
     const mine = server === watched;
-    const closes = mine && tool === "browser_close" ? ++browser.closes : browser.closes;
     if (mine && tool === "browser_close") {
+      browser.closes++;
       browser.open = false;
-      await browser.shot?.catch(() => undefined);
+      const closing = (async () => {
+        await browser.shot?.catch(() => undefined);
+        return raw(server, tool, args, signal);
+      })();
+      browser.closing = closing.catch(() => undefined);
+      return closing;
     }
+    const closes = browser.closes;
+    if (mine) await browser.closing;
     const result = await raw(server, tool, args, signal);
-    if (mine && tool !== "browser_close" && !result.isError && closes === browser.closes)
-      Object.assign(browser, { open: true }, pageUrl(result) ? { url: pageUrl(result) } : {});
+    if (mine && !result.isError && closes === browser.closes) Object.assign(browser, { open: true }, pageUrl(result) ? { url: pageUrl(result) } : {});
     return result;
   };
   const screenshot = async () => {

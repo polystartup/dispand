@@ -49,7 +49,8 @@ export class BrowserWatches {
     const watch = this.watches.get(sessionId);
     if (seconds === 0) return this.end(sessionId);
     const until = Date.now() + seconds * 1000;
-    if (watch) watch.until = until;
+    // Said again, its next frame goes even unchanged: a server that lost its watch (a restart) and asks anew has none.
+    if (watch) Object.assign(watch, { until, last: undefined });
     else {
       const fresh: Watch = { until };
       this.watches.set(sessionId, fresh);

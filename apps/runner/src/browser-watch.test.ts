@@ -37,8 +37,11 @@ test("a watched browser's frame goes when it changes, with its origin alone, unt
   page.data = "BBBB";
   await tick();
   expect(sent.at(-1)).toMatchObject({ jpeg: "BBBB" });
-  // Said again, the watch goes on; past its time, no screenshot is taken.
+  // Said again, the watch goes on, its frame sent again unchanged; past its time, no screenshot is taken.
   w.watch("s1", 2);
+  await tick();
+  expect(sent).toHaveLength(3);
+  expect(sent.at(-1)).toMatchObject({ jpeg: "BBBB" });
   await vi.advanceTimersByTimeAsync(5 * FRAME_EVERY_MS);
   const calls = s.screenshot.mock.calls.length;
   await vi.advanceTimersByTimeAsync(5 * FRAME_EVERY_MS);
