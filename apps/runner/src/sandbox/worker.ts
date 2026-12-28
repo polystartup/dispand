@@ -238,6 +238,11 @@ type WorkerOptions = {
    * transcripts, no Claude Code), the public internet only, `argv[0]` its entrypoint, and `TOOL_LIMITS`.
    */
   tool?: { image: string };
+  /**
+   * `workspace` a tmpfs of this size, for a worker that runs a Job's commit with no session (a check, `check.ts`): nothing
+   * it writes reaches the host's disk, no transcripts are kept, and Docker keeps no log of it.
+   */
+  scratch?: string;
   /** A session's runner tool: the session's worker, which its route reaches at `localhost` (`EgressOptions.ownApp`). */
   ownApp?: () => Promise<string | undefined>;
   relay?: (req: IncomingMessage, res: ServerResponse) => void;
@@ -327,7 +332,7 @@ export class Sandbox {
     workspace: string,
     cliHome: string,
     readOnly: string[] = [],
-    { model = true, relay, plugins = [], outbox, marketplace, requirements, meter, tool, ownApp, commands, isCommandWorker = false, publicOnly = false, ...o }: WorkerOptions = {},
+    { model = true, relay, plugins = [], outbox, marketplace, requirements, meter, tool, ownApp, commands, isCommandWorker = false, publicOnly = false, scratch, ...o }: WorkerOptions = {},
   ): Promise<Worker> {
     if (relay && this.options.network) throw new Error("a personal worker needs its own route to its relay");
     if (commands && !relay) throw new Error("only a personal worker gets a command worker");
@@ -336,12 +341,13 @@ export class Sandbox {
     // only each CLI's transcripts are kept, in the conversation's storage.
     const { claude: claudeConfigDir, codex: codexHome } = CLI_HOMES;
     const transcripts = { claude: join(cliHome, "claude-projects"), codex: join(cliHome, "codex-sessions") };
-    if (!bare) await Promise.all(Object.values(transcripts).map((dir) => mkdir(dir, { recursive: true, mode: 0o700 })));
-    const claudeCode = bare ? [] : await this.claudeCode();
+    const kept = !bare && !scratch;
+    if (kept) await Promise.all(Object.values(transcripts).map((dir) => mkdir(dir, { recursive: true, mode: 0o700 })));
+    const claudeCode = kept ? await this.claudeCode() : [];
     // A symlink anywhere on these paths would mount another folder: each must be its own real path.
     for (const dir of [
       workspace,
-      ...(bare ? [] : [transcripts.claude, transcripts.codex]),
+      ...(kept ? [transcripts.claude, transcripts.codex] : []),
       ...readOnly,
       ...plugins.map((p) => p.dir),
       ...(outbox ? [outbox] : []),
@@ -446,7 +452,9 @@ export class Sandbox {
         "--network",
         this.options.network ?? name,
         ...limitFlags(tool ? { ...this.options.limits, memory: TOOL_LIMITS.memory, pids: TOOL_LIMITS.pids, tmpfs: TOOL_LIMITS.tmpfs } : this.options.limits),
-        ...this.ownFlags(tool, argv, workspace, isCommandWorker ? undefined : transcripts, hostState),
+        ...(scratch
+          ? ["--mount", `type=tmpfs,dst=${workspace},tmpfs-mode=1777,tmpfs-size=${scratch}`, "--log-driver", "none"]
+          : this.ownFlags(tool, argv, workspace, isCommandWorker ? undefined : transcripts, hostState)),
         ...readOnly.flatMap((dir) => ["--mount", `${this.mount(dir, hostState)},readonly`]),
         // A plugin's outbox, writable: a folder the supervisor made, so the server can't put a link where it is.
         ...(outbox ? ["--mount", this.mount(outbox, hostState)] : []),

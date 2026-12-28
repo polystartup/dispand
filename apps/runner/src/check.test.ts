@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { CheckRunMessage } from "@dispand/runner-protocol";
 import { afterEach, expect, test } from "vitest";
-import { CHECK_BUSY, CHECK_NO_SANDBOX, CHECK_STOPPING, runCheck, Tail } from "./check.ts";
+import { CHECK_BUSY, CHECK_NO_SANDBOX, CHECK_SCRATCH, CHECK_STOPPING, runCheck, Tail } from "./check.ts";
 import type { Sandbox, Worker } from "./sandbox/worker.ts";
 import { Sessions } from "./sessions.ts";
 
@@ -152,7 +152,7 @@ test("a runner takes a check only with a sandbox, at most a few at once; never r
   const runner = sessions(local.sandbox);
   expect(await runner.runCheck(s.msg("echo fine"))).toMatchObject({ sha: s.sha, exitCode: 0 });
   // Its worker sees no run folder, reaches only the public internet with no model key, and was removed after.
-  expect(local.made.at(-1)).toEqual({ mounts: [], options: { model: false, publicOnly: true } });
+  expect(local.made.at(-1)).toEqual({ mounts: [], options: { model: false, publicOnly: true, scratch: CHECK_SCRATCH } });
   expect(local.removals()).toBe(1);
   const running = [1, 2, 3, 4].map(() => runner.runCheck(s.msg("sleep 30")));
   expect(await runner.runCheck(s.msg("true"))).toMatchObject({ error: CHECK_BUSY });

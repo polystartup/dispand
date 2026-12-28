@@ -6,7 +6,7 @@ import { audit, events, rows, runners, runs } from "../db/schema.ts";
 import { stored } from "../messages/index.ts";
 import { callPlatformTool } from "../platform/call.ts";
 import { router } from "../rpc/router.ts";
-import { asCli, launchedStep, ownerContext, personContext, runnerWithClis } from "../runners/test-support.ts";
+import { asCli, launchedStep, ownerContext, personContext, refusing, runnerWithClis } from "../runners/test-support.ts";
 import type { DoneWhen, TriggerConfig } from "../triggers/model.ts";
 import { MAX_CLAIMS } from "../jobs/proof.ts";
 import { IMPORT, ROW_WRITES } from "./done-when.ts";
@@ -256,6 +256,21 @@ test("a Job whose trigger asks for a check is checked by its runner on the branc
   );
   await new Promise((resolve) => setTimeout(resolve, 200));
   expect((await s.runOf(stopped)).proof).toMatchObject([{ error: CHECK_STOPPED, sha: null }]);
+});
+
+test("a Job whose organization the install refuses starts no check until the refusal ends", async () => {
+  const s = await setup();
+  const go = await s.trigger({ kind: "manual", placement: "button" }, { passes });
+  const runId = await s.start(go.id);
+  const lift = refusing(s.context.db, s.context.organizationId, { key: "organization.refused", link: "/elsewhere" });
+  await s.end(runId, false);
+  await new Promise((resolve) => setTimeout(resolve, 300));
+  expect(s.adapter.checks).toEqual([]);
+  expect(await s.runOf(runId)).toMatchObject({ status: "running", proof: null });
+  lift();
+  await s.engine.recover();
+  await vi.waitFor(async () => expect((await s.runOf(runId)).status).toBe("succeeded"));
+  expect(s.adapter.checks).toHaveLength(1);
 });
 
 test("a trial of a trigger runs no check: nobody started a Job to run the branch's code, and it fails as not run", async () => {

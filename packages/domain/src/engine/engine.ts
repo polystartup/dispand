@@ -445,7 +445,12 @@ export class Engine {
     );
     this.checks = new RunnerChecks(
       { db, adapter, keep },
-      { advance: (runId) => this.advance(runId), runTx: (runId, work) => this.runTx(runId, work), publish: (out) => this.publish(out) },
+      {
+        advance: (runId) => this.advance(runId),
+        runTx: (runId, work) => this.runTx(runId, work),
+        publish: (out) => this.publish(out),
+        refused: (tx, runId) => refusedRun(tx, runId, this.refused),
+      },
     );
     this.chats = new Chats(
       { db, adapter, secrets, keep },

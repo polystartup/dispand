@@ -52,6 +52,8 @@ const NOT_STARTED = CHECK_NOT_STARTED;
 export const CHECK_NO_SANDBOX = "The check couldn't run: this runner has no sandbox. Checks run only on a runner image.";
 /** Checks a runner runs at once: each holds a worker of its own. */
 export const MAX_CHECKS = 4;
+/** A check's folder: a tmpfs of this size in its worker, counted in the worker's memory; nothing it writes reaches the runner's disk. */
+export const CHECK_SCRATCH = "2g";
 export const CHECK_BUSY = `The check couldn't run: its runner already runs ${MAX_CHECKS} checks. Run the Job again later.`;
 
 /** The last `max` characters of what it wrote, storable: no NUL, no half of a pair. */
@@ -102,9 +104,9 @@ export async function runCheck(msg: CheckRunMessage, deps: CheckDeps): Promise<C
     let child: ChildProcessWithoutNullStreams;
     const argv = ["sh", "-c", CHECK_SCRIPT, "check", msg.branch, msg.repository, msg.command, work];
     try {
-      // The scratch folder its only storage: no run folder. No model route, no key; the public internet only
-      // (`publicOnly`, as a tool's worker): it runs a Job's commit.
-      worker = await deps.sandbox.worker(work, join(work, ".cli"), [], { model: false, publicOnly: true });
+      // The scratch folder its only storage, a bounded tmpfs with no log on the host: no run folder. No model route, no
+      // key; the public internet only (`publicOnly`, as a tool's worker): it runs a Job's commit.
+      worker = await deps.sandbox.worker(work, join(work, ".cli"), [], { model: false, publicOnly: true, scratch: CHECK_SCRATCH });
       // Stopped while its worker was made: nothing runs.
       if (deps.signal?.aborted) return ran({ error: CHECK_STOPPING });
       child = worker.probe(argv);

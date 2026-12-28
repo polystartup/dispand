@@ -91,7 +91,7 @@
   branch's latest commit (`check.ts`). The runner refuses it while it drains or stops, without a sandbox (a plain install),
   and past `MAX_CHECKS` (4) at once. No run folder is involved: it runs a POSIX script in a worker of its own (no run
   folder mounted, no model route, the public internet only: `publicOnly`) with git's hooks, `fsmonitor`, credential
-  helpers, ssh commands and global configuration off: the repository must answer an `ls-remote` for `refs/heads/<branch>`
+  helpers, ssh commands and global configuration off, its folder a tmpfs (`CHECK_SCRATCH`, 2 GiB) and no Docker log: the repository must answer an `ls-remote` for `refs/heads/<branch>`
   with no credential (public; exit 2, no such branch), and that branch's commit alone is cloned, one deep, into a scratch
   folder under the root's `checks` (a SHA-256 repository too), and the command runs there, its errors on its output. Its time limit (1 to 120 minutes, 20 by default), the runner's stop and a `stopAll` (a revocation)
   remove its worker, retried until the runtime confirms it (`removed`); `check.ran` carries the commit, the exit code,

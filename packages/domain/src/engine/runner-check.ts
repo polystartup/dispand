@@ -22,11 +22,15 @@ export const CHECK_NOT_IN_TRIAL = "The check couldn't run: a trial of the trigge
 export const CHECK_STOPPED = "The check was stopped with its Job.";
 /** How long past its time limit a check may still answer before its Job stops waiting (`waits`, after a restart). */
 const GRACE_MS = 5 * 60_000;
+/** How often a Job whose organization the install refuses looks again before its check starts (`waits`). */
+const REFUSED_RETRY_MS = 60_000;
 
 type Host = {
   advance(runId: string): Promise<void>;
   runTx<T>(runId: string, work: (tx: Tx) => Promise<T>): Promise<T | undefined>;
   publish(out: Out[]): void;
+  /** Whether the install refuses the Job's organization now (`refusedRun`): no check starts for it meanwhile. */
+  refused(tx: Tx, runId: string): Promise<boolean>;
 };
 
 export class RunnerChecks {
@@ -62,6 +66,8 @@ export class RunnerChecks {
         await setCheck(tx, runId, check.requestId, { ...check, error: CHECK_LOST, at: new Date().toISOString() });
         return false;
       }
+      // Its organization refused: no check starts, as no Tool or Data step does; the Job waits and looks again (a restart's `recover` too).
+      if (await this.host.refused(tx, runId)) return "refused" as const;
       if ("trial" in run.trigger && run.trigger.trial) {
         const at = new Date().toISOString();
         await addProof(tx, runId, [
@@ -100,6 +106,10 @@ export class RunnerChecks {
       return { runnerId: step.runnerId, requestId: item.requestId, passes };
     });
     this.host.publish(out);
+    if (send === "refused") {
+      this.wake(runId, `refused:${runId}`, REFUSED_RETRY_MS);
+      return true;
+    }
     if (typeof send !== "object") return send ?? false;
     const { runnerId, requestId, passes } = send;
     const msg = { type: "check.run" as const, requestId, ...passes, timeoutMs: passes.minutes * 60_000 };
