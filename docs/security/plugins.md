@@ -247,6 +247,13 @@
   why, and the plugin isn't called. The machine's own servers get their arguments as sent. On the bare install the
   copy goes in the system's temporary folder, owner-only, which the plugin, running as the runner's user, could read
   anyway.
+- **A file a plugin returns by link is read only from its outbox.** In a worker, a plugin's server gets an outbox
+  (`PLUGIN_OUT`): a folder the supervisor makes beside the worker's others and mounts writable at the same path, so
+  the server can't move it or put a link in its place. A `resource_link` whose `file://` address is directly in it is
+  read by the proxy (`out-files.ts`), opened without following a link and only as a regular file, at most 10 MiB and
+  one byte, then sent to Dispand as the result's other files are (`JOB_FILES_PATH`, the same limits, kept or refused
+  whole, an untrusted file) and removed. A file in a sub-folder, a link, or any other address goes through untouched.
+  The outbox goes with the worker. The bare install has none: the plugin returns embedded resources.
 - **Workspace plugin imports bring files, never code that runs.** Marketplaces and plugins are fetched with
   `fetchGit` (`packages/domain/src/plugins/git.ts`): `https://` only (no credentials in the URL;
   `file://` only in a development build with `DISPAND_GIT_FILE_URLS=1`, for e2e fixtures),

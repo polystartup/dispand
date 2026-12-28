@@ -155,6 +155,13 @@ const SITES: Site[] = [
   },
   { file: "src/sandbox/egress.ts", in: "run", code: "const run = promisify(execFile);", where: "supervisor", why: "the docker client: a worker's network" },
   {
+    file: "src/sandbox/plugins.ts",
+    in: "exec",
+    code: "const exec = promisify(execFile);",
+    where: "supervisor",
+    why: "a plugin's inbox and outbox, when a tree too deep for full paths stays: `chmod -R`, `rm -rf`",
+  },
+  {
     file: "src/sandbox/egress.ts",
     in: "hostAddressesFrom",
     code:

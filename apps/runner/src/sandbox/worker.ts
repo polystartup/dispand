@@ -247,6 +247,26 @@ export function addressOn(docker: string, name: string, none: boolean): { read()
   };
 }
 
+/** What `Sandbox.worker` takes besides its folders. */
+type WorkerOptions = {
+  model?: boolean;
+  /** The session's: refusals while it is held, and a report for each call its forwarder sends on the runner's key. */
+  meter?: Meter;
+  /**
+   * A runner tool's own worker (`toolWorker`): from `image`, with `workspace` its only folder (no
+   * transcripts, no Claude Code), the public internet only, `argv[0]` its entrypoint, and `TOOL_LIMITS`.
+   */
+  tool?: { image: string };
+  /** A session's runner tool: the session's worker, which its route reaches at `localhost` (`EgressOptions.ownApp`). */
+  ownApp?: () => Promise<string | undefined>;
+  relay?: (req: IncomingMessage, res: ServerResponse) => void;
+  plugins?: { pluginId: string; dir: string }[];
+  /** A plugin's worker: the folder its server writes the files it returns in (`out-files.ts`), writable, at the same path. */
+  outbox?: string;
+  marketplace?: string;
+  requirements?: string;
+};
+
 export class Sandbox {
   private readonly options: SandboxOptions;
 
@@ -265,31 +285,7 @@ export class Sandbox {
     workspace: string,
     cliHome: string,
     readOnly: string[] = [],
-    {
-      model = true,
-      relay,
-      plugins = [],
-      marketplace,
-      requirements,
-      meter,
-      tool,
-      ownApp,
-    }: {
-      model?: boolean;
-      /** The session's: refusals while it is held, and a report for each call its forwarder sends on the runner's key. */
-      meter?: Meter;
-      /**
-       * A runner tool's own worker (`toolWorker`): from `image`, with `workspace` its only folder (no
-       * transcripts, no Claude Code), the public internet only, `argv[0]` its entrypoint, and `TOOL_LIMITS`.
-       */
-      tool?: { image: string };
-      /** A session's runner tool: the session's worker, which its route reaches at `localhost` (`EgressOptions.ownApp`). */
-      ownApp?: () => Promise<string | undefined>;
-      relay?: (req: IncomingMessage, res: ServerResponse) => void;
-      plugins?: { pluginId: string; dir: string }[];
-      marketplace?: string;
-      requirements?: string;
-    } = {},
+    { model = true, relay, plugins = [], outbox, marketplace, requirements, meter, tool, ownApp }: WorkerOptions = {},
   ): Promise<Worker> {
     if (relay && this.options.network) throw new Error("a personal worker needs its own route to its relay");
     // A fresh CLI home at each launch (nothing restored loads as settings, hooks or plugins);
@@ -304,6 +300,7 @@ export class Sandbox {
       ...(tool ? [] : [transcripts.claude, transcripts.codex]),
       ...readOnly,
       ...plugins.map((p) => p.dir),
+      ...(outbox ? [outbox] : []),
       ...(marketplace ? [marketplace] : []),
       ...(requirements ? [requirements] : []),
     ]) {
@@ -389,6 +386,8 @@ export class Sandbox {
         ...limitFlags(tool ? { ...this.options.limits, memory: TOOL_LIMITS.memory, pids: TOOL_LIMITS.pids, tmpfs: TOOL_LIMITS.tmpfs } : this.options.limits),
         ...this.ownFlags(tool, argv, workspace, transcripts, hostState),
         ...readOnly.flatMap((dir) => ["--mount", `${this.mount(dir, hostState)},readonly`]),
+        // A plugin's outbox, writable: a folder the supervisor made, so the server can't put a link where it is.
+        ...(outbox ? ["--mount", this.mount(outbox, hostState)] : []),
         // The conversation's native plugins, each read-only at a fixed path: nothing else of the store.
         ...plugins.flatMap(({ pluginId, dir }) => ["--mount", `${this.mount(dir, hostState, `${NATIVE_PLUGINS}/${pluginId}`)},readonly`]),
         // Codex's list of them (`codexMarketplace`), read-only beside them: their folder is its root.

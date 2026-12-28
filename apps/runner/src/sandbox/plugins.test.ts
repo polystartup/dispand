@@ -25,14 +25,17 @@ function fakeSandbox(fails = false) {
   return { sandbox: { worker } as unknown as Sandbox, worker, remove };
 }
 
-test("a plugin's worker mounts its files and an inbox of its own, read-only, and its removal takes the inbox", async () => {
+test("a plugin's worker mounts its files and an inbox of its own, read-only, writes to an outbox of its own, and its removal takes both", async () => {
   const root = await mkdtemp(join(tmpdir(), "plugin-root-"));
   const { sandbox, worker, remove } = fakeSandbox();
   const served = await serveInWorker(sandbox, launch(root), root);
   expect(served.launch.inbox.startsWith(join(root, "cli", "plugin-in-"))).toBe(true);
   expect(worker).toHaveBeenCalledWith(join(root, "data"), expect.stringContaining(join(root, "cli", "plugin-")), [join(root, "files"), served.launch.inbox], {
     model: false,
+    outbox: served.launch.outbox,
   });
+  expect(served.launch.outbox.startsWith(join(root, "cli", "plugin-out-"))).toBe(true);
+  expect(served.launch.env.PLUGIN_OUT).toBe(served.launch.outbox);
   expect(served.launch).toMatchObject({ command: "docker", args: ["node", "server.js"], cwd: join(root, "data"), secrets: ["k1"] });
   expect(await readdir(join(root, "cli"))).toContain(served.launch.inbox.split("/").pop());
   await served.remove();
@@ -40,7 +43,7 @@ test("a plugin's worker mounts its files and an inbox of its own, read-only, and
   expect(await readdir(join(root, "cli"))).toEqual([]);
 });
 
-test("a worker that doesn't start leaves no inbox behind", async () => {
+test("a worker that doesn't start leaves no inbox or outbox behind", async () => {
   const root = await mkdtemp(join(tmpdir(), "plugin-root-"));
   await expect(serveInWorker(fakeSandbox(true).sandbox, launch(root), root)).rejects.toThrow("no docker");
   expect(await readdir(join(root, "cli"))).toEqual([]);
