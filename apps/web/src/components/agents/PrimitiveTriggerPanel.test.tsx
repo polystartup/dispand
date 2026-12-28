@@ -6,7 +6,7 @@ import { createQueryClient } from "../../lib/query-client.ts";
 
 vi.mock("../../lib/api.ts", async () => (await import("../../test/fake-api.ts")).apiModule());
 const { fake } = await import("../../test/fake-api.ts");
-const { PrimitiveTriggerPanel } = await import("./PrimitiveTriggerPanel.tsx");
+const { PrimitiveTriggerPanel, StartsWhen } = await import("./PrimitiveTriggerPanel.tsx");
 
 afterEach(cleanup);
 
@@ -79,4 +79,39 @@ test("Take next lists created and changed rows, and its priority is a number or 
   const priority = await screen.findByRole<HTMLSelectElement>("combobox", { name: /Priority/ });
   expect([...priority.options].map((o) => o.textContent)).toEqual(["None: oldest first", "Score", "Level"]);
   expect(screen.queryByRole("checkbox", { name: /Row created/i })).toBeNull();
+});
+
+test("a Take next trigger's sentence says how its rows go: by its priority column, or the longest waiting first", () => {
+  const score = { id: "f_score", name: "Score", type: "number" } as never;
+  const { rerender } = render(
+    <StartsWhen config={{ tableId: "t", operations: ["created", "updated"], take: { priorityFieldId: "f_score" } }} table="Tickets" fields={[score]} />,
+  );
+  expect(screen.getByText("Takes the next row of Tickets, highest Score first, whenever the agent has room.")).toBeTruthy();
+  rerender(<StartsWhen config={{ tableId: "t", operations: ["created", "updated"], take: {} }} table="Tickets" fields={[score]} />);
+  expect(screen.getByText("Takes the next row of Tickets, the longest waiting first, whenever the agent has room.")).toBeTruthy();
+});
+
+test("a priority column no longer usable stays chosen and can be cleared; another is chosen; back to each change, Take next goes", async () => {
+  fake.tables.list.mockResolvedValue([]);
+  fake.tables.get.mockResolvedValue({ id: "t", name: "Tickets", fields: [{ id: "f_score", name: "Score", type: "number" }] } as never);
+  const onChange = vi.fn();
+  const config = { tableId: "t", operations: ["created", "updated"] as ("created" | "updated")[], take: { priorityFieldId: "f_gone" } };
+  render(
+    <QueryClientProvider client={createQueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <PrimitiveTriggerPanel config={config} rateCap={5} events={[]} onChange={onChange} onRateCap={() => {}} />
+    </QueryClientProvider>,
+  );
+  const priority = await screen.findByRole<HTMLSelectElement>("combobox", { name: /Priority/ });
+  await screen.findByRole("option", { name: "Score" });
+  expect([...priority.options].map((o) => o.textContent)).toEqual(["None: oldest first", "A column that can no longer be a priority", "Score"]);
+  for (const [value, take] of [
+    ["f_score", { priorityFieldId: "f_score" }],
+    ["", {}],
+  ] as const) {
+    priority.value = value;
+    act(() => void priority.dispatchEvent(new Event("change", { bubbles: true })));
+    expect(onChange).toHaveBeenLastCalledWith({ ...config, take });
+  }
+  (await screen.findByRole("radio", { name: /Each change/ })).click();
+  expect(onChange).toHaveBeenLastCalledWith({ tableId: "t", operations: ["created", "updated"] });
 });

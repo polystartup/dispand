@@ -46,6 +46,60 @@ test("the work list names its rows, in the order they are taken, and why they wa
   expect(fake.triggers.workList.mock.calls[0]![0]).toEqual({ id: "trigger_1" });
 });
 
+test("a list held by the agent's budget says until when, its idle places, and how its rows ended", async () => {
+  fake.rows.list.mockResolvedValue({ rows: [row("r2", "Invoice"), row("r4", "Old"), row("r5", "Stale")], references: {} } as never);
+  fake.triggers.workList.mockResolvedValue({
+    on: true,
+    decision: { outcome: "budget", until: new Date("2027-01-01T00:00:00Z"), places: 2, working: 0, decidedAt: new Date() },
+    taken: [],
+    waiting: [{ rowId: "r2", position: 1, waitingSince: new Date() }],
+    ended: [
+      { rowId: "r4", state: "done", takenAt: new Date() },
+      { rowId: "r5", state: "stopped", takenAt: new Date() },
+    ],
+  } as never);
+  render(
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <WorkList triggerId="trigger_1" tableId="table_1" fields={[title]} />
+    </QueryClientProvider>,
+  );
+  const list = await screen.findByRole("region", { name: "Work list" });
+  await within(list).findByText("Old");
+  expect(within(list).getByText(/the agent's budget is reached until/)).toBeTruthy();
+  expect(within(list).getByText(/Capacity idle: 2 free places/)).toBeTruthy();
+  const lines = within(list).getAllByRole("listitem");
+  expect(lines[1]!.textContent).toBe("OldDone");
+  expect(lines[2]!.textContent).toMatch(/^StaleIts last Job was stopped/);
+});
+
+test("a budget with no end says so; a list with nothing waiting or taken says no row waits", async () => {
+  fake.rows.list.mockResolvedValue({ rows: [row("r2", "Invoice")], references: {} } as never);
+  const decision = { outcome: "budget", until: null, places: 1, working: 1, decidedAt: new Date() };
+  fake.triggers.workList.mockResolvedValue({
+    on: true,
+    decision,
+    taken: [],
+    waiting: [{ rowId: "r2", position: 1, waitingSince: new Date() }],
+    ended: [],
+  } as never);
+  const client = () => new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  render(
+    <QueryClientProvider client={client()}>
+      <WorkList triggerId="trigger_1" tableId="table_1" fields={[title]} />
+    </QueryClientProvider>,
+  );
+  expect(await screen.findByText(/the agent's budget is reached\./)).toBeTruthy();
+  expect(screen.getByText(/No free place/)).toBeTruthy();
+  cleanup();
+  fake.triggers.workList.mockResolvedValue({ on: true, decision: null, taken: [], waiting: [], ended: [] } as never);
+  render(
+    <QueryClientProvider client={client()}>
+      <WorkList triggerId="trigger_2" tableId="table_1" fields={[title]} />
+    </QueryClientProvider>,
+  );
+  expect(await screen.findByText("No row waits.")).toBeTruthy();
+});
+
 test("a trigger that is not Take next shows no work list", async () => {
   fake.rows.list.mockResolvedValue({ rows: [], references: {} } as never);
   fake.triggers.workList.mockResolvedValue({ on: false } as never);
