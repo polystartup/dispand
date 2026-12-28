@@ -23,7 +23,7 @@ const counts = meter("engine");
 
 /** The most open waits a workspace has at once: past it, `jobs_wait` is refused. */
 export const MAX_OPEN_WAITS = 1000;
-/** How long an open linked, event or row wait goes unchecked at most, and how many such waits one tick checks again. */
+/** How old an open linked, event or row wait's last check must be before a tick checks it again, and how many such waits one tick checks: a backlog waits for the next ticks. */
 export const RECHECK_MS = 10 * 60 * 1000;
 export const RECHECK_PAGE = 100;
 /** A wait's deadline when its call names none, and the furthest one it may name. */
