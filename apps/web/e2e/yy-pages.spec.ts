@@ -78,6 +78,8 @@ test("pages: new page from the settings, pinned, rename, a widget on it, unpin, 
   await expect(nav.getByRole("link", { name: "Showcase" })).toBeVisible();
   await list.getByRole("link", { name: "Showcase" }).click();
   await expect(page).toHaveURL(url);
+  // The URL changes before the page does: the router keeps the list, and its own "Options for Showcase", until the route's guard answers.
+  await expect(page.getByRole("main").getByRole("heading", { level: 1, name: "Showcase", exact: true })).toBeVisible();
 
   // Deleted: back to the list, gone from the sidebar, its link a dead end.
   await page.getByRole("button", { name: "Options for Showcase" }).click();
