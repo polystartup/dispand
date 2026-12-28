@@ -65,7 +65,7 @@ export async function resolveRule(
   }
   if (!chosen) {
     // Read as if nobody were enrolled: a failure others read never tells where its person's subscription is.
-    const missing = toolIds.length ? await missingCopies(db, run, rule, toolIds, new Set(), false) : [];
+    const missing = toolIds.length ? await missingCopies(db, run, rule, toolIds, { matched: new Set(), enrollments: false }) : [];
     const why = missing.length ? "runnerTools" : await noMatchReason(db, run, rule);
     resolved.add(1, { "dispand.result": "no_match" });
     spanEvent("models.rule", { "dispand.step.id": step.id, "dispand.result": "no_match" });
@@ -326,12 +326,18 @@ export async function previewRule(
   return {
     rows,
     connect: ids.map((id) => ({ harnessId: id, harnessName: byId.get(id)!.name, runnerId: runnerOf.get(id)! })),
-    missing: await missingCopies(db, asker, rule, toolIds, new Set(rows.map((r) => r.harnessId))),
+    missing: await missingCopies(db, asker, rule, toolIds, { matched: new Set(rows.map((r) => r.harnessId)) }),
   };
 }
 
 /** The harnesses `rule` would match but for `toolIds`'s runner tools, outside `matched`, with the copies their runner lacks. */
-async function missingCopies(db: Db | Tx, run: RunFacts | RunRow, rule: ModelRule, toolIds: string[], matched: Set<string>, enrollments = true) {
+async function missingCopies(
+  db: Db | Tx,
+  run: RunFacts | RunRow,
+  rule: ModelRule,
+  toolIds: string[],
+  { matched, enrollments = true }: { matched: Set<string>; enrollments?: boolean },
+) {
   const bound = await boundTools(db, run.workspaceId, toolIds);
   if (!bound.length) return [];
   const all = await factsOf(db, run, rule, { toolIds: [], held: false, enrollments });
