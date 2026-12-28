@@ -1,7 +1,7 @@
 import { call } from "@orpc/server";
 import { and, eq } from "drizzle-orm";
 import { expect, test } from "vitest";
-import { audit, plugins } from "../db/schema.ts";
+import { audit, plugins, skillPackages } from "../db/schema.ts";
 import { router } from "../rpc/router.ts";
 import { ownerContext, personContext, runnerWithClis } from "../runners/test-support.ts";
 import { installReviewed, lawFirm, lawFirmMarket } from "../plugins/test-support.ts";
@@ -148,9 +148,14 @@ test("with plugin scans a page updates only to the latest scanned version, no wo
     const first = await publish("Cite the court.", scanned("next"));
     await expect(use("plugins_update", { pluginId, sha: first })).rejects.toMatchObject({ code: "CONFLICT", data: { key: "pages.pluginReview" } });
     states[(await row()).contentDigest!] = scanned("installed");
-    // A malicious newer version waits for a manager too.
-    const bad = await publish("Cite the court, twice.", { ...scanned("bad"), verdict: "malicious" });
+    const installedSha = (await row()).sha;
+    // A newer version with a warning the installed one hadn't waits for a manager too.
+    const warned = scanned("bad");
+    warned.verdict = "warnings";
+    warned.report.findings = [{ kind: "fetched", severity: "warning", file: "run.sh", line: 1, quote: "" }];
+    const bad = await publish("Cite the court, twice.", warned);
     await expect(use("plugins_update", { pluginId, sha: bad })).rejects.toMatchObject({ code: "CONFLICT", data: { key: "pages.pluginReview" } });
+    expect((await row()).sha).toBe(installedSha);
     const good = await publish("Cite the court, once.", scanned("good"));
     expect(await use("plugins_update", { pluginId, sha: good })).toEqual({ ok: true });
     expect((await row()).sha).toBe(good);
@@ -160,6 +165,9 @@ test("with plugin scans a page updates only to the latest scanned version, no wo
     const choices = Object.fromEntries(removal.elements.map((e) => [e.key, "keep"]));
     await use("plugins_uninstall", { pluginId, reviewed: removal.reviewed, choices });
     expect(await owner.db.select().from(plugins).where(eq(plugins.id, pluginId))).toEqual([]);
+    expect(await owner.db.select({ pluginId: skillPackages.pluginId }).from(skillPackages).where(eq(skillPackages.workspaceId, owner.workspaceId))).toEqual([
+      { pluginId: null },
+    ]);
   } finally {
     fx.remove();
   }
