@@ -98,6 +98,8 @@ const pluginsUpdate: PageAct = {
     const { workspaceId } = context.access;
     const { router } = await import("../rpc/router.ts");
     const row = await findPlugin(context.db, workspaceId, input.pluginId);
+    // Only the commit the page read as offered: none offered, or offered no longer, is refused.
+    if (!row.availableSha || row.availableSha !== input.sha) throw new ORPCError("CONFLICT", message("pages.pluginMoved"));
     const scans = context.pluginScans;
     const installed = scans ? await followedScan(scans, row) : undefined;
     const review = () => new ORPCError("CONFLICT", message("pages.pluginReview", { plugin: row.name }));
@@ -113,14 +115,15 @@ const pluginsUpdate: PageAct = {
       if (now?.sha !== input.sha) throw new ORPCError("CONFLICT", message("pages.pluginMoved"));
       return { pluginName: now.name, ...(now.version ? { version: now.version } : {}) };
     });
-    await call(
+    const { failed } = await call(
       router.plugins.update,
       { id: row.id, ...(scans ? { sha: input.sha } : {}), reviewed: shown.reviewed, ...(gate.scan ? { scan: gate.scan } : {}) },
       { context: { ...context, pageAct } as never, path: ["plugins", "update"] },
     );
     // shortcut: told committed once the procedure returns, as an agent's change is (`agent-acts.ts`).
     page.committed();
-    return { ok: true };
+    // Installed, but an element whose own procedure refused its write keeps its values: the person looks at it in Plugins.
+    return { ok: true, ...(failed ? { failed: failed.map((f) => ({ name: f.name, reason: sentence(f.reason) })) } : {}) };
   },
 };
 

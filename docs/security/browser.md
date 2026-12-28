@@ -177,7 +177,7 @@
   Run lets an agent use an action without anyone asked.
   Manage plugins (`pages/plugin-acts.ts`) updates a plugin through `plugins.updatePreview` and `plugins.update` only to the
   commit the page read as offered and only when update by itself would move it (`quietGate`: nothing added, removed or
-  widened, no instructions, conflict, worse scan or, without plugin scans, code changed), and uninstalls one through
+  widened, no instructions, conflict, worse scan or, without plugin scans, code changed; without them the approved native revision stays, `movesNativePin`), and uninstalls one through
   `plugins.uninstall` with a stated keep or delete for every element, as `plugin_removal` read them (`reviewed`). Both
   check the opener's manager role and write the `page.used` row in the procedure's transaction (`pageAct`), and the
   update's element writes after it carry no `pageAct`. It never installs a plugin, approves native code or settles a

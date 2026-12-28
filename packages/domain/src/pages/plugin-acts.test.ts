@@ -48,12 +48,21 @@ test("a page updates a plugin only to the version offered with nothing to decide
     // Skill text moves by itself: no decision.
     const files = lawFirm();
     const sha = fx.plugin.commit({ [SKILL]: `${files[SKILL]}\nCite the court.\n` });
+    // Not offered yet: the sweep hasn't found it.
+    await expect(use("plugins_update", { pluginId, sha })).rejects.toMatchObject({ code: "CONFLICT", data: { key: "pages.pluginMoved" } });
+    const offer = (commit: string) => owner.db.update(plugins).set({ availableSha: commit }).where(eq(plugins.id, pluginId));
+    await offer(sha);
+    expect(await use("plugins_installed", {}, undefined, false)).toMatchObject([{ id: pluginId, offered: sha }]);
     await expect(use("plugins_update", { pluginId, sha: "0".repeat(40) })).rejects.toMatchObject({ code: "CONFLICT", data: { key: "pages.pluginMoved" } });
+    const [before] = await owner.db.select({ nativeSha: plugins.nativeSha }).from(plugins).where(eq(plugins.id, pluginId));
     await use("plugins_update", { pluginId, sha });
-    expect((await owner.db.select({ sha: plugins.sha }).from(plugins).where(eq(plugins.id, pluginId)))[0]!.sha).toBe(sha);
+    const [after] = await owner.db.select({ sha: plugins.sha, nativeSha: plugins.nativeSha }).from(plugins).where(eq(plugins.id, pluginId));
+    // Without plugin scans nobody checked the new native revision: the approved one stays, as an update by itself leaves it.
+    expect(after).toEqual({ sha, nativeSha: before!.nativeSha });
 
     // A version whose server moved needs a decision: made in Plugins, never by the page.
     const dropped = fx.plugin.commit({ "mcp.json": files["mcp.json"]!.replace("https://case-law.example.com/mcp", `${server.url}?moved`) });
+    await offer(dropped);
     await expect(use("plugins_update", { pluginId, sha: dropped })).rejects.toMatchObject({ code: "CONFLICT", data: { key: "pages.pluginReview" } });
     expect((await owner.db.select({ sha: plugins.sha }).from(plugins).where(eq(plugins.id, pluginId)))[0]!.sha).toBe(sha);
 
