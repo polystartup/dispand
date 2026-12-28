@@ -20,6 +20,7 @@ import { peopleList, teamsOverview } from "./people-acts.ts";
 import { PLUGIN_READS } from "./plugin-acts.ts";
 import { toolPermissions } from "./tool-acts.ts";
 import { approvalsMine } from "./requests.ts";
+import { triggerEventsRead } from "./trigger-events-read.ts";
 import { workListRead } from "./work-list-read.ts";
 
 // What a page reads of Dispand itself, beyond its tables. A page's code is someone else's, approved by someone else, and
@@ -280,4 +281,5 @@ export const PAGE_READS: PageRead[] = [
   ...PLUGIN_READS,
   peopleList,
   workListRead,
+  triggerEventsRead,
 ];

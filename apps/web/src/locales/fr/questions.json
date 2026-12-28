@@ -856,6 +856,7 @@
         "switchTriggers": "Activer et désactiver, sur votre clic dans la page : {{names}}. Activer peut entraîner des frais",
         "askApproval": "Demander à {{names}} d'approuver, sur votre clic dans la page : {{tables}}. Qui approuve fait le changement avec ses propres droits",
         "seeJobs": "Voir les Jobs de l’espace de travail et leur avancement, jamais ceux d’une conversation",
+        "seeTriggerEvents": "Voir ce qu’ont fait les déclencheurs de l’espace de travail : ce qui est arrivé, ce qui a attendu, ce qui a lancé un Job et ce qui a été refusé, jamais ceux d’un déclencheur privé",
         "seeWorkLists": "Voir les listes de travail de {{tables}} : ce qui vient ensuite, ce qui est en cours et pourquoi des lignes attendent",
         "seeSpending": "Voir ce que l’espace de travail a dépensé ce mois-ci, par agent, vos agents privés en une seule ligne sans nom",
         "stopJobs": "Arrêter les Jobs que vous avez lancés vous-même, sur votre clic dans la page",
