@@ -37,7 +37,7 @@ export function WorkList({ triggerId, tableId, fields }: { triggerId: string; ta
   // A refusal after an earlier read (the trigger made private, access taken away) hides what was read before.
   if (list.error || !list.data) return list.isPending ? <p className="text-[13px] text-muted">{t("workList.loading")}</p> : null;
   if (!list.data.on) return null;
-  const { decision, waiting, taken, ended } = list.data;
+  const { decision, waiting, taken, ended, rule } = list.data;
   const free = decision ? Math.max(0, decision.places - decision.working) : 0;
   const reason =
     decision &&
@@ -45,7 +45,12 @@ export function WorkList({ triggerId, tableId, fields }: { triggerId: string; ta
       ? decision.until
         ? t("workList.reason.budget", { until: format.dateTime(decision.until, { dateStyle: "medium", timeStyle: "short" }) })
         : t("workList.reason.budgetNoEnd")
-      : t(`workList.reason.${decision.outcome}`, { working: decision.working, places: decision.places }));
+      : decision.outcome === "refused" && decision.notGiven
+        ? t("workList.reason.notGiven")
+        : // On tags, the counts are the one harness the pick tried, not all those the tags match: none is said.
+          decision.outcome === "full" && rule
+          ? t("workList.reason.fullRule")
+          : t(`workList.reason.${decision.outcome}`, { working: decision.working, places: decision.places }));
   // The longest a row has waited, whatever its place: one passed over again and again behind other work shows here.
   const oldest = waiting.reduce<Date | null>((o, w) => (!o || w.waitingSince < o ? w.waitingSince : o), null);
   // As of the last pick, as the rest of the line.
@@ -59,7 +64,7 @@ export function WorkList({ triggerId, tableId, fields }: { triggerId: string; ta
           {waiting.length > 0 && decision.outcome !== "took" && <span>{reason}. </span>}
           {long && <span>{t("workList.longWait", { duration: long })} </span>}
           <span className="text-muted">
-            {free > 0 ? t("workList.idle", { count: free }) : t("workList.noIdle")} ·{" "}
+            {!rule && <>{free > 0 ? t("workList.idle", { count: free }) : t("workList.noIdle")} · </>}
             {t("workList.checked", { when: format.dateTime(decision.decidedAt, { timeStyle: "short" }) })}
           </span>
         </p>

@@ -1009,6 +1009,8 @@
       "budget": "En attente : le budget de l’agent est atteint jusqu’au {{until}}",
       "budgetNoEnd": "En attente : le budget de l’agent est atteint",
       "refused": "En attente : l’agent ne peut pas prendre ces lignes pour l’instant",
+      "notGiven": "En attente : l’agent n’a pas reçu cette table. Sur la page de l’agent, sous Ce que ses Jobs peuvent faire, activez Travailler sur les données et ajoutez la table, ou choisissez Toutes les tables (une table que seuls les managers ouvrent s’ajoute par son nom)",
+      "fullRule": "En attente d’une place libre sur les harnais que ses tags désignent",
       "empty": "Rien ne correspond aux conditions pour l’instant"
     },
     "idle_one": "Capacité libre : {{count}} place",

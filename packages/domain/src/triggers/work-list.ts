@@ -1,8 +1,11 @@
 import { and, desc, eq, exists, inArray } from "drizzle-orm";
 import { z } from "zod";
-import { refuseNaming } from "../data/managers-only.ts";
-import { runs, takeDecisions, takeRows, type TakeState } from "../db/schema.ts";
+import { ORPCError } from "@orpc/server";
+import { hiddenTables, inScope, marksOf, tableCaller } from "../data/table-access.ts";
+import { agents, runs, takeDecisions, takeRows, type TakeState } from "../db/schema.ts";
 import { waitingInOrder } from "../engine/take-next.ts";
+import { message } from "../messages/index.ts";
+import { tableScope } from "../platform/rights.ts";
 import { memberProcedure } from "../rpc/context.ts";
 import { annotate } from "../telemetry/index.ts";
 import { readableRun } from "../workspace/access.ts";
@@ -14,16 +17,18 @@ export const SHOWN_ENDED = 20;
 
 /**
  * A Take next trigger's list, to whoever may open the trigger (`find`: a private one is its owner's) and its table (a
- * managers-only one refuses anyone else, naming nothing): the waiting rows in the order the pick takes them, the taken
+ * managers-only one is not found by anyone else, as opening it isn't): the waiting rows in the order the pick takes them, the taken
  * ones and the latest that ended (of Jobs the reader may read), and what its last pick decided. Ids, states, times, a position and the pick's kind and
  * counts: never a value of a row, nor a Job's id (a Job is opened from the Job list, to who may read it), nor another
- * list's. It reads what the pick decided; it decides nothing.
+ * list's. With a refused pick, whether the agent was given the table (`notGiven`: its data right or its tables leave it out); and whether
+ * its harness is chosen by tags (`rule`: the counts are then one harness's). It reads what the pick decided; it decides nothing.
  */
 export const workList = memberProcedure.input(z.object({ id: z.string() })).handler(async ({ input, context }) => {
   const { db } = context;
   const trigger = await find(context, input.id);
   const config = trigger.config;
-  if (config.kind === "primitive") await refuseNaming(db, context, [config.tableId], "data.table.managersOnlyTrigger");
+  if (config.kind === "primitive" && (await hiddenTables(db, tableCaller(context), [config.tableId])).size > 0)
+    throw new ORPCError("NOT_FOUND", message("data.table.notFound"));
   if (config.kind !== "primitive" || !config.take) return { on: false as const };
   const waiting = (await waitingInOrder(db, trigger, { limit: SHOWN_WAITING }))?.rows ?? [];
   // Its current table's rows only: a taken row of a table it watched before stays with that table.
@@ -60,10 +65,20 @@ export const workList = memberProcedure.input(z.object({ id: z.string() })).hand
     })
     .from(takeDecisions)
     .where(eq(takeDecisions.triggerId, trigger.id));
+  const [agent] = await db
+    .select({ workspaceId: agents.workspaceId, bundles: agents.bundles, dataTables: tableScope, rule: agents.modelRule })
+    .from(agents)
+    .where(eq(agents.id, trigger.agentId));
+  // The pick's own check of the agent's data right and tables (`takeOne`); a refusal for the owner's role is not this one.
+  const notGiven =
+    !!agent &&
+    decision?.outcome === "refused" &&
+    (!agent.bundles.includes("data") || !inScope(agent.dataTables, (await marksOf(db, agent.workspaceId, [config.tableId]))[0]!));
   annotate({ "dispand.trigger.id": trigger.id, "dispand.take.waiting": waiting.length });
   return {
     on: true as const,
-    decision: decision ?? null,
+    decision: decision ? { ...decision, notGiven } : null,
+    rule: !!agent?.rule,
     waiting: waiting.map((w, i) => ({ rowId: w.rowId, position: i + 1, waitingSince: w.waitingSince })),
     taken: taken.map((o) => ({ rowId: o.rowId, takenAt: o.takenAt })),
     ended: ended.map((o) => ({ rowId: o.rowId, state: o.state, takenAt: o.takenAt })),
