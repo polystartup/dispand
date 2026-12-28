@@ -232,7 +232,8 @@ uninstalls it, `choices` holding `"keep"` or `"delete"` for every element's `key
 
 `installPlugins: { plugins: [{ marketplaceId, entryName, reviewed, skills }] }` uses manager rights too: name each marketplace
 entry the page may install (from a marketplace of this workspace), with `plugins_preview`'s `reviewed` token and the skills to
-install; the page installs exactly what you read, never its MCP servers, agents or setup. `plugins_available` with `{}`
+install; the page installs exactly what you read, never its MCP servers, agents or setup, nor an entry from a repository
+the skill directory found (propose `plugins_install` for one). `plugins_available` with `{}`
 answers each entry's `marketplaceId`, `entryName`, `skills` and `installed`. On the person's click, `plugin_add` with
 `{ marketplaceId, entryName }` installs it. It is refused once the marketplace lists anything else ("This plugin changed
 since the page read it") and, where Dispand scans plugins, unless its scan is finished and clean ("Installing … needs a

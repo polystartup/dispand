@@ -201,6 +201,8 @@ const pluginAdd: PageAct = {
     const { read, preview } = await readForReview(context.db, context.access.workspaceId, { marketplaceId, entryName }, !!context.gitFileUrls);
     // What its marketplace lists now is no longer what the manager approved: the page is refused, the person looks in Plugins.
     if (preview.reviewed !== reviewed) throw new ORPCError("CONFLICT", message("pages.pluginMoved"));
+    // A community plugin's files are reviewed where they are shown, never on a page's card (`pageShown`).
+    if (preview.community) throw new ORPCError("CONFLICT", message("pages.pluginInstallReview", { plugin: entryName }));
     const scans = context.pluginScans;
     const scan = scans ? await scans.scanOf(readDigest(read)) : null;
     // Only a finished, clean scan: one still running, with notes, warnings or worse is a decision, the person's in Plugins.

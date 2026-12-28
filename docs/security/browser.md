@@ -211,7 +211,9 @@
   it names, from the workspace's own marketplaces, each with the `reviewed` token `plugins_preview` gave: the commit and the
   files the card showed, read again and refused once its marketplace lists anything else. Checked when proposed too, and the
   card names each entry's marketplace and commit (`PageShown.plugins`). Never its MCP servers (their addresses and settings),
-  agent files, setup or a native install, which stay the owner's as for a Job's install. With plugin scans, only a finished
+  agent files, setup or a native install, which stay the owner's as for a Job's install, and it pins no native revision, which
+  waits for its own review. An entry from a repository the skill directory found is refused, when proposed and on the click:
+  its files and scripts are reviewed where they are shown (Plugins, or a Job's install item), never on a page's card. With plugin scans, only a finished
   scan with nothing found (`clean`) passes, given as the one shown; else the person installs it in Plugins. Its
   `page.used` row is written in the install's transaction (`pageAct`), with the opener's manager role read there.
   **Accepted:** a table given to the trigger's agent while a switch is being saved isn't seen by it: holding the agent would take it after

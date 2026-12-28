@@ -155,6 +155,9 @@ async function shownPlugins(app: PlatformApp, job: JobIdentity, offered: NonNull
     if (!found)
       return `powers.installPlugins names ${p.entryName}, which no marketplace of this workspace lists as marketplaceId ${p.marketplaceId}: give them as plugins_preview took them`;
     if (found.preview.reviewed !== p.reviewed) return "The plugin changed since you read it: read it again with plugins_preview and propose again";
+    // Its skills' files and scripts are shown on a Job's install item, never on a page's card: installed in Plugins, or by that item.
+    if (found.preview.community)
+      return `${p.entryName} comes from a repository the skill directory found: a page can't install it; propose plugins_install instead`;
     const unknown = p.skills.find((name) => !found.read.contents.skills.some((s) => s.name === name));
     if (unknown) return `powers.installPlugins names the skill ${unknown}, which ${p.entryName} doesn't have: give names plugins_preview listed`;
     shown.push({ marketplaceId: p.marketplaceId, entryName: p.entryName, marketplace: found.market.url, sha: found.read.sha, skills: p.skills });

@@ -268,7 +268,8 @@ export const install = managerProcedure.input(InstallInput).handler(({ input, co
           .update(pluginsTable)
           .set({
             digest: await storePluginFiles(tx, pluginId, files),
-            ...(movesNativePin(context) ? await nativePin(tx, pluginId, nativeFiles, sha, scanned.digest) : {}),
+            // A page installs skills only: the native revision waits for its own review (`approveNative`).
+            ...(movesNativePin(context) && !context.pageAct ? await nativePin(tx, pluginId, nativeFiles, sha, scanned.digest) : {}),
           })
           .where(eq(pluginsTable.id, pluginId));
         const packageId = chosen ? newId("skillpkg") : null;

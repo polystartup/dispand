@@ -270,7 +270,10 @@ test("with plugin scans a page installs only on a finished clean scan: anything 
     // Its history names each entry's marketplace; the commit is the one its token binds.
     const history = await call(router.pages.versions, { id }, { context: mia as never });
     expect(history.versions[0]!.page.shown).toMatchObject({ plugins: [{ entryName: "law-firm", marketplace: fx.repo.url }] });
-    expect(await owner.db.select({ contentDigest: plugins.contentDigest }).from(plugins)).toEqual([{ contentDigest: digest }]);
+    // Its skills, never its native revision: that waits for its own review, scans or not.
+    expect(await owner.db.select({ contentDigest: plugins.contentDigest, nativeSha: plugins.nativeSha }).from(plugins)).toEqual([
+      { contentDigest: digest, nativeSha: null },
+    ]);
   } finally {
     fx.remove();
   }
