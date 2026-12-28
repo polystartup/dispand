@@ -1,0 +1,1 @@
+CREATE INDEX "waits_recheck_idx" ON "waits" USING btree (coalesce("checked_at", "created_at")) WHERE "waits"."state" = 'waiting' and "waits"."kind" <> 'time';

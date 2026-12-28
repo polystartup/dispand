@@ -2100,6 +2100,10 @@ export const waits = pgTable(
     index("waits_due_idx")
       .on(t.dueAt)
       .where(sql`${t.state} = 'waiting'`),
+    // The open waits a check may settle, by their last check (`dueWaits`).
+    index("waits_recheck_idx")
+      .on(sql`coalesce(${t.checkedAt}, ${t.createdAt})`)
+      .where(sql`${t.state} = 'waiting' and ${t.kind} <> 'time'`),
     index("waits_workspace_idx")
       .on(t.workspaceId)
       .where(sql`${t.state} = 'waiting'`),
