@@ -1056,7 +1056,7 @@ export class Sessions {
             plugins,
             ...(market ? { marketplace: market.dir } : {}),
             ...(requirements ? { requirements: requirements.dir } : {}),
-            ...(relay ? { relay: relay.handle } : { meter: this.meter(start.sessionId, emit) }),
+            ...(relay ? { relay: relay.handle, commands: start.harness } : { meter: this.meter(start.sessionId, emit) }),
           })
         : undefined;
       if (relay) {

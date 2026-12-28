@@ -598,6 +598,7 @@ async function run(args: string[]) {
         stateSource: process.env.DISPAND_STATE_VOLUME || "dispand-runner",
         keys: config.modelKeys ?? {},
         limits: config.workerLimits,
+        personalInternet: config.personalInternet,
         hostAddresses: (process.env.DISPAND_HOST_ADDRESSES ?? "").split(/[\s,]+/).filter(Boolean),
       })
     : undefined;

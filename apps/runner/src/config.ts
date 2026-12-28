@@ -92,6 +92,11 @@ const RunnerConfig = z.object({
       tmpfs: DockerSize.optional(),
     })
     .optional(),
+  /**
+   * Sessions on a person's own subscription (container image only) reach the internet as the
+   * workspace's sessions do: their commands run in a command worker of their own. Off unless set.
+   */
+  personalInternet: z.boolean().optional(),
   /** Run folders nobody used for this many days are removed (`cleanup.ts`). Absent or 0: none ever is; pairing never writes it. */
   keepRunsDays: z.number(KEEP_RUNS_DAYS).int(KEEP_RUNS_DAYS).min(0, KEEP_RUNS_DAYS).optional(),
   /** The runner's token, in the same file so pairing writes both at once (mode 0600). */
