@@ -73,6 +73,7 @@ export {
   FILES_FETCH_PROTOCOL,
   FILES_SEND_PROTOCOL,
   SANDBOX_IMAGE_PROTOCOL,
+  BROWSER_WATCH_PROTOCOL,
   RunFilePath,
   ProtocolError,
   RunnerToServer,
