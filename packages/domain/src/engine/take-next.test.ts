@@ -799,6 +799,23 @@ test("a managers-only Job a list took, failed and run again by a manager, makes 
   expect((await s.context.db.select({ m: runs.managersOnly }).from(runs).where(eq(runs.id, runId)))[0]!.m).toBe(true);
 });
 
+test("a failed Job's row is retried once: Take again refuses a Job run again, and Run again a row taken again", async () => {
+  const s = await setup(1);
+  const trigger = await s.list();
+  const a = await s.create("A", 2);
+  const b = await s.create("B", 1);
+  const [first] = await s.scheduler.tick();
+  await s.end(first!, "error");
+  const [second] = await s.scheduler.tick();
+  expect(await s.stateOf(trigger.id, a.id)).toBe("failed");
+  await call(router.jobs.rerun, { runId: first! }, { context: s.context });
+  await expect(call(router.triggers.takeAgain, { id: trigger.id, rowId: a.id }, { context: s.context })).rejects.toMatchObject({ code: "CONFLICT" });
+  await s.end(second!, "error");
+  await s.scheduler.tick();
+  expect(await call(router.triggers.takeAgain, { id: trigger.id, rowId: b.id }, { context: s.context })).toEqual({ ok: true });
+  await expect(call(router.jobs.rerun, { runId: second! }, { context: s.context })).rejects.toThrow();
+});
+
 test("the managers-only mark comes from the row as it is: a managers-only Job's value still in it marks the Job, whoever changed it last", async () => {
   const s = await setup(1);
   await s.list();

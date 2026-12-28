@@ -28,7 +28,7 @@ export const takeAgain = memberProcedure
       const [shown] =
         config.kind === "primitive"
           ? await tx
-              .select({ rowId: takeRows.rowId })
+              .select({ rowId: takeRows.rowId, runId: takeRows.runId })
               .from(takeRows)
               .where(
                 and(
@@ -44,7 +44,11 @@ export const takeAgain = memberProcedure
                 ),
               )
           : [];
-      if (!shown || !(await putBack(tx, row.id, input.rowId))) throw new ORPCError("CONFLICT", message("triggers.notEnded"));
+      if (!shown) throw new ORPCError("CONFLICT", message("triggers.notEnded"));
+      // Its Job run again already (`rerunJob`, under this lock too): the row is retried once, never by both.
+      const [again] = await tx.select({ id: runs.id }).from(runs).where(eq(runs.rerunOf, shown.runId!));
+      if (again) throw new ORPCError("CONFLICT", message("jobs.rerunDone"));
+      if (!(await putBack(tx, row.id, input.rowId))) throw new ORPCError("CONFLICT", message("triggers.notEnded"));
       await recordTrigger(tx, context, "trigger.takenAgain", row, { items: 1 });
     });
     return { ok: true as const };
