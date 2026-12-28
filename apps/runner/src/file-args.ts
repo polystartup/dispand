@@ -78,6 +78,8 @@ export function safeName(raw: string | null): string {
 export async function fetchJobFile(url: string, token: string, id: string): Promise<{ name: string; bytes: Buffer } | { refused: string }> {
   let res: Response;
   try {
+    // the URL is the Job files address the runner's own config gives (`JOB_FILES_PATH` on its server), the id encoded (a Semgrep SSRF false positive)
+    // nosemgrep
     res = await fetch(`${url}/${encodeURIComponent(id)}`, {
       headers: { authorization: `Bearer ${token}` },
       redirect: "error",
