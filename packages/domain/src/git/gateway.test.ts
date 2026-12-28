@@ -214,6 +214,15 @@ test("a Job clones a repository it opened through the gateway, with the tool's t
   expect((await s.clone("acme/api")).ok).toBe(true);
   expect(s.upstream.seen.at(-1)).toBe(`Basic ${Buffer.from("x-access-token:ghp_other456").toString("base64")}`);
 
+  // Its access revoked (the action turned off): refused at the next request, and served again once it is back on.
+  await s.context.db
+    .update(tools)
+    .set({ disabled: ["checkout_repository"] })
+    .where(eq(tools.id, s.toolId));
+  expect((await s.clone("acme/api")).out).toContain("The tool that opened this repository isn't this Job's any more.");
+  await s.context.db.update(tools).set({ disabled: [] }).where(eq(tools.id, s.toolId));
+  expect((await s.clone("acme/api")).ok).toBe(true);
+
   // A Job that fetched all it may gets no more, whichever repository it asks for.
   await s.context.db.update(jobRepositories).set({ bytes: GIT_LIMITS.jobBytes }).where(eq(jobRepositories.runId, s.runId));
   expect((await s.clone("acme/api")).out).toContain("all it may (2 GiB)");
