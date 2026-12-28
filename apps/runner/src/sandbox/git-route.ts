@@ -13,6 +13,8 @@ const GIT_HOSTS = ["github.com"] as const;
 // No name starts with `.`: `..` would take the Job's token to another of the server's paths once the URL resolves it.
 const PATH = /^\/git\/([a-z0-9.-]+)\/([A-Za-z0-9_-][A-Za-z0-9._-]{0,99})\/([A-Za-z0-9_-][A-Za-z0-9._-]{0,103})\/(info\/refs|git-upload-pack|git-receive-pack)$/;
 const SERVICES = new Set(["git-upload-pack", "git-receive-pack"]);
+/** A path's last part, taken from this list rather than the request. */
+const TAILS = ["info/refs", "git-upload-pack", "git-receive-pack"] as const;
 /** What git sends that the gateway reads; anything else, cookies and authorization included, stays behind. */
 const SENT = ["accept", "content-type", "content-encoding", "git-protocol", "user-agent"];
 const KEPT = ["content-type", "cache-control"];
@@ -50,9 +52,11 @@ export function gitRoute(o: { server: string; token: () => string | undefined })
     const m = PATH.exec(url.pathname);
     const service = url.searchParams.get("service");
     const token = o.token();
-    const discovery = m?.[4] === "info/refs";
+    const tail = TAILS.find((t) => t === m?.[4]);
+    const discovery = tail === "info/refs";
     if (
       !m ||
+      !tail ||
       !token ||
       !(GIT_HOSTS as readonly string[]).includes(m[1]!) ||
       (discovery ? req.method !== "GET" || !service || !SERVICES.has(service) : req.method !== "POST")
@@ -86,7 +90,7 @@ export function gitRoute(o: { server: string; token: () => string | undefined })
       }
       const [host, owner, name] = [m[1]!, m[2]!, m[3]!].map(encodeURIComponent);
       // After the server's origin, fixed: nothing of the request can change where it goes.
-      const target = `${origin}/git/job/${host}/${owner}/${name}/${m[4]}${discovery ? `?service=${encodeURIComponent(service ?? "")}` : ""}`;
+      const target = `${origin}/git/job/${host}/${owner}/${name}/${tail}${discovery ? `?service=${encodeURIComponent(service ?? "")}` : ""}`;
       // To the runner's own server, on a path of checked names (`PATH`), each encoded: a Semgrep SSRF false positive.
       // nosemgrep
       const upstream = await fetch(target, {
