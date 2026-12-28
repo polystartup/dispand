@@ -52,6 +52,11 @@ export type HarnessSession = {
   done: Promise<void>;
   /** Tool calls started and not finished yet, its subagents' included (their names are kept until their result). */
   toolsInFlight(): number;
+  /**
+   * Whether it works outside the turn the runner saw start and end: a turn being started, or a subagent's turn that outlives the
+   * session's own (Codex). A drain waits for it as for a running turn. Absent: only the session's own turns, as the runner sees them.
+   */
+  working?(): boolean;
 };
 
 /** `bypassPermissions` asked for while the machine's config doesn't allow it. */

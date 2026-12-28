@@ -17,8 +17,8 @@ services:
     security_opt:
       - no-new-privileges:true
     pids_limit: 256
-    # The app exits in well under a second; the margin is for long-lived streams and the database.
-    stop_grace_period: 20s
+    # The app first lets the tool calls under way finish, for up to 50 s (`DRAIN_MS`); the rest closes streams and the database.
+    stop_grace_period: 60s
     environment:
       DATABASE_URL: postgres://dispand:${DISPAND_POSTGRES_PASSWORD:?}@postgres:5432/dispand
       BETTER_AUTH_URL: https://${DISPAND_HOST:?}

@@ -239,6 +239,8 @@ export type ClaudeState = {
   held: boolean;
   /** The CLI's live background tasks (agents, teammates, workflows, shells), by task id: one may outlive its turn. */
   tasks: Set<string>;
+  /** When its last background task ended, unheld: the CLI starts the turn that reads that task's result right after (`working`). */
+  tasksEndedAt: number | undefined;
   /**
    * A question was asked while a steer was on its way: the cut turn can't pass for the one that
    * goes on, or the engine would keep that question open. It ends, and the steer is the next turn.
@@ -1099,6 +1101,9 @@ export async function readToEnd(ctx: {
  * The CLI's background tasks are stopped, not waited for: what they used comes with the CLI's next
  * result, or with its totals on the resume, as a stop lets it exit cleanly.
  */
+/** How long a session whose last background task just ended still counts as working, until the CLI starts the turn that reads its result. */
+export const TASK_WAKE_MS = 5_000;
+
 function claudeHold(ctx: {
   state: ClaudeState;
   input: Pick<ReturnType<typeof claudeInput>, "hold" | "inCli">;
@@ -1129,6 +1134,7 @@ function claudeHold(ctx: {
     },
     /** The CLI's live background tasks, as they change: held, one that starts is stopped too. */
     tasks: (taskIds: string[]) => {
+      if (state.tasks.size > 0 && taskIds.length === 0 && !state.held) state.tasksEndedAt = Date.now();
       state.tasks = new Set(taskIds);
       if (state.held) stopAll();
     },
@@ -1249,11 +1255,13 @@ export function startClaudeSession(start: ClaudeSessionStart, cwd: string, sessi
     turnAbort: new AbortController(),
     held: false,
     tasks: new Set(),
+    tasksEndedAt: undefined,
     askedWhileSteering: false,
     approval: null,
   };
   function turnStarted() {
     if (state.finished || state.reportedTurnId) return;
+    state.tasksEndedAt = undefined;
     state.reportedTurnId = randomUUID();
     sessionEmit({ type: "turn-start", turnId: state.reportedTurnId, interruptible: false });
     // Held: a message the CLI read before the hold runs a turn, cut as it starts (a CLI that can't be cut has exited: its stream says so).
@@ -1389,6 +1397,8 @@ export function startClaudeSession(start: ClaudeSessionStart, cwd: string, sessi
     hold: holding.hold,
     close: () => input.close(),
     toolsInFlight: messages.toolsInFlight,
+    // A background task (a subagent) outlives its turn, and its result comes in a turn the CLI starts once it ends: a drain waits for both.
+    working: () => state.tasks.size > 0 || (state.tasksEndedAt !== undefined && Date.now() - state.tasksEndedAt < TASK_WAKE_MS),
     // Ended once its cut turn has (the CLI reports that turn's calls in its result), with no error, as nothing failed.
     endHeld: () => state.held && (input.drop(), true),
     stop: (message) => finish({ type: "error", message }),

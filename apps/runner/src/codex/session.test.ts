@@ -2022,6 +2022,28 @@ test("codex › a hold cuts its subagents' turns too, and says held only once ev
   await both.session.done;
 });
 
+test("codex › a session whose own turn ended still works while its subagent's turn runs, so a drain waits for it", async () => {
+  const subStarted: Step = { notify: "turn/started", params: { threadId: "thr_sub", turn: { id: "turn_sub" } } };
+  const subEnded = {
+    method: "turn/completed",
+    params: { threadId: "thr_sub", turn: { id: "turn_sub", items: [], status: "interrupted", error: null } },
+  };
+  const s = await run({
+    start: { interactive: true },
+    turns: [[subStarted, streamed("Looking", "thr_sub"), message("Started a helper")]],
+    env: { FAKE_CODEX_INTERRUPT_NOTIFY: JSON.stringify([subEnded]) },
+  });
+  await waitFor(() => expect(s.events.at(-1)).toEqual({ type: "turn-end", turnId: "turn_0" }));
+  // No call in flight and the runner saw the turn end: without this, a drain would end the session and lose the subagent's work.
+  expect(s.session.toolsInFlight()).toBe(0);
+  expect(s.session.working?.()).toBe(true);
+  await s.session.hold();
+  await waitFor(() => expect(s.events.at(-1)).toEqual({ type: "turn-end", held: true }));
+  expect(s.session.working?.()).toBe(false);
+  s.session.endHeld();
+  await s.session.done;
+});
+
 test("codex › a ChatGPT login on another provider than OpenAI's reports a key", async () => {
   const s = await run({
     turns: [[updated("$THREAD", tokens(100, 0, 5), tokens(100, 0, 5)), message("Done")]],

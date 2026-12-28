@@ -44,6 +44,10 @@ export class ToolCalls {
   private readonly inFlight = new Set<string>();
   /** The Tool step calls under way, by step id: `stopRun` cuts its run's. */
   private readonly toolCalls = new Map<string, AbortController>();
+  /** Each Tool step's call under way here, until it is written: a drain waits for them. */
+  private readonly running = new Set<Promise<unknown>>();
+  /** Set by `drain`: no Tool step's call starts any more in this process. */
+  private draining = false;
   private readonly db: Db;
   /** Asked before work on a step's place (`PlaceGate`); without one, nothing is asked. */
   private readonly gate: PlaceGate | undefined;
@@ -83,49 +87,70 @@ export class ToolCalls {
    */
   async startTool(run: RunRow, def: WorkflowDef, steps: StepRow[], step: StepRow, out: Out[]) {
     const node = def.steps.find((s) => s.id === step.nodeId);
-    if (node?.type !== "tool") return;
-    // Asked before the claim, so the process that calls the tool is the one the gate admitted.
-    if (this.gate && !(await this.admits("tool", step))) return;
-    const [claimed] = await this.db
-      .update(stepRuns)
-      .set({ status: "running", startedAt: new Date(), pendingAction: null })
-      .where(and(eq(stepRuns.id, step.id), eq(stepRuns.status, "pending")))
-      .returning();
-    if (!claimed) return;
-    out.push({ type: "step", step: stepView(claimed) });
-    const values = toolValues(def, steps, step.nodeId, step.iteration);
-    // Cut by `stop()` (the process ends) or by `stopRun` (this run only).
-    const cut = new AbortController();
-    this.toolCalls.set(claimed.id, cut);
-    // Per attempt: a retry started while a superseded attempt's call is still out is tracked as its own (`attempt`).
-    const key = `tool:${claimed.id}@${claimed.startedAt?.getTime()}`;
-    const signal = AbortSignal.any([this.stopping, cut.signal]);
-    const call = this.track(key, async () => {
-      const result = await this.toolSteps.run(run, node, values, signal, claimed.id).catch((err: unknown) => {
-        logError("tool step failed", err, { ref: claimed.id });
-        return { ok: false as const, error: stored("engine.fail.toolFailed") };
-      });
-      if (signal.aborted) return;
-      const uncertain = !result.ok && "uncertain" in result ? result.uncertain : undefined;
-      const settled: Out[] = [];
-      let done = false;
-      await this.host.runTx(run.id, async (tx) => {
-        // Taken over meanwhile (recovered elsewhere, waiting on a person, or started again): this late result changes nothing.
-        if (!(await this.attempt(tx, claimed))) return;
-        if (result.ok) done = await this.host.complete(tx, claimed, result.outputs, settled);
-        // Its answer lost: neither done again nor taken as done, the step waits for a person to say what came of it.
-        else if (!uncertain || (await this.waitFor(tx, claimed, uncertain, settled)) === "nobody")
-          await this.host.fail(tx, claimed, uncertain ? TOOL_NOBODY : result.error, settled);
-      });
-      this.host.publish(settled);
-      if (done) await this.host.advance(run.id);
-    })
-      // Its result met a hold: the step stays running, and fails as cut once the workspace is released (`failInterruptedTools`).
-      .catch((err: unknown) => void (heldRefusal(err) ?? logError("tool step failed", err, { ref: claimed.id })))
-      .finally(() => {
-        if (this.toolCalls.get(claimed.id) === cut) this.toolCalls.delete(claimed.id);
-      });
-    this.keep(call);
+    if (node?.type !== "tool" || this.draining) return;
+    // Under way from here: a drain that begins during its admission or its claim waits for it, and no call starts then.
+    let letGo!: () => void;
+    const claiming = new Promise<void>((resolve) => (letGo = resolve));
+    this.running.add(claiming);
+    try {
+      // Asked before the claim, so the process that calls the tool is the one the gate admitted.
+      if (this.gate && !(await this.admits("tool", step))) return;
+      if (this.draining) return;
+      const [claimed] = await this.db
+        .update(stepRuns)
+        .set({ status: "running", startedAt: new Date(), pendingAction: null })
+        .where(and(eq(stepRuns.id, step.id), eq(stepRuns.status, "pending")))
+        .returning();
+      if (!claimed) return;
+      out.push({ type: "step", step: stepView(claimed) });
+      const values = toolValues(def, steps, step.nodeId, step.iteration);
+      // Cut by `stop()` (the process ends) or by `stopRun` (this run only).
+      const cut = new AbortController();
+      this.toolCalls.set(claimed.id, cut);
+      // Per attempt: a retry started while a superseded attempt's call is still out is tracked as its own (`attempt`).
+      const key = `tool:${claimed.id}@${claimed.startedAt?.getTime()}`;
+      const signal = AbortSignal.any([this.stopping, cut.signal]);
+      const call = this.track(key, async () => {
+        const result = await this.toolSteps.run(run, node, values, signal, claimed.id).catch((err: unknown) => {
+          logError("tool step failed", err, { ref: claimed.id });
+          return { ok: false as const, error: stored("engine.fail.toolFailed") };
+        });
+        if (signal.aborted) return;
+        const uncertain = !result.ok && "uncertain" in result ? result.uncertain : undefined;
+        const settled: Out[] = [];
+        let done = false;
+        await this.host.runTx(run.id, async (tx) => {
+          // Taken over meanwhile (recovered elsewhere, waiting on a person, or started again): this late result changes nothing.
+          if (!(await this.attempt(tx, claimed))) return;
+          if (result.ok) done = await this.host.complete(tx, claimed, result.outputs, settled);
+          // Its answer lost: neither done again nor taken as done, the step waits for a person to say what came of it.
+          else if (!uncertain || (await this.waitFor(tx, claimed, uncertain, settled)) === "nobody")
+            await this.host.fail(tx, claimed, uncertain ? TOOL_NOBODY : result.error, settled);
+        });
+        this.host.publish(settled);
+        if (done) await this.host.advance(run.id);
+      })
+        // Its result met a hold: the step stays running, and fails as cut once the workspace is released (`failInterruptedTools`).
+        .catch((err: unknown) => void (heldRefusal(err) ?? logError("tool step failed", err, { ref: claimed.id })))
+        .finally(() => {
+          if (this.toolCalls.get(claimed.id) === cut) this.toolCalls.delete(claimed.id);
+        });
+      this.running.add(call);
+      void call.finally(() => this.running.delete(call));
+      this.keep(call);
+    } finally {
+      this.running.delete(claiming);
+      letGo();
+    }
+  }
+
+  /**
+   * Server shutdown (`Engine.drain`): no Tool step's call starts any more (a ready one stays pending, for `recover` after the
+   * restart); settles once those under way here are written.
+   */
+  async drain(): Promise<void> {
+    this.draining = true;
+    while (this.running.size) await Promise.allSettled([...this.running]);
   }
 
   /** The run's Tool steps left running with no call under way in this process (nor, with a gate, elsewhere): each fails (with the run). */

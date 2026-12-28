@@ -86,6 +86,7 @@ const CLASSIFIED: Record<string, [Kind, string]> = {
   "engine.ts#Engine.redrainReleased": ["gated", "reconcile, for each step of a workspace released from its hold, before it is delivered what it is owed"],
   "engine.ts#Engine.recoverHere": ["local", "the cloud runner it recovers is this process's own; its sessions are then reconciled step by step (gated)"],
   "engine.ts#Engine.stop": ["local", "closes this process's own cloud runner"],
+  "engine.ts#Engine.drain": ["local", "lets this process's own cloud runner's loops go at shutdown"],
   "session-resumes.ts#SessionResumes.reconcile": ["gated", "reconcile, for each step it lists"],
   "engine.ts#Engine.deliver": [
     "holder",

@@ -150,6 +150,22 @@ const ALLOWED: [string, string, string, number, Kind, string?][] = [
   // `run` is `detached`: each tick then sets SYSTEM and splits its passes by workspace.
   ["engine/scheduler.ts", "Scheduler.start", "this.timer = setInterval(run, SCHEDULER_TICK_MS);", 1, "detached"],
   ["engine/cli-harness.ts", "CliHarnessAdapter.interrupt", 'const timer = setTimeout(() => finish("failed"), 10_000);', 1, "no database work"],
+  // A drain's deadline.
+  [
+    "engine/engine.ts",
+    "Engine.drain",
+    "const late = new Promise<void>((resolve) => (timer = setTimeout(resolve, Math.max(0, until.getTime() - Date.now()))));",
+    1,
+    "no database work",
+  ],
+  // And how long, past it, the calls it cut get to be answered.
+  [
+    "engine/engine.ts",
+    "Engine.drain",
+    "await Promise.race([callsUnderWay(), new Promise((resolve) => setTimeout(resolve, left).unref())]);",
+    1,
+    "no database work",
+  ],
   ["runners/hub.ts", "RunnerHub.handleUpgrade", 'socket.on("error", () => socket.destroy());', 1, "no database work"],
   [
     "runners/hub.ts",

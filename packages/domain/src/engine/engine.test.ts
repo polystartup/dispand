@@ -39,7 +39,7 @@ import { router } from "../rpc/router.ts";
 import { approvePairing, collectPairing, requestPairing } from "../runners/pairing.ts";
 import { addRunner, runnerWithClis, asCli, launchedStep, ownerContext, inDataBlock, recordingHub } from "../runners/test-support.ts";
 import type { ArgValue } from "../tools/arguments.ts";
-import type { ToolExecutor } from "../tools/executor.ts";
+import { reopenCalls, type ToolExecutor } from "../tools/executor.ts";
 import { toolMark } from "../tools/store.ts";
 import type { AgentStep, ToolStep, WorkflowDef } from "../workflows/model.ts";
 import type { RunnerHub } from "../runners/hub.ts";
@@ -2769,6 +2769,57 @@ test("a recovery pass that read a step before another recovered it and a retry b
   expect((await runOf(s.engine, runId)).steps.n_repo).toMatchObject({ status: "running" });
   finish();
   await vi.waitFor(async () => expect((await runOf(s.engine, runId)).steps.n_repo).toMatchObject({ status: "succeeded" }));
+});
+
+test("a server drain lets a Tool step's call under way finish, until its deadline", async () => {
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => (release = resolve));
+  const fake = new FakeTools();
+  fake.run = async (_run, step, values) => {
+    fake.calls.push({ step, values });
+    await held;
+    return { ok: true, outputs: { result: "done", html_url: "https://x" } };
+  };
+  const s = await setup(chatToolAgent, fake);
+  const runId = await s.engine.startRun(s.workflow.id);
+  await s.emit(s.adapter.starts[0]!.start.sessionId, { type: "outputs-accepted", values: { name: "acme" } });
+  await vi.waitFor(() => expect(fake.calls).toHaveLength(1));
+  // Waited for, while its deadline is far.
+  let drained = false;
+  const drain = s.engine.drain(new Date(Date.now() + 60_000)).then(() => (drained = true));
+  await new Promise((resolve) => setTimeout(resolve, 100));
+  expect(drained).toBe(false);
+  release();
+  await drain;
+  expect((await runOf(s.engine, runId)).steps.n_repo).toMatchObject({ status: "succeeded" });
+
+  // A call that outlives the deadline: the drain stops waiting, and the call's step is left to the next start's recovery.
+  const stuck = new FakeTools();
+  const t = await setup(chatToolAgent, stuck);
+  const stuckRun = await t.engine.startRun(t.workflow.id);
+  await t.emit(t.adapter.starts[0]!.start.sessionId, { type: "outputs-accepted", values: { name: "acme" } });
+  await vi.waitFor(() => expect(stuck.calls).toHaveLength(1));
+  // Past its deadline it cuts the calls under way, and no other starts: for the next tests, they do again.
+  onTestFinished(reopenCalls);
+  await t.engine.drain(new Date(Date.now() + 50));
+  expect((await runOf(t.engine, stuckRun)).steps.n_repo).toMatchObject({ status: "running" });
+});
+
+test("a draining server starts no Tool step's call: the step waits, and the next start makes it", async () => {
+  const fake = new FakeTools(() => ({ ok: true, outputs: { result: "done", html_url: "https://x" } }));
+  const s = await setup(chatToolAgent, fake);
+  const runId = await s.engine.startRun(s.workflow.id);
+  await s.engine.drain(new Date(Date.now() + 60_000));
+  await s.emit(s.adapter.starts[0]!.start.sessionId, { type: "outputs-accepted", values: { name: "acme" } });
+  await s.engine.idle();
+  expect(fake.calls).toHaveLength(0);
+  expect((await runOf(s.engine, runId)).steps.n_repo).toMatchObject({ status: "pending" });
+  await s.engine.stop();
+  const next = new Engine(s.context.db, new FakeAdapter(), undefined, undefined, fake);
+  onTestFinished(() => next.stop());
+  await next.recover();
+  await vi.waitFor(async () => expect((await runOf(next, runId)).steps.n_repo).toMatchObject({ status: "succeeded" }));
+  expect(fake.calls).toHaveLength(1);
 });
 
 /** A Tool step whose call loses its answer the first time (`tool_effects`, `uncertain`, as `InstalledTools` records it), then is carried out. */

@@ -186,6 +186,8 @@ const ENTRIES: Record<string, "gated" | "local"> = {
   answer: "gated",
   recover: "gated",
   close: "local",
+  // The process's own shutdown: every place's sessions let go (`Engine.drain`).
+  drain: "local",
 };
 
 test("every cloud runner entry is classified, and a gated one asks first", () => {

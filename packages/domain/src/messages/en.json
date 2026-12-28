@@ -238,6 +238,7 @@
       "onRunner": "{{name}} runs on a runner: only an agent can use it.",
       "headers": "{{name}}'s headers couldn't be opened.",
       "failed": "The call to {{name}} failed.",
+      "stopping": "Not called: Dispand is stopping. Try again once it is back.",
       "noConnector": "Tool steps can't run here: no tool connector is configured.",
       "noValue": "“{{param}}” has no value.",
       "noValueSkipped": "“{{param}}” has no value (“{{step}}” was skipped).",

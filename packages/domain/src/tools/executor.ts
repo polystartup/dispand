@@ -61,6 +61,31 @@ export async function loadToolSchemas(db: Db | Tx, workspaceId: string, ids: str
 /** Calls whose answer came while their workspace was held: left `calling`, they are this process's but under way no more, and the release's recovery takes them as uncertain (`Engine.recoverHere`). */
 export const heldSettles = new Set<string>();
 
+/** Every tool call under way in this process, whoever made it (a CLI's, a cloud session's, a Tool step's): see `callsUnderWay`. */
+const underWay = new Set<Promise<unknown>>();
+
+/** Settles once no tool call is under way in this process: a stopping server waits for them (`Engine.drain`, until its deadline). */
+export async function callsUnderWay(): Promise<void> {
+  while (underWay.size) await Promise.allSettled([...underWay]);
+}
+
+/** Aborted to cut the calls under way (`cutCallsUnderWay`); once it is, no call starts. */
+let cut = new AbortController();
+
+/**
+ * A stopping server past its drain's deadline cuts the calls still under way: each is answered at once as one whose outcome is
+ * unknown (`uncertain`, `uncertainNotice`), while the server can still answer, in place of a connection reset. A call asked
+ * for later isn't made: it would lose its answer as the server closes.
+ */
+export function cutCallsUnderWay(): void {
+  cut.abort(new Error("the server is stopping"));
+}
+
+/** For a process that goes on after its drain (a test): calls start again. */
+export function reopenCalls(): void {
+  cut = new AbortController();
+}
+
 /**
  * The one way Dispand itself calls an installed tool's action: Tool steps through
  * `connectorToolExecutor`, cloud agents' tool calls through `mcpToolCaller`.
@@ -97,7 +122,13 @@ export class InstalledTools {
    * decides the sign-in it uses (`signInFor`), read now.
    */
   async call(tool: Row, work: Work, action: string, args: Record<string, unknown>, options: CallOptions): Promise<ToolCalled> {
-    return whileOpen(this.db, tool.id, () => this.traced(tool, work, action, args, options));
+    if (cut.signal.aborted) return { ok: false, error: stored("tools.call.stopping") };
+    const signal = AbortSignal.any([options.signal, cut.signal]);
+    const call = whileOpen(this.db, tool.id, () => this.traced(tool, work, action, args, { ...options, signal }));
+    underWay.add(call);
+    const gone = () => void underWay.delete(call);
+    void call.then(gone, gone);
+    return call;
   }
 
   private traced(tool: Row, work: Work, action: string, args: Record<string, unknown>, options: CallOptions): Promise<ToolCalled> {

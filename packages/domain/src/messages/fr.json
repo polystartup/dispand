@@ -238,6 +238,7 @@
       "onRunner": "{{name}} tourne sur un runner : seul un agent peut l’utiliser.",
       "headers": "Les en-têtes de {{name}} n’ont pas pu être ouverts.",
       "failed": "L’appel à {{name}} a échoué.",
+      "stopping": "Non appelé : Dispand s’arrête. Réessayez une fois qu’il est de retour.",
       "noConnector": "Les étapes d’outil ne peuvent pas s’exécuter ici : aucun connecteur d’outils n’est configuré.",
       "noValue": "« {{param}} » n’a pas de valeur.",
       "noValueSkipped": "« {{param}} » n’a pas de valeur (« {{step}} » a été ignorée).",

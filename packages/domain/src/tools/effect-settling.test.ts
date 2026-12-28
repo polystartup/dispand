@@ -1,7 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { call } from "@orpc/server";
 import { and, eq } from "drizzle-orm";
-import { afterEach, expect, test, vi } from "vitest";
+import { afterEach, expect, onTestFinished, test, vi } from "vitest";
 import { storedText } from "../messages/index.ts";
 import { agents, audit, questions, runs, toolEffects, tools, user } from "../db/schema.ts";
 import type { JobIdentity } from "../platform/call.ts";
@@ -10,7 +10,7 @@ import { router } from "../rpc/router.ts";
 import { harnessIn, ownerContext } from "../runners/test-support.ts";
 import { UNANSWERED } from "./errors.ts";
 import { cutCallId, cutCallText, OPTIONS } from "./effect-settling.ts";
-import { InstalledTools } from "./executor.ts";
+import { InstalledTools, reopenCalls } from "./executor.ts";
 import { startFakeMcp, type FakeMcp } from "./test-server.ts";
 
 const servers: FakeMcp[] = [];
@@ -124,6 +124,65 @@ test("a call a workspace's move brought, unsettled, refuses every call of its ac
   expect(s.state.sent).toBe(0);
   expect(await s.settle("eff_moved", "happened")).toMatchObject({ ok: true });
   expect((await s.send({ ...ARGS, subject: "Another" })).ok).toBe(true);
+});
+
+test("a stopping server waits for a tool call under way in this process, a CLI session's too, until it is answered", async () => {
+  const s = await setup();
+  s.state.lose = false;
+  let release!: () => void;
+  s.state.gate = new Promise<void>((resolve) => (release = resolve));
+  const sent = s.send();
+  await vi.waitFor(() => expect(s.state.sent).toBe(1));
+  let drained = false;
+  const drain = s.context.engine.drain(new Date(Date.now() + 60_000)).then(() => (drained = true));
+  await new Promise((resolve) => setTimeout(resolve, 100));
+  expect(drained).toBe(false);
+  release();
+  expect((await sent).ok).toBe(true);
+  await drain;
+
+  // One that starts while the engine's own drain is still open (a Tool step's call, held here) is waited for too.
+  let releaseStep!: () => void;
+  const stepHeld = new Promise<void>((resolve) => (releaseStep = resolve));
+  const engine = s.context.engine as unknown as { tools: { drain(): Promise<void> } };
+  engine.tools.drain = () => stepHeld;
+  let laterDrained = false;
+  const later = s.context.engine.drain(new Date(Date.now() + 60_000)).then(() => (laterDrained = true));
+  s.state.gate = new Promise<void>((resolve) => (release = resolve));
+  const late = s.send({ ...ARGS, subject: "Later" });
+  await vi.waitFor(() => expect(s.state.sent).toBe(2));
+  releaseStep();
+  await new Promise((resolve) => setTimeout(resolve, 100));
+  expect(laterDrained).toBe(false);
+  release();
+  await late;
+  await later;
+});
+
+test("a call still under way past a stopping server's deadline is answered as one whose outcome is unknown, and recorded so, before the server closes", async () => {
+  const s = await setup();
+  s.state.lose = false;
+  let release!: () => void;
+  s.state.gate = new Promise<void>((resolve) => (release = resolve));
+  const sent = s.send();
+  await vi.waitFor(() => expect(s.state.sent).toBe(1));
+  await s.context.engine.drain(new Date(Date.now() + 50));
+  const called = await sent;
+  expect(called.ok).toBe(false);
+  expect(called.uncertain).toMatch(/^eff_/);
+  expect((await s.effect(called.uncertain!)).state).toBe("uncertain");
+  // Its server's answer, come later, changes nothing of it.
+  release();
+  await new Promise((resolve) => setTimeout(resolve, 100));
+  expect((await s.effect(called.uncertain!)).state).toBe("uncertain");
+  // One asked for after the cut isn't made: the server closes. Nor after a last drain that had nothing to cut.
+  reopenCalls();
+  await s.context.engine.drain(new Date(Date.now() + 60_000), { last: true });
+  onTestFinished(reopenCalls);
+  const after = await s.send({ ...ARGS, subject: "After" });
+  expect(after).toMatchObject({ ok: false });
+  expect(after.uncertain).toBeUndefined();
+  expect(s.state.sent).toBe(1);
 });
 
 test("a call whose answer was lost refuses the same call, not another; the agent's check frees it, and 'didn't happen' lets it out once", async () => {
