@@ -5,6 +5,8 @@ import { agents, harnesses, spendingLimits } from "../db/schema.ts";
 import { message } from "../messages/index.ts";
 import { canonical } from "../platform/canonical.ts";
 import { endpointOf } from "../platform/spending-proposals.ts";
+import type { SecretBox } from "../secrets.ts";
+import type { Db, Tx } from "../db/client.ts";
 import { type Budget, limitsOf } from "../spending/limits.ts";
 import { harnessPrices } from "../spending/settings.ts";
 import {
@@ -144,6 +146,15 @@ const timeZoneSet: PageAct = {
 export const BUDGET_ACTS: PageAct[] = [budgetsSet, jobLimitsSet, timeZoneSet];
 
 /**
+ * A harness's provider and address as a page gets them: the digest a proposed price is checked against (`endpointOf`), keyed
+ * by the server's secret key, so page code can't confirm a guess of the address. Empty for no such harness.
+ */
+async function digestOf(secrets: SecretBox, db: Db | Tx, harnessId: string, lock = false): Promise<string> {
+  const endpoint = (await endpointOf(db, harnessId, lock))?.endpoint;
+  return endpoint ? secrets.mac("page endpoint", endpoint) : "";
+}
+
+/**
  * The workspace's cloud harnesses with the models their agents open to everyone pick and those priced, each with its price per
  * million tokens in millionths of a dollar: the one a manager set (`set`), else the list price (`notSet`: none known). Never a
  * model only a private agent picks unless a manager priced it, as every member reads in Settings › Spending, nor the harness's
@@ -157,7 +168,7 @@ export const pricesOverview: PageRead = {
       id: z.string(),
       name: z.string(),
       kind: z.string(),
-      endpoint: z.string().describe("Its provider and address, as an opaque digest: give it back to prices_set"),
+      endpoint: z.string().describe("Its provider and address, as an opaque digest, keyed by the server: give it back to prices_set"),
       models: z.array(
         z.object({
           model: z.string(),
@@ -176,7 +187,7 @@ export const pricesOverview: PageRead = {
       .select({ id: harnesses.id })
       .from(harnesses)
       .where(and(eq(harnesses.workspaceId, workspaceId), eq(harnesses.type, "cloud")));
-    const digests = new Map(await Promise.all(ids.map(async ({ id }) => [id, (await endpointOf(context.db, id))?.endpoint ?? ""] as const)));
+    const digests = new Map(await Promise.all(ids.map(async ({ id }) => [id, await digestOf(context.secrets, context.db, id)] as const)));
     const cloud = await harnessPrices(context.db, workspaceId, sql`${agents.access} = 'workspace'`, false);
     return cloud.map((h) => ({ ...h, endpoint: digests.get(h.id) ?? "" }));
   },
@@ -195,7 +206,7 @@ const pricesSet: PageAct = {
       // The harness share-locked before its price is written, at the provider and address the page read: a repoint, which drops
       // its prices, comes wholly before (refused) or after (dropping this one), as for a proposed price.
       async (tx) => {
-        if ((await endpointOf(tx, change.harnessId, true))?.endpoint !== endpoint) throw new ORPCError("CONFLICT", message("pages.spendingMoved"));
+        if ((await digestOf(context.secrets, tx, change.harnessId, true)) !== endpoint) throw new ORPCError("CONFLICT", message("pages.spendingMoved"));
       },
     ),
 };

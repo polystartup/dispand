@@ -164,7 +164,8 @@
   in the write's transaction, its locks held, it checks the opener still manages the workspace, the agent is still in reach,
   and the setting is what the page read (`before`), then writes its `page.used` row. It reads settings, never spending. Set model prices does the same with `changePrice`; its list of models leaves out every
   model only a private agent picks, the opener's own included, unless a manager priced it (as Settings › Spending shows every
-  member). It gives a harness's provider and address only as the digest a proposed price is checked against (`endpointOf`),
+  member). It gives a harness's provider and address only as the digest a proposed price is checked against (`endpointOf`), keyed by the server's
+  secret key (`SecretBox.mac`) so page code can't confirm a guessed address,
   checked again with the harness share-locked in the write, so a price never lands on an endpoint pointed elsewhere since.
   **Accepted:** a table given to the trigger's agent while a switch is being saved isn't seen by it: holding the agent would take it after
   the trigger, against the order every path locks them in (agent first, `engine/step-rows.ts`). The tables it names are held.

@@ -3,6 +3,12 @@ import { expect, test } from "vitest";
 import { createSecretBox, secretAad, SecretError } from "./secrets.ts";
 
 const box = createSecretBox(randomBytes(32));
+
+test("a keyed digest is the same for one key and purpose, and no other key or purpose gives it", () => {
+  expect(box.mac("p", "v")).toBe(box.mac("p", "v"));
+  expect(box.mac("p", "v")).not.toBe(box.mac("q", "v"));
+  expect(createSecretBox(randomBytes(32)).mac("p", "v")).not.toBe(box.mac("p", "v"));
+});
 const aad = secretAad("harnesses", "h1", "api_key");
 const plain = "sk-test-0123456789";
 

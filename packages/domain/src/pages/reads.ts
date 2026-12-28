@@ -1,4 +1,5 @@
 import { and, desc, eq, gte, isNull, lt, not, sql } from "drizzle-orm";
+import type { SecretBox } from "../secrets.ts";
 import { z } from "zod";
 import type { Db } from "../db/client.ts";
 import { agents, questions, RUN_STATUSES, runs, spendingCalls, TRIGGER_KINDS, triggers } from "../db/schema.ts";
@@ -45,8 +46,8 @@ export type PageRead = {
   name: string;
   input: z.ZodType;
   output: z.ZodType;
-  /** `pageId`: the page whose power allows the read. */
-  read: (context: { db: Db; given: unknown; pageId: string } & Pick<Admitted, "actorId" | "access">, input: never) => Promise<unknown>;
+  /** `pageId`: the page whose power allows the read; `secrets`: to key a digest, never to open a secret. */
+  read: (context: { db: Db; secrets: SecretBox; given: unknown; pageId: string } & Pick<Admitted, "actorId" | "access">, input: never) => Promise<unknown>;
 };
 
 /**
