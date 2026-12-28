@@ -177,7 +177,11 @@ export const person = {
   ...{ createdAt: T(1), updatedAt: T(2) },
 };
 /** A setup with each kind, and each form of the kinds that have several. */
-const SETUP: Omit<SetupModel, "items" | "changes"> & { items: SetupRecord<"items">[]; changes: SetupRecord<"changes">[] } = {
+const SETUP: Omit<SetupModel, "items" | "changes" | "takes"> & {
+  items: SetupRecord<"items">[];
+  changes: SetupRecord<"changes">[];
+  takes: SetupRecord<"takes">[];
+} = {
   people: [
     {
       id: "p1",
@@ -351,7 +355,7 @@ const SETUP: Omit<SetupModel, "items" | "changes"> & { items: SetupRecord<"items
     }),
     trigger("tr3", {
       config: {
-        ...{ kind: "primitive", tableId: "t1", operations: ["created", "updated"], fieldIds: ["f1"] },
+        ...{ kind: "primitive", tableId: "t1", operations: ["created", "updated"], fieldIds: ["f1"], take: { byPriority: true, priorityFieldId: "f1" } },
         conditions: [
           { fieldId: "f1", op: "is", value: "Acme" },
           { fieldId: null, op: "not-empty", value: null },
@@ -363,7 +367,14 @@ const SETUP: Omit<SetupModel, "items" | "changes"> & { items: SetupRecord<"items
         component: "watch",
         upstream: {
           name: "tr3",
-          config: { kind: "primitive", tableId: "t1", operations: ["created"], fieldIds: ["f1"], conditions: [{ fieldId: "f1", op: "empty", value: null }] },
+          config: {
+            kind: "primitive",
+            tableId: "t1",
+            operations: ["created"],
+            fieldIds: ["f1"],
+            conditions: [{ fieldId: "f1", op: "empty", value: null }],
+            take: { byPriority: true, priorityFieldId: "f1" },
+          },
           doneWhen: { wroteIn: { tableId: "t1" }, rowMeets: [{ fieldId: "f1", op: "not-empty", value: null }] },
         },
         overridden: ["config"],
@@ -389,7 +400,7 @@ const SETUP: Omit<SetupModel, "items" | "changes"> & { items: SetupRecord<"items
     }),
     // What it watched is gone.
     trigger("tr7", {
-      config: { kind: "primitive", tableId: null, operations: ["deleted"], fieldIds: [], conditions: null },
+      config: { kind: "primitive", tableId: null, operations: ["deleted"], fieldIds: [], conditions: null, take: null },
       doneWhen: { wroteIn: { tableId: null }, rowMeets: null },
       enabled: false,
     }),
@@ -482,6 +493,12 @@ const SETUP: Omit<SetupModel, "items" | "changes"> & { items: SetupRecord<"items
       createdAt: T(6),
       matched: true,
       waitingTriggerIds: ["tr3"],
+    },
+  ],
+  takes: [
+    {
+      ...{ id: "tk1", triggerId: "tr3", tableId: "t1", rowId: "r1", state: "done", version: 7, waitingSince: T(6) },
+      ...{ eventId: "ch1", jobId: "j1", takenAt: T(5) },
     },
   ],
   workflows: [
@@ -1786,7 +1803,7 @@ export async function written(
   what = past(),
 ): Promise<MemoryArchive> {
   const held: Record<string, unknown> = { ...setup(), ...what, ...over };
-  const streams = Object.fromEntries((["items", "changes", ...LATER_KINDS] as const).map((kind) => [kind, each((held[kind] ?? []) as unknown[])]));
+  const streams = Object.fromEntries((["items", "changes", "takes", ...LATER_KINDS] as const).map((kind) => [kind, each((held[kind] ?? []) as unknown[])]));
   const model = { ...DATA, fields: [...DATA.fields, ...fields], rows: each(ROWS), files: FILES, ...held, ...streams } as unknown as Model;
   const { repairs } = await writeArchive(archive, model, "dispand 0.1.0");
   repaired.push(...repairs);

@@ -119,6 +119,14 @@ export const TriggerConfig = z.discriminatedUnion("kind", [
       fields: widensWhenAbsent(z.array(z.string().max(100)).min(1).max(100).optional()),
       /** What the row's values must say, all of them, for a change to start a Job: a table view's filters, by field id. */
       conditions: z.array(Filter).min(1).max(MAX_CONDITIONS).optional(),
+      /**
+       * Take next (`engine/take-next.ts`): the table is a work list. Matching rows wait, and the best one is taken when
+       * the agent has room: highest `priorityFieldId` first (a number, or a single choice listed first), then oldest.
+       */
+      take: z
+        .object({ priorityFieldId: z.string().max(100).optional() })
+        .strict()
+        .optional(),
     })
     .refine((c) => c.tableId !== INTERACTION, { error: "triggers.invalid.interaction" satisfies MessageKey, path: ["tableId"] })
     .refine((c) => c.operations.every((o) => operationsOf(c.tableId).includes(o)), {
@@ -127,6 +135,7 @@ export const TriggerConfig = z.discriminatedUnion("kind", [
     })
     .refine((c) => c.tableId !== JOB || !c.fields, { error: "triggers.invalid.noFields" satisfies MessageKey, path: ["fields"] })
     .refine((c) => c.tableId !== JOB || !c.conditions, { error: "triggers.invalid.noConditions" satisfies MessageKey, path: ["conditions"] })
+    .refine((c) => c.tableId !== JOB || !c.take, { error: "triggers.invalid.noTake" satisfies MessageKey, path: ["take"] })
     // Fields are for changed rows only: kept without them, they would matter to nothing and show nowhere.
     .overwrite(({ fields, ...c }) => (fields && c.operations.includes("updated") ? { ...c, fields } : c)),
 

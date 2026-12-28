@@ -92,6 +92,16 @@ test("a private trigger's table changes that wait are told to its owner, on its 
   expect((await s.jobsOf(id)).filter((r) => r.conversationId === null)).toHaveLength(3);
 });
 
+test("a private Take next list's waiting rows are told to its owner as what starts Jobs of the workspace once it is opened", async () => {
+  const s = await setup();
+  const { id } = await s.make(s.pat, { ...s.CONFIGS.table, operations: ["created", "updated"], take: {} });
+  // One Job an hour: the first row is taken, the two others wait.
+  await s.update(s.pat, id, { rateCap: 1 });
+  for (let i = 0; i < 3; i++) await call(router.rows.create, { tableId: s.table.id, values: {} }, { context: s.owner });
+  await s.scheduler.tick();
+  expect((await call(router.triggers.get, { id }, { context: s.pat })).drops).toEqual({ waiting: 0, polls: false, changes: 2 });
+});
+
 test("approved with two items waiting, it goes with the five that wait by then, and drops them all", async () => {
   const s = await setup();
   await s.more();

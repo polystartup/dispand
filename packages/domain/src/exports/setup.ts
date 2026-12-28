@@ -134,6 +134,7 @@ function groundOf(at: Source, rows: SetupRows, names: Names) {
     return {
       ...{ kind: "primitive", tableId: its("tables", config.tableId), operations: config.operations as never },
       ...{ fieldIds: config.fields?.map(field) ?? null, conditions: conditionsOf(config.conditions) },
+      take: config.take ? { byPriority: !!config.take.priorityFieldId, priorityFieldId: its("fields", config.take.priorityFieldId) } : null,
     };
   };
   const checkOf = (check: DoneWhen | null): SetupRecord<"triggers">["doneWhen"] =>
@@ -744,6 +745,13 @@ function dataKinds(g: Ground) {
         ...{ rootId: its("roots", c.rootId), createdAt: c.createdAt, matched: c.processedAt !== null, waitingTriggerIds: those("triggers", c.waiting) },
       }));
     }),
+    takes: again(() =>
+      recordsOf(pagesOf(tx, db.takeRows, { where: in_.takes, order: [db.takeRows.id] }), (t): SetupRecord<"takes"> => ({
+        ...{ id: id("takes", t.id), triggerId: id("triggers", t.triggerId), tableId: id("tables", t.tableId), rowId: id("rows", t.rowId) },
+        ...{ state: t.state, version: t.version, waitingSince: t.waitingSince, takenAt: t.takenAt },
+        ...{ eventId: its(["events", "changes"], t.eventId), jobId: its("jobs", t.runId) },
+      })),
+    ),
   };
 }
 

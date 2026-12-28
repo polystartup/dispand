@@ -209,6 +209,16 @@ test("a poll's item, a webhook's delivery and a table change each start from the
   expect(row).toMatchObject({ ownerId: "ana", jobId: null, resourceType: "agent", resourceId: s.clerk.id, details: { agentId: s.clerk.id, cases: 3 } });
 });
 
+test("a case kept of a Job that became a managers' record replays as one", async () => {
+  const s = await setup([say("Lead read.")]);
+  const outputs = { operation: "created", table_id: s.table.id, row_id: "row_r", changed_field_ids: "[]", before: "{}", after: '{"f":"Acme"}' };
+  const { runId } = await s.keep({ kind: "event", eventId: "event_e", outputs }, s.leads);
+  // Marked since it was kept, as a managers-only Job's value in the row a list took marks its Job: nothing of the change says so.
+  await s.db.update(runs).set({ managersOnly: true }).where(eq(runs.id, runId));
+  expect(await s.run()).toEqual({ started: 1, skipped: [] });
+  expect((await s.caseRuns()).map((r) => r.managersOnly)).toEqual([true]);
+});
+
 test("a run stops at its first change, kept as it was called: no row, nobody asked", async () => {
   const args = { tableId: "", values: {} };
   const s = await setup([(i) => use("rows_create", args)(i), say("Never said.")]);

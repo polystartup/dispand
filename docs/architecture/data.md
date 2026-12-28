@@ -66,7 +66,8 @@
   matched the event to triggers (see Jobs). A row's `version` grows each time its values change,
   given under its row lock by a database trigger (`dispand_rows_version`, from one sequence), and
   each event records the version its write made (`row_version`, `dispand_events_row_version`): a
-  row's changes in the order they were written, whatever order their transactions began in.
+  row's changes in the order they were written, whatever order their transactions began in. A Take
+  next list reads it (`engine/take-next.ts`): a row waits when it changed after its last decision.
   Questions and Approvals are a built-in primitive (`engine/interactions.ts`): asking,
   answering and expiring one appends an `events` row in the same transaction, its `table_id`
   the built-in kind `interaction`, its row the item's id, its operation `created`, `answered` or

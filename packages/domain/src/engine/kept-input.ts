@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { and, asc, count, eq, gt, inArray, isNotNull, sql } from "drizzle-orm";
+import { and, asc, count, eq, gt, inArray, isNotNull, isNull, sql } from "drizzle-orm";
 import type { Db, Tx } from "../db/client.ts";
 import { eventFires, type JobCause, pollItems, type RunTrigger, runs, type triggers } from "../db/schema.ts";
 import { canonicalJson, type TriggerConfig, takesItems } from "../triggers/model.ts";
@@ -35,7 +35,7 @@ const HOUR_MS = 3_600_000;
  */
 export async function hourRoom(
   tx: Db | Tx,
-  trigger: Pick<typeof triggers.$inferSelect, "id" | "kind" | "rateCap" | "concurrency">,
+  trigger: Pick<typeof triggers.$inferSelect, "id" | "agentId" | "kind" | "rateCap" | "concurrency">,
   now: Date,
 ): Promise<number> {
   const hourAgo = new Date(now.getTime() - HOUR_MS);
@@ -52,7 +52,25 @@ export async function hourRoom(
     .select({ jobs: count() })
     .from(runs)
     .where(and(eq(runs.triggerId, trigger.id), isNotNull(runs.rerunOf), gt(runs.createdAt, hourAgo)));
-  const left = Math.max(0, trigger.rateCap - recent!.jobs - reruns!.jobs);
+  // A Take next row taken again for one change replaces that change's fire: its earlier Job, no fire of its own now, still counts.
+  const [refired] =
+    trigger.kind === "primitive"
+      ? await tx
+          .select({ jobs: count() })
+          .from(runs)
+          .where(
+            and(
+              // Read by its agent's recent Jobs (`runs_agent_idx`): a trigger's Jobs are its agent's, which it never changes.
+              eq(runs.agentId, trigger.agentId),
+              eq(runs.triggerId, trigger.id),
+              isNull(runs.rerunOf),
+              gt(runs.createdAt, hourAgo),
+              notTrial,
+              sql`not exists (select 1 from ${eventFires} f where f.run_id = ${runs.id})`,
+            ),
+          )
+      : [{ jobs: 0 }];
+  const left = Math.max(0, trigger.rateCap - recent!.jobs - reruns!.jobs - refired!.jobs);
   if (left === 0 || trigger.concurrency !== "one-at-a-time") return left;
   const [active] = await tx
     .select({ id: runs.id })

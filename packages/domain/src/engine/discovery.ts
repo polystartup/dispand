@@ -276,6 +276,11 @@ export function eventScopes(db: Db): Promise<Scope[]> {
   );
 }
 
+/** Workspaces with a Take next list on (`Scheduler.claimTakes`): what waits on it is read from its rows at its pick. */
+export function takeScopes(db: Db): Promise<Scope[]> {
+  return listed(() => ofTriggers(db).where(and(eq(triggers.kind, "primitive"), eq(triggers.enabled, true), eq(triggers.takes, true))));
+}
+
 /** Workspaces with a poll due or a deferred poll item (`Scheduler.poll`, `Scheduler.claim`). */
 export function pollScopes(db: Db, now: Date): Promise<Scope[]> {
   return listed(
@@ -286,7 +291,7 @@ export function pollScopes(db: Db, now: Date): Promise<Scope[]> {
 
 /** Organizations with work a claim takes (`Scheduler.claim`, `Scheduler.poll`), each once, read under SYSTEM. */
 export async function claimOrganizations(db: Db, now: Date): Promise<string[]> {
-  const scopes = [...(await scheduledScopes(db, now)), ...(await eventScopes(db)), ...(await pollScopes(db, now))];
+  const scopes = [...(await scheduledScopes(db, now)), ...(await eventScopes(db)), ...(await pollScopes(db, now)), ...(await takeScopes(db))];
   return [...new Set(scopes.map((s) => s.organizationId!))];
 }
 

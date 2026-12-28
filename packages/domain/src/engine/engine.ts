@@ -275,7 +275,7 @@ function withoutTo(payload: QuestionPayload): QuestionPayload {
 export const ANY_WORKSPACE: unique symbol = Symbol("any workspace");
 
 /** What a Job is made from (`Engine.createJob`); `ownerId`: the person it is started for, null when its trigger's creator was deleted. */
-type JobInput = {
+export type JobInput = {
   ownerId: string | null;
   agentId: string;
   triggerId?: string;
@@ -662,7 +662,7 @@ export class Engine {
   async startCases(
     agentId: string,
     ownerId: string,
-    choose: (tx: Tx) => Promise<{ caseId: string; triggerId: string; input: KeptInput }[]>,
+    choose: (tx: Tx) => Promise<{ caseId: string; triggerId: string; input: KeptInput; marked?: boolean }[]>,
   ): Promise<string[]> {
     const ids = await this.db.transaction(async (tx) => {
       // Two presses at once: the second finds the first's Jobs.
@@ -670,8 +670,10 @@ export class Engine {
       if (!agent) throw new EngineError("NOT_FOUND", message("agent.notFound"));
       if (await currentCaseRun(tx, agentId)) throw new EngineError("INVALID", message("cases.going"));
       const made: string[] = [];
-      for (const { caseId, triggerId, input } of await choose(tx)) {
+      for (const { caseId, triggerId, input, marked } of await choose(tx)) {
         const id = await this.createFromInput(tx, triggerId, ownerId, input, { trial: true, caseId });
+        // A managers' record's case replays as one: what marked it (a managers-only Job's value in the row a list took) isn't all read again from its change.
+        if (marked && input.kind === "event") await markManagersOnly(tx, id, { eventId: input.eventId });
         // Their order: a transaction's `now()` is one time for them all.
         await tx
           .update(runs)

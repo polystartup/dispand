@@ -124,7 +124,8 @@ const REFUSED: Partial<Record<RecordKind, [id: string, at: string, value: unknow
   pushSubscriptions: ["pb1", "endpoint", "http://push.example.com"],
 };
 /** The kinds nothing validates as they are made, whose records are held to their own schemas alone, and why. */
-const ENGINE: Partial<Record<LaterKind, string>> = {
+const ENGINE: Partial<Record<LaterKind | "takes", string>> = {
+  takes: "the decisions of Take next's picker, which alone writes them",
   roots: "counted as each Job is made",
   cases: "a copy of what its Job was given, with a note its schema holds",
   messages: "streamed, or kept as sent: what a person writes is checked as they send it",
@@ -162,7 +163,7 @@ test("every kind of the setup and the history is checked against the product, or
   const { items: _items, ...without } = PRODUCT;
   expect(unchecked(without)).toEqual(["items"]);
   expect(Object.keys(PRODUCT).filter((kind) => !(RECORD_KINDS as readonly string[]).includes(kind))).toEqual([]);
-  expect(RECORD_KINDS.filter((kind) => PRODUCT[kind] === engineWritten)).toEqual(LATER_KINDS.filter((kind) => kind in ENGINE));
+  expect(RECORD_KINDS.filter((kind) => PRODUCT[kind] === engineWritten)).toEqual(RECORD_KINDS.filter((kind) => kind in ENGINE));
   expect(RECORD_KINDS.filter((kind) => !(kind in REFUSED) && !(kind in ENGINE))).toEqual([]);
   // Each takes the fixture's records, and refuses what the product does: none is there in name alone.
   for (const kind of RECORD_KINDS) {
@@ -342,6 +343,7 @@ const ELSEWHERE: Record<string, string> = {
   "questions/away.ts MAX_AWAY_MS": "What a summary of a person's time away reads, kept nowhere",
   "questions/away.ts MAX_MOVING_ON": "What a summary of a person's time away lists, kept nowhere",
   "triggers/model.ts MAX_EVENT_NAME": "In the pattern of an event's name (`EVENT_NAME`), which a record takes whole",
+  "engine/take-next.ts MAX_PASSED": "The rows of one list a pick passes over before it leaves the list to the next, kept nowhere",
   "triggers/webhooks.ts MAX_HELD_POLL_ITEMS": "Where a poll on hold stops reading: the setup holds a poll's items with no limit of their number",
   "workspace/teams.ts KEPT_NAMES": "The names no team takes, refused above: no number",
   ...Object.fromEntries(
@@ -519,7 +521,7 @@ test("a SKILL.md of more values than any has is refused before it is read as YAM
   expect((await readArchive(stored)).ok).toBe(true);
   // An export names the skill, for its owner to shorten it, before it writes anything.
   const out = memoryArchive();
-  const { items: _items, changes: _changes, ...held } = setup();
+  const { items: _items, changes: _changes, takes: _takes, ...held } = setup();
   const files = FILES.map((f) => (f.id === "a1" ? { ...f, size: bytes.length, bytes: each([bytes]) } : f));
   await expect(writeArchive(out, { ...DATA, rows: each(ROWS), files, ...held }, "dispand 0.1.0")).rejects.toMatchObject({
     say: { key: "archive.limit", values: { record: "greet", at: "files", max: 50_000 } },

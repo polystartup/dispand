@@ -55,6 +55,7 @@ const LEFT_OUT: Partial<Record<keyof typeof schema, Record<string, string>>> = {
       privateOpenedBy: WORK,
       privateOpenedFor: WORK,
       workspaceKey: WORK,
+      takes: "whether `config` keeps a Take next list: generated from it, which is in",
       kind: ROW,
       enabled: "its instructions are the chat's, on or off",
       name: NAME,

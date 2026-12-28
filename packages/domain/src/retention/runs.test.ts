@@ -42,6 +42,7 @@ const OUTSIDE: Record<string, string> = {
   trigger_fires: "ids and times of a trigger's firing",
   schedule_fires: "ids and times of a schedule's firing",
   event_fires: "ids, a status and a stored refusal key",
+  take_rows: "ids, a state and times of a Take next list's row",
   poll_items: "a polled item: its own content is retention's too, swept as an item",
   conversation_reads: "ids: which conversations of its person a conversation read, and the runners it left",
   attachments: "files: a Job's go with the messages that carried them (`sweepAttachments`)",

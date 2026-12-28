@@ -44,7 +44,7 @@ const run = memberProcedure
     const started = await context.engine
       .startCases(agent.id, context.actorId, async (tx) => {
         const kept = await tx
-          .select({ id: cases.id, input: cases.input, firing: runs.trigger, triggerId: runs.triggerId })
+          .select({ id: cases.id, input: cases.input, firing: runs.trigger, triggerId: runs.triggerId, marked: runs.managersOnly })
           .from(cases)
           .innerJoin(runs, eq(runs.id, cases.sourceRunId))
           .where(eq(cases.agentId, agent.id))
@@ -64,7 +64,7 @@ const run = memberProcedure
           // Its Job's firing, with the change as the case holds it: retention may have emptied the Job's.
           const firing = c.input.kind === "event" && c.firing.type === "event" ? { ...c.firing, outputs: c.input.outputs } : c.firing;
           if (!trigger || !startOf(trigger, c.input, true, false, c.id) || (await inputRefused(tx, trigger, agent.id, firing))) skipped.push(c.id);
-          else chosen.push({ caseId: c.id, triggerId: trigger.id, input: c.input });
+          else chosen.push({ caseId: c.id, triggerId: trigger.id, input: c.input, marked: c.marked });
         }
         if (!chosen.length) throw new ORPCError("BAD_REQUEST", message("cases.none"));
         await recordAudit(tx, {

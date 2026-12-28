@@ -1310,6 +1310,8 @@ export const triggers = pgTable(
     // A primitive or poll trigger's most Jobs in an hour; an event or item past it waits (deferred).
     rateCap: integer("rate_cap").notNull().default(60),
     config: jsonb("config").$type<TriggerConfig>().notNull(),
+    // Whether it keeps a Take next list: work under SYSTEM finds lists by it, never by the JSON.
+    takes: boolean("takes").generatedAlwaysAs(sql`"config" ? 'take'`),
     // What each Job must leave behind (`engine/done-when.ts`); a Job keeps the copy it started with in its run's trigger.
     doneWhen: jsonb("done_when").$type<DoneWhen>(),
     // Set for schedules, with the meaning they have on `schedules`. For a poll: when the next poll
@@ -2320,6 +2322,48 @@ export const eventFires = pgTable(
       .where(sql`${t.status} = 'deferred'`),
     index("event_fires_started_idx").on(t.triggerId, t.startedAt),
     oneOf(t.status, EVENT_FIRE_STATUSES),
+  ],
+);
+
+export const TAKE_STATES = ["waiting", "taken", "done", "failed", "stopped"] as const;
+export type TakeState = (typeof TAKE_STATES)[number];
+
+/**
+ * A Take next trigger's last decision on a row (`engine/take-next.ts`): one entry per trigger and row, never two, so a row
+ * is never taken twice at once. `taken` by `run_id`, then what its Job came to (`done`, `failed`, `stopped`: declined or
+ * dropped), each at the row's `version` then; `waiting` once put back by hand. A row with none, or changed since its
+ * version by anyone but the trigger's agent, waits: what waits is read from the rows as they are, never stored. Ids, a
+ * state, a version and times: no content.
+ */
+export const takeRows = pgTable(
+  "take_rows",
+  {
+    // What a workspace's archive names the entry by (`archive/setup.ts`): the trigger and row are its key.
+    id: text("id").notNull().unique(),
+    triggerId: text("trigger_id")
+      .notNull()
+      .references(() => triggers.id, { onDelete: "cascade" }),
+    workspaceId: text("workspace_id")
+      .notNull()
+      .references(() => workspaces.id, { onDelete: "cascade" }),
+    tableId: text("table_id").notNull(),
+    rowId: text("row_id").notNull(),
+    state: text("state", { enum: TAKE_STATES }).notNull(),
+    // The row's version at this decision: changed since by anyone but the trigger's own agent, the row waits again.
+    version: bigint("version", { mode: "number" }),
+    // When it was put back to wait by hand (`waiting`); otherwise when its last decision was made.
+    waitingSince: timestamp("waiting_since", { withTimezone: true }).notNull(),
+    // The change its Job was taken for: the Job's firing names it.
+    eventId: text("event_id").references(() => events.id, { onDelete: "set null" }),
+    runId: text("run_id").references(() => runs.id, { onDelete: "set null" }),
+    takenAt: timestamp("taken_at", { withTimezone: true }),
+  },
+  (t) => [
+    primaryKey({ columns: [t.triggerId, t.rowId] }),
+    index("take_rows_run_idx")
+      .on(t.runId)
+      .where(sql`${t.runId} is not null`),
+    oneOf(t.state, TAKE_STATES),
   ],
 );
 

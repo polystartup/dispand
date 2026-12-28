@@ -8,6 +8,7 @@ import { JOB } from "../triggers/model.ts";
 import { uniqueConstraint } from "../db/unique.ts";
 import type { Engine } from "../engine/engine.ts";
 import { hourRoom, keptOf, pollSource, startOf } from "../engine/kept-input.ts";
+import { markManagersOnly } from "../engine/managers-mark.ts";
 import { lockAgents, lockRuns } from "../engine/step-rows.ts";
 import { recordAudit } from "../audit/record.ts";
 import type { MessageKey } from "../messages/index.ts";
@@ -139,12 +140,14 @@ export async function rerunJob(
       inTx: async (tx, id) => {
         // Locked after the new Job's root, as runs come after roots (`lockRuns`): a retention sweep of its input is seen here, never after.
         await lockRuns(tx, [run.id]);
-        const [failed] = await tx.select({ removedAt: runs.contentRemovedAt }).from(runs).where(eq(runs.id, run.id));
+        const [failed] = await tx.select({ removedAt: runs.contentRemovedAt, managersOnly: runs.managersOnly }).from(runs).where(eq(runs.id, run.id));
         if (!failed || failed.removedAt) throw new RerunRefused("jobs.rerunRemoved");
         // Its chain held at a checkpoint, or declined there: a new root of its own would go on without that Approval.
         const [root] = await tx.select({ state: roots.state }).from(runs).innerJoin(roots, eq(roots.id, runs.rootId)).where(eq(runs.id, run.id));
         if (root && root.state !== "going") throw new RerunRefused("jobs.rerunCheckpoint");
         await tx.update(runs).set({ rerunOf: run.id }).where(eq(runs.id, id));
+        // A managers' record stays one: what marked it (a managers-only Job's value in the row a list took) isn't all read again from its change.
+        if (failed.managersOnly && kept.kind === "event") await markManagersOnly(tx, id, { eventId: kept.eventId });
         const seen = await tx
           .update(runs)
           .set({ failureAcknowledgedAt: now, failureAcknowledgedBy: actorId })

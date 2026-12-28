@@ -29,7 +29,7 @@ import { definitionOf, numberedIn, type SetupRows } from "./setup.ts";
 export async function numberHistory(at: Source, names: Names): Promise<void> {
   const { tx, workspaceId: w } = at;
   const in_ = within(at);
-  const number = (kind: HistoryKind | "items" | "changes" | "rows", table: PgTable & { id: unknown }, where: SQL, ...order: SQL[]) =>
+  const number = (kind: HistoryKind | "items" | "changes" | "takes" | "rows", table: PgTable & { id: unknown }, where: SQL, ...order: SQL[]) =>
     names.number(tx, kind, numberedIn(table, where, order));
   const { artifacts, audit, chatQueue, cloudSessions, eventFires, events, memories, memoryRevisions, messages, pages, pluginConflicts, polls } = db;
   const { proposals, questions, roots, runs, setupSteps, spending, spendingCalls, spendingLimits, stepRuns, widgets, workflows } = db;
@@ -39,6 +39,7 @@ export async function numberHistory(at: Source, names: Names): Promise<void> {
   // After them, the deliveries that came while it was held, which will be its triggers' items too (`setup.ts`).
   await number("items", db.heldDeliveries, in_.trigger(db.heldDeliveries.triggerId), ...by(db.heldDeliveries.receivedAt, db.heldDeliveries.id));
   await number("changes", events, in_.changes, ...by(events.createdAt, events.id));
+  await number("takes", db.takeRows, in_.takes, ...by(db.takeRows.id));
   await number("deletedWorkflows", workflows, and(eq(workflows.workspaceId, w), isNotNull(workflows.archivedAt))!, ...by(workflows.createdAt, workflows.id));
   await number("roots", roots, eq(roots.workspaceId, w), ...by(roots.createdAt, roots.id));
   await number("jobs", runs, eq(runs.workspaceId, w), ...by(runs.createdAt, runs.id));

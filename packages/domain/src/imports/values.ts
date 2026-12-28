@@ -7,6 +7,7 @@ import type { SetupRecord } from "../archive/setup.ts";
 import { CLOUD_KINDS } from "../harnesses/model.ts";
 import { INTERACTION, JOB, type DoneWhen, type TriggerConfig } from "../triggers/model.ts";
 import type { WorkflowDef } from "../workflows/model.ts";
+import { takeOf } from "../archive/product.ts";
 
 // The JSON of the database, each made from a parsed record whose ids are this install's already (`ids.ts`): what the export makes a
 // record of (`exports/setup.ts`, `exports/history.ts`), the other way. A key the product leaves out is left out, never null.
@@ -35,7 +36,8 @@ export function configOf(config: SetupRecord<"triggers">["config"]): TriggerConf
     const { kind, tableId, operations, fieldIds, conditions } = config;
     // One whose fields are all gone watches none; without the list, it would watch any.
     const fields = fieldIds && (fieldIds.length > 0 ? fieldIds : [GONE]);
-    return { ...{ kind, tableId: tableId ?? GONE, operations }, ...kept({ fields, conditions: conditionsOf(conditions) }) } as TriggerConfig;
+    const take = takeOf(config.take);
+    return { ...{ kind, tableId: tableId ?? GONE, operations }, ...kept({ fields, conditions: conditionsOf(conditions), take }) } as TriggerConfig;
   }
   if (config.kind === "poll") {
     const { toolId, arguments: args, continuation, ...rest } = config;

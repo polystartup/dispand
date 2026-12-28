@@ -204,6 +204,45 @@ The agent must be able to read the table. If it can't, saving fails with "The ag
 
 Questions and Approvals can't start Jobs.
 
+### Take next
+
+By default a table change trigger starts one Job for each matching change, at once. With **Take next**, the table
+is a work list instead: a matching row waits, and when the agent has room, Dispand takes the best waiting row at
+that moment, checks its conditions again, and starts one Job for it.
+
+- **Which rows wait.** Dispand looks at each row as it is now. A row waits when it has been created or changed, by a
+  person or by another agent's Job, since its last outcome on the list (taken, dropped, stopped or ended), and it meets
+  the trigger's conditions now. A row that stops meeting them leaves the list, and comes back when it meets them again.
+  The order in which changes arrive doesn't matter: only whether the row changed after its last outcome. When you turn
+  **Take next** on, every row already in the table goes on the list, except rows not changed since the table was made
+  primitive: those join at their next change.
+- **The order.** The highest **Priority** first: the trigger's priority column is a number column (higher first) or a
+  single-choice column (the choice listed first goes first). A row with no priority goes last. At equal priority, a
+  Job that would run on a person's own subscription goes before one that spends the workspace's API money; a lower
+  priority never goes first because it is cheaper. Then the row that has waited longest. Priority is read when the
+  row is taken, so changing it on a waiting row changes the order.
+- **Room.** A row is taken only when the agent's runner has a free place and nothing else waits for one there:
+  conversations and other Jobs go first. The hourly cap, budgets and a trigger on hold still apply.
+- **After its Job.** A finished Job leaves its row **Done**; a failed or stopped one leaves it **Failed** or
+  **Stopped**. None is taken again until the row changes. A change made while its Job runs doesn't stop or move the
+  Job: the row waits again once the Job ends. A change made by this agent's own Job doesn't put its row back. A row another agent's Job changed stays under that Job's checkpoints: if its chain was declined, the row shows **Stopped** until a person changes the values that Job wrote.
+  A deleted row is never taken; a Job already working on it goes on.
+- Two servers sharing one database never take the same row twice, and a row is never lost: it stays waiting until
+  its Job is made.
+
+- **On hold**, nothing is taken, and the waiting rows are what waits: the trigger shows how many match now, and **Drop**
+  takes them off the list: each shows **Stopped** and waits again only when it changes after the drop. A row with a
+  change still to be matched (one waiting for an Approval, say) waits until it is. Someone who can't open a
+  managers-only table sees nothing of what waits on it.
+
+Take next needs an agent on a fixed model for now: an agent whose model rule picks where each Job runs can't use it.
+
+Turning **Take next** off, or choosing another table, removes the list; Jobs already started go on. Turning the trigger
+off leaves its rows waiting: turned on again, it takes them as they are then.
+
+A Job taken for a row is a managers' record when the table is managers-only, or when the row still holds a value a
+managers-only Job wrote.
+
 ## Poll
 
 A tool is asked for its list every few minutes. Each new item starts a Job, and the Job is told the item.

@@ -109,6 +109,8 @@ export const ELEMENT_FIELDS = {
       "privateOpenedFor",
       "changedBy",
       "agentId",
+      // Generated from the config.
+      "takes",
       "kind",
       "nextFireAt",
       "lastCheckedAt",

@@ -4,13 +4,14 @@ import { agents, eventFires, pollItems, polls, type ProposalItem, triggers } fro
 import { hasRole } from "../workspace/authorize.ts";
 import { openTrigger, type TriggerReader } from "./access.ts";
 import { privatePolled } from "./private-use.ts";
+import { takes, takeWaiting } from "../engine/take-next.ts";
 
 // What opening a private trigger, or taking over a poll of a private account, deletes: said before a person saves the form or approves
 // a proposal. A proposal's change drops whatever is there as it is applied, but no kind its card didn't name.
 
 /**
  * `waiting`: how many items that wait go; `polls`: whether its poll history does; `changes`: how many table changes wait on a private
- * trigger, which stay, and start Jobs of the workspace once it is opened (none waits: left out).
+ * trigger (a Take next list's rows that wait), which stay, and start Jobs of the workspace once it is opened (none waits: left out).
  */
 export type Drops = { waiting: number; polls: boolean; changes?: number };
 /** The kinds a card named, each by its key in `Drops`. */
@@ -35,11 +36,14 @@ export async function dropsOf(db: Db | Tx, row: typeof triggers.$inferSelect, pe
     .from(pollItems)
     .where(and(eq(pollItems.triggerId, row.id), eq(pollItems.status, "deferred")));
   const polled = opening && (await db.select({ id: polls.id }).from(polls).where(endedPolls(row.id)).limit(1)).length > 0;
+  // A Take next list's are its rows that wait, each a Job of the workspace once it is opened.
   const [changes] = opening
-    ? await db
-        .select({ n: count() })
-        .from(eventFires)
-        .where(and(eq(eventFires.triggerId, row.id), eq(eventFires.status, "deferred")))
+    ? takes(row)
+      ? [await takeWaiting(db, row)]
+      : await db
+          .select({ n: count() })
+          .from(eventFires)
+          .where(and(eq(eventFires.triggerId, row.id), eq(eventFires.status, "deferred")))
     : [];
   return waiting!.n || polled || changes?.n ? { waiting: waiting!.n, polls: polled, ...(changes?.n ? { changes: changes.n } : {}) } : null;
 }

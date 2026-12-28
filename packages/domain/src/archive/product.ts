@@ -80,11 +80,14 @@ const checkOf = (check: DoneWhenRecord) => ({
   ...(check.wroteIn ? { wroteIn: check.wroteIn.tableId ?? GONE } : {}),
   ...(check.rowMeets ? { rowMeets: conditionsOf(check.rowMeets) } : {}),
 });
+/** A Take next list's order as the product keeps it: its priority field's id, gone or not, or none. */
+export const takeOf = (take: { byPriority: boolean; priorityFieldId: string | null } | null) =>
+  take ? (take.byPriority ? { priorityFieldId: take.priorityFieldId ?? GONE } : {}) : undefined;
 function configOf(config: Config): unknown {
   // One whose fields are all gone watches none, and the product's own list keeps their ids.
   if (config.kind === "primitive")
     return {
-      ...{ ...config, tableId: config.tableId ?? GONE, conditions: conditionsOf(config.conditions) },
+      ...{ ...config, tableId: config.tableId ?? GONE, conditions: conditionsOf(config.conditions), take: takeOf(config.take) },
       ...(config.fieldIds ? { fields: config.fieldIds.length ? config.fieldIds : [GONE] } : {}),
     };
   if (config.kind === "job") return { kind: "primitive", tableId: JOB, operations: config.operations };
@@ -308,6 +311,8 @@ export const PRODUCT: { [K in SetupKind | LaterKind]: Record<string, Check<K>> }
     polled: ({ triggerId, content }, known) =>
       known.trigger(triggerId).kind === "poll" && content.length > MAX_ITEM_BYTES ? { at: "content", max: MAX_ITEM_BYTES } : undefined,
   },
+  // The picker's decisions. A trigger switched off Take next, to any kind, keeps them, so its rows don't come back as new.
+  takes: engineWritten,
   // Its cells are checked with their fields, by the grid's own schemas (`checkCells`).
   changes: { operation: ({ operation }) => said(TriggerConfig, { kind: "primitive", tableId: GONE, operations: [operation] }, "operation") },
   workflows: {
