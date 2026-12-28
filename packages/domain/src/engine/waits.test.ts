@@ -1,7 +1,7 @@
 import { call } from "@orpc/server";
 import { and, eq } from "drizzle-orm";
 import { expect, onTestFinished, test } from "vitest";
-import { audit, harnesses, messages, runs, stepRuns, waits } from "../db/schema.ts";
+import { audit, conversationReads, harnesses, messages, runs, stepRuns, waits } from "../db/schema.ts";
 import { ALL_TOOLS, callPlatformTool, toolsOf } from "../platform/call.ts";
 import { agentRights } from "../platform/rights.ts";
 import { allowed } from "../platform/tools.ts";
@@ -129,6 +129,22 @@ test("a linked wait for all goes on once every Job ended, for any once the first
     .from(messages)
     .where(and(eq(messages.runId, all.runId), eq(messages.role, "user")));
   expect(told[0]!.text).toContain(`Job ${a.runId}: stopped; Job ${b.runId}: done`);
+});
+
+test("a wake that names a Job of another private conversation of its person records that read, in its transaction", async () => {
+  const s = await setup();
+  const [other, waiter] = [await s.job(), await s.job()];
+  // Two private conversations of the same person with the Writer.
+  for (const { runId } of [other, waiter]) await s.context.db.update(runs).set({ conversationId: runId }).where(eq(runs.id, runId));
+  expect(await s.wait(waiter.identity, { jobs: [other.runId] })).toMatchObject({ ok: true, output: { waiting: true } });
+  await s.engine.idle();
+  await s.emit(waiter.sessionId, { type: "session-ended" });
+  await s.engine.idle();
+  expect(await s.context.db.select().from(conversationReads)).toEqual([]);
+  await s.engine.stopRun(other.runId);
+  await s.engine.idle();
+  expect((await s.waitsOf(waiter.runId))[0]).toMatchObject({ state: "met" });
+  expect(await s.context.db.select().from(conversationReads)).toEqual([{ conversationId: waiter.runId, source: other.runId }]);
 });
 
 test("a linked Job whose end committed with its own check lost (a stop) still meets the wait at the next tick", async () => {

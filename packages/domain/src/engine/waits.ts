@@ -9,6 +9,7 @@ import { jobAgentNameSql } from "../jobs/agent-name.ts";
 import type { JobIdentity } from "../platform/call.ts";
 import { meter } from "../telemetry/index.ts";
 import { notHeld } from "../workspace/gate.ts";
+import { recordReads } from "../workspace/private-reads.ts";
 import { type Outcome, outcomes, readableOf, readerOf } from "./conditions.ts";
 import { ACTIVE_RUN } from "./discovery.ts";
 import { messageView, type Out, type StepRow } from "./views.ts";
@@ -150,7 +151,7 @@ export async function waitOverText(
   // The CLI's own transcript tells the stop that ended its turn as an interruption: this says it was jobs_wait's.
   const head = "[Dispand, not the person] You called jobs_wait, which ended your turn so the Job could wait.";
   const jobs = wait.runIds ?? [];
-  const { list, names } = jobs.length ? await linkedLines(tx, jobs, await readerOf(tx, runId)) : { list: "", names: "" };
+  const { list, names } = jobs.length ? await linkedLines(tx, jobs, await readerOf(tx, runId), runId) : { list: "", names: "" };
   if (state === "unmet") return `${head} It can't be met. The linked Jobs now: ${list}. Decide what to do next.${names}`;
   if (wait.kind === "time" && state === "met") return `${head} The time you waited for has come (${wait.dueAt.toISOString()}). Go on with your work.`;
   if (state === "timedOut")
@@ -170,15 +171,16 @@ export function waitEndedText(why: "goOn" | "message"): string {
  * The linked Jobs' ids and outcomes, Dispand's words; their agents' names, which a person who may rename an agent writes, go
  * apart in a data block (`dataBlock`), as an unasked Question's words do.
  */
-async function linkedLines(tx: Tx, runIds: string[], reader: JobIdentity | null): Promise<{ list: string; names: string }> {
+async function linkedLines(tx: Tx, runIds: string[], reader: JobIdentity | null, runId: string): Promise<{ list: string; names: string }> {
   const readable = await readableOf(tx, runIds, reader);
   const named = await tx
-    .select({ id: runs.id, name: jobAgentNameSql() })
+    .select({ id: runs.id, name: jobAgentNameSql(), conversationId: runs.conversationId })
     .from(runs)
     .leftJoin(agents, eq(agents.id, runs.agentId))
     .where(inArray(runs.id, [...readable]));
   const shown: string[] = [];
   const lines: string[] = [];
+  const listed = new Set<string>();
   let hidden = 0;
   for (const { id, outcome } of await outcomes(tx, runIds)) {
     // Deleted, or no longer this Job's to read (a Job that used a table only managers open): counted alike, without its id, which
@@ -190,8 +192,15 @@ async function linkedLines(tx: Tx, runIds: string[], reader: JobIdentity | null)
     const name = named.find((n) => n.id === id)?.name;
     if (name) shown.push(`Job ${id}: ${name}`);
     lines.push(`Job ${id}: ${OUTCOME_WORDS[outcome]}`);
+    listed.add(id);
   }
   if (hidden) lines.push(`${hidden} ${hidden === 1 ? "Job" : "Jobs"} not shown (deleted, or you may no longer read it)`);
+  // A linked Job in another of its person's private conversations is a read of it, kept with the text that names it.
+  await recordReads(
+    tx,
+    runId,
+    named.filter((n) => listed.has(n.id)).map((n) => n.conversationId),
+  );
   const list = lines.join("; ");
   if (!shown.length) return { list, names: "" };
   const tag = dataTag();

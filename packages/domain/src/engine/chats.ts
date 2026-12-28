@@ -575,6 +575,7 @@ export class Chats {
         .set({ state: "dispatched", text: "", files: null, updatedAt: new Date() })
         .where(eq(chatQueue.id, item.id))
         .returning();
+      spanEvent("engine.queue", { "dispand.queue.action": "dispatch", "dispand.step.id": chat.id });
       out.push({ type: "queued", queued: queuedView(dispatched!) });
       const [row] = await tx
         .insert(messages)
