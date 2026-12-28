@@ -170,6 +170,7 @@
       "created": "Espace de travail créé",
       "renamed": "Espace de travail renommé",
       "runnerRegistered": "Runner enregistré",
+      "runnerWaitStopped": "Attente d’un runner à l’arrêt interrompue",
       "runnerRevoked": "Runner révoqué",
       "runnerPairingRefused": "Appairage de runner refusé",
       "harnessMoved": "Harnais déplacé vers un autre runner",

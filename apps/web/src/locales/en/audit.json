@@ -170,6 +170,7 @@
       "created": "Workspace created",
       "renamed": "Workspace renamed",
       "runnerRegistered": "Runner registered",
+      "runnerWaitStopped": "Stopped waiting for a stopping runner",
       "runnerRevoked": "Runner revoked",
       "runnerPairingRefused": "Runner pairing refused",
       "harnessMoved": "Harness moved to another runner",

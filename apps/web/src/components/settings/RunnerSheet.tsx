@@ -11,6 +11,7 @@ import { orpc } from "../../lib/api.ts";
 import { AddRunner } from "./AddRunner.tsx";
 import type { Runner } from "./HarnessSheet.tsx";
 import { RunnerDisk } from "./RunnerDisk.tsx";
+import { RunnerDrain } from "./RunnerDrain.tsx";
 import { MoveRunner, RunnerWork } from "./MoveRunner.tsx";
 import { cliLabels, FormField, missingKey } from "./parts.tsx";
 import { Subscriptions } from "./Subscriptions.tsx";
@@ -132,6 +133,8 @@ function EditRunner({ runner, onDone }: { runner: Runner; onDone: () => void }) 
           </p>
         )}
       </div>
+      {/* Mounted afresh for each stop, so a past Stop waiting is forgotten. */}
+      <RunnerDrain key={runner.draining ? "draining" : "running"} runner={runner} />
       <RunnerDisk runner={runner} />
       <Subscriptions runner={runner} />
       <RunnerWork runner={runner} />

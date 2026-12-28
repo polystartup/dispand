@@ -72,6 +72,7 @@ function Runners() {
                       {r.name}
                       {r.runnerUpdate === "available" && <span className="ml-2 text-[12px] text-muted">{t("runners.updateAvailable")}</span>}
                       {r.runnerUpdate === "updating" && <span className="ml-2 text-[12px] text-muted">{t("runners.updating")}</span>}
+                      {r.draining && <span className="ml-2 text-[12px] text-muted">{t("runners.stopping")}</span>}
                     </span>
                     <span className="block truncate text-[13px] text-muted">
                       {cliSummary(t, r)}

@@ -29,12 +29,12 @@ afterEach(() => {
 const old = runnerRow({ id: "r_old", name: "Old box" });
 const next = runnerRow({ id: "r_new", name: "New box" });
 
-function sheet() {
-  fake.runners.list.mockResolvedValue([old, next]);
+function sheet(runner = old) {
+  fake.runners.list.mockResolvedValue([runner, next]);
   fake.runners.subscriptions.mockResolvedValue([]);
   render(
     <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-      <RunnerSheet runner={old} onClose={() => {}} />
+      <RunnerSheet runner={runner} onClose={() => {}} />
     </QueryClientProvider>,
   );
 }
@@ -79,6 +79,25 @@ test("MoveRunner › the card lists what still runs on the runner, and the delet
   expect(screen.queryByText("Move to another runner")).toBeNull();
   await user.click(screen.getByRole("button", { name: "Delete" }));
   expect(screen.getByText(/Work still runs on this runner, or waits for it/)).toBeTruthy();
+});
+
+test("MoveRunner › while the runner stops, the card says what each Job it waits for is doing", async () => {
+  fake.runners.work.mockResolvedValue({
+    work: [
+      { runId: "run_1", agentName: "Writer", status: "running", live: true, drain: "calling" },
+      { runId: "run_2", agentName: "Sorter", status: "running", live: true },
+    ],
+    tools: [],
+  });
+  sheet({ ...old, draining: { leftMs: 120_000 } });
+  expect(await screen.findByText("waiting for a tool call to finish")).toBeTruthy();
+  expect(screen.getByText("running")).toBeTruthy();
+  expect(screen.getByRole("heading", { name: "Stopping" })).toBeTruthy();
+  // Back: an old drain state is not shown.
+  cleanup();
+  sheet(old);
+  expect(await screen.findByText("Writer")).toBeTruthy();
+  expect(screen.queryByText("waiting for a tool call to finish")).toBeNull();
 });
 
 test("MoveRunner › a tool its stuck poll holds can be moved anyway, its walk and waiting items dropped, on the manager's word", async () => {

@@ -38,7 +38,7 @@ const OTHERS: Record<string, string> = {
   "who signs in, and their own account":
     "auth.setup auth.resetPassword auth.status auth.me profile.get profile.update push.subscribe push.unsubscribe push.refresh push.remove notifications.get notifications.update notes.markRead connectedApps.list connectedApps.disconnect profile.linkProvider accessTokens.create accessTokens.list accessTokens.revoke",
   "the machines and models agents run on, which name none":
-    "runners.setup runners.pairing runners.approvePairing runners.refusePairing runners.update runners.revoke runners.installUpdate runners.refreshClis runners.startEnrollment runners.subscriptions runners.endSubscription runners.move runners.setPlanLimit agents.previewRule spending.setPlanLimit harnesses.create harnesses.models harnesses.detect harnesses.setLimit",
+    "runners.setup runners.pairing runners.approvePairing runners.refusePairing runners.update runners.revoke runners.installUpdate runners.stopWaiting runners.refreshClis runners.startEnrollment runners.subscriptions runners.endSubscription runners.move runners.setPlanLimit agents.previewRule spending.setPlanLimit harnesses.create harnesses.models harnesses.detect harnesses.setLimit",
   "makes a new agent, Stem, a plugin's draft, or one from a plugin's template, which consults no private agent":
     "agents.ensureAssistant agents.draft agents.createFromTemplate",
   "a plugin's agent templates, which no private agent is of": "agents.templates agents.templatePreview",

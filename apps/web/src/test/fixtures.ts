@@ -46,6 +46,7 @@ export const runnerRow = (
   kind: "container",
   sandboxImages: true,
   runnerUpdate: "current",
+  draining: null,
   lastSeenAt: null,
   clis: { sandboxed: true },
   tools: [],

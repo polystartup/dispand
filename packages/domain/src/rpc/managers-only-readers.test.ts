@@ -191,7 +191,7 @@ const OTHERS: Record<string, string[]> = {
   "machines, models, people and settings": [
     ...paths(
       "runners",
-      "setup pairing approvePairing refusePairing list update revoke installUpdate refreshClis startEnrollment subscriptions endSubscription",
+      "setup pairing approvePairing refusePairing list update revoke installUpdate stopWaiting refreshClis startEnrollment subscriptions endSubscription",
     ),
     ...paths("runners", "move work"),
     ...paths("harnesses", "list get models detect limits"),

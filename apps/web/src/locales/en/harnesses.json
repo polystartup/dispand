@@ -44,6 +44,7 @@
     "emptyText": "A runner runs Claude Code and Codex sessions on a machine you control.",
     "updateAvailable": "Update available",
     "updating": "Updating…",
+    "stopping": "Stopping…",
     "noneDetected": "No CLIs detected",
     "noCli": "No CLI reported yet",
     "codexKey": "Codex {{version}} (this runner's OpenAI key)"
@@ -330,6 +331,17 @@
     "signInNeededShort": "Sign-in needed",
     "enrolledShort": "Subscription enrolled",
     "loadFailed": "Could not load the subscriptions."
+  },
+  "drain": {
+    "title": "Stopping",
+    "finishing": "This runner is stopping: it takes no new work and lets its turns end. Turns still running pause at a safe point {{when}}, then continue once it is back.",
+    "pausing": "This runner is stopping: its turns pause at a safe point, once their tool calls have finished, and continue once it is back.",
+    "stopText": "Stop waiting to pause them now. Each pauses once its tool calls have finished; a call still running 2 minutes later is stopped, and whether it took effect is unknown.",
+    "stop": "Stop waiting",
+    "stopFailed": "Could not reach the runner. Try again.",
+    "turn": "finishing its turn",
+    "calling": "waiting for a tool call to finish",
+    "holding": "pausing at a safe point"
   },
   "move": {
     "work": "Still running on this runner, or waiting for it",

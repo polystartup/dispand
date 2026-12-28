@@ -14,6 +14,7 @@ import { approvePairing, findPairing, refusePairing, revokeRunner } from "./pair
 import { moveProcedures } from "./move.ts";
 import { subscriptionProcedures } from "./subscriptions.ts";
 import { message } from "../messages/index.ts";
+import { recordAuditAfter } from "../audit/record.ts";
 import { changeRunnerPlanLimit, RunnerPlanLimitInput } from "../spending/procedures.ts";
 import { refuseHeld } from "../workspace/gate.ts";
 
@@ -97,7 +98,10 @@ export async function workspaceRunners(context: { db: Db; hub: RunnerHub; auth: 
       const kind = runnerKind({ clis: row.clis, protocolVersion });
       // Whether it takes a runner tool with its own image: a container runner known to (`SANDBOX_IMAGE_PROTOCOL`).
       const sandboxImages = kind === "container" && (protocolVersion ?? 0) >= SANDBOX_IMAGE_PROTOCOL;
-      const r = { ...row, kind, sandboxImages, runnerUpdate: await context.hub.updates.status(row.id) };
+      const drain = context.hub.draining(row.id);
+      // Stopping (protocol 63): how long its turns may still run, counted from its last report.
+      const draining = drain ? { leftMs: drainLeft(drain) } : null;
+      const r = { ...row, kind, sandboxImages, runnerUpdate: await context.hub.updates.status(row.id), draining };
       const runner = context.hub.isOnline(r.id)
         ? { ...r, status: "online" as const }
         : protocolVersion !== null && !servedProtocol(protocolVersion)
@@ -162,6 +166,26 @@ const installUpdate = managerProcedure.input(z.object({ runnerId: z.string() }))
   if (!(await context.hub.updates.request(runner.id))) throw new ORPCError("CONFLICT", message("runners.noUpdate"));
 });
 
+/** What a stopping runner's last report left of its wait, aged by the time since. */
+const drainLeft = (drain: { leftMs: number; at: Date }) => Math.max(0, drain.leftMs - (Date.now() - drain.at.getTime()));
+
+/** A manager stops waiting for a stopping runner: its turns are held now, each once its calls in flight have finished. */
+const stopWaiting = managerProcedure.input(z.object({ runnerId: z.string() })).handler(async ({ input, context }) => {
+  const runner = await requireRunner(context, input.runnerId);
+  const drain = context.hub.draining(runner.id);
+  // Past its deadline the runner pauses its turns already: nothing left to cut short.
+  if (!drain || drainLeft(drain) === 0 || !(await context.hub.holdDrain(runner.id))) throw new ORPCError("CONFLICT", message("runners.notDraining"));
+  // Who cut the wait short, and on which runner: nothing of the Jobs it waited for, not even how many (some may be private).
+  await recordAuditAfter(context.db, {
+    workspaceId: context.access.workspaceId,
+    ownerId: context.actorId,
+    actor: { type: "user", userId: context.actorId },
+    action: "workspace.runnerWaitStopped",
+    resource: { type: "workspace", id: context.access.workspaceId },
+    details: { runnerId: runner.id },
+  });
+});
+
 /** The share of a window of the runner's own login at which work nobody waits for stops (`spending/plan-holds.ts`): a manager's, never a Job's. */
 const setPlanLimit = managerProcedure
   .use(notJob)
@@ -179,6 +203,7 @@ export const runners = {
   update,
   revoke,
   installUpdate,
+  stopWaiting,
   refreshClis,
   setPlanLimit,
   ...subscriptionProcedures,

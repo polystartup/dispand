@@ -1752,6 +1752,7 @@ export const NOT_TOOLS: string[] = [
   "runners.move",
   "runners.work",
   "runners.installUpdate",
+  "runners.stopWaiting",
   "runners.setPlanLimit",
   // A person's own subscription enrollment: theirs alone, never a Job's.
   "runners.startEnrollment",

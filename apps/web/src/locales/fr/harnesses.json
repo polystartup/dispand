@@ -44,6 +44,7 @@
     "emptyText": "Un runner exécute les sessions Claude Code et Codex sur une machine que vous contrôlez.",
     "updateAvailable": "Mise à jour disponible",
     "updating": "Mise à jour…",
+    "stopping": "Arrêt…",
     "noneDetected": "Aucune CLI détectée",
     "noCli": "Aucune CLI signalée pour l’instant",
     "codexKey": "Codex {{version}} (clé OpenAI de ce runner)"
@@ -330,6 +331,17 @@
     "signInNeededShort": "Connexion nécessaire",
     "enrolledShort": "Abonnement inscrit",
     "loadFailed": "Impossible de charger les abonnements."
+  },
+  "drain": {
+    "title": "Arrêt en cours",
+    "finishing": "Ce runner s’arrête : il ne prend plus de nouveau travail et laisse ses tours se terminer. Les tours encore en cours se mettent en pause à un point sûr {{when}}, puis reprennent à son retour.",
+    "pausing": "Ce runner s’arrête : ses tours se mettent en pause à un point sûr, une fois leurs appels d’outils terminés, et reprennent à son retour.",
+    "stopText": "Cessez d’attendre pour les mettre en pause maintenant. Chacun s’arrête une fois ses appels d’outils terminés ; un appel encore en cours 2 minutes plus tard est arrêté, sans savoir s’il a pris effet.",
+    "stop": "Cesser d’attendre",
+    "stopFailed": "Impossible de joindre le runner. Réessayez.",
+    "turn": "termine son tour",
+    "calling": "attend la fin d’un appel d’outil",
+    "holding": "se met en pause à un point sûr"
   },
   "move": {
     "work": "Encore en cours sur ce runner, ou en attente de lui",
