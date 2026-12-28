@@ -339,6 +339,8 @@ const ELSEWHERE: Record<string, string> = {
   "plugins/notes-input.ts MAX_VALUE": "A fix Stem drafts from a plugin's release notes: a proposal's item, not in the setup",
   "plugins/release-notes-job.ts MAX_SHOWN": "What Stem's Job is shown of each text it may fix",
   "runners/grants.ts MAX_FOLLOW": "How far a run is followed back to the Job that started it, as it runs",
+  "agents/procedures.ts MAX_INSTRUCTIONS":
+    "An agent's instructions and additional instructions together: the record checks them as the product does (`tooLong`)",
   "plugins/read-plugin.ts MAX_AGENT_PROMPT": "An agent's prompt has the same (`AgentFields`)",
   "questions/away.ts MAX_AWAY_MS": "What a summary of a person's time away reads, kept nowhere",
   "questions/away.ts MAX_MOVING_ON": "What a summary of a person's time away lists, kept nowhere",

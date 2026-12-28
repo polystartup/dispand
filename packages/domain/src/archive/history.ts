@@ -987,7 +987,6 @@ const conflict = {
 };
 /** A field of a plugin's element that both its owner and an update changed. */
 const ConflictRecord = oneOf("kind", [
-  z.strictObject({ ...conflict, kind: z.literal("agent"), agentId: Named("agents") }),
   z.strictObject({ ...conflict, kind: z.literal("tool"), toolId: Named("tools") }),
   z.strictObject({ ...conflict, kind: z.literal("trigger"), triggerId: Named("triggers") }),
   z.strictObject({ ...conflict, kind: z.literal("table"), tableId: Named("tables") }),

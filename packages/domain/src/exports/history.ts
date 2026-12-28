@@ -825,7 +825,6 @@ function firedKinds(h: Ground): Pick<HistoryModel, "conflicts" | "releaseNotes" 
             createdAt: c.createdAt,
           },
         };
-        if (c.kind === "agent") return { ...of, kind: c.kind, agentId: named("agents", c.elementId) };
         if (c.kind === "tool") return { ...of, kind: c.kind, toolId: named("tools", c.elementId) };
         if (c.kind === "trigger") return { ...of, kind: c.kind, triggerId: named("triggers", c.elementId) };
         if (c.kind === "table") return { ...of, kind: c.kind, tableId: named("tables", c.elementId) };

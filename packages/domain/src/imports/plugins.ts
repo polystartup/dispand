@@ -54,8 +54,19 @@ export async function offeredBy(plugin: PluginRecord, files: SkillFile[], kind: 
   const read = await reading(() => readEntry({ url: plugin.url, kind }, entry, allowFile, plugin.sha));
   // The files in effect are those approved only while they are read there as they were.
   const native = plugin.native && (await nativeOf(plugin.native, plugin, entry, allowFile, read?.nativeFiles));
-  if (!read) return { offered: contentsOf(nothing), unread: true, native };
-  return { offered: contentsOf(read.contents, read.files), unread: false, native };
+  // Its templates an update left pending stay so: their agents took the version kept, which the next update starts from.
+  const left = Object.fromEntries(plugin.pending.map((d) => [d.name.toLowerCase(), d]));
+  const pending = plugin.pending.length ? { pending: left } : {};
+  // Unread, every template is pending: the tables it names aren't known without the rest of the plugin, so no agent is made from
+  // one, nor copied following one, until an update reads it again (`definitions.pending`).
+  const held = Object.fromEntries(plugin.templates.map((d) => [d.name.toLowerCase(), d]));
+  if (!read)
+    return {
+      offered: contentsOf({ ...nothing, definitions: { ...NO_DEFINITIONS, agents: plugin.templates, pending: { ...held, ...left } } }),
+      unread: true,
+      native,
+    };
+  return { offered: contentsOf({ ...read.contents, definitions: { ...read.contents.definitions, ...pending } }, read.files), unread: false, native };
 }
 
 /** The approved native files, read again where they were; undefined when what is there has another digest than was approved, or nothing is. */

@@ -93,7 +93,8 @@ export async function fixture(change: (given: Setup & History) => void = () => {
   const [greeter, site] = given.plugins;
   if (greeter?.source !== "git" || site?.source !== "site") throw new Error("the fixture's plugins changed");
   const root = "plugins/greeter";
-  Object.assign(greeter, { url: repo.url, sha: repo.sha, root });
+  // Its templates as the repository gives them (none): a load reads them there again.
+  Object.assign(greeter, { url: repo.url, sha: repo.sha, root, templates: [] });
   const source = { type: "git" as const, url: repo.url, path: root };
   const { nativeFiles } = await readEntry({ url: repo.url, kind: "marketplace" }, { name: "greeter", source }, true, repo.sha);
   greeter.native = { sha: repo.sha, digest: contentDigest(nativeFiles!), scanDigest: greeter.contentDigest, url: repo.url, root, files: [] };

@@ -1,4 +1,4 @@
-import { and, eq, gt, isNull, type SQL, sql } from "drizzle-orm";
+import { and, eq, gt, isNotNull, isNull, type SQL, sql } from "drizzle-orm";
 import type { PgColumn, PgTable } from "drizzle-orm/pg-core";
 import { savedPermissions, strictTargets } from "../agents/tool-ask.ts";
 import type { ArchiveFile, ArchiveModel, ArchiveRow } from "../archive/format.ts";
@@ -296,7 +296,7 @@ async function decisionsOf(g: Ground) {
 async function agentKinds(g: Ground) {
   const { tx, in_, its, those, id, configOf, checkOf, kept, scope, listed } = g;
   const { agents, triggers } = g.rows;
-  const { agentSkills, agentTools, agentConsults, agentEscalations, agentNativePlugins } = db;
+  const { agentSkills, agentTools, agentConsults, agentEscalations, agentNativePlugins, agentTables } = db;
   const skillsOf = listed(
     await tx
       .select({ of: agentSkills.agentId, to: agentSkills.packageId })
@@ -328,6 +328,12 @@ async function agentKinds(g: Ground) {
       .where(in_.agent(agentNativePlugins.agentId))
       .orderBy(agentNativePlugins.pluginId),
   );
+  const given = await tx
+    .select({ of: agentTables.agentId, to: agentTables.tableId, name: agentTables.templateName })
+    .from(agentTables)
+    .where(and(in_.agent(agentTables.agentId), isNotNull(agentTables.templateName)))
+    .orderBy(agentTables.tableId);
+  const givenOf = (of: string) => given.filter((g) => g.of === of).flatMap((g) => those("tables", [g.to]).map((tableId) => ({ tableId, name: g.name! })));
   return {
     agents: agents.map((a) => ({
       ...{ ...a, id: id("agents", a.id), ownerId: its("people", a.ownerId), harnessId: id("harnesses", a.harnessId) },
@@ -335,16 +341,7 @@ async function agentKinds(g: Ground) {
       ...{ skillPackageIds: those("skills", skillsOf(a.id)), toolIds: those("tools", toolsOf(a.id)), consults: those("agents", consultsOf(a.id)) },
       ...{ escalations: those("people", escalationsOf(a.id)), nativePluginIds: those("plugins", nativeOf(a.id)) },
       modelRule: a.modelRule && { ...a.modelRule, harnessIds: a.modelRule.harness.map((h) => its("harnesses", h)) },
-      plugin: kept(a, {
-        dataTables: scope,
-        skillPackageIds: (ids: string[]) => those("skills", ids),
-        toolIds: (ids: string[]) => those("tools", ids),
-        consults: (list: { agentId: string }[]) =>
-          those(
-            "agents",
-            list.map((c) => c.agentId),
-          ),
-      }),
+      plugin: a.pluginId === null ? null : { pluginId: id("plugins", a.pluginId), component: a.pluginComponent, tables: givenOf(a.id) },
     })),
     triggers: triggers.map((t) => ({
       ...{ ...t, id: id("triggers", t.id), ownerId: its("people", t.ownerId), agentId: id("agents", t.agentId), changedById: its("people", t.changedBy) },
@@ -543,7 +540,7 @@ async function pluginsOf(g: Ground, { packaged, keep }: ReturnType<typeof packer
         ? { url: p.url, root: p.nativeRoot, files: [] }
         : { url: null, root: null, files: p.nativeSha ? keep(await packaged(db.pluginNativeFiles, p.id)) : [] };
     found.push({
-      ...{ ...installed, source: "git", root: p.nativeRoot },
+      ...{ ...installed, source: "git", root: p.nativeRoot, templates: p.definitions.agents, pending: Object.values(p.definitions.pending ?? {}) },
       entry: skills || manifest ? { ...(skills ? { skills } : {}), ...(manifest ? { manifest: JSON.stringify(manifest) } : {}) } : null,
       native: p.nativeSha && p.nativeDigest ? { sha: p.nativeSha, digest: p.nativeDigest, scanDigest: p.nativeScanDigest, ...native } : null,
     });

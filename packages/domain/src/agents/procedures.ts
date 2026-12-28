@@ -230,7 +230,7 @@ async function withPlugins(db: Db, rows: AgentRow[]) {
 /** What an agent's instructions and additional instructions hold together, as one agent's instructions may. */
 const MAX_INSTRUCTIONS = 100_000;
 /** Whether instructions and additional instructions fit in one agent's, joined as an unlink joins them (`UNLINKED`). */
-const tooLong = (systemPrompt: string, extra: string) => systemPrompt.length + (extra ? extra.length + 2 : 0) > MAX_INSTRUCTIONS;
+export const tooLong = (systemPrompt: string, extra: string) => systemPrompt.length + (extra ? extra.length + 2 : 0) > MAX_INSTRUCTIONS;
 
 /**
  * Refuses a person's change of what an agent's plugin locks while it follows the template: its instructions, and the plugin's skills it
