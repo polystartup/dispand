@@ -19,6 +19,9 @@ export interface UpdateStates {
 }
 
 /** Update control v1, independent of the session protocol so incompatible runners can update. */
+/** How long an update may take before it counts as failed: the runner drains first (up to 8 minutes), then installs and restarts. */
+export const UPDATE_MS = 11 * 60_000;
+
 export class RunnerUpdates implements UpdateStates {
   buildId: string | undefined;
   private readonly states = new Map<string, State>();
@@ -34,7 +37,7 @@ export class RunnerUpdates implements UpdateStates {
     }
     if (failed && previous?.started && !previous.failed) outcome(runnerId, "failed");
     this.states.set(runnerId, state);
-    if (!state.started || state.delivered || Date.now() - state.started >= 180_000) return false;
+    if (!state.started || state.delivered || Date.now() - state.started >= UPDATE_MS) return false;
     state.failed = false;
     state.delivered = true;
     outcome(runnerId, "delivered");
@@ -44,7 +47,7 @@ export class RunnerUpdates implements UpdateStates {
   status(runnerId: string): UpdateStatus {
     const s = this.states.get(runnerId);
     if (!this.buildId || !s) return "unavailable";
-    if (s.started && Date.now() - s.started < 180_000 && !s.failed) return "updating";
+    if (s.started && Date.now() - s.started < UPDATE_MS && !s.failed) return "updating";
     if (s.started && !s.failed) {
       s.failed = true;
       outcome(runnerId, "failed");

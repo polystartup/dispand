@@ -39,12 +39,15 @@ test("failure permits an explicit retry, and stale or undelivered requests never
   expect(updates.request("r")).toBe(true);
   expect(updates.poll("r", "old", true)).toBe(true);
   expect(updates.status("r")).toBe("updating");
-  vi.advanceTimersByTime(180_001);
+  // A runner draining for its 8 minutes is still updating, not failed.
+  vi.advanceTimersByTime(10 * 60_000);
+  expect(updates.status("r")).toBe("updating");
+  vi.advanceTimersByTime(60_000 + 1);
   expect(updates.status("r")).toBe("failed");
   expect(updates.request("r")).toBe(false);
   updates.poll("r", "old", false);
   updates.request("r");
-  vi.advanceTimersByTime(180_001);
+  vi.advanceTimersByTime(11 * 60_000 + 1);
   expect(updates.poll("r", "old", false)).toBe(false);
 });
 
@@ -76,7 +79,7 @@ test("an expired request reports failure only once across subsequent polls", () 
   updates.buildId = "new";
   updates.poll("r", "old", false);
   updates.request("r");
-  vi.advanceTimersByTime(180_001);
+  vi.advanceTimersByTime(11 * 60_000 + 1);
   expect(updates.status("r")).toBe("failed");
   updates.poll("r", "old", false);
   expect(updates.status("r")).toBe("failed");

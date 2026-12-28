@@ -253,7 +253,7 @@ const SITES: Site[] = [
     code:
       'await promisify(execFile)("systemd-run", ["--user", "--collect", "--wait", "--unit=dispand-runner-update", ' +
       "...names.flatMap((name) => (environment[name] ? [`--setenv=${name}=${environment[name]}`] : [])), " +
-      '"/bin/sh", "-c", `trap \'rm -rf -- "$2"\' EXIT; sh "$1" --update`, "dispand-update", script, dir], { timeout: 150_000 });',
+      '"/bin/sh", "-c", `trap \'rm -rf -- "$2"\' EXIT; sh "$1" --update`, "dispand-update", script, dir], { timeout: 600_000 });',
     where: "supervisor",
     why: "the bare install's updater (systemd), never in the image",
   },

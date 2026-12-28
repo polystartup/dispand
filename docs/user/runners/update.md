@@ -47,14 +47,24 @@ Run the image the banner names, which is built from the exact version of your Di
 **Docker Compose**, in the folder of its `compose.yaml`: the banner shows a command that pulls the image, tags it `latest`, records it as `DISPAND_RUNNER_IMAGE` in `.env` and recreates the container:
 
 ```sh
-docker pull <image> && docker tag <image> ghcr.io/polystartup/dispand-runner:latest && printf '\nDISPAND_RUNNER_IMAGE=%s\n' <image> >> .env && DISPAND_RUNNER_IMAGE=<image> docker compose up -d --pull never -t 30
+docker pull <image> && docker tag <image> ghcr.io/polystartup/dispand-runner:latest && printf '\nDISPAND_RUNNER_IMAGE=%s\n' <image> >> .env && DISPAND_RUNNER_IMAGE=<image> docker compose up -d --pull never -t 480
+```
+
+A `compose.yaml` from before the runner drained has neither its stop timeout nor `DISPAND_RUNNER_DRAIN`: add them to the `runner` service once (or take the current [`compose.yaml`](https://github.com/polystartup/dispand/blob/main/deploy/runner/compose/compose.yaml)), else each update cuts running turns:
+
+```yaml
+    stop_grace_period: 8m
+    environment:
+      DISPAND_RUNNER_DRAIN: "1"
 ```
 
 **A machine set up with `cloud-init.sh`** (Any Linux VM, AWS, Azure, Google Cloud, Oracle Cloud, DigitalOcean, Linode): the banner shows one command that downloads the script of your Dispand's version, pulls and tags the image, stops and removes the old container and runs the script again with the new image. It is safe to run again if it was cut short.
 
-**A container you started with `docker run`**: pull the image, run `docker stop -t 30 dispand-runner`, remove the container, and run it again with the same volume and options.
+**A container you started with `docker run`**: pull the image, run `docker stop -t 480 dispand-runner`, remove the container, and run it again with the same volume and options (with `--stop-timeout 480 -e DISPAND_RUNNER_DRAIN=1`).
 
-Give the runner time to stop (up to 10 seconds, hence `-t 30`). If it is killed, it loses output it had not saved. Sessions that were running resume once from their CLI session after the update.
+The runner finishes its work before it stops, so the commands can take up to 8 minutes: it takes no new session, lets running turns go on for up to 5 minutes, then pauses each at a safe point (once no tool call is running), and stops at most 2 minutes after that: a tool call still running then is stopped, and whether it took effect is unknown. With nothing running it stops at once. Sessions continue where they stopped once it is back, on the new version. Work for that runner waits meanwhile. If it is killed before that, it loses output it had not saved, and a tool call it was running may or may not have happened.
+
+A runner set up before this change stops within 10 seconds, its running turns cut, until its first update recreates its container.
 
 :::note
 Container runners have no **Update runner** button. They always update with the commands in the banner.
@@ -64,7 +74,7 @@ Container runners have no **Update runner** button. They always update with the 
 
 If the runner was installed with `install.sh` as a systemd user service, you can update it two ways.
 
-**From Dispand.** On the **Runners** tab the runner shows **Update available** when its build differs from the one your Dispand serves. Open it and choose **Update runner**. The sheet says `A runner update is available. The runner will restart; running sessions resume afterwards.` While it runs it says `Updating runner… It will reconnect when ready.`, and the list shows **Updating…**. Only managers and the organization owner can request an update.
+**From Dispand.** On the **Runners** tab the runner shows **Update available** when its build differs from the one your Dispand serves. Open it and choose **Update runner**. The sheet says `A runner update is available. The runner will restart; running sessions resume afterwards.` The runner first finishes its work, as a container runner does (above). While it runs it says `Updating runner… It will reconnect when ready.`, and the list shows **Updating…**. Only managers and the organization owner can request an update.
 
 If the update fails or the runner does not reconnect, the sheet says `The update failed or the runner did not reconnect. You can retry.` If the new version can't be put in place, for example because the disk is full, the runner keeps the one it has: free some space first. Choose **Update runner** again. If it keeps failing, read the log on the machine:
 
@@ -72,7 +82,7 @@ If the update fails or the runner does not reconnect, the sheet says `The update
 journalctl --user -u dispand-runner-update
 ```
 
-The update runs the installer in a separate systemd unit named `dispand-runner-update`. The runner checks for a request every 5 seconds, and the update is treated as failed after 3 minutes. This channel is independent of the session protocol, so a runner refused as outdated can still update this way.
+The update runs the installer in a separate systemd unit named `dispand-runner-update`. The runner checks for a request every 5 seconds, and the update is treated as failed after 11 minutes, as the runner first finishes its work (up to 8 minutes). This channel is independent of the session protocol, so a runner refused as outdated can still update this way.
 
 **On the machine:**
 

@@ -11,10 +11,13 @@ services:
     # The name every target gives it, so one `docker exec -it dispand-runner …` works on all of them.
     container_name: dispand-runner
     restart: always
+    # It drains before it stops (`DISPAND_RUNNER_DRAIN`): 8 minutes, past its 5 to end turns and 2 to end calls.
+    stop_grace_period: 8m
     # The group that owns the Docker socket on this host (`stat -c %g /var/run/docker.sock`).
     group_add:
       - "${DOCKER_GID:?set DOCKER_GID to the group id of /var/run/docker.sock}"
     environment:
+      DISPAND_RUNNER_DRAIN: "1"
       # This machine's name, which pairing shows the manager who approves it (else the container's id).
       DISPAND_MACHINE_NAME: "${DISPAND_MACHINE_NAME:-}"
       # Only where Docker's network isn't the machine's (rootless Docker, Docker Desktop): the
