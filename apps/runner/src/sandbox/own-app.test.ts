@@ -1,5 +1,5 @@
 import { createServer, request, type IncomingHttpHeaders, type OutgoingHttpHeaders, type Server } from "node:http";
-import { connect } from "node:net";
+import { connect, createServer as createTcpServer } from "node:net";
 import { afterAll, beforeAll, expect, test } from "vitest";
 import { ownAppOrigin, ownAppRoute, REFUSED_NOTE } from "./own-app.ts";
 
@@ -155,4 +155,34 @@ test("the app's own origin is an http origin at one of its names, written as a b
     expect(ownAppOrigin([origin]), origin).toBe(false);
   expect(ownAppOrigin([])).toBe(false);
   expect(ownAppOrigin(["http://localhost:3000", "http://localhost:3000"])).toBe(false);
+});
+
+test("an answer the browser can't be given, or one cut midway, fails that request alone", async () => {
+  // An app speaking broken HTTP: a status Node reads but won't send, then a body cut short.
+  let answer = "";
+  const raw = createTcpServer((s) => s.once("data", () => (answer.endsWith("cut") ? (s.write(answer.slice(0, -3)), s.destroy()) : s.end(answer))));
+  const port = await new Promise<number>((done) => raw.listen(0, "127.0.0.1", () => done((raw.address() as { port: number }).port)));
+  try {
+    const get = () =>
+      new Promise<string>((done) => {
+        const req = request({ host: "127.0.0.1", port: proxyPort, path: `http://localhost:${port}/`, headers: { "sec-fetch-site": "none" } });
+        req.once("response", (res) => {
+          let text = "";
+          res.on("data", (d: Buffer) => (text += d));
+          res.once("end", () => done(`${res.statusCode} ended`));
+          res.once("error", () => done(`${res.statusCode} cut`));
+          res.once("aborted", () => done(`${res.statusCode} cut`));
+        });
+        req.once("error", () => done("cut"));
+        req.end();
+      });
+    answer = "HTTP/1.1 042 Odd\r\ncontent-length: 0\r\n\r\n";
+    expect(await get()).toBe("502 ended");
+    answer = "HTTP/1.1 200 OK\r\ncontent-length: 100\r\n\r\nhellocut";
+    expect(await get()).toMatch(/cut$/);
+    // The proxy still serves.
+    expect((await send("/after", { "sec-fetch-site": "none" })).status).toBe(200);
+  } finally {
+    raw.close();
+  }
 });

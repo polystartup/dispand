@@ -6,7 +6,7 @@
 import type { IncomingHttpHeaders, IncomingMessage, ServerResponse } from "node:http";
 import { request } from "node:http";
 import { connect, type Socket } from "node:net";
-import type { Duplex } from "node:stream";
+import { type Duplex, pipeline } from "node:stream";
 
 /** The names the browser opens its session's app at: what a dev server prints. Chromium sends fetch metadata to these alone. */
 export const OWN_APP_HOSTS: ReadonlySet<string> = new Set(["localhost", "127.0.0.1"]);
@@ -60,8 +60,15 @@ export function ownAppRoute(address: () => Promise<string | undefined>) {
       // The app sees the Host the browser sent (`localhost:<port>`), which dev servers check.
       const upstream = request({ host, port, method: req.method, path: `${target.pathname}${target.search}`, headers, setHost: false });
       upstream.once("response", (answer) => {
-        res.writeHead(answer.statusCode ?? 502, answer.rawHeaders);
-        answer.pipe(res);
+        try {
+          res.writeHead(answer.statusCode ?? 502, answer.rawHeaders);
+        } catch {
+          // A status or header Node's parser took but won't send: the app's failure, never the supervisor's.
+          answer.destroy();
+          return refuse(res, 502, unanswered(port));
+        }
+        // An answer cut midway ends the browser's too.
+        pipeline(answer, res, () => undefined);
       });
       upstream.once("error", () => (res.headersSent ? res.destroy() : refuse(res, 502, unanswered(port))));
       res.once("close", () => upstream.destroy());

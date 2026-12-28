@@ -217,18 +217,27 @@ export const NATIVE_PLUGINS = "/run/plugins";
 /** Where a conversation's Codex requirements go in its worker: Codex's system configuration folder. */
 export const CODEX_REQUIREMENTS = "/etc/codex";
 
-/** A worker's address on its own network (named as the worker), read from the runtime once it runs, then kept: fixed for its life. */
-function addressOn(docker: string, name: string): () => Promise<string | undefined> {
+/** A worker's address on its own network (named as the worker), read from the runtime once it runs, then kept (fixed for its life) until its removal starts. */
+export function addressOn(docker: string, name: string, none: boolean): { read(): Promise<string | undefined>; revoke(): void } {
   let address: string | undefined;
-  return async () => {
-    if (address) return address;
-    const env = { PATH: process.env.PATH, ...dockerEnv() };
-    const ip = await run(docker, ["inspect", "-f", `{{(index .NetworkSettings.Networks "${name}").IPAddress}}`, name], { env }).then(
-      (o) => o.stdout.trim(),
-      () => "",
-    );
-    if (isIP(ip) === 4) address = ip;
-    return address;
+  // Without a network of its own (a test's), it has none to give.
+  let revoked = none;
+  return {
+    read: async () => {
+      if (address || revoked) return revoked ? undefined : address;
+      const env = { PATH: process.env.PATH, ...dockerEnv() };
+      const ip = await run(docker, ["inspect", "-f", `{{(index .NetworkSettings.Networks "${name}").IPAddress}}`, name], { env }).then(
+        (o) => o.stdout.trim(),
+        () => "",
+      );
+      // Revoked meanwhile: its network may already be another worker's.
+      if (isIP(ip) === 4 && !revoked) address = ip;
+      return address;
+    },
+    revoke: () => {
+      revoked = true;
+      address = undefined;
+    },
   };
 }
 
@@ -406,6 +415,7 @@ export class Sandbox {
     };
     const probe = (argv: string[], env: NodeJS.ProcessEnv = {}) => start(argv, workspace, env);
     const openaiBaseUrl = egress?.baseUrl("openai") ?? (egress ? undefined : this.options.openaiBaseUrl);
+    const own = addressOn(docker, name, !egress);
     return {
       claudeConfigDir,
       codexHome,
@@ -414,9 +424,10 @@ export class Sandbox {
       command,
       ...(openaiBaseUrl ? { openaiBaseUrl } : {}),
       ...(relay && egress ? { relayUrl: egress.origin } : {}),
-      address: egress ? addressOn(docker, name) : async () => undefined,
-      // The route closes only after the runtime confirms the worker is gone.
+      address: () => own.read(),
+      // The route closes only after the runtime confirms the worker is gone; a tool's route to it, before anything else.
       remove: async () => {
+        own.revoke();
         await this.removeContainer(docker, name);
         await egress?.close();
         if (envDir) rmSync(envDir, { recursive: true, force: true });
