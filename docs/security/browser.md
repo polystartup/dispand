@@ -141,7 +141,9 @@
   questions and a take's state only of such a Job (one with no Job left goes, as a Job deleted since and a drop before one ran look alike; one waiting says only that);
   a Take next list on a table the opener may not open, or that the page wasn't given (under "all", one only managers open, even to a
   manager), tells none of its fires, takes or Jobs, left out before each part is cut at
-  its first 100. A row taken again names its latest Job only.
+  its first 100. A row taken again keeps its earlier Jobs, found by their cause's event id, never what
+  they were told. Their waits say what each waited for (a time, other Jobs, a change or a row), how it ended and when, never
+  what it watched or what met it.
   A page's acts in Dispand itself (`pages/acts.ts`: Stop your Jobs, and turning triggers on and off) run as the person who has it open with a member's reach, even for a manager: it stops only
   a Job they started themselves (by hand, through Stem or from a page they had open), never one that only runs for them or that another person ran again for them, a conversation's or one marked for managers, checked again under the Job's lock. Its transaction first holds the page's row and checks that the version that allowed it is still the page's, so a new version or a deletion waits for the stop or refuses it. Each leaves a `page.used` Audit row, written in the transaction that stops it. The app lets one through
   only on the person's click or key press in the page (`clickedOnly` in `apps/web/src/lib/page-calls.ts`). A click in the frame activates the app's window too,
@@ -268,6 +270,7 @@
   in Chromium and Firefox, and answers with an empty string in WebKit (the test sets a cookie the page reads and checks the frame gets
   nothing). CI runs these checks in all three browsers. Not covered in
   Firefox and WebKit: WebRTC (above), which is why an artifact runs only once its reader has clicked Run on it.
+
 - **First-run setup creates the initial owner.** Sign-up is disabled; `auth.setup` (public) creates the
   owner only while no user exists, and only with the setup code from the server's settings
   (`DISPAND_SETUP_CODE`, random: `docs/user/self-hosting/install.md`), so the first-run window can't be claimed from the network.

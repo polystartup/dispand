@@ -1,0 +1,1 @@
+CREATE INDEX "runs_cause_event_idx" ON "runs" USING btree (("cause"->>'eventId')) WHERE "runs"."cause"->>'eventId' is not null;

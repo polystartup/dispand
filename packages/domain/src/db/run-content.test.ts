@@ -95,7 +95,7 @@ const LISTED: [string, string][] = [
   ["packages/domain/src/pages/requests.ts", "only the Approvals pages asked, which hang on their request and have no run: never a run's question"],
   [
     "packages/domain/src/pages/timeline-read.ts",
-    "`visibleJobs`, no run of a conversation and none marked for managers; of their Questions and Approvals, never a person's own (`apart`), only that one was answered, by whom and when, never its words",
+    "`visibleJobs`, no run of a conversation and none marked for managers; of their Questions and Approvals, never a person's own (`apart`), only that one was answered, by whom and when, never its words; of a Job's cause, only its event id",
   ],
   ["packages/domain/src/pages/reads.ts", "`readableRun` (`visibleJobs`), and no run of a conversation at all; counts of Questions"],
   ["packages/domain/src/platform/call.ts", OWN_JOB],
