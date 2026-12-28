@@ -265,3 +265,28 @@ test("a harness switched to skip approvals between the claim and the start: the 
   expect(step!.status).toBe("failed");
   expect(s.adapter.starts).toHaveLength(0);
 });
+
+test("a rule Job the tick made before its picks, not placed yet, holds a place on every harness its workspace has", async () => {
+  const s = await setup(() => rule({ billing: ["user"] }));
+  await s.list();
+  await s.create("Lead", 1);
+  await s.context.db.update(events).set({ processedAt: new Date() });
+  const createJob = (sp: Parameters<typeof s.engine.createJob>[0], input: Parameters<typeof s.engine.createJob>[1]) => s.engine.createJob(sp, input);
+  // Its step names the agent's harness, A, until its rule places it: it may start on B as well.
+  const button = await call(
+    router.triggers.create,
+    { agentId: s.agent.id, name: "Go", instructions: "Go.", config: { kind: "manual", placement: "button" } },
+    { context: s.context },
+  );
+  const made = await s.context.db.transaction((tx) =>
+    s.engine.createJob(tx, {
+      ownerId: s.context.ownerId,
+      agentId: s.agent.id,
+      triggerId: button.id,
+      cause: { kind: "user", depth: 0 },
+      firing: { type: "manual" },
+    }),
+  );
+  for (const harnessId of [s.a.id, s.b.id])
+    expect(await s.context.db.transaction((tx) => takeOn(tx, harnessId, createJob, new Date(), { madeThisTick: [made] }))).toEqual([]);
+});

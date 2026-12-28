@@ -461,7 +461,9 @@ async function placesOf(
       (select count(*) from ${takeRows} t where t.workspace_id = h.workspace_id and t.state = 'taken'
         and exists (select 1 from ${stepRuns} s where s.run_id = t.run_id and s.harness_id = h.id
           and s.status = 'pending' and not s.working and s.queued_at is null))::int as starting,
-      (select count(distinct s.run_id) from ${stepRuns} s where s.run_id in (${made}) and s.harness_id = h.id)::int as fresh
+      -- A rule Job not placed yet (its step not pinned) may start on any harness of its workspace: it holds a place on each this tick.
+      (select count(distinct s.run_id) from ${stepRuns} s join ${runs} r on r.id = s.run_id where s.run_id in (${made}) and s.harness_id is not null
+        and (s.harness_id = h.id or (s.matched is null and r.snapshot ? 'modelRule' and r.workspace_id = h.workspace_id)))::int as fresh
     from (select 1) one left join ${harnesses} h on h.id = ${harnessId}) p`);
   const row = (result as unknown as { rows: Record<"maxWorking" | "working" | "queued" | "starting" | "fresh" | "free", number>[] }).rows[0]!;
   return {
