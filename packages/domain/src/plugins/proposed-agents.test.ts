@@ -1,11 +1,11 @@
 import { call } from "@orpc/server";
 import { eq } from "drizzle-orm";
 import { expect, test } from "vitest";
-import { agentConsults, agents as agentsTable, agentToolDecisions, pluginConflicts, triggers as triggersTable } from "../db/schema.ts";
+import { agentConsults, agentEscalations, agents as agentsTable, agentToolDecisions, pluginConflicts, triggers as triggersTable } from "../db/schema.ts";
 import { proposalView } from "../platform/proposals.ts";
 import { router } from "../rpc/router.ts";
 import { type JobIdentity, callPlatformTool } from "../platform/call.ts";
-import { approveAs, asCli, ownerContext, runnerWithClis } from "../runners/test-support.ts";
+import { approveAs, asCli, ownerContext, personContext, runnerWithClis } from "../runners/test-support.ts";
 import { startFakeMcp } from "../tools/test-server.ts";
 import { installReviewed, lawFirmMarket } from "./test-support.ts";
 
@@ -98,6 +98,9 @@ test("a Job's copy shows the approver what runs unasked, always or by its rules,
     const mine = await call(router.agents.create, { name: "Mine", harnessId: cli.id, systemPrompt: "", access: "private" }, { context: owner });
     const helper = await call(router.agents.create, { name: "Helper", harnessId: cli.id, systemPrompt: "" }, { context: owner });
     await owner.db.update(agentsTable).set({ consultMode: "whitelist" }).where(eq(agentsTable.id, intake.id));
+    // Whom it may ask, by id in a stable order: each reader is told the names they may know.
+    const askable = (await Promise.all(["zed", "amy"].map((name) => personContext(owner, name, "member")))).map((p) => p.ownerId);
+    await owner.db.insert(agentEscalations).values(askable.map((userId) => ({ agentId: intake.id, userId })));
     await owner.db.insert(agentConsults).values([builder, mine, helper].map((a) => ({ agentId: intake.id, consultedId: a.id })));
     const trigger = await call(
       router.triggers.create,
@@ -121,7 +124,7 @@ test("a Job's copy shows the approver what runs unasked, always or by its rules,
       tools: ["case-law"],
       unasked: ["case-law › find", "case-law › summarize"],
       unaskedWhen: [{ name: "case-law › search", runWhen, neverWhen: [] }],
-      escalations: [],
+      escalations: askable.toSorted((a, b) => (a < b ? -1 : a > b ? 1 : 0)),
     });
   } finally {
     fx.remove();

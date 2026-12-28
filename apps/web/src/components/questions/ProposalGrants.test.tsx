@@ -141,3 +141,12 @@ test("an unlink's card names the triggers it detaches and counts the decisions t
   unlink();
   expect(screen.queryByRole("list")).toBeNull();
 });
+
+test("a whitelist the reader may name none of says only how many it holds, and an empty one that nobody was picked", () => {
+  show("agents_duplicate", { escalateMode: "whitelist", escalations: [], otherEscalations: 2 });
+  expect(screen.getAllByRole("listitem").map((li) => li.textContent)).toContain("May escalate to 2 more people, not named here");
+  expect(screen.queryByText("May escalate: nobody picked")).toBeNull();
+  cleanup();
+  show("agents_duplicate", { escalateMode: "whitelist", escalations: [], otherEscalations: 0 });
+  expect(screen.getByText("May escalate: nobody picked")).toBeTruthy();
+});

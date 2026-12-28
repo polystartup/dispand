@@ -84,7 +84,7 @@ export function ProposalGrants({ item }: { item: { tool: string; shown?: unknown
       ? [t("plugins:picks.rights.consultsAuto")]
       : g.consultMode === "whitelist"
         ? [
-            ...(g.consults?.length ? [t("plugins:picks.rights.consults", { list: list(g.consults.map(visibleText)) })] : []),
+            ...(g.consults?.length ? [t("plugins:picks.rights.consults", { list: list(g.consults.map((name) => visibleText(name))) })] : []),
             ...(g.privateConsults ? [t("questions:proposal.granted.privateConsults", { count: g.privateConsults })] : []),
           ]
         : []),
