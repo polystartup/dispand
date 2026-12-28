@@ -281,7 +281,8 @@ function ExportForm({ workspace, onCut }: { workspace: Space; onCut: () => void 
   // A backup keeps the workspace working: a move's getting ready, asked before, stops first.
   const leaveMove = useMutation({ mutationFn: cancel, onSuccess: () => setPurpose("backup") });
   const problem = passphraseProblem(passphrase);
-  const busy = download.isPending;
+  // Switching to a backup waits for its cancel: nothing else starts meanwhile.
+  const busy = download.isPending || leaveMove.isPending;
   if (waiting)
     return (
       <StillAtWork
@@ -339,7 +340,7 @@ function ExportForm({ workspace, onCut }: { workspace: Space; onCut: () => void 
         </p>
       )}
       <p role="status" className="text-[13px] text-muted empty:hidden">
-        {busy ? t("exportCopy.downloading") : lapsed && t("exportCopy.atWork.lapsed")}
+        {download.isPending ? t("exportCopy.downloading") : lapsed && t("exportCopy.atWork.lapsed")}
       </p>
       <div className={actions}>
         <Button type="submit" className={control} disabled={busy || !confirmation.ready}>

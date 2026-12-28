@@ -430,9 +430,10 @@ test("on an install that holds another workspace no address of the file is looke
   const asked: string[][] = [];
   const accountsOf = async (emails: string[]) => (asked.push(emails), new Map<string, string>());
   const shared = accepted(await reviewed(archive, { alone: false, accountsOf }));
-  expect(shared.accounts).toMatchObject({ rule: "shared", invitations: { listed: ["bob@example.com"], more: 0 } });
+  const pending = setup().invitations.map((i) => i.email);
+  expect(shared.accounts).toMatchObject({ rule: "shared", invitations: { listed: [...pending, "bob@example.com"], more: 0 } });
   const own = accepted(await reviewed(archive, { alone: false, accountsOf, ownerEmail: "bob@example.com" }));
-  expect(own.accounts).toEqual({ rule: "shared", invitations: { listed: [], more: 0 }, held: { conversations: 0, memories: 0, pages: 0 } });
+  expect(own.accounts).toEqual({ rule: "shared", invitations: { listed: pending, more: 0 }, held: { conversations: 0, memories: 0, pages: 0 } });
   expect(asked).toEqual([]);
   await reviewed(archive, { alone: true, accountsOf });
   expect(asked).toEqual([["bob@example.com"]]);

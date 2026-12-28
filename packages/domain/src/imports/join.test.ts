@@ -84,7 +84,7 @@ test("a file that names one address with an account here and one without is answ
     }
     await upload(at, await file(bob));
     const reviewed = accepted(await review(at));
-    expect(reviewed.accounts).toMatchObject({ rule: "shared", invitations: { listed: [bob, bob === known ? unknown : known], more: 0 } });
+    expect(reviewed.accounts).toMatchObject({ rule: "shared", invitations: { listed: ["eve@example.com", bob, bob === known ? unknown : known], more: 0 } });
     expect(Object.keys(reviewed.accounts).toSorted()).toEqual(["held", "invitations", "rule"]);
     const done = accepted(await run({ ...at, gitFileUrls: true } as Owner));
     expect(done.people.listed.map((p) => p.is)).toEqual(["invited", "invited", "invited"]);
