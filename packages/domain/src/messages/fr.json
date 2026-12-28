@@ -72,7 +72,12 @@
     "template": {
       "locked": "Ceci vient de {{plugin}} : changez-le dans les instructions supplémentaires, ou dissociez l'agent de {{plugin}}.",
       "tooLong": "Ses instructions et ses instructions supplémentaires dépassent ensemble 100 000 caractères : raccourcissez les instructions supplémentaires.",
-      "notLinked": "Cet agent n'est pas fait à partir du modèle d'un plugin."
+      "notLinked": "Cet agent n'est pas fait à partir du modèle d'un plugin.",
+      "notFound": "{{plugin}} n’a pas de modèle d’agent « {{template}} ».",
+      "malware": "{{plugin}} a été reconnu comme un logiciel malveillant : aucun agent n’en est créé tant qu’un gestionnaire ne l’a pas mis à jour ou retiré.",
+      "notMade": "Aucun agent n’a été créé à partir de « {{template}} » : regardez ce qu’il attend.",
+      "changed": "{{plugin}} a été mis à jour entre-temps : regardez de nouveau son modèle.",
+      "closedTrigger": "L’un des déclencheurs de son plugin est le déclencheur privé de quelqu’un d’autre : seul son propriétaire peut détacher cet agent."
     }
   },
   "tools": {

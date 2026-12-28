@@ -43,11 +43,14 @@ import { byFieldIds, checkByIds, fieldNames } from "./trigger-fields.ts";
 
 const Name = z.string().trim().min(1).max(100);
 
-/** What the owner picks to set up: definitions by name, each agent with the harness it runs on, and servers to add as tools (triggers come later). */
+/**
+ * What the owner picks to set up: definitions by name, each agent with the harness it runs on (a template may be picked several
+ * times, each agent with its own name, `as`, else the template's), and servers to add as tools (triggers come later).
+ */
 export const SetupPick = z.object({
   primitives: z.array(Name).max(100).optional(),
   agents: z
-    .array(z.object({ name: Name, harnessId: z.string().max(64) }))
+    .array(z.object({ name: Name, harnessId: z.string().max(64), as: Name.optional() }))
     .max(100)
     .optional(),
   triggers: z.array(Name).max(100).optional(),
@@ -57,6 +60,12 @@ export const SetupPick = z.object({
     .optional(),
 });
 export type SetupPick = z.infer<typeof SetupPick>;
+
+/**
+ * A member's agent made from a template (`agents.createFromTemplate`), in place of a manager's setup: no tool is added (what isn't one
+ * yet waits), a table it names that isn't made doesn't hold it back, its tools start on Ask, and these are its own.
+ */
+export type FromTemplate = { description?: string; model?: string | null; access?: "workspace" | "private"; extraInstructions?: string };
 
 /** A definition that can't be made yet, and why. */
 export type Waiting = { definition: string; reason: Text };
@@ -96,16 +105,16 @@ async function ownTables(db: Db | Tx, workspaceId: string, names: string[]) {
  * then what makes a table primitive, so a reference or a parent always names a table already
  * made. A definition this plugin made before is reused by its recorded id while that row exists,
  * whatever it is called now; a table or field that is gone is made again. A table name that isn't
- * one of the plugin's definitions names a table of the workspace. Agents come last, each a copy of
- * its definition: it has no link to the plugin, so an update of the plugin never rewrites it. Each
- * item is parsed with its procedure's input, as a proposal's is.
+ * one of the plugin's definitions names a table of the workspace. Agents come last, each made from
+ * its definition and following it (`agents/template.ts`); with `template`, one agent a member makes
+ * from it (`plugins/from-template.ts`). Each item is parsed with its procedure's input, as a proposal's is.
  */
 export async function setupItems(
   db: Db | Tx,
   workspaceId: string,
   pluginId: string,
   pick: SetupPick,
-  fromInstall = false,
+  { fromInstall = false, template }: { fromInstall?: boolean; template?: FromTemplate } = {},
 ): Promise<{ items: ProposalItem[]; waiting: Waiting[] }> {
   const [plugin] = await db
     .select({
@@ -263,6 +272,8 @@ export async function setupItems(
     tableOf,
     prior: items,
     fromInstall,
+    template,
+    generated: plugin.source === "generated",
   });
   items.push(...agentItems.items);
   waiting.push(...agentItems.waiting);
@@ -282,6 +293,27 @@ export async function setupItems(
 
 /** The workspace's tools a plugin's agents may get: never one of private accounts, each person's own. */
 const sharedIn = (workspaceId: string) => and(eq(toolsTable.workspaceId, workspaceId), eq(toolsTable.signInMode, "shared"));
+
+/**
+ * The workspace's agents that follow the plugin's templates, oldest first, with the template each follows. Never a private agent:
+ * none follows a template. A generated plugin's drafts are linked to nothing: those it made are the agents its `from` records.
+ */
+async function followingAgents(db: Db | Tx, workspaceId: string, pluginId: string, from: Record<string, string>, generated: boolean) {
+  const recorded = new Map(Object.entries(from).flatMap(([key, id]) => (key.startsWith("agent:") ? [[id, key.slice("agent:".length)] as const] : [])));
+  return generated
+    ? (
+        await db
+          .select({ id: agentsTable.id, name: agentsTable.name })
+          .from(agentsTable)
+          .where(and(inArray(agentsTable.id, [...recorded.keys(), ""]), eq(agentsTable.workspaceId, workspaceId), eq(agentsTable.access, "workspace")))
+          .orderBy(asc(agentsTable.createdAt), asc(agentsTable.id))
+      ).map((a) => ({ ...a, template: recorded.get(a.id) ?? null }))
+    : await db
+        .select({ id: agentsTable.id, template: agentsTable.pluginComponent, name: agentsTable.name })
+        .from(agentsTable)
+        .where(and(eq(agentsTable.pluginId, pluginId), eq(agentsTable.workspaceId, workspaceId), eq(agentsTable.access, "workspace")))
+        .orderBy(asc(agentsTable.createdAt), asc(agentsTable.id));
+}
 
 /**
  * The `agents_create` items of the agents picked, numbered from `first`: each with its definition's
@@ -308,6 +340,8 @@ async function agentSetup(
     tableOf,
     prior,
     fromInstall,
+    template,
+    generated,
   }: {
     workspaceId: string;
     pluginId: string;
@@ -322,14 +356,17 @@ async function agentSetup(
     prior: ProposalItem[];
     /** Run from the install, which shows no items: no server it didn't tick is added, and every tool given starts on Ask. */
     fromInstall: boolean;
+    template: FromTemplate | undefined;
+    /** A generated plugin's drafts are linked to nothing: those it made are the agents its `from` records. */
+    generated: boolean;
   },
 ): Promise<{ items: ProposalItem[]; waiting: Waiting[] }> {
   const first = prior.length;
-  const picked: { definition: AgentDefinition; harnessId: string }[] = [];
+  const picked: { definition: AgentDefinition; harnessId: string; name: string; named: boolean }[] = [];
   for (const p of pick.agents ?? []) {
     const definition = definitions.find((d) => same(d.name, p.name));
     if (!definition) refuse("plugins.setup.notAgent", { name: p.name });
-    if (!picked.some((a) => a.definition === definition)) picked.push({ definition, harnessId: p.harnessId });
+    picked.push({ definition, harnessId: p.harnessId, name: p.as ?? definition.name, named: p.as !== undefined });
   }
   for (const p of pick.servers ?? []) if (!servers.some((s) => s.name === p.name)) refuse("plugins.setup.notServer", { name: p.name });
   const triggers: TriggerDefinition[] = [];
@@ -340,18 +377,22 @@ async function agentSetup(
   }
   if (!picked.length && !pick.servers?.length && !triggers.length) return { items: [], waiting: [] };
 
-  // The agents this plugin made before, still there: they are reused, and may be consulted.
-  const recorded = definitions.flatMap((d) => from[`agent:${d.name}`] ?? []);
-  const agentRows = recorded.length
-    ? await db
-        .select({ id: agentsTable.id })
-        .from(agentsTable)
-        .where(and(inArray(agentsTable.id, recorded), eq(agentsTable.workspaceId, workspaceId)))
-    : [];
+  // What a consult or a trigger names goes to the first agent made from that template here, else to the oldest one that follows it.
+  const following = await followingAgents(db, workspaceId, pluginId, from, generated);
   const agentOf = new Map<string, Ref>();
-  for (const d of definitions) {
-    const id = from[`agent:${d.name}`];
-    if (id && agentRows.some((r) => r.id === id)) agentOf.set(d.name.toLowerCase(), id);
+  for (const a of following) if (a.template && !agentOf.has(a.template.toLowerCase())) agentOf.set(a.template.toLowerCase(), a.id);
+  const madeHere = new Set<string>();
+  // An agent of the template is the one an earlier setup made, whatever the owner renamed it, which a setup cut short resumes
+  // from; picked under a name of its own, only the one by that name, so a second of the same template is another agent.
+  // A member's agent made from a template is always a new one.
+  const already = (p: (typeof picked)[number]) =>
+    template ? undefined : following.find((a) => a.template !== null && same(a.template, p.definition.name) && (!p.named || same(a.name, p.name)));
+  for (const p of picked) {
+    const found = already(p);
+    if (found && !madeHere.has(p.definition.name.toLowerCase())) {
+      agentOf.set(p.definition.name.toLowerCase(), found.id);
+      madeHere.add(p.definition.name.toLowerCase());
+    }
   }
 
   // The plugin's skill package and the skills installed in it.
@@ -374,7 +415,7 @@ async function agentSetup(
   const noTable = (table: string) => unread(table) ?? say("plugins.setup.waiting.noTable", { table });
 
   // An agent comes after the ones it consults, so it can name them; in a loop, the first one placed waits for its consult.
-  const pending = picked.filter((a) => !agentOf.has(a.definition.name.toLowerCase()));
+  const pending = picked.filter((p) => !already(p));
   const ordered: typeof pending = [];
   while (pending.length) {
     const ready = pending.find((a) => a.definition.consults.every((c) => !pending.some((o) => o !== a && same(o.definition.name, c.agent))));
@@ -410,6 +451,8 @@ async function agentSetup(
       continue;
     }
     const definition = `tool:${name}`;
+    // A member's agent gets the tools there are: adding one is a manager's.
+    if (template) continue;
     if (id !== null) {
       const entry = catalogEntry(id);
       if (entry?.kind !== "http") {
@@ -450,17 +493,19 @@ async function agentSetup(
     items.push({ tool: "plugins_add_server", input: { pluginId, server: name, url: server.url, transport: server.transport }, from: `server:${name}` });
   }
 
-  for (const { definition: d, harnessId } of ordered) {
+  for (const { definition: d, harnessId, name } of ordered) {
     const key = `agent:${d.name}`;
     // Written out even when the definition leaves it out (`agents.create` takes all then), so the owner reads the grant.
     let dataTables: Ref[] | "all" = "all";
     if (Array.isArray(d.tables)) {
       const missing = d.tables.filter((n) => tableNamed(n) === undefined);
-      if (missing.length) {
+      // A manager's setup waits for the tables it works on; a member's agent is made without them, which a manager gives later.
+      if (missing.length && !template) {
         waiting.push({ definition: key, reason: noTable(missing[0]!) });
         continue;
       }
-      dataTables = d.tables.map((n) => tableNamed(n)!);
+      for (const table of missing) waiting.push({ definition: key, reason: noTable(table) });
+      dataTables = d.tables.flatMap((n) => tableNamed(n) ?? []);
     }
     for (const s of d.skills.filter((s) => !installed.includes(s)))
       waiting.push({ definition: key, reason: say("plugins.setup.waiting.noSkill", { skill: s }) });
@@ -482,25 +527,35 @@ async function agentSetup(
       if (agent) consults.push({ agentId: agent });
       else waiting.push({ definition: key, reason: say("plugins.setup.waiting.noConsult", { agent: c.agent }) });
     }
-    agentOf.set(d.name.toLowerCase(), { $item: first + items.length });
+    // A private agent follows no template: it takes the plugin's instructions as its own, its additional ones after them.
+    const own = template?.access === "private";
+    if (!own && !madeHere.has(d.name.toLowerCase())) {
+      agentOf.set(d.name.toLowerCase(), { $item: first + items.length });
+      madeHere.add(d.name.toLowerCase());
+    }
+    const extra = template?.extraInstructions ?? "";
     const input = {
-      name: d.name,
-      description: d.description,
+      name,
+      description: template?.description ?? d.description,
       harnessId,
-      systemPrompt: d.systemPrompt,
+      systemPrompt: own && extra ? `${d.systemPrompt}\n\n${extra}` : d.systemPrompt,
+      ...(extra && !own ? { extraInstructions: extra } : {}),
+      ...(template?.model !== undefined ? { model: template.model } : {}),
+      ...(template?.access ? { access: template.access } : {}),
       ...(d.bundles ? { bundles: d.bundles } : {}),
       ...(d.selfLearning ? { selfLearning: d.selfLearning } : {}),
       dataTables,
       skillPackageIds: pkg && d.skills.some((s) => installed.includes(s)) ? [pkg.id] : [],
       toolIds,
-      ...(fromInstall && toolIds.length ? { toolPermissions: toolIds.map((toolId) => ({ toolId, unasked: [] })) } : {}),
+      ...((fromInstall || template) && toolIds.length ? { toolPermissions: toolIds.map((toolId) => ({ toolId, unasked: [] })) } : {}),
       consultMode: definedConsultMode(d),
       // A plugin names no people: on whitelist, the list starts empty for a person to fill.
       escalateMode: definedEscalateMode(d),
       preferAgents: d.preferAgents ?? false,
       ...(consults.length ? { consults } : {}),
     };
-    items.push({ tool: "agents_create", input, from: key });
+    // `from` names its template, which links it (`runItemsAsOwner`); a private one is linked to nothing.
+    items.push({ tool: "agents_create", input, ...(own ? {} : { from: key }) });
   }
 
   // Triggers last, each on its agent: made before, or by an item above. A trigger made before is reused by its recorded id.
@@ -512,6 +567,8 @@ async function agentSetup(
         .where(
           and(
             inArray(triggersTable.id, made),
+            // Still the plugin's: one its agent's unlink took along is no longer a trigger of it to reuse.
+            eq(triggersTable.pluginId, pluginId),
             inArray(triggersTable.agentId, db.select({ id: agentsTable.id }).from(agentsTable).where(eq(agentsTable.workspaceId, workspaceId))),
           ),
         )
@@ -646,7 +703,8 @@ export function runItemsAsOwner(context: PluginContext, pluginId: string, items:
       const elementOf = (item: ProposalItem) => {
         if (plugin?.source === "generated") return undefined;
         if (!item.from || !/^(primitive|field|agent|trigger):/.test(item.from)) return undefined;
-        const component = (item.input as { name: string }).name;
+        // An agent's own name may be another: it follows the template its `from` names.
+        const component = item.from.startsWith("agent:") ? item.from.slice("agent:".length) : (item.input as { name: string }).name;
         const definition = item.from.startsWith("primitive:") ? plugin?.definitions.primitives.find((p) => p.name === component) : undefined;
         return { pluginId, component, ...(definition ? { definition } : {}) };
       };

@@ -138,6 +138,12 @@ export type InitialContext = {
    * transaction, without reading the session again. Server-owned; never built from request input.
    */
   pageApprover?: { by: string };
+  /**
+   * The person a procedure already admitted from their session, whose call makes things through other procedures in its own
+   * transaction (`plugins/from-template.ts`): `member` reads their role there live, without a second session lookup outside
+   * it. Their own act. Server-owned; never built from request input.
+   */
+  admitted?: { by: string };
   /** Server-owned bindings of a reviewed agent grant; never built from request input. */
   approvedToolTargets?: { toolId: string; target: string; strictTarget?: string }[];
   /** The workflow as it was when the item that saves it was proposed (`workflows_save`): the save refuses one changed since. Server-owned. */
@@ -421,6 +427,7 @@ async function identify(context: InitialContext): Promise<{ ownerId: string; job
     annotate({ "dispand.owner.id": context.pageApprover.by });
     return { ownerId: context.pageApprover.by, jobPlace: undefined };
   }
+  if (context.admitted) return { ownerId: context.admitted.by, jobPlace: undefined };
   const { headers, response: session } = await context.auth.api.getSession({
     headers: context.headers,
     returnHeaders: true,

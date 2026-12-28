@@ -152,6 +152,53 @@ test("an owner's change of a plugin trigger's check is theirs: the plugin's next
   }
 });
 
+test("deleting an agent leaves no conflict of its plugin triggers waiting", async () => {
+  const { ctx, pluginId, remove } = await setUp();
+  try {
+    const [trigger] = await ctx.db.select().from(schema.triggers).where(eq(schema.triggers.pluginComponent, "Matter changed"));
+    // Given to Stem: it waits on the trigger.
+    await ctx.db.insert(schema.pluginConflicts).values({
+      id: "conflict_held",
+      ownerId: ctx.ownerId,
+      pluginId,
+      kind: "trigger",
+      elementId: trigger!.id,
+      field: "instructions",
+      old: null,
+      mine: "Mine",
+      next: "Next",
+      status: "stem",
+    });
+    const held = () => ctx.db.select().from(schema.pluginConflicts).where(eq(schema.pluginConflicts.elementId, trigger!.id));
+    expect(await held()).toHaveLength(1);
+    await call(router.agents.delete, { id: trigger!.agentId }, { context: ctx });
+    expect(await held()).toEqual([]);
+  } finally {
+    remove();
+  }
+});
+
+test("an agent made from a template after the screen was shown makes the update look again: nothing reaches it unseen", async () => {
+  const { ctx, pluginId, files, agent, preview, publish, remove } = await setUp();
+  try {
+    publish({ [DRAFTING]: edited(files[DRAFTING]!, "as a draft in the mailbox.", "as a draft.") });
+    const shown = await preview();
+    const drafting = await agent("Drafting");
+    const made = await call(
+      router.agents.createFromTemplate,
+      { pluginId, template: "Drafting", name: "Drafting, Paris", harnessId: drafting.harnessId },
+      { context: ctx },
+    );
+    await expect(call(router.plugins.update, { id: pluginId, reviewed: shown.reviewed }, { context: ctx })).rejects.toMatchObject({ code: "CONFLICT" });
+    expect((await ctx.db.select().from(schema.agents).where(eq(schema.agents.id, made.id)))[0]!.systemPrompt).toContain("as a draft in the mailbox");
+    // Looked at again, it reaches both.
+    await call(router.plugins.update, { id: pluginId, reviewed: (await preview()).reviewed }, { context: ctx });
+    expect((await ctx.db.select().from(schema.agents).where(eq(schema.agents.id, made.id)))[0]!.systemPrompt).not.toContain("in the mailbox");
+  } finally {
+    remove();
+  }
+});
+
 test("an update applies only what was shown: a version published after the screen is refused, and nothing of it is applied", async () => {
   const { ctx, pluginId, files, agent, preview, publish, remove } = await setUp();
   try {

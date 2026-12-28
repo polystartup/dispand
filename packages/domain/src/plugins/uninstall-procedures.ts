@@ -15,7 +15,7 @@ import {
   tools as toolsTable,
   triggers as triggersTable,
 } from "../db/schema.ts";
-import { beforeRemoval } from "../agents/audit.ts";
+import { beforeRemoval, recordAgentUpdated } from "../agents/audit.ts";
 import { endRunsLostIn } from "../agents/tool-ask.ts";
 import { calledBy } from "../audit/record.ts";
 import { returnAttachments } from "../data/files.ts";
@@ -120,6 +120,7 @@ export async function removeElements(
   const out = await context.engine.deleteAgents(tx, calledBy(context), of("agent", false), of("trigger", false));
   for (const id of of("agent", true)) {
     await tx.update(agentsTable).set(UNLINKED).where(eq(agentsTable.id, id));
+    await recordAgentUpdated(tx, calledBy(context), id, { instructions: "changed", reason: "unlinked" });
     await tx.update(triggersTable).set({ pluginId: null, pluginComponent: null, upstream: null, overridden: [] }).where(eq(triggersTable.agentId, id));
   }
   for (const id of of("skill", false)) {

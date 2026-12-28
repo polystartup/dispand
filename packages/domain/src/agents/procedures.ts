@@ -5,7 +5,7 @@ import { and, asc, eq, inArray, notInArray, sql } from "drizzle-orm";
 import { z } from "zod";
 import { ModelRule } from "../models/match.ts";
 import { boundTools, missingOn, previewRule as preview } from "../models/resolve.ts";
-import { refuseChange, refuseNaming } from "../data/managers-only.ts";
+import { refuseChange, refuseNaming, triggerTables } from "../data/managers-only.ts";
 import { markedTables, namedTables } from "../data/table-access.ts";
 import type { Db } from "../db/client.ts";
 import {
@@ -19,8 +19,10 @@ import {
   plugins,
   runners,
   skillPackages,
+  skills as skillsTable,
   tables as tablesTable,
   tools as toolsTable,
+  triggers as triggersTable,
   user,
 } from "../db/schema.ts";
 import { message } from "../messages/index.ts";
@@ -37,7 +39,7 @@ import { calledBy, recordAudit } from "../audit/record.ts";
 import { readableRun } from "../workspace/access.ts";
 import { actionCounts } from "./action-counts.ts";
 import { type AgentChanges, beforeRemoval, recordAgentUpdated, ruleChange } from "./audit.ts";
-import { lockAgents, lockTables } from "../engine/step-rows.ts";
+import { lockAgents, lockTables, lockTriggers } from "../engine/step-rows.ts";
 import { MAX_SESSION_NATIVE_PLUGINS } from "../engine/tooling.ts";
 import { enabledActions } from "../tools/catalog.ts";
 import { StorableText } from "../workflows/model.ts";
@@ -233,17 +235,28 @@ const MAX_INSTRUCTIONS = 100_000;
 export const tooLong = (systemPrompt: string, extra: string) => systemPrompt.length + (extra ? extra.length + 2 : 0) > MAX_INSTRUCTIONS;
 
 /**
- * Refuses a person's change of what an agent's plugin locks while it follows the template: its instructions, and the plugin's skills it
- * has. Its other settings are its owner's, giving it less than the template asks for included.
+ * Refuses a person's change of what an agent's plugin locks while it follows the template: its instructions, and the plugin's skills
+ * its template names. Its other settings are its owner's, giving it less than the template asks for included, and a skill of the
+ * plugin its owner gave it on top.
  */
-async function refuseLocked(tx: Tx, held: { id: string; pluginId: string | null; systemPrompt: string }, systemPrompt: string, packageIds: string[]) {
-  const theirs = await tx
-    .select({ id: agentSkills.packageId })
-    .from(agentSkills)
-    .innerJoin(skillPackages, eq(skillPackages.id, agentSkills.packageId))
-    .where(and(eq(agentSkills.agentId, held.id), eq(skillPackages.pluginId, held.pluginId!)));
+async function refuseLocked(
+  tx: Tx,
+  held: { id: string; pluginId: string | null; pluginComponent: string | null; systemPrompt: string },
+  systemPrompt: string,
+  packageIds: string[],
+) {
+  const [plugin] = await tx.select({ name: plugins.name, definitions: plugins.definitions }).from(plugins).where(eq(plugins.id, held.pluginId!));
+  const named =
+    plugin?.definitions.agents.find((d) => held.pluginComponent !== null && d.name.toLowerCase() === held.pluginComponent.toLowerCase())?.skills ?? [];
+  const theirs = named.length
+    ? await tx
+        .selectDistinct({ id: agentSkills.packageId })
+        .from(agentSkills)
+        .innerJoin(skillPackages, eq(skillPackages.id, agentSkills.packageId))
+        .innerJoin(skillsTable, eq(skillsTable.packageId, skillPackages.id))
+        .where(and(eq(agentSkills.agentId, held.id), eq(skillPackages.pluginId, held.pluginId!), inArray(skillsTable.name, named)))
+    : [];
   if (systemPrompt === held.systemPrompt && theirs.every((p) => packageIds.includes(p.id))) return;
-  const [plugin] = await tx.select({ name: plugins.name }).from(plugins).where(eq(plugins.id, held.pluginId!));
   throw new ORPCError("FORBIDDEN", message("agent.template.locked", { plugin: plugin?.name ?? "" }));
 }
 
@@ -476,7 +489,10 @@ const create = memberProcedure.input(NewAgent).handler(async ({ input, context }
     await escalations(tx, row!.workspaceId, row!.id, people);
     // A rule it is made with says who chose it, as a later change of it does.
     if (row!.modelRule) await recordAgentUpdated(tx, calledBy(context), row!.id, ruleChange(row!.modelRule));
-    if (context.pluginRecord) await recordCreated(tx, context.pluginRecord.pluginId, "agent", row!.id, context.pluginRecord.from);
+    // An agent made from a template is found by its link (`plugin_id`, `plugin_component`), as many as are made: only a generated
+    // plugin's, which links none, is recorded under its draft.
+    if (context.pluginRecord)
+      await recordCreated(tx, context.pluginRecord.pluginId, "agent", row!.id, context.pluginElement ? undefined : context.pluginRecord.from);
     await context.pageAct?.(tx, row!.id);
     // As saved: its row and its tables, read together.
     const [saved] = await agentsWithTables(tx).where(eq(agentsTable.id, row!.id));
@@ -668,9 +684,21 @@ const remove = memberProcedure.input(z.object({ id: z.string() })).handler(async
     // Held from here, as a workflow's save holds the agents it names: one saved meanwhile is seen.
     // Deleted by another call meanwhile: nothing to delete, never told deleted twice.
     if (!(await lockAgents(tx, eq(agentsTable.id, input.id))).length) throw new ORPCError("NOT_FOUND", message("agent.notFound"));
-    await refuseChange(tx, context, { agentIds: [input.id] });
+    // Its triggers go with it: one that names a table the caller may not open is a manager's to stop, as its own delete is. Held
+    // first, as the deletion takes them: one changed meanwhile is read as it is now.
+    await lockTriggers(tx, eq(triggersTable.agentId, input.id));
+    const going = await tx
+      .select({ id: triggersTable.id, config: triggersTable.config, doneWhen: triggersTable.doneWhen })
+      .from(triggersTable)
+      .where(eq(triggersTable.agentId, input.id));
+    await refuseChange(tx, context, { agentIds: [input.id], tableIds: going.flatMap((t) => triggerTables(t.config, t.doneWhen)) });
     if (await agentInUse(tx, context.access.workspaceId, input.id)) throw new ORPCError("CONFLICT", message("agent.workflowUses"));
     const recordLoss = await beforeRemoval(tx, { agents: [input.id] });
+    // A plugin trigger of it leaves no conflict waiting behind, nor the Approval only that held open.
+    await forgetConflicts(
+      tx,
+      going.map((t) => t.id),
+    );
     const out = await context.engine.deleteAgents(tx, calledBy(context), [input.id]);
     await recordLoss(calledBy(context));
     await context.pageAct?.(tx, input.id);

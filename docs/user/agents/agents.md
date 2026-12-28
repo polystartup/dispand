@@ -173,6 +173,8 @@ When its owner leaves the workspace, a private agent stops and stays, until the 
 
 ## Agents a plugin brought
 
+An installed plugin's agents are templates. Any member makes agents from them, as many as they need: **New agent**, then **From a template**, pick one, give the agent its name and harness, and optionally its **Additional instructions**. The plugin's tables the template works on that don't exist yet are made with the agent, in one step ("Also creates the tables Clients and Matters."); if any part is refused, nothing is made. What the template needs that isn't set up yet (a tool, a skill, a table you can't make) is listed, and the agent is made without it: its tools start on **Ask** and a manager sets up the rest. A table only managers open is left out of a member's agent; a manager gives it. A private agent made from a template takes the plugin's instructions as its own and follows no plugin. Nothing is made from a plugin found to be malware.
+
 An agent made from a plugin's agent follows it: the plugin alone writes its instructions and the skills it brings, and each update of the plugin brings them up to date. Everything else is yours: its name, harness, model, the other skills and tools you give it, and its **Additional instructions**, which the agent reads after the plugin's own. Changing the plugin's instructions, or taking away a skill it brings, is refused ("This comes from `<plugin>`: change it in Additional instructions, or unlink the agent from `<plugin>`.").
 
 To make it fully yours, unlink it from the plugin. Its instructions become the plugin's followed by your additional instructions, in one text you can edit, and the plugin's updates no longer change it. Unlinking can't be undone. See [Plugins](../tools/plugins.md).

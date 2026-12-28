@@ -292,7 +292,7 @@ export const install = managerProcedure.input(InstallInput).handler(({ input, co
           agentIds.push(id);
         }
         // What the setup would make, checked before anything is kept: a pick it can't make refuses the install.
-        if (setupPicked) await setupItems(tx, context.access.workspaceId, pluginId, input.setup!, true);
+        if (setupPicked) await setupItems(tx, context.access.workspaceId, pluginId, input.setup!, { fromInstall: true });
         await recordPluginLife(tx, context, "plugin.installed", pluginId, { skills: Number(!!packageId), tools: tools.length, agents: agentIds.length });
         return { tools, agentIds };
       });
@@ -306,7 +306,7 @@ export const install = managerProcedure.input(InstallInput).handler(({ input, co
     const made = { pluginId, toolIds: created.tools.map((t) => t.id), agentIds: created.agentIds };
     if (!setupPicked) return { ...made, setup: undefined };
     // Set up as `setUp` does, from the definitions the token covers: an item refused leaves the plugin installed, and Set up goes on from there.
-    const items = await setupItems(context.db, context.access.workspaceId, pluginId, input.setup!, true);
+    const items = await setupItems(context.db, context.access.workspaceId, pluginId, input.setup!, { fromInstall: true });
     // From a Job, under its context: its approved item is the owner's approval, and each item's procedure checks it as it does a call of the owner.
     const { outcomes } = await runItemsAsOwner(context, pluginId, items.items);
     return { ...made, setup: { outcomes, waiting: items.waiting } };
@@ -385,10 +385,21 @@ async function createdNames(db: Db, workspaceId: string, rows: PluginRow[], hidd
 /** The kind a definition's key in `created.from` makes. */
 const MADE: Record<"primitive" | "agent" | "trigger", CreatedKind> = { primitive: "table", agent: "agent", trigger: "trigger" };
 
-/** A plugin's definitions, each with whether what was set up from it is still there: not that of a table in `hidden`. */
-function definitionsView(row: PluginRow, named: Record<CreatedKind, Named[]>, hidden: Set<string>) {
+/**
+ * A plugin's definitions, each with whether what was set up from it is still there: not that of a table in `hidden`. An agent
+ * template is set up while an agent follows it (`following`, their templates), a trigger while it is still the plugin's (`linked`): one
+ * unlinked with its agent is offered again; a generated plugin's drafts, by what it recorded.
+ */
+function definitionsView(
+  row: PluginRow,
+  named: Record<CreatedKind, Named[]>,
+  hidden: Set<string>,
+  following?: { templates: (string | null)[]; linked: Set<string> },
+) {
   const setUp = (key: "primitive" | "agent" | "trigger", name: string) => {
+    if (key === "agent" && following) return following.templates.some((t) => t !== null && t.toLowerCase() === name.toLowerCase());
     const id = row.created.from?.[`${key}:${name}`];
+    if (key === "trigger" && following && (id === undefined || !following.linked.has(id))) return false;
     return id !== undefined && named[MADE[key]].some((n) => n.id === id);
   };
   const { agents, primitives, triggers } = row.definitions;
@@ -453,6 +464,10 @@ export const list = memberProcedure.handler(async ({ context }) => {
         .where(inArray(agentsTable.pluginId, ids))
         .orderBy(asc(agentsTable.name))
     : [];
+  // The plugins' triggers still theirs: one unlinked with its agent is set up no more.
+  const linked = new Set(
+    ids.length ? (await context.db.select({ id: triggersTable.id }).from(triggersTable).where(inArray(triggersTable.pluginId, ids))).map((t) => t.id) : [],
+  );
   const hidden = await hiddenTables(context.db, tableCaller(context));
   const created = await createdNames(context.db, context.access.workspaceId, rows, hidden, triggerReader(context));
   const auto = await autoUpdates(context.db, context.pluginScans, rows, markets);
@@ -536,7 +551,7 @@ export const list = memberProcedure.handler(async ({ context }) => {
       tables: named.table,
       fields: named.field,
       triggers: named.trigger,
-      definitions: definitionsView(r, named, hidden),
+      definitions: definitionsView(r, named, hidden, { templates: agents.map((a) => a.component), linked }),
       // What the plugin offers that wasn't imported (or was added upstream since).
       available: {
         skills: r.components.skills.filter((s) => !imported.some((i) => i.name === s.name)),

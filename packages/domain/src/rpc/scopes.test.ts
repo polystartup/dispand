@@ -184,6 +184,7 @@ test("a procedure refuses a Job only through notJob, and these are the procedure
     "agents.chat",
     "agents.cliRules",
     "agents.closed",
+    "agents.createFromTemplate",
     "agents.opening",
     "agents.previewRule",
     "agents.privateCopy",

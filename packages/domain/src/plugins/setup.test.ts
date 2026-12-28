@@ -407,7 +407,8 @@ test("the fixture's agents are set up as the plugin's, with their tables, skill 
   expect(rows.map((r) => [r.pluginId, r.component]).sort()).toEqual(AGENTS.map((name) => [pluginId, name]).sort());
   const created = await createdOf(ctx, pluginId);
   expect(created.agent?.sort()).toEqual([intake.id, drafting.id, upkeep.id].sort());
-  expect(created.from).toMatchObject({ "agent:Intake and research": intake.id, "agent:Drafting": drafting.id, "agent:Matter upkeep": upkeep.id });
+  // Found by their link, as many as are made from a template: none is recorded under its definition.
+  expect(Object.keys(created.from ?? {}).filter((k) => k.startsWith("agent:"))).toEqual([]);
   remove();
 });
 

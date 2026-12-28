@@ -39,7 +39,8 @@ const OTHERS: Record<string, string> = {
     "auth.setup auth.resetPassword auth.status auth.me profile.get profile.update push.subscribe push.unsubscribe push.refresh push.remove notifications.get notifications.update notes.markRead connectedApps.list connectedApps.disconnect profile.linkProvider accessTokens.create accessTokens.list accessTokens.revoke",
   "the machines and models agents run on, which name none":
     "runners.setup runners.pairing runners.approvePairing runners.refusePairing runners.update runners.revoke runners.installUpdate runners.refreshClis runners.startEnrollment runners.subscriptions runners.endSubscription runners.move runners.setPlanLimit agents.previewRule spending.setPlanLimit harnesses.create harnesses.models harnesses.detect harnesses.setLimit",
-  "makes a new agent, Stem, or a plugin's draft": "agents.ensureAssistant agents.draft",
+  "makes a new agent, Stem, a plugin's draft, or one from a plugin's template, which consults no private agent":
+    "agents.ensureAssistant agents.draft agents.createFromTemplate",
   "makes a new skill, which no agent has yet; writes one of its files and answers nothing; or a marketplace, which holds plugins only":
     "skills.create skills.setFile skills.removeFile marketplaces.list marketplaces.add marketplaces.remove marketplaces.sync",
   "a plugin, which no private agent is of":
