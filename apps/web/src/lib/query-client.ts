@@ -23,6 +23,7 @@ const makesStale: Partial<Record<OrpcPath, OrpcPath[]>> = {
   "plugins.setUp": PLUGIN_WORK,
   "plugins.update": PLUGIN_WORK,
   "plugins.resetOverride": PLUGIN_WORK,
+  "plugins.addServer": ["plugins", "tools"],
   // The Inbox's Approval of the update goes with it.
   "plugins.resolveConflict": [...PLUGIN_WORK, "questions"],
   // A sync may change what a plugin entry holds, and every cached preview.
