@@ -290,6 +290,7 @@
     "full": "An agent keeps at most 20 cases: delete one first."
   },
   "managersOnlyJob": "Managers only: this Job read a table only managers can open.",
+  "narrowedJob": "Private code: this Job opened a repository that isn't public, so for the rest of the Job its session reaches the internet only at the package registries and Dispand, and its browser opens only its own app.",
   "uncertain": {
     "line": "Outcome unknown: {{action}} on {{tool}}, {{when}} (call {{id}}). It may or may not have happened: check the service before doing it again.",
     "asked": "Outcome unknown: {{action}} on {{tool}}, {{when}} (call {{id}}). A person was asked whether it happened; until they answer, it isn't done again.",

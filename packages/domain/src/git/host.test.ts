@@ -1,6 +1,6 @@
 import { createServer, type Server } from "node:http";
 import { expect, onTestFinished, test } from "vitest";
-import { hostTips } from "./host.ts";
+import { hostTips, isPublicRepository } from "./host.ts";
 import { openPullRequest, publishedText } from "./publish.ts";
 import { pushRefusal } from "./stage.ts";
 
@@ -23,6 +23,16 @@ test("a host's discovery that refuses, fails or says nothing readable is told ap
   expect(await hostTips(await host(200, "not a git advertisement"), "Basic eA==", never)).toBe("failed");
   // Nothing listens on port 9.
   expect(await hostTips("http://127.0.0.1:9", "Basic eA==", never)).toBe("failed");
+});
+
+test("a repository is public only when GitHub says so readably: a refusal, an unreadable answer or no answer counts as private", async () => {
+  const repo = { owner: "acme", name: "api" };
+  expect(await isPublicRepository(await host(200, JSON.stringify({ private: false, visibility: "public" })), "t", repo, never)).toBe(true);
+  expect(await isPublicRepository(await host(200, JSON.stringify({ private: false, visibility: "internal" })), "t", repo, never)).toBe(false);
+  expect(await isPublicRepository(await host(404, "{}"), "t", repo, never)).toBe(false);
+  expect(await isPublicRepository(await host(200, "not json"), "t", repo, never)).toBe(false);
+  // Nothing listens on port 9.
+  expect(await isPublicRepository("http://127.0.0.1:9", "t", repo, never)).toBe(false);
 });
 
 test("a pull request opened, or why not, in Dispand's words", async () => {

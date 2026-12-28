@@ -348,6 +348,41 @@ export async function tunnelAddress(
   return addresses;
 }
 
+/**
+ * A session's outside access once its Job holds private code (`session.narrow`, protocol 65): shared by every worker of the
+ * session, it only ever narrows. Narrowed, a CONNECT reaches only one of `hosts`, named as written (never an address, never
+ * looked up first), on port 443, and the tunnels already open to any other host are cut.
+ */
+export class Narrowing {
+  private allowed: ReadonlySet<string> | null = null;
+  private readonly listeners = new Set<() => void>();
+
+  constructor(hosts?: readonly string[]) {
+    if (hosts?.length) this.allowed = new Set(hosts);
+  }
+
+  get narrowed(): boolean {
+    return this.allowed !== null;
+  }
+
+  /** Whether a CONNECT to `host`:`port` may go: anywhere the route allows until narrowed, then only to a listed name on 443. */
+  allows(host: string, port: number): boolean {
+    return this.allowed === null || (port === 443 && isIP(host) === 0 && this.allowed.has(host));
+  }
+
+  /** Narrows to `hosts`, or to fewer if it already was: never wider. */
+  narrow(hosts: readonly string[]): void {
+    this.allowed = new Set(this.allowed ? hosts.filter((h) => this.allowed!.has(h)) : hosts);
+    for (const listener of this.listeners) listener();
+  }
+
+  /** Called at each narrowing, until the returned function is. */
+  onNarrow(listener: () => void): () => void {
+    this.listeners.add(listener);
+    return () => this.listeners.delete(listener);
+  }
+}
+
 export type EgressOptions = {
   /** The worker's network name: created here, removed at close. */
   network: string;
@@ -376,6 +411,11 @@ export type EgressOptions = {
    * (`own-app.ts`), as the supervisor reads its address. Without it, those names are refused like any loopback.
    */
   ownApp?: () => Promise<string | undefined>;
+  /**
+   * The session's (`Narrowing`): checked at each CONNECT, its own app excepted, and its tunnels cut when it narrows. A route
+   * with `ownApp` (the session's browser) reaches nothing but that app once narrowed, not even the listed hosts.
+   */
+  narrowing?: Narrowing;
   docker?: string;
 };
 
@@ -562,6 +602,13 @@ export async function openEgress(o: EgressOptions): Promise<Egress> {
   server.on("connection", (s) => track(s));
   // A personal worker gets no tunnel: with no listener, a CONNECT is answered by closing its socket.
   if (!o.relay) server.on("connect", (req: IncomingMessage, client: Socket, head: Buffer) => void tunnel(req, client, head));
+  /** The tunnels open, by the host each was asked for: those a narrowing no longer allows are cut. */
+  const tunnels = new Map<Socket, { host: string; port: number }>();
+  const narrowing = o.narrowing;
+  const allows = (host: string, port: number) => !narrowing || (o.ownApp ? !narrowing.narrowed : narrowing.allows(host, port));
+  const stopNarrowing = narrowing?.onNarrow(() => {
+    for (const [upstream, to] of tunnels) if (!allows(to.host, to.port)) upstream.destroy();
+  });
 
   function track(s: Socket) {
     sockets.add(s);
@@ -577,10 +624,16 @@ export async function openEgress(o: EgressOptions): Promise<Egress> {
     const port = Number(target?.[3]);
     if (!host || !(port > 0 && port < 65536)) return deny("400 Bad Request");
     if (ownApp && OWN_APP_HOSTS.has(host)) return ownApp.tunnel(client, head, port, track);
+    // Narrowed: refused on the name as written, before any lookup.
+    if (!allows(host, port)) return deny("403 Forbidden");
     const addresses = await tunnelAddress(host, port, o.hostAddresses, o.publicOnly);
     if (typeof addresses === "string") return deny(addresses);
+    // Narrowed while the name was looked up: checked again.
+    if (!allows(host, port)) return deny("403 Forbidden");
     const upstream = connect({ host: addresses[0]!.address, port });
     track(upstream);
+    tunnels.set(upstream, { host, port });
+    upstream.once("close", () => tunnels.delete(upstream));
     const end = () => {
       upstream.destroy();
       client.destroy();
@@ -614,6 +667,7 @@ export async function openEgress(o: EgressOptions): Promise<Egress> {
     baseUrl,
     origin: proxy,
     async close() {
+      stopNarrowing?.();
       for (const a of aborts) a.abort();
       for (const s of sockets) s.destroy();
       await new Promise<void>((r) => server.close(() => r()));

@@ -36,7 +36,8 @@ import { type Effect, settleEffect, startEffect } from "./effects.ts";
 import { askForAgent, refusalText } from "./effect-settling.ts";
 import { isServed, PUBLISH_BRANCH } from "../git/actions.ts";
 import { openRepository } from "../git/open.ts";
-import { type GitPlaces, publishBranch } from "../git/publish.ts";
+import { GITHUB, type GitPlaces, publishBranch } from "../git/publish.ts";
+import { isPublicRepository } from "../git/host.ts";
 import type { FileStore } from "../data/file-store.ts";
 
 type Row = typeof toolsTable.$inferSelect;
@@ -112,9 +113,16 @@ export class InstalledTools {
     /**
      * How its Jobs' calls are recorded (`startEffect`): `connection`, the process's (`CloudRunner.connection`); `changed`, told that
      * a Job's call whose outcome is unknown was recorded (`Engine.effectsChanged`): its page's line. And what Dispand's own actions
-     * need (`git/actions.ts`): `files`, the file store `publish_branch` reads a staged push from; `places`, tests only.
+     * need (`git/actions.ts`): `files`, the file store `publish_branch` reads a staged push from; `narrow`, what narrows a Job's
+     * session once it opens a repository that isn't public (`narrowJob`); `places`, tests only.
      */
-    private readonly options: { connection: string | null; changed?: (runId: string) => void; files?: FileStore; places?: GitPlaces } = {
+    private readonly options: {
+      connection: string | null;
+      changed?: (runId: string) => void;
+      files?: FileStore;
+      narrow?: (runId: string) => Promise<string | null>;
+      places?: GitPlaces;
+    } = {
       connection: null,
     },
   ) {}
@@ -257,8 +265,23 @@ export class InstalledTools {
       // Dispand's own on this tool (`git/actions.ts`): checked as any of its actions above, with a credential that opens, and never sent.
       // Opening a repository changes nothing on the host; publishing does, so it is recorded below as any such call is.
       const served = isServed(current.catalogId, action);
+      const token = /^Bearer (\S+)$/.exec(target.headers.authorization ?? "")?.[1];
       if (served && action !== PUBLISH_BRANCH)
-        return { ok: true, result: await openRepository(this.db, { toolId: current.id, mark: toolMark(this.secrets, chosen) }, work, args), signIn };
+        return {
+          ok: true,
+          result: await openRepository(
+            this.db,
+            {
+              toolId: current.id,
+              mark: toolMark(this.secrets, chosen),
+              isPublic: async (repo) => !!token && (await isPublicRepository((this.options.places ?? GITHUB).api, token, repo, signal)),
+              ...(this.options.narrow ? { narrow: this.options.narrow } : {}),
+            },
+            work,
+            args,
+          ),
+          signIn,
+        };
       // GitHub's own server lists no write on a tool set read-only (`X-MCP-Readonly`): Dispand's write follows it.
       if (served && readOnlyGitHub(target.headers))
         return { ok: true, result: { text: "This GitHub tool is set to read only, so it can't publish a branch.", isError: true }, signIn };
@@ -302,7 +325,7 @@ export class InstalledTools {
       const publish = () =>
         publishBranch(
           { db: this.db, files: this.options.files, places: this.options.places },
-          { toolId: current.id, mark: toolMark(this.secrets, chosen), token: /^Bearer (\S+)$/.exec(target.headers.authorization ?? "")?.[1] },
+          { toolId: current.id, mark: toolMark(this.secrets, chosen), token },
           work,
           args,
           signal,
@@ -318,7 +341,8 @@ export class InstalledTools {
       const uncertain =
         "runId" in work ? await this.settle(effect, work.runId, result.unanswered ? "uncertain" : result.isError ? "failed" : "done", stepRunId) : {};
       effect = undefined;
-      if (result.isError && (await lacks())) throw Object.assign(lacking(), result.confirmed ? { confirmed: true as const } : {}, uncertain);
+      // Dispand's own action answers for itself: its error is the agent's to read, whatever the tool's server lists.
+      if (result.isError && !served && (await lacks())) throw Object.assign(lacking(), result.confirmed ? { confirmed: true as const } : {}, uncertain);
       return { ok: true, result, signIn, ...(result.confirmed ? { confirmation: "accepted" as const } : {}), ...uncertain };
     } catch (error) {
       // Sent with no answer to go by, or failed in a way nobody can tell (taken as unanswered): it may have acted.

@@ -26,6 +26,7 @@ const LISTED: Record<string, [Kind, string]> = {
   "agent_skills.package_id → skill_packages": ["checked", "skillsAndTools"],
   "agent_tools.agent_id → agents": ["child", "the agent's tools"],
   "agent_tools.tool_id → tools": ["checked", "toolingOf"],
+  "job_narrowings.run_id → runs": ["child", "that the Job holds private code"],
   "job_repositories.run_id → runs": ["child", "the repositories the Job opened"],
   "job_repositories.tool_id → tools": ["checked", "openRepository: one of the Job's own tools"],
   "staged_pushes.run_id → runs": ["child", "the pushes the Job staged"],

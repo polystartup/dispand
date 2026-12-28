@@ -6,6 +6,7 @@ import {
   artifacts,
   chatQueue,
   cloudSessions,
+  jobNarrowings,
   jobRepositories,
   stagedPushes,
   messageParts,
@@ -256,7 +257,7 @@ export const RUN_ROWS = [
  * Job left its person (their `platform.call` Audit rows keep the ids), the names of the repositories it opened, and the pushes it
  * staged (their packs, then named by no row, go with the file sweep's orphans).
  */
-export const RUN_ROWS_DELETED = [messageParts, cloudSessions, notes, jobRepositories, stagedPushes] as const;
+export const RUN_ROWS_DELETED = [messageParts, cloudSessions, notes, jobRepositories, jobNarrowings, stagedPushes] as const;
 
 /**
  * A run whose content its organization's period has passed: not emptied yet, and over and last
@@ -338,6 +339,7 @@ export async function removeRunContent(db: Db, runId: string, now: Date): Promis
     await tx.delete(cloudSessions).where(inArray(cloudSessions.stepRunId, steps));
     await tx.delete(notes).where(eq(notes.runId, runId));
     await tx.delete(jobRepositories).where(eq(jobRepositories.runId, runId));
+    await tx.delete(jobNarrowings).where(eq(jobNarrowings.runId, runId));
     await tx.delete(stagedPushes).where(eq(stagedPushes.runId, runId));
     // No start left to resume: a reopened chat starts a fresh session, told only what is left.
     await tx.update(stepRuns).set({ start: null, outputs: null, error: null }).where(eq(stepRuns.runId, runId));

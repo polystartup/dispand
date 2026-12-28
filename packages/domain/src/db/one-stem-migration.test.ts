@@ -555,6 +555,7 @@ test("on upgrade one Stem stays, the organization owner's, and every person read
       "held_deliveries": 0,
       "held_records": 0,
       "import_parts": 0,
+      "job_narrowings": 0,
       "job_repositories": 0,
       "memories": -3,
       "memory_revisions": -6,

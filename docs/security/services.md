@@ -38,6 +38,18 @@
   1 GiB a fetch, 2 GiB a Job, 10 minutes a request and 3 fetches at once for the install. A refusal says why in git's
   own `ERR` line; the Audit has the action's call (`tool.call`), and telemetry counts requests and bytes, never a
   repository's name.
+  **A repository that isn't public narrows its Job first** (`git/narrow.ts`). `checkout_repository` reads its
+  visibility through GitHub's REST API with the tool's token; anything but `private: false` and `visibility: "public"`
+  (internal, refused, unreachable) counts as private. Its `job_repositories` row is stored `private` and `pending`
+  before the runner is asked to narrow the session (`session.narrow`, protocol 65), so a crash in between leaves the Job
+  narrowed; the gateway refuses a pending row, and only the runner's `session.narrowed` without an error clears it. A
+  runner below protocol 65, a session not live on it, or one it can't narrow (no sandbox) refuses the checkout with a
+  plain sentence. Once private, a row stays so for the Job, whatever a later look says, and the Job's own record
+  (`job_narrowings`, stored with it) outlives the tool and its rows: every later start of the Job's sessions carries
+  `narrowed` (`narrowedHosts`), which a runner below protocol 65 is never sent: the step fails instead. A repository
+  opened while public has its visibility read again at each gateway request; one private since is marked private and
+  pending, its Job narrowed, and nothing is served until it is opened again. The Job's page says it is narrowed only
+  once a runner confirmed it (`job_narrowings.confirmed`). The hosts are a fixed list the server sends, not a setting.
   A `git push` to it is **staged, never sent on** (`git/push.ts`): its discovery lists the host's branches as the
   tool's credential reads them; the push must name one branch (`refs/heads/*`, not the default one, no delete), from
   the branch's real tip on the host, never a tip the push claims. The server's own git (`git/stage.ts`, run as

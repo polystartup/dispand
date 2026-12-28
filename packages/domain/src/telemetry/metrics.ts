@@ -48,6 +48,7 @@ export const METRICS = {
   "dispand.files.saved": ["dispand.result"],
   // A runner's copy of a file a session's agent read into its run folder (`files.fetch`): ok, refused or failed.
   "dispand.runner.file_fetches": ["dispand.result"],
+  "dispand.runner.session_narrows": ["dispand.result"],
   // A file a runner handed back from a session's run folder (`files.send`): ok, refused or failed.
   "dispand.runner.file_sends": ["dispand.result"],
   "dispand.rpc.duration": ["rpc.method", "dispand.result"],

@@ -444,6 +444,7 @@ export class Connection {
           | "commands.replied"
           | "files.fetched"
           | "files.sent"
+          | "session.narrowed"
           | "subscription.enroll"
           | "grant.check"
           | "plan.limits"

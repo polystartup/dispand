@@ -23,6 +23,7 @@ import {
   OWNER_LABEL,
   selfContainer,
   type ModelKeys,
+  type Narrowing,
   openEgress,
 } from "./egress.ts";
 import { writeDurable } from "../durable.ts";
@@ -280,6 +281,8 @@ type WorkerOptions = {
   requirements?: string;
   /** A Job's session: its git reaches the hosts through the supervisor's route to its server's gateway (`git-route.ts`). */
   git?: { server: string; token: () => string | undefined };
+  /** The session's outside access once its Job holds private code (`Narrowing`): every worker of the session shares it. */
+  narrowing?: Narrowing;
 };
 
 export class Sandbox {
@@ -305,7 +308,7 @@ export class Sandbox {
     workspace: string,
     cliHome: string,
     readOnly: string[] = [],
-    { model = true, relay, plugins = [], outbox, marketplace, requirements, meter, tool, ownApp, commands, isCommandWorker = false, git }: WorkerOptions = {},
+    { model = true, relay, plugins = [], outbox, marketplace, requirements, meter, tool, ownApp, commands, isCommandWorker = false, ...o }: WorkerOptions = {},
   ): Promise<Worker> {
     if (relay && this.options.network) throw new Error("a personal worker needs its own route to its relay");
     if (commands && !relay) throw new Error("only a personal worker gets a command worker");
@@ -357,14 +360,17 @@ export class Sandbox {
           keys: model && !relay && !tool ? (this.options.keys ?? {}) : {},
           hostAddresses: this.hostAddresses(),
           // A tool's worker reaches the public internet only; a Job's session, its git through the route to its server.
-          ...(tool ? { publicOnly: true, ...(ownApp ? { ownApp } : {}) } : git ? { git: gitRoute(git) } : {}),
+          ...(tool ? { publicOnly: true, ...(ownApp ? { ownApp } : {}) } : {}),
+          ...(!tool && o.git ? { git: gitRoute(o.git) } : {}),
           ...(relay ? { relay } : meter ? { meter } : {}),
+          ...(o.narrowing ? { narrowing: o.narrowing } : {}),
           ...(this.options.origins ? { origins: this.options.origins } : {}),
           ...(this.options.docker ? { docker: this.options.docker } : {}),
         });
     let commandWorker: CommandWorker | undefined;
     if (commands && this.options.personalInternet) {
-      const open = () => this.worker(workspace, cliHome, readOnly, { model: false, isCommandWorker: true, plugins, ...(git ? { git } : {}) });
+      // `o`: the session's git route and narrowing, which its commands follow too.
+      const open = () => this.worker(workspace, cliHome, readOnly, { model: false, isCommandWorker: true, plugins, ...o });
       commandWorker = await startCommandWorker(open, commands, workspace, {
         ...(this.options.docker ? { docker: this.options.docker } : {}),
         ...(egress ? { host: new URL(egress.origin).hostname } : {}),
@@ -491,14 +497,14 @@ export class Sandbox {
    * internet only. Only under gVisor: the server inside may run what any page sends it, and under
    * runc it would share the host's kernel. Its image must be pulled already (`pull`).
    */
-  async toolWorker(image: string, scratch: string, ownApp?: () => Promise<string | undefined>): Promise<Worker> {
+  async toolWorker(image: string, scratch: string, ownApp?: () => Promise<string | undefined>, narrowing?: Narrowing): Promise<Worker> {
     if (this.options.runtime !== "runsc") throw new Told(TOOL_NEEDS_GVISOR);
     if (!PINNED_IMAGE.test(image)) throw new Told("a runner tool's image must be pinned by its digest (name@sha256:…)");
     const held = await this.pulled(image);
     if (held === undefined) throw new Told("this runner tool's image isn't ready yet: the runner is pulling it, try again in a few minutes");
     // Docker backs an image's declared volume with the host's disk, past every limit of the worker's.
     if (held) throw new Told("this runner tool's image declares a volume: the runner runs only images without one");
-    return this.worker(scratch, scratch, [], { model: false, tool: { image }, ...(ownApp ? { ownApp } : {}) });
+    return this.worker(scratch, scratch, [], { model: false, tool: { image }, ...(ownApp ? { ownApp } : {}), ...(narrowing ? { narrowing } : {}) });
   }
 
   /**

@@ -13,7 +13,7 @@ import {
   consultAnswer,
 } from "@dispand/runner-protocol";
 import { afterEach, expect, onTestFinished, test, vi } from "vitest";
-import { outgoing, removed, TOKEN_SHOWN, RUNNER_REVOKED, Sessions, type SessionsOptions, withCleanup } from "./sessions.ts";
+import { NARROWING_NEEDS_SANDBOX, outgoing, removed, TOKEN_SHOWN, RUNNER_REVOKED, Sessions, type SessionsOptions, withCleanup } from "./sessions.ts";
 import { StartAgain } from "./failure.ts";
 import { type SkillPackage, SkillsRefused, sessionPluginsDir, unlock } from "./skills.ts";
 import type { RunnerConfig } from "./config.ts";
@@ -25,6 +25,7 @@ import { ownCodex } from "./fixtures/npm-codex.ts";
 import { CODEX_DENIAL_UNSUPPORTED } from "./native-permissions.ts";
 import { TOOL_UNCONFIRMED } from "./tool-policy.ts";
 import { type Sandbox, TOOL_NEEDS_GVISOR, type Worker } from "./sandbox/worker.ts";
+import type { Narrowing } from "./sandbox/egress.ts";
 
 /** `text` with each data block's random tag masked by order of first use (`@dispand/runner-protocol`'s `data-block.ts`): a block closed by another tag differs. */
 function untagged(text: string): string {
@@ -763,6 +764,38 @@ test.each(["fails", "is refused, the backlog full meanwhile,"])(
     expect(fake.calls).toHaveLength(0);
   },
 );
+
+test("a session narrows on its runner while it starts or runs, in a sandbox alone, and one started narrowed starts its worker so", async () => {
+  const { sessions } = await setup();
+  const { make, gone, worker } = heldSandbox(sessions);
+  const narrow = (sessionId: string) => sessions.narrow({ type: "session.narrow", requestId: "r1", sessionId, hosts: ["pypi.org"] });
+  expect(narrow("ses_none").error).toBe("This session isn't running on its runner any more.");
+  const started = sessions.handle({ type: "session.start", start: { ...start("ses_1", "run_a"), narrowed: ["pypi.org", "registry.npmjs.org"] } });
+  await waitFor(() => expect(worker).toHaveBeenCalled());
+  const narrowing = (worker.mock.calls[0] as unknown[])[3] as { narrowing: Narrowing };
+  expect(narrowing.narrowing.allows("registry.npmjs.org", 443)).toBe(true);
+  expect(narrowing.narrowing.allows("example.com", 443)).toBe(false);
+  // Narrowed again while it starts: the worker's narrowing is the session's own.
+  expect(narrow("ses_1")).toEqual({ type: "session.narrowed", requestId: "r1" });
+  expect(narrowing.narrowing.allows("registry.npmjs.org", 443)).toBe(false);
+  const stopping = sessions.handle({ type: "session.stop", sessionId: "ses_1" });
+  make();
+  gone();
+  await Promise.all([started, stopping]);
+  expect(narrow("ses_1").error).toBe("This session isn't running on its runner any more.");
+  // Without a sandbox no proxy stands between the CLI and the internet: refused, never acknowledged.
+  const bare = await hangingSessions();
+  await bare.sessions.handle({ type: "session.start", start: start("ses_2", "run_b") });
+  await waitFor(() => expect(bare.calls).toHaveLength(1));
+  expect(bare.sessions.narrow({ type: "session.narrow", requestId: "r2", sessionId: "ses_2", hosts: ["pypi.org"] }).error).toBe(
+    "This runner can't limit this session's internet access, so it can't take private code.",
+  );
+  await bare.sessions.handle({ type: "session.stop", sessionId: "ses_2" });
+  // Nor does it start a session that comes narrowed.
+  await bare.sessions.handle({ type: "session.start", start: { ...start("ses_3", "run_c"), narrowed: ["pypi.org"] } });
+  expect(bare.events).toContainEqual(["ses_3", { type: "error", message: NARROWING_NEEDS_SANDBOX }]);
+  expect(bare.calls).toHaveLength(1);
+});
 
 test("a failed start whose worker isn't gone yet is still listed in the hello", async () => {
   const { events, sessions } = await setup();

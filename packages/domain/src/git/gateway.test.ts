@@ -10,11 +10,26 @@ import { Readable } from "node:stream";
 import { and, eq, sql } from "drizzle-orm";
 import { expect, onTestFinished, test } from "vitest";
 import { PUSH_LIMITS } from "./stage.ts";
-import { audit, jobRepositories, organizations, questions, runners, runs, stagedPushes, stepRuns, toolEffects, toolSignInAgents, tools } from "../db/schema.ts";
+import {
+  agentTools,
+  audit,
+  jobNarrowings,
+  jobRepositories,
+  organizations,
+  questions,
+  runners,
+  runs,
+  stagedPushes,
+  stepRuns,
+  toolEffects,
+  toolSignInAgents,
+  tools,
+} from "../db/schema.ts";
 import { seenPrint } from "../agents/tool-ask.ts";
 import { toolingOf } from "../engine/tooling.ts";
 import { removeRunContent } from "../retention/runs.ts";
 import { router } from "../rpc/router.ts";
+import { type RunnerHub, RunnerRequestFailed } from "../runners/hub.ts";
 import { asCli, launchedStep, ownerContext, personContext, runnerWithClis } from "../runners/test-support.ts";
 import { InstalledTools } from "../tools/executor.ts";
 import { signInFor } from "../tools/sign-in-for.ts";
@@ -24,6 +39,8 @@ import { jobTokenOf } from "../platform/token.ts";
 import { CHECKOUT_REPOSITORY, PUBLISH_BRANCH } from "./actions.ts";
 import { publishCard } from "./card.ts";
 import { GIT_LIMITS, handleGitGateway } from "./gateway.ts";
+import { NARROWED_NOTE, narrowedHosts, narrowJob, REGISTRY_HOSTS } from "./narrow.ts";
+import { openRepository } from "./open.ts";
 
 const git = (cwd: string, ...args: string[]) => {
   const r = spawnSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "init.defaultBranch=main", ...args], { cwd, encoding: "utf8" });
@@ -105,7 +122,16 @@ async function host(root: string) {
 /** GitHub's REST API as `publish_branch` uses it: a pull request opens as number 7, and each request is kept. */
 async function githubApi() {
   const seen: { path: string; authorization: string; body: unknown }[] = [];
+  /** The repositories GitHub calls private; every other one it calls public. */
+  const hidden = new Set<string>();
   const server = createServer((req, res) => {
+    // A repository's visibility, as checkout_repository reads it.
+    const repo = /^\/repos\/([^/]+)\/([^/]+)$/.exec(req.url ?? "");
+    if (req.method === "GET" && repo) {
+      const key = `${repo[1]}/${repo[2]}`.toLowerCase();
+      const visibility = hidden.has(key) ? "private" : "public";
+      return void res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ private: visibility === "private", visibility }));
+    }
     let raw = "";
     req.on("data", (d: Buffer) => (raw += d.toString()));
     req.on("end", () => {
@@ -115,7 +141,7 @@ async function githubApi() {
   });
   const url = await listen(server);
   onTestFinished(() => void server.close());
-  return { url, seen };
+  return { url, seen, hidden };
 }
 
 /** The gateway at a local address, as the app serves it, for a real git to clone from. */
@@ -179,9 +205,16 @@ async function setup() {
   const { runId } = await call(router.jobs.start, { triggerId: trigger.id }, { context });
   const [run] = await context.db.select().from(runs).where(eq(runs.id, runId));
   const token = jobTokenOf(context.secrets, run!)!;
+  /** What the Job's runner answers when asked to narrow its session: null once it did, else why not. */
+  const narrowing = { answer: null as string | null, asked: 0, during: undefined as (() => Promise<void>) | undefined };
   const installed = new InstalledTools(context.db, context.secrets, context.tools, undefined, {
     connection: null,
     files: context.files,
+    narrow: async () => {
+      narrowing.asked++;
+      await narrowing.during?.();
+      return narrowing.answer;
+    },
     places: { git: upstream.url, api: api.url },
   });
   // The tool as it is now, as a session lists it again after a change.
@@ -193,7 +226,7 @@ async function setup() {
     const [now] = await context.db.select().from(tools).where(eq(tools.id, result.tool.id));
     return installed.call(now!, { runId, agentId: agent.id }, "publish_branch", args, { signal: AbortSignal.timeout(30_000) });
   };
-  const url = await gateway({ ...context, gitHosts: { "github.com": upstream.url } });
+  const url = await gateway({ ...context, gitHosts: { "github.com": upstream.url }, gitApi: api.url });
   const clone = (repository: string, bearer = token) =>
     gitAsync(
       work,
@@ -204,7 +237,23 @@ async function setup() {
       `${url}/git/job/github.com/${repository}.git`,
       join(work, `clone-${randomUUID()}`),
     );
-  return { context, runId, runnerId, agentId: agent.id, work, url, upstream, api, token, checkout, publish, clone, toolId: result.tool.id };
+  return {
+    context,
+    runId,
+    runnerId,
+    agentId: agent.id,
+    work,
+    url,
+    upstream,
+    api,
+    token,
+    checkout,
+    publish,
+    clone,
+    narrowing,
+    installed,
+    toolId: result.tool.id,
+  };
 }
 
 /** A clone of `repository` from `url`, with the Job's token, as a session runs it. */
@@ -342,6 +391,129 @@ test("checkout_repository checks what it opens, at most ten a Job, and isn't sen
   expect(readFileSync(join(s.work, "src", "README.md"), "utf8")).toBe("hello from acme\n");
 });
 
+test("a repository that isn't public narrows its Job before a byte is served, stays so for the Job, and isn't served if the runner can't", async () => {
+  const s = await setup();
+  const [step] = await s.context.db.select({ sessionId: stepRuns.sessionId }).from(stepRuns).where(eq(stepRuns.runId, s.runId));
+  // Open internet before: a public repository opens without narrowing anything.
+  expect(await s.checkout({ repository: "acme/other" })).toMatchObject({ result: { isError: false, text: expect.not.stringContaining(NARROWED_NOTE) } });
+  expect(s.narrowing.asked).toBe(0);
+  expect(await narrowedHosts(s.context.db, step!.sessionId!)).toBeNull();
+  const narrowedPage = async () => (await call(router.runs.access, { runId: s.runId }, { context: s.context })).narrowed;
+  expect(await narrowedPage()).toBeUndefined();
+
+  // The runner can't narrow: refused, nothing served, and the Job is held narrowed all the same.
+  s.api.hidden.add("acme/api");
+  s.narrowing.answer = "This runner can't limit this session's internet access, so it can't take private code.";
+  expect(await s.checkout({ repository: "acme/api" })).toMatchObject({ result: { isError: true, text: s.narrowing.answer } });
+  expect((await s.clone("acme/api")).out).toContain("acme/api isn't ready");
+  expect(s.upstream.seen).toEqual([]);
+  expect(await narrowedHosts(s.context.db, step!.sessionId!)).toEqual(REGISTRY_HOSTS);
+  // Its page doesn't claim a narrowing the runner refused.
+  expect(await narrowedPage()).toBeUndefined();
+
+  // Stored before the runner is asked: a crash while it is asked leaves the Job narrowed, and the gateway closed.
+  s.narrowing.answer = null;
+  s.narrowing.during = async () => {
+    const [row] = await s.context.db
+      .select()
+      .from(jobRepositories)
+      .where(and(eq(jobRepositories.runId, s.runId), eq(jobRepositories.repository, "acme/api")));
+    expect(row).toMatchObject({ private: true, pending: true });
+    expect((await s.clone("acme/api")).out).toContain("acme/api isn't ready");
+  };
+  const opened = await s.checkout({ repository: "acme/api" });
+  expect(opened).toMatchObject({ result: { isError: false, text: expect.stringContaining(NARROWED_NOTE) } });
+  expect(s.narrowing.asked).toBe(2);
+  s.narrowing.during = undefined;
+  expect((await s.clone("acme/api")).ok).toBe(true);
+  expect(await narrowedPage()).toBe(true);
+
+  // Public again by GitHub's word, it stays private for the Job: opened again, its session is narrowed again.
+  s.api.hidden.clear();
+  expect(await s.checkout({ repository: "acme/api" })).toMatchObject({ result: { isError: false, text: expect.stringContaining(NARROWED_NOTE) } });
+  expect(s.narrowing.asked).toBe(3);
+  // Every later start of the Job, a resume's too, carries the narrowing.
+  expect(await narrowedHosts(s.context.db, step!.sessionId!)).toEqual(REGISTRY_HOSTS);
+  // Where nothing can narrow a session, a repository that isn't public isn't opened at all.
+  s.api.hidden.add("acme/third");
+  const bare = new InstalledTools(s.context.db, s.context.secrets, s.context.tools, undefined, {
+    connection: null,
+    places: { git: s.upstream.url, api: s.api.url },
+  });
+  const [tool] = await s.context.db.select().from(tools).where(eq(tools.id, s.toolId));
+  expect(
+    await bare.call(tool!, { runId: s.runId, agentId: s.agentId }, "checkout_repository", { repository: "acme/third" }, { signal: AbortSignal.timeout(5000) }),
+  ).toMatchObject({
+    result: { isError: true, text: expect.stringContaining("can't be checked out here") },
+  });
+});
+
+test("a repository once private stays so for its Job: opened again where nothing can narrow its session, it is refused", async () => {
+  const s = await setup();
+  const open = (isPublic: boolean, narrow?: () => Promise<string | null>) =>
+    openRepository(
+      s.context.db,
+      { toolId: s.toolId, mark: "m", isPublic: async () => isPublic, ...(narrow ? { narrow } : {}) },
+      { runId: s.runId, agentId: s.agentId },
+      { repository: "acme/api" },
+    );
+  expect(await open(false, async () => null)).toMatchObject({ isError: false });
+  expect(await open(true)).toMatchObject({ isError: true, text: expect.stringContaining("Private repositories can't be checked out here") });
+});
+
+test("a repository private since it was opened isn't served again until its Job is narrowed, which outlives the tool", async () => {
+  const s = await setup();
+  const [step] = await s.context.db.select({ sessionId: stepRuns.sessionId }).from(stepRuns).where(eq(stepRuns.runId, s.runId));
+  expect(await s.checkout({ repository: "acme/api" })).toMatchObject({ result: { isError: false } });
+  expect((await s.clone("acme/api")).ok).toBe(true);
+  // GitHub calls it private now: the next request narrows the Job first, and serves nothing.
+  s.api.hidden.add("acme/api");
+  const seen = s.upstream.seen.length;
+  expect((await s.clone("acme/api")).out).toContain("acme/api isn't public any more: call checkout_repository again, then clone.");
+  expect(s.upstream.seen).toHaveLength(seen);
+  expect(await narrowedHosts(s.context.db, step!.sessionId!)).toEqual(REGISTRY_HOSTS);
+  expect(await s.checkout({ repository: "acme/api" })).toMatchObject({ result: { isError: false, text: expect.stringContaining(NARROWED_NOTE) } });
+  expect((await s.clone("acme/api")).ok).toBe(true);
+  // Its tool deleted, with the repositories it opened: the Job stays narrowed.
+  await s.context.db.delete(agentTools).where(eq(agentTools.toolId, s.toolId));
+  await s.context.db.delete(tools).where(eq(tools.id, s.toolId));
+  expect(await s.context.db.select().from(jobRepositories).where(eq(jobRepositories.runId, s.runId))).toEqual([]);
+  expect(await s.context.db.select({ runId: jobNarrowings.runId, confirmed: jobNarrowings.confirmed }).from(jobNarrowings)).toEqual([
+    { runId: s.runId, confirmed: true },
+  ]);
+  expect(await narrowedHosts(s.context.db, step!.sessionId!)).toEqual(REGISTRY_HOSTS);
+});
+
+test("a Job's session is narrowed on the runner it runs on, which must say so: an older runner, one that fails to answer, or one that refuses leaves it unserved", async () => {
+  const s = await setup();
+  const [step] = await s.context.db.select().from(stepRuns).where(eq(stepRuns.runId, s.runId));
+  const asked: unknown[] = [];
+  let reply: () => Promise<{ error?: string }> = async () => ({});
+  const hub = {
+    narrowSession: async (runnerId: string, msg: unknown) => {
+      asked.push([runnerId, msg]);
+      return reply();
+    },
+  } as unknown as RunnerHub;
+  expect(await narrowJob(s.context.db, hub, s.runId)).toBeNull();
+  expect(asked).toEqual([[step!.runnerId, { type: "session.narrow", requestId: expect.any(String), sessionId: step!.sessionId, hosts: REGISTRY_HOSTS }]]);
+  reply = async () => ({ error: "This runner can't limit this session's internet access, so it can't take private code." });
+  expect(await narrowJob(s.context.db, hub, s.runId)).toContain("can't take private code");
+  reply = () => Promise.reject(new RunnerRequestFailed("offline"));
+  expect(await narrowJob(s.context.db, hub, s.runId)).toContain("couldn't limit its session's internet access");
+  reply = () => Promise.reject(new Error("a bug"));
+  await expect(narrowJob(s.context.db, hub, s.runId)).rejects.toThrow("a bug");
+  await s.context.db
+    .update(runners)
+    .set({ protocolVersion: GIT_RELAY_PROTOCOL - 1 })
+    .where(eq(runners.id, s.runnerId));
+  expect(await narrowJob(s.context.db, hub, s.runId)).toContain("couldn't limit its session's internet access");
+  // A runner that never said its protocol is as old as can be.
+  await s.context.db.update(runners).set({ protocolVersion: null }).where(eq(runners.id, s.runnerId));
+  expect(await narrowJob(s.context.db, hub, s.runId)).toContain("couldn't limit its session's internet access");
+  expect(asked).toHaveLength(4);
+});
+
 test("a person's private account is never the gateway's: where a call would use one, the Job's fetch is refused and the host isn't asked", async () => {
   const s = await setup();
   expect(await s.checkout({ repository: "acme/api" })).toMatchObject({ result: { isError: false } });
@@ -362,13 +534,29 @@ test("a person's private account is never the gateway's: where a call would use 
   expect(s.upstream.seen).toHaveLength(asked);
 });
 
+test("on a person's own sign-in, publish_branch's own answer reaches the agent, though the tool's server doesn't list the action", async () => {
+  const s = await setup();
+  await s.context.db.update(tools).set({ signInMode: "private" }).where(eq(tools.id, s.toolId));
+  await s.context.db
+    .update(runs)
+    .set({ conversationId: s.runId, def: sql`jsonb_set(${runs.def}, '{trigger,field,type}', '"chat"')` })
+    .where(eq(runs.id, s.runId));
+  const signInId = await signInOwn(s.context, s.toolId, s.context.ownerId, "own");
+  await s.context.db.insert(toolSignInAgents).values({ signInId, agentId: s.agentId });
+  const staged = `push_${"0".repeat(26)}`;
+  expect(await s.publish({ repository: "acme/api", branch: "dispand/hello", staged })).toMatchObject({
+    ok: true,
+    result: { isError: true, text: expect.stringContaining(`${staged} isn't staged for dispand/hello of acme/api`) },
+  });
+});
+
 test("what the host answers otherwise reaches git as a reason: refused, failed, unreachable, or the Job's bytes spent mid-fetch", async () => {
   const s = await setup();
   for (const repository of ["acme/missing", "acme/broken", "acme/api"]) expect(await s.checkout({ repository })).toMatchObject({ result: { isError: false } });
   expect((await s.clone("acme/missing")).out).toContain("The tool's account can't read acme/missing on github.com.");
   expect((await s.clone("acme/broken")).out).toContain("github.com didn't answer as expected");
   // A host nobody answers at.
-  const closed = await gateway({ ...s.context, gitHosts: { "github.com": "http://127.0.0.1:9" } });
+  const closed = await gateway({ ...s.context, gitHosts: { "github.com": "http://127.0.0.1:9" }, gitApi: s.api.url });
   expect((await cloneFrom(s.work, closed, s.token, "acme/api")).out).toContain("github.com couldn't be reached");
   // A few bytes left of what the Job may fetch: the stream is cut there, and what it streamed stays charged.
   await s.context.db

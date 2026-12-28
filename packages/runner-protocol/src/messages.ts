@@ -9,6 +9,7 @@ import { MAX_RESULT_FILES } from "./files.ts";
 import { isAttachmentPath, isMemoryPath } from "./paths.ts";
 import { MAX_CLI_RULE_LENGTH } from "./rules.ts";
 import { PlanLimitsMessage } from "./limits.ts";
+import { NarrowHosts, SessionNarrowedMessage, SessionNarrowMessage } from "./narrow.ts";
 import { Grant, SubscriptionRunnerToServer, SubscriptionServerToRunner, SubscriptionStatus } from "./subscriptions.ts";
 
 export const EFFORTS = ["low", "medium", "high"] as const;
@@ -57,7 +58,7 @@ export const PROTOCOL_VERSION = 65;
  * The oldest runner the hub still takes: every message the server sends is one it parses and honors,
  * and what it sends lacks only fields the server can do without (48 added a call's `args`, 49 a command's
  * `enabled`, 50 a usage report's `calls`, 51 the runner's `plan.limits`; 52 pairs through browser approval, `/runner/pair` and
- * `/runner/pair-collect`, which an already paired runner never calls; 53 a personal subscription's `plan.limits`, which the server sends nothing for; 56 `marksReadOnly`, whose marks from an older runner the server drops; 58 `files.fetch`, sent only to a runner on 58 or later, `FILES_FETCH_PROTOCOL`; 59 `files.send`, likewise, `FILES_SEND_PROTOCOL`; 60 changes no message, `SANDBOX_IMAGE_PROTOCOL`; 61 the runner's `runner.disk`; 63 a stopping runner's `runner.draining`, and `runner.hold`, sent only to a runner on 63 or later, `DRAIN_PROTOCOL`; 64 `browser.watch`, likewise from 64, `BROWSER_WATCH_PROTOCOL`; 65 changes no message: its runner relays a session's Git to the server, `GIT_RELAY_PROTOCOL`). A change an older runner can't parse or honor raises it to `PROTOCOL_VERSION`.
+ * `/runner/pair-collect`, which an already paired runner never calls; 53 a personal subscription's `plan.limits`, which the server sends nothing for; 56 `marksReadOnly`, whose marks from an older runner the server drops; 58 `files.fetch`, sent only to a runner on 58 or later, `FILES_FETCH_PROTOCOL`; 59 `files.send`, likewise, `FILES_SEND_PROTOCOL`; 60 changes no message, `SANDBOX_IMAGE_PROTOCOL`; 61 the runner's `runner.disk`; 63 a stopping runner's `runner.draining`, and `runner.hold`, sent only to a runner on 63 or later, `DRAIN_PROTOCOL`; 64 `browser.watch`, likewise from 64, `BROWSER_WATCH_PROTOCOL`; 65 relays a session's Git to the server, `GIT_RELAY_PROTOCOL`, and narrows a session once its Job holds private code, `session.narrow`, sent only to a runner on 65 or later). A change an older runner can't parse or honor raises it to `PROTOCOL_VERSION`.
  */
 export const OLDEST_PROTOCOL_VERSION = 47;
 /** Whether the hub takes a runner that connects with protocol `version`. */
@@ -110,7 +111,7 @@ export const STEERED_START_PROTOCOL = 46;
  * test until this is set again, so whoever makes one bumps `PROTOCOL_VERSION`, and decides here
  * whether `OLDEST_PROTOCOL_VERSION` goes up with it (a runner before it can't parse or honor the change).
  */
-export const PROTOCOL_DIGEST = "sha256:e2fab69deaa8e7057979e02a758f67377d5cc44cacddb2862e63617f7a17f1aa";
+export const PROTOCOL_DIGEST = "sha256:1dc5301afcc3829f0a94ada358dcda16b6c5beb9e750f38edf32b27f8cdc5053";
 
 /** A message that isn't valid JSON or doesn't match the protocol. */
 export class ProtocolError extends Error {
@@ -339,6 +340,8 @@ const StartFields = {
    * message's: the runner copies them into the run folder before the CLI starts, and the prompt names their paths.
    */
   files: z.array(SessionFile).max(MAX_RESULT_FILES).optional(),
+  /** A Job that holds private code (protocol 65, `session.narrow`): every worker of the session reaches outside only these hosts. */
+  narrowed: NarrowHosts.optional(),
 };
 
 export const ClaudePermissionMode = z.enum(["default", "acceptEdits", "plan", "bypassPermissions"]);
@@ -458,6 +461,7 @@ export const ServerToRunner = z.discriminatedUnion("type", [
    * only for this request's runner and session. Not numbered, not acked, like `files.fetch`.
    */
   z.object({ type: z.literal("files.send"), requestId: id().min(1), sessionId: id(), path: RunFilePath }),
+  SessionNarrowMessage,
   RunnerHoldMessage,
   BrowserWatchMessage,
   ...SubscriptionServerToRunner,
@@ -505,6 +509,7 @@ export const RunnerToServer = z.discriminatedUnion("type", [
   z.object({ type: z.literal("files.fetched"), requestId: id().min(1), error: short().optional() }),
   /** The reply to `files.send`, once its upload is done: or why not (in English, for the agent). */
   z.object({ type: z.literal("files.sent"), requestId: id().min(1), error: short().optional() }),
+  SessionNarrowedMessage,
   /** A CLI's plan limits after a turn (protocol 51, `limits.ts`): the server keeps the latest per CLI. Not acked. */
   PlanLimitsMessage,
   RunnerDiskMessage,

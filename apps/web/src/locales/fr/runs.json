@@ -290,6 +290,7 @@
     "full": "Un agent garde au plus 20 cas : supprimez-en un d’abord."
   },
   "managersOnlyJob": "Réservé aux gestionnaires : ce Job a lu une table que seuls les gestionnaires peuvent ouvrir.",
+  "narrowedJob": "Code privé : ce Job a ouvert un dépôt qui n'est pas public ; jusqu'à sa fin, sa session n'accède à Internet que par les registres de paquets et Dispand, et son navigateur n'ouvre que sa propre app.",
   "uncertain": {
     "line": "Résultat inconnu : {{action}} sur {{tool}}, {{when}} (appel {{id}}). Elle a pu avoir lieu ou non : vérifiez sur le service avant de la refaire.",
     "asked": "Résultat inconnu : {{action}} sur {{tool}}, {{when}} (appel {{id}}). Une personne a été consultée pour savoir si elle a eu lieu ; d’ici sa réponse, elle n’est pas refaite.",

@@ -47,6 +47,7 @@ const KINDS = {
   "tool.call": "request",
   "files.fetch": "request",
   "files.send": "request",
+  "session.narrow": "request",
   ack: "reply",
   "grant.checked": "reply",
   "subscription.enrolled": "enrollment",

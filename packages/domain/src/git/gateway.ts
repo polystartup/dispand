@@ -1,6 +1,6 @@
 import { and, eq, gte, inArray, isNull, or, sql } from "drizzle-orm";
 import { inScope, type Scope } from "../db/scope.ts";
-import { jobRepositories, runs } from "../db/schema.ts";
+import { jobNarrowings, jobRepositories, runs } from "../db/schema.ts";
 import { judgeCall, toolingOf } from "../engine/tooling.ts";
 import { errorKind, logError } from "../log.ts";
 import { jobOfRequest } from "../platform/mcp.ts";
@@ -12,7 +12,9 @@ import { connectionTarget, toolMark } from "../tools/store.ts";
 import { organizationRefusal } from "../workspace/gate.ts";
 import type { Db } from "../db/client.ts";
 import { CHECKOUT_REPOSITORY } from "./actions.ts";
+import { isPublicRepository } from "./host.ts";
 import { repositoryKey } from "./open.ts";
+import { GITHUB } from "./publish.ts";
 
 // The Git gateway's read path (`/git/job/<host>/<owner>/<name>.git/…`): a Job's session fetches the repositories it opened
 // (`checkout_repository`, `git/open.ts`) and nothing else, with the Job's token. The server adds the credential of the tool that
@@ -65,8 +67,8 @@ export function refuse(endpoint: Endpoint | null, status: number, text: string, 
   });
 }
 
-/** Answers one request to the gateway. `gitHosts`: tests only, a local host in place of a real one; the app never sets it. */
-export async function handleGitGateway(request: Request, app: PlatformApp & { gitHosts?: Record<string, string> }): Promise<Response> {
+/** Answers one request to the gateway. `gitHosts` and `gitApi`: tests only, a local host and API in place of GitHub's; the app never sets them. */
+export async function handleGitGateway(request: Request, app: PlatformApp & { gitHosts?: Record<string, string>; gitApi?: string }): Promise<Response> {
   const url = new URL(request.url);
   const m = PATH.exec(url.pathname);
   const repo = m && repositoryKey(`${m[2]}/${m[3]}`);
@@ -104,12 +106,12 @@ export async function handleGitGateway(request: Request, app: PlatformApp & { gi
  * (`credentialOf`). A string says why not.
  */
 export async function grantOf(
-  app: PlatformApp,
+  app: PlatformApp & { gitApi?: string },
   job: JobIdentity,
   repo: { owner: string; name: string; key: string },
 ): Promise<{ toolId: string; mark: string; authorization: string } | { result: Result; refused: string }> {
   const [opened] = await app.db
-    .select({ toolId: jobRepositories.toolId, mark: jobRepositories.mark })
+    .select({ toolId: jobRepositories.toolId, mark: jobRepositories.mark, private: jobRepositories.private, pending: jobRepositories.pending })
     .from(jobRepositories)
     .innerJoin(runs, eq(runs.id, jobRepositories.runId))
     .where(
@@ -120,14 +122,28 @@ export async function grantOf(
       ),
     );
   if (!opened) return { result: "not-opened", refused: `This Job hasn't opened ${repo.owner}/${repo.name}: call checkout_repository first.` };
-  const authorization = await credentialOf(app, job, { ...opened, repository: `${repo.owner}/${repo.name}` });
-  if (typeof authorization !== "string") return { result: "refused", refused: authorization.refused };
-  return { toolId: opened.toolId, mark: opened.mark, authorization };
+  // Private, and its runner hasn't said yet that the session is narrowed: not a byte before it does.
+  if (opened.pending) return { result: "not-opened", refused: `${repo.owner}/${repo.name} isn't ready: call checkout_repository again, then clone.` };
+  const token = await credentialOf(app, job, { ...opened, repository: `${repo.owner}/${repo.name}` });
+  if (typeof token !== "string") return { result: "refused", refused: token.refused };
+  // Opened while public: looked at again at each request, and one private since narrows its Job before it serves again.
+  if (!opened.private && !(await isPublicRepository(app.gitApi ?? GITHUB.api, token, repo, AbortSignal.timeout(15_000)))) {
+    await app.db.transaction(async (tx) => {
+      await tx
+        .update(jobRepositories)
+        .set({ private: true, pending: true })
+        .where(and(eq(jobRepositories.runId, job.runId), eq(jobRepositories.repository, repo.key)));
+      await tx.insert(jobNarrowings).values({ runId: job.runId }).onConflictDoNothing();
+    });
+    return { result: "not-opened", refused: `${repo.owner}/${repo.name} isn't public any more: call checkout_repository again, then clone.` };
+  }
+  const basic = Buffer.from(`x-access-token:${token}`).toString("base64");
+  return { toolId: opened.toolId, mark: opened.mark, authorization: `Basic ${basic}` };
 }
 
 async function serve(
   request: Request,
-  app: PlatformApp & { gitHosts?: Record<string, string> },
+  app: PlatformApp & { gitHosts?: Record<string, string>; gitApi?: string },
   job: JobIdentity & { scope: Scope },
   { endpoint, host, repo, remote }: { endpoint: FetchEndpoint; host: string; repo: { owner: string; name: string; key: string }; remote: string },
 ): Promise<{ result: Result; response: Response }> {
@@ -204,8 +220,7 @@ async function serve(
 
 /**
  * The credential of the tool that opened the repository, as its call would have it now: one of the Job's agent's tools still,
- * with the action on and no Never when rule refusing the repository, and its sign-in resolved for this Job (`signInFor`), private-account rules included. As Git takes a token: Basic, with
- * `x-access-token` for a name.
+ * with the action on and no Never when rule refusing the repository, and its sign-in resolved for this Job (`signInFor`), private-account rules included: its token.
  */
 async function credentialOf(
   app: PlatformApp,
@@ -235,7 +250,7 @@ async function credentialOf(
     token = undefined;
   }
   if (!token) return { refused: "The tool has no token: add one on its page." };
-  return `Basic ${Buffer.from(`x-access-token:${token}`).toString("base64")}`;
+  return token;
 }
 
 /** `body`, failing once it passes `max` bytes. */

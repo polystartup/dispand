@@ -1709,6 +1709,24 @@ test("call sends tool.call and resolves only with a tool.called reply to it", as
   expect(JSON.stringify(spans.map((sp) => sp.attributes))).not.toContain("is:unread");
 });
 
+test("narrowSession sends session.narrow and resolves with its reply, a refusal included; an offline runner fails it", async () => {
+  const { context, runnerId, token, url } = await pairedRunner();
+  const narrow = (requestId: string) => ({ type: "session.narrow" as const, requestId, sessionId: "ses_1", hosts: ["pypi.org"] });
+  await expect(context.hub.narrowSession(runnerId, narrow("n0"))).rejects.toThrow("runner offline");
+  const runner = fakeRunner(url, token);
+  await runner.opened;
+  runner.send(hello);
+  await vi.waitFor(() => expect(context.hub.isOnline(runnerId)).toBe(true));
+  const narrowed = context.hub.narrowSession(runnerId, narrow("n1"));
+  expect(await runner.next()).toEqual(narrow("n1"));
+  runner.send({ type: "session.narrowed", requestId: "n1" });
+  expect(await narrowed).toEqual({ type: "session.narrowed", requestId: "n1" });
+  const refused = context.hub.narrowSession(runnerId, narrow("n2"));
+  await runner.next();
+  runner.send({ type: "session.narrowed", requestId: "n2", error: "no sandbox" });
+  expect(await refused).toEqual({ type: "session.narrowed", requestId: "n2", error: "no sandbox" });
+});
+
 test("fetchFiles sends files.fetch and resolves with its reply, a refusal included; an offline runner fails it, each outcome traced", async () => {
   const t = await captureTelemetry();
   onTestFinished(() => t.stop());

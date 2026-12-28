@@ -183,6 +183,7 @@ function RunPage() {
       <header className="mb-6">
         <h1 className="truncate text-[28px] font-semibold leading-tight tracking-tight">{name ?? t("page.run")}</h1>
         {check.data?.managersOnly && <p className="mt-1 text-[14px] font-medium text-muted">{t("managersOnlyJob")}</p>}
+        {check.data?.narrowed && <p className="mt-1 text-[14px] text-muted">{t("narrowedJob")}</p>}
         <p className="mt-1 flex flex-wrap items-center gap-x-2 text-[14px] text-muted">
           <Status status={spending.data?.paused && !run.finishedAt ? "paused" : run.status} />
           <span>
