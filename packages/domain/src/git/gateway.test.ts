@@ -8,6 +8,7 @@ import { Readable } from "node:stream";
 import { and, eq, sql } from "drizzle-orm";
 import { expect, onTestFinished, test } from "vitest";
 import { jobRepositories, runs, stepRuns, tools } from "../db/schema.ts";
+import { seenPrint } from "../agents/tool-ask.ts";
 import { removeRunContent } from "../retention/runs.ts";
 import { router } from "../rpc/router.ts";
 import { asCli, ownerContext, runnerWithClis } from "../runners/test-support.ts";
@@ -156,7 +157,7 @@ async function setup() {
       `${url}/git/job/github.com/${repository}.git`,
       join(work, `clone-${Math.random()}`),
     );
-  return { context, runId, work, url, upstream, token, checkout, clone, toolId: result.tool.id };
+  return { context, runId, agentId: agent.id, work, url, upstream, token, checkout, clone, toolId: result.tool.id };
 }
 
 test("a Job clones a repository it opened through the gateway, with the tool's token, and nothing it didn't open", async () => {
@@ -221,6 +222,25 @@ test("a Job clones a repository it opened through the gateway, with the tool's t
     .where(eq(tools.id, s.toolId));
   expect((await s.clone("acme/api")).out).toContain("The tool that opened this repository isn't this Job's any more.");
   await s.context.db.update(tools).set({ disabled: [] }).where(eq(tools.id, s.toolId));
+  expect((await s.clone("acme/api")).ok).toBe(true);
+  // Or a Never when rule refusing the repository: likewise at the next request.
+  const action = (await s.context.db.select().from(tools).where(eq(tools.id, s.toolId)))[0]!;
+  const limit = (neverWhen: { argument: string; operator: "oneOf"; value: string[] }[]) =>
+    call(
+      router.agents.setToolLimits,
+      {
+        agentId: s.agentId,
+        toolId: s.toolId,
+        action: "checkout_repository",
+        schema: seenPrint(action, action.actions.find((a) => a.name === "checkout_repository")!.inputSchema),
+        runWhen: [],
+        neverWhen,
+      },
+      { context: s.context },
+    );
+  await limit([{ argument: "repository", operator: "oneOf", value: ["acme/api"] }]);
+  expect((await s.clone("acme/api")).out).toContain("A rule of this tool now refuses acme/api");
+  await limit([]);
   expect((await s.clone("acme/api")).ok).toBe(true);
 
   // A Job that fetched all it may gets no more, whichever repository it asks for.

@@ -31,8 +31,9 @@
   Job's token, the same 401 as `/mcp/job/*` without one, and answers only git's smart fetch (`info/refs` and
   `git-upload-pack`) for a repository that Job opened, while it runs: pushes are refused. It adds the credential of
   the tool that opened it, as that tool's call of this Job would have it now (`signInFor`; a private account isn't
-  used), checked again at each request: a Job steered since it opened the repository, or a tool whose address, key or
-  account changed since (`toolMark`), opens it again first. It goes as `Authorization: Basic x-access-token:<token>` on a request to the host's own address (`HOSTS`), never one
+  used), checked again at each request: the tool no longer the agent's, the action turned off or a Never when rule now
+  refusing the repository refuses it, and a Job steered since it opened the repository, or a tool whose address, key or
+  account changed since (`toolMark`), opens it again first. A fetch already streaming finishes. It goes as `Authorization: Basic x-access-token:<token>` on a request to the host's own address (`HOSTS`), never one
   taken from the request, with no redirect followed. Bodies stream through unread, within 16 MiB of negotiation,
   1 GiB a fetch, 2 GiB a Job, 10 minutes a request and 3 fetches at once for the install. A refusal says why in git's
   own `ERR` line; the Audit has the action's call (`tool.call`), and telemetry counts requests and bytes, never a

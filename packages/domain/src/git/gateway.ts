@@ -1,7 +1,7 @@
 import { and, eq, gte, inArray, isNull, or, sql } from "drizzle-orm";
 import { inScope, type Scope } from "../db/scope.ts";
 import { jobRepositories, runs } from "../db/schema.ts";
-import { toolingOf } from "../engine/tooling.ts";
+import { judgeCall, toolingOf } from "../engine/tooling.ts";
 import { errorKind, logError } from "../log.ts";
 import { jobOfRequest } from "../platform/mcp.ts";
 import type { PlatformApp } from "../platform/call.ts";
@@ -111,7 +111,7 @@ async function serve(
       ),
     );
   if (!opened) return no("not-opened", 403, `This Job hasn't opened ${repo.owner}/${repo.name}: call checkout_repository first.`);
-  const authorization = await credentialOf(app, job, opened);
+  const authorization = await credentialOf(app, job, { ...opened, repository: `${repo.owner}/${repo.name}` });
   if (typeof authorization !== "string") return no("refused", 403, authorization.refused);
   if (streaming >= GIT_LIMITS.atOnce) return no("busy", 503, "Dispand is busy fetching for other Jobs: try again in a minute.");
   streaming++;
@@ -180,10 +180,14 @@ async function serve(
 
 /**
  * The credential of the tool that opened the repository, as its call would have it now: one of the Job's agent's tools still,
- * and its sign-in resolved for this Job (`signInFor`), private-account rules included. As Git takes a token: Basic, with
+ * with the action on and no Never when rule refusing the repository, and its sign-in resolved for this Job (`signInFor`), private-account rules included. As Git takes a token: Basic, with
  * `x-access-token` for a name.
  */
-async function credentialOf(app: PlatformApp, job: JobIdentity, { toolId, mark }: { toolId: string; mark: string }): Promise<string | { refused: string }> {
+async function credentialOf(
+  app: PlatformApp,
+  job: JobIdentity,
+  { toolId, mark, repository }: { toolId: string; mark: string; repository: string },
+): Promise<string | { refused: string }> {
   const [run] = await app.db
     .select({ id: runs.id, workspaceId: runs.workspaceId, snapshot: runs.snapshot, remembered: runs.remembered, steeredAt: runs.steeredAt })
     .from(runs)
@@ -192,6 +196,9 @@ async function credentialOf(app: PlatformApp, job: JobIdentity, { toolId, mark }
   const tool = (await toolingOf(app.db, run, job.agentId)).httpTools.find((t) => t.id === toolId);
   if (!tool || tool.catalogId !== "github" || !tool.actions.some((a) => a.name === CHECKOUT_REPOSITORY))
     return { refused: "The tool that opened this repository isn't this Job's any more." };
+  // A Never when rule set since it was opened refuses its fetches as it would a checkout.
+  if (judgeCall(tool, CHECKOUT_REPOSITORY, { repository }).do === "refuse")
+    return { refused: `A rule of this tool now refuses ${repository}: Dispand serves it no more to this Job.` };
   const chosen = await signInFor(app.db, tool, { runId: job.runId, agentId: job.agentId });
   if ("refused" in chosen || chosen.asks || chosen.mine) return { refused: "This Job may not use the tool's account." };
   // Checked at each request: another address, key or account since it was opened is one the Job hasn't been given.
