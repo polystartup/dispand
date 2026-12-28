@@ -123,20 +123,28 @@ export async function connectTools(
   // The agent's browser, as its own calls left it: open once one answered, closed from its `browser_close` on.
   // Only a runner tool with an image of its own (`watchable`): never another server that names the action alike.
   const watched = [...servers.keys()].find((name) => watchable?.has(name) && has(name, SCREENSHOT));
-  const browser: { open: boolean; url?: string } = { open: false };
+  // `closes`: how many closes began; a call that began before one never marks it open again. `shot`: a watch's screenshot
+  // on its way, which a close waits for, or that screenshot could open a blank page again behind it.
+  const browser: { open: boolean; url?: string; closes: number; shot?: Promise<unknown> } = { open: false, closes: 0 };
   const call = async (server: string, tool: string, args: Record<string, unknown>, signal?: AbortSignal): Promise<Result> => {
     const mine = server === watched;
-    if (mine && tool === "browser_close") browser.open = false;
+    const closes = mine && tool === "browser_close" ? ++browser.closes : browser.closes;
+    if (mine && tool === "browser_close") {
+      browser.open = false;
+      await browser.shot?.catch(() => undefined);
+    }
     const result = await raw(server, tool, args, signal);
-    if (mine && tool !== "browser_close" && !result.isError) Object.assign(browser, { open: true }, pageUrl(result) ? { url: pageUrl(result) } : {});
+    if (mine && tool !== "browser_close" && !result.isError && closes === browser.closes)
+      Object.assign(browser, { open: true }, pageUrl(result) ? { url: pageUrl(result) } : {});
     return result;
   };
   const screenshot = async () => {
     const server = watched;
     if (!server || !browser.open || !has(server, SCREENSHOT)) return undefined;
-    // shortcut: one taken as the agent's `browser_close` starts can open a blank page again; its next action closes it.
     // Marked: `mcp-proxy` keeps no file of it for the Job, and gives the JPEG back.
-    const result = await raw(server, SCREENSHOT, { type: "jpeg" }, undefined, true);
+    const shot = raw(server, SCREENSHOT, { type: "jpeg" }, undefined, true);
+    browser.shot = shot;
+    const result = await shot;
     browser.url = pageUrl(result) ?? browser.url;
     return { result, ...(browser.url ? { url: browser.url } : {}) };
   };

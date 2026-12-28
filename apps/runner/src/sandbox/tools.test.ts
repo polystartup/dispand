@@ -175,6 +175,10 @@ test("the browser's screenshot is taken only while the agent's own calls left it
     expect(shot?.result.content).toContainEqual({ type: "image", data: "/9j/", mimeType: "image/jpeg" });
     await tools.call("web", "browser_close", {});
     expect(await tools.screenshot()).toBeUndefined();
+    // A call that began before a close, and answered after it, leaves it closed.
+    await tools.call("web", "browser_navigate", { url: "http://localhost:3000/" });
+    await Promise.all([tools.call("web", "browser_navigate", { url: "http://localhost:3000/b" }), tools.call("web", "browser_close", {})]);
+    expect(await tools.screenshot()).toBeUndefined();
   } finally {
     await tools.close();
   }
