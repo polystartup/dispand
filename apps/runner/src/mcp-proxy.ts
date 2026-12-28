@@ -13,6 +13,12 @@ import type { Readable, Writable } from "node:stream";
 import { resultRefusal, TOOL_TEXTS } from "@dispand/runner-protocol";
 import { z } from "zod";
 
+/**
+ * Marks the supervisor's own screenshot of a watched browser (`browser-watch.ts`): its result goes through untouched, the
+ * Job keeping no file of it. Only the supervisor reaches a Browser's proxy: it runs only in a sandboxed session.
+ */
+export const WATCH_META = "dispand/watch";
+
 /** What the agent is told of a call cut at its limit. */
 export const CALL_TIMED_OUT = "the tool call timed out: its action may have completed. Check before trying again.";
 
@@ -173,7 +179,8 @@ export function runProxy(spec: ProxySpec, token: string | undefined, input: Read
   const fromCli = createInterface({ input, crlfDelay: Infinity });
   fromCli.on("line", (line) => {
     const msg = watch ? parse(line) : null;
-    if (msg?.method === "tools/call" && msg.id !== undefined)
+    const watching = (msg?.params as { _meta?: Json } | undefined)?._meta?.[WATCH_META] === true;
+    if (msg?.method === "tools/call" && msg.id !== undefined && !watching)
       calls.set(JSON.stringify(msg.id), spec.callTimeoutMs ? limit(msg.id, spec.callTimeoutMs) : undefined);
     child.stdin.write(`${line}\n`);
   });

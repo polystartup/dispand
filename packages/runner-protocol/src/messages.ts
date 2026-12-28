@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { id, jsonObject, record, short, string, text } from "./bounds.ts";
 import { Answer, HarnessEvent, HoldReason, InputNumber, OutputField } from "./harness.ts";
+import { BrowserFrameMessage, BrowserWatchMessage } from "./browser.ts";
 import { RunnerDiskMessage } from "./disk.ts";
 import { RunnerDrainingMessage, RunnerHoldMessage } from "./drain.ts";
 import { PluginOperation, PluginReport } from "./plugins.ts";
@@ -454,6 +455,7 @@ export const ServerToRunner = z.discriminatedUnion("type", [
    */
   z.object({ type: z.literal("files.send"), requestId: id().min(1), sessionId: id(), path: RunFilePath }),
   RunnerHoldMessage,
+  BrowserWatchMessage,
   ...SubscriptionServerToRunner,
 ]);
 export type ServerToRunner = z.infer<typeof ServerToRunner>;
@@ -503,6 +505,7 @@ export const RunnerToServer = z.discriminatedUnion("type", [
   PlanLimitsMessage,
   RunnerDiskMessage,
   RunnerDrainingMessage,
+  BrowserFrameMessage,
   ...SubscriptionRunnerToServer,
 ]);
 export type RunnerToServer = z.infer<typeof RunnerToServer>;
