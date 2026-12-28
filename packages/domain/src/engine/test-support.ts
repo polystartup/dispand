@@ -2,8 +2,9 @@
 // `HarnessAdapter` and records into fields typed by hand, so a member added there, removed, or
 // given other parameters or results fails here.
 import type { Answer, Grant, HoldReason } from "@dispand/runner-protocol";
+import { eq, getTableColumns, sql } from "drizzle-orm";
 import type { Db } from "../db/client.ts";
-import type { MessageFile } from "../db/schema.ts";
+import { runs, stepRuns, type MessageFile } from "../db/schema.ts";
 import type { AgentAnswerer, Harness, HarnessAdapter, InputRow, InterruptOutcome, Renumber, StartParams } from "./harness.ts";
 import type { Tooling } from "./tooling.ts";
 
@@ -150,4 +151,19 @@ export class FakeAdapter implements HarnessAdapter {
     };
     for (const member of has) Object.assign(this, { [member]: optional[member] });
   }
+}
+
+/**
+ * A run's agent step: a Job's own, never its trigger's node, which its run has too (rows of one run come back in no set order); a chat's
+ * only step, at its trigger's node.
+ */
+export async function agentStep(db: Db, runId: string) {
+  const [step] = await db
+    .select(getTableColumns(stepRuns))
+    .from(stepRuns)
+    .innerJoin(runs, eq(runs.id, stepRuns.runId))
+    .where(eq(stepRuns.runId, runId))
+    .orderBy(sql`${stepRuns.nodeId} = ${runs.triggerId}`)
+    .limit(1);
+  return step!;
 }

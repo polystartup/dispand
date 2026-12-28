@@ -1,14 +1,14 @@
 import { call } from "@orpc/server";
 import { and, eq, sql } from "drizzle-orm";
 import { expect, onTestFinished, test } from "vitest";
-import { agents, agentTables, events, harnesses, messages, pollItems, runs, stepRuns, waits } from "../db/schema.ts";
+import { agents, agentTables, events, harnesses, messages, pollItems, runs, waits } from "../db/schema.ts";
 import { callPlatformTool } from "../platform/call.ts";
 import { router } from "../rpc/router.ts";
 import { onPostgres } from "../runners/test-tags.ts";
 import { asCli, ownerContext, personContext, runnerWithClis } from "../runners/test-support.ts";
 import { Engine } from "./engine.ts";
 import { Scheduler } from "./scheduler.ts";
-import { FakeAdapter } from "./test-support.ts";
+import { agentStep, FakeAdapter } from "./test-support.ts";
 import { dueWaits, WAITING_TEXT } from "./waits.ts";
 import { probeSystemId, sourceEndedText, sourceOverText } from "./source-waits.ts";
 import { privateReadsOf } from "../workspace/private-reads.ts";
@@ -42,9 +42,9 @@ async function setup() {
   /** The run `runId` driven as the runner would: its session told its CLI session. */
   const drive = async (runId: string) => {
     await engine.idle();
-    const [s] = await context.db.select().from(stepRuns).where(eq(stepRuns.runId, runId));
-    await emit(s!.sessionId!, { type: "cli-session", cliSessionId: `cli_${runId}` });
-    return { runId, sessionId: s!.sessionId!, identity: { runId, ownerId: context.ownerId, workspaceId: context.workspaceId, agentId: agent.id } };
+    const s = await agentStep(context.db, runId);
+    await emit(s.sessionId!, { type: "cli-session", cliSessionId: `cli_${runId}` });
+    return { runId, sessionId: s.sessionId!, identity: { runId, ownerId: context.ownerId, workspaceId: context.workspaceId, agentId: agent.id } };
   };
   /** A Job of `triggerId` (the Clerk's button by default), or its chat when that trigger is one. */
   const job = async (triggerId = trigger.id) => drive(await engine.startJob(triggerId, context.ownerId));
@@ -90,7 +90,7 @@ test("a row that already has the values meets the wait at once; otherwise it wai
   const [made] = await s.waitsOf(j.runId);
   expect(made).toMatchObject({ kind: "row", rowId: order.id, tableId: s.orders.id, filters: [{ fieldId: s.status.id, op: "is", value: "shipped" }] });
   expect(Number(made!.floor)).toBeGreaterThan(0);
-  expect((await s.context.db.select().from(stepRuns).where(eq(stepRuns.runId, j.runId)))[0]!.pendingAction?.wait?.kind).toBe("row");
+  expect((await agentStep(s.context.db, j.runId)).pendingAction?.wait?.kind).toBe("row");
   // The Job's own change never meets its own wait.
   expect(await callPlatformTool({ ...s.context, engine: s.engine }, j.identity, "rows_update", { id: order.id, values: { Status: "shipped" } })).toMatchObject({
     ok: true,
