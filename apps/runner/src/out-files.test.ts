@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, readdir, symlink, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, symlink, truncate, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -99,4 +99,23 @@ test("without an outbox (the machine's own server, or no Job), a link goes throu
   expect(await withoutFiles(result, keep)).toBe(result);
   expect(keep).not.toHaveBeenCalled();
   expect(await readdir(dir)).toEqual(["report.pdf"]);
+});
+
+test("a link to no file, or a file URL of another host, is left out; files that pass 64 MiB together are refused whole and removed", async () => {
+  const { dir } = await outbox();
+  const gone = await linkedFiles([link(join(dir, "gone.txt")), { type: "resource_link", uri: `file://elsewhere${join(dir, "x.txt")}` }], dir, 0);
+  expect(gone).toEqual({ files: [null, null] });
+  // Seven at the per-file limit: 70 MiB. Sparse, so the disk holds none of it.
+  const names = Array.from({ length: 7 }, (_, i) => `big${i}.bin`);
+  for (const n of names) {
+    await writeFile(join(dir, n), "");
+    await truncate(join(dir, n), MAX_FILE_BYTES);
+  }
+  const got = await linkedFiles(
+    names.map((n) => link(join(dir, n))),
+    dir,
+    0,
+  );
+  expect(got).toMatchObject({ refused: expect.stringContaining("together they pass 64 MiB"), files: names.map(() => null) });
+  expect(await readdir(dir)).toEqual([]);
 });
