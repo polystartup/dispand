@@ -27,6 +27,7 @@ import { codexRequired, codexStatus } from "./codex/version.ts";
 import { NativePlugins } from "./plugins.ts";
 import { prepareSkillshare } from "./skillshare.ts";
 import { type Drain, stopOnSignals } from "./drain.ts";
+import { shutdown } from "./shutdown.ts";
 import { writeDurable } from "./durable.ts";
 import { ENROLLMENT_CHALLENGE, pairCommand } from "./pair.ts";
 import { refuseLaunch, workerImage } from "./image-gate.ts";
@@ -637,13 +638,11 @@ async function run(args: string[]) {
     personal: { checks: grantChecks, credential },
     planLimits: (harness, limits, enrollmentId) => conn.reply({ type: "plan.limits", harness, limits, ...(enrollmentId ? { enrollmentId } : {}) }),
   });
-  // Restarting with a new config (within 10 s, well inside systemd's stop timeout): live CLIs are
-  // aborted without errors, so Dispand resumes them once the runner is back.
+  // A restart with a new config aborts live CLIs without errors (within 10 s), so Dispand resumes them once the runner is back.
   let stopping = false;
   const stop = (then: () => void) => {
-    if (stopping) return;
+    if (!stopping) void shutdown(sessions, conn, 10_000).finally(then);
     stopping = true;
-    void shutdown(sessions, conn, 10_000).finally(then);
   };
   stopOnSignals(sessions, conn, (d) => (draining = d));
   // Printed once the handlers are in place: from this line on, a signal stops the runner cleanly.
