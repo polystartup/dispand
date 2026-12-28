@@ -359,7 +359,8 @@ export class Sandbox {
           ...(this.options.docker ? { docker: this.options.docker } : {}),
         });
     let commandWorker: CommandWorker | undefined;
-    if (commands && this.options.personalInternet) {
+    // A Codex plugin's hooks and servers run in the session's worker for now, beside its exec server's address: such a session gets no command worker.
+    if (commands && this.options.personalInternet && !(commands === "codex" && plugins?.length)) {
       const open = () => this.worker(workspace, cliHome, readOnly, { model: false, isCommandWorker: true, plugins });
       commandWorker = await startCommandWorker(open, commands, workspace, {
         ...(this.options.docker ? { docker: this.options.docker } : {}),

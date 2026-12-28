@@ -16,7 +16,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 /** Where, in the command worker, each running command's process group is written. */
-const RUNS = "/tmp/.dispand-runs";
+export const RUNS = "/tmp/.dispand-runs";
+
+/** A shell loop that kills every process of the command worker still holding `DISPAND_RUN=<id>`. */
+export const killHolders = (id: string): string =>
+  `for e in /proc/[0-9]*/environ; do tr '\\0' '\\n' < "$e" 2>/dev/null | grep -qx "DISPAND_RUN=${id}" && q=\${e#/proc/} && kill -KILL \${q%/environ} 2>/dev/null; done`;
 /** Claude Code's working-folder file, the only file brought back. */
 export const CWD_FILE = /^\/tmp\/claude-[A-Za-z0-9]+-cwd$/;
 const MAX_BODY = 1024 * 1024;
@@ -147,7 +151,7 @@ export async function openCommandChannel(
         "sh",
         "-c",
         `for i in 1 2 3 4 5 6 7 8 9 10; do p=$(cat ${RUNS}/${id} 2>/dev/null) && break; sleep 0.3; done; [ -n "$p" ] && kill -TERM -$p; sleep 2; [ -n "$p" ] && kill -KILL -$p 2>/dev/null; ` +
-          `for e in /proc/[0-9]*/environ; do tr '\\0' '\\n' < "$e" 2>/dev/null | grep -qx "DISPAND_RUN=${id}" && q=\${e#/proc/} && kill -KILL \${q%/environ} 2>/dev/null; done; rm -f ${RUNS}/${id}; true`,
+          `${killHolders(id)}; rm -f ${RUNS}/${id}; true`,
       ]).then((out) => out === undefined && cleanupError("end a stopped command"));
     };
     running.add(stop);
