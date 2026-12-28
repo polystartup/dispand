@@ -449,7 +449,7 @@ test("a Job's git route comes before the listener's other routes, a personal rel
   const git = (req: { url?: string }, res: { end(text: string): void }) => (req.url?.startsWith("/git/") ? (res.end("git"), true) : false);
   const egress = await openEgress({ network: "n", owner: "t", keys: {}, hostAddresses: async () => [], relay: (_req, res) => res.end("relay"), git, docker });
   try {
-    expect(egress.env).toMatchObject({ GIT_CONFIG_COUNT: "3", GIT_CONFIG_KEY_0: `url.${egress.origin}/git/github.com/.insteadOf` });
+    expect(egress.env.GIT_CONFIG_PARAMETERS).toContain(`'url.${egress.origin}/git/github.com/.insteadOf=https://github.com/'`);
     expect(await (await fetch(`${egress.origin}/git/github.com/acme/api.git/info/refs`)).text()).toBe("git");
     expect(await (await fetch(`${egress.origin}/v1/messages`)).text()).toBe("relay");
   } finally {
@@ -457,7 +457,7 @@ test("a Job's git route comes before the listener's other routes, a personal rel
   }
   const without = await openEgress({ network: "n", owner: "t", keys: {}, hostAddresses: async () => [], relay: (_req, res) => res.end("relay"), docker });
   try {
-    expect(without.env.GIT_CONFIG_COUNT).toBeUndefined();
+    expect(without.env.GIT_CONFIG_PARAMETERS).toBeUndefined();
   } finally {
     await without.close();
   }

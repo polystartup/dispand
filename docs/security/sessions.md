@@ -55,7 +55,7 @@
   the background, which would go on where it can neither count nor stop it. Not counted: a provider's fees
   per use of its own server tools (such as web search or image generation), which the CLIs' reports never held either.
   A Job's worker also gets a `/git/` route on that listener, a personal relay's too (`git-route.ts`): its git's own
-  config (`GIT_CONFIG_*` in its environment) sends `https://github.com/`, `git@github.com:` and `ssh://git@github.com/`
+  config (`GIT_CONFIG_PARAMETERS` in its environment, as `git -c` gives it) sends `https://github.com/`, `git@github.com:` and `ssh://git@github.com/`
   there, and the supervisor forwards only git's smart HTTP (`info/refs` with a `service`, `git-upload-pack`,
   `git-receive-pack`) on a path of plain names to its server's Git gateway (`/git/job/<host>/…`) with the Job's token,
   which the worker never holds, nothing else of the request's headers but git's own, never following a redirect;

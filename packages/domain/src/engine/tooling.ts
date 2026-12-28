@@ -154,16 +154,19 @@ async function holdings(db: Db, run: { workspaceId: string; snapshot: AgentSnaps
   return { now, skills, nativePlugins };
 }
 
-/** The protocol of the runner of `runId`'s latest session: 0 for none, a cloud session's included. */
-async function runnerProtocol(db: Db, runId: string): Promise<number> {
+/**
+ * Whether the runner of `runId`'s latest session relays its Git (`GIT_RELAY_PROTOCOL`): only a sandboxed worker's goes through
+ * it; a bare install's git uses the machine's own access. No for a cloud session.
+ */
+async function relaysGit(db: Db, runId: string): Promise<boolean> {
   const [step] = await db
-    .select({ protocol: runners.protocolVersion })
+    .select({ protocol: runners.protocolVersion, clis: runners.clis })
     .from(stepRuns)
     .innerJoin(runners, eq(runners.id, stepRuns.runnerId))
     .where(and(eq(stepRuns.runId, runId), isNotNull(stepRuns.sessionId)))
     .orderBy(desc(stepRuns.startedAt))
     .limit(1);
-  return step?.protocol ?? 0;
+  return !!step && (step.protocol ?? 0) >= GIT_RELAY_PROTOCOL && step.clis.sandboxed === true;
 }
 
 async function permittedTooling(
@@ -185,8 +188,8 @@ async function permittedTooling(
   // Two tools of one name (two plugins', say) by id: the session's slice and its tool names stay the same between reads.
   rows.sort((a, b) => a.name.localeCompare(b.name) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
   const saved = await savedPermissions(db, { workspaceId: run.workspaceId, agentId, toolRows: rows, revision: snapshot?.revision });
-  // What Dispand serves on a tool (`git/actions.ts`) needs the Job's runner to relay it: none on an older runner or a cloud session.
-  const relays = !rows.some((t) => servedActions(t.catalogId).length) || (await runnerProtocol(db, run.id)) >= GIT_RELAY_PROTOCOL;
+  // What Dispand serves on a tool (`git/actions.ts`) needs the Job's runner to relay it: none on an older or bare runner, or a cloud session.
+  const relays = !rows.some((t) => servedActions(t.catalogId).length) || (await relaysGit(db, run.id));
   const signIns = new Map<string, SignIn | NoSignIn>();
   for (const tool of rows) signIns.set(tool.id, await signInFor(db, tool, { runId: run.id, agentId }));
   const permitted = rows.map((tool) => {

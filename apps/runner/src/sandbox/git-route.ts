@@ -18,14 +18,16 @@ const KEPT = ["content-type", "cache-control"];
 /** A negotiation's most, as the gateway takes it (`GIT_LIMITS.requestBytes`): read whole, sent with its length. */
 export const MAX_GIT_REQUEST = 16 * 1024 * 1024;
 
-/** The environment that makes a worker's git send `https://`, `git@` and `ssh://` URLs of `hosts` to `origin`'s route. */
+/**
+ * The environment that makes a worker's git send `https://`, `git@` and `ssh://` URLs of `hosts` to `origin`'s route: as `git -c`
+ * gives them (`GIT_CONFIG_PARAMETERS`), not `GIT_CONFIG_KEY_*`, which Codex's shells drop (`*KEY*`) and leave git unable to start.
+ */
 export function gitConfigEnv(origin: string, hosts: readonly string[] = GIT_HOSTS): Record<string, string> {
   const entries = hosts.flatMap((host) =>
-    [`https://${host}/`, `git@${host}:`, `ssh://git@${host}/`].map((from) => [`url.${origin}/git/${host}/.insteadOf`, from] as const),
+    [`https://${host}/`, `git@${host}:`, `ssh://git@${host}/`].map((from) => `url.${origin}/git/${host}/.insteadOf=${from}`),
   );
-  const env: Record<string, string> = { GIT_CONFIG_COUNT: String(entries.length) };
-  for (const [i, [key, value]] of entries.entries()) Object.assign(env, { [`GIT_CONFIG_KEY_${i}`]: key, [`GIT_CONFIG_VALUE_${i}`]: value });
-  return env;
+  // Quoted as git quotes them; none holds a quote.
+  return { GIT_CONFIG_PARAMETERS: entries.map((e) => `'${e}'`).join(" ") };
 }
 
 /**
