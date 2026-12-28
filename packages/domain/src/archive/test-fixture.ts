@@ -355,7 +355,7 @@ const SETUP: Omit<SetupModel, "items" | "changes" | "takes"> & {
     }),
     trigger("tr3", {
       config: {
-        ...{ kind: "primitive", tableId: "t1", operations: ["created", "updated"], fieldIds: ["f1"] },
+        ...{ kind: "primitive", tableId: "t1", operations: ["created", "updated"], fieldIds: ["f1"], take: { byPriority: true, priorityFieldId: "f1" } },
         conditions: [
           { fieldId: "f1", op: "is", value: "Acme" },
           { fieldId: null, op: "not-empty", value: null },
@@ -367,7 +367,14 @@ const SETUP: Omit<SetupModel, "items" | "changes" | "takes"> & {
         component: "watch",
         upstream: {
           name: "tr3",
-          config: { kind: "primitive", tableId: "t1", operations: ["created"], fieldIds: ["f1"], conditions: [{ fieldId: "f1", op: "empty", value: null }] },
+          config: {
+            kind: "primitive",
+            tableId: "t1",
+            operations: ["created"],
+            fieldIds: ["f1"],
+            conditions: [{ fieldId: "f1", op: "empty", value: null }],
+            take: { byPriority: true, priorityFieldId: "f1" },
+          },
           doneWhen: { wroteIn: { tableId: "t1" }, rowMeets: [{ fieldId: "f1", op: "not-empty", value: null }] },
         },
         overridden: ["config"],
@@ -393,7 +400,7 @@ const SETUP: Omit<SetupModel, "items" | "changes" | "takes"> & {
     }),
     // What it watched is gone.
     trigger("tr7", {
-      config: { kind: "primitive", tableId: null, operations: ["deleted"], fieldIds: [], conditions: null },
+      config: { kind: "primitive", tableId: null, operations: ["deleted"], fieldIds: [], conditions: null, take: null },
       doneWhen: { wroteIn: { tableId: null }, rowMeets: null },
       enabled: false,
     }),

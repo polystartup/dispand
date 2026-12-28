@@ -93,7 +93,6 @@ const REFUSED: Partial<Record<RecordKind, [id: string, at: string, value: unknow
   teams: ["tm1", "name", "Managers"],
   items: ["it4", "content", "not a delivery"],
   changes: ["ch1", "operation", "finished"],
-  takes: ["tk1", "triggerId", "tr2"],
   workflows: ["w1", "def", { ...setup().workflows[0]!.def, edges: [{ from: "ask", to: "nowhere" }] }],
   pages: ["pg1", "title", " "],
   memories: ["me1", "description", "two\nlines"],
@@ -125,7 +124,8 @@ const REFUSED: Partial<Record<RecordKind, [id: string, at: string, value: unknow
   pushSubscriptions: ["pb1", "endpoint", "http://push.example.com"],
 };
 /** The kinds nothing validates as they are made, whose records are held to their own schemas alone, and why. */
-const ENGINE: Partial<Record<LaterKind, string>> = {
+const ENGINE: Partial<Record<LaterKind | "takes", string>> = {
+  takes: "the decisions of Take next's picker, which alone writes them",
   roots: "counted as each Job is made",
   cases: "a copy of what its Job was given, with a note its schema holds",
   messages: "streamed, or kept as sent: what a person writes is checked as they send it",
@@ -163,7 +163,7 @@ test("every kind of the setup and the history is checked against the product, or
   const { items: _items, ...without } = PRODUCT;
   expect(unchecked(without)).toEqual(["items"]);
   expect(Object.keys(PRODUCT).filter((kind) => !(RECORD_KINDS as readonly string[]).includes(kind))).toEqual([]);
-  expect(RECORD_KINDS.filter((kind) => PRODUCT[kind] === engineWritten)).toEqual(LATER_KINDS.filter((kind) => kind in ENGINE));
+  expect(RECORD_KINDS.filter((kind) => PRODUCT[kind] === engineWritten)).toEqual(RECORD_KINDS.filter((kind) => kind in ENGINE));
   expect(RECORD_KINDS.filter((kind) => !(kind in REFUSED) && !(kind in ENGINE))).toEqual([]);
   // Each takes the fixture's records, and refuses what the product does: none is there in name alone.
   for (const kind of RECORD_KINDS) {

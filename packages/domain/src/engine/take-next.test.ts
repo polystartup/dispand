@@ -183,6 +183,22 @@ test("a deleted row is never taken; a row the trigger's own agent writes isn't l
   expect(await s.scheduler.tick()).toEqual([]);
 });
 
+test("a done row its Job wrote isn't taken again once retention deletes that Job; a person's later edit puts it back", async () => {
+  const s = await setup(1);
+  const trigger = await s.list();
+  const lead = await s.create("Lead", 1);
+  const [run] = await s.scheduler.tick();
+  await s.jobWrite(run!, lead.id, { [s.priority.id]: 2 });
+  await s.end(run!);
+  expect(await s.scheduler.tick()).toEqual([]);
+  // As the record retention deletes a finished Job: its write stays, without whose it was.
+  await s.context.db.delete(runs).where(eq(runs.id, run!));
+  expect(await s.scheduler.tick()).toEqual([]);
+  expect(await s.stateOf(trigger.id, lead.id)).toBe("done");
+  await s.update(lead.id, { [s.priority.id]: 3 });
+  expect(await s.namesOf(await s.scheduler.tick())).toEqual(["Lead"]);
+});
+
 test("switched to Take next, the rows already there wait; switched back, the list goes and each change starts a Job again", async () => {
   const s = await setup(1);
   await s.create("First", 1);

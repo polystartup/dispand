@@ -497,6 +497,10 @@ const Config = oneOf("kind", [
     operations: z.array(z.enum(ROW_OPERATIONS)).min(1).max(ROW_OPERATIONS.length),
     fieldIds: z.array(Id("fields")).max(maxOf(Primitive.shape.fields)).nullable(),
     conditions: Conditions,
+    /** Take next: its rows a work list, by priority (`byPriority`, on a field null once it is gone), then oldest. Null: a Job per change. */
+    take: only({ byPriority: z.boolean(), priorityFieldId: Field })
+      .refine((t) => t.byPriority || t.priorityFieldId === null, { path: ["priorityFieldId"] })
+      .nullable(),
   }),
   /** Other agents' Jobs. */
   z.strictObject({ kind: z.literal("job"), operations: z.array(z.enum(JOB_OPERATIONS)).min(1).max(JOB_OPERATIONS.length) }),

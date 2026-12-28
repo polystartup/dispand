@@ -486,6 +486,8 @@ const watching = <C extends SetupRecord<"triggers">["config"]>(config: C, fields
         ...config,
         fieldIds: config.fieldIds && config.fieldIds.filter((id) => fields.has(id)),
         conditions: config.conditions && named(config.conditions, fields),
+        // A priority column that is gone stays one, so the list says so rather than order by age alone.
+        take: config.take && { ...config.take, priorityFieldId: fields.has(config.take.priorityFieldId ?? "") ? config.take.priorityFieldId : null },
       }
     : config;
 /** What a Job must leave behind, its conditions as `watching` gives them. */

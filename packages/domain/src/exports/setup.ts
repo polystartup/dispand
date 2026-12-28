@@ -134,6 +134,7 @@ function groundOf(at: Source, rows: SetupRows, names: Names) {
     return {
       ...{ kind: "primitive", tableId: its("tables", config.tableId), operations: config.operations as never },
       ...{ fieldIds: config.fields?.map(field) ?? null, conditions: conditionsOf(config.conditions) },
+      take: config.take ? { byPriority: !!config.take.priorityFieldId, priorityFieldId: its("fields", config.take.priorityFieldId) } : null,
     };
   };
   const checkOf = (check: DoneWhen | null): SetupRecord<"triggers">["doneWhen"] =>

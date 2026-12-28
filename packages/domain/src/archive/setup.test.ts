@@ -1119,7 +1119,7 @@ test("every value the writer changes is said, by its record, its place and what 
       {
         triggers: triggers.with(2, {
           ...triggers[2]!,
-          config: { kind: "primitive", tableId: "t1", operations: ["created"], fieldIds: ["f1", "f9"], conditions: null },
+          config: { kind: "primitive", tableId: "t1", operations: ["created"], fieldIds: ["f1", "f9"], conditions: null, take: null },
         }),
         secrets: secrets.map((s) => (s.field === "url" ? { ...s, value: { ...s.value, secrets: [MARK, `${MARK}\0`] } } : s)) as Setup["secrets"],
         pages: pages.with(0, { ...pages[0]!, approvals: pages[0]!.approvals.with(1, { ...pages[0]!.approvals[1]!, code: "{{dispand:t9}}" }) }),

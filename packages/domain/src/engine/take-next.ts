@@ -56,11 +56,12 @@ const entryOn = (triggerId: string) => and(eq(takeRows.triggerId, triggerId), eq
 
 /**
  * The row's changes (as `e`) since the list's last decision on it, every one without a decision, but a Job of the
- * trigger's own agent's: a Job writing its own row doesn't put it back.
+ * trigger's own agent's: a Job writing its own row doesn't put it back. A Job's change whose Job retention deleted since
+ * doesn't either: whose it was is gone, and taking the row again for it could redo and pay for work already done.
  */
 const sinceDecision = (agentId: string) => sql`e.table_id = ${rowsTable.tableId} and e.row_id = ${rowsTable.id}
   and (${takeRows.version} is null or e.row_version > ${takeRows.version})
-  and coalesce(not (w.source = 'agent' and w.agent_id = ${agentId}), true)`;
+  and coalesce(not (w.source = 'agent' and w.agent_id = ${agentId}), e.actor_run_id is null)`;
 
 /** Whether the entry's row is taken now: by a Job still going (one that ended is closed at the next pick, `closeEnded`). */
 const takenNow = sql`(${takeRows.state} = 'taken' and exists (select 1 from ${runs} j where j.id = ${takeRows.runId} and j.status in ('running', 'waiting')))`;
