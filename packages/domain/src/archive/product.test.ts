@@ -454,19 +454,16 @@ test("an agent whose plugin's file is named with a space alone, and what was sto
   const { pluginId, agentIds } = await installReviewed(context, { ...ref, agents: [" "], harnessId: agent.harnessId });
   const [made] = await context.db.select().from(db.agents).where(eq(db.agents.id, agentIds[0]!));
   // Its component is still the file's, so that an update finds it.
-  expect(made).toMatchObject({ name: "Agent", pluginComponent: " ", upstream: { name: "Agent" }, overridden: [] });
+  expect(made).toMatchObject({ name: "Agent", pluginComponent: " " });
   expect((await call(router.plugins.updatePreview, { id: pluginId }, { context })).removals).toEqual([]);
 
   // As they were made before.
-  await context.db
-    .update(db.agents)
-    .set({ name: " ", upstream: { ...made!.upstream, name: " " } })
-    .where(eq(db.agents.id, made!.id));
+  await context.db.update(db.agents).set({ name: " " }).where(eq(db.agents.id, made!.id));
   await context.db.update(db.plugins).set({ name: " ", entryName: " " });
   await context.db.update(db.marketplaces).set({ name: "\t" }).where(eq(db.marketplaces.id, ref.marketplaceId));
   const { agents, plugins, marketplaces, its, repairs } = await exported(context);
   // They work so, and an export changes none.
-  expect(agents.find((a) => a.id === its("agents", made!.id))).toMatchObject({ name: " ", plugin: { component: " ", upstream: { name: " " } } });
+  expect(agents.find((a) => a.id === its("agents", made!.id))).toMatchObject({ name: " ", plugin: { component: " " } });
   expect(plugins).toMatchObject([{ name: " ", entryName: " " }]);
   expect(marketplaces.find((m) => m.id === its("marketplaces", ref.marketplaceId))!.name).toBe("\t");
   expect(repairs).toEqual([]);

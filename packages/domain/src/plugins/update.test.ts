@@ -1,9 +1,20 @@
 import { expect, test } from "vitest";
 import { ELEMENT_FIELDS } from "./overrides.ts";
-import { classify, FIELD_CLASS, planElement } from "./update.ts";
+import { classify, FIELD_CLASS, followed, planElement } from "./update.ts";
+
+test("a template's change reaches an agent's list, and what its owner gave or took away of their own stays so", () => {
+  // The template gave a and b; the owner took b away and gave c. The template drops a, adds d, and asks for b still.
+  expect(followed(["c"], ["a", "b"], ["b", "d"])).toEqual(["c", "d"]);
+  // A template that doesn't change leaves the list as its owner has it.
+  expect(followed(["c"], ["a", "b"], ["a", "b"])).toEqual(["c"]);
+  // Its consults, by the agent each names.
+  expect(followed([{ agentId: "x" }], [], [{ agentId: "x" }, { agentId: "y" }])).toEqual([{ agentId: "x" }, { agentId: "y" }]);
+  // Named twice by the template, it comes once.
+  expect(followed(["c"], [], ["d", "d"])).toEqual(["c", "d"]);
+});
 
 test("every field a plugin gives an element has a class, so none changes unlisted", () => {
-  for (const kind of ["agent", "tool", "trigger"] as const) expect(Object.keys(FIELD_CLASS[kind]).sort()).toEqual([...ELEMENT_FIELDS[kind].overridable].sort());
+  for (const kind of ["tool", "trigger"] as const) expect(Object.keys(FIELD_CLASS[kind]).sort()).toEqual([...ELEMENT_FIELDS[kind].overridable].sort());
 });
 
 test("a change that lets an agent do more, or with less asking, is widening; text that steers it is wording; the rest is silent", () => {
@@ -33,7 +44,7 @@ test("a change that lets an agent do more, or with less asking, is widening; tex
   expect(classify("agent", "escalateMode", "auto", "disabled")).toBe("widening");
   expect(classify("agent", "preferAgents", false, true)).toBe("widening");
   expect(classify("agent", "preferAgents", true, false)).toBe("widening");
-  for (const field of ["name", "description", "systemPrompt"]) expect(classify("agent", field, "a", "b")).toBe("wording");
+  expect(classify("agent", "systemPrompt", "a", "b")).toBe("wording");
   // A tool: where its calls go; its name is what agents call it by.
   expect(classify("tool", "url", "https://a.example/mcp", "https://b.example/mcp")).toBe("widening");
   expect(classify("tool", "transport", "sse", "streamable-http")).toBe("widening");
@@ -49,33 +60,23 @@ test("a change that lets an agent do more, or with less asking, is widening; tex
 });
 
 test("an element's plan: what follows the plugin by class, and the owner's fields the plugin changed", () => {
-  const element = { upstream: { name: "Drafting", systemPrompt: "Draft.", toolIds: ["t1"], bundles: ["data"] }, overridden: ["systemPrompt"] };
-  const current = { name: "Drafting", systemPrompt: "Mine.", toolIds: ["t1"], bundles: ["data"] };
-  const plan = planElement("agent", { id: "agent_1", name: "Drafting" }, element, current, {
-    name: "Drafter",
-    systemPrompt: "Draft well.",
-    toolIds: ["t1", "t2"],
-    bundles: [],
+  const element = { upstream: { name: "Go", instructions: "Draft.", rateCap: 60, concurrency: "parallel" }, overridden: ["instructions"] };
+  const current = { name: "Go", instructions: "Mine.", rateCap: 60, concurrency: "parallel" };
+  const plan = planElement("trigger", { id: "trigger_1", name: "Go" }, element, current, {
+    name: "Start",
+    instructions: "Draft well.",
+    rateCap: 600,
+    concurrency: "one-at-a-time",
   });
-  expect(plan.conflicts).toEqual([
-    {
-      key: "agent:agent_1:systemPrompt",
-      kind: "agent",
-      id: "agent_1",
-      name: "Drafting",
-      field: "systemPrompt",
-      old: "Draft.",
-      mine: "Mine.",
-      next: "Draft well.",
-    },
-  ]);
+  const at = { kind: "trigger", id: "trigger_1", name: "Go" };
+  expect(plan.conflicts).toEqual([{ key: "trigger:trigger_1:instructions", ...at, field: "instructions", old: "Draft.", mine: "Mine.", next: "Draft well." }]);
   expect(plan.changes).toEqual([
-    { key: "agent:agent_1:name", kind: "agent", id: "agent_1", name: "Drafting", field: "name", class: "wording", before: "Drafting", after: "Drafter" },
-    { key: "agent:agent_1:bundles", kind: "agent", id: "agent_1", name: "Drafting", field: "bundles", class: "silent", before: ["data"], after: [] },
-    { key: "agent:agent_1:toolIds", kind: "agent", id: "agent_1", name: "Drafting", field: "toolIds", class: "widening", before: ["t1"], after: ["t1", "t2"] },
+    { key: "trigger:trigger_1:name", ...at, field: "name", class: "silent", before: "Go", after: "Start" },
+    { key: "trigger:trigger_1:concurrency", ...at, field: "concurrency", class: "silent", before: "parallel", after: "one-at-a-time" },
+    { key: "trigger:trigger_1:rateCap", ...at, field: "rateCap", class: "widening", before: 60, after: 600 },
   ]);
   // Taking the plugin's value of a field in conflict moves it among what follows.
-  const taken = planElement("agent", { id: "agent_1", name: "Drafting" }, element, current, { systemPrompt: "Draft well." }, { take: ["systemPrompt"] });
+  const taken = planElement("trigger", { id: "trigger_1", name: "Go" }, element, current, { instructions: "Draft well." }, { take: ["instructions"] });
   expect(taken.conflicts).toEqual([]);
-  expect(taken.set).toEqual({ systemPrompt: "Draft well." });
+  expect(taken.set).toEqual({ instructions: "Draft well." });
 });

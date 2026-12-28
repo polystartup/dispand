@@ -83,10 +83,11 @@ To run the same server on another runner, open the tool's page, pick the runner 
 
 A plugin's agents, tools and triggers are shown as `<plugin>/<name>`. On their pages you read "It is `<plugin>`'s. An update of the plugin replaces what you haven't changed, and it goes when the plugin is uninstalled."
 
-- A field you change is marked "`<field>`: yours, kept through updates". Click **Reset to the plugin's** to take the plugin's value back. Only that field changes: what else you typed on the page stays, not saved yet.
+- An agent follows the plugin's agent it was made from: the plugin alone writes its instructions and the skills it brings. Write yours in its **Additional instructions**, or unlink it from the plugin to make it yours. See [Agents a plugin brought](../agents/agents.md#agents-a-plugin-brought).
+- A tool's or a trigger's field you change is marked "`<field>`: yours, kept through updates". Click **Reset to the plugin's** to take the plugin's value back. Only that field changes: what else you typed on the page stays, not saved yet.
 - An update never sets your local settings: an agent's harness and model, a tool's headers and sign-in, and which actions are enabled. A new tool address from the plugin still clears the tool's sign-in, as shown in [Update a plugin](#update-a-plugin).
 - A plugin's skill is edited file by file, with its **Files** button (the account menu, then **Plugins**, then the **Skills** tab). See [Skills](skills.md#built-in-and-plugin-skills).
-- A plugin's tool can't be deleted on its own. Uninstall the plugin.
+- A plugin's tool can't be deleted on its own. Uninstall the plugin. An agent made from a plugin's agent can be: it is deleted like any other agent (see [Delete an agent](../agents/agents.md#delete-an-agent)).
 
 ## Export a setup
 
@@ -162,7 +163,7 @@ Click **Update** on a row of the **Installed** tab. The screen "Update `<name>`"
 
 The screen has these parts, shown when they apply:
 
-- **You changed these, and so did the plugin**: conflicts. For each, you see **The plugin's, before**, **Yours** and **The plugin's, now**, and choose **Take the plugin's**, **Let Stem deal with it** or **Keep mine**. A skill the new version drops, where you added or changed files, is one question: **Keep mine** keeps the whole skill as yours, and **Take the plugin's** removes it with your files. Stem can't decide that one.
+- **You changed these, and so did the plugin**: conflicts, for tools, triggers, tables and skills. An agent has none: the plugin's instructions and skills are the plugin's alone. For each, you see **The plugin's, before**, **Yours** and **The plugin's, now**, and choose **Take the plugin's**, **Let Stem deal with it** or **Keep mine**. A skill the new version drops, where you added or changed files, is one question: **Keep mine** keeps the whole skill as yours, and **Take the plugin's** removes it with your files. Stem can't decide that one.
 - **Changes that give more**: an agent may do more (its rights, tables, skills, tools, consults or escalations), a tool gets another URL or transport, or a trigger fires otherwise or runs more Jobs. A tool's new address "Clears its sign-in, and its saved headers when the origin or the transport changes: enter them again on the tool's page."
 - Wording changes ("`<n>` wording changes"): before and after text. A skill file change names who it reaches. One in a skill you removed is listed too, since **Reset** would bring in its new text; the skill stays removed.
 - Other changes that follow the plugin silently.
@@ -217,7 +218,7 @@ Managers see a **History** line on each plugin's row. Open it to see, newest fir
 ## Uninstall a plugin
 
 1. On the **Installed** tab, click **Remove** on the plugin.
-2. The sheet "Remove `<name>`" says what the plugin brought goes with it, and you are asked only about what is **In use**: something you changed, a table with rows, an agent with a Job running or waiting, or anything of yours that uses it, such as a [page](../data/pages.md) that shows a table or starts an agent, including one built by an agent. For each element choose **Keep as yours** (it stays, as yours) or **Delete**. Everything starts on **Keep as yours**.
+2. The sheet "Remove `<name>`" says what the plugin brought goes with it, and you are asked only about what is **In use**: something you changed, a table with rows, an agent with a Job running or waiting, or anything of yours that uses it, such as a [page](../data/pages.md) that shows a table or starts an agent, including one built by an agent. Every agent made from the plugin is asked about. For each element choose **Keep as yours** (it stays, as yours; a kept agent is unlinked, its additional instructions joined to the plugin's) or **Delete**. Everything starts on **Keep as yours**.
 3. Read the consequences for each kind, for example for a tool: "Deleting it removes its saved headers and sign-in, and takes it off the agents and skills that use it."
 4. Click **Remove plugin**.
 

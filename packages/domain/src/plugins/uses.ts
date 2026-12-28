@@ -91,7 +91,7 @@ export async function pluginUses(db: Db | Tx, workspaceId: string, pluginId: str
     if (own && !edited) return;
     out.push({ element, use: { kind, id: row.id, name: row.name, ownerId: row.ownerId }, via, edited });
   };
-  const agentCols = { id: agents.id, name: agents.name, ownerId: agents.ownerId, pluginId: agents.pluginId, overridden: agents.overridden };
+  const agentCols = { id: agents.id, name: agents.name, ownerId: agents.ownerId, pluginId: agents.pluginId };
 
   // Someone's private agent or trigger is its owner's alone to read and change, and follows no update.
   const open = eq(agents.access, "workspace");

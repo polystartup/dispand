@@ -204,7 +204,7 @@ test("an unknown key is refused at any depth, and an id of another kind isn't on
   expect(await forged("workflows", "w1", (r) => put(r, "def.steps.4.inputs.0.rowId", "r1"))).toEqual([
     { key: "archive.unknownKey", values: { record: "w1", key: "rowId" } },
   ]);
-  expect(await forged("agents", "ag1", (r) => put(r, "plugin.upstream.harnessId", "h1"))).toEqual([
+  expect(await forged("agents", "ag1", (r) => put(r, "plugin.harnessId", "h1"))).toEqual([
     { key: "archive.unknownKey", values: { record: "ag1", key: "harnessId" } },
   ]);
   expect(await forged("agents", "ag1", (r) => (r.harnessId = "ag1"))).toEqual([{ key: "archive.record", values: { record: "ag1", at: "harnessId" } }]);
@@ -431,7 +431,7 @@ function withExtras(value: unknown, key = ""): unknown {
 
 test("properties a record doesn't have are never written, at any depth", async () => {
   const archive = await written(withExtras(setup()) as Setup);
-  for (const [name, bytes] of archive.bytes) expect(decode(bytes), name).not.toMatch(/workspaceId|tokenHash|extra/);
+  for (const [name, bytes] of archive.bytes) expect(decode(bytes), name).not.toMatch(/workspaceId|tokenHash|"extra"/);
   expect(await readBack(archive)).toEqual(setup());
 });
 
@@ -692,6 +692,9 @@ test("the parts of a record go together", async () => {
     ["plugins", "pl1", "native.url", "https://example.com/plugins.git", "native.files"],
     ["plugins", "pl1", "native.root", "plugins/greeter", "native.root"],
     ["skills", "sk1", "files.0.path", "../SKILL.md", "files.0.path"],
+    // A private agent follows no template, and what its owner adds fits with its instructions.
+    ["agents", "ag1", "access", "private", "plugin"],
+    ["agents", "ag1", "extraInstructions", "x".repeat(99_995), "extraInstructions"],
   ] as const)
     expect(await forged(kind, id, (r) => put(r, path, value)), `${id} ${path}`).toEqual([{ key: "archive.record", values: { record: id, at } }]);
 });
@@ -824,12 +827,13 @@ function large(): Partial<Setup> {
     agents: [
       {
         ...agents[0]!,
-        systemPrompt: prompt,
+        // The two together within what an agent may have.
+        systemPrompt: prompt.slice(0, 60_000),
         cliRules: Array.from({ length: 800 }, (_, i) => ({
           ...{ cli: i % 2 ? ("codex" as const) : ("claude-code" as const), rule: `${i}${wide.repeat(900)}` },
           decision: i % 4 < 2 ? ("allow" as const) : ("deny" as const),
         })),
-        plugin: { ...agents[0]!.plugin!, upstream: { ...agents[0]!.plugin!.upstream, systemPrompt: prompt } },
+        extraInstructions: prompt.slice(0, 39_000),
       },
       agents[1]!,
     ],
@@ -1102,7 +1106,7 @@ test("what the product stored before a limit, and runs with, is written as it is
     people: [...people, named("p3", "x".repeat(250), "long@example.com"), named("p4", "", "empty@example.com"), named("p5", " \t", "blank@example.com")],
     // A name twice, as two that held the address's secret are once it is masked.
     tools: tools.with(0, { ...tools[0]!, disabled: ["search", ...old, "huge", "huge"], pollable: [...old, "search"] }),
-    agents: agents.with(0, { ...agents[0]!, name: " ", plugin: { ...agents[0]!.plugin!, upstream: { ...agents[0]!.plugin!.upstream!, name: " " } } }),
+    agents: agents.with(0, { ...agents[0]!, name: " ", plugin: { ...agents[0]!.plugin!, component: " " } }),
     plugins: plugins.with(0, { ...plugins[0]!, name: " ", entryName: "\t" } as (typeof plugins)[number]),
     marketplaces: marketplaces.with(0, { ...marketplaces[0]!, name: " " }),
   };

@@ -35,6 +35,7 @@ import { runnerTarget } from "./runner-servers.ts";
 import { deleteTriggers } from "../spending/kept.ts";
 import { canonicalHash } from "../platform/approvals.ts";
 import { acted, Id, type PluginContext, PluginRow, findPlugin, recordPluginLife } from "./common.ts";
+import { UNLINKED } from "../agents/template.ts";
 
 /**
  * Locks every element row of the plugin, as their own writes lock them, before a removal works
@@ -118,7 +119,7 @@ export async function removeElements(
   // The dropped triggers of agents that stay too, so every run of both is locked in one sorted pass.
   const out = await context.engine.deleteAgents(tx, calledBy(context), of("agent", false), of("trigger", false));
   for (const id of of("agent", true)) {
-    await tx.update(agentsTable).set({ pluginId: null, pluginComponent: null, upstream: null, overridden: [] }).where(eq(agentsTable.id, id));
+    await tx.update(agentsTable).set(UNLINKED).where(eq(agentsTable.id, id));
     await tx.update(triggersTable).set({ pluginId: null, pluginComponent: null, upstream: null, overridden: [] }).where(eq(triggersTable.agentId, id));
   }
   for (const id of of("skill", false)) {

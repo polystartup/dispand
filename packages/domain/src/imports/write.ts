@@ -413,8 +413,6 @@ export class Writer {
   async #agents() {
     const { into, ground } = this.#at;
     const { workspaceId } = into;
-    const upstreamOf = (u: NonNullable<Read<"agents">["plugin"]>["upstream"]) =>
-      u && { ...u, ...(u.consults && { consults: u.consults.map((agentId) => ({ agentId })) }) };
     const consulted: { agentId: string; consultedId: string }[] = [];
     await this.#all("agents", async (a) => {
       const {
@@ -437,10 +435,11 @@ export class Writer {
         ...{ id, workspaceId, ownerId: await this.#privateOwner("agents", a), access: a.access, name, harnessId, systemPrompt, description, model, effort },
         ...{ bundles, selfLearning },
         ...{ consultMode, escalateMode, preferAgents, cliRules, builtIn, allTables: a.dataTables === "all", modelRule: values.ruleOf(a.modelRule) as never },
-        ...{ pluginId: a.plugin?.pluginId ?? null, pluginComponent: a.plugin?.component ?? null },
-        ...{ upstream: upstreamOf(a.plugin?.upstream ?? null), overridden: a.plugin?.overridden ?? [] },
+        ...{ pluginId: a.plugin?.pluginId ?? null, pluginComponent: a.plugin?.component ?? null, extraInstructions: a.extraInstructions },
       });
-      if (a.dataTables !== "all") for (const tableId of a.dataTables) await this.#add(schema.agentTables, { agentId: id, tableId });
+      if (a.dataTables !== "all")
+        for (const tableId of a.dataTables)
+          await this.#add(schema.agentTables, { agentId: id, tableId, templateName: a.plugin?.tables.find((t) => t.tableId === tableId)?.name ?? null });
       for (const packageId of a.skillPackageIds) await this.#add(schema.agentSkills, { agentId: id, packageId });
       for (const toolId of a.toolIds) await this.#add(schema.agentTools, { agentId: id, toolId });
       for (const pluginId of a.nativePluginIds) await this.#add(schema.agentNativePlugins, { agentId: id, pluginId });
@@ -1000,8 +999,7 @@ export class Writer {
     const earlier = new Set<string>();
     await this.#all("conflicts", async (c) => {
       const { id, pluginId, kind, field, status, createdAt } = c;
-      const elementId =
-        c.kind === "agent" ? c.agentId : c.kind === "tool" ? c.toolId : c.kind === "trigger" ? c.triggerId : c.kind === "table" ? c.tableId : c.skillId;
+      const elementId = c.kind === "tool" ? c.toolId : c.kind === "trigger" ? c.triggerId : c.kind === "table" ? c.tableId : c.skillId;
       await this.#add(schema.pluginConflicts, {
         ...{ id, ownerId: await this.#owner("conflicts", c), pluginId, kind, elementId, field, status, createdAt, runId: c.jobId },
         ...{ old: jsonOf(c.old), mine: jsonOf(c.mine), next: jsonOf(c.next), merged: jsonOf(c.merged) },

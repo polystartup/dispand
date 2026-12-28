@@ -27,7 +27,7 @@ test("an agent's list of tables becomes one row each on upgrade, the workspace's
     { id: "agent_list", allTables: false },
     { id: "agent_none", allTables: false },
   ]);
-  expect(await db.select().from(agentTables).orderBy(agentTables.tableId)).toEqual([
+  expect(await db.select({ agentId: agentTables.agentId, tableId: agentTables.tableId }).from(agentTables).orderBy(agentTables.tableId)).toEqual([
     { agentId: "agent_list", tableId: "tbl_a" },
     { agentId: "agent_list", tableId: "tbl_b" },
   ]);

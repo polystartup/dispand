@@ -1,12 +1,11 @@
 import { getTableColumns } from "drizzle-orm";
 import { expect, test } from "vitest";
-import { agents, tools, triggers } from "../db/schema.ts";
+import { tools, triggers } from "../db/schema.ts";
 import { ELEMENT_FIELDS, overriddenAfter, qualifiedName, rebase, sameValue } from "./overrides.ts";
 
 test("every column of an element's table is the plugin's, a local setting or the system's", () => {
   // A column added later must be classed: an unclassed one would be written with no override recorded.
   for (const [kind, table] of [
-    ["agent", agents],
     ["tool", tools],
     ["trigger", triggers],
   ] as const) {
@@ -38,25 +37,25 @@ test("id lists compare as sets, consults by agent, everything else by value", ()
   expect(sameValue("agent", "systemPrompt", "a", "a ")).toBe(false);
 });
 
-const element = { upstream: { name: "Drafting", systemPrompt: "Draft.", toolIds: ["t1"] }, overridden: ["systemPrompt"] };
+const element = { upstream: { name: "Drafting", instructions: "Draft.", rateCap: 60 }, overridden: ["instructions"] };
 
 test("a write lists the fields that differ from the plugin's, and a field written back leaves the list", () => {
-  expect(overriddenAfter("agent", element, { name: "Drafts", systemPrompt: "Mine." })).toEqual(["systemPrompt", "name"]);
-  expect(overriddenAfter("agent", element, { systemPrompt: "Draft." })).toEqual([]);
+  expect(overriddenAfter("trigger", element, { name: "Drafts", instructions: "Mine." })).toEqual(["instructions", "name"]);
+  expect(overriddenAfter("trigger", element, { instructions: "Draft." })).toEqual([]);
   // A field the write leaves out stays as it was; a local setting is never listed.
-  expect(overriddenAfter("agent", element, { harnessId: "h2", toolIds: ["t1"] })).toEqual(["systemPrompt"]);
+  expect(overriddenAfter("trigger", element, { enabled: false, rateCap: 60 })).toEqual(["instructions"]);
   // Not a plugin's element: nothing is an override.
-  expect(overriddenAfter("agent", { upstream: null, overridden: [] }, { name: "x" })).toEqual([]);
+  expect(overriddenAfter("trigger", { upstream: null, overridden: [] }, { name: "x" })).toEqual([]);
 });
 
 test("a rebase writes the fields the owner left alone and reports the overridden ones the plugin changed", () => {
-  const current = { name: "Drafting", systemPrompt: "Mine.", toolIds: ["t1"] };
-  const out = rebase("agent", element, current, { name: "Drafter", systemPrompt: "Draft well.", toolIds: ["t1"] });
+  const current = { name: "Drafting", instructions: "Mine.", rateCap: 60 };
+  const out = rebase("trigger", element, current, { name: "Drafter", instructions: "Draft well.", rateCap: 60 });
   expect(out.set).toEqual({ name: "Drafter" });
-  expect(out.conflicts).toEqual([{ field: "systemPrompt", old: "Draft.", mine: "Mine.", next: "Draft well." }]);
-  expect(out.upstream).toEqual({ name: "Drafter", systemPrompt: "Draft well.", toolIds: ["t1"] });
+  expect(out.conflicts).toEqual([{ field: "instructions", old: "Draft.", mine: "Mine.", next: "Draft well." }]);
+  expect(out.upstream).toEqual({ name: "Drafter", instructions: "Draft well.", rateCap: 60 });
   // An overridden field the plugin didn't change is no conflict.
-  expect(rebase("agent", element, current, { ...element.upstream, name: "Drafter" }).conflicts).toEqual([]);
+  expect(rebase("trigger", element, current, { ...element.upstream, name: "Drafter" }).conflicts).toEqual([]);
 });
 
 test("a plugin's element reads under its plugin's name", () => {

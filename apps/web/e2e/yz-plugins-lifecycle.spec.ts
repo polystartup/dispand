@@ -57,7 +57,7 @@ function lawFirm(): Record<string, string> {
   );
 }
 
-test("install a plugin with its definitions, override an agent, update, uninstall keeping it, run it", async ({ page }) => {
+test("install a plugin with its definitions, give an agent additional instructions, update, uninstall keeping it, run it", async ({ page }) => {
   model = await startFakeModel("lifecycle-model");
   const dir = mkdtempSync(join(tmpdir(), "dispand-lifecycle-"));
   const files = lawFirm();
@@ -165,20 +165,22 @@ test("install a plugin with its definitions, override an agent, update, uninstal
     expect.arrayContaining(["Drafting", "Matter upkeep", "Intake and research"]),
   );
 
-  // 2. Override Drafting's instructions.
-  await page.goto("/settings/agents");
-  await page.getByRole("link", { name: /Drafting/ }).click();
-  await expect(page.getByText("It is law-firm's.", { exact: false })).toBeVisible();
+  // 2. Drafting's instructions are the plugin's: the owner's words go in its additional instructions.
+  type Agent = { id: string; name: string; harnessId: string; systemPrompt: string; extraInstructions: string };
+  type Grants = { skills: { packageId: string }[]; tools: { toolId: string; explicit: boolean }[] };
+  const draftingId = (await rpc<{ id: string; name: string }[]>(page, "agents/list")).find((a) => a.name === "Drafting")!.id;
+  const draftingNow = () => rpc<Agent & Grants>(page, "agents/get", { id: draftingId });
   const mine = "Draft the reply in our firm's tone, signed by the partner.";
-  // Filled again until the page has taken it.
-  const prompt = page.getByLabel("System prompt");
-  await expect(async () => {
-    await prompt.fill(mine);
-    await expect(prompt).toHaveValue(mine, { timeout: 1000 });
-  }).toPass();
-  await page.getByRole("button", { name: "Save" }).click();
-  await expect(page.getByText("Instructions: yours, kept through updates")).toBeVisible();
-  const drafting = page.url();
+  const was = await draftingNow();
+  await rpc(page, "agents/update", {
+    id: draftingId,
+    name: was.name,
+    harnessId: was.harnessId,
+    systemPrompt: was.systemPrompt,
+    extraInstructions: mine,
+    skillPackageIds: was.skills.map((k) => k.packageId),
+    toolIds: was.tools.filter((t) => t.explicit).map((t) => t.toolId),
+  });
 
   // 2b. Override the skill's SKILL.md: a file of the owner's from now on.
   const ownerLine = "Cite the court and the year.";
@@ -218,25 +220,22 @@ test("install a plugin with its definitions, override an agent, update, uninstal
   plugin.commit(changed);
   await page.goto("/settings/plugins/installed");
 
-  // 4. The update screen shows it all at once. Keep the owner's instructions.
+  // 4. The update screen shows it all at once: no conflict on Drafting, whose instructions are the plugin's.
   await page.getByRole("button", { name: "Update law-firm" }).click();
   const update = page.getByRole("dialog");
-  const conflict = update.getByRole("group", { name: "Drafting: Instructions" });
-  await expect(conflict).toBeVisible();
-  await expect(conflict).toContainText(mine);
-  for (const choice of ["Keep mine", "Take the plugin's", "Let Stem deal with it"]) await expect(conflict.getByRole("radio", { name: choice })).toBeVisible();
-  await expect(conflict.getByRole("radio", { name: "Keep mine" })).toBeChecked();
+  await expect(update.getByRole("group", { name: "Drafting: Instructions" })).toHaveCount(0);
   await expect(update.getByRole("list", { name: "Changes that give more" })).toHaveText("Matter upkeep · Tools: none → Gmail");
   await expect(update.getByRole("group", { name: "Clients" }).getByRole("checkbox", { name: "Add the field Phone" })).toBeChecked();
   const wording = update.getByText(/^\d+ wording changes?$/);
   await expect(wording).toBeVisible();
   await expect(update.getByText("Keeps every matter's conclusions current.")).toBeHidden();
-  await conflict.getByRole("radio", { name: "Keep mine" }).check();
   await update.getByRole("button", { name: "Update", exact: true }).click();
   await expect(update).toBeHidden();
 
-  await page.goto(drafting);
-  await expect(page.getByLabel("System prompt")).toHaveValue(mine);
+  // The plugin's new wording reached Drafting; the owner's additional instructions stayed.
+  const reworded = "Write the client's reply from the research recorded, and leave it as a draft.";
+  await expect.poll(async () => (await draftingNow()).systemPrompt).toBe(reworded);
+  expect((await draftingNow()).extraInstructions).toBe(mine);
   // The plugin's table, not a Clients that earlier specs left.
   const clients = (await rpc<{ id: string; name: string }[]>(page, "tables/list")).find((t) => t.name === "Clients" && !before.tables.has(t.id))!;
   await page.goto(`/settings/data/${clients.id}`);
@@ -258,10 +257,9 @@ test("install a plugin with its definitions, override an agent, update, uninstal
   await page.getByRole("button", { name: "Remove law-firm" }).click();
   const removal = page.getByRole("dialog");
   await expect(removal.getByRole("group", { name: "Drafting" })).toBeVisible();
-  // Drafting consults "Intake and research", so keeping Drafting keeps it, and what that one needs.
-  await expect(removal.getByRole("group", { name: "Intake and research" })).toContainText("Needed by Drafting if you keep it");
-  await expect(removal.getByRole("group", { name: "Matter upkeep" })).toHaveCount(0);
-  await expect(removal.getByText(/other elements? go(es)? with the plugin/)).toBeVisible();
+  // Every agent of the plugin is asked about, kept unless one chooses otherwise: Intake and research stays, Matter upkeep goes.
+  await expect(removal.getByRole("group", { name: "Intake and research" }).getByRole("radio", { name: "Keep as yours" })).toBeChecked();
+  await removal.getByRole("group", { name: "Matter upkeep" }).getByRole("radio", { name: "Delete" }).check();
   await removal.getByRole("button", { name: "Remove plugin" }).click();
   await expect(page.getByText("No plugin installed")).toBeVisible();
 
@@ -272,7 +270,8 @@ test("install a plugin with its definitions, override an agent, update, uninstal
   await expect(agentList.getByRole("link", { name: /^Intake and research/ })).toBeVisible();
   await expect(agentList.getByRole("link", { name: /law-firm/ })).toHaveCount(0);
   await agentList.getByRole("link", { name: /Drafting/ }).click();
-  await expect(page.getByLabel("System prompt")).toHaveValue(mine);
+  // Kept, it is unlinked: the plugin's instructions, then the owner's, are one text of its own.
+  await expect(page.getByLabel("System prompt")).toHaveValue(`${reworded}\n\n${mine}`);
   await expect(page.getByText("It is law-firm's.", { exact: false })).toHaveCount(0);
 
   // 6. The kept agent still runs a Job.

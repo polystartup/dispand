@@ -208,7 +208,8 @@
   with the tool's sign-in) and information (each parameter with its written value or the step and field it
   comes from), an update-row is a loss (rows nobody sees at approval, overwritten on every run). The item keeps the
   workflow's version and name from when it was proposed, and is refused if either changed since.
-  "Let Stem deal with it" hands an update's conflicts to one Job of Stem's that holds a
+  "Let Stem deal with it" hands an update's conflicts (of a tool, trigger, table or skill file: an agent
+  made from a template has none, see [plugins](plugins.md)) to one Job of Stem's that holds a
   single tool, `plugin_decide`, and nothing else of Dispand's (no row, configuration, proposal or
   memory tool, no skill, installed tool or consult), because its prompt carries the plugin's new
   text: whatever that text says, the Job can only decide the fields handed to it. A decision

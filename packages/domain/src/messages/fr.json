@@ -68,7 +68,12 @@
       "copy": "Stem ne peut pas être copié."
     },
     "itemCutShort": "Cet élément a pris trop de temps et a été clos comme interrompu : cet appel n’a rien créé. Appelez proposal_apply pour voir où en est la proposition.",
-    "privateChat": "Un agent privé a travaillé dans cette conversation : elle ne peut pas être partagée."
+    "privateChat": "Un agent privé a travaillé dans cette conversation : elle ne peut pas être partagée.",
+    "template": {
+      "locked": "Ceci vient de {{plugin}} : changez-le dans les instructions supplémentaires, ou dissociez l'agent de {{plugin}}.",
+      "tooLong": "Ses instructions et ses instructions supplémentaires dépassent ensemble 100 000 caractères : raccourcissez les instructions supplémentaires.",
+      "notLinked": "Cet agent n'est pas fait à partir du modèle d'un plugin."
+    }
   },
   "tools": {
     "notFound": "Cet outil n’existe pas.",
@@ -376,6 +381,7 @@
     },
     "reason": {
       "changed": "Vous l’avez modifié.",
+      "agent": "Un agent créé à partir du plugin : gardez-le, détaché, ou supprimez-le.",
       "changedTrigger": "Vous avez modifié son déclencheur « {{name}} ».",
       "ownTrigger": "Il a un déclencheur à vous, « {{name}} ».",
       "privateTrigger": "Il a le déclencheur privé de quelqu’un.",

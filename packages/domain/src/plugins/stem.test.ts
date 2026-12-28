@@ -20,14 +20,14 @@ import { handToStem } from "./update-procedures.ts";
 import { writeFields } from "./write-field.ts";
 import { ORGANIZATION_HEADER, WORKSPACE_HEADER } from "../workspace/authorize.ts";
 
-const DRAFTING = "com.dispand/agents/drafting.md";
+const RECORDED = "com.dispand/triggers/research-recorded.json";
 
 /** The conflicts the Stem Job was given, read from its prompt. */
 const conflictsIn = (input: TurnInput) =>
   JSON.parse(/<(data-[0-9a-f]{32})>\n([\s\S]*)\n<\/\1>/.exec((input.items[0] as { text: string }).text)![2]!) as { id: string; field: string }[];
 
 /**
- * The law-firm plugin with Drafting set up on a cloud harness (the Assistant too), its
+ * The law-firm plugin with Drafting set up on a cloud harness (the Assistant too), its Research recorded trigger's
  * instructions changed by the owner, then a new version that changes them as well: one conflict.
  */
 async function setUp(...script: Script[]) {
@@ -55,16 +55,16 @@ async function setUp(...script: Script[]) {
       ...entry,
       reviewed,
       skills: ["legal-research"],
-      setup: { primitives: ["Clients", "Matters", "Research"], agents: [{ name: "Drafting", harnessId: cloud.id }] },
+      setup: { primitives: ["Clients", "Matters", "Research"], agents: [{ name: "Drafting", harnessId: cloud.id }], triggers: ["Research recorded"] },
     },
     { context: ctx },
   );
-  const [row] = await ctx.db.select().from(schema.agents).where(eq(schema.agents.pluginComponent, "Drafting"));
+  const [row] = await ctx.db.select().from(schema.triggers).where(eq(schema.triggers.pluginComponent, "Research recorded"));
   // The owner's own instructions: an override of the plugin's.
-  await writeFields(ctx, "agent", row!.id, { systemPrompt: "Mine." });
-  fx.plugin.commit({ [DRAFTING]: lawFirm()[DRAFTING]!.replace(/\n---\n[\s\S]*$/, "\n---\nDraft every letter in plain words.\n") });
+  await writeFields(ctx, "trigger", row!.id, { instructions: "Mine." });
+  fx.plugin.commit({ [RECORDED]: JSON.stringify({ ...JSON.parse(lawFirm()[RECORDED]!), instructions: "Draft every letter in plain words." }) });
   const preview = await call(router.plugins.updatePreview, { id: pluginId }, { context: ctx });
-  const drafting = async () => (await ctx.db.select().from(schema.agents).where(eq(schema.agents.id, row!.id)))[0]!;
+  const drafting = async () => (await ctx.db.select().from(schema.triggers).where(eq(schema.triggers.id, row!.id)))[0]!;
   return { ctx, model, pluginId, preview, drafting, fx };
 }
 
@@ -82,10 +82,10 @@ test("handed to Stem, a conflict stays the owner's until the Stem Job, which has
     say("Reset the instructions to the plugin's."),
   );
   const [conflict] = s.preview.conflicts;
-  expect(conflict).toMatchObject({ field: "systemPrompt", mine: "Mine." });
+  expect(conflict).toMatchObject({ field: "instructions", mine: "Mine." });
   const result = await call(router.plugins.update, { id: s.pluginId, reviewed: s.preview.reviewed, stem: [conflict!.key] }, { context: s.ctx });
   expect(result.stemJob).toBeDefined();
-  await vi.waitFor(async () => expect((await s.drafting()).systemPrompt).toContain("Draft every letter in plain words."), { timeout: 10_000 });
+  await vi.waitFor(async () => expect((await s.drafting()).instructions).toContain("Draft every letter in plain words."), { timeout: 10_000 });
   await vi.waitFor(async () => expect((await s.ctx.db.select().from(schema.runs).where(eq(schema.runs.id, result.stemJob!)))[0]!.status).toBe("succeeded"), {
     timeout: 10_000,
   });
@@ -135,9 +135,9 @@ test('a merged text of Stem\'s waits, as "Keep mine", in one Inbox Approval aske
   expect(asked).toEqual([
     expect.objectContaining({ kind: "approval", status: "pending", stepRunId: null, payload: expect.objectContaining({ toolName: "plugin_update" }) }),
   ]);
-  expect((await s.drafting()).systemPrompt).toBe("Mine.");
+  expect((await s.drafting()).instructions).toBe("Mine.");
   const [item] = await call(router.questions.list, { status: "pending" }, { context: s.ctx });
-  expect(item!.update!.items).toEqual([expect.objectContaining({ field: "systemPrompt", merged: "Mine. Draft every letter in plain words." })]);
+  expect(item!.update!.items).toEqual([expect.objectContaining({ field: "instructions", merged: "Mine. Draft every letter in plain words." })]);
 });
 
 test("a Stem Job that ends without deciding leaves the conflict the owner's again; it reads no memory, not even what another agent wrote unaccepted", async () => {
@@ -176,7 +176,7 @@ test("a Stem Job that ends without deciding leaves the conflict the owner's agai
     timeout: 10_000,
   });
   expect(await s.ctx.db.select({ status: schema.pluginConflicts.status }).from(schema.pluginConflicts)).toEqual([{ status: "open" }]);
-  expect((await s.drafting()).systemPrompt).toBe("Mine.");
+  expect((await s.drafting()).instructions).toBe("Mine.");
   expect(s.model.inputs[0]!.system).not.toContain("SENTINEL-UNACCEPTED");
   expect(s.model.inputs[0]!.system).not.toContain("SENTINEL-BUSINESS");
 });

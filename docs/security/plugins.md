@@ -283,7 +283,13 @@
   request input reaches); an update shows, before applying, every change that
   gives an agent more or moves a tool's calls, every change of what an agent is told, and every
   field of the owner's the plugin changed; it applies only what was shown (`reviewed`), through
-  each element's own procedure, and never replaces an overridden field unasked. A tool it gives
+  each element's own procedure, and never replaces an overridden field unasked. An agent made
+  from a plugin's template has no overrides: it follows the template, and an update writes to its
+  lists (skills, tools, consults, bundles, tables) only what the template changed between the
+  installed version and the new one (`followed`), so what its owner gave or took away of their own
+  stays so; a table its template gave is kept by the template's name for it
+  (`agent_tables.template_name`), so a rename by the owner neither loses it nor lets a new table of
+  the old name take its place. A tool it gives
   an existing agent starts with every action on Ask, whatever its server calls read-only. What a
   new version adds is made by no update: only by a setup, whose items show each grant. A plugin's HTTP server becomes a tool only through `plugins.addServer` (or its setup
   item), with no credentials and only at the URL and transport the owner reviewed in the item; a
@@ -295,9 +301,18 @@
   repository is refused. An install imports only the components the manager ticks: skills, each
   through `validatePackage` (so `isSafeRelativePath`); agents, as a system prompt on the harness
   the owner picks (the agent file's `tools` and `model` are ignored); and HTTP MCP servers, as
-  HTTP tools. An imported agent or tool is the plugin's element: an owner's change of one of its
+  HTTP tools. An imported tool is the plugin's element: an owner's change of one of its
   fields is an override made by the element's own procedure, with its checks, and an update of
-  the plugin never replaces an overridden field. A reset to the plugin's value goes through that
+  the plugin never replaces an overridden field. An agent made from a plugin's template is the
+  plugin's too, but locked rather than overridden: its instructions and the skills the plugin
+  brings are written only by the plugin's own update (`context.pluginUpstream`, which only the
+  server sets and no request input reaches); `agents.update` refuses any other change to them. Its
+  owner writes their own **additional instructions** (`agents.extra_instructions`), which the agent
+  reads after the plugin's, under their own heading, and counted with them in the length limit.
+  `agents.unlink` (any member who can open the agent; a Job only by proposing it) joins the two into the agent's own instructions
+  and ends the link for good; keeping an agent when its plugin or template goes does the same, as a
+  stated choice of the uninstall or update, and a write an update planned for an agent unlinked
+  since is refused. A reset to the plugin's value goes through that
   same procedure, so a tool sent to another origin, by an override or by a reset, loses its saved
   headers and sign-in. An uninstall applies only what its preview showed (`reviewed`) and the
   choices the owner made, checked as a whole on the server: nothing a kept element uses is

@@ -114,7 +114,7 @@ test("what a setup makes is the plugin's: named inside it, beside the owner's ow
   const harnessId = await cloudHarness(ctx);
   // The owner's own Research: no clash, and never taken for the plugin's.
   const own = await call(router.tables.create, { name: "research" }, { context: ctx });
-  const { outcomes } = await setUp(ctx, pluginId, { ...ALL, agents: [{ name: "Matter upkeep", harnessId }] });
+  const { outcomes } = await setUp(ctx, pluginId, { ...ALL, agents: [{ name: "Matter upkeep", harnessId }], triggers: ["Matter changed"] });
   expect(outcomes.every((o) => o.outcome === "made")).toBe(true);
 
   const rows = await ctx.db.select().from(tablesTable).orderBy(tablesTable.name);
@@ -135,18 +135,21 @@ test("what a setup makes is the plugin's: named inside it, beside the owner's ow
 
   // Its agent is the plugin's too: its rights name the plugin's table by id, and a change of it is an override.
   const upkeep = await agentNamed(ctx, "Matter upkeep");
-  expect(upkeep).toMatchObject({ plugin: { id: pluginId, name: "law-firm" }, dataTables: [matters.id], overridden: [] });
+  expect(upkeep).toMatchObject({ plugin: { id: pluginId, name: "law-firm" }, dataTables: [matters.id], template: "Matter upkeep" });
   const [agentRow] = await ctx.db.select().from(agentsTable).where(eq(agentsTable.id, upkeep.id));
-  expect(agentRow).toMatchObject({
-    pluginComponent: "Matter upkeep",
-    upstream: { name: "Matter upkeep", dataTables: [matters.id], toolIds: [], consults: [], consultMode: "auto", escalateMode: "auto", preferAgents: false },
+  expect(agentRow).toMatchObject({ pluginComponent: "Matter upkeep", pluginId, extraInstructions: "" });
+  // Its instructions are the plugin's: a person's change is refused, server side, and goes in its additional instructions.
+  const values = { id: upkeep.id, name: upkeep.name, harnessId, systemPrompt: upkeep.systemPrompt, skillPackageIds: [], toolIds: [] };
+  await expect(call(router.agents.update, { ...values, systemPrompt: "Mine." }, { context: ctx })).rejects.toMatchObject({
+    code: "FORBIDDEN",
+    data: { key: "agent.template.locked", values: { plugin: "law-firm" } },
   });
-  const edited = await call(
-    router.agents.update,
-    { id: upkeep.id, name: upkeep.name, harnessId, systemPrompt: "Mine.", skillPackageIds: [], toolIds: [] },
-    { context: ctx },
-  );
-  expect(edited.overridden).toEqual(["systemPrompt"]);
+  const edited = await call(router.agents.update, { ...values, extraInstructions: "Mine." }, { context: ctx });
+  expect(edited).toMatchObject({ systemPrompt: upkeep.systemPrompt, extraInstructions: "Mine.", template: "Matter upkeep" });
+  // Unlinked, its plugin's trigger is its own too: an update no longer finds its agent in the plugin, and leaves it alone.
+  await call(router.agents.unlink, { id: upkeep.id }, { context: ctx });
+  const theirs = await ctx.db.select().from(triggersTable).where(eq(triggersTable.agentId, upkeep.id));
+  expect(theirs.map((t) => [t.name, t.pluginId, t.pluginComponent])).toEqual([["Matter changed", null, null]]);
 
   // Neither goes on its own.
   const refusal = { code: "FORBIDDEN", data: { key: "plugins.override.forbidden", values: { plugin: "law-firm" } } };
@@ -276,6 +279,33 @@ const agentNamed = async (ctx: Ctx, name: string) => {
   const agent = (await call(router.agents.list, undefined, { context: ctx })).find((a) => a.name === name)!;
   return call(router.agents.get, { id: agent.id }, { context: ctx });
 };
+
+test("the skill a template brings is its plugin's: an extra skill is its owner's to add, taking the plugin's off is refused", async () => {
+  const { ctx, pluginId, remove } = await installed(["legal-research"]);
+  try {
+    const harnessId = await cloudHarness(ctx);
+    await setUp(ctx, pluginId, { ...ALL, agents: [{ name: "Intake and research", harnessId }] });
+    const intake = await agentNamed(ctx, "Intake and research");
+    const theirs = intake.skills.map((s) => s.packageId);
+    expect(theirs).toHaveLength(1);
+    const mine = await call(router.skills.create, { name: "mine", description: "Mine.", instructions: "Do it.", requiredToolIds: [] }, { context: ctx });
+    const values = {
+      id: intake.id,
+      name: intake.name,
+      harnessId,
+      systemPrompt: intake.systemPrompt,
+      toolIds: intake.tools.filter((t) => t.explicit).map((t) => t.toolId),
+    };
+    await call(router.agents.update, { ...values, skillPackageIds: [...theirs, mine.packageId] }, { context: ctx });
+    expect((await agentNamed(ctx, "Intake and research")).skills.map((s) => s.packageId).sort()).toEqual([...theirs, mine.packageId].sort());
+    await expect(call(router.agents.update, { ...values, skillPackageIds: [mine.packageId] }, { context: ctx })).rejects.toMatchObject({
+      code: "FORBIDDEN",
+      data: { key: "agent.template.locked", values: { plugin: "law-firm" } },
+    });
+  } finally {
+    remove();
+  }
+});
 
 test("plugin setup shows the exact tool permissions and refuses a changed preview before making anything", async () => {
   const { ctx, pluginId, remove } = await installed();

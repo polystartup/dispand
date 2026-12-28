@@ -42,7 +42,7 @@ import { forgetConflicts, settleApprovals } from "./conflicts.ts";
 import { fileValue, type HandedTable, partsOf, reopenChanged, TABLE_FIELD } from "./resolve.ts";
 import { STEM_PROMPT } from "../engine/job-def.ts";
 import { markManagersOnly } from "../engine/managers-mark.ts";
-import { lockAgents, lockTriggers } from "../engine/step-rows.ts";
+import { lockTriggers } from "../engine/step-rows.ts";
 import { DATA_OVERHEAD, TEXT } from "@dispand/runner-protocol";
 import { contentDigest } from "@dispand/runner-protocol/digest";
 import { findAssistant } from "../agents/builtin.ts";
@@ -494,7 +494,7 @@ async function checkAutoUpdate(tx: Tx, context: UpdateContext & Pick<InitialCont
   if (role !== "owner" && role !== "manager") throw new ORPCError("FORBIDDEN", message("workspace.managerOnly"));
 }
 
-const tableOf = (kind: UpdatableKind) => (kind === "agent" ? agentsTable : kind === "tool" ? toolsTable : triggersTable);
+const tableOf = (kind: UpdatableKind) => (kind === "tool" ? toolsTable : triggersTable);
 
 export const updatePreview = memberProcedure
   .input(Id.extend({ scanAgain: z.boolean().default(false), /** The latest scanned version's commit, as a preview offered it. */ sha: Commit.optional() }))
@@ -611,6 +611,7 @@ async function writeElement(context: InitialContext, e: ElementPlan, gone: Set<s
   // The rest sent as read just above, and held to under the agent's lock (`expectState`): a save meanwhile is never undone.
   const held = now ? { expectState: canonicalHash({ id: e.id, ...now }) } : {};
   // The plugin's new values go underneath in the same write: refused or cut, the next update offers the change again.
+  // For an agent, it marks the write as its plugin's, which alone may write what it locks (`agents.update`).
   await call(procedure as never, written as never, { context: { ...context, ...held, pluginUpstream: e.plan.upstream, pageAct: undefined } as never });
 }
 
@@ -695,9 +696,9 @@ export const update = managerProcedure
         // Agents by id, then its triggers, as every path that locks several takes them (`lockAgents`, `lockTriggers`),
         // before the skill package, as an agent's save takes its agent before its packages.
         const changes = (e: (typeof elements)[number]) => Object.keys(e.plan.set).length > 0;
-        const underneath = elements.filter((e) => !changes(e) || gone.size);
+        // An agent keeps nothing underneath: its template is the plugin's definition.
+        const underneath = elements.filter((e) => e.kind !== "agent" && (!changes(e) || gone.size));
         const quiet = (kind: string) => underneath.filter((e) => e.kind === kind).map((e) => e.id);
-        if (quiet("agent").length) await lockAgents(tx, inArray(agentsTable.id, quiet("agent")), "no key update");
         if (quiet("trigger").length) await lockTriggers(tx, inArray(triggersTable.id, quiet("trigger")), "no key update");
         const skill = await skillPlan(tx, row, contents, input.take, true);
         if (skill) {
@@ -720,10 +721,10 @@ export const update = managerProcedure
           tx,
           shown.tables.map((t) => t.tableId),
         );
-        for (const e of elements)
+        for (const e of elements.filter((e) => e.kind !== "agent"))
           await reopenChanged(
             tx,
-            e.kind,
+            e.kind as "tool" | "trigger",
             e.id,
             Object.keys(e.plan.upstream).filter((f) => !sameValue(e.kind, f, e.previous?.[f], e.plan.upstream[f])),
           );
@@ -821,7 +822,8 @@ export async function handToStem(
         id: newId("conflict"),
         ownerId: context.actorId,
         pluginId,
-        kind: c.kind === "skill" ? ("skill_file" as const) : (c.kind as "agent" | "tool" | "trigger" | "skill_file"),
+        // An agent's are never handed: it has no conflicts (`elementPlans`).
+        kind: c.kind === "skill" ? ("skill_file" as const) : (c.kind as "tool" | "trigger"),
         elementId: c.id,
         field: c.field,
         old: c.old,

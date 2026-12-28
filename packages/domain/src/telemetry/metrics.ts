@@ -73,6 +73,8 @@ export const METRICS = {
   "dispand.agent.access": ["dispand.agent.access"],
   // An agent made from another's configuration (`agents/copy.ts`).
   "dispand.agent.copies": [],
+  // An agent unlinked from the plugin whose template it followed (`agents/template.ts`).
+  "dispand.agent.unlinks": [],
   // What a private conversation read for the first time of its person's others with the same agent (`workspace/private-reads.ts`), by kind, never which.
   "dispand.conversation.reads": ["dispand.read.kind"],
   // A request to share a conversation or to stop (`workflows/sharing.ts`): what it asked, and whether it changed anything.

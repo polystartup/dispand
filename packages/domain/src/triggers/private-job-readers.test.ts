@@ -163,12 +163,16 @@ test("private trigger's Jobs › a page's versions say only that one may start, 
     const { elements, ...rest } = await call(router.plugins.uninstallPreview, { id: s.pluginId }, { context });
     return { ...rest, keys: Object.fromEntries(elements.map((e) => [e.kind, [...e.reasons.map((r) => r.key.split(".").at(-1)), ...e.needs]])) };
   };
-  // Of the button of Mia's and the triggers of Sam's, by name; of Pat's three, one sentence.
-  const others = ["ownTrigger", "ownTrigger", "job"];
+  // Asked about as every agent is; of the button of Mia's and the triggers of Sam's, by name; of Pat's three, one sentence.
+  const others = ["agent", "ownTrigger", "ownTrigger", "job"];
   const needs = [`tool:${s.toolIds.mail}`, `table:${s.table.id}`];
   for (const context of [s.pat, s.sam]) expect((await reasons(context)).keys).toEqual({ agent: [...others, ...needs], tool: [], table: ["pageUses"] });
   for (const context of [s.mia, s.owner])
-    expect((await reasons(context)).keys).toEqual({ agent: ["ownTrigger", "ownTrigger", "privateTrigger", "job", ...needs], tool: [], table: ["pageUses"] });
+    expect((await reasons(context)).keys).toEqual({
+      agent: ["agent", "ownTrigger", "ownTrigger", "privateTrigger", "job", ...needs],
+      tool: [],
+      table: ["pageUses"],
+    });
   // Off the plugin's agent, a private trigger that polls its tool is said once, naming neither.
   await s.db.update(agents).set({ pluginId: null, pluginComponent: null }).where(eq(agents.id, s.agent.id));
   await s.db.update(triggers).set({ pluginId: null, pluginComponent: null });

@@ -78,7 +78,8 @@ export const agent: SetupRecord<"agents"> = {
   escalations: ["p2"],
   nativePluginIds: ["pl1"],
   cliRules: [{ cli: "claude-code", rule: "Bash(git status)", decision: "allow" }],
-  plugin: { pluginId: "pl1", component: "greeter", upstream: { ...configured, name: "Greeter (upstream)" }, overridden: ["name"] },
+  extraInstructions: "Sign as the front desk.",
+  plugin: { pluginId: "pl1", component: "greeter", tables: [{ tableId: "t1", name: "Companies" }] },
 };
 export const trigger = (id: string, over: Partial<SetupRecord<"triggers">>): SetupRecord<"triggers"> => ({
   id,
@@ -241,6 +242,11 @@ const SETUP: Omit<SetupModel, "items" | "changes" | "takes"> & {
       entryName: "greeter",
       source: "git",
       root: "plugins/greeter",
+      templates: [
+        { name: "Greeter", description: "", systemPrompt: "Greet warmly.", bundles: [], skills: ["greet"], tools: [], tables: ["Companies"], consults: [] },
+      ],
+      // An update didn't bring its template to every agent of it: they took this version.
+      pending: [{ name: "Greeter", description: "", systemPrompt: "Greet.", bundles: [], skills: ["greet"], tools: [], tables: ["Companies"], consults: [] }],
       entry: { skills: ["./skills/greet"], manifest: JSON.stringify({ mcpServers: { crm: { type: "http", url: "https://crm.example.com/mcp" } } }) },
       autoUpdateById: "p1",
       native: { sha: SHA, digest: `sha256:${HASH}`, scanDigest: HASH, url: null, root: null, files: [{ path: ".mcp.json", fileId: "a2" }] },
@@ -1438,7 +1444,7 @@ const HISTORY: Omit<History, InstallKind> = {
     },
   ],
   conflicts: [
-    { ...conflicted, id: "cf1", kind: "agent", agentId: "ag1", field: "toolIds" },
+    { ...conflicted, id: "cf1", kind: "tool", toolId: "tl2", field: "url" },
     { ...conflicted, id: "cf2", kind: "tool", toolId: "tl2", field: "name" },
     { ...conflicted, id: "cf3", kind: "trigger", triggerId: "tr3", field: "config" },
     { ...conflicted, id: "cf4", kind: "table", tableId: "t1", field: "changes" },

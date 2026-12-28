@@ -46,10 +46,7 @@ const PLACES: Record<Kind, Record<string, Kind | readonly Kind[]>> = {
     "escalations[]": "people",
     "nativePluginIds[]": "plugins",
     "plugin.pluginId": "plugins",
-    "plugin.upstream.dataTables[]": "tables",
-    "plugin.upstream.skillPackageIds[]": "skills",
-    "plugin.upstream.toolIds[]": "tools",
-    "plugin.upstream.consults[]": "agents",
+    "plugin.tables[].tableId": "tables",
   },
   triggers: {
     ownerId: "people",
@@ -347,7 +344,6 @@ const PLACES: Record<Kind, Record<string, Kind | readonly Kind[]>> = {
     ownerId: "people",
     pluginId: "plugins",
     jobId: "jobs",
-    agentId: "agents",
     toolId: "tools",
     triggerId: "triggers",
     tableId: "tables",
@@ -557,6 +553,7 @@ const KEYED: Partial<Record<Kind, string[]>> = {
     "files[].path",
     "native.files[].path",
   ],
+  agents: ["plugin.tables[].tableId"],
   pluginTables: ["fields[].fieldId"],
   skills: ["files[].path", "upstream[].path"],
 };

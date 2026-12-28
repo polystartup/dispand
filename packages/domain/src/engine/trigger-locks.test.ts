@@ -149,6 +149,8 @@ const LISTED: Record<string, string[]> = {
   // A question and its one run (`write`), after `QuestionFlow.answer`'s `lockAsker`, which took the agent of a
   // CLI rule first; a checkpoint's question, which it then refuses, first. Then that agent's and that run's rows.
   "agents/remember.ts": ["lock agents update", "lock agents update", "lock runs update", "update agents", "update runs", "update runs"],
+  // An unlink: its agent's row, held as its edit holds it, then its plugin's triggers of it through `lockTriggers`, then their writes.
+  "agents/template.ts": ["lock agents no key update", "lockTriggers", "update agents", "update triggers"],
   // Tests only: one agent's permissions, set up alone.
   "agents/test-support.ts": ["insert agentToolDecisions", "insert agentTools"],
   // A tool permission: its agent first (`lockAgents`), then its entries. An agent's save: rows of the agent it holds or made.
@@ -311,7 +313,7 @@ const LISTED: Record<string, string[]> = {
   // One conversation's own row: "Not now", after its `lockRun`, and the end of it, under that lock or alone.
   "platform/setup-inbox.ts": ["update runs", "update runs"],
   // One agent, then its run, when a Job makes a table (`joinCreatedTable`); then their rows.
-  "platform/rights.ts": ["insert agentTables", "lock agents update", "lock runs update", "update agents", "update runs"],
+  "platform/rights.ts": ["insert agentTables", "lock agents update", "lock runs update", "update runs"],
   // Another table: a harness's row, shared while a price is applied (`endpointOf`).
   "platform/spending-proposals.ts": ["lock ? share"],
   // Another table: a plugin's row.
@@ -327,10 +329,10 @@ const LISTED: Record<string, string[]> = {
   // of its agents that leave, in one pass); the agents and triggers it keeps or deletes (an agent's deletion, then
   // `deleteTriggers`, re-take them), then the plugin's own row.
   "plugins/uninstall-procedures.ts": ["delete plugins", "lockAgents", "lockTriggers", "update agents", "update triggers", "update triggers"],
-  // The quiet agent and trigger elements through `lockAgents` and `lockTriggers`, then a skill package
+  // The quiet trigger elements through `lockTriggers`, then a skill package
   // (`skillPlan`), before their upstream writes; the other elements are written one at a time, each by its
   // own update, in a transaction of its own.
-  "plugins/update-procedures.ts": ["lock ? update", "lockAgents", "lockTriggers", "update ?"],
+  "plugins/update-procedures.ts": ["lock ? update", "lockTriggers", "update ?"],
   // Let go on: its runs through `lockRuns` first.
   "questions/procedures.ts": ["lockRuns", "update runs"],
   // Retention: runs it never waited on (`skipLocked`); their delete then clears the fires and items

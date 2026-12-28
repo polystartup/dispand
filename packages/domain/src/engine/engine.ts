@@ -161,6 +161,7 @@ import type { Applying } from "../spending/scopes.ts";
 import { CATALOG } from "../models/catalog.ts";
 import { endAskedApart } from "../tools/ask-later.ts";
 import { openAgent, recordedAgentName, recordedAgentNameSql, recordedName, stands } from "../triggers/access.ts";
+import { withAdditional } from "../agents/template.ts";
 
 const traces = tracer("engine");
 const counts = meter("engine");
@@ -852,7 +853,7 @@ export class Engine {
       id: agent.id,
       name: agent.name,
       harnessId: chatSelection?.harnessId ?? agent.harnessId,
-      systemPrompt: agent.systemPrompt,
+      systemPrompt: withAdditional(agent.systemPrompt, agent.extraInstructions),
       ...(model ? { model } : {}),
       ...(effort ? { effort } : {}),
       // A person's choice for this conversation is a Fixed one.

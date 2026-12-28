@@ -592,6 +592,9 @@ const WRITERS: Record<string, string[] | string> = {
     "The tools of an agent its maker may open, who could give them to any new agent: a private one still asks for their own account.",
   "agents/procedures.ts | create | insert agents": "A new agent, which no trigger is on yet.",
   "agents/procedures.ts | update | update agents": "Its settings: never whose it is, nor who may open it.",
+  "agents/template.ts | unlinkAgent | update agents": "Its link to its plugin and its instructions (`UNLINKED`): never whose it is, nor who may open it.",
+  "plugins/uninstall-procedures.ts | removeElements | update agents":
+    "A kept agent unlinked from its plugin (`UNLINKED`): never whose it is, nor who may open it.",
   "plugins/procedures.ts | install | insert agents": "An agent the install makes, which no trigger is on yet.",
   "agents/builtin.ts | ensureAssistant | insert agentSkills": "Stem's platform skill, as it is made, when no trigger of it is opened for anything.",
   "agents/builtin.ts | ensureAssistant | insert triggers": "Stem's own triggers, as it is made: opened for nothing, the columns' default.",

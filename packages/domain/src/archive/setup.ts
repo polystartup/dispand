@@ -13,7 +13,7 @@ import {
 import { z } from "zod";
 import { MAX_CONSULTS, ROUTING_MODES } from "../agents/consults.ts";
 import { MAX_ESCALATIONS } from "../agents/escalations.ts";
-import { AgentFields } from "../agents/procedures.ts";
+import { AgentFields, tooLong } from "../agents/procedures.ts";
 import { MAX_REMEMBERED } from "../agents/remember.ts";
 import { LimitRules } from "../agents/limits.ts";
 import { Permission } from "../agents/tool-ask.ts";
@@ -289,6 +289,8 @@ const installed = {
   /** When it was installed or last updated: the versions scanned since are offered. */
   updatedAt: Time,
 };
+/** An agent template as a plugin defines it. */
+const AgentTemplate = only({ ...AgentFrontmatter.shape, systemPrompt: AgentFields.shape.systemPrompt });
 const PluginRecord = oneOf("source", [
   /** Read again from the repository at `sha`: what it offers, its definitions and its files all follow from it. */
   z.strictObject({
@@ -296,6 +298,16 @@ const PluginRecord = oneOf("source", [
     source: z.literal("git"),
     /** Its folder in the repository. */
     root: StorableText(SHORT).nullable(),
+    /**
+     * Its agent templates as installed, which its agents follow: read again from the repository, or these when it no longer gives them,
+     * so that its next update starts from what they took.
+     */
+    templates: z.array(AgentTemplate).max(MAX_DEFINITIONS),
+    /**
+     * Its templates an update didn't bring to every agent of theirs, each as those agents last all took it (`definitions.pending`): no
+     * agent is made from one, and its next update starts from it.
+     */
+    pending: z.array(AgentTemplate).max(MAX_DEFINITIONS),
     /**
      * What its marketplace's entry says of it that the repository doesn't, as that may be another one: its skills' folders,
      * and the parts of a manifest it carries. Null when it says neither.
@@ -328,7 +340,7 @@ const PluginRecord = oneOf("source", [
   z.strictObject({
     ...plugin,
     source: z.literal("generated"),
-    drafts: z.array(only({ ...AgentFrontmatter.shape, systemPrompt: AgentFields.shape.systemPrompt })).max(MAX_DEFINITIONS),
+    drafts: z.array(AgentTemplate).max(MAX_DEFINITIONS),
   }),
 ]);
 
@@ -467,8 +479,21 @@ const AgentRecord = only({
   cliRules: z
     .array(only({ cli: z.enum(["claude-code", "codex"]), rule: StorableText(MAX_CLI_RULE_LENGTH).min(1), decision: z.enum(["allow", "deny"]) }))
     .max(4 * MAX_REMEMBERED),
-  plugin: fromPlugin(z.strictObject(configured).partial().shape, ELEMENT_FIELDS.agent.overridable),
-});
+  /** What its owner adds to its template's instructions; empty for one that follows no template. */
+  extraInstructions: AgentFields.shape.extraInstructions.unwrap(),
+  /**
+   * The plugin's template it follows: its instructions and skills are the template's, and `tables` those of its tables it gives, each with
+   * the template's name for it, which a rename of the table keeps (one it no longer names gives nothing). Null for the workspace's own.
+   */
+  plugin: only({
+    pluginId: Id("plugins"),
+    component: StorableText(MAX_NAME).nullable(),
+    tables: z.array(only({ tableId: Id("tables"), name: Stored })).max(MAX_AGENT_TABLES),
+  }).nullable(),
+})
+  // As the product keeps an agent: a private one follows no template, and its instructions fit with what its owner adds.
+  .refine((a) => a.access !== "private" || a.plugin === null, { message: "a private agent follows no template", path: ["plugin"] })
+  .refine((a) => !tooLong(a.systemPrompt, a.extraInstructions), { message: "instructions too long", path: ["extraInstructions"] });
 
 /** Null once the field is gone. */
 const Field = Id("fields").nullable();

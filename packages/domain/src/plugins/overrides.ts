@@ -9,7 +9,8 @@ import { message } from "../messages/index.ts";
 // (`upstream`), and the fields its owner changed (`overridden`). Every write of such an element
 // goes through here, so an update of the plugin only replaces what nobody changed.
 
-export type ElementKind = "agent" | "tool" | "trigger";
+// An agent made from a template has none: the plugin alone writes what it locks (`agents.update`).
+export type ElementKind = "tool" | "trigger";
 
 /**
  * Each kind's fields: the plugin's (an owner's change is an override), local settings (a plugin
@@ -17,37 +18,6 @@ export type ElementKind = "agent" | "tool" | "trigger";
  * to one of the three.
  */
 export const ELEMENT_FIELDS = {
-  agent: {
-    overridable: [
-      "name",
-      "description",
-      "systemPrompt",
-      "bundles",
-      "dataTables",
-      "selfLearning",
-      "skillPackageIds",
-      "toolIds",
-      "consults",
-      "consultMode",
-      "escalateMode",
-      "preferAgents",
-    ],
-    local: ["harnessId", "model", "effort", "modelRule", "cliRules"],
-    system: [
-      "id",
-      "workspaceId",
-      "ownerId",
-      "access",
-      "pluginId",
-      "pluginComponent",
-      "upstream",
-      "overridden",
-      "builtIn",
-      "revision",
-      "createdAt",
-      "allTables",
-    ],
-  },
   tool: {
     overridable: ["name", "url", "transport"],
     local: [
@@ -144,7 +114,7 @@ export const withoutGone = <T extends Upstream | null>(values: T, gone: Set<stri
 const unordered = (value: unknown): unknown => (Array.isArray(value) ? value.map((v) => canonical(v)).sort() : value);
 
 /** Whether two values of a field are the same for its owner: lists compare as sets. */
-export function sameValue(_kind: ElementKind, _field: string, a: unknown, b: unknown): boolean {
+export function sameValue(_kind: string, _field: string, a: unknown, b: unknown): boolean {
   return canonical(unordered(a)) === canonical(unordered(b));
 }
 

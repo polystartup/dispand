@@ -107,7 +107,7 @@ test("private copy › its instructions, skills, tools, rights and permissions a
   await db.insert(agentToolDecisions).values([decision("list", "run", "earlier"), { ...decision("send", "ask"), limits }, decision("drop", "off")]);
   await db
     .update(agents)
-    .set({ cliRules: [{ cli: "codex", rule: "ls", decision: "allow" }], upstream: { name: "Clerk" }, pluginComponent: "Clerk", overridden: ["name"] })
+    .set({ cliRules: [{ cli: "codex", rule: "ls", decision: "allow" }], pluginComponent: "Clerk" })
     .where(eq(agents.id, s.agent.id));
   const original = await configurationOf(db, s.agent.id);
   for (const [name, rows] of Object.entries(original.parts)) expect(rows.length, name).toBeGreaterThan(0);
@@ -116,7 +116,7 @@ test("private copy › its instructions, skills, tools, rights and permissions a
   const made = await configurationOf(db, id);
   expect(shared(made.row)).toEqual(shared(original.row));
   expect(made.parts).toEqual(original.parts);
-  expect(made.row).toMatchObject({ name: "Mine", ownerId: "pat", access: "private", pluginId: null, pluginComponent: null, upstream: null, overridden: [] });
+  expect(made.row).toMatchObject({ name: "Mine", ownerId: "pat", access: "private", pluginId: null, pluginComponent: null });
   expect(await configurationOf(db, s.agent.id)).toEqual(original);
   const asks = (agentId: string) => call(router.agents.toolAsk, { id: agentId }, { context: s.pat });
   expect(await asks(id)).toEqual(await asks(s.agent.id));

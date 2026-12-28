@@ -688,12 +688,12 @@ export const agents = pgTable(
     // Its `ask` tool says to ask an agent before a person: read only while neither mode is disabled.
     preferAgents: boolean("prefer_agents").notNull().default(false),
     cliRules: jsonb("cli_rules").$type<{ cli: "claude-code" | "codex"; rule: string; decision: "allow" | "deny" }[]>().notNull().default([]),
-    // The plugin it is an element of, and its name there (`plugins/`).
+    // The plugin whose template it follows, and the template's definition name there (`plugins/`): while set, the plugin alone writes
+    // its instructions and the skills it brings (`agents.update` refuses them), until `agents.unlink`.
     pluginId: text("plugin_id").references((): AnyPgColumn => plugins.id, { onDelete: "set null" }),
     pluginComponent: text("plugin_component"),
-    // A plugin's element: the plugin's values of its fields, and the fields its owner changed (`plugins/overrides.ts`).
-    upstream: jsonb("upstream").$type<Record<string, unknown>>(),
-    overridden: jsonb("overridden").$type<string[]>().notNull().default([]),
+    // Its owner's, sent after its instructions under their own heading (`withAdditional`); no update of its plugin touches them.
+    extraInstructions: text("extra_instructions").notNull().default(""),
     // `"assistant"`: Stem (`agents/builtin.ts`), one per workspace. No input sets it.
     builtIn: text("built_in", { enum: BUILT_IN_AGENTS }),
     // Raised by every configuration write (`agents.update`): strict permissions bind remembered choices to it.
@@ -3019,7 +3019,7 @@ export const pluginNativeFiles = pgTable(
   (t) => [primaryKey({ columns: [t.pluginId, t.path] })],
 );
 
-const CONFLICT_KINDS = ["agent", "tool", "trigger", "table", "skill_file"] as const;
+const CONFLICT_KINDS = ["tool", "trigger", "table", "skill_file"] as const;
 const CONFLICT_STATUSES = ["stem", "approval", "open"] as const;
 /**
  * A plugin's skill files as the plugin has them (`plugins/`), beside `skill_files`, which holds the
@@ -3239,6 +3239,8 @@ export const agentTables = pgTable(
     tableId: text("table_id")
       .notNull()
       .references(() => tables.id, { onDelete: "cascade" }),
+    /** Given by the template the agent follows: the template's name for the table, which a rename of the table keeps; null for the owner's. */
+    templateName: text("template_name"),
   },
   (t) => [primaryKey({ columns: [t.agentId, t.tableId] }), index("agent_tables_table_idx").on(t.tableId)],
 );

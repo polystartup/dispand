@@ -73,11 +73,19 @@ async function setUp() {
   const { reviewed } = await call(router.plugins.setupPreview, { id: pluginId, pick }, { context: ctx });
   const { outcomes } = await call(router.plugins.setUp, { id: pluginId, pick, reviewed }, { context: ctx });
   expect(outcomes.filter((o) => o.outcome !== "made")).toEqual([]);
-  const elements = () => inUse(ctx.db, ctx.workspaceId, pluginId, true);
+  // Every agent is asked about (the first test): what else makes one asked about is what these tests look at.
+  const elements = async () =>
+    (await inUse(ctx.db, ctx.workspaceId, pluginId, true)).map((e) => ({ ...e, reasons: e.reasons.filter((r) => r.key !== "plugins.reason.agent") }));
   const named = async (name: string) => (await elements()).find((e) => e.name === name)!;
+  // An agent the test doesn't choose for goes.
   const uninstall = async (choices: Record<string, "keep" | "delete"> = {}) => {
     const preview = await call(router.plugins.uninstallPreview, { id: pluginId }, { context: ctx });
-    return call(router.plugins.uninstall, { id: pluginId, reviewed: preview.reviewed, choices }, { context: ctx });
+    const agents = (await elements()).filter((e) => e.kind === "agent" && !(e.key in choices)).map((e) => [e.key, "delete"] as const);
+    return call(
+      router.plugins.uninstall,
+      { id: pluginId, reviewed: preview.reviewed, choices: { ...Object.fromEntries(agents), ...choices } },
+      { context: ctx },
+    );
   };
   return {
     ctx,
@@ -93,12 +101,15 @@ async function setUp() {
   };
 }
 
-test("nothing of the plugin's is asked about when its owner changed nothing and nothing of theirs uses it, and it all goes", async () => {
-  const { ctx, elements, uninstall, remove } = await setUp();
+test("nothing of the plugin's but its agents is asked about when its owner changed nothing and nothing of theirs uses it, and it all goes", async () => {
+  const { ctx, pluginId, elements, uninstall, remove } = await setUp();
   try {
     const all = await elements();
     expect(all.map((e) => e.kind).sort()).toEqual(["agent", "agent", "agent", "skill", "table", "table", "table", "tool"]);
     expect(all.filter((e) => e.reasons.length)).toEqual([]);
+    // An agent is its owner's as much as the plugin's: each is asked about, whatever became of it.
+    const asked = (await inUse(ctx.db, ctx.workspaceId, pluginId, true)).filter((e) => e.reasons.length);
+    expect(asked.map((e) => [e.kind, e.reasons])).toEqual(all.filter((e) => e.kind === "agent").map(() => ["agent", [say("plugins.reason.agent")]]));
     await uninstall();
     expect(await ctx.db.select({ id: schema.plugins.id }).from(schema.plugins).where(eq(schema.plugins.source, "marketplace"))).toEqual([]);
     for (const table of [schema.agents, schema.tables, schema.triggers, schema.skillPackages] as const) {
@@ -123,13 +134,15 @@ test("each kind of change the owner made is a reason to ask", async () => {
         id: agent.id,
         name: agent.name,
         harnessId: agent.harnessId,
-        systemPrompt: "Mine.",
+        systemPrompt: agent.systemPrompt,
+        extraInstructions: "Mine.",
         skillPackageIds: agent.skills.map((s) => s.packageId),
         toolIds: agent.tools.filter((t) => t.explicit).map((t) => t.toolId),
       },
       { context: ctx },
     );
-    expect((await named("Drafting")).reasons).toEqual([say("plugins.reason.changed")]);
+    // Asked about as every agent is, and for nothing more: what it holds of the plugin's is the plugin's.
+    expect((await named("Drafting")).reasons).toEqual([]);
 
     // A change of one of its triggers counts for the agent, which the trigger goes with.
     const [trigger] = await ctx.db.select().from(schema.triggers).where(eq(schema.triggers.name, "Matter changed"));
@@ -217,7 +230,7 @@ test("what a kept agent needs is known from the start, a set that drops it unask
     await uninstall(choices);
 
     const kept = await call(router.agents.get, { id: intake.id }, { context: ctx });
-    expect(kept).toMatchObject({ plugin: null, overridden: [] });
+    expect(kept).toMatchObject({ plugin: null, template: null });
     expect(kept.tools.map((t) => t.name)).not.toContain("case-law");
     expect(kept.skills.map((s) => s.packageId)).toEqual([skill.id]);
     expect(await ctx.db.select().from(schema.tools).where(eq(schema.tools.id, tool.id))).toEqual([]);
@@ -445,7 +458,7 @@ test.skipIf(!onPostgres)(
       );
       await scheduler.claim();
       await call(router.rows.create, { tableId: clients.id, values: {} }, { context: ctx });
-      const choices = Object.fromEntries((await elements()).filter((e) => e.reasons.length).map((e) => [e.key, "delete" as const]));
+      const choices = Object.fromEntries((await elements()).filter((e) => e.kind === "agent" || e.reasons.length).map((e) => [e.key, "delete" as const]));
       const { reviewed } = await call(router.plugins.uninstallPreview, { id: pluginId }, { context: ctx });
       // The order that deadlocked: the removal, holding the agent, waits for the plugin's tool; the
       // tick, holding the person's trigger, waits for the agent; once the tool is let go, the removal

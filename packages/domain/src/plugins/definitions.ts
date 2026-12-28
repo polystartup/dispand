@@ -125,6 +125,11 @@ export type PluginDefinitions = {
   agents: AgentDefinition[];
   primitives: PrimitiveDefinition[];
   triggers: TriggerDefinition[];
+  /**
+   * By template (its name in lower case), the version its agents last all took, while an update hasn't reached every one of them
+   * yet: what the next update works from. No agent is made from such a template until it has (`baseline`).
+   */
+  pending?: Record<string, AgentDefinition>;
 };
 
 export const NO_DEFINITIONS: PluginDefinitions = { agents: [], primitives: [], triggers: [] };

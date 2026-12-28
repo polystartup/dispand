@@ -72,44 +72,6 @@ test("the agent page opened again while its read fails edits nothing until a rea
   expect(screen.getByLabelText<HTMLTextAreaElement>("System prompt").value).toBe("New from Stem and mine");
 });
 
-const plugin = { id: "plugin_1", name: "law-firm" };
-const conflict = (field: string) => ({
-  id: "c1",
-  field,
-  status: "open" as const,
-  mine: "Mine",
-  next: "Theirs",
-  merged: null,
-  reviewed: "r1",
-  approvalId: null,
-});
-
-test("a field taken back to the plugin's value changes alone: the rest of what is typed stays, and is saved with it", async () => {
-  const mine = agentDetail({ id: "agent_1", plugin, description: "Mine", systemPrompt: "Short.", bundles: ["data"], overridden: ["description", "bundles"] });
-  fake.agents.get.mockResolvedValue(mine);
-  fake.agents.update.mockResolvedValue(mine as never);
-  fake.plugins.conflicts.mockResolvedValue([conflict("description")]);
-  open();
-  const user = userEvent.setup();
-  await user.type(await screen.findByLabelText("System prompt"), " And long.");
-  fake.plugins.resolveConflict.mockResolvedValue({ ok: true } as never);
-  // Theirs to keep: nothing in the form moves.
-  await user.type(screen.getByLabelText("Description"), " too");
-  await user.click(await screen.findByRole("button", { name: "Keep mine" }));
-  await waitFor(() => expect(fake.plugins.resolveConflict).toHaveBeenCalledTimes(1));
-  expect(screen.getByLabelText<HTMLTextAreaElement>("Description").value).toBe("Mine too");
-  fake.agents.get.mockResolvedValue({ ...mine, description: "The plugin's", overridden: ["bundles"] } as never);
-  await user.click(await screen.findByRole("button", { name: "Take the plugin's" }));
-  await waitFor(() => expect(screen.getByLabelText<HTMLTextAreaElement>("Description").value).toBe("The plugin's"));
-  fake.plugins.resetOverride.mockResolvedValue({ overridden: [] });
-  fake.agents.get.mockResolvedValue({ ...mine, description: "The plugin's", bundles: [], overridden: [] } as never);
-  await user.click(screen.getByRole("button", { name: /^Reset .*Job.* to the plugin's$/ }));
-  await waitFor(() => expect(screen.queryByRole("button", { name: /^Reset / })).toBeNull());
-  expect(screen.getByLabelText<HTMLTextAreaElement>("System prompt").value).toBe("Short. And long.");
-  await user.click(screen.getByRole("button", { name: "Save" }));
-  expect(fake.agents.update.mock.calls[0]![0]).toMatchObject({ description: "The plugin's", systemPrompt: "Short. And long.", bundles: [] });
-});
-
 test("no private copy is made of an agent while its form has changes that aren't saved, and the page says to save first", async () => {
   const clerk = agentDetail({ id: "agent_1", name: "Clerk" });
   fake.agents.get.mockResolvedValue(clerk);

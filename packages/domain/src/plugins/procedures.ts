@@ -57,7 +57,7 @@ import { notesFound, notesHistory } from "./readings.ts";
 import { releaseNotes, setReleaseNotes } from "./release-notes-job.ts";
 import { forJob, type PluginScans, type ScanState } from "./scans.ts";
 import { atCommit, checkScan, Commit, ScanChoice, scannedVersion, shownScan } from "./scan-check.ts";
-import { openAgent, openTrigger, type TriggerReader, triggerReader } from "../triggers/access.ts";
+import { openTrigger, type TriggerReader, triggerReader } from "../triggers/access.ts";
 
 /**
  * What the owner reviewed of a plugin at that commit: its MCP servers as read (the marketplace's
@@ -286,21 +286,6 @@ export const install = managerProcedure.input(InstallInput).handler(({ input, co
             systemPrompt: agent.systemPrompt,
             pluginId,
             pluginComponent: agent.name,
-            // The plugin's values of every field it gives an agent: a later change of one is the owner's override.
-            upstream: {
-              name: agentName(agent.name),
-              description: "",
-              systemPrompt: agent.systemPrompt,
-              bundles: [],
-              dataTables: "all",
-              selfLearning: [],
-              skillPackageIds: packageId ? [packageId] : [],
-              toolIds: tools.map((t) => t.id),
-              consults: [],
-              consultMode: "disabled",
-              escalateMode: "disabled",
-              preferAgents: false,
-            },
           });
           if (packageId) await tx.insert(agentSkills).values({ agentId: id, packageId });
           if (tools.length) await tx.insert(agentTools).values(tools.map((t) => ({ agentId: id, toolId: t.id })));
@@ -612,7 +597,7 @@ const Expected = z.number().int().min(0).optional();
 const resetOverride = managerProcedure
   .input(
     z.object({
-      kind: z.enum(["agent", "tool", "trigger", "skill"]),
+      kind: z.enum(["tool", "trigger", "skill"]),
       id: z.string().max(64),
       field: z.string().max(600),
       /** A tool's `reviewed` as the page opened on it: its plugin's address drops the headers entered for another (`tools.update`). */
@@ -631,7 +616,7 @@ const resetOverride = managerProcedure
       return { overridden: [] };
     }
     if (!(ELEMENT_FIELDS[kind].overridable as readonly string[]).includes(field)) throw new ORPCError("BAD_REQUEST", message("plugins.override.notField"));
-    const table = kind === "agent" ? agentsTable : kind === "tool" ? toolsTable : triggersTable;
+    const table = kind === "tool" ? toolsTable : triggersTable;
     const [row] = await context.db
       .select({ upstream: table.upstream })
       .from(table)
@@ -647,10 +632,7 @@ const resetOverride = managerProcedure
                 ),
                 openTrigger(triggerReader(context)),
               )
-            : and(
-                eq((table as typeof agentsTable | typeof toolsTable).workspaceId, context.access.workspaceId),
-                kind === "agent" ? openAgent(triggerReader(context)) : undefined,
-              ),
+            : eq(toolsTable.workspaceId, context.access.workspaceId),
         ),
       );
     if (!row) throw new ORPCError("NOT_FOUND", message("plugins.override.notFound"));
@@ -663,7 +645,7 @@ const resetOverride = managerProcedure
     return writeFields(context, kind, id, kind === "tool" ? { ...value, reviewed: input.reviewed } : kind === "trigger" ? { ...value, expected } : value);
   });
 
-const ElementRef = z.object({ kind: z.enum(["agent", "tool", "trigger", "skill_file"]), id: z.string().max(64) });
+const ElementRef = z.object({ kind: z.enum(["tool", "trigger", "skill_file"]), id: z.string().max(64) });
 
 /** The conflicts of one of a plugin's elements: with Stem, waiting for the owner's Approval, or theirs again. */
 export const conflicts = memberProcedure

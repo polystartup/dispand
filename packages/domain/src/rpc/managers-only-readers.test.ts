@@ -84,7 +84,7 @@ const REFUSED: Record<string, (s: Setup) => unknown[]> = {
   "memories.revert": (s) => [{ id: s.memory }],
   "memories.restore": (s) => [{ id: s.memory }],
   "agents.create": (s) => [{ ...s.agentInput, dataTables: [s.table] }],
-  "agents.update": (s) => [{ ...s.agentInput, id: s.agent }],
+  "agents.update": (s) => [{ ...s.agentInput, ...s.locked, id: s.agent }],
   "agents.setToolPermission": (s) => [{ agentId: s.agent, toolId: "tool_x", action: "x", permission: "off" }],
   "agents.setToolLimits": (s) => [{ agentId: s.agent, toolId: "tool_x", action: "x", schema: "{}", runWhen: [], neverWhen: [] }],
   "agents.removeCliRule": (s) => [{ id: s.agent, cli: "codex", rule: "x" }],
@@ -135,6 +135,7 @@ const OTHERS: Record<string, string[]> = {
   ],
   "a table of its own that it makes, which every member opens": ["tables.create", "rows.importNew"],
   "an agent, with its tables by id alone": paths("agents", "list get toolAsk nativePlugins cliRules people assistant ensureAssistant chat draft opening"),
+  "an agent's unlink from its plugin, which answers nothing": ["agents.unlink"],
   "the values of a plugin's element, a table among them by id alone": ["plugins.conflicts"],
   "what a marketplace publishes, not what the workspace made of it": ["plugins.discover", "plugins.preview", "plugins.nativePreview", "marketplaces.list"],
   "a run's record, or what a person says in one: what a Job was given of a table stays in it": [
@@ -272,7 +273,9 @@ async function setup() {
   const agentInput = { name: "Given", harnessId: harness.id, systemPrompt: "", skillPackageIds: [], toolIds: [], bundles: ["data" as const] };
   // The plugin gives its agents the workspace's tables by name or all of them: this one names it.
   const kept = await call(router.agents.get, { id: agent }, { context: owner });
-  await call(router.agents.update, { ...agentInput, id: agent, name: kept.name, dataTables: [table] }, { context: owner });
+  // What its plugin writes stays as the plugin wrote it.
+  const locked = { systemPrompt: kept.systemPrompt, skillPackageIds: kept.skills.map((k) => k.packageId) };
+  await call(router.agents.update, { ...agentInput, ...locked, id: agent, name: kept.name, dataTables: [table] }, { context: owner });
   const { id: free } = await call(router.agents.create, { ...agentInput, name: "Free", dataTables: [table] }, { context: member });
   const button = { kind: "manual" as const, placement: "button" as const };
   const { id: ownTrigger } = await call(router.triggers.create, { agentId: free, name: "Go", instructions: "Go.", config: button }, { context: member });
@@ -326,7 +329,7 @@ async function setup() {
   const unread = await call(router.tables.create, { name: "Zebra unread" }, { context: owner });
   for (const id of [table, unread.id]) await call(router.tables.setManagersOnly, { id, managersOnly: true }, { context: owner });
   const names = { owner, member, reader, pluginId, table, research, field, row, linking, memory, entry, privateEntry, trigger, agent, free };
-  return { ...names, ownTrigger, agentInput, def, workflow, ownPage, widget: widget!.id, job };
+  return { ...names, ownTrigger, agentInput, locked, def, workflow, ownPage, widget: widget!.id, job };
 }
 
 /** What the call answers: its value (a stream's first event), or its refusal. */

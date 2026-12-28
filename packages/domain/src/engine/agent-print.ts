@@ -50,6 +50,7 @@ export function printOf(db: Db, agentId: string) {
     sql`case when ${strict} then ${agents.revision} else -1 end`,
     ...[
       agents.systemPrompt,
+      agents.extraInstructions,
       agents.harnessId,
       agents.model,
       agents.effort,
