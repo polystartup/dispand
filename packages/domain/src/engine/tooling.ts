@@ -1,7 +1,8 @@
 import { createHash } from "node:crypto";
-import { JOB_SERVER_NAME, JOB_TOOLS_SERVER, type PluginServer } from "@dispand/runner-protocol";
+import { GIT_RELAY_PROTOCOL, JOB_SERVER_NAME, JOB_TOOLS_SERVER, type PluginServer } from "@dispand/runner-protocol";
+import { servedActions } from "../git/actions.ts";
 import { runnerTarget } from "../plugins/runner-servers.ts";
-import { and, asc, eq, inArray, isNotNull, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNotNull, sql } from "drizzle-orm";
 import type { RememberedPermissions } from "../agents/remember.ts";
 import { judge, type LimitsNow } from "../agents/limits.ts";
 import { savedPermissions, toolPermissionTarget } from "../agents/tool-ask.ts";
@@ -153,6 +154,18 @@ async function holdings(db: Db, run: { workspaceId: string; snapshot: AgentSnaps
   return { now, skills, nativePlugins };
 }
 
+/** The protocol of the runner of `runId`'s latest session: 0 for none, a cloud session's included. */
+async function runnerProtocol(db: Db, runId: string): Promise<number> {
+  const [step] = await db
+    .select({ protocol: runners.protocolVersion })
+    .from(stepRuns)
+    .innerJoin(runners, eq(runners.id, stepRuns.runnerId))
+    .where(and(eq(stepRuns.runId, runId), isNotNull(stepRuns.sessionId)))
+    .orderBy(desc(stepRuns.startedAt))
+    .limit(1);
+  return step?.protocol ?? 0;
+}
+
 async function permittedTooling(
   db: Db,
   run: { id: string; workspaceId: string; snapshot: AgentSnapshot | null; remembered?: RememberedPermissions },
@@ -172,6 +185,8 @@ async function permittedTooling(
   // Two tools of one name (two plugins', say) by id: the session's slice and its tool names stay the same between reads.
   rows.sort((a, b) => a.name.localeCompare(b.name) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
   const saved = await savedPermissions(db, { workspaceId: run.workspaceId, agentId, toolRows: rows, revision: snapshot?.revision });
+  // What Dispand serves on a tool (`git/actions.ts`) needs the Job's runner to relay it: none on an older runner or a cloud session.
+  const relays = !rows.some((t) => servedActions(t.catalogId).length) || (await runnerProtocol(db, run.id)) >= GIT_RELAY_PROTOCOL;
   const signIns = new Map<string, SignIn | NoSignIn>();
   for (const tool of rows) signIns.set(tool.id, await signInFor(db, tool, { runId: run.id, agentId }));
   const permitted = rows.map((tool) => {
@@ -193,10 +208,11 @@ async function permittedTooling(
       .filter((name) => tool.actions.some((a) => a.name === name));
     const refused = (run.remembered?.deny ?? []).filter(matches).map((s) => s.action);
     const denied = [...new Set([...tool.disabled, ...own.denied, ...refused])];
+    const unoffered = relays ? [] : servedActions(tool.catalogId).map((a) => a.name);
     const runUnasked = allowed.filter((name) => !denied.includes(name));
     return {
       ...tool,
-      actions: tool.actions.filter((a) => !denied.includes(a.name)),
+      actions: tool.actions.filter((a) => !denied.includes(a.name) && !unoffered.includes(a.name)),
       unasked: unanswered
         ? tool.actions.map((a) => a.name).filter((name) => !denied.includes(name))
         : asks

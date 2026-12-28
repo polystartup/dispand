@@ -1,3 +1,4 @@
+import { GIT_RELAY_PROTOCOL } from "@dispand/runner-protocol";
 import { call } from "@orpc/server";
 import { spawn, spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
@@ -8,8 +9,9 @@ import { join } from "node:path";
 import { Readable } from "node:stream";
 import { and, eq, sql } from "drizzle-orm";
 import { expect, onTestFinished, test } from "vitest";
-import { jobRepositories, runs, stepRuns, tools } from "../db/schema.ts";
+import { jobRepositories, runners, runs, stepRuns, tools } from "../db/schema.ts";
 import { seenPrint } from "../agents/tool-ask.ts";
+import { toolingOf } from "../engine/tooling.ts";
 import { removeRunContent } from "../retention/runs.ts";
 import { router } from "../rpc/router.ts";
 import { asCli, ownerContext, runnerWithClis } from "../runners/test-support.ts";
@@ -131,6 +133,8 @@ async function setup() {
   const result = await call(router.tools.installFromCatalog, { catalogId: "github", settings: { token: "ghp_secret123" } }, { context });
   if (!("tool" in result)) throw new Error("expected a tool");
   const { runnerId } = await runnerWithClis(context);
+  // A runner that relays its sessions' Git: only a Job on one is offered checkout_repository.
+  await context.db.update(runners).set({ protocolVersion: GIT_RELAY_PROTOCOL }).where(eq(runners.id, runnerId));
   const harness = asCli(await call(router.harnesses.create, { name: "Claude", runnerId, kind: "claude-code", permissionMode: "default" }, { context }));
   const agent = await call(router.agents.create, { name: "Coder", harnessId: harness.id, systemPrompt: "", toolIds: [result.tool.id] }, { context });
   const trigger = await call(
@@ -158,7 +162,7 @@ async function setup() {
       `${url}/git/job/github.com/${repository}.git`,
       join(work, `clone-${randomUUID()}`),
     );
-  return { context, runId, agentId: agent.id, work, url, upstream, token, checkout, clone, toolId: result.tool.id };
+  return { context, runId, runnerId, agentId: agent.id, work, url, upstream, token, checkout, clone, toolId: result.tool.id };
 }
 
 test("a Job clones a repository it opened through the gateway, with the tool's token, and nothing it didn't open", async () => {
@@ -285,4 +289,17 @@ test("checkout_repository checks what it opens, at most ten a Job, and isn't sen
   const view = await call(router.tools.refresh, { id: s.toolId }, { context: s.context });
   expect(view.actions.map((a) => a.name)).toContain("checkout_repository");
   expect(readFileSync(join(s.work, "src", "README.md"), "utf8")).toBe("hello from acme\n");
+});
+
+test("a Job on a runner that doesn't relay Git isn't offered checkout_repository, and its gateway refuses", async () => {
+  const s = await setup();
+  expect(await s.checkout({ repository: "acme/api" })).toMatchObject({ result: { isError: false } });
+  const offered = async () => {
+    const [run] = await s.context.db.select().from(runs).where(eq(runs.id, s.runId));
+    return (await toolingOf(s.context.db, run!, s.agentId)).httpTools.flatMap((t) => t.actions.map((a) => a.name));
+  };
+  expect(await offered()).toContain("checkout_repository");
+  await s.context.db.update(runners).set({ protocolVersion: GIT_RELAY_PROTOCOL - 1 }).where(eq(runners.id, s.runnerId));
+  expect(await offered()).not.toContain("checkout_repository");
+  expect((await s.clone("acme/api")).ok).toBe(false);
 });
