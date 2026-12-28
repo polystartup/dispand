@@ -137,7 +137,7 @@ const reach = (host, port) => new Promise((done) => { const s = net.connect({ ho
   console.log("connect " + connect);
   const d = new URL(double);
   console.log("direct " + (await reach(d.hostname, Number(d.port))));
-  console.log("proxy " + (process.env.HTTPS_PROXY ?? process.env.https_proxy ?? "none"));
+  console.log("proxy " + (process.env.HTTPS_PROXY || process.env.https_proxy || "none"));
   console.log("keys " + Object.keys(process.env).filter((k) => /KEY|TOKEN|BASE_URL/.test(k)).join(","));
 })();`;
 
