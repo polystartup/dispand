@@ -45,7 +45,7 @@ import { newId } from "../ids.ts";
 import { errorKind, logError } from "../log.ts";
 import { inSpan, tracer } from "../telemetry/index.ts";
 import { recordCreated } from "../plugins/created.ts";
-import { declared, destroys, managerPage, type PageShown, type Powers, tableIdsOf as pageTables } from "../pages/powers.ts";
+import { declared, destroys, managerPage, type PageShown, type Powers, tableIdsOf as pageTables, withoutAddresses } from "../pages/powers.ts";
 import { english, isMessageKey, message, type Message, type MessageValues, say, sentence, type Text } from "../messages/index.ts";
 import { keptTeamName } from "../workspace/teams.ts";
 import { canonical } from "./approvals.ts";
@@ -1429,10 +1429,19 @@ export async function proposalView(db: Db, reader: string | Pick<JobIdentity, "r
   const { row, workspaceId, ownerId } = found;
   // A file its tools returned is the Job's owner's alone to open until a table has it (`openAttachment`).
   const person = typeof reader !== "string" ? null : { userId: readerId, ...(ownerId === readerId ? { runId: row.runId } : {}) };
+  // The addresses a page would invite are managers' to read (`withoutAddresses`): the Job and any other reader see their roles.
+  const shownItems =
+    typeof reader === "string" && (await manages(db, workspaceId, readerId))
+      ? row.items
+      : row.items.map((item) =>
+          item.tool === "pages_build" && (item.input as { powers?: Powers } | null)?.powers
+            ? { ...item, input: { ...(item.input as object), powers: withoutAddresses((item.input as { powers: Powers }).powers) } }
+            : item,
+        );
   const view = await itemsView(
     db,
     workspaceId,
-    row.items,
+    shownItems,
     person ?? { type: "job", runId: row.runId, workspaceId },
     typeof reader === "string" ? { db, ownerId: reader } : { db, ownerId: readerId, job: reader },
   );

@@ -42,7 +42,7 @@ import { MaxWorking, ModelName } from "../harnesses/procedures.ts";
 import { MEMORY_TARGETS, MemoryEntryInput } from "../memory/model.ts";
 import { ModelRule } from "../models/match.ts";
 import { PageTitle } from "../pages/procedures.ts";
-import type { PagePower } from "../pages/powers.ts";
+import { Powers, type PagePower } from "../pages/powers.ts";
 import { KEPT_VERSIONS } from "../pages/versions.ts";
 import { BUNDLES, MAX_AGENT_TABLES } from "../platform/bundles.ts";
 import { AgentFrontmatter, MAX_DEFINITIONS, PrimitiveDefinition } from "../plugins/definitions.ts";
@@ -183,7 +183,11 @@ const PersonRecord = only({
 });
 
 /** An invitation nobody accepted yet. Its link never travels: whoever loads the archive sends another. */
-const InvitationRecord = only({ id: Id("invitations"), email: Email, role: Role, inviterId: Id("people"), expiresAt: Time });
+const InvitationRecord = only({
+  ...{ id: Id("invitations"), email: Email, role: Role, inviterId: Id("people"), expiresAt: Time },
+  /** A page made it: wherever it is loaded, its link enrolls no new account (`vouched`, `workspace/invitations.ts`). */
+  fromPage: z.literal(true).optional(),
+});
 
 /** A named list of the workspace's people, which gives no right. Someone who left is in none. */
 const TeamRecord = only({
@@ -777,6 +781,8 @@ const PageRecord = only({
           changeTeams: z.literal(true).optional(),
           changeToolPermissions: z.literal(true).optional(),
           managePlugins: z.literal(true).optional(),
+          // Addresses, no id: the archive is the workspace's, as its invitations are.
+          invitePeople: Powers.shape.invitePeople,
           read: Tables.optional(),
         } satisfies Record<PagePower, z.ZodType>),
         /** The agent that built it. */

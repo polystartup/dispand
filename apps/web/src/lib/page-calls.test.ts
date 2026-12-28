@@ -66,4 +66,17 @@ test("a page stops a Job only on its person's click in it, not on the app's own,
   expect(() => gate(stop)).toThrow("Wait");
   vi.setSystemTime(Date.now() + CLICK_WINDOW + 1);
   expect(() => gate(stop)).not.toThrow();
+  // An invitation is its click's only change: not after another, and nothing after it (a removal, another invitation).
+  const invite = { name: "people_invite", arguments: { email: "a@example.com" } };
+  expect(() => gate(invite)).toThrow("Wait");
+  vi.setSystemTime(Date.now() + CLICK_WINDOW + 1);
+  expect(() => gate(invite)).not.toThrow();
+  expect(() => gate(invite)).toThrow("Wait");
+  expect(() => gate({ name: "people_remove" })).toThrow("Wait");
+  vi.setSystemTime(Date.now() + CLICK_WINDOW + 1);
+  expect(() => gate(invite)).not.toThrow();
+  // A removal too, which withdraws the invitation of whoever it removes.
+  vi.setSystemTime(Date.now() + CLICK_WINDOW + 1);
+  expect(() => gate({ name: "people_remove" })).not.toThrow();
+  expect(() => gate({ name: "people_remove" })).toThrow("Wait");
 });

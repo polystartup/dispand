@@ -129,7 +129,7 @@ Any other fits a line. They are split rather than moved to files, as what a page
 | Kind | Ids | A record holds |
 | --- | --- | --- |
 | `people` | `p1` | Everyone in the workspace, and whoever else a record names: display name, e-mail address, whether it was verified, role (`null` once they left) and role in the organization, profile, picture, language, whether they last worked here (`lastHere`), when they were deleted and whether by this organization (`archived`), the names of their access tokens to the workspace that have not ended (`tokens`: a token never travels, so each is named to make again), and their times. How they sign in is in `accounts`. Every other record names people by these ids (`ownerId`, `setById`…), so that a later install can give things back to whoever joins with that address |
-| `invitations` | `in1` | One not accepted yet: address, role, who sent it and when it expires. Never its token, so its link is sent again |
+| `invitations` | `in1` | One not accepted yet: address, role, who sent it and when it expires. Never its token, so its link is sent again, and whether a page made it (`fromPage`): its new link still enrolls no new account |
 | `teams` | `tm1` | A team: its name, its description and who is in it (`memberIds`): only people who can open the workspace, as the product reads them |
 | `runners` | `rn1` | A machine: its name, who paired it, the last of its events handled (`lastSeq`), when it was paired and revoked. With the hash of its token among the secrets, it reconnects with the token it has; what its CLIs and servers are, it says again as it does |
 | `harnesses` | `h1` | A CLI on a runner, or a provider's API, with its settings |

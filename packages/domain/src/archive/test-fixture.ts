@@ -208,7 +208,7 @@ const SETUP: Omit<SetupModel, "items" | "changes" | "takes"> & {
       archived: { at: T(5), here: true },
     },
   ],
-  invitations: [{ id: "in1", email: "eve@example.com", role: "member", inviterId: "p1", expiresAt: T(9) }],
+  invitations: [{ id: "in1", email: "eve@example.com", role: "member", inviterId: "p1", expiresAt: T(9), fromPage: true }],
   teams: [
     { id: "tm1", name: "Finance", description: "Who pays", memberIds: ["p1", "p2"], createdAt: T(1), updatedAt: T(2) },
     { id: "tm2", name: "Support", description: null, memberIds: [], createdAt: T(2), updatedAt: T(2) },
@@ -575,7 +575,10 @@ const SETUP: Omit<SetupModel, "items" | "changes" | "takes"> & {
         {
           version: 2,
           code: "<p>Hi</p>",
-          powers: { read: ["t1"], deleteTables: ["t1"], deleteRows: ["t1"], changeTables: ["t1"], changeRows: ["t1"] },
+          powers: {
+            ...{ read: ["t1"], deleteTables: ["t1"], deleteRows: ["t1"], changeTables: ["t1"], changeRows: ["t1"] },
+            invitePeople: { people: [{ email: "ana@example.com", role: "member" }] },
+          },
           agentId: null,
           approvedById: null,
           approvedAt: T(3),

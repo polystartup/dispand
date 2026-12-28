@@ -220,6 +220,8 @@ export const workspaceInvitations = pgTable(
     expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
     // On each row of an invitation to several workspaces: all of them as issued, so a workspace deleted since is still named.
     invited: jsonb("invited").$type<InvitedWorkspace[]>(),
+    /** Made by a page (`pages/invite-acts.ts`): never the organization owner's own handoff, so it enrolls no new account. */
+    fromPage: boolean("from_page").notNull().default(false),
   },
   (t) => [unique().on(t.workspaceId, t.email), unique().on(t.tokenHash, t.workspaceId), oneOf(t.role, WORKSPACE_ROLES)],
 );

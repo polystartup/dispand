@@ -16,6 +16,7 @@ import type { Powers } from "./powers.ts";
 import { AGENT_ACTS } from "./agent-acts.ts";
 import { BUDGET_ACTS, PRICE_ACTS } from "./budget-acts.ts";
 import { PEOPLE_ACTS } from "./people-acts.ts";
+import { INVITE_ACTS } from "./invite-acts.ts";
 import { PLUGIN_ACTS } from "./plugin-acts.ts";
 import { TOOL_ACTS } from "./tool-acts.ts";
 import { approvalsAsk, approvalsWithdraw } from "./requests.ts";
@@ -193,4 +194,5 @@ export const PAGE_ACTS: PageAct[] = [
   ...PEOPLE_ACTS,
   ...TOOL_ACTS,
   ...PLUGIN_ACTS,
+  ...INVITE_ACTS,
 ];

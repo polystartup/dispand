@@ -887,6 +887,7 @@
         "removePeople": "Retirer des personnes de cet espace de travail, sur votre clic dans la page",
         "changeTeams": "Créer, modifier et supprimer les équipes de l'espace de travail, sur votre clic dans la page",
         "changeToolPermissions": "Modifier ce que les agents de l'espace de travail peuvent faire sans demander : régler les actions de leurs outils sur Exécuter, Demander ou Désactivé, sur votre clic dans la page",
+        "invitePeople": "Inviter {{people}} dans cet espace de travail, sur votre clic dans la page. Chaque nouvelle invitation part une fois, par e-mail là où Dispand en envoie",
         "managePlugins": "Mettre à jour les plugins de l'espace de travail quand cela ne demande aucune décision, et les désinstaller en supprimant ce que vous ne conservez pas, sur votre clic dans la page",
         "read": "Lire {{tables}}"
       },
@@ -909,6 +910,7 @@
         "agents_overview": "les agents de l'espace de travail avec leurs instructions et leurs modèles",
         "budgets_overview": "les budgets et limites par Job de l'espace de travail et de ses agents",
         "prices_overview": "les prix des modèles des harnais cloud",
+        "invitations_status": "le statut d'invitation des adresses qu'elle nomme",
         "people_list": "les personnes de l'espace de travail avec leurs rôles",
         "teams_overview": "les équipes et qui en fait partie, et les noms de toutes les personnes de l'espace de travail",
         "tool_permissions": "les outils des agents et ce que chacun peut faire sans demander",
@@ -916,6 +918,10 @@
         "plugin_removal": "ce que désinstaller un plugin supprimerait"
       },
       "managerPart": "{{power}} (utilise des droits de gestionnaire)",
+      "invitedVisible": "La page elle-même, et le Job qui l’a écrite, peuvent montrer ces adresses à tout l’espace de travail.",
+      "hiddenAddress": "une adresse que seuls les gestionnaires voient",
+      "invited": "{{email}} comme {{role}}",
+      "roles": { "manager": "gestionnaire", "member": "membre", "reader": "lecture seule" },
       "agentsInstructions": "Elle peut réécrire les instructions des agents de l'espace de travail : ils les suivent dès leur prochain Job, et tout le monde dans l'espace de travail peut les lire.",
       "agentsInstructionsAudit": "Elle peut réécrire les instructions des agents de l'espace de travail, que tout le monde dans l'espace de travail peut lire, et elle lit aussi l'Audit : sur votre clic, elle pourrait y recopier ce que dit l'Audit. Ne l'approuvez que si vous confiez les deux à cette page.",
       "managerNote": "Seule une personne qui gère l'espace de travail peut approuver cette page. Pour les autres, ces parties n'affichent rien.",

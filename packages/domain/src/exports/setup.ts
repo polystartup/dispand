@@ -206,6 +206,7 @@ async function peopleKinds(g: Ground) {
     })),
     invitations: invitations.map((i, n) => ({
       ...{ id: `in${n + 1}`, email: i.email, role: i.role, inviterId: id("people", i.inviterId), expiresAt: i.expiresAt },
+      ...(i.fromPage ? { fromPage: true as const } : {}),
     })),
     settings:
       settings || workspace!.budgetsSince

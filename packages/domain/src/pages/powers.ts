@@ -70,6 +70,12 @@ export const PAGE_POWERS = {
     manager: true,
     clicks: ["plugins_update", "plugins_uninstall"],
   },
+  invitePeople: {
+    calls: ["invitations_status", "people_invite"],
+    dispand: true,
+    manager: true,
+    clicks: ["people_invite"],
+  },
   read: { calls: ["tables_list", "tables_get", "rows_list", "rows_get", "rows_summary"], reads: true },
 } as const satisfies Record<
   string,
@@ -95,6 +101,9 @@ export const ASKABLE = ["addRows", "changeRows", "deleteRows"] as const;
 const AskedChanges = z
   .strictObject({ addRows: Tables.optional(), changeRows: Tables.optional(), deleteRows: Tables.optional() })
   .refine((on) => ASKABLE.some((power) => on[power]), "Name the changes it may ask for");
+
+/** An address as the app's invitations take it (`workspace/invitations.ts`). */
+const Email = z.string().trim().max(254).toLowerCase().pipe(z.email());
 
 /** What a version of a page may do, as a person approved it. A power left out is one it doesn't have. */
 export const Powers = z.strictObject({
@@ -201,12 +210,31 @@ export const Powers = z.strictObject({
     .describe(
       "Manager rights: it lists the workspace's plugins, updates one to the newer version Dispand offers only when that needs no decision (as update by itself would), and uninstalls one with a stated keep or delete for each of its elements (what is deleted is gone, its rows and memory with it), only on its person's click and when they manage the workspace; never an install. Only a manager approves it",
     ),
+  invitePeople: z
+    .strictObject({
+      people: z
+        .array(z.strictObject({ email: Email, role: z.enum(["manager", "member", "reader"]) }))
+        .min(1)
+        .max(50)
+        .refine((people) => new Set(people.map((p) => p.email)).size === people.length, "Name each address once"),
+    })
+    .optional()
+    .describe(
+      "Manager rights: it invites to the workspace the people named, by address, each with the role given, only on its person's click and when they manage the workspace; only a new invitation goes out, never one again while one waits. Name every address it may invite: it can invite no other. Only a manager approves it",
+    ),
   read: Tables.optional().describe('The tables it reads, by id, or "all": every table of the workspace, those made later included'),
 } satisfies Record<PagePower, z.ZodType>);
 export type Powers = z.infer<typeof Powers>;
 
 /** The powers these declare, in the card's order. */
 export const declared = (powers: Powers): PagePower[] => (Object.keys(PAGE_POWERS) as PagePower[]).filter((power) => powers[power] !== undefined);
+
+/**
+ * These powers as someone who doesn't manage the workspace may read them: the addresses a page invites (`invitePeople`) are
+ * managers' to see, as the invitations People lists. Each keeps its role, its address left empty.
+ */
+export const withoutAddresses = (powers: Powers): Powers =>
+  powers.invitePeople ? { ...powers, invitePeople: { people: powers.invitePeople.people.map((p) => ({ ...p, email: "" })) } } : powers;
 
 /** The tables these powers name, by id. */
 export const tableIdsOf = ({ startAgents: _agents, startWorkflows: _workflows, switchTriggers: _switched, askApproval, ...onTables }: Powers): string[] =>

@@ -113,14 +113,23 @@ export const invite = signedInProcedure
           tokenHash: hash(token),
           expiresAt: sql`clock_timestamp() + interval '7 days'`,
           invited: null,
+          // A page's, even its owner's: what a page does on a click is no owner's handoff (`vouched`). Reissued from People, it is theirs.
+          fromPage: !!context.pageAct,
         };
         const [row] = await tx
           .insert(workspaceInvitations)
           .values({ ...fields, email: input.email, workspaceId: input.workspaceId })
-          .onConflictDoUpdate({ target: [workspaceInvitations.workspaceId, workspaceInvitations.email], set: fields })
+          .onConflictDoUpdate({
+            target: [workspaceInvitations.workspaceId, workspaceInvitations.email],
+            set: fields,
+            // A page's invitation is only ever a new one: one still pending stays as it is, its link and its e-mail sent once.
+            ...(context.pageAct ? { setWhere: sql`${workspaceInvitations.expiresAt} <= clock_timestamp()` } : {}),
+          })
           .returning({ expiresAt: workspaceInvitations.expiresAt });
+        if (!row) throw new ORPCError("CONFLICT", message("pages.alreadyInvited"));
         await auditChange(tx, context.ownerId, input.workspaceId, "workspace.invited");
-        return { id, token, expiresAt: row!.expiresAt };
+        await context.pageAct?.(tx, id);
+        return { id, token, expiresAt: row.expiresAt };
       });
       return { ...made, emailed: await emailInvitation(context, { ...made, email: input.email, workspaces: [input] }) };
     }),
@@ -147,7 +156,8 @@ export const inviteToWorkspaces = orgOwnerProcedure.input(z.object({ email: Emai
 export async function inviteIn(
   tx: Tx,
   { ownerId, organizationId }: { ownerId: string; organizationId: string },
-  input: { email: string; workspaces: z.infer<typeof Picked> },
+  /** `fromPage`: an import's, of an invitation a page made, which stays no owner's handoff. */
+  input: { email: string; workspaces: z.infer<typeof Picked>; fromPage?: boolean },
 ) {
   if (!(await authorizeOrganization(tx, ownerId, organizationId))) throw missing();
   const ids = input.workspaces.map((w) => w.workspaceId);
@@ -173,6 +183,7 @@ export async function inviteIn(
         expiresAt: sql`statement_timestamp() + interval '7 days'`,
         // Only an invitation to several names them all: one to a single workspace is gone with it.
         invited: invited.length > 1 ? invited : null,
+        fromPage: input.fromPage ?? false,
       })),
     )
     .onConflictDoUpdate({
@@ -184,6 +195,8 @@ export async function inviteIn(
         tokenHash: sql`excluded.token_hash`,
         expiresAt: sql`excluded.expires_at`,
         invited: sql`excluded.invited`,
+        // The owner's reissue from People: their handoff now, even of a page's (`vouched`).
+        fromPage: sql`excluded.from_page`,
       },
     })
     .returning({ id: workspaceInvitations.id, workspaceId: workspaceInvitations.workspaceId, expiresAt: workspaceInvitations.expiresAt });
@@ -297,6 +310,7 @@ async function findInvitation(db: Db | Tx, token: string, address: SQL, workspac
       expiresAt: workspaceInvitations.expiresAt,
       inviterId: workspaceInvitations.inviterId,
       invited: workspaceInvitations.invited,
+      fromPage: workspaceInvitations.fromPage,
     })
     .from(workspaceInvitations)
     .innerJoin(workspaces, eq(workspaces.id, workspaceInvitations.workspaceId))
@@ -513,11 +527,11 @@ export const acceptInvitation = signedInProcedure
 
 /**
  * A new account is enrolled only on a server that creates its own people (`setup` on), and only
- * from an invitation of the organization's owner, checked when used: a manager or a server whose
+ * from an invitation of the organization's owner, checked when used: a manager, a page (`fromPage`) or a server whose
  * people come from another flow grants access to existing accounts alone.
  */
-async function vouched(db: Db | Tx, context: Pick<InitialContext, "setup">, row: Pick<Invitation, "inviterId" | "invited">, part: Part) {
-  if (context.setup === false || (await authority(db, row.inviterId, part, row.invited !== null)) !== "owner") throw missing();
+async function vouched(db: Db | Tx, context: Pick<InitialContext, "setup">, row: Pick<Invitation, "inviterId" | "invited" | "fromPage">, part: Part) {
+  if (context.setup === false || row.fromPage || (await authority(db, row.inviterId, part, row.invited !== null)) !== "owner") throw missing();
 }
 
 /** The identity the provider confirmed for this very invitation and address, in this browser. */
@@ -578,7 +592,7 @@ export const registerInvitation = base
           },
           async (tx) => {
             const joined = await grant({ ...context, moved, made: true, userId }, tx, parts, ofToken(input.token, address), (inviterId) =>
-              vouched(tx, context, { inviterId, invited: row.invited }, parts[0]!),
+              vouched(tx, context, { inviterId, invited: row.invited, fromPage: row.fromPage }, parts[0]!),
             );
             if (provider)
               for (const { workspaceId } of joined.workspaces)

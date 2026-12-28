@@ -61,6 +61,15 @@ export function PagePowers({ page, names }: { page: Item; names: ProposalView["n
       });
       return <li key={power}>{t("proposal.page.powers.askApproval", { names: format.list(to.map(nameOf)), tables: format.list(asked) })}</li>;
     }
+    if (power === "invitePeople") {
+      // Each address it may invite, as typed, with the role it gives: the page can invite no other.
+      const { people } = on as NonNullable<Powers["invitePeople"]>;
+      // An address is a manager's to see: anyone else is told only that there is one (`withoutAddresses`).
+      const invited = people.map((p) =>
+        t("proposal.page.invited", { email: p.email || t("proposal.page.hiddenAddress"), role: t(`proposal.page.roles.${p.role}`) }),
+      );
+      return <li key={power}>{t("proposal.page.powers.invitePeople", { people: format.list(invited) })}</li>;
+    }
     const switched = power === "switchTriggers" ? (on as NonNullable<Powers["switchTriggers"]>) : undefined;
     const started = Array.isArray(on)
       ? format.list(on.map(named))
@@ -98,6 +107,8 @@ export function PagePowers({ page, names }: { page: Item; names: ProposalView["n
           <ul className="list-disc pl-5">{managing.map(line)}</ul>
           <p>{t("proposal.page.managerNote")}</p>
           {/* What agents are told reaches every Job and every member: said plainly, and louder beside the Audit it could copy. */}
+          {/* The card hides nothing the page's own code and its Job's transcript may show everyone. */}
+          {powers.includes("invitePeople") && <p>{t("proposal.page.invitedVisible")}</p>}
           {powers.includes("changeAgents") && (
             <p className={powers.includes("readAudit") ? "font-semibold text-danger" : undefined}>
               {t(powers.includes("readAudit") ? "proposal.page.agentsInstructionsAudit" : "proposal.page.agentsInstructions")}

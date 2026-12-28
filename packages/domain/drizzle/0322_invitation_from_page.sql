@@ -1,0 +1,2 @@
+-- Pages invite from this release on (the invitePeople power comes with this column): no invitation before it came from a page.
+ALTER TABLE "workspace_invitations" ADD COLUMN "from_page" boolean DEFAULT false NOT NULL;

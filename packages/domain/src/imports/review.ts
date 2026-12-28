@@ -137,9 +137,10 @@ async function reviewed(
 
   /** Everyone the load invites, by their address, in its order: whoever comes without an account, then the file's pending invitations. */
   const invitations = list<string>();
-  const pending = list<string>();
+  // Every pending address, listed only once those who come without an account are known (one line each, below).
+  const pending: string[] = [];
   const see: { [K in Kind]?: (record: RecordOf<K>) => void } = {
-    invitations: (i) => add(pending, i.email),
+    invitations: (i) => pending.push(i.email),
     files: (f) => (files += f.size),
     runners: (r) => {
       if (r.revokedAt !== null) return;
@@ -181,16 +182,20 @@ async function reviewed(
   ground.countHeld();
   const held = { conversations: 0, memories: 0, pages: 0 };
   let accounts = 0;
+  // One line each, by address: someone who left is invited as the member they were, a page's pending invitation to them included (`run.ts`).
+  const members = new Set<string>();
   for (const person of ground.people.values()) {
     // Whoever left is only a name in what they made, though something private may still be theirs.
     for (const what of ["conversations", "memories", "pages"] as const) held[what] += ground.heldFor(person)?.[what] ?? 0;
     if (person.archived !== null || person.is === "owner") continue;
     if (person.is === "absent") {
-      if (person.role !== null) add(invitations, person.email);
+      if (person.role !== null) {
+        add(invitations, person.email);
+        members.add(person.email);
+      }
     } else if (person.role !== null || person.organizationRole !== null) accounts++;
   }
-  for (const email of pending.listed) add(invitations, email);
-  invitations.more += pending.more;
+  for (const email of pending) if (!members.has(email)) add(invitations, email);
   const accepted: Accepted = {
     ok: true,
     from: { workspace: model.workspace, address: model.address, purpose: model.purpose },
