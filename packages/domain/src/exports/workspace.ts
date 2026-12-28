@@ -39,7 +39,7 @@ const exporting = (tx: Tx, workspaceId: string) => tx.execute(sql`select set_con
 /** Gives `work` the workspace as the archive's writer takes it, all of it as it is at one moment, for as long as `work` lasts. */
 export function withWorkspace<T>(from: Exported, work: (model: Model, names: Names, source: Source) => Promise<T>): Promise<T> {
   const { db, authDb, address, files, secrets, auth, workspaceId, organizationId, ownerId } = from;
-  const givesPushKeys = !isSharedBySeveral(db);
+  const shared = isSharedBySeveral(db);
   return underHold(from, (begun) =>
     inSnapshot(db, async (tx) => {
       await exporting(tx, workspaceId);
@@ -47,7 +47,7 @@ export function withWorkspace<T>(from: Exported, work: (model: Model, names: Nam
       const names = new Names();
       const read = async (source: Source) => work(await modelOf(source, names, address), names, source);
       const authKey = (await auth.$context).secretConfig;
-      const source = { files, secrets, authKey, workspaceId, organizationId, ownerId, tx, givesPushKeys };
+      const source = { files, secrets, authKey, workspaceId, organizationId, ownerId, tx, shared };
       return authDb === db
         ? read({ ...source, authTx: tx })
         : inSnapshot(authDb, async (authTx) => {

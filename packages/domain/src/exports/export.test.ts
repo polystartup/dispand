@@ -27,6 +27,7 @@ import type { WorkflowDef } from "../workflows/model.ts";
 import { MAX_WAITING_DELIVERIES, receiveDelivery, replayDeliveries } from "../triggers/webhooks.ts";
 import { markHeld } from "../workspace/hold.ts";
 import { listSessions, openSession } from "../workspace/open-sessions.ts";
+import { setUp as anotherInstall, review as loadReview, run as loadRun, upload } from "../imports/test-support.ts";
 import { fileName, startExport } from "./start.ts";
 import { type Exported, withWorkspace as readWorkspace } from "./workspace.ts";
 
@@ -166,6 +167,67 @@ test("someone else who also belongs to another organization goes as one who neve
   await context.db.delete(db.account).where(eq(db.account.userId, "mia"));
   expect((await planOf(context)).signUpAgain).toBe(0);
   expect(await archived()).toEqual(elsewhere);
+});
+
+/** Everything an opened archive holds, as one text. */
+async function textOf(model: Record<string, unknown>): Promise<string> {
+  const held = await Promise.all(
+    Object.values(model).map(async (v) => (v && typeof v === "object" && Symbol.asyncIterator in v ? all(v as AsyncIterable<unknown>) : v)),
+  );
+  return JSON.stringify(held);
+}
+
+test("a copy from an install several organizations share carries only its owner's own sign-ins; one whose install holds its organization alone, everyone's", async () => {
+  const key = (await context.auth.$context).secretConfig;
+  const { ownerId } = context;
+  for (const userId of [ownerId, "mia"])
+    await context.db.insert(db.twoFactor).values({
+      ...{ id: `tf_${userId}`, userId, verified: true },
+      ...{
+        secret: await symmetricEncrypt({ key, data: `${MARK}-totp-${userId}` }),
+        backupCodes: await symmetricEncrypt({ key, data: `${MARK}-codes-${userId}` }),
+      },
+    });
+  const [hash] = await context.db.select({ password: db.account.password }).from(db.account).where(eq(db.account.userId, "mia"));
+  onTestFinished(() => setTenancy(context.db, shared));
+  await confirmed(context);
+  for (const severalOrganizations of [false, true]) {
+    setTenancy(context.db, { ...shared, severalOrganizations });
+    expect((await planOf(context)).signUpAgain).toBe(severalOrganizations ? 1 : 0);
+    const bytes = await bytesOf((await start(context)).body);
+    expect(bytes.includes(MARK)).toBe(false);
+    const read = await opened(bytes);
+    if (!read.ok) throw new Error(JSON.stringify(read.problems));
+    const text = await textOf(read.model);
+    const people = await all(read.model.people);
+    const idOf = (name: string) => people.find((p) => p.email === `${name}@example.com`)!.id;
+    const accounts = await all(read.model.accounts);
+    expect(accounts.filter((a) => a.personId === idOf("ada")).map((a) => a.twoFactor?.secret)).toEqual([`${MARK}-totp-${ownerId}`]);
+    expect(accounts.filter((a) => a.personId === idOf("mia")).map((a) => a.twoFactor?.secret)).toEqual(severalOrganizations ? [] : [`${MARK}-totp-mia`]);
+    for (const secret of [hash!.password!, `${MARK}-totp-mia`, `${MARK}-codes-mia`]) expect(text.includes(secret)).toBe(!severalOrganizations);
+    expect(text.includes(`${MARK}-codes-${ownerId}`)).toBe(true);
+  }
+});
+
+test("a copy from an install several organizations share loads with everyone but its owner invited, in their role", async () => {
+  onTestFinished(() => setTenancy(context.db, shared));
+  setTenancy(context.db, { ...shared, severalOrganizations: true });
+  await confirmed(context);
+  const bytes = await bytesOf((await start(context, "move")).body);
+  // Loaded where its organization is alone: the test database is the same one, emptied.
+  setTenancy(context.db, shared);
+  const there = await anotherInstall();
+  await confirmed(there as never);
+  await upload(there, bytes);
+  const reviewed = await loadReview(there);
+  if (!reviewed.ok) throw new Error(JSON.stringify(reviewed));
+  expect(reviewed.accounts).toMatchObject({ rule: "alone", accounts: 0, invitations: { listed: ["mia@example.com"], more: 0 } });
+  const done = await loadRun(there);
+  if (!done.ok) throw new Error(JSON.stringify(done));
+  expect(done.people.listed).toMatchObject([{ email: "mia@example.com", is: "invited" }]);
+  expect(await there.db.select().from(db.user).where(eq(db.user.email, "mia@example.com"))).toEqual([]);
+  const invited = await there.db.select().from(db.workspaceInvitations).where(eq(db.workspaceInvitations.workspaceId, there.workspaceId));
+  expect(invited).toMatchObject([{ email: "mia@example.com", role: "member" }]);
 });
 
 test("an install that row-secures memberships without its own way to read them exports nothing, rather than every sign-in", async () => {

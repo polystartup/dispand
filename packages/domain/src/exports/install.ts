@@ -30,7 +30,8 @@ export async function numberInstall(at: Source, names: Names) {
   const here = ((await tx.execute(present(at))) as unknown as { rows: { user_id: string }[] }).rows.map((r) => r.user_id);
   const { oauthClient, oauthClientResource, oauthResource, oauthRefreshToken, oauthAccessToken, oauthConsent } = db;
 
-  // Someone else's who also belongs to another organization go as no sign-in at all: they sign up again, as anyone without one.
+  // Someone else's who also belongs to another organization, or anyone's but the owner's where several share the install, go as no
+  // sign-in at all, never read: they sign up again, as anyone without one.
   const again = await signingUpAgain(at);
   const signing = here.filter((id) => !again.has(id));
   const accounts = await read(authTx, "accounts", db.account, among(db.account.userId, signing), db.account.createdAt, db.account.id);
@@ -99,7 +100,7 @@ export async function numberInstall(at: Source, names: Names) {
     return opened ? [{ ...s, keys: opened }] : [];
   });
   for (const s of subscriptions) names.add("pushSubscriptions", s.id);
-  const keys = (at.givesPushKeys && subscriptions.length ? await all(rowsOf(tx, pushKeys, { where: undefined, order: [pushKeys.id] })) : []).flatMap((k) => {
+  const keys = (!at.shared && subscriptions.length ? await all(rowsOf(tx, pushKeys, { where: undefined, order: [pushKeys.id] })) : []).flatMap((k) => {
     const privateKey = openedOr(
       () => at.secrets.open(k.privateKey, vapidAad),
       () => leftOut.push(unopened("pushKeys", { id: "pk1", name: null }, "privateKey")),

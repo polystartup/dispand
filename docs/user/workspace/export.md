@@ -12,7 +12,7 @@ The organization's owner can download a whole workspace as one encrypted file, t
 Everything: tables, rows and files, agents, triggers, workflows, pages, skills, plugins and tools, teams, saved cases, the Jobs and their history, spending and the Audit. A trigger on hold stays on hold. Also:
 
 - the secrets: model keys, tools' headers and sign-ins, and what runners and connected apps reconnect with;
-- how the workspace's people sign in: their passwords as hashes, never the passwords themselves. Some people may have to sign up again, with the same e-mail address, where the copy is loaded: the dialog says how many;
+- how the workspace's people sign in: their passwords as hashes, never the passwords themselves. Some people may have to sign up again, with the same e-mail address, where the copy is loaded: the dialog says how many. On an install that several organizations share, the copy carries only your own sign-in: everyone else is invited where it is loaded;
 - **each person's private conversations, pages and memory**, which nobody else can read in Dispand.
 
 Whoever has the file and its passphrase can read all of it. The names and e-mail addresses of people who left stay with what they made, without how they sign in. Pending invitations go in, but not expired ones: loading the copy sends nobody an invitation that had run out.
@@ -123,7 +123,7 @@ The page says why, and nothing is loaded:
 
 You are the owner of what you load. What happens to everyone else depends on the install:
 
-- **It has no other workspace**: everyone comes back with a complete account, their role and their private things. An account already there, with the same e-mail address, keeps its own password and profile. Someone who signed in with a provider may have to do it again: the list of what is left to do names them. Someone who is also in another organization has no sign-in in the copy: they are invited, as below.
+- **It has no other workspace**: everyone comes back with a complete account, their role and their private things. An account already there, with the same e-mail address, keeps its own password and profile. Someone who signed in with a provider may have to do it again: the list of what is left to do names them. Someone who is also in another organization, or anyone but you in a copy from an install that several organizations share, has no sign-in in the copy: they are invited, as below.
 - **It has other workspaces**: a copy never makes anyone a member, and never tells you who has an account there. Everyone is invited with their role, and you get a link to send each of them, good for 7 days.
 
 Someone invited this way joins when they accept, with the e-mail address the copy has for them. If they have an account already, they sign in with it: their password and profile don't change. Until then:

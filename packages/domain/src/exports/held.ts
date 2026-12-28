@@ -226,7 +226,8 @@ export async function numberHeld(at: Source, names: Names, waiting: Waiting[], h
   }
   // In the order they name each other: what one hangs on is numbered before it.
   for (const kind of KINDS) {
-    if (kind === "people" || kind === "files") continue;
+    // Where several share the install, no held sign-in is read: its person signs up again, as `signingUpAgain` says.
+    if (kind === "people" || kind === "files" || (kind === "accounts" && at.shared)) continue;
     for await (const row of rowsIn(at, kind)) {
       const { record, recordId } = row;
       if ((await goes(kind, row)) || (kind === "accounts" && !signIn(row))) dead.add(row.id);
@@ -283,7 +284,7 @@ export function withHeld(model: Model, held: Awaited<ReturnType<typeof numberHel
         yield restore(kind, item);
       }
       // A file has its row, and those who have no account are with the others below.
-      if (kind === "files") return;
+      if (kind === "files" || (kind === "accounts" && at.shared)) return;
       for await (const row of rowsIn(at, kind)) {
         if (dead.has(row.id)) continue;
         const given = kind === "accounts" ? signIn(row)! : row.record;

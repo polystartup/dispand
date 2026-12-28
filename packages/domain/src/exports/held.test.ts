@@ -1,10 +1,11 @@
 // @module-tag long-running
 import { call } from "@orpc/server";
 import { and, eq } from "drizzle-orm";
-import { expect, test } from "vitest";
+import { expect, onTestFinished, test } from "vitest";
 import { INSTALL_KINDS } from "../archive/format.ts";
 import type { History, Setup } from "../archive/test-fixture.ts";
 import * as db from "../db/schema.ts";
+import { setTenancy, shared } from "../db/scope.ts";
 import { fixture, load, marked, type Owner, PRIVATE, setUp, withOthers } from "../imports/test-support.ts";
 import { type Contents, contentsOf, differences, exported, unasked } from "../imports/test-support-compare.ts";
 import { sweepContent } from "../retention/sweep.ts";
@@ -103,6 +104,21 @@ test("how they sign in is held sealed, and is deleted as they accept", async () 
   await accept(at, done);
   expect(await said()).toBe("[]");
   expect(JSON.stringify(await at.db.select().from(db.account).where(eq(db.account.userId, "bob")))).not.toContain(HASH);
+});
+
+test("where several organizations share the install, how they sign in stays held: the copy has them without it, and its load invites them", async () => {
+  const at = await withOthers();
+  await load(at, await fixture(his));
+  onTestFinished(() => setTenancy(at.db, shared));
+  setTenancy(at.db, { ...shared, severalOrganizations: true });
+  const again = await exported(at);
+  expect([...again.bytes.values()].some((bytes) => Buffer.from(bytes).includes(HASH))).toBe(false);
+  // Loaded where its organization is alone: the test database is the same one, emptied.
+  setTenancy(at.db, shared);
+  const there = await setUp();
+  const done = await load(there, again);
+  expect(done.people.listed).toContainEqual(expect.objectContaining({ email: BOB, is: "invited" }));
+  expect((await there.db.select().from(db.account)).map((a) => a.password)).not.toContain(HASH);
 });
 
 test("one of two accepted before the export: what is held for the other names the account of the first", async () => {
