@@ -16,6 +16,7 @@ const SOURCES = FILES.map((file) => ({ file, source: parse(file, readFileSync(jo
 /** The functions asking the hold (`rootGoing`): what each does when refused. */
 const ASKS: Record<string, string> = {
   "chats.ts#Chats.chatInput": "a chat's message is held, kept for when its root goes on",
+  "chats.ts#Chats.endWait": "a message that ends a held chat's wait reads the hold again, for its own path to keep it",
   "delivery.ts#Delivery.admitCodexInput": "nothing is admitted to a held Codex session",
   "delivery.ts#Delivery.going": "nothing is delivered to a held step; it is held instead",
   "engine.ts#Engine.handOver": "a step handed a slot while held gives it back and stays held",

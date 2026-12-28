@@ -59,6 +59,7 @@ import { Button } from "../ui/button.tsx";
 import { AgentText } from "./AgentText.tsx";
 import { ChatLine, ChatMoved, pickedIn } from "./ChatMoved.tsx";
 import { ChatPaused } from "./ChatPaused.tsx";
+import { ChatWait } from "./ChatWait.tsx";
 import { ChatPlanLimit } from "./ChatPlanLimit.tsx";
 import { ChatSpending } from "./ChatSpending.tsx";
 import { DraftPrompt } from "../ArtifactFrame.tsx";
@@ -770,6 +771,7 @@ function ChatThreadView({
                       />
                     )}
                     {run && !removed && <ChatPaused runId={run.run.id} step={step} />}
+                    {run && !removed && <ChatWait runId={run.run.id} step={step} />}
                     {run && !removed && (
                       <ChatSpending runId={run.run.id} chatStepId={chatStepId} paused={!!step?.paused} messages={run.messages.length} turn={step?.turnStatus} />
                     )}

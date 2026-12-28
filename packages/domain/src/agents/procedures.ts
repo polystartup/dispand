@@ -218,6 +218,7 @@ function toAgent(row: AgentRow) {
     consultMode,
     escalateMode,
     preferAgents,
+    canWait,
     builtIn,
     extraInstructions,
     pluginComponent,
@@ -239,6 +240,7 @@ function toAgent(row: AgentRow) {
     consultMode,
     escalateMode,
     preferAgents,
+    canWait,
     ...(builtIn === null ? {} : { builtIn }),
     extraInstructions,
     // The template it follows, by its definition name, while its plugin is set.
@@ -464,8 +466,14 @@ async function withSkillsAndTools(db: Db, row: AgentRow) {
   };
 }
 
+/** An agent's fields as it is made, by a person or through a proposal (`agents.create`). */
+export const MadeAgent = AgentFields.extend({
+  /** Off: its Jobs can't wait (`jobs_wait`). It only narrows, so whoever makes the agent may set it; on again is a manager's (`setCanWait`). */
+  canWait: z.literal(false).optional(),
+});
+
 /** An agent's fields, and who may open it, which is its maker's to say: no plugin and no Job does. */
-const NewAgent = AgentFields.extend({ access: z.enum(AGENT_ACCESS).optional() });
+const NewAgent = MadeAgent.extend({ access: z.enum(AGENT_ACCESS).optional() });
 
 const create = memberProcedure.input(NewAgent).handler(async ({ input, context }) => {
   const { access = "workspace", skillPackageIds, toolIds, toolPermissions, bundles, selfLearning, consults: entries, escalations: people, ...fields } = input;
@@ -984,6 +992,28 @@ const setNativePlugins = managerProcedure
     return { ok: true as const };
   });
 
+/**
+ * "Can wait before going on": whether the agent's Jobs and chats are offered `jobs_wait` (`platform/jobs-wait.ts`), read at each
+ * call. A manager's choice, never a Job's nor a proposal's; turning it off ends no wait already open.
+ */
+const setCanWait = managerProcedure
+  .use(notJob)
+  .input(z.object({ agentId: z.string().max(64), on: z.boolean() }))
+  .handler(async ({ input, context }) => {
+    const changed = await context.db.transaction(async (tx) => {
+      const [agent] = await tx
+        .update(agentsTable)
+        .set({ canWait: input.on })
+        .where(and(seen(context, input.agentId, tx), sql`${agentsTable.canWait} <> ${input.on}`))
+        .returning({ id: agentsTable.id });
+      if (agent) await recordAgentUpdated(tx, calledBy(context), agent.id, { permissions: "changed" });
+      return !!agent;
+    });
+    // Unchanged, or not one the manager may open: `find` says which, once the transaction is over.
+    if (!changed) await find(context, input.agentId);
+    return { ok: true as const };
+  });
+
 /** The native plugins granted to the agent, by id. */
 const nativePlugins = memberProcedure.input(z.object({ agentId: z.string().max(64) })).handler(async ({ input, context }) => {
   const agent = await find(context, input.agentId);
@@ -1091,6 +1121,7 @@ const previewRule = memberProcedure
   );
 
 export const agents = {
+  setCanWait,
   create,
   update,
   delete: remove,

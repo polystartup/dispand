@@ -59,6 +59,8 @@ export function printOf(db: Db, agentId: string) {
       agents.consultMode,
       agents.escalateMode,
       agents.preferAgents,
+      // Whether its Jobs and chats are offered `jobs_wait`: a tool it has, as its bundles are.
+      agents.canWait,
     ],
     ...[sorted(agents.bundles), sorted(agents.selfLearning), sorted(agents.cliRules)],
     ...[sql`coalesce(${harnesses.systemPrompt}, '')`, harnesses.permissionMode, harnesses.model, harnesses.effort],

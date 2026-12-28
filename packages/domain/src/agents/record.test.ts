@@ -313,6 +313,7 @@ test("each of an agent's settings a person can change is a mark at its next Job,
     escalations: save({ escalations: [{ userId: "user_bob" }] }),
     preferAgents: save({ preferAgents: true }),
     cliRules: () => call(router.agents.removeCliRule, { id: s.clerk.id, ...rule }, { context }),
+    canWait: () => call(router.agents.setCanWait, { agentId: s.clerk.id, on: false }, { context }),
     // Last: from then on its model is matched.
     modelRule: save({ modelRule: { v: 1, class: [], provider: [], billing: [], harness: [second.harnessId], effort: null } }),
     ...{ id: SELF, workspaceId: SELF, ownerId: SELF, builtIn: SELF, createdAt: SELF, pluginId: SELF, pluginComponent: SELF },

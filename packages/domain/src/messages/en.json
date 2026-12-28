@@ -957,6 +957,8 @@
     "rerunHeld": "A budget holds this trigger's new Jobs: this Job can't run again now.",
     "rerunNoRoom": "This trigger can't start another Job now: it reached its Jobs per hour, or it runs one at a time and a Job is running. Try again later.",
     "notAtPlanLimit": "Nothing you started by hand waits here for your plan limit.",
+    "waitEnded": "This wait just ended, so nothing changed.",
+    "waitDeadline": "Pick a time between now and 90 days after the wait began.",
     "nothingToContinue": "Nothing here waits for your subscription to be enrolled again on its runner."
   },
   "notes": {

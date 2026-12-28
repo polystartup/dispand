@@ -83,9 +83,28 @@
   "wait": {
     "jobs_one": "Waiting for {{count}} linked Job",
     "jobs_other": "Waiting for {{count}} linked Jobs",
-    "until": "Until {{date}}",
-    "time": "Waiting until {{date}}",
-    "over": "The wait is over. Waiting in the queue for a place to go on."
+    "until": "Until <0>{{date}}</0>",
+    "time": "Waiting until <0>{{date}}</0>",
+    "over": "The wait is over. Waiting in the queue for a place to go on.",
+    "overDeadline": "The deadline passed. Waiting in the queue for a place to go on.",
+    "chatHint": "Send a message to end the wait.",
+    "goOn": "Go on now",
+    "change": "Change deadline",
+    "youEnded": "You ended the wait. The agent was told.",
+    "justEnded": "This wait just ended, so nothing changed.",
+    "failed": "Couldn’t end the wait. Try again.",
+    "announce": {
+      "over": "The wait is over. The agent is going on.",
+      "deadline": "The deadline passed. The agent is going on.",
+      "youEnded": "You ended the wait."
+    },
+    "changeTitle": "Change deadline",
+    "newDeadline": "New deadline",
+    "changeHelp": "Between now and {{max}}.",
+    "changeError": "Pick a time between now and {{max}}.",
+    "changeFailed": "Couldn’t save the deadline. Try again.",
+    "save": "Save deadline",
+    "cancel": "Cancel"
   },
   "paused": {
     "off": "Paused: personal subscriptions are off",

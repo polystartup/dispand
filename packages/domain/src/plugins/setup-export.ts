@@ -488,6 +488,7 @@ function draftOf(setup: Setup, business: string, pick: string[] | undefined): Om
       consultMode: a.consultMode,
       escalateMode: a.escalateMode,
       preferAgents: a.preferAgents,
+      ...(a.canWait ? {} : { canWait: false as const }),
       ...(harness ? { harness } : {}),
       communitySkills: [],
     };

@@ -35,7 +35,7 @@ export async function recordingReads<T>(
   if (!job) return (await read(db)).value;
   return db.transaction(async (tx) => {
     const { value, from } = await read(tx);
-    await record(tx, job.runId, from);
+    await recordReads(tx, job.runId, from);
     return value;
   });
 }
@@ -45,7 +45,7 @@ export async function recordingReads<T>(
  * record nothing. A shared conversation reads only what others may too, left out here by what it read: its own sharing isn't
  * asked, as it could land between the read and this.
  */
-async function record(tx: Tx, jobId: string, from: (string | null)[]): Promise<void> {
+export async function recordReads(tx: Tx, jobId: string, from: (string | null)[]): Promise<void> {
   const others = [...new Set(from)].filter((id) => id !== null && id !== jobId) as string[];
   if (!others.length) return;
   const rows = await tx

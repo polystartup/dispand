@@ -28,6 +28,7 @@ import { EscalationList, type EscalationEntry } from "./EscalationList.tsx";
 import { ToolAsk } from "./ToolAsk.tsx";
 import { CliRules } from "./CliRules.tsx";
 import { NativePlugins } from "./NativePlugins.tsx";
+import { CanWait } from "./CanWait.tsx";
 import { type Access, AccessChoice, AgentAccess } from "./AgentAccess.tsx";
 import { AgentSpending } from "./AgentSpending.tsx";
 import { JobRights, type Rights } from "./JobRights.tsx";
@@ -469,12 +470,7 @@ export function AgentEditor({ agent, defaultHarnessId, onUnsaved }: EditorProps)
             </p>
           )}
         </section>
-        {agent && (
-          <>
-            <NativePlugins agentId={agent.id} />
-            <AgentCliRules agentId={agent.id} />
-          </>
-        )}
+        {agent && <SavedAgentSettings agent={agent} />}
         <JobRights
           rights={rights}
           tables={(tables.data ?? []).map((t) => ({ id: t.id, name: qualifiedName(t.plugin?.name ?? null, t.name), managersOnly: t.managersOnly }))}
@@ -703,6 +699,17 @@ function PreferAgents({ checked, onChange }: { checked: boolean; onChange: (chec
 }
 
 /** The CLI permissions the agent's sessions remembered: each removed on its own, apart from the form. */
+// Settings saved one by one, apart from the form: only an agent that exists has them.
+function SavedAgentSettings({ agent }: { agent: Agent }) {
+  return (
+    <>
+      <CanWait agentId={agent.id} canWait={agent.canWait} />
+      <NativePlugins agentId={agent.id} />
+      <AgentCliRules agentId={agent.id} />
+    </>
+  );
+}
+
 function AgentCliRules({ agentId }: { agentId: string }) {
   const { t } = useTranslation("agents");
   const cliRules = useQuery(orpc.agents.cliRules.queryOptions({ input: { id: agentId } }));

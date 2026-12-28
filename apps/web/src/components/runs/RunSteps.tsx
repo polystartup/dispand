@@ -15,6 +15,7 @@ import { MoveMenu } from "../questions/MoveItem.tsx";
 import { useAmount } from "../spending/ThisMonth.tsx";
 import { type Hold, HoldLines, type JobSpending } from "./JobSpend.tsx";
 import { Status } from "../workflow/Runs.tsx";
+import { JobWait } from "./JobWait.tsx";
 
 type Step = RunSnapshot["steps"][number];
 type StepSpend = Awaited<ReturnType<typeof api.spending.job>>["steps"][number];
@@ -38,6 +39,7 @@ export function RunSteps({
   manages = false,
   own,
   movable = false,
+  canAct = false,
 }: {
   state: RunSnapshot;
   def: WorkflowDef | undefined;
@@ -52,6 +54,7 @@ export function RunSteps({
   /** Whether the reader manages the workspace: who may let a budget spend more. */ manages?: boolean;
   /** The reader's own limits (`spending.mine`), given only when the Job runs on their subscription: a plan-limit hold names them. */ own?: OwnCaps;
   /** Whether the page is on the run's workspace, where the server lets an item be passed or taken over. */ movable?: boolean;
+  /** Whether the reader may end a step's wait or move its deadline (`runs.access`'s `canContinueWait`). */ canAct?: boolean;
 }) {
   const { t } = useTranslation("runs");
   const nodes = def ? nodesOf(def) : [];
@@ -81,6 +84,7 @@ export function RunSteps({
         manages={manages}
         own={own}
         movable={movable}
+        canAct={canAct}
       />
     );
   };
@@ -179,6 +183,7 @@ function StepCard({
   manages,
   own,
   movable,
+  canAct,
 }: {
   step: Step;
   name: string;
@@ -194,6 +199,7 @@ function StepCard({
   manages: boolean;
   own: OwnCaps | undefined;
   movable: boolean;
+  canAct: boolean;
 }) {
   const { t } = useTranslation("runs");
   const format = useFormat();
@@ -234,14 +240,7 @@ function StepCard({
           {pausedText}
         </p>
       )}
-      {step.wait && (
-        <output className="mt-1 block text-[13px] text-fg">
-          {step.wait.jobs
-            ? `${t("wait.jobs", { count: step.wait.jobs })} · ${t("wait.until", { date: format.dateTime(step.wait.until) })}`
-            : t("wait.time", { date: format.dateTime(step.wait.until) })}
-        </output>
-      )}
-      {step.waitOver && <output className="mt-1 block text-[13px] text-fg">{t("wait.over")}</output>}
+      <JobWait runId={state.run.id} step={step} canAct={canAct} />
       {step.credential && (
         <p className="mt-1 text-[13px] text-muted">
           {t(`credential.${step.credential}`)}

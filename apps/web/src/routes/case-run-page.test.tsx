@@ -44,6 +44,7 @@ function mount(trigger: Run["trigger"]) {
     managersOnly: false,
     canManage: true,
     canStop: false,
+    canContinueWait: false,
     startedBy: null,
     acknowledged: null,
     canAcknowledge: false,

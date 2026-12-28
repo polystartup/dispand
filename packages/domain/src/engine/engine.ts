@@ -81,7 +81,7 @@ import { admitted, type PlaceGate, type PlaceWork } from "./places.ts";
 import { runDataStep } from "./data-step.ts";
 import { sessionTooling, type Tooling } from "./tooling.ts";
 import { traceName } from "../platform/exposed.ts";
-import { annotate, currentTraceId, emitLog, inJobTrace, markSpan, meter, recordError, spanEvent, tracer, withJob } from "../telemetry/index.ts";
+import { annotate, currentTraceId, emitLog, inJobTrace, inSpan, markSpan, meter, recordError, spanEvent, tracer, withJob } from "../telemetry/index.ts";
 import { REQUEST_APPROVAL } from "../cloud/builtins.ts";
 import { attachProposal } from "../platform/proposals.ts";
 import { scopeOf, tableScope } from "../platform/rights.ts";
@@ -151,18 +151,21 @@ import {
 import { sessionSource } from "./session-harness.ts";
 import { addresseeOf } from "./addressee.ts";
 import { answerBy, firstHop, startedByHand } from "./routing.ts";
-import { ACTIVE_STEP, endStep, freshAfterWake, OPEN_STEP, transcriptGone } from "./step-lifecycle.ts";
+import { ACTIVE_STEP, endStep, followHarness, freshAfterWake, OPEN_STEP, transcriptGone } from "./step-lifecycle.ts";
 import { type Condition, outcomes, whyNot } from "./conditions.ts";
 import {
   cutByWait,
+  DAY_MS,
   dueWaits,
   endWaits,
   MAX_OPEN_WAITS,
+  MAX_WAIT_DAYS,
   openGauge,
   openWaits,
   recordWait,
   settledCount,
   waitOpen,
+  waitEndedText,
   waitOverText,
   waitsOn,
   writeWaitOver,
@@ -178,6 +181,9 @@ import { CATALOG } from "../models/catalog.ts";
 import { endAskedApart } from "../tools/ask-later.ts";
 import { openAgent, recordedAgentName, recordedAgentNameSql, recordedName, stands } from "../triggers/access.ts";
 import { withAdditional } from "../agents/template.ts";
+
+/** Who ended a wait before it settled, and how: Go on now, or a message in its chat. */
+type EndedBy = { userId: string; why: "goOn" | "message" };
 
 const traces = tracer("engine");
 const counts = meter("engine");
@@ -417,6 +423,8 @@ export class Engine {
         syncWaiting: (tx, stepId, runId, out) => this.syncWaiting(tx, stepId, runId, out),
         reply: (tx, stepId, ids, userId, out) => this.questions.reply(tx, stepId, ids, userId, out),
         replied: (ended) => this.questions.replied(ended),
+        endChatWait: (tx, chat, userId, out) => this.endChatWait(tx, chat, userId, out),
+        handOver: (stepId) => this.handOver(stepId),
       },
     );
     this.questions = new QuestionFlow(
@@ -1301,11 +1309,15 @@ export class Engine {
     // A personal step whose grant ended with its turn has no worker to take what waits: it starts a fresh one.
     const resumes = step.pendingAction.kind === "resume" || (step.placement?.kind === "personal" && !(await stepGrant(this.db, step.id)));
     if (!resumes && step.runnerId !== CLOUD_SOURCE && (await this.nothingToDeliver(step.id))) return;
-    const [claimed] = await this.db
-      .update(stepRuns)
-      .set({ pendingAction: null })
-      .where(and(eq(stepRuns.id, stepId), isNotNull(stepRuns.pendingAction), inArray(stepRuns.status, ACTIVE_STEP)))
-      .returning();
+    // A cloud chat's held turn woken goes on in its session: decided there, against the sharing boundary (`claimWake`).
+    const [claimed] =
+      !resumes && step.runnerId === CLOUD_SOURCE && step.pendingAction.over
+        ? await this.claimWake(stepId)
+        : await this.db
+            .update(stepRuns)
+            .set({ pendingAction: null })
+            .where(and(eq(stepRuns.id, stepId), isNotNull(stepRuns.pendingAction), inArray(stepRuns.status, ACTIVE_STEP)))
+            .returning();
     if (!claimed?.sessionId) return;
     if (resumes) {
       const then = await this.delivery.inTurn(claimed.sessionId, () => this.resumes.resumeHere(claimed));
@@ -1318,6 +1330,35 @@ export class Engine {
       this.ask(claimed.id);
       if (claimed.runnerId === CLOUD_SOURCE) this.cloud?.resumeQueued?.(claimed.sessionId);
     }
+  }
+
+  /**
+   * A cloud session's held turn taken to go on from its wait, under its run's lock, where the sharing boundary is checked as a
+   * resume checks it (`SessionResumes.resumeHere`): a chat shared, or no longer, since its session began starts a fresh session
+   * told the conversation (`followHarness`) instead, and nothing is claimed. Empty when it renewed or nothing waits.
+   */
+  private async claimWake(stepId: string): Promise<StepRow[]> {
+    const out: Out[] = [];
+    const [runId] = (await this.db.select({ runId: stepRuns.runId }).from(stepRuns).where(eq(stepRuns.id, stepId))).map((r) => r.runId);
+    if (!runId) return [];
+    const result = await this.db.transaction(async (tx) => {
+      const run = await lockRun(tx, runId);
+      const [now] = await tx.select().from(stepRuns).where(eq(stepRuns.id, stepId)).for("update");
+      if (!run || !now?.working || !now.pendingAction || !ACTIVE_STEP.includes(now.status)) return { claimed: [] };
+      // shortcut: a chat that can't follow (no secrets to replace its token) goes on as before; only a test engine has none.
+      if (now.start?.interactive && now.sessionId && now.shareVersion !== run.shareVersion) {
+        const fresh = await followHarness(tx, now, out, { refused: this.refused, secrets: this.secrets, renew: true });
+        if (fresh) return { claimed: [], left: now.sessionId };
+      }
+      return { claimed: await tx.update(stepRuns).set({ pendingAction: null }).where(eq(stepRuns.id, stepId)).returning() };
+    });
+    this.publish(out);
+    if (result.left) {
+      // Its held turn is still under way: it ends, and the fresh session starts.
+      this.stopSession(result.left, CLOUD_SOURCE);
+      await this.advance(runId);
+    }
+    return result.claimed;
   }
 
   /**
@@ -1635,7 +1676,8 @@ export class Engine {
    * cancelled and the new one made, its place given back, and its step and run wait, holding nothing. A runner session is
    * told to end once this commits, its transcript kept for the resume (`resumeAfterSession`); a cloud one lets go before its
    * next call (`reserveCall`). "met": the condition holds already, and nothing waits; "full": the workspace has
-   * `MAX_OPEN_WAITS` open; "none": no step of the Job may wait (over, or a chat, whose waits come later).
+   * `MAX_OPEN_WAITS` open; "none": no step of the Job may wait (over, or with no session). A chat waits too: its person's next
+   * message ends the wait (`endChatWait`).
    */
   waitFor(runId: string, condition: Condition): Promise<"waiting" | "met" | "full" | "none"> {
     return traces.startActiveSpan("engine.wait", { attributes: { "dispand.job.id": runId, "dispand.wait.kind": condition.kind } }, async (span) => {
@@ -1648,7 +1690,7 @@ export class Engine {
             .from(stepRuns)
             .where(and(eq(stepRuns.runId, runId), isNotNull(stepRuns.sessionId), inArray(stepRuns.status, ACTIVE_STEP)))
             .for("update");
-          if (!run || !step?.sessionId || step.start?.interactive) return "none" as const;
+          if (!run || !step?.sessionId) return "none" as const;
           const now = new Date();
           if (!(await whyNot(tx, condition, now, runId))) return "met" as const;
           const replaced = await tx
@@ -1672,7 +1714,12 @@ export class Engine {
               // A cloud session's turn goes on where it let go, told by its delivery; a runner session's resumes its transcript.
               pendingAction: {
                 kind: cloud ? "deliver" : "resume",
-                wait: { id, ...(condition.runIds ? { jobs: condition.runIds.length } : {}), until: condition.dueAt.toISOString() },
+                wait: {
+                  id,
+                  ...(condition.runIds ? { jobs: condition.runIds.length } : {}),
+                  until: condition.dueAt.toISOString(),
+                  made: now.toISOString(),
+                },
               },
               ...(cloud ? {} : { resumeAfterSession: { sessionId: step.sessionId, ended: false } }),
             })
@@ -1696,40 +1743,118 @@ export class Engine {
   }
 
   /**
-   * Settles the wait `waitId` of the run `runId` if it is met, or past its deadline, now: under its run's lock and its own, only
-   * while it is still `waiting` (the step's one, `waits_open_step_idx`): a replaced wait is `cancelled`, so a stale or second
-   * settle changes nothing. Its agent is told (`waitOverText`), and its step takes a place to go on, or queues as a resume,
-   * whatever its `pending_action` held then.
+   * Settles the wait `waitId` of the run `runId` if it is met, or past its deadline, now, or at once when a person ends it (`by`):
+   * under its run's lock and its own, only while it is still `waiting` (the step's one, `waits_open_step_idx`): a replaced wait
+   * is `cancelled`, so a stale or second settle changes nothing. True when this settled it.
    */
-  private async settleWait(waitId: string, runId: string, now: Date): Promise<void> {
+  private async settleWait(waitId: string, runId: string, now: Date, by?: EndedBy): Promise<boolean> {
     const out: Out[] = [];
     const settled = await this.runTx(runId, async (tx) => {
-      const [wait] = await tx.select().from(waits).where(eq(waits.id, waitId)).for("update", { skipLocked: true });
+      // A person's end waits for a tick holding it, rather than telling them it just ended when it may not have.
+      const [wait] = await tx
+        .select()
+        .from(waits)
+        .where(and(eq(waits.id, waitId), eq(waits.runId, runId)))
+        .for("update", by ? undefined : { skipLocked: true });
       if (wait?.state !== "waiting") return null;
       const [step] = await tx.select().from(stepRuns).where(eq(stepRuns.id, wait.stepRunId)).for("update");
-      if (!step) return null;
+      return step ? this.settleHere(tx, wait, step, now, out, by) : null;
+    });
+    this.publish(out);
+    if (settled?.got === "working") await this.handOver(settled.stepId);
+    return !!settled;
+  }
+
+  /**
+   * `settleWait` with the wait and its step locked: its agent is told (`waitOverText`, or `waitEndedText` when a person ended it),
+   * and its step takes a place to go on, or queues as a resume, whatever its `pending_action` held then. Null: not settled yet.
+   */
+  private async settleHere(tx: Tx, wait: typeof waits.$inferSelect, step: StepRow, now: Date, out: Out[], by?: EndedBy) {
+    const runId = wait.runId;
+    let state: "met" | "timedOut" | "unmet" | "ended" = "ended";
+    if (!by) {
       const why = await whyNot(tx, wait, now, runId);
       if (why === "notYet" && wait.dueAt > now) {
         await tx.update(waits).set({ checkedAt: now }).where(eq(waits.id, wait.id));
         return null;
       }
       // A linked Job it may no longer read can't meet it, whenever it ends: told as hidden and missing ones are.
-      const state = why === null ? "met" : why === "noAccess" ? "unmet" : "timedOut";
-      const metBy = state === "met" && wait.kind === "linked" ? ((await outcomes(tx, wait.runIds ?? [])).find((o) => o.outcome !== "going")?.id ?? null) : null;
-      await tx.update(waits).set({ state, metBy, checkedAt: now, settledAt: now }).where(eq(waits.id, wait.id));
-      await writeWaitOver(tx, step, await waitOverText(tx, wait, state, runId), out);
-      await recordWait(tx, wait, state === "met" ? "job.waitMet" : state === "unmet" ? "job.waitUnmet" : "job.waitTimedOut", { type: "scheduler" });
-      settledCount(wait, state);
-      await this.syncWaiting(tx, step.id, runId, out);
-      const action: PendingAction = { kind: step.runnerId === CLOUD_SOURCE ? "deliver" : "resume", over: true };
-      const got = step.harnessId ? await take(tx, { id: step.id, harnessId: step.harnessId }, "resume", this.refused, action) : "working";
-      if (got === "working") await tx.update(stepRuns).set({ pendingAction: action }).where(eq(stepRuns.id, step.id));
-      else await pushStep(tx, step.id, out);
-      spanEvent("engine.wait", { "dispand.wait.id": wait.id, "dispand.wait.kind": wait.kind, "dispand.wait.outcome": state });
-      return { stepId: step.id, got };
+      state = why === null ? "met" : why === "noAccess" ? "unmet" : "timedOut";
+    }
+    const metBy = state === "met" && wait.kind === "linked" ? ((await outcomes(tx, wait.runIds ?? [])).find((o) => o.outcome !== "going")?.id ?? null) : null;
+    await tx.update(waits).set({ state, metBy, checkedAt: now, settledAt: now }).where(eq(waits.id, wait.id));
+    await writeWaitOver(tx, step, state === "ended" ? waitEndedText(by!.why) : await waitOverText(tx, wait, state, runId), out);
+    await recordWait(
+      tx,
+      wait,
+      state === "met" ? "job.waitMet" : state === "unmet" ? "job.waitUnmet" : state === "ended" ? "job.waitEnded" : "job.waitTimedOut",
+      by ? { type: "user", userId: by.userId } : { type: "scheduler" },
+    );
+    settledCount(wait, state);
+    await this.syncWaiting(tx, step.id, runId, out);
+    const action: PendingAction = { kind: step.runnerId === CLOUD_SOURCE ? "deliver" : "resume", over: state === "timedOut" ? "timedOut" : true };
+    const got = step.harnessId ? await take(tx, { id: step.id, harnessId: step.harnessId }, "resume", this.refused, action) : "working";
+    if (got === "working") {
+      // Its page drops the wait's line now, not once the resume writes.
+      const [row] = await tx.update(stepRuns).set({ pendingAction: action }).where(eq(stepRuns.id, step.id)).returning();
+      out.push({ type: "step", step: stepView(row!) });
+    } else await pushStep(tx, step.id, out);
+    spanEvent("engine.wait", { "dispand.wait.id": wait.id, "dispand.wait.kind": wait.kind, "dispand.wait.outcome": state });
+    return { stepId: step.id, got };
+  }
+
+  /**
+   * A person ends the wait `waitId` of the run `runId` now (Go on now; `runs.goOn` checked they may stop the Job): its agent is
+   * told a person had it go on. False when it settled or was replaced meanwhile: nothing changed.
+   */
+  endWait(waitId: string, runId: string, userId: string): Promise<boolean> {
+    return this.settleWait(waitId, runId, new Date(), { userId, why: "goOn" });
+  }
+
+  /**
+   * In a chat's message transaction, its run and step locked: the person's message ends the chat's open wait, if it has one, and
+   * the step takes a place to go on (`settleHere`). The chat's own path then sends the message; `handOver` once it committed.
+   */
+  private async endChatWait(tx: Tx, chat: StepRow, userId: string, out: Out[]): Promise<{ stepId: string; got: "working" | "queued" } | null> {
+    const [wait] = await tx
+      .select()
+      .from(waits)
+      .where(and(eq(waits.stepRunId, chat.id), eq(waits.state, "waiting")))
+      .for("update");
+    return wait ? this.settleHere(tx, wait, chat, new Date(), out, { userId, why: "message" }) : null;
+  }
+
+  /**
+   * A person moves the deadline of the wait `waitId` of the run `runId` (`runs.changeDeadline` checked they may stop the Job): to
+   * after now and at most `MAX_WAIT_DAYS` after the wait was made. The tick reads `due_at`, so it settles then. "gone": it settled
+   * or was replaced meanwhile; "invalid": out of those limits.
+   */
+  moveDeadline(waitId: string, runId: string, dueAt: Date, userId: string): Promise<"moved" | "gone" | "invalid"> {
+    return inSpan(traces, "engine.wait.deadline", { "dispand.job.id": runId }, errorKind, async (span) => {
+      const out: Out[] = [];
+      const moved = await this.runTx(runId, async (tx) => {
+        const [wait] = await tx
+          .select()
+          .from(waits)
+          .where(and(eq(waits.id, waitId), eq(waits.runId, runId)))
+          .for("update");
+        if (wait?.state !== "waiting") return "gone" as const;
+        if (dueAt.getTime() <= Date.now() || dueAt.getTime() > wait.createdAt.getTime() + MAX_WAIT_DAYS * DAY_MS) return "invalid" as const;
+        await tx.update(waits).set({ dueAt }).where(eq(waits.id, wait.id));
+        // The Job page's line, while it still shows this wait.
+        const [step] = await tx
+          .update(stepRuns)
+          .set({ pendingAction: sql`jsonb_set(${stepRuns.pendingAction}, '{wait,until}', to_jsonb(${dueAt.toISOString()}::text))` })
+          .where(and(eq(stepRuns.id, wait.stepRunId), sql`${stepRuns.pendingAction}->'wait'->>'id' = ${wait.id}`))
+          .returning();
+        if (step) out.push({ type: "step", step: stepView(step) });
+        await recordWait(tx, wait, "job.waitDeadline", { type: "user", userId });
+        return "moved" as const;
+      });
+      span.setAttribute("dispand.result", moved ?? "gone");
+      this.publish(out);
+      return moved ?? "gone";
     });
-    this.publish(out);
-    if (settled?.got === "working") await this.handOver(settled.stepId);
   }
 
   /** The scheduler's tick: every wait whose time or deadline came, or one of whose linked Jobs ended, is settled if it may be. */

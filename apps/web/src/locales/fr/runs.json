@@ -83,9 +83,28 @@
   "wait": {
     "jobs_one": "En attente de {{count}} Job lié",
     "jobs_other": "En attente de {{count}} Jobs liés",
-    "until": "Jusqu’au {{date}}",
-    "time": "En attente jusqu’au {{date}}",
-    "over": "L’attente est terminée. En file d’attente pour une place où continuer."
+    "until": "Jusqu’au <0>{{date}}</0>",
+    "time": "En attente jusqu’au <0>{{date}}</0>",
+    "over": "L’attente est terminée. En file d’attente pour une place où continuer.",
+    "overDeadline": "L’échéance est passée. En file d’attente pour une place où continuer.",
+    "chatHint": "Envoyez un message pour mettre fin à l’attente.",
+    "goOn": "Continuer maintenant",
+    "change": "Changer l’échéance",
+    "youEnded": "Vous avez mis fin à l’attente. L’agent en a été informé.",
+    "justEnded": "Cette attente vient de se terminer, rien n’a donc changé.",
+    "failed": "Impossible de mettre fin à l’attente. Réessayez.",
+    "announce": {
+      "over": "L’attente est terminée. L’agent continue.",
+      "deadline": "L’échéance est passée. L’agent continue.",
+      "youEnded": "Vous avez mis fin à l’attente."
+    },
+    "changeTitle": "Changer l’échéance",
+    "newDeadline": "Nouvelle échéance",
+    "changeHelp": "Entre maintenant et le {{max}}.",
+    "changeError": "Choisissez une heure entre maintenant et le {{max}}.",
+    "changeFailed": "Impossible d’enregistrer l’échéance. Réessayez.",
+    "save": "Enregistrer l’échéance",
+    "cancel": "Annuler"
   },
   "paused": {
     "off": "En pause : les abonnements personnels sont désactivés",

@@ -1,7 +1,7 @@
 import { isProcedure, ORPCError } from "@orpc/server";
 import { LEAVE_NOTE_DESCRIPTION, LeaveNoteInput, leaveNote, leaveNoteDetails } from "../notes/notes.ts";
 import { definedConsultMode } from "../agents/consults.ts";
-import { AgentFields } from "../agents/procedures.ts";
+import { MadeAgent } from "../agents/procedures.ts";
 import { definedEscalateMode } from "../agents/escalations.ts";
 import { copyPrint, requiredBy } from "../agents/copy.ts";
 import { toolsNow, toolTargets } from "../agents/tool-ask.ts";
@@ -875,7 +875,7 @@ export const PLATFORM_TOOLS: PlatformTool[] = [
     { tables: none },
   ),
   // Who may open it is its owner's to say, on its form: one an agent makes is the workspace's.
-  tool("agents.create", "configure", `Creates an agent. ${NEEDS_PROPOSAL}`, { tables: none, grant: true, input: strictInput(AgentFields) }),
+  tool("agents.create", "configure", `Creates an agent. ${NEEDS_PROPOSAL}`, { tables: none, grant: true, input: strictInput(MadeAgent) }),
   tool(
     "agents.toolAsk",
     "configure",
@@ -1546,13 +1546,14 @@ export const JOBS_SHOW: PlatformTool = {
 
 /**
  * Every Job's agent waits for a time or for Jobs it may read to end, holding nothing (`platform/jobs-wait.ts`), Stem's too.
- * Not in a connected AI app (`host`): it has no session of ours to end and resume.
+ * Not in a connected AI app (`host`): it has no session of ours to end and resume; nor for an agent a manager turned it off for
+ * (`noWait`, "Can wait before going on").
  */
 export const JOBS_WAIT: PlatformTool = {
   path: "",
   name: "jobs_wait",
   bundle: null,
-  available: (rights) => !rights.host,
+  available: (rights) => !rights.host && !rights.noWait,
   description: WAIT_DESCRIPTION,
   input: WaitInput,
   tables: none,
@@ -1671,6 +1672,8 @@ export const NOT_TOOLS: string[] = [
   // That other people have private triggers: a manager's to know, never a Job's.
   "triggers.closed",
   "agents.closed",
+  // Whether an agent's Jobs may wait: a manager's switch, never an agent's (a proposal may only turn it off, as it makes one: `agents.create`).
+  "agents.setCanWait",
   // Who may open an agent: its owner's own act, on its form, never an agent's.
   "agents.setAccess",
   "agents.opening",
@@ -1864,6 +1867,9 @@ export const NOT_TOOLS: string[] = [
   "runs.removeQueued",
   "runs.interruptChat",
   "runs.stop",
+  // Ending a Job's wait or moving its deadline: a person's call on that Job, never an agent's for them.
+  "runs.goOn",
+  "runs.changeDeadline",
   // Past the limit a person set on their own subscription: theirs to decide, never an agent's.
   "jobs.continuePastPlanLimit",
   // Continuing work on an enrollment its subscriber stopped: theirs alone.

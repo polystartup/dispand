@@ -95,7 +95,14 @@ const rich = {
   ],
   tools: [{ name: "Case law", url: "https://case-law.example/mcp", transport: "streamable-http" }],
   agents: [
-    { name: "Research", description: "Finds case law.", systemPrompt: "Find case law.", tools: ["catalog:github", "Case law"], consultMode: "auto" },
+    {
+      name: "Research",
+      description: "Finds case law.",
+      systemPrompt: "Find case law.",
+      tools: ["catalog:github", "Case law"],
+      consultMode: "auto",
+      canWait: false,
+    },
     {
       name: "Intake",
       systemPrompt: "Open a matter for each new client.",
@@ -936,7 +943,7 @@ const FATES = {
     ...{ id: ID, ownerId: ID, builtIn: "stem", plugin: "plugins", template: "plugins", leftOut: DERIVED, access: "people", yours: DERIVED },
     ...{ name: "draft", description: "draft", systemPrompt: "draft", extraInstructions: "draft", bundles: "draft", selfLearning: "draft", dataTables: "draft" },
     ...{ consultMode: "draft", escalateMode: "draft", preferAgents: "draft", consults: "consults", escalations: "escalations" },
-    ...{ harnessId: "harnesses", model: "models", effort: "models", modelRule: "models", skills: "skills", tools: "urlTools" },
+    ...{ harnessId: "harnesses", model: "models", effort: "models", modelRule: "models", skills: "skills", tools: "urlTools", canWait: "draft" },
   } satisfies Record<keyof Of<typeof getAgent>, Fate>,
   permission: { toolId: ID, name: DERIVED, actions: "permissions" } satisfies Record<keyof Of<typeof getPermissions>[number], Fate>,
   trigger: {

@@ -28,6 +28,8 @@ export const AUDIT_ACTIONS = [
   "job.waitTimedOut",
   "job.waitUnmet",
   "job.waitEnded",
+  // A person moved a Job's wait's deadline (`runs.changeDeadline`).
+  "job.waitDeadline",
   "job.finished",
   "job.failed",
   "job.skipped",

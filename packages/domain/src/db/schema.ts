@@ -687,6 +687,8 @@ export const agents = pgTable(
     escalateMode: text("escalate_mode", { enum: ROUTING_MODES }).notNull().default("disabled"),
     // Its `ask` tool says to ask an agent before a person: read only while neither mode is disabled.
     preferAgents: boolean("prefer_agents").notNull().default(false),
+    // "Can wait before going on": its Jobs and chats are offered `jobs_wait` (`platform/jobs-wait.ts`). Only a manager sets it (`agents.setCanWait`).
+    canWait: boolean("can_wait").notNull().default(true),
     cliRules: jsonb("cli_rules").$type<{ cli: "claude-code" | "codex"; rule: string; decision: "allow" | "deny" }[]>().notNull().default([]),
     // The plugin whose template it follows, and the template's definition name there (`plugins/`): while set, the plugin alone writes
     // its instructions and the skills it brings (`agents.update` refuses them), until `agents.unlink`.

@@ -54,6 +54,8 @@ type Host = {
   syncWaiting(tx: Tx, stepId: string, runId: string, out: Out[]): Promise<void>;
   reply(tx: Tx, stepId: string, ids: string[], userId: string, out: Out[]): Promise<QuestionRow[]>;
   replied(ended: QuestionRow[]): Promise<void>;
+  endChatWait(tx: Tx, chat: StepRow, userId: string, out: Out[]): Promise<{ stepId: string; got: "working" | "queued" } | null>;
+  handOver(stepId: string): Promise<void>;
 };
 
 /** A person's message to a chat, with the Approvals it answers. */
@@ -539,18 +541,57 @@ export class Chats {
     tx: Tx,
     chat: StepRow,
     input: ChatMessage,
-    now: { waits: boolean; going: boolean; shareVersion: number | undefined },
+    now: { waits: boolean; going: boolean; shareVersion: number | undefined; woke: boolean },
     out: Out[],
   ): Promise<{ ended: QuestionRow[]; chat: StepRow; queuedId?: string }> {
     const ended = input.answers?.length ? await this.host.reply(tx, chat.id, input.answers, await senderOf(tx, chat.runId), out) : [];
     // The answers took the step back to work.
     const [after] = ended.length ? await tx.select().from(stepRuns).where(eq(stepRuns.id, chat.id)) : [chat];
-    if (!now.waits && !(await this.chatBusy(tx, after!, true))) return { ended, chat: after! };
+    // A message that just ended the chat's wait goes with its wake, after those queued before it (`sendQueued`): a cloud turn
+    // held by `jobs_wait` still reads as running. One a queued skill still stands before waits behind it in the queue.
+    if (now.woke ? await this.sendQueued(tx, chat, out) : !now.waits && !(await this.chatBusy(tx, after!, true))) return { ended, chat: after! };
     const item = await this.enqueue(tx, chat.runId, chat.id, input, out);
     // Not while another question still holds the turn: then the message waits for the turn's end.
     if (ended.length && now.going && !item.skillId && this.takesNow(after!, now.shareVersion) && !(await this.asks(tx, chat.id)))
       await this.steer(tx, after!, item, out);
     return { ended, chat: after!, queuedId: item.id };
+  }
+
+  /**
+   * The chat's queued messages, oldest first, made its messages now, as a dispatch makes each (`chatInput`), so a wake carries
+   * them in order: up to a skill's, which goes as its own turn. True when none is left before a message sent now.
+   */
+  private async sendQueued(tx: Tx, chat: StepRow, out: Out[]): Promise<boolean> {
+    const pending = await tx
+      .select()
+      .from(chatQueue)
+      .where(and(eq(chatQueue.stepRunId, chat.id), eq(chatQueue.state, "pending")))
+      .orderBy(asc(chatQueue.position))
+      .for("update");
+    for (const item of pending) {
+      if (item.skillId) return false;
+      const [dispatched] = await tx
+        .update(chatQueue)
+        .set({ state: "dispatched", text: "", files: null, updatedAt: new Date() })
+        .where(eq(chatQueue.id, item.id))
+        .returning();
+      spanEvent("engine.queue", { "dispand.queue.action": "dispatch", "dispand.step.id": chat.id });
+      out.push({ type: "queued", queued: queuedView(dispatched!) });
+      const [row] = await tx
+        .insert(messages)
+        .values({
+          id: item.id,
+          ownerId: item.ownerId,
+          runId: chat.runId,
+          stepRunId: chat.id,
+          role: "user",
+          text: item.text,
+          ...(item.files?.length ? { files: item.files } : {}),
+        })
+        .returning();
+      out.push({ type: "message", message: messageView(row!) });
+    }
+    return true;
   }
 
   /** Keeps a message until its chat can take it: after the turn under way, or once its session owes no answer. */
@@ -643,6 +684,7 @@ export class Chats {
     if (!candidate) throw new EngineError("CLOSED", message("engine.chatOver"));
     const out: Out[] = [];
     let ended: QuestionRow[] = [];
+    let woke = null as { stepId: string; got: "working" | "queued" } | null;
     const result = await this.db.transaction(async (tx) => {
       // Lock the root before the chat step, as checkpoint answers do. Completion and this
       // message serialize on the step: a message racing completion either sends or reopens.
@@ -652,6 +694,10 @@ export class Chats {
       if (locked?.contentRemovedAt) throw new EngineError("CLOSED", message("engine.chatRemoved"));
       let [chat] = await tx.select().from(stepRuns).where(eq(stepRuns.id, candidate.id)).for("update");
       if (!chat) throw new EngineError("CLOSED", message("engine.chatOver"));
+      // The person's message ends the chat's open wait (`jobs_wait`): its agent is told why, then reads the message. A setup's wake
+      // doesn't; a queued message does once it is claimed, below.
+      const over = wake || "queuedId" in input ? null : await this.endWait(tx, chat, out);
+      if (over) ({ woke, going, chat } = over);
       // Shared, or no longer, since its session began: this message starts a new one, told only what the conversation shows.
       const renewed = chat.sessionId !== null && chat.shareVersion !== locked?.shareVersion;
       // Not while the old one owes an answer, which only it can take: the message waits for it, as for a turn.
@@ -682,9 +728,11 @@ export class Chats {
         ({ id, text } = item);
         skillId = item.skillId ?? undefined;
         files = item.files ?? [];
+        // Claimed in this transaction: one removed meanwhile, or a busy chat, leaves the wait open.
+        ({ woke, going, chat } = (await this.endWait(tx, chat, out)) ?? { woke, going, chat });
       } else {
         ({ text, skillId } = input);
-        const answered = await this.answerFirst(tx, chat, input, { waits, going, shareVersion: locked?.shareVersion }, out);
+        const answered = await this.answerFirst(tx, chat, input, { waits, going, shareVersion: locked?.shareVersion, woke: !!woke }, out);
         ({ ended, chat } = answered);
         if (answered.queuedId) return { queuedId: answered.queuedId };
       }
@@ -738,6 +786,8 @@ export class Chats {
       out.push({ type: "message", message: messageView(row!) });
       // Her new input: a personal chat starts a worker again, whatever its last one left owed (`workerSpent`).
       if (chat.workerStartedFor) await tx.update(stepRuns).set({ workerStartedFor: null }).where(eq(stepRuns.id, chat.id));
+      // Its wait just ended: its resume, handed once this commits, carries the message; started anew, it goes as any message.
+      if (woke && chat.sessionId) return { row: row!, working: false, chat };
       if (chat.resumeAfterSession) return { row: row!, working: false, chat };
       // A personal chat's grant ended with its last turn: its worker is gone or going, so the message starts a
       // fresh one on a grant of its own (`resume`), never reaching the old session.
@@ -758,8 +808,10 @@ export class Chats {
       await this.host.replied(ended);
       this.host.ask(candidate.id);
     }
+    if (woke?.got === "working") await this.host.handOver(woke.stepId);
     if ("skipped" in result) return { skipped: result.skipped };
     if ("queuedId" in result) return result;
+    if (woke && !("restart" in result)) return { sent: true };
     const { working, chat } = result;
     if (chat.resumeAfterSession || ("fresh" in result && result.fresh)) {
       // Kept, as an event's resume is (`applyEvent`): a queued message is sent from a session's event (`drainQueue`).
@@ -791,6 +843,17 @@ export class Chats {
     this.host.publish(late);
     if (going) this.host.ask(now.id);
     return { sent: true };
+  }
+
+  /** Ends the chat's open wait for its person's message (`Engine.endChatWait`), its run and step locked: the chat as it is then. */
+  private async endWait(tx: Tx, chat: StepRow, out: Out[]) {
+    const woke = await this.host.endChatWait(tx, chat, await senderOf(tx, chat.runId), out);
+    if (!woke) return null;
+    return {
+      woke,
+      going: await rootGoing(tx, chat.runId, this.refused, chat.id),
+      chat: (await tx.select().from(stepRuns).where(eq(stepRuns.id, chat.id)))[0]!,
+    };
   }
 
   /**

@@ -296,6 +296,11 @@ Its JSON Schema:
               ],
               "additionalProperties": false
             }
+          },
+          "canWait": {
+            "description": "false: its Jobs can't wait before going on",
+            "type": "boolean",
+            "const": false
           }
         },
         "required": [

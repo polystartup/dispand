@@ -9,6 +9,7 @@ import { jobAgentNameSql } from "../jobs/agent-name.ts";
 import type { JobIdentity } from "../platform/call.ts";
 import { meter } from "../telemetry/index.ts";
 import { notHeld } from "../workspace/gate.ts";
+import { recordReads } from "../workspace/private-reads.ts";
 import { type Outcome, outcomes, readableOf, readerOf } from "./conditions.ts";
 import { ACTIVE_RUN } from "./discovery.ts";
 import { messageView, type Out, type StepRow } from "./views.ts";
@@ -96,8 +97,8 @@ export function waitsOn(db: Db | Tx, runId: string): Promise<{ id: string; runId
 export async function recordWait(
   tx: Tx,
   wait: { id: string; kind: WaitKind; runId: string },
-  action: "job.waiting" | "job.waitMet" | "job.waitTimedOut" | "job.waitUnmet" | "job.waitEnded",
-  actor: { type: "job"; runId: string } | { type: "scheduler" },
+  action: "job.waiting" | "job.waitMet" | "job.waitTimedOut" | "job.waitUnmet" | "job.waitEnded" | "job.waitDeadline",
+  actor: { type: "job"; runId: string } | { type: "scheduler" } | { type: "user"; userId: string },
   replaces?: string,
 ) {
   const [run] = await tx.select({ workspaceId: runs.workspaceId, ownerId: runs.ownerId, agentId: runs.agentId }).from(runs).where(eq(runs.id, wait.runId));
@@ -150,7 +151,7 @@ export async function waitOverText(
   // The CLI's own transcript tells the stop that ended its turn as an interruption: this says it was jobs_wait's.
   const head = "[Dispand, not the person] You called jobs_wait, which ended your turn so the Job could wait.";
   const jobs = wait.runIds ?? [];
-  const { list, names } = jobs.length ? await linkedLines(tx, jobs, await readerOf(tx, runId)) : { list: "", names: "" };
+  const { list, names } = jobs.length ? await linkedLines(tx, jobs, await readerOf(tx, runId), runId) : { list: "", names: "" };
   if (state === "unmet") return `${head} It can't be met. The linked Jobs now: ${list}. Decide what to do next.${names}`;
   if (wait.kind === "time" && state === "met") return `${head} The time you waited for has come (${wait.dueAt.toISOString()}). Go on with your work.`;
   if (state === "timedOut")
@@ -158,27 +159,49 @@ export async function waitOverText(
   return `${head} What you waited for happened: ${wait.match === "any" ? "one of the linked Jobs ended" : "the linked Jobs ended"}. The linked Jobs now: ${list}. Go on with your work.${names}`;
 }
 
+/** What the agent is told when a person ended its wait: with Go on now, or with a message in its chat. */
+export function waitEndedText(why: "goOn" | "message"): string {
+  const head = "[Dispand, not the person] You called jobs_wait, which ended your turn so the Job could wait.";
+  return why === "goOn"
+    ? `${head} A person had you go on now, before what you waited for happened. Decide what to do next.`
+    : `${head} Your person sent a message, which ended the wait before what you waited for happened. Read it and decide what to do next.`;
+}
+
 /**
  * The linked Jobs' ids and outcomes, Dispand's words; their agents' names, which a person who may rename an agent writes, go
  * apart in a data block (`dataBlock`), as an unasked Question's words do.
  */
-async function linkedLines(tx: Tx, runIds: string[], reader: JobIdentity | null): Promise<{ list: string; names: string }> {
+async function linkedLines(tx: Tx, runIds: string[], reader: JobIdentity | null, runId: string): Promise<{ list: string; names: string }> {
   const readable = await readableOf(tx, runIds, reader);
   const named = await tx
-    .select({ id: runs.id, name: jobAgentNameSql() })
+    .select({ id: runs.id, name: jobAgentNameSql(), conversationId: runs.conversationId })
     .from(runs)
     .leftJoin(agents, eq(agents.id, runs.agentId))
     .where(inArray(runs.id, [...readable]));
   const shown: string[] = [];
-  const list = (await outcomes(tx, runIds))
-    .map(({ id, outcome }) => {
-      // Deleted, or no longer this Job's to read (a Job that used a table only managers open): told alike, as `jobs_wait` refuses them.
-      if (!readable.has(id) || outcome === "ended") return `Job ${id}: not shown (deleted, or you may no longer read it)`;
-      const name = named.find((n) => n.id === id)?.name;
-      if (name) shown.push(`Job ${id}: ${name}`);
-      return `Job ${id}: ${OUTCOME_WORDS[outcome]}`;
-    })
-    .join("; ");
+  const lines: string[] = [];
+  const listed = new Set<string>();
+  let hidden = 0;
+  for (const { id, outcome } of await outcomes(tx, runIds)) {
+    // Deleted, or no longer this Job's to read (a Job that used a table only managers open): counted alike, without its id, which
+    // a shared chat's members would read too.
+    if (!readable.has(id) || outcome === "ended") {
+      hidden++;
+      continue;
+    }
+    const name = named.find((n) => n.id === id)?.name;
+    if (name) shown.push(`Job ${id}: ${name}`);
+    lines.push(`Job ${id}: ${OUTCOME_WORDS[outcome]}`);
+    listed.add(id);
+  }
+  if (hidden) lines.push(`${hidden} ${hidden === 1 ? "Job" : "Jobs"} not shown (deleted, or you may no longer read it)`);
+  // A linked Job in another of its person's private conversations is a read of it, kept with the text that names it.
+  await recordReads(
+    tx,
+    runId,
+    named.filter((n) => listed.has(n.id)).map((n) => n.conversationId),
+  );
+  const list = lines.join("; ");
   if (!shown.length) return { list, names: "" };
   const tag = dataTag();
   return { list, names: `\nTheir agents' names:\n${dataBlock(tag, shown.join("\n"))}\n\n${dataRule(tag)}` };
@@ -207,7 +230,8 @@ export async function writeWaitOver(tx: Tx, step: { id: string; runId: string },
  */
 export async function wokenFromWait(db: Db | Tx, stepId: string): Promise<boolean> {
   const [last] = await db.select().from(waits).where(eq(waits.stepRunId, stepId)).orderBy(desc(waits.createdAt)).limit(1);
-  if (!last || (last.state !== "met" && last.state !== "timedOut" && last.state !== "unmet") || !last.settledAt) return false;
+  // `ended` too: a person ended it (Go on now, a message); a Job stopped resumes nothing.
+  if (!last || (last.state !== "met" && last.state !== "timedOut" && last.state !== "unmet" && last.state !== "ended") || !last.settledAt) return false;
   const [said] = await db
     .select({ id: messages.id })
     .from(messages)

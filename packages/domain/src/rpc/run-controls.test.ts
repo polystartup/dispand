@@ -77,6 +77,9 @@ const STARTERS = [
   "runs.removeQueued",
   "runs.interruptChat",
   "runs.stop",
+  // A Job's wait, which whoever may stop it ends or moves.
+  "runs.goOn",
+  "runs.changeDeadline",
   // Past their own plan limit.
   "jobs.continuePastPlanLimit",
   "jobs.continueOnSubscription",
@@ -371,6 +374,8 @@ test("run controls › only its person sends in a chat, changes its model or its
     ["questions.acknowledge", { questionId: "notice" }],
     ["questions.letGoOn", { questionId: "notice", runIds: [runId], cents: 100 }],
     ["questions.stopJobLimit", { questionId: "notice", runIds: [runId] }],
+    ["runs.goOn", { runId, waitId: "wait_none" }],
+    ["runs.changeDeadline", { runId, waitId: "wait_none", dueAt: "2099-01-01T00:00:00.000Z" }],
     ["runs.stop", { runId: s.consultedId }],
     ["runs.stop", { runId }],
   ];
@@ -488,6 +493,8 @@ test("run controls › everyone in the workspace reads a colleague's workflow ru
     ["runs.interruptChat", { runId, turnId: "turn" }],
     ["jobs.continuePastPlanLimit", { runId }],
     ["jobs.continueOnSubscription", { runId }],
+    ["runs.goOn", { runId, waitId: "wait_none" }],
+    ["runs.changeDeadline", { runId, waitId: "wait_none", dueAt: "2099-01-01T00:00:00.000Z" }],
     ["runs.stop", { runId }],
     ["runs.share", { runId, version: 0 }],
     ["runs.unshare", { runId, version: 0 }],
