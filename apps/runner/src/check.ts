@@ -54,6 +54,8 @@ export const CHECK_NO_SANDBOX = "The check couldn't run: this runner has no gVis
 export const MAX_CHECKS = 4;
 /** A check's folder: a tmpfs of this size in its worker, counted in the worker's memory; nothing it writes reaches the runner's disk. */
 export const CHECK_SCRATCH = "2g";
+/** How long a stopped check waits before removing its worker again, until its `docker run` ends. */
+const RETRY_REMOVE_MS = 1000;
 export const CHECK_BUSY = `The check couldn't run: its runner already runs ${MAX_CHECKS} checks. Run the Job again later.`;
 
 /** The last `max` characters of what it wrote, storable: no NUL, no half of a pair. */
@@ -99,7 +101,20 @@ export async function runCheck(msg: CheckRunMessage, deps: CheckDeps): Promise<C
   await mkdir(work, { mode: 0o700 });
   let worker: Worker | undefined;
   let removing: Promise<void> | undefined;
-  const remove = () => (worker ? (removing ??= deps.remove(worker)) : undefined);
+  // No `docker run` running: none started, or it ended, and its container, if Docker made one, with it.
+  let settled = true;
+  // Removed again until `docker run` ends: a removal that ran before Docker made the container found nothing to remove.
+  const remove = () =>
+    worker &&
+    (removing ??= (async (made: Worker) => {
+      for (;;) {
+        await deps.remove(made);
+        if (settled) return;
+        // a function, not code from a string (a Semgrep eval false positive)
+        // nosemgrep
+        await new Promise((r) => setTimeout(r, RETRY_REMOVE_MS));
+      }
+    })(worker));
   try {
     let child: ChildProcessWithoutNullStreams;
     const argv = ["sh", "-c", CHECK_SCRIPT, "check", msg.branch, msg.repository, msg.command, work];
@@ -109,8 +124,10 @@ export async function runCheck(msg: CheckRunMessage, deps: CheckDeps): Promise<C
       worker = await deps.sandbox.worker(work, join(work, ".cli"), [], { model: false, publicOnly: true, scratch: CHECK_SCRATCH });
       // Stopped while its worker was made: nothing runs.
       if (deps.signal?.aborted) return ran({ error: CHECK_STOPPING });
+      settled = false;
       child = worker.probe(argv);
     } catch {
+      settled = true;
       return ran({ error: NOT_STARTED });
     }
     child.stdin.end();
@@ -145,9 +162,15 @@ export async function runCheck(msg: CheckRunMessage, deps: CheckDeps): Promise<C
     if (deps.signal?.aborted) onStop();
     else deps.signal?.addEventListener("abort", onStop, { once: true });
     const exitCode = await new Promise<number | null>((resolve) => {
-      child.on("error", () => resolve(null));
+      child.on("error", () => {
+        settled = true;
+        resolve(null);
+      });
       // Ended by a signal (out of memory, say): its code as a shell gives it.
-      child.on("close", (code, signal) => resolve(code ?? (signal ? 128 + (constants.signals[signal] ?? 0) : null)));
+      child.on("close", (code, signal) => {
+        settled = true;
+        resolve(code ?? (signal ? 128 + (constants.signals[signal] ?? 0) : null));
+      });
     });
     clearTimeout(timer);
     deps.signal?.removeEventListener("abort", onStop);

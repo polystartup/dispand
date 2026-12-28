@@ -119,6 +119,27 @@ test("a check the runner's stop ends is stopped at once, and says the runner is 
   expect(readdirSync(join(s.root, "checks"))).toEqual([]);
 });
 
+test("a check stopped before Docker made its container is removed again once it is made", async () => {
+  const s = setup();
+  const local = localSandbox();
+  const stop = new AbortController();
+  // The first removal finds no container yet, as when the stop comes just after `docker run` starts.
+  let early = true;
+  const deps = local.deps(s.root, {
+    signal: stop.signal,
+    remove: async (w: Worker) => {
+      if (early) return void (early = false);
+      await w.remove();
+    },
+  });
+  const started = Date.now();
+  const running = runCheck(s.msg("echo started; sleep 30"), deps);
+  setTimeout(() => stop.abort(), 1000);
+  expect(await running).toMatchObject({ error: CHECK_STOPPING });
+  expect(Date.now() - started).toBeLessThan(10_000);
+  expect(local.removals()).toBeGreaterThanOrEqual(1);
+});
+
 test("a check that can't run says why, and runs nothing: a repository it can't reach, no such branch", async () => {
   const s = setup();
   const local = localSandbox();
