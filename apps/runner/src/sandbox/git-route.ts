@@ -10,7 +10,8 @@ import { Readable } from "node:stream";
 const GIT_HOSTS = ["github.com"] as const;
 
 /** Only git's smart HTTP, on a path of letters, digits, `.`, `-` and `_` (a name of 100, and `.git`): nothing else reaches the server. */
-const PATH = /^\/git\/([a-z0-9.-]+)\/([A-Za-z0-9._-]{1,100})\/([A-Za-z0-9._-]{1,104})\/(info\/refs|git-upload-pack|git-receive-pack)$/;
+// No name starts with `.`: `..` would take the Job's token to another of the server's paths once the URL resolves it.
+const PATH = /^\/git\/([a-z0-9.-]+)\/([A-Za-z0-9_-][A-Za-z0-9._-]{0,99})\/([A-Za-z0-9_-][A-Za-z0-9._-]{0,103})\/(info\/refs|git-upload-pack|git-receive-pack)$/;
 const SERVICES = new Set(["git-upload-pack", "git-receive-pack"]);
 /** What git sends that the gateway reads; anything else, cookies and authorization included, stays behind. */
 const SENT = ["accept", "content-type", "content-encoding", "git-protocol", "user-agent"];
@@ -49,7 +50,13 @@ export function gitRoute(o: { server: string; token: () => string | undefined })
     const service = url.searchParams.get("service");
     const token = o.token();
     const discovery = m?.[4] === "info/refs";
-    if (!m || !token || (discovery ? req.method !== "GET" || !service || !SERVICES.has(service) : req.method !== "POST")) return void res.writeHead(404).end();
+    if (
+      !m ||
+      !token ||
+      !(GIT_HOSTS as readonly string[]).includes(m[1]!) ||
+      (discovery ? req.method !== "GET" || !service || !SERVICES.has(service) : req.method !== "POST")
+    )
+      return void res.writeHead(404).end();
     const headers: Record<string, string> = { authorization: `Bearer ${token}` };
     for (const name of SENT) {
       const value = req.headers[name];
@@ -76,7 +83,8 @@ export function gitRoute(o: { server: string; token: () => string | undefined })
         }
         body = Buffer.concat(chunks, size);
       }
-      const target = new URL(`/git/job/${m[1]}/${m[2]}/${m[3]}/${m[4]}${discovery ? `?service=${service}` : ""}`, o.server);
+      const [host, owner, name] = [m[1]!, m[2]!, m[3]!].map(encodeURIComponent);
+      const target = new URL(`/git/job/${host}/${owner}/${name}/${m[4]}${discovery ? `?service=${encodeURIComponent(service ?? "")}` : ""}`, o.server);
       const upstream = await fetch(target, {
         method: req.method,
         headers,

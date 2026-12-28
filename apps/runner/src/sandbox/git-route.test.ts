@@ -142,8 +142,12 @@ test("only git's smart HTTP goes through, never a redirect, and nothing without 
     "/git/github.com/acme/../api.git/info/refs?service=git-upload-pack",
     "/git/github.com/ac%2Fme/api.git/info/refs?service=git-upload-pack",
     "/git/Github.com/acme/api.git/info/refs?service=git-upload-pack",
+    "/git/gitlab.com/acme/api.git/info/refs?service=git-upload-pack",
   ])
     expect((await fetch(`${origin}${path}`)).status, path).toBe(404);
+  // Sent as written, which fetch wouldn't: `..` would resolve to another of the server's paths, with the Job's token.
+  for (const path of ["/git/github.com/../../info/refs?service=git-upload-pack", "/git/github.com/.git/x/info/refs?service=git-upload-pack"])
+    expect(await rawStatus(origin, path), path).toBe(404);
   // A negotiation is a POST, a discovery a GET.
   expect((await fetch(`${origin}/git/github.com/acme/api.git/git-upload-pack`)).status).toBe(404);
   expect(s.seen.length).toBe(before);
@@ -208,3 +212,16 @@ test("a worker's negotiations held at once are bounded together, then refused un
   const after = await fetch(`${origin}/git/github.com/acme/api.git/git-upload-pack`, { method: "POST", body: Buffer.alloc(4096) });
   expect(after.status).not.toBe(503);
 });
+
+/** The status of a GET of `path` as written, unresolved. */
+function rawStatus(origin: string, path: string): Promise<number | undefined> {
+  return new Promise((resolve, reject) => {
+    const { hostname, port } = new URL(origin);
+    request({ hostname, port, path }, (res) => {
+      res.resume();
+      resolve(res.statusCode);
+    })
+      .on("error", reject)
+      .end();
+  });
+}
