@@ -54,6 +54,7 @@ import {
   spendingLimits,
   stepRuns,
   tables,
+  toolEffects,
   toolSignInAgents,
   type TriggerAccess,
   triggers,
@@ -73,6 +74,7 @@ import { PendingAction } from "../db/jsonb.ts";
 import { newId } from "../ids.ts";
 import { errorKind, logError } from "../log.ts";
 import type { DataEvents } from "../data/events.ts";
+import { uncertainCalls } from "../tools/effects.ts";
 import { countLimit, noToolSteps, type ToolExecutor } from "../tools/executor.ts";
 import { loopOf, nodesOf, type WorkflowDef } from "../workflows/model.ts";
 import { CLOUD_SOURCE, type HarnessAdapter, type InterruptOutcome, isCloud } from "./harness.ts";
@@ -2205,6 +2207,11 @@ export class Engine {
    * running was calling its tool when Dispand stopped: it fails, and is never called again.
    * Sessions are reconciled per runner.
    */
+  /** This process's connection (`CloudRunner.connection`): what its Jobs' tool calls are recorded under (`tool_effects`). */
+  get connection(): string | null {
+    return this.cloud?.connection ?? null;
+  }
+
   async recover(): Promise<void> {
     // Per workspace with work to recover (`eachScope`); once, as is, on a single-tenant database.
     // A held workspace's waits for its release (`redrainReleased`).
@@ -2252,6 +2259,11 @@ export class Engine {
   private async recoverHere(inside: (workspaceId: SQLWrapper) => SQL): Promise<void> {
     const ofRun = (runId: Column) => inside(sql`(select w.workspace_id from ${runs} w where w.id = ${runId})`);
     const here = inside(runs.workspaceId);
+    // A call still under way when an earlier process stopped got no answer: its outcome is unknown (`tool_effects`). Not this
+    // process's own, which may be under way now: a released workspace is recovered again (`redrainReleased`). With a gate,
+    // other processes share the database and may be calling now: their embedder marks a gone process's (`uncertainCallsOf`).
+    const gone = this.connection ? or(isNull(toolEffects.connection), ne(toolEffects.connection, this.connection)) : undefined;
+    if (!this.gate) await uncertainCalls(this.db, and(inside(toolEffects.workspaceId), gone));
     // Queued messages whose chat went idle before the process could send them: sent last, below.
     const queued = await this.db
       .selectDistinct({ stepRunId: chatQueue.stepRunId, runId: chatQueue.runId })

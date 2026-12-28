@@ -79,7 +79,8 @@ export function readableRows(readable: SQL): SQL {
 /**
  * A person's private rows show in that person's own list alone, a manager's and their Jobs' left out: a write to their
  * private memory would tell who keeps what with which agent, and a limit on their own subscription what they use it for.
- * A manager's limit on a runner's login (`scope` `runner`) is the workspace's.
+ * A manager's limit on a runner's login (`scope` `runner`) is the workspace's. A call with their private account whose
+ * outcome is unknown is theirs too.
  */
 export const ownRows = (viewerId: string, isJob: boolean) =>
   or(
@@ -88,6 +89,8 @@ export const ownRows = (viewerId: string, isJob: boolean) =>
       sql`(${audit.details}->>'setting' is distinct from 'plan-limit' or ${audit.details}->>'scope' = 'runner')`,
       // A Job or chat paused at its person's own limit (`recordPlanPaused`); one at a runner's login is the workspace's.
       sql`(${audit.details}->>'reason' is distinct from 'planLimit' or ${audit.details}->>'scope' = 'runner')`,
+      // A call with a person's private account whose outcome is unknown (`tools/effects.ts`).
+      sql`(${audit.action} not like 'tool.%' or ${audit.details}->>'scope' is distinct from 'person')`,
     ),
     isJob ? undefined : eq(audit.ownerId, viewerId),
   );

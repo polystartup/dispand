@@ -133,6 +133,7 @@ const ENGINE: Partial<Record<LaterKind | "takes", string>> = {
   transcript: "what a model and its tools answered",
   spending: "totals the ledger adds up",
   calls: "what a provider or a CLI reported",
+  toolEffects: "what each outside call of a Job came to, as its answer said",
   conflicts: "values checked where a plugin's element and its update were made",
   releaseNotes: "computed from a plugin's files, with what its Job found",
   fires: "the scheduler's log",

@@ -1262,6 +1262,11 @@ const HISTORY: Omit<History, InstallKind> = {
       ...{ priceNotSet: true, estimated: true, planLogin: true, personal: true, personId: "p2", enrollmentId: "en1", provider: null },
     },
   ],
+  toolEffects: [
+    { id: "te1", jobId: "j1", toolId: "tl1", action: "send", state: "done", personId: null, startedAt: T(3), settledAt: T(3) },
+    // A deleted tool's, made with a person's own account, whose answer was lost.
+    { id: "te2", jobId: "j1", toolId: "x5", action: "create_issue", state: "uncertain", personId: "p2", startedAt: T(2), settledAt: null },
+  ],
   endedBudgets: [{ id: "eb1", kind: "budget", triggerId: "x3", name: "Old hook", period: "month", cents: 500, setById: "p1", endsAt: month.end }],
   questions: [
     question("qu1", {

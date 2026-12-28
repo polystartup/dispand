@@ -66,6 +66,7 @@ const ALSO = new Set([
   "roots.state", // a status
   "chat_queue.state", // a status
   "take_rows.state", // a status
+  "tool_effects.state", // a status: a call still under way is recovered (`recoverScopes`)
   "harnesses.max_working", // a count
   "agents.built_in", // a kind
   "workspaces.budgets_since", // a time

@@ -44,6 +44,7 @@ Select a Job to open its page. It shows:
 - the spend so far, its limit per Job and what holds it, if anything. See [Budgets and spending](budgets.md);
 - **Stop**, on a Job that is yours, while it runs or waits;
 - on a failure, the reason, **Acknowledge** and **Run again**. See [Run a failed Job again](#run-a-failed-job-again);
+- "Outcome unknown", for each tool action whose answer was lost: the action, the tool and when. It may or may not have happened, such as a mail that may have been sent, so check the service before doing it again. Actions that only read get no such line;
 - **What it did**: in each table, the rows created, changed and deleted, each tool action with how often it ran and how it ended, the questions and approvals it asked and how they were answered, memory written, files handed over in its chat, consults and refused calls. See [What it did](#what-it-did);
 - **Consults** and **Consulted by**, each with **Open its Job**;
 - **Files**, the files the Job handed over, each with **Download**. See [Files agents hand over](../data/files.md#files-agents-hand-over);

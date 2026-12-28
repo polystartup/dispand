@@ -209,6 +209,7 @@ export class Ground {
       questions: this.#inJob,
       proposals: this.#inJob,
       setupSteps: this.#inJob,
+      toolEffects: this.#inJob,
     },
     reads: (r) => this.#ofJob(r.conversationId),
     sessions: (s) => this.#ofStep(s.stepId),

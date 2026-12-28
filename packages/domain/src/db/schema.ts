@@ -1750,6 +1750,47 @@ export const chatQueue = pgTable(
   (t) => [index("chat_queue_step_idx").on(t.stepRunId, t.position), index("chat_queue_run_idx").on(t.runId, t.position), oneOf(t.state, CHAT_QUEUE_STATES)],
 );
 
+/** A call's state (`tools/effects.ts`): under way, answered (it acted or refused), or with no answer to go by. */
+export const TOOL_EFFECT_STATES = ["calling", "done", "failed", "uncertain"] as const;
+
+/**
+ * A Job's call of an installed tool's action that may change something (one not marked read-only), from the server
+ * (`InstalledTools.call`): written before the call, settled after, so a call whose answer was lost says so instead of
+ * being run again or taken as done. No content: the input only as a keyed fingerprint (`SecretBox.mac`), to
+ * tell the same call again. `connection`: the process that made it (`CloudRunner.connection`), whose calls still
+ * `calling` become `uncertain` once it is gone (`uncertainCallsOf`). Goes with its Job's record.
+ */
+export const toolEffects = pgTable(
+  "tool_effects",
+  {
+    id: text("id").primaryKey(),
+    workspaceId: text("workspace_id")
+      .notNull()
+      .references(() => workspaces.id, { onDelete: "cascade" }),
+    runId: text("run_id")
+      .notNull()
+      .references(() => runs.id, { onDelete: "cascade" }),
+    // Kept as an id: the record stays when the tool goes.
+    toolId: text("tool_id").notNull(),
+    action: text("action").notNull(),
+    inputHash: text("input_hash").notNull(),
+    state: text("state", { enum: TOOL_EFFECT_STATES }).notNull(),
+    connection: text("connection"),
+    /** Whose private account it was made with (`signInFor`): only they are told of it. Kept as an id, as `connection`. */
+    ownUserId: text("own_user_id"),
+    startedAt: timestamp("started_at", { withTimezone: true }).notNull().defaultNow(),
+    settledAt: timestamp("settled_at", { withTimezone: true }),
+  },
+  (t) => [
+    index("tool_effects_run_idx").on(t.runId, t.toolId, t.action, t.inputHash),
+    index("tool_effects_calling_idx")
+      .on(t.connection)
+      .where(sql`${t.state} = 'calling'`),
+    index("tool_effects_workspace_idx").on(t.workspaceId),
+    oneOf(t.state, TOOL_EFFECT_STATES),
+  ],
+);
+
 /**
  * Cloud sessions (`cloud/runner.ts`): Dispand runs their tool loop itself, so their history is
  * here. One row per session (`id` is the step run's session id).

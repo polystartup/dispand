@@ -27,6 +27,7 @@ import { askLater } from "./ask-later.ts";
 import { type NoSignIn, signInFor, type Work } from "./sign-in-for.ts";
 import { connectionTarget, sameTool, serverName, toolMark } from "./store.ts";
 import { recordAccount } from "../workspace/private-reads.ts";
+import { type Effect, settleEffect, startEffect } from "./effects.ts";
 
 type Row = typeof toolsTable.$inferSelect;
 
@@ -66,6 +67,8 @@ export class InstalledTools {
     private readonly connector: ToolConnector,
     /** Told that a question went to someone's Inbox in this workspace (`Engine.questionChanged`). */
     private readonly asked: (workspaceId: string) => void = () => {},
+    /** The process its Jobs' calls are recorded under (`startEffect`): `CloudRunner.connection`. */
+    private readonly connection: string | null = null,
   ) {}
 
   /** The workspace's tool, or null when it doesn't exist (or is another workspace's). */
@@ -130,6 +133,11 @@ export class InstalledTools {
     return { ok: false, error, signIn: "own", ...(called.confirmation ? { confirmation: called.confirmation } : {}) };
   }
 
+  /** Settles a recorded call (`settleEffect`); a failure to write it is logged: its call's result still goes back. */
+  private async settle(effect: Effect | undefined, state: "done" | "failed" | "uncertain") {
+    if (effect) await settleEffect(this.db, effect, state).catch((err: unknown) => logError("tool effect not settled", err, { ref: effect.id }));
+  }
+
   private async callTool(
     tool: Row,
     work: Work,
@@ -138,6 +146,7 @@ export class InstalledTools {
     { signal, approved = false, mark }: CallOptions,
   ): Promise<ToolCalled> {
     let signIn: ToolCalled["signIn"];
+    let effect: Effect | undefined;
     try {
       const current = await this.find(tool.workspaceId, tool.id);
       if (!current) return { ok: false, error: stored("tools.call.gone") };
@@ -168,13 +177,33 @@ export class InstalledTools {
           .then((l) => !l.some((a) => a.name === action))
           .catch(() => false));
       const lacking = () => new ToolError("tools.fail.ownLacksAction", { name: tool.name, action });
+      // A Job's call that may change something is recorded before it goes out, and settled as its answer says (`tool_effects`).
+      const changes = "runId" in work && !current.actions.find((a) => a.name === action)?.readOnly;
+      effect = changes
+        ? await startEffect(this.db, this.secrets, {
+            runId: work.runId,
+            toolId: tool.id,
+            action,
+            args,
+            connection: this.connection,
+            ownUserId: chosen.mine?.userId ?? null,
+          })
+        : undefined;
       const result = await this.connector.callAction(target, action, args, signal, approved).catch(async (error: unknown) => {
         if (!(await lacks())) throw error;
-        throw Object.assign(lacking(), error instanceof ToolError && error.confirmed ? { confirmed: true as const } : {});
+        throw Object.assign(
+          lacking(),
+          error instanceof ToolError && error.confirmed ? { confirmed: true as const } : {},
+          !(error instanceof ToolError) || error.unanswered ? { unanswered: true as const } : {},
+        );
       });
+      await this.settle(effect, result.unanswered ? "uncertain" : result.isError ? "failed" : "done");
+      effect = undefined;
       if (result.isError && (await lacks())) throw Object.assign(lacking(), result.confirmed ? { confirmed: true as const } : {});
       return { ok: true, result, signIn, ...(result.confirmed ? { confirmation: "accepted" as const } : {}) };
     } catch (error) {
+      // Sent with no answer to go by, or failed in a way nobody can tell (taken as unanswered): it may have acted.
+      await this.settle(effect, !(error instanceof ToolError) || error.unanswered ? "uncertain" : "failed");
       // A confirmation Dispand gave is kept even when the call then failed, a second one declined included.
       if (error instanceof ToolError) {
         const confirmation = error.confirmed ? "accepted" : error instanceof ConfirmationDeclined ? "declined" : undefined;

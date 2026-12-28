@@ -51,6 +51,7 @@ export async function numberHistory(at: Source, names: Names): Promise<void> {
   await number("sessions", cloudSessions, in_.step(cloudSessions.stepRunId), ...by(cloudSessions.createdAt, cloudSessions.id));
   await number("spending", spending, eq(spending.workspaceId, w), ...by(spending.id));
   await number("calls", spendingCalls, eq(spendingCalls.workspaceId, w), ...by(spendingCalls.at, spendingCalls.id));
+  await number("toolEffects", db.toolEffects, in_.run(db.toolEffects.runId), ...by(db.toolEffects.startedAt, db.toolEffects.id));
   await number("endedBudgets", spendingLimits, and(eq(spendingLimits.workspaceId, w), isNotNull(spendingLimits.endsAt))!, ...by(spendingLimits.id));
   await number("questions", questions, in_.question, ...by(questions.createdAt, questions.id));
   await number("proposals", proposals, in_.run(proposals.runId), ...by(proposals.createdAt, proposals.id));
@@ -654,8 +655,8 @@ function sessionKinds(h: Ground): Pick<HistoryModel, "sessions" | "transcript"> 
   };
 }
 
-function spendingKinds(h: Ground): Pick<HistoryModel, "spending" | "calls" | "endedBudgets"> {
-  const { w, each, named, nameOrNull, its, job } = h;
+function spendingKinds(h: Ground): Pick<HistoryModel, "spending" | "calls" | "toolEffects" | "endedBudgets"> {
+  const { w, in_, each, named, nameOrNull, its, job } = h;
   return {
     spending: each(db.spending, { where: eq(db.spending.workspaceId, w), order: [db.spending.id] }, (s) => ({
       ...{
@@ -678,6 +679,12 @@ function spendingKinds(h: Ground): Pick<HistoryModel, "spending" | "calls" | "en
       },
       ...{ agentId: nameOrNull("agents", c.agentId), triggerId: nameOrNull("triggers", c.triggerId), personId: its("people", c.userId) },
       enrollmentId: nameOrNull("enrollments", c.enrollmentId),
+    })),
+    toolEffects: each(db.toolEffects, { where: in_.run(db.toolEffects.runId), order: [db.toolEffects.startedAt, db.toolEffects.id] }, (e) => ({
+      ...{ id: named("toolEffects", e.id), jobId: job(e.runId), toolId: named("tools", e.toolId), action: e.action },
+      // Under way here, it gets no answer there.
+      ...{ state: e.state === "calling" ? ("uncertain" as const) : e.state, personId: its("people", e.ownUserId) },
+      ...{ startedAt: e.startedAt, settledAt: e.settledAt },
     })),
     endedBudgets: each(
       db.spendingLimits,

@@ -285,5 +285,9 @@
     "seeCases": "Voir les cas de l’agent",
     "full": "Un agent garde au plus 20 cas : supprimez-en un d’abord."
   },
-  "managersOnlyJob": "Réservé aux gestionnaires : ce Job a lu une table que seuls les gestionnaires peuvent ouvrir."
+  "managersOnlyJob": "Réservé aux gestionnaires : ce Job a lu une table que seuls les gestionnaires peuvent ouvrir.",
+  "uncertain": {
+    "line": "Résultat inconnu : {{action}} sur {{tool}}, {{when}}. Elle a pu avoir lieu ou non : vérifiez sur le service avant de la refaire.",
+    "goneTool": "un outil supprimé"
+  }
 }
