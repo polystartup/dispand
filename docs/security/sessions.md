@@ -234,7 +234,9 @@
   When Codex drops a connection to its exec server, that server and every process under it end
   before the connection's place is free again; a
   process one of its commands left running on its own lasts until the session ends, as Codex's
-  commands don't inherit the server's variable;
+  commands don't inherit the server's variable. If that cleanup fails (the runner logs it), the
+  connection's place still frees, and what it didn't end, like a stopped command or hook whose
+  cleanup failed, lasts until the session ends;
   the second worker goes with the first, whatever ends it. In the first, a login shell's startup
   files are empty and read-only, Claude Code loads only the settings the runner writes, and Codex
   never trusts the project. Its plugins' language servers and monitors, which the CLI would start in the first worker, are left out. Tested in

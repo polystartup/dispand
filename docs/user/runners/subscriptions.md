@@ -78,20 +78,20 @@ If the challenge expired, Dispand says **The challenge expired. Start again.** I
 
 ## Internet access
 
-By default, a session on your subscription reaches only its model: a command such as `git clone` or `npm install` can't download anything. When the runner's configuration sets [`personalInternet`](config.md#keys), the session's commands run in a second worker beside its own. That worker reaches the network exactly as the workspace's sessions do, with the same refusals: see [Network](sandbox.md#network), including what stays reachable on your local network. It holds neither your sign-in nor the grant token, and it ends with the session. Each worker gets the runner's `workerLimits`, so such a session can use twice as much memory. Native plugins' hooks and stdio MCP servers run there too; their language servers and monitors don't run in such a session. A command that is stopped (a timeout, or you stopping the session) ends with every process it started, unless one of them cleared its own environment: that one lasts until the session ends. With Codex, a process a command leaves running in the background lasts until the session ends too.
+By default, a session on your subscription reaches only its model: a command such as `git clone` or `npm install` can't download anything. When the runner's configuration sets [`personalInternet`](config.md#keys), the session's commands run in a second worker beside its own. That worker reaches the network exactly as the workspace's sessions do, with the same refusals: see [Network](sandbox.md#network), including what stays reachable on your local network. It holds neither your sign-in nor the grant token, and it ends with the session. Each worker gets the runner's `workerLimits`, so such a session can use twice as much memory. Native plugins' hooks and stdio MCP servers run there too; their language servers and monitors don't run in such a session. A command that is stopped (a timeout, or you stopping the session) ends with every process it started, unless one of them left the command's process group and cleared its own environment: that one lasts until the session ends, as does anything the runner fails to stop (it logs that). Stop the session to end them. With Codex, a process a command leaves running in the background lasts until the session ends too.
 
 ### What works on the web
 
 | In a session on your subscription | `personalInternet` off | `personalInternet` on |
 | --- | --- | --- |
-| Claude Code's `WebFetch` | Refused, with a message that points to a command or a web tool | Refused the same way: it runs in the session's own worker, which reaches only the model |
+| Claude Code's `WebFetch` | Refused, with a message that points to `curl` or a web tool | Refused the same way: it runs in the session's own worker, which reaches only the model |
 | Claude Code's `WebSearch`, and Codex's web search | Works: the model's provider runs the search | Works |
-| A download in a command (`git clone`, `npm install`, Node's `fetch`), for either CLI | Fails: there is no route | Works, through the second worker |
+| `curl`, or another download in a command (`git clone`, `npm install`, Node's `fetch`), for either CLI | Fails: there is no route | Works, through the second worker |
 | Exa, from the catalog | Works: Dispand calls it, not the runner | Works |
 | Fetch, from the catalog | Not offered: it needs a [bare-install runner](bare-install.md) with `uv`, and a session on your subscription needs the container runner | Not offered |
 | Browser | Works: it has a worker of its own; `http://localhost:<port>` is the session's worker | Works; `http://localhost:<port>` is the second worker, where a server a command started listens |
 
-The worker has Node and `git`, not `curl`. To read a page from a command, run Node's `fetch` with `NODE_USE_ENV_PROXY=1`, so it goes through the worker's route: `NODE_USE_ENV_PROXY=1 node -e "fetch('https://example.com').then((r) => r.text()).then(console.log)"`. Codex has no fetch tool of its own: this is its way to read a page.
+Codex has no fetch tool of its own: it reads a page with `curl` in a command.
 
 ## When a fresh sign-in is needed
 

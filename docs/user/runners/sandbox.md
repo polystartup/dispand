@@ -27,7 +27,7 @@ One conversation's worker never sees another's run folder or transcript.
 
 Besides Claude Code and Codex, a worker holds:
 
-- `git` and `ripgrep` (`rg`);
+- `git`, `ripgrep` (`rg`) and `curl`;
 - Python 3 with four document libraries:
   - `reportlab` makes PDFs from scratch, such as a report or an invoice with tables;
   - `pypdf` reads PDFs and merges, splits, stamps or fills them in;

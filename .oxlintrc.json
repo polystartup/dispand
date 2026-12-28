@@ -321,7 +321,7 @@
     { "files": ["apps/runner/src/plugins.ts"], "rules": { "max-lines-per-function": ["error", { "max": 177, "skipBlankLines": true, "skipComments": true }] } },
     {
       "files": ["apps/runner/src/sandbox/worker.ts"],
-      "rules": { "max-lines-per-function": ["error", { "max": 157, "skipBlankLines": true, "skipComments": true }] }
+      "rules": { "max-lines-per-function": ["error", { "max": 158, "skipBlankLines": true, "skipComments": true }] }
     },
     {
       "files": ["apps/runner/src/sessions.ts"],

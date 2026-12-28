@@ -389,7 +389,9 @@ export class Sandbox {
         { mode: 0o600 },
       );
       // The worker's own: paths, no secret, so on the command line.
-      const own = { HOME: "/tmp", CLAUDE_CONFIG_DIR: claudeConfigDir, CODEX_HOME: codexHome, ...egress?.env, ...commandWorker?.env, ...this.options.extraEnv };
+      // A command worker's Node `fetch` takes its proxy from HTTPS_PROXY too, as curl and git do.
+      const route = isCommandWorker ? { ...egress?.env, NODE_USE_ENV_PROXY: "1" } : egress?.env;
+      const own = { HOME: "/tmp", CLAUDE_CONFIG_DIR: claudeConfigDir, CODEX_HOME: codexHome, ...route, ...commandWorker?.env, ...this.options.extraEnv };
       const flags = [
         "run",
         "-i",

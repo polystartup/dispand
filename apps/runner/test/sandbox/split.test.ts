@@ -31,9 +31,12 @@ const NEVER = [
   "DISPAND_COMMANDS",
   "CODEX_EXEC_SERVER_URL",
 ];
-/** What the command writes: its worker's first process, its route, and what every process there holds. */
+/** What the command writes: its worker's first process, its route, what curl and Node's fetch reach with no setting of their own, and what every process there holds. */
 const PROBE =
-  "tr '\\0' ' ' < /proc/1/cmdline > probe-main.txt; echo \"${HTTPS_PROXY:-none}\" > probe-proxy.txt; (env; cat /proc/[0-9]*/environ /proc/[0-9]*/cmdline 2>/dev/null | tr '\\0' '\\n') > probe-env.txt; pwd > probe-cwd.txt; exit 3";
+  "tr '\\0' ' ' < /proc/1/cmdline > probe-main.txt; echo \"${HTTPS_PROXY:-none}\" > probe-proxy.txt; " +
+  "curl -sS -o /dev/null -w '%{http_code}' https://example.com/ > probe-curl-public.txt 2>&1; curl -sS -o /dev/null https://metadata.test/ > probe-curl-private.txt 2>&1; " +
+  "node -e \"fetch('https://example.com/').then((r) => console.log(r.status), (e) => console.log(e.cause?.code ?? e.message))\" > probe-fetch.txt 2>&1; " +
+  "(env; cat /proc/[0-9]*/environ /proc/[0-9]*/cmdline 2>/dev/null | tr '\\0' '\\n') > probe-env.txt; pwd > probe-cwd.txt; exit 3";
 /** Writes, in the folder it runs in, `planted-<name>` holding its worker's first process. */
 const marking = (name: string) => `tr '\\0' ' ' < /proc/1/cmdline > planted-${name}`;
 /** A stdio MCP server with one tool that, as it starts, marks where it runs. */
@@ -194,6 +197,10 @@ describe.skipIf(!RUNTIME || !process.env.DISPAND_SANDBOX_STATE)(`a personal sess
       expect(main.trim()).toBe("/bin/sleep infinity");
       expect(await readFile(join(run, "probe-cwd.txt"), "utf8")).toBe(`${run}\n`);
       expect(await readFile(join(run, "probe-proxy.txt"), "utf8")).toMatch(/^http:\/\/[\d.]+:\d+\n$/);
+      // curl and Node's fetch take the workspace route as they are: a public site answers, the cloud metadata address is refused.
+      expect(await readFile(join(run, "probe-curl-public.txt"), "utf8")).toBe("200");
+      expect(await readFile(join(run, "probe-curl-private.txt"), "utf8")).toMatch(/CONNECT tunnel failed, response 403/);
+      expect((await readFile(join(run, "probe-fetch.txt"), "utf8")).trim()).toBe("200");
       const seen = await readFile(join(run, "probe-env.txt"), "utf8");
       for (const secret of NEVER) expect(seen).not.toContain(secret);
       // Two networks of their own: the command worker has no address where the relay is.
