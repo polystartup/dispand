@@ -744,6 +744,8 @@ const PageRecord = only({
           changeAgents: z.literal(true).optional(),
           setBudgets: z.literal(true).optional(),
           setPrices: z.literal(true).optional(),
+          removePeople: z.literal(true).optional(),
+          changeTeams: z.literal(true).optional(),
           read: Tables.optional(),
         } satisfies Record<PagePower, z.ZodType>),
         /** The agent that built it. */
