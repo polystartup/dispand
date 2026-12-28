@@ -5,7 +5,7 @@ import { eventFires, events, harnesses, roots, rows as rowsTable, runs, takeDeci
 import { newId } from "../ids.ts";
 import { router } from "../rpc/router.ts";
 import { wouldDrop } from "../triggers/procedures.ts";
-import { asCli, ownerContext, personContext, runnerWithClis } from "../runners/test-support.ts";
+import { asCli, ownerContext, personContext, runnerWithClis, setHeld } from "../runners/test-support.ts";
 import type { Filter } from "../data/query.ts";
 import { message } from "../messages/index.ts";
 import { Engine } from "./engine.ts";
@@ -116,6 +116,17 @@ test("one place: the highest priority goes first, then the longest waiting at eq
   }
   // An empty priority goes after every filled one.
   expect(order).toEqual(["High too", "Low", "Unset"]);
+});
+
+test("a held workspace's list takes nothing and decides nothing until it is released", async () => {
+  const s = await setup(1);
+  const { id } = await s.list();
+  await s.create("Lead", 1);
+  await setHeld(s.context, true);
+  expect(await s.scheduler.tick()).toEqual([]);
+  expect(await s.context.db.select().from(takeDecisions).where(eq(takeDecisions.triggerId, id))).toEqual([]);
+  await setHeld(s.context, false);
+  expect(await s.namesOf(await s.scheduler.tick())).toEqual(["Lead"]);
 });
 
 test("priority is live: raised while it waits, a row goes first; the running Job is neither stopped nor moved", async () => {
