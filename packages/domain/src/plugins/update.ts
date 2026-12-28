@@ -1,7 +1,7 @@
-import { and, asc, eq, isNotNull, isNull } from "drizzle-orm";
+import { and, asc, eq, inArray, isNotNull, isNull } from "drizzle-orm";
 import type { AnyPgColumn } from "drizzle-orm/pg-core";
 import type { Db, Tx } from "../db/client.ts";
-import { agentConsults, agents, agentSkills, agentTools, fields, skillPackages, skills, tables, tools, triggers } from "../db/schema.ts";
+import { agentConsults, agents, agentSkills, agentTools, fields, harnesses, skillPackages, skills, tables, tools, triggers } from "../db/schema.ts";
 import { inScope, tableMark } from "../data/table-access.ts";
 import type { TableScope } from "../platform/bundles.ts";
 import { type AgentRow, agentsWithTables } from "../platform/rights.ts";
@@ -256,8 +256,16 @@ export async function elementPlans(
     .from(tools)
     .where(and(eq(tools.workspaceId, workspaceId), isNotNull(tools.catalogId), eq(tools.signInMode, "shared")))
     .orderBy(asc(tools.createdAt));
-  const toolNamed = (name: string) =>
-    name.startsWith("catalog:") ? catalog.find((t) => t.catalogId === name.slice("catalog:".length))?.id : toolRows.find((t) => t.pluginComponent === name)?.id;
+  // A server added on several runners is a tool on each: an agent gets the one on its harness's runner, else the first.
+  const harnessIds = [...new Set(agentRows.flatMap((a) => (a.harnessId ? [a.harnessId] : [])))];
+  const harnessRunners = harnessIds.length
+    ? await db.select({ id: harnesses.id, runnerId: harnesses.runnerId }).from(harnesses).where(inArray(harnesses.id, harnessIds))
+    : [];
+  const toolNamed = (name: string, harnessId?: string | null) => {
+    if (name.startsWith("catalog:")) return catalog.find((t) => t.catalogId === name.slice("catalog:".length))?.id;
+    const runnerId = harnessRunners.find((h) => h.id === harnessId)?.runnerId;
+    return (toolRows.find((t) => t.pluginComponent === name && runnerId && t.runnerId === runnerId) ?? toolRows.find((t) => t.pluginComponent === name))?.id;
+  };
   const agentNamed = (name: string) => agentRows.find((a) => a.pluginComponent !== null && lower(a.pluginComponent) === lower(name))?.id;
   const installed = pkg ? (await db.select({ name: skills.name }).from(skills).where(eq(skills.packageId, pkg.id))).map((s) => s.name) : [];
   const adds = new Set(added.map(lower));
@@ -289,7 +297,7 @@ export async function elementPlans(
             ? {}
             : { dataTables: Array.isArray(d.tables) ? tablesOf(d.tables, at, was(d.name), agent.upstream, current.dataTables) : "all" }),
           skillPackageIds: pkg && d.skills.some((s) => installed.includes(s)) ? [pkg.id] : [],
-          toolIds: found(d.tools.map(toolNamed)),
+          toolIds: found(d.tools.map((n) => toolNamed(n, agent.harnessId))),
           consults: d.consults.flatMap((c) => {
             const agentId = agentNamed(c.agent);
             return agentId ? [{ agentId }] : [];
