@@ -42,7 +42,9 @@ export async function setCheck(tx: Tx, runId: string, requestId: string, item: J
  */
 export function proofWord(proof: JobProof[] | null): "checked" | "notChecked" | "checking" | null {
   if (proof?.some((p) => p.kind === "check" && p.at === null)) return "checking";
-  const checks = (proof ?? []).filter((p) => p.kind !== "claim");
+  // Only the last runner check counts: an earlier one was cut and ran again.
+  const last = proof?.findLast((p) => p.kind === "check");
+  const checks = (proof ?? []).filter((p): p is Exclude<JobProof, { kind: "claim" }> => p.kind !== "claim" && (p.kind !== "check" || p === last));
   if (checks.length) return checks.every((p) => p.passed) ? "checked" : null;
   return proof?.length ? "notChecked" : null;
 }
