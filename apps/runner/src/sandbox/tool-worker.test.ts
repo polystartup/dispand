@@ -204,7 +204,8 @@ test("a check's worker keeps nothing on the host's disk: its folder a bounded tm
   const { args } = worker.command(["sh", "-c", "true"], work, {});
   expect(after(args, "--log-driver")).toEqual(["none"]);
   expect(after(args, "--mount").filter((m) => m.startsWith("type=bind"))).toEqual([]);
-  expect(after(args, "--mount")).toContain(`type=tmpfs,dst=${work},tmpfs-mode=1777,tmpfs-size=2g`);
+  // Executable: a check runs the repository's own scripts there.
+  expect(after(args, "--tmpfs")).toContain(`${work}:rw,exec,nosuid,nodev,size=2g,mode=1777`);
   expect(existsSync(join(work, ".cli"))).toBe(false);
   await worker.remove();
 });

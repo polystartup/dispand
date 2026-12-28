@@ -453,7 +453,8 @@ export class Sandbox {
         this.options.network ?? name,
         ...limitFlags(tool ? { ...this.options.limits, memory: TOOL_LIMITS.memory, pids: TOOL_LIMITS.pids, tmpfs: TOOL_LIMITS.tmpfs } : this.options.limits),
         ...(scratch
-          ? ["--mount", `type=tmpfs,dst=${workspace},tmpfs-mode=1777,tmpfs-size=${scratch}`, "--log-driver", "none"]
+          ? // `exec`: a tmpfs is noexec unless it says, and a check runs the repository's own scripts (`./gradlew`).
+            ["--tmpfs", `${workspace}:rw,exec,nosuid,nodev,size=${scratch},mode=1777`, "--log-driver", "none"]
           : this.ownFlags(tool, argv, workspace, isCommandWorker ? undefined : transcripts, hostState)),
         ...readOnly.flatMap((dir) => ["--mount", `${this.mount(dir, hostState)},readonly`]),
         // A plugin's outbox, writable: a folder the supervisor made, so the server can't put a link where it is.
