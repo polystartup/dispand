@@ -917,6 +917,7 @@
         "teams_overview": "the teams and who is in each, and the names of everyone in the workspace",
         "tool_permissions": "the agents' tools and what each may do without asking",
         "plugins_installed": "the workspace's plugins",
+        "plugins_available": "the entries of the workspace's marketplaces it names, and whether each is installed",
         "plugin_removal": "what uninstalling a plugin would remove"
       },
       "managerPart": "{{power}} (uses manager rights)",

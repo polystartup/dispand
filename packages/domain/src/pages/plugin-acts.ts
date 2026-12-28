@@ -194,6 +194,7 @@ const pluginsAvailable: PageRead = {
  */
 const pluginAdd: PageAct = {
   name: "plugin_add",
+  applies: "token",
   input: z.object({ marketplaceId: z.string().max(64), entryName: z.string().max(200) }),
   act: async (context, input: { marketplaceId: string; entryName: string }, page) => {
     const { marketplaceId, entryName, reviewed, skills } = declaredEntry(context.given, input.marketplaceId, input.entryName);
