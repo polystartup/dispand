@@ -319,5 +319,6 @@ export function withHeld(model: Model, held: Awaited<ReturnType<typeof numberHel
     });
   }
   const invited = new Set(waiting.map((p) => p.email));
-  return { ...all, invitations: all.invitations!.filter((i) => !invited.has(i.email)), leftOut: [...(model.leftOut ?? []), ...leftOut] };
+  // A page's stays, so that the next import knows it for one (`fromPage`).
+  return { ...all, invitations: all.invitations!.filter((i) => !invited.has(i.email) || i.fromPage), leftOut: [...(model.leftOut ?? []), ...leftOut] };
 }
