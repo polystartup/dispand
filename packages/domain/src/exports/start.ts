@@ -282,7 +282,7 @@ export function fileName(workspace: string, at: Date): string {
     .replace(/\p{M}/gu, "")
     .toLowerCase()
     .replace(/[^\p{L}\p{N}]+/gu, "-")
-    .replace(/^-+|-+$/g, "");
+    .replace(/^-|-$/g, "");
   // By characters, never within one: 59 of four bytes each, the day and the extension fit the 255 bytes a system keeps.
   return `${[...slug].slice(0, 59).join("") || "workspace"}-${at.toISOString().slice(0, 10)}.dispand`;
 }

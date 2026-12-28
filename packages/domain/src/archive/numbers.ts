@@ -146,7 +146,7 @@ class Pairs {
 }
 
 /** The number of an id as the format writes it (`ID`): its prefix is its kind's. */
-export const numberOf = (id: string): number => Number(/\d+$/.exec(id)![0]);
+export const numberOf = (id: string): number => Number(id.replace(/^\D+/, ""));
 
 const sha256 = (value: string) => hash("sha256", value, "buffer");
 /** Half the bytes of a text's hash: what is told by them is told from any other. */

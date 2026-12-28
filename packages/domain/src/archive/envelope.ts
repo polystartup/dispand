@@ -70,7 +70,7 @@ function passphraseRecipient(passphrase: string): Recipient {
       // A key used once: its nonce is zero, as the format says.
       const cipher = createCipheriv("chacha20-poly1305", key, Buffer.alloc(12), { authTagLength: 16 });
       const body = Buffer.concat([cipher.update(fileKey), cipher.final(), cipher.getAuthTag()]);
-      return [new Stanza(["scrypt", salt.toString("base64").replace(/=+$/, ""), String(SCRYPT_LOG_N)], new Uint8Array(body))];
+      return [new Stanza(["scrypt", salt.toString("base64").replaceAll("=", ""), String(SCRYPT_LOG_N)], new Uint8Array(body))];
     },
   };
 }

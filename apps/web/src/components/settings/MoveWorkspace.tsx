@@ -113,8 +113,11 @@ function Checked({ workspace }: { workspace: Space }) {
     queryKey: orpc.organization.exportPlan.key({ input }),
     queryFn: async ({ signal }) => {
       // One answer, once a check that may take minutes is over.
-      for await (const checked of await api.organization.exportPlan(input, { signal })) return checked;
-      throw new Error("The check ended without an answer");
+      const answers = (await api.organization.exportPlan(input, { signal }))[Symbol.asyncIterator]();
+      const first = await answers.next();
+      void answers.return?.();
+      if (first.done) throw new Error("The check ended without an answer");
+      return first.value;
     },
     ...{ gcTime: 0, staleTime: Infinity, retry: false },
   });
