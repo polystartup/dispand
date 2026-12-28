@@ -6,7 +6,7 @@ import { callPlatformTool, toolsOf } from "../platform/call.ts";
 import { router } from "../rpc/router.ts";
 import { asCli, ownerContext, personContext, runnerWithClis } from "../runners/test-support.ts";
 import { Engine } from "./engine.ts";
-import { FakeAdapter } from "./test-support.ts";
+import { agentStep, FakeAdapter } from "./test-support.ts";
 import { DAY_MS, WAITING_TEXT } from "./waits.ts";
 
 // What people do to a Job's wait (`runs.goOn`, `runs.changeDeadline`), a chat that waits, and the agent's switch.
@@ -32,7 +32,7 @@ async function setup(placement: "button" | "chat" = "button") {
   const as = { ...context, engine };
   let seq = 0;
   const emit = (sessionId: string, event: Parameters<Engine["onHarnessEvent"]>[1]) => engine.onHarnessEvent(sessionId, event, { runnerId, seq: ++seq });
-  const step = async (runId: string) => (await context.db.select().from(stepRuns).where(eq(stepRuns.runId, runId)))[0]!;
+  const step = async (runId: string) => agentStep(context.db, runId);
   const waitsOf = (runId: string) => context.db.select().from(waits).where(eq(waits.runId, runId)).orderBy(waits.createdAt);
   const told = (runId: string) =>
     context.db

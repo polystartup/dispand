@@ -8,7 +8,7 @@ import { allowed } from "../platform/tools.ts";
 import { router } from "../rpc/router.ts";
 import { asCli, ownerContext, runnerWithClis, secondWorkspace, setHeld, stemOf } from "../runners/test-support.ts";
 import { Engine } from "./engine.ts";
-import { FakeAdapter } from "./test-support.ts";
+import { agentStep, FakeAdapter } from "./test-support.ts";
 import { DAY_MS, MAX_OPEN_WAITS, WAITING_TEXT } from "./waits.ts";
 
 const HOUR = 60 * 60 * 1000;
@@ -30,7 +30,7 @@ async function setup(places = 100) {
   onTestFinished(() => engine.stop());
   let seq = 0;
   const emit = (sessionId: string, event: Parameters<Engine["onHarnessEvent"]>[1]) => engine.onHarnessEvent(sessionId, event, { runnerId, seq: ++seq });
-  const step = async (runId: string) => (await context.db.select().from(stepRuns).where(eq(stepRuns.runId, runId)))[0]!;
+  const step = async (runId: string) => agentStep(context.db, runId);
   const run = async (runId: string) => (await context.db.select().from(runs).where(eq(runs.id, runId)))[0]!;
   const waitsOf = (runId: string) => context.db.select().from(waits).where(eq(waits.runId, runId)).orderBy(waits.createdAt);
   /** A Job whose session runs and has told its CLI session. */
