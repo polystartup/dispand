@@ -1,3 +1,4 @@
+import { heldRefusal } from "../workspace/gate.ts";
 import { and, eq, inArray } from "drizzle-orm";
 import type { Db, Tx } from "../db/client.ts";
 import { tools as toolsTable } from "../db/schema.ts";
@@ -21,6 +22,10 @@ import { ConfirmationDeclined, ToolError, type ToolConnector, type ToolResult } 
 export type ToolCalled = ({ ok: true; result: ToolResult } | { ok: false; error: string }) & {
   confirmation?: "accepted" | "declined";
   signIn?: "shared" | "own" | NoSignIn["kind"];
+  /** The recorded call whose answer was lost (`tool_effects`, `uncertain`): what the agent settles (`settle_call`). */
+  uncertain?: string;
+  /** Who settles it for an agent that has no `settle_call` (`askForAgent`). */
+  askedFor?: "person" | "nobody";
 };
 import { enabledActions } from "./catalog.ts";
 import { askLater } from "./ask-later.ts";
@@ -28,6 +33,7 @@ import { type NoSignIn, signInFor, type Work } from "./sign-in-for.ts";
 import { connectionTarget, sameTool, serverName, toolMark } from "./store.ts";
 import { recordAccount } from "../workspace/private-reads.ts";
 import { type Effect, settleEffect, startEffect } from "./effects.ts";
+import { askForAgent, refusalText } from "./effect-settling.ts";
 
 type Row = typeof toolsTable.$inferSelect;
 
@@ -35,7 +41,7 @@ type Row = typeof toolsTable.$inferSelect;
  * How a call goes. `signal` cancels it. `approved`: a person approved this exact call just before it (`ToolConnector.callAction`).
  * `mark`: the `toolMark` it was listed or approved under; it is made only if that still holds.
  */
-type CallOptions = { signal: AbortSignal; approved?: boolean; mark?: string };
+type CallOptions = { signal: AbortSignal; approved?: boolean; mark?: string; callId?: string; stepRunId?: string };
 
 /**
  * The workspace's tools among `ids`, as the workflow model checks Tool steps against them. Locked
@@ -52,6 +58,9 @@ export async function loadToolSchemas(db: Db | Tx, workspaceId: string, ids: str
   return rows.map(({ disabled, ...row }) => ({ ...row, actions: enabledActions({ ...row, disabled }), ...(disabled.length ? { disabled } : {}) }));
 }
 
+/** Calls whose answer came while their workspace was held: left `calling`, they are this process's but under way no more, and the release's recovery takes them as uncertain (`Engine.recoverHere`). */
+export const heldSettles = new Set<string>();
+
 /**
  * The one way Dispand itself calls an installed tool's action: Tool steps through
  * `connectorToolExecutor`, cloud agents' tool calls through `mcpToolCaller`.
@@ -67,8 +76,11 @@ export class InstalledTools {
     private readonly connector: ToolConnector,
     /** Told that a question went to someone's Inbox in this workspace (`Engine.questionChanged`). */
     private readonly asked: (workspaceId: string) => void = () => {},
-    /** The process its Jobs' calls are recorded under (`startEffect`): `CloudRunner.connection`. */
-    private readonly connection: string | null = null,
+    /**
+     * How its Jobs' calls are recorded (`startEffect`): `connection`, the process's (`CloudRunner.connection`); `changed`, told that
+     * a Job's call whose outcome is unknown was recorded (`Engine.effectsChanged`): its page's line.
+     */
+    private readonly recording: { connection: string | null; changed?: (runId: string) => void } = { connection: null },
   ) {}
 
   /** The workspace's tool, or null when it doesn't exist (or is another workspace's). */
@@ -133,9 +145,41 @@ export class InstalledTools {
     return { ok: false, error, signIn: "own", ...(called.confirmation ? { confirmation: called.confirmation } : {}) };
   }
 
-  /** Settles a recorded call (`settleEffect`); a failure to write it is logged: its call's result still goes back. */
-  private async settle(effect: Effect | undefined, state: "done" | "failed" | "uncertain") {
-    if (effect) await settleEffect(this.db, effect, state).catch((err: unknown) => logError("tool effect not settled", err, { ref: effect.id }));
+  /**
+   * Settles a recorded call of `runId` (`settleEffect`); a failure to write it is logged: its call's result still goes back. One
+   * whose answer was lost gives its id, and whoever settles it for an agent that can't (`askForAgent`); a Tool step asks itself.
+   */
+  private async settle(
+    effect: Effect | undefined,
+    runId: string,
+    state: "done" | "failed" | "uncertain",
+    stepRunId?: string,
+  ): Promise<Pick<ToolCalled, "uncertain" | "askedFor">> {
+    if (!effect) return {};
+    // Tried again: a record left `calling` refuses the same call until this process's calls are recovered at its next start.
+    let settled = false;
+    let held = false;
+    for (let attempt = 0; attempt < 3 && !settled && !held; attempt++) {
+      if (attempt) await new Promise((resolve) => setTimeout(resolve, 250 * attempt));
+      settled = await settleEffect(this.db, effect, state).then(
+        () => true,
+        (err: unknown) => {
+          // Its workspace held: refused until the release, whose recovery takes the call as cut (`cutCallText`, `failInterruptedTools`).
+          if (heldRefusal(err)) {
+            held = true;
+            heldSettles.add(effect.id);
+          } else logError("tool effect not settled", err, { ref: effect.id });
+          return false;
+        },
+      );
+    }
+    if (!settled || state !== "uncertain") return {};
+    const asked = stepRunId
+      ? null
+      : await askForAgent(this.db, effect.id).catch((err: unknown) => void logError("tool effect not asked", err, { ref: effect.id }));
+    if (asked) this.asked(asked.workspaceId);
+    this.recording.changed?.(runId);
+    return { uncertain: effect.id, ...(asked ? { askedFor: asked.askedFor } : {}) };
   }
 
   private async callTool(
@@ -143,7 +187,7 @@ export class InstalledTools {
     work: Work,
     action: string,
     args: Record<string, unknown>,
-    { signal, approved = false, mark }: CallOptions,
+    { signal, approved = false, mark, callId, stepRunId }: CallOptions,
   ): Promise<ToolCalled> {
     let signIn: ToolCalled["signIn"];
     let effect: Effect | undefined;
@@ -178,17 +222,33 @@ export class InstalledTools {
           .catch(() => false));
       const lacking = () => new ToolError("tools.fail.ownLacksAction", { name: tool.name, action });
       // A Job's call that may change something is recorded before it goes out, and settled as its answer says (`tool_effects`).
-      const changes = "runId" in work && !current.actions.find((a) => a.name === action)?.readOnly;
-      effect = changes
-        ? await startEffect(this.db, this.secrets, {
-            runId: work.runId,
-            toolId: tool.id,
-            action,
-            args,
-            connection: this.connection,
-            ownUserId: chosen.mine?.userId ?? null,
-          })
-        : undefined;
+      // One listed read-only since is still refused while an earlier record of it blocks.
+      const readOnly = !!current.actions.find((a) => a.name === action)?.readOnly;
+      const started =
+        "runId" in work
+          ? await startEffect(this.db, this.secrets, {
+              readOnly,
+              runId: work.runId,
+              toolId: tool.id,
+              action,
+              args,
+              connection: this.recording.connection,
+              ownUserId: chosen.mine?.userId ?? null,
+              ...(callId ? { callId } : {}),
+              ...(stepRunId ? { stepRunId } : {}),
+            })
+          : undefined;
+      // The same call, whose outcome nobody knows yet or that a person chose not to make again: not sent.
+      if (started && "blocked" in started) {
+        // An agent with no settle_call has its person asked now, if nobody was (its process stopped before it could).
+        const asked =
+          started.blocked.state === "uncertain" && !stepRunId
+            ? await askForAgent(this.db, started.blocked.id).catch((err: unknown) => void logError("tool effect not asked", err, { ref: started.blocked.id }))
+            : null;
+        if (asked && !started.blocked.questionId) this.asked(asked.workspaceId);
+        return { ok: false, error: refusalText(started.blocked, asked?.askedFor), signIn };
+      }
+      effect = started;
       const result = await this.connector.callAction(target, action, args, signal, approved).catch(async (error: unknown) => {
         if (!(await lacks())) throw error;
         throw Object.assign(
@@ -197,21 +257,28 @@ export class InstalledTools {
           !(error instanceof ToolError) || error.unanswered ? { unanswered: true as const } : {},
         );
       });
-      await this.settle(effect, result.unanswered ? "uncertain" : result.isError ? "failed" : "done");
+      const uncertain =
+        "runId" in work ? await this.settle(effect, work.runId, result.unanswered ? "uncertain" : result.isError ? "failed" : "done", stepRunId) : {};
       effect = undefined;
-      if (result.isError && (await lacks())) throw Object.assign(lacking(), result.confirmed ? { confirmed: true as const } : {});
-      return { ok: true, result, signIn, ...(result.confirmed ? { confirmation: "accepted" as const } : {}) };
+      if (result.isError && (await lacks())) throw Object.assign(lacking(), result.confirmed ? { confirmed: true as const } : {}, uncertain);
+      return { ok: true, result, signIn, ...(result.confirmed ? { confirmation: "accepted" as const } : {}), ...uncertain };
     } catch (error) {
       // Sent with no answer to go by, or failed in a way nobody can tell (taken as unanswered): it may have acted.
-      await this.settle(effect, !(error instanceof ToolError) || error.unanswered ? "uncertain" : "failed");
+      const lost = !(error instanceof ToolError) || error.unanswered;
+      // The one settled before `lacks` threw keeps what it gave (`Object.assign` above).
+      const carried = error as Pick<ToolCalled, "uncertain" | "askedFor">;
+      const uncertain =
+        effect && "runId" in work
+          ? await this.settle(effect, work.runId, lost ? "uncertain" : "failed", stepRunId)
+          : { ...(carried.uncertain ? { uncertain: carried.uncertain } : {}), ...(carried.askedFor ? { askedFor: carried.askedFor } : {}) };
       // A confirmation Dispand gave is kept even when the call then failed, a second one declined included.
       if (error instanceof ToolError) {
         const confirmation = error.confirmed ? "accepted" : error instanceof ConfirmationDeclined ? "declined" : undefined;
-        return { ok: false, error: error.stored, signIn, ...(confirmation ? { confirmation } : {}) };
+        return { ok: false, error: error.stored, signIn, ...(confirmation ? { confirmation } : {}), ...uncertain };
       }
-      if (error instanceof SecretError) return { ok: false, error: stored("tools.call.headers", { name: tool.name }), signIn };
+      if (error instanceof SecretError) return { ok: false, error: stored("tools.call.headers", { name: tool.name }), signIn, ...uncertain };
       logError("tool call failed", error, { ref: tool.id });
-      return { ok: false, error: stored("tools.call.failed", { name: tool.name }), signIn };
+      return { ok: false, error: stored("tools.call.failed", { name: tool.name }), signIn, ...uncertain };
     }
   }
 }
@@ -226,7 +293,8 @@ export interface ToolExecutor {
     step: ToolStep,
     values: Map<string, ArgValue>,
     signal: AbortSignal,
-  ): Promise<{ ok: true; outputs: Record<string, string> } | { ok: false; error: string }>;
+    stepRunId?: string,
+  ): Promise<{ ok: true; outputs: Record<string, string> } | { ok: false; error: string; uncertain?: string }>;
 }
 
 /** Where no connector is configured: every Tool step fails, nothing is called. */
@@ -241,7 +309,7 @@ export const noToolSteps: ToolExecutor = {
  */
 export function connectorToolExecutor(tools: InstalledTools): ToolExecutor {
   return {
-    async run(run, step, values, signal) {
+    async run(run, step, values, signal, stepRunId) {
       const tool = await tools.find(run.workspaceId, step.toolId);
       if (!tool) return { ok: false, error: stored("tools.call.stepGone") };
       if (tool.disabled.includes(step.action)) return { ok: false, error: stored("tools.call.disabled", { name: tool.name, action: step.action }) };
@@ -249,9 +317,11 @@ export function connectorToolExecutor(tools: InstalledTools): ToolExecutor {
       if (!action) return { ok: false, error: stored("tools.call.noAction", { name: tool.name, action: step.action }) };
       const coerced = coerceArguments(action, values);
       if ("error" in coerced) return { ok: false, error: coerced.error };
-      const called = await tools.call(tool, { runId: run.id, agentId: null }, action.name, coerced.args, { signal });
-      if (!called.ok) return { ok: false, error: called.error };
-      if (called.result.isError) return { ok: false, error: toolErrorText(called.result.text) };
+      const called = await tools.call(tool, { runId: run.id, agentId: null }, action.name, coerced.args, { signal, ...(stepRunId ? { stepRunId } : {}) });
+      // Its answer lost: the step waits for a person to say what came of it (`ToolCalls`).
+      const uncertain = called.uncertain ? { uncertain: called.uncertain } : {};
+      if (!called.ok) return { ok: false, error: called.error, ...uncertain };
+      if (called.result.isError || called.uncertain) return { ok: false, error: toolErrorText(called.result.text), ...uncertain };
       return { ok: true, outputs: toolOutputs(called.result) };
     },
   };

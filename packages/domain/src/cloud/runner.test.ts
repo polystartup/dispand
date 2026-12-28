@@ -10,6 +10,7 @@ import {
   audit,
   chatQueue,
   cloudSessions,
+  toolEffects,
   harnesses,
   messages,
   modelPrices,
@@ -44,6 +45,7 @@ import { fakeModel, say, use, type Script } from "./test-model.ts";
 import { CloudRunner, combineToolCallers, textStream, type ToolCaller } from "./runner.ts";
 import { platformToolCaller } from "../platform/cloud.ts";
 import { stored } from "../messages/index.ts";
+import { cutCallId } from "../tools/effect-settling.ts";
 
 /** Two MCP-like tools; `hold` keeps calls of `create_repo` running. */
 function fakeTools(hold = false) {
@@ -1046,6 +1048,25 @@ test("restart mid tool call does not rerun it", async () => {
   expect(held.calls).toHaveLength(1);
   expect(fresh.calls).toEqual([]);
   expect(lastTool(after.inputs[0]!.items)).toEqual({ role: "tool", callId: "c1", name: "GitHub_create_repo", result: TEXTS.restarted, isError: true });
+});
+
+test("a call cut by a restart is answered from its own invocation's record, never from an earlier call the model gave the same id", async () => {
+  const { context, runId, sessionId, session } = await cutMidCall();
+  const { ref } = (await session()).inFlight!;
+  const record = { workspaceId: context.workspaceId, runId, toolId: "tool_x", action: "create_repo", inputHash: "h" };
+  // An earlier call with the model's same id "c1", carried out, and this one, whose outcome is unknown.
+  await context.db.insert(toolEffects).values([
+    { ...record, id: "eff_before", state: "done", callId: cutCallId(sessionId, "c1") },
+    { ...record, id: "eff_this", state: "calling", callId: cutCallId(sessionId, ref) },
+  ]);
+  const after = fakeModel(say("I'll check."));
+  const engine2 = createEngine(context.db, context.hub, context.secrets, context.dataEvents, { client: after.client, tools: fakeTools().tools });
+  onTestFinished(() => engine2.stop());
+  await engine2.recover();
+  await vi.waitFor(() => expect(after.inputs).toHaveLength(1));
+  const told = lastTool(after.inputs[0]!.items) as { result: string };
+  expect(told.result).toContain("eff_this");
+  expect(told.result).not.toMatch(/carried out/);
 });
 
 const toolResults = (items: ChatItem[], callId: string) => items.filter((i) => i.role === "tool" && i.callId === callId);

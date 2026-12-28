@@ -380,6 +380,8 @@ const LISTED: Record<string, string[]> = {
   "tools/oauth-store.ts": ["lock ? update", "lock ? update"],
   // A question about a person's sign-in, naming no agent, under the sign-in's row alone.
   "tools/ask-later.ts": ["insert questions"],
+  // A question about a call whose answer was lost, naming no agent, under its run's lock (`lockRun`) or its call record's row alone.
+  "tools/effect-settling.ts": ["insert questions"],
   // A person removes an agent from their sign-in: the agent, its polls of theirs through the helper, their sign-in, what it names, then those polls' write.
   // A person's deletion of an account they never connected holds the agents that have it before the tool.
   "tools/procedures.ts": ["insert toolSignInAgents", "lock ? no key update", "lockAgents", "lockAgents", "lockTriggers", "update triggers"],

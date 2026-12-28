@@ -11,7 +11,8 @@ import { ownerContext } from "../runners/test-support.ts";
 import { createSecretBox } from "../secrets.ts";
 import { UNANSWERED } from "./errors.ts";
 import { inputHash, uncertainCallsOf, uncertainOf } from "./effects.ts";
-import { InstalledTools } from "./executor.ts";
+import { OPEN_CALL_MS } from "../workspace/open-calls.ts";
+import { heldSettles, InstalledTools } from "./executor.ts";
 import { startFakeMcp, type FakeAction, type FakeMcp } from "./test-server.ts";
 
 const servers: FakeMcp[] = [];
@@ -38,7 +39,7 @@ async function setup(actions: FakeAction[], connection = "proc_1") {
     finishedAt: new Date(),
     conversationId: runId,
   });
-  const installed = new InstalledTools(context.db, context.secrets, context.tools, () => {}, connection);
+  const installed = new InstalledTools(context.db, context.secrets, context.tools, () => {}, { connection });
   const row = (await installed.find(context.workspaceId, tool.id))!;
   const send = (
     action: string,
@@ -154,6 +155,25 @@ test("a call still under way when the process stopped is uncertain at the next s
   await engine.stop();
   expect(await state()).toEqual({ eff_gone: "uncertain", eff_live: "uncertain", eff_mine: "calling" });
   expect(await context.db.select().from(audit).where(eq(audit.action, "tool.uncertain"))).toHaveLength(2);
+  // One of its own whose answer came while its workspace was held, so never written: under way no more, it is uncertain at the release.
+  heldSettles.add("eff_mine");
+  const released = new Engine(context.db, new FakeAdapter(), undefined, undefined, undefined, context.secrets);
+  Object.defineProperty(released, "connection", { get: () => "proc_mine" });
+  await released.recover();
+  await released.stop();
+  expect(await state()).toEqual({ eff_gone: "uncertain", eff_live: "uncertain", eff_mine: "uncertain" });
+  expect(heldSettles.size).toBe(0);
+  // With a gate, a call older than any call lasts is a dead process's, whose workspace was held as it died: uncertain at the release.
+  await calling("eff_held", "proc_held");
+  await calling("eff_young", "proc_held");
+  await context.db
+    .update(toolEffects)
+    .set({ startedAt: new Date(Date.now() - OPEN_CALL_MS - 1000) })
+    .where(eq(toolEffects.id, "eff_held"));
+  const after = new Engine(context.db, new FakeAdapter(), undefined, undefined, undefined, context.secrets, gate);
+  await after.recover();
+  await after.stop();
+  expect(await state()).toMatchObject({ eff_held: "uncertain", eff_young: "calling" });
 });
 
 test("a Job's records go with its record", async () => {

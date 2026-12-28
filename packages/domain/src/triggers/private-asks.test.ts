@@ -103,7 +103,7 @@ test("a session of a trigger's Job calls the tool without asking, whatever the a
   await s.db.update(runs).set({ steeredAt: new Date() });
   expect([await specs(), await exposed()]).toEqual([[false], [false]]);
   const key = (await s.caller.specs(sessionId!)).find((x) => x.label.startsWith("Mail"))!.key;
-  expect((await s.caller.call(sessionId!, key, {}, AbortSignal.timeout(5000), false)).text).toMatch(GOES_ON);
+  expect((await s.caller.call(sessionId!, key, {}, AbortSignal.timeout(5000), { approved: false })).text).toMatch(GOES_ON);
   // Allowed, the agent's own settings say whether the action asks.
   await s.answer("allow");
   expect([await specs(), await exposed()]).toEqual([[undefined], [true]]);

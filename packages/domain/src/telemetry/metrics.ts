@@ -249,6 +249,8 @@ export const METRICS = {
   // A call its action's limits decided: `allowed` to run unasked, `refused`, or `asked` because one didn't hold or couldn't be judged.
   "dispand.tool.limits": ["dispand.tool.limit"],
   "dispand.tool.effects": ["dispand.tool.effect"],
+  // A call whose answer was lost, settled: what came of it, and who said so (`agent`, `user`, or `nobody` left to ask).
+  "dispand.tool.settled": ["dispand.tool.effect", "dispand.answer.by"],
   // A step of an OAuth tool's sign-in (`authorize`, `callback`, `refresh`), or its person ending it, sharing it or removing an agent they allowed (`disconnect`, `share`, `remove-agent`), and how it ended.
   "dispand.tool.oauth": ["dispand.oauth.step", "dispand.result"],
   "dispand.attachments.stored": ["dispand.attachment.source"],

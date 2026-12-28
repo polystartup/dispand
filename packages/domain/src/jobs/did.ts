@@ -36,8 +36,8 @@ export type JobDid = {
   /** Every call refused, of any kind. */
   refused: number;
   /**
-   * Whether it changed anything through Dispand: a row, a setting, a memory, a tool action that went through, or a file it
-   * handed over. Null for a reader limited to some tables that sees no change: one may have been made in another table.
+   * Whether it changed anything through Dispand: a row, a setting, a memory, a tool action that went through, a file it
+   * handed over, or a tool call whose answer was lost (it may have acted). Null for a reader limited to some tables that sees no change: one may have been made in another table.
    */
   changed: boolean | null;
 };
@@ -59,9 +59,14 @@ async function changingTools(): Promise<Set<string>> {
 
 const isHanded = (g: AuditGroup) => g.action === "platform.call" && g.tool === "files_save" && g.result === "ok";
 
-/** Whether a group records a change made through Dispand: a row, a setting, a memory, a tool action that went through, or a file handed over. */
+/**
+ * Whether a group records a change made through Dispand: a row, a setting, a memory, a tool action that went through, or a file
+ * handed over. Or a tool call whose answer was lost (`tool.uncertain`, which every settled one had first): it may have acted, or
+ * did, so the Job is never said to have changed nothing.
+ */
 const isChange = (writes: Set<string>) => (g: AuditGroup) =>
   isHanded(g) ||
+  g.action === "tool.uncertain" ||
   (g.result === "ok" &&
     (g.action === "tool.call" ||
       g.action === "memory.written" ||

@@ -152,6 +152,7 @@ test("a Job that learns nothing reads memory but has no write tool", async () =>
     "artifact_show",
     "files_read",
     "files_save",
+    "settle_call",
     "jobs_wait",
     "skills_read",
     "skills_write",

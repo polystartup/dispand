@@ -157,6 +157,14 @@ const LISTED: [string, string][] = [
   ["packages/domain/src/spending/settings.ts", "moves the Inbox items of one spending row to another by id, reading none"],
   ["packages/domain/src/spending/waits.ts", RULE],
   ["packages/domain/src/tools/ask-later.ts", "asks a person about their own account, and ends what it asked, found by that account"],
+  [
+    "packages/domain/src/tools/effect-settling.ts",
+    "asks whoever the Job's questions go to whether one of its calls happened (`firstHop`), and ends that Question by its id",
+  ],
+  [
+    "packages/domain/src/tools/effects.ts",
+    "whether a call's Question is still pending, joined by its id for the run its reader may read (`uncertainOf`): no question's content",
+  ],
   ["packages/domain/src/tools/procedures.ts", "uses up the approvals asked in the runs of the person who calls, and answers nothing of them"],
   ["packages/domain/src/tools/sign-in-for.ts", "marks the live chats that use a tool, found by its id, and answers nothing of them"],
   ["packages/domain/src/workflows/browser.ts", RULE],

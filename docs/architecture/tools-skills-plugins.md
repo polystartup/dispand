@@ -165,6 +165,20 @@
   Audit row (`tool.uncertain`: the Job, the tool and the action) in the same transaction, and a line on its Job's page (`uncertain`
   in `runs.get`); one made with a person's private account (`own_user_id`) is on the page for them alone, as its result was. Rows
   go with their Job's record. A poll's calls, and a runner's own tools, get none.
+  **An `uncertain` call is neither redone nor taken as done** (`tools/effect-settling.ts`): the same call (same fingerprint) of the
+  same Job is refused while one is `uncertain` or `declined`, or the same call is under way (`calling`), checked under the Job's advisory lock where the row is written
+  (`startEffect`), with words that say how to settle it. The agent reads a notice with the call's id and calls `settle_call`
+  (every Job has it): `happened` or `didNotHappen` settle it (`happened`, `notHappened`), and never block again (the agent decides
+  then); `cannotTell` asks a person (`askAboutEffect`, a Question apart from the run, routed by `firstHop` and moved on as any
+  routed one: "It happened", "It didn't happen: do it again", "Don't do it again"). "Do it again" lets the call out through its
+  normal path, approval included, and a second lost answer blocks it again. An agent with no `settle_call` (a workflow run's
+  session) has its person asked at once. With nobody to ask, or nobody left, it is `declined` by nobody: refused, until the
+  agent's own `settle_call` says what it found; a person's "don't" stands. A Tool step whose call is `uncertain` waits on its
+  Question, on the step (the step and its run `waiting`); "do it again" sets it `pending`, and anything else fails it saying why;
+  at a restart, one whose record is `calling` or `uncertain` waits the same, and one `done` fails saying it was carried out. A
+  cloud agent's call cut by a restart is answered from its record (`cutCallText`, by `call_id`). Each settling leaves a
+  `tool.settled` Audit row (the tool, the action, the outcome and who said so), and the Job page's line follows live
+  (`Engine.effectsChanged`, an `effects` event of `runs.stream`). The Question's options are English for now.
   **Which sign-in a call uses** is one choice, `signInFor(db, tool, work)` (`tools/sign-in-for.ts`), read at each call: every
   `InstalledTools.call` says whose work it is (`Work`: a run and the agent calling, or a poll's trigger), and `connectionTarget`
   and `toolMark` take what it chose. `shared`: the tool's own. `private`: the row of the person whose own, private work the run is

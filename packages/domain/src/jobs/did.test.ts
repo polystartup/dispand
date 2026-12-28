@@ -208,3 +208,28 @@ test("the Jobs list marks a finished Job on a model API that changed nothing, as
   expect([mark(quiet), mark(busy), mark(noHarness), mark(s.chat.runId)]).toEqual([true, false, false, undefined]);
   expect((await call(router.jobs.did, { runId: quiet }, { context: s.owner })).changed).toBe(false);
 });
+
+test("a Job with a tool call whose answer was lost is never said to have changed nothing, settled since or not", async () => {
+  const s = await setup();
+  const api = await call(
+    router.harnesses.create,
+    { type: "cloud", name: "API", kind: "anthropic", apiKey: "sk-test", model: "claude-opus-5-5", systemPrompt: "" },
+    { context: s.owner },
+  );
+  const button = await call(
+    router.triggers.create,
+    { agentId: s.chat.agentId, name: "Go", instructions: "Work.", config: { kind: "manual", placement: "button" } },
+    { context: s.owner },
+  );
+  const { runId } = await call(router.jobs.start, { triggerId: button.id }, { context: s.owner });
+  await s.db.update(stepRuns).set({ harnessId: api.id }).where(eq(stepRuns.runId, runId));
+  // Its call failed as far as its own row says, and its answer was lost: a person later said it happened.
+  const row = { workspaceId: s.workspaceId, ownerId: s.owner.ownerId, actor: { type: "job" as const, runId }, agentId: s.chat.agentId, jobId: runId };
+  const resource = { type: "tool" as const, id: "tool_mail" };
+  await recordAudit(s.db, { ...row, action: "tool.call", result: "failed", resource, details: { toolId: "tool_mail", toolName: "Mail", action: "send" } });
+  await recordAudit(s.db, { ...row, action: "tool.uncertain", resource, details: { toolId: "tool_mail", toolName: "Mail", action: "send" } });
+  await s.db.update(runs).set({ status: "succeeded", finishedAt: new Date() }).where(eq(runs.id, runId));
+  expect((await call(router.jobs.did, { runId }, { context: s.owner })).changed).toBe(true);
+  const listed = await call(router.runs.list, {}, { context: s.owner });
+  expect(listed.find((r) => r.id === runId)?.unchanged).toBe(false);
+});

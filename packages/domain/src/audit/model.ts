@@ -61,6 +61,7 @@ export const AUDIT_ACTIONS = [
   "platform.call",
   "tool.call",
   "tool.uncertain",
+  "tool.settled",
   "tool.moved",
   "poll.run",
   "poll.itemRetried",

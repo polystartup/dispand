@@ -944,7 +944,8 @@ export class Writer {
           ...kept({ callId: pending.callId as string | null, key: this.#keyOf(pending.tool) }),
         },
         ...{ approvedCall: (approved?.callId as string | undefined) ?? null, approvedKey: approved ? this.#keyOf(approved.tool) : null },
-        ...{ inFlight: running && { callId: running.callId as string, key: this.#keyOf(running.tool)! }, lastEvent: jsonOf(s.lastEvent) as never },
+        // No ref: the call's record stayed with the old install (`tool_effects.call_id`), so its agent is told it was cut by a restart.
+        ...{ inFlight: running && { callId: running.callId as string, key: this.#keyOf(running.tool)!, ref: "" }, lastEvent: jsonOf(s.lastEvent) as never },
       });
     });
     let items: { sessionId: string; items: object[] } | undefined;
@@ -983,10 +984,18 @@ export class Writer {
       await this.#add(schema.spendingCalls, { ...rest, workspaceId, runId, stepRunId, userId: await this.#by("calls", c.id, "personId", personId, null) });
     });
     await this.#all("toolEffects", async (e) => {
-      const { id, jobId: runId, toolId, action, state, personId, startedAt, settledAt } = e;
-      // Its input's fingerprint was keyed by the old install and named the tool's id there: it matches no call here.
+      const { id, jobId: runId, toolId, action, personId, stepId: stepRunId, questionId, startedAt } = e;
+      // Its input's fingerprint was keyed by the old install and named the tool's id there: none here, so that while it blocks it
+      // refuses every call of its tool's action, not none (`startEffect`).
       const ownUserId = await this.#by("toolEffects", id, "personId", personId, null);
-      await this.#add(schema.toolEffects, { id, workspaceId, runId, toolId, action, inputHash: "", state, ownUserId, startedAt, settledAt });
+      const settledBy = e.settledBy === "person" ? await this.#by("toolEffects", id, "settledById", e.settledById, null) : e.settledBy;
+      // One whose outcome nobody knew is taken as declined by nobody: nothing makes it again by itself, and its agent can still
+      // lift that once it has checked (`settle_call`).
+      const settled =
+        e.state === "uncertain"
+          ? { state: "declined" as const, settledBy: "nobody", settledAt: this.#at.now }
+          : { state: e.state, settledBy, settledAt: e.settledAt };
+      await this.#add(schema.toolEffects, { id, workspaceId, runId, toolId, action, inputHash: "", ownUserId, stepRunId, questionId, startedAt, ...settled });
     });
     await this.#all("questions", async (q) => {
       const { id, jobId: runId, spendingId, pluginId, stepId: stepRunId, sessionId, sessionQuestion, placement, kind, remember, status, about, route } = q;

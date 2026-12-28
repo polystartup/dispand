@@ -775,9 +775,15 @@ const ToolEffectRecord = only({
   jobId: Job,
   toolId: Named("tools"),
   action: Name,
-  state: z.enum(["done", "failed", "uncertain"]),
+  state: z.enum(["done", "failed", "uncertain", "happened", "notHappened", "declined"]),
   /** Whose private account it was made with, while they are there: only they are told of it. */
   personId: Person,
+  /** The Tool step that made it, and the Question a person was asked about it. */
+  stepId: Named("steps").nullable(),
+  questionId: Named("questions").nullable(),
+  /** Who settled one whose answer was lost: its agent, nobody (a person chose for no one), or a person (`settledById`, while they are there). */
+  settledBy: z.enum(["agent", "nobody", "person"]).nullable(),
+  settledById: Person,
   startedAt: Time,
   settledAt: Time.nullable(),
 });

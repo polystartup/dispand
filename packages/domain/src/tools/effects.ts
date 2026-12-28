@@ -1,7 +1,7 @@
-import { and, eq, inArray, isNull, or, sql, type SQL } from "drizzle-orm";
+import { and, desc, eq, inArray, isNull, notLike, or, sql, type SQL } from "drizzle-orm";
 import { recordAudits } from "../audit/record.ts";
 import type { Db, Tx } from "../db/client.ts";
-import { runs, toolEffects, tools, user } from "../db/schema.ts";
+import { questions, runs, toolEffects, tools, user } from "../db/schema.ts";
 import { newId } from "../ids.ts";
 import { canonical } from "../platform/canonical.ts";
 import type { SecretBox } from "../secrets.ts";
@@ -18,44 +18,94 @@ const counts = meter("tools");
  */
 export type Effect = { id: string };
 
-/** What tells the same call again: its tool, its action and its input, keyed with the server's secret so the row holds nothing of the input. */
+/**
+ * What tells the same call again: its tool, its action and its input, keyed with the server's secret so the row holds nothing of
+ * the input. After the key that made it (`keyMark`): one made under another key tells nothing (`startEffect`).
+ */
 export const inputHash = (secrets: SecretBox, toolId: string, action: string, args: Record<string, unknown>) =>
-  secrets.mac("tool effect", canonical([toolId, action, args]));
+  `${keyMark(secrets)}:${secrets.mac("tool effect", canonical([toolId, action, args]))}`;
+
+/** Which key the install's fingerprints are made under now: none of them says anything of an input. */
+const keyMark = (secrets: SecretBox) => secrets.mac("tool effect key", "").slice(0, 8);
+
+/**
+ * What stops the same call from going out again: one whose outcome is unknown, or that a person chose not to make again, or the
+ * same call under way (so "do it again" lets one out, however many come at once).
+ */
+export const BLOCKING = ["calling", "uncertain", "declined"] as const;
 
 /**
  * Records a call about to go out, committed before it does, in its Job's workspace; none for a Job that doesn't exist
  * (nothing would show it). `connection`: the process making it (`CloudRunner.connection`). `ownUserId`: whose private
- * account it is made with, if it is (`signInFor`): only they are told of it.
+ * account it is made with, if it is (`signInFor`): only they are told of it. `callId`, `stepRunId`: the cloud agent's call
+ * or the Tool step it is for. Refused (`blocked`, the call that stops it) while the same call of the same Job is `uncertain`
+ * or `declined`: checked under the Job's lock in the transaction that writes the row, so two calls can't both pass.
  */
 export async function startEffect(
   db: Db,
   secrets: SecretBox,
-  call: { runId: string; toolId: string; action: string; args: Record<string, unknown>; connection: string | null; ownUserId: string | null },
-): Promise<Effect | undefined> {
+  call: {
+    runId: string;
+    toolId: string;
+    action: string;
+    args: Record<string, unknown>;
+    connection: string | null;
+    ownUserId: string | null;
+    callId?: string;
+    stepRunId?: string;
+    /** Read-only as its tool lists it now: no record is made, but one an earlier listing made still blocks it. */
+    readOnly?: boolean;
+  },
+): Promise<Effect | { blocked: typeof toolEffects.$inferSelect } | undefined> {
   const id = newId("eff");
   const hash = inputHash(secrets, call.toolId, call.action, call.args);
-  const [made] = await db
-    .insert(toolEffects)
-    .select(
-      db
-        .select({
-          id: sql<string>`${id}`.as("id"),
-          workspaceId: runs.workspaceId,
-          runId: runs.id,
-          toolId: sql<string>`${call.toolId}`.as("tool_id"),
-          action: sql<string>`${call.action}`.as("action"),
-          inputHash: sql<string>`${hash}`.as("input_hash"),
-          state: sql<"calling">`'calling'`.as("state"),
-          connection: sql<string | null>`${call.connection}::text`.as("connection"),
-          ownUserId: sql<string | null>`${call.ownUserId}::text`.as("own_user_id"),
-          startedAt: sql<Date>`now()`.as("started_at"),
-          settledAt: sql<Date | null>`null::timestamptz`.as("settled_at"),
-        })
-        .from(runs)
-        .where(eq(runs.id, call.runId)),
-    )
-    .returning({ id: toolEffects.id });
-  return made;
+  return db.transaction(async (tx) => {
+    await tx.execute(sql`select pg_advisory_xact_lock(hashtext('dispand.tool_effects'), hashtext(${call.runId}))`);
+    const [blocked] = await tx
+      .select()
+      .from(toolEffects)
+      .where(
+        and(
+          eq(toolEffects.runId, call.runId),
+          eq(toolEffects.toolId, call.toolId),
+          eq(toolEffects.action, call.action),
+          // Or one made under another key (the install's secret rotated since) or that a workspace's move brought (none here): any
+          // call of its action is it, maybe.
+          or(eq(toolEffects.inputHash, hash), notLike(toolEffects.inputHash, `${keyMark(secrets)}:%`)),
+          inArray(toolEffects.state, [...BLOCKING]),
+        ),
+      )
+      .orderBy(desc(toolEffects.startedAt))
+      .limit(1);
+    if (blocked) return { blocked };
+    if (call.readOnly) return undefined;
+    const [made] = await tx
+      .insert(toolEffects)
+      .select(
+        tx
+          .select({
+            id: sql<string>`${id}`.as("id"),
+            workspaceId: runs.workspaceId,
+            runId: runs.id,
+            toolId: sql<string>`${call.toolId}`.as("tool_id"),
+            action: sql<string>`${call.action}`.as("action"),
+            inputHash: sql<string>`${hash}`.as("input_hash"),
+            state: sql<"calling">`'calling'`.as("state"),
+            connection: sql<string | null>`${call.connection}::text`.as("connection"),
+            ownUserId: sql<string | null>`${call.ownUserId}::text`.as("own_user_id"),
+            callId: sql<string | null>`${call.callId ?? null}::text`.as("call_id"),
+            stepRunId: sql<string | null>`${call.stepRunId ?? null}::text`.as("step_run_id"),
+            questionId: sql<string | null>`null::text`.as("question_id"),
+            settledBy: sql<string | null>`null::text`.as("settled_by"),
+            startedAt: sql<Date>`now()`.as("started_at"),
+            settledAt: sql<Date | null>`null::timestamptz`.as("settled_at"),
+          })
+          .from(runs)
+          .where(eq(runs.id, call.runId)),
+      )
+      .returning({ id: toolEffects.id });
+    return made;
+  });
 }
 
 /**
@@ -80,7 +130,7 @@ export async function settleEffect(db: Db, effect: Effect, state: "done" | "fail
  * The calls still `calling` among `which` become `uncertain`: their process is gone, and with it their answer. Each
  * leaves its Audit row (`tool.uncertain`). Gives how many.
  */
-export async function uncertainCalls(db: Db, which?: SQL): Promise<number> {
+export async function uncertainCalls(db: Db | Tx, which?: SQL): Promise<number> {
   const marked = await db.transaction(async (tx) => {
     const rows = await tx
       .update(toolEffects)
@@ -109,7 +159,7 @@ export const uncertainCallsOf = (db: Db, connection: string) =>
   uncertainCalls(db, and(eq(toolEffects.connection, connection), notHeld(toolEffects.workspaceId)));
 
 /** One `tool.uncertain` row per call: the Job, the tool and the action, never the input. */
-async function recordUncertain(db: Db | Tx, ids: string[]) {
+export async function recordUncertain(db: Db | Tx, ids: string[]) {
   const rows = await db
     .select({ e: toolEffects, ownerId: runs.ownerId, agentId: runs.agentId, toolName: tools.name, own: user.id })
     .from(toolEffects)
@@ -139,9 +189,18 @@ async function recordUncertain(db: Db | Tx, ids: string[]) {
  */
 export const uncertainOf = (db: Db | Tx, runId: string, reader: string | null) =>
   db
-    .select({ id: toolEffects.id, toolId: toolEffects.toolId, action: toolEffects.action, startedAt: toolEffects.startedAt, toolName: tools.name })
+    .select({
+      id: toolEffects.id,
+      toolId: toolEffects.toolId,
+      action: toolEffects.action,
+      startedAt: toolEffects.startedAt,
+      toolName: tools.name,
+      // Its Question while it can still be answered: one ended with its step or run asks nobody any more.
+      questionId: questions.id,
+    })
     .from(toolEffects)
     .leftJoin(tools, eq(tools.id, toolEffects.toolId))
+    .leftJoin(questions, and(eq(questions.id, toolEffects.questionId), eq(questions.status, "pending")))
     .where(
       and(
         eq(toolEffects.runId, runId),
