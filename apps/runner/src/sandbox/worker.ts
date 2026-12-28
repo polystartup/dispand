@@ -390,7 +390,7 @@ export class Sandbox {
       );
       // The worker's own: paths, no secret, so on the command line.
       // A command worker's Node `fetch` takes its proxy from HTTPS_PROXY too, as curl and git do.
-      const route = isCommandWorker ? { ...egress?.env, NODE_USE_ENV_PROXY: "1" } : egress?.env;
+      const route = { ...NO_PROXY_ENV, ...(isCommandWorker ? { ...egress?.env, NODE_USE_ENV_PROXY: "1" } : egress?.env) };
       const own = { HOME: "/tmp", CLAUDE_CONFIG_DIR: claudeConfigDir, CODEX_HOME: codexHome, ...route, ...commandWorker?.env, ...this.options.extraEnv };
       const flags = [
         "run",
@@ -752,6 +752,17 @@ export function workerEnv(env: NodeJS.ProcessEnv, inherited: NodeJS.ProcessEnv =
   }
   return out;
 }
+
+/**
+ * Every proxy variable `docker run` would otherwise fill from the Docker client's own configuration, set empty: a worker's
+ * proxy is only the one the runner gives it (`egress`).
+ */
+const NO_PROXY_ENV = Object.fromEntries(
+  ["HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY", "FTP_PROXY", "ALL_PROXY"].flatMap((k) => [
+    [k, ""],
+    [k.toLowerCase(), ""],
+  ]),
+);
 
 /** The docker client's own settings, from the supervisor's environment: which daemon, which config. */
 function dockerEnv(): Record<string, string> {

@@ -74,6 +74,9 @@ test("a runner tool's worker runs its pinned image with its command as entrypoin
   // No model route: no base URL, no key of the runner's.
   expect(args.join(" ")).not.toMatch(/ANTHROPIC_BASE_URL|ANTHROPIC_API_KEY/);
   expect(args).not.toContain("tool-secret");
+  // Each proxy variable is the runner's to set, none left for the Docker client's configuration to fill.
+  const set = new Set(after(args, "-e").map((e) => e.slice(0, e.indexOf("="))));
+  for (const k of ["HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY", "FTP_PROXY", "ALL_PROXY"]) expect([set.has(k), set.has(k.toLowerCase())]).toEqual([true, true]);
   expect(served.launch.secrets).toEqual(["tool-secret"]);
   await served.remove();
   expect(existsSync(scratch)).toBe(false);
