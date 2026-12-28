@@ -994,6 +994,7 @@
     "triggerHeld": "Ce déclencheur est en pause : modifiez-le dans Dispand.",
     "agentModelByTags": "Cet agent choisit son modèle par étiquettes pour chaque Job : changez son modèle dans Dispand.",
     "spendingMoved": "Ce réglage a changé depuis que la page l’a lu : relisez-le.",
+    "agentRebuild": "Cette page a été créée pour une version antérieure de Dispand et ne peut plus modifier les agents : demandez à son agent de la refaire.",
     "agentMoved": "Cet agent a changé depuis que la page l’a lu : relisez-le.",
     "toolMoved": "Cet outil a changé depuis que la page l’a lu : relisez-le.",
     "pluginMoved": "Ce plugin a changé depuis que la page l’a lu : relisez-le.",

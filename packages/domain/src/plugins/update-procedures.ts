@@ -31,7 +31,7 @@ import { type After, checkChoices, inUse, privatelyUsed } from "./closure.ts";
 import { changelogSection } from "./release-notes.ts";
 import { applyTable, type TablePlan, tablePlan, tablesOf } from "./table-apply.ts";
 import { type PrimitiveDefinition } from "./definitions.ts";
-import { agentValues, type ChangeClass, elementPlans, type UpdatableKind } from "./update.ts";
+import { agentValues, type ChangeClass, type ElementPlan, elementPlans, type UpdatableKind } from "./update.ts";
 import { sameValue, withoutGone } from "./overrides.ts";
 import { agents as agentProcedures } from "../agents/procedures.ts";
 import { recordToolUpdated, tools as toolProcedures } from "../tools/procedures.ts";
@@ -591,6 +591,29 @@ function handedToStem(shown: Awaited<ReturnType<typeof updatePlan>>, input: { ta
 }
 
 /**
+ * One element's new values, through its own procedure and its checks. An agent is written whole: as it is now, not as it was
+ * when the plan was made, with the plugin's fields over it.
+ */
+async function writeElement(context: InitialContext, e: ElementPlan, gone: Set<string>): Promise<void> {
+  const procedure = e.kind === "tool" ? toolProcedures.update : e.kind === "agent" ? agentProcedures.update : triggerProcedures.update;
+  const [agent] = e.kind === "agent" ? await agentsWithTables(context.db).where(eq(agentsTable.id, e.id)) : [];
+  const now = agent ? await agentValues(context.db, agent) : null;
+  // A tool the update gives it starts with every action on Ask: the screen showed the tool, not what of it would run unasked.
+  const gained = now && Array.isArray(e.plan.set.toolIds) ? (e.plan.set.toolIds as string[]).filter((toolId) => !now.toolIds.includes(toolId)) : [];
+  // Each field it changes as the update planned from (`read`), without what the update itself removed: one moved since,
+  // a table taken away included, is refused, never given back.
+  const planned = withoutGone(e.current, gone);
+  const read = Object.fromEntries(Object.keys(e.plan.set).map((field) => [field, planned[field] ?? null]));
+  const written = now
+    ? { ...now, ...e.plan.set, id: e.id, read, ...(gained.length ? { toolPermissions: gained.map((toolId) => ({ toolId, unasked: [] })) } : {}) }
+    : { ...e.plan.set, id: e.id };
+  // The rest sent as read just above, and held to under the agent's lock (`expectState`): a save meanwhile is never undone.
+  const held = now ? { expectState: canonicalHash({ id: e.id, ...now }) } : {};
+  // The plugin's new values go underneath in the same write: refused or cut, the next update offers the change again.
+  await call(procedure as never, written as never, { context: { ...context, ...held, pluginUpstream: e.plan.upstream, pageAct: undefined } as never });
+}
+
+/**
  * Updates the plugin to its entry's current commit. What its owner left alone follows the
  * plugin; what they changed stays, with the plugin's new value underneath, unless its conflict's
  * key is in `take`. An update with a conflict, a widening change or a change of wording applies
@@ -749,22 +772,8 @@ export const update = managerProcedure
       const failed: { name: string; reason: Text }[] = [];
       for (const kind of ["tool", "agent", "trigger"] as const) {
         for (const e of elements.filter((e) => e.kind === kind && Object.keys(e.plan.set).length)) {
-          const procedure = kind === "tool" ? toolProcedures.update : kind === "agent" ? agentProcedures.update : triggerProcedures.update;
           try {
-            // An agent is written whole: as it is now, not as it was when the plan was made, with the plugin's fields over it.
-            const [agent] = kind === "agent" ? await agentsWithTables(context.db).where(eq(agentsTable.id, e.id)) : [];
-            const now = agent ? await agentValues(context.db, agent) : null;
-            // A tool the update gives it starts with every action on Ask: the screen showed the tool, not what of it would run unasked.
-            const gained = now && Array.isArray(e.plan.set.toolIds) ? (e.plan.set.toolIds as string[]).filter((toolId) => !now.toolIds.includes(toolId)) : [];
-            // Each field it changes as the update planned from (`read`), without what the update itself removed: one moved since,
-            // a table taken away included, is refused, never given back.
-            const planned = withoutGone(e.current, gone);
-            const read = Object.fromEntries(Object.keys(e.plan.set).map((field) => [field, planned[field] ?? null]));
-            const written = now
-              ? { ...now, ...e.plan.set, id: e.id, read, ...(gained.length ? { toolPermissions: gained.map((toolId) => ({ toolId, unasked: [] })) } : {}) }
-              : { ...e.plan.set, id: e.id };
-            // The plugin's new values go underneath in the same write: refused or cut, the next update offers the change again.
-            await call(procedure as never, written as never, { context: { ...context, pluginUpstream: e.plan.upstream, pageAct: undefined } as never });
+            await writeElement(context, e, gone);
           } catch (err) {
             if (!(err instanceof ORPCError)) throw err;
             failed.push({ name: e.name, reason: reasonOf(err) });

@@ -48,8 +48,13 @@ type Shown = { id: string; name: string; description: string; instructions: stri
  * What a page read of an agent, as a token (`shown.ts`): what it was shown and all of its settings, read apart: a save between
  * the two reads leaves a token no agent matches, refused at its change.
  */
-const seenOf = async (secrets: SecretBox, db: Db | Tx, shown: Shown) =>
-  shownToken(secrets, "agent", shown.id, { hash: (await stateOf(db, shown.id)).hash, shown: shownOf(shown) });
+const seenOf = async (secrets: SecretBox, db: Db | Tx, shown: Shown) => {
+  const { row, hash } = await stateOf(db, shown.id);
+  return shownToken(secrets, "agent", shown.id, { hash, picks: picksOf(row), shown: shownOf(shown) });
+};
+
+/** How it picks its model, beyond its settings' hash: a page changing its model was shown how. */
+const picksOf = (row: { modelRule: unknown; effort: unknown }) => ({ modelRule: row.modelRule ?? null, effort: row.effort ?? null });
 
 /** The fields the page was shown, by their names there. */
 const shownOf = (a: Shown) => ({
@@ -185,15 +190,18 @@ const agentsChange: PageAct = {
       name: Name.optional(),
       model: Model.optional(),
       instructions: Instructions.optional(),
-      seen: z.string().max(128),
+      seen: z.string().max(128).optional(),
+      // A version built before `seen` sends what it showed of three fields: refused, with how to get one that holds.
+      was: z.unknown().optional(),
     })
     .refine((i) => i.name !== undefined || i.model !== undefined || i.instructions !== undefined, "Give a name, a model or instructions"),
-  act: async (context, input: { agentId: string; name?: string; model?: string | null; instructions?: string; seen: string }, page) => {
+  act: async (context, input: { agentId: string; name?: string; model?: string | null; instructions?: string; seen?: string }, page) => {
+    if (!input.seen) throw new ORPCError("BAD_REQUEST", message("pages.agentRebuild"));
     const { workspaceId } = context.access;
     await inReach(context.db, workspaceId, input.agentId);
     const { row, values, hash } = await stateOf(context.db, input.agentId);
     const shown = shownOf({ ...row, instructions: row.systemPrompt, matchesTags: row.modelRule !== null });
-    asShown(context.secrets, { kind: "agent", id: input.agentId, value: { hash, shown } }, input.seen, "pages.agentMoved");
+    asShown(context.secrets, { kind: "agent", id: input.agentId, value: { hash, picks: picksOf(row), shown } }, input.seen, "pages.agentMoved");
     // Its model is matched by tags at each Job's start: a fixed one written here would change nothing.
     if (input.model !== undefined && row.modelRule) throw new ORPCError("BAD_REQUEST", message("pages.agentModelByTags"));
     const changes = {

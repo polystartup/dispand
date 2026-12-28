@@ -42,6 +42,10 @@ test("a page with manager rights lists the workspace's agents and changes one's 
     code: "CONFLICT",
     data: { key: "pages.agentMoved" },
   });
+  // A version built before tokens sends what it showed of three fields: told to have its page built again.
+  await expect(
+    s.use("agents_change", { agentId: s.agent.id, name: "Order writer", was: { name: "Order drafter", model: null, instructions: "Draft orders." } }),
+  ).rejects.toMatchObject({ code: "BAD_REQUEST", data: { key: "pages.agentRebuild" } });
   await s.use("agents_change", { agentId: s.agent.id, name: "Order writer", instructions: "Write orders.", seen });
   const after = await s.row(s.agent.id);
   expect(after).toMatchObject({
@@ -59,6 +63,7 @@ test("a page with manager rights lists the workspace's agents and changes one's 
     .where(and(eq(audit.resourceId, s.id), eq(audit.action, "page.used")))
     .orderBy(audit.at);
   expect(used).toMatchObject([
+    { result: "refused", details: { tool: "agents_change" } },
     { result: "refused", details: { tool: "agents_change" } },
     { actor: { type: "user", userId: "mia" }, result: "ok", details: { tool: "agents_change", agentId: s.agent.id, fields: 2 } },
     { result: "refused", details: { tool: "agents_change" } },
