@@ -222,8 +222,8 @@ const agentsChange: PageAct = {
       // The whole agent as read above, checked by the save with the agent locked: a save meanwhile is never undone.
       { ...context, expectState: hash },
       ["agents", "update"],
-      // A model written only while none is matched by tags, checked under the save's lock too.
-      { id: input.agentId, ...kept, ...changes, ...(input.model === undefined ? {} : { read: { modelRule: null } }) },
+      // How it picks its model as the token says, checked under the save's lock too: a model written only while none is matched by tags.
+      { id: input.agentId, ...kept, ...changes, read: { modelRule: row.modelRule ?? null } },
       page,
       async (tx, id) => {
         await page.hold(tx);

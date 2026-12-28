@@ -391,6 +391,7 @@ export async function updatePlan(context: UpdateContext & Parameters<typeof tabl
     reviewed,
     releaseNotes,
     skillValues: skill?.values ?? {},
+    elements,
     runsNatively,
   };
 }
@@ -660,9 +661,10 @@ export const update = managerProcedure
       const toStem = handed.length + handedTables.length > 0;
       const assistant = toStem ? await findAssistant(context.db, context.access.workspaceId) : null;
       if (toStem && !assistant) throw new ORPCError("BAD_REQUEST", message("plugins.update.assistantFirst"));
-      const elements = (await elementPlans(context.db, context.access.workspaceId, row, contents, input.take)).filter(
-        (e) => !shown.leaving.has(`${e.kind}:${e.id}`),
-      );
+      // Made only as previewed, the plans its token covers, as checked above: planned again, a table or tool found since would be granted unseen.
+      const planned =
+        context.asPreviewed && !input.take.length ? shown.elements : await elementPlans(context.db, context.access.workspaceId, row, contents, input.take);
+      const elements = planned.filter((e) => !shown.leaving.has(`${e.kind}:${e.id}`));
       // What the update deletes leaves the plugin's values kept underneath too: an imported agent's are its install's, which name every tool it came with.
       const gone = new Set(shown.removals.filter((r) => input.choices[r.key] !== "keep").map((r) => r.id));
       for (const e of elements) {
