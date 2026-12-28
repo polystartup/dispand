@@ -252,17 +252,15 @@ test("another agent's change stays on the list once retention deletes that agent
   // Another agent's Job writes the row; then retention deletes that Job before the next pick.
   const other = await call(router.agents.create, { name: "Writer", harnessId: s.harness.id, systemPrompt: "", bundles: ["data"] }, { context: s.context });
   const writer = newId("run");
-  await s.context.db
-    .insert(runs)
-    .values({
-      id: writer,
-      workspaceId: s.context.workspaceId,
-      ownerId: s.context.ownerId,
-      source: "agent",
-      agentId: other.id,
-      version: 1,
-      status: "succeeded",
-    });
+  await s.context.db.insert(runs).values({
+    id: writer,
+    workspaceId: s.context.workspaceId,
+    ownerId: s.context.ownerId,
+    source: "agent",
+    agentId: other.id,
+    version: 1,
+    status: "succeeded",
+  });
   await s.jobWrite(writer, lead.id, { [s.priority.id]: 5 });
   await s.context.db.delete(runs).where(eq(runs.id, writer));
   expect(await s.namesOf(await s.scheduler.tick())).toEqual(["Lead"]);
