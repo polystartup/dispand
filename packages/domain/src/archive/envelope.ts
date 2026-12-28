@@ -1,5 +1,5 @@
-import { Decrypter, Encrypter, generateX25519Identity, identityToRecipient, type Recipient, Stanza } from "age-encryption";
-import { createCipheriv, randomBytes, scrypt } from "node:crypto";
+import { Decrypter, Encrypter, generateX25519Identity, type Identity, identityToRecipient, type Recipient, Stanza } from "age-encryption";
+import { createCipheriv, createDecipheriv, randomBytes, scrypt } from "node:crypto";
 import { createReadStream, createWriteStream } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { join } from "node:path";
@@ -54,23 +54,60 @@ export async function moveKey(): Promise<{ identity: string; recipient: string }
   return { identity, recipient: await identityToRecipient(identity) };
 }
 
+/** The key of age's scrypt recipient type (https://age-encryption.org/v1, "The scrypt recipient type"), made on Node's thread pool. */
+function scryptKey(passphrase: string, salt: Buffer, logN: number): Promise<Buffer> {
+  const options = { N: 2 ** logN, r: 8, p: 1, maxmem: 2 * 1024 * 2 ** logN };
+  return new Promise((resolve, reject) =>
+    scrypt(passphrase, Buffer.concat([Buffer.from("age-encryption.org/v1/scrypt"), salt]), 32, options, (err, made) => (err ? reject(err) : resolve(made))),
+  );
+}
+
 /**
- * A passphrase as age's scrypt recipient (https://age-encryption.org/v1, "The scrypt recipient type"), its key made on Node's
- * thread pool. The library's own (`setPassphrase`) makes it in JavaScript, which would hold the whole server for more than a
- * second at each export; its `Recipient` is what it offers for another. `Decrypter.addPassphrase` opens it as its own.
+ * A passphrase as age's scrypt recipient. The library's own (`setPassphrase`) makes its key in JavaScript, which would hold the
+ * whole server for more than a second at each export; its `Recipient` is what it offers for another.
  */
 function passphraseRecipient(passphrase: string): Recipient {
   return {
     async wrapFileKey(fileKey) {
       const salt = randomBytes(16);
-      const options = { N: 2 ** SCRYPT_LOG_N, r: 8, p: 1, maxmem: 2 * 1024 * 2 ** SCRYPT_LOG_N };
-      const key = await new Promise<Buffer>((resolve, reject) =>
-        scrypt(passphrase, Buffer.concat([Buffer.from("age-encryption.org/v1/scrypt"), salt]), 32, options, (err, made) => (err ? reject(err) : resolve(made))),
-      );
+      const key = await scryptKey(passphrase, salt, SCRYPT_LOG_N);
       // A key used once: its nonce is zero, as the format says.
       const cipher = createCipheriv("chacha20-poly1305", key, Buffer.alloc(12), { authTagLength: 16 });
       const body = Buffer.concat([cipher.update(fileKey), cipher.final(), cipher.getAuthTag()]);
       return [new Stanza(["scrypt", salt.toString("base64").replaceAll("=", ""), String(SCRYPT_LOG_N)], new Uint8Array(body))];
+    },
+  };
+}
+
+/**
+ * The reader's side of `passphraseRecipient`, for the same reason: what opens a scrypt stanza, the library's own
+ * (`addPassphrase`) or ours. A key that doesn't open it is `null`, for the next identity to say so. Run after the check of
+ * the header in `decrypted`, which allows one stanza only and caps its work factor.
+ */
+function passphraseIdentity(passphrase: string): Identity {
+  return {
+    async unwrapFileKey(stanzas) {
+      const [stanza] = stanzas;
+      if (stanza?.args[0] !== "scrypt") return null;
+      const [, saltText = "", logN = ""] = stanza.args;
+      const salt = Buffer.from(saltText, "base64");
+      // Unpadded base64 of 16 bytes, nothing else, as the format says.
+      if (
+        stanza.args.length !== 3 ||
+        !/^[1-9][0-9]*$/.test(logN) ||
+        salt.length !== 16 ||
+        salt.toString("base64").replaceAll("=", "") !== saltText ||
+        stanza.body.length !== 32
+      )
+        refuse("archive.notArchive");
+      const key = await scryptKey(passphrase, salt, Number(logN));
+      const decipher = createDecipheriv("chacha20-poly1305", key, Buffer.alloc(12), { authTagLength: 16 });
+      decipher.setAuthTag(stanza.body.subarray(16));
+      try {
+        return new Uint8Array(Buffer.concat([decipher.update(stanza.body.subarray(0, 16)), decipher.final()]));
+      } catch {
+        return null;
+      }
     },
   };
 }
@@ -326,7 +363,7 @@ async function* decrypted(source: AsyncIterable<Uint8Array>, key: ArchiveKey): A
       return null;
     },
   });
-  if ("passphrase" in key) decrypter.addPassphrase(typed(key.passphrase));
+  if ("passphrase" in key) decrypter.addIdentity(passphraseIdentity(typed(key.passphrase)));
   else decrypter.addIdentity(key.identity);
   decrypter.addIdentity({ unwrapFileKey: () => refuse("passphrase" in key ? "archive.wrongPassphrase" : "archive.wrongKey") });
 

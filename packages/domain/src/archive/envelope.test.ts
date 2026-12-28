@@ -1,5 +1,5 @@
 // @module-tag long-running
-import { Encrypter } from "age-encryption";
+import { Decrypter, Encrypter } from "age-encryption";
 import { once } from "node:events";
 import { mkdtemp, readdir, readFile, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -274,6 +274,22 @@ test("a passphrase work factor over the cap is refused before any work", async (
     expect(await problems(Buffer.from(text.replace(` ${SCRYPT_LOG_N}\n`, ` ${logN}\n`), "latin1"), PASSPHRASE)).toEqual([{ key: "archive.workFactor" }]);
     expect(performance.now() - started).toBeLessThan(200);
   }
+});
+
+test("a passphrase file opens both ways: the library's opens here, and ours with the library", async () => {
+  const encrypter = new Encrypter();
+  encrypter.setPassphrase(PASSPHRASE.passphrase);
+  const theirs = await encrypter.encrypt(await tarOf({ name: "files/a1" }));
+  const archive = await openArchive(each([theirs]), PASSPHRASE, dir, ROOM);
+  expect(await all(archive.entries())).toEqual([{ name: "files/a1", size: 1 }]);
+  expect(Buffer.from(await bytesOf(archive.open("files/a1"))).toString()).toBe("x");
+  await archive.close();
+  expect(await problems(theirs, { passphrase: "another" })).toEqual([{ key: "archive.wrongPassphrase" }]);
+
+  const decrypter = new Decrypter();
+  decrypter.addPassphrase(PASSPHRASE.passphrase);
+  const tar = await decrypter.decrypt(await sealed(PASSPHRASE));
+  expect(Buffer.from(tar.subarray(257, 262)).toString()).toBe("ustar");
 });
 
 /** A tar header and its body, by hand: what the packer wouldn't write. */
