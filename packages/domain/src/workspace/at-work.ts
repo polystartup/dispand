@@ -1,3 +1,4 @@
+import { CHECK_REFUSALS } from "@dispand/runner-protocol";
 import { ORPCError } from "@orpc/server";
 import { and, eq, exists, gt, inArray, isNotNull, isNull, ne, or, type SQL, type SQLWrapper, sql } from "drizzle-orm";
 import { unionAll } from "drizzle-orm/pg-core";
@@ -192,7 +193,7 @@ export async function atWork(db: Db | Tx, workspaceId: string, now: Date): Promi
       and(
         eq(runs.workspaceId, workspaceId),
         sql`exists (select 1 from jsonb_array_elements(coalesce(${runs.proof}, '[]'::jsonb)) p where p->>'kind' = 'check'
-          and (p->>'at' is null or p->>'error' in (${CHECK_STOPPED}, ${CHECK_LOST}))
+          and (p->>'at' is null or p->>'error' in (${CHECK_STOPPED}, ${CHECK_LOST}, ${CHECK_REFUSALS.cut}))
           and (p->>'startedAt')::timestamptz > ${since(now, CHECK_OPEN_MS).toISOString()}::timestamptz)`,
       ),
     );

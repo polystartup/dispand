@@ -36,8 +36,19 @@ export function checkOutcome(check: JobCheckProof): string {
   if (check.passed === false) return check.timedOut ? "timed_out" : "failed";
   if (check.error === CHECK_STOPPED) return "stopped";
   if (check.error === CHECK_LOST) return "lost";
+  if (check.error === CHECK_REFUSALS.cut) return "cut";
   return "not_run";
 }
+
+/**
+ * A check its runner cut short or never got (a drain, a restart, a lost connection, a sandbox not ready yet): it runs again
+ * once the runner is back, as many times as that takes within `RERUN_FOR_MS` of the Job's first check. None counts as a try.
+ */
+const RERUN = new Set<string>([CHECK_REFUSALS.stopping, CHECK_REFUSALS.offline, CHECK_REFUSALS.cut, CHECK_REFUSALS.sandboxPending]);
+/** How long after its first check a Job still runs one again (`RERUN`). */
+const RERUN_FOR_MS = 30 * 60_000;
+/** How long a Job waits before it runs a cut check again: a runner's restart. */
+export const RERUN_MS = 60_000;
 
 /** How often a Job whose organization the install refuses looks again before its check starts (`waits`). */
 const REFUSED_RETRY_MS = 60_000;
@@ -72,9 +83,17 @@ export class RunnerChecks {
       const passes = run && "doneWhen" in run.trigger ? run.trigger.doneWhen?.passes : undefined;
       // A Job stopped since its caller read it: no check is sent for it.
       if (!run || !passes || !ACTIVE_RUN.includes(run.status)) return false;
-      const check = (run.proof ?? []).findLast((p): p is JobCheckProof => p.kind === "check");
-      if (check && check.at !== null) return false;
-      if (check) {
+      const checks = (run.proof ?? []).filter((p): p is JobCheckProof => p.kind === "check");
+      const check = checks.at(-1);
+      if (check && check.at !== null) {
+        if (!check.error || !RERUN.has(check.error) || Date.now() - Date.parse(checks[0]!.startedAt) > RERUN_FOR_MS) return false;
+        const wait = Date.parse(check.at) + RERUN_MS - Date.now();
+        if (wait > 0) {
+          this.wake(runId, `rerun:${check.requestId}`, wait);
+          return true;
+        }
+        // Its runner had time to come back: a new check, as the first one was sent.
+      } else if (check) {
         const left = Date.parse(check.startedAt) + passes.minutes * 60_000 + GRACE_MS - Date.now();
         if (left > 0) {
           if (!this.asked.has(check.requestId)) this.wake(runId, check.requestId, left);

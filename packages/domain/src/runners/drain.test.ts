@@ -189,9 +189,20 @@ test("a check is sent to a runner on 66 or later and answered by it; an older or
   send({ type: "check.ran", requestId: "req_1", sha: "a".repeat(40), exitCode: 0, output: "ok", durationMs: 9 });
   expect(await asked).toMatchObject({ sha: "a".repeat(40), exitCode: 0 });
   send({ type: "runner.draining", leftMs: 300_000, sessions: [] });
-  await vi.waitFor(() => expect(hub.draining(runnerId)).not.toBeNull());
+  await vi.waitFor(async () => expect(await hub.draining(runnerId)).not.toBeNull());
   expect(await hub.runCheck(runnerId, check("req_2"))).toMatchObject({ error: CHECK_RUNNER_STOPPING });
   expect(got.filter((m) => m.type === "check.run")).toHaveLength(1);
   // A runner that isn't connected is never sent it: it ran nowhere, which a hold needn't wait for.
   expect(await hub.runCheck("rn_elsewhere", check("req_3"))).toMatchObject({ error: CHECK_REFUSALS.offline });
+});
+
+test("a check its runner disconnects from while it runs is cut, not refused: it may run on there", async () => {
+  const { hub, runnerId, got, ws } = await connected();
+  const asked = hub.runCheck(runnerId, {
+    ...{ type: "check.run" as const, requestId: "req_cut", repository: "https://github.com/a/b", branch: "main" },
+    ...{ command: "npm test", timeoutMs: 60_000 },
+  });
+  await vi.waitFor(() => expect(got).toContainEqual(expect.objectContaining({ requestId: "req_cut" })));
+  ws.terminate();
+  expect(await asked).toMatchObject({ error: CHECK_REFUSALS.cut });
 });

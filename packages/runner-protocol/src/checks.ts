@@ -83,6 +83,8 @@ export const CHECK_REFUSALS = {
   busy: "The check couldn't run: its runner already runs as many checks as it can at once. Run the Job again later.",
   /** The server's, for a runner it couldn't send the check to: it never ran, so a workspace's hold doesn't wait for it. */
   offline: "The check couldn't run: its runner is offline. Run the Job again once it's back.",
+  /** The server's, for a check its runner disconnected from while it ran: it may run on there, so a hold waits for it. */
+  cut: "The check was cut short: its runner disconnected while it ran.",
   /** The server's, for a runner before `CHECK_PROTOCOL`. */
   needsUpdate: "The check couldn't run: its runner needs an update to run checks.",
 } as const;

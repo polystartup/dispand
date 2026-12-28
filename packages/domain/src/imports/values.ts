@@ -186,7 +186,11 @@ const KEPT_ERRORS = new Set<string>([...Object.values(CHECK_REFUSALS), CHECK_NO_
  * hold doesn't wait for it, `workspace/at-work.ts`); words that are none of the fixed ones are its failure to start.
  */
 const importedError = (open: boolean, error: string | null) =>
-  open || error === CHECK_LOST || error === CHECK_STOPPED ? CHECK_INTERRUPTED : error === null || KEPT_ERRORS.has(error) ? error : CHECK_REFUSALS.notStarted;
+  open || error === CHECK_LOST || error === CHECK_STOPPED || error === CHECK_REFUSALS.cut
+    ? CHECK_INTERRUPTED
+    : error === null || KEPT_ERRORS.has(error)
+      ? error
+      : CHECK_REFUSALS.notStarted;
 export const proofOf = (p: HistoryRecord<"jobs">["proof"], contentRemoved: boolean): db.JobProof[] | null =>
   p &&
   p.flatMap((i): db.JobProof[] => {

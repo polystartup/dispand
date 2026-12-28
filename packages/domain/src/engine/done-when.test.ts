@@ -2,7 +2,7 @@ import { call } from "@orpc/server";
 import { and, eq, inArray } from "drizzle-orm";
 import { expect, onTestFinished, test, vi } from "vitest";
 import { CHECK_REFUSALS, STEERED_START_PROTOCOL } from "@dispand/runner-protocol";
-import { audit, events, rows, runners, runs, stepRuns } from "../db/schema.ts";
+import { audit, events, type JobCheckProof, rows, runners, runs, stepRuns } from "../db/schema.ts";
 import { stored } from "../messages/index.ts";
 import { callPlatformTool } from "../platform/call.ts";
 import { router } from "../rpc/router.ts";
@@ -11,7 +11,7 @@ import type { DoneWhen, TriggerConfig } from "../triggers/model.ts";
 import { MAX_CLAIMS } from "../jobs/proof.ts";
 import { atWork } from "../workspace/at-work.ts";
 import { IMPORT, ROW_WRITES } from "./done-when.ts";
-import { CHECK_LOST, CHECK_NOT_IN_TRIAL, CHECK_STOPPED } from "./runner-check.ts";
+import { CHECK_LOST, CHECK_NOT_IN_TRIAL, CHECK_STOPPED, RERUN_MS } from "./runner-check.ts";
 import { Engine } from "./engine.ts";
 import { CLOUD_SOURCE } from "./harness.ts";
 import { Scheduler } from "./scheduler.ts";
@@ -232,7 +232,7 @@ test("a Job whose trigger asks for a check is checked by its runner on the branc
   const failing = [
     [{ sha: "b".repeat(40), exitCode: 1, output: "1 failed", durationMs: 9 }, stored("engine.fail.doneWhen.checkFailed", { sha: "bbbbbbb", code: 1 })],
     [{ sha: "c".repeat(40), timedOut: true, durationMs: 9 }, stored("engine.fail.doneWhen.checkTimedOut", { minutes: 20, sha: "ccccccc" })],
-    [{ error: CHECK_REFUSALS.stopping, durationMs: 0 }, stored("engine.fail.doneWhen.checkCouldntRun", { reason: CHECK_REFUSALS.stopping })],
+    [{ error: CHECK_REFUSALS.branch, durationMs: 0 }, stored("engine.fail.doneWhen.checkCouldntRun", { reason: CHECK_REFUSALS.branch })],
     // A runner's own words are kept as none of its refusals: they would outlive the content period.
     [{ error: "secret words of the runner's", durationMs: 0 }, stored("engine.fail.doneWhen.checkCouldntRun", { reason: CHECK_REFUSALS.notStarted })],
   ] as const;
@@ -282,6 +282,31 @@ test("a Job whose last step ran in a cloud session has no runner for its check, 
     status: "failed",
     proof: [{ kind: "check", runnerId: null, error: expect.stringMatching(/ran on no runner/) }],
   });
+});
+
+test("a check its runner's drain cut runs again once the runner is back, as no try: the Job ends as the new one says", async () => {
+  const s = await setup();
+  const go = await s.trigger({ kind: "manual", placement: "button" }, { passes });
+  let first = true;
+  s.adapter.checkReply = async () => {
+    if (!first) return { sha: "a".repeat(40), exitCode: 0, output: "ok", durationMs: 1 };
+    first = false;
+    return { error: CHECK_REFUSALS.stopping, durationMs: 0 };
+  };
+  const runId = await s.start(go.id);
+  await s.end(runId, false);
+  await vi.waitFor(async () => expect((await s.runOf(runId)).proof).toMatchObject([{ kind: "check", error: CHECK_REFUSALS.stopping }]));
+  expect((await s.runOf(runId)).status).toBe("running");
+  // Its runner had time to come back (a restart's recovery looks again too).
+  const [cut] = (await s.runOf(runId)).proof as JobCheckProof[];
+  await s.context.db
+    .update(runs)
+    .set({ proof: [{ ...cut!, at: new Date(Date.now() - RERUN_MS - 1000).toISOString() }] })
+    .where(eq(runs.id, runId));
+  await s.engine.recover();
+  await vi.waitFor(async () => expect((await s.runOf(runId)).status).toBe("succeeded"));
+  expect((await s.runOf(runId)).proof).toMatchObject([{ error: CHECK_REFUSALS.stopping }, { passed: true, exitCode: 0 }]);
+  expect(s.adapter.checks).toHaveLength(2);
 });
 
 test("a Job whose organization the install refuses starts no check until the refusal ends", async () => {

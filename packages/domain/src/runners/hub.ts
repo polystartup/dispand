@@ -137,6 +137,13 @@ export type RunnerAdmission = (runner: { id: string; tokenHash: string }) => boo
 /** Why `request` got no reply. */
 export class RunnerRequestFailed extends Error {
   override name = "RunnerRequestFailed";
+  /** `sent` false: the request never reached the runner, so nothing of it runs there. */
+  constructor(
+    message: string,
+    readonly sent = true,
+  ) {
+    super(message);
+  }
 }
 
 type Connection = {
@@ -509,7 +516,7 @@ export class RunnerHub {
           ? CHECK_REFUSALS.offline
           : conn.protocol < CHECK_PROTOCOL
             ? CHECK_NEEDS_UPDATE
-            : conn.draining
+            : conn.draining !== undefined
               ? CHECK_RUNNER_STOPPING
               : undefined;
         if (refusal) {
@@ -520,10 +527,10 @@ export class RunnerHub {
         result = reply.error !== undefined ? "refused" : reply.exitCode === 0 && !reply.timedOut ? "passed" : "failed";
         return reply;
       } catch (err) {
-        // Never sent: no runner has it.
+        // Never sent: no runner has it. Sent, then its runner gone: it may run on there.
         if (err instanceof RunnerRequestFailed && err.message === "runner offline") {
-          result = "refused";
-          return { type: "check.ran" as const, requestId: msg.requestId, durationMs: 0, error: CHECK_REFUSALS.offline };
+          result = err.sent ? "cut" : "refused";
+          return { type: "check.ran" as const, requestId: msg.requestId, durationMs: 0, error: err.sent ? CHECK_REFUSALS.cut : CHECK_REFUSALS.offline };
         }
         recordError(span, errorKind(err));
         throw err;
@@ -613,7 +620,7 @@ export class RunnerHub {
     });
     // Not awaited: a write stalled by backpressure must not hold the caller past the timeout.
     void this.send(runnerId, msg).then((written) => {
-      if (!written) this.waiting.get(msg.requestId)?.reject(new RunnerRequestFailed("runner offline"));
+      if (!written) this.waiting.get(msg.requestId)?.reject(new RunnerRequestFailed("runner offline", false));
     });
     return reply;
   }
