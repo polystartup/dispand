@@ -112,7 +112,7 @@ export const STEERED_START_PROTOCOL = 46;
  * test until this is set again, so whoever makes one bumps `PROTOCOL_VERSION`, and decides here
  * whether `OLDEST_PROTOCOL_VERSION` goes up with it (a runner before it can't parse or honor the change).
  */
-export const PROTOCOL_DIGEST = "sha256:1dc5301afcc3829f0a94ada358dcda16b6c5beb9e750f38edf32b27f8cdc5053";
+export const PROTOCOL_DIGEST = "sha256:e9cd53e8381fcd56168e5ddfb7f3823017e56fd10befec7fb089d98a3ee9c7e7";
 
 /** A message that isn't valid JSON or doesn't match the protocol. */
 export class ProtocolError extends Error {
