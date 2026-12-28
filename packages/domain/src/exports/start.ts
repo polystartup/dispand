@@ -2,7 +2,7 @@ import { mkdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ORPCError } from "@orpc/server";
-import { and, eq, inArray } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { z } from "zod";
 import { sealArchive } from "../archive/envelope.ts";
 import type { EntryWriter } from "../archive/entries.ts";
@@ -186,9 +186,17 @@ export const startExport = orgOwnerProcedure.input(ExportInput).handler(async ({
         });
         context.engine.questionChanged(workspaceId);
       };
-      const finish = async () => {
-        if (written.length) await context.db.update(heldDeliveries).set({ exported: true }).where(inArray(heldDeliveries.id, written));
-      };
+      // Called by the browser's read, which isn't in the scope of who asked: an install with row security would update nothing.
+      // The ids as one parameter: there can be more than a statement takes one by one.
+      const finish = () =>
+        inScope(scopeOf(context, workspaceId), async () => {
+          if (!written.length) return;
+          const ids = sql`(select jsonb_array_elements_text(${JSON.stringify(written)}::jsonb))`;
+          await context.db
+            .update(heldDeliveries)
+            .set({ exported: true })
+            .where(sql`${heldDeliveries.id} in ${ids}`);
+        });
       const dir = context.exportsDir ?? tmpdir();
       await mkdir(dir, { recursive: true, mode: 0o700 });
       const body = sealed(from, { purpose, passphrase, dir, writtenBy: `dispand ${context.commit ?? "0"}`, tell, finish }, done);

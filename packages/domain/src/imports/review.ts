@@ -60,8 +60,8 @@ export type ImportReview =
       /** `reconnects`: by itself, with the token it has. Any other is told of this install's address, or paired again. */
       runners: Listed<{ name: string; reconnects: boolean }>;
       accounts:
-        /** Everyone has a complete account once it is loaded: the file's, or the one they have here already. */
-        | { rule: "alone"; accounts: number }
+        /** Everyone with a sign-in in the file has a complete account once it is loaded: the file's, or the one they have here already; whoever comes without one is invited. */
+        | { rule: "alone"; accounts: number; invitations: Listed<string> }
         /** Everyone is invited, whether or not they have an account here, which nothing says. `held`: what is private to someone else than the owner, until they accept with the file's address. */
         | { rule: "shared"; invitations: Listed<string>; held: Held };
       /** The browsers whose person must turn notifications on again. */
@@ -135,7 +135,11 @@ async function reviewed(
   /** The runners' tokens come after them, among the secrets. */
   const waiting = new Map<string, { name: string; reconnects: boolean }>();
 
+  /** Everyone the load invites, by their address, in its order: whoever comes without an account, then the file's pending invitations. */
+  const invitations = list<string>();
+  const pending = list<string>();
   const see: { [K in Kind]?: (record: RecordOf<K>) => void } = {
+    invitations: (i) => add(pending, i.email),
     files: (f) => (files += f.size),
     runners: (r) => {
       if (r.revokedAt !== null) return;
@@ -175,7 +179,6 @@ async function reviewed(
 
   await ground.settle(receiving.alone, receiving.accountsOf, receiving.ownerEmail);
   ground.countHeld();
-  const invitations = list<string>();
   const held = { conversations: 0, memories: 0, pages: 0 };
   let accounts = 0;
   for (const person of ground.people.values()) {
@@ -186,6 +189,8 @@ async function reviewed(
       if (person.role !== null) add(invitations, person.email);
     } else if (person.role !== null || person.organizationRole !== null) accounts++;
   }
+  for (const email of pending.listed) add(invitations, email);
+  invitations.more += pending.more;
   const accepted: Accepted = {
     ok: true,
     from: { workspace: model.workspace, address: model.address, purpose: model.purpose },
@@ -196,7 +201,7 @@ async function reviewed(
     repairs: { listed: repaired.listed.map((r) => r.say), more: repaired.more },
     signInAgain,
     runners,
-    accounts: receiving.alone ? { rule: "alone", accounts } : { rule: "shared", invitations, held },
+    accounts: receiving.alone ? { rule: "alone", accounts, invitations } : { rule: "shared", invitations, held },
     turnNotificationsOn: takesPushKeys ? 0 : (kinds.pushSubscriptions ?? 0),
   };
   return { accepted, ground, moves, takesPushKeys };

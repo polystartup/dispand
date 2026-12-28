@@ -215,6 +215,40 @@ test("a confirmation that ran out during the wait is asked again, and the worksp
   expect(fake.organization.cancelReadying).not.toHaveBeenCalled();
 });
 
+test("switching to a backup once the workspace gets ready to move lets new Jobs start again", async () => {
+  vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+  onTestFinished(() => void vi.useRealTimers());
+  const { user, dialog } = await moving(new Date(Date.now() + 600_000), [JOB]);
+  await dialog.findByText("A Job of Clerk");
+  downloadExport.mockRejectedValueOnce(
+    Object.assign(refused("Confirm it's you, then try again. A confirmation lasts five minutes."), { data: { key: "export.notConfirmed" } }),
+  );
+  vi.advanceTimersByTime(5_000);
+  await dialog.findByRole("alert");
+  vi.useRealTimers();
+  const backup = dialog.getByRole<HTMLInputElement>("radio", { name: /^Keep a backup/ });
+  // One the server didn't get is said, and the copy stays a move.
+  fake.organization.cancelReadying.mockRejectedValueOnce(new TypeError("Failed to fetch"));
+  await user.click(backup);
+  await waitFor(() => expect(dialog.getAllByRole("alert").map((a) => a.textContent)).toContain("That didn't work. Try again."));
+  expect(backup.checked).toBe(false);
+  await user.click(backup);
+  await waitFor(() => expect(backup.checked).toBe(true));
+  expect(fake.organization.cancelReadying).toHaveBeenCalledTimes(2);
+});
+
+test("a cancel the server didn't get is said, and the move still waits until one is", async () => {
+  const { user, dialog } = await moving(new Date(Date.now() + 600_000), [JOB]);
+  await dialog.findByText("A Job of Clerk");
+  fake.organization.cancelReadying.mockRejectedValueOnce(new TypeError("Failed to fetch"));
+  await user.click(dialog.getByRole("button", { name: "Cancel move" }));
+  expect((await dialog.findByRole("alert")).textContent).toBe("That didn't work. Try again.");
+  expect(dialog.getByText("A Job of Clerk")).toBeTruthy();
+  await user.click(dialog.getByRole("button", { name: "Cancel move" }));
+  expect(await dialog.findByRole("button", { name: "Download" })).toBeTruthy();
+  expect(fake.organization.cancelReadying).toHaveBeenCalledTimes(2);
+});
+
 test("once its time is up, the owner waits again, stops the Jobs, or cancels, which lets new Jobs start again", async () => {
   vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
   onTestFinished(() => void vi.useRealTimers());

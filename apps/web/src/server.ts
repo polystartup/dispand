@@ -9,6 +9,7 @@ import { serve as listen, type Server, type ServerMiddleware } from "srvx";
 
 // For the production entry, which reads its settings through the bundle like the rest of the server.
 export { loadServerConfig } from "./server/config.ts";
+import { refuseLargeBodies } from "./server/body-limits.ts";
 import { clientFiles } from "./server/client-files.ts";
 import { withPageSecurity } from "./server/page-security.ts";
 import type { App, BuildOptions } from "./server/app.ts";
@@ -50,35 +51,6 @@ export async function setApp(app: App | Promise<App>): Promise<void> {
 export async function closeApp(): Promise<void> {
   await (await import("./server/app.ts")).closeApp();
 }
-
-// No request needs more than 1 MiB but an upload (`files.upload`, `files.hold` and `rows.import`, 10 MiB of file plus multipart
-// overhead; `skills.create` and `skills.update`, 8 MiB of files in base64; a file a runner hands back, `/runner/files/<id>`) and a runner tool's
-// result (`/mcp/job/files`, up to 20 files of 10 MiB in base64, kept or refused whole): the API
-// and auth take small JSON bodies. A body announced larger than its path's cap
-// gets a 413 at once, and one without a length (chunked) a 411, so no body runs past its cap;
-// browsers and the runner always send the length. `/runner/pair` reads at most 1 KiB itself.
-const MAX_REQUEST_BODY_BYTES = 1024 * 1024;
-const MAX_UPLOAD_BODY_BYTES = 11 * 1024 * 1024;
-// `/mcp`'s largest legal call (the domain's `connector/mcp.ts`, where the SDK caps it again): kept here, as this entry loads no domain code.
-const MAX_CONNECTOR_BODY_BYTES = 1.25 * 1024 * 1024;
-const UPLOAD_PATHS = new Set([
-  "/api/rpc/files/upload",
-  "/api/rpc/files/hold",
-  "/api/rpc/rows/import",
-  "/api/rpc/rows/importNew",
-  "/api/rpc/skills/create",
-  "/api/rpc/skills/update",
-]);
-const capOf = (request: Request) => {
-  const path = URL.parse(request.url)?.pathname ?? "";
-  if (path === "/mcp" || path === "/mcp/") return MAX_CONNECTOR_BODY_BYTES;
-  if (path === "/mcp/job/files") return MAX_RESULT_BODY_BYTES;
-  return UPLOAD_PATHS.has(path) || path.startsWith("/runner/files/") ? MAX_UPLOAD_BODY_BYTES : MAX_REQUEST_BODY_BYTES;
-};
-const refuseLargeBodies = (request: Request, next: () => Response | Promise<Response>) => {
-  if (request.headers.has("transfer-encoding") && !request.headers.has("content-length")) return new Response(null, { status: 411 });
-  return Number(request.headers.get("content-length") ?? 0) > capOf(request) ? new Response(null, { status: 413 }) : next();
-};
 
 // Longer than a reverse proxy keeps an idle connection to the app (Caddy 2 min, Traefik 90 s, nginx 60 s). Node's own 5 s
 // closes one the proxy may be sending a request on, which then fails with a 502.

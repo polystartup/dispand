@@ -867,6 +867,20 @@ test("move takes the running runner to another address as itself, its pairing an
     });
     expect(JSON.parse(await readFile(path, "utf8"))).toEqual(config);
     expect(old.open()).toBe(1);
+    // Nor does whatever answers every token alike, a web server at a mistyped address for one.
+    for (const status of [200, 400]) {
+      const alike = createServer((_req, res) => void res.writeHead(status).end());
+      await new Promise<void>((done) => alike.listen(0, "127.0.0.1", done));
+      try {
+        await expect(move(`http://127.0.0.1:${(alike.address() as AddressInfo).port}`)).rejects.toMatchObject({
+          code: 1,
+          stderr: expect.stringContaining("doesn't answer as a Dispand that knows this runner"),
+        });
+      } finally {
+        alike.close();
+      }
+    }
+    expect(JSON.parse(await readFile(path, "utf8"))).toEqual(config);
 
     const { stdout } = await move(next.url);
     expect(stdout).toContain(`This runner now connects to ${next.url}`);
@@ -882,6 +896,28 @@ test("move takes the running runner to another address as itself, its pairing an
     const over = new Promise((done) => runner.once("exit", done));
     if (runner.exitCode === null && runner.kill()) await over;
     for (const s of [old, next, stranger]) s.close();
+    await rm(base, { recursive: true, force: true });
+  }
+});
+
+test("a move whose running runner refuses to start over says so: its config is written, and it is to be restarted", async () => {
+  const base = await realpath(await mkdtemp(join(SCRATCH, "move-refused-")));
+  const dir = join(base, "config");
+  const next = await dispandFor("kept-token");
+  await mkdir(dir, { recursive: true });
+  const config = { server: "http://127.0.0.1:9", roots: [join(base, "work")], allowBypass: false, token: "kept-token", runnerId: "kept-runner" };
+  await writeFile(join(dir, "config.json"), JSON.stringify(config));
+  const control = await serveControl(controlSocket(dir), async () => ({ ok: false, message: "busy" }));
+  try {
+    await expect(
+      promisify(execFile)(process.execPath, ["src/main.ts", "move", "--config", dir, "--server", next.url], {
+        env: { ...process.env, HOME: join(base, "home") },
+      }),
+    ).rejects.toMatchObject({ code: 1, stderr: expect.stringContaining("the running runner didn't start over (busy)") });
+    expect(JSON.parse(await readFile(join(dir, "config.json"), "utf8"))).toEqual({ ...config, server: next.url });
+  } finally {
+    control.close();
+    next.close();
     await rm(base, { recursive: true, force: true });
   }
 });
