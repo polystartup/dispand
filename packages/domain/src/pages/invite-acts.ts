@@ -1,5 +1,6 @@
 import { call, ORPCError } from "@orpc/server";
 import { and, eq, gt, inArray, sql } from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
 import { z } from "zod";
 import type { Tx } from "../db/client.ts";
 import { user, workspaceInvitations } from "../db/schema.ts";
@@ -14,6 +15,12 @@ import type { PageRead } from "./reads.ts";
 // click. Only a new invitation goes out: one still waiting is never sent again. The page never gets an invitation's link.
 
 type Invited = NonNullable<Powers["invitePeople"]>["people"];
+
+// `canRead`'s own subquery joins `user`: the person asked about is told apart from it.
+const person = alias(user, "person");
+
+/** An invitation still waiting, as People lists them. */
+const live = () => gt(workspaceInvitations.expiresAt, sql`clock_timestamp()`);
 
 /** The address as the approved version names it, with its role; any other is refused. */
 function declaredOf(given: unknown, email: string): Invited[number] {
@@ -35,17 +42,11 @@ const invitationsStatus: PageRead = {
       context.db
         .select({ email: workspaceInvitations.email })
         .from(workspaceInvitations)
-        .where(
-          and(
-            eq(workspaceInvitations.workspaceId, workspaceId),
-            inArray(workspaceInvitations.email, emails),
-            gt(workspaceInvitations.expiresAt, sql`clock_timestamp()`),
-          ),
-        ),
+        .where(and(eq(workspaceInvitations.workspaceId, workspaceId), inArray(workspaceInvitations.email, emails), live())),
       context.db
-        .select({ email: user.email })
-        .from(user)
-        .where(and(inArray(sql`lower(${user.email})`, emails), canRead(context.db, user.id, workspaceId))),
+        .select({ email: person.email })
+        .from(person)
+        .where(and(inArray(sql`lower(${person.email})`, emails), canRead(context.db, person.id, workspaceId))),
     ]);
     const has = (rows: { email: string }[], email: string) => rows.some((r) => r.email.toLowerCase() === email);
     return people.map((p) => ({ ...p, status: has(members, p.email) ? "member" : has(waiting, p.email) ? "invited" : "none" }));
@@ -73,8 +74,9 @@ const peopleInvite: PageAct = {
       { organizationId, workspaceId, email, role },
       { context: { ...context, pageAct: asOpener(context, page) } as never, path: ["workspace", "invite"] },
     );
+    // shortcut: told committed once the procedure returns, as an agent's change is (`agent-acts.ts`).
     page.committed();
-    // Never its link: whoever reads the page's answers can't pass it on. Without e-mail (`off`), the manager copies it from People.
+    // Never its link: whoever reads the page's answers can't pass it on. Not sent, the manager invites them again from People, which shows a new link.
     return { emailed: made.emailed };
   },
 };
@@ -89,7 +91,7 @@ const invitationsRevoke: PageAct = {
     const [waiting] = await context.db
       .select({ id: workspaceInvitations.id })
       .from(workspaceInvitations)
-      .where(and(eq(workspaceInvitations.workspaceId, workspaceId), eq(workspaceInvitations.email, email)));
+      .where(and(eq(workspaceInvitations.workspaceId, workspaceId), eq(workspaceInvitations.email, email), live()));
     if (!waiting) throw new ORPCError("NOT_FOUND", message("pages.notInvited"));
     const { router } = await import("../rpc/router.ts");
     await call(

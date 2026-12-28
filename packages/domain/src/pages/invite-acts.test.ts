@@ -1,7 +1,7 @@
 import { call } from "@orpc/server";
 import { and, eq } from "drizzle-orm";
 import { expect, test, vi } from "vitest";
-import { audit, workspaceInvitations } from "../db/schema.ts";
+import { audit, user, workspaceInvitations } from "../db/schema.ts";
 import { router } from "../rpc/router.ts";
 import { ownerContext, personContext, runnerWithClis } from "../runners/test-support.ts";
 import { buildPage } from "./build.ts";
@@ -16,9 +16,11 @@ test("a page invites only the addresses it names, each once while it waits, neve
   const [pat, mia_] = [await personContext(owner, "pat", "member"), await personContext(owner, "mia", "manager")];
   const sent: string[] = [];
   const mia = { ...mia_, inviteEmail: vi.fn(async (invitation: { email: string }) => (sent.push(invitation.email), "sent" as const)) };
+  const [patEmail] = await owner.db.select({ email: user.email }).from(user).where(eq(user.id, "pat"));
   const people = [
     { email: "ana@example.com", role: "member" as const },
     { email: "bo@example.com", role: "reader" as const },
+    { email: patEmail!.email.toLowerCase(), role: "member" as const },
   ];
   const { id } = await owner.db.transaction((tx) =>
     buildPage(tx, {
@@ -42,6 +44,7 @@ test("a page invites only the addresses it names, each once while it waits, neve
   expect(await status()).toEqual([
     { email: "ana@example.com", role: "member", status: "none" },
     { email: "bo@example.com", role: "reader", status: "none" },
+    { email: people[2]!.email, role: "member", status: "member" },
   ]);
   await expect(use("people_invite", { email: "ana@example.com" }, pat)).rejects.toMatchObject({ code: "FORBIDDEN", data: { key: "pages.managersOnly" } });
   await expect(use("people_invite", { email: "ana@example.com" }, mia, false)).rejects.toMatchObject({ code: "FORBIDDEN", data: { key: "pages.needsClick" } });
@@ -53,13 +56,23 @@ test("a page invites only the addresses it names, each once while it waits, neve
   expect(sent).toEqual(["ana@example.com"]);
   const [first] = await waiting();
   expect(first).toMatchObject({ role: "member" });
-  expect(await status()).toMatchObject([{ email: "ana@example.com", status: "invited" }, { status: "none" }]);
+  expect(await status()).toMatchObject([{ email: "ana@example.com", status: "invited" }, { status: "none" }, { status: "member" }]);
 
   // Only a new invitation goes out: while one waits, the same link stays and nothing is sent again.
   await expect(use("people_invite", { email: "ana@example.com" })).rejects.toMatchObject({ code: "CONFLICT", data: { key: "pages.alreadyInvited" } });
   expect(sent).toEqual(["ana@example.com"]);
   expect(await waiting()).toEqual([first]);
 
+  // Expired, it waits no more: nothing to revoke, as People lists none.
+  await owner.db
+    .update(workspaceInvitations)
+    .set({ expiresAt: new Date(Date.now() - 1000) })
+    .where(and(eq(workspaceInvitations.workspaceId, owner.workspaceId), eq(workspaceInvitations.email, "ana@example.com")));
+  await expect(use("invitations_revoke", { email: "ana@example.com" })).rejects.toMatchObject({ code: "NOT_FOUND", data: { key: "pages.notInvited" } });
+  await owner.db
+    .update(workspaceInvitations)
+    .set({ expiresAt: new Date(Date.now() + 86_400_000) })
+    .where(and(eq(workspaceInvitations.workspaceId, owner.workspaceId), eq(workspaceInvitations.email, "ana@example.com")));
   await use("invitations_revoke", { email: "ana@example.com" });
   expect(await waiting()).toEqual([]);
   await expect(use("invitations_revoke", { email: "ana@example.com" })).rejects.toMatchObject({ code: "NOT_FOUND", data: { key: "pages.notInvited" } });
