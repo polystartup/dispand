@@ -247,6 +247,26 @@ export function addressOn(docker: string, name: string, none: boolean): { read()
   };
 }
 
+/** What `Sandbox.worker` takes besides its folders. */
+type WorkerOptions = {
+  model?: boolean;
+  /** The session's: refusals while it is held, and a report for each call its forwarder sends on the runner's key. */
+  meter?: Meter;
+  /**
+   * A runner tool's own worker (`toolWorker`): from `image`, with `workspace` its only folder (no
+   * transcripts, no Claude Code), the public internet only, `argv[0]` its entrypoint, and `TOOL_LIMITS`.
+   */
+  tool?: { image: string };
+  /** A session's runner tool: the session's worker, which its route reaches at `localhost` (`EgressOptions.ownApp`). */
+  ownApp?: () => Promise<string | undefined>;
+  relay?: (req: IncomingMessage, res: ServerResponse) => void;
+  plugins?: { pluginId: string; dir: string }[];
+  /** A plugin's worker: the folder its server writes the files it returns in (`out-files.ts`), writable, at the same path. */
+  outbox?: string;
+  marketplace?: string;
+  requirements?: string;
+};
+
 export class Sandbox {
   private readonly options: SandboxOptions;
 
@@ -265,34 +285,7 @@ export class Sandbox {
     workspace: string,
     cliHome: string,
     readOnly: string[] = [],
-    {
-      model = true,
-      relay,
-      plugins = [],
-      outbox,
-      marketplace,
-      requirements,
-      meter,
-      tool,
-      ownApp,
-    }: {
-      model?: boolean;
-      /** The session's: refusals while it is held, and a report for each call its forwarder sends on the runner's key. */
-      meter?: Meter;
-      /**
-       * A runner tool's own worker (`toolWorker`): from `image`, with `workspace` its only folder (no
-       * transcripts, no Claude Code), the public internet only, `argv[0]` its entrypoint, and `TOOL_LIMITS`.
-       */
-      tool?: { image: string };
-      /** A session's runner tool: the session's worker, which its route reaches at `localhost` (`EgressOptions.ownApp`). */
-      ownApp?: () => Promise<string | undefined>;
-      relay?: (req: IncomingMessage, res: ServerResponse) => void;
-      plugins?: { pluginId: string; dir: string }[];
-      /** A plugin's worker: the folder its server writes the files it returns in (`out-files.ts`), writable, at the same path. */
-      outbox?: string;
-      marketplace?: string;
-      requirements?: string;
-    } = {},
+    { model = true, relay, plugins = [], outbox, marketplace, requirements, meter, tool, ownApp }: WorkerOptions = {},
   ): Promise<Worker> {
     if (relay && this.options.network) throw new Error("a personal worker needs its own route to its relay");
     // A fresh CLI home at each launch (nothing restored loads as settings, hooks or plugins);
