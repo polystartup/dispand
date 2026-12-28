@@ -270,6 +270,25 @@ those under `apps/runner/test/sandbox/` run in the Runner sandbox workflow, on r
   [`personal-placement.test.ts`](packages/domain/src/engine/personal-placement.test.ts): "a private copy of a colleague's agent runs on its maker's own subscription, never on the original owner's".
 - **Workspace access to a job is checked against the current membership.**
   [`job-access.test.ts`](packages/domain/src/workspace/job-access.test.ts): "a signed-in person's job reads follow current workspace access, including an open stream".
+- **A held workspace doesn't change, and nothing outside is under way in it.** Only its organization's owner holds it, once nothing is at work there: no session,
+  at work or not, that its runner hasn't said is gone, all it said before that being in, no runner that hasn't said what it has or that runs sessions without containers, connected or not, unless the owner marks it gone (revoked), and no tool call, token refresh, model call or delivery, each a row written before it goes and closed after. Getting ready for a move ends every session; the hold itself ends none. The database then refuses every write into it, but a token's revocation, which leaves no Audit row there. Webhooks
+  that come meanwhile are kept apart, those after a move's file too, which are counted, a connected app's token refresh is answered "try again later", and work of it that fails never ends the process.
+  [`hold-write.test.ts`](packages/domain/src/workspace/hold-write.test.ts): "every table that belongs to a workspace refuses a held one's writes, or is listed here with whose it is";
+  [`at-work.test.ts`](packages/domain/src/workspace/at-work.test.ts): "a workspace gets ready: no new Job starts, what runs goes on, and it is held once nothing is at work",
+  "each kind of outside call keeps a hold away while its row is open, and one a dead process left stops counting after longer than it can last",
+  "webhooks that come while a workspace is held are kept apart from it, within the trigger's own count, and handed to it once released";
+  [`export.test.ts`](packages/domain/src/exports/export.test.ts): "a delivery that comes after a move's file was read is kept here and counted, whatever time it was received at, and starts its Job after a release";
+  [`open-sessions.test.ts`](packages/domain/src/workspace/open-sessions.test.ts): "a runner away for days blocks a hold until it is marked gone, which revokes it: nothing it says then counts",
+  "a runner without containers blocks a hold, connected or not, its sessions gone or not, until it is marked gone",
+  "a Job that finished while its runner was away is at work until all its runner brings back is in: a hold right after the hello is refused, and the Job then has its result",
+  "placing a hold ends no session: it is refused with those that are live, at work or not",
+  "each step of a move asked by another organization's owner, a plain member of this one, is refused before it does anything",
+  "getting ready ends an idle chat's session and says so in the chat, which goes on after a cancel";
+  [`hub.test.ts`](packages/domain/src/runners/hub.test.ts): "a held workspace's runner is told to end what it says it has, listed nowhere, stays connected unheard until the release, then says it again",
+  "a runner marked gone is heard no more: its connection ends, nothing it had sent counts, and its token admits it nowhere",
+  "a connection that ended while it still handles an event settles no list: its old hello takes nothing off";
+  [`oauth.test.ts`](packages/domain/src/connector/oauth.test.ts): "a held workspace's app is told to try its refresh again later, never that its sign-in is over, and the same token refreshes once released";
+  [`runner.test.ts`](packages/domain/src/cloud/runner.test.ts): "a hold that lands while an answer streams ends that call and says why, the server goes on with the others, and the call is made again once released".
 - **A Read-only person has no role, but where the code asks for a reader by name**: they read tables, the files in their cells and
   the pages agents built, list and revoke the access tokens they made before, and otherwise change, start and are asked nothing.
   [`scopes.test.ts`](packages/domain/src/rpc/scopes.test.ts): "the procedures a reader may call are those of READER_PROCEDURES, no more and no fewer" and
@@ -390,6 +409,52 @@ those under `apps/runner/test/sandbox/` run in the Runner sandbox workflow, on r
   [`levels-consults.test.ts`](packages/domain/src/rpc/levels-consults.test.ts): "levels › a Job of an agent with `configure` consults Stem as any other, and no longer once its agent may not";
   [`built-in-reads.test.ts`](packages/domain/src/agents/built-in-reads.test.ts): "every read of the built-in agent's marker is listed with why it is no rule of Stem's alone",
   "no statement pairs the marker with a person: Stem is nobody's".
+- **An export carries every person's private things, and whoever holds it and its passphrase can read them.** Only the organization's owner can start
+  one, after confirming who they are again within the last five minutes. Each one writes an Audit row naming the act, the kinds and the counts, never a
+  value, and tells every member, by an Inbox notice, who did it and when. The server never writes a plain copy to disk and keeps no copy of the
+  encrypted file. It never holds the sign-in of someone else who also belongs to another organization of the install (their password's hash, provider
+  accounts and two-factor): they go as anyone without one, and sign up again where it is loaded. The check before it counts them, never who or why; the database answers who
+  (`dispand_members_elsewhere()`), and an install that row-secures memberships provides its own, without which no file is made. It never holds the
+  tokens a provider gave a person's sign-in, nor a script's access token (each stays on the old install and is named to make again).
+  [`export.test.ts`](packages/domain/src/exports/export.test.ts): "only the organization's owner exports a workspace or releases it: not a manager, a member or a Job",
+  "someone else who also belongs to another organization goes as one who never had a sign-in; who is only here, and the owner, keep theirs",
+  "an install that row-secures memberships without its own way to read them exports nothing, rather than every sign-in",
+  "an export and a release each need the owner confirmed in the last five minutes, in the session that asks",
+  "each export writes one Audit row, of kinds and counts, and tells every member in their Inbox".
+- **A file to import is untrusted, and only its owner's to load.** Only the organization's owner uploads, reviews or loads one, confirmed again, into an empty workspace of theirs or
+  one that was moved away. It waits encrypted, as it came, within a ceiling and for a day; no plain copy reaches the disk. It chooses no
+  organization, workspace, person, id or path, and its review writes nothing. It is loaded whole or not at all. It makes accounts and members only on an install that holds no other
+  workspace, and never changes an account that is there. A provider's sign-in link in it proves nothing: none is ever given to an account that is there or to the owner's, and one
+  comes with an account it makes only where the provider names a person alike to every app, and no account has that name yet. Anywhere else it never makes anyone but its owner a member, and never tells who has an account: everyone it names is
+  invited, whatever the install knows. What is theirs is held where no procedure reads it, and their triggers that start by themselves stay off, until they accept the invitation with the address the file has;
+  a chat or a button of theirs runs as whoever starts it, never on what is theirs. A runner comes back by its token, of which the file has only the hash;
+  it is then given back in the transaction that makes them a member. How they signed in is held sealed, only for another export to have. It activates nobody's personal subscription, the owner's included: each one loads
+  waiting for its person to connect it again, which only their own enrollment does, and a Job on it waits until then. Everyone in the workspace is told of the load, each in a notice only they read.
+  [`import.test.ts`](packages/domain/src/imports/import.test.ts): "only the organization's owner uploads or reviews a file, confirmed again: not a manager, a member or a Job, nor for another's workspace",
+  "while a file waits and is reviewed, nothing plain reaches the disk, and only the file stays there",
+  "a file is refused with what is wrong and where: a newer format, a cut or a changed one, a value over its limit, an id of nothing, an id of a workspace",
+  "uploads take no more of the disk than their ceiling and what must stay free, together, and each waits a day at most for its next part",
+  "a file uploaded in parts, one sent again after a cut, is reviewed with the exact counts, and nothing is written";
+  [`ids.test.ts`](packages/domain/src/imports/ids.test.ts): "every id the fixture's records hold is a new one of this install, wherever it is, and none of the archive's is left";
+  [`run.test.ts`](packages/domain/src/imports/run.test.ts): "the same file where another workspace is makes no account: its people are invited with their roles, what is private to one is held, and what they made is the owner's",
+  "on an install that holds nothing else, someone who has an account keeps it as it is, and has their membership and their things from the file",
+  "everyone who is in the workspace once it is loaded is told in their Inbox, each their own, and nobody still to join",
+  "a write that fails halfway leaves the workspace, the accounts and the file store as they were, and the file to load again",
+  "another organization's owner, a plain member of this one, can do nothing with its imports: each procedure answers as for none, and nothing is read or changed";
+  [`import.test.ts`](packages/domain/src/imports/import.test.ts): "on an install that holds another workspace no address of the file is looked for, but who loads it is one person whatever address it gives them";
+  [`join.test.ts`](packages/domain/src/imports/join.test.ts): "a file that names one address with an account here and one without is answered the same for both, and makes neither a member",
+  "someone who has an account accepts with it: it stays as it is, and their chats, things and triggers are theirs, each trigger as it was",
+  "someone new makes their account as they accept, and finds the same",
+  "an acceptance that fails gives nothing back: no member, no file moved, everything held as it was";
+  [`held.test.ts`](packages/domain/src/exports/held.test.ts): "how they sign in is held sealed, and is deleted as they accept",
+  "on another install that holds others, it is held for them again, and theirs as they accept there";
+  [`moved.test.ts`](packages/domain/src/imports/moved.test.ts): "until its person accepts, a schedule stays off and says why, while a chat and a button others start run on the starter's own subscription or not at all",
+  "at a new address, the command given brings the same runner back: one of that name, online, with its harnesses, where their agents' Jobs start";
+  [`later.test.ts`](packages/domain/src/imports/later.test.ts): "a forged link gives no sign-in to an account that is here, nor to the one it comes with, on an install that holds nothing else",
+  "nor where another workspace is, which takes no way to sign in from a file, whoever accepts",
+  "a link moves with its account only where its provider names a person alike to every app, and to one person; any other is said";
+  [`run.test.ts`](packages/domain/src/imports/run.test.ts): "a file activates no subscription, whoever's runner and sign-in it names and whatever that runner reports: each waits for its person to enroll it again",
+  "only its own person enrolling it again takes a loaded subscription's place: another's on the same runner leaves their Job waiting".
 
 ### [Agents](docs/security/agents.md)
 
@@ -651,7 +716,7 @@ those under `apps/runner/test/sandbox/` run in the Runner sandbox workflow, on r
   [`procedures.test.ts`](packages/domain/src/tools/procedures.test.ts): "a tool's headers never follow it to another address: a new origin starts without them".
 - **In production the server never calls its own addresses for a tool.**
   [`mcp.test.ts`](packages/domain/src/tools/mcp.test.ts): "the guarded fetch refuses Dispand's own addresses, by literal and by name".
-- **An OAuth tool's tokens, client secret and code verifier never leave the server.**
+- **An OAuth tool's tokens, client secret and code verifier never leave the server**, but the tokens and the secret in [a workspace export](#secrets-logs-and-telemetry), encrypted.
   [`oauth.test.ts`](packages/domain/src/tools/oauth.test.ts): "a redirect to another origin during the token exchange is refused: no code, verifier or secret reaches it",
   "what the server sends back is redacted of the tool's client secret and tokens".
 - **Each OAuth client the install provides goes only to its vendor, for that vendor's catalog tools, and refreshes use the client that signed in.**
@@ -702,10 +767,15 @@ those under `apps/runner/test/sandbox/` run in the Runner sandbox workflow, on r
 
 ### [Secrets, logs and telemetry](docs/security/secrets-and-telemetry.md)
 
-- **Secrets entered in the app (API keys, tool headers) are sealed at rest** and never returned.
+- **Secrets entered in the app (API keys, tool headers) are sealed at rest** and never returned, but in a workspace export (next), encrypted.
   [`secrets.test.ts`](packages/domain/src/secrets.test.ts): "open with another aad throws SecretError";
   [harness `procedures.test.ts`](packages/domain/src/harnesses/procedures.test.ts): "no procedure returns the key";
   [tool `procedures.test.ts`](packages/domain/src/tools/procedures.test.ts): "header values never in outputs".
+- **Secrets leave the server only in a workspace export that the organization's owner starts and confirms.** They go encrypted under the passphrase
+  the owner chooses for the file. They never reach a browser in the clear, a runner, an agent, a log or telemetry. Everywhere else, tokens, client
+  secrets and keys never leave the server.
+  [`export.test.ts`](packages/domain/src/exports/export.test.ts): "an exported workspace opens with its passphrase alone, and holds its secrets nowhere in clear",
+  "while an export is made, nothing plain reaches the disk, and nothing stays there once it ends, fails or is left".
 - **Telemetry carries no secret and no content.**
   [`redact.test.ts`](packages/domain/src/telemetry/redact.test.ts): "a value equal to a secret the process opened is dropped, whatever its key";
   [`zzz-telemetry.spec.ts`](apps/web/e2e/zzz-telemetry.spec.ts) (end to end): "telemetry exported during the whole suite holds no secret and no content";
