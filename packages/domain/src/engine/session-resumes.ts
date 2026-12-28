@@ -8,7 +8,7 @@ import { logError } from "../log.ts";
 import type { HeldSession } from "../runners/hub.ts";
 import type { SecretBox } from "../secrets.ts";
 import type { Hold } from "../spending/holds.ts";
-import { recapPrompt, resumePrompt, withRecap } from "./answers.ts";
+import { DRAINED_PROMPT, recapPrompt, resumePrompt, withRecap } from "./answers.ts";
 import { wokenFromWait } from "./waits.ts";
 import type { Delivery } from "./delivery.ts";
 import { ACTIVE_RUN, idleChat } from "./discovery.ts";
@@ -23,7 +23,7 @@ import { followHarness, followUnseen, movedRunner, startUnseen } from "./step-li
 import { noteMayHaveRun, withWarnings } from "./may-have-run.ts";
 import { lockRun, noHold, pushStep, release, undeliveredMessages } from "./step-rows.ts";
 import { ACTIVE_STEP, atRest, endingHeld, heldAtLimit, holdsSlot, turnUnderWay } from "./step-status.ts";
-import { isRunBound, type MessageRow, type Out, type QuestionRow, questionView, type StepRow } from "./views.ts";
+import { isRunBound, type MessageRow, type Out, type QuestionRow, questionView, type StepRow, stepView } from "./views.ts";
 
 /** What session resumes call on the engine and its parts, looked up when called. */
 type Host = {
@@ -320,6 +320,20 @@ export class SessionResumes {
   }
 
   /**
+   * A resume's start is written: the step has replaced its session, and the hold it waited under is over, as its pause
+   * shown (`runner`, `stepView`). Its sender is asked what waited for the start.
+   */
+  private async replaced(stepId: string, sessionId: string): Promise<void> {
+    const [row] = await this.db
+      .update(stepRuns)
+      .set({ resumeAfterSession: null, pendingAction: sql`case when ${resumeHanded()} then null else ${stepRuns.pendingAction} end` })
+      .where(and(eq(stepRuns.id, stepId), eq(stepRuns.sessionId, sessionId)))
+      .returning();
+    if (row) this.host.publish([{ type: "step", step: stepView(row) }]);
+    this.host.ask(stepId);
+  }
+
+  /**
    * A process-ended acknowledgement, or a hello without that process, releases its resume. A session ended at rest to move its
    * workspace (`Engine.endAtRest`) resumes only once its step is owed a turn.
    */
@@ -327,7 +341,8 @@ export class SessionResumes {
     const rows = await this.db.transaction(async (tx) => {
       const ended = await tx
         .update(stepRuns)
-        .set({ resumeAfterSession: { sessionId, ended: true } })
+        // Its other marks kept (`drained`).
+        .set({ resumeAfterSession: sql`jsonb_set(${stepRuns.resumeAfterSession}, '{ended}', 'true')` })
         .where(
           and(
             sessionSource(tx, runnerId),
@@ -417,6 +432,9 @@ export class SessionResumes {
       this.host.publish(moved);
       if (followed) return () => this.host.advance(step.runId);
     }
+    // Still on a stopping runner (one moved went above), which takes no session (protocol 63): its next process's hello
+    // resumes it (`reconcile`), recorded then, once.
+    if (step.runnerId && (await this.adapter.runnerDraining?.(step.runnerId))) return;
     // Its root paused at a checkpoint: it resumes once the root goes on (`goOn`). A resume is a new turn, whatever its lost worker left.
     if (!(await rootGoing(this.db, step.runId, this.refused, step.id, true))) {
       await this.db.transaction((tx) => this.host.hold(tx, step.id, { kind: "resume" }, out));
@@ -446,13 +464,7 @@ export class SessionResumes {
         .where(and(eq(stepRuns.id, step.id), eq(stepRuns.sessionId, sessionId), eq(stepRuns.working, true)));
       // Once written, the step has replaced its session: the hold it waited under is over, as after any resume.
       await this.starts.launchHere(step.harness!, step.start!, step, {
-        written: async () => {
-          await this.db
-            .update(stepRuns)
-            .set({ resumeAfterSession: null, pendingAction: sql`case when ${resumeHanded()} then null else ${stepRuns.pendingAction} end` })
-            .where(and(eq(stepRuns.id, step.id), eq(stepRuns.sessionId, sessionId)));
-          this.host.ask(step.id);
-        },
+        written: () => this.replaced(step.id, sessionId),
       });
       return;
     }
@@ -496,10 +508,13 @@ export class SessionResumes {
       // Woken from a planned wait, with nothing lost: no interruption to tell of, the wait's own line comes first.
       const woken = !!step.cliSessionId && !lost && (await wokenFromWait(this.db, step.id));
       const built = resumePrompt(
+        // Told why, unless a native command goes first: it must be the first text the CLI sees (`resumePrompt`).
         step.cliSessionId
           ? woken
             ? ""
-            : null
+            : step.resumeAfterSession?.drained && !owed[0]?.text.startsWith("/")
+              ? DRAINED_PROMPT
+              : null
           : step.start!.recap
             ? recapPrompt(step.start!.prompt, answered.length + unsent.length > 0, undefined)
             : step.start!.prompt,
@@ -558,12 +573,7 @@ export class SessionResumes {
       const { renumber, recorded } = this.starts.carrying(step, carriedAnswers, carriedMessages, owedIn);
       const written = async () => {
         await recorded();
-        if (!step.resumeAfterSession) return;
-        await this.db
-          .update(stepRuns)
-          .set({ resumeAfterSession: null, pendingAction: sql`case when ${resumeHanded()} then null else ${stepRuns.pendingAction} end` })
-          .where(and(eq(stepRuns.id, step.id), eq(stepRuns.sessionId, sessionId)));
-        this.host.ask(step.id);
+        if (step.resumeAfterSession) await this.replaced(step.id, sessionId);
       };
       await this.starts.launchHere(step.harness!, start, step, { written, renumber });
     }

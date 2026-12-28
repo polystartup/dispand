@@ -41,6 +41,13 @@ export async function recordPaused(tx: Tx, stepId: string, reason: Hold, job?: J
   await recordStepPaused(tx, stepId, job ? { reason, scope: "job", limit: toCents(job.limitMicros), spent: toCents(job.spentMicros) } : { reason, scope });
 }
 
+/** A step whose turn its runner paused as it stopped (protocol 63): its Job's `job.paused`, naming the runner. */
+export async function recordRunnerPaused(tx: Tx, stepId: string, runnerId: string): Promise<void> {
+  counts.counter("dispand.runner.drain_pauses", { description: "Turns a stopping runner paused" }).add(1);
+  emitLog("runners", "info", "turn paused by its stopping runner", { "dispand.step.id": stepId, "dispand.runner.id": runnerId });
+  await recordStepPaused(tx, stepId, { reason: "runner", runnerId });
+}
+
 /** Whose plan limit a row is about, when it is a manager's on a runner's own login: that runner. A person's own says nothing. */
 const ofLogin = (runnerId: string | undefined): AuditDetails => (runnerId ? { scope: "runner", runnerId } : {});
 

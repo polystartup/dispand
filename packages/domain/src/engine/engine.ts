@@ -175,7 +175,7 @@ import { atRest, endingAtRest, endingHeld, heldAtLimit, holdsSlot, turnUnderWay 
 import { addPart, foldParts, lastOfStep, MAX_MESSAGE_TEXT, StreamedCopies, turnEndShown, wholeText } from "./message-parts.ts";
 import { budgetHolds, callHeld, type Hold } from "../spending/holds.ts";
 import { type CliStep, countHold, recordReport } from "../spending/cli.ts";
-import { recordReached, recordStepPaused, type ResumedWhy } from "../spending/audit.ts";
+import { recordReached, recordRunnerPaused, recordStepPaused, type ResumedWhy } from "../spending/audit.ts";
 import type { Gate, HeldCall } from "../spending/reservations.ts";
 import type { Applying } from "../spending/scopes.ts";
 import { CATALOG } from "../models/catalog.ts";
@@ -2685,14 +2685,22 @@ export class Engine {
    * itself, cut as it started) ends it again.
    */
   private async heldTurnEnded(tx: Tx, step: StepRow, out: Out[]): Promise<"stop"> {
+    // Held by no limit nor steer of the server's: its runner paused it as it stops (protocol 63), which the resume's prompt says.
+    const drained = !step.resumeAfterSession;
     await this.turn(tx, step, "idle", out);
     await turnEndShown(tx, step, out);
-    await this.delivery.heldInputsBack(tx, step);
-    if (!step.resumeAfterSession)
-      await tx
+    // A Codex turn that had started has its input in its transcript, as a finished one does: the resume doesn't carry it again.
+    await this.delivery.heldInputsBack(tx, step, drained && step.turnStatus === "running");
+    if (drained) {
+      const [marked] = await tx
         .update(stepRuns)
-        .set({ resumeAfterSession: { sessionId: step.sessionId!, ended: false } })
-        .where(eq(stepRuns.id, step.id));
+        .set({ resumeAfterSession: { sessionId: step.sessionId!, ended: false, drained: true } })
+        .where(eq(stepRuns.id, step.id))
+        .returning();
+      // The Job page says it is paused while its runner restarts (`stepView`), and its Audit by what.
+      if (marked) out.push({ type: "step", step: stepView(marked) });
+      if (marked?.runnerId) await recordRunnerPaused(tx, marked.id, marked.runnerId);
+    }
     return "stop";
   }
 

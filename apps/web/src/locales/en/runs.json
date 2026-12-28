@@ -120,7 +120,8 @@
     "budget": "Paused: the workspace reached its monthly budget",
     "jobLimit": "Paused: it reached its limit per Job",
     "planLimit": "Paused: its person's limit on their own subscription is reached",
-    "signin": "Paused: its subscription needs a new sign-in on its runner"
+    "signin": "Paused: its subscription needs a new sign-in on its runner",
+    "runner": "Paused while its runner restarts; it continues where it stopped"
   },
   "pausedBy": {
     "agent_day": "Paused: {{agent}}'s daily budget is reached; it goes on at midnight",

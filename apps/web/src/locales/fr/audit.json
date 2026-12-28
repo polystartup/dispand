@@ -34,6 +34,7 @@
       "paused_move": "Session terminée pour déplacer l’espace de travail",
       "paused_planLimit": "Job en pause : la limite d’abonnement de sa personne est atteinte",
       "paused_runnerPlanLimit": "Job en pause : la limite de forfait de la connexion de son runner est atteinte",
+      "paused_runner": "Job en pause pendant le redémarrage de son runner",
       "started": "Job démarré",
       "turn": "Activité du tour du Job modifiée",
       "turnInterrupt": "Arrêt demandé pour une réponse du Job",

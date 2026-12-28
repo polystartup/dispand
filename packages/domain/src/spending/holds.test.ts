@@ -267,7 +267,11 @@ test("every pause reason reads in both languages", () => {
     const runs = JSON.parse(readFileSync(new URL(`../../../../apps/web/src/locales/${lang}/runs.json`, import.meta.url), "utf8")) as {
       paused: Record<string, string>;
     };
-    expect(Object.keys(runs.paused).sort(), lang).toEqual([...Paused.options].sort());
+    // And `runner`: a turn its runner paused as it stopped (`stepView`), no hold.
+    expect(
+      Object.keys(runs.paused).sort((a, b) => a.localeCompare(b)),
+      lang,
+    ).toEqual([...Paused.options, "runner"].sort((a, b) => a.localeCompare(b)));
   }
 });
 

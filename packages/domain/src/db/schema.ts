@@ -1,5 +1,14 @@
 import type { RememberedPermissions, RememberOffer } from "../agents/remember.ts";
-import type { Answer, PlanLimits, PlanWindow, QuestionPayload, RunnerDiskMessage, SessionToolPermissions, ToolArg } from "@dispand/runner-protocol";
+import type {
+  Answer,
+  PlanLimits,
+  PlanWindow,
+  QuestionPayload,
+  RunnerDiskMessage,
+  RunnerDrainingMessage,
+  SessionToolPermissions,
+  ToolArg,
+} from "@dispand/runner-protocol";
 import type { NoticeAnswer, NoticePayload } from "../spending/items.ts";
 import type { LimitAsked, Limits } from "../agents/limits.ts";
 import type { CloudEvent, RecordToolResult, ToolMessageResult } from "../messages/record-result.ts";
@@ -459,6 +468,9 @@ export const runners = pgTable(
     planCaps: jsonb("plan_caps").$type<Partial<Record<"claude-code" | "codex", Record<string, number>>>>().notNull().default({}),
     // Its disk as it last reported it (`runner.disk`), with when that came; null until it does.
     disk: jsonb("disk").$type<Omit<RunnerDiskMessage, "type"> & { reportedAt: string }>(),
+    // While it stops (protocol 63): until when it lets its turns end, and what it still waits for, as it last said; cleared at its next hello.
+    // Read by every process's placement (`CliHarness.start`), as the runner's socket may be on another one.
+    drain: jsonb("drain").$type<{ until: string; sessions: RunnerDrainingMessage["sessions"] }>(),
     // The runner protocol it last connected with (or was refused for); null if it never connected.
     protocolVersion: integer("protocol_version"),
     // Highest event seq the hub has handled and acked.
@@ -1475,7 +1487,8 @@ export const stepRuns = pgTable(
     // person's private account on a tool, or its agent's use of it, ended (`renewChats`).
     shareVersion: integer("share_version").notNull().default(0),
     // A reopened chat waits for the former process; kept until the new start is written.
-    resumeAfterSession: jsonb("resume_after_session").$type<{ sessionId: string; ended: boolean }>(),
+    // `drained`: its runner paused the turn at a safe point as it stopped (protocol 63), which the resume's prompt says.
+    resumeAfterSession: jsonb("resume_after_session").$type<{ sessionId: string; ended: boolean; drained?: true }>(),
     // Its `ended`, kept by the database: what work across workspaces (SYSTEM) reads, never the JSON column.
     resumeEnded: boolean("resume_ended").generatedAlwaysAs(sql`("resume_after_session"->>'ended')::boolean`),
     // Highest runner seq handled for this session: replays (at-least-once delivery) are dropped.

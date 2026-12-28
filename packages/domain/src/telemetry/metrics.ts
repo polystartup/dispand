@@ -7,6 +7,7 @@ export const METRICS = {
   "dispand.runner.drain_holds": ["dispand.result"],
   // A watch of a session's Browser (`runners/browser-views.ts`): started, refused here (unavailable), or ended by its runner's side. Never a frame.
   "dispand.browser.watches": ["dispand.result"],
+  "dispand.runner.drain_pauses": [],
   // A grant check a runner sent while personal execution is off (`runners/hub.ts`): its message type.
   "dispand.runner.personal_refusals": ["dispand.message.type"],
   "dispand.runner.personal_limits": ["dispand.result"],

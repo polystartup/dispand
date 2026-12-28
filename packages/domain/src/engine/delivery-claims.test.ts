@@ -97,7 +97,7 @@ const DELIVERED_ANSWER =
 const DELIVERED_MESSAGE =
   "await tx.update(messages).set({ deliveredAt: at, writtenAt: sql`coalesce(${messages.writtenAt}, ${at})` }).where(and(inArray(messages.id, ids), isNull(messages.deliveredAt), inArray(messages.stepRunId, unnumbered)));";
 const HELD_MESSAGES =
-  "if (sent.length) await tx.update(messages).set({ deliveredAt: null, input: null, carriedIn: null }).where(and(eq(messages.stepRunId, step.id), inArray(messages.id, sent.map((m) => m.id))));";
+  "if (back.length) await tx.update(messages).set({ deliveredAt: null, input: null, carriedIn: null }).where(and(eq(messages.stepRunId, step.id), inArray(messages.id, back)));";
 const HELD_CODEX_MESSAGE =
   "await tx.update(messages).set({ deliveredAt: null, input: null, carriedIn: null }).where(and(eq(messages.id, step.codexInputId), eq(messages.stepRunId, step.id)));";
 const HELD_CODEX_ANSWER =

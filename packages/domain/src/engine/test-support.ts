@@ -26,6 +26,7 @@ type Written = {
   undecided: (source: string, sessionId: string) => Promise<void> | null;
   decide: (source: string, connection: string, sessionId: string) => void;
   runnerOnline: (runnerId: string) => boolean;
+  runnerDraining: (runnerId: string) => Promise<boolean>;
   interrupt: (sessionId: string, turnId: string) => Promise<InterruptOutcome>;
   stop: (sessionId: string, source: string) => Promise<boolean>;
   holdSession: (sessionId: string, source: string, reason: HoldReason) => Promise<boolean>;
@@ -49,6 +50,7 @@ export const writtenFor: { [K in keyof Members | keyof Written]: K extends keyof
   undecided: true,
   decide: true,
   runnerOnline: true,
+  runnerDraining: true,
 };
 
 /**
@@ -77,6 +79,8 @@ export class FakeAdapter implements HarnessAdapter {
 
   /** False: the runner is away, and every call resolves false (an interrupt "failed"). */
   online = true;
+  /** The runners that are stopping (protocol 63), for `runnerDraining`. */
+  draining = new Set<string>();
   /** While set, starts don't settle until it does (a write still under way). */
   hold: Promise<void> | undefined;
   /** How long a start takes to be written, in ms. */
@@ -119,6 +123,7 @@ export class FakeAdapter implements HarnessAdapter {
   declare onItsWay?: Members["onItsWay"];
   declare undecided?: Members["undecided"];
   declare runnerOnline?: Members["runnerOnline"];
+  declare runnerDraining?: Members["runnerDraining"];
   declare decide?: Members["decide"];
 
   /** `has`: the optional members this fake has, none by default. */
@@ -147,6 +152,7 @@ export class FakeAdapter implements HarnessAdapter {
       decide: () => {},
       // Its runners are connected as long as it is.
       runnerOnline: () => this.online,
+      runnerDraining: async (runnerId) => this.draining.has(runnerId),
     };
     for (const member of has) Object.assign(this, { [member]: optional[member] });
   }

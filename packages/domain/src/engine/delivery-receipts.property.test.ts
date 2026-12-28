@@ -41,8 +41,9 @@ class MemoryRunner {
   readonly lives: Life[] = [];
   private life: Life | undefined;
 
-  readonly hub: Pick<RunnerHub, "isOnline" | "readyConnection" | "send" | "sendInput" | "inputOnItsWay" | "decided" | "decide"> = {
+  readonly hub: Pick<RunnerHub, "isOnline" | "readyConnection" | "draining" | "send" | "sendInput" | "inputOnItsWay" | "decided" | "decide"> = {
     isOnline: () => this.online,
+    draining: async () => null,
     readyConnection: () => (this.online ? this.connection : null),
     send: async () => (this.online ? "conn" : false),
     sendInput: async (_runnerId, msg, on) => {

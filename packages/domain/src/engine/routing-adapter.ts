@@ -34,6 +34,10 @@ export class RoutingAdapter implements HarnessAdapter {
     return this.cli.runnerOnline?.(runnerId) ?? true;
   }
 
+  runnerDraining(runnerId: string): Promise<boolean> {
+    return this.cli.runnerDraining?.(runnerId) ?? Promise.resolve(false);
+  }
+
   async narrowPermissions(sessionId: string, db: Db = this.db, read?: Tooling, send?: boolean, on?: string | null): Promise<boolean> {
     return (await this.adapterOf(sessionId)).narrowPermissions?.(sessionId, db, read, send, on) ?? true;
   }

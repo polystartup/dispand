@@ -95,10 +95,17 @@
   a session whose teardown (its worker's removal) outlasts 30 seconds more stops the runner all the same. With nothing
   running it stops at once; a second signal stops it now. As it starts, at each change and every 15 seconds it sends
   `runner.draining` (not acked): how long its turns may still run and each session it waits for, by id, with its state
-  (`turn`, `calling`, `holding`), last with none. The hub keeps the latest on the runner's connection (`RunnerHub.draining`),
-  and a person who stops waiting has it send `runner.hold` (only to a runner on 63 or later, `DRAIN_PROTOCOL`), which holds
-  every turn as soon as its calls have finished. A runner not draining ignores it. Sessions aborted so are resumed at the
-  next `hello`, as after a shutdown.
+  (`turn`, `calling`, `holding`), last with none. The hub writes the latest on the runner's row (`runners.drain`: until when,
+  and the sessions), which every process reads, and clears it at the `hello` of the runner's next process (one that lists no session: the
+  stopping process back on a new socket lists those it still runs, and stays draining). Meanwhile no start goes to it
+  (`CliHarness.start` leaves it unwritten), new or resumed: its next process's `hello` sends it (`reconcile`). A person who
+  stops waiting has the hub send `runner.hold` (only to a runner on 63 or later, `DRAIN_PROTOCOL`, and before the deadline),
+  which holds every turn as soon as its calls have finished, and moves the row's deadline to now. A runner not draining
+  ignores it. Sessions aborted so are resumed at the next `hello`, as after a shutdown. A held turn-end the server didn't ask
+  for (no limit, no steer) is the drain's: the step waits for its session to end (`resumeAfterSession`, marked `drained`),
+  the Job page says it is paused while its runner restarts, and the resume tells the agent its turn was paused at a safe
+  point. A Codex turn that had started keeps its input there: it is in the CLI's transcript, so the resume doesn't carry it
+  again (one cut before its turn started does go again).
 - **Answered inputs (protocol 62):** a Claude Code session sends `answered` with the input numbers a turn's result answered:
   the messages the CLI lists in that result (and those it folded in before them), and the answers a question of that turn took.
   A message taken mid-turn waits for the result that lists it; one taken whose turn never ended, and any input of a Codex

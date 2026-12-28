@@ -132,6 +132,7 @@ const CLASSIFIED: Record<string, [Kind, string]> = {
     "the adapter's send and answer number what the hub's sendInput then writes, wrapped as a start is",
   ],
   "delivery.ts#Delivery.unconfirmNow": ["holder", "a lost session, found by its holder"],
+  "session-resumes.ts#SessionResumes.replaced": ["holder", "a resume's start written, from resumeHere in the session's write turn"],
   "session-resumes.ts#SessionResumes.retired": ["holder", "a session-ended event or a runner's report, both from the holder"],
   "engine.ts#Engine.apply": ["holder", "applies a session's own event, which comes from its holder"],
   "engine.ts#Engine.sessionEnded": ["holder", "applies a session's own end without its turn's, which comes from its holder"],

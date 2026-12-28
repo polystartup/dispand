@@ -168,7 +168,7 @@ const pinned = <C extends Awaited<ReturnType<typeof ownerContext>>>(context: C):
 });
 const openOn = async (db: Db, runnerId: string) => (await db.select({ open: runners.openSessions }).from(runners).where(eq(runners.id, runnerId)))[0]!.open;
 
-test("a held workspace's runner is told to end what it says it has, listed nowhere, stays connected unheard until the release, then says it again", async () => {
+test("a held workspace's runner is told to end what it says it has, listed nowhere, stays connected and heard only on itself until the release, then says it again", async () => {
   vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
   cleanup.push(() => vi.useRealTimers());
   const { context, runnerId, token, url } = await pairedRunner();
@@ -200,6 +200,13 @@ test("a held workspace's runner is told to end what it says it has, listed nowhe
   expect(seen).toHaveLength(before);
   expect(context.hub.isOnline(runnerId)).toBe(false);
   expect(await openOn(context.db, runnerId)).toEqual({});
+  // What it says of itself is still taken: its hello's report, and its drain, which the card shows.
+  const status = async () =>
+    (await context.db.select({ clis: runners.clis, drain: runners.drain, lastSeenAt: runners.lastSeenAt }).from(runners).where(eq(runners.id, runnerId)))[0]!;
+  expect(await status()).toMatchObject({ clis: { claude: "2.1.0" }, lastSeenAt: expect.any(Date) });
+  held.send({ type: "runner.draining", leftMs: 60_000, sessions: [{ id: "ses_1", state: "turn" }] });
+  await vi.waitFor(async () => expect((await status()).drain).toMatchObject({ sessions: [{ id: "ses_1", state: "turn" }] }));
+  expect(seen).toHaveLength(before);
 
   await setHeld(context, false);
   vi.advanceTimersByTime(30_000);
@@ -212,6 +219,25 @@ test("a held workspace's runner is told to end what it says it has, listed nowhe
   expect(await again.next()).toEqual({ type: "ack", seq: 2 });
   expect((await context.db.select({ lastSeq: runners.lastSeq }).from(runners).where(eq(runners.id, runnerId)))[0]!.lastSeq).toBe(2);
   expect(seen.at(-1)).toBe(2);
+});
+
+test("a held workspace's runner back with nothing to say is held all the same, though its hello writes nothing a hold refuses", async () => {
+  const { context, runnerId, token, url } = await pairedRunner();
+  const seen: number[] = [];
+  context.hub.onEvent(async (_runner, _session, _event, seq) => void seen.push(seq));
+  // Its last sessions closed before the hold: its list is empty, and a hello that says so again changes nothing.
+  await context.db.update(runners).set({ openSessions: {} }).where(eq(runners.id, runnerId));
+  await setHeld(context, true);
+  const held = fakeRunner(url, token);
+  await held.opened;
+  held.send(contained());
+  const taken = received(context.hub, runnerId, 1);
+  held.send(event(1));
+  await taken;
+  await new Promise((resolve) => setTimeout(resolve, 100));
+  expect(held.ws.readyState).toBe(WebSocket.OPEN);
+  expect(seen).toEqual([]);
+  expect(context.hub.isOnline(runnerId)).toBe(false);
 });
 
 test("a hello settles what its runner has: a session it lists that nothing did, as one from before an upgrade, keeps a hold away until a hello without it", async () => {
@@ -326,6 +352,7 @@ test(
     // hello, with the sessions it lists, its subscriptions' enrollments, its list settled; lastSeq; last seen.
     expect(sql.slice(1)).toEqual([
       [runnerScope, 'update "runners'],
+      [runnerScope, 'select "id" fro'],
       [runnerScope, 'select "open_se'],
       [runnerScope, 'select "id", "h'],
       [runnerScope, 'select "open_se'],

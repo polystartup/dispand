@@ -717,28 +717,38 @@ export class Delivery {
    * it ran is in its transcript too, which the agent then sees twice. Given back once: its queue rows are
    * acknowledged, so a second call, or a later hold of the resumed turn, finds nothing.
    */
-  async heldInputsBack(tx: Tx, step: StepRow) {
+  async heldInputsBack(tx: Tx, step: StepRow, started = false) {
+    const codex = step.harness?.kind === "codex";
+    // A steer aimed at the turn still running when it was cut, its input Codex's for the next turn (a steer on its way, or one
+    // that went as the next message): that turn never started, so it goes again.
+    const [steer] = step.codexInputId
+      ? await tx.select({ state: chatQueue.state, turn: chatQueue.steerTurn }).from(chatQueue).where(eq(chatQueue.id, step.codexInputId))
+      : [];
+    const next = steer && (steer.state === "steering" || (steer.turn !== null && steer.turn === step.turnId)) ? step.codexInputId : null;
+    const cut = or(eq(chatQueue.state, "steering"), and(eq(chatQueue.state, "dispatched"), isNull(chatQueue.ackedAt)));
+    const open = await tx
+      .select({ id: chatQueue.id, state: chatQueue.state, turn: chatQueue.steerTurn })
+      .from(chatQueue)
+      .where(and(eq(chatQueue.stepRunId, step.id), cut))
+      .for("update");
     // A steer's result, if one still comes, then matches nothing.
-    const sent = await tx
-      .update(chatQueue)
-      .set({ state: "dispatched", ackedAt: new Date(), updatedAt: new Date() })
-      .where(and(eq(chatQueue.stepRunId, step.id), or(eq(chatQueue.state, "steering"), and(eq(chatQueue.state, "dispatched"), isNull(chatQueue.ackedAt)))))
-      .returning({ id: chatQueue.id });
-    // Owed again: a write still settling marks nothing delivered (a runner's waits for its receipt, and this numbers it anew).
-    if (sent.length)
+    if (open.length)
+      await tx
+        .update(chatQueue)
+        .set({ state: "dispatched", ackedAt: new Date(), updatedAt: new Date() })
+        .where(and(eq(chatQueue.stepRunId, step.id), cut));
+    // Owed again: a write still settling marks nothing delivered (a runner's waits for its receipt, and this numbers it anew),
+    // but the input a Codex turn that had started when its runner paused it (protocol 63) started on: it is in its transcript.
+    // Not a steer that went as a next message: which of those started a turn isn't recorded, so each goes again (one that ran
+    // is then read twice, none is lost).
+    const kept = (m: (typeof open)[number]) => codex && started && m.state === "dispatched" && m.turn === null;
+    const back = open.filter((m) => !kept(m)).map((m) => m.id);
+    if (back.length)
       await tx
         .update(messages)
         .set({ deliveredAt: null, input: null, carriedIn: null })
-        .where(
-          and(
-            eq(messages.stepRunId, step.id),
-            inArray(
-              messages.id,
-              sent.map((m) => m.id),
-            ),
-          ),
-        );
-    if (step.harness?.kind === "codex" && step.codexInputId) {
+        .where(and(eq(messages.stepRunId, step.id), inArray(messages.id, back)));
+    if (codex && step.codexInputId && (!started || step.codexInputId === next)) {
       await tx
         .update(messages)
         .set({ deliveredAt: null, input: null, carriedIn: null })

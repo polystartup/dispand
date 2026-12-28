@@ -138,8 +138,8 @@ type Connection = {
   protocol: number;
   /** Set once caught up after the runner's `hello`: messages flow only after it. */
   ready: boolean;
-  /** What the runner said it still waits for since it started draining (protocol 63), as it last said it. */
-  draining?: { leftMs: number; sessions: RunnerDrainingMessage["sessions"]; at: Date };
+  /** How many sessions it last said it waits for while it drains (protocol 63), for its log lines: the database has the report (`runners.drain`). */
+  draining?: number;
   /** From `hello` until caught up: the seq to reach and the sessions the runner reported. */
   catchUp?: { lastSeq: number; sessions: HeldSession[] };
   /**
@@ -192,6 +192,9 @@ function keptWindows<W extends PlanWindow>({ windows }: PlanLimits, stored: W[] 
   return stored.filter((w) => !reported.has(windowKey(w)) && w.resetsAt !== undefined && w.resetsAt > now).slice(0, MAX_PLAN_WINDOWS - windows.length);
 }
 
+/** A stopping runner's last word (`runners.drain`): until when it lets its turns end, and what it still waits for. */
+export type Drain = { until: Date; sessions: RunnerDrainingMessage["sessions"] };
+
 export class RunnerHub {
   /** Its runners' update states: this process's own unless replaced (`UpdateStates`). */
   updates: UpdateStates = new RunnerUpdates();
@@ -207,6 +210,11 @@ export class RunnerHub {
   private readonly connections = new Map<string, Connection>();
   private readonly connectionOf = new WeakMap<WebSocket, Connection>();
   private readonly states = new Map<string, RunnerState>();
+  /**
+   * By runner, when its last drain report was written (`runners.drain`) and whether it listed nothing: at most one a second,
+   * whatever it sends and however often it reconnects, but a first empty one after one that listed sessions.
+   */
+  private readonly drainWrites = new Map<string, { at: number; empty: boolean }>();
   /** Revoked in this process: refused even when an upgrade read the token before the revoke. */
   private readonly revoked = new Set<string>();
   /** Hand-offs per runner: an upgrade admitted before one doesn't attach after it. */
@@ -551,17 +559,30 @@ export class RunnerHub {
     this.subscribedHandler = handler;
   }
 
-  /** What the runner says it still waits for while it drains (protocol 63), or null when its connection isn't draining. */
-  draining(runnerId: string): Connection["draining"] | null {
-    return this.connections.get(runnerId)?.draining ?? null;
+  /** What the runner last said it still waits for while it drains (protocol 63), and until when; null when it isn't draining. */
+  async draining(runnerId: string): Promise<Drain | null> {
+    const [row] = await this.db.select({ drain: runners.drain }).from(runners).where(eq(runners.id, runnerId));
+    return row?.drain ? { until: new Date(row.drain.until), sessions: row.drain.sessions } : null;
   }
 
   /** A person stops waiting for a draining runner: its turns are held now (`runner.hold`). False when it isn't draining. Counted and logged by outcome. */
   holdDrain(runnerId: string): Promise<boolean> {
     return traces.startActiveSpan("runner.drain_hold", { attributes: { "dispand.runner.id": runnerId } }, async (span) => {
       const conn = this.connections.get(runnerId);
+      const drain = await this.draining(runnerId);
       let result = "not-draining";
-      if (conn?.draining && conn.protocol >= DRAIN_PROTOCOL) result = (await this.send(runnerId, { type: "runner.hold" })) ? "ok" : "failed";
+      // Past its deadline it holds them already: nothing to cut short.
+      if (drain && drain.until.getTime() > Date.now() && conn && conn.protocol >= DRAIN_PROTOCOL)
+        result = (await this.send(runnerId, { type: "runner.hold" }, conn.id)) ? "ok" : "failed";
+      // Its next report says so too; written now, the card and placement read it at once.
+      if (result === "ok")
+        await this.db
+          .update(runners)
+          // Only its deadline: a report that came meanwhile keeps the sessions it listed.
+          .set({ drain: sql`jsonb_set(${runners.drain}, '{until}', to_jsonb(${new Date().toISOString()}::text))` })
+          .where(and(eq(runners.id, runnerId), isNotNull(runners.drain)))
+          // The hold went: its row and Audit follow even so, and the runner's next report says it.
+          .catch((err: unknown) => logError("runner drain deadline not written", err, { ref: runnerId }));
       span.setAttribute("dispand.result", result);
       span.end();
       counts.counter("dispand.runner.drain_holds").add(1, { "dispand.result": result });
@@ -637,7 +658,7 @@ export class RunnerHub {
     const version = typeof protocol === "string" && /^[0-9]{1,9}$/.test(protocol) ? Number(protocol) : null;
     if (version !== null && !servedProtocol(version)) {
       // An older runner than the hub takes, or a newer one ahead of this server: Settings shows it as outdated, with what to run.
-      if (!runner.held) await inScope(runner.scope, () => this.db.update(runners).set({ protocolVersion: version }).where(eq(runners.id, runner.id)));
+      await inScope(runner.scope, () => this.db.update(runners).set({ protocolVersion: version }).where(eq(runners.id, runner.id)));
       if (version < OLDEST_PROTOCOL_VERSION) return (connected("outdated"), refuseUpgrade(socket, 426, "update the runner"));
     }
     if (version === null || !servedProtocol(version) || protocol !== String(version)) return (connected("bad-protocol"), refuseUpgrade(socket, 400));
@@ -772,7 +793,7 @@ export class RunnerHub {
         // Its replies can't come any more.
         for (const w of [...this.waiting.values()]) if (w.runnerId === conn.runnerId) w.reject(new RunnerRequestFailed("runner offline"));
         const write = inScope(conn.scope, () => this.db.update(runners).set({ lastSeenAt: new Date() }).where(eq(runners.id, conn.runnerId)))
-          .catch((err: unknown) => void (heldRefusal(err) ?? logError("runner last seen update failed", err, { runnerId: conn.runnerId })))
+          .catch((err: unknown) => logError("runner last seen update failed", err, { runnerId: conn.runnerId }))
           .finally(() => this.lastSeenWrites.delete(write));
         this.lastSeenWrites.add(write);
       }
@@ -791,7 +812,7 @@ export class RunnerHub {
 
   private async receive(conn: Connection, state: RunnerState, raw: string) {
     // A retired connection stops, as one whose workspace is held: the runner resends what wasn't acked.
-    if (conn.retired || conn.held || conn.ws.readyState !== WebSocket.OPEN) return;
+    if (conn.retired || conn.ws.readyState !== WebSocket.OPEN) return;
     if (this.refusal(conn.runnerId)) return;
     let msg: RunnerToServer;
     try {
@@ -802,6 +823,8 @@ export class RunnerHub {
       // back on reconnect. Postgres can't store some valid JSON (a NUL in a string), so this happens.
       return;
     }
+    // Held, it is still heard on itself: its disk and its drain, which the card shows.
+    if (conn.held && msg.type !== "runner.disk" && msg.type !== "runner.draining") return;
     const type = msg.type === "event" ? `event.${msg.event.type}` : msg.type;
     counts.counter("dispand.runner.messages").add(1, { "dispand.message.type": type });
     // Streamed words and browser frames are counted only; every other message is a span (the engine's work inside it).
@@ -842,7 +865,7 @@ export class RunnerHub {
     else if (msg.type === "grant.check") await (personalSwitch.on ? this.checkGrant(conn, msg) : this.refusePersonal(conn, msg));
     else if (msg.type === "plan.limits") await this.planLimits(conn, msg);
     else if (msg.type === "runner.disk") await this.disk(conn, msg);
-    else if (msg.type === "runner.draining") this.drainingNow(conn, msg);
+    else if (msg.type === "runner.draining") await this.drainingNow(conn, msg);
     else if ("requestId" in msg) await this.reply(conn, msg);
     // A watched browser's frame, to whoever watches it here (`BrowserViews`): never stored.
     else if (msg.type === "browser.frame") return this.browserViews.frame(conn.runnerId, msg);
@@ -894,13 +917,32 @@ export class RunnerHub {
     });
   }
 
-  /** A runner stopping says what it still waits for (protocol 63): kept on its connection, which goes when it stops. Traced and counted as every runner message is. */
-  private drainingNow(conn: Connection, msg: RunnerDrainingMessage) {
+  /**
+   * A runner stopping says what it still waits for (protocol 63): written on its row, where every process's placement reads it,
+   * until its next hello. Traced and counted as every runner message is.
+   */
+  private async drainingNow(conn: Connection, msg: RunnerDrainingMessage) {
     // Logged as it starts and once nothing is left, not at each report: a runner sends one every 15 s.
-    const started = !conn.draining;
-    if (started || (msg.sessions.length === 0 && conn.draining?.sessions.length !== 0))
+    const started = conn.draining === undefined;
+    const emptied = msg.sessions.length === 0 && conn.draining !== 0;
+    if (started || emptied)
       emitLog("runners", "info", started ? "runner draining" : "runner drained", { "dispand.runner.id": conn.runnerId, "dispand.count": msg.sessions.length });
-    conn.draining = { leftMs: msg.leftMs, sessions: msg.sessions, at: new Date() };
+    conn.draining = msg.sessions.length;
+    // A runner sends one at each change and every 15 s: one written a second bounds what it may make the database do. Its
+    // first with nothing left after a list is always written; one skipped is followed by another within 15 s.
+    const now = Date.now();
+    const empty = msg.sessions.length === 0;
+    const written = this.drainWrites.get(conn.runnerId);
+    if (written && now - written.at < 1_000 && !(empty && !written.empty)) return;
+    this.drainWrites.set(conn.runnerId, { at: now, empty });
+    const until = new Date(now + msg.leftMs).toISOString();
+    await this.db
+      .update(runners)
+      // The earlier deadline stays: a report sent before a person stopped waiting never puts back the time they cut.
+      .set({
+        drain: sql`jsonb_build_object('until', case when (${runners.drain}->>'until')::timestamptz < ${until}::timestamptz then ${runners.drain}->'until' else to_jsonb(${until}::text) end, 'sessions', ${JSON.stringify(msg.sessions)}::jsonb)`,
+      })
+      .where(eq(runners.id, conn.runnerId));
   }
 
   /** The runner's disk after its hello and each cleanup sweep: the latest replaces what came before, stamped as it arrives. */
@@ -971,30 +1013,52 @@ export class RunnerHub {
 
   /** Ends a held workspace's connection once that is released: the runner comes back at once, and is caught up as ever. */
   private async released(conn: Connection) {
-    const [held] = await inScope(conn.scope, () =>
-      this.db
-        .select({ id: workspaces.id })
-        .from(workspaces)
-        .where(and(eq(workspaces.id, conn.scope.workspaceId!), isNotNull(workspaces.heldAt))),
-    );
-    if (!held) this.retire(conn, 1013, "workspace released");
+    if (!(await inScope(conn.scope, () => this.isHeld(conn)))) this.retire(conn, 1013, "workspace released");
+  }
+
+  private async isHeld(conn: Connection): Promise<boolean> {
+    const { workspaceId } = conn.scope;
+    if (!workspaceId) return false;
+    const [held] = await this.db
+      .select({ id: workspaces.id })
+      .from(workspaces)
+      .where(and(eq(workspaces.id, workspaceId), isNotNull(workspaces.heldAt)));
+    return !!held;
   }
 
   private async hello(conn: Connection, msg: Extract<RunnerToServer, { type: "hello" }>) {
-    try {
-      await this.db.transaction(async (tx) => {
-        await tx
-          .update(runners)
-          .set({ clis: sharedClis(msg.clis), tools: msg.tools, protocolVersion: conn.protocol, lastSeenAt: new Date() })
-          .where(eq(runners.id, conn.runnerId));
-        await listSessions(
-          tx,
-          conn.runnerId,
-          msg.sessions.map((s) => s.id),
-        );
-      });
-    } catch (err) {
-      if (!heldRefusal(err)) throw err;
+    // What it says of itself, which a held workspace takes too (migration `runner_drain`).
+    await this.db
+      .update(runners)
+      // A new process of the runner, which runs no session yet: whatever it drained is over, and starts go to it again
+      // (`CliHarness.start`). One that still runs some is the stopping process back on a new socket: it stays draining.
+      .set({
+        clis: sharedClis(msg.clis),
+        tools: msg.tools,
+        protocolVersion: conn.protocol,
+        lastSeenAt: new Date(),
+        ...(msg.sessions.length ? {} : { drain: null }),
+      })
+      .where(eq(runners.id, conn.runnerId));
+    // Asked outright too: a hello that lists what was listed already writes nothing a hold refuses.
+    const held =
+      (await this.isHeld(conn)) ||
+      (await this.db
+        .transaction((tx) =>
+          listSessions(
+            tx,
+            conn.runnerId,
+            msg.sessions.map((s) => s.id),
+          ),
+        )
+        .then(
+          () => false,
+          (err: unknown) => {
+            if (!heldRefusal(err)) throw err;
+            return true;
+          },
+        ));
+    if (held) {
       // Held, nothing of what it says can be kept, nor anything run: what it still has is told to end, and it stays connected, not ready.
       conn.held = true;
       return this.endHeld(
