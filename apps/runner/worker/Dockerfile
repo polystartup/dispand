@@ -2,7 +2,7 @@
 # The worker: one per conversation, started by the supervisor (`apps/runner/Dockerfile`), which
 # names it by digest. It holds Codex and nothing of the runner: no config, token or login.
 # Build from the repository root: `docker build -f apps/runner/worker/Dockerfile .`
-FROM node:26-slim@sha256:e4db4c914bf8ad241bd24804fc25d272d89bad97e68cdc8a1414862790a02c39
+FROM node:26-slim@sha256:a74d637856659a6f5bb7e8e815a0c9c0be1901711ae0d0279c1e8a53e8d0c27e
 # git and ripgrep for the CLIs' own tools, curl for a command that downloads (through the worker's proxy). Python 3 with pypdf, reportlab, openpyxl and python-docx,
 # poppler's pdftotext and pdftoppm, unzip and jq, so a session reads and writes PDFs, spreadsheets and Word
 # files: the image is read-only and its home fresh at each launch, so a session can't add them.

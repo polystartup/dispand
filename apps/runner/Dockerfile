@@ -5,9 +5,9 @@
 # Its state (pairing, CLI logins, run state) is the volume at /var/lib/dispand-runner.
 
 # The docker client the supervisor starts its workers with (the daemon stays the host's).
-FROM docker:29-cli@sha256:4e60c31615e83523afbb59773b25d055c0da9edcd5f80a4c6a6eebad49de1a25 AS docker-cli
+FROM docker:29-cli@sha256:cc8dfc3346c62e18fef4a763004e6a4a09edbe23c2796b5a531bc416fea27439 AS docker-cli
 
-FROM node:26-slim@sha256:e4db4c914bf8ad241bd24804fc25d272d89bad97e68cdc8a1414862790a02c39 AS build
+FROM node:26-slim@sha256:a74d637856659a6f5bb7e8e815a0c9c0be1901711ae0d0279c1e8a53e8d0c27e AS build
 ARG PNPM_VERSION=12.17.0
 ARG PNPM_SHA512=b8d223ebec04b580a89ed206daa71d1bccb6a1ee1d52efa95cc3b0db75271561df8f0d8e2c43add39c5ec08018af7a8a95108e7090f95a29f88727b7a40fd53d
 RUN cd /tmp \
@@ -20,7 +20,7 @@ COPY . .
 RUN pnpm install --frozen-lockfile --filter "@dispand/runner..." \
  && pnpm --filter @dispand/runner run build
 
-FROM node:26-slim@sha256:e4db4c914bf8ad241bd24804fc25d272d89bad97e68cdc8a1414862790a02c39
+FROM node:26-slim@sha256:a74d637856659a6f5bb7e8e815a0c9c0be1901711ae0d0279c1e8a53e8d0c27e
 # The worker this supervisor starts, by digest: fixed at build, out of the server's reach.
 ARG WORKER_IMAGE
 RUN case "${WORKER_IMAGE}" in *@sha256:*) ;; *) echo "WORKER_IMAGE must name the worker image by digest" >&2; exit 1 ;; esac
