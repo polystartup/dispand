@@ -89,6 +89,7 @@ test("Frontier matches every connection offering one, says the workspace budget 
   fake.agents.previewRule.mockResolvedValue({
     rows: [row(codex, "gpt-6.3-astra", "user", "busy"), row(anthropic, "claude-fable-5-2", "workspace"), row(openai, "gpt-6.3-astra", "workspace")],
     connect: [],
+    missing: [],
   });
   const user = mount();
   await user.click(await screen.findByRole("button", { name: "Match tags" }));
@@ -115,7 +116,7 @@ test("Frontier matches every connection offering one, says the workspace budget 
 });
 
 test("Frontier or Premium from Anthropic: OR inside a group, AND across groups", async () => {
-  fake.agents.previewRule.mockResolvedValue({ rows: [row(anthropic, "claude-fable-5-2", "workspace")], connect: [] });
+  fake.agents.previewRule.mockResolvedValue({ rows: [row(anthropic, "claude-fable-5-2", "workspace")], connect: [], missing: [] });
   const user = mount();
   await user.click(await screen.findByRole("button", { name: "Match tags" }));
   await user.click(tag("Class", "Frontier"));
@@ -129,7 +130,7 @@ test("Frontier or Premium from Anthropic: OR inside a group, AND across groups",
 });
 
 test("Economy on a user subscription the viewer hasn't connected offers to set it up on the runner", async () => {
-  fake.agents.previewRule.mockResolvedValue({ rows: [], connect: [{ harnessId: codex.id, harnessName: codex.name, runnerId: "runner_xyz" }] });
+  fake.agents.previewRule.mockResolvedValue({ rows: [], connect: [{ harnessId: codex.id, harnessName: codex.name, runnerId: "runner_xyz" }], missing: [] });
   const user = mount();
   await user.click(await screen.findByRole("button", { name: "Match tags" }));
   await user.click(tag("Class", "Economy"));
@@ -139,8 +140,20 @@ test("Economy on a user subscription the viewer hasn't connected offers to set i
   expect(screen.getByText("Set up on Codex on xyz")).toBeTruthy();
 });
 
+test("a harness whose runner lacks a copy of a runner tool is named, with the tool", async () => {
+  fake.agents.previewRule.mockResolvedValue({
+    rows: [row(anthropic, "claude-fable-5-2", "workspace")],
+    connect: [],
+    missing: [{ harnessId: codex.id, harnessName: "Codex on xyz", tools: ["notes"] }],
+  });
+  const user = mount();
+  await user.click(await screen.findByRole("button", { name: "Match tags" }));
+  await user.click(tag("Class", "Frontier"));
+  expect(await screen.findByText("Not on Codex on xyz: notes has no copy on its runner.")).toBeTruthy();
+});
+
 test("a new agent on Match tags is created without picking a harness: it names the workspace's first", async () => {
-  fake.agents.previewRule.mockResolvedValue({ rows: [row(anthropic, "claude-fable-5-2", "workspace")], connect: [] });
+  fake.agents.previewRule.mockResolvedValue({ rows: [row(anthropic, "claude-fable-5-2", "workspace")], connect: [], missing: [] });
   fake.agents.create.mockResolvedValue({ id: "agent_new" } as never);
   const user = mount(null);
   await user.type(await screen.findByLabelText("Name"), "Writer");
@@ -153,7 +166,7 @@ test("a new agent on Match tags is created without picking a harness: it names t
 });
 
 test("a harness tag, the reasoning and Clear tags: an all-empty rule can't be saved, and Fixed comes back as it was", async () => {
-  fake.agents.previewRule.mockResolvedValue({ rows: [row(codex, null, "user")], connect: [] });
+  fake.agents.previewRule.mockResolvedValue({ rows: [row(codex, null, "user")], connect: [], missing: [] });
   const user = mount({ ...agent, modelRule: { v: 1, class: [], provider: [], billing: [], harness: [codex.id], effort: null } } as unknown as Agent);
   expect(await screen.findByText("Codex on xyz", { selector: "button *, button" })).toBeTruthy();
   expect(screen.getByRole("button", { name: "Match tags" }).getAttribute("aria-pressed")).toBe("true");
@@ -178,7 +191,7 @@ test("a harness tag, the reasoning and Clear tags: an all-empty rule can't be sa
 });
 
 test("Preview chat says where a conversation started now would stay, or that it would wait", async () => {
-  fake.agents.previewRule.mockResolvedValue({ rows: [row(codex, "gpt-6.1-terra", "user", "busy")], connect: [] });
+  fake.agents.previewRule.mockResolvedValue({ rows: [row(codex, "gpt-6.1-terra", "user", "busy")], connect: [], missing: [] });
   const user = mount();
   await user.click(await screen.findByRole("button", { name: "Match tags" }));
   await user.click(tag("Class", "Economy"));
@@ -191,7 +204,9 @@ test("Preview chat says where a conversation started now would stay, or that it 
 });
 
 test("a preview that fails says so and tries again, rather than telling the person to change their tags", async () => {
-  fake.agents.previewRule.mockRejectedValueOnce(new Error("down")).mockResolvedValue({ rows: [row(anthropic, "claude-fable-5-2", "workspace")], connect: [] });
+  fake.agents.previewRule
+    .mockRejectedValueOnce(new Error("down"))
+    .mockResolvedValue({ rows: [row(anthropic, "claude-fable-5-2", "workspace")], connect: [], missing: [] });
   const user = mount();
   await user.click(await screen.findByRole("button", { name: "Match tags" }));
   await user.click(tag("Class", "Frontier"));

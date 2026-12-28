@@ -46,6 +46,7 @@
     "permissionOnce": "Indiquez une seule fois les permissions de chaque outil.",
     "runnerNeedsCli": "Les outils de runner ne fonctionnent qu’avec des harnais CLI : « {{tool}} » s’exécute sur un runner.",
     "runnerElsewhere": "L’outil « {{tool}} » s’exécute sur un autre runner que celui du harnais de l’agent.",
+    "runnerToolsApart": "Aucun runner n’a une copie de chacun des outils de runner de cet agent : « {{tool}} » n’est pas sur le même runner que les autres. Ajoutez-le sur ce runner (la page de l’outil), ou retirez-le.",
     "actionDisabled": "Une action est désactivée pour tout l’espace de travail.",
     "actionDenied": "Une action est désactivée : changez sa permission explicitement avant de l’accorder.",
     "limits": {
@@ -778,7 +779,8 @@
       "noMatch": {
         "other": "Rien dans l'espace de travail ne correspond aux tags de modèle de cet agent : changez ses tags, ou ajoutez la connexion qu'ils demandent.",
         "subscription": "Cet agent ne s'exécute que sur l'abonnement de la personne qui le sollicite, et elle n'en a inscrit aucun sur un runner qui correspond : connectez votre abonnement sur un runner.",
-        "noRequester": "Cet agent ne s'exécute que sur l'abonnement d'une personne, et ce travail n'a personne qui le demande lui-même : il ne peut en utiliser aucun."
+        "noRequester": "Cet agent ne s'exécute que sur l'abonnement d'une personne, et ce travail n'a personne qui le demande lui-même : il ne peut en utiliser aucun.",
+        "runnerTools": "Aucune connexion qui correspond aux tags de modèle de cet agent n'est sur un runner qui a une copie de chacun de ses outils de runner ({{missing}}) : ajoutez l'outil sur ce runner (Outils, puis la page de l'outil), ou retirez-le de l'agent."
       },
       "codexMissing": "Codex n’est pas installé sur {{runner}}.",
       "cliTooOld": "{{cli}} sur {{runner}} est trop ancien : mettez-le à jour en version {{min}} ou ultérieure là-bas, puis actualisez les CLI dans Harnais › Runners.",

@@ -262,6 +262,11 @@ test("offers resolve runner identity and workflow sessions never offer future-ru
     harness: "codex",
   };
   expect(await offerForQuestion(s.context.db, input)).toMatchObject({ remember: { scopes: ["run", "always"], subject: s.subject } });
+  // A session on another runner was never given this copy: its question offers nothing for it.
+  const { runnerId: laptop } = await runnerWithClis(s.context, "Laptop");
+  await s.context.db.update(stepRuns).set({ runnerId: laptop }).where(eq(stepRuns.id, s.step.id));
+  expect(await offerForQuestion(s.context.db, input)).toBeNull();
+  await s.context.db.update(stepRuns).set({ runnerId: tool!.runnerId }).where(eq(stepRuns.id, s.step.id));
   await s.context.db
     .update(runs)
     .set({

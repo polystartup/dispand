@@ -3,6 +3,7 @@ import { and, eq } from "drizzle-orm";
 import { expect, onTestFinished, test } from "vitest";
 import {
   agents,
+  agentTools,
   audit,
   harnesses,
   modelPrices,
@@ -23,7 +24,7 @@ import { RoutingAdapter } from "../engine/routing-adapter.ts";
 import { FakeAdapter } from "../engine/test-support.ts";
 import type { RunnerHub } from "../runners/hub.ts";
 import { router } from "../rpc/router.ts";
-import { asCli, ownerContext, personContext, runnerWithClis } from "../runners/test-support.ts";
+import { addRunner, asCli, ownerContext, personContext, runnerWithClis } from "../runners/test-support.ts";
 import { captureTelemetry } from "../telemetry/testing.ts";
 import { CATALOG } from "./catalog.ts";
 import type { ModelRule } from "./match.ts";
@@ -118,6 +119,25 @@ test("a subscription that must be signed in again is passed over for the key, an
   const nobody = await job(null);
   expect(nobody.status).toBe("failed");
   expect(nobody.error).toContain("engine.fail.noMatch.noRequester");
+});
+
+test("a Job whose runner tool has no copy on the matching CLI's runner fails, naming the tool", async () => {
+  const { context, setRule, job } = await setup();
+  const { runnerId: desk } = await addRunner(context, "Desk");
+  await context.db
+    .update(runners)
+    .set({ tools: ["files"] })
+    .where(eq(runners.id, desk));
+  const files = await call(router.tools.create, { kind: "runner", name: "Desk files", runnerId: desk, runnerTool: "files" }, { context });
+  const [clerk] = await context.db.select({ id: agents.id }).from(agents).where(eq(agents.name, "Clerk"));
+  await context.db.insert(agentTools).values({ agentId: clerk!.id, toolId: files.id });
+  // The OpenAI API harness is a cloud one: no copy can go there; Codex's runner lacks it. Codex signed in as the workspace's,
+  // with nobody enrolled: what a failure says never hangs on whose subscription is enrolled where.
+  await context.db.delete(subscriptionEnrollments).where(eq(subscriptionEnrollments.id, "enr_1"));
+  await setRule(rule({ provider: ["openai"] }));
+  const failed = await job("mia");
+  expect(failed.status).toBe("failed");
+  expect(JSON.parse(failed.error!)).toMatchObject({ key: "engine.fail.noMatch.runnerTools", values: { missing: "Desk files" } });
 });
 
 test("with the budget spent, a rule takes the endpoint that doesn't charge, and waits for its slot rather than for the budget", async () => {

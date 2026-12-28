@@ -65,6 +65,8 @@ A model must match at least one tag in each group you use. A group left empty al
 
 Under the tags, the page counts the matches and how many are available now. Choose the count to list them: each says its model, harness, who pays and whether it is available. The list is yours: it shows your own subscriptions only. When the tags match only a subscription you haven't enrolled, the page says **Connect your subscription on a runner** and links to the runner. **Clear tags** removes every tag, and you can't save an agent with no tag. **Reasoning** applies to every match. **Preview chat** says where a conversation started now would run. If the page can't check the matches, it says so: choose **Try again**.
 
+A runner tool runs only on its own runner. An agent on **Match tags** with runner tools is matched only on a harness whose runner has a copy of each of them: give it the copy on each runner it may run on (see [Plugins](../tools/plugins.md)). The page names each harness left out this way: "Not on {harness}: {tools} has no copy on its runner." You can't save it when no runner has a copy of each. A Job with no harness left fails and names the runner tools whose copy is missing.
+
 Each Job or conversation takes the first available match when it starts, your subscriptions first, and keeps it to the end. When no match can take it (busy, offline or signed out), it waits for the first one that can. See [Sessions at once](harnesses.md#sessions-at-once). To go back to one model, choose **Fixed**.
 
 ### Skills

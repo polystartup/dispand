@@ -804,6 +804,8 @@
     "connectTitle": "Connect your subscription on a runner",
     "connectText": "Sign in on the runner and enroll once for all compatible agents.",
     "connectOn": "Set up on {{harness}}",
+    "missingCopy_one": "Not on {{harness}}: {{tools}} has no copy on its runner.",
+    "missingCopy_other": "Not on {{harness}}: {{tools}} have no copy on its runner.",
     "matches_one": "{{count}} match",
     "matches_other": "{{count}} matches",
     "available_one": "{{count}} available",
