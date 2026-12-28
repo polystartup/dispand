@@ -228,8 +228,15 @@ otherwise it is refused ("This update needs a decision: update it in Plugins"), 
 `plugin_removal` with `{ pluginId }` answers `{ elements, reviewed, privateTriggers }`: each element's `key`, `kind`,
 `name`, `reasons` (why it is asked about), `needs` (the keys it needs if kept) and `keepOnly` (why it can only be kept, or
 null). Show them all and let the person choose. On their click, `plugins_uninstall` with `{ pluginId, reviewed, choices }`
-uninstalls it, `choices` holding `"keep"` or `"delete"` for every element's `key`, `reviewed` as read. Installing a plugin is
-not a page power.
+uninstalls it, `choices` holding `"keep"` or `"delete"` for every element's `key`, `reviewed` as read.
+
+`installPlugins: { plugins: [{ marketplaceId, entryName, reviewed, skills }] }` uses manager rights too: name each marketplace
+entry the page may install (from a marketplace of this workspace), with `plugins_preview`'s `reviewed` token and the skills to
+install; the page installs exactly what you read, never its MCP servers, agents or setup. `plugins_available` with `{}`
+answers each entry's `marketplaceId`, `entryName`, `skills` and `installed`. On the person's click, `plugin_add` with
+`{ marketplaceId, entryName }` installs it. It is refused once the marketplace lists anything else ("This plugin changed
+since the page read it") and, where Dispand scans plugins, unless its scan is finished and clean ("Installing … needs a
+decision: install it in Plugins"): tell the person to install it in Plugins.
 
 ## Turning triggers on and off
 

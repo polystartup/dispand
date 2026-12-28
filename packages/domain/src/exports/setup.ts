@@ -428,6 +428,12 @@ async function workKinds(g: Ground) {
                 const named = Object.fromEntries(Object.entries(kept).filter(([, ids]) => ids.length > 0));
                 return Object.keys(named).length > 0 ? [[power, named]] : [];
               }
+              if (power === "installPlugins" && typeof on === "object" && !Array.isArray(on)) {
+                const kept = (on as { plugins: { marketplaceId: string }[] }).plugins.flatMap((p) =>
+                  those("marketplaces", [p.marketplaceId]).map((marketplaceId) => ({ ...p, marketplaceId })),
+                );
+                return kept.length > 0 ? [[power, { plugins: kept }]] : [];
+              }
               if (power === "askApproval" && typeof on === "object" && !Array.isArray(on)) {
                 const { to, changes } = on as { to: string[]; changes: Record<string, "all" | string[]> };
                 const asked = Object.entries(changes).flatMap(([change, tables]): [string, unknown][] => {

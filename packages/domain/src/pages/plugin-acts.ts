@@ -8,16 +8,19 @@ import { message, sentence } from "../messages/index.ts";
 import { followedScan, quietGate } from "../plugins/auto-update.ts";
 import { inUse, privatelyUsed } from "../plugins/closure.ts";
 import { findPlugin } from "../plugins/common.ts";
+import { readDigest } from "../plugins/scans.ts";
 import { notesWait } from "../plugins/readings.ts";
 import { Choices, removalReview } from "../plugins/uninstall-procedures.ts";
 import { manages } from "../workspace/authorize.ts";
 import type { ActPage, PageAct } from "./acts.ts";
+import type { Powers } from "./powers.ts";
 import type { PageRead } from "./reads.ts";
 
 // What a page with manager rights does with the workspace's plugins (`managePlugins`): lists them, updates one to the newer
 // version Dispand offers only when that needs no decision (as update by itself would move it, `plugins/auto-update.ts`), and
 // uninstalls one with a stated keep or delete for each of its elements, through the plugins' own procedures and their checks,
-// as the manager who has the page open, on their click. Never an install, a native approval or a choice in a conflict.
+// as the manager who has the page open, on their click. Never a native approval or a choice in a conflict. A page that installs
+// (`installPlugins`) installs only the skills of the entries its approved version names, each as the card showed it.
 
 /** The workspace's plugins, with the newer commit Dispand found for each (`offered`), what `plugins_update` takes. */
 const pluginsList: PageRead = {
@@ -158,5 +161,62 @@ const pluginsUninstall: PageAct = {
   },
 };
 
-export const PLUGIN_READS: PageRead[] = [pluginsList, pluginRemoval];
-export const PLUGIN_ACTS: PageAct[] = [pluginsUpdate, pluginsUninstall];
+type Offered = NonNullable<Powers["installPlugins"]>["plugins"];
+
+/** The entry as the approved version names it; any other is refused. */
+function declaredEntry(given: unknown, marketplaceId: string, entryName: string): Offered[number] {
+  const found = (given as { plugins: Offered }).plugins.find((p) => p.marketplaceId === marketplaceId && p.entryName === entryName);
+  if (!found) throw new ORPCError("FORBIDDEN", message("pages.notAllowed"));
+  return found;
+}
+
+/** Each entry the page may install, and whether the workspace has it installed already. */
+const pluginsAvailable: PageRead = {
+  name: "plugins_available",
+  input: z.object({}),
+  output: z.array(z.object({ marketplaceId: z.string(), entryName: z.string(), skills: z.array(z.string()), installed: z.boolean() })),
+  read: async (context) => {
+    const offered = (context.given as { plugins: Offered }).plugins;
+    const there = await context.db
+      .select({ marketplaceId: plugins.marketplaceId, entryName: plugins.entryName })
+      .from(plugins)
+      .where(eq(plugins.workspaceId, context.access.workspaceId));
+    return offered.map(({ marketplaceId, entryName, skills }) => ({
+      ...{ marketplaceId, entryName, skills },
+      installed: there.some((p) => p.marketplaceId === marketplaceId && p.entryName === entryName),
+    }));
+  },
+};
+
+/**
+ * Installs the skills of an entry the approved version names, exactly as the card showed it (its `reviewed` token: the commit and
+ * the files), with a clean scan where Dispand scans plugins; anything else, the person installs it in Plugins.
+ */
+const pluginAdd: PageAct = {
+  name: "plugin_add",
+  input: z.object({ marketplaceId: z.string().max(64), entryName: z.string().max(200) }),
+  act: async (context, input: { marketplaceId: string; entryName: string }, page) => {
+    const { marketplaceId, entryName, reviewed, skills } = declaredEntry(context.given, input.marketplaceId, input.entryName);
+    const [{ router }, { readForReview }] = await Promise.all([import("../rpc/router.ts"), import("../plugins/procedures.ts")]);
+    const { read, preview } = await readForReview(context.db, context.access.workspaceId, { marketplaceId, entryName }, !!context.gitFileUrls);
+    // What its marketplace lists now is no longer what the manager approved: the page is refused, the person looks in Plugins.
+    if (preview.reviewed !== reviewed) throw new ORPCError("CONFLICT", message("pages.pluginMoved"));
+    const scans = context.pluginScans;
+    const scan = scans ? await scans.scanOf(readDigest(read)) : null;
+    // Only a finished, clean scan: one still running, with notes, warnings or worse is a decision, the person's in Plugins.
+    if (scans && (scan?.status !== "scanned" || scan.verdict !== "clean"))
+      throw new ORPCError("CONFLICT", message("pages.pluginInstallReview", { plugin: entryName }));
+    const pageAct = asOpener(context, page, async () => ({ pluginName: entryName }));
+    await call(
+      router.plugins.install,
+      { marketplaceId, entryName, skills, reviewed, ...(scan?.status === "scanned" ? { scan: { scanId: scan.scanId } } : {}) },
+      { context: { ...context, pageAct } as never, path: ["plugins", "install"] },
+    );
+    // shortcut: told committed once the procedure returns, as an agent's change is (`agent-acts.ts`).
+    page.committed();
+    return { ok: true };
+  },
+};
+
+export const PLUGIN_READS: PageRead[] = [pluginsList, pluginRemoval, pluginsAvailable];
+export const PLUGIN_ACTS: PageAct[] = [pluginsUpdate, pluginsUninstall, pluginAdd];

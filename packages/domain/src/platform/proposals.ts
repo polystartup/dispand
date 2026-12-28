@@ -1652,7 +1652,13 @@ export const CONSEQUENCES: Record<string, (input: Input, before: Input) => (Cons
   pages_build: (input) => {
     const powers = (input.powers as Powers | undefined) ?? {};
     const running = powers.startAgents || powers.startWorkflows;
-    return ["information", ...(running ? (["running"] as const) : []), ...(declared(powers).some(destroys) ? (["loss"] as const) : [])];
+    return [
+      "information",
+      ...(running ? (["running"] as const) : []),
+      // What a plugin's skills let the agents that hold them do, as a Job's install item says.
+      ...(powers.installPlugins ? (["access"] as const) : []),
+      ...(declared(powers).some(destroys) ? (["loss"] as const) : []),
+    ];
   },
   // What the agents that hold the skill do: the card names them. Never third-party text (`instructions`): once approved it is the workspace's own.
   skills_write: () => ["access"],

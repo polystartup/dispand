@@ -6,6 +6,7 @@ import { callPlatformTool, type JobIdentity } from "../platform/call.ts";
 import { proposalView } from "../platform/proposals.ts";
 import { router } from "../rpc/router.ts";
 import { approveAs, asCli, ownerContext, runnerWithClis, stemOf } from "../runners/test-support.ts";
+import { lawFirmMarket } from "../plugins/test-support.ts";
 import { KEPT_VERSIONS } from "./versions.ts";
 
 // `pages_build`: an agent makes a page only of an artifact it showed, only once a person approved it, and the page is
@@ -154,6 +155,31 @@ test("pages build › the addresses a page would invite are shown to a manager d
   const seen = async (reader: string | JobIdentity) => (await proposalView(s.context.db, reader, proposalId))!.items[0]!;
   expect(await seen(s.context.ownerId)).toMatchObject({ input: { powers: { invitePeople: { people } } } });
   expect(await seen(s.job)).toMatchObject({ input: { powers: { invitePeople: { people: [{ email: "", role: "member" }] } } } });
+});
+
+test("pages build › a page that installs plugins is proposed only as plugins_preview read them, and its card names each entry's marketplace and commit", async () => {
+  const s = await setup();
+  Object.assign(s.context, { gitFileUrls: true });
+  const fx = lawFirmMarket();
+  try {
+    const market = await call(router.marketplaces.add, { url: fx.repo.url }, { context: s.context });
+    const entry = { marketplaceId: market.id, entryName: "law-firm" };
+    const { reviewed } = await call(router.plugins.preview, entry, { context: s.context });
+    const artifactId = await s.show(CODE);
+    const offer = (p: object) => s.propose(artifactId, { installPlugins: { plugins: [{ ...entry, reviewed, skills: ["legal-research"], ...p }] } });
+    expect(await offer({ entryName: "other" })).toMatchObject({ ok: false, error: expect.stringContaining("no marketplace") });
+    expect(await offer({ skills: ["nope"] })).toMatchObject({ ok: false, error: expect.stringContaining("nope") });
+    expect(await offer({ reviewed: "x".repeat(64) })).toMatchObject({ ok: false, error: expect.stringContaining("changed since") });
+    const proposed = await offer({});
+    expect(proposed, JSON.stringify(proposed)).toMatchObject({ ok: true });
+    const view = await proposalView(s.context.db, s.context.ownerId, (proposed as { output: { proposalId: string } }).output.proposalId);
+    expect(view!.items[0]!.shown).toMatchObject({
+      plugins: [{ ...entry, marketplace: fx.repo.url, sha: expect.stringMatching(/^[0-9a-f]{40}$/), skills: ["legal-research"] }],
+    });
+    expect(view!.consequences.map((c) => c.kind)).toContain("access");
+  } finally {
+    fx.remove();
+  }
 });
 
 test("pages build › a page may do what its approved card said, on tables of its workspace", async () => {

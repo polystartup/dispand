@@ -1,7 +1,7 @@
 import { call } from "@orpc/server";
 import { and, eq } from "drizzle-orm";
 import { expect, test } from "vitest";
-import { audit, plugins, skillPackages } from "../db/schema.ts";
+import { audit, plugins, skillPackages, tools } from "../db/schema.ts";
 import { router } from "../rpc/router.ts";
 import { ownerContext, personContext, runnerWithClis } from "../runners/test-support.ts";
 import { installReviewed, lawFirm, lawFirmMarket } from "../plugins/test-support.ts";
@@ -168,6 +168,106 @@ test("with plugin scans a page updates only to the latest scanned version, no wo
     expect(await owner.db.select({ pluginId: skillPackages.pluginId }).from(skillPackages).where(eq(skillPackages.workspaceId, owner.workspaceId))).toEqual([
       { pluginId: null },
     ]);
+  } finally {
+    fx.remove();
+  }
+});
+
+test("a page installs only the skills of the entries its card named, each as read then, on a manager's click", async () => {
+  const owner = { ...(await ownerContext()), gitFileUrls: true };
+  const fx = lawFirmMarket();
+  try {
+    const market = await call(router.marketplaces.add, { url: fx.repo.url }, { context: owner });
+    const entry = { marketplaceId: market.id, entryName: "law-firm" };
+    const { runnerId } = await runnerWithClis(owner);
+    const harness = await call(router.harnesses.create, { name: "Claude", runnerId, kind: "claude-code", permissionMode: "default" }, { context: owner });
+    const agent = await call(router.agents.create, { name: "Clerk", harnessId: harness.id, systemPrompt: "" }, { context: owner });
+    const [pat, mia] = [await personContext(owner, "pat", "member"), { ...(await personContext(owner, "mia", "manager")), gitFileUrls: true }];
+    const page = async () => {
+      const { reviewed } = await call(router.plugins.preview, entry, { context: owner });
+      const { id } = await owner.db.transaction((tx) =>
+        buildPage(tx, {
+          workspaceId: owner.workspaceId,
+          title: "Install",
+          code: "<p>Install</p>",
+          powers: { installPlugins: { plugins: [{ ...entry, reviewed, skills: ["legal-research"] }] } },
+          agentId: agent.id,
+          approvedBy: owner.ownerId,
+        }),
+      );
+      return (name: string, input: Record<string, unknown>, context: object = mia, clicked = true) =>
+        call(router.pages.use, { id, version: 1, call: name, input, ...(clicked ? { clicked: true as const } : {}) }, { context: context as never });
+    };
+    const stale = await page();
+    // Its marketplace lists something else now: not what the manager approved.
+    fx.plugin.commit({ [SKILL]: `${lawFirm()[SKILL]}\nCite the court.\n` });
+    await expect(stale("plugin_add", entry)).rejects.toMatchObject({ code: "CONFLICT", data: { key: "pages.pluginMoved" } });
+
+    const use = await page();
+    expect(await use("plugins_available", {}, mia, false)).toEqual([{ ...entry, skills: ["legal-research"], installed: false }]);
+    await expect(use("plugin_add", entry, pat)).rejects.toMatchObject({ code: "FORBIDDEN", data: { key: "pages.managersOnly" } });
+    await expect(use("plugin_add", entry, mia, false)).rejects.toMatchObject({ code: "FORBIDDEN", data: { key: "pages.needsClick" } });
+    await expect(use("plugin_add", { ...entry, entryName: "other" })).rejects.toMatchObject({ code: "FORBIDDEN", data: { key: "pages.notAllowed" } });
+    expect(await use("plugin_add", entry)).toEqual({ ok: true });
+    // Its skills alone: never its MCP server.
+    const [made] = await owner.db.select({ id: plugins.id, ownerId: plugins.ownerId }).from(plugins).where(eq(plugins.workspaceId, owner.workspaceId));
+    expect(made).toMatchObject({ ownerId: "mia" });
+    expect(await owner.db.select({ pluginId: skillPackages.pluginId }).from(skillPackages).where(eq(skillPackages.workspaceId, owner.workspaceId))).toEqual([
+      { pluginId: made!.id },
+    ]);
+    expect(await owner.db.select({ id: tools.id }).from(tools).where(eq(tools.workspaceId, owner.workspaceId))).toEqual([]);
+    expect(await use("plugins_available", {}, mia, false)).toMatchObject([{ installed: true }]);
+    await expect(use("plugin_add", entry)).rejects.toMatchObject({ code: "CONFLICT" });
+    const used = await owner.db
+      .select({ actor: audit.actor, details: audit.details })
+      .from(audit)
+      .where(and(eq(audit.action, "page.used"), eq(audit.result, "ok")));
+    expect(used).toMatchObject([{ actor: { type: "user", userId: "mia" }, details: { tool: "plugin_add", pluginName: "law-firm" } }]);
+  } finally {
+    fx.remove();
+  }
+});
+
+test("with plugin scans a page installs only on a finished clean scan: anything else is the person's to decide in Plugins", async () => {
+  const fx = lawFirmMarket();
+  try {
+    const states: Record<string, ScanState> = {};
+    const scans: PluginScans = {
+      by: { name: "Scanner", contact: "scans@example.com" },
+      stateOf: async (digest) => states[digest] ?? { status: "pending" },
+      scanOf: async (digest) => states[digest] ?? null,
+      latestScanned: async () => null,
+      malicious: async () => new Set(),
+      blocked: async () => false,
+    };
+    const owner = { ...(await ownerContext()), gitFileUrls: true, pluginScans: scans };
+    const market = await call(router.marketplaces.add, { url: fx.repo.url }, { context: owner });
+    const entry = { marketplaceId: market.id, entryName: "law-firm" };
+    const { reviewed, digest } = await call(router.plugins.preview, entry, { context: owner });
+    const { runnerId } = await runnerWithClis(owner);
+    const harness = await call(router.harnesses.create, { name: "Claude", runnerId, kind: "claude-code", permissionMode: "default" }, { context: owner });
+    const agent = await call(router.agents.create, { name: "Clerk", harnessId: harness.id, systemPrompt: "" }, { context: owner });
+    const mia = { ...(await personContext(owner, "mia", "manager")), gitFileUrls: true, pluginScans: scans };
+    const { id } = await owner.db.transaction((tx) =>
+      buildPage(tx, {
+        workspaceId: owner.workspaceId,
+        title: "Install",
+        code: "<p>Install</p>",
+        powers: { installPlugins: { plugins: [{ ...entry, reviewed, skills: ["legal-research"] }] } },
+        agentId: agent.id,
+        approvedBy: owner.ownerId,
+      }),
+    );
+    const add = () => call(router.pages.use, { id, version: 1, call: "plugin_add", input: entry, clicked: true }, { context: mia as never });
+    const review = { code: "CONFLICT", data: { key: "pages.pluginInstallReview" } };
+    // Not scanned yet, then with notes: a decision.
+    await expect(add()).rejects.toMatchObject(review);
+    states[digest!] = { ...scanned("notes"), verdict: "notes" };
+    await expect(add()).rejects.toMatchObject(review);
+    expect(await owner.db.select().from(plugins)).toEqual([]);
+    states[digest!] = scanned("clean");
+    expect(await add()).toEqual({ ok: true });
+    expect(await owner.db.select({ contentDigest: plugins.contentDigest }).from(plugins)).toEqual([{ contentDigest: digest }]);
   } finally {
     fx.remove();
   }

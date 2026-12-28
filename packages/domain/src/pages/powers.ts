@@ -70,6 +70,7 @@ export const PAGE_POWERS = {
     manager: true,
     clicks: ["plugins_update", "plugins_uninstall"],
   },
+  installPlugins: { calls: ["plugins_available", "plugin_add"], dispand: true, manager: true, clicks: ["plugin_add"] },
   invitePeople: {
     calls: ["invitations_status", "people_invite"],
     dispand: true,
@@ -210,6 +211,26 @@ export const Powers = z.strictObject({
     .describe(
       "Manager rights: it lists the workspace's plugins, updates one to the newer version Dispand offers only when that needs no decision (as update by itself would), and uninstalls one with a stated keep or delete for each of its elements (what is deleted is gone, its rows and memory with it), only on its person's click and when they manage the workspace; never an install. Only a manager approves it",
     ),
+  installPlugins: z
+    .strictObject({
+      plugins: z
+        .array(
+          z.strictObject({
+            marketplaceId: z.string().min(1).max(64),
+            entryName: z.string().min(1).max(200),
+            /** `plugins_preview`'s token: the commit and the files the card shows, all the page installs. */
+            reviewed: z.string().min(1).max(64),
+            skills: z.array(z.string().max(64)).min(1).max(200),
+          }),
+        )
+        .min(1)
+        .max(10)
+        .refine((plugins) => new Set(plugins.map((p) => `${p.marketplaceId}/${p.entryName}`)).size === plugins.length, "Name each plugin once"),
+    })
+    .optional()
+    .describe(
+      "Manager rights: it installs the skills named of the marketplace entries named, each exactly as plugins_preview read it (give its reviewed token), only on its person's click and when they manage the workspace, and only with a clean scan where Dispand scans plugins; never its MCP servers, agent files, setup or a native install. Name every entry it may install, from a marketplace of this workspace. Only a manager approves it",
+    ),
   invitePeople: z
     .strictObject({
       people: z
@@ -287,7 +308,12 @@ export const destroys = (power: PagePower): boolean => "destroys" in PAGE_POWERS
  * The agents a page starts without calling them, for its card: those waiting for a change of rows it can make, with the tables they watch.
  * `privateStarts`: someone's private trigger may start too; which, on which agent and table, is told to nobody.
  */
-export type PageShown = { starts: { agentId: string; tableIds: string[] }[]; privateStarts?: true };
+export type PageShown = {
+  starts: { agentId: string; tableIds: string[] }[];
+  privateStarts?: true;
+  /** What `installPlugins` installs, read when it was proposed: each entry's marketplace and commit, as its token binds them. */
+  plugins?: { marketplaceId: string; entryName: string; marketplace: string; sha: string; skills: string[] }[];
+};
 
 /** The power that gives a call, if any does. */
 export const powerOf = (call: string): PagePower | undefined =>

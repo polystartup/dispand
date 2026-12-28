@@ -110,6 +110,7 @@ const PLACES: Record<Kind, Record<string, Kind | readonly Kind[]>> = {
     "approvals[].powers.askApproval.changes.deleteRows[]": "tables",
     "approvals[].powers.read[]": "tables",
     "approvals[].powers.seeWorkLists[]": "tables",
+    "approvals[].powers.installPlugins.plugins[].marketplaceId": "marketplaces",
     "approvals[].agentId": "agents",
     "approvals[].approvedById": "people",
   },

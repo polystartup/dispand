@@ -205,8 +205,15 @@
   applies exactly as its preview showed it, as an update by itself does (`asPreviewed`): the preview's token covers what it writes
   of the plugin, its stdio servers' files whole, so content read again differently, at the same commit too, is refused. Both
   check the opener's manager role and write the `page.used` row in the procedure's transaction (`pageAct`), and the
-  update's element writes after it carry no `pageAct`. It never installs a plugin, approves native code or settles a
+  update's element writes after it carry no `pageAct`. It never approves native code or settles a
   conflict. It is red on the card: an uninstall deletes what isn't kept.
+  Install plugins (same file) installs through `plugins.install` only the skills the approved version names of the entries
+  it names, from the workspace's own marketplaces, each with the `reviewed` token `plugins_preview` gave: the commit and the
+  files the card showed, read again and refused once its marketplace lists anything else. Checked when proposed too, and the
+  card names each entry's marketplace and commit (`PageShown.plugins`). Never its MCP servers (their addresses and settings),
+  agent files, setup or a native install, which stay the owner's as for a Job's install. With plugin scans, only a finished
+  scan with nothing found (`clean`) passes, given as the one shown; else the person installs it in Plugins. Its
+  `page.used` row is written in the install's transaction (`pageAct`), with the opener's manager role read there.
   **Accepted:** a table given to the trigger's agent while a switch is being saved isn't seen by it: holding the agent would take it after
   the trigger, against the order every path locks them in (agent first, `engine/step-rows.ts`). The tables it names are held.
   **Accepted:** this proves the person was acting in the page a moment ago, not which button they meant; the server can't check it, as the page's code runs in their browser.

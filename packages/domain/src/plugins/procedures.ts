@@ -160,6 +160,14 @@ const InstallInput = EntryRef.extend({
 
 const unique = (names: string[]) => [...new Set(names)];
 
+/** What broke one of the install's unique keys, said as such; any other error as it is. */
+function refusedInstall(err: unknown, name: string, plugin: string): never {
+  const broken = uniqueConstraint(err);
+  if (broken === "skill_packages_workspace_name") throw new ORPCError("CONFLICT", message("plugins.install.skillTaken", { name }));
+  if (broken !== null) throw new ORPCError("CONFLICT", message("plugins.install.installed", { plugin }));
+  throw err;
+}
+
 /**
  * Installs the components the owner ticked: skills as one read-only package, HTTP MCP servers as
  * HTTP tools (settings sealed), agents on the chosen harness with the plugin's imported skills and
@@ -295,13 +303,12 @@ export const install = managerProcedure.input(InstallInput).handler(({ input, co
         // What the setup would make, checked before anything is kept: a pick it can't make refuses the install.
         if (setupPicked) await setupItems(tx, context.access.workspaceId, pluginId, input.setup!, { fromInstall: true });
         await recordPluginLife(tx, context, "plugin.installed", pluginId, { skills: Number(!!packageId), tools: tools.length, agents: agentIds.length });
+        // A page's install (`pages/plugin-acts.ts`): its row, with its opener's manager role read here.
+        await context.pageAct?.(tx, pluginId);
         return { tools, agentIds };
       });
     } catch (err) {
-      const broken = uniqueConstraint(err);
-      if (broken === "skill_packages_workspace_name") throw new ORPCError("CONFLICT", message("plugins.install.skillTaken", { name }));
-      if (broken !== null) throw new ORPCError("CONFLICT", message("plugins.install.installed", { plugin: entry.name }));
-      throw err;
+      refusedInstall(err, name, entry.name);
     }
     for (const tool of created.tools) await refreshActions(context.db, context.secrets, context.tools, tool);
     const made = { pluginId, toolIds: created.tools.map((t) => t.id), agentIds: created.agentIds };

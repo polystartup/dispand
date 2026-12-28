@@ -94,9 +94,10 @@ test.each(["en", "fr"] as const)("every power has its own line on the card, in %
       { triggers: ["table_1", "table_2"] },
       { to: ["table_1"], changes: { addRows: ["table_2"] } },
       { people: [{ email: "ana@example.com", role: "member" }] },
+      { plugins: [{ marketplaceId: "mkt_1", entryName: "law-firm", reviewed: "r", skills: ["legal-research"] }] },
       true,
     ].find((value) => Powers.safeParse({ [power]: value }).success);
-    expect(/\{\{(tables|names|people)\}\}/.test(words!), key).toBe(given !== true);
+    expect(/\{\{(tables|names|people|plugins)\}\}/.test(words!), key).toBe(given !== true);
     show(<ProposalSummary proposal={proposal([build("<p>Stock</p>", { [power]: given })])} />, language);
     const line = screen.getByRole("listitem").textContent;
     expect(screen.queryByText(i18n.t("questions:proposal.page.destroys")) !== null, key).toBe(destroys(power as PagePower));
@@ -164,6 +165,17 @@ test("a page that invites people names each address with its role", () => {
   // As someone who doesn't manage the workspace reads its history: the roles, never the addresses.
   show(<ProposalSummary proposal={proposal([build("<p>Invite</p>", { invitePeople: { people: people.map((p) => ({ ...p, email: "" })) } })])} />);
   expect(screen.getByText(/^Invite an address only managers see as member and an address only managers see as read-only to this workspace/)).toBeTruthy();
+});
+
+test("a page that installs plugins names each one's skills, marketplace and commit, as read when proposed", () => {
+  const plugin = { marketplaceId: "mkt_1", entryName: "law-firm", reviewed: "r", skills: ["legal-research", "contracts"] };
+  const shown = { starts: [], plugins: [{ ...plugin, marketplace: "https://github.com/acme/plugins", sha: "1a2b3c4d".padEnd(40, "0") }] };
+  show(<ProposalSummary proposal={proposal([build("<p>Install</p>", { installPlugins: { plugins: [plugin] } }, shown)])} />);
+  expect(
+    screen.getByText(
+      "Install the skills legal-research and contracts of law-firm, from https://github.com/acme/plugins at 1a2b3c4, on your click in the page, each exactly as shown here, and only with a clean scan where Dispand scans plugins: never its MCP servers, agents or setup",
+    ),
+  ).toBeTruthy();
 });
 
 test("a page that rewrites agents' instructions says so, and louder when it also reads the Audit", () => {

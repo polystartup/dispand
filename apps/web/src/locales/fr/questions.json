@@ -887,6 +887,7 @@
         "removePeople": "Retirer des personnes de cet espace de travail, sur votre clic dans la page",
         "changeTeams": "Créer, modifier et supprimer les équipes de l'espace de travail, sur votre clic dans la page",
         "changeToolPermissions": "Modifier ce que les agents de l'espace de travail peuvent faire sans demander : régler les actions de leurs outils sur Exécuter, Demander ou Désactivé, sur votre clic dans la page",
+        "installPlugins": "Installer {{plugins}}, sur votre clic dans la page, chacun exactement comme montré ici, et seulement avec une analyse sans remarque là où Dispand analyse les plugins : jamais ses serveurs MCP, ses agents ni sa configuration",
         "invitePeople": "Inviter {{people}} dans cet espace de travail, sur votre clic dans la page. Chaque nouvelle invitation part une fois, par e-mail là où Dispand en envoie",
         "managePlugins": "Mettre à jour les plugins de l'espace de travail quand cela ne demande aucune décision, et les désinstaller en supprimant ce que vous ne conservez pas, sur votre clic dans la page",
         "read": "Lire {{tables}}"
@@ -920,6 +921,7 @@
       "managerPart": "{{power}} (utilise des droits de gestionnaire)",
       "invitedVisible": "La page elle-même, et le Job qui l’a écrite, peuvent montrer ces adresses à tout l’espace de travail.",
       "hiddenAddress": "une adresse que seuls les gestionnaires voient",
+      "plugin": "les skills {{skills}} de {{plugin}}, depuis {{marketplace}} au commit {{commit}}",
       "invited": "{{email}} comme {{role}}",
       "roles": { "manager": "gestionnaire", "member": "membre", "reader": "lecture seule" },
       "agentsInstructions": "Elle peut réécrire les instructions des agents de l'espace de travail : ils les suivent dès leur prochain Job, et tout le monde dans l'espace de travail peut les lire.",
