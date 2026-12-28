@@ -189,3 +189,24 @@ test("a docker run that fails ends the start at once", async () => {
   expect(Date.now() - started).toBeLessThan(5_000);
   expect(removed).toHaveBeenCalledTimes(1);
 });
+
+test("Claude Code's command worker gives the session's worker its shell prefix, read-only, and a channel that ends with it", async () => {
+  const { stateDir, docker } = await setup();
+  const { worker } = workerDouble(docker);
+  const commands = await startCommandWorker(async () => worker, "claude-code", "/runs/r1", { docker, host: "127.0.0.1", stateDir });
+  expect(commands.env).toEqual({
+    CLAUDE_CODE_SHELL_PREFIX: "/run/dispand-commands/run",
+    DISPAND_COMMANDS: expect.stringMatching(/^http:\/\/127\.0\.0\.1:\d+$/),
+  });
+  expect(commands.mounts).toEqual([{ dir: join(stateDir, "command-prefix"), dst: "/run/dispand-commands" }]);
+  expect(await readFile(join(stateDir, "command-prefix", "run"), "utf8")).toContain("env -u NODE_OPTIONS");
+  await commands.remove();
+  await expect(fetch(`${commands.env.DISPAND_COMMANDS}/run`, { method: "POST" })).rejects.toThrow();
+});
+
+test("Codex's command worker gives no shell prefix", async () => {
+  const { stateDir, docker } = await setup();
+  const { worker } = workerDouble(docker);
+  const commands = await startCommandWorker(async () => worker, "codex", "/runs/r1", { docker, host: "127.0.0.1", stateDir });
+  expect(commands).toMatchObject({ env: {}, mounts: [] });
+});

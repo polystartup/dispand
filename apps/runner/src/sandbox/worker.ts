@@ -282,6 +282,11 @@ type WorkerOptions = {
 export class Sandbox {
   private readonly options: SandboxOptions;
 
+  /** The runner's config `personalInternet`: a personal session's commands run in a command worker. */
+  get personalInternet(): boolean {
+    return this.options.personalInternet === true;
+  }
+
   constructor(options: SandboxOptions) {
     this.options = options;
     const uid = process.getuid?.() ?? 0;
@@ -356,12 +361,14 @@ export class Sandbox {
     let commandWorker: CommandWorker | undefined;
     if (commands && this.options.personalInternet) {
       const open = () => this.worker(workspace, cliHome, readOnly, { model: false, isCommandWorker: true, plugins });
-      commandWorker = await startCommandWorker(open, commands, workspace, this.options.docker ? { docker: this.options.docker } : {}).catch(
-        async (err: unknown) => {
-          await egress?.close();
-          throw err;
-        },
-      );
+      commandWorker = await startCommandWorker(open, commands, workspace, {
+        ...(this.options.docker ? { docker: this.options.docker } : {}),
+        ...(egress ? { host: new URL(egress.origin).hostname } : {}),
+        stateDir: this.options.stateDir,
+      }).catch(async (err: unknown) => {
+        await egress?.close();
+        throw err;
+      });
     }
     let launched = false;
     let envDir: string | undefined;
@@ -420,6 +427,8 @@ export class Sandbox {
         ...(requirements ? ["--mount", `${this.mount(requirements, hostState, CODEX_REQUIREMENTS)},readonly`] : []),
         // Claude Code, read-only at a fixed path the worker image's `claude` links into.
         ...claudeCode.flatMap((dir) => ["--mount", `${this.mount(dir, hostState, WORKER_CLAUDE_CODE)},readonly`]),
+        // Its command worker's, read-only: Claude Code's shell prefix.
+        ...(commandWorker?.mounts ?? []).flatMap(({ dir, dst }) => ["--mount", `${this.mount(dir, hostState, dst)},readonly`]),
         "--workdir",
         cwd,
         "--env-file",

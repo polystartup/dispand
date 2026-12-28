@@ -203,6 +203,9 @@ export const CLI_TOOLS = [
 const SUBAGENT_TOOLS = new Set(["Agent", "Task"]);
 const KNOWN_TOOLS = new Set([...CLI_TOOLS, ...SUBAGENT_TOOLS, ...Object.keys(TOOL_SHAPES)]);
 const OUTSIDE_TOOL = "This tool reaches outside the session, or isn't one Dispand knows: it is off here.";
+/** A personal session's worker reaches only its model's relay: the CLI's own fetch would fail with a bare network error. */
+export const PERSONAL_WEB_FETCH =
+  "WebFetch can't reach the internet in this session: it runs in the session's own sandbox, which reaches only the model. Fetch the page with a command instead, which works when the runner sets personalInternet. The sandbox has Node and git, not curl: run `NODE_USE_ENV_PROXY=1 node -e \"fetch('https://…').then((r) => r.text()).then(console.log)\"`. Or use a web tool this agent has, such as Exa or Browser.";
 const OUTSIDE_AGENT = "A subagent runs inside this session: leave isolation out, or use worktree.";
 /** Tools that run commands (Monitor runs one and streams it; PowerShell is the Windows shell). */
 const SHELL_TOOLS = new Set(["Bash", "Monitor", "PowerShell"]);
@@ -574,7 +577,7 @@ function dispandTools(ctx: {
 
 /** What the CLI's two permission phases decide with: `canUseTool` and the PreToolUse hook. */
 type PermissionContext = {
-  start: Pick<ClaudeSessionStart, "permissionMode" | "jobToken" | "steered">;
+  start: Pick<ClaudeSessionStart, "permissionMode" | "jobToken" | "steered" | "grant">;
   tools: Pick<ReturnType<typeof toolPolicy>, "check" | "decide">;
   boundary: Pick<PermissionBoundary, "editDecision" | "readDecision" | "sessionUpdates">;
   native: Pick<ReturnType<typeof nativePermissions>, "decision" | "remember">;
@@ -615,6 +618,7 @@ const NATIVE_DENIAL = "This native CLI rule is denied for this session.";
  * 4. a relayed tool, which the relay decides at the call;
  * 5. any other MCP call, one owner question at a time, whatever a rule says;
  * 5b. a tool of the CLI's that isn't in `CLI_TOOLS`, and a subagent started outside the session: refused;
+ *     so is a personal session's `WebFetch`, with where to fetch instead;
  * 6. the file boundary's refusals and allowed reads;
  * 7. a native rule's denial;
  * 8. a path the boundary can't decide on: the owner, never a rule or bypass;
@@ -635,6 +639,7 @@ export async function toolVerdict(ctx: PermissionContext, name: string, input: R
   if (isMcpTool(name)) return policy === "ask" ? { decision: "ask", reason: MCP_ASK, question: "mcp" } : { decision: "cli", then: "mcp" }; // NOSONAR: `then` is a word, not a function
   if (!name.startsWith("mcp__") && !KNOWN_TOOLS.has(name)) return { decision: "deny", reason: OUTSIDE_TOOL };
   if (SUBAGENT_TOOLS.has(name) && input.isolation !== undefined && input.isolation !== "worktree") return { decision: "deny", reason: OUTSIDE_AGENT };
+  if (name === "WebFetch" && start.grant) return { decision: "deny", reason: PERSONAL_WEB_FETCH };
   const edit = boundary.editDecision(name, input, current);
   const read = boundary.readDecision(name, input, current);
   const unsure = edit === "ask" || read === "ask";

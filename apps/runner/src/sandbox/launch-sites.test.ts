@@ -176,6 +176,20 @@ const SITES: Site[] = [
     why: "the docker client: whether a command worker runs",
   },
   {
+    file: "src/sandbox/command-channel.ts",
+    in: "openCommandChannel",
+    code: 'child = spawn(docker, ["exec", "-i", "-w", cwd, "--env-file", envFile, name, "setsid", "-w", "sh", "-c", script, "sh", command], { env: dockerEnv, stdio: ["pipe", "pipe", "pipe"] });',
+    where: "supervisor",
+    why: "the docker client running a personal session's Claude Code command or plugin hook in its command worker (`docker exec`)",
+  },
+  {
+    file: "src/sandbox/command-channel.ts",
+    in: "openCommandChannel",
+    code: 'return new Promise((resolve) => execFile(docker, ["exec", name, ...argv], { env: dockerEnv, timeout: 10_000, maxBuffer: MAX_CWD * 2 }, (err, stdout) => resolve(err ? undefined : stdout)));',
+    where: "supervisor",
+    why: "the docker client ending a command's process group, or reading Claude Code's working-folder file, in a command worker",
+  },
+  {
     file: "src/sandbox/egress.ts",
     in: "hostAddressesFrom",
     code:

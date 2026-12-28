@@ -643,6 +643,12 @@ test("a plugin's view holds only what the review screen shows, and the screen sh
     { path: "ok.json", content: json({ go: { command: "gopls" } }) },
   ]);
   expect(read(mixed, "plugin.json")).toEqual({ lspServers: ["./ok.json", { ts: { command: "t" } }] });
+  // In a session whose commands run in a command worker, none: inline or in a file.
+  const none = withReadableLaunches(onlyShownParts(plugin), true);
+  expect(Object.keys(read(none, ".claude-plugin/plugin.json"))).not.toContain("lspServers");
+  expect(Object.keys(read(none, ".claude-plugin/plugin.json"))).not.toContain("monitors");
+  expect(none.map((f) => f.path).filter((p) => [".lsp.json", "lsp.json", "monitors/monitors.json"].includes(p))).toEqual([]);
+  expect(none.map((f) => f.path)).toContain("hooks/start.sh");
   // Every launch the view keeps is on the screen, read from the same files.
   const shown = nativeCode(view.map((f) => ({ path: f.path, content: new Uint8Array(f.content) })));
   const text = (key: string) => shown.find((e) => e.key === key)?.text;

@@ -282,9 +282,10 @@ const isLspMap = (v: unknown) => isObject(v) && Object.values(v).every(isObject)
  * The plugin with its language servers (`.lsp.json`, a manifest's `lspServers` and the files it
  * names) and monitors (`monitors/monitors.json`, `monitors`) only in the shapes the review screen
  * reads: a server map, a list of monitors. A declaration of another shape is dropped whole, as the
- * screen says, the rest of the plugin kept.
+ * screen says, the rest of the plugin kept. With `none`, all of them are dropped: in a session
+ * whose commands run in a command worker, the CLI would start them itself, in the session's worker.
  */
-export function withReadableLaunches(files: Files): Files {
+export function withReadableLaunches(files: Files, none = false): Files {
   const out = new Map(files.map((f) => [f.path, f.content]));
   for (const [key, defaults, isFile, isInline] of [
     ["lspServers", [".lsp.json"], isLspMap, (v: unknown) => isLspMap(v) || (Array.isArray(v) && v.every((i) => typeof i === "string" || isLspMap(i)))],
@@ -300,7 +301,7 @@ export function withReadableLaunches(files: Files): Files {
             if (found) targets.add(found);
           }
     }
-    for (const path of targets) if (out.has(path) && !MANIFESTS.includes(path) && !isFile(readJson(out.get(path)))) out.delete(path);
+    for (const path of targets) if (out.has(path) && !MANIFESTS.includes(path) && (none || !isFile(readJson(out.get(path))))) out.delete(path);
     // Then each manifest: its declaration dropped whole when the screen can't read it, and its
     // references kept only to files kept above, as `./<path>`; the key goes when nothing is left.
     for (const path of MANIFESTS) {
@@ -308,7 +309,7 @@ export function withReadableLaunches(files: Files): Files {
       if (!isObject(manifest) || !(key in manifest)) continue;
       const { [key]: declared, ...rest } = manifest;
       const kept =
-        namesFiles(declared) || isInline(declared)
+        !none && (namesFiles(declared) || isInline(declared))
           ? [declared].flat().flatMap((item) => {
               if (typeof item !== "string") return [item];
               const found = reference(item);
@@ -550,6 +551,7 @@ export async function nativePluginViews(
   folders: { pluginId: string; dir: string }[],
   refs: NativePluginRef[],
   codex?: { cwd: string },
+  noLaunches = false,
 ): Promise<({ pluginId: string; dir: string } & ManagedNative)[]> {
   await unlock(viewsDir);
   await rm(viewsDir, { recursive: true, force: true });
@@ -557,7 +559,7 @@ export async function nativePluginViews(
   for (const { pluginId, dir } of folders) {
     const managed = refs.find((r) => r.pluginId === pluginId)?.managedServers ?? [];
     const kept = withoutGrantingFrontmatter(
-      withoutDecidingHooks(withoutServers(withReadableLaunches(onlyShownParts(await readTree(dir))), managed, Boolean(codex))),
+      withoutDecidingHooks(withoutServers(withReadableLaunches(onlyShownParts(await readTree(dir)), noLaunches), managed, Boolean(codex))),
     );
     // Codex runs it from the worker's mount of this view, where these paths lead.
     const files = codex ? withClaudeVariables(kept, { CLAUDE_PLUGIN_ROOT: `${NATIVE_PLUGINS}/${pluginId}`, CLAUDE_PROJECT_DIR: codex.cwd }) : kept;
