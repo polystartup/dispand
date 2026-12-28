@@ -86,14 +86,18 @@ test("the check comes first: what would change is listed, and nothing is chosen 
       .map((i) => i.textContent),
   ).toEqual([expect.stringContaining("“fieldIds” is left out"), "And 2 more."]);
   // How many, never who or why.
-  expect(dialog.getByText("2 people will have to sign up again, with the same e-mail address, where the copy is loaded.")).toBeTruthy();
+  expect(
+    dialog.getByText(
+      "2 people have no sign-in in the copy: they will be invited, with their role, where it is loaded, and sign up with the same e-mail address.",
+    ),
+  ).toBeTruthy();
   expect(dialog.getAllByRole("radio")).toHaveLength(2);
 });
 
 test("nobody to sign up again: the dialog doesn't say it", async () => {
   const { dialog } = await open();
   expect(await dialog.findAllByRole("radio")).toHaveLength(2);
-  expect(dialog.queryByText(/sign up again/)).toBeNull();
+  expect(dialog.queryByText(/no sign-in in the copy/)).toBeNull();
 });
 
 test("what can't be exported is refused by its name, and checked again once it is fixed", async () => {

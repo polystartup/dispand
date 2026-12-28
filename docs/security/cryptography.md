@@ -48,7 +48,8 @@ updates this page.
 - **What it holds is as good as the install's own secrets.** With the workspace's secrets in clear, it has the hashes of its
   people's passwords, those of the tokens of runners and connected apps, and the key that signs notifications and each person's
   two-factor secret and backup codes, opened, so that people and machines sign in on another install as before. Not those of
-  someone else who also belongs to another organization of the install: they sign up again there. The database answers who
+  someone else who also belongs to another organization of the install: they sign up again there. A shared install's copy
+  carries only its owner's own sign-ins: where several organizations share the install, nobody else's are read. Elsewhere, the database answers who
   (`dispand_members_elsewhere()`, migration `workspace_export`); an install that row-secures memberships provides its own, and
   until it does, that function refuses and no file is made. Never such a
   password or token itself: whoever opens one can guess at passwords offline, but finds no token to present to Dispand, and a

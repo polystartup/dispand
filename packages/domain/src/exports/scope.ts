@@ -21,8 +21,11 @@ export type Source = {
   organizationId: string;
   /** The organization's owner who exports it. */
   ownerId: string;
-  /** Whether the notification keys go too: they are the install's, so never from one shared by several organizations. */
-  givesPushKeys: boolean;
+  /**
+   * Whether several organizations share the install: the notification keys, the install's, never go then, nor anyone's sign-ins
+   * but the owner's who exports it.
+   */
+  shared: boolean;
 };
 
 /** The rows of each table that are the workspace's: many hang on another's (a run, a trigger, a table) and name no workspace. */
@@ -91,13 +94,14 @@ export const present = ({ workspaceId, organizationId }: Pick<Source, "workspace
     where ${eq(db.organizationMembers.organizationId, organizationId)} and ${eq(db.organizationMembers.role, "owner")}`;
 
 /**
- * Of whoever is in the workspace now, who signs up again where it goes: in another organization of the install too, their sign-in
- * isn't this one's to hand over. The owner who exports keeps theirs. What the file writes and what the check counts, each in its read.
+ * Of whoever is in the workspace now, who signs up again where it goes, invited by its load: on an install several organizations share,
+ * everyone; on another, who is in another organization of it too. Their sign-in isn't this one's to hand over. The owner who exports
+ * keeps theirs. What the file writes and what the check counts, each in its read.
  */
-export async function signingUpAgain(at: Pick<Source, "tx" | "workspaceId" | "organizationId" | "ownerId">): Promise<Set<string>> {
+export async function signingUpAgain(at: Pick<Source, "tx" | "workspaceId" | "organizationId" | "ownerId" | "shared">): Promise<Set<string>> {
   const { rows } = (await at.tx.execute(sql`select p.user_id as "userId" from (${present(at)}) p(user_id)`)) as unknown as { rows: { userId: string }[] };
   const people = rows.map((r) => r.userId).filter((id) => id !== at.ownerId);
-  if (people.length === 0) return new Set();
+  if (at.shared || people.length === 0) return new Set(people);
   // In the database: an install that row-secures memberships provides its own, and this one refuses there (migration 0304).
   const found = (await at.tx.execute(
     sql`select p as "userId" from dispand_members_elsewhere(${at.organizationId}, array[${sql.join(
