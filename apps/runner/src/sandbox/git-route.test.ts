@@ -4,7 +4,7 @@ import { createServer, request, type IncomingMessage, type Server } from "node:h
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, onTestFinished, test } from "vitest";
-import { gitConfigEnv, gitRoute, MAX_GIT_REQUEST } from "./git-route.ts";
+import { gitConfigEnv, gitRoute, MAX_GIT_PUSH, MAX_GIT_REQUEST } from "./git-route.ts";
 
 const git = (cwd: string, ...args: string[]) =>
   spawnSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "init.defaultBranch=main", ...args], { cwd, encoding: "utf8" });
@@ -68,6 +68,8 @@ async function server(root: string) {
           REMOTE_ADDR: "127.0.0.1",
         },
       });
+      // It may stop reading early (a body that isn't git's): what is left goes nowhere.
+      cgi.stdin.on("error", () => undefined);
       req.pipe(cgi.stdin);
       let head = Buffer.alloc(0);
       let started = false;
@@ -177,6 +179,12 @@ test("only git's smart HTTP goes through, never a redirect, and nothing without 
   const big = await local(`${origin}/git/github.com/acme/api.git/git-upload-pack`, { method: "POST", body: Buffer.alloc(MAX_GIT_REQUEST + 1) });
   expect(big.status).toBe(413);
   expect(s.seen.length).toBe(sent);
+  // A push, larger than a negotiation may be, is streamed on with its length; past a push's most, refused likewise.
+  const pushed = await local(`${origin}/git/github.com/acme/api.git/git-receive-pack`, { method: "POST", body: Buffer.alloc(MAX_GIT_REQUEST + 1) });
+  expect(pushed.status).not.toBe(413);
+  expect(s.seen.at(-1)).toMatchObject({ path: "/git/job/github.com/acme/api.git/git-receive-pack", length: String(MAX_GIT_REQUEST + 1) });
+  const huge = await local(`${origin}/git/github.com/acme/api.git/git-receive-pack`, { method: "POST", body: Buffer.alloc(MAX_GIT_PUSH + 1) });
+  expect(huge.status).toBe(413);
 
   const none = await setup(null);
   expect((await local(`${none.origin}/git/github.com/acme/api.git/info/refs?service=git-upload-pack`)).status).toBe(404);
@@ -213,11 +221,19 @@ test("a worker's negotiations held at once are bounded together, then refused un
     return req;
   });
   await new Promise((r) => setTimeout(r, 500));
-  const third = await local(`${origin}/git/github.com/acme/api.git/git-upload-pack`, { method: "POST", body: Buffer.alloc(4096) });
+  // In chunks, as git sends a long one: what the supervisor holds (one with its length streams on, holding nothing).
+  const chunked = () =>
+    new ReadableStream<Uint8Array>({
+      start(c) {
+        c.enqueue(new Uint8Array(4096));
+        c.close();
+      },
+    });
+  const third = await local(`${origin}/git/github.com/acme/api.git/git-upload-pack`, { method: "POST", body: chunked(), duplex: "half" });
   expect(third.status).toBe(503);
   for (const req of open) req.destroy();
   await new Promise((r) => setTimeout(r, 200));
-  const after = await local(`${origin}/git/github.com/acme/api.git/git-upload-pack`, { method: "POST", body: Buffer.alloc(4096) });
+  const after = await local(`${origin}/git/github.com/acme/api.git/git-upload-pack`, { method: "POST", body: chunked(), duplex: "half" });
   expect(after.status).not.toBe(503);
 });
 

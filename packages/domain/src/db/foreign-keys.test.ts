@@ -28,6 +28,8 @@ const LISTED: Record<string, [Kind, string]> = {
   "agent_tools.tool_id → tools": ["checked", "toolingOf"],
   "job_repositories.run_id → runs": ["child", "the repositories the Job opened"],
   "job_repositories.tool_id → tools": ["checked", "openRepository: one of the Job's own tools"],
+  "staged_pushes.run_id → runs": ["child", "the pushes the Job staged"],
+  "staged_pushes.tool_id → tools": ["checked", "servePush: the tool that opened the repository (grantOf)"],
   "agents.harness_id → harnesses": ["checked", "sessionHarness"],
   "agents.plugin_id → plugins": ["one workspace", "plugins/setup.ts"],
   "artifact_consents.artifact_id → artifacts": ["child", "who lets the artifact run"],

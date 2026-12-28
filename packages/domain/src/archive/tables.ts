@@ -93,6 +93,7 @@ export const TABLES: Record<string, Place[]> = {
   // A person's stop answers the requests a page makes here, which stay: on the new install the page asks afresh, and they stop it again.
   page_request_stops: stays("A stop is of the requests that stay; the page's new ones are the person's to stop again"),
   job_repositories: stays("What a running Job opened for its Git gateway: nothing runs while a workspace moves, and a Job's ended"),
+  staged_pushes: stays("A running Job's push waiting for publish_branch: nothing runs while a workspace moves, and a Job's ended"),
   memories: [
     { to: "setup", as: ["memories"], which: "Shared: the workspace's, a table's or an agent's" },
     { to: "history", as: ["privateMemories"], which: "A person's private memory" },

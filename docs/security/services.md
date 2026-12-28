@@ -38,6 +38,15 @@
   1 GiB a fetch, 2 GiB a Job, 10 minutes a request and 3 fetches at once for the install. A refusal says why in git's
   own `ERR` line; the Audit has the action's call (`tool.call`), and telemetry counts requests and bytes, never a
   repository's name.
+  A `git push` to it is **staged, never sent on** (`git/push.ts`): its discovery lists the host's branches as the
+  tool's credential reads them; the push must name one branch (`refs/heads/*`, not the default one, no delete), from
+  the branch's real tip on the host, never a tip the push claims. The server's own git (`git/stage.ts`, run as
+  `plugins/git.ts` runs it, the credential in its environment) fetches that tip one commit deep, completes the thin
+  pack against it and checks it (`index-pack --fix-thin --fsck-objects`), refuses objects it can't account for, a
+  push that isn't a fast-forward, more than 1,000 commits, a pack over 100 MiB or a file over 100 MiB, and reads the
+  commits, files and flags (CI configuration, submodules, links, large files, LFS pointers) itself. The objects are
+  kept as one pack in the file store, under the Job's id (`staged_pushes`, 5 at most a Job), until `publish_branch`
+  sends them; git prints the branch as rejected with "staged: call publish_branch".
 - **A tool server's confirmation request is answered yes only for the person who approved that exact call, and only with a plain yes.**
   During a call (never a listing), Dispand's client declares MCP form elicitation alone, speaks the 2026-07-28 protocol where
   the server does (a confirmation comes back as `input_required`) and takes a 2025 server's pushed `elicitation/create`,
