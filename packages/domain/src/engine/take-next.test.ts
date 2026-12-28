@@ -765,6 +765,18 @@ test("a list on a managers-only table: a member who can't open the table sees no
   expect(await seen(member)).toMatchObject({ lastEvents: [] });
 });
 
+test("a managers-only Job a list took, failed and run again by a manager, makes a managers' record again", async () => {
+  const s = await setup(1);
+  await s.list();
+  await s.create("Lead", 1);
+  const [first] = await s.scheduler.tick();
+  // As a managers-only Job's value still in the row marks it: nothing of its change says so.
+  await s.context.db.update(runs).set({ managersOnly: true }).where(eq(runs.id, first!));
+  await s.end(first!, "error");
+  const { runId } = await call(router.jobs.rerun, { runId: first! }, { context: s.context });
+  expect((await s.context.db.select({ m: runs.managersOnly }).from(runs).where(eq(runs.id, runId)))[0]!.m).toBe(true);
+});
+
 test("the managers-only mark comes from the row as it is: a managers-only Job's value still in it marks the Job, whoever changed it last", async () => {
   const s = await setup(1);
   await s.list();
