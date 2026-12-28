@@ -96,7 +96,7 @@ async function gateway(app: Parameters<typeof handleGitGateway>[1]) {
   const server = createServer(async (req: IncomingMessage, res) => {
     const body = req.method === "POST" ? (Readable.toWeb(req) as ReadableStream<Uint8Array>) : undefined;
     const headers = new Headers(Object.entries(req.headers).flatMap(([k, v]) => (typeof v === "string" ? [[k, v] as [string, string]] : [])));
-    const answer = await handleGitGateway(new Request(`http://gateway${req.url}`, { method: req.method, headers, body, duplex: "half" } as RequestInit), app);
+    const answer = await handleGitGateway(new Request(`http://gateway${req.url}`, { method: req.method, headers, body, duplex: "half" }), app);
     res.writeHead(answer.status, Object.fromEntries(answer.headers));
     if (answer.body) for await (const chunk of answer.body as unknown as AsyncIterable<Uint8Array>) res.write(chunk);
     res.end();

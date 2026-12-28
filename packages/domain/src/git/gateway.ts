@@ -139,7 +139,7 @@ async function serve(
       redirect: "manual",
       signal,
       ...(endpoint === "git-upload-pack" && request.body ? { body: capped(request.body, GIT_LIMITS.requestBytes), duplex: "half" } : {}),
-    } as RequestInit);
+    });
     if (upstream.status === 401 || upstream.status === 403 || upstream.status === 404) {
       await release();
       await upstream.body?.cancel();

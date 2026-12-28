@@ -300,6 +300,9 @@ const LISTED: Record<string, string[]> = {
   "pages/versions.ts": ["insert pageVersions"],
   // A page's Approval: a question naming no agent, after its page's own row (`approvalsAsk`).
   "pages/requests.ts": ["insert questions"],
+  // The Job's own run, alone in its transaction, so its repositories (`openRepository`) and its fetch allowance (`reserve`) are counted once.
+  "git/open.ts": ["lock runs no key update"],
+  "git/gateway.ts": ["lock runs no key update"],
   // The Job's own run, alone in its transaction, so a conversation gets one setup card (`addSetupCard`).
   "platform/readiness.ts": ["lock runs update"],
   // A first-use approval used up: its agent, before the person's sign-in, then the question (`useUp`).
