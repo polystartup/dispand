@@ -67,8 +67,13 @@
   So does a Take next list (`engine/take-next.ts`), whose Jobs a scheduler tick starts with no one acting: each pick locks the roots of the Jobs whose values are
   still in the row, the agent and the trigger, then reads the row with its table's mark in one statement and asks the rule for the trigger's owner again
   (`mayOpenTable`). The Job is a managers' record when the table is one, or when a value a managers' record wrote is still in the row, whoever changed it last.
-  The list itself (`take_rows`) holds ids, a state, times and the row's version at the last decision, never a value; work under SYSTEM finds the lists by
+  The list itself (`take_rows`) holds ids (with, for a row a declined checkpoint stopped, the Job it was asked on: `declined_job_id`, kept on the chain's
+  `roots` too), a state, times and the row's version at the last decision, never a value; work under SYSTEM finds the lists by
   `triggers.takes`, a column the database generates from the config, and reads no more of them.
+  A row a declined checkpoint stopped shows as Stopped, and is taken again, only for whoever may open both the Job whose checkpoint was declined and the Job
+  whose change it was (`shownEntry`, shared by the work list and Take again), and for nobody once either Job is gone; Take again refuses a deleted row. Its
+  `job.skipped` Audit row names both Jobs (`jobId`, `writerJobId`): a Job reads it only if it may read both (`readableRows`), and no one reads it who may not
+  open both Jobs' agents (`openAgents`). Tested in `engine/take-next.test.ts` and `triggers/take-again.test.ts`.
   An agent placed by a "Match tags" rule takes the place its rule chooses for the trigger owner's Job (`ruleCandidates`, the same reading as `resolveRule`),
   read again under those locks; the Job's step is pinned to that connection with the credential `availableNow` finds for it, so a list spends only a
   subscription the Job itself may use, and never API money a subscription-only rule rules out.

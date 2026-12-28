@@ -290,3 +290,61 @@ test("a rule Job the tick made before its picks, not placed yet, holds a place o
   for (const harnessId of [s.a.id, s.b.id])
     expect(await s.context.db.transaction((tx) => takeOn(tx, harnessId, createJob, new Date(), { madeThisTick: [made] }))).toEqual([]);
 });
+
+test("a rule Job not placed yet holds no place on a harness its rule can't match: the list takes it", async () => {
+  const s = await setup(() => rule({ billing: ["user"] }));
+  await s.list();
+  await s.create("Lead", 1);
+  await s.context.db.update(events).set({ processedAt: new Date() });
+  const createJob = (sp: Parameters<typeof s.engine.createJob>[0], input: Parameters<typeof s.engine.createJob>[1]) => s.engine.createJob(sp, input);
+  // Another agent's Job, whose rule names Codex A only: it may start there, never on B.
+  const writer = await call(router.agents.create, { name: "Writer", harnessId: s.a.id, systemPrompt: "", bundles: ["data"] }, { context: s.context });
+  await s.context.db
+    .update(agents)
+    .set({ modelRule: rule({ harness: [s.a.id] }) })
+    .where(eq(agents.id, writer.id));
+  const button = await call(
+    router.triggers.create,
+    { agentId: writer.id, name: "Go", instructions: "Go.", config: { kind: "manual", placement: "button" } },
+    { context: s.context },
+  );
+  const made = await s.context.db.transaction((tx) =>
+    s.engine.createJob(tx, {
+      ownerId: s.context.ownerId,
+      agentId: writer.id,
+      triggerId: button.id,
+      cause: { kind: "user", depth: 0 },
+      firing: { type: "manual" },
+    }),
+  );
+  expect(await s.context.db.transaction((tx) => takeOn(tx, s.a.id, createJob, new Date(), { madeThisTick: [made] }))).toEqual([]);
+  expect(await s.context.db.transaction((tx) => takeOn(tx, s.b.id, createJob, new Date(), { madeThisTick: [made] }))).toHaveLength(1);
+});
+
+test("a Job made this tick with no snapshot, as a workflow's step is, holds its harness's place: the list takes nothing there", async () => {
+  const s = await setup(() => rule({ billing: ["user"] }));
+  await s.list();
+  await s.create("Lead", 1);
+  await s.context.db.update(events).set({ processedAt: new Date() });
+  const createJob = (sp: Parameters<typeof s.engine.createJob>[0], input: Parameters<typeof s.engine.createJob>[1]) => s.engine.createJob(sp, input);
+  const writer = await call(router.agents.create, { name: "Writer", harnessId: s.a.id, systemPrompt: "", bundles: ["data"] }, { context: s.context });
+  const button = await call(
+    router.triggers.create,
+    { agentId: writer.id, name: "Go", instructions: "Go.", config: { kind: "manual", placement: "button" } },
+    { context: s.context },
+  );
+  const made = await s.context.db.transaction((tx) =>
+    s.engine.createJob(tx, {
+      ownerId: s.context.ownerId,
+      agentId: writer.id,
+      triggerId: button.id,
+      cause: { kind: "user", depth: 0 },
+      firing: { type: "manual" },
+    }),
+  );
+  await s.context.db.update(runs).set({ snapshot: null }).where(eq(runs.id, made));
+  await s.context.db.update(stepRuns).set({ matched: null }).where(eq(stepRuns.runId, made));
+  expect(await s.context.db.transaction((tx) => takeOn(tx, s.a.id, createJob, new Date(), { madeThisTick: [made] }))).toEqual([]);
+  // Not made this tick, it holds nothing here (its step hasn't begun): the list takes the row.
+  expect(await s.context.db.transaction((tx) => takeOn(tx, s.a.id, createJob, new Date(), { madeThisTick: [] }))).toHaveLength(1);
+});

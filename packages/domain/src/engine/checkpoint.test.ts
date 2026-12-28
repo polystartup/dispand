@@ -205,7 +205,8 @@ test("a checkpoint answered after retention emptied its run keeps the decision, 
   const [answered] = await s.context.db.select().from(questions).where(eq(questions.id, asked!.id));
   expect(answered).toMatchObject({ status: "answered", answer: { kind: "permission", decision: "deny" } });
   expect(answered!.answer).not.toHaveProperty("message");
-  expect((await s.rootOf(made[0]!)).state).toBe("stopped");
+  // Stopped, it keeps the Job its declined checkpoint was asked on, after that Job and its Approval are gone too.
+  expect(await s.rootOf(made[0]!)).toMatchObject({ state: "stopped", declinedJobId: asked!.runId });
 });
 
 test("a checkpoint's Approval re-addressed since its addressee read it refuses their answer: its root stays paused", async () => {

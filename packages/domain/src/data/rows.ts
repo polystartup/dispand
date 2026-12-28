@@ -450,6 +450,34 @@ export async function rowLabels(
   );
 }
 
+/**
+ * What a person reads these rows called (`rowLabels`), never by an id: one whose first field names another row as that row
+ * is called (one step, as a row named so again is untitled), one whose first field holds files by their names, when its
+ * reader may open them all (`runId`, as `attachmentsById` reads it).
+ */
+export async function namedRows(db: Db, caller: TableCaller, ids: string[], longest: number, runId?: string | null) {
+  const strings = (value: unknown): string[] =>
+    Array.isArray(value) ? value.filter((v): v is string => typeof v === "string") : typeof value === "string" ? [value] : [];
+  const labels = await rowLabels(db, caller, ids, longest);
+  const via = Object.values(labels).flatMap((r) => (r.via ? [r.via] : []));
+  const of = (type: "reference" | "attachment") => via.flatMap((v) => (v.type === type ? strings(v.value) : []));
+  const [rows, files] = await Promise.all([rowLabels(db, caller, of("reference"), longest), attachmentsById(db, caller.workspaceId, of("attachment"), runId)]);
+  const called = ({ type, value }: NonNullable<(typeof labels)[string]["via"]>) => {
+    if (type === "reference") {
+      const row = typeof value === "string" ? rows[value] : undefined;
+      return row && !row.via ? row.label : "";
+    }
+    const ids = strings(value);
+    return ids.every((id) => files[id])
+      ? ids
+          .map((id) => files[id]!.name)
+          .join(", ")
+          .slice(0, longest)
+      : "";
+  };
+  return Object.fromEntries(Object.entries(labels).map(([id, r]) => [id, { ...r, label: r.via ? called(r.via) : r.label }]));
+}
+
 // What an agent reads when a value is of no form a field takes: a person's page reads the issue's key.
 const AnyCell = z.union(
   [z.string().max(CELL_LIMITS["long-text"]), z.number(), z.boolean(), z.array(z.string().max(200)).max(CELL_LIMITS.attachments), z.null()],

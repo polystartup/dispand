@@ -759,8 +759,9 @@ export class Writer {
     const { workspaceId } = into;
     const linked = { conversation: false, rerun: false };
     await this.#all("roots", async (r) => {
-      const { id, kind, jobId: runId, jobs, countedFrom, state, dontAsk, createdAt } = r;
-      await this.#add(schema.roots, { id, workspaceId, ownerId: await this.#owner("roots", r), kind, runId, jobs, countedFrom, state, dontAsk, createdAt });
+      const { id, kind, jobId: runId, jobs, countedFrom, state, dontAsk, declinedJobId, createdAt } = r;
+      const root = { id, workspaceId, ownerId: await this.#owner("roots", r), kind, runId, jobs, countedFrom, state, dontAsk, createdAt };
+      await this.#add(schema.roots, { ...root, declinedJobId: declinedJobId ?? null });
     });
     const prints = new Map<string, string | null>();
     /** The hash of the agent a conversation is with, as it is loaded: what its person knows, unless it was changed since. */

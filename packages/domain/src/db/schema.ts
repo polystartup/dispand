@@ -879,6 +879,9 @@ export const roots = pgTable(
     countedFrom: integer("counted_from").notNull().default(0),
     state: text("state", { enum: ROOT_STATES }).notNull().default("going"),
     dontAsk: boolean("dont_ask").notNull().default(false),
+    // Stopped by a declined checkpoint: the Job it was asked on (`settleRoot`). What its stop tells of is told only to who may
+    // read that Job (`take-next.ts` `decline`); no foreign key, so that Job deleted, it is told to nobody.
+    declinedJobId: text("declined_job_id"),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
@@ -2562,6 +2565,9 @@ export const takeRows = pgTable(
     eventId: text("event_id").references(() => events.id, { onDelete: "set null" }),
     runId: text("run_id").references(() => runs.id, { onDelete: "set null" }),
     takenAt: timestamp("taken_at", { withTimezone: true }),
+    // A declined chain's decision: the Job whose checkpoint was declined, which it tells of (`shownEntry`, its Audit row).
+    // No foreign key: that Job gone, the decline is told to nobody, rather than to whoever may read the rest of its chain.
+    declinedJobId: text("declined_job_id"),
   },
   (t) => [
     primaryKey({ columns: [t.triggerId, t.rowId] }),

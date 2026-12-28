@@ -765,7 +765,7 @@ function dataKinds(g: Ground) {
       recordsOf(pagesOf(tx, db.takeRows, { where: in_.takes, order: [db.takeRows.id] }), (t): SetupRecord<"takes"> => ({
         ...{ id: id("takes", t.id), triggerId: id("triggers", t.triggerId), tableId: id("tables", t.tableId), rowId: id("rows", t.rowId) },
         ...{ state: t.state, version: t.version, waitingSince: t.waitingSince, takenAt: t.takenAt },
-        ...{ eventId: its(["events", "changes"], t.eventId), jobId: its("jobs", t.runId) },
+        ...{ eventId: its(["events", "changes"], t.eventId), jobId: its("jobs", t.runId), declinedJobId: names.nameOrNull("jobs", t.declinedJobId) },
       })),
     ),
   };

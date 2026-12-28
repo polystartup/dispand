@@ -295,6 +295,7 @@
     "replaces": "Replaces wait",
     "consultedJobId": "Consulted Job",
     "rerunOfJobId": "Job run again",
+    "writerJobId": "Job whose change it was",
     "noteId": "Note",
     "batch": "Answered together",
     "proposalId": "Proposal",

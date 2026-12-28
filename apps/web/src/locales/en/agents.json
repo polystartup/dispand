@@ -1031,6 +1031,7 @@
     "done": "Done",
     "failed": "Its last Job failed",
     "stopped": "Its last Job was stopped",
+    "declined": "Stopped: a checkpoint declined the work that changed it",
     "empty": "No row waits.",
     "loading": "Loading the list…",
     "idle_one": "Capacity idle: {{count}} free place",

@@ -45,8 +45,10 @@ export type HarnessFacts = {
   free: boolean;
   /** A metered key serves it: a cloud harness's key, or its runner's model key for its provider. An OpenAI-compatible endpoint is the workspace's, with a key or none. */
   key: boolean;
-  /** A budget holds this Job's metered work on it now: never on an endpoint that doesn't charge. */
+  /** A budget holds this Job's metered work now: never on a model its endpoint doesn't charge for (`freeModels`). */
   held: boolean;
+  /** The models its endpoint charges nothing for; absent: none. */
+  freeModels?: readonly string[];
   /** Its runner's own login is at the manager's limit on it, for this work nobody waits for. */
   loginHeld: boolean;
   /** The requester's live enrollment on this CLI's runner: `ok`, `signIn` when it must be signed in again, or `planLimit` when their own limit on it holds; null: none. */
@@ -65,6 +67,32 @@ export type Candidate = {
 const providerOf = (kind: HarnessFacts["kind"]) =>
   kind === "claude-code" || kind === "anthropic" ? "anthropic" : kind === "codex" || kind === "openai" ? "openai" : null;
 
+/** The models a harness may run: its default, then its provider's in the catalog's order. */
+const modelsOf = (h: Pick<HarnessFacts, "kind" | "model">) => {
+  const provider = providerOf(h.kind);
+  return [h.model, ...(provider ? CATALOG.entries.filter((e) => e.provider === provider).map((e) => e.model) : [])].filter((m, i, all) => all.indexOf(m) === i);
+};
+
+/**
+ * Whether `rule` could ever match this harness, whatever is free, signed in or paid for now: named, of a provider and a
+ * class it allows, and, for an endpoint with no provider or a harness that skips approvals, named.
+ */
+export function mayMatch(rule: ModelRule, h: Pick<HarnessFacts, "id" | "kind" | "bypass" | "model">): boolean {
+  const provider = providerOf(h.kind);
+  const named = rule.harness.includes(h.id);
+  if (rule.harness.length && !named) return false;
+  // An OpenAI-compatible endpoint has no provider and no class, and a harness that skips approvals is chosen on
+  // purpose: only naming them matches them.
+  if ((!provider || h.bypass) && !named) return false;
+  if (rule.provider.length && (!provider || !rule.provider.includes(provider))) return false;
+  // A subscription is a CLI's alone: a rule only for one never runs on any other harness.
+  if (rule.billing.length && !rule.billing.includes("workspace") && h.kind !== "claude-code" && h.kind !== "codex") return false;
+  // An OpenAI-compatible endpoint takes no effort level: a rule that names one never runs there.
+  if (rule.effort && h.kind === "openai-compatible") return false;
+  // Only a provider's own models have a class: an endpoint's model id that happens to match one doesn't.
+  return !rule.class.length || (!!provider && modelsOf(h).some((m) => rule.class.includes(classOf(m ?? "") as never)));
+}
+
 /**
  * Every connection `rule` matches, in the order it prefers them: the requester's subscriptions before workspace
  * keys; then the harness's default model, then the catalog's order (class, then its order in it); then harness name.
@@ -73,16 +101,9 @@ const providerOf = (kind: HarnessFacts["kind"]) =>
 export function matches(rule: ModelRule, harnesses: readonly HarnessFacts[]): Candidate[] {
   const ranked: { c: Candidate; rank: [number, number, number, string] }[] = [];
   for (const h of harnesses) {
+    if (!mayMatch(rule, h)) continue;
     const provider = providerOf(h.kind);
-    const named = rule.harness.includes(h.id);
-    if (rule.harness.length && !named) continue;
-    // An OpenAI-compatible endpoint has no provider and no class, and a harness that skips approvals is chosen on
-    // purpose: only naming them matches them.
-    if ((!provider || h.bypass) && !named) continue;
-    if (rule.provider.length && (!provider || !rule.provider.includes(provider))) continue;
-    const models = [h.model, ...(provider ? CATALOG.entries.filter((e) => e.provider === provider).map((e) => e.model) : [])].filter(
-      (m, i, all) => all.indexOf(m) === i,
-    );
+    const models = modelsOf(h);
     const billings: Billing[] = [
       ...((h.kind === "claude-code" || h.kind === "codex") && h.enrollment ? ["user" as const] : []),
       ...(h.key || !provider ? ["workspace" as const] : []),
@@ -94,7 +115,7 @@ export function matches(rule: ModelRule, harnesses: readonly HarnessFacts[]): Ca
         if (rule.billing.length && !rule.billing.includes(billing)) continue;
         // The sign-in before the runner: once connected, it still couldn't take the work.
         const blocked =
-          billing === "workspace" && h.held
+          billing === "workspace" && h.held && !h.freeModels?.includes(model ?? h.model ?? "")
             ? "budget"
             : billing === "workspace" && h.loginHeld
               ? "planLimit"

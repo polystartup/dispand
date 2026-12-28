@@ -295,6 +295,7 @@
     "replaces": "Remplace l’attente",
     "consultedJobId": "Job consulté",
     "rerunOfJobId": "Job relancé",
+    "writerJobId": "Job auteur de la modification",
     "noteId": "Note",
     "batch": "Réponse groupée",
     "proposalId": "Proposition",

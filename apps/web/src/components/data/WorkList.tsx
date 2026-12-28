@@ -1,43 +1,33 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { CircleAlert, CircleCheck, CircleStop, Clock, Play } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import type { FieldSchema } from "@dispand/domain/data/fields";
 import { Button } from "@/components/ui/button";
 import { orpc } from "../../lib/api.ts";
 import { useFormat } from "../../lib/format.ts";
-import { cellLabel } from "./CellView.tsx";
 
 /** How often the list reads the pick again: the scheduler decides every few seconds. */
 const REFRESH_MS = 15_000;
 /** From how long the oldest waiting row has waited the reason line says so: a list behind a steady stream of other work. */
 const LONG_WAIT_MS = 15 * 60_000;
-/** Rows of the table read to name the list's rows by their first field. */
-const NAMED = 500;
 
 /**
  * A Take next trigger's work list on its table's Triggers tab: why its rows wait, in one line from the last pick, then the
  * waiting rows in the order they will be taken, the ones being worked on, and the last that ended. It shows what the
  * server's pick decided (`triggers.workList`); it decides nothing.
  */
-export function WorkList({ triggerId, tableId, fields }: { triggerId: string; tableId: string; fields: FieldSchema[] }) {
+export function WorkList({ triggerId }: { triggerId: string }) {
   const { t } = useTranslation(["agents", "data", "messages"]);
   const format = useFormat();
   const listOptions = orpc.triggers.workList.queryOptions({ input: { id: triggerId } });
   const list = useQuery({ ...listOptions, refetchInterval: REFRESH_MS });
   const queryClient = useQueryClient();
   const again = useMutation(orpc.triggers.takeAgain.mutationOptions({ onSettled: () => queryClient.invalidateQueries({ queryKey: listOptions.queryKey }) }));
-  const rows = useQuery({ ...orpc.rows.list.queryOptions({ input: { tableId, limit: NAMED } }), refetchInterval: REFRESH_MS });
-  // The primary field: the table lists its fields in order, the primary first.
-  const first = fields[0];
-  const nameOf = (rowId: string) => {
-    const row = rows.error ? undefined : rows.data?.rows.find((r) => r.id === rowId);
-    const label = row && first ? cellLabel(first, row.values[first.id] ?? null, rows.data!.references, t("data:cell.hiddenRow")) : "";
-    return label || t("data:cell.untitledRow");
-  };
   // A refusal after an earlier read (the trigger made private, access taken away) hides what was read before.
   if (list.error || !list.data) return list.isPending ? <p className="text-[13px] text-muted">{t("workList.loading")}</p> : null;
   if (!list.data.on) return null;
-  const { decision, waiting, taken, ended, rule } = list.data;
+  const { decision, waiting, taken, ended, rule, oldest, labels } = list.data;
+  // Each row as the table calls it, by its first field, read by the server for the rows listed.
+  const nameOf = (rowId: string) => labels[rowId] || t("data:cell.untitledRow");
   const free = decision ? Math.max(0, decision.places - decision.working) : 0;
   const reason =
     decision &&
@@ -51,8 +41,7 @@ export function WorkList({ triggerId, tableId, fields }: { triggerId: string; ta
           decision.outcome === "full" && rule
           ? t("messages:triggers.take.reason.fullRule")
           : t(`messages:triggers.take.reason.${decision.outcome}`, { working: decision.working, places: decision.places }));
-  // The longest a row has waited, whatever its place: one passed over again and again behind other work shows here.
-  const oldest = waiting.reduce<Date | null>((o, w) => (!o || w.waitingSince < o ? w.waitingSince : o), null);
+  // The longest a row of the whole list has waited, whatever its place: one passed over again and again behind other work shows here.
   // As of the last pick, as the rest of the line.
   const long = oldest && decision && decision.decidedAt.getTime() - oldest.getTime() >= LONG_WAIT_MS ? format.duration(oldest, decision.decidedAt) : null;
   return (
@@ -96,7 +85,8 @@ export function WorkList({ triggerId, tableId, fields }: { triggerId: string; ta
               )
             }
             name={nameOf(r.rowId)}
-            state={t(`workList.${r.state as "done" | "failed" | "stopped"}`)}
+            // Stopped with no Job taken: a checkpoint declined the work that last changed it (`decline`).
+            state={t(`workList.${r.state === "stopped" && !r.takenAt ? "declined" : (r.state as "done" | "failed" | "stopped")}`)}
             muted
             action={
               r.state !== "done" && (
