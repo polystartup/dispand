@@ -193,9 +193,9 @@ test("the same file where another workspace is makes no account: its people are 
   );
   const at = Object.assign(await withOthers(), { inviteEmail });
   await confirmed(at);
-  const before = await rowsOf(at, ...IDENTITY);
   // Bob, a member, has an invitation a page made waiting too: he gets one link, as the member he was, listed once in the review.
   await confirmed(at);
+  const before = await rowsOf(at, ...IDENTITY);
   await upload(
     at,
     await sealed(
