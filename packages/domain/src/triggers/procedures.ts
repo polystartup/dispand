@@ -491,6 +491,8 @@ async function view(context: Caller, row: Row) {
   const reader = { ownerId: context.actorId, job: context.job };
   const [shared, without] = [sharedUse(reader, row, uses), unopenedUse(reader, row, uses)];
   const drops = context.job ? null : await dropsOf(db, row, context.actorId);
+  // How many rows wait on a list is its table's to say (`holdView`).
+  if (drops && takes(row) && hidden.has(tableOf(row.config)!)) delete drops.changes;
   const waits = await waitsFor(db, id);
   return {
     id,
