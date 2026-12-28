@@ -29,6 +29,7 @@ test("every act a page makes says how it applies only what its page was shown", 
     tool_permissions_set: "token",
     plugins_update: "token",
     plugins_uninstall: "token",
+    plugin_add: "token",
   });
 });
 

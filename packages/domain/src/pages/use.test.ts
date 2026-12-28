@@ -77,6 +77,7 @@ test("a power with a call only a manager may make uses manager rights, and the o
     "changeTeams",
     "changeToolPermissions",
     "managePlugins",
+    "installPlugins",
     "invitePeople",
   ]);
 });

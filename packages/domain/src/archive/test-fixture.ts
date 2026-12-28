@@ -578,6 +578,7 @@ const SETUP: Omit<SetupModel, "items" | "changes" | "takes"> & {
           powers: {
             ...{ read: ["t1"], deleteTables: ["t1"], deleteRows: ["t1"], changeTables: ["t1"], changeRows: ["t1"] },
             invitePeople: { people: [{ email: "ana@example.com", role: "member" }] },
+            installPlugins: { plugins: [{ marketplaceId: "mk1", entryName: "greeter", reviewed: "r", skills: ["greet"] }] },
           },
           agentId: null,
           approvedById: null,

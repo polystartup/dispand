@@ -1279,6 +1279,8 @@ const REPEATABLE = new Set([
   "triggers doneWhen.rowMeets[].fieldId",
   "triggers plugin.upstream.config.conditions[].fieldId",
   "triggers plugin.upstream.doneWhen.rowMeets[].fieldId",
+  // Two entries a page may install from one marketplace.
+  "pages approvals[].powers.installPlugins.plugins[].marketplaceId",
   "workflows def.steps[].agentId",
   "workflows def.steps[].toolId",
   "workflows def.steps[].tableId",

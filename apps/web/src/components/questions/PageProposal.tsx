@@ -61,6 +61,21 @@ export function PagePowers({ page, names }: { page: Item; names: ProposalView["n
       });
       return <li key={power}>{t("proposal.page.powers.askApproval", { names: format.list(to.map(nameOf)), tables: format.list(asked) })}</li>;
     }
+    if (power === "installPlugins") {
+      // Each entry as it was read when proposed: its marketplace and commit, which its token binds, and the skills it installs.
+      const shown = (page.shown as PageShown | undefined)?.plugins ?? [];
+      const each = (on as NonNullable<Powers["installPlugins"]>).plugins.map((p) => {
+        const read = shown.find((s) => s.marketplaceId === p.marketplaceId && s.entryName === p.entryName);
+        const named = { plugin: p.entryName, marketplace: read?.marketplace, skills: format.list(p.skills) };
+        // In a page's history: the commit its token binds, which it installs or nothing; a marketplace removed since, said so.
+        if (!read?.marketplace) return t("proposal.page.pluginGone", named);
+        if (!read.sha) return t("proposal.page.pluginApproved", named);
+        const commit = read.sha.slice(0, 7);
+        // Listed by the marketplace, held in another repository: the one its token binds is named too.
+        return read.source ? t("proposal.page.pluginElsewhere", { ...named, source: read.source, commit }) : t("proposal.page.plugin", { ...named, commit });
+      });
+      return <li key={power}>{t("proposal.page.powers.installPlugins", { plugins: format.list(each) })}</li>;
+    }
     if (power === "invitePeople") {
       // Each address it may invite, as typed, with the role it gives: the page can invite no other.
       const { people } = on as NonNullable<Powers["invitePeople"]>;

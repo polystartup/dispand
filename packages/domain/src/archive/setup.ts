@@ -783,6 +783,14 @@ const PageRecord = only({
           managePlugins: z.literal(true).optional(),
           // Addresses, no id: the archive is the workspace's, as its invitations are.
           invitePeople: Powers.shape.invitePeople,
+          installPlugins: z
+            .strictObject({
+              plugins: z
+                .array(Powers.shape.installPlugins.unwrap().shape.plugins.element.extend({ marketplaceId: Id("marketplaces") }))
+                .min(1)
+                .max(10),
+            })
+            .optional(),
           read: Tables.optional(),
         } satisfies Record<PagePower, z.ZodType>),
         /** The agent that built it. */

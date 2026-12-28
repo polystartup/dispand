@@ -79,4 +79,8 @@ test("a page stops a Job only on its person's click in it, not on the app's own,
   vi.setSystemTime(Date.now() + CLICK_WINDOW + 1);
   expect(() => gate({ name: "people_remove" })).not.toThrow();
   expect(() => gate({ name: "people_remove" })).toThrow("Wait");
+  // An install or an update too, whose fetch its marketplace's host sees.
+  vi.setSystemTime(Date.now() + CLICK_WINDOW + 1);
+  expect(() => gate({ name: "plugin_add" })).not.toThrow();
+  expect(() => gate({ name: "plugins_update" })).toThrow("Wait");
 });

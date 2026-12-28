@@ -1036,6 +1036,7 @@
     "alreadyInvited": "Cette adresse a déjà une invitation en attente : révoquez-la dans Personnes pour en envoyer une nouvelle.",
     "pluginMoved": "Ce plugin a changé depuis que la page l’a lu : relisez-le.",
     "pluginReview": "Cette mise à jour de {{plugin}} demande une décision : mettez-le à jour dans Plugins.",
+    "pluginInstallReview": "Installer {{plugin}} demande une décision : installez-le dans Plugins.",
     "pluginChoices": "Indiquez pour chaque élément du plugin s’il est conservé ou supprimé.",
     "triggerOwnerGone": "La personne propriétaire de ce déclencheur est partie : reprenez-le d'abord dans Dispand.",
     "notAllowed": "Cette page n’a pas été approuvée pour faire cela.",
