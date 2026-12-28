@@ -878,6 +878,8 @@
       "managerNote": "Only a manager can approve this page. For people who don't manage this workspace, these parts show nothing.",
       "managerOnlyNote": "Only a manager can approve this page. What uses manager rights shows nothing for people who don't manage this workspace.",
       "managerPart": "{{power}} (uses manager rights)",
+      "agentsInstructions": "It can rewrite the instructions of the workspace's agents: they follow them from their next Job, and everyone in the workspace can read them.",
+      "agentsInstructionsAudit": "It can rewrite the instructions of the workspace's agents, which everyone in the workspace can read, and it also reads the Audit: on your click, it could copy what the Audit says into them. Approve it only if you trust this page with both.",
       "allTables": "every table in this workspace, tables made later included",
       "onlyReads": "It can't change, delete or start anything.",
       "examples": "This preview uses examples. The page works on your tables once approved.",

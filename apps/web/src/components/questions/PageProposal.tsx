@@ -95,6 +95,12 @@ export function PagePowers({ page, names }: { page: Item; names: ProposalView["n
           <p className="font-semibold">{t("proposal.page.manager")}</p>
           <ul className="list-disc pl-5">{managing.map(line)}</ul>
           <p>{t("proposal.page.managerNote")}</p>
+          {/* What agents are told reaches every Job and every member: said plainly, and louder beside the Audit it could copy. */}
+          {powers.includes("changeAgents") && (
+            <p className={powers.includes("readAudit") ? "font-semibold text-danger" : undefined}>
+              {t(powers.includes("readAudit") ? "proposal.page.agentsInstructionsAudit" : "proposal.page.agentsInstructions")}
+            </p>
+          )}
         </div>
       )}
       {managing.length === 0 && usesManager && <p>{t("proposal.page.managerOnlyNote")}</p>}

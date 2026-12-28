@@ -123,6 +123,14 @@ test("a page whose only manager power destroys still says only a manager approve
   expect(screen.getByText(/do all of this that their own rights allow/)).toBeTruthy();
 });
 
+test("a page that rewrites agents' instructions says so, and louder when it also reads the Audit", () => {
+  show(<ProposalSummary proposal={proposal([build("<p>Agents</p>", { changeAgents: true })])} />);
+  expect(screen.getByText(/^It can rewrite the instructions of the workspace's agents: they follow them/)).toBeTruthy();
+  cleanup();
+  show(<ProposalSummary proposal={proposal([build("<p>Agents</p>", { changeAgents: true, readAudit: true })])} />);
+  expect(screen.getByText(/it could copy what the Audit says into them/).className).toContain("text-danger");
+});
+
 test("a page that can lose data says so first, then the rest, whom it starts, and that nothing asks again", () => {
   const powers = { read: "all", addRows: ["table_1"], createTables: true, deleteTables: "all", deleteRows: ["table_1"] };
   const item = build("<p>Reset</p>", powers, { starts: [{ agentId: "agent_1", tableIds: ["table_1"] }] });
