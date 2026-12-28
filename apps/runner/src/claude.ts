@@ -205,7 +205,7 @@ const KNOWN_TOOLS = new Set([...CLI_TOOLS, ...SUBAGENT_TOOLS, ...Object.keys(TOO
 const OUTSIDE_TOOL = "This tool reaches outside the session, or isn't one Dispand knows: it is off here.";
 /** A personal session's worker reaches only its model's relay: the CLI's own fetch would fail with a bare network error. */
 export const PERSONAL_WEB_FETCH =
-  "WebFetch can't reach the internet in this session: it runs in the session's own sandbox, which reaches only the model. Fetch the page with a command instead, which works when the runner sets personalInternet. The sandbox has Node and git, not curl: run `NODE_USE_ENV_PROXY=1 node -e \"fetch('https://…').then((r) => r.text()).then(console.log)\"`. Or use a web tool this agent has, such as Exa or Browser.";
+  "WebFetch can't reach the internet in this session: it runs in the session's own sandbox, which reaches only the model. Fetch the page with curl in a command instead (that works when the runner sets personalInternet), or with a web tool this agent has, such as Exa or Browser.";
 const OUTSIDE_AGENT = "A subagent runs inside this session: leave isolation out, or use worktree.";
 /** Tools that run commands (Monitor runs one and streams it; PowerShell is the Windows shell). */
 const SHELL_TOOLS = new Set(["Bash", "Monitor", "PowerShell"]);
