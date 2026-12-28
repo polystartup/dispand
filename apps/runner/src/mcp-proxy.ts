@@ -171,6 +171,8 @@ export function runProxy(spec: ProxySpec, token: string | undefined, input: Read
   const handing = spec.fileArgs && spec.files && token ? { url: spec.files, token, inbox: spec.inbox } : undefined;
   /** The ids of the CLI's `tools/list` requests, whose tools are told how to take a file (`FILE_ARGS_NOTE`). */
   const lists = new Set<string>();
+  /** The ids of calls whose files are being copied, not sent yet. */
+  const copying = new Set<string>();
   /** Each call's folder of copied files, by its id: removed once it is answered. */
   const folders = new Map<string, string>();
   /** Removals under way: the proxy ends only once they are done, so no copy outlives it. */
@@ -205,16 +207,25 @@ export function runProxy(spec: ProxySpec, token: string | undefined, input: Read
     const watching = (msg?.params as { _meta?: Json } | undefined)?._meta?.[WATCH_META] === true;
     const call = msg?.method === "tools/call" && msg.id !== undefined && !watching;
     if (handing && msg?.method === "tools/list" && msg.id !== undefined) lists.add(JSON.stringify(msg.id));
+    // Cancelled while its files are copied: at once, so it is never sent (`calls` no longer holds it). One sent already
+    // is the server's to stop, as the cancellation reaches it after the call.
+    const cancelled = msg?.method === "notifications/cancelled" ? JSON.stringify((msg.params as Json | undefined)?.requestId) : undefined;
+    if (handing && cancelled !== undefined && copying.has(cancelled)) {
+      clearTimeout(calls.get(cancelled));
+      calls.delete(cancelled);
+    }
     if (call) calls.set(JSON.stringify(msg.id), spec.callTimeoutMs ? limit(msg.id, spec.callTimeoutMs) : undefined);
     if (!call || !handing) {
       toChild = toChild.then(() => void child.stdin.write(`${line}\n`));
       return;
     }
+    const id = JSON.stringify(msg.id);
+    copying.add(id);
     toChild = toChild.then(async () => {
-      const id = JSON.stringify(msg.id);
       const got = await handIn(msg, { ...handing, wanted: () => calls.has(id) }).catch(() => ({
         refused: "The tool wasn't called: its files couldn't be copied for it.",
       }));
+      copying.delete(id);
       if (!("refused" in got)) {
         if (got.folder) folders.set(id, got.folder);
         // Cut at its limit while its files were copied: it isn't sent.

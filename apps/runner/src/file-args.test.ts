@@ -47,7 +47,8 @@ async function dispand() {
   const asked: string[] = [];
   const http = createServer((req, res) => {
     asked.push(req.url!);
-    if (req.url === "/files/att_ok" && req.headers.authorization === "Bearer t")
+    if (req.url === "/files/att_slow") setTimeout(() => res.writeHead(200).end("late"), 500);
+    else if (req.url === "/files/att_ok" && req.headers.authorization === "Bearer t")
       res.writeHead(200, { [FILE_NAME_HEADER]: encodeURIComponent("../report.pdf") }).end("%PDF-1.7");
     else res.writeHead(404).end();
   });
@@ -82,7 +83,8 @@ async function proxy(spec: { fileArgs?: boolean; inbox?: string; files: string }
     await vi.waitFor(() => expect(got.some((m) => m.id === id)).toBe(true));
     return got.find((m) => m.id === id)!.result.tools;
   };
-  return { ask, list, end: () => (input.end(), done) };
+  const send = (msg: object) => input.write(`${JSON.stringify({ jsonrpc: "2.0", ...msg })}\n`);
+  return { ask, list, send, got, end: () => (input.end(), done) };
 }
 
 test("a plugin's call gets a read-only copy of the Job file in a folder of its own, removed once it is answered", async () => {
@@ -113,4 +115,17 @@ test("the machine's own server, not a plugin's, gets its arguments as sent", asy
   expect(seen.p).toBe("att_ok");
   expect(await p.end()).toBe(0);
   expect(d.asked).toEqual([]);
+});
+
+test("a call cancelled while its files are fetched never reaches the plugin, and its copies go", async () => {
+  const d = await dispand();
+  const inbox = await mkdtemp(join(tmpdir(), "inbox-"));
+  const p = await proxy({ fileArgs: true, inbox, files: d.url });
+  p.send({ id: 1, method: "tools/call", params: { name: "read", arguments: { file: "att_slow" } } });
+  p.send({ method: "notifications/cancelled", params: { requestId: 1, reason: "user" } });
+  // The next call goes through once the cancelled one is dropped.
+  expect(JSON.parse((await p.ask(2, "att_ok")).content[0]!.text)).toMatchObject({ content: "%PDF-1.7" });
+  expect(p.got.map((m) => m.id)).toEqual([2]);
+  expect(await p.end()).toBe(0);
+  expect(await readdir(inbox)).toEqual([]);
 });
