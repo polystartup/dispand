@@ -179,4 +179,6 @@ export const TABLES: Record<string, Place[]> = {
   subscription_challenges: stays(BRIEF),
   spending_reservations: stays(BRIEF),
   import_parts: stays("An uploaded archive, which waits a day at most to be loaded"),
+  // What it waits for is checked against this install's Jobs and clock: its step carries that it waited (`pendingAction.wait`).
+  waits: stays("A Job's wait: an open one ends where the workspace lands, its agent told it can't be met there"),
 };

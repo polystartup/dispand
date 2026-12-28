@@ -52,7 +52,7 @@ export type SetupEvent =
   /** An answer a lost session was given, which its resume carries again (`noteMayHaveRun`): what it allowed may already have been done. */
   | { kind: "event"; event: "answer-may-have-run"; questionId: string; name?: never }
   /** A wait its agent made (`jobs_wait`) settled: met or timed out (`engine/waits.ts`). Its resume carries the words. */
-  | { kind: "event"; event: "wait-over"; waitId: string; name?: never }
+  | { kind: "event"; event: "wait-over"; name?: never }
   /** That wait's resume found its transcript gone: a new session went on, told the conversation (`freshAfterWake`). */
   | { kind: "event"; event: "fresh-session"; name?: never };
 

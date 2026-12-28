@@ -1717,7 +1717,7 @@ export class Engine {
       const state = why === null ? "met" : why === "noAccess" ? "unmet" : "timedOut";
       const metBy = state === "met" && wait.kind === "linked" ? ((await outcomes(tx, wait.runIds ?? [])).find((o) => o.outcome !== "going")?.id ?? null) : null;
       await tx.update(waits).set({ state, metBy, checkedAt: now, settledAt: now }).where(eq(waits.id, wait.id));
-      await writeWaitOver(tx, step, wait.id, await waitOverText(tx, wait, state, runId), out);
+      await writeWaitOver(tx, step, await waitOverText(tx, wait, state, runId), out);
       await recordWait(tx, wait, state === "met" ? "job.waitMet" : state === "unmet" ? "job.waitUnmet" : "job.waitTimedOut", { type: "scheduler" });
       settledCount(wait, state);
       await this.syncWaiting(tx, step.id, runId, out);

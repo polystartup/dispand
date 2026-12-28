@@ -6,7 +6,7 @@ import { ALL_TOOLS, callPlatformTool, toolsOf } from "../platform/call.ts";
 import { agentRights } from "../platform/rights.ts";
 import { allowed } from "../platform/tools.ts";
 import { router } from "../rpc/router.ts";
-import { asCli, ownerContext, runnerWithClis, secondWorkspace, stemOf } from "../runners/test-support.ts";
+import { asCli, ownerContext, runnerWithClis, secondWorkspace, setHeld, stemOf } from "../runners/test-support.ts";
 import { Engine } from "./engine.ts";
 import { FakeAdapter } from "./test-support.ts";
 import { DAY_MS, MAX_OPEN_WAITS, WAITING_TEXT } from "./waits.ts";
@@ -86,7 +86,7 @@ test("a time wait holds nothing until the tick meets it; then the step resumes i
     .select()
     .from(messages)
     .where(and(eq(messages.runId, j.runId), eq(messages.role, "user")));
-  expect(told?.result).toEqual({ kind: "event", event: "wait-over", waitId: made!.id });
+  expect(told?.result).toEqual({ kind: "event", event: "wait-over" });
   const rows = await s.context.db.select({ action: audit.action, details: audit.details }).from(audit).where(eq(audit.jobId, j.runId));
   expect(rows).toContainEqual({ action: "job.waiting", details: { waitId: made!.id, waitKind: "time" } });
   expect(rows).toContainEqual({ action: "job.waitMet", details: { waitId: made!.id, waitKind: "time" } });
@@ -458,4 +458,20 @@ test("a Job of Stem with a session of Dispand's may wait; a connected AI app, wh
   // What a connector lists of Stem.
   const listed = (await agentRights(s.context.db, stem.agentId))!;
   expect(ALL_TOOLS.filter((t) => allowed(t, listed)).map((t) => t.name)).not.toContain("jobs_wait");
+});
+
+test("a held workspace makes no wait and settles none: its due wait settles once it is released", async () => {
+  const s = await setup();
+  const j = await waiting(s);
+  const other = await s.job();
+  await setHeld(s.context, true);
+  // Refused as any call of a Job in a held workspace, before the tool runs.
+  const refused = await s.wait(other.identity, { until: new Date(Date.now() + HOUR).toISOString() });
+  expect(refused).toMatchObject({ ok: false, error: expect.stringContaining("not change anything") });
+  expect(await s.waitsOf(other.runId)).toEqual([]);
+  await s.engine.settleWaits(new Date(Date.now() + 2 * HOUR));
+  expect((await s.waitsOf(j.runId))[0]).toMatchObject({ state: "waiting" });
+  await setHeld(s.context, false);
+  await s.engine.settleWaits(new Date(Date.now() + 2 * HOUR));
+  expect((await s.waitsOf(j.runId))[0]).toMatchObject({ state: "met" });
 });

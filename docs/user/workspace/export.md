@@ -70,7 +70,7 @@ The move waits until every runner has said that its sessions are gone. The dialo
 
 If the machine is gone for good, or to move without a runner, select **Mark Laptop gone**, with your runner's name, then **Mark it gone**. This revokes the runner: it must be paired again to be used, and its Jobs and chats that aren't over fail. It doesn't end anything still running on that machine. Its harnesses stay: pick another runner for each [harness](../agents/harnesses.md) to use them again.
 
-A Job that waits, for an answer, a consent or a budget, goes into the file as it waits. After a long wait, Dispand may ask for your password again.
+A Job that waits, for an answer, a consent or a budget, goes into the file as it waits. A Job whose agent set it waiting goes on at once in the new install, even before its deadline: it is told that its wait couldn't come with it, and decides what to do next. After a long wait, Dispand may ask for your password again.
 
 Then the workspace is held, before anything is read, and nobody changes anything, as [while a workspace is being moved](being-moved.md). It stays so, whether a file was made or not: [release it](#release-it) if you change your mind. If a download was cut short, select **Download** again without releasing it. Everyone gets a notice for each copy.
 

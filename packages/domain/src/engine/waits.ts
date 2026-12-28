@@ -8,6 +8,7 @@ import { newId } from "../ids.ts";
 import { jobAgentNameSql } from "../jobs/agent-name.ts";
 import type { JobIdentity } from "../platform/call.ts";
 import { meter } from "../telemetry/index.ts";
+import { notHeld } from "../workspace/gate.ts";
 import { type Outcome, outcomes, readableOf, readerOf } from "./conditions.ts";
 import { ACTIVE_RUN } from "./discovery.ts";
 import { messageView, type Out, type StepRow } from "./views.ts";
@@ -27,6 +28,9 @@ export const DAY_MS = 24 * 60 * 60 * 1000;
 
 /** What `jobs_wait` tells the agent once the wait is made: its turn ends there. */
 export const WAITING_TEXT = "Waiting. You will be told when it happens.";
+/** What a Job that waited is told as its workspace lands in another install, which its wait doesn't come to (`imports/write.ts`). */
+export const WAIT_MOVED_TEXT =
+  "[Dispand, not the person] You called jobs_wait, which ended your turn so the Job could wait. It can't be met here: the workspace moved to another install, and its wait didn't come with it. Decide what to do next.";
 
 /** Whether the step has a wait still `waiting`: the hold every resume and start of it checks, read at use. */
 export async function waitOpen(db: Db | Tx, stepId: string): Promise<boolean> {
@@ -75,7 +79,8 @@ export function dueWaits(db: Db, now: Date): Promise<{ id: string; runId: string
     db
       .select({ id: waits.id, runId: waits.runId })
       .from(waits)
-      .where(and(eq(waits.state, "waiting"), or(lte(waits.dueAt, now), and(eq(waits.kind, "linked"), over)))),
+      // A held workspace's wait for its release: settling it would write in it.
+      .where(and(eq(waits.state, "waiting"), notHeld(waits.workspaceId), or(lte(waits.dueAt, now), and(eq(waits.kind, "linked"), over)))),
   );
 }
 
@@ -180,7 +185,7 @@ async function linkedLines(tx: Tx, runIds: string[], reader: JobIdentity | null)
 }
 
 /** The event message that tells the agent its wait settled: owed to its session, carried by its resume. */
-export async function writeWaitOver(tx: Tx, step: { id: string; runId: string }, waitId: string, text: string, out: Out[]): Promise<void> {
+export async function writeWaitOver(tx: Tx, step: { id: string; runId: string }, text: string, out: Out[]): Promise<void> {
   const [row] = await tx
     .insert(messages)
     .values({
@@ -190,7 +195,7 @@ export async function writeWaitOver(tx: Tx, step: { id: string; runId: string },
       stepRunId: step.id,
       role: "user",
       text,
-      result: { kind: "event", event: "wait-over", waitId },
+      result: { kind: "event", event: "wait-over" },
     })
     .returning();
   out.push({ type: "message", message: messageView(row!) });
