@@ -207,6 +207,17 @@ test("Claude Code's command worker gives the session's worker its shell prefix, 
 test("Codex's command worker gives no shell prefix", async () => {
   const { stateDir, docker } = await setup();
   const { worker } = workerDouble(docker);
-  const commands = await startCommandWorker(async () => worker, "codex", "/runs/r1", { docker, host: "127.0.0.1", stateDir });
+  const commands = await startCommandWorker(async () => worker, "codex", "/runs/r1", { docker, stateDir });
   expect(commands).toMatchObject({ env: {}, mounts: [] });
+});
+
+test("Codex's command worker gives the session's worker its exec server's address, which closes with it", async () => {
+  const { stateDir, docker } = await setup();
+  const { worker } = workerDouble(docker);
+  const commands = await startCommandWorker(async () => worker, "codex", "/runs/r1", { docker, host: "127.0.0.1", stateDir });
+  expect(commands).toMatchObject({ env: { CODEX_EXEC_SERVER_URL: expect.stringMatching(/^ws:\/\/127\.0\.0\.1:\d+$/) }, mounts: [] });
+  const url = commands.env.CODEX_EXEC_SERVER_URL!.replace("ws:", "http:");
+  await fetch(url).then((r) => expect(r.status).toBe(426));
+  await commands.remove();
+  await expect(fetch(url)).rejects.toThrow();
 });

@@ -176,6 +176,20 @@ const SITES: Site[] = [
     why: "the docker client: whether a command worker runs",
   },
   {
+    file: "src/sandbox/exec-forward.ts",
+    in: "openExecForward",
+    code: 'const child = spawn(docker, ["exec", "-i", "-e", `DISPAND_RUN=${id}`, name, "sh", "-c", serverScript(id), "sh", ...EXEC_SERVER], { env, stdio: ["pipe", "pipe", "ignore"] });',
+    where: "supervisor",
+    why: "the docker client starting a personal session's Codex exec server on stdio in its command worker (`docker exec`)",
+  },
+  {
+    file: "src/sandbox/exec-forward.ts",
+    in: "openExecForward",
+    code: 'execFile(docker, ["exec", name, "sh", "-c", endServer(id)], { env, timeout: 30_000 }, cleaned);',
+    where: "supervisor",
+    why: "the docker client ending an exec server, and what it started, once its connection is gone",
+  },
+  {
     file: "src/sandbox/command-channel.ts",
     in: "openCommandChannel",
     code: 'child = spawn(docker, ["exec", "-i", "-w", cwd, "--env-file", envFile, name, "setsid", "-w", "sh", "-c", script, "sh", command], { env: dockerEnv, stdio: ["pipe", "pipe", "pipe"] });',

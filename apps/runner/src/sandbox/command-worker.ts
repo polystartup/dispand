@@ -6,8 +6,9 @@ import { type ChildProcess, execFile, spawn } from "node:child_process";
 import { promisify } from "node:util";
 import type { SubscriptionHarness } from "../subscriptions/relay.ts";
 import { join } from "node:path";
-import { type CommandChannel, openCommandChannel } from "./command-channel.ts";
+import { openCommandChannel } from "./command-channel.ts";
 import { COMMANDS_DIR, COMMANDS_PREFIX, writeCommandPrefix } from "./command-prefix.ts";
+import { openExecForward } from "./exec-forward.ts";
 import type { Worker } from "./worker.ts";
 
 const run = promisify(execFile);
@@ -43,7 +44,7 @@ export type CommandWorker = {
 /**
  * Opens the command worker (`open`, the sandbox's worker without transcripts or Claude Code) and
  * waits until it runs. With `host`, the session worker's side of its network, Claude Code gets its
- * command channel there, and its shell prefix from `stateDir`.
+ * command channel there, and its shell prefix from `stateDir`; Codex, the address of its exec server.
  */
 export async function startCommandWorker(
   open: () => Promise<Worker>,
@@ -52,7 +53,8 @@ export async function startCommandWorker(
   o: { docker?: string; env?: NodeJS.ProcessEnv; startMs?: number; retryMs?: number; host?: string; stateDir?: string } = {},
 ): Promise<CommandWorker> {
   const worker = await open();
-  let channel: CommandChannel | undefined;
+  let channel: { close(): Promise<void> } | undefined;
+  let env: Record<string, string> = {};
   let prefixDir: string | undefined;
   let removing: Promise<void> | undefined;
   // Shared while it runs; a failed removal is forgotten, so the session's end can try again.
@@ -85,7 +87,14 @@ export async function startCommandWorker(
     if (harness === "claude-code" && o.host) {
       if (!o.stateDir) throw new Error("Claude Code's shell prefix needs the runner's state folder");
       prefixDir = await writeCommandPrefix(join(o.stateDir, "command-prefix"));
-      channel = await openCommandChannel(o.host, worker.name, { ...(o.docker ? { docker: o.docker } : {}), env: o.env ?? main.env });
+      const opened = await openCommandChannel(o.host, worker.name, { ...(o.docker ? { docker: o.docker } : {}), env: o.env ?? main.env });
+      channel = opened;
+      env = { CLAUDE_CODE_SHELL_PREFIX: COMMANDS_PREFIX, DISPAND_COMMANDS: opened.url };
+    }
+    if (harness === "codex" && o.host) {
+      const opened = await openExecForward(o.host, worker.name, { ...(o.docker ? { docker: o.docker } : {}), env: o.env ?? main.env });
+      channel = opened;
+      env = { CODEX_EXEC_SERVER_URL: opened.url };
     }
   } catch (err) {
     child?.kill("SIGKILL");
@@ -101,7 +110,6 @@ export async function startCommandWorker(
     }
     throw err;
   }
-  const env: Record<string, string> = channel ? { CLAUDE_CODE_SHELL_PREFIX: COMMANDS_PREFIX, DISPAND_COMMANDS: channel.url } : {};
   return { name: worker.name, address: () => worker.address(), env, mounts: prefixDir ? [{ dir: prefixDir, dst: COMMANDS_DIR }] : [], remove };
 }
 
