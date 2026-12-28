@@ -215,6 +215,8 @@ export const install = managerProcedure.input(InstallInput).handler(({ input, co
     );
     const chosen = picked.skills.length ? chosenSkills(contents, picked.skills) : null;
     const community = await fromDirectory(context.db, context.access.workspaceId, [market.url, url]);
+    // A page's card never shows a community plugin's files: found since the page read it, the person reviews them in Plugins.
+    if (community && context.pageAct) throw new ORPCError("CONFLICT", message("pages.pluginInstallReview", { plugin: entry.name }));
     const pluginId = newId("plugin");
     const servers = picked.mcpServers.map((serverName) => {
       const server = contents.mcpServers.find((s) => s.name === serverName);

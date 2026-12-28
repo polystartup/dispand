@@ -212,6 +212,13 @@ test("a page installs only the skills of the entries its card named, each as rea
     const listed = { workspaceId: owner.workspaceId, skillId: "acme/law-firm/legal-research", name: "legal-research", page: "https://skills.example/x" };
     await owner.db.insert(directorySkills).values({ ...listed, repository: fx.repo.url, installs: 1, audits: [] });
     await expect(use("plugin_add", entry)).rejects.toMatchObject({ code: "CONFLICT", data: { key: "pages.pluginInstallReview" } });
+    // Found between the act's read and the install's own, the install refuses it as well.
+    const { reviewed } = await call(router.plugins.preview, entry, { context: owner });
+    const fromPage = { ...mia, pageAct: async () => {} } as never;
+    await expect(call(router.plugins.install, { ...entry, skills: ["legal-research"], reviewed }, { context: fromPage })).rejects.toMatchObject({
+      code: "CONFLICT",
+      data: { key: "pages.pluginInstallReview" },
+    });
     await owner.db.delete(directorySkills).where(eq(directorySkills.workspaceId, owner.workspaceId));
     expect(await use("plugin_add", entry)).toEqual({ ok: true });
     // Its skills alone: never its MCP server.
