@@ -22,7 +22,7 @@ import {
   type SessionStart,
 } from "@dispand/runner-protocol";
 import { BypassRefused, type ClaudeDeps, startClaudeSession } from "./claude.ts";
-import { CHECK_NO_FOLDER, CHECK_NO_SANDBOX, CHECK_NOT_STARTED, CHECK_STOPPING, runCheck } from "./check.ts";
+import { CHECK_BUSY, CHECK_NO_FOLDER, CHECK_NO_SANDBOX, CHECK_NOT_STARTED, CHECK_STOPPING, MAX_CHECKS, runCheck } from "./check.ts";
 import { asRun } from "./native-permissions.ts";
 import { realOf } from "./boundary.ts";
 import { type CodexDeps, startCodexSession } from "./codex/session.ts";
@@ -836,13 +836,15 @@ export class Sessions {
   /**
    * Runs a "Done when" check on a commit in a run folder (`check.run`, protocol 66, `check.ts`): refused while the runner
    * drains or stops, as a start is, and for a run folder that isn't there (or is being removed). Its folder is in use
-   * while it runs, so no sweep removes it. A plain install runs one only with `allowBypass`: it has no sandbox. Never
+   * while it runs, so no sweep removes it. Only on a runner with a sandbox, `MAX_CHECKS` at once. Never
    * rejects: what fails on the way (a full disk, a file where a folder was) is a check that couldn't run.
    */
   async runCheck(msg: CheckRunMessage): Promise<CheckRanMessage> {
     const refused = (error: string): CheckRanMessage => ({ type: "check.ran", requestId: msg.requestId, durationMs: 0, error });
     if (this.refusing) return refused(CHECK_STOPPING);
-    if (!this.allowBypass) return refused(CHECK_NO_SANDBOX);
+    // Only in a worker of its own: a plain install has no sandbox to run a Job's commit in.
+    if (!this.options.sandbox) return refused(CHECK_NO_SANDBOX);
+    if (this.checkStops.size >= MAX_CHECKS) return refused(CHECK_BUSY);
     try {
       return await this.checkIn(msg, refused);
     } catch {
@@ -861,7 +863,8 @@ export class Sessions {
     const stop = new AbortController();
     if (this.refusing) stop.abort();
     this.checkStops.add(stop);
-    const running = runCheck(msg, folder, { root, signal: stop.signal, ...(this.options.sandbox ? { sandbox: this.options.sandbox } : {}) });
+    const named = `check ${msg.requestId} of run ${msg.runKey}`;
+    const running = runCheck(msg, folder, { root, signal: stop.signal, sandbox: this.options.sandbox!, remove: (worker) => removed(worker, named) });
     const settled = running.then(
       () => undefined,
       () => undefined,

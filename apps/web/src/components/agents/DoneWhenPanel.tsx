@@ -36,9 +36,8 @@ export function doneWhenOf(check: DoneWhen | null, rowTableId: string | null): D
   return wroteIn || rowMeets || passes ? { ...(wroteIn ? { wroteIn } : {}), ...(rowMeets ? { rowMeets } : {}), ...(passes ? { passes } : {}) } : null;
 }
 
-/** A command part with some of its command, repository and branch set, but not all: never saved as none. */
-export function passesIncomplete(check: DoneWhen | null): boolean {
-  const p = check?.passes;
+/** A command part with some of its command, repository and branch set, but not all: never saved as none (`data-unsaved`). */
+function passesIncomplete(p: Passes | undefined): boolean {
   const set = p ? [p.command, p.repository, p.branch].map((x) => x.trim() !== "") : [];
   return set.some(Boolean) && !set.every(Boolean);
 }
@@ -140,7 +139,7 @@ function PassesFields({ value, onChange }: { value: Passes | undefined; onChange
     </FormField>
   );
   return (
-    <fieldset aria-describedby="trigger-done-passes-hint">
+    <fieldset aria-describedby="trigger-done-passes-hint" data-unsaved={passesIncomplete(value) ? "passes" : undefined}>
       <legend className="mb-1.5 text-[13px] font-medium text-muted">{t("doneWhen.passes.legend")}</legend>
       <p id="trigger-done-passes-hint" className="mb-2 text-[12px] text-faint">
         {t("doneWhen.passes.hint")}

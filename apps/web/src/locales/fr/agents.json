@@ -466,9 +466,9 @@
       "eventCount": "50 événements au plus.",
       "unsaved": {
         "signature": "Le secret de signature n’est pas enregistré : choisissez Enregistrer le secret, ou effacez-le.",
-        "budget": "Les limites de dépenses ne sont pas appliquées : choisissez Appliquer les limites de dépenses, ou remettez-les comme avant."
-      },
-      "passes": "Renseignez la commande, le dépôt et la branche de la commande de « Terminé quand », ou videz les trois."
+        "budget": "Les limites de dépenses ne sont pas appliquées : choisissez Appliquer les limites de dépenses, ou remettez-les comme avant.",
+        "passes": "Renseignez la commande, le dépôt et la branche de la commande de « Terminé quand », ou videz les trois."
+      }
     },
     "overridden": {
       "name": "Nom",
@@ -641,11 +641,11 @@
     "broken": "Cette vérification est ignorée tant que vous ne la corrigez pas. {{reason}}",
     "passes": {
       "legend": "Une commande réussit sur la branche",
-      "hint": "Lancée sur le runner du Job, sur une copie neuve du dernier commit de la branche, sans aucun secret de l’espace de travail. Le dossier du Job doit contenir une copie du dépôt, qui doit être public ; l’agent doit tourner sur un runner.",
+      "hint": "Lancée sur le runner du Job, sur une copie neuve du dernier commit de la branche, sans aucun secret de l’espace de travail. Le dossier du Job doit contenir une copie du dépôt, qui doit être public ; l’agent doit tourner sur une image de runner.",
       "command": "Commande",
       "repository": "Dépôt",
       "branch": "Branche",
-      "directory": "Dossier dans le dépôt",
+      "directory": "Emplacement du dépôt dans le dossier du Job",
       "minutes": "Durée maximale, en minutes"
     }
   },

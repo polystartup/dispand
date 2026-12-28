@@ -307,13 +307,6 @@ const SITES: Site[] = [
     why: "the bare install's updater (systemd), never in the image",
   },
   {
-    file: "src/check.ts",
-    in: "runCheck",
-    code: 'child = spawn(argv[0]!, argv.slice(1), { cwd: work, env, detached: true, stdio: ["pipe", "pipe", "pipe"] });',
-    where: "supervisor",
-    why: "a Done when check on the bare install, which has no worker; the image runs it in a worker of its own (`worker.probe`)",
-  },
-  {
     file: "src/plugins.ts",
     in: "skillshareExec",
     code: 'const child = spawn(binary, args, { cwd: homedir(), env, detached: true, stdio: ["ignore", "pipe", "ignore"] });',

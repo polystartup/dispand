@@ -372,7 +372,8 @@ const SETUP: Omit<SetupModel, "items" | "changes" | "takes"> & {
       doneWhen: {
         wroteIn: { tableId: "t2" },
         rowMeets: [{ fieldId: "f1", op: "contains", value: "A" }],
-        passes: { command: "pnpm test", repository: "https://github.com/acme/shop", branch: "fix/login", directory: "shop", minutes: 20 },
+        // A command is read, never restored (`imports/values.ts`): its Job's copy below carries one.
+        passes: null,
       },
       plugin: {
         pluginId: "pl1",

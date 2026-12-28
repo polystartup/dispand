@@ -1,9 +1,8 @@
 // A "Done when" check on a commit (protocol 66, docs/security/sessions.md): the command a person set, run on a clean copy
-// of a run folder's branch, apart from any session. On the container runner it runs in a worker of its own (the sessions'
-// route, no model key, nothing of the workspace's secrets, the run folder read-only); on the bare install, as a process of
-// its own with the machine's PATH and nothing else of the runner's environment. What it reports: the commit it checked,
+// of a run folder's branch, apart from any session, in a worker of its own (the sessions' route, no model key, nothing of
+// the workspace's secrets, the run folder read-only): only on a runner with a sandbox. What it reports: the commit it checked,
 // the exit code and the end of the output, or why it couldn't run. Never a path of the runner's, nor git's own words.
-import { type ChildProcessWithoutNullStreams, spawn } from "node:child_process";
+import type { ChildProcessWithoutNullStreams } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { lstatSync } from "node:fs";
 import { mkdir, rm } from "node:fs/promises";
@@ -35,7 +34,8 @@ g ls-remote --exit-code "$repo" HEAD >/dev/null 2>&1 || { say "refused public"; 
 sha=$(g -C "$src" rev-parse --verify --quiet "refs/heads/$branch^{commit}") || { say "refused branch"; exit 0; }
 { g clone -q --no-checkout --no-hardlinks "$src" "$work/repo" && g -C "$work/repo" checkout -q --detach "$sha"; } >/dev/null 2>&1 || { say "refused copy"; exit 0; }
 say "sha $sha"
-cd "$work/repo" && exec sh -c "$command"
+# Its errors in its output, on one pipe: in the order it wrote them, after the mark.
+cd "$work/repo" && exec sh -c "$command" 2>&1
 `;
 
 /** What a refusal of the script's tells the person, in English: nobody's failure. */
@@ -49,8 +49,11 @@ export const CHECK_STOPPING = "The check couldn't run: the runner is stopping. R
 export const CHECK_NO_FOLDER = "The check couldn't run: this runner no longer has the Job's run folder.";
 export const CHECK_NOT_STARTED = "The check couldn't run: the runner couldn't start it.";
 const NOT_STARTED = CHECK_NOT_STARTED;
-/** A plain install runs a check as its own user: only once its owner allows commands outside a sandbox (`allowBypass`). */
-export const CHECK_NO_SANDBOX = "The check couldn't run: this runner has no sandbox, and its config doesn't allow commands outside one (allowBypass).";
+/** A check runs only in a worker of its own: a plain install, which has no sandbox, runs none. */
+export const CHECK_NO_SANDBOX = "The check couldn't run: this runner has no sandbox. Checks run only on a runner image.";
+/** Checks a runner runs at once: each holds a worker of its own. */
+export const MAX_CHECKS = 4;
+export const CHECK_BUSY = `The check couldn't run: its runner already runs ${MAX_CHECKS} checks. Run the Job again later.`;
 
 /** The last `max` characters of what it wrote, storable: no NUL, no half of a pair. */
 export class Tail {
@@ -72,7 +75,9 @@ export class Tail {
 export type CheckDeps = {
   /** The runner's first root: run folders are under its `runs`, a check's scratch folder under its `checks`. */
   root: string;
-  sandbox?: Sandbox;
+  sandbox: Sandbox;
+  /** Removes a worker, retrying until its runtime says it is gone (`removed` in `sessions.ts`). */
+  remove: (worker: Worker) => Promise<void>;
   /** The runner stopping: the check is stopped, and answered so. */
   signal?: AbortSignal;
   /** Tests only: the clock. */
@@ -95,21 +100,17 @@ export async function runCheck(msg: CheckRunMessage, folder: string, deps: Check
   const work = join(checks, randomUUID());
   await mkdir(work, { mode: 0o700 });
   let worker: Worker | undefined;
+  let removing: Promise<void> | undefined;
+  const remove = () => (worker ? (removing ??= deps.remove(worker)) : undefined);
   try {
     let child: ChildProcessWithoutNullStreams;
     const argv = ["sh", "-c", CHECK_SCRIPT, "check", src, msg.branch, msg.repository, msg.command, work];
     try {
-      if (deps.sandbox) {
-        // The run folder read-only; the scratch folder its only writable one. No model route, no key.
-        worker = await deps.sandbox.worker(work, join(work, ".cli"), [folder], { model: false });
-        // Stopped while its worker was made: nothing runs.
-        if (deps.signal?.aborted) return ran({ error: CHECK_STOPPING });
-        child = worker.probe(argv);
-      } else {
-        if (deps.signal?.aborted) return ran({ error: CHECK_STOPPING });
-        const env = { PATH: process.env.PATH ?? "/usr/bin:/bin", HOME: work, LANG: "C.UTF-8" };
-        child = spawn(argv[0]!, argv.slice(1), { cwd: work, env, detached: true, stdio: ["pipe", "pipe", "pipe"] });
-      }
+      // The run folder read-only; the scratch folder its only writable one. No model route, no key.
+      worker = await deps.sandbox.worker(work, join(work, ".cli"), [folder], { model: false });
+      // Stopped while its worker was made: nothing runs.
+      if (deps.signal?.aborted) return ran({ error: CHECK_STOPPING });
+      child = worker.probe(argv);
     } catch {
       return ran({ error: NOT_STARTED });
     }
@@ -126,19 +127,12 @@ export async function runCheck(msg: CheckRunMessage, folder: string, deps: Check
       mark = line.startsWith(MARK) ? line.slice(MARK.length) : "";
       if (end >= 0) tail.push(head.slice(end + 1));
     });
-    child.stderr.on("data", (chunk: Buffer) => mark?.startsWith("sha ") && tail.push(chunk));
+    // Only the script's own, before the mark: git's words, never shown.
+    child.stderr.resume();
     let timedOut = false;
     let stopping = false;
-    const stop = () => {
-      if (worker) void worker.remove().catch(() => undefined);
-      else if (child.pid) {
-        try {
-          process.kill(-child.pid, "SIGKILL");
-        } catch {
-          // Gone already.
-        }
-      }
-    };
+    // Its worker gone, with every process it held: confirmed, retried until it is.
+    const stop = () => void remove();
     const timer = setTimeout(() => {
       timedOut = true;
       stop();
@@ -166,7 +160,7 @@ export async function runCheck(msg: CheckRunMessage, folder: string, deps: Check
     if (exitCode === null || exitCode < 0 || exitCode > 255) return ran({ error: NOT_STARTED });
     return ran({ sha, exitCode, output: tail.value() });
   } finally {
-    await worker?.remove().catch(() => undefined);
+    await remove();
     await rm(work, { recursive: true, force: true }).catch(() => undefined);
   }
 }

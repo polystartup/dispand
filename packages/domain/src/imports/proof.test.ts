@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { proofOf } from "./values.ts";
+import { checkOf, proofOf } from "./values.ts";
 
 const at = "2026-03-04T08:00:00.000Z";
 
@@ -16,4 +16,10 @@ test("an imported row check names no version but stays deleted, and a Job whose 
   ]);
   expect(proofOf(proof, true)!.map((p) => p.kind)).toEqual(["row", "row"]);
   expect(proofOf(null, false)).toBeNull();
+});
+
+test("a trigger's check command is never restored: no manager here set it; a check that was only one is none", () => {
+  const passes = { command: "npm test", repository: "https://github.com/a/b", branch: "main", directory: ".", minutes: 20 };
+  expect(checkOf({ wroteIn: { tableId: "t1" }, rowMeets: null, passes })).toEqual({ wroteIn: "t1" });
+  expect(checkOf({ wroteIn: null, rowMeets: null, passes })).toBeNull();
 });

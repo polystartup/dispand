@@ -25,8 +25,14 @@ const flag = <K extends string>(key: K, on: boolean) => (on ? { [key]: true as c
 
 type Conditions = { fieldId: string | null; op: string; value: unknown }[] | null;
 const conditionsOf = (conditions: Conditions) => conditions?.map(({ fieldId, op, value }) => ({ fieldId: fieldId ?? GONE, op, ...kept({ value }) }));
-export const checkOf = (check: SetupRecord<"triggers">["doneWhen"]): DoneWhen | null =>
-  check && (kept({ wroteIn: check.wroteIn && (check.wroteIn.tableId ?? GONE), rowMeets: conditionsOf(check.rowMeets), passes: check.passes }) as DoneWhen);
+/**
+ * A trigger's check as it is restored: never its command, which no manager of this workspace set (`checkPassesBy`); a
+ * check that was only a command is none.
+ */
+export function checkOf(check: SetupRecord<"triggers">["doneWhen"]): DoneWhen | null {
+  const left = check && kept({ wroteIn: check.wroteIn && (check.wroteIn.tableId ?? GONE), rowMeets: conditionsOf(check.rowMeets) });
+  return left && Object.keys(left).length > 0 ? (left as DoneWhen) : null;
+}
 /** The check of a Job, which names its table without an object around it. */
 const jobCheckOf = (check: HistoryRecord<"jobs">["doneWhen"]): DoneWhen | null =>
   check && (kept({ wroteIn: check.wroteInId, rowMeets: conditionsOf(check.rowMeets), passes: check.passes }) as DoneWhen);

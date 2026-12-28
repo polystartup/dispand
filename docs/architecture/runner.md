@@ -88,15 +88,18 @@
   first came (`reportedAt`), so it never passes for newer than another runner's. Only its subscriber reads them (`spending.mine`).
 - **A Done when check (protocol 65):** `check.run` (only to a runner on 65 or later, `CHECK_PROTOCOL`; refused by the hub
   on a draining connection, as a start is) asks the runner a Job's step last ran on to run a trigger's check command on a
-  branch's latest commit (`check.ts`). The runner refuses it while it drains or stops and for a run folder that is gone,
-  marks the folder in use so no sweep removes it meanwhile, and runs a POSIX script with git's hooks, `fsmonitor`, credential
-  helpers and global configuration off: the copy in the run folder must have `origin` set to the repository, the repository
-  must answer an `ls-remote` with no credential (public), and `refs/heads/<branch>` must name a commit; that commit alone is
-  cloned into a scratch folder under the root's `checks`, and the command runs there with no environment but `PATH`, `HOME`
-  and `LANG`. On a runner image it runs in a worker of its own (the run folder read-only, no model route); on a plain install, in a process group of its own, and only with `allowBypass` set. Its time limit (1 to 120 minutes, 20 by default), the runner's stop and a `stopAll` (a revocation) end it;
-  `check.ran` carries the commit, the exit code, whether it ran out of time and the last 16 KiB of its output, or why it
-  couldn't run. The engine records the check in the Job's proof as it sends it (`engine/runner-check.ts`) and ends the Job
-  with the reply; one lost (no reply past its limit and 5 minutes, a restart since: a wake-up is set for it) fails the Job, and a Job stopped while it checks ends its check, so a late reply is dropped.
+  branch's latest commit (`check.ts`). The runner refuses it while it drains or stops, without a sandbox (a plain install),
+  past `MAX_CHECKS` (4) at once, and for a run folder that is gone; it marks the folder in use so no sweep removes it
+  meanwhile, and runs a POSIX script in a worker of its own (the run folder read-only, no model route) with git's hooks,
+  `fsmonitor`, credential helpers and global configuration off: the copy in the run folder must have `origin` set to the
+  repository, the repository must answer an `ls-remote` with no credential (public), and `refs/heads/<branch>` must name a
+  commit; that commit alone is cloned into a scratch folder under the root's `checks`, and the command runs there, its
+  errors on its output. Its time limit (1 to 120 minutes, 20 by default), the runner's stop and a `stopAll` (a revocation)
+  remove its worker, retried until the runtime confirms it (`removed`); `check.ran` carries the commit, the exit code,
+  whether it ran out of time and the last 16 KiB of its output, or why it couldn't run. The engine records the check in the
+  Job's proof as it sends it (`engine/runner-check.ts`) and ends the Job with the reply; one lost (no reply past its limit
+  and 5 minutes, a restart since: a wake-up is set for it) fails the Job, and a Job stopped while it checks ends its check,
+  so a late reply is dropped.
 - **Draining (protocol 63):** a runner the setup gives time to stop (`DISPAND_RUNNER_DRAIN=1`, beside a stop timeout past
   `DRAIN_MS + HOLD_MS`) drains on SIGTERM before it stops (`drain.ts`): from then on no start is taken or goes live, new or resumed
   (no receipt, as during a shutdown: Dispand sends that same start again after the restart); a session with no turn running is
