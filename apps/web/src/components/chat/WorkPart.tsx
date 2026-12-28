@@ -7,6 +7,7 @@ import { useFormat } from "../../lib/format.ts";
 import { useLimitWords } from "../../lib/limits.ts";
 import type { CallArg, WorkArgs, WorkStep } from "../../lib/assistant-runtime.ts";
 import { StemMark } from "../assistant/StemMark.tsx";
+import { BrowserLive, BrowserRun, usesBrowser } from "./BrowserLive.tsx";
 
 // A turn's work as the thread shows it: while the agent works, a line counting up with the steps so
 // far under it; once it is done, the same line as a quiet disclosure, collapsed, over the steps.
@@ -165,6 +166,7 @@ export const StemTurn = createContext<"running" | "done" | null>(null);
 export const WorkPart: ToolCallMessagePartComponent<WorkArgs> = ({ args }) => {
   const { t } = useTranslation("chat");
   const stem = useContext(StemTurn);
+  const browserRun = useContext(BrowserRun);
   const activity = stem === "running" ? (args.steps.at(-1)?.kind === "trace" ? "working" : "thinking") : undefined;
   const working = activity === "working";
   const format = useFormat();
@@ -233,6 +235,7 @@ export const WorkPart: ToolCallMessagePartComponent<WorkArgs> = ({ args }) => {
           <ChevronRight size={14} aria-hidden className="motion-safe:transition-transform group-data-[state=open]:rotate-90" />
         </Collapsible.Trigger>
       )}
+      {args.live && browserRun && usesBrowser(args.steps) && <BrowserLive target={browserRun} />}
       {/* Folding, the steps close into the line above them; the app's reduced motion folds them at once (tokens.css). */}
       <Collapsible.Content
         className="data-[state=closed]:animate-collapsible-up data-[state=closed]:overflow-clip data-[state=closed]:duration-190"
