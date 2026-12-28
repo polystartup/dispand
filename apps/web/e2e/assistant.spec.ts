@@ -1408,7 +1408,7 @@ const CONSOLE_PAGE = `<h3>Console</h3><h4>Plugins</h4><ul id="plugins"></ul><h4>
     for (const p of plugins) row("plugins", p.name + " " + (p.version ?? ""), p.offered ? "Update" : null);
   });
   genframe.callTool("invitations_status", {}).then((people) => {
-    for (const p of people) row("people", p.email + " · " + p.role + " · " + p.status, p.status === "invited" ? "Revoke" : p.status === "none" ? "Invite" : null);
+    for (const p of people) row("people", p.email + " · " + p.role + " · " + p.status, p.status === "none" ? "Invite" : null);
   });
 </script>`;
 

@@ -81,28 +81,6 @@ const peopleInvite: PageAct = {
   },
 };
 
-/** Revokes the invitation waiting for one of the addresses the approved version names. */
-const invitationsRevoke: PageAct = {
-  name: "invitations_revoke",
-  input: z.object({ email: z.string().max(254) }),
-  act: async (context, input: { email: string }, page) => {
-    const { email } = declaredOf(context.given, input.email);
-    const { organizationId, workspaceId } = context.access;
-    const [waiting] = await context.db
-      .select({ id: workspaceInvitations.id })
-      .from(workspaceInvitations)
-      .where(and(eq(workspaceInvitations.workspaceId, workspaceId), eq(workspaceInvitations.email, email), live()));
-    if (!waiting) throw new ORPCError("NOT_FOUND", message("pages.notInvited"));
-    const { router } = await import("../rpc/router.ts");
-    await call(
-      router.workspace.revokeInvitation,
-      { organizationId, workspaceId, id: waiting.id },
-      { context: { ...context, pageAct: asOpener(context, page) } as never, path: ["workspace", "revokeInvitation"] },
-    );
-    page.committed();
-    return { ok: true };
-  },
-};
-
 export const INVITE_READS: PageRead[] = [invitationsStatus];
-export const INVITE_ACTS: PageAct[] = [peopleInvite, invitationsRevoke];
+// Never a revoke: whether a link it sent still works would tell its recipient one more bit (`docs/security/browser.md`). People revokes.
+export const INVITE_ACTS: PageAct[] = [peopleInvite];

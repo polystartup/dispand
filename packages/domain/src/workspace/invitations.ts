@@ -234,7 +234,6 @@ export const revokeInvitation = signedInProcedure
           .returning({ id: workspaceInvitations.id });
         if (!row) throw missing();
         await auditChange(tx, context.ownerId, input.workspaceId, "workspace.invitationRevoked");
-        await context.pageAct?.(tx, row.id);
         return { revoked: true };
       }),
     ),

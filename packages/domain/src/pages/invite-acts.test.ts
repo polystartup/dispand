@@ -68,19 +68,11 @@ test("a page invites only the addresses it names, each once while it waits, neve
   expect(sent).toEqual(["ana@example.com"]);
   expect(await waiting()).toEqual([first]);
 
-  // Expired, it waits no more: nothing to revoke, as People lists none.
-  await owner.db
-    .update(workspaceInvitations)
-    .set({ expiresAt: new Date(Date.now() - 1000) })
-    .where(and(eq(workspaceInvitations.workspaceId, owner.workspaceId), eq(workspaceInvitations.email, "ana@example.com")));
-  await expect(use("invitations_revoke", { email: "ana@example.com" })).rejects.toMatchObject({ code: "NOT_FOUND", data: { key: "pages.notInvited" } });
-  await owner.db
-    .update(workspaceInvitations)
-    .set({ expiresAt: new Date(Date.now() + 86_400_000) })
-    .where(and(eq(workspaceInvitations.workspaceId, owner.workspaceId), eq(workspaceInvitations.email, "ana@example.com")));
-  await use("invitations_revoke", { email: "ana@example.com" });
+  // The page revokes none: whether a link it sent still works would tell its recipient one more bit. People does.
+  await expect(use("invitations_revoke", { email: "ana@example.com" })).rejects.toMatchObject({ code: "FORBIDDEN", data: { key: "pages.notAllowed" } });
+  const [inPeople] = await call(router.workspace.invitations, { organizationId: owner.organizationId, workspaceId: owner.workspaceId }, { context: mia });
+  await call(router.workspace.revokeInvitation, { organizationId: owner.organizationId, workspaceId: owner.workspaceId, id: inPeople!.id }, { context: mia });
   expect(await waiting()).toEqual([]);
-  await expect(use("invitations_revoke", { email: "ana@example.com" })).rejects.toMatchObject({ code: "NOT_FOUND", data: { key: "pages.notInvited" } });
   // Revoked, a new one may go.
   await use("people_invite", { email: "ana@example.com" });
   expect(sent).toEqual(["ana@example.com", "ana@example.com"]);
@@ -90,11 +82,7 @@ test("a page invites only the addresses it names, each once while it waits, neve
     .from(audit)
     .where(and(eq(audit.resourceId, id), eq(audit.action, "page.used"), eq(audit.result, "ok")))
     .orderBy(audit.at);
-  expect(used).toMatchObject([
-    { actor: { type: "user", userId: "mia" }, details: { tool: "people_invite" } },
-    { details: { tool: "invitations_revoke" } },
-    { details: { tool: "people_invite" } },
-  ]);
+  expect(used).toMatchObject([{ actor: { type: "user", userId: "mia" }, details: { tool: "people_invite" } }, { details: { tool: "people_invite" } }]);
   // The page's rows never hold an address.
   expect(JSON.stringify(used)).not.toContain("@");
 });
@@ -132,7 +120,8 @@ test("a page's invitation is never the owner's handoff: it enrolls no new accoun
   await call(router.organization.invite, { email, workspaces: [{ workspaceId: owner.workspaceId, role: "member" }] }, { context: inOrganization });
   await handedOver(links[1]!);
   // And reissued for this workspace alone.
-  await call(router.pages.use, { id, version: 1, call: "invitations_revoke", input: { email }, clicked: true }, { context: owner as never });
+  const [inPeople] = await call(router.workspace.invitations, { organizationId: owner.organizationId, workspaceId: owner.workspaceId }, { context: owner });
+  await call(router.workspace.revokeInvitation, { organizationId: owner.organizationId, workspaceId: owner.workspaceId, id: inPeople!.id }, { context: owner });
   await call(router.pages.use, { id, version: 1, call: "people_invite", input: { email }, clicked: true }, { context: owner as never });
   await expect(call(router.workspace.registrationPreview, { token: tokenOf(links[2]!), email }, { context: anonymous })).rejects.toMatchObject({
     code: "NOT_FOUND",

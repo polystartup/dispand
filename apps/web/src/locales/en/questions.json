@@ -887,7 +887,7 @@
         "removePeople": "Remove people from this workspace, on your click in the page",
         "changeTeams": "Make, change and delete workspace teams, on your click in the page",
         "changeToolPermissions": "Change what the workspace's agents may do without asking: set their tools' actions to Run, Ask or Off, on your click in the page",
-        "invitePeople": "Invite {{people}} to this workspace, and revoke their invitations, on your click in the page. Each new invitation goes out once, by e-mail where Dispand sends them",
+        "invitePeople": "Invite {{people}} to this workspace, on your click in the page. Each new invitation goes out once, by e-mail where Dispand sends them",
         "managePlugins": "Update the workspace's plugins when that needs no decision, and uninstall them, deleting what you don't keep, on your click in the page",
         "read": "Read {{tables}}"
       },

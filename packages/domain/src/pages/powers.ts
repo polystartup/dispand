@@ -71,10 +71,10 @@ export const PAGE_POWERS = {
     clicks: ["plugins_update", "plugins_uninstall"],
   },
   invitePeople: {
-    calls: ["invitations_status", "people_invite", "invitations_revoke"],
+    calls: ["invitations_status", "people_invite"],
     dispand: true,
     manager: true,
-    clicks: ["people_invite", "invitations_revoke"],
+    clicks: ["people_invite"],
   },
   read: { calls: ["tables_list", "tables_get", "rows_list", "rows_get", "rows_summary"], reads: true },
 } as const satisfies Record<
@@ -220,7 +220,7 @@ export const Powers = z.strictObject({
     })
     .optional()
     .describe(
-      "Manager rights: it invites to the workspace the people named, by address, each with the role given, and revokes their invitations, only on its person's click and when they manage the workspace; only a new invitation goes out, never one again while one waits. Name every address it may invite: it can invite no other. Only a manager approves it",
+      "Manager rights: it invites to the workspace the people named, by address, each with the role given, only on its person's click and when they manage the workspace; only a new invitation goes out, never one again while one waits. Name every address it may invite: it can invite no other. Only a manager approves it",
     ),
   read: Tables.optional().describe('The tables it reads, by id, or "all": every table of the workspace, those made later included'),
 } satisfies Record<PagePower, z.ZodType>);
