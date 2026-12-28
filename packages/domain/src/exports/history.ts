@@ -685,7 +685,7 @@ function spendingKinds(h: Ground): Pick<HistoryModel, "spending" | "calls" | "to
     toolEffects: each(db.toolEffects, { where: in_.run(db.toolEffects.runId), order: [db.toolEffects.startedAt, db.toolEffects.id] }, (e) => ({
       ...{ id: named("toolEffects", e.id), jobId: job(e.runId), toolId: named("tools", e.toolId), action: e.action },
       // Under way here, it gets no answer there.
-      ...{ state: e.state === "calling" ? ("uncertain" as const) : e.state, personId: its("people", e.ownUserId) },
+      ...{ state: e.state === "calling" ? ("uncertain" as const) : e.state, personal: e.ownUserId !== null, personId: its("people", e.ownUserId) },
       ...{ stepId: nameOrNull("steps", e.stepRunId), questionId: nameOrNull("questions", e.questionId) },
       ...settler(e.settledBy),
       ...{ startedAt: e.startedAt, settledAt: e.settledAt },

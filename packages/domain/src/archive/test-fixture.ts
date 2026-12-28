@@ -926,7 +926,19 @@ const made = { path: "tone.md", name: "Tone", description: "How they like it", t
  * conversation (`j1`, which consulted `j3`), a private memory and a page of their own; `p1` shared one (`j2`).
  */
 const effect = (id: string, state: HistoryRecord<"toolEffects">["state"], settledAt: string | null): HistoryRecord<"toolEffects"> => ({
-  ...{ id, jobId: "j1", toolId: "tl1", action: "send", state, personId: null, stepId: null, questionId: null, settledBy: null, settledById: null },
+  ...{
+    id,
+    jobId: "j1",
+    toolId: "tl1",
+    action: "send",
+    state,
+    personal: false,
+    personId: null,
+    stepId: null,
+    questionId: null,
+    settledBy: null,
+    settledById: null,
+  },
   ...{ startedAt: T(2), settledAt },
 });
 const HISTORY: Omit<History, InstallKind> = {
@@ -1269,7 +1281,7 @@ const HISTORY: Omit<History, InstallKind> = {
   toolEffects: [
     { ...effect("te1", "done", T(3)), stepId: "sr5" },
     // A deleted tool's, made with a person's own account, whose answer was lost: loaded, it is declined by nobody.
-    { ...effect("te2", "uncertain", null), toolId: "x5", action: "create_issue", personId: "p2" },
+    { ...effect("te2", "uncertain", null), toolId: "x5", action: "create_issue", personal: true, personId: "p2" },
     // Settled by a person asked, and by its agent.
     { ...effect("te3", "happened", T(4)), questionId: "qu1", settledBy: "person", settledById: "p1" },
     { ...effect("te4", "notHappened", T(4)), settledBy: "agent" },

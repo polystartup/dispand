@@ -21,6 +21,7 @@ import type { SecretBox } from "../secrets.ts";
 import { type SkillFile, validatePackage } from "../skills/package.ts";
 import { store, storeUpstream } from "../skills/procedures.ts";
 import { toolKey } from "../tools/cloud.ts";
+import { OWNER_AWAY } from "../tools/effects.ts";
 import type { OAuthState } from "../tools/oauth-provider.ts";
 import { openState, sealState } from "../tools/oauth-store.ts";
 import { headerAad, splitSecretUrl, toolMark, urlAad } from "../tools/store.ts";
@@ -987,7 +988,8 @@ export class Writer {
       const { id, jobId: runId, toolId, action, personId, stepId: stepRunId, questionId, startedAt } = e;
       // Its input's fingerprint was keyed by the old install and named the tool's id there: none here, so that while it blocks it
       // refuses every call of its tool's action, not none (`startEffect`).
-      const ownUserId = await this.#by("toolEffects", id, "personId", personId, null);
+      // A private account's stays private with its person away, or gone before the export: theirs alone, never shared.
+      const ownUserId = e.personal ? ((await this.#by("toolEffects", id, "personId", personId, OWNER_AWAY)) ?? OWNER_AWAY) : null;
       const settledBy = e.settledBy === "person" ? await this.#by("toolEffects", id, "settledById", e.settledById, null) : e.settledBy;
       // One whose outcome nobody knew is taken as declined by nobody: nothing makes it again by itself, and its agent can still
       // lift that once it has checked (`settle_call`).

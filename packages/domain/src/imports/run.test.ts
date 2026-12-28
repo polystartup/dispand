@@ -18,6 +18,7 @@ import * as db from "../db/schema.ts";
 import { subscriptionKeysAad, vapidKeys } from "../push/keys.ts";
 import { sweepContent } from "../retention/sweep.ts";
 import { router } from "../rpc/router.ts";
+import { OWNER_AWAY } from "../tools/effects.ts";
 import { issueGrant } from "../runners/grants.ts";
 import { findRunnerByToken } from "../runners/pairing.ts";
 import { confirmEnrollment, reportedSubscriptions } from "../runners/subscriptions.ts";
@@ -164,6 +165,17 @@ test("a workspace loaded where nothing else is comes back whole: every record sa
   expect((await at.db.select().from(db.attachmentTexts)).map((t) => t.attachmentId).sort()).toEqual(tableFiles.sort());
 });
 
+test("a private account's call stays private with its person gone before the export: loaded as told to nobody, and written so again", async () => {
+  const at = answering(await setUp());
+  const first = await fixture((given) => {
+    for (const e of given.toolEffects) if (e.personal) e.personId = null;
+  });
+  await load(at, first);
+  const effects = await at.db.select({ action: db.toolEffects.action, ownUserId: db.toolEffects.ownUserId }).from(db.toolEffects);
+  expect(effects.filter((e) => e.action === "create_issue")).toEqual([{ action: "create_issue", ownUserId: OWNER_AWAY }]);
+  expect(effects.filter((e) => e.action !== "create_issue").every((e) => e.ownUserId === null)).toBe(true);
+  expect(await differences(first, await exported(at))).toEqual({ assertions: { lost: [expect.any(String)], made: [] } });
+});
 test("where nothing else is, a complete account that had two-factor on keeps it: its password alone doesn't sign in, its code does", async () => {
   const at = answering(await setUp());
   const password = await (await at.auth.$context).password.hash("bob's own password");

@@ -19,6 +19,12 @@ const counts = meter("tools");
 export type Effect = { id: string };
 
 /**
+ * The owner of a private account's call whose person isn't here (gone before an export, or not yet in after a move, until they
+ * accept: `imports/join.ts`): no reader is them, so it stays told to nobody else, as a deleted person's call does.
+ */
+export const OWNER_AWAY = "away";
+
+/**
  * What tells the same call again: its tool, its action and its input, keyed with the server's secret so the row holds nothing of
  * the input. After the key that made it (`keyMark`): one made under another key tells nothing (`startEffect`).
  */
@@ -130,21 +136,24 @@ export async function settleEffect(db: Db, effect: Effect, state: "done" | "fail
  * The calls still `calling` among `which` become `uncertain`: their process is gone, and with it their answer. Each
  * leaves its Audit row (`tool.uncertain`). Gives how many.
  */
-export async function uncertainCalls(db: Db | Tx, which?: SQL): Promise<number> {
-  const marked = await db.transaction(async (tx) => {
+export async function uncertainCalls(db: Db | Tx, which?: SQL, changed?: (runId: string) => void): Promise<number> {
+  const rows = await db.transaction(async (tx) => {
     const rows = await tx
       .update(toolEffects)
       .set({ state: "uncertain" })
       .where(and(eq(toolEffects.state, "calling"), which))
-      .returning({ id: toolEffects.id });
+      .returning({ id: toolEffects.id, runId: toolEffects.runId });
     if (rows.length)
       await recordUncertain(
         tx,
         rows.map((m) => m.id),
       );
-    return rows.length;
+    return rows;
   });
+  const marked = rows.length;
   if (!marked) return 0;
+  // An open Job page shows it at once (`Engine.effectsChanged`).
+  for (const runId of new Set(rows.map((r) => r.runId))) changed?.(runId);
   counts.counter("dispand.tool.effects").add(marked, { "dispand.tool.effect": "uncertain" });
   emitLog("tools", "warn", "tool calls left without an answer", { "dispand.count": marked });
   return marked;
@@ -152,11 +161,12 @@ export async function uncertainCalls(db: Db | Tx, which?: SQL): Promise<number> 
 
 /**
  * For processes that share one database: the calls of a process that is gone (its `connection`, as
- * `releaseReservationsOf` frees its reservations) become `uncertain`.
+ * `releaseReservationsOf` frees its reservations) become `uncertain`. `changed`: told each Job marked, to tell its open pages
+ * (`Engine.effectsChanged`).
  */
-export const uncertainCallsOf = (db: Db, connection: string) =>
+export const uncertainCallsOf = (db: Db, connection: string, changed?: (runId: string) => void) =>
   // A held workspace's stay as they are until its release, which marks them (`Engine.redrainReleased`).
-  uncertainCalls(db, and(eq(toolEffects.connection, connection), notHeld(toolEffects.workspaceId)));
+  uncertainCalls(db, and(eq(toolEffects.connection, connection), notHeld(toolEffects.workspaceId)), changed);
 
 /** One `tool.uncertain` row per call: the Job, the tool and the action, never the input. */
 export async function recordUncertain(db: Db | Tx, ids: string[]) {
