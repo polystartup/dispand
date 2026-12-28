@@ -3,6 +3,7 @@ import type { IncomingMessage } from "node:http";
 import type { Socket } from "node:net";
 import type { Duplex } from "node:stream";
 import {
+  DRAIN_PROTOCOL,
   type HarnessEvent,
   MAX_PLAN_WINDOWS,
   type PlanLimits,
@@ -10,6 +11,7 @@ import {
   type SubscriptionStatus,
   OLDEST_PROTOCOL_VERSION,
   parseRunnerMessage,
+  type RunnerDrainingMessage,
   type RunnerToServer,
   servedProtocol,
   type ServerToRunner,
@@ -133,6 +135,8 @@ type Connection = {
   protocol: number;
   /** Set once caught up after the runner's `hello`: messages flow only after it. */
   ready: boolean;
+  /** What the runner said it still waits for since it started draining (protocol 63), as it last said it. */
+  draining?: { leftMs: number; sessions: RunnerDrainingMessage["sessions"]; at: Date };
   /** From `hello` until caught up: the seq to reach and the sessions the runner reported. */
   catchUp?: { lastSeq: number; sessions: HeldSession[] };
   /**
@@ -534,6 +538,25 @@ export class RunnerHub {
     this.subscribedHandler = handler;
   }
 
+  /** What the runner says it still waits for while it drains (protocol 63), or null when its connection isn't draining. */
+  draining(runnerId: string): Connection["draining"] | null {
+    return this.connections.get(runnerId)?.draining ?? null;
+  }
+
+  /** A person stops waiting for a draining runner: its turns are held now (`runner.hold`). False when it isn't draining. Counted and logged by outcome. */
+  holdDrain(runnerId: string): Promise<boolean> {
+    return traces.startActiveSpan("runner.drain_hold", { attributes: { "dispand.runner.id": runnerId } }, async (span) => {
+      const conn = this.connections.get(runnerId);
+      let result = "not-draining";
+      if (conn?.draining && conn.protocol >= DRAIN_PROTOCOL) result = (await this.send(runnerId, { type: "runner.hold" })) ? "ok" : "failed";
+      span.setAttribute("dispand.result", result);
+      span.end();
+      counts.counter("dispand.runner.drain_holds").add(1, { "dispand.result": result });
+      emitLog("runners", result === "failed" ? "warn" : "info", "runner drain hold", { "dispand.runner.id": runnerId, "dispand.result": result });
+      return result === "ok";
+    });
+  }
+
   isOnline(runnerId: string): boolean {
     return this.connections.get(runnerId)?.ready ?? false;
   }
@@ -794,6 +817,7 @@ export class RunnerHub {
     else if (msg.type === "grant.check") await (personalSwitch.on ? this.checkGrant(conn, msg) : this.refusePersonal(conn, msg));
     else if (msg.type === "plan.limits") await this.planLimits(conn, msg);
     else if (msg.type === "runner.disk") await this.disk(conn, msg);
+    else if (msg.type === "runner.draining") this.drainingNow(conn, msg);
     else if ("requestId" in msg) await this.reply(conn, msg);
     else await this.event(conn, state, msg);
     await this.catchUp(conn, state);
@@ -841,6 +865,15 @@ export class RunnerHub {
       const planLimits = { ...stored.planLimits, [harness]: { ...limits, windows, reportedAt: new Date().toISOString() } };
       await tx.update(runners).set({ planLimits }).where(own);
     });
+  }
+
+  /** A runner stopping says what it still waits for (protocol 63): kept on its connection, which goes when it stops. Traced and counted as every runner message is. */
+  private drainingNow(conn: Connection, msg: RunnerDrainingMessage) {
+    // Logged as it starts and once nothing is left, not at each report: a runner sends one every 15 s.
+    const started = !conn.draining;
+    if (started || (msg.sessions.length === 0 && conn.draining?.sessions.length !== 0))
+      emitLog("runners", "info", started ? "runner draining" : "runner drained", { "dispand.runner.id": conn.runnerId, "dispand.count": msg.sessions.length });
+    conn.draining = { leftMs: msg.leftMs, sessions: msg.sessions, at: new Date() };
   }
 
   /** The runner's disk after its hello and each cleanup sweep: the latest replaces what came before, stamped as it arrives. */

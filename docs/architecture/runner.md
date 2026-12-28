@@ -86,6 +86,19 @@
   transaction that writes them, and they go with the enrollment. A window kept from an earlier report, or
   reported again as it is stored (same key, percent and reset: the runner sends the ones an update left out), says when it
   first came (`reportedAt`), so it never passes for newer than another runner's. Only its subscriber reads them (`spending.mine`).
+- **Draining (protocol 63):** a runner the setup gives time to stop (`DISPAND_RUNNER_DRAIN=1`, beside a stop timeout past
+  `DRAIN_MS + HOLD_MS`) drains on SIGTERM before it stops (`drain.ts`): from then on no start is taken or goes live, new or resumed
+  (no receipt, as during a shutdown: Dispand sends that same start again after the restart); a session with no turn running is
+  aborted at once, without any event; a running turn goes on for `DRAIN_MS` (5 minutes), then is held as at a limit once its
+  calls in flight have finished (a hold interrupts the CLI, so never while a call runs), and its session aborted once its cut
+  turn ended. A turn still running `HOLD_MS` (2 minutes) later is held and aborted all the same, its calls' outcome unknown;
+  a session whose teardown (its worker's removal) outlasts 30 seconds more stops the runner all the same. With nothing
+  running it stops at once; a second signal stops it now. As it starts, at each change and every 15 seconds it sends
+  `runner.draining` (not acked): how long its turns may still run and each session it waits for, by id, with its state
+  (`turn`, `calling`, `holding`), last with none. The hub keeps the latest on the runner's connection (`RunnerHub.draining`),
+  and a person who stops waiting has it send `runner.hold` (only to a runner on 63 or later, `DRAIN_PROTOCOL`), which holds
+  every turn as soon as its calls have finished. A runner not draining ignores it. Sessions aborted so are resumed at the
+  next `hello`, as after a shutdown.
 - **Answered inputs (protocol 62):** a Claude Code session sends `answered` with the input numbers a turn's result answered:
   the messages the CLI lists in that result (and those it folded in before them), and the answers a question of that turn took.
   A message taken mid-turn waits for the result that lists it; one taken whose turn never ended, and any input of a Codex

@@ -36,6 +36,7 @@ const KINDS = {
   "session.permissions": "idempotent",
   "session.stop": "idempotent",
   "grant.end": "idempotent",
+  "runner.hold": "idempotent",
   "session.interrupt": "request",
   "clis.request": "request",
   "commands.request": "request",

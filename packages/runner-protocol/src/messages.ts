@@ -2,6 +2,7 @@ import { z } from "zod";
 import { id, jsonObject, record, short, string, text } from "./bounds.ts";
 import { Answer, HarnessEvent, HoldReason, InputNumber, OutputField } from "./harness.ts";
 import { RunnerDiskMessage } from "./disk.ts";
+import { RunnerDrainingMessage, RunnerHoldMessage } from "./drain.ts";
 import { PluginOperation, PluginReport } from "./plugins.ts";
 import { MAX_RESULT_FILES } from "./files.ts";
 import { isAttachmentPath, isMemoryPath } from "./paths.ts";
@@ -50,12 +51,12 @@ export type HarnessCommand = z.infer<typeof HarnessCommands>[number];
  * Sent by the runner as the `Dispand-Protocol` header when it connects. Bumped by every change to
  * the messages; the hub turns away runners older than `OLDEST_PROTOCOL_VERSION`.
  */
-export const PROTOCOL_VERSION = 62;
+export const PROTOCOL_VERSION = 63;
 /**
  * The oldest runner the hub still takes: every message the server sends is one it parses and honors,
  * and what it sends lacks only fields the server can do without (48 added a call's `args`, 49 a command's
  * `enabled`, 50 a usage report's `calls`, 51 the runner's `plan.limits`; 52 pairs through browser approval, `/runner/pair` and
- * `/runner/pair-collect`, which an already paired runner never calls; 53 a personal subscription's `plan.limits`, which the server sends nothing for; 56 `marksReadOnly`, whose marks from an older runner the server drops; 58 `files.fetch`, sent only to a runner on 58 or later, `FILES_FETCH_PROTOCOL`; 59 `files.send`, likewise, `FILES_SEND_PROTOCOL`; 60 changes no message, `SANDBOX_IMAGE_PROTOCOL`; 61 the runner's `runner.disk`). A change an older runner can't parse or honor raises it to `PROTOCOL_VERSION`.
+ * `/runner/pair-collect`, which an already paired runner never calls; 53 a personal subscription's `plan.limits`, which the server sends nothing for; 56 `marksReadOnly`, whose marks from an older runner the server drops; 58 `files.fetch`, sent only to a runner on 58 or later, `FILES_FETCH_PROTOCOL`; 59 `files.send`, likewise, `FILES_SEND_PROTOCOL`; 60 changes no message, `SANDBOX_IMAGE_PROTOCOL`; 61 the runner's `runner.disk`; 63 a stopping runner's `runner.draining`, and `runner.hold`, sent only to a runner on 63 or later, `DRAIN_PROTOCOL`). A change an older runner can't parse or honor raises it to `PROTOCOL_VERSION`.
  */
 export const OLDEST_PROTOCOL_VERSION = 47;
 /** Whether the hub takes a runner that connects with protocol `version`. */
@@ -104,7 +105,7 @@ export const STEERED_START_PROTOCOL = 46;
  * test until this is set again, so whoever makes one bumps `PROTOCOL_VERSION`, and decides here
  * whether `OLDEST_PROTOCOL_VERSION` goes up with it (a runner before it can't parse or honor the change).
  */
-export const PROTOCOL_DIGEST = "sha256:150bd22e1314e418684bd3e2e6e94d9114bd2d31ae23a31ff6582197212e83cb";
+export const PROTOCOL_DIGEST = "sha256:95599d7e274458f38b24e6e765e43b0be08165cab753c8ae0cd8557f747481e8";
 
 /** A message that isn't valid JSON or doesn't match the protocol. */
 export class ProtocolError extends Error {
@@ -452,6 +453,7 @@ export const ServerToRunner = z.discriminatedUnion("type", [
    * only for this request's runner and session. Not numbered, not acked, like `files.fetch`.
    */
   z.object({ type: z.literal("files.send"), requestId: id().min(1), sessionId: id(), path: RunFilePath }),
+  RunnerHoldMessage,
   ...SubscriptionServerToRunner,
 ]);
 export type ServerToRunner = z.infer<typeof ServerToRunner>;
@@ -500,6 +502,7 @@ export const RunnerToServer = z.discriminatedUnion("type", [
   /** A CLI's plan limits after a turn (protocol 51, `limits.ts`): the server keeps the latest per CLI. Not acked. */
   PlanLimitsMessage,
   RunnerDiskMessage,
+  RunnerDrainingMessage,
   ...SubscriptionRunnerToServer,
 ]);
 export type RunnerToServer = z.infer<typeof RunnerToServer>;

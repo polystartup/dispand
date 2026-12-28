@@ -943,6 +943,8 @@ function claudeMessages(ctx: {
 }) {
   const { start, deps, pluginRoots, nativePlugins, taken, emit, finish, turnStarted, turnEnded, input, usage } = ctx;
   const toolNames = new Map<string, string>();
+  /** Subagents' calls started and not finished yet: never reported, but in flight all the same (`toolsInFlight`). */
+  const subagentCalls = new Set<string>();
   /** A top-level assistant message started and none of its text went out yet. */
   let messageOpened = false;
   function read(msg: SDKMessage) {
@@ -985,11 +987,14 @@ function claudeMessages(ctx: {
       }
     }
     // A subagent's call: one of the calls its turn's totals sum.
-    else if (msg.type === "assistant") usage.subagent(msg.message.id, msg.message.model);
-    else if (msg.type === "stream_event" && msg.event.type === "message_start") usage.subagent(msg.event.message.id, msg.event.message.model);
+    else if (msg.type === "assistant") {
+      usage.subagent(msg.message.id, msg.message.model);
+      for (const block of msg.message.content) if (block.type === "tool_use") subagentCalls.add(block.id);
+    } else if (msg.type === "stream_event" && msg.event.type === "message_start") usage.subagent(msg.event.message.id, msg.event.message.model);
     else if (msg.type === "user" && Array.isArray(msg.message.content)) {
       for (const block of msg.message.content) {
         if (block.type !== "tool_result") continue;
+        subagentCalls.delete(block.tool_use_id);
         const name = toolNames.get(block.tool_use_id);
         if (name) {
           emit({ type: "tool", name, status: "done" });
@@ -1008,7 +1013,7 @@ function claudeMessages(ctx: {
     if (lifecycle.type === "command_lifecycle" && lifecycle.state === "started" && typeof lifecycle.command_uuid === "string")
       input.steersTaken([lifecycle.command_uuid]);
   }
-  return { read, toolsInFlight: () => toolNames.size };
+  return { read, toolsInFlight: () => toolNames.size + subagentCalls.size };
 }
 
 /** A turn's end, from its result: what it answered, whether a steer goes on with it, and the outcome's turn end. */

@@ -170,6 +170,7 @@ Every command takes `--config <dir>` to name the configuration folder. Secrets a
 | `NPM_CONFIG_REGISTRY` | A mirror of the npm registry, used to install Claude Code. No setup target sets it: add it to the container's environment yourself. |
 | `DISPAND_MACHINE_NAME` | The machine's name that pairing shows on the approval page. Default: the host name, which in Docker Compose is the container's id, so its commands set it in `.env`. |
 | `DOCKER_GID` | In `compose.yaml`, the group ID of `/var/run/docker.sock`. |
+| `DISPAND_RUNNER_DRAIN` | `1`: when the runner is stopped, it first finishes its work: it takes no new session, lets running turns go on for up to 5 minutes, then pauses them at a safe point (no tool call running), and stops at most 2 minutes after that. Sessions continue once it is back. Give the container a stop timeout of at least 8 minutes (`--stop-timeout 480`, `stop_grace_period: 8m`), or it is killed midway. Stopping it a second time stops it at once. Without it, the runner stops within 10 seconds and its running turns are cut. |
 
 ## Logs
 

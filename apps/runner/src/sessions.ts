@@ -28,6 +28,7 @@ import { codexRequired, RESTRICTED_CODEX } from "./codex/version.ts";
 import { writeDurable } from "./durable.ts";
 import type { RunnerConfig } from "./config.ts";
 import { LastUse, sweepRuns } from "./cleanup.ts";
+import type { DrainSession } from "./drain.ts";
 import type { HarnessSession } from "./outcome.ts";
 import { codexMcpServers, mcpConfigFor, redact, ToolRefused, withJobServer } from "./mcp.ts";
 import { fetchPlugin, type Launch, launchPluginServer } from "./plugin-servers.ts";
@@ -63,6 +64,7 @@ type SessionMessage = Exclude<
   {
     type:
       | "ack"
+      | "runner.hold"
       | "clis.request"
       | "tool.discover"
       | "tool.call"
@@ -278,6 +280,14 @@ export class Sessions {
   /** Bumped by `stopAll`, with its message: a start that was still preparing when it ran never launches. */
   private stops = 0;
   private shuttingDown = false;
+  /** Draining (`drain.ts`): no start, new or resumed, goes live from now on; live sessions go on. */
+  private startsRefused = false;
+  /** No start may go live: the runner is draining or stopping. */
+  private get refusing(): boolean {
+    return this.shuttingDown || this.startsRefused;
+  }
+  /** Sessions with a turn running (from `turn-start` to `turn-end`). */
+  private readonly turning = new Set<string>();
   private readonly inFlight = new Set<Promise<void>>();
   /** Sessions that ended, until what they leave behind is removed. */
   private readonly ending = new Set<Promise<unknown>>();
@@ -430,6 +440,41 @@ export class Sessions {
     await Promise.allSettled([...this.ending]);
   }
 
+  /** A session's turn started or ended: between turns it is idle. */
+  private turnSeen(id: string, type: "turn-start" | "turn-end") {
+    if (type === "turn-start") {
+      this.idle.delete(id);
+      this.turning.add(id);
+    } else {
+      this.idle.add(id);
+      this.turning.delete(id);
+    }
+  }
+
+  /** For a drain (`drain.ts`): from now on no start is taken or goes live, new or resumed; Dispand sends it again after the restart. */
+  refuseStarts(): void {
+    this.startsRefused = true;
+  }
+
+  /** For a drain (`drain.ts`): every session starting or live, whether a turn runs in it, and its calls in flight. */
+  drainView(): DrainSession[] {
+    const starting = [...this.starting.keys()].filter((id) => !this.live.has(id)).map((id) => ({ id, starting: true, turn: false, calls: 0 }));
+    return [...starting, ...[...this.live].map(([id, s]) => ({ id, starting: false, turn: this.turning.has(id), calls: s.toolsInFlight() }))];
+  }
+
+  /** Holds a live session for a drain (`drain.ts`): its running turn is cut once no call is in flight, and no other starts. */
+  holdForDrain(id: string): void {
+    const session = this.live.get(id);
+    if (!session || this.held.has(id)) return;
+    this.held.add(id);
+    void session.hold().catch(() => undefined);
+  }
+
+  /** Ends a live session now without any event (`HarnessSession.abort`): Dispand resumes it after the restart. */
+  abortForDrain(id: string): void {
+    this.live.get(id)?.abort();
+  }
+
   /** Ends every live session now with `message` as its error, stopping their CLIs. */
   stopAll(message: string): void {
     this.stops += 1;
@@ -457,6 +502,8 @@ export class Sessions {
    * connection (`ReceivedInputs`). Then it is handled as `handle` says.
    */
   receive(msg: SessionMessage): Promise<void> {
+    // Draining or stopping: a start isn't taken, so Dispand sends that same start again, under its number, after the restart.
+    if (msg.type === "session.start" && this.refusing) return Promise.resolve();
     if ("n" in msg) {
       const sessionId = msg.type === "session.start" ? msg.start.sessionId : msg.sessionId;
       const taken = this.inputs.take(sessionId, msg.n, msg.type === "session.start");
@@ -770,8 +817,7 @@ export class Sessions {
     let relay: GrantRelay | undefined;
     const emit = (event: HarnessEvent) => {
       if (event.type === "error" && retired) return;
-      if (event.type === "turn-end") this.idle.add(start.sessionId);
-      else if (event.type === "turn-start") this.idle.delete(start.sessionId);
+      if (event.type === "turn-end" || event.type === "turn-start") this.turnSeen(start.sessionId, event.type);
       if (event.type !== "error") unproven = false;
       // shortcut: any failure of a resumed CLI before its first event counts (a sign-in lapse too), the next start is then fresh, told the conversation; classify per CLI if that costs a transcript that mattered.
       else if (unproven && !this.stopping.has(start.sessionId) && this.stops === stops) event = { ...event, kind: "cannot-resume" };
@@ -786,7 +832,7 @@ export class Sessions {
       if (out) this.emit(start.sessionId, out);
     };
     // Stopping: nothing starts, and nothing is reported (Dispand starts it again after the restart).
-    if (this.shuttingDown) return;
+    if (this.refusing) return;
     // Every refusal known in advance comes before the run folder exists.
     // A personal session retiring (its grant ended) is no live one for its next grant's start: that start waits for its teardown below.
     if ((this.live.has(start.sessionId) && !(start.grant && this.stopping.has(start.sessionId))) || this.starting.has(start.sessionId))
@@ -837,7 +883,7 @@ export class Sessions {
         : true;
       this.starting.delete(start.sessionId);
       if (!gone) return emit({ type: "error", message: "this run's previous worker isn't confirmed gone yet: the action stays paused" });
-      if (this.shuttingDown) return;
+      if (this.refusing) return;
       personal = { grant, harness, credential, since };
     }
     // One worker per run: a run whose session (by any id) is starting or live isn't attached to a second one.
@@ -926,12 +972,13 @@ export class Sessions {
      */
     const halt = async () => {
       // Its own stop waits for its worker confirmed gone, even while the runner shuts down.
-      if (this.shuttingDown && !this.stoppedStarts.has(start)) return cleanUp();
+      // A drain (not a shutdown) waits for its worker confirmed gone too: it has the time.
+      if (this.refusing && !this.stoppedStarts.has(start)) return cleanUp(!this.shuttingDown);
       await cleanUp(true);
       if (!this.stoppedStarts.has(start)) emit({ type: "error", message: this.stopMessage });
     };
     try {
-      if (this.shuttingDown || stopped()) return await halt(); // Stopped while it waited (queued, or for its run's last worker): nothing is fetched.
+      if (this.refusing || stopped()) return await halt(); // Stopped while it waited (queued, or for its run's last worker): nothing is fetched.
       // Fetched, checked against this machine's record and written before the run folder exists, the start registered meanwhile.
       for (const ref of start.restricted ? [] : start.mcpServers) {
         const tool = this.ownImage(ref);
@@ -939,7 +986,7 @@ export class Sessions {
         const launch = ref.type === "plugin" ? await this.pluginServer(ref) : undefined;
         if (!sandbox) launches.set(ref.name, launch!);
         else {
-          if (this.shuttingDown || stopped()) return await halt();
+          if (this.refusing || stopped()) return await halt();
           // Its code, or its image, runs in a worker of its own, which goes with the session.
           const served = await (tool ? serveToolInWorker(sandbox, tool, this.config.roots[0]!) : serveInWorker(sandbox, launch!, this.config.roots[0]!));
           pluginWorkers.push(served);
@@ -986,7 +1033,7 @@ export class Sessions {
       const market = plugins.length && start.harness === "codex" ? await codexMarketplace(viewsDir!, plugins) : undefined;
       // Their hooks run only as managed hooks of Codex's requirements, the supervisor's file the worker mounts read-only.
       const requirements = market ? await codexRequirementsFile(viewsDir!) : undefined;
-      if (sandbox && (this.shuttingDown || stopped())) return await halt();
+      if (sandbox && (this.refusing || stopped())) return await halt();
       worker = sandbox
         ? await sandbox.worker(cwd, join(this.config.roots[0]!, "cli", start.cwd.runKey), pluginsDir ? [pluginsDir] : [], {
             plugins,
@@ -1007,7 +1054,7 @@ export class Sessions {
       // In a worker, Codex is the image's own.
       if (codex && start.harness === "codex" && !sandbox) program = await this.options.codexCopies?.use(codex.codexPath, this.options.forbidden ?? []);
       // Checked again right before launching: shutdown, stopAll or its own stop may have come, or the backlog filled, meanwhile.
-      if (this.shuttingDown || stopped()) return await halt();
+      if (this.refusing || stopped()) return await halt();
       if (this.options.accepting && !this.options.accepting()) return refuse();
       // A permission update may have narrowed the start while its files were fetched/written.
       prepareMcp();
@@ -1019,7 +1066,7 @@ export class Sessions {
         prepareMcp();
         sessionTools.keep(Object.keys(claudeMcp));
         claudeMcp = {};
-        if (this.shuttingDown || stopped()) return await halt();
+        if (this.refusing || stopped()) return await halt();
         if (this.options.accepting && !this.options.accepting()) return refuse();
       }
       // Where each plugin server starts: paths in its arguments are read from there by the guards.
@@ -1027,7 +1074,7 @@ export class Sessions {
       const permissionsCurrent = () => attempt.grants.at === this.disconnects;
       const jobServer = start.jobToken === undefined ? {} : { jobServer: JOB_SERVER_NAME, ...(start.unasked ? { unasked: start.unasked } : {}) };
       unproven = resuming;
-      if (this.shuttingDown || stopped()) return await halt(); // Nothing is awaited from here until it is live.
+      if (this.refusing || stopped()) return await halt(); // Nothing is awaited from here until it is live.
       // Ended, or past its first deadline, while it prepared: it never launches.
       if (relay && (relay.revoked || relay.expired)) throw new Told(GRANT_ENDED);
       // What either CLI's session gets alike.
@@ -1137,6 +1184,7 @@ export class Sessions {
           if (this.grantRuns.get(start.cwd.runKey) === ended) this.grantRuns.delete(start.cwd.runKey);
           const stopped = this.stopping.delete(start.sessionId);
           this.idle.delete(start.sessionId);
+          this.turning.delete(start.sessionId);
           console.log(`dispand-runner: ${named} ended: ${stopped ? "stopped" : this.shuttingDown ? "aborted" : outcome}`);
           if (stopped && !this.shuttingDown) emit({ type: "session-ended" });
         });
