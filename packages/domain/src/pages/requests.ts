@@ -437,7 +437,9 @@ export async function stopRequests(context: Approver, questionId: string): Promi
       .innerJoin(pageRequests, eq(pageRequests.id, questions.pageRequestId))
       .where(and(eq(questions.id, questionId), eq(questions.addresseeId, context.actorId), eq(pageRequests.workspaceId, workspaceId)));
     if (!asked) throw new ORPCError("NOT_FOUND", message("questions.notFound"));
-    await tx.select({ id: pages.id }).from(pages).where(eq(pages.id, asked.pageId)).for("update");
+    // Deleted since the request was read: gone with it.
+    const [page] = await tx.select({ id: pages.id }).from(pages).where(eq(pages.id, asked.pageId)).for("update");
+    if (!page) throw new ORPCError("NOT_FOUND", message("questions.notFound"));
     const made = await tx
       .insert(pageRequestStops)
       .values({ pageId: asked.pageId, userId: context.actorId, workspaceId })
