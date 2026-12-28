@@ -3663,6 +3663,7 @@ export class Engine {
         .record(row.finishedAt!.getTime() - row.createdAt.getTime(), attributes);
       if (row.source === "agent") {
         await recordJobEvent(tx, row, status === "succeeded" ? "finished" : "failed");
+        // Its runner check, run or not, and by which runner, in its last Audit row: it may have run on past a stop.
         const check = row.proof?.findLast((p): p is JobCheckProof => p.kind === "check");
         await inJobTrace(row, () =>
           recordAudit(tx, {
@@ -3677,7 +3678,6 @@ export class Engine {
             ...((status === "failed" || check) && {
               details: {
                 ...(status === "failed" ? { reason: stop ?? (stoppedByHand({ error }) ? "stopped" : "failed") } : {}),
-                // Its check, run or not, and by which runner: it may have run on past a stop.
                 ...(check ? { check: checkOutcome(check), ...(check.runnerId ? { runnerId: check.runnerId } : {}) } : {}),
               },
             }),
