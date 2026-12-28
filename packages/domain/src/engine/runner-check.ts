@@ -16,7 +16,8 @@ import { type Out, runView } from "./views.ts";
 
 /** What the Job is told when no reply came: offline, gone, timed out, or lost with this server. */
 export const CHECK_LOST = "The check couldn't run: no answer came from its runner.";
-const NO_RUNNER = "The check couldn't run: the Job ran on no runner.";
+export const CHECK_NO_RUNNER = "The check couldn't run: the Job ran on no runner.";
+const NO_RUNNER = CHECK_NO_RUNNER;
 /** A trial of the trigger runs no check: nobody started a Job to run the branch's code. */
 export const CHECK_NOT_IN_TRIAL = "The check couldn't run: a trial of the trigger runs none. A Job of the trigger does.";
 /** A check its Job's stop ended: its reply, if one comes, is dropped. */

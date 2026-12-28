@@ -1,4 +1,6 @@
+import { CHECK_REFUSALS } from "@dispand/runner-protocol";
 import { expect, test } from "vitest";
+import { CHECK_LOST, CHECK_STOPPED } from "../engine/runner-check.ts";
 import { CHECK_INTERRUPTED, checkOf, proofOf } from "./values.ts";
 
 const at = "2026-03-04T08:00:00.000Z";
@@ -32,4 +34,27 @@ test("a check its export caught running is imported ended, as interrupted, with 
   )!;
   expect(check).toMatchObject({ kind: "check", passed: null, sha: null, at, error: CHECK_INTERRUPTED });
   expect(check).not.toMatchObject({ requestId: "req_1" });
+});
+
+test("an imported check keeps only fixed errors: one lost or stopped there is interrupted, an archive's own words are none", () => {
+  const ended = (error: string) => ({
+    kind: "check" as const,
+    requestId: "req_1",
+    runnerId: "rn_1",
+    repository: "https://example.com/r.git",
+    branch: "main",
+    sha: null,
+    passed: null,
+    startedAt: at,
+    at,
+    exitCode: null,
+    timedOut: false,
+    error,
+    output: null,
+  });
+  const errorOf = (error: string) => (proofOf([ended(error)], false)![0] as { error?: string }).error;
+  expect(errorOf(CHECK_LOST)).toBe(CHECK_INTERRUPTED);
+  expect(errorOf(CHECK_STOPPED)).toBe(CHECK_INTERRUPTED);
+  expect(errorOf(CHECK_REFUSALS.branch)).toBe(CHECK_REFUSALS.branch);
+  expect(errorOf("words of the archive's author")).toBe(CHECK_REFUSALS.notStarted);
 });

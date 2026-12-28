@@ -5,6 +5,8 @@ import type { StartParams } from "../engine/harness.ts";
 import type { HistoryRecord } from "../archive/history.ts";
 import type { SetupRecord } from "../archive/setup.ts";
 import { CLOUD_KINDS } from "../harnesses/model.ts";
+import { CHECK_REFUSALS } from "@dispand/runner-protocol";
+import { CHECK_LOST, CHECK_NO_RUNNER, CHECK_NOT_IN_TRIAL, CHECK_STOPPED } from "../engine/runner-check.ts";
 import { newId } from "../ids.ts";
 import { INTERACTION, JOB, type DoneWhen, type TriggerConfig } from "../triggers/model.ts";
 import type { WorkflowDef } from "../workflows/model.ts";
@@ -175,8 +177,16 @@ export const wouldHaveOf = (w: HistoryRecord<"jobs">["wouldHave"]): db.WouldHave
  * A row's version is its workspace's own: one checked before the move names none here, but a deleted row stays so. A
  * Job whose content was removed keeps no claim, as retention would have left it.
  */
-/** A check its workspace's export caught running (`proofOf`). */
-export const CHECK_INTERRUPTED = "The check couldn't finish: its workspace was moved while it ran.";
+/** A check its workspace's export caught running, or that may have run on past its Job (`proofOf`). */
+export const CHECK_INTERRUPTED = "The check didn't finish before its workspace was moved.";
+/** The errors an imported check keeps as they were: an archive's other words are none of them. */
+const KEPT_ERRORS = new Set<string>([...Object.values(CHECK_REFUSALS), CHECK_NO_RUNNER, CHECK_NOT_IN_TRIAL, CHECK_INTERRUPTED]);
+/**
+ * An imported check's error: a check still running, lost or stopped there runs nothing here, so it ends as interrupted (and a
+ * hold doesn't wait for it, `workspace/at-work.ts`); words that are none of the fixed ones are its failure to start.
+ */
+const importedError = (open: boolean, error: string | null) =>
+  open || error === CHECK_LOST || error === CHECK_STOPPED ? CHECK_INTERRUPTED : error === null || KEPT_ERRORS.has(error) ? error : CHECK_REFUSALS.notStarted;
 export const proofOf = (p: HistoryRecord<"jobs">["proof"], contentRemoved: boolean): db.JobProof[] | null =>
   p &&
   p.flatMap((i): db.JobProof[] => {
@@ -192,7 +202,7 @@ export const proofOf = (p: HistoryRecord<"jobs">["proof"], contentRemoved: boole
           ...check,
           requestId: newId("req"),
           ...(open ? { passed: null, sha: null, at: check.startedAt } : {}),
-          ...kept({ exitCode, error: open ? CHECK_INTERRUPTED : error }),
+          ...kept({ exitCode, error: importedError(open, error) }),
           ...flag("timedOut", timedOut),
           ...(output !== null && !contentRemoved ? { output: words(output) } : {}),
         },
