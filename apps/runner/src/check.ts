@@ -117,6 +117,8 @@ export async function runCheck(msg: CheckRunMessage, deps: CheckDeps): Promise<C
   try {
     let child: ChildProcessWithoutNullStreams;
     // What is left of its time limit, from when the runner took it: making its worker counts.
+    // a number for a timer, not code from a string (a Semgrep eval false positive)
+    // nosemgrep
     let left = msg.timeoutMs;
     try {
       // The scratch folder its only storage, a bounded tmpfs with no log on the host: no run folder. No model route, no
