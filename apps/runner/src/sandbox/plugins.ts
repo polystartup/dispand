@@ -1,14 +1,18 @@
 // A plugin's stdio server (code fetched from Dispand) runs in a worker of its own: its files
 // read-only, its data folder writable, a scratch CLI home, and the worker's route out.
+import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { mkdir, rm } from "node:fs/promises";
 import { join } from "node:path";
+import { promisify } from "node:util";
 import type { RunnerConfig } from "../config.ts";
 import type { LocalServer } from "../mcp.ts";
 import type { Launch as PluginLaunch } from "../plugin-servers.ts";
 import { Told } from "../failure.ts";
 import { removeFolder } from "../file-args.ts";
 import { type Sandbox, TOOL_NEEDS_GVISOR, type Worker } from "./worker.ts";
+
+const exec = promisify(execFile);
 
 /** The launch that starts the plugin in its worker (`docker run -i …`), for whoever started it before, and that worker's removal. */
 export async function serveInWorker(
@@ -26,7 +30,13 @@ export async function serveInWorker(
   const outbox = join(root, "cli", `plugin-out-${randomUUID()}`);
   await Promise.all([inbox, outbox].map((dir) => mkdir(dir, { recursive: true, mode: 0o700 })));
   // The plugin may leave folders in its outbox the supervisor can't enter: opened up first, as the inbox is.
-  const folders = () => Promise.all([removeFolder(inbox), removeFolder(outbox)]);
+  // A tree too deep for full paths (ENAMETOOLONG) goes through `chmod -R`/`rm -rf`, which walk it relative to each folder;
+  // what still stays is logged, never thrown: a worker's removal must end whatever the plugin left.
+  const folders = () =>
+    Promise.all([removeFolder(inbox), removeFolder(outbox)]).catch(async () => {
+      await exec("chmod", ["-R", "u+rwx", inbox, outbox]).catch(() => undefined);
+      await exec("rm", ["-rf", inbox, outbox]).catch((err: unknown) => console.error(`dispand-runner: a plugin's folders stay: ${String(err)}`));
+    });
   // The network through its supervisor, but no model forwarder: a plugin never spends the runner's key.
   const worker = await sandbox.worker(data, cliHome, [files, inbox], { model: false, outbox }).catch(async (err: unknown) => {
     await folders();
