@@ -5,6 +5,7 @@ import { audit, plugins } from "../db/schema.ts";
 import { router } from "../rpc/router.ts";
 import { ownerContext, personContext, runnerWithClis } from "../runners/test-support.ts";
 import { installReviewed, lawFirm, lawFirmMarket } from "../plugins/test-support.ts";
+import type { PluginScans, ScanState } from "../plugins/scans.ts";
 import { startFakeMcp } from "../tools/test-server.ts";
 import { buildPage } from "./build.ts";
 
@@ -94,4 +95,81 @@ test("a page updates a plugin only to the version offered with nothing to decide
     fx.remove();
     await server.close();
   }
+});
+
+test("with plugin scans a page updates only to the latest scanned version, no worse than the installed one's, and keeps what it is told to", async () => {
+  const owner_ = await ownerContext();
+  const fx = lawFirmMarket();
+  try {
+    const states: Record<string, ScanState> = {};
+    const offer: { latest: { sha: string; digest: string } | null } = { latest: null };
+    const scans: PluginScans = {
+      by: { name: "Scanner", contact: "scans@example.com" },
+      stateOf: async (digest) => states[digest] ?? { status: "pending" },
+      scanOf: async (digest) => states[digest] ?? null,
+      latestScanned: async () => offer.latest,
+      malicious: async () => new Set(),
+      blocked: async () => false,
+    };
+    // Installed before scans, as `auto-update.test.ts` does; scanned from then on.
+    const plain = { ...owner_, gitFileUrls: true };
+    const market = await call(router.marketplaces.add, { url: fx.repo.url }, { context: plain });
+    const { pluginId } = await installReviewed(plain, { marketplaceId: market.id, entryName: "law-firm", skills: ["legal-research"] });
+    const owner = { ...plain, pluginScans: scans };
+    const { runnerId } = await runnerWithClis(owner);
+    const harness = await call(router.harnesses.create, { name: "Claude", runnerId, kind: "claude-code", permissionMode: "default" }, { context: owner });
+    const agent = await call(router.agents.create, { name: "Clerk", harnessId: harness.id, systemPrompt: "" }, { context: owner });
+    const mia = { ...(await personContext(owner, "mia", "manager")), gitFileUrls: true, pluginScans: scans };
+    const { id } = await owner.db.transaction((tx) =>
+      buildPage(tx, {
+        workspaceId: owner.workspaceId,
+        title: "Plugins",
+        code: "<p>Plugins</p>",
+        powers: { managePlugins: true },
+        agentId: agent.id,
+        approvedBy: owner.ownerId,
+      }),
+    );
+    const use = (name: string, input: Record<string, unknown>, clicked = true) =>
+      call(router.pages.use, { id, version: 1, call: name, input, ...(clicked ? { clicked: true as const } : {}) }, { context: mia as never });
+    const row = async () => (await owner.db.select().from(plugins).where(eq(plugins.id, pluginId)))[0]!;
+    const files = lawFirm();
+    const publish = async (text: string, scan: ScanState) => {
+      const sha = fx.plugin.commit({ [SKILL]: `${files[SKILL]}\n${text}\n` });
+      offer.latest = { sha, digest: "unknown" };
+      const { digest } = await call(router.plugins.updatePreview, { id: pluginId, sha }, { context: owner });
+      offer.latest = { sha, digest: digest! };
+      states[digest!] = scan;
+      await owner.db.update(plugins).set({ availableSha: sha }).where(eq(plugins.id, pluginId));
+      return sha;
+    };
+
+    // The installed version was never scanned: nothing to compare with, so a manager decides in Plugins.
+    const first = await publish("Cite the court.", scanned("next"));
+    await expect(use("plugins_update", { pluginId, sha: first })).rejects.toMatchObject({ code: "CONFLICT", data: { key: "pages.pluginReview" } });
+    states[(await row()).contentDigest!] = scanned("installed");
+    // A malicious newer version waits for a manager too.
+    const bad = await publish("Cite the court, twice.", { ...scanned("bad"), verdict: "malicious" });
+    await expect(use("plugins_update", { pluginId, sha: bad })).rejects.toMatchObject({ code: "CONFLICT", data: { key: "pages.pluginReview" } });
+    const good = await publish("Cite the court, once.", scanned("good"));
+    expect(await use("plugins_update", { pluginId, sha: good })).toEqual({ ok: true });
+    expect((await row()).sha).toBe(good);
+
+    // Kept, the skill package stays the workspace's own.
+    const removal = (await use("plugin_removal", { pluginId }, false)) as { elements: { key: string }[]; reviewed: string };
+    const choices = Object.fromEntries(removal.elements.map((e) => [e.key, "keep"]));
+    await use("plugins_uninstall", { pluginId, reviewed: removal.reviewed, choices });
+    expect(await owner.db.select().from(plugins).where(eq(plugins.id, pluginId))).toEqual([]);
+  } finally {
+    fx.remove();
+  }
+});
+
+const scanned = (scanId: string): Extract<ScanState, { status: "scanned" }> => ({
+  status: "scanned",
+  scanId,
+  verdict: "clean",
+  scanner: 1,
+  scannedAt: "2026-12-23T00:00:00.000Z",
+  report: { facts: { hooks: 0, servers: 0, contacts: [], reads: [], installs: [], scripts: [] }, findings: [], lookedFor: [], notChecked: [], partial: false },
 });
