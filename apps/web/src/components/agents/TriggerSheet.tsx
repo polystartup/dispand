@@ -80,6 +80,10 @@ function sourceOf({ toolId, action, arguments: args, itemsPath = "", idPath }: S
 
 /** Whether a table-change trigger may no longer watch a change it watched before. */
 const watchesLess = (from: ChangeConfig, to: ChangeConfig) =>
+  // A Take next list's waiting rows go as it leaves Take next or its table, whatever else changes (`wouldDrop`); entering
+  // Take next, every change waiting goes, as a list watches no change one by one.
+  from.take ? !to.take || from.tableId !== to.tableId : !!to.take || watchesLessEach(from, to);
+const watchesLessEach = (from: ChangeConfig, to: ChangeConfig) =>
   from.tableId !== to.tableId ||
   from.operations.some((op) => !to.operations.includes(op)) ||
   (from.operations.includes("updated") && !!to.fields && (!from.fields || from.fields.some((f) => !to.fields!.includes(f))));
@@ -136,7 +140,9 @@ function useSave(trigger: Trigger | undefined, onSuccess: () => void) {
   const save = (change: Change) => {
     const off = !!trigger?.heldAt && trigger.enabled && change.enabled === false;
     const expected = off ? waiting : dropsOf(trigger, change.config);
-    if (off && waiting > 0) setAsking(change);
+    // A Take next list's rows wait through its being off: turning it off drops none of them.
+    const list = trigger?.config.kind === "primitive" && !!trigger.config.take;
+    if (off && waiting > 0 && !list) setAsking(change);
     else update.mutate(expected === undefined ? change : { ...change, expected });
   };
   const keep = () => {

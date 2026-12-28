@@ -132,7 +132,8 @@
       "workflowSchedule": "Workflow schedule changed",
       "held": "Trigger put on hold",
       "released": "Trigger released from its hold",
-      "dropped": "What waited on a trigger dropped"
+      "dropped": "What waited on a trigger dropped",
+      "takenAgain": "A row put back on a Take next list"
     },
     "page": {
       "renamed": "Page renamed",

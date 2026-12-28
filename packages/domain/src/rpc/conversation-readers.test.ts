@@ -41,6 +41,8 @@ const OTHERS: Record<string, string[]> = {
       "pages.get",
       "pages.use",
       "triggers.workList",
+      // Says only that a row was put back on its list.
+      "triggers.takeAgain",
     ],
     ...["plugins.updatePreview", "plugins.setupPreview", "plugins.tableChanges", "plugins.releaseNotes"],
     ...["plugins.nativePreview", "plugins.scanOf", "plugins.exportSetup", "marketplaces.list", "tools.catalog"],
@@ -51,6 +53,8 @@ const OTHERS: Record<string, string[]> = {
     "rows.get",
     "rows.stream",
     "jobs.tryChanges",
+    // How many of them would go on a Take next list: a count.
+    "triggers.listCount",
   ],
   "numbers only of the Jobs it counts, private conversations' included: `agents/action-counts.test.ts`": ["agents.toolAsk"],
   "people and settings": [

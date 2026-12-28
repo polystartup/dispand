@@ -18,7 +18,7 @@ import {
   workspaces,
 } from "../db/schema.ts";
 import type { FieldSchema } from "../data/fields.ts";
-import { queryProblem } from "../data/query.ts";
+import { type Filter, queryProblem } from "../data/query.ts";
 import { fieldSchemas, whereOf } from "../data/rows.ts";
 import { inScope as tableInScope, markOf, mayOpenTable, tableMark } from "../data/table-access.ts";
 import { newId } from "../ids.ts";
@@ -149,6 +149,37 @@ export async function dropTakeWaiting(tx: Tx, trigger: ListOf, workspaceId: stri
     dropped += gone.length;
   }
   return dropped;
+}
+
+/** Puts a row whose Job failed or was stopped (or that was dropped) back on its list, waiting from now: whether it was so. */
+export async function takeAgain(tx: Tx, triggerId: string, rowId: string): Promise<boolean> {
+  const back = await tx
+    .update(takeRows)
+    .set({ state: "waiting", waitingSince: sql`now()` })
+    .where(and(eq(takeRows.triggerId, triggerId), eq(takeRows.rowId, rowId), inArray(takeRows.state, ["failed", "stopped"])))
+    .returning({ rowId: takeRows.rowId });
+  return back.length > 0;
+}
+
+/**
+ * How many rows of a table would wait on a list switched to Take next, with no decision yet: those of the workspace a
+ * change names, among those that match the conditions now.
+ */
+export async function wouldList(db: Db | Tx, tableId: string, conditions: Filter[] | undefined, workspaceId: string): Promise<number> {
+  const fields = await fieldSchemas(db, tableId);
+  if (conditions && queryProblem({ filters: conditions, sort: [] }, fields)) return 0;
+  const [listed] = await db
+    .select({ n: count() })
+    .from(rowsTable)
+    .innerJoin(tables, and(eq(tables.id, rowsTable.tableId), eq(tables.workspaceId, workspaceId)))
+    .where(
+      and(
+        eq(rowsTable.tableId, tableId),
+        sql`exists (select 1 from ${events} e where e.workspace_id = ${workspaceId} and e.table_id = ${tableId} and e.row_id = ${rowsTable.id})`,
+        conditions ? whereOf(fields, conditions) : undefined,
+      ),
+    );
+  return listed!.n;
 }
 
 /**

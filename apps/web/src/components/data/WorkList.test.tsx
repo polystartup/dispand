@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { afterEach, expect, test, vi } from "vitest";
 import type { FieldSchema } from "@dispand/domain/data/fields";
 
@@ -20,10 +21,10 @@ test("the work list names its rows, in the order they are taken, and why they wa
   fake.rows.list.mockResolvedValue({ rows: [row("r1", "Refund"), row("r2", "Invoice"), row("r3", "Login"), row("r4", "Old")], references: {} } as never);
   fake.triggers.workList.mockResolvedValue({
     on: true,
-    decision: { outcome: "full", until: null, places: 1, working: 1, decidedAt: new Date("2026-12-27T10:00:00Z") },
+    decision: { outcome: "full", until: null, places: 1, working: 1, decidedAt: new Date() },
     taken: [{ rowId: "r1", takenAt: new Date() }],
     waiting: [
-      { rowId: "r2", position: 1, waitingSince: new Date() },
+      { rowId: "r2", position: 1, waitingSince: new Date(Date.now() - 2 * 60 * 60_000) },
       { rowId: "r3", position: 2, waitingSince: new Date() },
     ],
     ended: [{ rowId: "r4", state: "failed", takenAt: new Date() }],
@@ -36,14 +37,15 @@ test("the work list names its rows, in the order they are taken, and why they wa
   const list = await screen.findByRole("region", { name: "Work list" });
   const lines = await within(list).findAllByRole("listitem");
   await within(list).findByText("Refund");
-  expect(lines.map((l) => l.textContent)).toEqual([
-    "RefundBeing worked on",
-    "1InvoiceNext",
-    "2Login1 ahead",
-    "OldIts last Job failed. Change the row to try again.",
-  ]);
+  expect(lines.map((l) => l.textContent)).toEqual(["RefundBeing worked on", "1InvoiceNext", "2Login1 ahead", "OldIts last Job failedTake again"]);
   expect(within(list).getByText(/Waiting for a free place: the agent is using 1 of 1/)).toBeTruthy();
+  // Its oldest row has waited two hours: the reason says so, whatever its place.
+  expect(within(list).getByText(/The longest has waited 2/)).toBeTruthy();
   expect(fake.triggers.workList.mock.calls[0]![0]).toEqual({ id: "trigger_1" });
+  // A failed row goes back on the list without a pretend edit.
+  fake.triggers.takeAgain.mockResolvedValue({ ok: true });
+  await userEvent.click(within(list).getByRole("button", { name: "Take again: Old" }));
+  expect(fake.triggers.takeAgain.mock.calls[0]![0]).toEqual({ id: "trigger_1", rowId: "r4" });
 });
 
 test("a list held by the agent's budget says until when, its idle places, and how its rows ended", async () => {

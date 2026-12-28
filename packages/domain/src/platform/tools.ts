@@ -1491,6 +1491,9 @@ export const NOT_TOOLS: string[] = [
   "triggers.replaceUrl",
   // A Take next list as its trigger's Triggers tab shows it, to a person; an agent reads its rows with the table's tools.
   "triggers.workList",
+  // Putting a failed row back on a list, and the count a switch to Take next would list: a person's, in the trigger sheet.
+  "triggers.takeAgain",
+  "triggers.listCount",
   // That other people have private triggers: a manager's to know, never a Job's.
   "triggers.closed",
   "agents.closed",

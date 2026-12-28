@@ -221,29 +221,35 @@ that moment, checks its conditions again, and starts one Job for it.
   Job that would run on a person's own subscription goes before one that spends the workspace's API money; a lower
   priority never goes first because it is cheaper. Then the row that has waited longest. Priority is read when the
   row is taken, so changing it on a waiting row changes the order.
+- **Two tables, one place.** Priority orders the rows of one table only: it is never compared with another table's.
+  When lists on two tables wait for the same free place (on the same runner), a Job that would run on a person's own
+  subscription goes first, then the row that has waited longest, whatever its priority. To have one order across all
+  your work, put it in one table, with one priority column.
 - **Room.** A row is taken only when the agent's runner has a free place and nothing else waits for one there:
   conversations and other Jobs go first. The hourly cap, budgets and a trigger on hold still apply.
 - **After its Job.** A finished Job leaves its row **Done**; a failed or stopped one leaves it **Failed** or
-  **Stopped**. None is taken again until the row changes. A change made while its Job runs doesn't stop or move the
+  **Stopped**. None is taken again until the row changes, or until someone chooses **Take again** on it in the work list. A change made while its Job runs doesn't stop or move the
   Job: the row waits again once the Job ends. A change made by this agent's own Job doesn't put its row back. A row another agent's Job changed stays under that Job's checkpoints: if its chain was declined, the row shows **Stopped** until a person changes the values that Job wrote.
   A deleted row is never taken; a Job already working on it goes on.
+- **On hold**, nothing is taken, and the waiting rows are what waits: the trigger shows how many match now, and **Drop**
+  takes them off the list: each waits again only when it changes after the drop. A row with a change still to be
+  matched (one waiting for an Approval, say) waits until it is. Someone who can't open a managers-only table sees
+  nothing of what waits on it.
 - Two servers sharing one database never take the same row twice, and a row is never lost: it stays waiting until
   its Job is made.
-
-- **On hold**, nothing is taken, and the waiting rows are what waits: the trigger shows how many match now, and **Drop**
-  takes them off the list: each shows **Stopped** and waits again only when it changes after the drop. A row with a
-  change still to be matched (one waiting for an Approval, say) waits until it is. Someone who can't open a
-  managers-only table sees nothing of what waits on it.
 
 Take next needs an agent on a fixed model for now: an agent whose model rule picks where each Job runs can't use it.
 
 To turn it on, open the trigger and choose **Take next** under **How rows start Jobs**, then pick a **Priority**
-column, or none to take the longest waiting row first.
+column, or none to take the longest waiting row first. The sheet says how many rows match now and so will be on the list
+once you save.
 
 On the table's **Triggers** tab, a Take next trigger shows its **Work list**: why its rows wait now (no free place,
 other work first, the trigger on hold, the hour's cap or a budget reached), whether capacity is idle, the rows being
-worked on, the waiting rows in the order they will be taken, and the last ones that ended. It shows what Dispand
-decided at its last pick, which may be a few seconds old; it changes nothing. People with read-only access don't see it.
+worked on, the waiting rows in the order they will be taken, and the last ones that ended. When a row has waited 15
+minutes or more, it also says how long the longest has waited: other work goes first, and a list kept waiting by a
+steady stream of it shows so. It shows what Dispand decided at its last pick, which may be a few seconds old: it decides
+nothing. People with read-only access don't see it.
 
 Turning **Take next** off, or choosing another table, removes the list; Jobs already started go on. Turning the trigger
 off leaves its rows waiting: turned on again, it takes them as they are then.

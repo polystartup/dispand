@@ -613,6 +613,7 @@
     },
     "cantHold": "A chat or a button starts only when someone asks: there is nothing to put on hold.",
     "offNotHeld": "This trigger is off: turn it on first, then put it on hold.",
+    "notEnded": "This row's Job hasn't failed or stopped: there is nothing to take again.",
     "notHeld": "This trigger is no longer on hold: nothing was dropped.",
     "heldByPerson": "A person put this trigger on hold: propose this change, for a person to approve.",
     "moved": "This trigger changed since this change was proposed: read it again, then propose the change again.",

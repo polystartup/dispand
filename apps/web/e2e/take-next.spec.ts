@@ -115,7 +115,29 @@ test("a Take next trigger takes its table's rows one at a time, highest priority
     expect(await axeViolations(page)).toEqual([]);
     await shoot(page, "take-next-work-list");
 
-    // Let the first Job end: the rest are taken one by one, and every row ends done.
+    // The first Job stopped: its row ends, and Take again puts it back on the list.
+    const first = ids.get(now.taken[0]!.rowId)!;
+    const [job] = await rpc<{ id: string }[]>(page, "runs/list", { triggerId: trigger!.id });
+    await rpc(page, "runs/stop", { runId: job!.id });
+    await expect
+      .poll(
+        async () => {
+          const l = await list();
+          return l.on && l.ended.some((e) => e.rowId === now.taken[0]!.rowId && e.state !== "done");
+        },
+        { timeout: 60_000 },
+      )
+      .toBe(true);
+    await page.reload();
+    await hydrated(page);
+    const again = workList.getByRole("button", { name: `Take again: ${first}` });
+    await expect(again).toBeVisible();
+    expect(await axeViolations(page)).toEqual([]);
+    await shoot(page, "take-next-take-again", workList);
+    await again.click();
+    await expect(again).toBeHidden();
+
+    // The rest are taken one by one, the row taken again with them, and every row ends done.
     release();
     await expect
       .poll(

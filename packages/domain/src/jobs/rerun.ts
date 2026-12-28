@@ -1,6 +1,6 @@
-import { and, eq, isNull } from "drizzle-orm";
+import { and, eq, inArray, isNull } from "drizzle-orm";
 import type { Db, Tx } from "../db/client.ts";
-import { agents, pollItems, roots, runs, triggers } from "../db/schema.ts";
+import { agents, pollItems, roots, runs, takeRows, triggers } from "../db/schema.ts";
 import { tableScope } from "../platform/rights.ts";
 import { pollProblemText } from "../tools/pollable.ts";
 import { openTrigger } from "../triggers/access.ts";
@@ -115,6 +115,14 @@ export async function rerunJob(
     if (refused) throw new RerunRefused(refused);
     const [done] = await tx.select({ id: runs.id }).from(runs).where(eq(runs.rerunOf, run.id));
     if (done) throw new RerunRefused("jobs.rerunDone");
+    // A Take next row is retried once: run again only while its entry still names this ended Job (closed or not yet), not put back since (`triggers.takeAgain`).
+    if (config.kind === "primitive" && config.take) {
+      const [entry] = await tx
+        .select({ rowId: takeRows.rowId })
+        .from(takeRows)
+        .where(and(eq(takeRows.triggerId, triggerId), eq(takeRows.runId, run.id), inArray(takeRows.state, ["taken", "failed", "stopped"])));
+      if (!entry) throw new RerunRefused("jobs.rerunTaken");
+    }
     // A poll's item handed back for another try (`retryPollItem`), under this lock too: never handled twice.
     if (run.cause?.kind === "poll") {
       const [item] = await tx
@@ -146,6 +154,11 @@ export async function rerunJob(
         const [root] = await tx.select({ state: roots.state }).from(runs).innerJoin(roots, eq(roots.id, runs.rootId)).where(eq(runs.id, run.id));
         if (root && root.state !== "going") throw new RerunRefused("jobs.rerunCheckpoint");
         await tx.update(runs).set({ rerunOf: run.id }).where(eq(runs.id, id));
+        // A Take next row's entry follows it: taken by the new Job until it ends (`closeEnded`), so no pick takes the row meanwhile, and it shows.
+        await tx
+          .update(takeRows)
+          .set({ runId: id, state: "taken", takenAt: now })
+          .where(and(eq(takeRows.triggerId, triggerId), eq(takeRows.runId, run.id)));
         // A managers' record stays one: what marked it (a managers-only Job's value in the row a list took) isn't all read again from its change.
         if (failed.managersOnly && kept.kind === "event") await markManagersOnly(tx, id, { eventId: kept.eventId });
         const seen = await tx

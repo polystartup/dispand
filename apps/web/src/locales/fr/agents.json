@@ -585,8 +585,10 @@
         "text": "Les lignes attendent ; la meilleure est prise quand l’agent a de la place."
       },
       "priority": "Priorité",
-      "priorityHint": "Les nombres les plus hauts, ou le premier choix de la liste, passent en premier. Les cellules vides passent en dernier.",
+      "priorityHint": "Les nombres les plus hauts, ou le premier choix de la liste, passent en premier. Les cellules vides passent en dernier. Seulement dans cette table : entre deux tables, le travail sur un abonnement passe en premier, puis celui qui attend depuis le plus longtemps.",
       "noPriority": "Aucune : la plus ancienne d’abord",
+      "joining_one": "{{count}} ligne correspondante sera dans la liste une fois enregistré.",
+      "joining_other": "{{count}} lignes correspondantes seront dans la liste une fois enregistré.",
       "goneField": "Une colonne qui ne peut plus être une priorité",
       "sentence": "Prend la ligne suivante de {{table}}{{only}}, {{priority}}, dès que l’agent a de la place.",
       "sentenceBy": "{{field}} la plus haute d’abord",
@@ -985,14 +987,17 @@
     "deleteCancel": "Annuler"
   },
   "workList": {
+    "takeAgain": "Reprendre",
+    "takeAgainRow": "Reprendre {{row}}",
+    "longWait": "La plus ancienne attend depuis {{duration}}.",
     "title": "Liste de travail",
     "next": "Suivante",
     "ahead_one": "{{count}} avant",
     "ahead_other": "{{count}} avant",
     "taken": "En cours",
     "done": "Fait",
-    "failed": "Son dernier Job a échoué. Modifiez la ligne pour réessayer.",
-    "stopped": "Son dernier Job a été arrêté. Modifiez la ligne pour réessayer.",
+    "failed": "Son dernier Job a échoué",
+    "stopped": "Son dernier Job a été arrêté",
     "empty": "Aucune ligne n’attend.",
     "loading": "Chargement de la liste…",
     "reason": {

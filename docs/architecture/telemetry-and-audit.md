@@ -113,7 +113,7 @@
   servers never reach the server: their permission prompts are its Approvals' rows. A trigger's
   life, in its change's transaction (`triggers/procedures.ts`): `trigger.created`, `trigger.updated`
   (with `fields`, how many settings the call gave, and `owner` `changed` or `workspaceKey` `on`/`off` when a take-over
-  or the schedule's key changed them), `trigger.held`, `trigger.released`, `trigger.dropped` (with `items`, how many) and `trigger.deleted`, by the person or the Job; `trigger.workflowSchedule` for the
+  or the schedule's key changed them), `trigger.held`, `trigger.released`, `trigger.dropped` (with `items`, how many), `trigger.takenAgain` (a failed or stopped row of a Take next list put back on it, `items` 1) and `trigger.deleted`, by the person or the Job; `trigger.workflowSchedule` for the
   same change of a workflow's schedule, about the workflow;
   with the agent's id, the trigger's name ("Private trigger" for a private one, here and in every row that names it, each left out of the list of whoever may not open it) and its kind (`triggerKind`), who it is open to as
   that is set (`status` `private` or `workspace`), never its config or

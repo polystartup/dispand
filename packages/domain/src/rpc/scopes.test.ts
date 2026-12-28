@@ -278,6 +278,7 @@ test("a procedure refuses a Job only through notJob, and these are the procedure
     "triggers.dropWaiting",
     "triggers.replaceUrl",
     "triggers.setSignature",
+    "triggers.takeAgain",
     "workspace.acceptInvitation",
     "workspace.contacts",
     "workspace.invitation",

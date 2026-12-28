@@ -613,6 +613,7 @@
     },
     "cantHold": "Un chat ou un bouton ne démarre que si quelqu’un le demande : il n’y a rien à suspendre.",
     "offNotHeld": "Ce déclencheur est désactivé : activez-le d’abord, puis suspendez-le.",
+    "notEnded": "La tâche de cette ligne n’a ni échoué ni été arrêtée : rien à reprendre.",
     "notHeld": "Ce déclencheur n’est plus suspendu : rien n’a été abandonné.",
     "heldByPerson": "Une personne a suspendu ce déclencheur : proposez ce changement, qu’une personne approuvera.",
     "moved": "Ce déclencheur a changé depuis que cette modification a été proposée : relisez-le, puis proposez-la à nouveau.",

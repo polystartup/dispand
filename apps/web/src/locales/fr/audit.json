@@ -132,7 +132,8 @@
       "workflowSchedule": "Planification de workflow modifiée",
       "held": "Déclencheur suspendu",
       "released": "Déclencheur repris",
-      "dropped": "Attente d’un déclencheur abandonnée"
+      "dropped": "Attente d’un déclencheur abandonnée",
+      "takenAgain": "Ligne remise dans une liste « Prendre la suivante »"
     },
     "page": {
       "renamed": "Page renommée",
