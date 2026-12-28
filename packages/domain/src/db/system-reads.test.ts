@@ -37,6 +37,7 @@ const ALSO = new Set([
   "step_runs.idle_since", // a time
   "runners.last_seq", // the last event the hub handled, a count
   "spending_reservations.connection", // a connection's id
+  "import_parts.size", // a count of bytes
   "organization_members.role", // a kind
   "workspace_members.role", // a kind
   "user.archived_by", // a person's id
@@ -102,7 +103,7 @@ const HANDED_ON: [string, string, string][] = [
   ["packages/domain/src/spending/items.ts", "() => upgraded(db, now, { told: false })", "startup: an upgrade of the spending items, before any request"],
   [
     "packages/domain/src/workspace/purge.ts",
-    "() => dbs.db.execute(sql`select dispand_purge_person(${person.id}, ${currentTraceId() ?? null}) as purged`)",
+    "() => dbs.db.transaction(async (tx) => { // The workspaces it records them in first",
     "`dispand_purge_person()` re-checks inside it who may be purged",
   ],
 ];

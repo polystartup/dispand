@@ -384,3 +384,30 @@ test("a private agent's owner is told of its budget, waits or is told no more th
   expect(within(item).getByText("Managers change these.")).toBeTruthy();
   expect(within(item).getByRole("button", { name: "Don't tell me again this month" })).toBeTruthy();
 });
+
+test("an export's notice says who took what and when, links to what an export holds, and closes with an acknowledgement", async () => {
+  fake.questions.acknowledge.mockResolvedValue(undefined);
+  const exported = { kind: "notice", notice: "exported", by: "Ada", workspace: "Engineering", at: "2026-11-20T12:00:00.000Z", purpose: "move" } as const;
+  show(notice(exported));
+  expect(screen.getByRole("heading").textContent).toBe("Ada exported Engineering on Nov 20, 2026, including your private conversations.");
+  expect(screen.getByText("It was exported to move: Engineering is read-only here until its owner releases it.")).toBeTruthy();
+  expect(screen.getByRole("link", { name: "What an export holds" }).getAttribute("href")).toMatch(/docs\/user\/workspace\/export\.md$/);
+  await userEvent.setup().click(screen.getByRole("button"));
+  expect(fake.questions.acknowledge).toHaveBeenCalled();
+  cleanup();
+  show(notice({ ...exported, by: null, purpose: "backup" }), undefined, "fr");
+  expect(screen.getByRole("heading").textContent).toMatch(/^Quelqu’un a exporté Engineering le 20 nov\. 2026/);
+});
+
+test("a loaded copy's notice says who loaded it and when, links to the help on it, and closes with an acknowledgement", async () => {
+  fake.questions.acknowledge.mockResolvedValue(undefined);
+  const imported = { kind: "notice", notice: "imported", by: "Ada", workspace: "Acme", at: "2026-11-20T12:00:00.000Z" } as const;
+  show(notice(imported));
+  expect(screen.getByRole("heading").textContent).toBe("Ada loaded Acme from a copy on Nov 20, 2026, including your private conversations.");
+  expect(screen.getByRole("link", { name: "How moving a workspace works" }).getAttribute("href")).toMatch(/docs\/user\/workspace\/export\.md#load-a-copy$/);
+  await userEvent.setup().click(screen.getByRole("button"));
+  expect(fake.questions.acknowledge).toHaveBeenCalled();
+  cleanup();
+  show(notice(imported), undefined, "fr");
+  expect(screen.getByRole("heading").textContent).toBe("Ada a chargé Acme depuis une copie le 20 nov. 2026, y compris vos conversations privées.");
+});

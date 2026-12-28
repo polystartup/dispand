@@ -11,7 +11,7 @@ import { managerProcedure, memberProcedure } from "../rpc/context.ts";
 import type { SecretBox } from "../secrets.ts";
 import { StorableText } from "../workflows/model.ts";
 import { apiKeyAad, loadCloudHarness } from "./cloud.ts";
-import { CloudFields, cloudRefusal, EFFORTS, type CloudKind, isLoopback, Name, withoutCredentials } from "./model.ts";
+import { CloudFields, cloudRefusal, EFFORTS, type CloudKind, isLoopback, Name, takesTemperature, withoutCredentials } from "./model.ts";
 import { message, type MessageKey, type MessageValues } from "../messages/index.ts";
 import { logError } from "../log.ts";
 import { ownRun } from "../tools/procedures.ts";
@@ -28,8 +28,8 @@ const CliShared = {
   effort: z.enum(EFFORTS).nullish(),
 };
 // Each CLI takes the permission modes its runner sessions accept.
-const ClaudeFields = z.object({ ...CliShared, kind: z.literal("claude-code"), permissionMode: ClaudePermissionMode });
-const CodexFields = z.object({ ...CliShared, kind: z.literal("codex"), permissionMode: CodexPermissionMode });
+export const ClaudeFields = z.object({ ...CliShared, kind: z.literal("claude-code"), permissionMode: ClaudePermissionMode });
+export const CodexFields = z.object({ ...CliShared, kind: z.literal("codex"), permissionMode: CodexPermissionMode });
 
 type CloudFields = z.infer<typeof CloudFields>;
 
@@ -76,7 +76,7 @@ function bad(key: MessageKey, values?: MessageValues): never {
 }
 
 function cloudValues(fields: CloudFields, id: string, secrets: SecretBox, keptSealed: string | null) {
-  if (fields.temperature !== undefined && fields.kind !== "openai-compatible") bad("harness.cloud.temperature");
+  if (fields.temperature !== undefined && !takesTemperature(fields.kind)) bad("harness.cloud.temperature");
   const sealed = fields.apiKey === undefined ? keptSealed : fields.apiKey === "" ? null : secrets.seal(fields.apiKey, apiKeyAad(id));
   const refused = cloudRefusal(fields.kind, fields.baseUrl, sealed !== null);
   if (refused) bad(refused.key);

@@ -23,8 +23,8 @@ import { keptOf } from "../engine/kept-input.ts";
 // (`agents.update`: every member of its workspace, never a Job here) keeps, lists and deletes them.
 
 export const MAX_CASES = 20;
-const MAX_TITLE = 200;
-const MAX_NOTE = 1000;
+export const MAX_TITLE = 200;
+export const MAX_NOTE = 1000;
 
 const asReader = (c: Pick<InitialContext, "db" | "job"> & Pick<Admitted, "actorId">) => ({ db: c.db, job: c.job, ownerId: c.actorId });
 const agentNotFound = () => new ORPCError("NOT_FOUND", message("agent.notFound"));

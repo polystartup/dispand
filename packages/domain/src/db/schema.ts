@@ -143,6 +143,14 @@ export const workspaces = pgTable("workspaces", {
     .references(() => organizations.id, { onDelete: "cascade" }),
   // When its budgets started counting, for a workspace that existed when budgets came; null for one made since.
   budgetsSince: timestamp("budgets_since", { withTimezone: true }),
+  // Since when the workspace is held (`workspace/gate.ts`): its work waits and nobody changes it; null while it isn't.
+  heldAt: timestamp("held_at", { withTimezone: true }),
+  // When its last hold ended, until the scheduler has handed on what waited (`Engine.redrainReleased`); null after.
+  releasedAt: timestamp("released_at", { withTimezone: true }),
+  // Since when it gets ready to be held (`workspace/readying.ts`): no new Job starts, what runs goes on; null while it doesn't.
+  readyingAt: timestamp("readying_at", { withTimezone: true }),
+  // When it was last exported to move (`exports/start.ts`), which is why it is held; null once released.
+  exportedAt: timestamp("exported_at", { withTimezone: true }),
 });
 
 /** The roles a person is given in a workspace; `reader` ("Read-only") opens tables and built pages and does nothing else (`workspace/authorize.ts`). */
@@ -450,6 +458,9 @@ export const runners = pgTable(
     // Highest event seq the hub has handled and acked.
     lastSeq: bigint("last_seq", { mode: "number" }).notNull().default(0),
     lastSeenAt: timestamp("last_seen_at", { withTimezone: true }),
+    // The sessions it has, by id: for which run, and whether one started something in the background (`workspace/open-sessions.ts`).
+    // Null: unknown, until its next hello lists them.
+    openSessions: jsonb("open_sessions").$type<Record<string, { runId?: string; background?: true }>>(),
     revokedAt: timestamp("revoked_at", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
@@ -499,8 +510,12 @@ export const subscriptionEnrollments = pgTable(
       .references(() => user.id, { onDelete: "cascade" }),
     harness: text("harness", { enum: SUBSCRIPTION_HARNESSES }).notNull(),
     identity: text("identity").notNull(),
+    // Its id in the install it came from, for one an import wrote (`imports/`): the one its runner keeps the sign-in by. Null: its own.
+    enrolledAs: text("enrolled_as"),
     // The runner's last report: the login can no longer renew, its subscriber must sign in again there.
     signInNeeded: boolean("sign_in_needed").notNull().default(false),
+    // Written by an import, which activates no enrollment: it stays waiting whatever its runner reports, until its person enrolls again.
+    connectAgain: boolean("connect_again").notNull().default(false),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [unique().on(t.runnerId, t.harness), oneOf(t.harness, SUBSCRIPTION_HARNESSES)],
@@ -976,9 +991,8 @@ export const spendingReservations = pgTable(
     workspaceId: text("workspace_id")
       .notNull()
       .references(() => workspaces.id, { onDelete: "cascade" }),
-    spendingId: text("spending_id")
-      .notNull()
-      .references(() => spending.id, { onDelete: "cascade" }),
+    // Null for a call no budget holds: the row only says that it is under way (`workspace/at-work.ts`).
+    spendingId: text("spending_id").references(() => spending.id, { onDelete: "cascade" }),
     stepRunId: text("step_run_id").notNull(),
     connection: text("connection").notNull(),
     micros: bigint("micros", { mode: "number" }).notNull(),
@@ -2390,6 +2404,27 @@ export const pollItems = pgTable(
   ],
 );
 
+/**
+ * A webhook delivery that came while its workspace was held (`triggers/webhooks.ts`), kept apart from it so that the
+ * workspace itself doesn't change: an item of its trigger, by the same key, once the workspace is released.
+ */
+export const heldDeliveries = pgTable(
+  "held_deliveries",
+  {
+    id: text("id").primaryKey(),
+    triggerId: text("trigger_id")
+      .notNull()
+      .references(() => triggers.id, { onDelete: "cascade" }),
+    itemId: text("item_id").notNull(),
+    content: text("content").notNull(),
+    bytes: integer("bytes").notNull(),
+    receivedAt: timestamp("received_at", { withTimezone: true }).notNull(),
+    /** In the file of the move it is held for, as that file's own read found it (`exports/start.ts`): the others came too late for it. */
+    exported: boolean("exported").notNull().default(false),
+  },
+  (t) => [unique().on(t.triggerId, t.itemId)],
+);
+
 export const fields = pgTable(
   "fields",
   {
@@ -2669,6 +2704,8 @@ export const tools = pgTable(
     // Who connected the shared account it holds, or shared theirs: they may disconnect it, and connect it again once they did. Null for none,
     // on one connected before this was kept, and once they are deleted.
     connectedBy: text("connected_by").references(() => user.id, { onDelete: "set null" }),
+    // Its calls and token refreshes under way, each by an id of its own, and since when: written before one goes, removed after it (`workspace/open-calls.ts`).
+    openCalls: jsonb("open_calls").$type<Record<string, string>>().notNull().default({}),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
@@ -3328,6 +3365,9 @@ export const pushSubscriptions = pgTable(
   (t) => [oneOf(t.language, LANGUAGES)],
 );
 
+/** Whether a delivery is on its way: set as it is claimed (`sent_at`), before it goes, and cleared once it went or failed (`workspace/at-work.ts`). */
+const sending = () => boolean("sending").notNull().default(false);
+
 /** An Inbox item pushed to a subscription (`push/sender.ts`): never sent to it again. */
 export const pushDeliveries = pgTable(
   "push_deliveries",
@@ -3339,8 +3379,15 @@ export const pushDeliveries = pgTable(
       .notNull()
       .references(() => pushSubscriptions.id, { onDelete: "cascade" }),
     sentAt: timestamp("sent_at", { withTimezone: true }).notNull().defaultNow(),
+    sending: sending(),
   },
-  (t) => [primaryKey({ columns: [t.questionId, t.subscriptionId] }), index("push_deliveries_subscription_idx").on(t.subscriptionId)],
+  (t) => [
+    primaryKey({ columns: [t.questionId, t.subscriptionId] }),
+    index("push_deliveries_subscription_idx").on(t.subscriptionId),
+    index("push_deliveries_sending_idx")
+      .on(t.sentAt)
+      .where(sql`${t.sending}`),
+  ],
 );
 
 /**
@@ -3357,8 +3404,15 @@ export const pushFailureDeliveries = pgTable(
       .notNull()
       .references(() => pushSubscriptions.id, { onDelete: "cascade" }),
     sentAt: timestamp("sent_at", { withTimezone: true }).notNull().defaultNow(),
+    sending: sending(),
   },
-  (t) => [primaryKey({ columns: [t.runId, t.subscriptionId] }), index("push_failure_deliveries_subscription_idx").on(t.subscriptionId)],
+  (t) => [
+    primaryKey({ columns: [t.runId, t.subscriptionId] }),
+    index("push_failure_deliveries_subscription_idx").on(t.subscriptionId),
+    index("push_failure_deliveries_sending_idx")
+      .on(t.sentAt)
+      .where(sql`${t.sending}`),
+  ],
 );
 
 /**
@@ -3424,8 +3478,15 @@ export const emailSends = pgTable(
       .notNull()
       .references(() => workspaces.id, { onDelete: "cascade" }),
     sentAt: timestamp("sent_at", { withTimezone: true }).notNull(),
+    sending: sending(),
   },
-  (t) => [primaryKey({ columns: [t.userId, t.workspaceId] }), index("email_sends_workspace_idx").on(t.workspaceId)],
+  (t) => [
+    primaryKey({ columns: [t.userId, t.workspaceId] }),
+    index("email_sends_workspace_idx").on(t.workspaceId),
+    index("email_sends_sending_idx")
+      .on(t.sentAt)
+      .where(sql`${t.sending}`),
+  ],
 );
 
 /** A waiting item a person was told of by e-mail (`notifications/email.ts`): it isn't mailed again. */
@@ -3494,6 +3555,68 @@ export const notePushDeliveries = pgTable(
       .notNull()
       .references(() => pushSubscriptions.id, { onDelete: "cascade" }),
     sentAt: timestamp("sent_at", { withTimezone: true }).notNull().defaultNow(),
+    sending: sending(),
   },
-  (t) => [primaryKey({ columns: [t.noteId, t.subscriptionId] }), index("note_push_deliveries_subscription_idx").on(t.subscriptionId)],
+  (t) => [
+    primaryKey({ columns: [t.noteId, t.subscriptionId] }),
+    index("note_push_deliveries_subscription_idx").on(t.subscriptionId),
+    index("note_push_deliveries_sending_idx")
+      .on(t.sentAt)
+      .where(sql`${t.sending}`),
+  ],
+);
+
+/**
+ * A part of an encrypted archive that waits to be loaded into a workspace (`imports/staged.ts`): its bytes are in the file
+ * store under `IMPORTS` and its id. An upload is the parts of one workspace and one person, each where the last one ended.
+ */
+export const importParts = pgTable(
+  "import_parts",
+  {
+    id: text("id").primaryKey(),
+    workspaceId: text("workspace_id")
+      .notNull()
+      .references(() => workspaces.id, { onDelete: "cascade" }),
+    ownerId: text("owner_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    startsAt: bigint("starts_at", { mode: "number" }).notNull(),
+    size: integer("size").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [unique("import_parts_place").on(t.workspaceId, t.ownerId, t.startsAt)],
+);
+
+/**
+ * What an import keeps for someone it invited, until they accept (`imports/held.ts`, `imports/join.ts`): their private things, each as the
+ * archive's record with this install's ids, and which things they made, are named in or have to turn on again. No procedure returns one, but
+ * the name of whom a trigger waits for. `person_id`: the id the workspace's JSON names them by meanwhile, which is no account's.
+ */
+export const heldRecords = pgTable(
+  "held_records",
+  {
+    id: text("id").primaryKey(),
+    position: integer("position").generatedAlwaysAsIdentity(),
+    workspaceId: text("workspace_id")
+      .notNull()
+      .references(() => workspaces.id, { onDelete: "cascade" }),
+    personId: text("person_id").notNull(),
+    email: text("email").notNull(),
+    name: text("name").notNull(),
+    kind: text("kind").notNull(),
+    /** The new id of what the record is of; null for one with none of its own. */
+    recordId: text("record_id"),
+    /** The private conversation it is part of, whose content the organization's retention removes. */
+    conversationId: text("conversation_id"),
+    record: jsonb("record").$type<Record<string, unknown>>().notNull(),
+    /** The record itself, of a way they sign in: only for another export. `record` is empty then. */
+    recordSealed: text("record_sealed"),
+    /** What the retention counts from: the end of its conversation, else the import. */
+    since: timestamp("since_at", { withTimezone: true }).notNull(),
+  },
+  (t) => [
+    index("held_records_person_idx").on(t.workspaceId, t.email),
+    index("held_records_record_idx").on(t.recordId),
+    index("held_records_since_idx").on(t.since),
+  ],
 );

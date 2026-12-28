@@ -1,6 +1,7 @@
 import { addresseeOf } from "./addressee.ts";
 import type { QuestionPayload } from "@dispand/runner-protocol";
 import { and, asc, count, eq, isNotNull } from "drizzle-orm";
+import { z } from "zod";
 import type { Db, Tx } from "../db/client.ts";
 import { agents, questions, roots, runs, stepRuns, workspaces, workspaceSettings, type RootKind } from "../db/schema.ts";
 import { recordAudit } from "../audit/record.ts";
@@ -27,6 +28,9 @@ export const DEFAULT_CHECKPOINT = 100;
 
 /** Why no Job of a declined root is made. */
 export const ROOT_STOPPED = stored("engine.stoppedAtCheckpoint");
+
+/** How many Jobs of one root cause go before a person is asked to let them go on. */
+export const Checkpoint = z.number().int().min(1).max(100_000);
 
 /** The most agents a checkpoint's Approval names. */
 const MAX_AGENTS = 20;

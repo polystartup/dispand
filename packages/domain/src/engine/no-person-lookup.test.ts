@@ -78,9 +78,17 @@ const ALLOWED: [string, string, string, number, Kind][] = [
   [
     "workflows/procedures.ts",
     "access",
-    "return { workspaceId: place.workspaceId, managersOnly: run.managersOnly, canManage: run.ownerId === context.ownerId, canStop: await mayStopRun(context.db, { id: context.ownerId, manages: manages(context, role) }, run.id), startedBy: starter?.name ?? null, acknowledged: may && failure?.at ? { at: failure.at, by: failure.by } : null, canAcknowledge: may && !!failure?.open, rerun: await rerunLinks(context, run, may), conversation: await sharingOf(context.db, run, context.ownerId), ...(consultPlan ? { consultPlan } : {}), };",
+    "return { workspaceId: place.workspaceId, managersOnly: run.managersOnly, canManage: run.ownerId === context.ownerId, canStop: await mayStopRun(context.db, { id: context.ownerId, manages: manages(context, role) }, run.id), startedBy: starter?.name ?? null, acknowledged: may && failure?.at ? { at: failure.at, by: failure.by } : null, canAcknowledge: may && !!failure?.open, rerun: await rerunLinks(context, run, may), conversation: await sharingOf(context.db, run, context.ownerId), ...(consultPlan ? { consultPlan } : {}), ...(waitsForRunner === null ? {} : { waitsForRunner }), };",
     1,
     "caller",
+  ],
+  // Which parts of an uploaded archive are of one upload: a person's, into one workspace. No run is in it.
+  [
+    "imports/staged.ts",
+    "sweepImports",
+    "const waits = db .select({ id: later.id }) .from(later) .where(and(eq(later.workspaceId, importParts.workspaceId), eq(later.ownerId, importParts.ownerId), sql`${later.createdAt} >= ${since}`));",
+    1,
+    "identity",
   ],
   // The run's own person continues it past their own plan limit: nobody else may.
   ["engine/budget-holds.ts", "BudgetHolds.continuePastPlanLimit", "if (!run || run.ownerId !== userId || !byHand(run)) return null;", 1, "caller"],
@@ -384,14 +392,14 @@ const ALLOWED: [string, string, string, number, Kind][] = [
   [
     "push/sender.ts",
     "failing",
-    'const failing = and( unacknowledgedFailure(), gt(runs.finishedAt, pushSubscriptions.createdAt), pushes(pushSubscriptions.ownerId, "jobFailed"), not( exists( new QueryBuilder() .select({ one: sql`1` }) .from(pushFailureDeliveries) .innerJoin(pushedRun, eq(pushedRun.id, pushFailureDeliveries.runId)) .where( and( eq(pushFailureDeliveries.subscriptionId, pushSubscriptions.id), or( and(eq(pushedRun.id, runs.id), gte(pushFailureDeliveries.sentAt, runs.finishedAt)), and( ne(pushedRun.id, runs.id), eq(pushedRun.ownerId, runs.ownerId), eq(pushedRun.workspaceId, runs.workspaceId), unacknowledgedFailure(pushedRun), eq(sourceOf(pushedRun), sourceOf()), ), ), ), ), ), ), );',
+    'const failing = and( notHeld(runs.workspaceId), unacknowledgedFailure(), gt(runs.finishedAt, pushSubscriptions.createdAt), pushes(pushSubscriptions.ownerId, "jobFailed"), not( exists( new QueryBuilder() .select({ one: sql`1` }) .from(pushFailureDeliveries) .innerJoin(pushedRun, eq(pushedRun.id, pushFailureDeliveries.runId)) .where( and( eq(pushFailureDeliveries.subscriptionId, pushSubscriptions.id), or( and(eq(pushedRun.id, runs.id), gte(pushFailureDeliveries.sentAt, runs.finishedAt)), and( ne(pushedRun.id, runs.id), eq(pushedRun.ownerId, runs.ownerId), eq(pushedRun.workspaceId, runs.workspaceId), unacknowledgedFailure(pushedRun), eq(sourceOf(pushedRun), sourceOf()), ), ), ), ), ), ), );',
     1,
     "identity",
   ],
   [
     "push/sender.ts",
     "pushTargets",
-    'const failedFor = await db .selectDistinct({ organizationId: workspaces.organizationId, workspaceId: workspaces.id, userId: pushSubscriptions.ownerId }) .from(runs) .innerJoin(workspaces, eq(workspaces.id, runs.workspaceId)) .innerJoin(pushSubscriptions, eq(pushSubscriptions.ownerId, runs.ownerId)) .leftJoin( pushFailureDeliveries, and( eq(pushFailureDeliveries.runId, runs.id), eq(pushFailureDeliveries.subscriptionId, pushSubscriptions.id), gte(pushFailureDeliveries.sentAt, runs.finishedAt), ), ) .where( and( eq(runs.status, "failed"), isNull(runs.failureAcknowledgedAt), gt(runs.finishedAt, pushSubscriptions.createdAt), isNull(pushFailureDeliveries.runId), pushes(pushSubscriptions.ownerId, "jobFailed"), ), );',
+    'const failedFor = await db .selectDistinct({ organizationId: workspaces.organizationId, workspaceId: workspaces.id, userId: pushSubscriptions.ownerId }) .from(runs) .innerJoin(workspaces, eq(workspaces.id, runs.workspaceId)) .innerJoin(pushSubscriptions, eq(pushSubscriptions.ownerId, runs.ownerId)) .leftJoin( pushFailureDeliveries, and( eq(pushFailureDeliveries.runId, runs.id), eq(pushFailureDeliveries.subscriptionId, pushSubscriptions.id), gte(pushFailureDeliveries.sentAt, runs.finishedAt), ), ) .where( and( notHeld(runs.workspaceId), eq(runs.status, "failed"), isNull(runs.failureAcknowledgedAt), gt(runs.finishedAt, pushSubscriptions.createdAt), isNull(pushFailureDeliveries.runId), pushes(pushSubscriptions.ownerId, "jobFailed"), ), );',
     1,
     "identity",
   ],
@@ -518,7 +526,7 @@ const ALLOWED: [string, string, string, number, Kind][] = [
   // A Job held at a budget: its `job.paused` names the Job's person, as a personal pause's does.
   [
     "spending/audit.ts",
-    "pausedRow",
+    "recordStepPaused",
     'await recordAudit(tx, { workspaceId: run.workspaceId, ownerId: run.ownerId, actor: { type: "job", runId: run.id }, agentId: run.agentId, jobId: run.id, action: "job.paused", resource: { type: "job", id: run.id }, details });',
     1,
     "identity",

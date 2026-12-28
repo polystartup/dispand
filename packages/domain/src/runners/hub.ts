@@ -16,12 +16,12 @@ import {
   servedProtocol,
   type ServerToRunner,
 } from "@dispand/runner-protocol";
-import { and, eq, inArray, isNull, sql } from "drizzle-orm";
+import { and, eq, inArray, isNotNull, isNull, or, sql } from "drizzle-orm";
 import { WebSocket, WebSocketServer } from "ws";
 import type { Db } from "../db/client.ts";
 import { prepared } from "../db/prepared.ts";
 import { detached, inScope, type Scope } from "../db/scope.ts";
-import { runners, stepRuns, subscriptionEnrollments, subscriptionLimits } from "../db/schema.ts";
+import { runners, stepRuns, subscriptionEnrollments, subscriptionLimits, workspaces } from "../db/schema.ts";
 import { errorKind, logError } from "../log.ts";
 import { windowKey } from "../spending/plan-holds.ts";
 import { newId } from "../ids.ts";
@@ -31,6 +31,8 @@ const traces = tracer("runners");
 const counts = meter("runners");
 /** How a runner's connection attempt ended. */
 const connected = (result: string) => counts.counter("dispand.runner.connections").add(1, { "dispand.result": result });
+import { heldRefusal } from "../workspace/gate.ts";
+import { listSessions } from "../workspace/open-sessions.ts";
 import { findRunnerByToken } from "./pairing.ts";
 import { confirmEnrollment, reportedSubscriptions } from "./subscriptions.ts";
 import { checkGrant, onGrantEnd, personalSwitch } from "./grants.ts";
@@ -146,6 +148,8 @@ type Connection = {
   inputs: Map<string, number>;
   /** When each numbered input not receipted yet was written on it, by `<session>:<n>`: its receipt's latency. */
   written: Map<string, number>;
+  /** Its workspace is held (`hello`): what it says is left unacknowledged, for the runner to say again after the release (`released`). */
+  held: boolean;
   /** Ended (see `retire`): whatever else arrives is dropped. */
   retired: boolean;
   /** Its pings (`PING_MS`), until it ends. */
@@ -561,6 +565,11 @@ export class RunnerHub {
     return this.connections.get(runnerId)?.ready ?? false;
   }
 
+  /** Whether the runner has a connection in this process, caught up or not. */
+  isConnected(runnerId: string): boolean {
+    return this.connections.has(runnerId);
+  }
+
   /**
    * Ends every runner socket, mapped or not (a replaced one may still be closing): the app is
    * shutting down, and runners reconnect to the next process. Resolves once their last-seen times
@@ -619,7 +628,7 @@ export class RunnerHub {
     const version = typeof protocol === "string" && /^[0-9]{1,9}$/.test(protocol) ? Number(protocol) : null;
     if (version !== null && !servedProtocol(version)) {
       // An older runner than the hub takes, or a newer one ahead of this server: Settings shows it as outdated, with what to run.
-      await inScope(runner.scope, () => this.db.update(runners).set({ protocolVersion: version }).where(eq(runners.id, runner.id)));
+      if (!runner.held) await inScope(runner.scope, () => this.db.update(runners).set({ protocolVersion: version }).where(eq(runners.id, runner.id)));
       if (version < OLDEST_PROTOCOL_VERSION) return (connected("outdated"), refuseUpgrade(socket, 426, "update the runner"));
     }
     if (version === null || !servedProtocol(version) || protocol !== String(version)) return (connected("bad-protocol"), refuseUpgrade(socket, 400));
@@ -637,7 +646,7 @@ export class RunnerHub {
       if (!now) return (connected("unauthorized"), refuseUpgrade(socket, 401));
       runner.lastSeq = now.lastSeq;
     }
-    connected("accepted");
+    connected(runner.held ? "held" : "accepted");
     this.wss.handleUpgrade(req, socket, head, (ws) => this.attach(ws, socket as Socket, { ...runner, protocol: version }, handoff));
   }
 
@@ -650,6 +659,7 @@ export class RunnerHub {
       scope: runner.scope,
       protocol: runner.protocol,
       ready: false,
+      held: false,
       retired: false,
       inputs: new Map(),
       written: new Map(),
@@ -696,6 +706,7 @@ export class RunnerHub {
         }
         read = socket.bytesRead;
         ws.ping();
+        if (conn.held) this.released(conn).catch((err: unknown) => logError("runner hold check failed", err, { runnerId: conn.runnerId }));
       }),
       PING_MS,
     );
@@ -752,7 +763,7 @@ export class RunnerHub {
         // Its replies can't come any more.
         for (const w of [...this.waiting.values()]) if (w.runnerId === conn.runnerId) w.reject(new RunnerRequestFailed("runner offline"));
         const write = inScope(conn.scope, () => this.db.update(runners).set({ lastSeenAt: new Date() }).where(eq(runners.id, conn.runnerId)))
-          .catch((err: unknown) => logError("runner last seen update failed", err, { runnerId: conn.runnerId }))
+          .catch((err: unknown) => void (heldRefusal(err) ?? logError("runner last seen update failed", err, { runnerId: conn.runnerId })))
           .finally(() => this.lastSeenWrites.delete(write));
         this.lastSeenWrites.add(write);
       }
@@ -770,8 +781,8 @@ export class RunnerHub {
   }
 
   private async receive(conn: Connection, state: RunnerState, raw: string) {
-    // A retired connection stops: the runner resends what wasn't acked.
-    if (conn.retired || conn.ws.readyState !== WebSocket.OPEN) return;
+    // A retired connection stops, as one whose workspace is held: the runner resends what wasn't acked.
+    if (conn.retired || conn.held || conn.ws.readyState !== WebSocket.OPEN) return;
     if (this.refusal(conn.runnerId)) return;
     let msg: RunnerToServer;
     try {
@@ -800,7 +811,12 @@ export class RunnerHub {
             }
           }));
     } catch (err) {
-      // Not acked: the runner resends it after reconnecting.
+      // Not acked: the runner resends it after reconnecting, a held workspace's once it is released (`hello`).
+      if (heldRefusal(err)) {
+        // A session that says something is one the hold didn't know of: it ends.
+        if (msg.type === "event" && msg.event.type !== "session-ended") await this.endHeld(conn, [msg.sessionId]);
+        return this.retire(conn, 1011, "workspace held");
+      }
       logError("runner message failed", err, { runnerId: conn.runnerId });
       this.retire(conn, 1011, "server error");
     }
@@ -885,9 +901,10 @@ export class RunnerHub {
       .where(eq(runners.id, conn.runnerId));
   }
 
-  private async personalLimits(conn: Connection, harness: SubscriptionStatus["harness"], enrollmentId: string, limits: PlanLimits | null) {
+  private async personalLimits(conn: Connection, harness: SubscriptionStatus["harness"], reportedId: string, limits: PlanLimits | null) {
     const of = and(
-      eq(subscriptionEnrollments.id, enrollmentId),
+      // One an import brought here is known to its runner by the id it had before.
+      or(eq(subscriptionEnrollments.id, reportedId), eq(subscriptionEnrollments.enrolledAs, reportedId)),
       eq(subscriptionEnrollments.runnerId, conn.runnerId),
       eq(subscriptionEnrollments.harness, harness),
     );
@@ -896,12 +913,16 @@ export class RunnerHub {
       limits !== null &&
       (await this.db.transaction(async (tx) => {
         const [enrollment] = await tx
-          .select({ workspaceId: subscriptionEnrollments.workspaceId, userId: subscriptionEnrollments.userId })
+          .select({
+            enrollmentId: subscriptionEnrollments.id,
+            workspaceId: subscriptionEnrollments.workspaceId,
+            userId: subscriptionEnrollments.userId,
+          })
           .from(subscriptionEnrollments)
           .where(of)
           .for("no key update");
         if (!enrollment) return false;
-        const [stored] = await tx.select().from(subscriptionLimits).where(eq(subscriptionLimits.enrollmentId, enrollmentId));
+        const [stored] = await tx.select().from(subscriptionLimits).where(eq(subscriptionLimits.enrollmentId, enrollment.enrollmentId));
         // A kept window says when it came: another runner of the account may have a later one (`planAccounts`). So does
         // one reported as it is stored: a runner sends again the windows its CLI's update left out (`withKeptWindows`).
         const before = (stored?.limits.windows ?? []).map((w) => ({ ...w, reportedAt: w.reportedAt ?? stored!.reportedAt.toISOString() }));
@@ -911,7 +932,7 @@ export class RunnerHub {
         const row = { limits: { ...limits, windows: [...reported, ...keptWindows(limits, before)] }, reportedAt: new Date() };
         await tx
           .insert(subscriptionLimits)
-          .values({ enrollmentId, ...enrollment, ...row })
+          .values({ ...enrollment, ...row })
           .onConflictDoUpdate({ target: subscriptionLimits.enrollmentId, set: row });
         return true;
       }));
@@ -931,11 +952,45 @@ export class RunnerHub {
     if (enrollmentId) await this.subscribedHandler(conn.runnerId);
   }
 
+  /** Tells sessions of a held workspace to end, which nothing could list any more (`workspace/open-sessions.ts`). */
+  private async endHeld(conn: Connection, sessionIds: string[]) {
+    emitLog("runners", "warn", "sessions of a held workspace told to end", { "dispand.runner.id": conn.runnerId, "dispand.count": sessionIds.length });
+    for (const sessionId of sessionIds) if (conn.ws.readyState === WebSocket.OPEN) await this.write(conn.ws, { type: "session.stop", sessionId });
+  }
+
+  /** Ends a held workspace's connection once that is released: the runner comes back at once, and is caught up as ever. */
+  private async released(conn: Connection) {
+    const [held] = await inScope(conn.scope, () =>
+      this.db
+        .select({ id: workspaces.id })
+        .from(workspaces)
+        .where(and(eq(workspaces.id, conn.scope.workspaceId!), isNotNull(workspaces.heldAt))),
+    );
+    if (!held) this.retire(conn, 1013, "workspace released");
+  }
+
   private async hello(conn: Connection, msg: Extract<RunnerToServer, { type: "hello" }>) {
-    await this.db
-      .update(runners)
-      .set({ clis: sharedClis(msg.clis), tools: msg.tools, protocolVersion: conn.protocol, lastSeenAt: new Date() })
-      .where(eq(runners.id, conn.runnerId));
+    try {
+      await this.db.transaction(async (tx) => {
+        await tx
+          .update(runners)
+          .set({ clis: sharedClis(msg.clis), tools: msg.tools, protocolVersion: conn.protocol, lastSeenAt: new Date() })
+          .where(eq(runners.id, conn.runnerId));
+        await listSessions(
+          tx,
+          conn.runnerId,
+          msg.sessions.map((s) => s.id),
+        );
+      });
+    } catch (err) {
+      if (!heldRefusal(err)) throw err;
+      // Held, nothing of what it says can be kept, nor anything run: what it still has is told to end, and it stays connected, not ready.
+      conn.held = true;
+      return this.endHeld(
+        conn,
+        msg.sessions.map((s) => s.id),
+      );
+    }
     await reportedSubscriptions(this.db, conn.runnerId, msg.clis.subscriptions ?? []);
     // What it says it took, unless past what was numbered for the session: no runner took that, and kept, it would
     // have its inputs up to it taken as on their way, never written. What the server recorded as received counts
@@ -984,12 +1039,16 @@ export class RunnerHub {
   }
 
   /**
-   * Once the events sent before `hello` are handled: ready, then the caught-up handler. Meanwhile a session's
-   * inputs wait for the handler to decide that session (`decided`), unless the runner holds it.
+   * Once the events sent before `hello` are handled: its list is settled, then it is ready, then the caught-up handler. Meanwhile a session's
+   * inputs wait for the handler to decide that session (`decided`), unless the runner holds it. Never for a retired
+   * connection, whose hello may lack what the runner started since: its next one settles the list.
    */
   private async catchUp(conn: Connection, state: RunnerState) {
+    if (conn.retired) return;
     if (!conn.catchUp || state.lastSeq < conn.catchUp.lastSeq) return;
     const { sessions } = conn.catchUp;
+    const listed = sessions.map((s) => s.id);
+    await this.db.transaction((tx) => listSessions(tx, conn.runnerId, listed, true));
     conn.catchUp = undefined;
     // Ready first: what the handler resends goes out now.
     conn.ready = true;

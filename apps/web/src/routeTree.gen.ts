@@ -10,6 +10,7 @@
 
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as AppRouteImport } from './routes/_app'
+import { Route as ExportsRouteImport } from './routes/exports'
 import { Route as InvitationRouteImport } from './routes/invitation'
 import { Route as LoginRouteImport } from './routes/login'
 import { Route as ResetPasswordRouteImport } from './routes/reset-password'
@@ -66,6 +67,7 @@ import { Route as AppSettingsDataIndexRouteImport } from './routes/_app.settings
 import { Route as AppSettingsDataTableIdRouteImport } from './routes/_app.settings.data.$tableId'
 import { Route as AppSettingsHarnessesIndexRouteImport } from './routes/_app.settings.harnesses.index'
 import { Route as AppSettingsHarnessesRunnersRouteImport } from './routes/_app.settings.harnesses.runners'
+import { Route as AppSettingsPeopleLoadRouteImport } from './routes/_app.settings.people_.load'
 import { Route as AppSettingsPluginsIndexRouteImport } from './routes/_app.settings.plugins.index'
 import { Route as AppSettingsPluginsInstalledRouteImport } from './routes/_app.settings.plugins.installed'
 import { Route as AppSettingsWorkflowsIndexRouteImport } from './routes/_app.settings.workflows.index'
@@ -76,6 +78,11 @@ import { Route as AppSettingsWorkflowsRunsRunIdRouteImport } from './routes/_app
 
 const AppRoute = AppRouteImport.update({
   id: '/_app',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ExportsRoute = ExportsRouteImport.update({
+  id: '/exports',
+  path: '/exports',
   getParentRoute: () => rootRouteImport,
 } as any)
 const InvitationRoute = InvitationRouteImport.update({
@@ -364,6 +371,11 @@ const AppSettingsHarnessesRunnersRoute =
     path: '/settings/harnesses/runners',
     getParentRoute: () => AppRoute,
   } as any)
+const AppSettingsPeopleLoadRoute = AppSettingsPeopleLoadRouteImport.update({
+  id: '/settings/people_/load',
+  path: '/settings/people/load',
+  getParentRoute: () => AppRoute,
+} as any)
 const AppSettingsPluginsIndexRoute = AppSettingsPluginsIndexRouteImport.update({
   id: '/settings/plugins/',
   path: '/settings/plugins/',
@@ -407,6 +419,7 @@ const AppSettingsWorkflowsRunsRunIdRoute =
 
 export interface FileRoutesByFullPath {
   '/': typeof AppIndexRoute
+  '/exports': typeof ExportsRoute
   '/invitation': typeof InvitationRoute
   '/login': typeof LoginRoute
   '/reset-password': typeof ResetPasswordRoute
@@ -459,6 +472,7 @@ export interface FileRoutesByFullPath {
   '/settings/agents/new': typeof AppSettingsAgentsNewRoute
   '/settings/data/$tableId': typeof AppSettingsDataTableIdRoute
   '/settings/harnesses/runners': typeof AppSettingsHarnessesRunnersRoute
+  '/settings/people/load': typeof AppSettingsPeopleLoadRoute
   '/settings/plugins/installed': typeof AppSettingsPluginsInstalledRoute
   '/settings/workflows/$id': typeof AppSettingsWorkflowsIdRoute
   '/settings/agents/': typeof AppSettingsAgentsIndexRoute
@@ -471,6 +485,7 @@ export interface FileRoutesByFullPath {
   '/settings/workflows/runs/': typeof AppSettingsWorkflowsRunsIndexRoute
 }
 export interface FileRoutesByTo {
+  '/exports': typeof ExportsRoute
   '/invitation': typeof InvitationRoute
   '/login': typeof LoginRoute
   '/reset-password': typeof ResetPasswordRoute
@@ -524,6 +539,7 @@ export interface FileRoutesByTo {
   '/settings/agents/new': typeof AppSettingsAgentsNewRoute
   '/settings/data/$tableId': typeof AppSettingsDataTableIdRoute
   '/settings/harnesses/runners': typeof AppSettingsHarnessesRunnersRoute
+  '/settings/people/load': typeof AppSettingsPeopleLoadRoute
   '/settings/plugins/installed': typeof AppSettingsPluginsInstalledRoute
   '/settings/workflows/$id': typeof AppSettingsWorkflowsIdRoute
   '/settings/agents': typeof AppSettingsAgentsIndexRoute
@@ -538,6 +554,7 @@ export interface FileRoutesByTo {
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/_app': typeof AppRouteWithChildren
+  '/exports': typeof ExportsRoute
   '/invitation': typeof InvitationRoute
   '/login': typeof LoginRoute
   '/reset-password': typeof ResetPasswordRoute
@@ -591,6 +608,7 @@ export interface FileRoutesById {
   '/_app/settings/agents/new': typeof AppSettingsAgentsNewRoute
   '/_app/settings/data/$tableId': typeof AppSettingsDataTableIdRoute
   '/_app/settings/harnesses/runners': typeof AppSettingsHarnessesRunnersRoute
+  '/_app/settings/people_/load': typeof AppSettingsPeopleLoadRoute
   '/_app/settings/plugins/installed': typeof AppSettingsPluginsInstalledRoute
   '/_app/settings/workflows/$id': typeof AppSettingsWorkflowsIdRoute
   '/_app/settings/agents/': typeof AppSettingsAgentsIndexRoute
@@ -606,6 +624,7 @@ export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
   fullPaths:
     | '/'
+    | '/exports'
     | '/invitation'
     | '/login'
     | '/reset-password'
@@ -658,6 +677,7 @@ export interface FileRouteTypes {
     | '/settings/agents/new'
     | '/settings/data/$tableId'
     | '/settings/harnesses/runners'
+    | '/settings/people/load'
     | '/settings/plugins/installed'
     | '/settings/workflows/$id'
     | '/settings/agents/'
@@ -670,6 +690,7 @@ export interface FileRouteTypes {
     | '/settings/workflows/runs/'
   fileRoutesByTo: FileRoutesByTo
   to:
+    | '/exports'
     | '/invitation'
     | '/login'
     | '/reset-password'
@@ -723,6 +744,7 @@ export interface FileRouteTypes {
     | '/settings/agents/new'
     | '/settings/data/$tableId'
     | '/settings/harnesses/runners'
+    | '/settings/people/load'
     | '/settings/plugins/installed'
     | '/settings/workflows/$id'
     | '/settings/agents'
@@ -736,6 +758,7 @@ export interface FileRouteTypes {
   id:
     | '__root__'
     | '/_app'
+    | '/exports'
     | '/invitation'
     | '/login'
     | '/reset-password'
@@ -789,6 +812,7 @@ export interface FileRouteTypes {
     | '/_app/settings/agents/new'
     | '/_app/settings/data/$tableId'
     | '/_app/settings/harnesses/runners'
+    | '/_app/settings/people_/load'
     | '/_app/settings/plugins/installed'
     | '/_app/settings/workflows/$id'
     | '/_app/settings/agents/'
@@ -803,6 +827,7 @@ export interface FileRouteTypes {
 }
 export interface RootRouteChildren {
   AppRoute: typeof AppRouteWithChildren
+  ExportsRoute: typeof ExportsRoute
   InvitationRoute: typeof InvitationRoute
   LoginRoute: typeof LoginRoute
   ResetPasswordRoute: typeof ResetPasswordRoute
@@ -841,6 +866,13 @@ declare module '@tanstack/react-router' {
       path: ''
       fullPath: '/'
       preLoaderRoute: typeof AppRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/exports': {
+      id: '/exports'
+      path: '/exports'
+      fullPath: '/exports'
+      preLoaderRoute: typeof ExportsRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/invitation': {
@@ -1235,6 +1267,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppSettingsHarnessesRunnersRouteImport
       parentRoute: typeof AppRoute
     }
+    '/_app/settings/people_/load': {
+      id: '/_app/settings/people_/load'
+      path: '/settings/people/load'
+      fullPath: '/settings/people/load'
+      preLoaderRoute: typeof AppSettingsPeopleLoadRouteImport
+      parentRoute: typeof AppRoute
+    }
     '/_app/settings/plugins/': {
       id: '/_app/settings/plugins/'
       path: '/settings/plugins'
@@ -1312,6 +1351,7 @@ interface AppRouteChildren {
   AppSettingsAgentsNewRoute: typeof AppSettingsAgentsNewRoute
   AppSettingsDataTableIdRoute: typeof AppSettingsDataTableIdRoute
   AppSettingsHarnessesRunnersRoute: typeof AppSettingsHarnessesRunnersRoute
+  AppSettingsPeopleLoadRoute: typeof AppSettingsPeopleLoadRoute
   AppSettingsPluginsInstalledRoute: typeof AppSettingsPluginsInstalledRoute
   AppSettingsWorkflowsIdRoute: typeof AppSettingsWorkflowsIdRoute
   AppSettingsAgentsIndexRoute: typeof AppSettingsAgentsIndexRoute
@@ -1349,6 +1389,7 @@ const AppRouteChildren: AppRouteChildren = {
   AppSettingsAgentsNewRoute: AppSettingsAgentsNewRoute,
   AppSettingsDataTableIdRoute: AppSettingsDataTableIdRoute,
   AppSettingsHarnessesRunnersRoute: AppSettingsHarnessesRunnersRoute,
+  AppSettingsPeopleLoadRoute: AppSettingsPeopleLoadRoute,
   AppSettingsPluginsInstalledRoute: AppSettingsPluginsInstalledRoute,
   AppSettingsWorkflowsIdRoute: AppSettingsWorkflowsIdRoute,
   AppSettingsAgentsIndexRoute: AppSettingsAgentsIndexRoute,
@@ -1365,6 +1406,7 @@ const AppRouteWithChildren = AppRoute._addFileChildren(AppRouteChildren)
 
 const rootRouteChildren: RootRouteChildren = {
   AppRoute: AppRouteWithChildren,
+  ExportsRoute: ExportsRoute,
   InvitationRoute: InvitationRoute,
   LoginRoute: LoginRoute,
   ResetPasswordRoute: ResetPasswordRoute,

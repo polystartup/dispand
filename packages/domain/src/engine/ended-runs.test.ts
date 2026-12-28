@@ -78,8 +78,8 @@ test("a branch waiting on its question closes when another fails, and the run's 
   await emit(crashing.sessionId!, crash);
   expect(await step(runId, "n_ask")).toMatchObject({ status: "failed", error: RUN_ENDED, finishedAt: expect.any(Date), working: false });
   expect((await questionsOf(runId)).map((q) => q.status)).toEqual(["expired"]);
-  // Its CLI, still waiting for the answer, is told to end.
-  expect(adapter.stops).toEqual([ask.sessionId]);
+  // Its CLI, still waiting for the answer, is told to end, as the one that failed is.
+  expect(adapter.stops).toEqual([crashing.sessionId, ask.sessionId]);
 
   // Nothing of it is left open: retention empties it once its period has passed.
   await context.db.update(organizations).set({ contentRetentionDays: 1 }).where(eq(organizations.id, context.organizationId));
@@ -93,7 +93,7 @@ test("a branch whose turn is under way goes on once another fails, and ends as i
   const [work, crashing] = [await step(runId, "n_work"), await step(runId, "n_crash")];
   await emit(crashing.sessionId!, crash);
   expect(await step(runId, "n_work")).toMatchObject({ status: "running", working: true });
-  expect(adapter.stops).toEqual([]);
+  expect(adapter.stops).toEqual([crashing.sessionId]);
 
   await emit(work.sessionId!, { type: "result", text: "Done." });
   expect(await step(runId, "n_work")).toMatchObject({ status: "succeeded", outputs: { result: "Done." } });
@@ -107,7 +107,7 @@ test("a branch of an ended run that asks a question closes instead: nobody is as
   await emit(work.sessionId!, { type: "question", questionId: "rq_1", payload: choice("Which?") });
   expect(await step(runId, "n_work")).toMatchObject({ status: "failed", error: RUN_ENDED, working: false });
   expect(await questionsOf(runId)).toEqual([]);
-  expect(adapter.stops).toEqual([work.sessionId]);
+  expect(adapter.stops).toEqual([crashing.sessionId, work.sessionId]);
 });
 
 test("a branch of an ended run whose session is lost closes instead of resuming, counted", async () => {
@@ -154,8 +154,8 @@ test("a reconcile keeps an ended run's turn going on its live session, and close
   expect(await step(runId, "n_live")).toMatchObject({ status: "running", working: true });
   expect(await step(runId, "n_lost")).toMatchObject({ status: "failed", error: RUN_ENDED });
   expect(await step(runId, "n_stuck")).toMatchObject({ status: "failed", error: RUN_ENDED });
-  // The live session whose step closed is told to end; the one going on isn't.
-  expect(adapter.stops).toEqual([stuck.sessionId]);
+  // The live session whose step closed is told to end, as the failed one was; the one going on isn't.
+  expect(adapter.stops).toEqual([crashing.sessionId, stuck.sessionId]);
 });
 
 /** Chat "list" gives `items` → loop "each" over it (body "do"), and beside it agent "crash". */

@@ -15,4 +15,10 @@ export const testTags: TestTagDefinition[] = [
     skip: onPostgres,
   },
   // A race or a bug PostgreSQL shows, until its issue is fixed: postgres-<issue>.
+  {
+    name: "long-running",
+    description:
+      "Writes, reads or loads whole archives, or holds a workspace: minutes on a loaded runner. A whole file carries it (`// @module-tag long-running`), and none of its tests sets a smaller limit.",
+    timeout: 600_000,
+  },
 ];

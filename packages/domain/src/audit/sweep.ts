@@ -4,6 +4,7 @@ import { audit, questions, spending, spendingCalls, workspaces } from "../db/sch
 import { eachScope, inScope, type Scope, SYSTEM } from "../db/scope.ts";
 import { errorKind } from "../log.ts";
 import { pastAuditPeriod } from "../retention/period.ts";
+import { shareHolds } from "../workspace/hold.ts";
 import { inSpan, meter, tracer } from "../telemetry/index.ts";
 
 const traces = tracer("audit");
@@ -51,10 +52,23 @@ export async function auditSweepScopes(db: Db, now: Date): Promise<Scope[]> {
 async function sweep(db: Db, table: typeof audit | typeof spendingCalls | typeof spending, where: SQL | undefined): Promise<number> {
   let removed = 0;
   for (;;) {
-    const batch = db.select({ id: table.id }).from(table).where(where).limit(SWEEP_BATCH);
-    const gone = await db.delete(table).where(inArray(table.id, batch)).returning({ id: table.id });
-    removed += gone.length;
-    if (gone.length < SWEEP_BATCH) return removed;
+    const gone = await db.transaction(async (tx) => {
+      const batch = await tx.select({ id: table.id, workspaceId: table.workspaceId }).from(table).where(where).limit(SWEEP_BATCH);
+      if (batch.length === 0) return 0;
+      await shareHolds(
+        tx,
+        batch.map((r) => r.workspaceId),
+      );
+      const ids = batch.map((r) => r.id);
+      return (
+        await tx
+          .delete(table)
+          .where(and(inArray(table.id, ids), where))
+          .returning({ id: table.id })
+      ).length;
+    });
+    removed += gone;
+    if (gone < SWEEP_BATCH) return removed;
   }
 }
 

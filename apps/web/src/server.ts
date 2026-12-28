@@ -85,6 +85,17 @@ const refuseLargeBodies = (request: Request, next: () => Response | Promise<Resp
 const IDLE_CONNECTION_MS = 150_000;
 
 /**
+ * A rejection nobody listened for is logged, and the process goes on: by Node's default it would exit, so one workspace's
+ * failed work in the background would end every other's. Each such work handles its own failure; this is for one that was missed.
+ */
+function keepServing(): void {
+  process.on("unhandledRejection", (reason) => {
+    // It never rejects itself: it would be called for that again, without end.
+    import("@dispand/domain").then((domain) => domain.logError("unhandled rejection", reason)).catch(() => console.error("unhandled rejection"));
+  });
+}
+
+/**
  * Listens on `config.port` and `config.host`: the built client files, the app's routes and the
  * runner hub's WebSocket upgrade on `/runner/ws`, with per-path body caps. `app` is the entry's own
  * (built and started, see `buildApp`), supplied with `setApp`; without one, the server opens,
@@ -98,6 +109,7 @@ export async function serve(
   config: ServerConfig,
   { middleware = [] }: { middleware?: ServerMiddleware[] } = {},
 ): Promise<Server> {
+  keepServing();
   // A failed start fails here, before listening.
   if (app) await setApp(await app);
   const server = listen({
@@ -139,7 +151,14 @@ export async function serve(
   // Its own app starts now, not at the first request. When another process holds the database
   // (`startOwnApp`), it ends the process at once, for its supervisor to start it again: a graceful
   // stop would wait for work this engine goes on with meanwhile.
-  if (!app) void import("./server/app.ts").then((own) => own.startOwnApp(() => process.exit(1)));
+  if (!app)
+    void import("./server/app.ts")
+      .then((own) => own.startOwnApp(() => process.exit(1)))
+      .catch((error: unknown) => {
+        // Its code didn't load, whatever is tried again: nothing would ever be served. No request was taken, so none is in its words.
+        console.error(error);
+        process.exit(1);
+      });
   return server;
 }
 

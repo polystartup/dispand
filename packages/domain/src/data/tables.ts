@@ -18,12 +18,11 @@ import {
 import { beforeRemoval } from "../agents/audit.ts";
 import { calledBy, recordAudit } from "../audit/record.ts";
 import { newId } from "../ids.ts";
-import { type MessageKey, message } from "../messages/index.ts";
+import { message } from "../messages/index.ts";
 import { managerProcedure, memberProcedure, readerProcedure } from "../rpc/context.ts";
 import { recordedAgentNameSql, recordedNameSql, triggerReader } from "../triggers/access.ts";
 import { tableIdsOf, type TableSchema } from "../workflows/data-steps.ts";
 import type { WorkflowDef } from "../workflows/model.ts";
-import { StorableText } from "../workflows/model.ts";
 import type { DataEvent } from "./events.ts";
 import { inMessage, returnAttachments } from "./files.ts";
 import { holdPlugin, recordCreated } from "../plugins/created.ts";
@@ -31,26 +30,25 @@ import { refuseOwnDelete } from "../plugins/overrides.ts";
 import { callerReaches, joinCreatedTable } from "../platform/rights.ts";
 import { refuseNaming, usesOf } from "./managers-only.ts";
 import { mayOpenTable, openTables, type TableCaller, tableCaller, tableMark, tellTables } from "./table-access.ts";
-import { type Cell, Choice, convertCells, FIELD_TYPES, type FieldSchema, type FieldType, MAX_CHOICES } from "./fields.ts";
+import {
+  type Cell,
+  Choice,
+  Choices,
+  convertCells,
+  databaseLower,
+  FIELD_TYPES,
+  type FieldSchema,
+  type FieldType,
+  MAX_CHOICES,
+  MAX_FIELDS,
+  Name,
+} from "./fields.ts";
 import { uniqueConstraint } from "../db/unique.ts";
 import { manages } from "../workspace/authorize.ts";
 
 // Tables and their fields. Every schema change locks the table's row `FOR UPDATE` first, so
 // changes to one table run one at a time, and a row write (which takes it `FOR SHARE`) waits for
 // them and then sees the new fields.
-
-export const MAX_FIELDS = 200;
-
-const Name = StorableText(100).trim().min(1);
-const Choices = z
-  .array(Choice)
-  .max(MAX_CHOICES)
-  .superRefine((choices, ctx) => {
-    const ids = new Set(choices.map((c) => c.id));
-    const labels = new Set(choices.map((c) => c.label.toLowerCase()));
-    if (ids.size < choices.length || labels.size < choices.length)
-      ctx.addIssue({ code: "custom", message: "validation.choicesDifferent" satisfies MessageKey });
-  });
 
 type FieldRow = typeof fieldsTable.$inferSelect;
 
@@ -353,7 +351,7 @@ const remove = memberProcedure.input(z.object({ id: z.string() })).handler(async
   publish(context.dataEvents, input.id);
 });
 
-/** `base`, or `base (2)`, `base (3)`… : the first not in `taken` (lower case), at most 100 characters. */
+/** `base`, or `base (2)`, `base (3)`… : the first not in `taken`, names as `databaseLower` gives them, at most 100 characters. */
 export function unusedName(base: string, taken: Set<string>): string {
   for (let i = 1; ; i++) {
     const suffix = i === 1 ? "" : ` (${i})`;
@@ -364,7 +362,7 @@ export function unusedName(base: string, taken: Set<string>): string {
       .slice(0, 100 - suffix.length)
       .replace(/[\uD800-\uDBFF]$/, "")
       .trimEnd()}${suffix}`;
-    if (!taken.has(name.toLowerCase())) return name;
+    if (!taken.has(databaseLower(name))) return name;
   }
 }
 
@@ -406,7 +404,7 @@ const setPrimitive = memberProcedure
         if (existing) parentFieldId = existing.id;
         else {
           if (fields.length >= MAX_FIELDS) throw new ORPCError("BAD_REQUEST", message("data.table.fieldLimit", { max: MAX_FIELDS }));
-          const name = unusedName(parentTable.name, new Set(fields.map((f) => f.name.toLowerCase())));
+          const name = unusedName(parentTable.name, new Set(fields.map((f) => databaseLower(f.name))));
           const [field] = await tx
             .insert(fieldsTable)
             .values({

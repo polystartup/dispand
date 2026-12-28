@@ -1,7 +1,7 @@
 import { execFile, spawn } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { chmod, mkdir, mkdtemp, readdir, readFile, realpath, rm, stat, utimes, writeFile } from "node:fs/promises";
-import { createServer } from "node:http";
+import { createServer, type IncomingMessage } from "node:http";
 import type { AddressInfo } from "node:net";
 import { join, resolve } from "node:path";
 import { promisify } from "node:util";
@@ -775,4 +775,134 @@ test("allow-plugin says so when the command isn't a file of the plugin", async (
   const { code, out } = await allowPlugin((d) => `law@${d}`, "yes", { command: "npx", args: ["some-package"] });
   expect(code).toBe(0);
   expect(out).toContain("this record covers the command line, not what it downloads");
+});
+
+test.each([
+  ["model-key", ["anthropic"]],
+  ["native-plugins", []],
+  ["allow-plugin", ["t1", `p@sha256:${"a".repeat(64)}`]],
+  ["move", ["--server", "http://127.0.0.1:9"]],
+])("%s before pairing says to pair first, without a stack trace", async (command, args) => {
+  const base = await mkdtemp(join(SCRATCH, "unpaired-"));
+  try {
+    const failed = await promisify(execFile)(process.execPath, ["src/main.ts", command, "--config", join(base, "config"), ...args], {
+      env: { ...process.env, HOME: base, DISPAND_MODEL_KEY: "sk-never-kept" },
+    }).then(
+      () => null,
+      (e: { code: number; stderr: string }) => e,
+    );
+    expect(failed).toMatchObject({
+      code: 1,
+      stderr: "dispand-runner: this runner isn't paired yet: run dispand-runner pair first\n",
+    });
+    expect(await readdir(base)).toEqual([]);
+  } finally {
+    await rm(base, { recursive: true, force: true });
+  }
+});
+
+/** A Dispand that takes the runner of `token` alone: each hello it gets, and whether its connection is still open. */
+async function dispandFor(token: string) {
+  const hellos: Extract<RunnerToServer, { type: "hello" }>[] = [];
+  const known = (header: string | undefined) => header === `Bearer ${token}`;
+  const http = createServer((req, res) => void res.writeHead(req.url === "/runner/update" && known(req.headers.authorization) ? 400 : 401).end());
+  const wss = new WebSocketServer({
+    server: http,
+    verifyClient: ({ req }: { req: IncomingMessage }) => known(req.headers.authorization),
+  });
+  wss.on("connection", (ws) => {
+    ws.on("message", (data) => {
+      const msg = parseRunnerMessage((data as Buffer).toString());
+      if (msg.type === "hello") hellos.push(msg);
+    });
+  });
+  await new Promise<void>((done) => http.listen(0, "127.0.0.1", done));
+  const close = () => {
+    for (const ws of wss.clients) ws.terminate();
+    http.close();
+  };
+  return {
+    url: `http://127.0.0.1:${(http.address() as AddressInfo).port}`,
+    hellos,
+    open: () => wss.clients.size,
+    close,
+  };
+}
+
+test("move takes the running runner to another address as itself, its pairing and its state kept, and it connects there without being restarted", async () => {
+  const base = await realpath(await mkdtemp(join(SCRATCH, "move-")));
+  const [old, next, stranger] = [await dispandFor("kept-token"), await dispandFor("kept-token"), await dispandFor("another")];
+  const dir = join(base, "config");
+  const path = join(dir, "config.json");
+  const state = join(dir, "state", "kept-runner", "state.json");
+  await mkdir(join(dir, "state", "kept-runner"), { recursive: true });
+  await mkdir(join(base, "home"));
+  const config = {
+    server: old.url,
+    roots: [join(base, "work")],
+    allowBypass: false,
+    token: "kept-token",
+    runnerId: "kept-runner",
+  };
+  await writeFile(path, JSON.stringify(config));
+  await writeFile(state, JSON.stringify({ seq: 5000 }));
+  const env = {
+    ...process.env,
+    HOME: join(base, "home"),
+    CLAUDE_CONFIG_DIR: "",
+    CODEX_HOME: "",
+    PATH: "/usr/bin:/bin",
+  };
+  const runner = spawn(process.execPath, ["src/main.ts", "run", "--config", dir], {
+    env,
+    stdio: "ignore",
+  });
+  const move = (server: string) => promisify(execFile)(process.execPath, ["src/main.ts", "move", "--config", dir, "--server", server], { env });
+  try {
+    await vi.waitFor(() => expect(old.hellos).toHaveLength(1), { timeout: 20_000 });
+    // One that doesn't know it changes nothing: it stays where it is.
+    await expect(move(stranger.url)).rejects.toMatchObject({
+      code: 1,
+      stderr: expect.stringContaining("doesn't know this runner"),
+    });
+    expect(JSON.parse(await readFile(path, "utf8"))).toEqual(config);
+    expect(old.open()).toBe(1);
+
+    const { stdout } = await move(next.url);
+    expect(stdout).toContain(`This runner now connects to ${next.url}`);
+    expect(stdout).not.toContain("kept-token");
+    await vi.waitFor(() => expect(next.hellos).toHaveLength(1), { timeout: 20_000 });
+    expect(old.open()).toBe(0);
+    expect(runner.exitCode).toBeNull();
+    expect(JSON.parse(await readFile(path, "utf8"))).toEqual({ ...config, server: next.url });
+    // Its numbers go on, so the events it sends are new to a server that has its last one.
+    expect(JSON.parse(await readFile(state, "utf8")).seq).toBeGreaterThanOrEqual(5000);
+    expect(stranger.hellos).toEqual([]);
+  } finally {
+    const over = new Promise((done) => runner.once("exit", done));
+    if (runner.exitCode === null && runner.kill()) await over;
+    for (const s of [old, next, stranger]) s.close();
+    await rm(base, { recursive: true, force: true });
+  }
+});
+
+test("a pairing tells the running runner, which connects as the new one", async () => {
+  const base = await realpath(await mkdtemp(join(SCRATCH, "pair-live-")));
+  const asks: unknown[] = [];
+  const dir = join(base, "config");
+  const { server, url } = await pairingServer({
+    status: 200,
+    body: { runnerId: "r", token: "secret", image: "" },
+  });
+  const control = await serveControl(controlSocket(dir), async (ask) => (asks.push(ask), { ok: true, message: "" }));
+  try {
+    await promisify(execFile)(process.execPath, ["src/main.ts", "pair", "--config", dir, "--server", url, "--root", join(base, "root")], {
+      env: { ...process.env, HOME: join(base, "home"), CLAUDE_CONFIG_DIR: "" },
+    });
+    expect(asks).toEqual([{ kind: "reload", harness: "", challenge: "" }]);
+  } finally {
+    control.close();
+    server.close();
+    await rm(base, { recursive: true, force: true });
+  }
 });

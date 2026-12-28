@@ -55,6 +55,7 @@ See [Chat with agents](../agents/chats.md), [Jobs](../automate/jobs.md), [Harnes
 | **System prompt** | 100,000 characters | Fixed |
 | Agents an agent may consult (**May consult**) | 50; with **Auto**, the first 50 by name that qualify | Fixed |
 | People an agent may escalate to (**May escalate**) | 50; with **Auto**, the first 50 by name of the members with a profile | Fixed |
+| Tools chosen for an agent itself, besides those its skills bring | 100 | Fixed |
 | Tables an agent may be limited to (**Only these tables**) | 100 | Fixed |
 | Text of **Your profile** | 1,000 characters | Fixed |
 | Harness name | 100 characters | Fixed |
@@ -192,6 +193,7 @@ See [Files](../data/files.md).
 | Runner tools a CLI session takes | 20 | Fixed |
 | Native plugins a CLI session takes | 20 | Fixed |
 | A plugin may hold | 200 skills, 100 MCP servers and 100 agents | Fixed |
+| Address a plugin gives an MCP server | 1,048,576 characters; one with a longer address isn't imported | Fixed |
 | Fetching a Git source of plugins or skills | Cut at 60 seconds or 200 MiB | Fixed |
 | A skill directory search | 8 queries, 8 results each, only skills with at least 100 installs | Fixed |
 

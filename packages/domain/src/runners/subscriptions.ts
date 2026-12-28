@@ -83,6 +83,7 @@ export async function reportedSubscriptions(db: Db, runnerId: string, reported: 
       harness: subscriptionEnrollments.harness,
       identity: subscriptionEnrollments.identity,
       signInNeeded: subscriptionEnrollments.signInNeeded,
+      connectAgain: subscriptionEnrollments.connectAgain,
     })
     .from(subscriptionEnrollments)
     .where(eq(subscriptionEnrollments.runnerId, runnerId));
@@ -92,6 +93,8 @@ export async function reportedSubscriptions(db: Db, runnerId: string, reported: 
   // The ones that hold keep the runner's word on whether their login must be signed in again.
   let renewed = false;
   for (const e of held) {
+    // One a file brought: the runner signed in is no proof its person enrolled it here.
+    if (e.connectAgain) continue;
     const signInNeeded = same(e)?.signInNeeded;
     if (signInNeeded === undefined || signInNeeded === e.signInNeeded) continue;
     await db.update(subscriptionEnrollments).set({ signInNeeded }).where(eq(subscriptionEnrollments.id, e.id));
@@ -204,13 +207,20 @@ const startEnrollment = memberProcedure
 /**
  * The workspace's live enrollments: which runner and harness, and whether it is the caller's. Never the
  * identity, never whose it is otherwise. `signInNeeded` (the runner's login must be signed in again
- * there) for the caller's own, and for a manager on every one.
+ * there) and `connectAgain` (a loaded copy brought it: its person enrolls it again) for the caller's own, and for a manager on every one.
  */
 const subscriptions = memberProcedure.handler(async ({ context }) => {
   const managing = !context.jobPlace && (context.access.role === "owner" || context.access.role === "manager");
   return (await liveEnrollments(context.db, context.access)).map((e) => {
     const mine = e.userId === context.actorId;
-    return { id: e.id, runnerId: e.runnerId, harness: e.harness, mine, createdAt: e.createdAt, ...(mine || managing ? { signInNeeded: e.signInNeeded } : {}) };
+    return {
+      id: e.id,
+      runnerId: e.runnerId,
+      harness: e.harness,
+      mine,
+      createdAt: e.createdAt,
+      ...(mine || managing ? { signInNeeded: e.signInNeeded, connectAgain: e.connectAgain } : {}),
+    };
   });
 });
 

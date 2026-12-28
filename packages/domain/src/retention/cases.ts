@@ -1,7 +1,9 @@
-import { inArray, lt, sql } from "drizzle-orm";
+import { and, eq, inArray, lt, sql } from "drizzle-orm";
 import type { Db, Tx } from "../db/client.ts";
-import { cases } from "../db/schema.ts";
+import { cases, runs } from "../db/schema.ts";
 import { meter } from "../telemetry/index.ts";
+import { notHeld } from "../workspace/gate.ts";
+import { runContentUntil } from "./period.ts";
 import { audited, CONTENT_BATCH } from "./triggers.ts";
 
 const counts = meter("retention");
@@ -23,6 +25,14 @@ export const lockContentPeriod = (tx: Tx, organizationId: string, use: "keep" | 
       : sql`select pg_advisory_xact_lock(hashtext(${`dispand:content-period:${organizationId}`}))`,
   );
 
+/** Has each case of a workspace go when its Job's content would here, as those `keep` makes: one loaded from an install whose period may be another. */
+export const followJobs = (tx: Tx, workspaceId: string) =>
+  tx
+    .update(cases)
+    .set({ contentUntil: sql`${runContentUntil}` })
+    .from(runs)
+    .where(and(eq(cases.workspaceId, workspaceId), eq(runs.id, cases.sourceRunId)));
+
 /** Deletes the cases past their time, in batches with their Audit rows, as `removeEventContent` empties events. */
 export async function deleteCases(db: Db, now: Date): Promise<number> {
   let removed = 0;
@@ -31,7 +41,8 @@ export async function deleteCases(db: Db, now: Date): Promise<number> {
       const due = await tx
         .select({ id: cases.id, workspaceId: cases.workspaceId })
         .from(cases)
-        .where(caseDue(now))
+        // A held workspace's wait for its release.
+        .where(and(caseDue(now), notHeld(cases.workspaceId)))
         .limit(CONTENT_BATCH)
         .for("update", { skipLocked: true });
       if (due.length === 0) return 0;

@@ -10,7 +10,7 @@ import type { AuditAction } from "../audit/model.ts";
 import { type Auth, createAuth } from "../auth.ts";
 import { DataEvents } from "../data/events.ts";
 import { localFiles } from "../data/file-store.ts";
-import { closeDb, createDb, openDb, type Db } from "../db/client.ts";
+import { closeDb, createDb, openDb, type Db, type Tx } from "../db/client.ts";
 import { setTenancy, tenancyOf, type OrganizationRefusal } from "../db/scope.ts";
 import * as schema from "../db/schema.ts";
 import { router } from "../rpc/router.ts";
@@ -26,6 +26,7 @@ import { approvePairing, collectPairing, requestPairing } from "./pairing.ts";
 import type { ServerToRunner } from "@dispand/runner-protocol";
 import { ORGANIZATION_HEADER, WORKSPACE_HEADER } from "../workspace/authorize.ts";
 import { auditPerson } from "../workspace/profile.ts";
+import { lockHold, markHeld } from "../workspace/hold.ts";
 
 // On globalThis, not in this module: a test that resets modules (`vi.resetModules()`) loads it again
 // in the worker, and a second `workerDb()` would remake the database under the first one's pool.
@@ -260,10 +261,28 @@ export async function secondWorkspace(owner: Awaited<ReturnType<typeof ownerCont
   return { a: at(owner.workspaceId), b: at(workspaceId) };
 }
 
+/** Holds (`hold`), or releases, the owner's workspace, as its procedure does. */
+export const setHeld = (
+  { db, workspaceId, ownerId }: Pick<Awaited<ReturnType<typeof ownerContext>>, "db" | "workspaceId" | "ownerId">,
+  hold: boolean,
+  now = new Date(),
+) =>
+  db.transaction(async (tx) => {
+    await lockHold(tx, workspaceId);
+    await markHeld(tx, { workspaceId, ownerId, hold, now });
+  });
+
+/** Has the runner report containers, or none: without, what its sessions started may go on, and it keeps every hold away. */
+export const contained = (db: Db, runnerId: string, sandboxed = true) =>
+  db
+    .update(schema.runners)
+    .set({ clis: { claude: "2.1.337", modelKeys: ["anthropic"], sandboxed } })
+    .where(eq(schema.runners.id, runnerId));
+
 /** A runner and a harness on it, inserted in `workspaceId`, for a fixture's agent of that workspace. */
 export async function harnessIn(db: Db, workspaceId: string, ownerId: string, harnessId = `harness_${workspaceId}`) {
   const runnerId = `runner_${harnessId}`;
-  await db.insert(schema.runners).values({ id: runnerId, workspaceId, ownerId, name: "Elsewhere" });
+  await db.insert(schema.runners).values({ id: runnerId, workspaceId, ownerId, name: "Elsewhere", openSessions: {} });
   await db
     .insert(schema.harnesses)
     .values({ id: harnessId, workspaceId, ownerId, name: "Elsewhere", runnerId, kind: "claude-code", permissionMode: "default" });
@@ -334,23 +353,25 @@ export const cookiesOf = (headers: Headers) =>
 
 /** Until restored, writing an Audit row of `action` in a transaction fails, as a statement on a lost connection would. */
 export function failingAudit(db: Db, action: AuditAction) {
+  const failing = <T extends Pick<Db, "insert" | "transaction">>(tx: T): T => {
+    const insert = tx.insert.bind(tx);
+    tx.insert = ((table: Parameters<typeof insert>[0]) => {
+      const into = insert(table);
+      if (table !== schema.audit) return into;
+      return {
+        values: (row: { action?: string }) => {
+          if (row.action === action) throw new Error(`${action} not written`);
+          return into.values(row as never);
+        },
+      };
+    }) as typeof tx.insert;
+    // In a savepoint too.
+    const nested = tx.transaction.bind(tx);
+    tx.transaction = ((work: (inner: Tx) => Promise<unknown>, config?: never) => nested((inner) => work(failing(inner)), config)) as typeof tx.transaction;
+    return tx;
+  };
   const transaction = db.transaction.bind(db);
-  return vi.spyOn(db, "transaction").mockImplementation((work, config) =>
-    transaction((tx) => {
-      const insert = tx.insert.bind(tx);
-      tx.insert = ((table: Parameters<typeof insert>[0]) => {
-        const into = insert(table);
-        if (table !== schema.audit) return into;
-        return {
-          values: (row: { action?: string }) => {
-            if (row.action === action) throw new Error(`${action} not written`);
-            return into.values(row as never);
-          },
-        };
-      }) as typeof tx.insert;
-      return work(tx);
-    }, config),
-  );
+  return vi.spyOn(db, "transaction").mockImplementation((work, config) => transaction((tx) => work(failing(tx)), config));
 }
 
 /**
@@ -385,8 +406,9 @@ export async function approveAs(db: Db, proposalId: string, userId: string) {
 export function recordingHub(sent: ServerToRunner[], online = () => true): RunnerHub {
   // One connection that never ends: each session's highest number written on it.
   const written = new Map<string, number>();
-  const hub: Pick<RunnerHub, "isOnline" | "readyConnection" | "send" | "sendInput" | "inputOnItsWay" | "decided" | "decide"> = {
+  const hub: Pick<RunnerHub, "isOnline" | "isConnected" | "readyConnection" | "send" | "sendInput" | "inputOnItsWay" | "decided" | "decide"> = {
     isOnline: () => online(),
+    isConnected: () => online(),
     readyConnection: () => (online() ? "conn_test" : null),
     send: async (_runnerId, msg) => (online() ? (sent.push(msg), "conn_test") : false),
     sendInput: async (_runnerId, msg) => {
@@ -434,7 +456,7 @@ export async function pairIn(db: Db, actorId: string, scope: { organizationId: s
   return { runnerId, token: collected.token };
 }
 
-/** A fixture runner whose last report detected both CLIs. */
+/** A fixture runner whose last report detected both CLIs, and listed no session. */
 export async function runnerWithClis(context: Approver, name = "Workstation") {
   const runner = await pairRunner(context, name);
   await context.db
@@ -442,6 +464,7 @@ export async function runnerWithClis(context: Approver, name = "Workstation") {
     .set({
       clis: { claude: "2.1.248", codex: { version: "0.166.0", signedIn: true } },
       lastSeenAt: new Date(),
+      openSessions: {},
     })
     .where(eq(schema.runners.id, runner.runnerId));
   return runner;

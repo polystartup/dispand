@@ -8,7 +8,7 @@ import type { Db } from "../db/client.ts";
 import { accessTokens, audit, organizationMembers, user, workspaceMembers } from "../db/schema.ts";
 import { PAGE_POWERS } from "../pages/powers.ts";
 import { router } from "../rpc/router.ts";
-import { failingAudit, jobIdentity, ownerContext, personContext, recordingDb, secondWorkspace } from "../runners/test-support.ts";
+import { failingAudit, jobIdentity, ownerContext, personContext, recordingDb, secondWorkspace, setHeld } from "../runners/test-support.ts";
 import { captureTelemetry } from "../telemetry/testing.ts";
 import { ORGANIZATION_HEADER, WORKSPACE_HEADER } from "../workspace/authorize.ts";
 import { findAccessToken } from "./tokens.ts";
@@ -173,6 +173,18 @@ test("a member lists and revokes only their own; a manager also those of their w
     { ...row, id: pats.id, actor: { type: "user", userId: "pat" }, details: { tokenName: "Pat's", groups: "jobs", by: "self" } },
     { ...row, id: pats2.id, actor: { type: "user", userId: "mia" }, details: { tokenName: "Pat's other", groups: "jobs", by: "manager" } },
   ]);
+});
+
+test("a token is revoked while its workspace is held, and stops at once; none is made there meanwhile", async () => {
+  const owner = await ownerContext();
+  const pat = await personContext(owner, "pat", "member");
+  const pats = await make(pat, "Pat's");
+  await setHeld(owner, true);
+  expect(await revoke(pat, pats.id)).toEqual({ revoked: true });
+  expect(await findAccessToken(owner.db, pats.token)).toBeNull();
+  await expect(make(pat)).rejects.toMatchObject({ code: "FORBIDDEN", data: { key: "workspace.held" } });
+  // The held workspace takes no Audit row.
+  expect((await tokenRows(owner.db)).filter((r) => r.action === "token.revoked")).toEqual([]);
 });
 
 test("a reader lists and revokes only their own tokens, made before they only read, and makes none", async () => {

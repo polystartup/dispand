@@ -6,6 +6,8 @@ import type { Db, Tx } from "../db/client.ts";
 import {
   attachments,
   attachmentTexts,
+  heldRecords,
+  importParts,
   messages,
   organizations,
   rows as rowsTable,
@@ -23,8 +25,11 @@ import { memberProcedure, notJob } from "../rpc/context.ts";
 import { meter } from "../telemetry/index.ts";
 import { readableRun } from "../workspace/access.ts";
 import { asMember, authorizeReading, type ReadingRole } from "../workspace/authorize.ts";
+import { notHeld } from "../workspace/gate.ts";
+import { shareHolds } from "../workspace/hold.ts";
 import { eachScope, inScope, SYSTEM, type Scope } from "../db/scope.ts";
 import type { ToolResult } from "../tools/mcp.ts";
+import { type IMAGE_TYPES, MAX_FILE_NAME } from "./fields.ts";
 import type { FileStore, StoredFile } from "./file-store.ts";
 import { mayOpenTable, opensTable, tableCaller, tableMark } from "./table-access.ts";
 
@@ -52,7 +57,7 @@ export const MAX_JOB_FILES = 100;
 const counts = meter("files");
 
 export type AttachmentView = { id: string; name: string; mime: string; size: number; image: boolean };
-export type ImageType = "image/png" | "image/jpeg" | "image/gif" | "image/webp";
+export type ImageType = (typeof IMAGE_TYPES)[number];
 
 export function attachmentView(a: typeof attachments.$inferSelect): AttachmentView {
   const { id, name, mime, size, image } = a;
@@ -71,9 +76,9 @@ export function detectImage(head: Uint8Array): ImageType | null {
   return null;
 }
 
-/** The name as stored: well-formed, no NUL, at most 255 characters. */
+/** The name as stored: well-formed, no NUL, at most `MAX_FILE_NAME` characters. */
 function storedName(name: string): string {
-  const clean = name.replaceAll("\0", "").slice(0, 255).toWellFormed();
+  const clean = name.replaceAll("\0", "").slice(0, MAX_FILE_NAME).toWellFormed();
   return clean.trim() === "" ? "file" : clean;
 }
 
@@ -492,7 +497,7 @@ const inUserMessage = sql`exists (select 1 from ${messages} where ${carriesFile}
  * row of it references and no message carries, past an hour; a Job's file no table took and no message of it carries, an
  * hour after the Job ended (a chat's files stay with their Job, which a new message reopens); a
  * file of no table and no Job (held for a chat message never sent, or its Job deleted), a day
- * after it came.
+ * after it came, unless an import keeps it for someone who hasn't accepted their invitation yet (`imports/held.ts`).
  */
 function unused(tx: Tx, cutoff: Date, heldCutoff: Date) {
   // The ids the files cells of the tables with an old file hold, read once: looked up per file instead,
@@ -516,8 +521,9 @@ function unused(tx: Tx, cutoff: Date, heldCutoff: Date) {
     .from(attachments)
     .leftJoin(used, eq(used.id, attachments.id))
     .where(
-      sql`((${attachments.tableId} is not null and ${attachments.createdAt} < ${cutoff} and ${used.id} is null and not ${inMessage})
-    or (${attachments.tableId} is null and ${attachments.jobId} is null and ${attachments.createdAt} < ${heldCutoff})
+      sql`${notHeld(attachments.workspaceId)} and ((${attachments.tableId} is not null and ${attachments.createdAt} < ${cutoff} and ${used.id} is null and not ${inMessage})
+    or (${attachments.tableId} is null and ${attachments.jobId} is null and ${attachments.createdAt} < ${heldCutoff}
+      and not exists (select 1 from ${heldRecords} where ${heldRecords.recordId} = ${attachments.id}))
     or (${attachments.tableId} is null and not ${inMessage} and exists (select 1 from ${runs} where ${runs.id} = ${attachments.jobId} and ${runs.finishedAt} < ${cutoff})))`,
     )
     .$dynamic();
@@ -543,6 +549,14 @@ export async function sweepScopes(db: Db, now: Date): Promise<Scope[]> {
   );
 }
 
+const IMPORTING = sql`hashtext('dispand.importing')`;
+/** Says, until `tx` ends, that an import is storing files no row names yet. */
+export const importsFiles = (tx: Tx) => tx.execute(sql`select pg_advisory_xact_lock_shared(${IMPORTING})`);
+async function importsNone(tx: Tx): Promise<boolean> {
+  const { rows } = (await tx.execute(sql`select pg_try_advisory_xact_lock(${IMPORTING}) as none`)) as unknown as { rows: { none: boolean }[] };
+  return rows[0]!.none;
+}
+
 /** How many stored files the sweep checks against the rows at once. */
 const SWEEP_BATCH = 1000;
 
@@ -550,7 +564,7 @@ const SWEEP_BATCH = 1000;
  * Removes what no cell uses any more, past an hour: attachment rows no row of their table
  * references (a cell cleared, a field deleted or retyped, an upload never saved) or a Job's
  * files no row took (`unused`), then their files, then files the store lists with no attachment
- * row at all (a deleted table's, an interrupted upload's).
+ * row at all (a deleted table's, an interrupted upload's), but the parts of an archive to import (`imports/staged.ts`).
  * The one mechanism for every way a file stops being used.
  */
 export async function sweepAttachments(db: Db, store: FileStore, now: Date): Promise<{ removed: number }> {
@@ -568,17 +582,18 @@ export async function sweepAttachments(db: Db, store: FileStore, now: Date): Pro
           // again in a later statement, which sees every write that committed before the lock.
           const candidates = await unused(tx, cutoff, heldCutoff).for("update", { of: attachments, skipLocked: true });
           if (candidates.length === 0) return [];
+          const old = inArray(
+            attachments.id,
+            candidates.map((c) => c.id),
+          );
+          const of = await tx.selectDistinct({ id: attachments.workspaceId }).from(attachments).where(old);
+          await shareHolds(
+            tx,
+            of.map((w) => w.id),
+          );
           return tx
             .delete(attachments)
-            .where(
-              and(
-                inArray(
-                  attachments.id,
-                  candidates.map((c) => c.id),
-                ),
-                inArray(attachments.id, unused(tx, cutoff, heldCutoff)),
-              ),
-            )
+            .where(and(old, inArray(attachments.id, unused(tx, cutoff, heldCutoff))))
             .returning({ id: attachments.id, ownerId: attachments.ownerId });
         })),
       );
@@ -591,9 +606,16 @@ export async function sweepAttachments(db: Db, store: FileStore, now: Date): Pro
   let orphans = 0;
   const removeOrphans = async (old: StoredFile[]) => {
     const names = old.map((f) => f.name);
-    const known = new Set(
-      (await inScope(SYSTEM, () => db.select({ id: attachments.id }).from(attachments).where(inArray(attachments.id, names)))).map((a) => a.id),
+    const known = await inScope(SYSTEM, () =>
+      db.transaction(async (tx) => {
+        // An import stores its files before their rows commit, which may take hours: none is an orphan's until it ends.
+        if (!(await importsNone(tx))) return null;
+        const rows = await tx.select({ id: attachments.id }).from(attachments).where(inArray(attachments.id, names));
+        const parts = await tx.select({ id: importParts.id }).from(importParts).where(inArray(importParts.id, names));
+        return new Set([...rows, ...parts].map((f) => f.id));
+      }),
     );
+    if (!known) return;
     for (const f of old.filter((f) => !known.has(f.name))) {
       await store.delete(f.ownerId, f.name);
       orphans++;

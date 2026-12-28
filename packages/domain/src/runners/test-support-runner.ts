@@ -42,6 +42,9 @@ type Machine = {
   frames: ServerToRunner["type"][];
   permissions: Permissions[];
   subscriptions?: SubscriptionStatus[];
+  /** What its next hellos say besides: its CLIs, and the seq of the last event it brings back (none by default). */
+  clis?: Extract<RunnerToServer, { type: "hello" }>["clis"];
+  lastSeq?: number;
 };
 
 /** One connection of the scripted runner. */
@@ -76,10 +79,15 @@ export class ScriptedRunner {
       this.send({
         type: "hello",
         runnerVersion: "0.0.0-test",
-        clis: { claude: "2.1.248", codex: { version: "0.166.0", signedIn: true }, ...(machine.subscriptions ? { subscriptions: machine.subscriptions } : {}) },
+        clis: {
+          claude: "2.1.248",
+          codex: { version: "0.166.0", signedIn: true },
+          ...(machine.subscriptions ? { subscriptions: machine.subscriptions } : {}),
+          ...machine.clis,
+        },
         tools: [],
         sessions: this.inputs.listed(),
-        lastSeq: 0,
+        lastSeq: machine.lastSeq ?? 0,
       }),
     );
     this.ws.on("message", (data) => {

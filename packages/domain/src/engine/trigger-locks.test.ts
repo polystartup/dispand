@@ -273,6 +273,17 @@ const LISTED: Record<string, string[]> = {
   "jobs/cases.ts": ["insert cases", "lockAgents", "lockAgents", "lockRuns"],
   // The triggers of an agent's cases, under its agent's lock (`Engine.startCases`), before their Jobs are made (`createJob`).
   "jobs/case-runs.ts": ["lockTriggers"],
+  // What an import held for someone, as they accept: the workspace's agents, then the triggers, runs and fires it names them on, each through
+  // its helper, before any write. The other tables are what is held, their schedules, and what else they made, one table at a time.
+  "imports/join.ts": [
+    ...["delete ?", "delete ?", "delete ?", "lockAgents", "lockFires", "lockRuns", "lockTriggers"],
+    ...["update ?", "update ?", "update ?", "update ?", "update ?", "update triggers"],
+  ],
+  // What a failed import takes back on Better Auth's own login: the accounts it had just made, whose workspace never came to be. The other
+  // table is the apps' tokens and consents.
+  "imports/people.ts": ["delete ?", "delete user"],
+  // Of the workspace it writes: every row there was made in this transaction, and is seen by no other. The other table is its cloud sessions.
+  "imports/write.ts": ["update ?", "update triggers", "update triggers"],
   // A failure's item, locked through `lockRuns` first.
   "jobs/failures.ts": ["lockRuns", "update runs"],
   // Running a failed Job again: its agent (shared, `lockAgents`), then its trigger, before the new Job is made (`createJob`);
@@ -396,8 +407,8 @@ const LISTED: Record<string, string[]> = {
     "update triggers",
   ],
   // A webhook's delivery: its trigger held from changing (`key share`), then its item inserted. A filtered one: its trigger's counts,
-  // alone. A URL's new hash: the caller holds the row.
-  "triggers/webhooks.ts": ["lock triggers key share", "update triggers", "update triggers"],
+  // alone. A URL's new hash: the caller holds the row. A delivery kept while its workspace was held: handed over as one that comes now.
+  "triggers/webhooks.ts": ["lock triggers key share", "lock triggers key share", "update triggers", "update triggers"],
   // A conversation shared or no longer: its own row, after its `lockRun`.
   "workflows/sharing.ts": ["update runs"],
   // A workflow's save: the agents it names, shared, before its schedule's row and its own.
@@ -406,6 +417,10 @@ const LISTED: Record<string, string[]> = {
   "workspace/deletion.ts": ["delete agents", "delete runs", "lockAgents", "lockFires", "lockRuns", "lockTriggers"],
   // Someone who loses a workspace: the use they opened on their triggers there, by id through the helper, before their sign-ins and all else that ends.
   "workspace/people.ts": ["lockTriggers", "update triggers"],
+  // Another table: the row of the workspace an export starts to read, held.
+  "exports/workspace.ts": ["lock ? update"],
+  // A cancelled move: the runs it stopped, all over, locked through `lockRuns` first.
+  "workspace/readying.ts": ["lockRuns", "update runs"],
 };
 
 test("every lock and write of a trigger, its runs and its fires is the order's, or listed with its place in it", () => {

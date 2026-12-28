@@ -553,23 +553,24 @@ async function follow(tx: Tx, context: Parameters<typeof calledBy>[0] & Pick<Ini
   await recordToolUpdated(tx, context, own.id, { address: "changed" });
 }
 
+/** The client a person enters for a tool's sign-in, as its authorization server gave it to them. */
+export const OAuthClient = z.object({
+  clientId: z
+    .string()
+    .trim()
+    .min(1)
+    .max(500)
+    .refine(oneLine, "tools.oneLine" satisfies MessageKey),
+  clientSecret: z
+    .string()
+    .trim()
+    .max(2000)
+    .refine(oneLine, "tools.oneLine" satisfies MessageKey)
+    .optional(),
+});
+
 /** The client id (and secret) an authorization server gave the owner; null removes it. */
-const Client = z
-  .object({
-    clientId: z
-      .string()
-      .trim()
-      .min(1)
-      .max(500)
-      .refine(oneLine, "tools.oneLine" satisfies MessageKey),
-    clientSecret: z
-      .string()
-      .trim()
-      .max(2000)
-      .refine(oneLine, "tools.oneLine" satisfies MessageKey)
-      .optional(),
-  })
-  .nullable();
+const Client = OAuthClient.nullable();
 type Client = z.infer<typeof Client>;
 
 /** Gives the tool, held locked, another client: every sign-in made with the last one ends. Undefined when it calls another server than `row` says. */
@@ -674,7 +675,14 @@ async function startSignIn(context: Pick<InitialContext, "db" | "secrets" | "too
   const mine = row.signInMode === "private" ? await ownSignIn(context, row) : undefined;
   const store = mine ? personStore(context.db, context.secrets, row, mine) : oauthStore(context.db, context.secrets, row);
   return oauthStep("authorize", row.id, async () => {
-    const started = await context.tools.authorize({ ...toolTarget(row, context.secrets), oauth: store });
+    // Before its server registers Dispand.
+    const close = await store.claim();
+    let started;
+    try {
+      started = await context.tools.authorize({ ...toolTarget(row, context.secrets), oauth: store });
+    } finally {
+      await close();
+    }
     if (!started) bad("tools.noSignIn", { host: new URL(row.url!).host });
     // The person who started it: the callback takes it only from their session.
     const pending = { ...started.pending, userId: context.actorId, ...(runId ? { runId } : {}) };

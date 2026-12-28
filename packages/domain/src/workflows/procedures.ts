@@ -50,6 +50,7 @@ import { message, type Message } from "../messages/index.ts";
 import { ended, isJob, RUN_ENDS } from "../jobs/counts.ts";
 import { acknowledgeFailure, failureOf, failuresOf, mayAcknowledge } from "../jobs/failures.ts";
 import { rerunLinks } from "../jobs/rerun.ts";
+import { awaitedRunner } from "../questions/stuck.ts";
 import { type InitialContext, inStreamScope, untilRefused, memberProcedure, signedInProcedure, notJob } from "../rpc/context.ts";
 import { prepared } from "../db/prepared.ts";
 import { inScope } from "../db/scope.ts";
@@ -74,6 +75,7 @@ import { share, sharingOf, unshare } from "./sharing.ts";
 import { toolIdsOf } from "./tool-steps.ts";
 import { conversations, TITLE_LENGTH } from "./conversations.ts";
 import { openAgent, openTrigger, triggerReader } from "../triggers/access.ts";
+import { checkWaiting, stopWaiting, waitsFor } from "../imports/held.ts";
 import { ownershipAfter, ownershipChanges, type OwnershipAsk, personOfCall } from "../runners/grants.ts";
 import { calledBy, recordAudit } from "../audit/record.ts";
 
@@ -85,6 +87,8 @@ const asReader = (context: Pick<InitialContext, "db" | "job"> & { actorId: strin
 });
 
 const Name = z.string().trim().min(1).max(100);
+/** What a person writes in a chat. */
+export const ChatText = StorableText(100_000).trim().min(1);
 
 type WorkflowRow = typeof workflowsTable.$inferSelect;
 
@@ -145,8 +149,11 @@ async function scheduleOwnership({ db, ownerId: readerId }: RunReader, schedule:
   const { ownerId } = schedule;
   const [named] = ownerId ? await db.select({ name: user.name }).from(user).where(eq(user.id, ownerId)) : [];
   const member = !!named && !!current && (await authorize(db, ownerId!, current.organizationId, current.workspaceId));
+  const waits = await waitsFor(db, schedule.workflowId);
   return {
-    owner: member ? { name: named.name, you: ownerId === readerId } : null,
+    // Off until this person, who had it in the workspace it was loaded from, accepts their invitation (`imports/held.ts`).
+    ...(waits === null ? {} : { waitsFor: waits }),
+    owner: waits !== null ? { name: waits, you: false } : member ? { name: named.name, you: ownerId === readerId } : null,
     ...(current?.by && current.name && current.by !== ownerId ? { changedBy: { name: current.name, at: current.at } } : {}),
   };
 }
@@ -346,10 +353,12 @@ async function syncSchedule(
 ) {
   if (def.trigger.type !== "schedule") {
     await tx.delete(schedules).where(eq(schedules.workflowId, workflowId));
+    await stopWaiting(tx, workflowId);
     return;
   }
   const { cron, timezone } = def.trigger.field;
   const [existing] = await tx.select().from(schedules).where(eq(schedules.workflowId, workflowId));
+  if (existing) await checkWaiting(tx, workflowId, ask);
   const own = await ownershipAfter(tx, context, existing ?? null, ask);
   const times =
     existing?.cron === cron && existing.timezone === timezone ? {} : { cron, timezone, nextFireAt: nextFireAfter(cron, timezone, now), lastCheckedAt: now };
@@ -375,6 +384,7 @@ const setScheduleEnabled = memberProcedure.input(z.object({ id: z.string(), enab
     await refuseWorkflow(tx, context, await defOf(tx, workflow.id, workflow.currentVersion), null);
     if (!s) throw new ORPCError("NOT_FOUND", message("workflows.noSchedule"));
     if (s.enabled === input.enabled) return;
+    await checkWaiting(tx, input.id, { enabled: input.enabled });
     const resumed = input.enabled ? { nextFireAt: nextFireAfter(s.cron, s.timezone, now), lastCheckedAt: now } : {};
     await tx
       .update(schedules)
@@ -633,7 +643,7 @@ const sendChat = memberProcedure
   .input(
     z.object({
       runId: z.string(),
-      text: StorableText(100_000).trim().min(1),
+      text: ChatText,
       continueChat: z.boolean().optional(),
       skillId: z.string().max(64).optional(),
       attachmentIds: z.array(z.string().max(64)).max(MAX_RESULT_FILES).optional(),
@@ -680,7 +690,7 @@ const steerQueued = memberProcedure
 /** The owner changes a message queued while the chat was busy, while it is still pending. */
 const editQueued = memberProcedure
   .use(notJob)
-  .input(z.object({ runId: z.string(), queuedId: z.string().max(64), text: StorableText(100_000).trim().min(1) }))
+  .input(z.object({ runId: z.string(), queuedId: z.string().max(64), text: ChatText }))
   .handler(async ({ input, context }) => {
     await requireOwnedRun(asReader(context), input.runId);
     await context.engine.editQueued(input.runId, input.queuedId, input.text).catch(engineError);
@@ -729,7 +739,8 @@ const runInput = z.object({ runId: z.string() });
  * whether they may acknowledge it now (`mayAcknowledge`), and its links to its run again (`rerunLinks`). `startedBy`: the name of its person to anyone else,
  * null once they may no longer open its workspace.
  * With who reads the conversation it is in (`sharingOf`), and `consultPlan`, what a consult under it waits for at its
- * person's plan limit, as that consult's own step says it (`consultPlanHold`): no change of the run itself tells it. Polled by the run page and the chat page, so what changed
+ * person's plan limit, as that consult's own step says it (`consultPlanHold`), and `waitsForRunner`, the name of a runner that isn't connected which it needs to go on (`awaitedRunner`): no change of the run
+ * itself tells either. Polled by the run page and the chat page, so what changed
  * elsewhere shows there. `workspaceId`: the run's own, which the page that opened it may not be in.
  * `managersOnly`: it is a managers' record, which only they are answered.
  */
@@ -748,6 +759,7 @@ const access = signedInProcedure.input(runInput).handler(async ({ input, context
             .where(and(eq(user.id, run.ownerId), hasRole(context.db, run.ownerId, place.workspaceId)))
         : [];
     const consultPlan = await consultPlanHold(context.db, run);
+    const waitsForRunner = run.finishedAt ? null : await awaitedRunner(context.db, context.hub, run.id);
     return {
       workspaceId: place.workspaceId,
       managersOnly: run.managersOnly,
@@ -759,6 +771,7 @@ const access = signedInProcedure.input(runInput).handler(async ({ input, context
       rerun: await rerunLinks(context, run, may),
       conversation: await sharingOf(context.db, run, context.ownerId),
       ...(consultPlan ? { consultPlan } : {}),
+      ...(waitsForRunner === null ? {} : { waitsForRunner }),
     };
   });
 });

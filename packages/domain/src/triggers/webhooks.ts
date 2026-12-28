@@ -1,16 +1,16 @@
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
-import { and, count, eq, sql } from "drizzle-orm";
+import { asc, eq, isNull, sql } from "drizzle-orm";
 import { recordAudit } from "../audit/record.ts";
 import type { Db, Tx } from "../db/client.ts";
-import { inScope, SYSTEM } from "../db/scope.ts";
-import { agents, pollItems, triggers, type WebhookSignature, workspaces } from "../db/schema.ts";
+import { eachScope, inScope, SYSTEM } from "../db/scope.ts";
+import { agents, heldDeliveries, pollItems, triggers, type WebhookSignature, workspaces } from "../db/schema.ts";
 import { newId } from "../ids.ts";
 import { errorCode, errorKind } from "../log.ts";
 import { SecretError, type SecretBox } from "../secrets.ts";
 import { leavesOut, MAX_EVENTS } from "./model.ts";
 import { eventName, repeatKey, type SignatureHeaders, signingSecretAad, verifySignature } from "./signatures.ts";
 import { emitLog, inSpan, meter, tracer } from "../telemetry/index.ts";
-import { organizationRefusal } from "../workspace/gate.ts";
+import { heldRefusal, notHeld, organizationRefusal } from "../workspace/gate.ts";
 import { recordedPrivate, stands } from "./access.ts";
 
 // Webhook triggers: another service calls `/hooks/<secret>`, and the trigger's agent gets a Job told
@@ -143,11 +143,12 @@ export type Delivery = {
  * `not-found`, and nothing is stored. Only the sender's id says "the same event": a repeat of it stores nothing
  * (`duplicate`). Without one, each delivery is a new event under a random key, since a sender that always sends the
  * same body (a deploy hook, a ping) must start a Job each time. A trigger with a signature check (`signatures.ts`) refuses an
- * unsigned or wrongly signed delivery (`bad-signature`), answered as an unknown URL. Past `MAX_WAITING_DELIVERIES` waiting, `full`. Deliveries of one
+ * unsigned or wrongly signed delivery (`bad-signature`), answered as an unknown URL. Past `MAX_WAITING_DELIVERIES` waiting, those kept while its workspace was held included, `full`. Deliveries of one
  * trigger sent together wait their turn up to `DELIVERY_WAIT_MS`, then `busy`. While the install refuses the trigger's organization
- * (`workspace/gate.ts`), a delivery it would take is `refused` before anything is stored, for the sender to retry later. One whose event the
+ * (`workspace/gate.ts`), a delivery it would take is `refused` before anything is stored, for the sender to retry later. While its
+ * workspace is held, it is kept apart and answered the same (`held_deliveries`), or `refused` past the same count. One whose event the
  * trigger's list leaves out is `filtered`: counted by name (unless the wait ran out), never stored, apart from the deliveries that wait and their limits. Every result but `not-found`
- * and `refused` has its Audit row.
+ * and `refused` has its Audit row, one kept apart once it is replayed (`replayDeliveries`).
  */
 export function receiveDelivery(db: Db, secrets: SecretBox, delivery: Delivery, now = new Date()): Promise<{ result: DeliveryResult; triggerId?: string }> {
   // The route as a template: the path holds the secret, and no span records it (`telemetry-requests.mjs` ignores `/hooks/`).
@@ -165,7 +166,13 @@ async function store(db: Db, secrets: SecretBox, delivery: Delivery, now: Date):
   const hash = sha256(delivery.secret);
   const [found] = await inScope(SYSTEM, () =>
     db
-      .select({ id: triggers.id, hash: triggers.webhookSecretHash, workspaceId: agents.workspaceId, organizationId: workspaces.organizationId })
+      .select({
+        id: triggers.id,
+        hash: triggers.webhookSecretHash,
+        workspaceId: agents.workspaceId,
+        organizationId: workspaces.organizationId,
+        heldAt: workspaces.heldAt,
+      })
       .from(triggers)
       .innerJoin(agents, eq(agents.id, triggers.agentId))
       .innerJoin(workspaces, eq(workspaces.id, agents.workspaceId))
@@ -174,7 +181,6 @@ async function store(db: Db, secrets: SecretBox, delivery: Delivery, now: Date):
   // The lookup is by hash; the comparison itself takes the same time whatever the stored value.
   if (!found?.hash || !timingSafeEqual(Buffer.from(found.hash), Buffer.from(hash))) return { result: "not-found" };
   const scope = { organizationId: found.organizationId, workspaceId: found.workspaceId };
-  type Row = typeof triggers.$inferSelect;
   const gated = () => !!organizationRefusal(db, found.organizationId, "request");
   /** What the trigger does with the delivery, as it is now, before anything is counted or stored; null: it takes it. */
   const refusalOf = async (tx: Db | Tx, trigger: Row | undefined): Promise<"not-found" | "refused" | "bad-signature" | "filtered" | null> => {
@@ -188,16 +194,7 @@ async function store(db: Db, secrets: SecretBox, delivery: Delivery, now: Date):
     if (gated()) return "refused";
     return leavesOut(trigger.config, eventName(trigger.webhookSignature, delivery.signatures, delivery.body)) ? "filtered" : null;
   };
-  const record = (tx: Tx, trigger: Row, status: Exclude<DeliveryResult, "not-found" | "refused">) =>
-    recordAudit(tx, {
-      workspaceId: found.workspaceId,
-      ownerId: trigger.ownerId,
-      actor: { type: "agent", agentId: trigger.agentId },
-      action: "webhook.received",
-      resource: { type: "trigger", id: trigger.id },
-      result: status === "stored" || status === "duplicate" || status === "filtered" ? "ok" : "refused",
-      details: { triggerId: trigger.id, agentId: trigger.agentId, status, bytes: delivery.bytes, ...recordedPrivate(trigger) },
-    }).then(() => status);
+  const record = (tx: Tx, trigger: Row, status: Recorded) => recordDelivery(tx, found.workspaceId, trigger, status, delivery.bytes);
   const filter = async (tx: Tx, trigger: Row, until: number) => {
     // Past the wait, only its Audit row: a flood would else hold every connection of the pool on the trigger's row.
     await withinWait(tx, until, (sp) => countFiltered(sp, trigger.id, eventName(trigger.webhookSignature, delivery.signatures, delivery.body), now));
@@ -209,47 +206,154 @@ async function store(db: Db, secrets: SecretBox, delivery: Delivery, now: Date):
     const early = await refusalOf(db, seen);
     if (early === "not-found" || early === "refused") return early;
     // Filtered apart from the deliveries to store, so it never makes one wait. In a line of its own: each writes the trigger's
-    // row, and a burst of them would else hold every connection of the pool on it.
-    if (early === "filtered") return inLine(`filtered:${found.id}`, deadline, (until) => db.transaction((tx) => filter(tx, seen!, until)), Infinity);
-    return inLine(found.id, deadline, (until) =>
+    // row, and a burst of them would else hold every connection of the pool on it. A held workspace takes no write: only answered.
+    if (early === "filtered")
+      return found.heldAt
+        ? "filtered"
+        : inLine(`filtered:${found.id}`, deadline, (until) => db.transaction((tx) => filter(tx, seen!, until)), Infinity).catch((err: unknown) => {
+            if (heldRefusal(err)) return "filtered" as const;
+            throw err;
+          });
+    /** `held`: its workspace takes no write, so the delivery is kept apart (`held_deliveries`), and has its Audit row once it is replayed. */
+    const receive = (until: number, held: boolean) =>
       db.transaction(async (tx): Promise<DeliveryResult> => {
         // Read again under its lock: turned off, replaced or changed since, it receives nothing.
         const [trigger] = await tx.select().from(triggers).where(eq(triggers.id, found.id)).for("key share");
         const refusal = await refusalOf(tx, trigger);
         // While the organization is refused, nothing is stored or audited.
         if (!trigger || refusal === "not-found" || refusal === "refused" || (refusal && gated())) return refusal ?? "not-found";
-        if (refusal === "filtered") return filter(tx, trigger, until);
-        if (refusal) return record(tx, trigger, refusal);
+        if (refusal === "filtered") return held ? "filtered" : filter(tx, trigger, until);
+        if (refusal) return held ? refusal : record(tx, trigger, refusal);
         // Counted and written under one lock per trigger, waited for briefly, so deliveries sent together are all stored.
-        if (!(await lockTrigger(tx, trigger.id, until))) return record(tx, trigger, "busy");
+        if (!(await lockTrigger(tx, trigger.id, until))) return held ? "busy" : record(tx, trigger, "busy");
         // Read only once the signature is checked.
         const key = repeatKey(trigger.webhookSignature, delivery.signatures, delivery.body, delivery.key);
         const itemId = key ? `key:${key}` : `new:${randomBytes(16).toString("base64url")}`;
-        const [waiting] = await tx
-          .select({ n: count() })
-          .from(pollItems)
-          .where(and(eq(pollItems.triggerId, trigger.id), eq(pollItems.status, "deferred")));
-        if ((waiting?.n ?? 0) >= MAX_WAITING_DELIVERIES) return record(tx, trigger, "full");
         const event = eventName(trigger.webhookSignature, delivery.signatures, delivery.body);
-        const stored = await tx
-          .insert(pollItems)
-          .values({
-            id: newId("item"),
-            ownerId: trigger.ownerId,
-            triggerId: trigger.id,
-            itemId,
-            content: JSON.stringify({ contentType: delivery.contentType, event, body: delivery.body }),
-            firstSeen: now,
-            status: "deferred",
-          })
-          .onConflictDoNothing({ target: [pollItems.triggerId, pollItems.itemId] })
-          .returning({ id: pollItems.id });
-        return record(tx, trigger, stored.length ? "stored" : "duplicate");
+        const content = JSON.stringify({ contentType: delivery.contentType, event, body: delivery.body });
+        const item = { itemId, content, bytes: delivery.bytes, at: now };
+        if (!held) return deliver(tx, found.workspaceId, trigger, item);
+        // Apart from the workspace, once by its key, as the trigger would have. Past the count, for its sender to send again.
+        const { waiting, known, kept } = await alreadyThere(tx, trigger.id, itemId);
+        if (known || kept) return "duplicate";
+        if (waiting >= MAX_WAITING_DELIVERIES) return "refused";
+        await tx.insert(heldDeliveries).values({ id: newId("item"), triggerId: trigger.id, itemId, content, bytes: delivery.bytes, receivedAt: now });
+        return "stored";
+      });
+    return inLine(found.id, deadline, (until) =>
+      receive(until, found.heldAt !== null).catch((err: unknown) => {
+        // Held since it was found.
+        if (heldRefusal(err)) return receive(until, true);
+        throw err;
       }),
     );
   });
   countDelivery(result, delivery.bytes, found.id);
   return { result, triggerId: found.id };
+}
+
+/**
+ * What the trigger has already, read in one statement, as `replayDeliveries` moves one from `held_deliveries` to its items
+ * meanwhile: how many deliveries wait, those kept while its workspace was held included until they are its items too, and whether
+ * `itemId` is one of its items (`known`) or of those kept.
+ */
+async function alreadyThere(tx: Tx, triggerId: string, itemId: string): Promise<{ waiting: number; known: boolean; kept: boolean }> {
+  const items = sql`from ${pollItems} where ${eq(pollItems.triggerId, triggerId)}`;
+  const kept = sql`from ${heldDeliveries} where ${eq(heldDeliveries.triggerId, triggerId)}`;
+  const found = await tx.execute(sql`select
+    ((select count(*) ${items} and ${eq(pollItems.status, "deferred")}) + (select count(*) ${kept}))::int as "waiting",
+    exists (select 1 ${items} and ${eq(pollItems.itemId, itemId)}) as "known",
+    exists (select 1 ${kept} and ${eq(heldDeliveries.itemId, itemId)}) as "kept"`);
+  return (found as unknown as { rows: { waiting: number; known: boolean; kept: boolean }[] }).rows[0]!;
+}
+
+type Row = typeof triggers.$inferSelect;
+type Recorded = Exclude<DeliveryResult, "not-found" | "refused">;
+
+/** A delivery's Audit row, private as its trigger is (`recordedPrivate`): ids, the result and the size. */
+const recordDelivery = (tx: Tx, workspaceId: string, trigger: Row, status: Recorded, bytes: number) =>
+  recordAudit(tx, {
+    workspaceId,
+    ownerId: trigger.ownerId,
+    actor: { type: "agent", agentId: trigger.agentId },
+    action: "webhook.received",
+    resource: { type: "trigger", id: trigger.id },
+    result: status === "stored" || status === "duplicate" || status === "filtered" ? "ok" : "refused",
+    details: { triggerId: trigger.id, agentId: trigger.agentId, status, bytes, ...recordedPrivate(trigger) },
+  }).then(() => status);
+
+/**
+ * Makes a delivery one of the trigger's items, with its Audit row: as it comes, and once replayed after its workspace's hold
+ * (`replayHeld`), so both meet the same rules. Within the count of those that wait, once by its key. `trigger` is read under its
+ * lock: `for key share` with `lockTrigger`, or `for update`.
+ */
+async function deliver(tx: Tx, workspaceId: string, trigger: Row, item: { itemId: string; content: string; bytes: number; at: Date }): Promise<Recorded> {
+  const { waiting, kept } = await alreadyThere(tx, trigger.id, item.itemId);
+  if (kept) return recordDelivery(tx, workspaceId, trigger, "duplicate", item.bytes);
+  if (waiting >= MAX_WAITING_DELIVERIES) return recordDelivery(tx, workspaceId, trigger, "full", item.bytes);
+  const stored = await tx
+    .insert(pollItems)
+    .values({
+      id: newId("item"),
+      ownerId: trigger.ownerId,
+      triggerId: trigger.id,
+      itemId: item.itemId,
+      content: item.content,
+      firstSeen: item.at,
+      status: "deferred",
+    })
+    .onConflictDoNothing({ target: [pollItems.triggerId, pollItems.itemId] })
+    .returning({ id: pollItems.id });
+  return recordDelivery(tx, workspaceId, trigger, stored.length ? "stored" : "duplicate", item.bytes);
+}
+
+/**
+ * Hands the trigger's deliveries kept while its workspace was held (those `which` names, all by default) to `deliver`, in the order
+ * they came, and gives how many. `trigger` is read under its lock, as `deliver` needs: so a change of its access or owner
+ * (`leavePrivatePeriod`, which hands them over first) comes wholly before or after.
+ */
+export async function replayHeld(tx: Tx, workspaceId: string, trigger: Row, which = eq(heldDeliveries.triggerId, trigger.id)): Promise<number> {
+  const taken = await tx.delete(heldDeliveries).where(which).returning();
+  taken.sort((a, b) => a.receivedAt.getTime() - b.receivedAt.getTime() || a.id.localeCompare(b.id));
+  for (const { itemId, content, bytes, receivedAt } of taken) await deliver(tx, workspaceId, trigger, { itemId, content, bytes, at: receivedAt });
+  return taken.length;
+}
+
+/**
+ * Hands the deliveries that came while a workspace was held to their triggers, once it is held no more: here, after a move
+ * was cancelled, or where the workspace was moved to, its file holding them. Each becomes the item it would have been, in the
+ * order they came, as one that comes now (`replayHeld`); the scheduler starts their Jobs as any other's. From its tick.
+ */
+export async function replayDeliveries(db: Db): Promise<void> {
+  const scopes = () =>
+    inScope(SYSTEM, () =>
+      db
+        .selectDistinct({ organizationId: workspaces.organizationId, workspaceId: workspaces.id })
+        .from(heldDeliveries)
+        .innerJoin(triggers, eq(triggers.id, heldDeliveries.triggerId))
+        .innerJoin(agents, eq(agents.id, triggers.agentId))
+        .innerJoin(workspaces, eq(workspaces.id, agents.workspaceId))
+        .where(isNull(workspaces.heldAt)),
+    );
+  if ((await scopes()).length === 0) return;
+  await eachScope(db, scopes, async () => {
+    const waiting = await db
+      .select({ id: heldDeliveries.id, triggerId: heldDeliveries.triggerId, workspaceId: agents.workspaceId })
+      .from(heldDeliveries)
+      .innerJoin(triggers, eq(triggers.id, heldDeliveries.triggerId))
+      .innerJoin(agents, eq(agents.id, triggers.agentId))
+      .where(notHeld(agents.workspaceId))
+      .orderBy(asc(heldDeliveries.receivedAt), asc(heldDeliveries.id));
+    let replayed = 0;
+    for (const { id, triggerId, workspaceId } of waiting)
+      replayed += await db.transaction(async (tx) => {
+        // Locked as a delivery that comes now: one the trigger's lock doesn't give in time waits for the next tick.
+        const [trigger] = await tx.select().from(triggers).where(eq(triggers.id, triggerId)).for("key share");
+        if (!trigger || !(await lockTrigger(tx, trigger.id, Date.now() + DELIVERY_WAIT_MS))) return 0;
+        return replayHeld(tx, workspaceId, trigger, eq(heldDeliveries.id, id));
+      });
+    counts.counter("dispand.webhook.replayed", { description: "Deliveries kept while their workspace was held, handed to their triggers" }).add(replayed);
+  });
 }
 
 /**

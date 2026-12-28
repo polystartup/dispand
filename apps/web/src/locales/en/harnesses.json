@@ -306,6 +306,7 @@
     "hint": "By enrolling, you allow Dispand to use your {{cli}} subscription on this runner for work you start or schedule in this workspace, even while you're away. Your schedules keep running on it after someone else edits them, their agent or their workflow, and you aren't told. Nobody else can put their own work on it.",
     "runnerTools": "Runner tools of this runner ({{tools}}) run their commands next to the subscription's sign-in, on the machine: enroll only if you trust them with it.",
     "notEnrolled": "Not enrolled.",
+    "connectAgain": "Your subscription came with a copy of this workspace. Enroll it again to use it here.",
     "revoked": "Your enrollment was revoked.",
     "start": "Enroll my subscription",
     "starting": "Starting…",

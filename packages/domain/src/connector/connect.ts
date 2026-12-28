@@ -8,6 +8,7 @@ import { errorKind } from "../log.ts";
 import type { SecretBox } from "../secrets.ts";
 import { inSpan, meter, tracer } from "../telemetry/index.ts";
 import { authorize, listAuthorized } from "../workspace/authorize.ts";
+import { heldRefusal } from "../workspace/gate.ts";
 import type { GrantStores } from "./grants.ts";
 import { clientLabel, KNOWN_LABELS, labelKind } from "./model.ts";
 import { connecting } from "./provider.ts";
@@ -49,7 +50,8 @@ type Pending = {
   at: number;
 };
 
-const https = (value: string | null) => {
+/** `value` when it is an address a client may have, or be sent back to: over https, with no fragment. */
+export const httpsAddress = (value: string | null) => {
   if (!value || value.length > MAX_FIELD) return undefined;
   try {
     const url = new URL(value);
@@ -77,7 +79,7 @@ export function parseAuthorize(url: URL, appUrl: string): Omit<Pending, "at"> | 
   const params = url.searchParams;
   const keys = [...params.keys()];
   if (new Set(keys).size !== keys.length) return undefined;
-  const clientId = https(params.get("client_id"));
+  const clientId = httpsAddress(params.get("client_id"));
   const redirectUri = backTo(params.get("redirect_uri"));
   const codeChallenge = params.get("code_challenge");
   const state = params.get("state") ?? undefined;
@@ -258,7 +260,7 @@ async function describe(app: ConnectApp, handle: string, headers: Headers): Prom
 }
 
 /** What the press answers: where the browser goes next, or why it can't. */
-export type PressResult = { url: string } | { refused: "origin" | "lost" | "signIn" | "broken" | "workspace" | "model" | "used" };
+export type PressResult = { url: string } | { refused: "origin" | "lost" | "signIn" | "broken" | "workspace" | "held" | "model" | "used" };
 
 /**
  * The Connect or Cancel press, a same-origin POST from the consent page. Connect records the grant
@@ -315,7 +317,10 @@ async function press_(app: ConnectApp, handle: string, headers: Headers, press: 
       });
       return "made" as const;
     }),
-  );
+  ).catch((err: unknown) => {
+    if (heldRefusal(err)) return "held" as const;
+    throw err;
+  });
   if (created !== "made") return { refused: created };
   made.add(1, { "dispand.connector.client": labelKind(label) });
   const { url } = await connecting.run({ grantId }, () => consent(true));

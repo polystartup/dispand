@@ -277,10 +277,10 @@ test("a tick claims in the workspaces with due work, then polls in those with po
   onTestFinished(() => engine.stop());
   await new Scheduler(f.db, engine, { now: () => NOW }).tick();
   // First the conversations of people gone and the checkpoints nobody is asked about (none), then the deadline sweep's
-  // pass (no routed question lapsed anywhere), the consults to open (none), the dead reservations',
+  // pass (no routed question lapsed anywhere), the workspaces that get ready to be held (none), the consults to open (none), the dead reservations',
   // the budgets', the rule steps waiting on candidates' and the limits per Job's (nothing reserved, queued or held
   // anywhere), then the claims and the polls.
-  expect(listed).toEqual([[], [], [], [], [], [], [], [], [f.b], [f.b]]);
+  expect(listed).toEqual([[], [], [], [], [], [], [], [], [], [f.b], [f.b]]);
 });
 
 test("a failed wake of the rule steps waiting on candidates is logged, and the tick goes on", async () => {

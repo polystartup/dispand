@@ -25,7 +25,7 @@ import type { Engine } from "../engine/engine.ts";
 import type { NoticeEmail } from "../notifications/settings.ts";
 import { startedByHand } from "../engine/routing.ts";
 import type { Scheduler } from "../engine/scheduler.ts";
-import { refuseOrganization } from "../workspace/gate.ts";
+import { heldRefusal, refuseOrganization } from "../workspace/gate.ts";
 import { logError } from "../log.ts";
 import { external, isMessageKey, type Message, message, type MessageValues, SayError } from "../messages/index.ts";
 import type { RunnerHub } from "../runners/hub.ts";
@@ -64,7 +64,10 @@ export type InitialContext = {
   setup?: boolean;
   /** The identity providers this install offers at sign-in, by id and name (`providerNames`); none when absent. */
   providers?: ReturnType<typeof providerNames>;
-  /** Where password guesses through `profile.linkProvider` are counted; not counted when absent (tests). */
+  /**
+   * Where password guesses are counted: through `profile.linkProvider`, not counted when absent (tests); and an export's
+   * confirmation (`exports/confirm.ts`), in this process's memory when absent.
+   */
   rateLimits?: BetterAuthRateLimitStorage;
   /** True where the install offers deleting a workspace (`organization.deleteWorkspace`); off by default: an install of one workspace never does. */
   deleteWorkspaces?: boolean;
@@ -101,6 +104,8 @@ export type InitialContext = {
   traceUrl?: string;
   /** The commit this server was built from (`DISPAND_COMMIT`), if its build recorded one: names the runner image Settings gives (`runners/image.ts`). */
   commit?: string;
+  /** Where an export's pieces wait, encrypted (`exports/start.ts`): on a disk with room for the largest; the system's own folder when absent. */
+  exportsDir?: string;
   /** The clock schedules are computed from (tests set it); the system clock when absent. */
   now?: () => Date;
   /** How often an idle stream asks the install again about its organization (tests set it); `ORGANIZATION_RECHECK_MS` when absent. */
@@ -304,12 +309,12 @@ export function limitRefusal(error: unknown): ORPCError<"FORBIDDEN", unknown> | 
   return new ORPCError("FORBIDDEN", message(cause.message));
 }
 
-/** Every procedure answers a limit refusal with its message, whichever write hit it. */
+/** Every procedure answers a limit refusal, and a held workspace's (`heldRefusal`), with its message, whichever write hit it. */
 const limits = os.$context<InitialContext>().middleware(async ({ next }) => {
   try {
     return await next();
   } catch (err) {
-    throw limitRefusal(err) ?? err;
+    throw limitRefusal(err) ?? heldRefusal(err) ?? err;
   }
 });
 
@@ -355,13 +360,14 @@ export function inputRefusal(input: unknown): Message | undefined {
  * input: a plain `z.string()` id would reach its query and fail there, a 500. The rule the runner
  * protocol holds every string to (`storable`).
  */
-/** A failure that carries its message for a person (`SayError`), from anywhere in a procedure, answers with its code and that message. */
+/** A failure that carries its message for a person (`SayError`) as the error that answers with its code and that message; any other as it is. */
+export const saidError = (err: unknown): unknown => (err instanceof SayError ? new ORPCError(err.code, message(err.say.key, err.say.values)) : err);
+/** Answers with it from anywhere in a procedure, but a stream's own body, which goes on after it. */
 const said = os.$context<InitialContext>().middleware(async ({ next }) => {
   try {
     return await next();
   } catch (err) {
-    if (err instanceof SayError) throw new ORPCError(err.code, message(err.say.key, err.say.values));
-    throw err;
+    throw saidError(err);
   }
 });
 

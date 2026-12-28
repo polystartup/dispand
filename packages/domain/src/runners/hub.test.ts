@@ -28,9 +28,9 @@ import { type NumberedInput, RunnerHub } from "./hub.ts";
 import { handleRunnerFile } from "./attachments.ts";
 import { personalSwitch } from "./grants.ts";
 import { upgradeRunner } from "./upgrade.ts";
-import { jobIdentity, ownerContext, pairRunner, personContext, pgliteClient, recordScopes, refusing } from "./test-support.ts";
+import { jobIdentity, ownerContext, pairRunner, personContext, pgliteClient, recordScopes, refusing, setHeld } from "./test-support.ts";
 import { currentScope, inScope, SYSTEM } from "../db/scope.ts";
-import { ORGANIZATION_HEADER } from "../workspace/authorize.ts";
+import { ORGANIZATION_HEADER, WORKSPACE_HEADER } from "../workspace/authorize.ts";
 
 /**
  * Holds the hub's token lookups once they have read the runner, until `release`, to race an upgrade
@@ -157,6 +157,135 @@ test("revoked runner token is refused at upgrade", async () => {
   expect(await upgradeStatus(url, { "dispand-protocol": protocol })).toBe(401);
 });
 
+const contained = (...ids: string[]): RunnerToServer => ({
+  ...{ type: "hello", runnerVersion: "0.1.0", clis: { claude: "2.1.0", sandboxed: true }, tools: [], lastSeq: 0 },
+  sessions: ids.map((id) => ({ id, received: 1 })),
+});
+/** The owner's requests pinned to their workspace, as the organization's procedures ask. */
+const pinned = <C extends Awaited<ReturnType<typeof ownerContext>>>(context: C): C => ({
+  ...context,
+  headers: new Headers({ cookie: context.headers.get("cookie")!, [ORGANIZATION_HEADER]: context.organizationId, [WORKSPACE_HEADER]: context.workspaceId }),
+});
+const openOn = async (db: Db, runnerId: string) => (await db.select({ open: runners.openSessions }).from(runners).where(eq(runners.id, runnerId)))[0]!.open;
+
+test("a held workspace's runner is told to end what it says it has, listed nowhere, stays connected unheard until the release, then says it again", async () => {
+  vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+  cleanup.push(() => vi.useRealTimers());
+  const { context, runnerId, token, url } = await pairedRunner();
+  const seen: number[] = [];
+  context.hub.onEvent(async (_runner, _session, _event, seq) => void seen.push(seq));
+  const first = fakeRunner(url, token);
+  await first.opened;
+  first.send(contained());
+  first.send(event(1));
+  expect(await first.next()).toEqual({ type: "ack", seq: 1 });
+  await setHeld(context, true);
+  // A session the hold didn't know of.
+  first.send(event(2));
+  expect(await first.next()).toEqual({ type: "session.stop", sessionId: "ses_1" });
+  expect(await first.closed).toBe(1011);
+
+  const held = fakeRunner(url, token);
+  await held.opened;
+  held.send(contained("ses_1", "ses_2"));
+  expect(await held.next()).toEqual({ type: "session.stop", sessionId: "ses_1" });
+  expect(await held.next()).toEqual({ type: "session.stop", sessionId: "ses_2" });
+  const before = seen.length;
+  const taken = received(context.hub, runnerId, 1);
+  held.send(event(2));
+  await taken;
+  vi.advanceTimersByTime(30_000);
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  expect(held.ws.readyState).toBe(WebSocket.OPEN);
+  expect(seen).toHaveLength(before);
+  expect(context.hub.isOnline(runnerId)).toBe(false);
+  expect(await openOn(context.db, runnerId)).toEqual({});
+
+  await setHeld(context, false);
+  vi.advanceTimersByTime(30_000);
+  // The runner dials again at once at this code.
+  expect(await held.closed).toBe(1013);
+  const again = fakeRunner(url, token);
+  await again.opened;
+  again.send(contained());
+  again.send(event(2));
+  expect(await again.next()).toEqual({ type: "ack", seq: 2 });
+  expect((await context.db.select({ lastSeq: runners.lastSeq }).from(runners).where(eq(runners.id, runnerId)))[0]!.lastSeq).toBe(2);
+  expect(seen.at(-1)).toBe(2);
+});
+
+test("a hello settles what its runner has: a session it lists that nothing did, as one from before an upgrade, keeps a hold away until a hello without it", async () => {
+  const { context, runnerId, token, url } = await pairedRunner();
+  const at = { workspaceId: context.workspaceId };
+  const hold = () => call(router.organization.holdWorkspace, at, { context: pinned(context) });
+  const runner = { kind: "runner", runnerId, name: "Workstation" };
+  await expect(hold()).rejects.toMatchObject({ data: { atWork: [{ ...runner, why: "unknown" }] } });
+  const first = fakeRunner(url, token);
+  await first.opened;
+  first.send(contained("ses_old"));
+  // No step goes on with it: it is told to end, and stays listed until it has.
+  expect(await first.next()).toEqual({ type: "session.stop", sessionId: "ses_old" });
+  expect(await openOn(context.db, runnerId)).toEqual({ ses_old: {} });
+  await expect(hold()).rejects.toMatchObject({ data: { atWork: [{ kind: "session", name: "", runner: "Workstation" }] } });
+  first.ws.close();
+  await vi.waitFor(() => expect(context.hub.isOnline(runnerId)).toBe(false));
+  await expect(hold()).rejects.toMatchObject({ data: { atWork: [{ kind: "session" }, { ...runner, why: "away" }] } });
+  const second = fakeRunner(url, token);
+  await second.opened;
+  second.send(contained());
+  await vi.waitFor(() => expect(context.hub.isOnline(runnerId)).toBe(true));
+  expect(await hold()).toEqual({ held: true });
+});
+
+test("a runner marked gone is heard no more: its connection ends, nothing it had sent counts, and its token admits it nowhere", async () => {
+  const { context, runnerId, token, url } = await pairedRunner();
+  let handled!: () => void;
+  const going = new Promise<void>((resolve) => (handled = resolve));
+  const seen: number[] = [];
+  context.hub.onEvent(async (_runner, _session, _event, seq) => {
+    seen.push(seq);
+    await going;
+  });
+  const runner = fakeRunner(url, token);
+  await runner.opened;
+  runner.send(contained());
+  await vi.waitFor(() => expect(context.hub.isOnline(runnerId)).toBe(true));
+  const taken = received(context.hub, runnerId, 2);
+  runner.send(event(1));
+  runner.send(event(2));
+  await taken;
+  await call(router.organization.markRunnerGone, { workspaceId: context.workspaceId, runnerId }, { context: pinned(context) });
+  handled();
+  expect(await runner.closed).toBe(4001);
+  expect(seen).toEqual([1]);
+  const protocol = String(PROTOCOL_VERSION);
+  expect(await upgradeStatus(url, { authorization: `Bearer ${token}`, "dispand-protocol": protocol })).toBe(401);
+  // Nor by a process that never knew of it.
+  const other = new RunnerHub(context.db);
+  onTestFinished(() => other.close());
+  expect(await upgradeStatus(await listen(other), { authorization: `Bearer ${token}`, "dispand-protocol": protocol })).toBe(401);
+});
+
+test("a connection that ended while it still handles an event settles no list: its old hello takes nothing off", async () => {
+  const { context, runnerId, token, url } = await pairedRunner();
+  let handled!: () => void;
+  const going = new Promise<void>((resolve) => (handled = resolve));
+  const began = new Promise<void>((resolve) => context.hub.onEvent(() => (resolve(), going)));
+  const runner = fakeRunner(url, token);
+  await runner.opened;
+  runner.send({ ...contained(), lastSeq: 1 } as RunnerToServer);
+  runner.send(event(1));
+  await began;
+  const ended = context.hub.handOff(runnerId);
+  // What the runner started since, through a newer connection.
+  const open = { ses_new: { runId: "run_new" } };
+  await context.db.update(runners).set({ openSessions: open }).where(eq(runners.id, runnerId));
+  handled();
+  await ended;
+  expect((await context.db.select({ lastSeq: runners.lastSeq }).from(runners).where(eq(runners.id, runnerId)))[0]!.lastSeq).toBe(1);
+  expect(await openOn(context.db, runnerId)).toEqual(open);
+});
+
 test("hello records the CLI versions and marks the runner online", async () => {
   const { context, runnerId, token, url } = await pairedRunner();
   const runner = fakeRunner(url, token);
@@ -194,10 +323,14 @@ test(
     expect(handled).toEqual([runnerScope]);
     const sql = recorder.statements.map((s) => [s.scope, s.sql.slice(0, 15)]);
     expect(recorder.statements[0]!.scope).toBe(SYSTEM);
-    // hello, its subscriptions' enrollments, lastSeq, last seen.
+    // hello, with the sessions it lists, its subscriptions' enrollments, its list settled; lastSeq; last seen.
     expect(sql.slice(1)).toEqual([
       [runnerScope, 'update "runners'],
+      [runnerScope, 'select "open_se'],
       [runnerScope, 'select "id", "h'],
+      [runnerScope, 'select "open_se'],
+      [runnerScope, 'select "session'],
+      [runnerScope, 'update "runners'],
       [runnerScope, 'update "runners'],
       [runnerScope, 'update "runners'],
     ]);
@@ -1727,7 +1860,7 @@ test("enrollment binds only with both proofs: the subscriber's challenge, confir
     { id: enrollmentId, workspaceId: context.workspaceId, runnerId, userId: "mia", harness: "codex", identity: identityA },
   ]);
   expect(await call(router.runners.subscriptions, undefined, { context: mia })).toEqual([
-    { id: enrollmentId, runnerId, harness: "codex", mine: true, createdAt: expect.any(Date), signInNeeded: false },
+    { id: enrollmentId, runnerId, harness: "codex", mine: true, createdAt: expect.any(Date), signInNeeded: false, connectAgain: false },
   ]);
   const [row] = await context.db.select({ details: audit.details }).from(audit).where(eq(audit.action, "workspace.subscriptionEnrolled"));
   expect(row?.details).toEqual({ runnerId, userId: "mia" });
@@ -1816,7 +1949,7 @@ test("a manager can't enroll another person, end their subscription or read its 
   const { enrollmentId } = (await confirm(challenge)) as { enrollmentId: string };
   // The owner manages the workspace: they see the runner has an enrollment, not whose identity.
   expect(await call(router.runners.subscriptions, undefined, { context })).toEqual([
-    { id: enrollmentId, runnerId, harness: "codex", mine: false, createdAt: expect.any(Date), signInNeeded: false },
+    { id: enrollmentId, runnerId, harness: "codex", mine: false, createdAt: expect.any(Date), signInNeeded: false, connectAgain: false },
   ]);
   await expect(call(router.runners.endSubscription, { enrollmentId }, { context })).rejects.toMatchObject({ code: "NOT_FOUND" });
   // The procedure has no one to name: a challenge binds whoever started it, never the person a manager names.
@@ -1850,8 +1983,12 @@ test("a sign-in the runner reports as needed shows to the subscriber and to mana
     expect((await context.db.select({ signInNeeded: subscriptionEnrollments.signInNeeded }).from(subscriptionEnrollments))[0]?.signInNeeded).toBe(true),
   );
   const listed = async (as: typeof context) => call(router.runners.subscriptions, undefined, { context: as });
-  expect(await listed(mia)).toEqual([{ id: enrollmentId, runnerId, harness: "codex", mine: true, createdAt: expect.any(Date), signInNeeded: true }]);
-  expect(await listed(context)).toEqual([{ id: enrollmentId, runnerId, harness: "codex", mine: false, createdAt: expect.any(Date), signInNeeded: true }]);
+  expect(await listed(mia)).toEqual([
+    { id: enrollmentId, runnerId, harness: "codex", mine: true, createdAt: expect.any(Date), signInNeeded: true, connectAgain: false },
+  ]);
+  expect(await listed(context)).toEqual([
+    { id: enrollmentId, runnerId, harness: "codex", mine: false, createdAt: expect.any(Date), signInNeeded: true, connectAgain: false },
+  ]);
   expect(await listed(ava)).toEqual([{ id: enrollmentId, runnerId, harness: "codex", mine: false, createdAt: expect.any(Date) }]);
   for (const as of [mia, context, ava]) {
     expect(JSON.stringify(await listed(as))).not.toContain("a".repeat(64));

@@ -24,5 +24,12 @@ export async function vapidKeys(db: Db, secrets: SecretBox): Promise<{ publicKey
   return { publicKey: row.publicKey, privateKey: secrets.open(row.privateKey, vapidAad) };
 }
 
+/**
+ * Whether the install takes a workspace archive's key pair as its own, so that the browsers it brings go on. Every person of the install
+ * uses its one pair, so only when it holds no other workspace (`alone`), and only at the address those browsers subscribed at
+ * (`sameAddress`): they answer to no other.
+ */
+export const adoptsPushKeys = ({ alone, sameAddress }: { alone: boolean; sameAddress: boolean }): boolean => alone && sameAddress;
+
 /** A subscription's keys are bound to its endpoint, which never changes for its row. */
 export const subscriptionKeysAad = (endpoint: string) => secretAad("push_subscriptions", endpoint, "keys");

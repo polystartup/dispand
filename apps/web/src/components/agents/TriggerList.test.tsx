@@ -312,6 +312,14 @@ test("TriggerList › a trigger on hold is in French", async () => {
   expect(within(await screen.findByRole("dialog")).getByRole("button", { name: "Abandonner ce qui attend" })).toBeTruthy();
 });
 
+test("TriggerList › a trigger whose person hasn't accepted their invitation says so, never that it is paused", async () => {
+  fake.triggers.list.mockResolvedValue([{ ...daily, enabled: false, waitsFor: "Bob" }]);
+  mount();
+  const row = (await screen.findByText("Morning mail")).closest("li")!;
+  expect(within(row).getByText("Off until Bob accepts their invitation.")).toBeTruthy();
+  expect(within(row).queryByText(/Paused/)).toBeNull();
+});
+
 test("a later read that fails keeps the triggers already shown", async () => {
   fake.triggers.list.mockResolvedValue([daily]);
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });

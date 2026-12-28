@@ -6,7 +6,9 @@ import { getIP } from "better-auth/api";
 import { and, count, eq, inArray, sql } from "drizzle-orm";
 import { account, session, twoFactor, user } from "../db/schema.ts";
 import { newId } from "../ids.ts";
-import { bootstrapOrganization, DisplayName } from "../workspace/lifecycle.ts";
+import { DisplayName, PersonName } from "../text.ts";
+import { Email } from "../workspace/invitations.ts";
+import { bootstrapOrganization } from "../workspace/lifecycle.ts";
 import { type Auth, withIdentity } from "../auth.ts";
 import { inScope, refusalOf, SYSTEM } from "../db/scope.ts";
 import { agents } from "../agents/procedures.ts";
@@ -49,6 +51,7 @@ import { base, type InitialContext, signedInProcedure } from "./context.ts";
 import { PROVIDER_IDS, type ProviderId } from "../audit/model.ts";
 import { recordAudit } from "../audit/record.ts";
 import { mine } from "../workspace/authorize.ts";
+import { shareHolds } from "../workspace/hold.ts";
 import { message } from "../messages/index.ts";
 
 /** Constant-time comparison (digests have equal length whatever the inputs). */
@@ -96,8 +99,8 @@ function checkSetupCode(context: InitialContext, setupCode: string) {
 const setup = base
   .input(
     z.object({
-      name: z.string().trim().min(1),
-      email: z.email(),
+      name: PersonName,
+      email: Email,
       organizationName: DisplayName.optional(),
       workspaceName: DisplayName.optional(),
       setupCode: z.string().max(256),
@@ -122,7 +125,7 @@ const setup = base
         await tx.execute(sql`select pg_advisory_xact_lock(hashtext('dispand:setup'))`);
         const [row] = await tx.select({ n: count() }).from(user);
         if (row && row.n > 0) throw new ORPCError("FORBIDDEN", message("auth.setupRefused"));
-        await tx.insert(user).values({ id: ownerId, name: input.name, email: input.email.toLowerCase() });
+        await tx.insert(user).values({ id: ownerId, name: input.name, email: input.email });
         await tx.insert(account).values({
           id: newId("acct"),
           accountId: ownerId,
@@ -181,7 +184,12 @@ const resetPassword = base
         await tx.delete(session).where(eq(session.userId, userId));
       },
       async (tx) => {
-        for (const { organizationId, workspaceId } of await mine(tx, userId)) {
+        const opens = await mine(tx, userId);
+        await shareHolds(
+          tx,
+          opens.map((w) => w.workspaceId),
+        );
+        for (const { organizationId, workspaceId } of opens) {
           if (refusalOf(context.db, organizationId)) continue;
           const row = { workspaceId, ownerId: userId, actor: { type: "user", userId }, resource: { type: "user", id: userId } } as const;
           await recordAudit(tx, { ...row, action: "profile.passwordReset" });

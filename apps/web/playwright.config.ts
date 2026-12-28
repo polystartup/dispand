@@ -59,6 +59,7 @@ const main = [
       "consent-escalation",
       "inbox-pass",
       "invitation-workspaces",
+      "load-copy",
       "plugin-scan",
       "assistant",
       "harness-choice",
@@ -75,7 +76,7 @@ const main = [
 ];
 
 /**
- * The own app of consent-escalation.spec.ts, inbox-pass.spec.ts and invitation-workspaces.spec.ts, started with the
+ * The own app of consent-escalation.spec.ts, inbox-pass.spec.ts, invitation-workspaces.spec.ts and load-copy.spec.ts, started with the
  * "custom-setup" project: there the person who started a run has a second before its question
  * escalates, which would move any other spec's questions, a manager may take over an item after 20 seconds, not a day, and an organization may have several
  * workspaces, where the other apps keep one as a self-hosted install does, and plugins are scanned by a stand-in
@@ -94,10 +95,10 @@ const projects = [
     { name: `setup-${name}`, testMatch: /auth\.setup\.ts$/, use: { baseURL: `http://localhost:${port}` } },
     { name, ...match, dependencies: [`setup-${name}`], use: { baseURL: `http://localhost:${port}`, storageState: authFile(name) } },
   ]),
-  // consent-escalation.spec.ts, inbox-pass.spec.ts, invitation-workspaces.spec.ts and plugin-scan.spec.ts run here, on an app of their own (`CONSENT_APP`).
+  // consent-escalation.spec.ts, inbox-pass.spec.ts, invitation-workspaces.spec.ts, load-copy.spec.ts and plugin-scan.spec.ts run here, on an app of their own (`CONSENT_APP`).
   {
     name: "custom-setup",
-    testMatch: specs("custom-setup", "consent-escalation", "inbox-pass", "invitation-workspaces", "plugin-scan"),
+    testMatch: specs("custom-setup", "consent-escalation", "inbox-pass", "invitation-workspaces", "load-copy", "plugin-scan"),
     use: { baseURL: "http://localhost:3101" },
   },
   { name: "assistant", testMatch: specs("assistant"), use: { baseURL: "http://localhost:3102" } },

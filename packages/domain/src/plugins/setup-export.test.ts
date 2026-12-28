@@ -945,7 +945,7 @@ const FATES = {
     ...{ owner: "people", workspaceKey: "workspaceKeys", changedBy: HISTORY, nextFireAt: DERIVED, waitingForBudget: DERIVED },
     ...{ tryRefused: DERIVED, conditionProblem: "remake", doneWhenProblem: "remake", webhookUrlAt: "webhooks", webhookSignature: "webhooks" },
     ...{ lastFires: HISTORY, lastPolls: HISTORY, lastDeliveries: HISTORY, webhookFiltered: HISTORY, lastEvents: HISTORY, updatedAt: HISTORY },
-    ...{ heldAt: "draft", heldBy: HISTORY, waiting: DERIVED, oldestWaiting: DERIVED },
+    ...{ heldAt: "draft", heldBy: HISTORY, waiting: DERIVED, oldestWaiting: DERIVED, waitsFor: DERIVED },
     ...{ access: "people", information: DERIVED, withoutAccount: DERIVED, drops: DERIVED },
   } satisfies Record<keyof Of<typeof getTriggers>[number], Fate>,
   table: { id: ID, name: "draft", primitive: "draft", fields: "nameField", parent: "remake", managersOnly: "managersOnly" } satisfies Record<
@@ -974,7 +974,7 @@ const FATES = {
     ...{ id: ID, name: "draft", version: HISTORY, def: "rowRefs", updatedAt: HISTORY, archived: DERIVED, schedule: "draft", fires: HISTORY },
   } satisfies Record<keyof Of<typeof getWorkflow>, Fate>,
   schedule: {
-    ...{ enabled: "draft", nextFireAt: DERIVED, workspaceKey: "workspaceKeys", owner: "people", changedBy: HISTORY },
+    ...{ enabled: "draft", nextFireAt: DERIVED, workspaceKey: "workspaceKeys", owner: "people", changedBy: HISTORY, waitsFor: DERIVED },
   } satisfies Record<keyof NonNullable<Of<typeof getWorkflow>["schedule"]>, Fate>,
   settings: {
     workspaceId: ID,

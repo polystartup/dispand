@@ -1,6 +1,6 @@
 import { ORPCError } from "@orpc/server";
 import { message } from "../messages/index.ts";
-import { and, eq } from "drizzle-orm";
+import { and, count, eq, sql } from "drizzle-orm";
 import { z } from "zod";
 import {
   acceptInvitation,
@@ -17,20 +17,18 @@ import {
 import { lifecycle } from "./lifecycle.ts";
 import { contacts, managed, mine, people, removePerson } from "./people.ts";
 import { reviewSignals } from "../assistant/review.ts";
+import { readying } from "./readying.ts";
 import { calledBy, recordAudit } from "../audit/record.ts";
 import { strictPermissionsOf } from "../agents/tool-ask.ts";
-import { organizations, workspaceSettings } from "../db/schema.ts";
+import { agents, heldDeliveries, organizations, triggers, workspaces, workspaceSettings } from "../db/schema.ts";
 import { inScope } from "../db/scope.ts";
-import { checkpointOf, DEFAULT_CHECKPOINT } from "../engine/roots.ts";
+import { Checkpoint, checkpointOf, DEFAULT_CHECKPOINT } from "../engine/roots.ts";
 import { filesLimitOf, MIB } from "../data/files.ts";
 import { managerProcedure, memberProcedure, notJob } from "../rpc/context.ts";
 import { limitsOf } from "../spending/limits.ts";
 import { manages } from "./authorize.ts";
 import { auditedEverywhere } from "./organization.ts";
 import { createTeam, deleteTeam, teams, updateTeam } from "./teams.ts";
-
-/** How many Jobs of one root cause go before a person is asked to let them go on. */
-export const Checkpoint = z.number().int().min(1).max(100_000);
 
 /** The workspace's checkpoint. */
 const checkpoint = memberProcedure.handler(async ({ context }) => ({ checkpoint: await checkpointOf(context.db, context.access.workspaceId) }));
@@ -149,6 +147,25 @@ const setStrictPermissions = managerProcedure.input(z.object({ strict: z.boolean
   return { strict };
 });
 
+/** Whether the workspace is held (`workspace/gate.ts`), since which export when it was exported to move, or gets ready to be held (`workspace/readying.ts`): what every page of it says at its top. `late`: how many webhook deliveries its file lacks, which came since. */
+const held = memberProcedure.handler(async ({ context }) => {
+  const [row] = await context.db
+    .select({ heldAt: workspaces.heldAt, exportedAt: workspaces.exportedAt, readying: sql<boolean>`${readying(workspaces.id)}` })
+    .from(workspaces)
+    .where(eq(workspaces.id, context.access.workspaceId));
+  const exportedAt = (row?.heldAt && row.exportedAt) ?? null;
+  // Those the export's own read didn't find (`exports/start.ts`), whatever time each was received at.
+  const [late] = exportedAt
+    ? await context.db
+        .select({ n: count() })
+        .from(heldDeliveries)
+        .innerJoin(triggers, eq(triggers.id, heldDeliveries.triggerId))
+        .innerJoin(agents, eq(agents.id, triggers.agentId))
+        .where(and(eq(agents.workspaceId, context.access.workspaceId), eq(heldDeliveries.exported, false)))
+    : [];
+  return { held: !!row?.heldAt, readying: !!row?.readying, exportedAt, late: late?.n ?? 0 };
+});
+
 /** What could be better in the workspace (`assistant/review.ts`), its hours read in the workspace's budget time zone. */
 const review = memberProcedure.handler(async ({ context }) => {
   const { timeZone } = await limitsOf(context.db, context.access.workspaceId);
@@ -183,5 +200,6 @@ export const workspace = {
   strictPermissions,
   setStrictPermissions,
   review,
+  held,
   ...lifecycle,
 };

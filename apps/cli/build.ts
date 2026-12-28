@@ -13,6 +13,7 @@ import { copyFileSync, cpSync, readFileSync, rmSync, writeFileSync } from "node:
 import { createRequire } from "node:module";
 import { dirname } from "node:path";
 import { build } from "esbuild";
+import { writeNotices } from "../../scripts/third-party-notices.ts";
 import { pluginCheckBundle, requireBanner } from "./plugin-check-bundle.ts";
 
 const web = "../web";
@@ -100,19 +101,8 @@ const packages = new Set(
 const styles = ["tailwindcss", "tw-animate-css", "@fontsource-variable/hanken-grotesk", "@fontsource-variable/sora"].map(
   (name) => `${web}/node_modules/${name}`,
 );
-const notices = spawnSync(
-  process.execPath,
-  [
-    "../../scripts/third-party-notices.ts",
-    "dist/THIRD_PARTY_NOTICES.md",
-    `${webOut}/client/.vite/licenses.json`,
-    `${webOut}/server/.vite/licenses.json`,
-    ...styles,
-    ...packages,
-  ],
-  { stdio: "inherit" },
-);
-if (notices.status !== 0) throw new Error("the third-party notices failed");
+// In this process: as a command, the packages' paths outgrow what Windows lets one command line hold.
+writeNotices("dist/THIRD_PARTY_NOTICES.md", [`${webOut}/client/.vite/licenses.json`, `${webOut}/server/.vite/licenses.json`, ...styles, ...packages]);
 rmSync(webOut, { recursive: true, force: true });
 
 const server = (await import(new URL("dist/try/server/server.mjs", import.meta.url).href)) as typeof import("./src/try/server.ts");

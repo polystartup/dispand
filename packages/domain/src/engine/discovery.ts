@@ -12,6 +12,7 @@ import {
   pollItems,
   questions,
   roots,
+  runners,
   runs,
   schedules,
   stepRuns,
@@ -23,13 +24,16 @@ import {
 import { inScope, SYSTEM, type Scope } from "../db/scope.ts";
 import { MAX_HELD_POLL_ITEMS } from "../triggers/webhooks.ts";
 import { hasRole, isManager } from "../workspace/authorize.ts";
+import { readying, readyingLapsed } from "../workspace/readying.ts";
+import { notHeld } from "../workspace/gate.ts";
 import { ACTIVE_STEP, OPEN_STEP } from "./step-status.ts";
 import { standing } from "../triggers/access.ts";
 
 // Background work that spans workspaces runs per workspace through `eachScope`: these listings say
 // which workspaces have work due, read under SYSTEM (ids, workspace ids, status and scheduling
 // columns only). Each one is built from the predicates of the claim or recovery listing it feeds,
-// exported here and used there, so the two can't drift apart.
+// exported here and used there, so the two can't drift apart. None finds the work of a held workspace
+// (`notHeld`): it waits as it is, and `Engine.redrainReleased` goes on with it once released.
 
 export const ACTIVE_RUN: RunStatus[] = ["running", "waiting"];
 
@@ -52,7 +56,7 @@ export const dueTrigger = (db: Db | Tx, kind: "schedule" | "poll", now: Date) =>
  * A trigger the tick visits for what waits on it: one on hold isn't, so however many are held, none takes the place of one that
  * can start. Off, it is visited all the same, held or not: what waits on it is refused.
  */
-export const notHeld = or(isNull(triggers.heldAt), eq(triggers.enabled, false));
+export const triggerNotHeld = or(isNull(triggers.heldAt), eq(triggers.enabled, false));
 /** An event's root is paused (or absent: a person's write before its first Job). */
 export const notPaused = or(isNull(roots.state), ne(roots.state, "paused"));
 export const dueEvent = and(isNull(events.processedAt), notPaused);
@@ -62,12 +66,15 @@ export const deferredPollItem = eq(pollItems.status, "deferred");
 /**
  * The organizations a tick's claims may take work of: those the install was asked about and allows
  * (`Scheduler.claim`), or null when it refuses none. Anything else stays due, unclaimed, like a
- * paused root's events: a refused organization's, and one with nothing due when they were asked.
+ * paused root's events: a refused organization's, one with nothing due when they were asked, and a held workspace's always.
  */
 export type Allowed = string[] | null;
-/** A claimed row's workspace (`of`, a scalar subquery) in one of the `allowed` organizations. */
+/** A claimed row's workspace (`of`, a scalar subquery), not held, in one of the `allowed` organizations. */
 const within = (allowed: Allowed, of: SQL) =>
-  allowed === null ? undefined : sql`${of} in (select ${workspaces.id} from ${workspaces} where ${inArray(workspaces.organizationId, allowed)})`;
+  and(
+    notHeld(of),
+    allowed === null ? undefined : sql`${of} in (select ${workspaces.id} from ${workspaces} where ${inArray(workspaces.organizationId, allowed)})`,
+  );
 const agentWorkspace = sql`(select ${agents.workspaceId} from ${agents} where ${agents.id} = ${triggers.agentId})`;
 const triggerWorkspace = (triggerId: typeof eventFires.triggerId | typeof pollItems.triggerId) =>
   sql`(select ${agents.workspaceId} from ${triggers} join ${agents} on ${agents.id} = ${triggers.agentId} where ${triggers.id} = ${triggerId})`;
@@ -89,7 +96,8 @@ export const idleChatTurn = and(
   eq(stepRuns.working, false),
   isNull(stepRuns.queuedAt),
   isNull(stepRuns.pendingAction),
-  isNull(stepRuns.resumeAfterSession),
+  // Nor waiting for a session to end; one that ended to move its workspace has nothing left to wait for.
+  sql`${stepRuns.resumeEnded} is not false`,
   isNull(stepRuns.codexInputId),
   sql`${stepRuns.start} @> '{"interactive":true}' and ${stepRuns.start}->'expectedOutputs' = '[]'::jsonb`,
   sql`not exists (select 1 from ${messages} where ${messages.stepRunId} = ${stepRuns.id} and ${messages.role} = 'user' and ${messages.deliveredAt} is null)`,
@@ -97,16 +105,32 @@ export const idleChatTurn = and(
     (${questions.status} = 'pending' or (${questions.status} = 'answered' and ${questions.sessionId} = ${stepRuns.sessionId} and ${questions.deliveredAt} is null)))`,
   sql`not exists (select 1 from ${stepRuns} other where other.run_id = ${stepRuns.runId} and other.id <> ${stepRuns.id} and other.status not in ('succeeded', 'skipped'))`,
 );
+/**
+ * A step whose session is live and in no turn: between a chat's turns, waiting for an answer, or for a slot (`Engine.endAtRest`).
+ * One whose start is on its way, or whose next turn is, has its slot.
+ */
+export const liveAtRest = and(
+  inArray(stepRuns.status, ACTIVE_STEP),
+  isNotNull(stepRuns.startDeliveredAt),
+  isNull(stepRuns.resumeAfterSession),
+  or(
+    eq(stepRuns.status, "waiting"),
+    and(eq(stepRuns.working, false), or(eq(stepRuns.turnStatus, "idle"), and(eq(stepRuns.turnStatus, "unknown"), isNotNull(stepRuns.harnessId)))),
+  ),
+  sql`(exists (select 1 from ${runners} where ${runners.id} = ${stepRuns.runnerId} and ${runners.openSessions} ? ${stepRuns.sessionId})
+    or exists (select 1 from ${cloudSessions} where ${cloudSessions.id} = ${stepRuns.sessionId} and ${cloudSessions.status} <> 'done'))`,
+)!;
 export const noQueuedChatInput = sql`not exists (select 1 from ${chatQueue} where ${chatQueue.stepRunId} = ${stepRuns.id} and
     (${chatQueue.state} in ('pending', 'steering') or (${chatQueue.state} = 'dispatched' and ${chatQueue.ackedAt} is null)))`;
 /** The engine settles a turn only once its private input queue is also clear. */
 export const idleChat = and(idleChatTurn, noQueuedChatInput);
 /** A step of a run that has ended, left running or waiting with no session to close it: a loop, or a Tool step a restart cut (`Engine.closeEnded`). */
-export const sessionlessEnded = and(not(activeRun), inArray(stepRuns.status, ACTIVE_STEP), isNull(stepRuns.sessionId));
+export const sessionlessEnded = and(notHeld(runs.workspaceId), not(activeRun), inArray(stepRuns.status, ACTIVE_STEP), isNull(stepRuns.sessionId));
 /** Handed a slot to deliver answers and messages, or to resume. */
 export const handedStep = and(eq(stepRuns.working, true), inArray(stepRuns.pendingKind, ["deliver", "resume"]));
 /** Held while its root was paused, the root gone on since (`roots` joined). */
 export const heldStep = and(
+  notHeld(runs.workspaceId),
   eq(roots.state, "going"),
   inArray(stepRuns.status, ACTIVE_STEP),
   isNotNull(stepRuns.sessionId),
@@ -116,6 +140,7 @@ export const heldStep = and(
 );
 /** A harness (joined) with a step queued and a place free: what `slots.next` hands out. */
 export const queuedWithRoom = and(
+  notHeld(harnesses.workspaceId),
   queuedStep,
   sql`(select count(*) from ${stepRuns} w where w.harness_id = ${harnesses.id} and w.working) < ${harnesses.maxWorking}`,
 );
@@ -126,6 +151,7 @@ export const queuedWithRoom = and(
  * former one to end.
  */
 export const heldWork = and(
+  notHeld(runs.workspaceId),
   or(isNull(runs.rootId), eq(roots.state, "going")),
   activeRun,
   inArray(stepRuns.status, OPEN_STEP),
@@ -136,6 +162,7 @@ export const heldWork = and(
 );
 /** Held at a limit (`BudgetHolds.hold`): an open step of a run still going, marked by a budget, its limit per Job or its person's plan limit, holding no slot and out of the queue (`Engine.releaseBudgets`). */
 export const limitHeldStep = and(
+  notHeld(runs.workspaceId),
   activeRun,
   inArray(stepRuns.status, OPEN_STEP),
   inArray(stepRuns.pendingPaused, ["budget", "jobLimit", "planLimit"]),
@@ -145,7 +172,7 @@ export const limitHeldStep = and(
 /** A consult asked while its root was paused or its organization refused: no consulted Job yet (`Consulting.openWaitingConsults`). */
 export const waitingConsult = and(eq(questions.kind, "consult"), eq(questions.status, "pending"), isNull(questions.consultRunId));
 /** One to open now: its asking run (`runs`) going, its root (`roots`, joined) too. */
-export const consultToOpen = and(waitingConsult, activeRun, eq(roots.state, "going"));
+export const consultToOpen = and(notHeld(runs.workspaceId), waitingConsult, activeRun, eq(roots.state, "going"));
 const runWorkspace = sql`(select ${runs.workspaceId} from ${runs} where ${runs.id} = ${questions.runId})`;
 /** Asked by a managers' record in no conversation (`runs.managers_only`): only who manages the workspace has it. */
 export const forManagers = sql`exists (select 1 from ${runs} where ${runs.id} = ${questions.runId} and ${runs.managersOnly} and ${runs.conversationId} is null)`;
@@ -165,6 +192,7 @@ const inConversation = and(
  */
 export const lapsedEscalation = (db: Db | Tx, now: Date) =>
   and(
+    notHeld(sql`(select ${runs.workspaceId} from ${runs} where ${runs.id} = ${questions.runId})`),
     eq(questions.status, "pending"),
     isNotNull(questions.runId),
     // About someone's own account: nobody else's to answer.
@@ -178,7 +206,9 @@ export const leftConversation = (db: Db | Tx) =>
     db
       .select({ id: conversation.id })
       .from(conversation)
-      .where(and(eq(conversation.id, runs.conversationId), not(hasRole(db, conversation.ownerId, conversation.workspaceId)))),
+      .where(
+        and(eq(conversation.id, runs.conversationId), notHeld(conversation.workspaceId), not(hasRole(db, conversation.ownerId, conversation.workspaceId))),
+      ),
   );
 /** A step at work or waiting: its run may be over, a branch's turn being left to finish (`Engine.closeEnded`). */
 export const activeStep = inArray(stepRuns.status, ACTIVE_STEP);
@@ -187,6 +217,7 @@ export const asksInRun = and(eq(questions.status, "pending"), isNull(questions.r
 /** A root paused with no Approval pending (`Checkpoints.askAgain`): its Approval went with the conversation it was asked in. */
 export const unaskedRoot = (db: Db | Tx) =>
   and(
+    notHeld(roots.workspaceId),
     eq(roots.state, "paused"),
     notExists(
       db
@@ -196,7 +227,12 @@ export const unaskedRoot = (db: Db | Tx) =>
     ),
   );
 /** A consult whose consulted run (`runs`, joined on `consult_run_id`) ended unanswered. */
-export const unansweredConsult = and(eq(questions.kind, "consult"), eq(questions.status, "pending"), inArray(runs.status, ["succeeded", "failed"]));
+export const unansweredConsult = and(
+  notHeld(runs.workspaceId),
+  eq(questions.kind, "consult"),
+  eq(questions.status, "pending"),
+  inArray(runs.status, ["succeeded", "failed"]),
+);
 export const liveCloudStep = inArray(stepRuns.status, ["pending", "running", "waiting"]);
 
 const scope = { organizationId: workspaces.organizationId, workspaceId: workspaces.id };
@@ -236,7 +272,7 @@ export function eventScopes(db: Db): Promise<Scope[]> {
         .leftJoin(roots, eq(roots.id, events.rootId))
         .innerJoin(workspaces, eq(workspaces.id, events.workspaceId))
         .where(dueEvent),
-    () => ofTriggers(db).innerJoin(eventFires, eq(eventFires.triggerId, triggers.id)).where(and(deferredEventFire, notHeld)),
+    () => ofTriggers(db).innerJoin(eventFires, eq(eventFires.triggerId, triggers.id)).where(and(deferredEventFire, triggerNotHeld)),
   );
 }
 
@@ -244,7 +280,7 @@ export function eventScopes(db: Db): Promise<Scope[]> {
 export function pollScopes(db: Db, now: Date): Promise<Scope[]> {
   return listed(
     () => ofTriggers(db).where(dueTrigger(db, "poll", now)),
-    () => ofTriggers(db).innerJoin(pollItems, eq(pollItems.triggerId, triggers.id)).where(and(deferredPollItem, notHeld)),
+    () => ofTriggers(db).innerJoin(pollItems, eq(pollItems.triggerId, triggers.id)).where(and(deferredPollItem, triggerNotHeld)),
   );
 }
 
@@ -309,7 +345,11 @@ export function heldScopes(db: Db): Promise<Scope[]> {
  * (`models/resolve.ts`) takes one whose budget reset or whose window passed, with no slot freed to offer it.
  */
 export function waitingScopes(db: Db): Promise<Scope[]> {
-  return listed(() => ofRuns(db).innerJoin(stepRuns, eq(stepRuns.runId, runs.id)).where(and(activeRun, queuedStep)));
+  return listed(() =>
+    ofRuns(db)
+      .innerJoin(stepRuns, eq(stepRuns.runId, runs.id))
+      .where(and(notHeld(runs.workspaceId), activeRun, queuedStep)),
+  );
 }
 
 /** Workspaces with a step queued for a free place, a step held, or a consult to open (`Engine.redrain`). */
@@ -333,6 +373,29 @@ const consultsToOpen = (db: Db) => () =>
 /** Workspaces with a consult to open (`Engine.redrain`, on every tick, gate or not). */
 export function consultScopes(db: Db): Promise<Scope[]> {
   return listed(consultsToOpen(db));
+}
+
+/** A workspace whose hold ended, what waited in it not yet all gone on. */
+export const released = and(isNotNull(workspaces.releasedAt), isNull(workspaces.heldAt));
+
+/** Workspaces released since their work last went on, or whose time to get ready for a hold ran out (`Engine.redrainReleased`). */
+export function releasedScopes(db: Db, now: Date): Promise<Scope[]> {
+  return listed(() =>
+    db
+      .selectDistinct(scope)
+      .from(workspaces)
+      .where(or(released, readyingLapsed(now))),
+  );
+}
+
+/** Workspaces that get ready to be held, whose sessions end between their turns (`Engine.endAtRest`), or `only` that one, whether it does or not. */
+export function readyingScopes(db: Db, now: Date, only?: string): Promise<Scope[]> {
+  return listed(() =>
+    db
+      .selectDistinct(scope)
+      .from(workspaces)
+      .where(only ? eq(workspaces.id, only) : readying(workspaces.id, now)),
+  );
 }
 
 /** Every workspace: for the startup routines, which bring each one up to this build. */

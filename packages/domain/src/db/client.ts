@@ -86,6 +86,8 @@ function releaseFailedBegin(db: NodePgDatabase<typeof schema> & { $client: Pool 
 
 /** The driver's client: a node-postgres pool ends, a PGlite closes. */
 const clientOf = (db: Db) => (db as unknown as { $client: { end?: () => Promise<void>; close?: () => Promise<void> } }).$client;
+/** Whether everything on `db` waits for a transaction under way: PGlite has one connection. */
+export const hasOneConnection = (db: Db): boolean => "waitReady" in clientOf(db);
 
 /** Closes the connections `openDb` opened (pool or PGlite), so the process can exit. */
 export async function closeDb(db: Db): Promise<void> {
@@ -135,12 +137,28 @@ export async function migrateDb(db: Db, migrationsFolder = defaultMigrationsFold
   await inScope(SYSTEM, async () => {
     if (clientOf(db).end) {
       const { migrate } = await import("drizzle-orm/node-postgres/migrator");
-      await migrate(db as Parameters<typeof migrate>[0], { migrationsFolder });
+      await migrate(pastHolds(db) as Parameters<typeof migrate>[0], { migrationsFolder });
     } else {
       const { migrate } = await import("drizzle-orm/pglite/migrator");
-      await migrate(db as Parameters<typeof migrate>[0], { migrationsFolder });
+      await migrate(pastHolds(db) as Parameters<typeof migrate>[0], { migrationsFolder });
     }
   });
+}
+
+/**
+ * `db` for drizzle's migrator, which runs every pending migration in one transaction: that one alone passes the holds
+ * (`dispand_past_hold()`), so a migration that rewrites rows never keeps the app from starting over a held workspace.
+ */
+function pastHolds(db: Db): Db {
+  // drizzle's own field, which its migrator takes the transaction from.
+  const { session } = db as unknown as { session: { transaction: Db["transaction"] } };
+  const transaction: Db["transaction"] = (work, config) =>
+    session.transaction(async (tx) => {
+      await tx.execute(sql`select set_config('dispand.past_hold', 'migrate', true)`);
+      return work(tx);
+    }, config);
+  const inner: unknown = Object.create(session, { transaction: { value: transaction } });
+  return Object.create(db, { session: { value: inner } }) as Db;
 }
 
 /** `url`'s database held for this process's engine (`lockDatabase`). */

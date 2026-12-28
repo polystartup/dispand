@@ -178,6 +178,10 @@ After downtime, the times a schedule missed collapse into one fire, for the late
 
 A schedule's Jobs run on its owner's [subscription](../runners/subscriptions.md) when they have one enrolled on the runner, even after someone else edits the schedule, its agent or its instructions; the sheet says who changed it last. Otherwise, and when **Runs on** is **Workspace model key**, they run on the runner's model key, or on a bare install on the machine's own CLI login: see [Model keys and machine logins](../runners/credentials.md). Anyone who can edit the schedule can put it on the model key; only its owner takes it back. Picking **Your subscription** on someone else's schedule makes it yours when you save: its future Jobs and their approval requests come to you. **Make it mine**, next to the owner's name above **Save**, does the same for any trigger that starts by itself, without changing what it runs on. An agent such as Stem may propose either change: the approval card shows **Runs on** before and after, and only you can approve putting a trigger on your own subscription. Taking over a button or a chat trigger shows **Its Jobs** instead: only whose they become, since a Job someone starts by hand runs on that person's subscription anyway. The runner must also be online at the scheduled time. A Job for a runner that is off, such as a laptop that sleeps, waits and starts when the runner reconnects, so for work on a schedule, use a machine that stays on. See [Runners](../runners/index.md).
 
+In a workspace [loaded from a copy](../workspace/export.md#who-comes-with-it), a trigger that starts by itself (any kind but **Chat** and **Button**) whose owner was invited says "Off until Bob accepts their invitation." It can't be turned on before then, unless you choose **Make it mine**. Once they accept, it is theirs again, on or off as it was in the copy.
+
+A **Chat** or a **Button** of theirs keeps working for everyone meanwhile. Its Job is the person's who starts it: it uses their subscription or the workspace's model key, never the subscription of someone who hasn't accepted.
+
 ## Table change
 
 The Job starts when a row of a table changes, and is told the change.
@@ -248,7 +252,7 @@ What the service gets back:
 | `413` | The body is larger than 256 KiB. |
 | `415` | The body isn't text. |
 | `429` | Too many calls: 100 deliveries already wait for this trigger (on hold, held by a budget or past its cap), or one address sent more than 120 calls in a minute. Try again later. Deliveries sent together (GitHub often sends several for one action) wait their turn, up to 3 seconds, instead of getting `429`. |
-| `503` | The organization can't be used right now, so the delivery isn't stored. Try again later: deliveries are taken again once the organization can be used. |
+| `503` | The organization can't be used right now, or its [workspace is being moved](../workspace/being-moved.md) and already keeps 100 deliveries for this trigger, so the delivery isn't stored. Try again later: deliveries are taken again after that. |
 
 A delivery sent again with the same id starts no second Job. Dispand reads the id from GitHub's `X-GitHub-Delivery` header, else from an `Idempotency-Key` header. Without either, every call is a new event, even with the same body: a service that sends the same body each time (a deploy hook, a ping) starts a Job each time. Such a service that retries after a lost answer can start a second Job for one event; to avoid it, have it send an `Idempotency-Key` header, in ASCII, that stays the same across its retries of one event. With that key, a script can [read the Job the delivery started](../reference/api.md#read-the-job-a-webhook-delivery-started).
 

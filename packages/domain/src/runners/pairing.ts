@@ -285,21 +285,23 @@ export async function findRunnerByToken(db: Db, token: string) {
         organizationId: workspaces.organizationId,
         tokenHash: runners.tokenHash,
         lastSeq: runners.lastSeq,
+        heldAt: workspaces.heldAt,
       })
       .from(runners)
       .innerJoin(workspaces, eq(workspaces.id, runners.workspaceId))
       .where(and(eq(runners.tokenHash, hash), isNull(runners.revokedAt))),
   );
   if (!runner?.tokenHash || !timingSafeEqual(Buffer.from(runner.tokenHash, "hex"), Buffer.from(hash, "hex"))) return null;
-  const { id, ownerId, workspaceId, organizationId, lastSeq, tokenHash } = runner;
-  return { id, ownerId, workspaceId, lastSeq, tokenHash, scope: { organizationId, workspaceId } };
+  const { id, ownerId, workspaceId, organizationId, lastSeq, tokenHash, heldAt } = runner;
+  return { id, ownerId, workspaceId, lastSeq, tokenHash, held: heldAt !== null, scope: { organizationId, workspaceId } };
 }
 
 /**
  * Revokes a runner of the workspace, whoever registered it, for its manager (re-checked here): its
- * token stops working, and an approval not yet collected can't be. Returns false if not found.
+ * token stops working, and an approval not yet collected can't be. Returns false if not found. One a harness uses is refused,
+ * but when it is `gone`: its harnesses stay on it, to move to another runner (`runners.move`).
  */
-export async function revokeRunner(db: Db, ownerId: string, runnerId: string, scope: RunnerScope): Promise<boolean> {
+export async function revokeRunner(db: Db, ownerId: string, runnerId: string, scope: RunnerScope, gone = false): Promise<boolean> {
   const now = new Date();
   return db.transaction(async (tx) => {
     const target = eq(runners.workspaceId, (await requireManager(tx, ownerId, scope)).id);
@@ -311,7 +313,7 @@ export async function revokeRunner(db: Db, ownerId: string, runnerId: string, sc
       .returning({ id: runners.id });
     if (!runner) return false;
     const [used] = await tx.select({ id: harnesses.id }).from(harnesses).where(eq(harnesses.runnerId, runnerId)).limit(1);
-    if (used) throw new ORPCError("CONFLICT", message("runners.usedByHarness"));
+    if (used && !gone) throw new ORPCError("CONFLICT", message("runners.usedByHarness"));
     await endRunnerSubscriptions(tx, runnerId, ownerId);
     await recordAudit(tx, {
       workspaceId: scope.workspaceId,

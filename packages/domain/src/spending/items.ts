@@ -64,7 +64,16 @@ export type NoticePayload =
     }
   | ReachedPayload
   | JobLimitPayload
-  | PluginScanPayload;
+  | PluginScanPayload
+  | ExportedPayload
+  | ImportedPayload;
+
+/** An export of the workspace (`exports/start.ts`), told to each of its members in an item of their own: who made it, by their id, when, and what for. */
+export type ExportedPayload = { kind: "notice"; notice: "exported"; by: string; at: string; purpose: "move" | "backup" };
+/** A copy loaded into the workspace (`imports/run.ts`), told as an export is. */
+type ImportedPayload = { kind: "notice"; notice: "imported"; by: string; at: string };
+/** What each member is told in an item of their own, theirs alone to close. */
+const toldEach = (payload: NoticePayload): payload is ExportedPayload | ImportedPayload => payload.notice === "exported" || payload.notice === "imported";
 
 /**
  * A scan that finished after a plugin was installed (`plugins/scan-notices.ts`): warnings in a version installed before its
@@ -181,19 +190,22 @@ export async function withOwnNames<P extends NoticePayload>(db: Db | Tx, spendin
  * addressed to; for a notice about the workspace's spending, whoever manages the workspace then, whatever addressee an older
  * version left on it. A workflow run's limit-per-Job item is its addressee's too, its starter's, who alone may stop it while they may
  * open the workspace, whatever their role. One about a private agent is its owner's alone, and no manager's
- * (`privateAbout`). It reads what a notice is about, so in its workspace's scope only: `mayBeFor` is for a listing under SYSTEM.
+ * (`privateAbout`). An export's or an import's notice is its addressee's alone. It reads what a notice is about, so in its workspace's scope only: `mayBeFor` is for a listing under SYSTEM.
  */
 export const isFor = (db: Db | Tx, userId: string | Column, workspaceId: string | Column) =>
   or(
-    and(eq(questions.addresseeId, userId), or(ne(questions.kind, "notice"), sql`${questions.payload}->'source'->>'kind' = 'workflowRun'`)),
+    and(eq(questions.addresseeId, userId), or(ne(questions.kind, "notice"), sql`${questions.payload}->'source'->>'kind' = 'workflowRun'`, toEach)),
     and(
       eq(questions.kind, "notice"),
+      not(toEach),
       or(
         and(not(exists(privateAbout(db, questions.spendingId))), isManager(db, userId, workspaceId)),
         and(exists(privateAbout(db, questions.spendingId, sql`${agents.ownerId} = ${userId}`)), hasRole(db, userId, workspaceId)),
       ),
     ),
   );
+/** An export's or an import's notice (`toldEach`): one for each member, theirs alone to read and to close. */
+const toEach = sql`${questions.payload}->>'notice' in ('exported', 'imported')`;
 
 /** Run-less items of the workspace: on its spending rows, on its plugins (`pluginScan`), or asked by its pages (`pages/requests.ts`). */
 export const itemsOf = (db: Db | Tx, workspaceId: string) =>
@@ -248,8 +260,10 @@ const ofPrivateAgent = sql<boolean>`coalesce(${agents.access} <> 'workspace', fa
 
 /** A notice's words as a reader gets them: of a run hidden from them, no Job, no agent, and at most that a private conversation paused. */
 type NoticeWords =
-  | Exclude<NoticePayload, JobLimitPayload | ReachedPayload>
+  | Exclude<NoticePayload, JobLimitPayload | ReachedPayload | ExportedPayload | ImportedPayload>
   | (Omit<JobLimitPayload, "source"> & { source: JobLimitPayload["source"] | { kind: HiddenSource } })
+  | (Omit<ExportedPayload, "by"> & { by: string | null; workspace: string })
+  | (Omit<ImportedPayload, "by"> & { by: string | null; workspace: string })
   | (Omit<ReachedPayload, "reopened"> & { reopened?: { kind: "chat" | "job" | "private"; since: string } });
 
 /**
@@ -283,8 +297,21 @@ export async function alreadyAnswered(db: Db | Tx, workspaceId: string, question
   return new ORPCError("CONFLICT", message("questions.answer.notPending"));
 }
 
-/** A notice as the Inbox lists it: what it says (but whose work reopened it), who closed it (`by`) and when. `hidden`: what its reader isn't told (`hiddenSource`). */
-export function noticeView(q: NoticeRow, hidden: HiddenSource | null, by: Awaited<ReturnType<typeof answererOf>>) {
+/** The names an export's or an import's notice says: of who made it, null once they are deleted, and of the workspace. Null for any other notice. */
+export async function exportOf(db: Db | Tx, workspaceId: string, { payload }: NoticeRow): Promise<{ by: string | null; workspace: string } | null> {
+  if (!toldEach(payload)) return null;
+  const [person] = await db.select({ name: user.name }).from(user).where(eq(user.id, payload.by));
+  const [workspace] = await db.select({ name: workspaces.name }).from(workspaces).where(eq(workspaces.id, workspaceId));
+  return { by: person?.name ?? null, workspace: workspace?.name ?? "" };
+}
+
+/** A notice as the Inbox lists it: what it says (but whose work reopened it), who closed it (`by`) and when. `hidden`: what its reader isn't told (`hiddenSource`); `exported`: `exportOf`. */
+export function noticeView(
+  q: NoticeRow,
+  hidden: HiddenSource | null,
+  by: Awaited<ReturnType<typeof answererOf>>,
+  exported: Awaited<ReturnType<typeof exportOf>> = null,
+) {
   const { id, status, payload, answer, createdAt, answeredAt } = q;
   let notice: NoticeWords;
   if (payload.notice === "jobLimit" && hidden) notice = { kind: "notice", notice: "jobLimit", source: { kind: hidden }, openedAt: payload.openedAt };
@@ -292,7 +319,7 @@ export function noticeView(q: NoticeRow, hidden: HiddenSource | null, by: Awaite
     const { reopened, ...words } = payload;
     const kind = hidden ? "private" : reopened?.kind;
     notice = { ...words, ...(reopened && kind && hidden !== "gone" ? { reopened: { kind, since: reopened.since } } : {}) };
-  } else notice = payload;
+  } else notice = toldEach(payload) ? { ...payload, by: exported?.by ?? null, workspace: exported?.workspace ?? "" } : payload;
   return { id, kind: q.kind, status, notice, answer, createdAt, answeredAt, answeredBy: by };
 }
 
@@ -313,8 +340,8 @@ export function subjectOf({ payload: p }: Pick<NoticeRow, "payload">): Subject {
 }
 
 /**
- * Opens `payload` as a notice on spending row `on` (or, given `{ pluginId }`, on that plugin): the workspace's (`isFor`), or a private agent's owner's, and a
- * workflow run's `starterId`'s.
+ * Opens `payload` as a notice on spending row `on` (or, given `{ pluginId }`, on that plugin): the workspace's (`isFor`), or a private agent's owner's, a
+ * workflow run's `starterId`'s, or the one member's an export or an import tells.
  */
 export async function openNotice(tx: Tx | Db, on: string | { pluginId: string }, payload: NoticePayload, starterId: string | null = null): Promise<string> {
   const id = newId("q");
@@ -327,6 +354,29 @@ export async function openNotice(tx: Tx | Db, on: string | { pluginId: string },
   counts.counter("dispand.questions.opened").add(1, { "dispand.question.kind": "notice" });
   emitLog("spending", "info", "notice opened", { "dispand.question.id": id });
   return id;
+}
+
+type Place = { workspaceId: string; organizationId: string };
+/** Tells every member of the workspace, its organization's owner included, that `by` exported it. */
+export const tellExported = (tx: Tx, place: Place, { by, at, purpose }: { by: string; at: Date; purpose: ExportedPayload["purpose"] }) =>
+  tellEach(tx, place, { kind: "notice", notice: "exported", by, at: at.toISOString(), purpose });
+/** The same, that `by` loaded a copy into it, with their private conversations. */
+export const tellImported = (tx: Tx, place: Place, { by, at }: { by: string; at: Date }) =>
+  tellEach(tx, place, { kind: "notice", notice: "imported", by, at: at.toISOString() });
+
+/** An item for each member, never pushed. They hang on the workspace's own spending row of no period, as every notice hangs on one. */
+async function tellEach(tx: Tx, { workspaceId, organizationId }: Place, payload: ExportedPayload | ImportedPayload): Promise<void> {
+  const whole = and(eq(spending.workspaceId, workspaceId), eq(spending.scope, "workspace"), isNull(spending.periodStart));
+  await tx
+    .insert(spending)
+    .values({ id: newId("spend"), workspaceId, scope: "workspace" })
+    .onConflictDoNothing();
+  const [row] = await tx.select({ id: spending.id }).from(spending).where(whole).for("update");
+  const members = await tx
+    .select({ userId: user.id })
+    .from(user)
+    .where(hasRole(tx, user.id, workspaceId, organizationId));
+  for (const { userId } of members) await openNotice(tx, row!.id, payload, userId);
 }
 
 /** A notice of `notice` on any spending row of the workspace. */
@@ -363,6 +413,7 @@ const upgraded = (db: Db | Tx, now: Date, { told = true, workspaceId }: { told?:
     .where(
       and(
         toBeTold(now),
+        isNull(workspaces.heldAt),
         told ? not(exists(sql`(select 1 from ${questions} where ${noticeOf("upgrade")})`)) : undefined,
         workspaceId ? eq(workspaces.id, workspaceId) : undefined,
       ),
@@ -516,7 +567,8 @@ export async function acknowledgeNotice(tx: Tx, workspaceId: string, questionId:
   const [q] = (await pendingOf(tx, workspaceId, undefined, eq(questions.id, questionId)).for("update")).filter(isNotice);
   // A limit-per-Job item is answered only by letting its Jobs go on or stopping them (`spending/job-items.ts`).
   if (!q || q.payload.notice === "jobLimit") return false;
-  if (!(await mayAnswer(tx, workspaceId, q.id, userId))) return false;
+  // Each member closes their own of an export or an import; the others are whoever manages the workspace's.
+  if (toldEach(q.payload) ? q.addresseeId !== userId : !(await mayAnswer(tx, workspaceId, q.id, userId))) return false;
   const p = q.payload;
   if (p.notice !== "reached") {
     await close(tx, q.id, { kind: "notice", action: "acknowledged" }, { type: "user", userId });

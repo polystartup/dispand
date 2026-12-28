@@ -34,8 +34,11 @@ export type MarketplaceEntry = {
 };
 
 /** Marketplaces are read from a checkout capped in size; this caps the one file read whole. */
-const MAX_MARKETPLACE_BYTES = 5 * 1024 * 1024;
+export const MAX_MARKETPLACE_BYTES = 5 * 1024 * 1024;
 const MAX_ENTRIES = 2000;
+/** The skill folders an entry lists, and the characters of each. */
+export const MAX_SKILL_FOLDERS = 200;
+export const MAX_SKILL_FOLDER = 500;
 
 export class MarketplaceError extends SayError {
   override name = "MarketplaceError";
@@ -44,11 +47,14 @@ export class MarketplaceError extends SayError {
 const Text = (max: number) => z.string().max(max).refine(storable);
 const Optional = <T extends z.ZodType>(schema: T) => schema.optional().catch(undefined);
 
+/** A marketplace's name, or a plugin's in one: never blank. Kept as written, spaces around it included, since a plugin is found again by it. */
+export const EntryName = Text(200).refine((name) => name.trim() !== "");
+
 const Entry = z.object({
-  name: Text(200).min(1),
+  name: EntryName,
   description: Optional(Text(2000)),
   version: Optional(Text(100)),
-  skills: Optional(z.array(Text(500)).max(200)),
+  skills: Optional(z.array(Text(MAX_SKILL_FOLDER)).max(MAX_SKILL_FOLDERS)),
   source: z.unknown(),
   hooks: z.unknown().optional(),
   commands: z.unknown().optional(),
@@ -56,7 +62,7 @@ const Entry = z.object({
   mcpServers: z.unknown().optional(),
 });
 
-const File = z.object({ name: Text(200).min(1), plugins: z.array(z.unknown()).max(MAX_ENTRIES) });
+const File = z.object({ name: EntryName, plugins: z.array(z.unknown()).max(MAX_ENTRIES) });
 
 /** Whether every string in a JSON value, keys included, can be stored in JSONB. */
 export function allStorable(value: unknown): boolean {

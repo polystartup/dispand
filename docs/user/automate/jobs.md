@@ -39,6 +39,7 @@ Select a count of Jobs, finished, failed or stopped to open the **Jobs** tab on 
 Select a Job to open its page. It shows:
 
 - the status, when it started and how long it took ("still going" while it runs);
+- "Work waits for the runner Office-mac.", while the runner it needs isn't connected;
 - who can read the conversation, when the Job is a conversation. **Continue in the chat** opens it again, or **Open in the chat** when you can read it but not continue it;
 - the spend so far, its limit per Job and what holds it, if anything. See [Budgets and spending](budgets.md);
 - **Stop**, on a Job that is yours, while it runs or waits;

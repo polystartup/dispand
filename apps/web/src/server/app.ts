@@ -11,8 +11,10 @@ import {
   graphCalendarServer,
   graphMailServer,
   createSecretBox,
+  clearExports,
   DatabaseLocked,
   DataEvents,
+  exportsDirIn,
   guardedFetch,
   imapServer,
   type MailServerOptions,
@@ -44,6 +46,7 @@ import {
   sweepContent,
   sweepConversations,
   sweepGrants,
+  sweepImports,
   purgeArchivedPeople,
   followPlugins,
   syncPlatformSkills,
@@ -90,6 +93,8 @@ export type App = {
   rateLimits: BetterAuthRateLimitStorage;
   /** Where attachment files' bytes live: `buildApp`'s `files`, or `DISPAND_FILES_DIR` on local disk. */
   files: FileStore;
+  /** Where an export's pieces wait, encrypted, while it is made (`exports/start.ts` of the domain). */
+  exportsDir: string;
   gitFileUrls: boolean;
   traceUrl?: string;
   /** The skill directory Stem searches, with the fetch that reaches it; absent when the setting turns it off. */
@@ -241,6 +246,7 @@ export function buildApp(db: Db, config: ServerConfig, options: BuildOptions = {
     providers: providerNames(config.providers),
     rateLimits: options.rateLimitStorage ?? memoryRateLimits(),
     files,
+    exportsDir: exportsDirIn(config.filesDir),
     gitFileUrls: config.gitFileUrls,
     traceUrl: config.traceUrl,
     // Like tool calls, never the app's own addresses in production; no redirect is followed (`plugins/skills-directory.ts`).
@@ -284,12 +290,14 @@ async function startBackground(app: App): Promise<void> {
   await engine.settleIdleChats();
   // Before any runner can connect (the upgrade handler waits for this app); cloud sessions go on.
   await engine.recover();
+  // What a stopped process left of an export: pieces whose key went with it.
+  await clearExports(app.exportsDir).catch((err: unknown) => logError("exports.clear failed", err));
   // Each workspace that got its monthly budget with an upgrade is told so once, in its Inbox.
   await openUpgradeNotices(db).catch((err: unknown) => logError("spending.upgradeNotices failed", err));
   // Fires what fell due while the app was down (once per schedule, for the latest time), then every 15 s.
   // Runs fired now start their sessions when their runner says hello (the engine's reconcile).
   app.scheduler.start();
-  // Removes files no cell uses any more, Audit rows past their retention and content past its own, ends connector grants gone stale and their conversations, and follows installed plugins' new versions (each at most daily): on boot, then hourly. The timer never keeps the process alive.
+  // Removes files no cell uses any more, Audit rows past their retention and content past its own, ends connector grants gone stale and their conversations, uploaded archives nobody loaded, and follows installed plugins' new versions (each at most daily): on boot, then hourly. The timer never keeps the process alive.
   const sweep = () => {
     void sweepAttachments(db, files, new Date()).catch((err: unknown) => logError("files.sweep failed", err));
     // Approved items still being made longer than any call takes are closed first: their Audit rows say whether they were
@@ -303,6 +311,7 @@ async function startBackground(app: App): Promise<void> {
     void sweepGrants(app, new Date())
       .then(() => sweepConversations(app, new Date()))
       .catch((err: unknown) => logError("connector.sweep failed", err));
+    void sweepImports(app, new Date()).catch((err: unknown) => logError("imports.sweep failed", err));
     void followPlugins(app, new Date()).catch((err: unknown) => logError("plugins.follow failed", err));
   };
   sweep();

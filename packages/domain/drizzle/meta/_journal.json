@@ -1926,6 +1926,41 @@
       "when": 1798398378905,
       "tag": "0300_row_version",
       "breakpoints": true
+    },
+    {
+      "idx": 275,
+      "version": "7",
+      "when": 1798398379905,
+      "tag": "0301_workspace_hold",
+      "breakpoints": true
+    },
+    {
+      "idx": 276,
+      "version": "7",
+      "when": 1798398380905,
+      "tag": "0302_hold_triggers",
+      "breakpoints": true
+    },
+    {
+      "idx": 277,
+      "version": "7",
+      "when": 1798398381905,
+      "tag": "0303_runner_open_sessions",
+      "breakpoints": true
+    },
+    {
+      "idx": 278,
+      "version": "7",
+      "when": 1798398382905,
+      "tag": "0304_workspace_export",
+      "breakpoints": true
+    },
+    {
+      "idx": 279,
+      "version": "7",
+      "when": 1798398383905,
+      "tag": "0305_workspace_import",
+      "breakpoints": true
     }
   ]
 }

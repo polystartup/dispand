@@ -1,4 +1,4 @@
-import { and, asc, eq, gt, inArray, isNotNull, isNull, or, sql } from "drizzle-orm";
+import { and, asc, eq, gt, inArray, isNotNull, isNull, or, type SQL, sql } from "drizzle-orm";
 import { recordAuditAfter } from "../audit/record.ts";
 import type { Db, Tx } from "../db/client.ts";
 import type { PendingAction } from "../db/jsonb.ts";
@@ -21,7 +21,7 @@ import { refusedOf, take, type Refused } from "./slots.ts";
 import { followHarness, followUnseen, movedRunner, startUnseen } from "./step-lifecycle.ts";
 import { noteMayHaveRun, withWarnings } from "./may-have-run.ts";
 import { lockRun, noHold, pushStep, release, undeliveredMessages } from "./step-rows.ts";
-import { ACTIVE_STEP, endingHeld, heldAtLimit, holdsSlot, turnUnderWay } from "./step-status.ts";
+import { ACTIVE_STEP, atRest, endingHeld, heldAtLimit, holdsSlot, turnUnderWay } from "./step-status.ts";
 import { isRunBound, type MessageRow, type Out, type QuestionRow, questionView, type StepRow } from "./views.ts";
 
 /** What session resumes call on the engine and its parts, looked up when called. */
@@ -155,14 +155,14 @@ export class SessionResumes {
    * again under its number. The rules below that read a start's write (its connection, its events) are
    * for the others: cloud sessions, and starts from before the bump.
    */
-  async reconcile(runnerId: string, listed: readonly (string | HeldSession)[], connection?: string): Promise<void> {
+  async reconcile(runnerId: string, listed: readonly (string | HeldSession)[], connection?: string, among?: SQL): Promise<void> {
     const liveSessions = listed.map((s) => (typeof s === "string" ? s : s.id));
     const received = new Map(listed.flatMap((s) => (typeof s === "string" ? [] : [[s.id, s.received] as const])));
     const steps = await this.db
       .select({ step: stepRuns, run: runs.status, placed: runnerId === CLOUD_SOURCE ? sql<boolean>`true` : runnerForRun(this.db, runnerId) })
       .from(stepRuns)
       .innerJoin(runs, eq(runs.id, stepRuns.runId))
-      .where(and(eq(stepRuns.runnerId, runnerId), inArray(stepRuns.status, ACTIVE_STEP)));
+      .where(and(among, eq(stepRuns.runnerId, runnerId), inArray(stepRuns.status, ACTIVE_STEP)));
     // The sessions of runs that ended, each decided below and never ended again after.
     const decided = new Set<string>();
     for (const { step: listed, run, placed } of steps) {
@@ -312,7 +312,16 @@ export class SessionResumes {
     }
   }
 
-  /** A process-ended acknowledgement, or a hello without that process, releases its resume. */
+  /** Whether a step at rest without a session (`atRest`) is owed a turn: a message, or, idle, an answer. One that still waits has its answers once none is pending. */
+  private async owedTurn(step: StepRow, db: Db | Tx = this.db): Promise<boolean> {
+    if ((await undeliveredMessages(db, step.id)).length) return true;
+    return step.status === "running" && (await this.delivery.undeliveredAnswers(step.sessionId!, db)).length > 0;
+  }
+
+  /**
+   * A process-ended acknowledgement, or a hello without that process, releases its resume. A session ended at rest to move its
+   * workspace (`Engine.endAtRest`) resumes only once its step is owed a turn.
+   */
   async retired(sessionId: string, runnerId: string) {
     const rows = await this.db.transaction(async (tx) => {
       const ended = await tx
@@ -330,7 +339,11 @@ export class SessionResumes {
       // A held CLI session waits for itself (`holdCli`): whatever ended it, what it may not have read goes in its
       // resume, given back with its end (a replay finds both or neither).
       for (const step of ended) if (step.sessionId === sessionId) await this.delivery.heldInputsBack(tx, step);
-      return ended;
+      const resuming: StepRow[] = [];
+      for (const step of ended) {
+        if (!atRest(step) || (await this.owedTurn(step, tx))) resuming.push(step);
+      }
+      return resuming;
     });
     // Kept, as an event's resume is (`applyEvent`): a session's end comes as its event.
     for (const step of rows) this.keep(this.resume(step));
@@ -369,6 +382,7 @@ export class SessionResumes {
   async resumeHere(listed: StepRow, lost = false): Promise<After> {
     const step = await this.starts.still(listed);
     if (!step || (listed.resumeAfterSession && !step.resumeAfterSession)) return;
+    if (atRest(step) && !(await this.owedTurn(step))) return;
     // A replacement whose start was numbered and never received (its write failed, or the server stopped first):
     // that start goes again under its number, as it was (below), never numbered anew.
     const stranded = !!step.resumeAfterSession && step.startInput !== null && !step.startDeliveredAt && step.carryFrom === null;

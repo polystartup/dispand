@@ -81,10 +81,15 @@ const OTHERS: Record<string, string[]> = {
       "workspace.contacts",
     ],
     ...["workspace.invitationProvider", "workspace.invitationReturn"],
-    ...["workspace.people", "workspace.teams", "workspace.checkpoint", "workspace.filesLimit", "workspace.strictPermissions"],
+    ...["workspace.people", "workspace.teams", "workspace.checkpoint", "workspace.filesLimit", "workspace.strictPermissions", "workspace.held"],
     ...["organization.directory", "organization.archived", "organization.retention", "organization.workspaceDeletion"],
+    // What the check lists of a private conversation, page or memory is its kind, never its name (`exports/export.test.ts`).
+    ...["organization.exportPlan", "organization.confirmation"],
+    // Of the private things of a file its owner uploaded, how many there are (`imports/import.test.ts`).
+    ...["organization.importStatus", "organization.importReview"],
   ],
   "what a page asked of the caller or for them, a click of its person that no run writes into: `pages/requests.ts`": ["questions.pageRequests"],
+  "what is at work, by an agent's or a tool's name: of a conversation's Job, not even its id": ["organization.workLeft"],
   "the setups Dispand ships, the same for everyone": ["starters.get"],
   "the user guide this build ships, the same for everyone": ["help.pages", "help.page"],
   "what a provider or a source outside answers": ["harnesses.models", "harnesses.detect", "plugins.discover", "plugins.preview", "triggers.checkPoll"],
@@ -97,9 +102,9 @@ const CHANGES = new Set(
     "revoke refreshClis installUpdate startEnrollment endSubscription setPinned setLimit setToolPermission setToolLimits setNativePlugins removeCliRule ensureAssistant draft",
     "setFile removeFile setUp resetOverride addServer resolveConflict applyTableChange approveNative setAutoUpdate setReleaseNotes setScheduleEnabled saveLayout setPrimitive setManagersOnly reorder",
     "retype editFiles upload hold authorize installFromCatalog addFromCatalog fillSettings tickSetupStep postponeSetup sendSetupStep setPollable setActionEnabled connect disconnectMine removeAllowedAgent shareMine deleteMine invite acceptInvitation",
-    "registerInvitation revokeInvitation removePerson createTeam updateTeam deleteTeam setCheckpoint setFilesLimit setStrictPermissions assign unassign removeMember archiveMember",
+    "registerInvitation revokeInvitation removePerson createTeam updateTeam deleteTeam setCheckpoint setFilesLimit setStrictPermissions importPart importDiscard importRun assign unassign removeMember archiveMember",
     "restoreMember disableTwoFactor transferOwnership setRetention deleteWorkspace stopJobs dropItems setBudget setJobLimit setTimeZone setPrice setPlanLimit continuePastPlanLimit continueOnSubscription topUp approvePairing refusePairing replaceUrl setSignature",
-    "disconnect import importFile importNew rerun markRead keep run release dropWaiting allowAccount setAccess privateCopy pass takeOver",
+    "disconnect import importFile importNew rerun markRead keep run release dropWaiting allowAccount setAccess privateCopy pass takeOver holdWorkspace releaseWorkspace readyWorkspace stopAtWork cancelReadying markRunnerGone confirm",
   ].flatMap((line) => line.split(" ")),
 );
 
@@ -123,7 +128,9 @@ const TOOL_CHANGES = [
 
 test("conversation readers › every procedure and tool is listed: called below, or with why it shows nothing of a conversation", () => {
   const rest = procedurePaths(router).filter((path) => !CHANGES.has(path.split(".").at(-1)!) && path !== "questions.consent");
-  expect(rest.sort()).toEqual([...Object.keys(READERS), ...Object.values(OTHERS).flat()].sort());
+  expect(rest.sort(), "a new procedure: list it here, called below or with why it shows nothing of a conversation").toEqual(
+    [...Object.keys(READERS), ...Object.values(OTHERS).flat()].sort(),
+  );
   const own = ALL_TOOLS.filter((t) => !PLATFORM_TOOLS.includes(t) && !t.spending && !t.steers).map((t) => t.name);
   expect(own.sort()).toEqual([...Object.keys(TOOL_READERS), ...TOOL_CHANGES].sort());
 });

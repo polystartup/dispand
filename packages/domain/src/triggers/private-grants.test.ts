@@ -604,6 +604,15 @@ const WRITERS: Record<string, string[] | string> = {
   "db/upgrade-fixture.ts | seedPreUpgrade | SQL (5)": "The upgrade test's rows, from before private accounts.",
   "engine/delivery.ts | Delivery.reported | update questions":
     "Which turn of its session answered a question (`transcriptInput`): it names no account and allows none.",
+  "exports/cursor.ts | opened | sql.raw()": `${PIECE} how many rows of a cursor to fetch, a number.`,
+  "exports/scope.ts | namedPeople | sql.raw()": `${PIECE} one of three constant keys of an Audit row's details.`,
+  // A load writes the archive's records, which hold no sign-in, no yes to one and no account a trigger was opened for (`archive/tables.ts`).
+  "imports/rows.ts | Rows.flush | insert an unknown table": "A loaded workspace's rows: no sign-in, no yes to one, and no trigger opened for an account.",
+  "imports/write.ts | Writer.#jobs | SQL": "Which conversation each loaded Job is of, as the file has it.",
+  "imports/join.ts | credit | update an unknown table": "What someone made, theirs again once they accept: an owner where the load put nobody or its loader.",
+  "imports/join.ts | relink | SQL": "A row's Job, held until its person accepted, named again.",
+  "imports/join.ts | rename | update an unknown table": "The id that stood for someone, in a row's words and JSON, as their account's once they accept.",
+  "imports/join.ts | turnBack | update triggers": "A trigger that waited for its person, theirs again, on or off as it was: opened for no account.",
   "engine/engine.ts | Engine.asked | insert questions":
     "What a session asks its person, never apart: it names the agent and the account its card shows, and only their yes allows them (`keepApproved`).",
   "engine/engine.ts | Engine.createJob | insert runs":
@@ -675,7 +684,9 @@ test("every writer of what allows a person's private account is listed, with the
     const n = found.filter((w) => w === writer).length;
     return n > 1 ? `${writer} (${n})` : writer;
   });
-  expect(times.sort()).toEqual(Object.keys(WRITERS).sort());
+  expect(times.sort(), "a new writer of what allows a private account: list it in WRITERS with the paths that go through it").toEqual(
+    Object.keys(WRITERS).sort(),
+  );
   for (const [writer, paths] of Object.entries(WRITERS)) {
     expect(paths.length, writer).toBeGreaterThan(0);
     if (typeof paths !== "string") for (const path of paths) expect([...Object.keys(PATHS), ...Object.keys(ANSWERS)], writer).toContain(path);

@@ -39,6 +39,12 @@ const PERSON = "only what is the asking person's, or addressed to them";
 const RUNNER = "reads by the session a runner holds, for that runner";
 const COUNTS = "answers amounts, counts and ids, never a run's words";
 
+/** A workspace's export, whole: the organization's owner alone starts one, confirmed again, and it goes nowhere but into the encrypted file (`exports/start.ts`). */
+const EXPORT = "an export, which its owner alone starts and only its encrypted file holds";
+
+/** An import, which its organization's owner alone runs, confirmed again: it writes each private thing for its person, or holds it, and reads none back (`imports/run.test.ts`). */
+const IMPORT = "an import, which writes what is private for its person or holds it, and reads none back";
+
 /** [file, what keeps its reads right]. */
 const LISTED: [string, string][] = [
   ["packages/domain/src/agents/action-counts.ts", COUNTS],
@@ -46,6 +52,7 @@ const LISTED: [string, string][] = [
   ["packages/domain/src/agents/access.ts", "counts the consults that wait of the agent its owner opens, and answers how many"],
   ["packages/domain/src/agents/remember.ts", OWN_JOB],
   ["packages/domain/src/api/router.ts", "`readableRun` (`visibleJobs`), and no run of a conversation at all"],
+  ["packages/domain/src/archive/history.ts", "takes the values its columns may have for an archive's schemas, and reads no row"],
   ["packages/domain/src/artifacts/procedures.ts", RULE],
   ["packages/domain/src/artifacts/show.ts", OWN_JOB],
   ["packages/domain/src/assistant/commands.ts", PERSON],
@@ -57,7 +64,21 @@ const LISTED: [string, string][] = [
   ["packages/domain/src/data/file-text.ts", "keeps the text of tables' files, never one only a run holds, and answers no one"],
   ["packages/domain/src/data/files.ts", RULE],
   ["packages/domain/src/data/tables.ts", COUNTS],
+  ["packages/domain/src/exports/held.ts", EXPORT],
+  ["packages/domain/src/exports/history.ts", EXPORT],
+  ["packages/domain/src/exports/install.ts", EXPORT],
+  ["packages/domain/src/exports/scope.ts", EXPORT],
+  ["packages/domain/src/exports/setup.ts", EXPORT],
+  ["packages/domain/src/exports/workspace.ts", "counts the page requests still waiting, by their question's status alone"],
   ["packages/domain/src/harnesses/procedures.ts", COUNTS],
+  [
+    "packages/domain/src/imports/join.ts",
+    "gives someone who accepts their invitation what an import held for them, as theirs, and returns none of it (`imports/join.test.ts`)",
+  ],
+  ["packages/domain/src/imports/people.ts", IMPORT],
+  ["packages/domain/src/imports/run.ts", IMPORT],
+  ["packages/domain/src/imports/start.ts", "asks whether a workspace has one at all, for its organization's owner, and reads no value"],
+  ["packages/domain/src/imports/write.ts", IMPORT],
   ["packages/domain/src/jobs/case-runs.ts", RULE],
   ["packages/domain/src/jobs/cases.ts", RULE],
   ["packages/domain/src/jobs/consults.ts", RULE],
@@ -139,6 +160,12 @@ const LISTED: [string, string][] = [
   ["packages/domain/src/workflows/procedures.ts", RULE],
   ["packages/domain/src/workspace/access.ts", RULE],
   ["packages/domain/src/workspace/deletion.ts", "deletes a whole workspace's rows for its organization's owner and answers only ids and counts"],
+  ["packages/domain/src/workspace/readying.ts", "asks whether a run's first step began, and shows none"],
+  ["packages/domain/src/workspace/open-sessions.ts", "reads which run a runner's session is for, and shows none"],
+  [
+    "packages/domain/src/workspace/at-work.ts",
+    "names the Jobs at work by their agent or workflow, for the organization's owner; a conversation's without its id",
+  ],
 ];
 
 function sources(dir: string): string[] {

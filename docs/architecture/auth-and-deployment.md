@@ -10,6 +10,9 @@
   `?redirect` (none for `/`): sign-in goes back there, only to a path of the app
   (`lib/return-path.ts`), else to `/`, which opens a new conversation. A shell's sign-in finishes its own navigation, so follows
   `?redirect` itself.
+- **An install shared by several organizations** says so in the tenancy it gives `openDb` (`Tenancy.severalOrganizations`, read with
+  `isSharedBySeveral(db)`): by default an install holds one. Its notification keys then stay in it
+  ([workspace-archive.md](workspace-archive.md)).
 - **Organization gate** (`workspace/gate.ts`): an install may refuse an organization for a
   while. The hook is `Tenancy.refusal(organizationId)`, given with the tenancy to
   `openDb(client, { tenancy })` and read with `refusalOf(db, organizationId)`. It is
@@ -138,6 +141,91 @@
   sign-out; the tabs it sends to the sign-in page drop theirs. It gives no access: it is only looked up in
   `workspace.mine`, so one they lost,
   or that is gone, is passed over.
+- **Workspace hold** (`workspace/hold.ts`): the organization's owner may hold one workspace, for a move or for
+  maintenance (`organization.holdWorkspace`, `organization.releaseWorkspace`; `workspaces.held_at`). Never a
+  manager, a member, a Job or an agent's tool. Each writes its Audit row (`workspace.held`,
+  `workspace.released`), once however often it is asked. A held workspace doesn't change.
+  - **It gets ready first** (`organization.readyWorkspace`, `workspaces.readying_at`, `workspace/readying.ts`). No new Job starts: one made
+    meanwhile waits, whatever made it, and a step queued for its first turn gets no place. What runs goes on, for 10 minutes (`READY_MS`); then the
+    owner waits again, stops it (`organization.stopAtWork`) or cancels (`organization.cancelReadying`), and what waited starts within a tick. The
+    mark isn't exact, and needn't be: the hold itself checks. Nobody coming back to it, it ends by itself after 30 minutes (`READYING_MS`).
+  - **Getting ready ends every session**, a chat's or a Job's, on a runner or run by Dispand (`Engine.endAtRest`, as it begins and on every tick). One in no turn, between a chat's turns or waiting
+    for an answer, is told to end at once; one in its turn, as that turn's end is handled (`endStepAtRest`), so that no turn its CLI would start by itself follows. One that slips in before the end lands is cut with
+    the session. A session whose step is over is told to end anyway; one whose step succeeded, whose last turn may go on after it handed in its outputs, only `READY_MS` after that, or as the owner stops what is at work. Each is told as any stop is (`Engine.stopSession`: the adapter's `stop`, in the session's write turn and its workspace's scope), and again on every tick while it is listed: its runner may have missed it. An ended chat says so in its history (`session-ended`), a Job writes `job.paused` with the reason `move`, and the
+    step stays as it is, its question pending, with no session (`resume_after_session`, `ended`): its next message, or the answer to its last question, starts one that resumes the transcript, here after a cancel or a release, or where the workspace goes on.
+    A turn of a step still going on after `READY_MS` is never ended silently: the owner waits, cancels, or stops it, which its Job says (`STOPPED_BY_MOVE`, `stopped-move` in its Audit). Once getting ready is cancelled or ends by itself, or the hold that followed is released, it says that it can be run again here (`moveCancelled`).
+    `workLeft` names, for information only, the sessions known to have started something in the background: a call made with `run_in_background`.
+  - **A hold never stops anything.** It is placed only when nothing is at work, checked in the transaction that places it, under the lock it takes alone
+    (`refuseAtWork`); otherwise it is refused with what is (`workspace.atWork`, `data.atWork`: Jobs, sessions, runners, tools, polls, deliveries). A maintenance hold follows the same rule.
+    It never ends a session either: ending them is a step of getting ready, never of the hold.
+  - **A hold needs zero live sessions, as the runners report them** (`workspace/open-sessions.ts`), whatever a session does and whatever became of its step. Each is listed on its runner (`runners.open_sessions`) before its start goes, and leaves the list only
+    when its runner says it is gone: `session-ended`, or a hello that doesn't list it. A result or an error says neither: a session whose step is over is told to end, and answers `session-ended`. A hello's list is added to the runner's, and replaces it only once every event the runner brought back is committed (`RunnerHub.catchUp`), never by a connection that ended meanwhile: before that, a Job that finished while the
+    runner was away has no result yet. A session live at an upgrade is listed then; until that first settled hello the list is unknown (null), which blocks a hold. A session Dispand runs itself counts until its `cloud_sessions` row is `done`.
+    - **On the container runner**, `session-ended` comes once the runtime confirms the session's containers gone, its worker's and its plugin and tool servers', with every process in them, after a start that failed too. The runner says hello only once what a previous run left is gone.
+    - **A runner without containers** can't make sure that what its sessions started ended, and the server can't know that stopping it did: connected or not, it blocks every hold (`bare`), until it is marked gone.
+    - **Nothing expires.** A runner that is away keeps its sessions listed and blocks a hold until it is back, or the owner marks it gone (`organization.markRunnerGone`): it is revoked, though harnesses use it. They stay on it, to move to another
+      runner. That ends nothing still running on that machine; its token admits it nowhere, and nothing it says counts.
+    - **Only the database decides.** Several processes may share it, each holding some runners' connections. A stop goes through the adapter, which such an install carries to the process that holds the runner, and so it does a revocation, which ends the
+      runner's connection in the process that serves it (`RunnerHub.disconnect`). Whether a runner has a connection is only told (`away`), beside its sessions, which are what blocks: one still handing over what it brought back has one (`RunnerHub.isConnected`).
+    - **After the hold**, the list takes nothing. A runner that connects is let in, told to end every session its hello lists, and heard no further: what it sends stays unacknowledged, and it sends it again after the release, which ends that connection within 30 seconds (`RunnerHub.released`).
+  - **Every call that leaves the database is a row committed before it and closed after it**, and counts as at work while it is open. A hold refuses that write, or waits for it: none starts once a workspace is held, and none is under way as it is. A row
+    a dead process left stops counting once it is older than the longest call:
+
+    | What goes out | Its row | Stops counting after |
+    | --- | --- | --- |
+    | A tool's call: an agent's on a cloud or a runner's session, a workflow's Tool step, a trigger's check; a refresh of its tokens, a sign-in as it starts, or its code | `tools.open_calls`, an entry each (`openCall`, `closeCall`) | 10 minutes (`OPEN_CALL_MS`): a call has 5, a refresh 30 seconds |
+    | A workflow's Tool step, besides its call | its `status` is `running`, since `started_at` | 10 minutes, the same |
+    | A poll, all its pages | `polls.status` is `calling` | 30 minutes (`POLL_OPEN_MS`): 20 pages of a minute |
+    | A cloud session's model call, a budget holding it or not | `spending_reservations`, with no `spending_id` when none does | 1 hour (`RESERVATION_TTL_MS`), as for its budget |
+    | A push of an item, a failed Job or a note | `sending` on `push_deliveries`, `push_failure_deliveries`, `note_push_deliveries` | 1 minute (`SENDING_MS`): each is given up after 15 seconds |
+    | An e-mail | `sending` on `email_sends`, cleared with what it said | 1 minute, the same |
+
+  - **The database refuses every write into it.** Every table that belongs to a workspace has three triggers (insert, update,
+    delete; migration `hold_triggers`). They take the workspace's advisory lock shared, for the transaction, then read the hold in a
+    statement of their own, and refuse with SQLSTATE `P0D03`. A table that names no workspace finds it through its parent
+    row; one already gone, in a cascade, passes. A test lists every table, and fails for one with neither its triggers nor its reason.
+  - **Nothing gets between a write and the hold.** Holding and releasing take the same lock alone first (`lockHold`). So a hold
+    waits for the writes under way, those that come meanwhile wait behind it, and a write either committed before the hold did or is
+    refused. After 5 s it gives up, holding nothing, and the owner is told to try again (`workspace.holdBusy`). A
+    transaction under `REPEATABLE READ` or `SERIALIZABLE` would read the hold as it was before the lock: it may write in no
+    workspace. The two there are (`inSnapshot`, the list of conversations) are read-only.
+  - **Several workspaces in one transaction** are locked in the order of their ids, everywhere: by the triggers within a statement, and first of
+    all by a transaction that writes in several (`shareHolds`). Who is in the organization is no workspace's row: a transfer of its
+    ownership, a member's removal and the purge of a deleted person take every lock of its workspaces, then read the holds, which stay so until they commit.
+  - **Per statement, on the rows it changed**, not per row: on 100,000 rows inserted 500 at a time, that costs about 3%, and a check per row 37%.
+  - **The exceptions**, each until its transaction ends: `pastHold`, for one workspace, whose `mark` lets it write the workspace's own row and
+    its Audit, which is how a hold is placed and lifted, whose `tell` adds its members' notices of an export, and whose `delete` lets it delete the workspace whole; and the migrations' own transaction (`migrateDb`), so
+    that a later one that rewrites rows never keeps the app from starting.
+  - **No new right.** The functions run as the login that writes, none is `SECURITY DEFINER`, and the migration creates them with
+    the triggers. An advisory lock and a setting of one's own need no grant. A login of its own for the tables of sign-ins, which can't read
+    `connector_grants` or `workspaces`, still writes its tokens: there the token endpoint alone refuses, asking through the other login. A login that row security keeps from reading `workspaces` would find
+    no hold: an adapter that adds it must let whoever writes in a workspace read its row.
+  - **People** read it and get "is being moved" (`workspace.held`) for any change: `heldRefusal` turns the database's refusal into it, for
+    every procedure at once (`rpc/context.ts`) and for what is no procedure. What reading moves on, an item of the Inbox or
+    an Audit row of a use, is left as it is (`unlessHeld`). `refuseHeld` asks first only where no write would say so in time: an update asked of a runner, a new
+    person's identity, which may be in another database, and who is in the organization, which changes who may do what in each workspace:
+    taking a person out of it answers that the move must be cancelled first (`workspace.heldCancelMove`). A script's token is
+    still revoked, its deletion passing the hold, without its Audit row (`endTokens`).
+  - **What spans workspaces** leaves held ones out (`notHeld`), in the predicates its listings and its statements share: the
+    tick's claims and sweeps, recovery, retention, the Audit's and the files' sweeps, phone notices, connected apps' sweeps. One held after a pass
+    read it is refused with the whole batch, which runs once more, without it (`againUnlessHeld`). So one
+    never fails the others' work. Its schedules, polls, events and deferred items stay due; a schedule then fires once, for its latest time. A
+    change to the organization leaves no Audit row in it. The purge of a deleted person records them in every workspace of the organization, so it
+    waits for the release.
+  - **What a crash left under way** when its workspace is held, the time above being over, goes on as after a restart: a runner's event isn't acknowledged, its connection ends, it is
+    refused with 423 until the release, and it says it again then; a cloud session's loop lets go, and says so in the log. Released, `released_at` has every tick for a minute recover
+    the workspace (`Engine.redrainReleased`), then is cleared: on the row, so a restart in between loses nothing. A tool call claimed and not
+    finished never runs again by itself: a Tool step fails with `engine.fail.toolRestarted`, a session is told that its call may or may not have run.
+  - **No workspace's failure ends the process.** Work nobody waits for logs its failure (`Engine.keep`), a write refused while an answer streams is thrown to the call that streams it (`textStream`),
+    and a rejection missed anywhere is logged by the server, which goes on (`keepServing`, `apps/web/src/server.ts`).
+  - **A webhook's delivery** is checked, answered 202 and kept in `held_deliveries`, the one table of a workspace with no trigger of the hold: it
+    is what waits outside it. Capped as ever, 256 KiB each and 100 waiting for each trigger, those from before the hold included; past that, 503, for its sender to send again.
+    Until they are handed over, a delivery that comes after the release counts them too, and knows their ids. Released, they become their triggers' items on the next tick, in their order, once each (`replayDeliveries`), with their Audit rows. In a move's file they are items their triggers still wait for, so their Jobs start where the workspace goes on; one that comes
+    after that file stays here, counted on every page (`workspace.held`, `late`).
+  - **A connected app** whose token expires meanwhile gets 503 `temporarily_unavailable` with `Retry-After`, never `invalid_grant`, on which it would drop its sign-in: `oauth_access_token` and `oauth_refresh_token` have
+    the triggers for an insert and an update, and the refresh token it holds still works after. Ending one always passes, a delete or an update that only revokes it or takes its browser session away: revoking an app and signing out work at once. Its grant's row follows after the release.
+  - A tool's sign-in gets 403 and can be finished later.
+  - Every page of it says so at its top, and that it gets ready (`HeldNotice`, which asks `workspace.held` every 30 seconds).
 - **Place gate** (`engine/places.ts`): a process that embeds Dispand beside others on one
   database passes a `PlaceGate` to `buildApp` (`gate`), and the engine asks it before working on a
   step's place (the runner connection its session is on, its cloud session, its Tool step's call):

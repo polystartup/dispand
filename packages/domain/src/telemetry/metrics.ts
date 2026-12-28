@@ -48,6 +48,12 @@ export const METRICS = {
   "dispand.api.calls": ["dispand.api.group", "dispand.result"],
   // A use of an organization its install refuses (`workspace/gate.ts`), by where it was met: a request, a stream, a Job's call, background work.
   "dispand.organization.refusals": ["dispand.refusal.path"],
+  // An owner's confirmation of who they are (`exports/confirm.ts`): ok, refused (a wrong password) or limited.
+  "dispand.workspace.confirmations": ["dispand.result"],
+  // An export of a workspace (`exports/start.ts`): what for, and whether it was read to its end (ok), failed, or was left.
+  "dispand.workspace.exports": ["dispand.export.purpose", "dispand.result"],
+  // An import of a workspace (`imports/start.ts`): a part that arrived, the review of the whole file or its load, and whether it was taken (ok), refused or failed.
+  "dispand.workspace.imports": ["dispand.import.step", "dispand.result"],
   // Work on a step's place the engine's gate refused (`engine/places.ts`), by what it was.
   "dispand.engine.gate_refusals": ["dispand.gate.work"],
   // A step of a run that had ended, closed because nothing would let it go on (`Engine.closeEnded`).
@@ -73,6 +79,8 @@ export const METRICS = {
   // A call to a webhook URL (`triggers/webhooks.ts`), by what it came to, and its body's size in bytes.
   "dispand.webhook.deliveries": ["dispand.result"],
   "dispand.webhook.bytes": [],
+  // Deliveries kept while their workspace was held, handed to their triggers once it was released.
+  "dispand.webhook.replayed": [],
   "dispand.poll.items": ["dispand.tool.kind"],
   // A poll item handed back for another Job after its Job failed transiently (`engine/poll-retry.ts`).
   "dispand.poll.items_retried": [],
@@ -102,6 +110,8 @@ export const METRICS = {
   "dispand.runs.for_managers": [],
   // A steered Job's runner session not started steered, ended to resume its conversation in a steered start (`Engine.steerSession`).
   "dispand.sessions.steered": [],
+  // A session in no turn, ended as its workspace got ready to move (`Engine.endAtRest`).
+  "dispand.sessions.ended_to_move": [],
   // A search of the skill directory (`plugins/skills-directory.ts`): ok or failed. Never its words.
   "dispand.skills.searches": ["dispand.result"],
   // A Web Push to one device (`push/sender.ts`): sent, gone (404 or 410: its subscription deleted) or failed (tried again).
@@ -152,7 +162,7 @@ export const METRICS = {
   "dispand.audit.rows": ["dispand.audit.action", "dispand.result"],
   // Audit rows past their owner's retention, deleted by `audit/sweep.ts`.
   "dispand.audit.swept": [],
-  // Runs, events, polled items and cases whose content retention removed (`retention/sweep.ts`), by kind.
+  // Runs, events, polled items and cases whose content retention removed (`retention/sweep.ts`), and what was held of an import (`imports/held.ts`), by kind.
   "dispand.retention.removed": ["dispand.retention.kind"],
   // People deleted for good by the nightly purge (`workspace/purge.ts`).
   "dispand.people.purged": [],

@@ -26,6 +26,18 @@ A runner's own CLI transcripts stay on the runner's machine. A backup of the ser
 them.
 :::
 
+## Back up one workspace as a file
+
+The organization's owner can also download an encrypted copy of one workspace from **Settings › People**, while Dispand
+runs. The file holds the whole workspace: its data and files, its agents, its history, its secrets such as tools' keys,
+the hashes of people's passwords (never the passwords themselves), and each person's private conversations, pages and
+memory. Everyone in the workspace is told. See [Export a workspace](../workspace/export.md).
+
+It is encrypted with a passphrase that the owner chooses. Nobody can open the file without it, so keep the passphrase in
+a password manager, apart from the file. The file needs neither `DISPAND_SECRET_KEY` nor `DISPAND_AUTH_SECRET`.
+
+It doesn't replace the backup below, which holds the whole install and is what you restore after a failure.
+
 ## Back up
 
 Run these from the folder of `compose.yaml`. The app stops for the time it takes, so the database

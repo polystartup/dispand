@@ -30,13 +30,46 @@ updates this page.
   from the same `BETTER_AUTH_SECRET`, so changing it makes them unreadable. The codes are RFC 6238's: HMAC-SHA1,
   six digits, 30 seconds.
 - **An identity provider's access and refresh tokens are encrypted by Better Auth** the same way, under the same secret.
-  Nothing reads them, and its ID token isn't stored ([browser.md](browser.md)).
+  Nothing reads them, no workspace's archive holds them, and its ID token isn't stored ([browser.md](browser.md)).
 - **An invited person's way back from a provider is an encrypted cookie** (a JWE, `dir` with A256CBC-HS512, by Better Auth) under a key derived
   with HKDF-SHA256 from the same secret for this use alone. It holds the invitation's token, so the database keeps only its digest.
 
+## Workspace archives
+
+- **A workspace archive is an [age](https://age-encryption.org/v1) file**, made and read by the `age-encryption`
+  library: ChaCha20-Poly1305 on every 64 KiB, under a random key that is wrapped for one recipient. That is
+  a passphrase (scrypt at N=2^18, r=8, p=1, 256 MiB per guess; the reader refuses more) or an X25519 public key whose
+  pair is made for one direct move. What waits on disk while an archive is written or read is encrypted the same way, to
+  an X25519 key that only the process's memory holds. What the reader refuses:
+  [workspace-archive.md](../architecture/workspace-archive.md#the-encrypted-container). Tests, in
+  `packages/domain/src/archive/envelope.test.ts`: "what waits on disk, while writing and while reading, is encrypted",
+  "a passphrase work factor over the cap is refused before any work" and "a tar made to harm, encrypted as it should be,
+  is refused at the entry it lies about".
+- **What it holds is as good as the install's own secrets.** With the workspace's secrets in clear, it has the hashes of its
+  people's passwords, those of the tokens of runners and connected apps, and the key that signs notifications and each person's
+  two-factor secret and backup codes, opened, so that people and machines sign in on another install as before. Not those of
+  someone else who also belongs to another organization of the install: they sign up again there. The database answers who
+  (`dispand_members_elsewhere()`, migration `workspace_export`); an install that row-secures memberships provides its own, and
+  until it does, that function refuses and no file is made. Never such a
+  password or token itself: whoever opens one can guess at passwords offline, but finds no token to present to Dispand, and a
+  second factor found there helps only someone who also has its person's password. Tests, in `packages/domain/src/archive/`: "no problem, repair
+  or word the writer throws holds a value of a kind of secrets, and none is outside their folder" (`install.test.ts`) and "how
+  people sign in, a runner's token, a subscription, a connected app and notifications, as the product made each"
+  (`product.test.ts`).
+- **The key that signs notifications is every person's of the install**, so one shared by several organizations gives it to no archive and
+  takes none from one (`Tenancy.severalOrganizations`). Tests: "an install takes an archive's notification keys only when it holds one organization, as it
+  does by default" (`packages/domain/src/push/keys.test.ts`).
+- **An export makes its key on Node's thread pool** (`passphraseRecipient`, `archive/envelope.ts`): the library's own scrypt is
+  JavaScript, and would hold the server for 1.2 to 1.5 seconds. It is age's scrypt recipient, through the library's own interface for
+  another, and a test opens it with the library. The reader still uses the library's, which runs synchronously on the server's
+  main thread as an import is checked and loaded, holding it about as long: the file's work factor is capped at an export's
+  (`archive.workFactor`), and one import runs at a time per workspace.
+- **An identity or recipient string must be validated before it reaches the library**, because the library's error for a
+  malformed one contains the string.
+
 ## Web Push
 
-**Web Push is the only public-key cryptography in the app and the runner, outside TLS.** The
+**Web Push and the archives' X25519 keys are the only public-key cryptography in the app and the runner, outside TLS.** The
 install has one ECDSA P-256 key pair, made the first time it is needed, its private key sealed like
 the other secrets; it signs push requests (VAPID, ES256). Each payload is encrypted to the
 browser's subscription keys (RFC 8291: ECDH on P-256, then AES-128-GCM). The Web Push standard
@@ -88,3 +121,6 @@ count, the newest item's id and how many items wait, for the app's badge ([servi
   up when they exist, and Dispand's code doesn't change.
 - Web Push stays on P-256 until its standard defines a post-quantum variant, which we'll adopt.
   Until then, a recorded push gives away at most the sentence, counts and id it carries.
+- **An archive sent by direct move is encrypted to X25519 alone**, which isn't post-quantum: one recorded now could be opened
+  once a quantum computer can break the key. One under a passphrase uses no public key, and resists guessing as far as
+  the passphrase does.

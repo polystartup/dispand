@@ -9,6 +9,7 @@ import { inScope, SYSTEM } from "../db/scope.ts";
 import { connectorGrants, oauthAccessToken, oauthRefreshToken, session } from "../db/schema.ts";
 import { meter } from "../telemetry/index.ts";
 import { authorize, type Role } from "../workspace/authorize.ts";
+import { heldRefusal, notHeld } from "../workspace/gate.ts";
 import { labelKind, type GrantEndReason } from "./model.ts";
 import { ACCESS_PREFIX, CODE_TTL_S, REFRESH_REUSE_S } from "./provider.ts";
 
@@ -73,13 +74,15 @@ export async function endGrant(stores: GrantStores, grantId: string, reason: Gra
   const [placed] = await inScope(SYSTEM, () => stores.db.select(placeOf).from(connectorGrants).where(eq(connectorGrants.id, grantId)));
   if (!placed) return false;
   let done = false;
+  const deleteTokens = async (authDb: Pick<Db, "delete">) => {
+    await authDb.delete(oauthAccessToken).where(eq(oauthAccessToken.referenceId, grantId));
+    await authDb.delete(oauthRefreshToken).where(eq(oauthRefreshToken.referenceId, grantId));
+  };
   await inScope(placed, () =>
     withIdentity(
       stores,
       async (authTx) => {
-        if (!done) return;
-        await authTx.delete(oauthAccessToken).where(eq(oauthAccessToken.referenceId, grantId));
-        await authTx.delete(oauthRefreshToken).where(eq(oauthRefreshToken.referenceId, grantId));
+        if (done) await deleteTokens(authTx);
       },
       async (tx) => {
         const [grant] = await tx
@@ -101,7 +104,14 @@ export async function endGrant(stores: GrantStores, grantId: string, reason: Gra
       },
       "domainFirst",
     ),
-  );
+  ).catch(async (err: unknown) => {
+    // Its workspace held, its tokens, no workspace's, go now, whoever asked; the grant ends with the first pass after the
+    // release, and a person who asked is told it waits.
+    if (!heldRefusal(err)) throw err;
+    done = false;
+    await deleteTokens(stores.authDb);
+    if (reason === "person" || reason === "manager") throw err;
+  });
   return done;
 }
 
@@ -115,7 +125,9 @@ export async function sweepGrants(stores: GrantStores, now: Date): Promise<void>
     stores.db
       .select({ id: connectorGrants.id })
       .from(connectorGrants)
-      .where(and(isNull(connectorGrants.endedAt), lt(connectorGrants.createdAt, new Date(now.getTime() - CODE_TTL_S * 1000)))),
+      .where(
+        and(notHeld(connectorGrants.workspaceId), isNull(connectorGrants.endedAt), lt(connectorGrants.createdAt, new Date(now.getTime() - CODE_TTL_S * 1000))),
+      ),
   );
   for (const { id } of open) {
     if (await holdsRefreshToken(stores.authDb, id, now)) continue;

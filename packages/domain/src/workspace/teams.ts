@@ -20,6 +20,8 @@ const Name = z.string().trim().min(1).pipe(StorableText(80));
 const KEPT_NAMES = new Set(["admins", "managers", "members", "read-only", "administrateurs", "gestionnaires", "membres", "lecture seule"]);
 export const keptTeamName = (name: string): boolean => KEPT_NAMES.has(name.trim().toLowerCase());
 const Description = z.string().trim().pipe(StorableText(500));
+/** What a person gives a team, for an archive to hold one to (`archive/setup.ts`). */
+export const TeamFields = z.object({ name: Name, description: Description.nullable() });
 const People = z.array(z.string().min(1));
 
 type Caller = InitialContext & Admitted;

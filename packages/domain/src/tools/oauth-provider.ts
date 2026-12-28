@@ -66,6 +66,11 @@ export type OAuthStore = {
   read(): Promise<OAuthState | undefined>;
   /** Whether it was changed: not for a tool that moved or was signed in otherwise since (`oauthStore`). */
   change(edit: (state: OAuthState) => void): Promise<boolean>;
+  /**
+   * Writes that a refresh goes, before the provider is asked for tokens (`openCall`), and returns what says it is over:
+   * refused while the tool's workspace is held, as what they came to couldn't be kept.
+   */
+  claim(): Promise<() => Promise<void>>;
   /** The tool's grant stopped working: its owner signs in again (`oauth_status = reauthorize`). */
   reauthorize(): Promise<unknown>;
 };
@@ -139,11 +144,26 @@ export async function refreshTurn(key: string): Promise<() => void> {
   };
 }
 
+/** `turn`, once what the refresh gets can be kept (`OAuthStore.claim`): a used-up token with no successor is a sign-in lost. */
+async function claimedTurn(store: OAuthStore): Promise<() => void> {
+  const giveBack = await refreshTurn(store.key);
+  try {
+    const close = await store.claim();
+    return () => {
+      void close();
+      giveBack();
+    };
+  } catch (err) {
+    giveBack();
+    throw err;
+  }
+}
+
 /** How long an ended connection keeps its turn for a refresh already sent. */
 export const REFRESH_LIMIT_MS = 30_000;
 
 /** One connection's turn to refresh its tool, held from the SDK's token read until the refresh saves or fails, or the connection ends. */
-function connectionTurn(key: string) {
+function connectionTurn(store: OAuthStore) {
   let held: (() => void) | undefined;
   /** Whether the refresh was sent, and neither saved nor failed yet: the server may have used up the token. */
   let sent = false;
@@ -159,7 +179,7 @@ function connectionTurn(key: string) {
     /** Waits for the turn; one that comes after the connection ended is given back at once, and that SDK attempt stops there. */
     async take() {
       if (held) return;
-      const mine = await refreshTurn(key);
+      const mine = await claimedTurn(store);
       if (ended) {
         mine();
         throw new ToolError("tools.fail.callEnded");
@@ -413,7 +433,7 @@ export function createOAuthProvider(
   if (provided) redactProvided(provided, secrets);
   let discovered = fixed !== undefined;
   let client = false;
-  const own = connectionTurn(store.key);
+  const own = connectionTurn(store);
   /** What the store holds. A listing or call whose sign-in is gone stops here: it never goes on without a token, nor with another's. */
   const read = async () => {
     const state = await store.read();

@@ -7,6 +7,7 @@ import type { PlatformApp } from "./call.ts";
 import { inScope } from "../db/scope.ts";
 import { jobOfRequest } from "./mcp.ts";
 import { organizationRefusal } from "../workspace/gate.ts";
+import { heldRefusal } from "../workspace/gate.ts";
 
 // The files endpoint (`JOB_FILES_PATH`): the files a Job's runner tools return, sent by the
 // runner's MCP proxy with the Job's token. The token is the Job: the files can only become that
@@ -61,6 +62,8 @@ export async function handleJobFiles(request: Request, app: PlatformApp): Promis
           const kept = await keepJobFiles(app.db, app.files, job, { text: "", isError: false, files }, "runner-tool");
           return Response.json({ text: kept.text }, { headers: { "cache-control": "no-store" } });
         } catch (err) {
+          const held = heldRefusal(err);
+          if (held) return Response.json({ error: held.message }, { status: 403 });
           logError("runner tool files not kept", err, { ref: job.runId });
           return Response.json({ error: "Not kept" }, { status: 500 });
         }

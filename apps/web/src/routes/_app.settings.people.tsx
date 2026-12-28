@@ -1,5 +1,5 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { createFileRoute, useRouter } from "@tanstack/react-router";
+import { createFileRoute, useNavigate, useRouter } from "@tanstack/react-router";
 import { z } from "zod";
 import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -10,6 +10,7 @@ import { PageHeader } from "../components/Placeholder.tsx";
 import { DataRetention } from "../components/settings/DataRetention.tsx";
 import { DeleteWorkspace } from "../components/settings/DeleteWorkspace.tsx";
 import { DeletedPeople } from "../components/settings/DeletedPeople.tsx";
+import { MoveWorkspace } from "../components/settings/MoveWorkspace.tsx";
 import { Names } from "../components/settings/Names.tsx";
 import { Confirm, OrganizationPeople } from "../components/settings/OrganizationPeople.tsx";
 import { TeamsSection } from "../components/settings/TeamsSection.tsx";
@@ -73,19 +74,27 @@ function People() {
         <p>{t("people.unavailable")}</p>
       )}
       {/* The people the organization deleted, and its data retention: its owner's only. */}
-      {current?.role === "owner" && <OwnerSections key={current.organizationId} onTransferred={transferred} />}
+      {current?.role === "owner" && <OwnerSections key={current.organizationId} workspace={current} onTransferred={transferred} />}
     </>
   );
 }
 
-/** What only the organization's owner manages: all its people, those it deleted, and its data retention. */
-function OwnerSections({ onTransferred }: { onTransferred: (name: string, noWorkspace: boolean, keptRoles: Record<string, string>) => void }) {
+/** What only the organization's owner manages: all its people, those it deleted, its data retention, and a workspace's copy or its deletion. */
+function OwnerSections({
+  workspace,
+  onTransferred,
+}: {
+  workspace: { workspaceId: string; name: string };
+  onTransferred: (name: string, noWorkspace: boolean, keptRoles: Record<string, string>) => void;
+}) {
   const retention = useQuery(orpc.organization.retention.queryOptions());
+  const navigate = useNavigate();
   return (
     <>
       {retention.data && <OrganizationPeople retentionDays={retention.data.personDays} onTransferred={onTransferred} />}
       <DeletedPeople />
       <DataRetention />
+      <MoveWorkspace key={workspace.workspaceId} workspace={workspace} onLoad={() => void navigate({ to: "/settings/people/load" })} />
       <DeleteWorkspace />
     </>
   );

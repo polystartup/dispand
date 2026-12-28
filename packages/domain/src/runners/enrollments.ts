@@ -18,6 +18,7 @@ export async function liveEnrollments(db: Db | Tx, place: { organizationId: stri
       harness: subscriptionEnrollments.harness,
       identity: subscriptionEnrollments.identity,
       signInNeeded: subscriptionEnrollments.signInNeeded,
+      connectAgain: subscriptionEnrollments.connectAgain,
       createdAt: subscriptionEnrollments.createdAt,
     })
     .from(subscriptionEnrollments)

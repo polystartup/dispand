@@ -71,6 +71,21 @@ test("only orgOwner procedures, workspace.contacts, workspace.setFilesLimit and 
     "organization.directory",
     "organization.workspaceDeletion",
     "organization.deleteWorkspace",
+    "organization.readyWorkspace",
+    "organization.workLeft",
+    "organization.stopAtWork",
+    "organization.cancelReadying",
+    "organization.markRunnerGone",
+    "organization.holdWorkspace",
+    "organization.releaseWorkspace",
+    "organization.exportPlan",
+    "organization.confirmation",
+    "organization.confirm",
+    "organization.importStatus",
+    "organization.importPart",
+    "organization.importDiscard",
+    "organization.importReview",
+    "organization.importRun",
     "organization.rename",
     "organization.assign",
     "organization.unassign",
@@ -370,6 +385,14 @@ test("every use of a reader variant and every direct read of workspace_members i
     // Fixtures.
     "db/upgrade-fixture.ts#SEEDED_TABLES[4] workspace_members",
     "db/upgrade-fixture.ts#seedPreUpgrade workspace_members",
+    // An export, for the organization's owner alone: everyone in the workspace with their role, readers included, so a copy keeps them.
+    "exports/scope.ts#present workspaceMembers",
+    "exports/setup.ts#peopleKinds workspaceMembers",
+    // Not a read: an import, for the organization's owner alone, writes the members its file names.
+    "imports/people.ts#writeMembers workspaceMembers",
+    // Not a read: what a new workspace holds, which a load deletes unasked (its owner's own membership kept).
+    "imports/start.ts#NEW_HOLDS[4][0] workspaceMembers",
+    "imports/start.ts#NEW_HOLDS[4][1] workspaceMembers",
     // Whom a morning summary may go to: `authorize` drops a reader before one is claimed or sent (`push/sender.ts`).
     "notifications/summary.ts#dueSummaries workspaceMembers",
     // Managers only.

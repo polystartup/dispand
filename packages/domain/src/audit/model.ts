@@ -119,6 +119,12 @@ export const AUDIT_ACTIONS = [
   "workspace.retentionChanged",
   "workspace.organizationRenamed",
   "workspace.deleted",
+  "workspace.held",
+  "workspace.released",
+  "workspace.readying",
+  "workspace.readyingEnded",
+  "workspace.exported",
+  "workspace.imported",
   "workspace.strictPermissionsSwitched",
   "workspace.checkpointChanged",
   "workspace.filesLimitChanged",
@@ -154,6 +160,8 @@ export const AUDIT_ACTIONS = [
   "token.created",
   "token.revoked",
   "token.ended",
+  // One an earlier or later version recorded, of a workspace loaded from its archive (`imports/`): its name is the details' `action`.
+  "audit.earlier",
 ] as const;
 export type AuditAction = (typeof AUDIT_ACTIONS)[number];
 
@@ -311,7 +319,7 @@ export const AuditDetails = z
     confirmation: kind,
     /** Whether a person was asked about a tool's call (`tool.call`); absent on a refused call, and on rows from before it was kept. */
     personAsked: z.enum(["yes", "no"]),
-    /** `job.paused` at a budget: `budget`, `jobLimit` at its limit per Job, or `planLimit` at its person's own plan limit, or at a runner's login's (`scope` `runner`, `runnerId`); `token.ended`: `accessLost`. */
+    /** `job.paused` at a budget: `budget`, `jobLimit` at its limit per Job, or `planLimit` at its person's own plan limit, or at a runner's login's (`scope` `runner`, `runnerId`); `token.ended`: `accessLost`. `move`: its session, in no turn, ended as its workspace got ready to move. */
     reason: kind.or(z.enum(["jobLimit", "planLimit", "accessLost"])),
     operation: kind,
     /** A budget's or a limit per Job's subject: `workspace`, `agent`, `trigger` or `job` (a memory's: `workspace`, `table`, `agent`, `person`; a trigger's: `agent`, when the chat its agent opens on has other instructions). */
@@ -385,11 +393,16 @@ export const AuditDetails = z
     found: n,
     /** The memory entries an `agent.deleted` erased, removed ones too: the agent's own, and those people kept with it, never whose. */
     memories: n,
+    // What an export holds (`workspace.exported`), and what it was made for.
+    purpose: z.enum(["move", "backup"]),
+    people: n,
+    rows: n,
+    /** Or how many a skill holds once saved (`skills_write`). */
+    files: n,
+    messages: n,
     privateMemories: n,
     /** How many searches a skill directory search sent (`skills_search`): never their words. */
     queries: n,
-    /** How many files a skill holds once saved (`skills_write`). */
-    files: n,
     /** A size in bytes. */
     bytes: n,
     /** A platform tool's name. */

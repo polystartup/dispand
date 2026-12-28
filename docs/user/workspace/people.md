@@ -22,6 +22,7 @@ Only the organization owner can:
 - turn a member's two-factor sign-in off;
 - restore deleted people (**Deleted people**);
 - set [Data retention](retention.md);
+- download an encrypted copy of the workspace, load one, and release a workspace exported to move ([Export a workspace](export.md));
 - set the files quota (the account menu, then **Harnesses**, then the **Harnesses** tab, section **Files**: see [Files](../data/files.md#set-the-files-quota)).
 
 :::hosted
@@ -38,7 +39,7 @@ Each organization has exactly one owner. Deleting or removing the owner isn't po
 
 Open the account menu at the bottom of the sidebar, then **People**. Only managers and the owner see it. The page acts on the workspace open in this tab: to manage another workspace, switch to it first.
 
-The page lists the people of the workspace with their role (**Organization owner**, **Workspace manager**, **Workspace member** or **Read-only**) and whether each has [two-factor sign-in](account.md#two-factor-sign-in) on (**Two-factor sign-in**: "On" or "—"), then **Pending invitations**. The owner also sees the sections **Organization members**, **Deleted people** and **Data retention** below.
+The page lists the people of the workspace with their role (**Organization owner**, **Workspace manager**, **Workspace member** or **Read-only**) and whether each has [two-factor sign-in](account.md#two-factor-sign-in) on (**Two-factor sign-in**: "On" or "—"), then **Pending invitations**. The owner also sees the sections **Organization members**, **Deleted people**, **Data retention** and **Move this workspace** below.
 
 ## Invite someone
 

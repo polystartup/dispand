@@ -68,6 +68,10 @@ const CLASSIFIED: Record<string, [Kind, string]> = {
   ],
   "engine.ts#Engine.sendHold": ["forwarded", "a hold goes out through the hub's send (the CLI adapter), wrapped as a stop is"],
   "engine.ts#Engine.holdCli": ["row", "a held step's rows: its session's stop goes through stopSession (forwarded), its resume through resume (gated)"],
+  "engine.ts#Engine.endStepAtRest": [
+    "row",
+    "a session in no turn waits for itself, as its workspace gets ready to move: its stop goes through stopSession (forwarded), its resume through resume (gated)",
+  ],
   "engine.ts#Engine.steerSession": [
     "row",
     "a steered Job's unsteered session waits for itself: its stop goes through stopSession (forwarded), its resume through resume (gated)",
@@ -75,6 +79,7 @@ const CLASSIFIED: Record<string, [Kind, string]> = {
   "engine.ts#Engine.heldTurnEnded": ["holder", "a held session's own turn-end, from its holder; what it gives back goes again through resume (gated)"],
   "delivery.ts#Delivery.heldInputsBack": ["holder", "a held session's turn-end or end, from its holder; what it gives back goes again through resume (gated)"],
   "engine.ts#Engine.handOver": ["gated", "handOver, before what it takes (`pending_action`), its resume and the cloud runner's resumeQueued"],
+  "engine.ts#Engine.redrainReleased": ["gated", "reconcile, for each step of a workspace released from its hold, before it is delivered what it is owed"],
   "engine.ts#Engine.recoverHere": ["local", "the cloud runner it recovers is this process's own; its sessions are then reconciled step by step (gated)"],
   "engine.ts#Engine.stop": ["local", "closes this process's own cloud runner"],
   "session-resumes.ts#SessionResumes.reconcile": ["gated", "reconcile, for each step it lists"],
@@ -125,7 +130,9 @@ const CLASSIFIED: Record<string, [Kind, string]> = {
   "delivery.ts#Delivery.unconfirmNow": ["holder", "a lost session, found by its holder"],
   "session-resumes.ts#SessionResumes.retired": ["holder", "a session-ended event or a runner's report, both from the holder"],
   "engine.ts#Engine.apply": ["holder", "applies a session's own event, which comes from its holder"],
-  "engine.ts#Engine.turnEnded": ["holder", "apply's, for a session's own turn-end, which comes from its holder"],
+  "engine.ts#Engine.sessionEnded": ["holder", "applies a session's own end without its turn's, which comes from its holder"],
+  "engine.ts#Engine.turnOver": ["holder", "apply's, for a session's own turn-end, which comes from its holder"],
+  "engine.ts#Engine.turnEnded": ["holder", "turnOver's, for a session's own turn-end, which comes from its holder"],
   "engine.ts#Engine.applyEvent": ["holder", "applies a session's own event, which comes from its holder"],
   "engine.ts#Engine.handleEvent": ["holder", "a session's own event, which comes from its holder"],
   "engine.ts#Engine.onHarnessEvent": ["holder", "called by the hub for the runner connected here, and by onCloudEvent"],
@@ -156,7 +163,7 @@ const ASKED: Record<string, string[]> = {
   // Once per kind per pass, before the rows.
   answer: ["delivery.ts#Delivery.inputs"],
   message: ["delivery.ts#Delivery.inputs"],
-  reconcile: ["session-resumes.ts#SessionResumes.followMoved", "session-resumes.ts#SessionResumes.reconcile"],
+  reconcile: ["engine.ts#Engine.redrainReleased", "session-resumes.ts#SessionResumes.followMoved", "session-resumes.ts#SessionResumes.reconcile"],
   tool: ["tool-calls.ts#ToolCalls.startTool"],
   failTool: ["tool-calls.ts#ToolCalls.failInterruptedTools"],
 };

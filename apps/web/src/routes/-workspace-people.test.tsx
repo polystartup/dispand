@@ -574,9 +574,10 @@ test("each person's teams are listed in the directory, with a text for none", as
     member,
   ]);
   open();
-  const rows = await screen.findAllByRole("listitem");
-  expect(within(rows[0]!).getByText("Finance, Support")).toBeTruthy();
-  expect(within(rows[1]!).getByText("No team")).toBeTruthy();
+  // By each person's row: the owner's sections below the directory have rows of their own, shown before it loads.
+  const row = async (email: string) => within((await screen.findAllByText(email))[0]!.closest("li")!);
+  expect((await row("ada@example.com")).getByText("Finance, Support")).toBeTruthy();
+  expect((await row("sam@example.com")).getByText("No team")).toBeTruthy();
 });
 
 test("a member sees the teams alone, and the page calls nothing only a manager may", async () => {

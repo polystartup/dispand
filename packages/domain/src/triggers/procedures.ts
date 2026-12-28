@@ -81,10 +81,11 @@ import {
 import { doneWhenProblem } from "../engine/done-when.ts";
 import { watches } from "../engine/watch.ts";
 import { markWaiting } from "../spending/waits.ts";
-import { replaceWebhookSecret } from "./webhooks.ts";
+import { replaceWebhookSecret, replayHeld } from "./webhooks.ts";
 import { queryProblem } from "../data/query.ts";
 import { fieldSchemas } from "../data/rows.ts";
 import { signingSecretAad } from "./signatures.ts";
+import { checkWaiting, waitsFor } from "../imports/held.ts";
 import { ownershipAfter, ownershipChanges, personOfCall, personalOnly } from "../runners/grants.ts";
 import { runnerTakesSteering } from "../engine/steering.ts";
 
@@ -93,6 +94,8 @@ const inWorkspace = (db: Db | Tx, workspaceId: string) =>
   inArray(triggersTable.agentId, db.select({ id: agents.id }).from(agents).where(eq(agents.workspaceId, workspaceId)));
 
 type Row = typeof triggersTable.$inferSelect;
+/** The secret a webhook trigger's sender signs with, as a person types it. */
+export const SigningSecret = z.string().trim().min(1).max(500);
 type Times = Pick<Row, "nextFireAt" | "lastCheckedAt" | "pollCursor">;
 
 /** The trigger's agent, open to `reader` (`openAgent`). */
@@ -450,6 +453,7 @@ async function view(context: Caller, row: Row) {
   const reader = { ownerId: context.actorId, job: context.job };
   const [shared, without] = [sharedUse(reader, row, uses), unopenedUse(reader, row, uses)];
   const drops = context.job ? null : await dropsOf(db, row, context.actorId);
+  const waits = await waitsFor(db, id);
   return {
     id,
     /** The plugin it is a trigger of, and the fields its owner changed. */
@@ -467,6 +471,8 @@ async function view(context: Caller, row: Row) {
     ...(without.length ? { withoutAccount: without } : {}),
     // What opening it, or taking it over, drops: never to a Job.
     ...(drops ? { drops } : {}),
+    // Off until this person, who had it in the workspace it was loaded from, accepts their invitation (`imports/held.ts`).
+    ...(waits === null ? {} : { waitsFor: waits }),
     instructions,
     concurrency,
     rateCap,
@@ -476,7 +482,11 @@ async function view(context: Caller, row: Row) {
     updatedAt: row.updatedAt,
     // Who its Jobs are, so who gets their approval requests first: its owner, whoever edits it (`ownershipAfter`). A chat's or
     // a button's are whoever starts them, so none is named, but where its agent has a private account: only its owner says who may open a button.
-    ...(kind === "manual" && !uses.any && !(isChat(config) && (await holdsPrivate(db, agentId))) ? {} : { owner: await ownerOf(context, row) }),
+    ...(waits !== null
+      ? { owner: { name: waits, you: false } }
+      : kind === "manual" && !uses.any && !(isChat(config) && (await holdsPrivate(db, agentId)))
+        ? {}
+        : { owner: await ownerOf(context, row) }),
     // A chat or a button is never held: nothing starts it but a person.
     ...(kind === "manual" ? {} : await holdView(db, row)),
     // A trigger that starts by itself, kept on the workspace's model key: its Jobs never use its owner's subscription (`ownActor`).
@@ -726,7 +736,8 @@ async function refuseWaiting(tx: Tx, triggerId: string, left?: string[]): Promis
 /**
  * As a private trigger, held locked (`for update`), is opened to the workspace or to a new owner: what it took so far goes, whoever reads
  * it next. Its polls, but one under way, whose result is then the workspace's; and all of its items but what tells one seen before from a new one (its
- * id, when, `{{lastPoll}}`, and whether a Job of its own made it), so that none starts a Job. Every path that records one holds the trigger too, so none comes in between.
+ * id, when, `{{lastPoll}}`, and whether a Job of its own made it), so that none starts a Job: those kept while its workspace was held too, handed over as
+ * `update` locks it. Every path that records one holds the trigger too, so none comes in between.
  */
 async function leavePrivatePeriod(tx: Tx, triggerId: string, now: Date): Promise<void> {
   const items = eq(pollItems.triggerId, triggerId);
@@ -760,6 +771,8 @@ const update = memberProcedure
     const { row, moves } = await context.db.transaction(async (tx) => {
       // Locked: the scheduler moves a schedule's times under the same lock.
       const previous = await holdTrigger(tx, context, input.id);
+      // What it was sent while its workspace was held is its items first, as it is now: every count and drop below sees them.
+      await replayHeld(tx, context.access.workspaceId, previous);
       // A write that holds only while a field is as it was read (a Stem decision): checked with the row locked.
       if (
         context.expectField &&
@@ -791,6 +804,7 @@ const update = memberProcedure
           config,
           kept ? { rowMeets: doneWhen.rowMeets } : doneWhen,
         );
+      await checkWaiting(tx, previous.id, input);
       const enabled = input.enabled ?? previous.enabled;
       // Whoever saves it, it stays its owner's, but for the explicit acts (`ownershipAfter`).
       const owned = await ownershipAfter(tx, context, previous, { takeOver: input.takeOver, workspaceKey: input.workspaceKey });
@@ -1190,12 +1204,7 @@ const replaceUrl = memberProcedure
  */
 const setSignature = memberProcedure
   .use(notJob)
-  .input(
-    z.union([
-      z.object({ id: z.string(), preset: z.enum(WEBHOOK_SIGNATURES), secret: z.string().trim().min(1).max(500) }),
-      z.object({ id: z.string(), preset: z.null() }),
-    ]),
-  )
+  .input(z.union([z.object({ id: z.string(), preset: z.enum(WEBHOOK_SIGNATURES), secret: SigningSecret }), z.object({ id: z.string(), preset: z.null() })]))
   .handler(async ({ input, context }) => {
     await context.db.transaction(async (tx) => {
       const row = await holdTrigger(tx, context, input.id);

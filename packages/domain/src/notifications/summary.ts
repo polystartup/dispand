@@ -52,7 +52,14 @@ export async function dueSummaries(db: Db, now: Date) {
       .innerJoin(workspaces, eq(workspaces.organizationId, organizationMembers.organizationId))
       .leftJoin(workspaceMembers, and(eq(workspaceMembers.workspaceId, workspaces.id), eq(workspaceMembers.userId, notificationSettings.userId)))
       .leftJoin(morningSummaries, and(eq(morningSummaries.workspaceId, workspaces.id), eq(morningSummaries.userId, notificationSettings.userId)))
-      .where(and(isNotNull(notificationSettings.summaryHour), or(eq(organizationMembers.role, "owner"), isNotNull(workspaceMembers.userId)))),
+      // A held workspace takes no claim: its summary comes once it is released, from where the last one ended.
+      .where(
+        and(
+          isNotNull(notificationSettings.summaryHour),
+          isNull(workspaces.heldAt),
+          or(eq(organizationMembers.role, "owner"), isNotNull(workspaceMembers.userId)),
+        ),
+      ),
   );
   return rows.flatMap(({ hour, timeZone, ...row }) => {
     if (hour === null || timeZone === null || !knownTimezone(timeZone)) return [];

@@ -2,7 +2,7 @@ import { hourRoom, notTrial, pollSource } from "./kept-input.ts";
 import { and, asc, type Column, count, desc, eq, inArray, isNull, max, ne, notInArray, type SQL, sql } from "drizzle-orm";
 import type { Db, Tx } from "../db/client.ts";
 import { meetsConditions, watches } from "./watch.ts";
-import { detached, eachScope, inRunScope, inScope, refuses, type Scope, SYSTEM } from "../db/scope.ts";
+import { againUnlessHeld, detached, eachScope, inRunScope, inScope, refuses, type Scope, SYSTEM } from "../db/scope.ts";
 import {
   agents,
   eventFires,
@@ -32,9 +32,11 @@ import { newId } from "../ids.ts";
 import { type AuditEntry, recordAudit, recordAuditAfter } from "../audit/record.ts";
 import { errorKind, logError } from "../log.ts";
 import { say, stored } from "../messages/index.ts";
-import { organizationRefusal } from "../workspace/gate.ts";
+import { heldRefusal, organizationRefusal } from "../workspace/gate.ts";
 import { inScope as tableInScope, markOf, mayOpenTable, tableMark } from "../data/table-access.ts";
 import { markManagersOnly } from "./managers-mark.ts";
+import { shareHolds } from "../workspace/hold.ts";
+import { replayDeliveries } from "../triggers/webhooks.ts";
 import { tableScope } from "../platform/rights.ts";
 import { annotate, meter, recordError, spanEvent, tracer } from "../telemetry/index.ts";
 import { fillLastPoll, itemsOf, MAX_ITEM_BYTES, nextToken, noPolls, type PollCaller } from "../tools/poll.ts";
@@ -62,7 +64,7 @@ import {
   heldScopes,
   waitingScopes,
   leftScopes,
-  notHeld,
+  triggerNotHeld,
   notPaused,
   pollItemWithin,
   pollScopes,
@@ -318,6 +320,21 @@ async function agentNameOf(tx: Tx, agentId: unknown): Promise<string> {
   return agent?.name ?? "";
 }
 
+/** The workspaces of due schedules. */
+async function workspacesOf(tx: Tx, due: { workflowId: string }[]): Promise<string[]> {
+  if (due.length === 0) return [];
+  const found = await tx
+    .select({ id: workflows.workspaceId })
+    .from(workflows)
+    .where(
+      inArray(
+        workflows.id,
+        due.map((s) => s.workflowId),
+      ),
+    );
+  return found.map((w) => w.id);
+}
+
 /**
  * Fires schedules (a workflow's, and an agent's schedule triggers, whose fires are Jobs recorded
  * in `trigger_fires`), once per due time across restarts and processes. A tick claims due rows
@@ -449,6 +466,12 @@ export class Scheduler {
     // What the organization gate held goes on once allowed again (nothing without a gate), before
     // new work takes the free places; its failure leaves the claims below to go on.
     await this.engine.redrain().catch((err: unknown) => logError("engine.redrain failed", err));
+    // And what a workspace's hold cut, once it is released.
+    await this.engine.redrainReleased(now).catch((err: unknown) => logError("engine.redrainReleased failed", err));
+    // The sessions that began to wait in one that gets ready to move.
+    await this.engine.endAtRest(now).catch((err: unknown) => logError("engine.endAtRest failed", err));
+    // The webhook deliveries that came meanwhile are its triggers' again.
+    await replayDeliveries(this.db).catch((err: unknown) => logError("webhook.replay failed", err));
     // Reservations whose process died before their call settled are given back, then what a budget
     // held goes on once none holds it (a period reset), in each workspace with some.
     await eachScope(
@@ -537,6 +560,11 @@ export class Scheduler {
         this.stalled.delete(runId);
       } catch (err) {
         // Left as is, the run would stay `running` with nothing started, and every later fire skipped.
+        // A held workspace's goes on once it is released (`redrainReleased`).
+        if (heldRefusal(err)) {
+          this.stalled.delete(runId);
+          continue;
+        }
         this.stalled.add(runId);
         logError("scheduler.continueRun failed", err);
       }
@@ -582,7 +610,8 @@ export class Scheduler {
   /** One claim in a transaction of its own: its runs to `claims` once it commits. One that fails is rolled back, logged, and tried again on the next tick. */
   private async unit(claims: Claims, work: (tx: Tx) => Promise<string[]>): Promise<void> {
     try {
-      claims.started.push(...(await this.db.transaction(work)));
+      // Once more when a workspace it wrote in was held meanwhile: what it reads next leaves that one out.
+      claims.started.push(...(await againUnlessHeld(() => this.db.transaction(work))));
     } catch (err) {
       claims.failed++;
       logError("scheduler.claim failed", err);
@@ -599,6 +628,7 @@ export class Scheduler {
       .limit(BATCH)
       .for("update", { skipLocked: true });
     const started: string[] = [];
+    await shareHolds(tx, await workspacesOf(tx, due));
     for (const s of due) {
       const times = dueTimes(s.cron, s.timezone, s.lastCheckedAt, now);
       if (!times) {
@@ -1065,7 +1095,7 @@ export class Scheduler {
       .selectDistinct({ triggerId: pollItems.triggerId })
       .from(pollItems)
       .innerJoin(triggers, eq(triggers.id, pollItems.triggerId))
-      .where(and(deferredPollItem, notHeld, pollItemWithin(allowed)))
+      .where(and(deferredPollItem, triggerNotHeld, pollItemWithin(allowed)))
       .limit(EVENT_BATCH);
     for (const { triggerId } of waiting)
       await this.unit(claims, async (tx) => {
@@ -1225,7 +1255,7 @@ export class Scheduler {
       .selectDistinct({ triggerId: eventFires.triggerId })
       .from(eventFires)
       .innerJoin(triggers, eq(triggers.id, eventFires.triggerId))
-      .where(and(deferredEventFire, notHeld, eventFireWithin(allowed)))
+      .where(and(deferredEventFire, triggerNotHeld, eventFireWithin(allowed)))
       .limit(EVENT_BATCH);
     for (const { triggerId } of waiting)
       await this.unit(claims, async (tx) => {

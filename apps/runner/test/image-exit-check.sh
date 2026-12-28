@@ -44,7 +44,9 @@ server=$!
 for _ in $(seq 50); do curl -s -o /dev/null "http://127.0.0.1:$port/" && break; sleep 0.2; done
 
 # Host network: the test server is on the host's loopback, where the runner allows plain http.
-docker run -d --name "$name" --network host -v "$volume:/var/lib/dispand-runner" "$image" >/dev/null
+# The Docker socket with its group, as the supervisor runs: it says hello only once Docker confirms a previous run's workers gone.
+docker run -d --name "$name" --network host --group-add "$(stat -c %g /var/run/docker.sock)" \
+  -v /var/run/docker.sock:/var/run/docker.sock -v "$volume:/var/lib/dispand-runner" "$image" >/dev/null
 # 180 s: the first start downloads Claude Code before it connects.
 wait_for() { for _ in $(seq 180); do if eval "$1"; then return 0; fi; sleep 1; done; echo "timed out: $1" >&2; docker logs "$name" >&2; exit 1; }
 wait_for 'docker logs "$name" 2>&1 | grep -q "not paired yet"'

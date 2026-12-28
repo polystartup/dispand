@@ -7,6 +7,7 @@ import { FrontmatterTooLarge, MAX_FILE_BYTES, parseFrontmatter, SKILL_NAME, spli
 import { StorableText } from "../text.ts";
 import { catalogEntry } from "../tools/catalog.ts";
 import { INTERACTION, MAX_CONDITIONS, ROW_OPERATIONS, TriggerConfig, TriggerFields } from "../triggers/model.ts";
+import { sameName as same, shapeProblem } from "./definition-shape.ts";
 import { FOLDER, kindAt, list, Notes, PluginError, readRegular } from "./fs.ts";
 import { Filter } from "../data/query.ts";
 import { allStorable } from "./marketplace.ts";
@@ -22,7 +23,7 @@ import { fieldNames } from "./trigger-fields.ts";
  */
 
 /** Definitions of each kind one plugin may hold. */
-const MAX_DEFINITIONS = 100;
+export const MAX_DEFINITIONS = 100;
 const MAX_NAMES = 100;
 
 const Name = StorableText(100).trim().min(1);
@@ -251,24 +252,12 @@ function prune<T extends { name: string }>(items: Read<T>[], notImported: Notes,
   }
 }
 
-const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
-
 function primitiveProblem(p: PrimitiveDefinition, kept: Read<PrimitiveDefinition>[]): Message | null {
-  const names = new Set<string>();
-  for (const f of p.fields) {
-    if (names.has(f.name.toLowerCase())) return say("notImported.twoFields", { field: f.name });
-    names.add(f.name.toLowerCase());
-    if ((f.type === "reference") !== (f.references !== undefined)) return say("notImported.referenceField", { field: f.name });
-    if (f.choices?.length && f.type !== "single-select") return say("notImported.choicesField", { field: f.name });
-  }
-  if (!p.parent) return null;
-  if (!p.primitive) return say("notImported.parentNeedsPrimitive");
-  const field = p.fields.find((f) => same(f.name, p.parent!.field));
-  if (field?.type !== "reference") return say("notImported.parentNotReference", { field: p.parent.field });
+  const problem = shapeProblem(p);
+  if (problem || !p.parent) return problem;
   // A parent is the plugin's own primitive: what a primitive is built under comes with it.
-  if (same(field.references!, p.name)) return say("notImported.ownParent");
-  if (!kept.some((k) => k.value.primitive && same(k.value.name, field.references!))) return say("notImported.parentNotPrimitive", { table: field.references! });
-  return null;
+  const table = p.fields.find((f) => same(f.name, p.parent!.field))!.references!;
+  return kept.some((k) => k.value.primitive && same(k.value.name, table)) ? null : say("notImported.parentNotPrimitive", { table });
 }
 
 function toolProblem(tool: string, names: PluginNames): Message | null {

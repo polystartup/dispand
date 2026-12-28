@@ -53,6 +53,12 @@ const OTHERS: Record<string, string> = {
   "the workspace, its people and settings":
     "workspace.invite workspace.invitations workspace.invitation workspace.invitationEmail workspace.invitationProvider workspace.invitationReturn workspace.acceptInvitation workspace.registerInvitation workspace.registrationPreview workspace.revokeInvitation workspace.mine workspace.managed workspace.removePerson workspace.checkpoint workspace.setCheckpoint workspace.filesLimit workspace.setFilesLimit workspace.strictPermissions workspace.setStrictPermissions workspace.create workspace.rename organization.directory organization.workspaceDeletion organization.deleteWorkspace organization.rename organization.assign organization.unassign organization.invite organization.removeMember organization.archiveMember organization.archived organization.restoreMember organization.transferOwnership organization.retention organization.setRetention organization.disableTwoFactor workspace.teams workspace.createTeam workspace.updateTeam workspace.deleteTeam audit.traceUrl",
   "the workspace's own time zone, and a model's price": "spending.setTimeZone spending.setPrice",
+  "an organization's owner holding a workspace to move it: what still runs names a private agent's Job as `Private agent` (`recordedAgentNameSql`)":
+    "organization.readyWorkspace organization.workLeft organization.stopAtWork organization.cancelReadying organization.holdWorkspace organization.releaseWorkspace organization.markRunnerGone workspace.held",
+  "an organization's owner confirming who they are, and checking their export, a copy of everything of the workspace, private things included, encrypted for them alone":
+    "organization.confirmation organization.confirm organization.exportPlan",
+  "an organization's owner loading a workspace's copy, whose private agents and triggers stay their person's alone (`imports/readers.test.ts`)":
+    "organization.importPart organization.importReview organization.importStatus organization.importRun organization.importDiscard",
 };
 /** The tools that are no procedure and change something, or read outside: none names another agent. */
 const TOOL_OTHERS =
@@ -326,7 +332,7 @@ test("private agent › every procedure and tool is listed: called below, or wit
   const others = Object.values(OTHERS).flatMap((paths) => paths.split(" "));
   const listed = [...Object.keys(READERS), ...Object.keys(CALLS), ...others];
   expect(listed.filter((path, i) => listed.indexOf(path) !== i)).toEqual([]);
-  expect(procedurePaths(router).sort()).toEqual(listed.sort());
+  expect(procedurePaths(router).sort(), "a new procedure: list it here, called below or with why it neither reads nor uses an agent").toEqual(listed.sort());
   const own = ALL_TOOLS.filter((t) => !PLATFORM_TOOLS.includes(t)).map((t) => t.name);
   expect(own.sort()).toEqual([...Object.keys(TOOL_READERS), ...TOOL_OTHERS.split(" ")].sort());
 });

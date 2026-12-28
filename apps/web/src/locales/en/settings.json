@@ -333,5 +333,276 @@
     "revokeToken": "Revoke token",
     "loadFailed": "Access tokens couldn't load. Reload the page.",
     "stale": "This list may be out of date. Reload the page."
+  },
+  "moveWorkspace": {
+    "title": "Move this workspace",
+    "download": "Download an encrypted copy"
+  },
+  "exportCopy": {
+    "title": "Download an encrypted copy of {{workspace}}",
+    "everything": "Everything goes in, passwords, keys and each person's private conversations, pages and memory included, encrypted with a passphrase you choose.",
+    "readers": "Whoever has the file and the passphrase can read all of it. Everyone in {{workspace}} is told.",
+    "checking": "Checking that everything can go in…",
+    "checkFailed": "The check failed.",
+    "refused": "No copy can be made yet. {{reason}}",
+    "checkAgain": "Check again",
+    "changes_one": "{{count}} thing changes in the file, not here:",
+    "changes_other": "{{count}} things change in the file, not here:",
+    "more_one": "And {{count}} more.",
+    "more_other": "And {{count}} more.",
+    "signUpAgain_one": "{{count}} person will have to sign up again, with the same e-mail address, where the copy is loaded.",
+    "signUpAgain_other": "{{count}} people will have to sign up again, with the same e-mail address, where the copy is loaded.",
+    "purpose": "What is this copy for?",
+    "move": "Move with this file: {{workspace}} stops working here and stays read-only until you release it.",
+    "backup": "Keep a backup: {{workspace}} keeps working here.",
+    "passphrase": {
+      "first": "Passphrase",
+      "again": "Passphrase again",
+      "show": "Show",
+      "hide": "Hide",
+      "showNamed": "Show: {{field}}",
+      "hideNamed": "Hide: {{field}}",
+      "short_one": "Use at least {{count}} character, or press Suggest one.",
+      "short_other": "Use at least {{count}} characters, or press Suggest one.",
+      "differ": "The two passphrases differ.",
+      "suggest": "Suggest one",
+      "copy": "Copy",
+      "copied": "Copied.",
+      "failed": "The browser couldn't copy it. Select it and copy it yourself.",
+      "lost": "Nobody can open the file without this passphrase, us included. If you lose it, the copy is lost."
+    },
+    "download": "Download",
+    "downloading": "Making the file. Keep this window open until it is saved.",
+    "failed": "The download stopped before its end, and nothing was saved. Try again.",
+    "confirmAgain": "Your confirmation ran out while the workspace got ready. Confirm it's you again, then select Download. No new Job starts meanwhile.",
+    "done": {
+      "move": "The file is saved. {{workspace}} is now read-only here. Keep the file and its passphrase apart.",
+      "backup": "The file is saved. {{workspace}} keeps working here. Keep the file and its passphrase apart."
+    },
+    "idle": {
+      "ends": "Getting ready ends every session, each chat's and each Job's: at once between turns or while it waits for an answer, otherwise as its turn ends. Conversations and questions stay, and go on in a new session with the next message or answer.",
+      "background_one": "{{count}} session may still have something running in the background, which gives no result once its session has ended:",
+      "background_other": "{{count}} sessions may still have something running in the background, which gives no result once its session has ended:",
+      "chat": "{{name}}, on {{runner}}"
+    },
+    "atWork": {
+      "title": "{{workspace}} gets ready to move. This is still at work:",
+      "late": "After 10 minutes, this is still at work in {{workspace}}:",
+      "waiting": "Each session ends as its turn does, and the move goes on by itself once nothing is left. No new Job starts meanwhile.",
+      "choose": "Wait 10 minutes more, stop them now, or cancel the move. A Job or a chat you stop says: \"Stopped by the move: run it again there.\" Calls and notices end by themselves.",
+      "left_one": "Getting ready ends by itself in {{count}} minute, and new Jobs start again then.",
+      "left_other": "Getting ready ends by itself in {{count}} minutes, and new Jobs start again then.",
+      "lapsed": "Getting ready ended by itself, and new Jobs start again. Select Download to get ready again.",
+      "job": "A Job of {{name}}",
+      "session": "A session of {{name}}, on {{runner}}",
+      "tool": "A call of {{name}}",
+      "poll": "The trigger {{name}}, checking for new items",
+      "plugin": "The plugin {{name}}, whose newer version is being read",
+      "delivery_one": "{{count}} notice on its way",
+      "delivery_other": "{{count}} notices on their way",
+      "wait": "Wait",
+      "stop_one": "Stop it",
+      "stop_other": "Stop them",
+      "failed": "That didn't work. Try again.",
+      "sessionHere": "A session of {{name}}, run by Dispand",
+      "sessionUnnamed": "A session on {{runner}}",
+      "unknown": "Waiting for {{name}} to connect: Dispand doesn't know yet what runs there.",
+      "away": "{{name}} is offline, and may still run the sessions listed on it. Start it again, or mark it gone.",
+      "bare": "{{name}} runs sessions without containers, so Dispand can't make sure what they started has ended. Mark it gone to move without it.",
+      "cancel": "Cancel move"
+    },
+    "close": "Close",
+    "gone": {
+      "mark": "Mark {{name}} gone",
+      "title": "Mark {{name}} gone?",
+      "what": "This revokes the runner: it must be paired again to be used. It doesn't end anything still running on that machine, and Dispand takes nothing more from it.",
+      "fails": "Its Jobs and chats that aren't over fail.",
+      "confirm": "Mark it gone",
+      "keep": "Keep it",
+      "failed": "It wasn't marked gone. Try again."
+    }
+  },
+  "confirmation": {
+    "password": "Enter your password to continue",
+    "failed": "We couldn't check how you sign in. Close this and try again."
+  },
+  "release": {
+    "named": "Release {{workspace}}",
+    "title": "Release {{workspace}}?",
+    "warning": "If the copy was already loaded elsewhere, both will run the same triggers and schedules.",
+    "failed": "It wasn't released. Try again.",
+    "late_one": "{{count}} delivery arrived after the copy was made. It is kept here.",
+    "late_other": "{{count}} deliveries arrived after the copy was made. They are kept here."
+  },
+  "transfer": {
+    "row": {
+      "title": "Load an encrypted copy",
+      "into": "Only into an empty workspace.",
+      "open": "Load…",
+      "notEmpty": "This workspace already has tables or agents. Load a copy into an empty workspace."
+    },
+    "ownerOnly": "Only the organization's owner can load a copy.",
+    "back": "People",
+    "step": "Step {{number}} of {{total}}: {{name}}",
+    "steps": {
+      "file": "Choose a file",
+      "passphrase": "Passphrase",
+      "upload": "Upload",
+      "check": "Check",
+      "review": "Review",
+      "load": "Load"
+    },
+    "continue": "Continue",
+    "again": "Try again",
+    "another": "Choose another file",
+    "file": {
+      "label": "The encrypted copy, a file ending in .dispand",
+      "chosen": "{{name}}, {{size}}",
+      "waiting": "The upload of {{name}} stopped before its end. Choose the same file to go on from there."
+    },
+    "passphrase": {
+      "label": "Enter the passphrase this copy was made with.",
+      "show": "Show",
+      "hide": "Hide",
+      "showNamed": "Show the passphrase",
+      "hideNamed": "Hide the passphrase"
+    },
+    "upload": {
+      "progress": "Upload of the copy",
+      "sent": "{{sent}} of {{total}} sent",
+      "keep": "Keep this page open. If the connection drops or you reload, choose the same file again: it goes on from where it stopped.",
+      "retrying": "The connection dropped. Trying again…"
+    },
+    "check": {
+      "running": "Checking the copy. A large one takes minutes. Nothing is loaded yet."
+    },
+    "failure": {
+      "passphrase": "That passphrase doesn't open this copy.",
+      "notCopy": "This file isn't an encrypted Dispand copy.",
+      "newer": "Update this install",
+      "damaged": "This copy is damaged",
+      "room": "Not enough room on this install",
+      "limit": "This copy is over a limit",
+      "workspace": "This workspace can't take the copy",
+      "confirm": "Confirm it's you again",
+      "stopped": {
+        "file": "The file couldn't be read",
+        "upload": "The upload stopped",
+        "check": "The check stopped",
+        "load": "The connection ended while it was loading"
+      },
+      "how": {
+        "file": "Choose it again.",
+        "upload": "What was sent is kept for a day. Try again to go on from there.",
+        "check": "Nothing was loaded. Try again.",
+        "load": "Either everything was loaded or nothing was. Reload this page to see your workspace, or try again."
+      }
+    },
+    "review": {
+      "backup": "This copy was made while {{workspace}} kept working. Stop it on the old install first, or both will run the same triggers and schedules. Items seen there after the copy may come again.",
+      "compare": "Compare the two",
+      "from": "In this copy",
+      "to": "This workspace",
+      "name": "Name",
+      "address": "Address",
+      "arrives": "Arrives working",
+      "tables": "{{tables}}, with {{rows}} and {{files}}",
+      "count": {
+        "tables_one": "{{n}} table",
+        "tables_other": "{{n}} tables",
+        "rows_one": "{{n}} row",
+        "rows_other": "{{n}} rows",
+        "files_one": "{{n}} file",
+        "files_other": "{{n}} files",
+        "agents_one": "{{n}} agent",
+        "agents_other": "{{n}} agents",
+        "triggers_one": "{{n}} trigger or schedule, on or off as it was",
+        "triggers_other": "{{n}} triggers and schedules, on or off as they were",
+        "workflows_one": "{{n}} workflow",
+        "workflows_other": "{{n}} workflows",
+        "pages_one": "{{n}} page",
+        "pages_other": "{{n}} pages",
+        "memories_one": "{{n}} memory",
+        "memories_other": "{{n}} memories",
+        "jobs_one": "{{n}} conversation or Job",
+        "jobs_other": "{{n}} conversations and Jobs",
+        "audit_one": "{{n}} row of the Audit",
+        "audit_other": "{{n}} rows of the Audit",
+        "calls_one": "{{n}} model call in Spending",
+        "calls_other": "{{n}} model calls in Spending",
+        "decisions_one": "{{n}} permission",
+        "decisions_other": "{{n}} permissions",
+        "budgets_one": "{{n}} budget or limit",
+        "budgets_other": "{{n}} budgets and limits"
+      },
+      "signIn": "Sign in again here",
+      "runners": "Runners",
+      "sameAddress": "They reconnect by themselves:",
+      "newAddress": "Each of these needs its command once the copy is loaded, not before. It is shown again then.",
+      "people": "People",
+      "accounts_one": "{{count}} complete account: a password works as before. Someone who signed in with a provider may have to sign in with it again: once it is loaded, What is left to do names them.",
+      "accounts_other": "{{count}} complete accounts: passwords work as before. Someone who signed in with a provider may have to sign in with it again: once it is loaded, What is left to do names them.",
+      "invitations": "Invited, with a link you send:",
+      "off": "Their schedules, and their triggers that start by themselves, stay off until they accept. Their chats and buttons work.",
+      "pending_one": "{{count}} invitation was still pending: you get a new link to send.",
+      "pending_other": "{{count}} invitations were still pending: you get new links to send.",
+      "held_one": "{{count}} private item waits until its person accepts their invitation.",
+      "held_other": "{{count}} private items wait until their person accepts their invitation.",
+      "ownerOnly": "Only you.",
+      "repairs": "What changes as it is loaded",
+      "load": "Load"
+    },
+    "confirm": {
+      "title": "Load this copy into {{workspace}}?",
+      "whole": "Everything is loaded, or nothing is. Everyone in the workspace is told.",
+      "trust": "Loading a copy trusts what is in it. Load only a copy that you, or someone you trust, made.",
+      "replaces": "What {{workspace}} holds now is deleted, and the copy takes its place.",
+      "load": "Load"
+    },
+    "loading": "Loading the copy. Keep this page open: a large one takes minutes.",
+    "signIn": {
+      "tool": "{{name}}: sign in again",
+      "app": "{{name}}: connect it again",
+      "person": "{{person}}: sign in with {{provider}} again",
+      "subscription": "{{person}}: enroll the {{cli}} subscription again"
+    },
+    "runner": {
+      "command": "Run this on {{runner}}:",
+      "copy": "Copy",
+      "copyNamed": "Copy the command for {{runner}}",
+      "connected": "{{runner}} is connected.",
+      "noAddress": "{{runner}}: this install has no https address a runner can reach. Set one, then run `dispand-runner move --server` with that address on its machine."
+    },
+    "copy": {
+      "copied": "Copied.",
+      "failed": "The browser couldn't copy it. Select it and copy it yourself."
+    },
+    "more_one": "and {{count}} more",
+    "more_other": "and {{count}} more",
+    "done": {
+      "title": "{{workspace}} has arrived",
+      "lead": "Everything is running here as it was on the old install.",
+      "waits_one": "Agents on {{runners}} start working once you run its command there.",
+      "waits_other": "Agents on {{runners}} start working once you run each one's command there.",
+      "left": "Some of it waits for you: what is left to do is below.",
+      "nothing": "Nothing is left to do",
+      "todo": "What is left to do",
+      "stopOld": "Stop the old install first, or both will run the same triggers and schedules.",
+      "invitation": {
+        "notEmailed": "{{person}}: invitation not e-mailed. Send them the link.",
+        "emailed": "{{person}}: invitation e-mailed.",
+        "copy": "Copy link",
+        "copyNamed": "Copy link for {{person}}"
+      },
+      "links": "These links are shown only here, and work for 7 days. For a new one, invite the person again in People.",
+      "off": "Their schedules, and their triggers that start by themselves, stay off until they accept. Their chats and buttons work.",
+      "token": "{{person}}: make the access token {{name}} again.",
+      "held_one": "{{person}}: {{count}} private item waiting",
+      "held_other": "{{person}}: {{count}} private items waiting",
+      "notifications_one": "Turn notifications on again in {{count}} browser.",
+      "notifications_other": "Turn notifications on again in {{count}} browsers.",
+      "repairs": "What changed as it was loaded",
+      "everyone": "Each person signs in once. At a new address, they also connect Claude or ChatGPT and allow notifications again."
+    }
   }
 }
