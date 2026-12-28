@@ -71,6 +71,7 @@ export const agent: SetupRecord<"agents"> = {
   access: "workspace",
   builtIn: null,
   ...configured,
+  canWait: false,
   harnessId: "h1",
   model: "opus",
   effort: "high",

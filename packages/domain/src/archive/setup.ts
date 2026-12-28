@@ -461,6 +461,8 @@ const AgentRecord = only({
   /** `assistant`: Stem. */
   builtIn: z.literal("assistant").nullable(),
   ...configured,
+  /** Whether its Jobs may wait (`jobs_wait`): its setup, though a wait itself stays (`tables.ts`). */
+  canWait: z.boolean(),
   harnessId: Id("harnesses"),
   model: ModelName.nullable(),
   effort: z.enum(EFFORTS).nullable(),
