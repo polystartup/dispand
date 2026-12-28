@@ -33,10 +33,13 @@ export const FILE_NAME_HEADER = "x-dispand-file-name";
 type Json = Record<string, unknown>;
 
 /** The distinct attachment ids among `value`'s strings, as far as `MAX_DEPTH`. */
-export function attachmentIds(value: unknown, depth = 0, found = new Set<string>()): string[] {
-  if (typeof value === "string" && ID.test(value)) found.add(value);
-  else if (depth < MAX_DEPTH && typeof value === "object" && value !== null)
-    for (const v of Array.isArray(value) ? value : Object.values(value)) attachmentIds(v, depth + 1, found);
+export function attachmentIds(value: unknown): string[] {
+  const found = new Set<string>();
+  const walk = (v: unknown, depth: number) => {
+    if (typeof v === "string" && ID.test(v)) found.add(v);
+    else if (depth < MAX_DEPTH && typeof v === "object" && v !== null) for (const w of Array.isArray(v) ? v : Object.values(v)) walk(w, depth + 1);
+  };
+  walk(value, 0);
   return [...found];
 }
 
