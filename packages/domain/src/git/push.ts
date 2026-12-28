@@ -8,7 +8,7 @@ import type { JobIdentity } from "../platform/rights.ts";
 import { grantOf, refuse, type Result } from "./gateway.ts";
 import { hostTips, readAtMost } from "./host.ts";
 import { type Advertised, pushReport, readPush, receiveAdvertisement } from "./receive.ts";
-import { PUSH_LIMITS, stagePush } from "./stage.ts";
+import { inGitSlot, PUSH_LIMITS, stagePush } from "./stage.ts";
 
 // The gateway's push path: `git push` from a Job's session reaches `git-receive-pack`, which stages it and sends nothing to the
 // host (`docs/security/services.md`). The discovery lists the host's branches as they are, read with the tool's credential;
@@ -17,9 +17,6 @@ import { PUSH_LIMITS, stagePush } from "./stage.ts";
 
 /** A branch name git takes, with no option, `..`, `@{`, or a part starting with `.`; the default branch and others are the host's. */
 const BRANCH = /^(?!-)(?!.*\.\.)(?!.*@\{)(?!.*\/\.)(?!\.)(?!.*\/\/)(?!.*\/$)(?!.*\.lock$)[A-Za-z0-9._/-]{1,200}$/;
-/** Stagings at once, for the install: each runs git on up to 100 MiB. */
-const STAGING_AT_ONCE = 2;
-let staging = 0;
 
 type Place = { host: string; repo: { owner: string; name: string; key: string }; remote: string; discovery: boolean; insecure: boolean };
 
@@ -48,13 +45,8 @@ export async function servePush(
     };
 
   // A slot before the body is read: what stagings hold at once stays bounded, its body included.
-  if (staging >= STAGING_AT_ONCE) return no("busy", 503, "Dispand is busy staging other pushes: try again in a minute.");
-  staging++;
-  try {
-    return await stage(request, app, job, { host, repo, remote, insecure }, { grant, tips });
-  } finally {
-    staging--;
-  }
+  const staged = await inGitSlot(() => stage(request, app, job, { host, repo, remote, insecure }, { grant, tips }));
+  return staged ?? no("busy", 503, "Dispand is busy with other pushes: try again in a minute.");
 }
 
 async function stage(
@@ -134,7 +126,7 @@ async function stage(
     const { commitCount, fileCount } = staged.summary;
     return answer(command.ref, "staged: call publish_branch", [
       `Dispand staged ${commitCount} commit${commitCount === 1 ? "" : "s"} (${fileCount} file${fileCount === 1 ? "" : "s"} changed) for ${branch} of ${repo.owner}/${repo.name}. Nothing reached ${host}.`,
-      `To push it, call publish_branch with repository ${repo.owner}/${repo.name}, branch ${branch} and commit ${command.newSha}, and a pull_request to open one.`,
+      `To push it, call publish_branch with repository ${repo.owner}/${repo.name}, branch ${branch} and staged ${id}, and a pull_request to open one.`,
     ]);
   } catch (err) {
     logError("git push not staged", err, { ref: job.runId });

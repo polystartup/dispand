@@ -10,7 +10,7 @@ import { Readable } from "node:stream";
 import { and, eq, sql } from "drizzle-orm";
 import { expect, onTestFinished, test } from "vitest";
 import { PUSH_LIMITS } from "./stage.ts";
-import { jobRepositories, runners, runs, stagedPushes, stepRuns, tools } from "../db/schema.ts";
+import { jobRepositories, runners, runs, stagedPushes, stepRuns, toolEffects, tools } from "../db/schema.ts";
 import { seenPrint } from "../agents/tool-ask.ts";
 import { toolingOf } from "../engine/tooling.ts";
 import { removeRunContent } from "../retention/runs.ts";
@@ -98,6 +98,22 @@ async function host(root: string) {
   return { url, seen, root };
 }
 
+/** GitHub's REST API as `publish_branch` uses it: a pull request opens as number 7, and each request is kept. */
+async function githubApi() {
+  const seen: { path: string; authorization: string; body: unknown }[] = [];
+  const server = createServer((req, res) => {
+    let raw = "";
+    req.on("data", (d: Buffer) => (raw += d.toString()));
+    req.on("end", () => {
+      seen.push({ path: req.url ?? "", authorization: req.headers.authorization ?? "", body: JSON.parse(raw || "null") });
+      res.writeHead(201, { "content-type": "application/json" }).end(JSON.stringify({ number: 7, html_url: "https://github.com/acme/api/pull/7" }));
+    });
+  });
+  const url = await listen(server);
+  onTestFinished(() => void server.close());
+  return { url, seen };
+}
+
 /** The gateway at a local address, as the app serves it, for a real git to clone from. */
 async function gateway(app: Parameters<typeof handleGitGateway>[1]) {
   const server = createServer(async (req: IncomingMessage, res) => {
@@ -136,7 +152,10 @@ async function setup() {
   git(join(work, "src"), "commit", "-qm", "first");
   git(work, "clone", "-q", "--bare", "src", join(root, "acme", "api.git"));
   git(work, "clone", "-q", "--bare", "src", join(root, "acme", "other.git"));
+  // As GitHub takes a push with the tool's token.
+  for (const name of ["api", "other"]) git(join(root, "acme", `${name}.git`), "config", "http.receivepack", "true");
   const upstream = await host(root);
+  const api = await githubApi();
 
   const result = await call(router.tools.installFromCatalog, { catalogId: "github", settings: { token: "ghp_secret123" } }, { context });
   if (!("tool" in result)) throw new Error("expected a tool");
@@ -156,11 +175,19 @@ async function setup() {
   const { runId } = await call(router.jobs.start, { triggerId: trigger.id }, { context });
   const [run] = await context.db.select().from(runs).where(eq(runs.id, runId));
   const token = jobTokenOf(context.secrets, run!)!;
-  const installed = new InstalledTools(context.db, context.secrets, context.tools);
+  const installed = new InstalledTools(context.db, context.secrets, context.tools, undefined, {
+    connection: null,
+    files: context.files,
+    places: { git: upstream.url, api: api.url },
+  });
   // The tool as it is now, as a session lists it again after a change.
   const checkout = async (args: Record<string, unknown>) => {
     const [now] = await context.db.select().from(tools).where(eq(tools.id, result.tool.id));
     return installed.call(now!, { runId, agentId: agent.id }, "checkout_repository", args, { signal: AbortSignal.timeout(5000) });
+  };
+  const publish = async (args: Record<string, unknown>) => {
+    const [now] = await context.db.select().from(tools).where(eq(tools.id, result.tool.id));
+    return installed.call(now!, { runId, agentId: agent.id }, "publish_branch", args, { signal: AbortSignal.timeout(30_000) });
   };
   const url = await gateway({ ...context, gitHosts: { "github.com": upstream.url } });
   const clone = (repository: string, bearer = token) =>
@@ -173,7 +200,7 @@ async function setup() {
       `${url}/git/job/github.com/${repository}.git`,
       join(work, `clone-${randomUUID()}`),
     );
-  return { context, runId, runnerId, agentId: agent.id, work, url, upstream, token, checkout, clone, toolId: result.tool.id };
+  return { context, runId, runnerId, agentId: agent.id, work, url, upstream, api, token, checkout, publish, clone, toolId: result.tool.id };
 }
 
 /** A clone of `repository` from `url`, with the Job's token, as a session runs it. */
@@ -354,6 +381,16 @@ test("a Job on a runner that doesn't relay Git (older, or bare) isn't offered ch
   expect((await s.clone("acme/api")).ok).toBe(false);
 });
 
+test("a GitHub tool set to read only publishes nothing: publish_branch is refused before any call is recorded", async () => {
+  const s = await setup();
+  await call(router.tools.update, { id: s.toolId, headers: { authorization: "Bearer ghp_secret123", "X-MCP-Readonly": "true" } }, { context: s.context });
+  expect(await s.publish({ repository: "acme/api", branch: "dispand/hello", staged: "push_1" })).toMatchObject({
+    result: { isError: true, text: "This GitHub tool is set to read only, so it can't publish a branch." },
+  });
+  expect(await s.context.db.select().from(toolEffects).where(eq(toolEffects.runId, s.runId))).toEqual([]);
+  expect(s.api.seen).toEqual([]);
+});
+
 test("a push is staged on the server, not sent to the host: one branch from its real tip, its summary kept for publish_branch", async () => {
   const s = await setup();
   expect(await s.checkout({ repository: "acme/api" })).toMatchObject({ result: { isError: false } });
@@ -393,6 +430,65 @@ test("a push is staged on the server, not sent to the host: one branch from its 
   const rows = await s.context.db.select().from(stagedPushes).where(eq(stagedPushes.runId, s.runId));
   expect(rows).toHaveLength(1);
   expect(await s.context.files.read(s.runId, row!.id)).toBeNull();
+
+  // Published: exactly what was staged lands on the host, the pull request opens with the tool's token, and the staging goes.
+  const head = git(dir, "rev-parse", "HEAD").out.trim();
+  expect(
+    await s.publish({ repository: "acme/api", branch: "dispand/hello", staged: rows[0]!.id, pull_request: { base: "main", title: "Say hello", draft: true } }),
+  ).toMatchObject({
+    result: {
+      isError: false,
+      text: "Pushed 2 commits to dispand/hello of acme/api: https://github.com/acme/api/tree/dispand/hello. Opened pull request #7: https://github.com/acme/api/pull/7",
+    },
+  });
+  const onHost = (ref: string) =>
+    spawnSync("git", ["--git-dir", join(s.upstream.root, "acme", "api.git"), "rev-parse", ref])
+      .stdout.toString()
+      .trim();
+  expect(onHost("refs/heads/dispand/hello")).toBe(head);
+  expect(s.api.seen).toEqual([
+    {
+      path: "/repos/acme/api/pulls",
+      authorization: "Bearer ghp_secret123",
+      body: { title: "Say hello", head: "dispand/hello", base: "main", body: "", draft: true },
+    },
+  ]);
+  expect(await s.context.db.select().from(stagedPushes).where(eq(stagedPushes.runId, s.runId))).toEqual([]);
+  // Recorded as any call that changes something (`tool_effects`): one whose answer was lost would be uncertain, never redone unasked.
+  const effects = await s.context.db.select().from(toolEffects).where(eq(toolEffects.runId, s.runId));
+  expect(effects.filter((e) => e.action === "publish_branch").map((e) => e.state)).toContain("done");
+  expect(await s.publish({ repository: "acme/api", branch: "dispand/hello", staged: rows[0]!.id })).toMatchObject({
+    result: { isError: true, text: expect.stringContaining("isn't staged") },
+  });
+
+  // Staged on the branch's tip, then the branch moved on the host: nothing lands.
+  writeFileSync(join(dir, "README.md"), "third\n");
+  git(dir, ...ident, "commit", "-qam", "Third");
+  expect((await gitAsync(dir, "-c", auth, "fetch", "-q", "origin")).ok).toBe(true);
+  expect((await push("HEAD:refs/heads/dispand/hello")).out).toContain("Dispand staged 1 commit");
+  const moved = join(s.work, "moved");
+  git(s.work, "clone", "-q", join(s.upstream.root, "acme", "api.git"), moved);
+  git(moved, "checkout", "-q", "dispand/hello");
+  writeFileSync(join(moved, "other.txt"), "theirs\n");
+  git(moved, "add", ".");
+  git(moved, "commit", "-qm", "Theirs");
+  git(moved, "push", "-q", "origin", "dispand/hello");
+  const theirs = onHost("refs/heads/dispand/hello");
+  const [third] = await s.context.db.select().from(stagedPushes).where(eq(stagedPushes.runId, s.runId));
+  // Only the staging the call names, as approved; and only the name that is written to.
+  expect(third!.id).not.toBe(rows[0]!.id);
+  expect(await s.publish({ repository: "acme/api.git", branch: "dispand/hello", staged: third!.id })).toMatchObject({ result: { isError: true } });
+  // The branch became the default one since it was staged: refused.
+  const hostGit = join(s.upstream.root, "acme", "api.git");
+  git(hostGit, "symbolic-ref", "HEAD", "refs/heads/dispand/hello");
+  expect(await s.publish({ repository: "acme/api", branch: "dispand/hello", staged: third!.id })).toMatchObject({
+    result: { isError: true, text: expect.stringContaining("default branch") },
+  });
+  git(hostGit, "symbolic-ref", "HEAD", "refs/heads/main");
+  expect(await s.publish({ repository: "acme/api", branch: "dispand/hello", staged: third!.id })).toMatchObject({
+    result: { isError: true, text: expect.stringContaining("changed on the host") },
+  });
+  expect(onHost("refs/heads/dispand/hello")).toBe(theirs);
 
   // The floors: not the default branch, one branch at a time, branches only.
   expect((await push("HEAD:refs/heads/main")).out).toContain("default branch");

@@ -34,10 +34,16 @@ import { connectionTarget, sameTool, serverName, toolMark } from "./store.ts";
 import { recordAccount } from "../workspace/private-reads.ts";
 import { type Effect, settleEffect, startEffect } from "./effects.ts";
 import { askForAgent, refusalText } from "./effect-settling.ts";
-import { isServed } from "../git/actions.ts";
+import { isServed, PUBLISH_BRANCH } from "../git/actions.ts";
 import { openRepository } from "../git/open.ts";
+import { type GitPlaces, publishBranch } from "../git/publish.ts";
+import type { FileStore } from "../data/file-store.ts";
 
 type Row = typeof toolsTable.$inferSelect;
+
+/** Whether a GitHub tool's headers set its server read-only (`X-MCP-Readonly: true`, its remote server's setting). */
+const readOnlyGitHub = (headers: Record<string, string>) =>
+  Object.entries(headers).some(([name, value]) => name.toLowerCase() === "x-mcp-readonly" && /^(true|1)$/i.test(value.trim()));
 
 /**
  * How a call goes. `signal` cancels it. `approved`: a person approved this exact call just before it (`ToolConnector.callAction`).
@@ -105,9 +111,12 @@ export class InstalledTools {
     private readonly asked: (workspaceId: string) => void = () => {},
     /**
      * How its Jobs' calls are recorded (`startEffect`): `connection`, the process's (`CloudRunner.connection`); `changed`, told that
-     * a Job's call whose outcome is unknown was recorded (`Engine.effectsChanged`): its page's line.
+     * a Job's call whose outcome is unknown was recorded (`Engine.effectsChanged`): its page's line. And what Dispand's own actions
+     * need (`git/actions.ts`): `files`, the file store `publish_branch` reads a staged push from; `places`, tests only.
      */
-    private readonly recording: { connection: string | null; changed?: (runId: string) => void } = { connection: null },
+    private readonly options: { connection: string | null; changed?: (runId: string) => void; files?: FileStore; places?: GitPlaces } = {
+      connection: null,
+    },
   ) {}
 
   /** The workspace's tool, or null when it doesn't exist (or is another workspace's). */
@@ -211,7 +220,7 @@ export class InstalledTools {
       ? null
       : await askForAgent(this.db, effect.id).catch((err: unknown) => void logError("tool effect not asked", err, { ref: effect.id }));
     if (asked) this.asked(asked.workspaceId);
-    this.recording.changed?.(runId);
+    this.options.changed?.(runId);
     return { uncertain: effect.id, ...(asked ? { askedFor: asked.askedFor } : {}) };
   }
 
@@ -246,8 +255,13 @@ export class InstalledTools {
       }
       const target = connectionTarget(this.db, this.secrets, chosen);
       // Dispand's own on this tool (`git/actions.ts`): checked as any of its actions above, with a credential that opens, and never sent.
-      if (isServed(current.catalogId, action))
+      // Opening a repository changes nothing on the host; publishing does, so it is recorded below as any such call is.
+      const served = isServed(current.catalogId, action);
+      if (served && action !== PUBLISH_BRANCH)
         return { ok: true, result: await openRepository(this.db, { toolId: current.id, mark: toolMark(this.secrets, chosen) }, work, args), signIn };
+      // GitHub's own server lists no write on a tool set read-only (`X-MCP-Readonly`): Dispand's write follows it.
+      if (served && readOnlyGitHub(target.headers))
+        return { ok: true, result: { text: "This GitHub tool is set to read only, so it can't publish a branch.", isError: true }, signIn };
       // The tool's list may name an action this person's own account doesn't have: asked once the call failed, and said in place of the server's words.
       const lacks = async () =>
         chosen.mine !== null &&
@@ -268,7 +282,7 @@ export class InstalledTools {
               toolId: tool.id,
               action,
               args,
-              connection: this.recording.connection,
+              connection: this.options.connection,
               ownUserId: chosen.mine?.userId ?? null,
               ...(callId ? { callId } : {}),
               ...(stepRunId ? { stepRunId } : {}),
@@ -285,8 +299,16 @@ export class InstalledTools {
         return { ok: false, error: refusalText(started.blocked, asked?.askedFor), signIn };
       }
       effect = started;
-      const result = await this.connector.callAction(target, action, args, signal, approved).catch(async (error: unknown) => {
-        if (!(await lacks())) throw error;
+      const publish = () =>
+        publishBranch(
+          { db: this.db, files: this.options.files, places: this.options.places },
+          { toolId: current.id, token: /^Bearer (\S+)$/.exec(target.headers.authorization ?? "")?.[1] },
+          work,
+          args,
+          signal,
+        );
+      const result = await (served ? publish() : this.connector.callAction(target, action, args, signal, approved)).catch(async (error: unknown) => {
+        if (served || !(await lacks())) throw error;
         throw Object.assign(
           lacking(),
           error instanceof ToolError && error.confirmed ? { confirmed: true as const } : {},
