@@ -226,8 +226,15 @@ test("switching to a backup once the workspace gets ready to move lets new Jobs 
   vi.advanceTimersByTime(5_000);
   await dialog.findByRole("alert");
   vi.useRealTimers();
-  await user.click(dialog.getByRole("radio", { name: /^Keep a backup/ }));
-  await waitFor(() => expect(fake.organization.cancelReadying).toHaveBeenCalledWith({ workspaceId: "w" }));
+  const backup = dialog.getByRole<HTMLInputElement>("radio", { name: /^Keep a backup/ });
+  // One the server didn't get is said, and the copy stays a move.
+  fake.organization.cancelReadying.mockRejectedValueOnce(new TypeError("Failed to fetch"));
+  await user.click(backup);
+  await waitFor(() => expect(dialog.getAllByRole("alert").map((a) => a.textContent)).toContain("That didn't work. Try again."));
+  expect(backup.checked).toBe(false);
+  await user.click(backup);
+  await waitFor(() => expect(backup.checked).toBe(true));
+  expect(fake.organization.cancelReadying).toHaveBeenCalledTimes(2);
 });
 
 test("a cancel the server didn't get is said, and the move still waits until one is", async () => {

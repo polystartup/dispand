@@ -13,6 +13,7 @@ import { PassphraseFields, passphraseProblem } from "./Passphrase.tsx";
 import { List } from "./parts.tsx";
 
 const PURPOSES = ["move", "backup"] as const;
+type Purpose = (typeof PURPOSES)[number];
 type AtWork = Awaited<ReturnType<typeof api.organization.workLeft>>["atWork"];
 type Runner = Extract<AtWork[number], { kind: "runner" }>;
 /** What the server says is at work when it refuses the hold: something that began since it was asked. */
@@ -168,12 +169,38 @@ function Checked({ workspace }: { workspace: Space }) {
   );
 }
 
+/** What the copy is for: a move, or a backup that keeps the workspace working. */
+function PurposeChoice({
+  workspace,
+  purpose,
+  disabled,
+  onChoose,
+}: {
+  workspace: Space;
+  purpose: Purpose;
+  disabled: boolean;
+  onChoose: (purpose: Purpose) => void;
+}) {
+  const { t } = useTranslation("settings");
+  const name = useId();
+  return (
+    <fieldset className="space-y-2" disabled={disabled}>
+      <legend className="mb-2 text-[13px] font-medium text-muted">{t("exportCopy.purpose")}</legend>
+      {PURPOSES.map((value) => (
+        <label key={value} className="flex items-start gap-2.5 text-[14px]">
+          <input type="radio" name={name} value={value} checked={purpose === value} onChange={() => onChoose(value)} className="mt-1 size-4 shrink-0" />
+          <span className="min-w-0 wrap-anywhere">{t(`exportCopy.${value}`, { workspace: workspace.name })}</span>
+        </label>
+      ))}
+    </fieldset>
+  );
+}
+
 /** `onCut`: the file stopped before its end, which says no reason: the check does, if the workspace changed since. */
 function ExportForm({ workspace, onCut }: { workspace: Space; onCut: () => void }) {
   const { t } = useTranslation(["settings", "common"]);
-  const name = useId();
   const queryClient = useQueryClient();
-  const [purpose, setPurpose] = useState<"move" | "backup">("backup");
+  const [purpose, setPurpose] = useState<Purpose>("backup");
   const [passphrase, setPassphrase] = useState({ first: "", again: "" });
   const [asked, setAsked] = useState(false);
   const confirmation = useConfirmation();
@@ -186,12 +213,19 @@ function ExportForm({ workspace, onCut }: { workspace: Space; onCut: () => void 
   const endsAt = useRef<Date | null>(null);
   /** Counts the cancels: an answer to getting ready asked before one is late, and comes to nothing. */
   const cancels = useRef(0);
+  /** Set while a cancel waits for the server: no move starts meanwhile, whatever a poll of what is at work answers. */
+  const cancelling = useRef(false);
   /** Said done only once the server stopped getting ready: one that fails throws, and the workspace is still said to get ready. */
   const cancel = async () => {
     cancels.current++;
-    if (readying.current) {
-      await api.organization.cancelReadying({ workspaceId });
-      readying.current = false;
+    cancelling.current = true;
+    try {
+      if (readying.current) {
+        await api.organization.cancelReadying({ workspaceId });
+        readying.current = false;
+      }
+    } finally {
+      cancelling.current = false;
     }
     setWaiting(null);
   };
@@ -207,7 +241,7 @@ function ExportForm({ workspace, onCut }: { workspace: Space; onCut: () => void 
   const getReady = async () => {
     // Closed while the owner confirmed who they are, or while it started: the workspace doesn't stay getting ready.
     const { signal } = leaving.current;
-    if (signal.aborted) return false;
+    if (signal.aborted || cancelling.current) return false;
     readying.current = true;
     const round = cancels.current;
     const { atWork, ...times } = await api.organization.readyWorkspace({ workspaceId });
@@ -244,6 +278,8 @@ function ExportForm({ workspace, onCut }: { workspace: Space; onCut: () => void 
       void queryClient.invalidateQueries({ queryKey: orpc.workspace.held.key() });
     },
   });
+  // A backup keeps the workspace working: a move's getting ready, asked before, stops first.
+  const leaveMove = useMutation({ mutationFn: cancel, onSuccess: () => setPurpose("backup") });
   const problem = passphraseProblem(passphrase);
   const busy = download.isPending;
   if (waiting)
@@ -282,26 +318,16 @@ function ExportForm({ workspace, onCut }: { workspace: Space; onCut: () => void 
         if (!problem && confirmation.ready && !busy) download.mutate();
       }}
     >
-      <fieldset className="space-y-2" disabled={busy}>
-        <legend className="mb-2 text-[13px] font-medium text-muted">{t("exportCopy.purpose")}</legend>
-        {PURPOSES.map((value) => (
-          <label key={value} className="flex items-start gap-2.5 text-[14px]">
-            <input
-              type="radio"
-              name={name}
-              value={value}
-              checked={purpose === value}
-              onChange={() => {
-                setPurpose(value);
-                // A backup keeps the workspace working: a move's getting ready, asked before, stops.
-                if (value === "backup") void cancel().catch(() => {});
-              }}
-              className="mt-1 size-4 shrink-0"
-            />
-            <span className="min-w-0 wrap-anywhere">{t(`exportCopy.${value}`, { workspace: workspace.name })}</span>
-          </label>
-        ))}
-      </fieldset>
+      <PurposeChoice
+        {...{ workspace, purpose }}
+        disabled={busy}
+        onChoose={(value) => (value === "backup" && readying.current ? leaveMove.mutate() : setPurpose(value))}
+      />
+      {leaveMove.isError && (
+        <p role="alert" className="text-[13px] text-danger">
+          {refusal(leaveMove.error, t("exportCopy.atWork.failed"))}
+        </p>
+      )}
       {purpose === "move" && <EndedSessions workspaceId={workspaceId} />}
       <PassphraseFields value={passphrase} onChange={setPassphrase} problem={asked ? problem : null} disabled={busy} />
       <ConfirmationField confirmation={confirmation} disabled={busy} />

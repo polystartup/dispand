@@ -135,7 +135,10 @@ async function reviewed(
   /** The runners' tokens come after them, among the secrets. */
   const waiting = new Map<string, { name: string; reconnects: boolean }>();
 
+  /** Everyone the load invites, by their address: the file's pending invitations, then whoever comes without an account. */
+  const invitations = list<string>();
   const see: { [K in Kind]?: (record: RecordOf<K>) => void } = {
+    invitations: (i) => add(invitations, i.email),
     files: (f) => (files += f.size),
     runners: (r) => {
       if (r.revokedAt !== null) return;
@@ -175,7 +178,6 @@ async function reviewed(
 
   await ground.settle(receiving.alone, receiving.accountsOf, receiving.ownerEmail);
   ground.countHeld();
-  const invitations = list<string>();
   const held = { conversations: 0, memories: 0, pages: 0 };
   let accounts = 0;
   for (const person of ground.people.values()) {
