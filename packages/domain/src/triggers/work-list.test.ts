@@ -1,5 +1,5 @@
 import { call } from "@orpc/server";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { expect, onTestFinished, test } from "vitest";
 import { harnesses, runs } from "../db/schema.ts";
 import { Engine } from "../engine/engine.ts";
@@ -59,6 +59,43 @@ test("the list shows waiting rows in the pick's order, the taken one, and why th
   expect(after.waiting.map((w) => w.rowId)).toEqual([mid!.id, low!.id]);
   expect(after.decision).toMatchObject({ outcome: "full", places: 1, working: 1 });
   expect(JSON.stringify(after)).not.toMatch(/run_/);
+});
+
+test("a row whose Job ended is listed as ended; behind a step queued on the runner the list says other work goes first", async () => {
+  const s = await setup();
+  const [low, high, mid] = s.rows;
+  const [first] = await s.scheduler.tick();
+  await s.context.db.update(runs).set({ status: "succeeded" }).where(eq(runs.id, first!));
+  await s.scheduler.tick();
+  const ended = await call(router.triggers.workList, { id: s.trigger.id }, { context: s.context });
+  if (!ended.on) throw new Error("not a list");
+  expect(ended.ended.map((e) => [e.rowId, e.state])).toEqual([[high!.id, "done"]]);
+  // A step queued on the agent's harness goes before any row: the list says so, whatever its places.
+  await s.context.db.execute(sql`insert into step_runs (id, run_id, node_id, status, harness_id, queued_at, queue_class)
+    select 'step_queued', ${first!}, 'n_queued', 'pending', s.harness_id, now(), 'new' from step_runs s where s.run_id = ${first!} limit 1`);
+  await s.scheduler.tick();
+  const queued = await call(router.triggers.workList, { id: s.trigger.id }, { context: s.context });
+  expect(queued.on && queued.decision).toMatchObject({ outcome: "queued" });
+  expect(queued.on && queued.waiting.map((w) => w.rowId)).toEqual([mid!.id, low!.id]);
+});
+
+test("a trigger that starts a Job per change, or isn't on a table, has no list", async () => {
+  const s = await setup();
+  const { agentId } = s.trigger;
+  const each = await call(
+    router.triggers.create,
+    {
+      agentId,
+      name: "Each",
+      instructions: "Go.",
+      config: { kind: "primitive", tableId: s.trigger.config.kind === "primitive" ? s.trigger.config.tableId : "", operations: ["created"] },
+    },
+    { context: s.context },
+  );
+  const manual = await call(router.triggers.create, { agentId, name: "Go", instructions: "Go.", config: { kind: "manual", placement: "button" } } as never, {
+    context: s.context,
+  });
+  for (const { id } of [each, manual]) expect(await call(router.triggers.workList, { id }, { context: s.context })).toEqual({ on: false });
 });
 
 test("a private trigger's list is its owner's: another member, a manager included, is told it doesn't exist", async () => {
