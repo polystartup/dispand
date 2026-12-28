@@ -13,10 +13,8 @@ export const MAX_OPENED = 10;
 
 /** GitHub's own rules: an owner of letters, digits and inner hyphens, up to 39; a name of letters, digits, `.`, `-` and `_`. */
 const REPOSITORY = /^([A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?)\/([A-Za-z0-9._-]{1,100})$/;
-/** A branch or tag as git takes it on a command line: no option, no `..`, no space or shell character. */
-const REF = /^(?!-)(?!.*\.\.)(?!.*\/\/)(?!\/)(?!.*\/$)(?!.*\.lock$)[A-Za-z0-9._/-]{1,200}$/;
-
-const Args = z.strictObject({ repository: z.string().max(200), ref: z.string().max(200).optional() });
+// The whole repository: a branch argument would read as a limit the gateway doesn't keep, as a fetch names any ref.
+const Args = z.strictObject({ repository: z.string().max(200) });
 
 /** `owner/name` as the gateway keys it, from what a call or a path names; null for anything else. */
 export function repositoryKey(value: string): { owner: string; name: string; key: string } | null {
@@ -36,12 +34,10 @@ export async function openRepository(
 ): Promise<ToolResult> {
   if (!("runId" in work)) return refusal("Only a Job's session can check out a repository.");
   const parsed = Args.safeParse(args);
-  if (!parsed.success) return refusal("Give `repository` as owner/name, and `ref` only as a branch or tag name.");
+  if (!parsed.success) return refusal("Give `repository` alone, as owner/name: the Job checks out a branch with git after the clone.");
   // Without `.git`: a limit on the call reads the name the gateway serves, not another spelling of it.
   const repo = parsed.data.repository.endsWith(".git") ? null : repositoryKey(parsed.data.repository);
   if (!repo) return refusal("`repository` must be owner/name, such as octo-org/api, without .git.");
-  const ref = parsed.data.ref;
-  if (ref !== undefined && !REF.test(ref)) return refusal("`ref` must be a branch or tag name.");
   const opened = await db.transaction(async (tx) => {
     // The Job's row first: two calls at once count each other.
     await tx.select({ id: runs.id }).from(runs).where(eq(runs.id, work.runId)).for("no key update");
@@ -61,9 +57,8 @@ export async function openRepository(
     return true;
   });
   if (!opened) return refusal(`This Job has opened ${MAX_OPENED} repositories, the most one Job may open.`);
-  const branch = ref ? ` --branch ${ref}` : "";
   return {
-    text: `Opened ${repo.owner}/${repo.name}. Run: git clone --filter=blob:none${branch} https://github.com/${repo.owner}/${repo.name}.git`,
+    text: `Opened ${repo.owner}/${repo.name}. Run: git clone --filter=blob:none https://github.com/${repo.owner}/${repo.name}.git`,
     isError: false,
   };
 }

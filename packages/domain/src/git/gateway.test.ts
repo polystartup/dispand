@@ -266,9 +266,10 @@ test("checkout_repository checks what it opens, at most ten a Job, and isn't sen
   const s = await setup();
   for (const repository of ["acme", "acme/api/x", "-acme/api", "acme/..", "acme/api.git"])
     expect(await s.checkout({ repository })).toMatchObject({ ok: true, result: { isError: true } });
-  expect(await s.checkout({ repository: "acme/api", ref: "--upload-pack=x" })).toMatchObject({ result: { isError: true } });
-  expect(await s.checkout({ repository: "acme/api", ref: "release/1.2" })).toMatchObject({
-    result: { isError: false, text: "Opened acme/api. Run: git clone --filter=blob:none --branch release/1.2 https://github.com/acme/api.git" },
+  // The whole repository: no branch to name, which a limit would take for one the gateway keeps.
+  expect(await s.checkout({ repository: "acme/api", ref: "release/1.2" })).toMatchObject({ result: { isError: true } });
+  expect(await s.checkout({ repository: "acme/api" })).toMatchObject({
+    result: { isError: false, text: "Opened acme/api. Run: git clone --filter=blob:none https://github.com/acme/api.git" },
   });
   for (let i = 1; i < 10; i++) expect(await s.checkout({ repository: `acme/r${i}` })).toMatchObject({ result: { isError: false } });
   // Opened again: still ten.

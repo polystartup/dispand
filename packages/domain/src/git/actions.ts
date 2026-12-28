@@ -8,12 +8,11 @@ export const CHECKOUT_REPOSITORY = "checkout_repository";
 const checkout: ToolAction = {
   name: CHECKOUT_REPOSITORY,
   description:
-    "Opens a repository for this Job and answers the `git clone` command to run in your session. The clone, and later fetches, go through Dispand with this tool's account: only repositories opened this way can be cloned. Pushing isn't available yet.",
+    "Opens a repository for this Job, all its branches and tags, and answers the `git clone` command to run in your session: check out another branch with git after it. The clone, and later fetches, go through Dispand with this tool's account: only repositories opened this way can be cloned. Pushing isn't available yet.",
   inputSchema: {
     type: "object",
     properties: {
       repository: { type: "string", description: "The repository as owner/name, such as octo-org/api." },
-      ref: { type: "string", description: "A branch or tag to check out. Without it, the repository's default branch." },
     },
     required: ["repository"],
     additionalProperties: false,
