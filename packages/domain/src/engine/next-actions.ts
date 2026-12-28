@@ -16,6 +16,7 @@ export type Action =
   | { type: "start"; nodeId: string; iteration: number }
   | { type: "data"; nodeId: string; iteration: number }
   | { type: "tool"; nodeId: string; iteration: number }
+  | { type: "wait"; nodeId: string; iteration: number }
   | { type: "complete"; nodeId: string; iteration: number; outputs: Record<string, string> }
   | { type: "skip"; nodeId: string; iteration: number }
   | { type: "fail"; nodeId: string; iteration: number; error: string }
@@ -63,8 +64,8 @@ function itemsOf(loop: LoopStep, seen: Map<string, StepState>): { items: unknown
 /**
  * What to do now: a pending node whose incoming edges are all decided runs when one of them is
  * live (so a join runs once, after all its branches) and is skipped when none is. A ready button,
- * schedule trigger (with `scheduled_for`, from `trigger`) or condition completes here; a data or
- * Tool step runs in the engine; a loop checks its list and opens its first iteration; any other ready node
+ * schedule trigger (with `scheduled_for`, from `trigger`) or condition completes here; a data,
+ * Tool or wait step runs in the engine; a loop checks its list and opens its first iteration; any other ready node
  * starts a session. Inside a loop's iteration its body follows the same rules; once it is done,
  * the next iteration opens, or the loop completes after the last. Every top-level node succeeded
  * or skipped finishes the run.
@@ -143,6 +144,7 @@ function scopeActions(def: WorkflowDef, nodes: WorkflowNode[], iteration: number
       else actions.push({ type: "start", ...at }, { type: "open-iteration", loopId: step.id, iteration: 1 });
     } else if (step?.type === "data") actions.push({ type: "data", ...at });
     else if (step?.type === "tool") actions.push({ type: "tool", ...at });
+    else if (step?.type === "wait") actions.push({ type: "wait", ...at });
     else actions.push({ type: "start", ...at });
   }
   return actions;

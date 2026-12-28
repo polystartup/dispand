@@ -465,6 +465,14 @@ const ALLOWED: [string, string, string, number, Kind][] = [
     1,
     "identity",
   ],
+  // A workflow's wait step: its table read as its data steps read theirs, as the run's person (`openToRun`).
+  [
+    "engine/source-waits.ts",
+    "opensSource",
+    "return !!table && (await openToRun(db, { id: runId, ownerId: run.ownerId, workspaceId: run.workspaceId }, [tableId])).length > 0;",
+    1,
+    "identity",
+  ],
   [
     "engine/source-waits.ts",
     "sourceTrigger",

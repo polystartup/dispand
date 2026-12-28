@@ -530,6 +530,7 @@ function shownOf(kind: Kind, raw: unknown): unknown {
 const defWith = <D extends SetupRecord<"workflows">["def"]>(def: D, fields: Fields): D => ({
   ...def,
   steps: def.steps.map((step) => {
+    if (step.type === "wait") return step.waitFor === "time" ? step : { ...step, filters: named(step.filters, fields) };
     if (step.type !== "data") return step;
     return step.action === "find-rows" ? { ...step, filters: named(step.filters, fields) } : { ...step, inputs: named(step.inputs, fields) };
   }),

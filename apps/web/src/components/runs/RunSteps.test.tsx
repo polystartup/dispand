@@ -260,6 +260,42 @@ test("a step waiting for linked Jobs or a time says so and until when, in a <tim
   expect(screen.getByText("The deadline passed. Waiting in the queue for a place to go on.")).toBeTruthy();
 });
 
+test("Go on now on a workflow's wait step with an Else says which path it takes: Else for a row, Then for a time", () => {
+  const waitDef = (waitFor: "row" | "time"): WorkflowDef => {
+    let def = defaultWorkflowDef("n_brief");
+    def = addStep(def, { after: "n_brief" }, "n_wait", "wait");
+    def = addStep(def, { after: "n_wait", branch: "else" }, "n_late", "agent");
+    return waitFor === "row"
+      ? def
+      : {
+          ...def,
+          steps: def.steps.map((s) =>
+            s.id === "n_wait" ? { id: s.id, key: s.key, type: "wait", name: s.name, waitFor, at: { type: "value", value: "" } } : s,
+          ),
+        };
+  };
+  const until = "2026-07-01T09:00:00.000Z";
+  const steps = [row("s1", "n_wait", 0, { wait: { id: "wait_r", kind: "row", until }, status: "waiting", finishedAt: null })];
+  const client = new QueryClient();
+  const mount = (def: WorkflowDef, waiting = steps) =>
+    render(
+      <QueryClientProvider client={client}>
+        <RunSteps state={snapshot(waiting)} def={def} agentNames={new Map()} canAct />
+      </QueryClientProvider>,
+    );
+  mount(waitDef("row"));
+  const hint = screen.getByText("Goes on the “Else” path, as if what it waits for didn’t happen.");
+  expect(screen.getByRole("button", { name: "Go on now" }).getAttribute("aria-describedby")).toBe(hint.id);
+  cleanup();
+  mount(waitDef("time"), [row("s1", "n_wait", 0, { wait: { id: "wait_t", until }, status: "waiting", finishedAt: null })]);
+  expect(screen.getByText("Goes on the “Then” path.")).toBeTruthy();
+  cleanup();
+  // No Else: nothing to tell apart.
+  mount({ ...waitDef("row"), edges: waitDef("row").edges.filter((e) => e.branch !== "else") });
+  expect(screen.getByRole("button", { name: "Go on now" }).getAttribute("aria-describedby")).toBeNull();
+  expect(screen.queryByText(/Goes on the/)).toBeNull();
+});
+
 test("a step held at a budget says whose, and promises no reset when its call needs more than that whole budget", () => {
   seconds = 0;
   show([

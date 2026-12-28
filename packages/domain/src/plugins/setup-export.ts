@@ -24,7 +24,7 @@ import { pollableNames } from "../tools/pollable.ts";
 import { tools } from "../tools/procedures.ts";
 import { INTERACTION, JOB } from "../triggers/model.ts";
 import { triggers } from "../triggers/procedures.ts";
-import { agentIdsOf, dataSources, type WorkflowDef } from "../workflows/model.ts";
+import { agentIdsOf, dataSources, type Step, type WaitStep, waitSources, type WorkflowDef } from "../workflows/model.ts";
 import { workflows } from "../workflows/procedures.ts";
 import type { PluginContext } from "./common.ts";
 import { plugins } from "./procedures.ts";
@@ -237,13 +237,17 @@ function staying(setup: Setup) {
     if (stem && agentIdsOf(def).includes(stem.id)) return "stem";
     for (const s of def.steps) {
       if (s.type === "tool" && s.toolId && !entryOf(toolOf(s.toolId))?.actions.some((a) => a.name === s.action)) return "remake";
+      // shortcut: a setup carries no wait step yet (its draft has none to make); carry one once wait steps are common.
+      if (s.type === "wait") return "remake";
       if (s.type !== "data") continue;
       const named = s.action === "find-rows" ? s.filters : s.inputs;
       const fieldIds = named.map((f) => f.fieldId);
       if (onRetyped(named) || (s.tableId && !tableWith(s.tableId, fieldIds))) return "remake";
     }
     // Without its row, a step would write or find other rows than it does here: the whole workflow stays.
-    const sources = def.steps.flatMap((s) => (s.type === "data" ? dataSources(s) : s.type === "tool" ? s.inputs : []).map((i) => i.source));
+    const sources = def.steps.flatMap((s) =>
+      s.type === "wait" ? waitSources(s) : (s.type === "data" ? dataSources(s) : s.type === "tool" ? s.inputs : []).map((i) => i.source),
+    );
     const operands = def.steps.flatMap((s) => (s.type === "condition" ? [s.operand] : []));
     return namesRow([...sources.flatMap((s) => (s.type === "value" ? [s.value] : [])), ...operands]) ? "rowRefs" : null;
   };
@@ -383,15 +387,16 @@ function configOf(config: Exclude<Trigger["config"], { kind: "webhook" }>, of: N
   };
 }
 
-/** A workflow's definition by names. */
-const defOf = ({ trigger, steps, edges }: WorkflowDef, of: Naming): WorkflowDef => ({
+/** A workflow's definition by names. One with a wait step stays behind whole (`remake`): none reaches here. */
+const defOf = ({ trigger, steps, edges }: WorkflowDef, of: Naming): Omit<WorkflowDef, "steps"> & { steps: Exclude<Step, WaitStep>[] } => ({
   trigger: trigger.field.type === "chat" ? { type: "manual", field: { ...trigger.field, agentId: of.agent(trigger.field.agentId) } } : trigger,
-  steps: steps.map((s) => {
-    if (s.type === "agent") return { ...s, agentId: of.agent(s.agentId) };
-    if (s.type === "tool") return { ...s, toolId: of.tool(s.toolId) };
-    if (s.type !== "data") return s;
+  steps: steps.flatMap((s): Exclude<Step, WaitStep>[] => {
+    if (s.type === "wait") return [];
+    if (s.type === "agent") return [{ ...s, agentId: of.agent(s.agentId) }];
+    if (s.type === "tool") return [{ ...s, toolId: of.tool(s.toolId) }];
+    if (s.type !== "data") return [s];
     const tableId = of.table(s.tableId);
-    return s.action === "find-rows" ? { ...s, tableId, filters: s.filters.map(byName(of)) } : { ...s, tableId, inputs: s.inputs.map(byName(of)) };
+    return [s.action === "find-rows" ? { ...s, tableId, filters: s.filters.map(byName(of)) } : { ...s, tableId, inputs: s.inputs.map(byName(of)) }];
   }),
   edges,
 });

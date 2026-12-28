@@ -1,16 +1,17 @@
 import { and, asc, eq, inArray, notInArray, type SQL, sql, type SQLWrapper } from "drizzle-orm";
 import { dataBlock, dataRule, dataTag } from "@dispand/runner-protocol";
 import type { Db, Tx } from "../db/client.ts";
-import { events, fields, pollItems, rows, runs, tables, tools, triggers, waits } from "../db/schema.ts";
+import { events, fields, pollItems, rows, runs, stepRuns, tables, tools, triggers, waits } from "../db/schema.ts";
 import { queryProblem } from "../data/query.ts";
 import { fieldSchemas, valuesMeet, whereOf } from "../data/rows.ts";
-import { reachOf } from "../data/table-access.ts";
+import { openToRun, reachOf } from "../data/table-access.ts";
 import { rightsOf } from "../platform/rights.ts";
 import { openTrigger, runReader } from "../triggers/access.ts";
 import { pollProblem } from "../tools/pollable.ts";
 import { recordReads, TRIGGERS } from "../workspace/private-reads.ts";
 import { type TriggerConfig, webhookEvents } from "../triggers/model.ts";
 import { pollSignIn } from "./poll-sign-in.ts";
+import { defOf } from "./step-rows.ts";
 import { triggerNotHeld } from "./discovery.ts";
 
 // A Job's wait for an event on a source (a table's changes, a webhook's or a poll's items) or for a row to meet filters:
@@ -30,7 +31,9 @@ const MAX_TOLD = 20_000;
 
 /** An event or a row wait as these read it (`Condition`, `conditions.ts`, which asks this file). */
 type Source = Pick<typeof waits.$inferSelect, "kind" | "dueAt"> &
-  Partial<Pick<typeof waits.$inferSelect, "tableId" | "rowId" | "triggerId" | "operation" | "filters" | "floor" | "snapshot" | "systemId" | "delivered">>;
+  Partial<
+    Pick<typeof waits.$inferSelect, "stepRunId" | "tableId" | "rowId" | "triggerId" | "operation" | "filters" | "floor" | "snapshot" | "systemId" | "delivered">
+  >;
 /** `WhyNot` (`conditions.ts`). */
 type WhyNot = "notYet" | "gone" | "noAccess" | "sourceGone";
 /**
@@ -49,17 +52,45 @@ async function readerOf(db: Db | Tx, runId: string) {
  * Whether the Job `runId` may read this table now, as its platform calls are checked (`reachOf` on its rights, the data bundle
  * included): when the wait is made and at each check. A table deleted, hidden or not of its workspace: no, alike. A yes for a
  * table only managers open marks the run in `db` first (`reachOf` → `hiddenTables` → `used`, as `mayOpenTable`), so a settle's
- * values reach only a marked run, in the transaction that reads them.
+ * values reach only a marked run, in the transaction that reads them. A workflow's run reads it as its person (`openToRun`).
+ * The table's row is held FOR SHARE from before the check, as `runDataStep` does: it can't become managers-only between the
+ * check and a read of the same transaction (`sourceMatch`).
  */
-export async function opensSource(db: Db | Tx, runId: string, tableId: string): Promise<boolean> {
+export async function opensSource(db: Db | Tx, runId: string, tableId: string, stepRunId?: string): Promise<boolean> {
+  const [run] = await db
+    .select({ source: runs.source, ownerId: runs.ownerId, workspaceId: runs.workspaceId, workflowId: runs.workflowId, version: runs.version, def: runs.def })
+    .from(runs)
+    .where(eq(runs.id, runId));
+  // A workflow's wait step reads a table as its data steps do: as its person, marked first for one only managers open. Its agent
+  // steps' `jobs_wait` names no step here: their run has no agent, so they open none, as before.
+  if (run && stepRunId && (await isWaitStep(db, run, stepRunId))) {
+    const [table] = await db
+      .select({ id: tables.id })
+      .from(tables)
+      .where(and(eq(tables.id, tableId), eq(tables.workspaceId, run.workspaceId)))
+      .for("share");
+    return !!table && (await openToRun(db, { id: runId, ownerId: run.ownerId, workspaceId: run.workspaceId }, [tableId])).length > 0;
+  }
   const job = await readerOf(db, runId);
   const rights = job && (await rightsOf(db, job));
   if (!job || !rights?.bundles.includes("data")) return false;
   const [table] = await db
     .select({ id: tables.id })
     .from(tables)
-    .where(and(eq(tables.id, tableId), eq(tables.workspaceId, job.workspaceId)));
+    .where(and(eq(tables.id, tableId), eq(tables.workspaceId, job.workspaceId)))
+    .for("share");
   return !!table && (await reachOf(db, { type: "job", runId, workspaceId: job.workspaceId }, rights.tables, [tableId])).within;
+}
+
+/** Whether the step `stepRunId` of this run is a workflow's wait step, read from the version its run is pinned to. */
+export async function isWaitStep(
+  db: Db | Tx,
+  run: Pick<typeof runs.$inferSelect, "source" | "workflowId" | "version" | "def">,
+  stepRunId: string,
+): Promise<boolean> {
+  if (run.source !== "workflow") return false;
+  const [step] = await db.select({ nodeId: stepRuns.nodeId }).from(stepRuns).where(eq(stepRuns.id, stepRunId));
+  return !!step && (await defOf(run, db)).steps.some((s) => s.id === step.nodeId && s.type === "wait");
 }
 
 /**
@@ -220,7 +251,7 @@ export async function sourceMatch(db: Db | Tx, condition: Source, runId: string)
     const content = item.removed ? null : item.content;
     return { by: item.id, item: { content, firstSeen: item.firstSeen, event: content && trigger.config.kind === "webhook" ? webhookEventOf(content) : null } };
   }
-  if (!tableId || !(await opensSource(db, runId, tableId))) return "noAccess";
+  if (!tableId || !(await opensSource(db, runId, tableId, condition.stepRunId))) return "noAccess";
   const schemas = await fitting(db, tableId, filters);
   // A table whose changes are no longer events is checked no more (nothing claims them): told as a source gone.
   if (!schemas || !(await recordsChanges(db, tableId))) return "sourceGone";

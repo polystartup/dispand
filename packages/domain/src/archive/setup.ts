@@ -84,6 +84,7 @@ import {
   ToolInput,
   ToolStep,
   TriggerField,
+  WaitStep,
   WorkflowDef,
 } from "../workflows/model.ts";
 import { SaveInput } from "../workflows/procedures.ts";
@@ -662,6 +663,9 @@ const step = { id: AgentStep.shape.id, key: AgentStep.shape.key, name: AgentStep
 const [CreateRow, , FindRows] = DataStep.options;
 const inputs = z.array(only({ fieldId: Field, source: From })).max(maxOf(CreateRow.shape.inputs));
 const data = { ...step, type: z.literal("data"), tableId: Id("tables").nullable() };
+const [WaitEvent, WaitRow] = WaitStep.options;
+const wait = { ...step, type: z.literal("wait"), tableId: Id("tables").nullable() };
+const waitFilters = z.array(only({ fieldId: Field, op: DataFilter.shape.op, value: From.optional() })).max(maxOf(WaitEvent.shape.filters));
 const [Button, Chat] = TriggerField.options;
 /** A definition as the product has it, null for what isn't picked yet. A Job's `prompt` is longer: its trigger's, and what the engine adds. */
 const defOf = <P extends z.ZodType<string>>(prompt: P) =>
@@ -715,6 +719,17 @@ const defOf = <P extends z.ZodType<string>>(prompt: P) =>
               filters: z.array(only({ fieldId: Field, op: DataFilter.shape.op, value: From.optional() })).max(maxOf(FindRows.shape.filters)),
               limit: FindRows.shape.limit.unwrap(),
             }),
+          ]),
+          z.discriminatedUnion("waitFor", [
+            z.strictObject({
+              ...wait,
+              waitFor: z.literal("event"),
+              operation: WaitEvent.shape.operation,
+              filters: waitFilters,
+              deadlineHours: WaitEvent.shape.deadlineHours,
+            }),
+            z.strictObject({ ...wait, waitFor: z.literal("row"), rowId: From, filters: waitFilters, deadlineHours: WaitRow.shape.deadlineHours }),
+            z.strictObject({ ...step, type: z.literal("wait"), waitFor: z.literal("time"), at: From }),
           ]),
         ]),
       )

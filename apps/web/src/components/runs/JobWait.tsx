@@ -27,7 +27,20 @@ const localValue = (date: Date) => new Date(date.getTime() - date.getTimezoneOff
  * continue its wait (`canAct`), Go on now (no confirmation: it spends a turn, nothing else) and Change deadline. Once the wait is over,
  * that it queues for a place; a polite live region says when it ends, and the focus goes to the line when the buttons go.
  */
-export function JobWait({ runId, step, canAct, chat = false }: { runId: string; step: Step | undefined; canAct: boolean; chat?: boolean }) {
+export function JobWait({
+  runId,
+  step,
+  canAct,
+  chat = false,
+  goesOn,
+}: {
+  runId: string;
+  step: Step | undefined;
+  canAct: boolean;
+  chat?: boolean;
+  /** A workflow's wait step with an Else: the path Go on now takes, said under it. */
+  goesOn?: "then" | "else" | undefined;
+}) {
   const { t } = useTranslation("runs");
   const format = useFormat();
   const line = useRef<HTMLDivElement>(null);
@@ -103,6 +116,7 @@ export function JobWait({ runId, step, canAct, chat = false }: { runId: string; 
               key={wait.id}
               runId={runId}
               wait={wait}
+              goesOn={goesOn}
               onGoOn={(waitId) => (pending.current = waitId)}
               onSaid={(waitId, text, keep = false) => {
                 if (pending.current === waitId) pending.current = undefined;
@@ -129,18 +143,21 @@ export function JobWait({ runId, step, canAct, chat = false }: { runId: string; 
 function WaitActions({
   runId,
   wait,
+  goesOn,
   onGoOn,
   onSaid,
   onEnded,
 }: {
   runId: string;
   wait: Wait;
+  goesOn: "then" | "else" | undefined;
   onGoOn: (waitId: string) => void;
   onSaid: (waitId: string, said: string | undefined, keep?: boolean) => void;
   onEnded: (waitId: string) => void;
 }) {
   const { t } = useTranslation("runs");
   const [moving, setMoving] = useState(false);
+  const hint = useId();
   const goOn = useMutation(
     orpc.runs.goOn.mutationOptions({
       onSuccess: (_, { waitId }) => onEnded(waitId),
@@ -153,6 +170,7 @@ function WaitActions({
       <div className="mt-2 flex flex-wrap gap-2">
         <Button
           disabled={goOn.isPending}
+          aria-describedby={goesOn ? hint : undefined}
           onClick={() => {
             onSaid(wait.id, undefined);
             onGoOn(wait.id);
@@ -165,6 +183,11 @@ function WaitActions({
           {t("wait.change")}
         </Button>
       </div>
+      {goesOn && (
+        <p id={hint} className="mt-1 text-muted">
+          {t(`wait.goesOn.${goesOn}`)}
+        </p>
+      )}
       {/* Mounted while open: each opening starts from the wait's deadline as it is then. */}
       {moving && (
         <ChangeDeadline

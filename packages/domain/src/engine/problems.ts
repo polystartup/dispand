@@ -9,7 +9,7 @@ import { loadTableSchemas } from "../data/tables.ts";
 import { loadToolSchemas } from "../tools/executor.ts";
 import { tableIdsOf, validateDataSteps } from "../workflows/data-steps.ts";
 import { validateAgents, validateWorkflow, type WorkflowIssue } from "../workflows/derive.ts";
-import { agentIdsOf, type WorkflowDef } from "../workflows/model.ts";
+import { agentIdsOf, stepTable, type WorkflowDef } from "../workflows/model.ts";
 import { toolIdsOf, validateToolSteps } from "../workflows/tool-steps.ts";
 import type { CliHarness, StartParams } from "./harness.ts";
 
@@ -100,7 +100,8 @@ export async function runRefusal(
 ): Promise<Message | undefined> {
   const issue = (await runIssues(db, workspaceId, def)).find(among);
   const step = def.steps.find((s) => s.id === issue?.nodeId);
-  const closed = step?.type === "data" && (await markedTables(db, workspaceId, [step.tableId])).length > 0;
+  const table = stepTable(step);
+  const closed = !!table && (await markedTables(db, workspaceId, [table])).length > 0;
   return closed ? say("data.table.managersOnlyUse") : issue?.message;
 }
 

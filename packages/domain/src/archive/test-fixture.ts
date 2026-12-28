@@ -535,6 +535,17 @@ const SETUP: Omit<SetupModel, "items" | "changes" | "takes"> & {
           { ...step("set"), type: "data", action: "update-row", tableId: "t1", rowId: from, inputs: [{ fieldId: null, source: from }] },
           { ...step("find"), type: "data", action: "find-rows", tableId: "t1", filters: [{ fieldId: "f1", op: "is", value: from }], limit: 20 },
           { ...step("todo"), type: "agent", agentId: null, prompt: "" },
+          {
+            ...step("change"),
+            type: "wait",
+            waitFor: "event",
+            tableId: "t1",
+            operation: "updated",
+            filters: [{ fieldId: null, op: "is", value: from }],
+            deadlineHours: 24,
+          },
+          { ...step("row"), type: "wait", waitFor: "row", tableId: "t1", rowId: from, filters: [{ fieldId: "f1", op: "is", value: from }], deadlineHours: 168 },
+          { ...step("until"), type: "wait", waitFor: "time", at: from },
         ],
         edges: [
           { from: "start", to: "ask" },

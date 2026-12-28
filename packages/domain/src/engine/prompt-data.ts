@@ -53,11 +53,14 @@ export function othersValues(def: WorkflowDef, job: boolean, readerId: string): 
         return field !== "count" && field !== "row_id";
       case "tool":
         return true;
+      case "wait":
+        // Its verdict and the row's id are the platform's; the row's values are whoever wrote them.
+        return field === "values";
       case "loop":
         // In its body, a loop gives `index`, its item and the item's fields (a `count` among them).
         if (reader?.loopId === step.id) return field !== "index" && (step.list ? others(step.list.nodeId, step.list.name) : false);
-        // After it, `count` and `results`. Loops don't nest (`validateWorkflow`): a body's steps are agent, condition, data and Tool steps.
-        return field === "results" && def.steps.some((s) => s.loopId === step.id && (s.type === "data" || s.type === "tool"));
+        // After it, `count` and `results`. Loops don't nest (`validateWorkflow`): a body's steps are agent, condition, data, Tool and wait steps.
+        return field === "results" && def.steps.some((s) => s.loopId === step.id && (s.type === "data" || s.type === "tool" || s.type === "wait"));
     }
   };
   return (key, field) => {

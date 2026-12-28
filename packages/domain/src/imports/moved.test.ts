@@ -16,9 +16,10 @@ import { WAIT_MOVED_TEXT, wokenFromWait } from "../engine/waits.ts";
 import { callPlatformTool } from "../platform/call.ts";
 import { router } from "../rpc/router.ts";
 import { findRunnerByToken } from "../runners/pairing.ts";
-import { launchedStep, personContext, signedInAs } from "../runners/test-support.ts";
+import { launchedStep, personContext, setHeld, signedInAs } from "../runners/test-support.ts";
 import { ScriptedRunner, startedJob, waitFor } from "../runners/test-support-runner.ts";
 import { upgradeRunner } from "../runners/upgrade.ts";
+import type { DataStep, WorkflowDef } from "../workflows/model.ts";
 import { fixture, load, marked, naming, type Owner, PRIVATE, setUp, withOthers } from "./test-support.ts";
 import { exported } from "./test-support-compare.ts";
 
@@ -317,4 +318,134 @@ test("a Job that waited arrives with its wait ended: its agent is told it can't 
   expect(resumed!.resumeCliSessionId).toBe("cli-1");
   expect(fresh!.resumeCliSessionId).toBeUndefined();
   expect(fresh!.prompt).toContain(WAIT_MOVED_TEXT);
+});
+
+test("a workflow run whose wait step waited arrives with its wait ended: the step takes Else, and the run goes on there, waiting still on its time wait", async () => {
+  const from = await setUp();
+  const context = from;
+  const orders = await call(router.tables.create, { name: "Orders" }, { context });
+  await call(router.tables.setPrimitive, { id: orders.id, primitive: true }, { context });
+  const order = await call(router.rows.create, { tableId: orders.id, values: { [orders.fields[0]!.id]: "A-1" } }, { context });
+  const log = await call(router.tables.create, { name: "Log" }, { context });
+  const logged = (id: string, text: string): DataStep => ({
+    id,
+    key: id,
+    type: "data",
+    name: id,
+    action: "create-row",
+    tableId: log.id,
+    inputs: [{ fieldId: log.fields[0]!.id, source: { type: "value", value: text } }],
+  });
+  const workflow = await call(router.workflows.create, { name: "Ship" }, { context });
+  const def: WorkflowDef = {
+    trigger: { type: "manual", field: { id: "n_start", key: "start", type: "button", label: "Start" } },
+    steps: [
+      {
+        ...{ id: "n_wait", key: "shipped", type: "wait", name: "Shipped", waitFor: "row", tableId: orders.id, deadlineHours: 24 },
+        ...{ rowId: { type: "value", value: order.id }, filters: [{ fieldId: orders.fields[0]!.id, op: "is", value: { type: "value", value: "B-2" } }] },
+      },
+      logged("n_then", "then"),
+      logged("n_else", "else"),
+      {
+        id: "n_later",
+        key: "later",
+        type: "wait",
+        name: "Later",
+        waitFor: "time",
+        at: { type: "value", value: new Date(Date.now() + 3_600_000).toISOString() },
+      },
+    ],
+    edges: [
+      { from: "n_start", to: "n_wait" },
+      { from: "n_start", to: "n_later" },
+      { from: "n_wait", to: "n_then", branch: "then" },
+      { from: "n_wait", to: "n_else", branch: "else" },
+    ],
+  };
+  await call(router.workflows.update, { id: workflow.id, name: "Ship", def }, { context });
+  const runId = await from.engine.startRun(workflow.id);
+  await from.engine.idle();
+  expect((await from.db.select().from(db.waits).where(eq(db.waits.runId, runId)))[0]).toMatchObject({ state: "waiting" });
+  const file = await exported(from);
+
+  const at = await setUp();
+  await load(at, file);
+  const [made] = await at.db.select().from(db.waits).where(eq(db.waits.kind, "row"));
+  expect(made).toMatchObject({ kind: "row", state: "unmet" });
+  expect((await at.db.select().from(db.runs).where(eq(db.runs.id, made!.runId)))[0]!.status).toBe("waiting");
+  const [step] = await at.db.select().from(db.stepRuns).where(eq(db.stepRuns.id, made!.stepRunId));
+  expect(step).toMatchObject({ status: "succeeded", pendingAction: null, outputs: { matched: "false", outcome: "unmet", row_id: "", values: "" } });
+  // No agent to tell.
+  expect(await at.db.select().from(db.messages).where(eq(db.messages.stepRunId, step!.id))).toEqual([]);
+  const ended = await at.db.select({ action: db.audit.action }).from(db.audit).where(eq(db.audit.jobId, step!.runId));
+  expect(ended.map((a) => a.action)).toContain("job.waitUnmet");
+  await at.engine.redrainReleased(new Date());
+  await at.engine.idle();
+  const steps = await at.db.select().from(db.stepRuns).where(eq(db.stepRuns.runId, step!.runId));
+  expect(Object.fromEntries(steps.map((s) => [s.nodeId, s.status]))).toMatchObject({
+    n_wait: "succeeded",
+    n_then: "skipped",
+    n_else: "succeeded",
+    n_later: "waiting",
+  });
+  expect((await at.db.select().from(db.runs).where(eq(db.runs.id, step!.runId)))[0]!.status).toBe("waiting");
+});
+
+test("a workflow run waiting for a time keeps its time: passed while the workspace is held, it takes Then once released, once", async () => {
+  const from = await setUp();
+  const context = from;
+  const log = await call(router.tables.create, { name: "Log" }, { context });
+  const workflow = await call(router.workflows.create, { name: "Later" }, { context });
+  const until = new Date(Date.now() + 60 * 60_000).toISOString();
+  const def: WorkflowDef = {
+    trigger: { type: "manual", field: { id: "n_start", key: "start", type: "button", label: "Start" } },
+    steps: [
+      { id: "n_wait", key: "later", type: "wait", name: "Later", waitFor: "time", at: { type: "value", value: until } },
+      {
+        ...{ id: "n_then", key: "then", type: "data", name: "then", action: "create-row", tableId: log.id },
+        inputs: [{ fieldId: log.fields[0]!.id, source: { type: "value", value: "then" } }],
+      },
+    ],
+    edges: [
+      { from: "n_start", to: "n_wait" },
+      { from: "n_wait", to: "n_then", branch: "then" },
+    ],
+  };
+  await call(router.workflows.update, { id: workflow.id, name: "Later", def }, { context });
+  await from.engine.startRun(workflow.id);
+  await from.engine.idle();
+  const file = await exported(from);
+
+  const at = await setUp();
+  await load(at, file);
+  const [made] = await at.db.select().from(db.waits);
+  expect(made).toMatchObject({ kind: "time", state: "waiting", dueAt: new Date(until) });
+  const state = async () => {
+    const steps = await at.db.select().from(db.stepRuns).where(eq(db.stepRuns.runId, made!.runId));
+    const rows = await at.db.select().from(db.rows);
+    const actions = await at.db.select({ action: db.audit.action }).from(db.audit).where(eq(db.audit.jobId, made!.runId));
+    return {
+      steps: Object.fromEntries(steps.map((s) => [s.nodeId, s.status])),
+      rows: rows.length,
+      met: actions.filter((a) => a.action === "job.waitMet").length,
+    };
+  };
+  expect(await state()).toEqual({ steps: { n_start: "succeeded", n_wait: "waiting", n_then: "pending" }, rows: 0, met: 0 });
+  // Its time passes while the workspace is held: nothing moves.
+  await setHeld(at, true);
+  const later = new Date(Date.now() + 2 * 60 * 60_000);
+  await at.engine.settleWaits(later);
+  await at.engine.idle();
+  expect(await state()).toEqual({ steps: { n_start: "succeeded", n_wait: "waiting", n_then: "pending" }, rows: 0, met: 0 });
+  await setHeld(at, false);
+  await at.engine.redrainReleased(later);
+  await at.engine.settleWaits(later);
+  await at.engine.idle();
+  const once = await state();
+  expect(once).toEqual({ steps: { n_start: "succeeded", n_wait: "succeeded", n_then: "succeeded" }, rows: 1, met: 1 });
+  const [step] = await at.db.select().from(db.stepRuns).where(eq(db.stepRuns.id, made!.stepRunId));
+  expect(step!.outputs).toMatchObject({ matched: "true", outcome: "met" });
+  await at.engine.settleWaits(later);
+  await at.engine.idle();
+  expect(await state()).toEqual(once);
 });

@@ -12,7 +12,9 @@ import { type Found, sourceMatch } from "./source-waits.ts";
 
 /** A wait as `verdict` reads it: its kind and what that kind names (an event's or a row's source, filters and floor, `source-waits.ts`). */
 export type Condition = Pick<typeof waits.$inferSelect, "kind" | "dueAt" | "runIds" | "match"> &
-  Partial<Pick<typeof waits.$inferSelect, "tableId" | "rowId" | "triggerId" | "operation" | "filters" | "floor" | "snapshot" | "systemId" | "delivered">>;
+  Partial<
+    Pick<typeof waits.$inferSelect, "stepRunId" | "tableId" | "rowId" | "triggerId" | "operation" | "filters" | "floor" | "snapshot" | "systemId" | "delivered">
+  >;
 
 /** Why a condition isn't met yet: not yet, or (for the kinds that watch a source) what it watched is gone or can't be read. */
 export type WhyNot = "notYet" | "gone" | "noAccess" | "sourceGone";

@@ -10,6 +10,8 @@ import type { Tx } from "../db/client.ts";
 import * as schema from "../db/schema.ts";
 import { agentPrint } from "../engine/agent-print.ts";
 import { pollSource } from "../engine/kept-input.ts";
+import { defOf } from "../engine/step-rows.ts";
+import { stepOutputs } from "../engine/wait-step.ts";
 import { recordWait, WAIT_MOVED_TEXT } from "../engine/waits.ts";
 import { apiKeyAad } from "../harnesses/cloud.ts";
 import { errorCode } from "../log.ts";
@@ -110,7 +112,9 @@ export class Writer {
   /** The first node of a trigger's Jobs, by the id the trigger had in its install: that node has its trigger's (`jobDef`). */
   readonly #nodes = new Map<string, string>();
   /** The steps that waited on a wait, which stays behind: each goes on here, told it can't be met (`#waitsEnded`). */
-  readonly #waited: { id: string; runId: string; kind: schema.WaitKind; dueAt: string }[] = [];
+  readonly #waited: { id: string; runId: string; kind: schema.WaitKind; dueAt: string; ofStep: boolean }[] = [];
+  /** A workflow's wait steps for a time, which wait here for the same time: their new waits. */
+  readonly #kept: { id: string; stepRunId: string; runId: string; dueAt: string }[] = [];
   constructor(at: Writing) {
     this.#at = at;
     this.#rows = new Rows(at.tx, { late: !!at.joined });
@@ -144,15 +148,18 @@ export class Writer {
 
   /**
    * The steps whose wait stayed behind (`#steps`), with their runs, waiting only on their pending Questions, as `syncWaiting` sets
-   * them; each wait's end in the Audit.
+   * them; each wait's end in the Audit, and each new wait of a workflow's wait step for a time.
    */
   async #waitsEnded(): Promise<void> {
     const { tx } = this.#at;
+    for (const w of this.#kept) await recordWait(tx, { ...w, kind: "time" }, "job.waiting", { type: "scheduler" });
     if (!this.#waited.length) return;
     const pending = (key: typeof schema.questions.stepRunId | typeof schema.questions.runId, of: typeof schema.stepRuns.id | typeof schema.runs.id) =>
       sql`exists (select 1 from ${schema.questions} q where q.${sql.identifier(key.name)} = ${of} and q.status = 'pending' and q.root_id is null and not q.apart)`;
     const steps = this.#waited.map((w) => w.id);
-    const ran = [...new Set(this.#waited.map((w) => w.runId))];
+    // A run that keeps a time wait (`#kept`) stays waiting on it.
+    const keeps = new Set(this.#kept.map((k) => k.runId));
+    const ran = [...new Set(this.#waited.map((w) => w.runId))].filter((r) => !keeps.has(r));
     await tx
       .update(schema.stepRuns)
       .set({ status: "waiting" })
@@ -844,6 +851,17 @@ export class Writer {
     );
   }
 
+  /** Whether the node `nodeId` of the Job `runId`, written already, is a workflow's wait step, in the version its run is pinned to. */
+  async #isWaitStep(runId: string, nodeId: string): Promise<boolean> {
+    await this.#rows.flush();
+    const { runs } = schema;
+    const [run] = await this.#at.tx
+      .select({ source: runs.source, workflowId: runs.workflowId, version: runs.version, def: runs.def })
+      .from(runs)
+      .where(eq(runs.id, runId));
+    return run?.source === "workflow" && (await defOf(run, this.#at.tx)).steps.some((step) => step.id === nodeId && step.type === "wait");
+  }
+
   async #steps() {
     const { tx, model, ground } = this.#at;
     let interrupted = false;
@@ -853,7 +871,12 @@ export class Writer {
       interrupted ||= s.interruptedAfter !== null;
       // A chat whose session ended, its runner never having said how its last turn did: it is between turns, or nothing would ever complete it.
       const quiet = s.start?.interactive && status === "running" && s.resumeAfter?.ended && !working && turnStatus === "unknown";
-      if (s.wait) this.#waited.push({ id, runId, kind: s.wait.kind, dueAt: s.wait.until });
+      // A workflow's wait step has no agent to tell. For a time, which this install's clock reads as well, it waits here for the
+      // same time, settled by the tick once the workspace is released (`notHeld`); else it completes as its wait ended, taking Else.
+      const ofStep = !!s.wait && (await this.#isWaitStep(runId, nodeId));
+      const kept = ofStep && s.wait!.kind === "time" ? newId("wait") : null;
+      if (kept) this.#kept.push({ id: kept, stepRunId: id, runId, dueAt: s.wait!.until });
+      else if (s.wait) this.#waited.push({ id, runId, kind: s.wait.kind, dueAt: s.wait.until, ofStep });
       await this.#add(schema.stepRuns, {
         ...({ id, runId, iteration, status, sessionId, startDeliveredAt, lastActivityAt, idleSince, shareVersion, eventSeq } as const),
         nodeId: this.#nodes.get(nodeId) ?? nodeId,
@@ -862,10 +885,20 @@ export class Writer {
         ...{ queuedAt: s.queuedAt, queueClass: s.queueClass, nativePlugins: s.nativePlugins, ...(values.stepValues(s) as object) },
         ...(quiet && { turnStatus: "idle" as const, idleSince: idleSince ?? lastActivityAt ?? this.#at.now.toISOString() }),
         // Its wait ended, as `settleWait` ends one: it queues to go on, and its status is its Questions' (`#waitsEnded`).
-        ...(s.wait && {
-          ...{ status: "running" as const, working: false, queuedAt: this.#at.now.toISOString(), queueClass: "resume" as const },
-          pendingAction: { kind: s.runsOn === "cloud" ? ("deliver" as const) : ("resume" as const), over: true as const },
+        ...(kept && {
+          ...{ status: "waiting" as const, working: false },
+          pendingAction: { kind: "resume" as const, wait: { id: kept, until: s.wait!.until, made: this.#at.now.toISOString() } },
         }),
+        ...(ofStep &&
+          !kept && {
+            ...{ status: "succeeded" as const, working: false, finishedAt: this.#at.now.toISOString(), pendingAction: null },
+            outputs: await stepOutputs(tx, { kind: s.wait!.kind, workspaceId: this.#at.into.workspaceId }, "unmet", undefined),
+          }),
+        ...(s.wait &&
+          !ofStep && {
+            ...{ status: "running" as const, working: false, queuedAt: this.#at.now.toISOString(), queueClass: "resume" as const },
+            pendingAction: { kind: s.runsOn === "cloud" ? ("deliver" as const) : ("resume" as const), over: true as const },
+          }),
       });
     });
     await this.#all("messages", async (m) => {
@@ -886,15 +919,17 @@ export class Writer {
       });
     });
     const now = this.#at.now.toISOString();
+    for (const w of this.#kept) await this.#add(schema.waits, { ...w, workspaceId: this.#at.into.workspaceId, kind: "time", state: "waiting", createdAt: now });
     for (const w of this.#waited) {
       const { workspaceId } = this.#at.into;
       // Settled, so that a resume whose transcript stayed behind goes on in a new session (`wokenFromWait`).
       const wait = { id: newId("wait"), stepRunId: w.id, runId: w.runId, workspaceId, kind: w.kind, dueAt: w.dueAt, state: "unmet" as const };
       await this.#add(schema.waits, { ...wait, checkedAt: now, createdAt: now, settledAt: now });
-      await this.#add(schema.messages, {
-        ...{ id: newId("msg"), ownerId: null, runId: w.runId, stepRunId: w.id, role: "user", text: WAIT_MOVED_TEXT },
-        ...{ result: { kind: "event", event: "wait-over" }, createdAt: now },
-      });
+      if (!w.ofStep)
+        await this.#add(schema.messages, {
+          ...{ id: newId("msg"), ownerId: null, runId: w.runId, stepRunId: w.id, role: "user", text: WAIT_MOVED_TEXT },
+          ...{ result: { kind: "event", event: "wait-over" }, createdAt: now },
+        });
     }
     if (interrupted)
       await each(model.steps, async (s) => {

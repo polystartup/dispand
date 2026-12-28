@@ -91,6 +91,10 @@
     "overDeadline": "The deadline passed. Waiting in the queue for a place to go on.",
     "chatHint": "Send a message to end the wait.",
     "goOn": "Go on now",
+    "goesOn": {
+      "then": "Goes on the “Then” path.",
+      "else": "Goes on the “Else” path, as if what it waits for didn’t happen."
+    },
     "change": "Change deadline",
     "youEnded": "You ended the wait. The agent was told.",
     "justEnded": "This wait just ended, so nothing changed.",

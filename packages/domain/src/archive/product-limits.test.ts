@@ -349,7 +349,8 @@ const ELSEWHERE: Record<string, string> = {
   "triggers/model.ts MAX_EVENT_NAME": "In the pattern of an event's name (`EVENT_NAME`), which a record takes whole",
   "engine/take-next.ts MAX_PASSED": "The rows of one list a pick passes over before it leaves the list to the next, kept nowhere",
   "engine/waits.ts MAX_OPEN_WAITS": "A workspace's open waits, which stay in their install: the archive holds none",
-  "engine/waits.ts MAX_WAIT_DAYS": "How far a wait's deadline may be when it is set: a wait that moves ends where the workspace lands",
+  "workflows/model.ts MAX_WAIT_DAYS":
+    "How far a wait's deadline may be when it is set: a wait step's hours are held as the model takes them (`WaitStep`), and a wait that moves ends where the workspace lands",
   "triggers/webhooks.ts MAX_HELD_POLL_ITEMS": "Where a poll on hold stops reading: the setup holds a poll's items with no limit of their number",
   "workspace/teams.ts KEPT_NAMES": "The names no team takes, refused above: no number",
   ...Object.fromEntries(

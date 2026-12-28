@@ -684,7 +684,7 @@
       "crossesLoop": "A link can't cross the edge of a loop.",
       "wouldLoop": "This link would make a loop.",
       "chooseBranch": "Choose Then or Else for this link.",
-      "onlyCondition": "Only a condition has Then and Else."
+      "onlyCondition": "Only a condition or a wait has Then and Else."
     },
     "issue": {
       "sameId": "Another step has the same id",
@@ -731,7 +731,8 @@
         "boolean": "“{{param}}” must be true or false",
         "array": "“{{param}}” must be JSON (an array)",
         "object": "“{{param}}” must be JSON (an object)"
-      }
+      },
+      "chooseTime": "Choose when to go on: a date and time, or a value from an earlier step."
     }
   },
   "validation": {
@@ -852,7 +853,12 @@
         "noRow": "Finished, but its result isn't there: it added or changed no row in {{table}}.",
         "rowUnmet": "Finished, but its result isn't there: the row that started it doesn't meet the trigger's check.",
         "rowGone": "Finished, but its result isn't there: the row that started it was deleted."
-      }
+      },
+      "waitNoTime": "The time this step waits until isn't a date and time with its offset (ISO 8601, such as 2027-01-04T09:00:00+01:00).",
+      "waitTooFar": "The time this step waits until is more than {{max}} days away.",
+      "waitNotEvents": "Nothing can wait for the rows of {{table}}: its changes aren't events (Changes to its rows are events, in its menu).",
+      "waitNoRow": "No row of {{table}} to wait for: its id is empty.",
+      "waitsFull": "The workspace has {{max}} waits open already, the most it may have."
     },
     "poll": {
       "failed": "The poll failed.",

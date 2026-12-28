@@ -181,7 +181,7 @@ test("an edge out of a condition needs a branch", () => {
   def.edges[2] = { from: "n_plan", to: "n_build", branch: "else" };
   expect(said(structuralIssues(def))).toEqual([
     { nodeId: "n_if", message: "Choose Then or Else for this link." },
-    { nodeId: "n_plan", message: "Only a condition has Then and Else." },
+    { nodeId: "n_plan", message: "Only a condition or a wait has Then and Else." },
   ]);
 });
 

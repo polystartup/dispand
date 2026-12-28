@@ -27,9 +27,8 @@ export const MAX_OPEN_WAITS = 1000;
 /** How old an open linked, event or row wait's last check must be before a tick checks it again, and how many such waits one tick checks: a backlog waits for the next ticks. */
 export const RECHECK_MS = 10 * 60 * 1000;
 export const RECHECK_PAGE = 100;
-/** A wait's deadline when its call names none, and the furthest one it may name. */
-export const DEFAULT_WAIT_DAYS = 7;
-export const MAX_WAIT_DAYS = 90;
+// A wait's deadline when its call names none, and the furthest one it may name: a workflow's wait step's too.
+export { DEFAULT_WAIT_DAYS, MAX_WAIT_DAYS } from "../workflows/model.ts";
 export const DAY_MS = 24 * 60 * 60 * 1000;
 
 /** What `jobs_wait` tells the agent once the wait is made: its turn ends there. */
@@ -155,6 +154,30 @@ export async function recordWait(
     resource: { type: "job", id: wait.runId },
     details: { waitId: wait.id, waitKind: wait.kind, ...(replaces ? { replaces } : {}) },
   });
+}
+
+/**
+ * Opens a wait on the step, in `tx`, its run locked: the step's earlier open wait is cancelled, and past `MAX_OPEN_WAITS` open in
+ * the workspace a new one is refused (null); its `job.waiting` row names the one it replaced. A Job's `jobs_wait` and a
+ * workflow's wait step both make theirs here.
+ */
+export async function openWait(
+  tx: Tx,
+  wait: Omit<typeof waits.$inferInsert, "id" | "state">,
+  actor: { type: "job"; runId: string } | { type: "scheduler" },
+  now: Date,
+): Promise<string | null> {
+  const replaced = await tx
+    .update(waits)
+    .set({ state: "cancelled", settledAt: now })
+    .where(and(eq(waits.stepRunId, wait.stepRunId), eq(waits.state, "waiting")))
+    .returning({ id: waits.id });
+  if (!replaced.length && (await openWaits(tx, wait.workspaceId)) >= MAX_OPEN_WAITS) return null;
+  const id = newId("wait");
+  await tx.insert(waits).values({ ...wait, id });
+  // Every wait its own row, whatever the run waited on already (`syncWaiting` writes none for it).
+  await recordWait(tx, { id, kind: wait.kind, runId: wait.runId }, "job.waiting", actor, replaced[0]?.id);
+  return id;
 }
 
 /** Ends the run's open wait as it ends (stopped, failed or done), in its transaction: nothing resumes it. */

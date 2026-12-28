@@ -107,7 +107,10 @@
     "chat": "Chat · {{agent}}",
     "noAgent": "no agent",
     "button": "Button",
-    "chooseAgent": "Choose an agent"
+    "chooseAgent": "Choose an agent",
+    "waitEvent": "Waits for a change in {{table}}",
+    "waitRow": "Waits for a row of {{table}}",
+    "waitTime": "Waits until a date and time"
   },
   "step": {
     "settings": "{{name}} settings",
@@ -127,7 +130,8 @@
     },
     "name": "Name",
     "nameHint": "Referenced as {{ref}}",
-    "delete": "Delete step"
+    "delete": "Delete step",
+    "wait": "Wait"
   },
   "source": {
     "from": "From",

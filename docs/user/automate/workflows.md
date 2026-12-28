@@ -69,6 +69,18 @@ Choose the list under **For each item of**: it must be a JSON array from an earl
 - A link can't cross the edge of a loop.
 - `results` is limited to 1,000,000 characters.
 
+### Wait
+
+A wait step holds the run, using no agent and no place on a harness, until one of these happens:
+
+- **A row changes**: a row of a table is created or changed, by anyone but the run itself, and has the values its filters give. The table's changes must be events (**Changes to its rows are events**, in its menu).
+- **A row meets conditions**: a given row, by its id, has the values its filters give.
+- **A date and time** comes: typed in or from an earlier step, at most 90 days away. It is written with its offset, such as `2027-01-04T09:00:00+01:00`: anything else fails the run.
+
+The first two have a deadline, counted from when the step starts: 7 days by default, at most 90. While it waits, the run shows **Waiting** and the step says what it waits for and until when. Whoever may stop the run can choose **Go on now** or **Change deadline** there, as on a [Job](jobs.md) that waits.
+
+Like a condition, a wait step has a **Then** branch, taken when what it waits for happens, and an **Else** branch, taken when the deadline passes or someone chose **Go on now** without what it waits for happening. **Go on now** on a wait for a time takes **Then**: nothing failed, the run only stops waiting. Later steps can use `matched` ("true" or "false"), `outcome` (`met`, `deleted` for a row that was deleted, `timedOut`, `ended` after **Go on now**, `unmet` when it can no longer be met), and `row_id` and `values` (the row's values as JSON) of what met it. It reads the table as the run's data steps do. A run keeps the wait it started with, even if the workflow is edited meanwhile. An agent can add a wait step to a workflow it proposes. The editor shows the step, but you can't change its settings there yet.
+
 ## Limits
 
 | Limit                          | Value                           |

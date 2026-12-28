@@ -454,7 +454,7 @@ const OF_DEFINITION = ["trigger.field.id", "steps[].id", "steps[].loopId", "step
 /** Places called an id that hold none of the archive's: a choice's and a step's, which are their record's own, and a session's for its turns and calls. */
 const OWN_IDS = new Set([
   ...["workflows", "versions", "jobs"].flatMap((kind) =>
-    [...OF_DEFINITION, "steps[].filters[].value.nodeId", "steps[].rowId.nodeId", "steps[].rowId"].map((at) => `${kind} def.${at}`),
+    [...OF_DEFINITION, "steps[].filters[].value.nodeId", "steps[].rowId.nodeId", "steps[].rowId", "steps[].at.nodeId"].map((at) => `${kind} def.${at}`),
   ),
   ...["steps nodeId", "steps turnId", "sessions turnId", "sessions pending.callId", "sessions approved.callId"],
   ...["sessions running.callId", "transcript callId", "transcript toolCalls[].callId", "messages toolCall.callId", "messages toolCall.turnId"],

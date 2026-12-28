@@ -3,9 +3,9 @@ import { typeHint } from "../data/fields.ts";
 import { type Message, say } from "../messages/index.ts";
 import { actionParams, typeHint as paramHint } from "../tools/arguments.ts";
 import { CONDITION_OUTPUTS } from "./condition.ts";
-import { DATA_OUTPUTS, type TableSchema } from "./data-steps.ts";
+import { DATA_OUTPUTS, type TableSchema, WAIT_OUTPUTS } from "./data-steps.ts";
 import { LOOP_OUTPUTS } from "./loop.ts";
-import { branchProblem, dataSources, nodesOf, readsOf, upstreamOf, type WorkflowDef, type WorkflowNode } from "./model.ts";
+import { branchProblem, dataSources, nodesOf, readsOf, upstreamOf, waitSources, type WorkflowDef, type WorkflowNode } from "./model.ts";
 import { storableText } from "../text.ts";
 import { cronProblem, SCHEDULE_OUTPUTS } from "./schedule.ts";
 import { actionOf, type ToolSchema } from "./tool-steps.ts";
@@ -53,6 +53,8 @@ export function sourceFields(
     }
     case "tool":
       return { kind: "open" };
+    case "wait":
+      return { kind: "fixed", fields: [...WAIT_OUTPUTS] };
     case "loop":
       return readerId !== undefined && def.steps.some((s) => s.id === readerId && s.loopId === sourceId)
         ? { kind: "open" }
@@ -210,8 +212,10 @@ export function validateWorkflow(def: WorkflowDef): WorkflowIssue[] {
       else check(source, step.list.name);
       if (!def.steps.some((s) => s.loopId === step.id)) add(say("workflows.issue.emptyLoop"));
     }
-    if (step?.type === "data" || step?.type === "tool") {
-      for (const { source: ref } of step.type === "data" ? dataSources(step) : step.inputs) {
+    if (step?.type === "data" || step?.type === "tool" || step?.type === "wait") {
+      const sources =
+        step.type === "data" ? dataSources(step).map((s) => s.source) : step.type === "tool" ? step.inputs.map((i) => i.source) : waitSources(step);
+      for (const ref of sources) {
         if (ref.type !== "output") continue;
         const source = byId.get(ref.nodeId);
         if (source === undefined) add(say("workflows.issue.sourceGone"));
