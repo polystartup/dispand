@@ -5,7 +5,8 @@ import type { Tx } from "../db/client.ts";
 import { agents, agentSkills, agentTools, skillPackages, tools } from "../db/schema.ts";
 import { requiredToolIds } from "../agents/skills-and-tools.ts";
 import { Permission, savedPermissions } from "../agents/tool-ask.ts";
-import { canonicalHash } from "../platform/canonical.ts";
+import { canonical } from "../platform/canonical.ts";
+import type { SecretBox } from "../secrets.ts";
 import { message } from "../messages/index.ts";
 import { manages } from "../workspace/authorize.ts";
 import { enabledActions } from "../tools/catalog.ts";
@@ -80,7 +81,7 @@ export const toolPermissions: PageRead = {
                   name: a.name,
                   description: a.description,
                   readOnly: a.readOnly === true,
-                  seen: seenOf(tool, a),
+                  seen: seenOf(context.secrets, tool, a),
                   permission: denied.includes(a.name) ? "off" : unasked.includes(a.name) ? "run" : "ask",
                 })),
               };
@@ -96,7 +97,9 @@ export const toolPermissions: PageRead = {
  * What a page read of an action: all of it as its tool lists it now (its description, whether it only reads, its input and
  * output) and the tool's revision, which a repoint moves. A Run is given only for the action the manager saw.
  */
-const seenOf = (tool: { permissionRevision: number }, action: object): string => canonicalHash({ action, revision: tool.permissionRevision });
+const seenOf = (secrets: SecretBox, tool: { id: string; permissionRevision: number }, action: object): string =>
+  // Keyed by the server and bound to the tool: page code can't confirm a guess of what the page isn't given (its output).
+  secrets.mac(`page action ${tool.id}`, canonical({ action, revision: tool.permissionRevision }));
 
 /** One action of one of an agent's tools set to Run, Ask or Off, as the agent's page sets it. */
 const toolPermissionsSet: PageAct = {
@@ -115,7 +118,7 @@ const toolPermissionsSet: PageAct = {
       // The action and its tool as the page read them: a repoint, or any change of what it lists of the action since, is refused.
       const [tool] = await tx.select().from(tools).where(eq(tools.id, input.toolId)).for("share");
       const action = tool && enabledActions(tool).find((a) => a.name === input.action);
-      if (!action || seenOf(tool, action) !== seen) throw new ORPCError("CONFLICT", message("pages.toolMoved"));
+      if (!action || seenOf(context.secrets, tool, action) !== seen) throw new ORPCError("CONFLICT", message("pages.toolMoved"));
       await page.ok(tx, null, { agentId: id, toolId: input.toolId, action: input.action, decision: input.permission });
     };
     await call(router.agents.setToolPermission as never, input as never, {
