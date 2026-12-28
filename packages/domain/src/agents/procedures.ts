@@ -664,7 +664,8 @@ const remove = memberProcedure.input(z.object({ id: z.string() })).handler(async
     // First, as the deletion takes it: no agent is given this one to ask once those that have it are read.
     await lockConsults(tx, context.access.workspaceId);
     // Held from here, as a workflow's save holds the agents it names: one saved meanwhile is seen.
-    await lockAgents(tx, eq(agentsTable.id, input.id));
+    // Deleted by another call meanwhile: nothing to delete, never told deleted twice.
+    if (!(await lockAgents(tx, eq(agentsTable.id, input.id))).length) throw new ORPCError("NOT_FOUND", message("agent.notFound"));
     await refuseChange(tx, context, { agentIds: [input.id] });
     if (await agentInUse(tx, context.access.workspaceId, input.id)) throw new ORPCError("CONFLICT", message("agent.workflowUses"));
     const recordLoss = await beforeRemoval(tx, { agents: [input.id] });

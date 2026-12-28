@@ -860,7 +860,7 @@
         "stopJobs": "Arrêter les Jobs que vous avez lancés vous-même, sur votre clic dans la page",
         "stopAnyJobs": "Arrêter les Jobs de tout le monde, sur votre clic dans la page",
         "readAudit": "Lire l'Audit, jamais les connexions ni les changements de mot de passe",
-        "deleteAgents": "Supprimer les agents de l'espace de travail, sur votre clic dans la page",
+        "deleteAgents": "Supprimer les agents de l'espace de travail avec leurs déclencheurs, y compris les déclencheurs privés et la mémoire privée de chacun, et arrêter leurs Jobs, sur votre clic dans la page",
         "changeAgents": "Lire les agents de l'espace de travail avec leurs instructions ; créer des agents sans table, outil ni compétence, et changer le nom, le modèle et les instructions des agents, sur votre clic dans la page",
         "read": "Lire {{tables}}"
       },
