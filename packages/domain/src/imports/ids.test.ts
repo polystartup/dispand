@@ -216,6 +216,7 @@ const COLUMNS: Record<string, From> = {
   "runs.trace_id": none("a trace stays where it was made"),
   "runs.span_id": none("a trace stays where it was made"),
   "runs.would_have": marks("jobs"),
+  "runs.proof": from("jobs proof"),
   "cases.input": from("cases input"),
   "conversation_reads.source": from("reads source"),
   "triggers.config": from("triggers config"),

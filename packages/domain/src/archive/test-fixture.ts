@@ -779,6 +779,7 @@ const job = (id: string, over: Partial<HistoryRecord<"jobs">> = {}): HistoryReco
   planOverrideUntil: null,
   caseId: null,
   wouldHave: null,
+  proof: null,
   ...over,
 });
 const start: HistoryRecord<"sessions">["start"] = {
@@ -1038,6 +1039,11 @@ const HISTORY: Omit<History, InstallKind> = {
       caseId: "sc1",
       wouldHave: { kind: "change", items: [{ tool: "Mail", action: "send", input: `{"to":"${inCode("r1")}"}` }] },
       ...{ steeredAt: T(3), trial: true, doneWhen: { wroteInId: "t1", rowMeets: [{ fieldId: "f1", op: "is", value: "Acme" }] } },
+      proof: [
+        { kind: "claim", text: "Ran the tests: 12 passed.", at: T(4) },
+        { kind: "wrote", tableId: "t1", passed: true, at: T(5) },
+        { kind: "row", passed: false, gone: false, at: T(5) },
+      ],
     }),
     job("j8", {
       cause: { kind: "webhook", triggerId: "tr6", itemId: "it4", depth: 0 },

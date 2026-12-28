@@ -1,6 +1,7 @@
 import { isProcedure, ORPCError } from "@orpc/server";
 import { LEAVE_NOTE_DESCRIPTION, LeaveNoteInput, leaveNote, leaveNoteDetails } from "../notes/notes.ts";
 import { settleCall } from "../tools/effect-settling.ts";
+import { REPORT_PROOF_DESCRIPTION, ReportProofInput, reportProof, reportProofDetails } from "../jobs/proof.ts";
 import { definedConsultMode } from "../agents/consults.ts";
 import { MadeAgent } from "../agents/procedures.ts";
 import { definedEscalateMode } from "../agents/escalations.ts";
@@ -1517,6 +1518,19 @@ export const SETTLE_CALL: PlatformTool = {
     if (settled.asked) app.engine.questionChanged(settled.asked);
     return settled.changed ? { ok: true, output: { next: settled.text } } : { ok: false, error: settled.text };
   },
+};
+
+/** Every agent reports what it checked of its work (`jobs/proof.ts`), shown as its own words on its Job, outside a chat. */
+export const REPORT_PROOF: PlatformTool = {
+  path: "",
+  name: "report_proof",
+  bundle: null,
+  available: () => true,
+  description: REPORT_PROOF_DESCRIPTION,
+  input: strictInput(ReportProofInput),
+  tables: none,
+  details: reportProofDetails,
+  run: (app, job, input) => reportProof(app, job, input as never),
 };
 
 /**

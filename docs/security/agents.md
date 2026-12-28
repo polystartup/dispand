@@ -627,6 +627,12 @@
   and that still waits (`RunnerHub.takeUpload`): it minted the request for that Job's session, so no other runner and no
   other session can deliver its file, checked before the body is read, and it takes one upload, before the reply, never while the install refuses the runner's organization. Left as they are: a steered Job may hand over a file (as it may write in its chat what it read, the file
   shows nothing a message couldn't), and the Audit row is written after the message, as for every platform call.
+- **A Job's claims are shown as its own words, never as checked.** `report_proof` (`jobs/proof.ts`) adds plain text,
+  at most 500 characters and 10 claims a Job (counted under the run's lock), to its own run's proof, only while it runs,
+  and is refused in a conversation. Only Dispand's own checks (`engine/done-when.ts`, as the Job ends) are shown as
+  checked or decide its status; a claim is shown in muted text as "The agent says: …", to whoever reads the Job. The
+  `platform.call` row holds no words. Accepted: a steered Job may report one (it changes nothing of the workspace, as a
+  message in its chat doesn't), so a claim may mislead; it is labelled as the agent's own and counts for nothing.
 - **A Job's note reaches one person, as plain text that names who wrote it.** `notes_leave` (`notes/notes.ts`) stores
   plain text, at most 2,000 characters and 3 notes a Job (counted under the run's lock), for the person an Approval of
   that Job would go to (`addresseeOf`), and is refused in a conversation (`isConversation`). Only that person lists it or

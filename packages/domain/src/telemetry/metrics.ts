@@ -131,6 +131,8 @@ export const METRICS = {
   "dispand.push.emailed": ["dispand.result"],
   // A note a Job left its person (`notes/notes.ts`): left, or refused (in a conversation, past the cap).
   "dispand.notes.left": ["dispand.result"],
+  // A claim a Job reported of its work (`jobs/proof.ts`): kept, or refused (in a conversation, past the cap, once it ended). Never its words.
+  "dispand.proof.claims": ["dispand.result"],
   // A person's away summary read (`questions/away.ts`).
   "dispand.away.reads": [],
   // The `inbox` bundle's tools (`questions/inbox.ts`).

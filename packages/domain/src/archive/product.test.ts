@@ -1544,6 +1544,7 @@ const REFUSED: Record<string, string | ((context: Context, agentId: string) => P
   "versions.definition": "It is a definition a save checked, which no write changes since",
   "jobs.agent": "The engine copies it from its agent, whose prompt was parsed",
   "jobs.doneWhen": "It is its trigger's check as the Job was made, which its sheet's schema gives",
+  "jobs.proof": "`report_proof` alone adds a claim, of the input it parsed, counting those of its Job with it locked",
   "jobs.timeZone": "The route that starts one takes a zone only once `knownTimezone` does",
   "jobs.remembered": "`writeNative` remembers none past the most for one Job, in the transaction that counts them",
   "steps.chatSelection": AS_MADE,

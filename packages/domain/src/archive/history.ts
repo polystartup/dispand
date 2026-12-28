@@ -270,6 +270,23 @@ const JobRecord = only({
     z.strictObject({ kind: z.literal("change"), items: z.array(only({ tool: Short, action: Short.nullable(), input: Json })).max(MAX_LISTED) }),
     z.strictObject({ kind: z.literal("question"), questions: z.array(Short).max(MAX_LISTED) }),
   ]).nullable(),
+  /**
+   * What was checked of its result as it ended, passed or not (`wrote`: it wrote in that table; `row`: the row that
+   * started it met its conditions, `gone` once it was deleted; its version is its own workspace's, so not carried), and
+   * what its agent says it checked (`claim`), never counted.
+   */
+  proof: z
+    .array(
+      oneOf("kind", [
+        z.strictObject({ kind: z.literal("wrote"), tableId: Named("tables"), passed: z.boolean(), at: Time }),
+        z.strictObject({ kind: z.literal("row"), passed: z.boolean(), gone: z.boolean(), at: Time }),
+        z.strictObject({ kind: z.literal("claim"), text: Short, at: Time }),
+      ]),
+    )
+    .max(MAX_LISTED)
+    // An archive written before a Job had its proof has none.
+    .nullable()
+    .default(null),
   /** The failed Job it runs again, while that is there; `byOther`: started by someone other than its person, on the workspace's credential. */
   rerunOfId: Id("jobs").nullable(),
   byOther: z.boolean(),

@@ -34,8 +34,9 @@ export const RUN_ROWS = [
   rows(
     runs,
     // `trigger` keeps its type, its ids and its trigger's check (`doneWhen`, a person's settings), and loses its outputs (the change, the item, the question);
-    // `error` keeps only a stop's marker, a message key that says who needs to see to it (`jobs/failures.ts`).
-    ["trigger", "error", "wouldHave"],
+    // `error` keeps only a stop's marker, a message key that says who needs to see to it (`jobs/failures.ts`);
+    // `proof` keeps what the server checked (a table's id, passed or not, a row's version) and loses its agent's claims.
+    ["trigger", "error", "wouldHave", "proof"],
     [
       "id",
       "workspaceId",
@@ -349,6 +350,7 @@ export async function removeRunContent(db: Db, runId: string, now: Date): Promis
         error: sql`case when ${inArray(runs.error, BY_HAND)} then ${runs.error} else null end`,
         trigger: sql`case when ${runs.trigger} -> 'outputs' is null then ${runs.trigger} else jsonb_set(${runs.trigger}, '{outputs}', '{}'::jsonb) end`,
         wouldHave: null,
+        proof: sql`(select jsonb_agg(p order by n) from jsonb_array_elements(${runs.proof}) with ordinality as e(p, n) where p ->> 'kind' <> 'claim')`,
         contentRemovedAt: now,
       })
       .where(eq(runs.id, runId));

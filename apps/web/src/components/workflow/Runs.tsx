@@ -1,4 +1,5 @@
 import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
+import { ProofWord } from "../runs/RunProof.tsx";
 import { Link } from "@tanstack/react-router";
 import { CircleAlert, CircleCheck, CircleDashed, Clock3, LoaderCircle, PauseCircle, type LucideIcon } from "lucide-react";
 import { useTranslation } from "react-i18next";
@@ -174,6 +175,7 @@ export function RunList({ workflowId, mine, empty }: { workflowId?: string; mine
               {r.trial && <TrialTag />}
               {r.contentRemovedAt && <span className="text-[0.8125rem] text-muted tabular-nums wrap-anywhere">· {t("list.contentRemoved")}</span>}
               {r.unchanged && <span className="text-[0.8125rem] text-muted wrap-anywhere">· {t("list.unchanged")}</span>}
+              <ProofWord word={r.proofWord} className="text-[0.8125rem] text-muted wrap-anywhere" />
             </span>
             <span className="text-[0.8125rem] text-muted tabular-nums wrap-anywhere">
               {r.startedBy && `${r.startedBy} · `}

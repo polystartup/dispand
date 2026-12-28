@@ -56,7 +56,8 @@ const READS = [
  * How it asks, and what it shows its person in the conversation: `propose` and `setup_propose` store a draft,
  * `proposal_apply` makes only approved items (each through `callPlatformTool` as that item), and
  * `artifact_show`, `jobs_show`, `jobs_wait`, `setup_steps` and `files_save` (a file handed over in the conversation, kept as the Job's) change nothing of the workspace,
- * nor `notes_leave` (a note to its person, shown as plain text naming the agent and its Job: docs/security/agents.md); `notes_propose` stores a draft.
+ * nor `notes_leave` (a note to its person, shown as plain text naming the agent and its Job: docs/security/agents.md) or `report_proof`
+ * (a claim on its own Job, shown as its words); `notes_propose` stores a draft.
  * `settle_call` says what came of the Job's own call whose answer was lost, in its own run's record: a call it lets out again still goes
  * through its normal path, so a steered Job still proposes it.
  */
@@ -70,6 +71,7 @@ const ASKING = [
   "setup_steps",
   "files_save",
   "notes_leave",
+  "report_proof",
   "notes_propose",
   "settle_call",
 ];

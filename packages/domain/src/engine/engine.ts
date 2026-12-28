@@ -1,5 +1,5 @@
 import { CLOUD_KINDS, type ChatSelection } from "../harnesses/model.ts";
-import { missedCheck } from "./done-when.ts";
+import { checkResult } from "./done-when.ts";
 import { checkChatSelection } from "./chat-selection.ts";
 import { invokedSnapshot } from "../assistant/invoke.ts";
 import type { CloudEvent, SetupEvent } from "../messages/record-result.ts";
@@ -152,6 +152,7 @@ import {
   TOOL_NOBODY,
 } from "./errors.ts";
 import { attentionKey } from "../jobs/failures.ts";
+import { addProof } from "../jobs/proof.ts";
 import { runRefusal } from "./problems.ts";
 import { retryPollItem } from "./poll-retry.ts";
 import {
@@ -3619,11 +3620,16 @@ export class Engine {
     expectRunLocked(tx, runId);
     // A Job that ended well without leaving what its trigger's check asks for is failed, with why.
     if (status === "succeeded") {
-      const [run] = await tx.select({ id: runs.id, workspaceId: runs.workspaceId, trigger: runs.trigger }).from(runs).where(eq(runs.id, runId));
-      const missed = run && (await missedCheck(tx, run));
-      if (missed) {
+      // Only while it runs, as its end below: a run ended already keeps its proof as it was.
+      const [run] = await tx
+        .select({ id: runs.id, workspaceId: runs.workspaceId, trigger: runs.trigger })
+        .from(runs)
+        .where(and(eq(runs.id, runId), inArray(runs.status, ACTIVE_RUN)));
+      const checked = run && (await checkResult(tx, run));
+      if (checked) await addProof(tx, runId, checked.proof);
+      if (checked?.missed) {
         status = "failed";
-        error = missed;
+        error = checked.missed;
         stop = "result-missing";
       }
     }

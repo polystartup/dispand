@@ -14,6 +14,7 @@ import { MAX_MEMORY_ENTRIES, MemoryEntryInput } from "../memory/model.ts";
 import { ChartConfig, GridConfig, NumberConfig, TableConfig } from "../pages/config.ts";
 import { BREAKPOINTS, fits } from "../pages/layout.ts";
 import { LeaveNoteInput, MAX_NOTES } from "../notes/notes.ts";
+import { MAX_CLAIMS, ReportProofInput } from "../jobs/proof.ts";
 import { MAX_PAGES, PageTitle } from "../pages/procedures.ts";
 import { Powers } from "../pages/powers.ts";
 import { MAX_BYTES as MAX_PROPOSAL, ProposeInput } from "../platform/proposals.ts";
@@ -384,6 +385,16 @@ export const PRODUCT: { [K in SetupKind | LaterKind]: Record<string, Check<K>> }
       doneWhen ? said(DoneWhen, { wroteIn: doneWhen.wroteInId ?? undefined, rowMeets: conditionsOf(doneWhen.rowMeets) }, "doneWhen") : undefined,
     timeZone: ({ trigger }) =>
       trigger.type === "manual" && trigger.timezone !== null && !knownTimezone(trigger.timezone) ? { at: "trigger.timezone" } : undefined,
+    // Its agent's claims, as `report_proof` takes them; the server's checks are the engine's.
+    proof({ proof }) {
+      const claims = (proof ?? []).flatMap((p, i) => (p.kind === "claim" ? [[p, i] as const] : []));
+      if (claims.length > MAX_CLAIMS) return { at: "proof", max: MAX_CLAIMS };
+      for (const [p, i] of claims) {
+        const problem = said(ReportProofInput, { text: p.text }, `proof.${i}`);
+        if (problem) return problem;
+      }
+      return undefined;
+    },
     remembered({ remembered }) {
       for (const decision of ["allow", "deny"] as const)
         if (tooManyRules(remembered[decision].flatMap((s) => (s.kind === "cli" ? [`${s.cli} ${s.agentId}`] : []))))

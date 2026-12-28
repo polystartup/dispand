@@ -295,5 +295,19 @@
     "line": "Outcome unknown: {{action}} on {{tool}}, {{when}} (call {{id}}). It may or may not have happened: check the service before doing it again.",
     "asked": "Outcome unknown: {{action}} on {{tool}}, {{when}} (call {{id}}). A person was asked whether it happened; until they answer, it isn't done again.",
     "goneTool": "a deleted tool"
+  },
+  "proof": {
+    "title": "Proof",
+    "byDispand": "Checked by Dispand, {{when}}",
+    "wrote": "Added or changed a row in {{table}}",
+    "wroteNot": "Added or changed no row in {{table}}",
+    "row": "The row that started it meets the trigger's conditions",
+    "rowNot": "The row that started it doesn't meet the trigger's conditions",
+    "rowGone": "The row that started it was deleted",
+    "aTable": "a table you can't open",
+    "claim": "The agent says: {{text}}",
+    "claimHint": "The agent's own words. Dispand didn't check this.",
+    "checked": "Checked",
+    "notChecked": "Not checked"
   }
 }

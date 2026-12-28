@@ -817,7 +817,7 @@ export class Writer {
         ...{ createdAt, finishedAt, failureAcknowledgedAt: j.failureSeenAt, contentRemovedAt, steeredAt, managersOnly, sharedAt, shareVersion },
         failureAcknowledgedBy: await this.#by("jobs", id, "failureSeenById", j.failureSeenById),
         ...{ conversationId: itself ? id : null, agentPrint: await printOf(j, def), setupWakeAt, setupPostponedAt, planOverrideUntil },
-        wouldHave: values.wouldHaveOf(j.wouldHave),
+        ...{ wouldHave: values.wouldHaveOf(j.wouldHave), proof: values.proofOf(j.proof, contentRemovedAt !== null) },
       });
     });
     // The Jobs they name are all there by now, in whichever order the file has them.

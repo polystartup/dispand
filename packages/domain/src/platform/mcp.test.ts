@@ -78,6 +78,7 @@ test("the endpoint lists the Job's tools and runs one", async () => {
     "questions_answer",
     "questions_get",
     "questions_list",
+    "report_proof",
     "rows_create",
     "rows_delete",
     "rows_get",
@@ -169,6 +170,7 @@ test("a Job whose agent has no bundle lists only its inbox, memory_read, artifac
     "skills_read",
     "skills_write",
     "notes_leave",
+    "report_proof",
   ]);
 });
 
