@@ -147,11 +147,11 @@ export const BUDGET_ACTS: PageAct[] = [budgetsSet, jobLimitsSet, timeZoneSet];
 
 /**
  * A harness's provider and address as a page gets them: the digest a proposed price is checked against (`endpointOf`), keyed
- * by the server's secret key, so page code can't confirm a guess of the address. Empty for no such harness.
+ * by the server's secret key and bound to this harness, so page code can't confirm a guess of the address, nor match it with another harness's. Empty for no such harness.
  */
 async function digestOf(secrets: SecretBox, db: Db | Tx, harnessId: string, lock = false): Promise<string> {
   const endpoint = (await endpointOf(db, harnessId, lock))?.endpoint;
-  return endpoint ? secrets.mac("page endpoint", endpoint) : "";
+  return endpoint ? secrets.mac(`page endpoint ${harnessId}`, endpoint) : "";
 }
 
 /**
