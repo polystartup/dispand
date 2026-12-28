@@ -11,7 +11,7 @@ import { openArchive } from "../archive/envelope.ts";
 import { readArchive } from "../archive/read.ts";
 import { planArchive } from "../archive/write.ts";
 import { all } from "../archive/test-support.ts";
-import { closeDb, openDb } from "../db/client.ts";
+import { closeDb, createDb, openDb } from "../db/client.ts";
 import { TOOL_RESTARTED } from "../engine/errors.ts";
 import * as db from "../db/schema.ts";
 import { ALL_TOOLS } from "../platform/call.ts";
@@ -317,6 +317,12 @@ test("an export's transaction says it is the export of its workspace, and says n
   ]);
   expect(said).toEqual([context.workspaceId, context.workspaceId]);
   expect([null, ""]).toContain(await exporting(context.db));
+  // Its sign-ins read on an install's own database for them, in a transaction that says so too.
+  const authDb = await createDb("pglite://memory");
+  onTestFinished(() => closeDb(authDb));
+  const onAuth = await withWorkspace({ ...context, authDb, address: context.auth.options.baseURL }, (_model, _names, { authTx }) => exporting(authTx));
+  expect(onAuth).toBe(context.workspaceId);
+  expect([null, ""]).toContain(await exporting(authDb));
 });
 
 test("each table's cursors are closed once read: none waits for the end of the export's transaction", async () => {

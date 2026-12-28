@@ -33,7 +33,7 @@ export type Exported = {
 
 export const released = () => new Error("The workspace was released since it was held to be exported");
 
-/** Says, for the rest of `tx` alone, that it is the export of `workspaceId`: every transaction an export reads in, and no other, says so first. */
+/** Says, for the rest of `tx` alone, that it is the export of `workspaceId`: every transaction an export reads the workspace in, and no other, says so first. */
 const exporting = (tx: Tx, workspaceId: string) => tx.execute(sql`select set_config('dispand.export', ${workspaceId}, true)`);
 
 /** Gives `work` the workspace as the archive's writer takes it, all of it as it is at one moment, for as long as `work` lasts. */
@@ -71,8 +71,8 @@ async function underHold<T>({ db, workspaceId, heldAt }: Exported, read: (begun:
   // With one connection, a transaction can't wait for another: the snapshot's own read of the hold says the same.
   if (!heldAt || hasOneConnection(db)) return read(begin);
   let reading: Promise<T> | undefined;
+  // This transaction reads only the workspace's own row, to lock it: what the export reads, it reads in `read`'s.
   await db.transaction(async (tx) => {
-    await exporting(tx, workspaceId);
     stands(await rowOf(tx).for("update"));
     await new Promise<void>((resolve, reject) => {
       reading = read(async (snapshot) => {
