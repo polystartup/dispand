@@ -1,6 +1,6 @@
 import { spawn, spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
-import { createServer, type IncomingMessage, type Server } from "node:http";
+import { createServer, request, type IncomingMessage, type Server } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, onTestFinished, test } from "vitest";
@@ -187,4 +187,23 @@ test("the config rewrites each spelling of a host's URLs to the route, and no ot
     }).stdout.trim();
   expect(rewritten("git@github.com:acme/api.git")).toBe("http://10.0.0.2:3128/git/github.com/acme/api.git");
   expect(rewritten("https://gitlab.com/acme/api.git")).toBe("https://gitlab.com/acme/api.git");
+});
+
+test("a worker's negotiations held at once are bounded together, then refused until one is done", async () => {
+  const { origin } = await setup();
+  const { hostname, port } = new URL(origin);
+  // Two left open just under the limit each: what they hold is the supervisor's until they end.
+  const open = [0, 1].map(() => {
+    const req = request({ host: hostname, port, method: "POST", path: "/git/github.com/acme/api.git/git-upload-pack" });
+    req.on("error", () => undefined);
+    req.write(Buffer.alloc(MAX_GIT_REQUEST - 1024));
+    return req;
+  });
+  await new Promise((r) => setTimeout(r, 500));
+  const third = await fetch(`${origin}/git/github.com/acme/api.git/git-upload-pack`, { method: "POST", body: Buffer.alloc(4096) });
+  expect(third.status).toBe(503);
+  for (const req of open) req.destroy();
+  await new Promise((r) => setTimeout(r, 200));
+  const after = await fetch(`${origin}/git/github.com/acme/api.git/git-upload-pack`, { method: "POST", body: Buffer.alloc(4096) });
+  expect(after.status).not.toBe(503);
 });

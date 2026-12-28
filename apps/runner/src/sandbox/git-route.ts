@@ -33,6 +33,8 @@ export function gitConfigEnv(origin: string, hosts: readonly string[] = GIT_HOST
  * Job's, read at each request, so a session without one gets a 404 as for a path the gateway doesn't serve.
  */
 export function gitRoute(o: { server: string; token: () => string | undefined }) {
+  /** Negotiation bytes read and not yet sent, across the worker's requests: what it makes the supervisor hold stays bounded. */
+  let buffered = 0;
   return (req: IncomingMessage, res: ServerResponse): boolean => {
     if (!req.url?.startsWith("/git/")) return false;
     void forward(req, res);
@@ -59,9 +61,15 @@ export function gitRoute(o: { server: string; token: () => string | undefined })
       if (!discovery) {
         const chunks: Buffer[] = [];
         let size = 0;
+        // Its bytes are held until the request is done with.
+        res.once("close", () => {
+          buffered -= size;
+        });
         for await (const chunk of req) {
           size += (chunk as Buffer).length;
+          buffered += (chunk as Buffer).length;
           if (size > MAX_GIT_REQUEST) return void res.writeHead(413).end();
+          if (buffered > 2 * MAX_GIT_REQUEST) return void res.writeHead(503).end();
           chunks.push(chunk as Buffer);
         }
         body = Buffer.concat(chunks, size);
