@@ -88,7 +88,7 @@
   first came (`reportedAt`), so it never passes for newer than another runner's. Only its subscriber reads them (`spending.mine`).
 - **A Done when check (protocol 66):** `check.run` (only to a runner on 66 or later, `CHECK_PROTOCOL`; refused by the hub
   on a draining connection, as a start is) asks the runner a Job's step last ran on to run a trigger's check command on a
-  branch's latest commit (`check.ts`). The runner refuses it while it drains or stops, without a sandbox (a plain install),
+  branch's latest commit (`check.ts`). The runner refuses it while it drains or stops, without a sandbox under gVisor (a plain install, or runc),
   and past `MAX_CHECKS` (4) at once. No run folder is involved: it runs a POSIX script in a worker of its own (no run
   folder mounted, no model route, the public internet only: `publicOnly`) with git's hooks, `fsmonitor`, credential
   helpers, ssh commands and global configuration off, its folder a tmpfs (`CHECK_SCRATCH`, 2 GiB) and no Docker log: the repository must answer an `ls-remote` for `refs/heads/<branch>`

@@ -48,8 +48,8 @@ const REFUSED: Record<string, string> = {
 export const CHECK_STOPPING = "The check couldn't run: the runner is stopping. Run the Job again once it's back.";
 export const CHECK_NOT_STARTED = "The check couldn't run: the runner couldn't start it.";
 const NOT_STARTED = CHECK_NOT_STARTED;
-/** A check runs only in a worker of its own: a plain install, which has no sandbox, runs none. */
-export const CHECK_NO_SANDBOX = "The check couldn't run: this runner has no sandbox. Checks run only on a runner image.";
+/** A check runs only in a worker of its own under gVisor: a plain install, or a runner image on runc, runs none. */
+export const CHECK_NO_SANDBOX = "The check couldn't run: this runner has no gVisor sandbox. Checks run only on a runner image under gVisor.";
 /** Checks a runner runs at once: each holds a worker of its own. */
 export const MAX_CHECKS = 4;
 /** A check's folder: a tmpfs of this size in its worker, counted in the worker's memory; nothing it writes reaches the runner's disk. */

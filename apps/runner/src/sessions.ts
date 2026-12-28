@@ -839,8 +839,8 @@ export class Sessions {
   async runCheck(msg: CheckRunMessage): Promise<CheckRanMessage> {
     const refused = (error: string): CheckRanMessage => ({ type: "check.ran", requestId: msg.requestId, durationMs: 0, error });
     if (this.refusing) return refused(CHECK_STOPPING);
-    // Only in a worker of its own: a plain install has no sandbox to run a Job's commit in.
-    if (!this.options.sandbox) return refused(CHECK_NO_SANDBOX);
+    // Only in a worker of its own under gVisor, as a runner tool's: a plain install, or runc, doesn't run a Job's commit.
+    if (this.options.sandbox?.runtime !== "runsc") return refused(CHECK_NO_SANDBOX);
     if (this.checkStops.size >= MAX_CHECKS) return refused(CHECK_BUSY);
     try {
       return await this.checkIn(msg);

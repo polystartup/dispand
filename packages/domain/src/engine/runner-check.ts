@@ -124,6 +124,11 @@ export class RunnerChecks {
             return this.settle(runId, requestId, { type: "check.ran", requestId, durationMs: 0, error: CHECK_LOST });
           },
         )
+        // A reply that couldn't be recorded (the database, say): the Job looks again at the check's deadline.
+        .catch((err: unknown) => {
+          logError("runner check not recorded", err, { runnerId });
+          this.wake(runId, requestId, passes.minutes * 60_000 + GRACE_MS);
+        })
         .finally(() => this.asked.delete(requestId)),
     );
     return true;

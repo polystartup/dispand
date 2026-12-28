@@ -57,6 +57,7 @@ function localSandbox() {
   const made: { mounts: string[]; options: unknown }[] = [];
   let removals = 0;
   const sandbox = {
+    runtime: "runsc",
     worker: async (work: string, _cli: string, mounts: string[], options: unknown) => {
       made.push({ mounts, options });
       let pid: number | undefined;
@@ -147,8 +148,9 @@ test("a runner takes a check only with a sandbox, at most a few at once; never r
       claudeVersion: "2.1.311",
       ...(sandbox ? { sandbox } : {}),
     });
-  // A plain install runs none, even with allowBypass: it has no sandbox to run a Job's commit in.
+  // A plain install runs none, even with allowBypass, nor a runner image on runc: only gVisor runs a Job's commit.
   expect(await sessions().runCheck(s.msg("true"))).toMatchObject({ error: CHECK_NO_SANDBOX });
+  expect(await sessions({ ...local.sandbox, runtime: "runc" } as Sandbox).runCheck(s.msg("true"))).toMatchObject({ error: CHECK_NO_SANDBOX });
   const runner = sessions(local.sandbox);
   expect(await runner.runCheck(s.msg("echo fine"))).toMatchObject({ sha: s.sha, exitCode: 0 });
   // Its worker sees no run folder, reaches only the public internet with no model key, and was removed after.
