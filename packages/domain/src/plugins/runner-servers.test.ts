@@ -217,6 +217,10 @@ test("the same stdio server on another runner is another tool, named for that ru
       code: "CONFLICT",
       message: "This plugin's server is already a tool on that runner.",
     });
+    // With the first copy renamed, another is still named for its runner.
+    await call(router.tools.update, { id: first.id, name: "Workstation notes" }, { context: fx.ctx });
+    const { runnerId: desk } = await runnerWithClis(fx.ctx, "Desk");
+    expect(await add(desk)).toMatchObject({ name: "notes (Desk)" });
     const harness = await call(
       router.harnesses.create,
       { name: "Claude", runnerId: laptop, kind: "claude-code", permissionMode: "default" },

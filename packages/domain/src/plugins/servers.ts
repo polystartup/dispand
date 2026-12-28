@@ -99,7 +99,10 @@ async function addRunnerServer(
       .where(and(eq(toolsTable.workspaceId, context.access.workspaceId), eq(toolsTable.pluginId, input.pluginId)));
     if (siblings.some((t) => t.component === server.name && t.runnerTool === null && t.runnerId === runner.id))
       throw new ORPCError("CONFLICT", message("tools.alreadyOnRunner"));
-    const name = freeName(new Set(siblings.map((t) => t.name.toLowerCase())), toolName(server.name), runner.name);
+    const taken = new Set(siblings.map((t) => t.name.toLowerCase()));
+    // Another copy is named for its runner even when the first was renamed.
+    if (siblings.some((t) => t.component === server.name && t.runnerTool === null)) taken.add(toolName(server.name).toLowerCase());
+    const name = freeName(taken, toolName(server.name), runner.name);
     const [made] = await tx
       .insert(toolsTable)
       .values({
