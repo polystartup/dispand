@@ -358,6 +358,17 @@ export async function updatePlan(context: UpdateContext & Parameters<typeof tabl
     fullFiles,
     tableValues: tables.map((t) => t.values),
     native: runsNatively.digest,
+    // What it writes of the plugin itself, its stdio servers' files whole: an update made only as previewed holds to it (`asPreviewed`).
+    written: {
+      url: read.url,
+      nativeRoot: read.nativeRoot ?? null,
+      layout: read.contents.layout,
+      components: componentsOf(read.contents),
+      definitions: read.contents.definitions,
+      notImported: read.contents.notImported,
+      version: read.contents.version ?? null,
+      files: read.files?.length ? contentDigest(read.files) : null,
+    },
   });
   // The plugin's own words for the version it goes to, when its changelog names it; the two commits either way.
   const { version } = read.contents;
@@ -608,6 +619,8 @@ export const update = managerProcedure
       const row = await findPlugin(context.db, context.access.workspaceId, input.id);
       const shown = await updatePlan(context, row, true, input.sha);
       const { contents, files, nativeFiles, url, sha, nativeRoot } = shown;
+      // Previewed, then read again here: a marketplace that serves anything else since, at the same commit too, is refused.
+      if (context.asPreviewed && shown.reviewed !== input.reviewed) throw new ORPCError("CONFLICT", message("plugins.update.changed", { plugin: row.name }));
       if (
         (shown.runsNatively.changed ||
           shown.conflicts.length ||

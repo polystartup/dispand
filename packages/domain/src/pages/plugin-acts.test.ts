@@ -181,3 +181,33 @@ const scanned = (scanId: string): Extract<ScanState, { status: "scanned" }> => (
   scannedAt: "2026-12-23T00:00:00.000Z",
   report: { facts: { hooks: 0, servers: 0, contacts: [], reads: [], installs: [], scripts: [] }, findings: [], lookedFor: [], notChecked: [], partial: false },
 });
+
+test("an update made only as previewed holds to that preview whatever it changes: content read anything else since is refused", async () => {
+  const owner = { ...(await ownerContext()), gitFileUrls: true };
+  const server = await startFakeMcp([{ name: "lookup", description: "Finds case law", inputSchema: { type: "object" }, call: () => ({ content: [] }) }]);
+  const fx = lawFirmMarket(server.url);
+  try {
+    const market = await call(router.marketplaces.add, { url: fx.repo.url }, { context: owner });
+    const { pluginId } = await installReviewed(owner, {
+      marketplaceId: market.id,
+      entryName: "law-firm",
+      skills: ["legal-research"],
+      mcpServers: ["case-law"],
+    });
+    // Skill text moves by itself: an update with nothing to decide, which needs no token otherwise.
+    const sha = fx.plugin.commit({ [SKILL]: `${lawFirm()[SKILL]}\nCite the court.\n` });
+    const shown = await call(router.plugins.updatePreview, { id: pluginId }, { context: owner });
+    const previewed = { ...owner, asPreviewed: true } as never;
+    // Another preview's token, as content read again differently gives: refused, nothing moves.
+    await expect(call(router.plugins.update, { id: pluginId, reviewed: "0".repeat(64) }, { context: previewed })).rejects.toMatchObject({
+      code: "CONFLICT",
+      data: { key: "plugins.update.changed" },
+    });
+    expect((await owner.db.select({ sha: plugins.sha }).from(plugins).where(eq(plugins.id, pluginId)))[0]!.sha).not.toBe(sha);
+    await call(router.plugins.update, { id: pluginId, reviewed: shown.reviewed }, { context: previewed });
+    expect((await owner.db.select({ sha: plugins.sha }).from(plugins).where(eq(plugins.id, pluginId)))[0]!.sha).toBe(sha);
+  } finally {
+    fx.remove();
+    await server.close();
+  }
+});

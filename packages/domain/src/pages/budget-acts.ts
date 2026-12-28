@@ -28,6 +28,7 @@ import { manages } from "../workspace/authorize.ts";
 import type { ActPage, PageAct } from "./acts.ts";
 import { inReach, manageable } from "./agent-acts.ts";
 import type { PageRead } from "./reads.ts";
+import { shownToken } from "./shown.ts";
 
 // What a page with manager rights sets of what the workspace may spend (`setBudgets`): the workspace's budget, limit per Job and
 // time zone, and those of the agents a page may manage (`agent-acts.ts`), never a private agent's nor a trigger's. Settings ›
@@ -122,6 +123,7 @@ const PageJobLimit = z.discriminatedUnion("scope", [JobLimitInput.options[0], Jo
 /** The workspace's monthly budget, or an agent's per day or per month; null: none. `before`: as the page read it. */
 const budgetsSet: PageAct = {
   name: "budgets_set",
+  applies: "before",
   input: z.object({ change: PageBudget, before: OwnBudget }),
   act: (context, input: { change: z.infer<typeof PageBudget>; before: unknown }, page) =>
     setting(context, page, input.before, (w) => changeBudget(w, input.change)),
@@ -130,6 +132,7 @@ const budgetsSet: PageAct = {
 /** The workspace's limit per Job, or an agent's own (null: it inherits). `before`: as the page read it. */
 const jobLimitsSet: PageAct = {
   name: "job_limits_set",
+  applies: "before",
   input: z.object({ change: PageJobLimit, before: Cents.nullable() }),
   act: (context, input: { change: z.infer<typeof PageJobLimit>; before: unknown }, page) =>
     setting(context, page, input.before, (w) => changeJobLimit(w, input.change)),
@@ -138,6 +141,7 @@ const jobLimitsSet: PageAct = {
 /** The time zone the budgets' days and months are counted in. `before`: as the page read it. */
 const timeZoneSet: PageAct = {
   name: "time_zone_set",
+  applies: "before",
   input: TimeZoneInput.extend({ before: z.string().max(64) }),
   act: (context, input: { timeZone: string; before: string }, page) =>
     setting(context, page, input.before, (w) => changeTimeZone(w, { timeZone: input.timeZone }, context.now?.() ?? new Date())),
@@ -151,7 +155,7 @@ export const BUDGET_ACTS: PageAct[] = [budgetsSet, jobLimitsSet, timeZoneSet];
  */
 async function digestOf(secrets: SecretBox, db: Db | Tx, harnessId: string, lock = false): Promise<string> {
   const endpoint = (await endpointOf(db, harnessId, lock))?.endpoint;
-  return endpoint ? secrets.mac(`page endpoint ${harnessId}`, endpoint) : "";
+  return endpoint ? shownToken(secrets, "endpoint", harnessId, endpoint) : "";
 }
 
 /**
@@ -196,6 +200,7 @@ export const pricesOverview: PageRead = {
 /** A model's prices on a cloud harness (null: its list price). `before`: the price a manager set, as the page read it (null: none). */
 const pricesSet: PageAct = {
   name: "prices_set",
+  applies: "before",
   input: PriceInput.extend({ before: PriceOf, endpoint: z.string().max(128) }),
   act: (context, { before, endpoint, ...change }: z.infer<typeof PriceInput> & { before: unknown; endpoint: string }, page) =>
     setting(

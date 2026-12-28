@@ -53,6 +53,12 @@ export type ActPage = {
 export type PageAct = {
   name: string;
   input: z.ZodType;
+  /**
+   * How it applies only what its page was shown (`shown.ts`): `token`, the thing it changes as read, given back and checked in
+   * the write's transaction; `before`, the value it changes, as read, compared there; `names`, nothing read of what it
+   * names is written back or relied on (one it makes, adds, removes, stops or asks about, by id).
+   */
+  applies: "token" | "before" | "names";
   act: (context: InitialContext & Admitted & { given: unknown }, input: never, page: ActPage) => Promise<unknown>;
 };
 
@@ -81,6 +87,7 @@ const stoppable = async (context: Actor, ids: string[], any = false) =>
 /** Stops a Job: one the person started themselves (`stopJobs`), or any of the workspace's but a conversation's (`stopAnyJobs`); checked again under its lock. */
 const stopping = (name: string, any: boolean): PageAct => ({
   name,
+  applies: "names",
   input: z.object({ runId: z.string().max(64) }),
   act: async (context, { runId }: { runId: string }, page) => {
     const out = await context.db.transaction(async (tx) => {
@@ -125,6 +132,7 @@ export const switchable = (workspaceId: string, on: Switched): SQL =>
  */
 const triggersSwitch: PageAct = {
   name: "triggers_switch",
+  applies: "names",
   input: z.object({ triggerId: z.string().max(64), enabled: z.boolean() }),
   act: async (context, { triggerId, enabled }: { triggerId: string; enabled: boolean }, page) => {
     // Loaded here: the router holds `pages.use`, which loads this.

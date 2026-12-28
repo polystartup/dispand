@@ -4,9 +4,14 @@ import { z } from "zod";
 import type { Db, Tx } from "../db/client.ts";
 import { agents, harnesses } from "../db/schema.ts";
 import { message } from "../messages/index.ts";
+import { canonicalHash } from "../platform/canonical.ts";
+import { agentsWithTables } from "../platform/rights.ts";
+import { agentValues } from "../plugins/update.ts";
+import type { SecretBox } from "../secrets.ts";
 import { manages } from "../workspace/authorize.ts";
 import type { ActPage, PageAct } from "./acts.ts";
 import type { PageRead } from "./reads.ts";
+import { asShown, shownToken } from "./shown.ts";
 
 // What a page with manager rights does with the workspace's agents (`changeAgents`, `deleteAgents`): through the app's own
 // procedures and every check they make, as the manager who has the page open, on their click. Never a private agent, Stem, nor
@@ -25,6 +30,20 @@ export async function inReach(db: Db | Tx, workspaceId: string, id: string): Pro
   if (!found) throw new ORPCError("NOT_FOUND", message("agent.notFound"));
 }
 
+/**
+ * An agent's whole settings as `agents.update` takes them, read now, and their hash, which the update holds to under its lock
+ * (`expectState`): its tools, tables and skill packages included, though a page is shown only some of it.
+ */
+async function stateOf(db: Db | Tx, id: string) {
+  const [row] = await agentsWithTables(db).where(eq(agents.id, id));
+  if (!row) throw new ORPCError("NOT_FOUND", message("agent.notFound"));
+  const values = await agentValues(db, row);
+  return { row, values, hash: canonicalHash({ id, ...values }) };
+}
+
+/** What a page read of an agent: all of its settings, as a token (`shown.ts`). */
+const seenOf = async (secrets: SecretBox, db: Db | Tx, id: string) => shownToken(secrets, "agent", id, (await stateOf(db, id)).hash);
+
 /** The agents a page may manage and the harnesses a new one may run on, by name: what an agent is told, its model, never its tools' accounts. */
 export const agentsOverview: PageRead = {
   name: "agents_overview",
@@ -40,6 +59,7 @@ export const agentsOverview: PageRead = {
         matchesTags: z.boolean().describe("It picks its model by tags for each Job: its model is changed in Dispand, never from a page"),
         harnessId: z.string(),
         harnessName: z.string(),
+        seen: z.string().describe("What the page read of the agent, all of it, opaque: give it back to agents_change"),
       }),
     ),
     harnesses: z.array(z.object({ id: z.string(), name: z.string(), model: z.string().nullable() })),
@@ -68,7 +88,9 @@ export const agentsOverview: PageRead = {
         .where(eq(harnesses.workspaceId, workspaceId))
         .orderBy(asc(harnesses.name), asc(harnesses.id)),
     ]);
-    return { agents: found, harnesses: runsOn };
+    // shortcut: one set of reads per agent, as tool_permissions makes them; one statement once a workspace has hundreds of agents.
+    const seen = await Promise.all(found.map((a) => seenOf(context.secrets, context.db, a.id)));
+    return { agents: found.map((a, i) => ({ ...a, seen: seen[i]! })), harnesses: runsOn };
   },
 };
 
@@ -106,6 +128,7 @@ async function through(
 /** Makes an agent on one of the workspace's harnesses, open to everyone, with no table, tool, skill or right but its instructions. */
 const agentsCreate: PageAct = {
   name: "agents_add",
+  applies: "names",
   input: z.object({ name: Name, harnessId: z.string().max(64), instructions: Instructions, model: Model.optional() }),
   act: async (context, input: { name: string; harnessId: string; instructions: string; model?: string | null }, page) => {
     const made = await through(
@@ -132,71 +155,57 @@ const agentsCreate: PageAct = {
 };
 
 /**
- * Changes an agent's name, model or instructions, and nothing else. `was`: those three as the page read them (`agents_overview`).
- * The rest is sent back as it was read just before, and every field sent with the value it was read at, checked by the save
- * with the agent locked: a save made meanwhile, of what the page changes or of anything else (a tool or table taken away), is
- * refused (`agent.changedSinceRead`), never written over.
+ * Changes an agent's name, model or instructions, and nothing else. `seen`: the agent as the page read it (`agents_overview`),
+ * all of it: one changed since, in what the page changes or in anything else (a tool, table or skill package taken away), is
+ * refused, never written over nor brought back. The rest is sent back as it is, and the save holds to it under its lock.
  */
 const agentsChange: PageAct = {
   name: "agents_change",
+  applies: "token",
   input: z
     .object({
       agentId: z.string().max(64),
       name: Name.optional(),
       model: Model.optional(),
       instructions: Instructions.optional(),
-      was: z.object({ name: z.string().max(100), model: z.string().max(200).nullable(), instructions: Instructions }),
+      seen: z.string().max(128),
     })
     .refine((i) => i.name !== undefined || i.model !== undefined || i.instructions !== undefined, "Give a name, a model or instructions"),
-  act: async (
-    context,
-    input: { agentId: string; name?: string; model?: string | null; instructions?: string; was: { name: string; model: string | null; instructions: string } },
-    page,
-  ) => {
+  act: async (context, input: { agentId: string; name?: string; model?: string | null; instructions?: string; seen: string }, page) => {
     const { workspaceId } = context.access;
     await inReach(context.db, workspaceId, input.agentId);
-    const { router } = await import("../rpc/router.ts");
-    const now = (await call(router.agents.get as never, { id: input.agentId } as never, { context: context as never, path: ["agents", "get"] })) as {
-      name: string;
-      harnessId: string;
-      systemPrompt: string;
-      model: string | null;
-      modelRule: unknown;
-      dataTables: "all" | string[];
-      skills: { packageId: string }[];
-      tools: { toolId: string; explicit: boolean }[];
-    };
+    const { row, values, hash } = await stateOf(context.db, input.agentId);
+    asShown(context.secrets, { kind: "agent", id: input.agentId, value: hash }, input.seen, "pages.agentMoved");
     // Its model is matched by tags at each Job's start: a fixed one written here would change nothing.
-    if (input.model !== undefined && now.modelRule) throw new ORPCError("BAD_REQUEST", message("pages.agentModelByTags"));
+    if (input.model !== undefined && row.modelRule) throw new ORPCError("BAD_REQUEST", message("pages.agentModelByTags"));
     const changes = {
       ...(input.name === undefined ? {} : { name: input.name }),
       ...(input.model === undefined ? {} : { model: input.model }),
       ...(input.instructions === undefined ? {} : { systemPrompt: input.instructions }),
     };
+    // As the agent's editor sends them, from the same read as the token: its packages, and only the tools chosen for it.
     const kept = {
-      name: now.name,
-      harnessId: now.harnessId,
-      systemPrompt: now.systemPrompt,
-      // As the agent's editor sends them: its packages, and only the tools chosen for it, not those its packages bring.
-      skillPackageIds: now.skills.map((s) => s.packageId),
-      toolIds: now.tools.filter((t) => t.explicit).map((t) => t.toolId),
-      dataTables: now.dataTables,
+      name: values.name,
+      harnessId: values.harnessId,
+      systemPrompt: values.systemPrompt,
+      skillPackageIds: values.skillPackageIds,
+      toolIds: values.toolIds,
+      dataTables: values.dataTables,
     };
-    // What the page showed, all three; every other field sent, as read above.
-    // A model written only while none is matched by tags, checked under the save's lock too.
-    const read = {
-      ...kept,
-      name: input.was.name,
-      model: input.was.model,
-      systemPrompt: input.was.instructions,
-      ...(input.model === undefined ? {} : { modelRule: null }),
-    };
-    await through(context, ["agents", "update"], { id: input.agentId, ...kept, ...changes, read }, page, async (tx, id) => {
-      await page.hold(tx);
-      // Read with its row locked by the save: one made private or given to a plugin meanwhile is out of reach.
-      await inReach(tx, workspaceId, id);
-      await page.ok(tx, null, { agentId: id, fields: Object.keys(changes).length });
-    });
+    await through(
+      // The whole agent as read above, checked by the save with the agent locked: a save meanwhile is never undone.
+      { ...context, expectState: hash },
+      ["agents", "update"],
+      // A model written only while none is matched by tags, checked under the save's lock too.
+      { id: input.agentId, ...kept, ...changes, ...(input.model === undefined ? {} : { read: { modelRule: null } }) },
+      page,
+      async (tx, id) => {
+        await page.hold(tx);
+        // Read with its row locked by the save: one made private or given to a plugin meanwhile is out of reach.
+        await inReach(tx, workspaceId, id);
+        await page.ok(tx, null, { agentId: id, fields: Object.keys(changes).length });
+      },
+    );
     return { id: input.agentId };
   },
 };
@@ -204,6 +213,7 @@ const agentsChange: PageAct = {
 /** Deletes an agent, as Dispand's own delete does: refused while a workflow names it; its Jobs stay, one still going stopped first. */
 const agentsDelete: PageAct = {
   name: "agents_remove",
+  applies: "names",
   input: z.object({ agentId: z.string().max(64) }),
   act: async (context, { agentId }: { agentId: string }, page) => {
     const { workspaceId } = context.access;

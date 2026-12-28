@@ -76,6 +76,7 @@ const openOf = (db: Db | Tx, pageId: string, requesterId?: string) =>
  */
 export const approvalsAsk: PageAct = {
   name: "approvals_ask",
+  applies: "names",
   input: z.object({ to: z.string().max(64), yes: Asked, no: Asked.optional(), note: z.string().trim().max(NOTE).optional() }),
   act: async (context, input: { to: string; yes: PageCall; no?: PageCall; note?: string }, page) => {
     const asking = context.given as Asking;
@@ -133,6 +134,7 @@ export const approvalsAsk: PageAct = {
 /** Withdraws a request its person made from this page that still waits. */
 export const approvalsWithdraw: PageAct = {
   name: "approvals_withdraw",
+  applies: "names",
   input: z.object({ id: z.string().max(64) }),
   act: async (context, { id }: { id: string }, page) => {
     await context.db.transaction(async (tx) => {

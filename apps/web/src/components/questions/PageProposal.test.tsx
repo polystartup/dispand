@@ -4,7 +4,7 @@ import { cleanup, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { I18nextProvider } from "react-i18next";
 import { afterEach, expect, test, vi } from "vitest";
-import { destroys, PAGE_POWERS, type PagePower, Powers } from "@dispand/domain/pages/powers";
+import { destroys, PAGE_POWERS, type PagePower, Powers, unclicked } from "@dispand/domain/pages/powers";
 import { createI18n } from "../../lib/i18n.ts";
 import { createQueryClient } from "../../lib/query-client.ts";
 import type { ProposalView } from "./ProposalItems.tsx";
@@ -100,6 +100,19 @@ test.each(["en", "fr"] as const)("every power has its own line on the card, in %
     return line;
   });
   expect(new Set(lines).size).toBe(Object.keys(PAGE_POWERS).length);
+});
+
+test.each(["en", "fr"] as const)("what a page reads with no click is said in one sentence, every such read with its words, in %s", (language) => {
+  const i18n = createI18n(language);
+  for (const call of Object.keys(PAGE_POWERS).flatMap((power) => unclicked(power as PagePower)))
+    expect(i18n.getResource(language, "questions", `proposal.page.unclicked.${call}`), call).toEqual(expect.any(String));
+  show(<ProposalSummary proposal={proposal([build("<p>People</p>", { removePeople: true, changeTeams: true })])} />, language);
+  if (language === "en")
+    expect(screen.getByText("Without a click, its code can also read the workspace's people with their roles and the teams and who is in each.")).toBeTruthy();
+  cleanup();
+  // A page that only reads says nothing more: its lines already say what it reads.
+  show(<ProposalSummary proposal={proposal([build("<p>Audit</p>", { readAudit: true })])} />, language);
+  expect(screen.queryByText(/^Without a click|^Sans clic/)).toBeNull();
 });
 
 test("a page that reads says which tables, by name, and that its preview uses examples", () => {
