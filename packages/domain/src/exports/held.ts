@@ -300,7 +300,8 @@ export function withHeld(model: Model, held: Awaited<ReturnType<typeof numberHel
     }),
   ) as Model;
   // Their role is the one they were invited with, unless they have one already. The next import invites them again, or makes them a member.
-  const roles = new Map(model.invitations!.map((i) => [i.email, i.role]));
+  // Not a page's: it stays an invitation of its own, below, so that the next import knows it for one (`fromPage`).
+  const roles = new Map(model.invitations!.filter((i) => !i.fromPage).map((i) => [i.email, i.role]));
   const people = new Map(all.people!.map((p) => [p.id, p]));
   for (const { personId, email, name, since } of waiting) {
     const id = names.find("people", personId)!;
@@ -319,6 +320,5 @@ export function withHeld(model: Model, held: Awaited<ReturnType<typeof numberHel
     });
   }
   const invited = new Set(waiting.map((p) => p.email));
-  // A page's stays, so that the next import knows it for one (`fromPage`).
   return { ...all, invitations: all.invitations!.filter((i) => !invited.has(i.email) || i.fromPage), leftOut: [...(model.leftOut ?? []), ...leftOut] };
 }

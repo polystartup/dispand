@@ -94,6 +94,19 @@ test("on another install that holds others, it is held for them again, and their
   expect(await at.db.select().from(db.heldRecords)).toEqual([]);
 });
 
+test("someone held whose invitation a page made has a page's invitation on the next install too: its link enrolls no new account", async () => {
+  const again = await through(await fixture(his), async (at) => {
+    await at.db.update(db.workspaceInvitations).set({ fromPage: true }).where(eq(db.workspaceInvitations.email, BOB));
+  });
+  const at = await withOthers();
+  await load(at, again);
+  const invited = await at.db
+    .select({ fromPage: db.workspaceInvitations.fromPage })
+    .from(db.workspaceInvitations)
+    .where(eq(db.workspaceInvitations.email, BOB));
+  expect(invited).toEqual([{ fromPage: true }]);
+});
+
 test("how they sign in is held sealed, and is deleted as they accept", async () => {
   const at = await withOthers();
   const done = await load(at, await fixture(his));

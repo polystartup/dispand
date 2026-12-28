@@ -160,12 +160,13 @@ async function load(context: Context, found: Reviewed, receiving: Receiving, sig
         // Said by their number alone: what they asked stays where they were made (`archive/tables.ts`).
         if (model.pageRequestsLeft > 0) at.repair(say("import.repair.pageRequests", { count: model.pageRequestsLeft }));
         // Its invitations nobody accepted, and everyone whose account doesn't come with it.
-        // One each, by address: a member keeps their role, and an invitation a page made stays no owner's handoff (`vouched`).
+        // One each, by address: a member as they were, and an invitation a page made to anyone else stays no owner's handoff (`vouched`).
         const invited = new Map<string, { email: string; role: (typeof schema.WORKSPACE_ROLES)[number]; fromPage: boolean }>();
         for (const person of ground.people.values()) if (person.is === "absent" && isIn(person)) invited.set(person.email, { ...person, fromPage: false });
         await each(model.invitations, (i) => {
           const member = invited.get(i.email);
-          invited.set(i.email, { email: i.email, role: member?.role ?? i.role, fromPage: !!i.fromPage });
+          // A member was here before any page asked: theirs stays a handoff.
+          invited.set(i.email, member ?? { email: i.email, role: i.role, fromPage: !!i.fromPage });
         });
         for (const { email, role, fromPage } of invited.values()) {
           const workspaces = [{ workspaceId, role }];
