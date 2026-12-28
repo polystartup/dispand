@@ -1,5 +1,13 @@
 import { expect, test } from "vitest";
-import { MAX_FRAME_BASE64, parseRunnerMessage, parseServerMessage, ProtocolError } from "./index.ts";
+import {
+  BROWSER_WATCH_PROTOCOL,
+  MAX_FRAME_BASE64,
+  OLDEST_PROTOCOL_VERSION,
+  parseRunnerMessage,
+  parseServerMessage,
+  PROTOCOL_VERSION,
+  ProtocolError,
+} from "./index.ts";
 
 const frame = { type: "browser.frame", sessionId: "s1", jpeg: "/9j/4AAQ", origin: "http://localhost:3000" };
 const parsed = (over: Record<string, unknown> = {}) => parseRunnerMessage(JSON.stringify({ ...frame, ...over }));
@@ -18,4 +26,9 @@ test("a watch lasts 0 to 60 seconds, in whole seconds", () => {
   expect(watch(0)).toEqual({ type: "browser.watch", sessionId: "s1", seconds: 0 });
   expect(watch(60)).toMatchObject({ seconds: 60 });
   for (const bad of [-1, 61, 1.5, "5"]) expect(() => watch(bad)).toThrow(ProtocolError);
+});
+
+test("a browser watch is sent only to runners that take it: the hub still takes older ones", () => {
+  expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(BROWSER_WATCH_PROTOCOL);
+  expect(OLDEST_PROTOCOL_VERSION).toBeLessThan(BROWSER_WATCH_PROTOCOL);
 });
