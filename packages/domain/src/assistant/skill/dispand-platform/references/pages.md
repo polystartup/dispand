@@ -185,6 +185,16 @@ action being `{ name, description, readOnly, permission, seen }` with `permissio
 person's click, `tool_permissions_set` with `{ agentId, toolId, action, permission, seen }` sets one, `seen` as read: it is
 refused when the tool or the action changed since ("This tool changed since the page read it").
 
+`managePlugins: true` uses manager rights too. `plugins_installed` with `{}` answers each plugin's `id`, `name`, `description`,
+`version` and `offered`: the newer version's commit Dispand offers, or null. On the person's click, `plugins_update` with
+`{ pluginId, sha }` (`sha` the `offered` read) updates it only when that needs no decision, as update by itself would;
+otherwise it is refused ("This update needs a decision: update it in Plugins"), and the person updates it in Plugins.
+`plugin_removal` with `{ pluginId }` answers `{ elements, reviewed, privateTriggers }`: each element's `key`, `kind`,
+`name`, `reasons` (why it is asked about), `needs` (the keys it needs if kept) and `keepOnly` (why it can only be kept, or
+null). Show them all and let the person choose. On their click, `plugins_uninstall` with `{ pluginId, reviewed, choices }`
+uninstalls it, `choices` holding `"keep"` or `"delete"` for every element's `key`, `reviewed` as read. Installing a plugin is
+not a page power.
+
 ## Turning triggers on and off
 
 `switchTriggers: { triggers: [ids], agents: [ids] }` (either or both) lets the page turn on and off the workspace triggers

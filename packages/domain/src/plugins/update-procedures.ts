@@ -723,6 +723,7 @@ export const update = managerProcedure
           kept: shown.removals.filter((e) => input.choices[e.key] === "keep").length,
           ...(asked.length ? { asked: asked.length } : {}),
         });
+        await context.pageAct?.(tx, row.id);
         return [...out, ...asked.map((q) => ({ type: "question" as const, question: questionView(q) }))];
       });
       context.engine.settled(out);
@@ -741,7 +742,7 @@ export const update = managerProcedure
               ? { ...now, ...e.plan.set, id: e.id, ...(gained.length ? { toolPermissions: gained.map((toolId) => ({ toolId, unasked: [] })) } : {}) }
               : { ...e.plan.set, id: e.id };
             // The plugin's new values go underneath in the same write: refused or cut, the next update offers the change again.
-            await call(procedure as never, written as never, { context: { ...context, pluginUpstream: e.plan.upstream } as never });
+            await call(procedure as never, written as never, { context: { ...context, pluginUpstream: e.plan.upstream, pageAct: undefined } as never });
           } catch (err) {
             if (!(err instanceof ORPCError)) throw err;
             failed.push({ name: e.name, reason: reasonOf(err) });

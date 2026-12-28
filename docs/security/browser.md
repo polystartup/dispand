@@ -175,6 +175,13 @@
   `agents.setToolPermission` and its checks, only for the agents Change agents reaches, checked again in its transaction with the opener's manager role and the action as the page read it (all it lists of the action, and the tool's
   revision), given the page only as a digest keyed by the server and the tool; it never sets limits by arguments (`setToolLimits`, a person's own act) nor touches a tool's set-up. It is red on the card:
   Run lets an agent use an action without anyone asked.
+  Manage plugins (`pages/plugin-acts.ts`) updates a plugin through `plugins.updatePreview` and `plugins.update` only to the
+  commit the page read as offered and only when update by itself would move it (`quietGate`: nothing added, removed or
+  widened, no instructions, conflict, worse scan or, without plugin scans, code changed), and uninstalls one through
+  `plugins.uninstall` with a stated keep or delete for every element, as `plugin_removal` read them (`reviewed`). Both
+  check the opener's manager role and write the `page.used` row in the procedure's transaction (`pageAct`), and the
+  update's element writes after it carry no `pageAct`. It never installs a plugin, approves native code or settles a
+  conflict. It is red on the card: an uninstall deletes what isn't kept.
   **Accepted:** a table given to the trigger's agent while a switch is being saved isn't seen by it: holding the agent would take it after
   the trigger, against the order every path locks them in (agent first, `engine/step-rows.ts`). The tables it names are held.
   **Accepted:** this proves the person was acting in the page a moment ago, not which button they meant; the server can't check it, as the page's code runs in their browser.

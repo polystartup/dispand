@@ -17,6 +17,7 @@ import { PRIVATE_AGENT, triggerReader } from "../triggers/access.ts";
 import { agentsOverview } from "./agent-acts.ts";
 import { budgetsOverview, pricesOverview } from "./budget-acts.ts";
 import { peopleList, teamsOverview } from "./people-acts.ts";
+import { PLUGIN_READS } from "./plugin-acts.ts";
 import { toolPermissions } from "./tool-acts.ts";
 import { approvalsMine } from "./requests.ts";
 
@@ -275,5 +276,6 @@ export const PAGE_READS: PageRead[] = [
   pricesOverview,
   teamsOverview,
   toolPermissions,
+  ...PLUGIN_READS,
   peopleList,
 ];
