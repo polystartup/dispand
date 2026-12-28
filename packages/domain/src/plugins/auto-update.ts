@@ -187,7 +187,7 @@ async function attempt(app: App, place: Place, pluginId: string, sha: string | u
       update,
       { id: pluginId, ...(scans ? { sha } : {}), reviewed: shown.reviewed, ...(scan ? { scan } : {}) },
       {
-        context: { ...context, autoUpdate: { ...auto, to: shown.sha } },
+        context: { ...context, autoUpdate: { ...auto, to: shown.sha }, asPreviewed: true },
       },
     );
   } catch (err) {

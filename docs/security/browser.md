@@ -151,12 +151,16 @@
   takes a manager too. Its calls go through only for an opener who manages the workspace when they call (`pages.use`). Every other
   power keeps a member's reach. `jobs_stop_any` never stops a conversation's Job, a private agent's or trigger's included. `audit_list` reads the Audit as the
   manager does in Dispand, with its output schema alone, and leaves out people's account rows (`ACCOUNT_ACTIONS`, `noAccounts`), as a Job's does. A test
-  holds every power with a call of a manager's tool marked `manager`. Change agents and Delete agents (`pages/agent-acts.ts`) reach
+  holds every power with a call of a manager's tool marked `manager`. What a page was shown is what it applies: each act on
+  something it read gives back what it read, as a token keyed by the server (`shown.ts`) or the value as read, checked in the
+  write's transaction, and a test lists every act with how it holds (`PageAct.applies`). The card says in one sentence what the
+  page's code reads with no click (`unclicked`). Change agents and Delete agents (`pages/agent-acts.ts`) reach
   only the workspace's own agents, open to everyone, neither Stem nor a plugin's, checked before the call and again in the save's
   transaction with the agent locked; each goes through the app's own procedure (`agents.create`, `agents.update`, `agents.delete`)
   and its checks, its `page.used` row written in that transaction (`pageAct`). A new agent gets no table, tool, skill or bundle; a
-  change sends only a name, a model or instructions, with the rest as it is and the changed values as read, so a save meanwhile is
-  refused, never written over (`read`). Instructions are read by every member: a page that also reads the Audit could write
+  change sends only a name, a model or instructions, with the rest as it is, and only for the agent as the page read it, all
+  of it (its tools, tables and skill packages included, given the page as a token), held again by the save with the agent locked
+  (`expectState`): a save meanwhile is refused, never written over nor undone. Instructions are read by every member: a page that also reads the Audit could write
   what it read there into an agent's instructions on a manager's click, as a page that writes a table could into a row; the
   manager approved both powers, and the card says so in red when a version holds both (`agentsInstructionsAudit`).
   Set budgets and limits per Job (`pages/budget-acts.ts`) makes Settings › Spending's own writes (`changeBudget`,
@@ -172,13 +176,15 @@
   names and roles, never an email; inviting people, whose calls carry emails, is no page power until a page's exits are
   proven closed in every browser, and roles stay the organization owner's.
   Change tool permissions (`pages/tool-acts.ts`) sets one action of a tool to Run, Ask or Off through
-  `agents.setToolPermission` and its checks, only for the agents Change agents reaches, checked again in its transaction with the opener's manager role and the action as the page read it (all it lists of the action, and the tool's
-  revision), given the page only as a digest keyed by the server and the tool; it never sets limits by arguments (`setToolLimits`, a person's own act) nor touches a tool's set-up. It is red on the card:
+  `agents.setToolPermission` and its checks, only for the agents Change agents reaches, checked again in its transaction with the opener's manager role and the action as the page read it (all it lists of the action, the tool's
+  revision and, with strict permissions, what a Run is given for: the plugin's commit, the skills' files, the agent's revision), given the page only as a digest keyed by the server and the tool; it never sets limits by arguments (`setToolLimits`, a person's own act) nor touches a tool's set-up. It is red on the card:
   Run lets an agent use an action without anyone asked.
   Manage plugins (`pages/plugin-acts.ts`) updates a plugin through `plugins.updatePreview` and `plugins.update` only to the
   commit the page read as offered and only when update by itself would move it (`quietGate`: nothing added, removed or
   widened, no instructions, conflict, worse scan or, without plugin scans, code changed; without them the approved native revision stays, `movesNativePin`), and uninstalls one through
-  `plugins.uninstall` with a stated keep or delete for every element, as `plugin_removal` read them (`reviewed`). Both
+  `plugins.uninstall` with a stated keep or delete for every element, as `plugin_removal` read them (`reviewed`). The update
+  applies exactly as its preview showed it, as an update by itself does (`asPreviewed`): the preview's token covers what it writes
+  of the plugin, its stdio servers' files whole, so content read again differently, at the same commit too, is refused. Both
   check the opener's manager role and write the `page.used` row in the procedure's transaction (`pageAct`), and the
   update's element writes after it carry no `pageAct`. It never installs a plugin, approves native code or settles a
   conflict. It is red on the card: an uninstall deletes what isn't kept.

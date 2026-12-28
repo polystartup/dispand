@@ -1,7 +1,7 @@
 import { call } from "@orpc/server";
-import { and, eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { afterEach, expect, test } from "vitest";
-import { audit, tools } from "../db/schema.ts";
+import { agents, audit, tools } from "../db/schema.ts";
 import { router } from "../rpc/router.ts";
 import { ownerContext, personContext, runnerWithClis } from "../runners/test-support.ts";
 import { startFakeMcp, type FakeMcp } from "../tools/test-server.ts";
@@ -79,4 +79,48 @@ test("a page lists the workspace's agents' tool actions and sets one to Run, nev
     { actor: { type: "user", userId: "mia" }, result: "ok", details: { tool: "tool_permissions_set", agentId: agent.id, toolId: tool.id, decision: "run" } },
     { result: "refused" },
   ]);
+});
+
+test("with strict permissions, a Run is given only for what it was shown for: its target moved since the page read it is refused", async () => {
+  const owner = await ownerContext();
+  const server = await startFakeMcp([
+    { name: "echo", description: "Says it back", inputSchema: { type: "object", properties: {} }, call: () => ({ content: [{ type: "text", text: "ok" }] }) },
+  ]);
+  servers.push(server);
+  const tool = await call(router.tools.create, { name: "Echo", url: server.url, transport: "streamable-http", headers: {} }, { context: owner });
+  const { runnerId } = await runnerWithClis(owner);
+  const harness = await call(router.harnesses.create, { name: "Claude", runnerId, kind: "claude-code", permissionMode: "default" }, { context: owner });
+  const agent = await call(router.agents.create, { name: "Clerk", harnessId: harness.id, systemPrompt: "", toolIds: [tool.id] }, { context: owner });
+  const mia = await personContext(owner, "mia", "manager");
+  await call(router.workspace.setStrictPermissions, { strict: true }, { context: owner });
+  const { id } = await owner.db.transaction((tx) =>
+    buildPage(tx, {
+      workspaceId: owner.workspaceId,
+      title: "Tools",
+      code: "<p>Tools</p>",
+      powers: { changeToolPermissions: true },
+      agentId: agent.id,
+      approvedBy: owner.ownerId,
+    }),
+  );
+  const use = (name: string, input: Record<string, unknown>, clicked = true) =>
+    call(router.pages.use, { id, version: 1, call: name, input, ...(clicked ? { clicked: true as const } : {}) }, { context: mia });
+  const seen = async () => ((await use("tool_permissions", {}, false)) as { tools: { actions: { seen: string }[] }[] }[])[0]!.tools[0]!.actions[0]!.seen;
+  const set = { agentId: agent.id, toolId: tool.id, action: "echo", permission: "run" };
+  const stale = await seen();
+  // What a Run is given for moves with its plugin's commit, its skills' files or its agent's configuration: here the agent's.
+  await owner.db
+    .update(agents)
+    .set({ revision: sql`${agents.revision} + 1` })
+    .where(eq(agents.id, agent.id));
+  await expect(use("tool_permissions_set", { ...set, seen: stale })).rejects.toMatchObject({ code: "CONFLICT", data: { key: "pages.toolMoved" } });
+  await use("tool_permissions_set", { ...set, seen: await seen() });
+  const permission = async () =>
+    ((await use("tool_permissions", {}, false)) as { tools: { actions: { permission: string }[] }[] }[])[0]!.tools[0]!.actions[0]!.permission;
+  expect(await permission()).toBe("run");
+  // Turned Off in Dispand after the page read it as Run: the stale page can't give the Run back.
+  const asRun = await seen();
+  await call(router.agents.setToolPermission, { agentId: agent.id, toolId: tool.id, action: "echo", permission: "off" }, { context: owner });
+  await expect(use("tool_permissions_set", { ...set, seen: asRun })).rejects.toMatchObject({ code: "CONFLICT", data: { key: "pages.toolMoved" } });
+  expect(await permission()).toBe("off");
 });

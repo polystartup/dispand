@@ -4,15 +4,14 @@ import { z } from "zod";
 import type { Tx } from "../db/client.ts";
 import { agents, agentSkills, agentTools, skillPackages, tools } from "../db/schema.ts";
 import { requiredToolIds } from "../agents/skills-and-tools.ts";
-import { Permission, savedPermissions } from "../agents/tool-ask.ts";
-import { canonical } from "../platform/canonical.ts";
-import type { SecretBox } from "../secrets.ts";
+import { Permission, savedPermissions, type StrictTargets, strictTargets } from "../agents/tool-ask.ts";
 import { message } from "../messages/index.ts";
 import { manages } from "../workspace/authorize.ts";
 import { enabledActions } from "../tools/catalog.ts";
 import type { PageAct } from "./acts.ts";
 import { inReach, manageable } from "./agent-acts.ts";
 import type { PageRead } from "./reads.ts";
+import { asShown, sameToken, shownToken } from "./shown.ts";
 
 // What a page with manager rights changes of what the workspace's agents may do without asking (`changeToolPermissions`):
 // each action of a tool an agent has, Run, Ask or Off, through the agents' own procedure and its checks, as the manager who
@@ -68,6 +67,7 @@ export const toolPermissions: PageRead = {
               .where(and(inArray(tools.id, ids), eq(tools.workspaceId, workspaceId), inArray(tools.kind, ["http", "runner"])))
           : [];
         const saved = await savedPermissions(context.db, { workspaceId, agentId: agent.id, toolRows });
+        const strict = await strictTargets(context.db, workspaceId, agent.id, toolRows);
         return {
           agentId: agent.id,
           agentName: agent.name,
@@ -77,13 +77,16 @@ export const toolPermissions: PageRead = {
               return {
                 toolId: tool.id,
                 name: tool.name,
-                actions: enabledActions(tool).map((a) => ({
-                  name: a.name,
-                  description: a.description,
-                  readOnly: a.readOnly === true,
-                  seen: seenOf(context.secrets, tool, a),
-                  permission: denied.includes(a.name) ? "off" : unasked.includes(a.name) ? "run" : "ask",
-                })),
+                actions: enabledActions(tool).map((a) => {
+                  const permission: Permission = denied.includes(a.name) ? "off" : unasked.includes(a.name) ? "run" : "ask";
+                  return {
+                    name: a.name,
+                    description: a.description,
+                    readOnly: a.readOnly === true,
+                    seen: shownToken(context.secrets, "action", tool.id, shownOf(agent.id, tool, a, strict, permission)),
+                    permission,
+                  };
+                }),
               };
             })
             .sort((a, b) => a.name.localeCompare(b.name)),
@@ -95,34 +98,61 @@ export const toolPermissions: PageRead = {
 
 /**
  * What a page read of an action: all of it as its tool lists it now (its description, whether it only reads, its input and
- * output) and the tool's revision, which a repoint moves. A Run is given only for the action the manager saw.
+ * output), the tool's revision, which a repoint moves, and with strict permissions what a Run is given for (`strictTargets`:
+ * the plugin's commit, the skills' files, the agent's revision), and its permission as shown. A Run is given only for the action
+ * and target the manager saw, over the decision they saw.
  */
-const seenOf = (secrets: SecretBox, tool: { id: string; permissionRevision: number }, action: object): string =>
-  // Keyed by the server and bound to the tool: page code can't confirm a guess of what the page isn't given (its output).
-  secrets.mac(`page action ${tool.id}`, canonical({ action, revision: tool.permissionRevision }));
+const shownOf = (
+  agentId: string,
+  tool: Parameters<StrictTargets>[0] & { permissionRevision: number },
+  action: object,
+  strict: StrictTargets | null,
+  permission: Permission,
+) => ({ agentId, action, revision: tool.permissionRevision, target: strict?.(tool) ?? null, permission });
+
+/** The permission an action's token was shown with, read as it is now; refused when it holds none of the three (`pages.toolMoved`). */
+async function shownAs(context: Parameters<PageAct["act"]>[0], input: { agentId: string; toolId: string; action: string; seen: string }): Promise<Permission> {
+  const [tool] = await context.db
+    .select()
+    .from(tools)
+    .where(and(eq(tools.id, input.toolId), eq(tools.workspaceId, context.access.workspaceId)));
+  const action = tool && enabledActions(tool).find((a) => a.name === input.action);
+  const strict = tool ? await strictTargets(context.db, context.access.workspaceId, input.agentId, [tool]) : null;
+  const found =
+    action &&
+    Permission.options.find((p) => sameToken(shownToken(context.secrets, "action", tool.id, shownOf(input.agentId, tool, action, strict, p)), input.seen));
+  if (!found) throw new ORPCError("CONFLICT", message("pages.toolMoved"));
+  return found;
+}
 
 /** One action of one of an agent's tools set to Run, Ask or Off, as the agent's page sets it. */
 const toolPermissionsSet: PageAct = {
   name: "tool_permissions_set",
+  applies: "token",
   input: z.object({ agentId: z.string().max(64), toolId: z.string().max(64), action: z.string().max(200), permission: Permission, seen: z.string().max(128) }),
   act: async (context, { seen, ...input }: { agentId: string; toolId: string; action: string; permission: Permission; seen: string }, page) => {
     const { workspaceId } = context.access;
     await inReach(context.db, workspaceId, input.agentId);
     const { router } = await import("../rpc/router.ts");
+    // Which permission the page showed, of the three its token can hold: the write holds to it under its locks (`permissionSeen`).
+    const seenAs = await shownAs(context, { ...input, seen });
     const pageAct = async (tx: Tx, id: string) => {
       await page.hold(tx);
       // Read in the save's transaction, after its lock: one made private or given to a plugin meanwhile is out of reach.
       await inReach(tx, workspaceId, id);
       // The procedure admits a member: whoever has the page open still manages the workspace, read with the save's locks held.
       if (!(await manages(tx, workspaceId, context.actorId))) throw new ORPCError("FORBIDDEN", message("pages.managersOnly"));
-      // The action and its tool as the page read them: a repoint, or any change of what it lists of the action since, is refused.
+      // The action, its tool and its strict target as the page read them: a repoint, a plugin update, or any change of what it lists of the action since, is refused.
       const [tool] = await tx.select().from(tools).where(eq(tools.id, input.toolId)).for("share");
       const action = tool && enabledActions(tool).find((a) => a.name === input.action);
-      if (!action || seenOf(context.secrets, tool, action) !== seen) throw new ORPCError("CONFLICT", message("pages.toolMoved"));
+      if (!action) throw new ORPCError("CONFLICT", message("pages.toolMoved"));
+      // The target the Run was just written for, read in the same transaction (`runOn`): a plugin updated since is refused.
+      const strict = await strictTargets(tx, workspaceId, id, [tool]);
+      asShown(context.secrets, { kind: "action", id: tool.id, value: shownOf(id, tool, action, strict, seenAs) }, seen, "pages.toolMoved");
       await page.ok(tx, null, { agentId: id, toolId: input.toolId, action: input.action, decision: input.permission });
     };
     await call(router.agents.setToolPermission as never, input as never, {
-      context: { ...context, pageAct } as never,
+      context: { ...context, pageAct, permissionSeen: seenAs } as never,
       path: ["agents", "setToolPermission"],
     });
     // shortcut: told committed once the procedure returns, as an agent's change is (`agent-acts.ts`).

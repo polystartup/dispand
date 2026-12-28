@@ -1,7 +1,7 @@
 import { call } from "@orpc/server";
 import { and, eq } from "drizzle-orm";
 import { expect, test } from "vitest";
-import { agents, audit } from "../db/schema.ts";
+import { agents, agentSkills, audit, skillPackages } from "../db/schema.ts";
 import { router } from "../rpc/router.ts";
 import { ownerContext, personContext, runnerWithClis } from "../runners/test-support.ts";
 import { buildPage } from "./build.ts";
@@ -29,20 +29,24 @@ test("a page with manager rights lists the workspace's agents and changes one's 
   const mine = await call(router.agents.create, { name: "Mine", harnessId: s.harness.id, systemPrompt: "", access: "private" }, { context: s.mia });
   // Never a private agent, its opener's own included.
   const overview = (await s.use("agents_overview", {}, s.mia, false)) as {
-    agents: { id: string; name: string; instructions: string }[];
+    agents: { id: string; name: string; instructions: string; seen: string }[];
     harnesses: { id: string }[];
   };
   expect(overview.agents.map((a) => a.id)).toEqual([s.agent.id]);
   expect(overview.agents[0]).toMatchObject({ name: "Order drafter", instructions: "Draft orders.", harnessName: "Claude" });
   expect(overview.harnesses.map((h) => h.id)).toEqual([s.harness.id]);
   const before = await s.row(s.agent.id);
-  const was = { name: "Order drafter", model: null, instructions: "Draft orders." };
-  // What the page showed is checked: a change made since, here its instructions, is never written over.
-  await expect(s.use("agents_change", { agentId: s.agent.id, name: "Order writer", was: { ...was, name: "Drafter" } })).rejects.toMatchObject({
+  const { seen } = overview.agents[0]!;
+  // What the page showed is checked: a token of another agent, or a made-up one, is refused.
+  await expect(s.use("agents_change", { agentId: s.agent.id, name: "Order writer", seen: seen.slice(1) })).rejects.toMatchObject({
     code: "CONFLICT",
-    data: { key: "agent.changedSinceRead" },
+    data: { key: "pages.agentMoved" },
   });
-  await s.use("agents_change", { agentId: s.agent.id, name: "Order writer", instructions: "Write orders.", was });
+  // A version built before tokens sends what it showed of three fields: told to have its page built again.
+  await expect(
+    s.use("agents_change", { agentId: s.agent.id, name: "Order writer", was: { name: "Order drafter", model: null, instructions: "Draft orders." } }),
+  ).rejects.toMatchObject({ code: "BAD_REQUEST", data: { key: "pages.agentRebuild" } });
+  await s.use("agents_change", { agentId: s.agent.id, name: "Order writer", instructions: "Write orders.", seen });
   const after = await s.row(s.agent.id);
   expect(after).toMatchObject({
     name: "Order writer",
@@ -51,7 +55,7 @@ test("a page with manager rights lists the workspace's agents and changes one's 
     allTables: before!.allTables,
     bundles: before!.bundles,
   });
-  await expect(s.use("agents_change", { agentId: mine.id, name: "Taken", was })).rejects.toMatchObject({ code: "NOT_FOUND" });
+  await expect(s.use("agents_change", { agentId: mine.id, name: "Taken", seen })).rejects.toMatchObject({ code: "NOT_FOUND" });
   // The stale change's refusal, its row with what it changed, then the private agent's refusal.
   const used = await s.owner.db
     .select({ actor: audit.actor, result: audit.result, details: audit.details })
@@ -59,6 +63,7 @@ test("a page with manager rights lists the workspace's agents and changes one's 
     .where(and(eq(audit.resourceId, s.id), eq(audit.action, "page.used")))
     .orderBy(audit.at);
   expect(used).toMatchObject([
+    { result: "refused", details: { tool: "agents_change" } },
     { result: "refused", details: { tool: "agents_change" } },
     { actor: { type: "user", userId: "mia" }, result: "ok", details: { tool: "agents_change", agentId: s.agent.id, fields: 2 } },
     { result: "refused", details: { tool: "agents_change" } },
@@ -92,8 +97,8 @@ test("an agent that picks its model by tags keeps it: a page changes its name, n
     .where(eq(agents.id, s.agent.id));
   const overview = (await s.use("agents_overview", {}, s.mia, false)) as { agents: { matchesTags: boolean }[] };
   expect(overview.agents[0]!.matchesTags).toBe(true);
-  const was = { name: "Order drafter", model: null, instructions: "Draft orders." };
-  await expect(s.use("agents_change", { agentId: s.agent.id, model: "opus", was })).rejects.toMatchObject({
+  const { seen } = ((await s.use("agents_overview", {}, s.mia, false)) as { agents: { seen: string }[] }).agents[0]!;
+  await expect(s.use("agents_change", { agentId: s.agent.id, model: "opus", seen })).rejects.toMatchObject({
     code: "BAD_REQUEST",
     data: { key: "pages.agentModelByTags" },
   });
@@ -103,4 +108,26 @@ test("a page that may only change agents deletes none", async () => {
   const s = await setup({ changeAgents: true });
   await expect(s.use("agents_remove", { agentId: s.agent.id })).rejects.toMatchObject({ code: "FORBIDDEN" });
   expect(await s.row(s.agent.id)).toBeDefined();
+});
+
+test("an agent changed since its page read it, in what the page isn't shown, is refused: a skill package taken away stays away", async () => {
+  const s = await setup();
+  await s.owner.db
+    .insert(skillPackages)
+    .values({ id: "skillpkg_orders", ownerId: s.owner.ownerId, workspaceId: s.owner.workspaceId, name: "orders", description: "Orders." });
+  await s.owner.db.insert(agentSkills).values({ agentId: s.agent.id, packageId: "skillpkg_orders" });
+  const read = async () => ((await s.use("agents_overview", {}, s.mia, false)) as { agents: { seen: string }[] }).agents[0]!.seen;
+  const seen = await read();
+  // Taken away after the page read the agent: saving its new name would give it back with the tools it brings.
+  await s.owner.db.delete(agentSkills).where(eq(agentSkills.agentId, s.agent.id));
+  await expect(s.use("agents_change", { agentId: s.agent.id, name: "Order writer", seen })).rejects.toMatchObject({
+    code: "CONFLICT",
+    data: { key: "pages.agentMoved" },
+  });
+  expect(await s.owner.db.select().from(agentSkills).where(eq(agentSkills.agentId, s.agent.id))).toEqual([]);
+  expect((await s.row(s.agent.id))!.name).toBe("Order drafter");
+  // Read again, the change goes through, and the package stays away.
+  await s.use("agents_change", { agentId: s.agent.id, name: "Order writer", seen: await read() });
+  expect((await s.row(s.agent.id))!.name).toBe("Order writer");
+  expect(await s.owner.db.select().from(agentSkills).where(eq(agentSkills.agentId, s.agent.id))).toEqual([]);
 });

@@ -200,6 +200,13 @@ export type InitialContext = {
   pageAct?: (tx: Tx, id: string) => Promise<void>;
   /** A page's plugin update (`pages/plugin-acts.ts`): the installed commit and content its checks passed on, held again under the plugin's lock. Server-owned. */
   pluginFrom?: { sha: string | null; contentDigest: string | null };
+  /**
+   * A plugin update that applies only as its preview showed it (`reviewed`), whatever it changes: a page's and an update by
+   * itself, whose checks passed on that preview. Server-owned.
+   */
+  asPreviewed?: boolean;
+  /** A page's change of a tool permission: the action's permission as the page showed it, held to under the write's locks. Server-owned. */
+  permissionSeen?: "run" | "ask" | "off";
   headers: Headers;
   /** Headers the web server adds to the response (refreshed session cookies). */
   resHeaders: Headers;

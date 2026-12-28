@@ -102,6 +102,7 @@ const People = z.array(z.string().max(64)).max(200);
 /** Makes a team of the workspace's people. */
 const teamsAdd: PageAct = {
   name: "teams_add",
+  applies: "names",
   input: z.object({ name: Name, description: Description.optional(), people: People }),
   act: (context, input: { name: string; description?: string; people: string[] }, page) =>
     through(context, ["workspace", "createTeam"], input, page, () => ({ teamName: input.name })),
@@ -110,6 +111,7 @@ const teamsAdd: PageAct = {
 /** Renames a team, changes its description, adds and removes people: what it names alone, never a whole list. */
 const teamsChange: PageAct = {
   name: "teams_change",
+  applies: "names",
   input: z.object({ teamId: z.string().max(64), name: Name.optional(), description: Description.nullish(), add: People.optional(), remove: People.optional() }),
   act: async (context, { teamId, ...change }: { teamId: string; name?: string; description?: string | null; add?: string[]; remove?: string[] }, page) => {
     const named = await teamNameOf(context, teamId);
@@ -120,6 +122,7 @@ const teamsChange: PageAct = {
 /** Deletes a team: the requests that waited on it close. */
 const teamsRemove: PageAct = {
   name: "teams_remove",
+  applies: "names",
   input: z.object({ teamId: z.string().max(64) }),
   act: async (context, { teamId }: { teamId: string }, page) => {
     const named = await teamNameOf(context, teamId);
@@ -130,6 +133,7 @@ const teamsRemove: PageAct = {
 /** Removes someone from this workspace, as People does: their access, teams, subscriptions and tokens here end. */
 const peopleRemove: PageAct = {
   name: "people_remove",
+  applies: "names",
   input: z.object({ userId: z.string().max(64) }),
   act: async (context, { userId }: { userId: string }, page) => {
     const { organizationId, workspaceId } = context.access;

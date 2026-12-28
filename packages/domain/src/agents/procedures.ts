@@ -825,7 +825,7 @@ const setToolPermission = memberProcedure
     const agent = await find(context, input.agentId);
     await context.db.transaction(async (tx) => {
       await refuseChange(tx, context, { agentIds: [agent.id] });
-      const written = await setPermission(tx, agent.workspaceId, input);
+      const written = await setPermission(tx, agent.workspaceId, { ...input, seenAs: context.permissionSeen });
       if (!written) throw new ORPCError("NOT_FOUND", message("agent.notFound"));
       await recordAgentUpdated(tx, calledBy(context), agent.id, written.changed ? { permissions: "changed", toolId: input.toolId } : {});
       await context.pageAct?.(tx, agent.id);

@@ -93,6 +93,7 @@ const asOpener =
 /** Updates a plugin to the commit `plugins_installed` offered, only when it needs no decision; else the page is told to use Plugins. */
 const pluginsUpdate: PageAct = {
   name: "plugins_update",
+  applies: "token",
   input: z.object({ pluginId: z.string().max(64), sha: z.string().max(64) }),
   act: async (context, input: { pluginId: string; sha: string }, page) => {
     const { workspaceId } = context.access;
@@ -119,7 +120,11 @@ const pluginsUpdate: PageAct = {
       router.plugins.update,
       { id: row.id, ...(scans ? { sha: input.sha } : {}), reviewed: shown.reviewed, ...(gate.scan ? { scan: gate.scan } : {}) },
       // The installed version the checks above passed on: another update since, and nothing moves.
-      { context: { ...context, pageAct, pluginFrom: { sha: row.sha, contentDigest: row.contentDigest } } as never, path: ["plugins", "update"] },
+      // What it writes, exactly as the preview the checks above passed on (`asPreviewed`): a marketplace serving anything else since is refused.
+      {
+        context: { ...context, pageAct, pluginFrom: { sha: row.sha, contentDigest: row.contentDigest }, asPreviewed: true } as never,
+        path: ["plugins", "update"],
+      },
     );
     // shortcut: told committed once the procedure returns, as an agent's change is (`agent-acts.ts`).
     page.committed();
@@ -131,6 +136,7 @@ const pluginsUpdate: PageAct = {
 /** Uninstalls a plugin with a stated keep or delete for each element `plugin_removal` listed, only as it read them. */
 const pluginsUninstall: PageAct = {
   name: "plugins_uninstall",
+  applies: "token",
   input: z.object({ pluginId: z.string().max(64), reviewed: z.string().length(64), choices: Choices }),
   act: async (context, input: { pluginId: string; reviewed: string; choices: Record<string, "keep" | "delete"> }, page) => {
     const { router } = await import("../rpc/router.ts");

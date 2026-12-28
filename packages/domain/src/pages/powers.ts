@@ -229,6 +229,18 @@ export const managerPage = (powers: Powers): boolean => declared(powers).some(ma
 /** Whether a power changes nothing. */
 export const reads = (power: PagePower): boolean => "reads" in PAGE_POWERS[power];
 
+/** Of a power that also changes Dispand on a click, its calls that go through with none. */
+type Unclicked<P> = P extends { calls: readonly (infer C)[]; clicks: readonly (infer K)[] } ? Exclude<C, K> : never;
+
+/**
+ * A power's calls that go through with no click, of one that also changes Dispand on a click: what the page's code reads as
+ * soon as it opens, which its card says too.
+ */
+export const unclicked = (power: PagePower): Unclicked<(typeof PAGE_POWERS)[PagePower]>[] => {
+  const p: { calls: readonly string[]; clicks?: readonly string[] } = PAGE_POWERS[power];
+  return (p.clicks ? p.calls.filter((call) => !p.clicks!.includes(call)) : []) as Unclicked<(typeof PAGE_POWERS)[PagePower]>[];
+};
+
 /** Whether a power can lose data. */
 export const destroys = (power: PagePower): boolean => "destroys" in PAGE_POWERS[power];
 

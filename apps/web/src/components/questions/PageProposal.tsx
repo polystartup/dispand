@@ -4,7 +4,7 @@ import { Link } from "@tanstack/react-router";
 import { Code, Play, TriangleAlert } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import { ASKABLE, closesExits, declared, destroys, manager, type PagePower, type PageShown, type Powers, reads } from "@dispand/domain/pages/powers";
+import { ASKABLE, closesExits, declared, destroys, manager, type PagePower, type PageShown, type Powers, reads, unclicked } from "@dispand/domain/pages/powers";
 import { orpc } from "../../lib/api.ts";
 import { useFormat } from "../../lib/format.ts";
 import { useText } from "../../lib/message.ts";
@@ -78,6 +78,8 @@ export function PagePowers({ page, names }: { page: Item; names: ProposalView["n
   // One that destroys may use manager rights too: what the card says of them holds whatever heading it is under.
   const usesManager = powers.some(manager);
   const onlyReads = powers.every(reads);
+  // What its code reads with no click, of the powers that change Dispand on one: said in one sentence, whatever heading they are under.
+  const unasked = powers.flatMap(unclicked);
   return (
     <div className="flex flex-col gap-2 text-[14px] [overflow-wrap:anywhere]">
       {losing.length > 0 && (
@@ -104,6 +106,7 @@ export function PagePowers({ page, names }: { page: Item; names: ProposalView["n
         </div>
       )}
       {managing.length === 0 && usesManager && <p>{t("proposal.page.managerOnlyNote")}</p>}
+      {unasked.length > 0 && <p>{t("proposal.page.readsUnasked", { reads: format.list(unasked.map((call) => t(`proposal.page.unclicked.${call}`))) })}</p>}
       {others.length + starts.length > 0 && (
         <div className="flex flex-col gap-1">
           <p>{t(losing.length > 0 ? "proposal.page.also" : "proposal.page.can")}</p>

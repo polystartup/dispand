@@ -994,6 +994,8 @@
     "triggerHeld": "This trigger is on hold: change it in Dispand.",
     "agentModelByTags": "This agent picks its model by tags for each Job: change its model in Dispand.",
     "spendingMoved": "This setting changed since the page read it: read it again.",
+    "agentRebuild": "This page was built for an earlier Dispand and can't change agents any more: ask its agent to build it again.",
+    "agentMoved": "This agent changed since the page read it: read it again.",
     "toolMoved": "This tool changed since the page read it: read it again.",
     "pluginMoved": "This plugin changed since the page read it: read it again.",
     "pluginReview": "This update of {{plugin}} needs a decision: update it in Plugins.",
