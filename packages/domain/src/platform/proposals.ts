@@ -89,6 +89,7 @@ import type { PlatformTool } from "./tools.ts";
 /** A proposal is shown whole: no more writes than this, and no more than this as JSON. */
 export const MAX_ITEMS = 60;
 export const MAX_BYTES = 64 * 1024;
+const TOO_LARGE = "The proposal is too large to show whole (at most 64 KiB): make several, or shorten the texts";
 /** A generated plugin's business name, at most this long. */
 export const MAX_PLUGIN = 100;
 
@@ -543,6 +544,7 @@ export async function createProposal(
   // Only a conversation has a setup card to hold the step: a Job with no chat is refused what only a manager may approve, as before.
   const split = !managing && words === "agent" && (await isConversation(db, job.runId));
   let items: ProposalItem[] = [];
+  let size = 0;
   // What each item's names stand for: the fields as the items before it leave them, read in the card's order.
   const walk = new FieldWalk();
   const tablesNow = new Map<string, Promise<TableNow>>();
@@ -630,6 +632,10 @@ export async function createProposal(
     // A manager's step keeps the hold its item was first proposed over.
     const overHold = over ? over.overHold : changesTrigger ? await personsHoldOf(jobReader(db, job), job.workspaceId, id) : undefined;
     items.push({ ...prepared, ...(shown === undefined ? {} : { shown }), ...(overHold ? { overHold } : {}) });
+    // Stopped as soon as the cards pass the limit: a copy's card holds its rules whole, and several would be built before the check below.
+    // Not for a proposal split into a member's card and a manager's step, each sized on its own once split (below).
+    size += split ? 0 : Buffer.byteLength(JSON.stringify(items.at(-1)));
+    if (size > MAX_BYTES) return { error: TOO_LARGE };
     walk.apply(prepared, i);
   }
   let groups = parsed.data.groups;
@@ -649,8 +655,7 @@ export async function createProposal(
   // The step's items are kept too, and asked of a manager later: the same limits hold for them.
   if (!everyString([items, left?.step ?? [], parsed.data.plugin ?? "", outcome, difference, groups ?? []], storable))
     return { error: "The proposal holds a character Dispand can't store (NUL or a lone surrogate)" };
-  if (Buffer.byteLength(JSON.stringify(items)) > MAX_BYTES || Buffer.byteLength(JSON.stringify(left?.step ?? [])) > MAX_BYTES)
-    return { error: "The proposal is too large to show whole (at most 64 KiB): make several, or shorten the texts" };
+  if (Buffer.byteLength(JSON.stringify(items)) > MAX_BYTES || Buffer.byteLength(JSON.stringify(left?.step ?? [])) > MAX_BYTES) return { error: TOO_LARGE };
   const id = items.length ? newId("prop") : null;
   const step = left?.step.length ? { id: newId("sts"), title: managerStepTitle(left.step) } : null;
   await db.transaction(async (tx) => {
@@ -1869,7 +1874,7 @@ function pointsAt(item: ProposalItem, before: Record<string, unknown> | undefine
     points.push(["agent", agentIdsOf(def).flatMap(strings)], ["tool", toolIdsOf(def).flatMap(strings)], ["table", tableIdsOf(def).flatMap(strings)]);
   }
   // A copy's tables and the triggers an unlink detaches, stored by id: named for each reader (`namedFor`).
-  if (tool === "agents_duplicate") points.push(["table", strings(grantsOf(item).tableIds)]);
+  if (tool === "agents_duplicate") points.push(["table", strings(grantsOf(item).tableIds)], ["person", strings(grantsOf(item).escalations)]);
   if (tool === "agents_unlink") points.push(["trigger", strings((item.shown as { detaches?: { triggerIds?: unknown } } | undefined)?.detaches?.triggerIds)]);
   // A primitive table's parent is a table too.
   if (tool === "tables_set_primitive") points.push(["table", strings(input.parent?.tableId)]);
@@ -2047,11 +2052,13 @@ async function cellsOf(
 function namedFor<T extends { tool: string; shown?: unknown }>(view: T, names: Record<string, ProposalName>): T {
   const named = (ids: unknown) => strings(ids).flatMap((id) => (names[id] ? [names[id].name] : []));
   const byName = (list: string[]) => list.sort((a, b) => a.localeCompare(b));
-  const shown = view.shown as { grants?: { tableIds?: unknown }; detaches?: { triggerIds?: unknown } } | undefined;
-  if (view.tool === "agents_duplicate" && shown?.grants?.tableIds) {
-    const { tableIds, ...grants } = shown.grants;
-    const tables = byName(named(tableIds));
-    return { ...view, shown: { ...shown, grants: { ...grants, tables, managersOnlyTables: strings(tableIds).length - tables.length } } };
+  const shown = view.shown as { grants?: { tableIds?: unknown; escalations?: unknown }; detaches?: { triggerIds?: unknown } } | undefined;
+  if (view.tool === "agents_duplicate" && shown?.grants) {
+    const { tableIds, escalations: people, ...grants } = shown.grants;
+    // Its tables by id (none for every table), and whom its Jobs may ask: by name, with how many the reader isn't told of.
+    const tables = tableIds === undefined ? {} : { tables: byName(named(tableIds)), managersOnlyTables: strings(tableIds).length - named(tableIds).length };
+    const escalations = byName(named(people));
+    return { ...view, shown: { ...shown, grants: { ...grants, ...tables, escalations, otherEscalations: strings(people).length - escalations.length } } };
   }
   if (view.tool === "agents_unlink" && shown?.detaches?.triggerIds) {
     const { triggerIds, ...detaches } = shown.detaches;

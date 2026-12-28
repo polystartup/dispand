@@ -159,6 +159,8 @@ It runs as any new agent of yours does, never on the subscription of the origina
 
 [Stem](stem.md) and agents allowed to change the workspace's configuration can propose making an agent from a template, duplicating an agent or unlinking one from its plugin. Nothing happens until a person who could do it themselves approves; an agent a Job makes is the workspace's, so these proposals never make a private agent.
 
+The card you approve shows what the agent would get: its tables and tools, the agents it may consult and the people it may ask, by name, and each action it would run without asking, with the values that let it run and those that stop it, in quotes. A copy's card counts the private agents and people it names that you can't see, without naming them.
+
 ### Open an agent to the workspace
 
 1. Choose **Workspace** under **Who has access**.

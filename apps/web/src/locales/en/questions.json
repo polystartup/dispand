@@ -990,11 +990,15 @@
       "managersOnlyTables_other": "Also opens {{count}} tables only managers open, not named here",
       "privateConsults_one": "May consult {{count}} private agent, not named here",
       "privateConsults_other": "May consult {{count}} private agents, not named here",
-      "consults_one": "May consult {{count}} agent",
-      "consults_other": "May consult {{count}} agents",
       "unasked": "Runs without asking, as on the original: {{list}}",
-      "unaskedWhen": "Runs without asking when its arguments match a rule, as on the original: {{list}}",
-      "missingTables": "Made without, as not set up or not open to this Job: {{list}}"
+      "missingTables": "Made without, as not set up or not open to this Job: {{list}}",
+      "unaskedWhen": "Runs without asking, as on the original: {{action}}, when {{rules}}",
+      "unaskedUnless": "Runs without asking, as on the original: {{action}}, unless {{never}}",
+      "unaskedWhenUnless": "Runs without asking, as on the original: {{action}}, when {{rules}}, unless {{never}}",
+      "escalations": "May escalate to: {{list}}",
+      "noEscalations": "May escalate: nobody picked",
+      "otherEscalations_one": "May escalate to {{count}} more person, not named here",
+      "otherEscalations_other": "May escalate to {{count}} more people, not named here"
     },
     "detaches": {
       "triggers": "Its triggers from the plugin stop following it too: {{list}}",

@@ -177,7 +177,8 @@ export type Grants = {
   missingTables: string[];
   tools: string[];
   consultMode: string;
-  consults: number;
+  /** The agents it may consult, by name: the workspace's own agents of the plugin, as the approval binds them. */
+  consults: string[];
   escalateMode: string;
   preferAgents: boolean;
   selfLearning: string[];
@@ -246,12 +247,27 @@ async function grantsOf(db: Db | Tx, found: Awaited<ReturnType<typeof templateOf
         .map((r) => r.name)
         .sort((a, b) => (a < b ? -1 : a > b ? 1 : 0))
     : [];
+  const consultIds = (given.consults ?? []).flatMap((c) => {
+    const agentId = (c as { agentId?: unknown } | null)?.agentId;
+    return typeof agentId === "string" ? [agentId] : [];
+  });
+  // Workspace agents only (`templateGrants`): a private one is never named here.
+  const consults = consultIds.length
+    ? (
+        await db
+          .select({ name: agents.name })
+          .from(agents)
+          .where(and(inArray(agents.id, consultIds), eq(agents.access, "workspace")))
+      )
+        .map((a) => a.name)
+        .sort((a, b) => a.localeCompare(b))
+    : [];
   const grants: Grants = {
     bundles: given.bundles ?? [],
     ...tablesOf(found.definition.tables, given.dataTables, plan),
     tools,
     consultMode: given.consultMode ?? "disabled",
-    consults: given.consults?.length ?? 0,
+    consults,
     escalateMode: given.escalateMode ?? "disabled",
     preferAgents: given.preferAgents ?? false,
     selfLearning: given.selfLearning ?? [],

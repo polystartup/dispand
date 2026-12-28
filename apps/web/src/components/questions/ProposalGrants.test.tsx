@@ -14,19 +14,31 @@ const show = (tool: string, grants: object) =>
     </I18nextProvider>,
   );
 
-test("a copy's card names each of its grants: tables, tools, who it consults and escalates to, what it learns and runs unasked", () => {
+test("a copy's card names each of its grants: tables, tools, who it consults and escalates to, what it learns, and what runs unasked and when", () => {
   show("agents_duplicate", {
     bundles: ["data"],
     tables: ["Clients"],
     missingTables: ["Research"],
     tools: ["Case law"],
     consultMode: "whitelist",
-    consults: 2,
+    consults: ["Intake"],
+    privateConsults: 1,
     escalateMode: "whitelist",
+    escalations: ["Ada"],
+    otherEscalations: 1,
     preferAgents: true,
     selfLearning: ["data"],
     unasked: ["Case law › lookup"],
-    unaskedWhen: ["Case law › search"],
+    unaskedWhen: [
+      { name: "Case law › search", runWhen: [{ argument: "court", operator: "oneOf", value: ["Paris", "Lyon"] }], neverWhen: [] },
+      {
+        name: "Mail › send",
+        runWhen: [{ argument: "to", operator: "endsWith", value: "@firm.example" }],
+        neverWhen: [{ argument: "cc", operator: "endsWith", value: "@other.example" }],
+      },
+      // A Run with "never when" rules: it runs unasked unless one holds.
+      { name: "Mail › draft", runWhen: [], neverWhen: [{ argument: "to", operator: "oneOf", value: ["boss@firm.example"] }] },
+    ],
   });
   const lines = screen.getAllByRole("listitem").map((li) => li.textContent);
   expect(lines).toEqual([
@@ -34,12 +46,42 @@ test("a copy's card names each of its grants: tables, tools, who it consults and
     "Tables: Clients",
     "Made without, as not set up or not open to this Job: Research",
     "Tools: Case law",
-    "May consult 2 agents",
-    "May escalate: only the people picked here once installed",
+    "May consult: Intake",
+    "May consult 1 private agent, not named here",
+    "May escalate to: Ada",
+    "May escalate to 1 more person, not named here",
     "Prefers to ask agents over humans",
     expect.stringMatching(/^Learns: /),
     "Runs without asking, as on the original: Case law › lookup",
-    "Runs without asking when its arguments match a rule, as on the original: Case law › search",
+    'Runs without asking, as on the original: Case law › search, when "court" is "Paris" or "Lyon"',
+    'Runs without asking, as on the original: Mail › send, when "to" ends with "@firm.example", unless "cc" ends with "@other.example"',
+    'Runs without asking, as on the original: Mail › draft, unless "to" is "boss@firm.example"',
+  ]);
+});
+
+test("a value with “or” or quotes in it reads apart from two values, and hidden characters in a name or a value are shown", () => {
+  show("agents_duplicate", {
+    consultMode: "whitelist",
+    consults: ["Intake\u202Etxt"],
+    unaskedWhen: [
+      {
+        name: "Mail › send",
+        runWhen: [{ argument: "to", operator: "endsWith", value: "@firm.example" }],
+        neverWhen: [{ argument: "cc", operator: "oneOf", value: ["a or b", 'Paris" or "Lyon', "wire  transfer"] }],
+      },
+      { name: "Pay › send", runWhen: [], neverWhen: [{ argument: "amount", operator: "atLeast", value: 4e-21 }] },
+      {
+        name: "Mail › read",
+        runWhen: [{ argument: "box or folder", operator: "oneOf", value: ["inbox"] }],
+        neverWhen: [],
+      },
+    ],
+  });
+  expect(screen.getAllByRole("listitem").map((li) => li.textContent)).toEqual([
+    "May consult: Intake⟨U+202E⟩txt",
+    'Runs without asking, as on the original: Mail › send, when "to" ends with "@firm.example", unless "cc" is "a or b", "Paris\\" or \\"Lyon", or "wire  transfer"',
+    'Runs without asking, as on the original: Pay › send, unless "amount" is at least 4e-21',
+    'Runs without asking, as on the original: Mail › read, when "box or folder" is "inbox"',
   ]);
 });
 
@@ -98,4 +140,13 @@ test("an unlink's card names the triggers it detaches and counts the decisions t
   cleanup();
   unlink();
   expect(screen.queryByRole("list")).toBeNull();
+});
+
+test("a whitelist the reader may name none of says only how many it holds, and an empty one that nobody was picked", () => {
+  show("agents_duplicate", { escalateMode: "whitelist", escalations: [], otherEscalations: 2 });
+  expect(screen.getAllByRole("listitem").map((li) => li.textContent)).toContain("May escalate to 2 more people, not named here");
+  expect(screen.queryByText("May escalate: nobody picked")).toBeNull();
+  cleanup();
+  show("agents_duplicate", { escalateMode: "whitelist", escalations: [], otherEscalations: 0 });
+  expect(screen.getByText("May escalate: nobody picked")).toBeTruthy();
 });
