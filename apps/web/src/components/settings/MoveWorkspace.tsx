@@ -186,12 +186,14 @@ function ExportForm({ workspace, onCut }: { workspace: Space; onCut: () => void 
   const endsAt = useRef<Date | null>(null);
   /** Counts the cancels: an answer to getting ready asked before one is late, and comes to nothing. */
   const cancels = useRef(0);
+  /** Said done only once the server stopped getting ready: one that fails throws, and the workspace is still said to get ready. */
   const cancel = async () => {
     cancels.current++;
+    if (readying.current) {
+      await api.organization.cancelReadying({ workspaceId });
+      readying.current = false;
+    }
     setWaiting(null);
-    if (!readying.current) return;
-    readying.current = false;
-    await api.organization.cancelReadying({ workspaceId });
   };
   // Closed, the dialog leaves the download, and the server ends the export; or it stops getting ready, and new Jobs start again.
   useEffect(() => {
@@ -253,7 +255,8 @@ function ExportForm({ workspace, onCut }: { workspace: Space; onCut: () => void 
         onOver={() => download.mutate()}
         onLapsed={() => {
           setLapsed(true);
-          void cancel().catch(() => {});
+          // It ended by itself: nothing waits on the server's answer.
+          void cancel().catch(() => setWaiting(null));
         }}
       />
     );
@@ -283,7 +286,18 @@ function ExportForm({ workspace, onCut }: { workspace: Space; onCut: () => void 
         <legend className="mb-2 text-[13px] font-medium text-muted">{t("exportCopy.purpose")}</legend>
         {PURPOSES.map((value) => (
           <label key={value} className="flex items-start gap-2.5 text-[14px]">
-            <input type="radio" name={name} value={value} checked={purpose === value} onChange={() => setPurpose(value)} className="mt-1 size-4 shrink-0" />
+            <input
+              type="radio"
+              name={name}
+              value={value}
+              checked={purpose === value}
+              onChange={() => {
+                setPurpose(value);
+                // A backup keeps the workspace working: a move's getting ready, asked before, stops.
+                if (value === "backup") void cancel().catch(() => {});
+              }}
+              className="mt-1 size-4 shrink-0"
+            />
             <span className="min-w-0 wrap-anywhere">{t(`exportCopy.${value}`, { workspace: workspace.name })}</span>
           </label>
         ))}
@@ -431,6 +445,7 @@ function StillAtWork({
   }, [workspaceId, until, endsAt, moving]);
   const stop = useMutation({ mutationFn: () => api.organization.stopAtWork({ workspaceId }) });
   const wait = useMutation({ mutationFn: async () => (await getReady()) && onOver(), onSuccess: () => setLate(false) });
+  const stopReadying = useMutation({ mutationFn: cancel });
   const stoppable = atWork.filter((work) => work.kind === "job" || work.kind === "session").length;
   const said = (work: AtWork[number]) => {
     if (work.kind === "delivery") return t("exportCopy.atWork.delivery", { count: work.count });
@@ -464,9 +479,9 @@ function StillAtWork({
         </p>
         <p className="text-[13px] text-muted">{t("exportCopy.atWork.left", { count: left })}</p>
       </section>
-      {(stop.isError || wait.isError) && (
+      {(stop.isError || wait.isError || stopReadying.isError) && (
         <p role="alert" className="text-[13px] text-danger">
-          {refusal(stop.error ?? wait.error, t("exportCopy.atWork.failed"))}
+          {refusal(stop.error ?? wait.error ?? stopReadying.error, t("exportCopy.atWork.failed"))}
         </p>
       )}
       <div className={actions}>
@@ -480,7 +495,7 @@ function StillAtWork({
             {t("exportCopy.atWork.stop", { count: stoppable })}
           </Button>
         )}
-        <Button variant="outline" className={control} disabled={moving} onClick={() => void cancel()}>
+        <Button variant="outline" className={control} disabled={moving || stopReadying.isPending} onClick={() => stopReadying.mutate()}>
           {t("exportCopy.atWork.cancel")}
         </Button>
       </div>

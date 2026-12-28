@@ -867,6 +867,20 @@ test("move takes the running runner to another address as itself, its pairing an
     });
     expect(JSON.parse(await readFile(path, "utf8"))).toEqual(config);
     expect(old.open()).toBe(1);
+    // Nor does whatever answers every token alike, a web server at a mistyped address for one.
+    for (const status of [200, 400]) {
+      const alike = createServer((_req, res) => void res.writeHead(status).end());
+      await new Promise<void>((done) => alike.listen(0, "127.0.0.1", done));
+      try {
+        await expect(move(`http://127.0.0.1:${(alike.address() as AddressInfo).port}`)).rejects.toMatchObject({
+          code: 1,
+          stderr: expect.stringContaining("doesn't answer as a Dispand that knows this runner"),
+        });
+      } finally {
+        alike.close();
+      }
+    }
+    expect(JSON.parse(await readFile(path, "utf8"))).toEqual(config);
 
     const { stdout } = await move(next.url);
     expect(stdout).toContain(`This runner now connects to ${next.url}`);

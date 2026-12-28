@@ -170,7 +170,11 @@ async function peopleKinds(g: Ground) {
     (await tx.select().from(db.organizationMembers).where(eq(db.organizationMembers.organizationId, at.organizationId))).map((m) => [m.userId, m.role]),
   );
   const invitations = await all(
-    rowsOf(tx, db.workspaceInvitations, { where: eq(db.workspaceInvitations.workspaceId, w), order: [db.workspaceInvitations.id] }),
+    // An expired one stays behind: a load would send it again with a new link.
+    rowsOf(tx, db.workspaceInvitations, {
+      where: and(eq(db.workspaceInvitations.workspaceId, w), gt(db.workspaceInvitations.expiresAt, sql`now()`)),
+      order: [db.workspaceInvitations.id],
+    }),
   );
   const tokens = new Map<string, string[]>();
   const live = and(eq(db.accessTokens.workspaceId, w), gt(db.accessTokens.endsAt, sql`now()`));

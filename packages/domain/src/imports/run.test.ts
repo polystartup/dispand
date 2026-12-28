@@ -274,7 +274,7 @@ test("on an install that holds nothing else, someone who has an account keeps it
   await confirmed(at);
   await upload(at, await sealed(await fixture(marked)));
   // Nothing tells his from an account the file brings.
-  expect(accepted(await review(at)).accounts).toEqual({ rule: "alone", accounts: 1 });
+  expect(accepted(await review(at)).accounts).toEqual({ rule: "alone", accounts: 1, invitations: { listed: [], more: 0 } });
   const done = accepted(await run({ ...at, gitFileUrls: true } as Owner));
   expect(await rowsOf(at, "user", "account")).toEqual(before);
   expect(people(done)).toContainEqual({ name: "Bob Example", email: "bob@example.com", is: "complete" });

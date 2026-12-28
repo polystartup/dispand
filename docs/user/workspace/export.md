@@ -15,7 +15,7 @@ Everything: tables, rows and files, agents, triggers, workflows, pages, skills, 
 - how the workspace's people sign in: their passwords as hashes, never the passwords themselves. Some people may have to sign up again, with the same e-mail address, where the copy is loaded: the dialog says how many;
 - **each person's private conversations, pages and memory**, which nobody else can read in Dispand.
 
-Whoever has the file and its passphrase can read all of it. The names and e-mail addresses of people who left stay with what they made, without how they sign in.
+Whoever has the file and its passphrase can read all of it. The names and e-mail addresses of people who left stay with what they made, without how they sign in. Pending invitations go in, but not expired ones: loading the copy sends nobody an invitation that had run out.
 
 ## Who is told
 
@@ -101,7 +101,7 @@ Only the organization's owner loads a copy. It goes into a workspace with nothin
 3. **Passphrase**: enter the passphrase the copy was made with, and your password. Dispand asks for your password again five minutes later.
 4. **Upload**: keep the page open. If the connection drops, the upload goes on by itself once it is back. If you reload or close the page, choose the same file again in the same browser: the upload goes on from where it stopped. What was sent is kept for a day, encrypted.
 5. **Check**: Dispand reads the whole file. Nothing is loaded yet. A large copy takes minutes.
-6. **Review**: read what arrives, what changes as it is loaded, which tools and apps to sign in to again, what each runner needs and who comes. Compare the name and address of the workspace in the copy with yours. For a backup from another address, the review first tells you to stop the workspace it comes from.
+6. **Review**: read what arrives, what changes as it is loaded, which tools and apps to sign in to again, what each runner needs and who comes, including everyone who will be invited. Compare the name and address of the workspace in the copy with yours. For a backup from another address, the review first tells you to stop the workspace it comes from.
 7. Select **Load**, enter your password if it is asked, then **Load** again. Everything is loaded, or nothing is. Loading a copy trusts what is in it: load only a copy that you, or someone you trust, made.
 
 Then the page says "Acme has arrived", with your workspace's name, and lists what is left to do. It says that everything is running only once nothing is. Copy the invitation links before you leave it: they are shown only there. For a new link, invite the person again in **People**.
@@ -149,6 +149,7 @@ The list on the page has what applies to your copy:
 
 - **Runners** reconnect by themselves when the address is the same. At a new address, run the command it gives on each machine, once the copy is loaded: `dispand-runner move --server` with the new address. The runner comes back as itself, with its harnesses, its settings and its sign-ins: there is nothing to approve. Its line says "Office machine is connected." as soon as it is, without a reload. Until then, its agents' Jobs wait, and the page of each says "Work waits for the runner Office machine."
   - If the command says that Dispand doesn't know this runner, the copy isn't loaded there yet. Nothing was changed.
+  - If it says that the address doesn't answer as a Dispand that knows this runner, check the address you typed. Nothing was changed.
   - If it only lists the commands the runner has, the runner is too old to move: update it first, as **Harnesses › Runners** says on the old install.
   - If another workspace of this install already has the runner, the page gives a command that pairs it as another runner. Pick that one for your [harnesses](../agents/harnesses.md).
 - **People who signed in with a provider**, Microsoft for example, are listed when that sign-in couldn't come with them: "Bob: sign in with Microsoft again".

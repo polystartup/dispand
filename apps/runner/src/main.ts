@@ -157,16 +157,20 @@ async function move(args: string[]) {
   const token = loadToken(dir);
   const config = loadConfig(join(dir, "config.json"), codexEnv(claudeEnv()));
   // The runner's control channel, which needs no session protocol: 401 for a token it doesn't have, 400 for this ask, which names no build.
-  // the server is the Dispand address the operator gave `move`, on this machine (a Semgrep SSRF false positive)
-  // nosemgrep
-  const res = await fetch(new URL("/runner/update", server), {
-    method: "POST",
-    redirect: "error",
-    signal: AbortSignal.timeout(30_000),
-    headers: { authorization: `Bearer ${token}` },
-  }).catch((err: unknown) => fail(`can't reach ${server}: ${(err as Error).message}. Nothing was changed.`));
-  if (res.status === 401) fail(`the Dispand at ${server} doesn't know this runner: load the copy of its workspace there first. Nothing was changed.`);
-  if (!res.ok && res.status !== 400) fail(`the Dispand at ${server} answered HTTP ${res.status}. Nothing was changed.`);
+  // Only a Dispand that knows this token tells it from another one: whatever answers both alike isn't proof.
+  const ask = (bearer: string) =>
+    // the server is the Dispand address the operator gave `move`, on this machine (a Semgrep SSRF false positive)
+    // nosemgrep
+    fetch(new URL("/runner/update", server), {
+      method: "POST",
+      redirect: "error",
+      signal: AbortSignal.timeout(30_000),
+      headers: { authorization: `Bearer ${bearer}` },
+    }).catch((err: unknown) => fail(`can't reach ${server}: ${(err as Error).message}. Nothing was changed.`));
+  const [own, other] = [await ask(token), await ask(randomUUID())];
+  if (own.status === 401) fail(`the Dispand at ${server} doesn't know this runner: load the copy of its workspace there first. Nothing was changed.`);
+  if (own.status !== 400 || other.status !== 401)
+    fail(`${server} doesn't answer as a Dispand that knows this runner (HTTP ${own.status}). Nothing was changed.`);
   writeDurable(join(dir, "config.json"), `${JSON.stringify({ ...config, server }, null, 2)}\n`, 0o600);
   const running = await reloadRunner(dir);
   console.log(running ? `This runner now connects to ${server}.` : `This runner connects to ${server} once it is started.`);

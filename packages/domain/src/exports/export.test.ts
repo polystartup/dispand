@@ -588,6 +588,20 @@ test("one export at a time, and one nobody reads any more ends by itself", async
   await vi.waitFor(async () => bytesOf((await start(context)).body));
 });
 
+test("an expired invitation stays behind, so that loading the file e-mails nobody it no longer invites", async () => {
+  const invite = (email: string, expiresAt: Date) =>
+    context.db.insert(db.workspaceInvitations).values({
+      ...{ id: newId("inv"), workspaceId: context.workspaceId, inviterId: context.ownerId, email, role: "member" as const },
+      ...{ tokenHash: newId("hash"), expiresAt },
+    });
+  await invite("still@example.com", new Date(Date.now() + 86_400_000));
+  await invite("expired@example.com", new Date(Date.now() - 1000));
+  await confirmed(context);
+  const read = await opened(await bytesOf((await start(context)).body));
+  if (!read.ok) throw new Error(JSON.stringify(read.problems));
+  expect((await all(read.model.invitations)).map((i) => i.email)).toEqual(["still@example.com"]);
+});
+
 test("an open page request stays on the install: the file says how many, and nothing of what they ask", async () => {
   const pageId = newId("page");
   await context.db.insert(db.pages).values({ id: pageId, workspaceId: context.workspaceId, ownerId: context.ownerId, title: "Expenses" });

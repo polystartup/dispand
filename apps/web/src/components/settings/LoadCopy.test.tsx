@@ -21,7 +21,7 @@ const review: Review = {
   from: { workspace: "Acme", address: HERE, purpose: "move" },
   to: { workspace: "Engineering", address: HERE },
   counts: { tables: 2, rows: 1204, files: 1, agents: 3 },
-  accounts: { rule: "alone", accounts: 0 },
+  accounts: { rule: "alone", accounts: 0, invitations: { listed: [], more: 0 } },
 };
 const done: Done = {
   ...{ ok: true, workspaceId: "w", stopOldSide: false, turnNotificationsOn: 0 },
@@ -307,7 +307,7 @@ test("the review of a backup from another address: what to stop first, what arri
 test("the review of a move to the same address: runners reconnect by themselves, and accounts come whole", async () => {
   reviewed({
     runners: { listed: [{ name: "Office machine", reconnects: true, command: null }], more: 0 },
-    accounts: { rule: "alone", accounts: 1 },
+    accounts: { rule: "alone", accounts: 1, invitations: { listed: [], more: 0 } },
   });
   await begin(open());
   await focusedOn("5.Review");
@@ -319,6 +319,16 @@ test("the review of a move to the same address: runners reconnect by themselves,
   expect(within(screen.getByRole("region", { name: "People" })).getByText(account)).toBeTruthy();
   expect(screen.getByRole("region", { name: "People" }).textContent).toBe(`People${account}`);
   expect(screen.queryByText(/kept working/)).toBeNull();
+});
+
+test("on an install that holds nothing else, whoever comes without a sign-in is said to be invited, never Only you", async () => {
+  reviewed({ accounts: { rule: "alone", accounts: 0, invitations: { listed: ["zoe@example.com"], more: 0 } } });
+  await begin(open());
+  await focusedOn("5.Review");
+  const people = within(screen.getByRole("region", { name: "People" }));
+  expect(people.getByText("Invited, with a link you send:")).toBeTruthy();
+  expect(people.getByText("zoe@example.com")).toBeTruthy();
+  expect(people.queryByText("Only you.")).toBeNull();
 });
 
 test("Load asks who the owner is, says what it replaces, then loads and lists what is left to do", async () => {

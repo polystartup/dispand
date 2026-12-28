@@ -33,7 +33,7 @@ export function LoadReview({ review }: { review: Review }) {
   const back = runners.listed.filter((r) => r.reconnects);
   const toRun = runners.listed.filter((r) => !r.reconnects);
   const held = accounts.rule === "shared" ? accounts.held.conversations + accounts.held.memories + accounts.held.pages : 0;
-  const nobody = invitations === 0 && (accounts.rule === "alone" ? accounts.accounts === 0 : accounts.invitations.listed.length === 0);
+  const nobody = invitations === 0 && accounts.invitations.listed.length === 0 && (accounts.rule === "shared" || accounts.accounts === 0);
   return (
     <div className="space-y-6">
       {review.stopOldSide && <p className="rounded-2xl bg-stripe p-4 text-[14px] font-medium">{t("transfer.review.backup", { workspace: from.workspace })}</p>}
@@ -94,7 +94,7 @@ export function LoadReview({ review }: { review: Review }) {
           <div className="space-y-2 text-[14px]">
             {nobody && <p>{t("transfer.review.ownerOnly")}</p>}
             {accounts.rule === "alone" && accounts.accounts > 0 && <p>{t("transfer.review.accounts", { count: accounts.accounts })}</p>}
-            {accounts.rule === "shared" && accounts.invitations.listed.length > 0 && (
+            {accounts.invitations.listed.length > 0 && (
               <>
                 <p>{t("transfer.review.invitations")}</p>
                 <LongList of={accounts.invitations} item={(email) => email} />

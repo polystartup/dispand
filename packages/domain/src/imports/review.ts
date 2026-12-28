@@ -60,8 +60,8 @@ export type ImportReview =
       /** `reconnects`: by itself, with the token it has. Any other is told of this install's address, or paired again. */
       runners: Listed<{ name: string; reconnects: boolean }>;
       accounts:
-        /** Everyone has a complete account once it is loaded: the file's, or the one they have here already. */
-        | { rule: "alone"; accounts: number }
+        /** Everyone with a sign-in in the file has a complete account once it is loaded: the file's, or the one they have here already; whoever comes without one is invited. */
+        | { rule: "alone"; accounts: number; invitations: Listed<string> }
         /** Everyone is invited, whether or not they have an account here, which nothing says. `held`: what is private to someone else than the owner, until they accept with the file's address. */
         | { rule: "shared"; invitations: Listed<string>; held: Held };
       /** The browsers whose person must turn notifications on again. */
@@ -196,7 +196,7 @@ async function reviewed(
     repairs: { listed: repaired.listed.map((r) => r.say), more: repaired.more },
     signInAgain,
     runners,
-    accounts: receiving.alone ? { rule: "alone", accounts } : { rule: "shared", invitations, held },
+    accounts: receiving.alone ? { rule: "alone", accounts, invitations } : { rule: "shared", invitations, held },
     turnNotificationsOn: takesPushKeys ? 0 : (kinds.pushSubscriptions ?? 0),
   };
   return { accepted, ground, moves, takesPushKeys };
