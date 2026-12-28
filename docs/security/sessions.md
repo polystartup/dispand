@@ -77,6 +77,24 @@
   address it checked; it tunnels to port 443 only, so plain http and other services have no route.
   A refused address fails in the tool as a bare network error, so `mcp-proxy` adds to each of its failed
   results what this route refuses (`PUBLIC_ONLY_NOTE`), for the agent to tell the person why.
+  **One exception, in a session: its own app** (`apps/runner/src/sandbox/own-app.ts`). The session's tool worker opens
+  `http://localhost:<port>` and `http://127.0.0.1:<port>` at that port of the session's own worker, for the agent to check
+  an app it runs there (a dev server). The supervisor maps those names to the address it read from Docker for that
+  session's worker, never to anything the request names or a lookup returns: no other worker, the host, the supervisor
+  nor any network. The tool's worker gets the proxy as Playwright's own setting (`PLAYWRIGHT_MCP_PROXY_SERVER`), so
+  Chromium sends loopback names to the supervisor instead of its own loopback. Only the agent's own navigation and the app
+  itself get through: a plain http request needs Chromium's `Sec-Fetch-Site` to be `none`, `same-origin` or `same-site`,
+  and a WebSocket (a tunnel, where Chromium sends no fetch metadata) one `Origin` of `http://localhost` or
+  `http://127.0.0.1`; anything else, a missing header included, is refused before it reaches the app. Chromium sends that
+  metadata only to addresses it trusts, which loopback names are and a made-up name isn't. So a public page's
+  requests, images, frames, forms, links, script navigations and WebSockets into the app are refused (checked in the
+  pinned browser and on gVisor in `test/sandbox/browser.test.ts`). A redirect from a public site of a page the agent
+  itself opened arrives as the agent's own navigation: the site can send the agent to a page of its app, whose answer
+  only the agent sees. Over https those names reach nothing. A listing's worker, outside a session, has no such route.
+  **Accepted:** whoever runs code inside the browser's worker (a hostile page with a Chromium exploit, the browser's own
+  sandbox being off) can write any header, and so reach every port of that session's app while the session lasts: what
+  that app serves (often the files of its run folder), and what it forwards to. They reach no other session, nothing of
+  the runner, its host or its network, and no credential: the session's worker holds no token, key or login.
   Its output can't grow anything outside it either: `mcp-proxy` reads it one message at a time (the rest waits in
   its pipe) and stops a server whose message passes 64 Mi characters (`MAX_LINE`), Docker keeps no log of it
   (`--log-driver none`), and an image that declares a volume, which Docker would back with the host's disk, is refused. One worker per session: the session ends only once the runtime confirms it is gone. It never polls, whatever its config says. It runs only under gVisor: under

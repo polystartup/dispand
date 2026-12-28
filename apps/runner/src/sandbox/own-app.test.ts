@@ -1,0 +1,158 @@
+import { createServer, request, type IncomingHttpHeaders, type OutgoingHttpHeaders, type Server } from "node:http";
+import { connect } from "node:net";
+import { afterAll, beforeAll, expect, test } from "vitest";
+import { ownAppOrigin, ownAppRoute, REFUSED_NOTE } from "./own-app.ts";
+
+// The session's app (a dev server), and a proxy of the browser's worker routing to it.
+let app: Server;
+let appPort = 0;
+let proxy: Server;
+let proxyPort = 0;
+let worker: string | undefined = "127.0.0.1";
+const reached: { method: string; url: string; host: string; body: string }[] = [];
+
+const listen = (server: Server) => new Promise<number>((done) => server.listen(0, "127.0.0.1", () => done((server.address() as { port: number }).port)));
+
+beforeAll(async () => {
+  app = createServer((req, res) => {
+    let body = "";
+    req.on("data", (d: Buffer) => (body += d));
+    req.on("end", () => {
+      reached.push({ method: req.method!, url: req.url!, host: req.headers.host!, body });
+      res.writeHead(200, { "content-type": "text/plain", "x-app": "1" }).end(`app ${req.url}`);
+    });
+  });
+  app.on("upgrade", (req, socket) => {
+    reached.push({ method: "UPGRADE", url: req.url!, host: req.headers.host!, body: "" });
+    socket.end("HTTP/1.1 101 Switching Protocols\r\nupgrade: websocket\r\nconnection: Upgrade\r\n\r\n");
+  });
+  appPort = await listen(app);
+  const route = ownAppRoute(async () => worker);
+  proxy = createServer((req, res) => void route.request(req, res, new URL(req.url!)));
+  proxy.on("connect", (req, client, head) => route.tunnel(client, head, Number(req.url!.split(":").pop()), () => {}));
+  proxyPort = await listen(proxy);
+});
+afterAll(() => {
+  app.close();
+  proxy.close();
+});
+
+/** A request as Chromium sends it through its proxy: the absolute address, its fetch metadata. */
+const send = (path: string, headers: OutgoingHttpHeaders, method = "GET", body = "") =>
+  new Promise<{ status: number; text: string; headers: IncomingHttpHeaders }>((done, fail) => {
+    const req = request({
+      host: "127.0.0.1",
+      port: proxyPort,
+      method,
+      path: `http://localhost:${appPort}${path}`,
+      headers: { host: `localhost:${appPort}`, ...headers },
+    });
+    req.once("response", (res) => {
+      let text = "";
+      res.on("data", (d: Buffer) => (text += d));
+      res.on("end", () => done({ status: res.statusCode!, text, headers: res.headers }));
+    });
+    req.once("error", fail);
+    req.end(body);
+  });
+
+/** A WebSocket's opening through a tunnel: the status line the browser gets back. */
+const tunnel = (handshake: string) =>
+  new Promise<string>((done) => {
+    const s = connect(proxyPort, "127.0.0.1", () => s.write(`CONNECT localhost:${appPort} HTTP/1.1\r\nhost: localhost:${appPort}\r\n\r\n`));
+    let all = "";
+    let sent = false;
+    s.on("data", (d: Buffer) => {
+      all += d;
+      if (!sent && all.includes("\r\n\r\n")) {
+        sent = true;
+        all = "";
+        s.write(handshake);
+      } else if (sent && all.includes("\r\n")) {
+        done(all.split("\r\n")[0]!);
+        s.destroy();
+      }
+    });
+    s.on("close", () => done(all.split("\r\n")[0]!));
+  });
+const ws = (origin?: string, method = "GET") =>
+  `${method} /hmr HTTP/1.1\r\nhost: localhost:${appPort}\r\nupgrade: websocket\r\nconnection: Upgrade\r\nsec-websocket-key: dGhlIHNhbXBsZSBub25jZQ==\r\nsec-websocket-version: 13\r\n${origin ? `origin: ${origin}\r\n` : ""}\r\n`;
+
+test("the agent's own navigation and the app's own requests reach the app, with the Host the browser sent", async () => {
+  reached.length = 0;
+  const typed = await send("/typed?q=1", { "sec-fetch-site": "none", "sec-fetch-mode": "navigate" });
+  expect(typed).toMatchObject({ status: 200, text: "app /typed?q=1", headers: { "x-app": "1" } });
+  expect((await send("/api", { "sec-fetch-site": "same-origin" }, "POST", "a=1")).status).toBe(200);
+  // Another port of the same app (its API beside its pages) is the same site.
+  expect((await send("/other", { "sec-fetch-site": "same-site" })).status).toBe(200);
+  expect(reached).toEqual([
+    { method: "GET", url: "/typed?q=1", host: `localhost:${appPort}`, body: "" },
+    { method: "POST", url: "/api", host: `localhost:${appPort}`, body: "a=1" },
+    { method: "GET", url: "/other", host: `localhost:${appPort}`, body: "" },
+  ]);
+});
+
+test("a request from another site, or saying nothing of where it comes from, never reaches the app", async () => {
+  reached.length = 0;
+  for (const headers of [{ "sec-fetch-site": "cross-site" }, {}, { "sec-fetch-site": "" }, { "sec-fetch-site": ["none", "none"] }]) {
+    const answer = await send("/secret", headers);
+    expect(answer).toMatchObject({ status: 403, text: REFUSED_NOTE });
+  }
+  // An upgrade comes through a tunnel only, where its Origin is checked.
+  expect((await send("/hmr", { "sec-fetch-site": "none", upgrade: "websocket", connection: "Upgrade" })).status).toBe(403);
+  expect(reached).toEqual([]);
+});
+
+test("without the session's worker, or with nothing listening, the agent is told how to start its server", async () => {
+  worker = undefined;
+  const none = await send("/", { "sec-fetch-site": "none" });
+  worker = "127.0.0.1";
+  expect(none.status).toBe(502);
+  expect(none.text).toContain("listening on 0.0.0.0");
+  const closed = createServer();
+  const port = await listen(closed);
+  closed.close();
+  const answer = await new Promise<number>((done) => {
+    const req = request({ host: "127.0.0.1", port: proxyPort, path: `http://localhost:${port}/`, headers: { "sec-fetch-site": "none" } });
+    req.once("response", (res) => done(res.statusCode!));
+    req.end();
+  });
+  expect(answer).toBe(502);
+});
+
+test("a WebSocket reaches the app only from the app's own origin", async () => {
+  reached.length = 0;
+  expect(await tunnel(ws(`http://localhost:${appPort}`))).toBe("HTTP/1.1 101 Switching Protocols");
+  expect(await tunnel(ws("http://127.0.0.1:5173"))).toBe("HTTP/1.1 101 Switching Protocols");
+  expect(reached.map((r) => r.method)).toEqual(["UPGRADE", "UPGRADE"]);
+  reached.length = 0;
+  for (const handshake of [
+    ws("https://public.test"),
+    ws(),
+    ws("null"),
+    ws(`http://localhost:${appPort}`, "POST"),
+    ws(`http://localhost:${appPort}`).replace("upgrade: websocket\r\n", ""),
+    ws(`http://localhost:${appPort}`).replace("\r\n\r\n", "\r\norigin: https://public.test\r\n\r\n"),
+    // TLS (https://localhost) says nothing the route can read.
+    "\u0016\u0003\u0001\u0002\u0000\u0001\u0000\u0001\u00fc\u0003\u0003\r\n\r\n",
+  ])
+    expect(await tunnel(handshake)).toBe("HTTP/1.1 403 Forbidden");
+  expect(reached).toEqual([]);
+});
+
+test("the app's own origin is an http origin at one of its names, written as a browser writes it", () => {
+  expect(ownAppOrigin(["http://localhost:3000"])).toBe(true);
+  expect(ownAppOrigin(["http://127.0.0.1"])).toBe(true);
+  for (const origin of [
+    "https://localhost:3000",
+    "http://localhost.evil.test",
+    "http://a.localhost",
+    "http://localhost:3000/",
+    "http://[::1]:3000",
+    "null",
+    "",
+  ])
+    expect(ownAppOrigin([origin]), origin).toBe(false);
+  expect(ownAppOrigin([])).toBe(false);
+  expect(ownAppOrigin(["http://localhost:3000", "http://localhost:3000"])).toBe(false);
+});

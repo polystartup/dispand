@@ -334,6 +334,55 @@ test("a public-only route's proxy answers 403 to a CONNECT to a private address 
   }
 });
 
+test("a session's tool route opens `localhost` to its session's worker alone, and hands Playwright the proxy; another route refuses it", async () => {
+  const { mkdtemp, rm, writeFile } = await import("node:fs/promises");
+  const { tmpdir } = await import("node:os");
+  const { createServer, request } = await import("node:http");
+  const dir = await mkdtemp(`${tmpdir()}/egress-`);
+  onTestFinished(() => rm(dir, { recursive: true, force: true }));
+  const docker = `${dir}/docker`;
+  await writeFile(docker, '#!/bin/sh\n[ "$1" = inspect ] && echo 127.0.0.1\nexit 0\n', { mode: 0o755 });
+  // The session's app, at the address the supervisor read for its worker.
+  const app = createServer((req, res) => res.end(`app ${req.url}`));
+  await new Promise<void>((r) => app.listen(0, "127.0.0.1", r));
+  onTestFinished(() => void app.close());
+  const appPort = (app.address() as { port: number }).port;
+  const get = (url: string, site?: string) =>
+    new Promise<string>((done) => {
+      const req = request({ host: "127.0.0.1", port: 3128, path: url, headers: site ? { "sec-fetch-site": site } : {} });
+      req.once("response", (res) => {
+        let text = "";
+        res.on("data", (d: Buffer) => (text += d)).on("end", () => done(`${res.statusCode} ${text}`));
+      });
+      req.end();
+    });
+  const withApp = await openEgress({
+    network: "n",
+    owner: "t",
+    keys: {},
+    hostAddresses: async () => [],
+    publicOnly: true,
+    ownApp: async () => "127.0.0.1",
+    docker,
+  });
+  try {
+    expect(withApp.env.PLAYWRIGHT_MCP_PROXY_SERVER).toBe(withApp.origin);
+    expect(await get(`http://localhost:${appPort}/page`, "none")).toBe(`200 app /page`);
+    expect(await get(`http://localhost:${appPort}/page`, "cross-site")).toMatch(/^403 /);
+    // Plain http elsewhere has no route still.
+    expect(await get("http://public.test/", "none")).toBe("403 ");
+  } finally {
+    await withApp.close();
+  }
+  const without = await openEgress({ network: "n", owner: "t", keys: {}, hostAddresses: async () => [], publicOnly: true, docker });
+  try {
+    expect(without.env.PLAYWRIGHT_MCP_PROXY_SERVER).toBeUndefined();
+    expect(await get(`http://localhost:${appPort}/page`, "none")).toBe("403 ");
+  } finally {
+    await without.close();
+  }
+});
+
 test("a route with no model key (a plugin's or a tool's worker) answers 403 to a model operation", async () => {
   const { createServer } = await import("node:http");
   const server = createServer(modelForwarder({}, new Set()));
