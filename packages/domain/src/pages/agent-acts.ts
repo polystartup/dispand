@@ -4,6 +4,7 @@ import { z } from "zod";
 import type { Db, Tx } from "../db/client.ts";
 import { agents, harnesses } from "../db/schema.ts";
 import { message } from "../messages/index.ts";
+import { manages } from "../workspace/authorize.ts";
 import type { ActPage, PageAct } from "./acts.ts";
 import type { PageRead } from "./reads.ts";
 
@@ -91,6 +92,8 @@ async function through(
   let saved: string | undefined;
   const act = async (tx: Tx, id: string) => {
     await pageAct(tx, id);
+    // The procedures admit a member: whoever has the page open still manages the workspace, read with the save's locks held.
+    if (!(await manages(tx, context.access.workspaceId, context.actorId))) throw new ORPCError("FORBIDDEN", message("pages.managersOnly"));
     saved = id;
   };
   // shortcut: told committed once the procedure returns, as a trigger's switch is; a failure of what it does after its commit
