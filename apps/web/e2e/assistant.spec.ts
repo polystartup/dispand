@@ -1391,6 +1391,93 @@ test("a page that sees Jobs says so on its card, and lists only the workspace's,
   await page.emulateMedia({ colorScheme: "light" });
 });
 
+// A manager's console: the workspace's plugins, each with its offered version, and the people it may invite, each with its status.
+const CONSOLE_PAGE = `<h3>Console</h3><h4>Plugins</h4><ul id="plugins"></ul><h4>Invitations</h4><ul id="people"></ul>
+<script type="application/json" id="examples">{
+  "plugins_installed": { "all": [{ "id": "plugin_1", "name": "Law firm", "description": "Research and replies", "version": "1.2.0", "offered": "abc123" }] },
+  "invitations_status": { "all": [{ "email": "ana@example.com", "role": "member", "status": "none" }, { "email": "bo@example.com", "role": "reader", "status": "invited" }] }
+}</script>
+<script>
+  const row = (list, text, label) => {
+    const li = Object.assign(document.createElement("li"), { textContent: text + " " });
+    if (label) li.append(Object.assign(document.createElement("button"), { type: "button", textContent: label }));
+    document.getElementById(list).append(li);
+  };
+  genframe.callTool("plugins_installed", {}).then((plugins) => {
+    if (!plugins.length) row("plugins", "No plugins installed");
+    for (const p of plugins) row("plugins", p.name + " " + (p.version ?? ""), p.offered ? "Update" : null);
+  });
+  genframe.callTool("invitations_status", {}).then((people) => {
+    for (const p of people) row("people", p.email + " · " + p.role + " · " + p.status, p.status === "invited" ? "Revoke" : p.status === "none" ? "Invite" : null);
+  });
+</script>`;
+
+test("a manager's console page lists every manager power on its card, and shows plugins and invitations", async ({ page }, testInfo) => {
+  await page.setViewportSize({ width: 1280, height: 1000 });
+  await signIn(page);
+  const powers = {
+    changeAgents: true,
+    deleteAgents: true,
+    setBudgets: true,
+    setPrices: true,
+    removePeople: true,
+    changeTeams: true,
+    changeToolPermissions: true,
+    managePlugins: true,
+    invitePeople: {
+      people: [
+        { email: "ana@example.com", role: "member" },
+        { email: "bo@example.com", role: "reader" },
+      ],
+    },
+  };
+  model!.script(
+    use("artifact_show", { title: "Console", format: "html", code: CONSOLE_PAGE }, "Here is the console."),
+    (m) => ({
+      call: {
+        name: "propose",
+        args: {
+          outcome: "A manager's console",
+          difference: "Managers run the workspace from one page.",
+          items: [{ tool: "pages_build", input: { artifactId: lastResult<{ artifactId: string }>(m).artifactId, title: "Console", powers } }],
+        },
+      },
+    }),
+    ask("Shall I make this page?"),
+    (m) => ({ call: { name: "proposal_apply", args: { proposalId: proposalOf(m) } } }),
+    () => ({ text: "The page is made." }),
+  );
+  await page.goto("/assistant?run=new");
+  const chat = page.getByRole("region", { name: "Stem", exact: true });
+  await chat.getByLabel("Message", { exact: true }).fill("Make me a console.");
+  await chat.getByRole("button", { name: "Send", exact: true }).click();
+
+  const card = chat.getByRole("region", { name: "Proposal" }).last();
+  await expect(card).toContainText("Invite ana@example.com as member and bo@example.com as read-only to this workspace");
+  await expect(card).toContainText("The page itself, and the Job that wrote it, may show these addresses to everyone in the workspace.");
+  await expect(card).toContainText("Update the workspace's plugins when that needs no decision");
+  const shoot = async (target: Locator | Page, name: string) => {
+    for (const scheme of ["light", "dark"] as const) {
+      await page.emulateMedia({ colorScheme: scheme });
+      await target.screenshot({ path: testInfo.outputPath(`${name}-${scheme}.png`), animations: "disabled" });
+    }
+    await page.emulateMedia({ colorScheme: "light" });
+    await page.setViewportSize({ width: 390, height: 844 });
+    await target.screenshot({ path: testInfo.outputPath(`${name}-phone.png`), animations: "disabled" });
+    await page.setViewportSize({ width: 1280, height: 1000 });
+  };
+  await shoot(card, "page-console-card");
+  await card.getByRole("button", { name: "Approve", exact: true }).click();
+  await chat.getByRole("link", { name: "Open page", exact: true }).click();
+  await expect(page).toHaveURL(/\/p\/page_/);
+
+  // As its manager opens it: the workspace's plugins (none here), and each address it may invite, none invited yet.
+  const frame = page.frameLocator("iframe");
+  await expect(frame.locator("#people li").first()).toHaveText("ana@example.com · member · none Invite");
+  await expect(frame.locator("#plugins li")).not.toHaveCount(0);
+  await shoot(page, "page-console-built");
+});
+
 /**
  * A page with a Dispand power that tries every way out its frame might have: WebRTC, here or in a nested frame made each
  * way a page can make one, a remote voice, link hints, other requests, a link and a prompt. Each line says whether it
