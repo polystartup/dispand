@@ -9,14 +9,21 @@ import { expect, onTestFinished, test, vi } from "vitest";
 import { attachmentIds, FILE_ARGS_NOTE, FILE_NAME_HEADER, noteFileArgs, safeName, withPaths } from "./file-args.ts";
 import { runProxy } from "./mcp-proxy.ts";
 
-test("only whole attachment ids are file arguments, at any depth up to the bound, each once", () => {
-  const args = { file: "att_01ABC", files: ["att_01ABC", "att_02DEF"], note: "see att_03GHI", nested: { a: [{ b: "att_04JKL" }] }, n: 3 };
-  expect(attachmentIds(args)).toEqual(["att_01ABC", "att_02DEF", "att_04JKL"]);
+test("only whole file references are file arguments, at any depth up to the bound, each once; a bare id isn't one", () => {
+  const args = {
+    file: "file:att_01ABC",
+    files: ["file:att_01ABC", "file:att_02DEF"],
+    keep: "att_05MNO",
+    note: "see file:att_03GHI",
+    nested: { a: [{ b: "file:att_04JKL" }] },
+    n: 3,
+  };
+  expect(attachmentIds(args)).toEqual(["file:att_01ABC", "file:att_02DEF", "file:att_04JKL"]);
   const paths = new Map([
-    ["att_01ABC", "/in/1/a.pdf"],
-    ["att_04JKL", "/in/2/b.png"],
+    ["file:att_01ABC", "/in/1/a.pdf"],
+    ["file:att_04JKL", "/in/2/b.png"],
   ]);
-  expect(withPaths(args, paths)).toEqual({ ...args, file: "/in/1/a.pdf", files: ["/in/1/a.pdf", "att_02DEF"], nested: { a: [{ b: "/in/2/b.png" }] } });
+  expect(withPaths(args, paths)).toEqual({ ...args, file: "/in/1/a.pdf", files: ["/in/1/a.pdf", "file:att_02DEF"], nested: { a: [{ b: "/in/2/b.png" }] } });
 });
 
 test("each of a plugin's tools is told how to take a file", () => {
@@ -92,7 +99,7 @@ test("a plugin's call gets a read-only copy of the Job file in a folder of its o
   const inbox = await mkdtemp(join(tmpdir(), "inbox-"));
   const p = await proxy({ fileArgs: true, inbox, files: d.url });
   expect(await p.list(9)).toEqual([{ name: "read", description: FILE_ARGS_NOTE }]);
-  const seen = JSON.parse((await p.ask(1, "att_ok")).content[0]!.text) as { p: string; content: string; writable: boolean };
+  const seen = JSON.parse((await p.ask(1, "file:att_ok")).content[0]!.text) as { p: string; content: string; writable: boolean };
   expect(seen.content).toBe("%PDF-1.7");
   expect(seen.writable).toBe(false);
   expect(seen.p.startsWith(`${inbox}/call-`)).toBe(true);
@@ -100,7 +107,7 @@ test("a plugin's call gets a read-only copy of the Job file in a folder of its o
   await vi.waitFor(async () => expect(await readdir(inbox)).toEqual([]));
 
   // A file the Job may not read: the call is answered with why, and never reaches the plugin.
-  const refused = await p.ask(2, "att_other");
+  const refused = await p.ask(2, "file:att_other");
   expect(refused).toEqual({ content: [{ type: "text", text: "The tool wasn't called: att_other isn't a file this Job may read." }], isError: true });
   expect(await p.end()).toBe(0);
   expect(d.asked).toEqual(["/files/att_ok", "/files/att_other"]);
@@ -111,8 +118,8 @@ test("the machine's own server, not a plugin's, gets its arguments as sent", asy
   const d = await dispand();
   const p = await proxy({ files: d.url });
   expect(await p.list(9)).toEqual([{ name: "read" }]);
-  const seen = JSON.parse((await p.ask(1, "att_ok")).content[0]!.text) as { p: string };
-  expect(seen.p).toBe("att_ok");
+  const seen = JSON.parse((await p.ask(1, "file:att_ok")).content[0]!.text) as { p: string };
+  expect(seen.p).toBe("file:att_ok");
   expect(await p.end()).toBe(0);
   expect(d.asked).toEqual([]);
 });
@@ -121,10 +128,10 @@ test("a call cancelled while its files are fetched never reaches the plugin, and
   const d = await dispand();
   const inbox = await mkdtemp(join(tmpdir(), "inbox-"));
   const p = await proxy({ fileArgs: true, inbox, files: d.url });
-  p.send({ id: 1, method: "tools/call", params: { name: "read", arguments: { file: "att_slow" } } });
+  p.send({ id: 1, method: "tools/call", params: { name: "read", arguments: { file: "file:att_slow" } } });
   p.send({ method: "notifications/cancelled", params: { requestId: 1, reason: "user" } });
   // The next call goes through once the cancelled one is dropped.
-  expect(JSON.parse((await p.ask(2, "att_ok")).content[0]!.text)).toMatchObject({ content: "%PDF-1.7" });
+  expect(JSON.parse((await p.ask(2, "file:att_ok")).content[0]!.text)).toMatchObject({ content: "%PDF-1.7" });
   expect(p.got.map((m) => m.id)).toEqual([2]);
   expect(await p.end()).toBe(0);
   expect(await readdir(inbox)).toEqual([]);

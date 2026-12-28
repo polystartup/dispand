@@ -9,7 +9,7 @@ import { readableFiles, readFileDetails } from "./files-read.ts";
 import { jobOfRequest } from "./mcp.ts";
 import { rightsOf } from "./rights.ts";
 
-// `GET JOB_FILES_PATH/<id>`: a Job file the runner's MCP proxy hands to a plugin tool, for an `att_…` id the agent gave
+// `GET JOB_FILES_PATH/<id>`: a Job file the runner's MCP proxy hands to a plugin tool, for a `file:att_…` the agent gave
 // as one of the call's arguments. The Job's token is the Job: only a file it may read now (`readableFiles`), and only
 // for a Job allowed `files_read` (the same rule as `fileForRunner`), else 404, as for an id that names nothing. Each
 // file served is the Audit row of a `files_read` call (`readFileDetails`): it leaves Dispand on that right, and the row

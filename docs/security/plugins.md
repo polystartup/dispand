@@ -236,13 +236,14 @@
   each of its runner tools (`missingOn` in `models/resolve.ts`), and its session there gets that runner's copies only;
   a permission question from that session can offer to remember an answer only for those (`offerForQuestion`).
 - **A plugin's server gets only the Job files the agent passes it.** In a Job's session, the proxy (`file-args.ts`)
-  takes each argument of a plugin tool's call that is exactly an attachment id (`att_…`, at most 20 a call) and
+  takes each argument of a plugin tool's call that is exactly `file:` and an attachment id (`file:att_…`, at most 20 a
+  call; the agent marks it, so a bare id it passes as a reference is never taken for the file's content) and
   fetches that file with the Job's token (`GET /mcp/job/files/<id>`, `platform/job-file-give.ts`): only a file the
   Job may read now (`readableFiles`), for a Job allowed `files_read`, else 404 as for an id that names nothing; each
   file served is the Audit row of a `files_read` call, its id and size only. The proxy caps it at 10 MiB as it streams,
   makes its name safe (no path, control character or leading dot) and writes it, read-only, in a folder of that call's
   own inside the plugin's inbox, which its worker mounts read-only; the argument becomes its path. The folder is
-  removed once the call is answered, cut at its limit or the proxy ends. A file it can't fetch answers the call with
+  removed once the call is answered, cut at its limit or cancelled, or the proxy ends. A file it can't fetch answers the call with
   why, and the plugin isn't called. The machine's own servers get their arguments as sent. On the bare install the
   copy goes in the system's temporary folder, owner-only, which the plugin, running as the runner's user, could read
   anyway.

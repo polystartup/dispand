@@ -214,6 +214,8 @@ export function runProxy(spec: ProxySpec, token: string | undefined, input: Read
       clearTimeout(calls.get(cancelled));
       calls.delete(cancelled);
     }
+    // Cancelled once sent: its copies go now, whatever the server answers later.
+    if (cancelled !== undefined && folders.has(cancelled)) void release(cancelled);
     if (call) calls.set(JSON.stringify(msg.id), spec.callTimeoutMs ? limit(msg.id, spec.callTimeoutMs) : undefined);
     if (!call || !handing) {
       toChild = toChild.then(() => void child.stdin.write(`${line}\n`));

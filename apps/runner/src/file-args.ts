@@ -1,5 +1,6 @@
 // A plugin tool's file arguments (`mcp-proxy.ts`): in a Job's session, each argument of a `tools/call` that is exactly
-// an attachment id (`att_…`) becomes the path of a read-only copy of that Job file, fetched from Dispand with the Job's
+// `file:` and an attachment id (`file:att_…`) becomes the path of a read-only copy of that Job file, fetched from
+// Dispand with the Job's
 // token (`GET JOB_FILES_PATH/<id>`: only a file the Job may read now). The copies go in a folder of that call's own,
 // inside the plugin's inbox (mounted read-only into its worker, `serveInWorker`), and are removed once the call is
 // answered. The plugin sees the files the agent passed it, never the Job's others.
@@ -8,13 +9,14 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { MAX_FILE_BYTES, MAX_RESULT_FILES } from "@dispand/runner-protocol";
 
-const ID = /^att_[A-Za-z0-9_-]{1,60}$/;
+// Marked by the agent: a bare id (a reference the tool keeps, say) is never taken for its file's content.
+const FILE_REF = /^file:(att_[A-Za-z0-9_-]{1,60})$/;
 const FETCH_TIMEOUT_MS = 60_000;
 /** How deep in an argument's objects and lists ids are looked for. */
 const MAX_DEPTH = 8;
 /** Added to each of a plugin's tools in a Job's session, for the agent: how to give it a file. */
 export const FILE_ARGS_NOTE =
-  "To give this tool a file of this Job, put its attachment id (att_…) where the tool takes a file's path: it gets a read-only copy.";
+  "To give this tool a file of this Job, put file: and its attachment id (file:att_…) where the tool takes a file's path: it gets the path of a read-only copy.";
 
 /** A `tools/list` result with `FILE_ARGS_NOTE` added to each tool's description. */
 export function noteFileArgs(result: Json): Json {
@@ -32,18 +34,18 @@ export const FILE_NAME_HEADER = "x-dispand-file-name";
 
 type Json = Record<string, unknown>;
 
-/** The distinct attachment ids among `value`'s strings, as far as `MAX_DEPTH`. */
+/** The distinct file references (`file:att_…`) among `value`'s strings, as far as `MAX_DEPTH`. */
 export function attachmentIds(value: unknown): string[] {
   const found = new Set<string>();
   const walk = (v: unknown, depth: number) => {
-    if (typeof v === "string" && ID.test(v)) found.add(v);
+    if (typeof v === "string" && FILE_REF.test(v)) found.add(v);
     else if (depth < MAX_DEPTH && typeof v === "object" && v !== null) for (const w of Array.isArray(v) ? v : Object.values(v)) walk(w, depth + 1);
   };
   walk(value, 0);
   return [...found];
 }
 
-/** `value` with each id `paths` names replaced by its path. */
+/** `value` with each reference `paths` names replaced by its path. */
 export function withPaths(value: unknown, paths: Map<string, string>, depth = 0): unknown {
   if (typeof value === "string") return paths.get(value) ?? value;
   if (depth >= MAX_DEPTH || typeof value !== "object" || value === null) return value;
@@ -117,7 +119,8 @@ export async function handIn(
   const folder = await mkdtemp(join(inbox ?? tmpdir(), "call-"));
   try {
     const paths = new Map<string, string>();
-    for (const [i, id] of ids.entries()) {
+    for (const [i, ref] of ids.entries()) {
+      const id = ref.slice("file:".length);
       // Cut at its limit meanwhile: nothing more is fetched for it.
       if (!wanted()) {
         await removeFolder(folder);
@@ -134,7 +137,7 @@ export async function handIn(
       const path = join(dir, got.name);
       await writeFile(path, got.bytes, { mode: 0o400, flag: "wx" });
       await chmod(dir, 0o500);
-      paths.set(id, path);
+      paths.set(ref, path);
     }
     await chmod(folder, 0o500);
     return { msg: { ...msg, params: { ...params, arguments: withPaths(params.arguments, paths) } }, folder };
