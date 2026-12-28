@@ -481,6 +481,31 @@ test("each export writes one Audit row, of kinds and counts, and tells every mem
   expect(await noticesOf(context)).toHaveLength(1);
 });
 
+test("on an install several organizations share, every member is told in their Inbox before a byte of the copy is written, as where one organization is alone", async () => {
+  await personContext(context, "max", "manager");
+  onTestFinished(() => setTenancy(context.db, shared));
+  setTenancy(context.db, { ...shared, severalOrganizations: true });
+  await confirmed(context);
+  /** Whom the notice reached as the file was told of, before its write began, by how many bytes had come by then. */
+  const told: Promise<{ people: string[]; bytes: number }>[] = [];
+  let bytes = 0;
+  const { engine } = context;
+  vi.spyOn(engine, "questionChanged").mockImplementation(() => {
+    const at = bytes;
+    told.push(
+      context.db
+        .select({ addresseeId: db.questions.addresseeId })
+        .from(db.questions)
+        .where(sql`${db.questions.payload} ->> 'notice' = 'exported'`)
+        .then((rows) => ({ people: rows.map((r) => r.addresseeId!).sort(), bytes: at })),
+    );
+  });
+  const reader = (await start(context)).body.getReader();
+  for (let read = await reader.read(); !read.done; read = await reader.read()) bytes += read.value.length;
+  expect(await Promise.all(told)).toEqual([{ people: [context.ownerId, "max", "mia"].sort(), bytes: 0 }]);
+  expect(bytes).toBeGreaterThan(0);
+});
+
 test("to move, the workspace is held first and stays so until its owner, confirmed again, releases it", async () => {
   await confirmed(context);
   const { workspaceId } = context;

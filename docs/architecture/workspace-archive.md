@@ -586,6 +586,9 @@ anyone can encrypt to a public key or choose a passphrase. Each is a problem `re
 - **Told before a byte of it leaves.** The Audit row (`workspace.exported`: what for, and counts) is committed after the check and before the archive's first entry, so one the check
   refuses has none. The notice for each member goes with it, never before: a held workspace takes both, and nothing else, in that one transaction (`pastHold`, `tell`). So a held workspace is exported as a
   backup too, for whatever reason it is held, and a member is never told of a copy that wasn't made.
+- **Everything goes, on a shared install too.** Decision: an export holds each member's private conversations, pages and memory wherever it
+  is made, and the owner who exports can read them in the file. A shared install's copy carries only its owner's own sign-ins (`accounts`, above),
+  and nothing else is left out. The dialog says so before the export, and every member is told by a notice before a byte of it leaves.
 - **Webhooks' deliveries that came while it was held** (`held_deliveries`) are `items` their triggers still wait for, as they become here after a release: their Jobs start wherever the workspace goes on.
   One that comes after the file was read stays here, never deleted, and is replayed if the move is cancelled. `workspace.held` counts those the file lacks (`late`), which every page shows: once its file is whole, as its last bytes are read, the export marks the ones its
   read found (`held_deliveries.exported`), whatever time each was received at; one cut short, failed or cancelled keeps the marks of the last whole file. On PGlite that is the check's read, so one that came before the second may be

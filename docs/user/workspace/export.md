@@ -12,7 +12,7 @@ The organization's owner can download a whole workspace as one encrypted file, t
 Everything: tables, rows and files, agents, triggers, workflows, pages, skills, plugins and tools, teams, saved cases, the Jobs and their history, spending and the Audit. A trigger on hold stays on hold. Also:
 
 - the secrets: model keys, tools' headers and sign-ins, and what runners and connected apps reconnect with;
-- how the workspace's people sign in: their passwords as hashes, never the passwords themselves. Some people may have to sign up again, with the same e-mail address, where the copy is loaded: the dialog says how many. On an install that several organizations share, the copy carries only your own sign-in: everyone else is invited where it is loaded;
+- how the workspace's people sign in: their passwords as hashes, never the passwords themselves. Some people may have to sign up again, with the same e-mail address, where the copy is loaded: the dialog says how many. On an install that several organizations share, only your own sign-in goes in the copy: no one else's password or second factor, and everyone else is invited where it is loaded. Their private conversations, pages and memory still go in;
 - **each person's private conversations, pages and memory**, which nobody else can read in Dispand.
 
 Whoever has the file and its passphrase can read all of it. The names and e-mail addresses of people who left stay with what they made, without how they sign in. Pending invitations go in, but not expired ones: loading the copy sends nobody an invitation that had run out.
