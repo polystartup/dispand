@@ -50,6 +50,7 @@ import { message, type Message } from "../messages/index.ts";
 import { ended, isJob, RUN_ENDS } from "../jobs/counts.ts";
 import { acknowledgeFailure, failureOf, failuresOf, mayAcknowledge } from "../jobs/failures.ts";
 import { rerunLinks } from "../jobs/rerun.ts";
+import { browser } from "./browser.ts";
 import { type InitialContext, inStreamScope, untilRefused, memberProcedure, signedInProcedure, notJob } from "../rpc/context.ts";
 import { prepared } from "../db/prepared.ts";
 import { inScope } from "../db/scope.ts";
@@ -1125,6 +1126,7 @@ export const runs = {
   unshare,
   get: getRun,
   stream,
+  browser,
   list: listRuns,
   conversations,
   failures,

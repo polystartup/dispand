@@ -152,6 +152,7 @@ const OTHERS: Record<string, string[]> = {
     "triggers.forms",
   ],
   "a file held for a chat, of no table": ["files.hold"],
+  "what a run's Browser shows, from the runner, never from a table": ["runs.browser"],
   "a Job's import of a file, which it reads as the table's rows (`readableFiles`, checked with the tools)": ["rows.importFile"],
   "whom the caller has private memory with": ["memories.mine"],
   "amounts, counts and the names of agents and triggers": paths(
