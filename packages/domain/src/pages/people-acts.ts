@@ -2,8 +2,9 @@ import { call } from "@orpc/server";
 import { and, asc, eq, sql } from "drizzle-orm";
 import { z } from "zod";
 import type { Tx } from "../db/client.ts";
-import { teams, user, workspaceMembers } from "../db/schema.ts";
+import { teams, user } from "../db/schema.ts";
 import { canRead } from "../workspace/authorize.ts";
+import { workspacePeopleRows } from "../workspace/people.ts";
 import { teamPeople } from "../workspace/teams.ts";
 import type { ActPage, PageAct } from "./acts.ts";
 import type { PageRead } from "./reads.ts";
@@ -12,14 +13,12 @@ import type { PageRead } from "./reads.ts";
 // procedures and every check they make, as the manager who has the page open, on their click. Names only, never an email:
 // inviting people waits until a page's exits are proven closed in every browser. Roles stay the organization owner's.
 
-/** The workspace's people, by name and role: who can open it now. */
-const peopleNow = (context: Parameters<PageRead["read"]>[0]) =>
-  context.db
-    .select({ userId: user.id, name: user.name, role: workspaceMembers.role })
-    .from(workspaceMembers)
-    .innerJoin(user, eq(user.id, workspaceMembers.userId))
-    .where(and(eq(workspaceMembers.workspaceId, context.access.workspaceId), canRead(context.db, user.id, context.access.workspaceId)))
-    .orderBy(asc(sql`lower(${user.name})`), asc(user.id));
+/** The workspace's people, by name and role, the organization's owner as owner: who can open it now, as People lists them. */
+const peopleNow = async (context: Parameters<PageRead["read"]>[0]) => {
+  const { organizationId, workspaceId } = context.access;
+  const rows = await workspacePeopleRows(context.db, { organizationId, workspaceId }, canRead(context.db, user.id, workspaceId));
+  return rows.map((r) => ({ userId: r.userId, name: r.name, role: r.organizationRole === "owner" ? "owner" : r.workspaceRole! }));
+};
 
 const Person = z.object({ userId: z.string(), name: z.string() });
 

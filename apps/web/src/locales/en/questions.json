@@ -865,7 +865,7 @@
         "setBudgets": "Read and set the workspace's budget, limit per Job and time zone, and its agents' budgets and limits per Job, on your click in the page",
         "setPrices": "Read and set the prices of the models of the workspace's cloud harnesses, on your click in the page",
         "removePeople": "Remove people from this workspace, on your click in the page",
-        "changeTeams": "Change workspace teams, on your click in the page",
+        "changeTeams": "Make, change and delete workspace teams, on your click in the page",
         "read": "Read {{tables}}"
       },
       "destroys": "This page can destroy data",

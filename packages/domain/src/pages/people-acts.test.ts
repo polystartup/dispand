@@ -33,7 +33,9 @@ test("a page lists people and teams by name, never an email, changes teams and r
 
   const listed = await use("people_list", {}, mia, false);
   expect(JSON.stringify(listed)).not.toContain("@");
-  expect(listed).toEqual(expect.arrayContaining([expect.objectContaining({ userId: "pat", role: "member" })]));
+  expect(listed).toEqual(
+    expect.arrayContaining([expect.objectContaining({ userId: "pat", role: "member" }), expect.objectContaining({ userId: owner.ownerId, role: "owner" })]),
+  );
   await expect(use("teams_add", { name: "Buyers", people: ["pat"] }, pat)).rejects.toMatchObject({ code: "FORBIDDEN", data: { key: "pages.managersOnly" } });
   await expect(use("teams_add", { name: "Buyers", people: ["pat"] }, mia, false)).rejects.toMatchObject({
     code: "FORBIDDEN",

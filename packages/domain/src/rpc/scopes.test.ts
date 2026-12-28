@@ -399,7 +399,7 @@ test("every use of a reader variant and every direct read of workspace_members i
     "notifications/summary.ts#dueSummaries workspaceMembers",
     // A manager's page (`removePeople`, `changeTeams`, managers only at each call): readers too, with their role, by name.
     "pages/people-acts.ts#peopleNow canRead",
-    "pages/people-acts.ts#peopleNow workspaceMembers",
+    "pages/people-acts.ts#peopleNow workspacePeopleRows",
     // Managers only.
     "platform/proposals.ts#itemsView canRead",
     "platform/proposals.ts#managersOf workspaceMembers",

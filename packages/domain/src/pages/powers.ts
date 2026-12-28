@@ -49,6 +49,7 @@ export const PAGE_POWERS = {
   removePeople: { calls: ["people_list", "people_remove"], destroys: true, dispand: true, manager: true, clicks: ["people_remove"] },
   changeTeams: {
     calls: ["teams_overview", "teams_add", "teams_change", "teams_remove"],
+    destroys: true,
     dispand: true,
     manager: true,
     clicks: ["teams_add", "teams_change", "teams_remove"],
@@ -161,7 +162,7 @@ export const Powers = z.strictObject({
     .literal(true)
     .optional()
     .describe(
-      "Manager rights: it lists the workspace's teams and people by name, never an email, and makes, changes and deletes teams, only on its person's click and when they manage the workspace. Only a manager approves it",
+      "Manager rights: it lists the workspace's teams and people by name, never an email, and makes, changes and deletes teams (a deleted team is gone, with who was in it and the requests that waited on it), only on its person's click and when they manage the workspace. Only a manager approves it",
     ),
   read: Tables.optional().describe('The tables it reads, by id, or "all": every table of the workspace, those made later included'),
 } satisfies Record<PagePower, z.ZodType>);
