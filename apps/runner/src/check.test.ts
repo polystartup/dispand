@@ -18,14 +18,13 @@ const git = (cwd: string, ...args: string[]) =>
     .toString()
     .trim();
 
-/** A runner root with a run folder holding a copy of `origin` (a local bare repository, standing for a public one) in `shop`. */
+/** A runner root and a repository (a local bare one, standing for a public one) whose `fix/login` was pushed. */
 function setup() {
   const root = realpathSync(mkdtempSync(join(tmpdir(), "dispand-check-")));
   dirs.push(root);
   const origin = join(root, "origin.git");
   git(root, "init", "-q", "--bare", origin);
-  const folder = join(root, "runs", "run_1");
-  const shop = join(folder, "shop");
+  const shop = join(root, "shop");
   mkdirSync(shop, { recursive: true });
   git(shop, "init", "-q");
   git(shop, "remote", "add", "origin", origin);
@@ -37,14 +36,17 @@ function setup() {
   writeFileSync(join(shop, "fix.txt"), "fixed\n");
   git(shop, "add", ".");
   git(shop, "commit", "-q", "-m", "fix");
-  // Not committed: never in the copy that is checked.
-  writeFileSync(join(shop, "loose.txt"), "loose\n");
+  git(shop, "push", "-q", "origin", "fix/login");
   const sha = git(shop, "rev-parse", "HEAD");
+  // Committed, never pushed: not what is checked.
+  writeFileSync(join(shop, "loose.txt"), "loose\n");
+  git(shop, "add", ".");
+  git(shop, "commit", "-q", "-m", "loose");
   const msg = (command: string, more: Partial<CheckRunMessage> = {}): CheckRunMessage => ({
-    ...{ type: "check.run", requestId: "req_1", runKey: "run_1", repository: origin, branch: "fix/login", directory: "shop" },
+    ...{ type: "check.run", requestId: "req_1", repository: `file://${origin}`, branch: "fix/login" },
     ...{ command, timeoutMs: 60_000, ...more },
   });
-  return { root, folder, shop, sha, msg };
+  return { root, shop, sha, msg };
 }
 
 /**
@@ -83,18 +85,14 @@ function localSandbox() {
   };
 }
 
-test("a check runs on a clean copy of the branch's commit, and says the commit, its exit code and the end of its output", async () => {
+test("a check runs on the branch's pushed commit, cloned alone, and says the commit, its exit code and the end of its output", async () => {
   const s = setup();
   const local = localSandbox();
-  // That commit alone: none of the copy's history.
-  const passed = await runCheck(
-    s.msg('test -f fix.txt && test ! -f loose.txt && test "$(git rev-list --count HEAD)" = 1 && echo fine'),
-    s.folder,
-    local.deps(s.root),
-  );
+  // That commit alone: none of the history, nothing that wasn't pushed.
+  const passed = await runCheck(s.msg('test -f fix.txt && test ! -f loose.txt && test "$(git rev-list --count HEAD)" = 1 && echo fine'), local.deps(s.root));
   expect(passed).toMatchObject({ type: "check.ran", requestId: "req_1", sha: s.sha, exitCode: 0, output: "fine\n" });
   expect(passed.error).toBeUndefined();
-  const failed = await runCheck(s.msg("echo broken >&2; exit 3"), s.folder, local.deps(s.root));
+  const failed = await runCheck(s.msg("echo broken >&2; exit 3"), local.deps(s.root));
   expect(failed).toMatchObject({ sha: s.sha, exitCode: 3, output: "broken\n" });
   // Nothing of it is left behind.
   expect(readdirSync(join(s.root, "checks"))).toEqual([]);
@@ -103,7 +101,7 @@ test("a check runs on a clean copy of the branch's commit, and says the commit, 
 test("a check past its time limit is stopped, with what it wrote so far", async () => {
   const s = setup();
   const local = localSandbox();
-  const ran = await runCheck(s.msg("echo started; sleep 30", { timeoutMs: 1500 }), s.folder, local.deps(s.root));
+  const ran = await runCheck(s.msg("echo started; sleep 30", { timeoutMs: 1500 }), local.deps(s.root));
   expect(ran).toMatchObject({ sha: s.sha, timedOut: true, output: "started\n" });
   expect(ran.exitCode).toBeUndefined();
 });
@@ -113,22 +111,20 @@ test("a check the runner's stop ends is stopped at once, and says the runner is 
   const local = localSandbox();
   const stop = new AbortController();
   const started = Date.now();
-  const running = runCheck(s.msg("echo started; sleep 30"), s.folder, local.deps(s.root, { signal: stop.signal }));
+  const running = runCheck(s.msg("echo started; sleep 30"), local.deps(s.root, { signal: stop.signal }));
   setTimeout(() => stop.abort(), 1000);
   expect(await running).toMatchObject({ error: CHECK_STOPPING });
   expect(Date.now() - started).toBeLessThan(10_000);
   expect(readdirSync(join(s.root, "checks"))).toEqual([]);
 });
 
-test("a check that can't run says why, and runs nothing: another repository, no such branch, no such folder", async () => {
+test("a check that can't run says why, and runs nothing: a repository it can't reach, no such branch", async () => {
   const s = setup();
   const local = localSandbox();
   const marker = join(s.root, "ran");
   const command = `touch ${marker}`;
-  const other = join(s.root, "other.git");
-  git(s.root, "init", "-q", "--bare", other);
-  for (const more of [{ repository: other }, { branch: "nope" }, { directory: "missing" }]) {
-    const ran = await runCheck(s.msg(command, more), s.folder, local.deps(s.root));
+  for (const more of [{ repository: `file://${join(s.root, "missing.git")}` }, { branch: "nope" }]) {
+    const ran = await runCheck(s.msg(command, more), local.deps(s.root));
     expect(ran.error).toMatch(/^The check couldn't run: /);
     expect(ran.sha).toBeUndefined();
   }
@@ -155,11 +151,9 @@ test("a runner takes a check only with a sandbox, at most a few at once; never r
   expect(await sessions().runCheck(s.msg("true"))).toMatchObject({ error: CHECK_NO_SANDBOX });
   const runner = sessions(local.sandbox);
   expect(await runner.runCheck(s.msg("echo fine"))).toMatchObject({ sha: s.sha, exitCode: 0 });
-  // Its worker sees the run folder, reaches only the public internet with no model key, and was removed after.
-  expect(local.made.at(-1)).toEqual({ mounts: [s.folder], options: { model: false, publicOnly: true } });
+  // Its worker sees no run folder, reaches only the public internet with no model key, and was removed after.
+  expect(local.made.at(-1)).toEqual({ mounts: [], options: { model: false, publicOnly: true } });
   expect(local.removals()).toBe(1);
-  // A file where the folder was: refused, not thrown.
-  expect(await runner.runCheck(s.msg("true", { directory: "shop/README.md/x" }))).toMatchObject({ error: expect.any(String) });
   const running = [1, 2, 3, 4].map(() => runner.runCheck(s.msg("sleep 30")));
   expect(await runner.runCheck(s.msg("true"))).toMatchObject({ error: CHECK_BUSY });
   setTimeout(() => runner.stopAll("revoked"), 1000);

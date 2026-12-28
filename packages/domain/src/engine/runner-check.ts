@@ -10,12 +10,14 @@ import type { HarnessAdapter } from "./harness.ts";
 import { type Out, runView } from "./views.ts";
 
 // A trigger's "Done when" check on a commit (`passes`): as a Job that ended well is about to succeed, its runner checks the
-// branch's commit in the Job's run folder (`check.run`); the Job stays running ("Checking…") until the reply, which is
+// branch's commit, cloned from its public repository (`check.run`); the Job stays running ("Checking…") until the reply, which is
 // recorded as proof, then ends as `checkResult` says. One check a Job: the correction loop (tries) is a later slice.
 
 /** What the Job is told when no reply came: offline, gone, timed out, or lost with this server. */
 export const CHECK_LOST = "The check couldn't run: no answer came from its runner.";
 const NO_RUNNER = "The check couldn't run: the Job ran on no runner.";
+/** A trial of the trigger runs no check: nobody started a Job to run the branch's code. */
+export const CHECK_NOT_IN_TRIAL = "The check couldn't run: a trial of the trigger runs none. A Job of the trigger does.";
 /** A check its Job's stop ended: its reply, if one comes, is dropped. */
 export const CHECK_STOPPED = "The check was stopped with its Job.";
 /** How long past its time limit a check may still answer before its Job stops waiting (`waits`, after a restart). */
@@ -60,8 +62,26 @@ export class RunnerChecks {
         await setCheck(tx, runId, check.requestId, { ...check, error: CHECK_LOST, at: new Date().toISOString() });
         return false;
       }
+      if ("trial" in run.trigger && run.trigger.trial) {
+        const at = new Date().toISOString();
+        await addProof(tx, runId, [
+          {
+            kind: "check",
+            requestId: newId("req"),
+            runnerId: null,
+            repository: passes.repository,
+            branch: passes.branch,
+            sha: null,
+            passed: null,
+            startedAt: at,
+            at,
+            error: CHECK_NOT_IN_TRIAL,
+          },
+        ]);
+        return false;
+      }
       const [step] = await tx
-        .select({ runnerId: stepRuns.runnerId, start: stepRuns.start })
+        .select({ runnerId: stepRuns.runnerId })
         .from(stepRuns)
         .where(and(eq(stepRuns.runId, runId), isNotNull(stepRuns.runnerId)))
         .orderBy(desc(stepRuns.startedAt))
@@ -71,19 +91,18 @@ export class RunnerChecks {
         ...{ kind: "check", requestId: newId("req"), runnerId: step?.runnerId ?? null, repository: passes.repository, branch: passes.branch },
         ...{ sha: null, passed: null, startedAt: now, at: null },
       };
-      const runKey = step?.start?.runKey;
-      if (!step?.runnerId || !runKey) {
+      if (!step?.runnerId) {
         await addProof(tx, runId, [{ ...item, error: NO_RUNNER, at: now }]);
         return false;
       }
       await addProof(tx, runId, [item]);
       await this.shown(tx, runId, out);
-      return { runnerId: step.runnerId, requestId: item.requestId, runKey, passes };
+      return { runnerId: step.runnerId, requestId: item.requestId, passes };
     });
     this.host.publish(out);
     if (typeof send !== "object") return send ?? false;
-    const { runnerId, requestId, runKey, passes } = send;
-    const msg = { type: "check.run" as const, requestId, runKey, ...passes, timeoutMs: passes.minutes * 60_000 };
+    const { runnerId, requestId, passes } = send;
+    const msg = { type: "check.run" as const, requestId, ...passes, timeoutMs: passes.minutes * 60_000 };
     this.asked.add(requestId);
     const ask = this.shared.adapter.runCheck ? this.shared.adapter.runCheck(runnerId, msg) : Promise.reject(new Error("no runner adapter"));
     this.shared.keep(

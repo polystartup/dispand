@@ -1,9 +1,9 @@
 import { expect, test } from "vitest";
-import { CheckBranch, CheckCommand, CheckDirectory, CheckRanMessage, CheckRepository } from "./checks.ts";
+import { CheckBranch, CheckCommand, CheckRanMessage, CheckRepository } from "./checks.ts";
 
 const ok = (schema: { safeParse: (v: unknown) => { success: boolean } }, values: unknown[]) => values.map((v) => schema.safeParse(v).success);
 
-test("a check names a public repository's https address, a plain branch, a folder in the run folder and a one-line command", () => {
+test("a check names a public repository's https address, a plain branch and a one-line command", () => {
   expect(ok(CheckRepository, ["https://github.com/owner/name", "https://gitlab.example.org/group/sub/name.git"])).toEqual([true, true]);
   const repositories = ["http://github.com/a/b", "https://user:pw@github.com/a/b", "https://github.com:8443/a/b", "https://github.com/a/b?x=1"];
   expect(ok(CheckRepository, [...repositories, "https://github.com/a", "https://localhost/a/b", "git@github.com:a/b.git", "file:///a/b"])).toEqual(
@@ -13,8 +13,6 @@ test("a check names a public repository's https address, a plain branch, a folde
   expect(ok(CheckBranch, ["-x", "a..b", "a//b", "a/", "a.lock", "a b", "a;rm", "HEAD@{1}", "", "/main", ".hidden", "fix/.hidden", "a.lock/b"])).toEqual(
     Array(13).fill(false),
   );
-  expect(ok(CheckDirectory, [".", "shop", "apps/web"])).toEqual([true, true, true]);
-  expect(ok(CheckDirectory, ["", "/etc", "../x", "a/../b", "a//b", "./a", "a/."])).toEqual(Array(7).fill(false));
   expect(CheckCommand.parse("  npm test ")).toBe("npm test");
   expect(ok(CheckCommand, ["", "   ", "npm test\nrm -rf /", "a".repeat(2001)])).toEqual(Array(4).fill(false));
 });

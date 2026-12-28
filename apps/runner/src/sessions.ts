@@ -1,4 +1,4 @@
-import { lstatSync, mkdirSync, readFileSync, rmSync } from "node:fs";
+import { mkdirSync, readFileSync, rmSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import {
   atLeast,
@@ -22,7 +22,7 @@ import {
   type SessionStart,
 } from "@dispand/runner-protocol";
 import { BypassRefused, type ClaudeDeps, startClaudeSession } from "./claude.ts";
-import { CHECK_BUSY, CHECK_NO_FOLDER, CHECK_NO_SANDBOX, CHECK_NOT_STARTED, CHECK_STOPPING, MAX_CHECKS, runCheck } from "./check.ts";
+import { CHECK_BUSY, CHECK_NO_SANDBOX, CHECK_NOT_STARTED, CHECK_STOPPING, MAX_CHECKS, runCheck } from "./check.ts";
 import { asRun } from "./native-permissions.ts";
 import { realOf } from "./boundary.ts";
 import { type CodexDeps, startCodexSession } from "./codex/session.ts";
@@ -657,7 +657,7 @@ export class Sessions {
         keepDays: this.config.keepRunsDays ?? 0,
         atStart,
         lastUse: this.lastUse,
-        inUse: (runKey) => this.runInUse(runKey, "") || this.checking.has(runKey),
+        inUse: (runKey) => this.runInUse(runKey, ""),
         removing: async (runKey, remove) => {
           this.removing.add(runKey);
           try {
@@ -828,15 +828,12 @@ export class Sessions {
     return { type: "files.sent", requestId: msg.requestId, ...(error ? { error } : {}) };
   }
 
-  /** Run folders a check copies from now, with how many: the sweep leaves them. */
-  private readonly checking = new Map<string, number>();
   /** Each running check's stop: a shutdown, a revocation or any `stopAll` ends them, as it ends sessions. */
   private readonly checkStops = new Set<AbortController>();
 
   /**
-   * Runs a "Done when" check on a commit in a run folder (`check.run`, protocol 66, `check.ts`): refused while the runner
-   * drains or stops, as a start is, and for a run folder that isn't there (or is being removed). Its folder is in use
-   * while it runs, so no sweep removes it. Only on a runner with a sandbox, `MAX_CHECKS` at once. Never
+   * Runs a "Done when" check on a public repository's commit (`check.run`, protocol 66, `check.ts`): refused while the
+   * runner drains or stops, as a start is. No run folder is involved. Only on a runner with a sandbox, `MAX_CHECKS` at once. Never
    * rejects: what fails on the way (a full disk, a file where a folder was) is a check that couldn't run.
    */
   async runCheck(msg: CheckRunMessage): Promise<CheckRanMessage> {
@@ -846,25 +843,20 @@ export class Sessions {
     if (!this.options.sandbox) return refused(CHECK_NO_SANDBOX);
     if (this.checkStops.size >= MAX_CHECKS) return refused(CHECK_BUSY);
     try {
-      return await this.checkIn(msg, refused);
+      return await this.checkIn(msg);
     } catch {
       return refused(CHECK_NOT_STARTED);
     }
   }
 
-  private async checkIn(msg: CheckRunMessage, refused: (error: string) => CheckRanMessage): Promise<CheckRanMessage> {
+  private async checkIn(msg: CheckRunMessage): Promise<CheckRanMessage> {
     const root = realOf(this.config.roots[0]!);
-    const folder = join(root, "runs", msg.runKey);
-    if (this.removing.has(msg.runKey) || realOf(folder) !== folder || !lstatSync(folder, { throwIfNoEntry: false })?.isDirectory())
-      return refused(CHECK_NO_FOLDER);
-    if (!this.lastUse.use(msg.runKey)) return refused(CHECK_NO_FOLDER);
-    this.checking.set(msg.runKey, (this.checking.get(msg.runKey) ?? 0) + 1);
     // A stop ends it, as it ends a session: answered, and its worker or process gone before the runner is.
     const stop = new AbortController();
     if (this.refusing) stop.abort();
     this.checkStops.add(stop);
-    const named = `check ${msg.requestId} of run ${msg.runKey}`;
-    const running = runCheck(msg, folder, { root, signal: stop.signal, sandbox: this.options.sandbox!, remove: (worker) => removed(worker, named) });
+    const named = `check ${msg.requestId}`;
+    const running = runCheck(msg, { root, signal: stop.signal, sandbox: this.options.sandbox!, remove: (worker) => removed(worker, named) });
     const settled = running.then(
       () => undefined,
       () => undefined,
@@ -875,10 +867,6 @@ export class Sessions {
     } finally {
       this.checkStops.delete(stop);
       this.inFlight.delete(settled);
-      const left = this.checking.get(msg.runKey)! - 1;
-      if (left) this.checking.set(msg.runKey, left);
-      else this.checking.delete(msg.runKey);
-      if (!left && !this.runInUse(msg.runKey, "")) this.lastUse.date([msg.runKey]);
     }
   }
 

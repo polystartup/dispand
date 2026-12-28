@@ -1,4 +1,4 @@
-import { CHECK_MINUTES, CheckBranch, CheckCommand, CheckDirectory, CheckRepository } from "@dispand/runner-protocol";
+import { CHECK_MINUTES, CheckBranch, CheckCommand, CheckRepository } from "@dispand/runner-protocol";
 import { z } from "zod";
 import { Filter } from "../data/query.ts";
 import type { MessageKey } from "../messages/index.ts";
@@ -209,15 +209,14 @@ export const Concurrency = z.enum(["parallel", "one-at-a-time"]);
 export const RateCap = z.number().int().min(1).max(1000);
 
 /**
- * A command a person set, run by the Job's runner on its branch's commit as the Job ends (`engine/runner-check.ts`): a
- * public repository's copy in the run folder (`directory`), and its time limit in minutes.
+ * A command a manager set, run by the Job's runner on its branch's commit as the Job ends (`engine/runner-check.ts`): the
+ * commit the Job pushed to that public repository's branch, cloned anonymously, and its time limit in minutes.
  */
 export const PassesCheck = z
   .object({
     command: CheckCommand,
     repository: CheckRepository,
     branch: CheckBranch,
-    directory: CheckDirectory.default("."),
     minutes: z.int().min(CHECK_MINUTES.min).max(CHECK_MINUTES.max).default(CHECK_MINUTES.default),
   })
   .strict();

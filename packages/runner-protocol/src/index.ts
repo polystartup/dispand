@@ -97,7 +97,6 @@ export {
   CHECK_PROTOCOL,
   CheckBranch,
   CheckCommand,
-  CheckDirectory,
   type CheckRanMessage,
   CheckRepository,
   type CheckRunMessage,

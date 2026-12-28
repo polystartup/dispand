@@ -86,14 +86,14 @@
   transaction that writes them, and they go with the enrollment. A window kept from an earlier report, or
   reported again as it is stored (same key, percent and reset: the runner sends the ones an update left out), says when it
   first came (`reportedAt`), so it never passes for newer than another runner's. Only its subscriber reads them (`spending.mine`).
-- **A Done when check (protocol 65):** `check.run` (only to a runner on 65 or later, `CHECK_PROTOCOL`; refused by the hub
+- **A Done when check (protocol 66):** `check.run` (only to a runner on 66 or later, `CHECK_PROTOCOL`; refused by the hub
   on a draining connection, as a start is) asks the runner a Job's step last ran on to run a trigger's check command on a
   branch's latest commit (`check.ts`). The runner refuses it while it drains or stops, without a sandbox (a plain install),
-  past `MAX_CHECKS` (4) at once, and for a run folder that is gone; it marks the folder in use so no sweep removes it
-  meanwhile, and runs a POSIX script in a worker of its own (the run folder read-only, no model route, the public internet only: `publicOnly`) with git's hooks, `fsmonitor`, credential helpers, ssh commands, lazy fetches and global configuration off: the copy in the run folder must have `origin` set to the
-  repository, the repository must answer an `ls-remote` with no credential (public), and `refs/heads/<branch>` must name a
-  commit; that commit alone is fetched, one deep, into a scratch folder under the root's `checks`, and the command runs there, its
-  errors on its output. Its time limit (1 to 120 minutes, 20 by default), the runner's stop and a `stopAll` (a revocation)
+  and past `MAX_CHECKS` (4) at once. No run folder is involved: it runs a POSIX script in a worker of its own (no run
+  folder mounted, no model route, the public internet only: `publicOnly`) with git's hooks, `fsmonitor`, credential
+  helpers, ssh commands and global configuration off: the repository must answer an `ls-remote` for `refs/heads/<branch>`
+  with no credential (public; exit 2, no such branch), and that branch's commit alone is cloned, one deep, into a scratch
+  folder under the root's `checks` (a SHA-256 repository too), and the command runs there, its errors on its output. Its time limit (1 to 120 minutes, 20 by default), the runner's stop and a `stopAll` (a revocation)
   remove its worker, retried until the runtime confirms it (`removed`); `check.ran` carries the commit, the exit code,
   whether it ran out of time and the last 16 KiB of its output, or why it couldn't run. The engine records the check in the
   Job's proof as it sends it (`engine/runner-check.ts`) and ends the Job with the reply; one lost (no reply past its limit

@@ -10,7 +10,7 @@ import { FilterRows } from "../data/ViewBar.tsx";
 import { FormField } from "../settings/parts.tsx";
 
 /** A command run on the branch's latest commit, on the runner the Job used (`PassesCheck` on the server). */
-export type Passes = { command: string; repository: string; branch: string; directory?: string; minutes?: number };
+export type Passes = { command: string; repository: string; branch: string; minutes?: number };
 /**
  * A trigger's check on what each Job leaves behind: a table it adds or changes a row in, what the row that started it
  * says, and a command that passes on a commit.
@@ -29,7 +29,6 @@ export function doneWhenOf(check: DoneWhen | null, rowTableId: string | null): D
     p && p.command.trim() && p.repository.trim() && p.branch.trim()
       ? {
           ...{ command: p.command.trim(), repository: p.repository.trim(), branch: p.branch.trim() },
-          ...(p.directory?.trim() ? { directory: p.directory.trim() } : {}),
           ...(p.minutes !== undefined ? { minutes: p.minutes } : {}),
         }
       : undefined;
@@ -118,7 +117,6 @@ const PASSES_FIELDS = [
   ["command", "npm test"],
   ["repository", "https://github.com/owner/repository"],
   ["branch", "main"],
-  ["directory", "."],
 ] as const;
 
 /** The command part: kept as typed until a command, repository and branch are all set (`doneWhenOf`). */
@@ -130,7 +128,7 @@ function PassesFields({ value, onChange }: { value: Passes | undefined; onChange
     <FormField key={key} label={t(`doneWhen.passes.${key}`)} htmlFor={`trigger-done-${key}`}>
       <Input
         id={`trigger-done-${key}`}
-        maxLength={{ command: 2000, repository: 300, branch: 200, directory: 500 }[key]}
+        maxLength={{ command: 2000, repository: 300, branch: 200 }[key]}
         value={p[key] ?? ""}
         placeholder={placeholder}
         spellCheck={false}

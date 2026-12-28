@@ -176,8 +176,8 @@ test("a drain report sent before a person stopped waiting doesn't put the deadli
 
 test("a check is sent to a runner on 66 or later and answered by it; an older or draining one is refused it, as a start is", async () => {
   const check = (requestId: string) => ({
-    ...{ type: "check.run" as const, requestId, runKey: "run_1", repository: "https://github.com/a/b", branch: "main" },
-    ...{ directory: ".", command: "npm test", timeoutMs: 60_000 },
+    ...{ type: "check.run" as const, requestId, repository: "https://github.com/a/b", branch: "main" },
+    ...{ command: "npm test", timeoutMs: 60_000 },
   });
   const old = await connected(65);
   expect(await old.hub.runCheck(old.runnerId, check("req_old"))).toMatchObject({ error: CHECK_NEEDS_UPDATE });

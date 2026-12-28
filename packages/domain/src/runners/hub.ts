@@ -494,7 +494,7 @@ export class RunnerHub {
   }
 
   /**
-   * Has the runner check a commit in a run folder (`check.run`, protocol 66), waiting up to the check's time limit and two
+   * Has the runner check a public repository's commit (`check.run`, protocol 66), waiting up to the check's time limit and two
    * minutes more for the copy and the worker. Traced and counted by outcome: `passed`, `failed` (its exit code or its time
    * limit), `refused` (it couldn't run, the runner says why) or `lost` (offline, gone or timed out, thrown).
    */

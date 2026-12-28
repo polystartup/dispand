@@ -637,14 +637,13 @@
   trigger's **Done when** may name a command (`PassesCheck`): only a manager sets or changes it, on the sheet
   (`checkPassesBy`, as a harness's permissions are a manager's; a member, an agent's proposal, a Job's own call and a
   plugin's trigger are refused), only for an agent whose harness has a runner (`doneWhenRunner`), and an imported archive never restores one, on a trigger or on a Job still going (`imports/values.ts`). When a Job ends well, the server sends it to the runner the Job's last step ran
-  on (`RunnerHub.runCheck`, protocol 65; refused on a draining connection, and by the runner while it drains or stops). Only
-  a runner with a sandbox takes it, four at most at once: a plain install refuses it, `allowBypass` or not. In a worker of its own (the run folder read-only, a scratch folder its only writable one, the public internet only, as a tool's worker, no workspace secret, no model key), a script checks that the run folder's copy has `origin` set to that repository and that the repository answers
-  without any credential, and fetches the branch's latest commit alone into the scratch folder, with git's hooks, `fsmonitor`, credential helpers, ssh commands, lazy fetches and global configuration off, so nothing the Job left in its folder runs; then the command runs there.
+  on (`RunnerHub.runCheck`, protocol 66; refused on a draining connection, and by the runner while it drains or stops). Only
+  a runner with a sandbox takes it, four at most at once: a plain install refuses it, `allowBypass` or not. In a worker of its own (no run folder, a scratch folder its only storage, the public internet only, as a tool's worker, no workspace secret, no model key), a script asks the repository for the branch without any credential, so a repository that isn't public gives no check, and clones the branch's latest commit alone into the scratch folder, with git's hooks, `fsmonitor`, credential helpers, ssh commands and global configuration off; nothing of the Job's run folder is read. Then the command runs there. A trial of the trigger runs no check: nobody started a Job to run the branch's code, and its check fails as not run.
   Its time limit (20 minutes by default, 120 at most), the runner's stop and its revocation remove its worker, retried until
   the runtime confirms it is gone; a Job stopped while it checks ends its check, and a late reply is dropped. Its output's
   last 16 KiB are stored as content: shown to whoever reads the Job, removed by retention, written to an archive as
-  content. Accepted: the command's code is the Job's commit, so a steered Job can make it pass (it shows the commit it ran
-  on); a check its Job's stop ended runs on to its time limit (no message stops it on the runner), its result dropped; the
+  content. Accepted: the command's code is the commit the Job pushed, so a steered Job can make it pass (it shows the commit it ran
+  on), and a branch someone else pushed to meanwhile is checked as it is then; a check its Job's stop ended runs on to its time limit (no message stops it on the runner), its result dropped; the
   repository's public state is read when the check runs.
 - **A Job's note reaches one person, as plain text that names who wrote it.** `notes_leave` (`notes/notes.ts`) stores
   plain text, at most 2,000 characters and 3 notes a Job (counted under the run's lock), for the person an Approval of

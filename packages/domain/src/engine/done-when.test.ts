@@ -1,7 +1,8 @@
 import { call } from "@orpc/server";
 import { and, eq } from "drizzle-orm";
 import { expect, onTestFinished, test, vi } from "vitest";
-import { audit, events, rows, runs } from "../db/schema.ts";
+import { STEERED_START_PROTOCOL } from "@dispand/runner-protocol";
+import { audit, events, rows, runners, runs } from "../db/schema.ts";
 import { stored } from "../messages/index.ts";
 import { callPlatformTool } from "../platform/call.ts";
 import { router } from "../rpc/router.ts";
@@ -9,7 +10,7 @@ import { asCli, launchedStep, ownerContext, personContext, runnerWithClis } from
 import type { DoneWhen, TriggerConfig } from "../triggers/model.ts";
 import { MAX_CLAIMS } from "../jobs/proof.ts";
 import { IMPORT, ROW_WRITES } from "./done-when.ts";
-import { CHECK_LOST, CHECK_STOPPED } from "./runner-check.ts";
+import { CHECK_LOST, CHECK_NOT_IN_TRIAL, CHECK_STOPPED } from "./runner-check.ts";
 import { Engine } from "./engine.ts";
 import { Scheduler } from "./scheduler.ts";
 import { FakeAdapter } from "./test-support.ts";
@@ -48,7 +49,7 @@ async function setup() {
     const { eventId } = (await runOf(runId)).trigger as { eventId: string };
     return (await context.db.select({ rowId: events.rowId }).from(events).where(eq(events.id, eventId)))[0]!.rowId;
   };
-  return { context, clerk, reminders, invoices, status, scheduler, trigger, start, job, end, runOf, rowOf, adapter, harness, engine };
+  return { context, runnerId, clerk, reminders, invoices, status, scheduler, trigger, start, job, end, runOf, rowOf, adapter, harness, engine };
 }
 
 test("a Job that added no row to the table its check names is failed, with why; one that did succeeds; each keeps its own check", async () => {
@@ -200,19 +201,17 @@ test("an agent's reports are kept on its Job as claims, after none of its checks
   expect(row!.details).toEqual({ tool: "report_proof" });
 });
 
-const passes = { command: "pnpm test", repository: "https://github.com/acme/shop", branch: "fix/login", directory: "shop", minutes: 20 };
+const passes = { command: "pnpm test", repository: "https://github.com/acme/shop", branch: "fix/login", minutes: 20 };
 
-test("a Job whose trigger asks for a check is checked by its runner on its run folder's commit, then ends as the check says", async () => {
+test("a Job whose trigger asks for a check is checked by its runner on the branch's pushed commit, then ends as the check says", async () => {
   const s = await setup();
   const go = await s.trigger({ kind: "manual", placement: "button" }, { passes });
   expect(go.doneWhen).toEqual({ passes });
 
   const good = await s.start(go.id);
-  const { runnerId, start } = await launchedStep(s.context.db, good);
+  const { runnerId } = await launchedStep(s.context.db, good);
   await s.end(good);
-  expect(s.adapter.checks).toEqual([
-    [runnerId, { type: "check.run", requestId: expect.any(String), runKey: start!.runKey, ...passes, timeoutMs: 20 * 60_000 }],
-  ]);
+  expect(s.adapter.checks).toEqual([[runnerId, { type: "check.run", requestId: expect.any(String), ...passes, timeoutMs: 20 * 60_000 }]]);
   expect(await s.runOf(good)).toMatchObject({
     status: "succeeded",
     proof: [{ kind: "check", runnerId, repository: passes.repository, branch: passes.branch, sha: "a".repeat(40), passed: true, exitCode: 0, output: "ok" }],
@@ -259,6 +258,21 @@ test("a Job whose trigger asks for a check is checked by its runner on its run f
   expect((await s.runOf(stopped)).proof).toMatchObject([{ error: CHECK_STOPPED, sha: null }]);
 });
 
+test("a trial of a trigger runs no check: nobody started a Job to run the branch's code, and it fails as not run", async () => {
+  const s = await setup();
+  // A trial runs steered: on a runner that starts steered sessions.
+  await s.context.db.update(runners).set({ protocolVersion: STEERED_START_PROTOCOL }).where(eq(runners.id, s.runnerId));
+  const weekly = await s.trigger({ kind: "schedule", cron: "0 9 * * 1", timezone: "Europe/Paris" }, { passes });
+  const tried = await s.engine.startFromInput(weekly.id, s.context.ownerId, { kind: "schedule", scheduledFor: new Date().toISOString() }, { trial: true });
+  await s.end(tried);
+  expect(s.adapter.checks).toEqual([]);
+  expect(await s.runOf(tried)).toMatchObject({
+    status: "failed",
+    error: stored("engine.fail.doneWhen.checkCouldntRun", { reason: CHECK_NOT_IN_TRIAL }),
+    proof: [{ kind: "check", runnerId: null, sha: null, passed: null, error: CHECK_NOT_IN_TRIAL }],
+  });
+});
+
 test("a check command is a manager's, for an agent on a runner: never one a member or a Job sets", async () => {
   const s = await setup();
   const go = await s.trigger({ kind: "manual", placement: "button" }, { wroteIn: s.reminders.id });
@@ -273,7 +287,7 @@ test("a check command is a manager's, for an agent on a runner: never one a memb
   await expect(
     call(router.triggers.create, { agentId: s.clerk.id, name: "Mine", instructions: "Work.", config: button0, doneWhen: { passes } }, { context: member }),
   ).rejects.toMatchObject({ data: { key: "triggers.invalid.doneWhenByJob" } });
-  // An agent on Dispand's cloud has no run folder to check.
+  // An agent on Dispand's cloud has no runner to check on.
   const cloud = await call(
     router.harnesses.create,
     { type: "cloud", name: "Claude API", kind: "anthropic", apiKey: "sk-ant-test", model: "claude-opus-5-5", systemPrompt: "" },

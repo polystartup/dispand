@@ -1,9 +1,9 @@
 import { z } from "zod";
 import { id, short, string } from "./bounds.ts";
 
-// A "Done when" check a runner makes on a commit (protocol 66): the server names a run folder's repository and branch, and
-// the command a person set; the runner runs it on a clean copy of the branch's commit, apart from any session, and says
-// the commit it checked, the exit code and the end of the output.
+// A "Done when" check a runner makes on a commit (protocol 66): the server names a public repository's branch and the command
+// a manager set; the runner clones that branch's commit from the repository, anonymously, and runs the command on it apart
+// from any session and any run folder, then says the commit it checked, the exit code and the end of the output.
 
 /** The first version whose runners take `check.run`: the server asks an older one for no check, and its Job is told why. */
 export const CHECK_PROTOCOL = 66;
@@ -23,7 +23,7 @@ export const CheckCommand = string(MAX_CHECK_COMMAND)
 
 /**
  * A public repository's https address, as anyone may clone it: no user, password, port, query or fragment. The runner
- * checks it is public (it lists it with no credential) and that the run folder's copy is that repository's.
+ * clones it with no credential, so a repository that isn't public gives no check.
  */
 export const CheckRepository = string(300).refine((value) => {
   try {
@@ -49,24 +49,16 @@ export const CheckRepository = string(300).refine((value) => {
  */
 export const CheckBranch = string(200).regex(/^(?![-/])(?!.*\.\.)(?!.*\/\/)(?!.*[/.]$)(?!(?:.*\/)?\.)(?!.*\.lock(?:\/|$))[A-Za-z0-9._/-]+$/, "a branch's name");
 
-/** Where the repository's copy is in the run folder: `.` for the folder itself, else a relative path with plain parts. */
-export const CheckDirectory = string(500).refine(
-  (path) => path === "." || path.split("/").every((part) => part !== "" && part !== "." && part !== ".." && /^[A-Za-z0-9._-]+$/.test(part)),
-  "a relative path in the run folder, or .",
-);
-
 /**
- * Runs a check on the branch's commit in a run folder (`runKey`, protocol 66), apart from any session: in a worker of its
- * own on a container runner (the sessions' route, no model key, no secret of the workspace), else as a process of its own.
+ * Runs a check on the branch's commit, cloned from the public repository (protocol 66), apart from any session: in a worker
+ * of its own on a runner with a sandbox (public internet only, no model key, no secret of the workspace, no run folder).
  * Not numbered, not acked: a reply lost past its time limit fails its Job (`engine/runner-check.ts`).
  */
 export const CheckRunMessage = z.object({
   type: z.literal("check.run"),
   requestId: id().min(1),
-  runKey: string(100).regex(/^[A-Za-z0-9_-]+$/),
   repository: CheckRepository,
   branch: CheckBranch,
-  directory: CheckDirectory,
   command: CheckCommand,
   timeoutMs: z
     .int()

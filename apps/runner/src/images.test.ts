@@ -83,10 +83,8 @@ test("› every server-triggered launch is refused by the image until the sandbo
     {
       type: "check.run",
       requestId: "q_check",
-      runKey: "k",
       repository: "https://github.com/a/b",
       branch: "main",
-      directory: ".",
       command: "true",
       timeoutMs: 60_000,
     },
