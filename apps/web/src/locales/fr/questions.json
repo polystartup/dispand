@@ -862,6 +862,7 @@
         "readAudit": "Lire l'Audit, jamais les connexions ni les changements de mot de passe",
         "deleteAgents": "Supprimer les agents de l'espace de travail avec leurs déclencheurs, y compris les déclencheurs privés et la mémoire privée de chacun, et arrêter leurs Jobs, sur votre clic dans la page",
         "changeAgents": "Lire les agents de l'espace de travail avec leurs instructions ; créer des agents sans table, outil ni compétence, et changer le nom, le modèle et les instructions des agents, sur votre clic dans la page",
+        "setBudgets": "Lire et fixer le budget, la limite par Job et le fuseau horaire de l'espace de travail, et les budgets et limites par Job de ses agents, sur votre clic dans la page",
         "read": "Lire {{tables}}"
       },
       "destroys": "Cette page peut détruire des données",

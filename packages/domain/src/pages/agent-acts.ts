@@ -13,11 +13,11 @@ import type { PageRead } from "./reads.ts";
 // a plugin's agent, whose plugin says what it is.
 
 /** The agents a page may manage: the workspace's own, open to everyone, neither built in nor a plugin's. */
-const manageable = (workspaceId: string): SQL =>
+export const manageable = (workspaceId: string): SQL =>
   and(eq(agents.workspaceId, workspaceId), eq(agents.access, "workspace"), isNull(agents.builtIn), isNull(agents.pluginId))!;
 
 /** Refuses an agent out of reach, whatever it is, with one answer. */
-async function inReach(db: Db | Tx, workspaceId: string, id: string): Promise<void> {
+export async function inReach(db: Db | Tx, workspaceId: string, id: string): Promise<void> {
   const [found] = await db
     .select({ id: agents.id })
     .from(agents)

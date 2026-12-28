@@ -159,6 +159,10 @@
   refused, never written over (`read`). Instructions are read by every member: a page that also reads the Audit could write
   what it read there into an agent's instructions on a manager's click, as a page that writes a table could into a row; the
   manager approved both powers, and the card says so in red when a version holds both (`agentsInstructionsAudit`).
+  Set budgets and limits per Job (`pages/budget-acts.ts`) makes Settings › Spending's own writes (`changeBudget`,
+  `changeJobLimit`, `changeTimeZone`) as the opener, for the workspace and the agents Change agents reaches, never a trigger;
+  in the write's transaction, its locks held, it checks the opener still manages the workspace, the agent is still in reach,
+  and the setting is what the page read (`before`), then writes its `page.used` row. It reads settings, never spending.
   **Accepted:** a table given to the trigger's agent while a switch is being saved isn't seen by it: holding the agent would take it after
   the trigger, against the order every path locks them in (agent first, `engine/step-rows.ts`). The tables it names are held.
   **Accepted:** this proves the person was acting in the page a moment ago, not which button they meant; the server can't check it, as the page's code runs in their browser.

@@ -862,6 +862,7 @@
         "readAudit": "Read the Audit, never people's sign-ins and password changes",
         "deleteAgents": "Delete the workspace's agents with their triggers, everyone's private triggers and private memory with them included, and stop their Jobs, on your click in the page",
         "changeAgents": "Read the workspace's agents with their instructions; make agents with no table, tool or skill, and change agents' names, models and instructions, on your click in the page",
+        "setBudgets": "Read and set the workspace's budget, limit per Job and time zone, and its agents' budgets and limits per Job, on your click in the page",
         "read": "Read {{tables}}"
       },
       "destroys": "This page can destroy data",

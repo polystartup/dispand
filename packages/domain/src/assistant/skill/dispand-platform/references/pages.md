@@ -157,6 +157,15 @@ agent changed since you opened it"): read it again.
 `deleteAgents: true` adds `agents_remove` with `{ agentId }`, refused while a workflow uses the agent; give `changeAgents` too
 to list them.
 
+`setBudgets: true` uses manager rights too. `budgets_overview` with `{}` answers `{ timeZone, budget, jobLimitCents, agents }`:
+the workspace's monthly budget (`{ period, cents }`, null: none), its limit per Job in cents, and the same agents as
+`agents_overview` with `id`, `name`, `budget` (`{ period: "day" | "month", cents }` or null) and `jobLimitCents` (null: the
+workspace's). Never what anything spent. On the person's click, `budgets_set` with `{ change, before }` (`change`:
+`{ scope: "workspace", cents }` or `{ scope: "agent", agentId, budget }`, null for none), `job_limits_set` with
+`{ change, before }` (`{ scope: "workspace", cents }` or `{ scope: "agent", agentId, cents }`, null: it inherits) and
+`time_zone_set` with `{ timeZone, before }`; `before` is the setting as the page read it, and the call is refused when it
+changed since ("This setting changed since the page read it"): read it again.
+
 ## Turning triggers on and off
 
 `switchTriggers: { triggers: [ids], agents: [ids] }` (either or both) lets the page turn on and off the workspace triggers
