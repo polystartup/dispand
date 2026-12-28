@@ -6,7 +6,8 @@ import { join } from "node:path";
 import { createInterface } from "node:readline";
 import { PassThrough } from "node:stream";
 import { expect, onTestFinished, test, vi } from "vitest";
-import { attachmentIds, FILE_ARGS_NOTE, FILE_NAME_HEADER, noteFileArgs, safeName, withPaths } from "./file-args.ts";
+import { MAX_FILE_BYTES } from "@dispand/runner-protocol";
+import { attachmentIds, fetchJobFile, FILE_ARGS_NOTE, FILE_NAME_HEADER, noteFileArgs, safeName, withPaths } from "./file-args.ts";
 import { runProxy } from "./mcp-proxy.ts";
 
 test("only whole file references are file arguments, at any depth up to the bound, each once; a bare id isn't one", () => {
@@ -154,4 +155,18 @@ test("a call the plugin has is cancelled at once, not behind another call's file
   expect(p.got[0]!.result.content[0]!.text).toBe("stopped");
   await vi.waitFor(() => expect(p.got.map((m) => m.id)).toEqual([1, 2]));
   expect(await p.end()).toBe(0);
+});
+
+test("a Job file that can't be fetched is refused with why: Dispand unreachable, an error, or a body over the cap", async () => {
+  const http = createServer((req, res) => {
+    if (req.url === "/files/att_boom") res.writeHead(500).end();
+    else res.writeHead(200).end(Buffer.alloc(MAX_FILE_BYTES + 1));
+  });
+  await new Promise<void>((done) => http.listen(0, "127.0.0.1", done));
+  const url = `http://127.0.0.1:${(http.address() as AddressInfo).port}/files`;
+  onTestFinished(() => new Promise<void>((done) => http.close(() => done())));
+  expect(await fetchJobFile(url, "t", "att_boom")).toEqual({ refused: "Dispand refused att_boom (500)" });
+  expect(await fetchJobFile(url, "t", "att_big")).toEqual({ refused: "att_big is larger than 10 MiB" });
+  await new Promise<void>((done) => http.close(() => done()));
+  expect(await fetchJobFile(url, "t", "att_ok")).toEqual({ refused: "Dispand couldn't be reached" });
 });
