@@ -113,7 +113,10 @@ export function ownAppRoute(address: () => Promise<string | undefined>) {
           return deny("403 Forbidden", REFUSED_NOTE);
         const host = await address();
         // Gone meanwhile (the proxy's sockets stay half open, so its end is enough): nothing is opened for it.
-        if (client.destroyed || client.readableEnded) return;
+        if (client.destroyed || client.readableEnded) {
+          client.destroy();
+          return;
+        }
         if (!host) return deny("502 Bad Gateway", unanswered(port));
         const upstream = connect({ host, port });
         track(upstream);

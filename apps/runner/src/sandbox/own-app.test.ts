@@ -240,7 +240,8 @@ test("a request or a tunnel gone while the worker's address is read opens nothin
   let answer: (host: string) => void = () => {};
   const route = ownAppRoute(() => new Promise<string>((done) => (answer = done)));
   const slow = createServer((req, res) => void route.request(req, res, new URL(req.url!)));
-  slow.on("connect", (req, client, head) => route.tunnel(client, head, appPort, () => {}));
+  const tunnels: import("node:stream").Duplex[] = [];
+  slow.on("connect", (req, client, head) => (tunnels.push(client), route.tunnel(client, head, appPort, () => {})));
   const port = await listen(slow);
   reached.length = 0;
   try {
@@ -259,6 +260,8 @@ test("a request or a tunnel gone while the worker's address is read opens nothin
     answer("127.0.0.1");
     await new Promise((r) => setTimeout(r, 300));
     expect(reached).toEqual([]);
+    // Its proxy side is closed too, not left half open.
+    expect(tunnels.map((t) => t.destroyed)).toEqual([true]);
   } finally {
     slow.close();
   }
