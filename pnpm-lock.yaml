@@ -279,8 +279,8 @@ importers:
         specifier: 0.15.40
         version: 0.15.40(@opentelemetry/api@1.10.0)(@opentelemetry/exporter-trace-otlp-http@0.302.0(@opentelemetry/api@1.10.0))(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(use-sync-external-store@1.7.0(react@19.3.1))
       '@assistant-ui/react-markdown':
-        specifier: 0.14.27
-        version: 0.14.27(@assistant-ui/react@0.15.40(@opentelemetry/api@1.10.0)(@opentelemetry/exporter-trace-otlp-http@0.302.0(@opentelemetry/api@1.10.0))(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(use-sync-external-store@1.7.0(react@19.3.1)))(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(supports-color@7.2.0)
+        specifier: 0.14.29
+        version: 0.14.29(@assistant-ui/react@0.15.40(@opentelemetry/api@1.10.0)(@opentelemetry/exporter-trace-otlp-http@0.302.0(@opentelemetry/api@1.10.0))(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(use-sync-external-store@1.7.0(react@19.3.1)))(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(supports-color@7.2.0)
       '@dagrejs/dagre':
         specifier: ^3.1.5
         version: 3.1.5
@@ -791,8 +791,8 @@ packages:
       react:
         optional: true
 
-  '@assistant-ui/react-markdown@0.14.27':
-    resolution: {integrity: sha512-GpeYzaLut5HYyh6O/Irj1MGaSSZOp3xsfay7QOFndug4T6dNGtNeO988wSOYZG9W2re5gJM1ModP7V3Ppsjy8Q==}
+  '@assistant-ui/react-markdown@0.14.29':
+    resolution: {integrity: sha512-O9BphxFlMcQN6S2692HA66e6fjBdkEKxM4XLLXUtg+78YPRj/E532v51IJaVCfHPPI6eKCEQiqzcrzytaj3lUw==}
     peerDependencies:
       '@assistant-ui/react': ^0.15.0
       '@types/react': '*'
@@ -6184,7 +6184,7 @@ snapshots:
       - ioredis
       - redis
 
-  '@assistant-ui/react-markdown@0.14.27(@assistant-ui/react@0.15.40(@opentelemetry/api@1.10.0)(@opentelemetry/exporter-trace-otlp-http@0.302.0(@opentelemetry/api@1.10.0))(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(use-sync-external-store@1.7.0(react@19.3.1)))(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(supports-color@7.2.0)':
+  '@assistant-ui/react-markdown@0.14.29(@assistant-ui/react@0.15.40(@opentelemetry/api@1.10.0)(@opentelemetry/exporter-trace-otlp-http@0.302.0(@opentelemetry/api@1.10.0))(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(use-sync-external-store@1.7.0(react@19.3.1)))(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(supports-color@7.2.0)':
     dependencies:
       '@assistant-ui/react': 0.15.40(@opentelemetry/api@1.10.0)(@opentelemetry/exporter-trace-otlp-http@0.302.0(@opentelemetry/api@1.10.0))(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(use-sync-external-store@1.7.0(react@19.3.1))
       '@radix-ui/react-primitive': 2.2.3(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
