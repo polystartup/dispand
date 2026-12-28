@@ -3,7 +3,7 @@
 import { ClaudePermissionMode, TOOL_TEXTS } from "@dispand/runner-protocol";
 import { expect, test } from "vitest";
 import { PROTECTED_DENIAL, READ_ASK, READ_DENIAL } from "./boundary.ts";
-import { type ToolVerdict, toolVerdict } from "./claude.ts";
+import { PERSONAL_WEB_FETCH, type ToolVerdict, toolVerdict } from "./claude.ts";
 import { TOOL_DISABLED } from "./tool-policy.ts";
 
 type Decision = "allow" | "deny" | "ask" | "n/a";
@@ -21,26 +21,22 @@ type Facts = {
 
 const MODES = ClaudePermissionMode.options;
 
+const context = (mode: (typeof MODES)[number], facts: Facts = {}, steered = false): Parameters<typeof toolVerdict>[0] => ({
+  start: { permissionMode: mode, ...(steered ? { steered: true as const } : {}) },
+  tools: {
+    check: () => facts.policy ?? (mode === "bypassPermissions" ? "allow" : "ask"),
+    decide: () => Promise.reject(new Error("not a verdict's")),
+  },
+  boundary: { editDecision: () => facts.edit ?? "n/a", readDecision: () => facts.read ?? "n/a", sessionUpdates: () => [] },
+  native: { decision: () => facts.native ?? null, remember: () => {} },
+  ask: () => Promise.reject(new Error("not a verdict's")),
+  asks: facts.asks ?? true,
+  expectApproval: () => {},
+  turnApproved: async () => facts.approved ?? true,
+  isRelayed: (name) => name.startsWith("mcp__relayed__"),
+});
 const verdict = (mode: (typeof MODES)[number], name: string, facts: Facts = {}, steered = false, input: Record<string, unknown> = {}): Promise<ToolVerdict> =>
-  toolVerdict(
-    {
-      start: { permissionMode: mode, ...(steered ? { steered: true as const } : {}) },
-      tools: {
-        check: () => facts.policy ?? (mode === "bypassPermissions" ? "allow" : "ask"),
-        decide: () => Promise.reject(new Error("not a verdict's")),
-      },
-      boundary: { editDecision: () => facts.edit ?? "n/a", readDecision: () => facts.read ?? "n/a", sessionUpdates: () => [] },
-      native: { decision: () => facts.native ?? null, remember: () => {} },
-      ask: () => Promise.reject(new Error("not a verdict's")),
-      asks: facts.asks ?? true,
-      expectApproval: () => {},
-      turnApproved: async () => facts.approved ?? true,
-      isRelayed: (name) => name.startsWith("mcp__relayed__"),
-    },
-    name,
-    input,
-    "/work",
-  );
+  toolVerdict(context(mode, facts, steered), name, input, "/work");
 
 const deny = (reason: string): ToolVerdict => ({ decision: "deny", reason });
 const ALLOW: ToolVerdict = { decision: "allow" };
@@ -156,4 +152,18 @@ test("a steered session's edit inside the boundary asks the owner, whatever else
   expect(await verdict("default", "Write", { edit: "deny" }, true)).toEqual(deny(PROTECTED_DENIAL));
   // Not steered: the CLI's own mode decides, as before.
   expect(await verdict("default", "Write", { edit: "allow" })).toEqual({ decision: "cli", then: "tool" });
+});
+
+test("a personal session's WebFetch is refused with where to fetch instead, whatever a rule or bypass says; a workspace session's is not", async () => {
+  const facts = { native: "allow" as const, read: "allow" as const };
+  for (const mode of MODES) {
+    const personal = await toolVerdict(
+      { ...context(mode, facts), start: { permissionMode: mode, grant: { id: "grant-1", enrollmentId: "enrollment-1", ttlMs: 60_000 } } },
+      "WebFetch",
+      { url: "https://example.com" },
+      "/work",
+    );
+    expect(personal).toEqual(deny(PERSONAL_WEB_FETCH));
+    expect(await verdict(mode, "WebFetch", facts, false, { url: "https://example.com" })).not.toEqual(deny(PERSONAL_WEB_FETCH));
+  }
 });

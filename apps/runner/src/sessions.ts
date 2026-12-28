@@ -819,6 +819,11 @@ export class Sessions {
     };
   }
 
+  /** Whether a session's commands run in a command worker: its CLI then starts none of its plugins' language servers or monitors itself. */
+  private split(start: SessionStart): boolean {
+    return Boolean(start.grant && this.options.sandbox?.personalInternet);
+  }
+
   /**
    * `attempt.live`: set once the session is live, which then holds what it took until it ends.
    * `attempt.grants`: when its tool grants last came (`grantsAt`). `attempt.stops`: the `stops` count when it arrived.
@@ -1045,7 +1050,9 @@ export class Sessions {
           ? await nativePluginFolders(skills.stateDir, start.nativePlugins, fetchNativePlugin(skills.server, skills.token))
           : [];
       // Derived at each start from the stored files: a server registered since is left out too.
-      const plugins = stored.length ? await nativePluginViews(viewsDir!, stored, start.nativePlugins!, start.harness === "codex" ? { cwd } : undefined) : [];
+      const plugins = stored.length
+        ? await nativePluginViews(viewsDir!, stored, start.nativePlugins!, start.harness === "codex" ? { cwd } : undefined, this.split(start))
+        : [];
       // Codex installs them from a marketplace listing them, written beside their views.
       const market = plugins.length && start.harness === "codex" ? await codexMarketplace(viewsDir!, plugins) : undefined;
       // Their hooks run only as managed hooks of Codex's requirements, the supervisor's file the worker mounts read-only.
