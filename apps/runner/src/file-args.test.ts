@@ -37,6 +37,9 @@ test("a file's name is made safe: no path, no control character, no leading dot,
   const long = safeName(encodeURIComponent(`${"a".repeat(300)}.xlsx`));
   expect(long).toHaveLength(100);
   expect(long.endsWith(".xlsx")).toBe(true);
+  const wide = safeName(encodeURIComponent(`${"é".repeat(150)}.pdf`));
+  expect(Buffer.byteLength(wide)).toBeLessThanOrEqual(200);
+  expect(wide.endsWith(".pdf")).toBe(true);
 });
 
 /** Dispand's `GET JOB_FILES_PATH/<id>` for one file of the Job, counting what it serves. */

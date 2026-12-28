@@ -61,12 +61,12 @@ export function safeName(raw: string | null): string {
     .replace(/[\u0000-\u001f\u007f]/g, "")
     .replace(/^[.\s]+/, "")
     .trim();
-  if (name.length > 100) {
-    const dot = name.lastIndexOf(".");
-    const ext = dot > 0 && name.length - dot <= 16 ? name.slice(dot) : "";
-    name = name.slice(0, 100 - ext.length) + ext;
-  }
-  return name || "file";
+  // At most 100 characters and 200 bytes (a file name holds 255), its extension kept.
+  const dot = name.lastIndexOf(".");
+  const ext = dot > 0 && name.length - dot <= 16 ? name.slice(dot) : "";
+  const stem = [...(ext ? name.slice(0, dot) : name)].slice(0, 100 - ext.length);
+  while (stem.length && Buffer.byteLength(stem.join("") + ext) > 200) stem.pop();
+  return stem.length ? stem.join("") + ext : "file";
 }
 
 /** One Job file from Dispand, its body capped at `MAX_FILE_BYTES` as it streams; or why not, told to the agent. */
@@ -104,7 +104,7 @@ export async function fetchJobFile(url: string, token: string, id: string): Prom
  */
 export async function handIn(
   msg: Json,
-  { url, token, inbox }: { url: string; token: string; inbox: string | undefined },
+  { url, token, inbox, wanted = () => true }: { url: string; token: string; inbox: string | undefined; wanted?: () => boolean },
 ): Promise<{ msg: Json; folder?: string } | { refused: string }> {
   const params = (typeof msg.params === "object" && msg.params !== null ? msg.params : {}) as Json;
   const ids = attachmentIds(params.arguments);
@@ -115,6 +115,11 @@ export async function handIn(
   try {
     const paths = new Map<string, string>();
     for (const [i, id] of ids.entries()) {
+      // Cut at its limit meanwhile: nothing more is fetched for it.
+      if (!wanted()) {
+        await removeFolder(folder);
+        return { refused: "The tool wasn't called: it ran out of time." };
+      }
       const got = await fetchJobFile(url, token, id);
       if ("refused" in got) {
         await removeFolder(folder);

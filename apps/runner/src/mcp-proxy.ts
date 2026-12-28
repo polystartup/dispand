@@ -173,10 +173,15 @@ export function runProxy(spec: ProxySpec, token: string | undefined, input: Read
   const lists = new Set<string>();
   /** Each call's folder of copied files, by its id: removed once it is answered. */
   const folders = new Map<string, string>();
+  /** Removals under way: the proxy ends only once they are done, so no copy outlives it. */
+  const removing = new Set<Promise<void>>();
   const release = (id: string) => {
     const folder = folders.get(id);
     folders.delete(id);
-    return folder ? removeFolder(folder).catch(() => undefined) : Promise.resolve();
+    if (!folder) return Promise.resolve();
+    const removal = removeFolder(folder).catch(() => undefined);
+    removing.add(removal);
+    return removal.finally(() => removing.delete(removal));
   };
   const watch = keep !== undefined || spec.note !== undefined || spec.callTimeoutMs !== undefined;
   /** The ids of the CLI's `tools/call` requests still waiting for their response, each with its limit's timer. */
@@ -207,7 +212,9 @@ export function runProxy(spec: ProxySpec, token: string | undefined, input: Read
     }
     toChild = toChild.then(async () => {
       const id = JSON.stringify(msg.id);
-      const got = await handIn(msg, handing).catch(() => ({ refused: "The tool wasn't called: its files couldn't be copied for it." }));
+      const got = await handIn(msg, { ...handing, wanted: () => calls.has(id) }).catch(() => ({
+        refused: "The tool wasn't called: its files couldn't be copied for it.",
+      }));
       if (!("refused" in got)) {
         if (got.folder) folders.set(id, got.folder);
         // Cut at its limit while its files were copied: it isn't sent.
@@ -262,6 +269,12 @@ export function runProxy(spec: ProxySpec, token: string | undefined, input: Read
       console.error(`dispand-runner: mcp-proxy: the server didn't start`);
       resolve(1);
     });
-    child.on("close", (code) => void written.then(() => Promise.all([...folders.keys()].map(release))).then(() => resolve(code ?? 1)));
+    child.on(
+      "close",
+      (code) =>
+        void Promise.all([written, toChild])
+          .then(() => Promise.all([...[...folders.keys()].map(release), ...removing]))
+          .then(() => resolve(code ?? 1)),
+    );
   });
 }
