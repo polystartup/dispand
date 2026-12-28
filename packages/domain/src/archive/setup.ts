@@ -763,6 +763,8 @@ const PageRecord = only({
           askApproval: z
             .strictObject({
               to: z.array(Id("people")).max(MAX_AGENT_TABLES),
+              /** The teams it asks, apart: they are teams of the archive, not people. */
+              teams: z.array(Id("teams")).max(MAX_AGENT_TABLES).optional(),
               changes: z.strictObject({ addRows: Tables.optional(), changeRows: Tables.optional(), deleteRows: Tables.optional() }),
             })
             .optional(),

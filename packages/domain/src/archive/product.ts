@@ -325,6 +325,11 @@ export const PRODUCT: { [K in SetupKind | LaterKind]: Record<string, Check<K>> }
       for (const [i, { code, powers }] of approvals.entries()) {
         // A power whose tables are all gone is one on none, which the product keeps by their ids.
         const given = Object.fromEntries(Object.entries(powers).map(([power, on]) => [power, Array.isArray(on) && on.length === 0 ? [GONE] : on]));
+        // Its teams, apart in the file, are among whom it asks for the product (`imports/write.ts`).
+        if (powers.askApproval) {
+          const { teams = [], ...ask } = powers.askApproval;
+          given.askApproval = { ...ask, to: [...ask.to, ...teams] };
+        }
         const wrong = said(Powers, given, `approvals.${i}.powers`) ?? said(ShowInput.shape.code, code, `approvals.${i}.code`);
         if (wrong) return wrong;
       }

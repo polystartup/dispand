@@ -255,11 +255,14 @@ export class Writer {
     return orElse;
   }
   /** Whom a page may ask, of those here: one who isn't yet isn't given back, and a power that asks nobody goes (it does less, never more). */
-  #asking<P extends { askApproval?: { to: string[] } }>(pageId: string, powers: P): P {
+  #asking<P extends { askApproval?: { to: string[]; teams?: string[] } }>(pageId: string, powers: P): P {
     const { askApproval, ...rest } = powers;
-    const to = askApproval?.to.filter((person) => !this.#at.ground.absent(person)) ?? [];
-    if (askApproval && to.length < askApproval.to.length) this.#asksFewer.add(pageId);
-    return (to.length > 0 ? { ...rest, askApproval: { ...askApproval, to } } : rest) as P;
+    const { teams = [], ...asks } = askApproval ?? { to: [] };
+    const people = asks.to.filter((person) => !this.#at.ground.absent(person));
+    if (askApproval && people.length < askApproval.to.length) this.#asksFewer.add(pageId);
+    // Its teams asked again with its people, as the page names them (`powers.askApproval.to`).
+    const to = [...people, ...teams];
+    return (to.length > 0 ? { ...rest, askApproval: { ...asks, to } } : rest) as P;
   }
   #owner = (kind: Kind, r: { id: string; ownerId: string | null }) => this.#by(kind, r.id, "ownerId", r.ownerId);
   /** A private one's owner: until someone the file names accepts, nobody's, so that nobody else opens it (`openAgent`). */

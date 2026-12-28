@@ -105,6 +105,7 @@ const PLACES: Record<Kind, Record<string, Kind | readonly Kind[]>> = {
     "approvals[].powers.switchTriggers.triggers[]": "triggers",
     "approvals[].powers.switchTriggers.agents[]": "agents",
     "approvals[].powers.askApproval.to[]": "people",
+    "approvals[].powers.askApproval.teams[]": "teams",
     "approvals[].powers.askApproval.changes.addRows[]": "tables",
     "approvals[].powers.askApproval.changes.changeRows[]": "tables",
     "approvals[].powers.askApproval.changes.deleteRows[]": "tables",

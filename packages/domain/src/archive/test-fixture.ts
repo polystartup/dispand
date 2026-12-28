@@ -566,7 +566,7 @@ const SETUP: Omit<SetupModel, "items" | "changes" | "takes"> & {
             startAgents: ["tr1"],
             startWorkflows: ["w1"],
             switchTriggers: { triggers: ["tr1"], agents: ["ag1"] },
-            askApproval: { to: ["p2"], changes: { addRows: ["t1"], changeRows: ["t1"], deleteRows: ["t1"] } },
+            askApproval: { to: ["p2"], teams: ["tm1"], changes: { addRows: ["t1"], changeRows: ["t1"], deleteRows: ["t1"] } },
             createTables: true,
           },
           agentId: "ag1",

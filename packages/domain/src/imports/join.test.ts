@@ -103,8 +103,14 @@ test("someone who has an account accepts with it: it stays as it is, and their c
   const at = await withOthers();
   const bob = await withBob(at);
   const done = await load(at, await fixture(his));
-  // The page that may ask him asks nobody until it is approved again, and the finish list counts it, naming nothing.
+  // The page that may ask him doesn't until it is approved again, and the finish list counts it, naming nothing. Its team it still asks.
   expect(done.repairs.listed).toContainEqual({ key: "import.repair.asksFewer", values: { count: 1 } });
+  const asked = await at.db
+    .select({ powers: db.pageVersions.powers })
+    .from(db.pageVersions)
+    .innerJoin(db.pages, eq(db.pages.id, db.pageVersions.pageId))
+    .where(eq(db.pages.workspaceId, at.workspaceId));
+  expect(asked.flatMap((v) => (v.powers as { askApproval?: { to: string[] } }).askApproval?.to ?? [])).toEqual([expect.stringMatching(/^team_/)]);
   const identity = async () => {
     const all = await everything(at);
     return [all.user, all.account, all.notification_settings];
