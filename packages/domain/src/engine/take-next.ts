@@ -214,6 +214,7 @@ async function closeEnded(tx: Tx, triggerIds: string[]): Promise<void> {
     eq(takeRows.state, "taken"),
     sql`not exists (select 1 from ${runs} where ${runs.id} = ${takeRows.runId} and ${runs.status} in ('running', 'waiting'))`,
   );
+  const closing = (await tx.select({ runId: takeRows.runId }).from(takeRows).where(ended)).flatMap((r) => (r.runId ? [r.runId] : []));
   await tx.delete(takeRows).where(and(ended, sql`not exists (select 1 from ${rowsTable} where ${rowsTable.id} = ${takeRows.rowId})`));
   await tx
     .update(takeRows)
@@ -222,17 +223,37 @@ async function closeEnded(tx: Tx, triggerIds: string[]): Promise<void> {
         when (select ${runs.status} from ${runs} where ${runs.id} = ${takeRows.runId}) = 'succeeded' then 'done'
         when (select ${runs.error} from ${runs} where ${runs.id} = ${takeRows.runId}) = ${STOPPED} then 'stopped'
         else 'failed' end`,
-      // Past the agent's own writes since it was taken, up to the first change of anyone else's: read while its Jobs are
-      // there, they stay behind it once retention deletes them (`sinceDecision`); a person's edit among them still counts.
-      version: sql`coalesce((select max(e.row_version) from ${events} e left join ${runs} w on w.id = e.actor_run_id
-        where e.table_id = ${takeRows.tableId} and e.row_id = ${takeRows.rowId} and e.row_version > ${takeRows.version}
-          and w.source = 'agent' and w.agent_id = (select t.agent_id from ${triggers} t where t.id = ${takeRows.triggerId})
-          and not exists (select 1 from ${events} o left join ${runs} ow on ow.id = o.actor_run_id
-            where o.table_id = e.table_id and o.row_id = e.row_id and o.row_version > ${takeRows.version} and o.row_version <= e.row_version
-              and not coalesce(ow.source = 'agent' and ow.agent_id = w.agent_id, false))), ${takeRows.version})`,
+      version: pastOwnWrites,
     })
     .where(ended);
+  if (closing.length === 0) return;
+  // The other rows of the list those Jobs wrote, already decided: past their own writes too, while they are there.
+  await tx
+    .update(takeRows)
+    .set({ version: pastOwnWrites })
+    .where(
+      and(
+        inArray(takeRows.triggerId, triggerIds),
+        inArray(takeRows.state, ["done", "failed", "stopped"]),
+        sql`exists (select 1 from ${events} e where e.table_id = ${takeRows.tableId} and e.row_id = ${takeRows.rowId}
+          and e.row_version > ${takeRows.version} and e.actor_run_id in (${sql.join(
+            closing.map((id) => sql`${id}`),
+            sql`, `,
+          )}))`,
+      ),
+    );
 }
+
+/**
+ * An entry's version past the agent's own writes since it, up to the first change of anyone else's: read while its Jobs are
+ * there, they stay behind it once retention deletes them (`sinceDecision`); a person's edit among them still counts.
+ */
+const pastOwnWrites = sql`coalesce((select max(e.row_version) from ${events} e left join ${runs} w on w.id = e.actor_run_id
+  where e.table_id = ${takeRows.tableId} and e.row_id = ${takeRows.rowId} and e.row_version > ${takeRows.version}
+    and w.source = 'agent' and w.agent_id = (select t.agent_id from ${triggers} t where t.id = ${takeRows.triggerId})
+    and not exists (select 1 from ${events} o left join ${runs} ow on ow.id = o.actor_run_id
+      where o.table_id = e.table_id and o.row_id = e.row_id and o.row_version > ${takeRows.version} and o.row_version <= e.row_version
+        and not coalesce(ow.source = 'agent' and ow.agent_id = w.agent_id, false))), ${takeRows.version})`;
 
 /** How a priority field orders rows, lowest first: a number highest first, a single choice by its place in the list. */
 export function rankOf(field: FieldSchema | undefined): SQL {

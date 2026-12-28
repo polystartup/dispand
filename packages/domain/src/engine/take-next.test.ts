@@ -260,6 +260,24 @@ test("a Job's own write stays behind its row's entry when its list was turned of
   expect(await s.scheduler.tick()).toEqual([]);
 });
 
+test("a Job's write to another done row of its list stays behind that row's entry once retention deletes the Job", async () => {
+  const s = await setup(1);
+  const trigger = await s.list();
+  const first = await s.create("First", 2);
+  await s.create("Second", 1);
+  const [one] = await s.scheduler.tick();
+  await s.end(one!);
+  const [two] = await s.scheduler.tick();
+  expect(await s.stateOf(trigger.id, first.id)).toBe("done");
+  await s.jobWrite(two!, first.id, { [s.priority.id]: 4 });
+  await s.end(two!);
+  expect(await s.scheduler.tick()).toEqual([]);
+  await s.context.db.delete(runs).where(eq(runs.id, two!));
+  expect(await s.scheduler.tick()).toEqual([]);
+  await s.update(first.id, { [s.priority.id]: 5 });
+  expect(await s.namesOf(await s.scheduler.tick())).toEqual(["First"]);
+});
+
 test("another agent's change stays on the list once retention deletes that agent's Job", async () => {
   const s = await setup(1);
   const trigger = await s.list();
