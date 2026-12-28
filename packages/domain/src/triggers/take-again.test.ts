@@ -1,7 +1,7 @@
 import { call } from "@orpc/server";
 import { and, eq } from "drizzle-orm";
 import { expect, onTestFinished, test } from "vitest";
-import { audit, harnesses, takeRows } from "../db/schema.ts";
+import { audit, harnesses, runs, takeRows } from "../db/schema.ts";
 import { Engine } from "../engine/engine.ts";
 import { Scheduler } from "../engine/scheduler.ts";
 import { FakeAdapter } from "../engine/test-support.ts";
@@ -54,6 +54,18 @@ test("Take again puts a failed row back on the list, waiting from now, recorded 
   expect(await stateOf(s, row.id)).toBe("waiting");
   const [recorded] = await s.context.db.select().from(audit).where(eq(audit.action, "trigger.takenAgain"));
   expect(recorded).toMatchObject({ resourceType: "trigger", resourceId: s.trigger.id, details: { items: 1 } });
+});
+
+test("a row whose Job is managers-only is taken again by a manager, and refused to a member as a row not ended is", async () => {
+  const s = await setup();
+  const row = await s.create("Lead", 1);
+  await s.scheduler.tick();
+  await s.context.db.update(takeRows).set({ state: "failed" }).where(eq(takeRows.rowId, row.id));
+  await s.context.db.update(runs).set({ managersOnly: true });
+  const member = await personContext(s.context, "member", "member");
+  await expect(call(router.triggers.takeAgain, { id: s.trigger.id, rowId: row.id }, { context: member })).rejects.toMatchObject({ code: "CONFLICT" });
+  expect(await stateOf(s, row.id)).toBe("failed");
+  expect(await call(router.triggers.takeAgain, { id: s.trigger.id, rowId: row.id }, { context: s.context })).toEqual({ ok: true });
 });
 
 test("a private trigger's row is taken again by its owner only; a Read-only person is refused", async () => {
