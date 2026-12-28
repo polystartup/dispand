@@ -40,6 +40,7 @@ import { newRoot } from "./roots.ts";
 import { markManagersOnly } from "./managers-mark.ts";
 import type { JobInput } from "./engine.ts";
 import { lockRoot } from "./step-rows.ts";
+import { picked } from "./discovery.ts";
 
 // Take next: a table trigger whose table is a work list. A row waits while it has changed, by anyone but the trigger's own
 // agent, since the list's last decision on it (`take_rows`: taken, dropped, declined, done), or has had none; when the
@@ -430,7 +431,7 @@ export async function harnessesWithLists(db: Db | Tx, allowed: string[] | null):
     .where(
       and(
         eq(triggers.kind, "primitive"),
-        eq(triggers.enabled, true),
+        picked,
         eq(triggers.takes, true),
         // A held workspace writes nothing until it is released (`workspace/gate.ts`).
         notHeld(workspaces.id),
@@ -553,7 +554,7 @@ export async function takeOn(
     .from(harnesses)
     .where(eq(harnesses.id, harnessId));
   if (!harness) return [];
-  const lists = await tx
+  const all = await tx
     .select({ trigger: triggers, rule: agents.modelRule })
     .from(triggers)
     .innerJoin(agents, eq(agents.id, triggers.agentId))
@@ -561,16 +562,17 @@ export async function takeOn(
       and(
         or(and(eq(agents.harnessId, harnessId), isNull(agents.modelRule)), and(eq(agents.workspaceId, harness.workspaceId), isNotNull(agents.modelRule))),
         eq(triggers.kind, "primitive"),
-        eq(triggers.enabled, true),
         eq(triggers.takes, true),
         standing(tx),
       ),
     );
-  const listed = lists.map((l) => l.trigger);
+  // A list turned off closes its ended Jobs' entries too, while retention hasn't deleted them: their own writes stay behind.
   await closeEnded(
     tx,
-    listed.map((t) => t.id),
+    all.map((l) => l.trigger.id),
   );
+  const lists = all.filter((l) => l.trigger.enabled);
+  const listed = lists.map((l) => l.trigger);
   const places = await placesOf(tx, harnessId, madeThisTick);
   const use = { working: places.working, queued: places.queued };
   // A runner this process doesn't see starts nothing: a Job taken now would wait for it, ahead of rows that come meanwhile.

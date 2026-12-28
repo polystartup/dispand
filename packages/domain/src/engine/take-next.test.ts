@@ -12,6 +12,7 @@ import { Engine } from "./engine.ts";
 import { EngineError } from "./errors.ts";
 import { Scheduler } from "./scheduler.ts";
 import { hourRoom } from "./kept-input.ts";
+import { takeScopes } from "./discovery.ts";
 import { before, bestCandidate, listState, takeOn, takeWaiting, type Task } from "./take-next.ts";
 import { FakeAdapter } from "./test-support.ts";
 
@@ -239,6 +240,24 @@ test("a done row its Job wrote isn't taken again once retention deletes that Job
   expect(await s.stateOf(trigger.id, lead.id)).toBe("done");
   await s.update(lead.id, { [s.priority.id]: 3 });
   expect(await s.namesOf(await s.scheduler.tick())).toEqual(["Lead"]);
+});
+
+test("a Job's own write stays behind its row's entry when its list was turned off before the Job ended and retention deleted it", async () => {
+  const s = await setup(1);
+  const trigger = await s.list();
+  const lead = await s.create("Lead", 1);
+  const [run] = await s.scheduler.tick();
+  await s.jobWrite(run!, lead.id, { [s.priority.id]: 2 });
+  await call(router.triggers.update, { id: trigger.id, enabled: false }, { context: s.context });
+  await s.end(run!);
+  // Off, it is still found while its Job's entry is open, by a claim per workspace too.
+  expect((await takeScopes(s.context.db)).map((x) => x.workspaceId)).toContain(s.context.workspaceId);
+  await s.scheduler.tick();
+  expect(await s.stateOf(trigger.id, lead.id)).toBe("done");
+  expect((await takeScopes(s.context.db)).map((x) => x.workspaceId)).not.toContain(s.context.workspaceId);
+  await s.context.db.delete(runs).where(eq(runs.id, run!));
+  await call(router.triggers.update, { id: trigger.id, enabled: true }, { context: s.context });
+  expect(await s.scheduler.tick()).toEqual([]);
 });
 
 test("another agent's change stays on the list once retention deletes that agent's Job", async () => {
