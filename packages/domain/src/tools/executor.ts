@@ -162,7 +162,8 @@ export class InstalledTools {
       }
       const target = connectionTarget(this.db, this.secrets, chosen);
       // Dispand's own on this tool (`git/actions.ts`): checked as any of its actions above, with a credential that opens, and never sent.
-      if (isServed(current.catalogId, action)) return { ok: true, result: await openRepository(this.db, current.id, work, args), signIn };
+      if (isServed(current.catalogId, action))
+        return { ok: true, result: await openRepository(this.db, { toolId: current.id, mark: toolMark(this.secrets, chosen) }, work, args), signIn };
       // The tool's list may name an action this person's own account doesn't have: asked once the call failed, and said in place of the server's words.
       const lacks = async () =>
         chosen.mine !== null &&

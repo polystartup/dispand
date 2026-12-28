@@ -3,6 +3,7 @@ CREATE TABLE "job_repositories" (
 	"repository" text NOT NULL,
 	"tool_id" text NOT NULL,
 	"bytes" bigint DEFAULT 0 NOT NULL,
+	"mark" text NOT NULL,
 	"opened_at" timestamp with time zone DEFAULT now() NOT NULL,
 	CONSTRAINT "job_repositories_run_id_repository_pk" PRIMARY KEY("run_id","repository")
 );

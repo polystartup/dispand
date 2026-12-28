@@ -1261,7 +1261,8 @@ export const conversationReads = pgTable(
 /**
  * The repositories a Job opened with `checkout_repository` (`git/open.ts`): its Git gateway serves it these alone, while it runs,
  * each with the tool that opened it (`git/gateway.ts`). `repository`: `owner/name`, lowercased. `bytes`: what the gateway has
- * streamed this Job from it, counted against the Job's limit.
+ * streamed this Job from it, counted against the Job's limit. `mark`: the tool's address and sign-in when it was opened
+ * (`toolMark`): a fetch once either changed is refused until the Job opens it again.
  */
 export const jobRepositories = pgTable(
   "job_repositories",
@@ -1274,6 +1275,7 @@ export const jobRepositories = pgTable(
       .notNull()
       .references(() => tools.id, { onDelete: "cascade" }),
     bytes: bigint("bytes", { mode: "number" }).notNull().default(0),
+    mark: text("mark").notNull(),
     openedAt: timestamp("opened_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [primaryKey({ columns: [t.runId, t.repository] }), index("job_repositories_tool_idx").on(t.toolId)],

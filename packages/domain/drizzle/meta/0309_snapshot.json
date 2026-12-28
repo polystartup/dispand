@@ -1,5 +1,5 @@
 {
-  "id": "470016b1-8da7-4cb6-87ef-417f8a2b61a4",
+  "id": "ba043980-1c60-4d9c-8913-544ff796a1fb",
   "prevId": "4b52e781-f923-47e8-ae49-2e7322f87f05",
   "version": "7",
   "dialect": "postgresql",
@@ -4071,6 +4071,12 @@
           "primaryKey": false,
           "notNull": true,
           "default": 0
+        },
+        "mark": {
+          "name": "mark",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
         },
         "opened_at": {
           "name": "opened_at",

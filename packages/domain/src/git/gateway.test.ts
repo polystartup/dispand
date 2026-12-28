@@ -139,10 +139,12 @@ async function setup() {
   const { runId } = await call(router.jobs.start, { triggerId: trigger.id }, { context });
   const [run] = await context.db.select().from(runs).where(eq(runs.id, runId));
   const token = jobTokenOf(context.secrets, run!)!;
-  const [tool] = await context.db.select().from(tools).where(eq(tools.id, result.tool.id));
   const installed = new InstalledTools(context.db, context.secrets, context.tools);
-  const checkout = (args: Record<string, unknown>) =>
-    installed.call(tool!, { runId, agentId: agent.id }, "checkout_repository", args, { signal: AbortSignal.timeout(5000) });
+  // The tool as it is now, as a session lists it again after a change.
+  const checkout = async (args: Record<string, unknown>) => {
+    const [now] = await context.db.select().from(tools).where(eq(tools.id, result.tool.id));
+    return installed.call(now!, { runId, agentId: agent.id }, "checkout_repository", args, { signal: AbortSignal.timeout(5000) });
+  };
   const url = await gateway({ ...context, gitHosts: { "github.com": upstream.url } });
   const clone = (repository: string, bearer = token) =>
     gitAsync(
@@ -154,7 +156,7 @@ async function setup() {
       `${url}/git/job/github.com/${repository}.git`,
       join(work, `clone-${Math.random()}`),
     );
-  return { context, runId, work, url, upstream, token, checkout, clone, toolId: tool!.id };
+  return { context, runId, work, url, upstream, token, checkout, clone, toolId: result.tool.id };
 }
 
 test("a Job clones a repository it opened through the gateway, with the tool's token, and nothing it didn't open", async () => {
@@ -204,6 +206,13 @@ test("a Job clones a repository it opened through the gateway, with the tool's t
   await new Promise((r) => setTimeout(r, 5));
   expect(await s.checkout({ repository: "acme/api" })).toMatchObject({ result: { isError: false } });
   expect((await s.clone("acme/api")).ok).toBe(true);
+
+  // Its tool's key changed since: refused at the next request, until the Job opens the repository again, with that key.
+  await call(router.tools.update, { id: s.toolId, headers: { authorization: "Bearer ghp_other456" } }, { context: s.context });
+  expect((await s.clone("acme/api")).out).toContain("changed since this Job opened the repository");
+  expect(await s.checkout({ repository: "acme/api" })).toMatchObject({ result: { isError: false } });
+  expect((await s.clone("acme/api")).ok).toBe(true);
+  expect(s.upstream.seen.at(-1)).toBe(`Basic ${Buffer.from("x-access-token:ghp_other456").toString("base64")}`);
 
   // A Job that fetched all it may gets no more, whichever repository it asks for.
   await s.context.db.update(jobRepositories).set({ bytes: GIT_LIMITS.jobBytes }).where(eq(jobRepositories.runId, s.runId));

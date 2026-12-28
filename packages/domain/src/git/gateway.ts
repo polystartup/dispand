@@ -8,7 +8,7 @@ import type { PlatformApp } from "../platform/call.ts";
 import type { JobIdentity } from "../platform/rights.ts";
 import { inJobTrace, inSpan, meter, tracer } from "../telemetry/index.ts";
 import { signInFor } from "../tools/sign-in-for.ts";
-import { connectionTarget } from "../tools/store.ts";
+import { connectionTarget, toolMark } from "../tools/store.ts";
 import { organizationRefusal } from "../workspace/gate.ts";
 import type { Db } from "../db/client.ts";
 import { CHECKOUT_REPOSITORY } from "./actions.ts";
@@ -100,7 +100,7 @@ async function serve(
   const no = (result: Result, status: number, text: string) => ({ result, response: refuse(endpoint, status, text) });
   // Opened since the Job was last steered: a steered session asks again for what it fetches (`docs/security/agents.md`).
   const [opened] = await app.db
-    .select({ toolId: jobRepositories.toolId })
+    .select({ toolId: jobRepositories.toolId, mark: jobRepositories.mark })
     .from(jobRepositories)
     .innerJoin(runs, eq(runs.id, jobRepositories.runId))
     .where(
@@ -111,7 +111,7 @@ async function serve(
       ),
     );
   if (!opened) return no("not-opened", 403, `This Job hasn't opened ${repo.owner}/${repo.name}: call checkout_repository first.`);
-  const authorization = await credentialOf(app, job, opened.toolId);
+  const authorization = await credentialOf(app, job, opened);
   if (typeof authorization !== "string") return no("refused", 403, authorization.refused);
   if (streaming >= GIT_LIMITS.atOnce) return no("busy", 503, "Dispand is busy fetching for other Jobs: try again in a minute.");
   streaming++;
@@ -183,7 +183,7 @@ async function serve(
  * and its sign-in resolved for this Job (`signInFor`), private-account rules included. As Git takes a token: Basic, with
  * `x-access-token` for a name.
  */
-async function credentialOf(app: PlatformApp, job: JobIdentity, toolId: string): Promise<string | { refused: string }> {
+async function credentialOf(app: PlatformApp, job: JobIdentity, { toolId, mark }: { toolId: string; mark: string }): Promise<string | { refused: string }> {
   const [run] = await app.db
     .select({ id: runs.id, workspaceId: runs.workspaceId, snapshot: runs.snapshot, remembered: runs.remembered, steeredAt: runs.steeredAt })
     .from(runs)
@@ -194,6 +194,9 @@ async function credentialOf(app: PlatformApp, job: JobIdentity, toolId: string):
     return { refused: "The tool that opened this repository isn't this Job's any more." };
   const chosen = await signInFor(app.db, tool, { runId: job.runId, agentId: job.agentId });
   if ("refused" in chosen || chosen.asks || chosen.mine) return { refused: "This Job may not use the tool's account." };
+  // Checked at each request: another address, key or account since it was opened is one the Job hasn't been given.
+  if (toolMark(app.secrets, chosen) !== mark)
+    return { refused: "The tool's address or account changed since this Job opened the repository: call checkout_repository again." };
   let token: string | undefined;
   try {
     token = /^Bearer (\S+)$/.exec(connectionTarget(app.db, app.secrets, chosen).headers.authorization ?? "")?.[1];

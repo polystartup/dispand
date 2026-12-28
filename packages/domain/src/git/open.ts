@@ -27,8 +27,13 @@ export function repositoryKey(value: string): { owner: string; name: string; key
 
 const refusal = (text: string): ToolResult => ({ text, isError: true });
 
-/** Opens `args.repository` for the Job of `work` with the GitHub tool `toolId`, and answers the command that clones it. */
-export async function openRepository(db: Db, toolId: string, work: Work, args: Record<string, unknown>): Promise<ToolResult> {
+/** Opens `args.repository` for the Job of `work` with the GitHub tool `toolId`, as its sign-in is now (`mark`), and answers the command that clones it. */
+export async function openRepository(
+  db: Db,
+  { toolId, mark }: { toolId: string; mark: string },
+  work: Work,
+  args: Record<string, unknown>,
+): Promise<ToolResult> {
   if (!("runId" in work)) return refusal("Only a Job's session can check out a repository.");
   const parsed = Args.safeParse(args);
   if (!parsed.success) return refusal("Give `repository` as owner/name, and `ref` only as a branch or tag name.");
@@ -51,8 +56,8 @@ export async function openRepository(db: Db, toolId: string, work: Work, args: R
     // Opened again, with another of its GitHub tools, or after a steer: the latest one serves it, from now.
     await tx
       .insert(jobRepositories)
-      .values({ runId: work.runId, repository: repo.key, toolId })
-      .onConflictDoUpdate({ target: [jobRepositories.runId, jobRepositories.repository], set: { toolId, openedAt: sql`now()` } });
+      .values({ runId: work.runId, repository: repo.key, toolId, mark })
+      .onConflictDoUpdate({ target: [jobRepositories.runId, jobRepositories.repository], set: { toolId, mark, openedAt: sql`now()` } });
     return true;
   });
   if (!opened) return refusal(`This Job has opened ${MAX_OPENED} repositories, the most one Job may open.`);
