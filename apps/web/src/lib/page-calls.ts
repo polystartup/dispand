@@ -47,8 +47,8 @@ export const clickedCall = (call: PageCall): boolean => clicked(call.name);
 export const CLICK_WINDOW = 5_000;
 /** The most such changes in that time. */
 export const CLICK_CHANGES = 10;
-/** Changes that are the only one of their click: whether an invitation's e-mail goes out tells its address one bit, so one per click (docs/security/browser.md). */
-const ALONE: ReadonlySet<string> = new Set(["people_invite"]);
+/** Changes that are the only one of their click: whether an invitation's e-mail goes out, or a removal ends its link, tells its address one bit, so one per click (docs/security/browser.md). */
+const ALONE: ReadonlySet<string> = new Set(["people_invite", "people_remove"]);
 
 /**
  * Lets a call of a power's `clicks` through only on its person's click or key press in the page, and refuses it with `refusal.click`

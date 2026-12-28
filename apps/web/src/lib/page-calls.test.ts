@@ -75,4 +75,8 @@ test("a page stops a Job only on its person's click in it, not on the app's own,
   expect(() => gate({ name: "people_remove" })).toThrow("Wait");
   vi.setSystemTime(Date.now() + CLICK_WINDOW + 1);
   expect(() => gate(invite)).not.toThrow();
+  // A removal too, which withdraws the invitation of whoever it removes.
+  vi.setSystemTime(Date.now() + CLICK_WINDOW + 1);
+  expect(() => gate({ name: "people_remove" })).not.toThrow();
+  expect(() => gate({ name: "people_remove" })).toThrow("Wait");
 });
