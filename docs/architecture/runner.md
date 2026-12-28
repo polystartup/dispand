@@ -271,7 +271,7 @@
   plugin, so an update that changes it changes the digest and needs a new `allow-plugin`.
   `plugins.addServer` with a `runnerId` and the reviewed digest (or a setup item from a server
   picked with its runner) adds a runner tool with no `runner_tool`, linked by `plugin_id` and
-  `plugin_component`. `plugins/runner-servers.ts` `runnerTarget` is the one place that turns a
+  `plugin_component`; on another runner, another such tool named for that runner (one per runner and server). `plugins/runner-servers.ts` `runnerTarget` is the one place that turns a
   runner tool into what its runner is sent: its own server's name, a `PluginServer`, or why not
   (its plugin was removed: uninstalling keeps the tool, which then reports so). Sessions
   (`engine/tooling.ts`), listings (`refreshRunnerActions`) and polls (`tools/poll.ts`) go through

@@ -36,7 +36,7 @@ const tool = {
   runnerId: "runner_1",
   runnerTool: null,
   plugin: { id: "plugin_1", name: "law-firm" },
-  pluginServer: { plugin: "law-firm", entry: { command: "npx", args: ["-y", "notes-mcp"] }, digest, commandIsFile: false },
+  pluginServer: { plugin: "law-firm", server: "notes", entry: { command: "npx", args: ["-y", "notes-mcp"] }, digest, commandIsFile: false },
 } as unknown as Tool;
 
 function sheet(shown: Tool, kind: "container" | "bare" | "unknown" = "container") {
@@ -120,4 +120,23 @@ test("another server or runner is sent as one place, and a plugin's server names
   await pick(user, "Runner", "Laptop");
   await user.click(screen.getByRole("button", { name: "Save" }));
   expect(fake.tools.update.mock.calls[1]![0]).toEqual({ id: "tool_notes", runnerId: "runner_2" });
+});
+
+test("a plugin's server is added on another runner as another tool; the sheet hands it over", async () => {
+  const added = { ...tool, id: "tool_laptop", name: "notes (Laptop)", runnerId: "runner_2" } as Tool;
+  fake.plugins.addServer.mockResolvedValue(added);
+  const onSaved = vi.fn();
+  fake.runners.list.mockResolvedValue([runnerRow({ id: "runner_1", name: "Workstation" }), runnerRow({ id: "runner_2", name: "Laptop" })]);
+  fake.tools.pollable.mockResolvedValue([]);
+  render(
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <RunnerToolSheet tool={tool} onClose={() => {}} onSaved={onSaved} />
+    </QueryClientProvider>,
+  );
+  const user = userEvent.setup();
+  await screen.findAllByText("Workstation");
+  await pick(user, "Add it on another runner", "Laptop");
+  await user.click(screen.getByRole("button", { name: "Add" }));
+  await waitFor(() => expect(onSaved).toHaveBeenCalledWith(added));
+  expect(fake.plugins.addServer.mock.calls[0]![0]).toEqual({ pluginId: "plugin_1", server: "notes", runnerId: "runner_2", digest });
 });

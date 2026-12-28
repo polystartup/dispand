@@ -104,7 +104,13 @@ type PluginRef = { id: string; name: string };
  * entry and the digest the runner must allow, and whether the command is one of the plugin's
  * files (else the runner's record covers the command line, not what it runs).
  */
-type PluginServerView = { plugin: string; entry: NonNullable<PluginComponents["mcpServers"][number]["entry"]>; digest: string; commandIsFile: boolean };
+type PluginServerView = {
+  plugin: string;
+  server: string;
+  entry: NonNullable<PluginComponents["mcpServers"][number]["entry"]>;
+  digest: string;
+  commandIsFile: boolean;
+};
 
 /**
  * The tool's address and what signs in to it, as one token: a page sends back the one it opened on (`unchangedSince`).
@@ -275,7 +281,7 @@ export async function views({ db, tools, ...caller }: { db: Db; tools: ProvidesC
       // Only what its runner would be sent (`PluginServer`): its name and digest go into a command the owner copies.
       const server =
         plugin && PluginServer.safeParse({ tool: r.id, plugin: plugin.name, digest: plugin.digest, entry }).success
-          ? { plugin: plugin.name, entry: entry!, digest: plugin.digest!, commandIsFile: file.length > 0 }
+          ? { plugin: plugin.name, server: r.pluginComponent!, entry: entry!, digest: plugin.digest!, commandIsFile: file.length > 0 }
           : null;
       return toView(r, tools, plugin ? { id: plugin.id, name: plugin.name } : null, server, {
         ...own.get(r.id),

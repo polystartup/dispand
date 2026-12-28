@@ -74,6 +74,7 @@
     "runnerNotFound": "Ce runner n’existe pas.",
     "notInCatalog": "Cet élément n’est pas dans le catalogue.",
     "exists": "Un outil s’appelle déjà « {{name}} ».",
+    "alreadyOnRunner": "Le serveur de ce plugin est déjà un outil sur ce runner.",
     "changed": "L’outil a changé entre-temps : rouvrez-le.",
     "noAction": "L’outil n’a pas d’action {{action}}.",
     "name": "Un outil a besoin d’un nom de 1 à 100 caractères.",

@@ -74,6 +74,7 @@
     "runnerNotFound": "This runner doesn't exist.",
     "notInCatalog": "This isn't in the catalog.",
     "exists": "A tool is already called “{{name}}”.",
+    "alreadyOnRunner": "This plugin's server is already a tool on that runner.",
     "changed": "The tool changed meanwhile: open it again.",
     "noAction": "The tool has no action {{action}}.",
     "name": "A tool needs a name of 1 to 100 characters.",
