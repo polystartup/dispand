@@ -185,7 +185,9 @@ test("while a workspace is held, an insert, an update and a delete are refused o
     const said: string[] = [];
     for (const table of filled.filter((t) => !TOKENS.includes(t))) {
       const column = await columnOf(table);
-      for (const statement of [`update "${table}" set "${column}" = "${column}"`, `delete from "${table}"`]) {
+      // A runner's report of itself passes a hold, and so does a write that changes nothing of the rest (`runner_drain`): its name doesn't.
+      const update = table === "runners" ? `update "runners" set "name" = "name" || '.'` : `update "${table}" set "${column}" = "${column}"`;
+      for (const statement of [update, `delete from "${table}"`]) {
         const answer = await refused(undone(statement));
         // Or by a row that still names it, before the trigger is reached.
         if (typeof answer === "string" && answer !== "23503") said.push(`${statement}: ${answer}`);

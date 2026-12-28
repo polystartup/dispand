@@ -114,6 +114,8 @@ export interface HarnessAdapter<H extends Harness = Harness> {
   start(harness: H, start: StartParams, grant?: Grant, renumber?: Renumber): Promise<string | boolean | null>;
   /** Whether this runner is connected now, as this process sees it; absent: taken as connected. */
   runnerOnline?(runnerId: string): boolean;
+  /** Whether this runner is stopping (protocol 63, `runners.drain`): it takes no session until its next process's hello; absent: never. */
+  runnerDraining?(runnerId: string): Promise<boolean>;
   /** `files`: what the person attached to this chat message, attachments of the session's Job. */
   send(sessionId: string, text: string, files?: MessageFile[], input?: InputRow): Promise<boolean>;
   /**

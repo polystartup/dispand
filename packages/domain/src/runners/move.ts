@@ -130,7 +130,7 @@ const move = managerProcedure
  */
 const work = memberProcedure.input(z.object({ runnerId: z.string() })).handler(async ({ input, context }) => {
   // Read before who may read each Job: a report that comes after a Job stops being shared is not shown.
-  const waiting = context.hub.draining(input.runnerId)?.sessions ?? [];
+  const waiting = (await context.hub.draining(input.runnerId))?.sessions ?? [];
   const rows = await context.db
     .select({
       runId: runs.id,

@@ -298,6 +298,10 @@ export class CliHarnessAdapter implements HarnessAdapter<CliHarness> {
     return this.hub.isOnline(runnerId);
   }
 
+  async runnerDraining(runnerId: string): Promise<boolean> {
+    return (await this.hub.draining(runnerId)) !== null;
+  }
+
   /** Writes a numbered chat message or answer (in its session's turn, `Delivery.inTurn`): true once it is on the runner's connection. */
   private async numbered(sessionId: string, input: InputRow | undefined, frame: (n: number) => NumberedInput): Promise<boolean> {
     const runnerId = await this.runnerOf(sessionId);
@@ -327,6 +331,9 @@ export class CliHarnessAdapter implements HarnessAdapter<CliHarness> {
     // drop meanwhile leaves it to that one's catch-up, which builds it again under its number).
     const on = this.hub.readyConnection(harness.runnerId);
     if (on === null) return false;
+    // A stopping runner takes no new session (protocol 63), which it would refuse: left unwritten, the start goes at its next
+    // process's hello (`reconcile`), on the new version, as a resume after its turn's pause does.
+    if (await this.runnerDraining(harness.runnerId)) return false;
     const { runKey, jobMemory, ...start } = params;
     const jobToken = await this.jobToken(params.sessionId);
     const [stored] = jobToken

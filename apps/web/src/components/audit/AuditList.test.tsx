@@ -274,11 +274,12 @@ test("a pause says what paused it, and a budget's amounts and prices read as mon
         details: { setting: "price", harnessName: "Claude", model: "claude-sonnet-5-5", inputPrice: 3_000_000, inputPriceBefore: 75_000 },
       }),
       row("aud_4", { action: "job.paused", details: { reason: "actor" } }),
+      row("aud_5", { action: "job.paused", details: { reason: "runner", runnerId: "runner_1" } }),
     ],
     next: null,
   });
   mount(<AuditList />);
-  const [limit, reached, set, personal] = await screen.findAllByRole("listitem");
+  const [limit, reached, set, personal, drained] = await screen.findAllByRole("listitem");
   expect(within(limit!).getByText("Job paused at its limit per Job")).toBeTruthy();
   expect(within(limit!).getByText("$5.00")).toBeTruthy();
   expect(within(limit!).getByText("$5.12")).toBeTruthy();
@@ -293,6 +294,7 @@ test("a pause says what paused it, and a budget's amounts and prices read as mon
   expect(within(set!).getByText("$3.00")).toBeTruthy();
   expect(within(set!).getByText("$0.075")).toBeTruthy();
   expect(within(personal!).getByText("Job paused: its subscription can't be used")).toBeTruthy();
+  expect(within(drained!).getByText("Job paused while its runner restarted")).toBeTruthy();
 });
 
 test.each([

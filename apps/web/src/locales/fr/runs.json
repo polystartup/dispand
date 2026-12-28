@@ -120,7 +120,8 @@
     "budget": "En pause : l’espace de travail a atteint son budget mensuel",
     "jobLimit": "En pause : il a atteint sa limite par Job",
     "planLimit": "En pause : la limite que sa personne a fixée à son propre abonnement est atteinte",
-    "signin": "En pause : son abonnement demande une nouvelle connexion sur son runner"
+    "signin": "En pause : son abonnement demande une nouvelle connexion sur son runner",
+    "runner": "En pause pendant que son runner redémarre ; il reprend là où il s’est arrêté"
   },
   "pausedBy": {
     "agent_day": "En pause : le budget quotidien de {{agent}} est atteint ; il reprend à minuit",

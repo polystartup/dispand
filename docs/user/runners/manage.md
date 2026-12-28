@@ -46,7 +46,7 @@ When an update is available, the sheet offers **Update runner**. See [Update a r
 
 ## Stopping
 
-A runner started with `DISPAND_RUNNER_DRAIN=1` ([Configuration](config.md)) finishes its work before it stops, for an update or a restart. Meanwhile the runners list shows `Stopping…` next to its name, and its sheet has a **Stopping** block: it takes no new work, lets running turns end for up to 5 minutes, then pauses those still running at a safe point. Under **Still running on this runner, or waiting for it**, each Job it still waits for says whether it is finishing its turn, waiting for a tool call to finish, or pausing. Paused Jobs continue once the runner is back.
+A runner started with `DISPAND_RUNNER_DRAIN=1` ([Configuration](config.md)) finishes its work before it stops, for an update or a restart. Meanwhile the runners list shows `Stopping…` next to its name, and its sheet has a **Stopping** block: it takes no new work, lets running turns end for up to 5 minutes, then pauses those still running at a safe point. Under **Still running on this runner, or waiting for it**, each Job it still waits for says whether it is finishing its turn, waiting for a tool call to finish, or pausing. A Job paused so says `Paused while its runner restarts; it continues where it stopped`, and continues once the runner is back, told that its turn was paused; work that hadn't started there yet waits for it too.
 
 A workspace owner or manager can click **Stop waiting**: the turns pause now, each once its tool calls have finished. A tool call still running 2 minutes after the click is stopped, and whether it took effect is unknown. The [Audit](../workspace/audit.md) records who stopped waiting, and for which runner.
 

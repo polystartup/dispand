@@ -25,6 +25,13 @@ export const REPLIED =
 /** Sent as the first message of a session resumed after its runner lost it. */
 export const RESUME_PROMPT = "Dispand reconnected after an interruption. Continue where you left off.";
 
+/**
+ * A turn its runner paused as it stopped (protocol 63), for an update or a restart: at a safe point, unless its deadline passed with
+ * a tool call still running, which a held turn-end doesn't tell apart. So it says that a call may have been cut.
+ */
+export const DRAINED_PROMPT =
+  "Your runner restarted, for an update or a restart. Dispand paused your turn first, between tool calls unless one ran past the deadline: if your last tool call has no result, it may or may not have happened, so check before doing it again. Continue where you left off.";
+
 /** A Word or Excel file by its name: only a hint for the agent, `files_read` tells one by its bytes. */
 const OFFICE_NAME = /\.(docx|xlsx|xlsm)$/i;
 

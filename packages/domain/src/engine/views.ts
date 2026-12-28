@@ -104,6 +104,8 @@ export function stepView(s: StepRow) {
   // `credential`: the kind of its placement only, never whose subscription.
   // `usage`: its cloud session's model tokens (`cloud/runner.ts`); none for a runner session.
   const paused = pausedFor(s);
+  // `runner`: its runner paused its turn as it stopped (protocol 63), until its resume is written on the next process.
+  const shown: Paused | "runner" | undefined = paused ?? (going(s) && s.resumeAfterSession?.drained ? "runner" : undefined);
   // Held at an agent's budget: whose, by kind and period (an agent by its name then), for its words.
   // The workspace's own is told by `paused` alone, unless its call can never fit it: then, as any, by `never`.
   const mark = s.pendingAction?.by;
@@ -146,7 +148,7 @@ export function stepView(s: StepRow) {
     ...(s.inputTokens !== null
       ? { usage: { input: s.inputTokens, output: s.outputTokens ?? 0, cacheRead: s.cacheReadTokens ?? 0, cacheWrite: s.cacheWriteTokens ?? 0 } }
       : {}),
-    ...(paused ? { paused } : {}),
+    ...(shown ? { paused: shown } : {}),
     ...(wait
       ? {
           wait: {
