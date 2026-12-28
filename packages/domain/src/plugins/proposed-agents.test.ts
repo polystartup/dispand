@@ -120,7 +120,8 @@ test("a Job's copy shows the approver what runs unasked, always or by its rules,
       privateConsults: 1,
       tools: ["case-law"],
       unasked: ["case-law › find", "case-law › summarize"],
-      unaskedWhen: ["case-law › search"],
+      unaskedWhen: [{ name: "case-law › search", runWhen, neverWhen: [] }],
+      escalations: [],
     });
   } finally {
     fx.remove();
