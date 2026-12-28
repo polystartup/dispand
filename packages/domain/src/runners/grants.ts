@@ -219,7 +219,7 @@ export async function ownActor(db: Db | Tx, run: RunFacts, kind: string, depth =
   const person = run.ownerId;
   if (!personalSwitch.on || !OPEN.has(kind) || !person || depth > MAX_FOLLOW) return null;
   const first = await firstOf(db, run);
-  // A trial runs steered, which a personal worker can't: always on the workspace's credential.
+  // A trial runs steered from its start: it stays on the workspace's credential.
   if (!first || [run, first].some((r) => byOther(r) || ("trial" in r.trigger && r.trigger.trial))) return null;
   if (first.source === "workflow") {
     if (first.trigger.type === "schedule") return (await onSubscription(db, first, "schedule")) ? person : null;

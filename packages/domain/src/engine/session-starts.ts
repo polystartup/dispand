@@ -202,7 +202,7 @@ export class SessionStarts {
     // A Job's session may ask the agents of its snapshot that its agent still has (each call is
     // checked again, `consultProblem`); a workflow's agent step, or a restricted Job, has no `ask`.
     const job = run.snapshot && !run.snapshot.only ? run.snapshot : null;
-    const steerable = await sessionTakesSteering(this.db, harness, step.placement ?? placement);
+    const steerable = await sessionTakesSteering(this.db, harness);
     const consults = job ? await agentTargets(this.db, job.consults ?? [], run, run.agentId!, !steerable) : [];
     // And the people of its snapshot it may still ask (each ask is routed again, `firstHop`).
     const people = job ? await escalationTargets(this.db, job.escalations ?? [], run.agentId!) : [];
@@ -404,8 +404,8 @@ export class SessionStarts {
     }
     // Every start and resume comes here. A steered Job's runner session starts steered (protocol 46), the strictest the
     // runner has, and its step says so: only such a session receives anything once the Job is steered (`owesSteeredStart`).
-    // An older runner, or a personal worker, would read the steering text (its transcript, or a conversation told again)
-    // outside a steered start: the step fails instead (`sessionTakesSteering`). A start sent again goes as it was numbered:
+    // An older runner would read the steering text (its transcript, or a conversation told again) outside a steered start:
+    // the step fails instead (`sessionTakesSteering`). A start sent again goes as it was numbered:
     // the runner may already run it (its receipt lost), so only a number's first send says what its session is; one that
     // went unsteered and meets a steered Job is ended and resumed steered (`owesSteeredStart`).
     // A community skill its session gets, or a community plugin granted natively, is outside text: marked before anything
@@ -413,7 +413,7 @@ export class SessionStarts {
     // carries any.
     if ((await steerByCommunity(this.db, step.runId, step.nodeId)) && again && !start.steered) return await this.host.failNow(step, STEERED_ON_CLI);
     if (!again && !isCloud(harness) && (await isSteered(this.db, step.runId))) {
-      if (!(await sessionTakesSteering(this.db, harness, step.placement))) return await this.host.failNow(step, STEERED_ON_CLI);
+      if (!(await sessionTakesSteering(this.db, harness))) return await this.host.failNow(step, STEERED_ON_CLI);
       start = { ...start, steered: true };
       await this.db
         .update(stepRuns)
