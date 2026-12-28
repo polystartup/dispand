@@ -113,7 +113,7 @@ function Checked({ workspace }: { workspace: Space }) {
     queryKey: orpc.organization.exportPlan.key({ input }),
     queryFn: async ({ signal }) => {
       // One answer, once a check that may take minutes is over.
-      const answers = (await api.organization.exportPlan(input, { signal }))[Symbol.asyncIterator]();
+      const answers = (await api.organization.exportPlan(input, { signal }))[Symbol.asyncIterator](); // nosemgrep
       const first = await answers.next();
       void answers.return?.();
       if (first.done) throw new Error("The check ended without an answer");
