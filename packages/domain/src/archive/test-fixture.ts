@@ -177,7 +177,11 @@ export const person = {
   ...{ createdAt: T(1), updatedAt: T(2) },
 };
 /** A setup with each kind, and each form of the kinds that have several. */
-const SETUP: Omit<SetupModel, "items" | "changes"> & { items: SetupRecord<"items">[]; changes: SetupRecord<"changes">[] } = {
+const SETUP: Omit<SetupModel, "items" | "changes" | "takes"> & {
+  items: SetupRecord<"items">[];
+  changes: SetupRecord<"changes">[];
+  takes: SetupRecord<"takes">[];
+} = {
   people: [
     {
       id: "p1",
@@ -482,6 +486,12 @@ const SETUP: Omit<SetupModel, "items" | "changes"> & { items: SetupRecord<"items
       createdAt: T(6),
       matched: true,
       waitingTriggerIds: ["tr3"],
+    },
+  ],
+  takes: [
+    {
+      ...{ id: "tk1", triggerId: "tr3", tableId: "t1", rowId: "r1", state: "done", version: 7, waitingSince: T(6) },
+      ...{ eventId: "ch1", jobId: "j1", takenAt: T(5) },
     },
   ],
   workflows: [
@@ -1786,7 +1796,7 @@ export async function written(
   what = past(),
 ): Promise<MemoryArchive> {
   const held: Record<string, unknown> = { ...setup(), ...what, ...over };
-  const streams = Object.fromEntries((["items", "changes", ...LATER_KINDS] as const).map((kind) => [kind, each((held[kind] ?? []) as unknown[])]));
+  const streams = Object.fromEntries((["items", "changes", "takes", ...LATER_KINDS] as const).map((kind) => [kind, each((held[kind] ?? []) as unknown[])]));
   const model = { ...DATA, fields: [...DATA.fields, ...fields], rows: each(ROWS), files: FILES, ...held, ...streams } as unknown as Model;
   const { repairs } = await writeArchive(archive, model, "dispand 0.1.0");
   repaired.push(...repairs);

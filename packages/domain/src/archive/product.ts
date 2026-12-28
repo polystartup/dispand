@@ -308,6 +308,8 @@ export const PRODUCT: { [K in SetupKind | LaterKind]: Record<string, Check<K>> }
     polled: ({ triggerId, content }, known) =>
       known.trigger(triggerId).kind === "poll" && content.length > MAX_ITEM_BYTES ? { at: "content", max: MAX_ITEM_BYTES } : undefined,
   },
+  // Only a table's trigger keeps a list of its rows.
+  takes: { trigger: ({ triggerId }, known) => (known.trigger(triggerId).kind === "primitive" ? undefined : { at: "triggerId" }) },
   // Its cells are checked with their fields, by the grid's own schemas (`checkCells`).
   changes: { operation: ({ operation }) => said(TriggerConfig, { kind: "primitive", tableId: GONE, operations: [operation] }, "operation") },
   workflows: {

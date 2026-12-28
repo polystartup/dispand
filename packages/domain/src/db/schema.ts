@@ -2338,6 +2338,8 @@ export type TakeState = (typeof TAKE_STATES)[number];
 export const takeRows = pgTable(
   "take_rows",
   {
+    // What a workspace's archive names the entry by (`archive/setup.ts`): the trigger and row are its key.
+    id: text("id").notNull().unique(),
     triggerId: text("trigger_id")
       .notNull()
       .references(() => triggers.id, { onDelete: "cascade" }),

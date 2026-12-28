@@ -20,6 +20,7 @@ import { queryProblem } from "../data/query.ts";
 import { fieldSchemas, whereOf } from "../data/rows.ts";
 import { inScope as tableInScope, markOf, mayOpenTable, tableMark } from "../data/table-access.ts";
 import { newId } from "../ids.ts";
+import { notHeld } from "../workspace/gate.ts";
 import { tableScope } from "../platform/rights.ts";
 import { placementFor, type RunFacts } from "../runners/grants.ts";
 import { triggerHold } from "../spending/trigger-hold.ts";
@@ -125,6 +126,7 @@ export async function dropTakeWaiting(tx: Tx, trigger: ListOf, workspaceId: stri
       .insert(takeRows)
       .values(
         found.slice(i, i + DECIDE_CHUNK).map((r) => ({
+          id: newId("take"),
           triggerId: trigger.id,
           workspaceId,
           tableId: of.tableId,
@@ -347,6 +349,8 @@ export async function harnessesWithLists(db: Db | Tx, allowed: string[] | null):
         eq(triggers.kind, "primitive"),
         eq(triggers.enabled, true),
         eq(triggers.takes, true),
+        // A held workspace writes nothing until it is released (`workspace/gate.ts`).
+        notHeld(workspaces.id),
         allowed === null ? undefined : allowed.length ? inArray(workspaces.organizationId, allowed) : sql`false`,
       ),
     );
@@ -628,7 +632,7 @@ async function decide(
   if (!ws) return;
   await tx
     .insert(takeRows)
-    .values({ triggerId: trigger.id, workspaceId: ws, tableId: task.tableId, rowId: task.rowId, waitingSince: sql`now()`, ...decision })
+    .values({ id: newId("take"), triggerId: trigger.id, workspaceId: ws, tableId: task.tableId, rowId: task.rowId, waitingSince: sql`now()`, ...decision })
     .onConflictDoUpdate({
       target: [takeRows.triggerId, takeRows.rowId],
       set: {

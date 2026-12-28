@@ -163,6 +163,7 @@ const HOSTILE: Record<SetupKind, { id: string; named?: [at: string, id: string, 
   triggers: { id: "tr5", named: ["config.toolId", "tl9"], over: ["rateCap", 1001, 1000] },
   items: { id: "it2", named: ["triggerId", "tr9"], over: ["message", "x".repeat(4001), 4000] },
   changes: { id: "ch1", named: ["rowId", "r9"], over: ["changedFieldIds", ids("f", 201), 200] },
+  takes: { id: "tk1", named: ["rowId", "r9"], over: ["version", 2 ** 53, Number.MAX_SAFE_INTEGER] },
   workflows: { id: "w1", named: ["def.steps.3.toolId", "tl9", "def.steps[].toolId"], over: ["def.edges", Array(201).fill({}), 200] },
   pages: {
     id: "pg1",
@@ -577,8 +578,8 @@ test("a change's file is of its table's rows only, to the reader and to the writ
   };
   const logo = { id: "f5", ownerId: null, tableId: "t2", name: "Logo", type: "attachment" as const, choices: [], position: 1, referencesTableId: null };
   const say = { key: "archive.fileOfOther", values: { record: "ch1", field: "Logo", id: "a1" } };
-  const model = (rows: ArchiveModel["rows"], { items, changes, ...held }: Setup) => ({
-    ...{ ...DATA, fields: [...DATA.fields, logo], rows, ...held, items: each(items), changes: each(changes) },
+  const model = (rows: ArchiveModel["rows"], { items, changes, takes, ...held }: Setup) => ({
+    ...{ ...DATA, fields: [...DATA.fields, logo], rows, ...held, items: each(items), changes: each(changes), takes: each(takes) },
     ...{ roots: each(past().roots), jobs: each(past().jobs), steps: each(past().steps) },
     files: FILES,
   });
@@ -596,7 +597,7 @@ test("a stream that can be read once only is refused, never written empty", asyn
   async function* once<T>(items: T[]) {
     yield* items;
   }
-  const { items, changes, ...held } = setup();
+  const { items, changes, takes, ...held } = setup();
   const model = {
     ...DATA,
     rows: each(ROWS),
@@ -604,6 +605,7 @@ test("a stream that can be read once only is refused, never written empty", asyn
     ...held,
     items: each(items),
     changes: each(changes),
+    takes: each(takes),
     roots: each(past().roots),
     jobs: each(past().jobs),
     steps: each(past().steps),
@@ -616,7 +618,7 @@ test("a stream that can be read once only is refused, never written empty", asyn
 });
 
 test("a stream whose passes give different records stops the writer: spent, changed, one added or one gone", async () => {
-  const { items, changes, ...held } = setup();
+  const { items, changes, takes, ...held } = setup();
   const model = {
     ...DATA,
     rows: each(ROWS),
@@ -624,6 +626,7 @@ test("a stream whose passes give different records stops the writer: spent, chan
     ...held,
     items: each(items),
     changes: each(changes),
+    takes: each(takes),
     roots: each(past().roots),
     jobs: each(past().jobs),
     steps: each(past().steps),

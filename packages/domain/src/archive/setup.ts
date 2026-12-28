@@ -28,6 +28,7 @@ import {
   OAUTH_STATUSES,
   organizationMembers,
   POLL_ITEM_STATUSES,
+  TAKE_STATES,
   pushSubscriptions,
   SIGN_IN_MODES,
   TRANSPORTS,
@@ -570,6 +571,25 @@ const ItemRecord = only({
   contentRemovedAt: Time.nullable(),
 });
 
+/**
+ * A Take next trigger's last decision on a row of its table: a row its Job did is not taken again until it changes past
+ * `version`, and one taken stays its Job's.
+ */
+const TakeRecord = only({
+  id: Id("takes"),
+  triggerId: Id("triggers"),
+  tableId: Id("tables"),
+  rowId: Id("rows"),
+  state: z.enum(TAKE_STATES),
+  /** The row's version at this decision, as stored. */
+  version: z.int().min(1).nullable(),
+  waitingSince: Time,
+  /** The change its Job was taken for, and that Job, while they are there. */
+  eventId: z.union([Id("events"), Id("changes")]).nullable(),
+  jobId: Id("jobs").nullable(),
+  takenAt: Time.nullable(),
+});
+
 /** A change of a row that triggers still have to see: not `matched` with them yet, or waiting for the Job of some. */
 const ChangeRecord = only({
   id: Id("changes"),
@@ -872,6 +892,7 @@ export const SETUP = {
   triggers: TriggerRecord,
   items: ItemRecord,
   changes: ChangeRecord,
+  takes: TakeRecord,
   workflows: WorkflowRecord,
   pages: PageRecord,
   memories: MemoryRecord,
@@ -883,9 +904,9 @@ export const SETUP = {
 } satisfies Record<SetupKind, z.ZodType>;
 
 export type SetupRecord<K extends SetupKind> = z.infer<(typeof SETUP)[K]>;
-export type StreamedKind = "items" | "changes";
+export type StreamedKind = "items" | "changes" | "takes";
 export type HeldSetupKind = Exclude<SetupKind, StreamedKind>;
 /** The setup's kinds the writer holds whole. */
-export const HELD_KINDS = SETUP_KINDS.filter((kind) => kind !== "items" && kind !== "changes");
-/** A workspace's setup as the writer takes it, each kind in the order its things were made. Items and changes are streams, as rows are; it reads each more than once. */
+export const HELD_KINDS = SETUP_KINDS.filter((kind) => kind !== "items" && kind !== "changes" && kind !== "takes");
+/** A workspace's setup as the writer takes it, each kind in the order its things were made. Items, changes and takes are streams, as rows are; it reads each more than once. */
 export type SetupModel = { [K in HeldSetupKind]: SetupRecord<K>[] } & { [K in StreamedKind]: AsyncIterable<SetupRecord<K>> };

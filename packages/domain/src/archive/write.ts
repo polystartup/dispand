@@ -76,6 +76,7 @@ workspace/agents.jsonl      the agents, with their settings
 workspace/triggers.jsonl    what starts them, with when each is due
 workspace/items.jsonl       what polls and webhooks have seen
 workspace/changes.jsonl     the changes of rows that triggers still have to see
+workspace/takes.jsonl       what Take next triggers decided of each row
 workspace/workflows.jsonl   the workflows, with their schedules
 workspace/pages.jsonl       the shared pages, with what each approval allowed
 workspace/memories.jsonl    the shared memory
@@ -180,6 +181,7 @@ export async function planArchive(given: Model, signal?: AbortSignal): Promise<P
   const rows = steadily("rows", DATA.rows, model.rows);
   const items = steadily("items", SETUP.items, model.items);
   const waiting = steadily("changes", SETUP.changes, model.changes);
+  const takes = steadily("takes", SETUP.takes, model.takes);
 
   const past = Object.fromEntries(
     LATER_KINDS.map((kind) => [
@@ -223,6 +225,7 @@ export async function planArchive(given: Model, signal?: AbortSignal): Promise<P
   });
   ids.changes.check(stop);
   await numbered("items", items);
+  await numbered("takes", takes);
   for (const kind of LATER_KINDS) await numbered(kind, past[kind]);
   // Once every id of the history is held: a mark of a Job the archive has stays.
   for (const page of held.pages.values()) {
@@ -247,7 +250,12 @@ export async function planArchive(given: Model, signal?: AbortSignal): Promise<P
     (kind) => ids[kind].size,
   );
   for (const kind of SETUP_KINDS) {
-    if (kind === "items")
+    if (kind === "takes")
+      await each(takes, (take) => {
+        check(kind, take);
+        count(kind, take);
+      });
+    else if (kind === "items")
       await each(items, (item) => {
         check(kind, item);
         count(kind, item);
@@ -281,7 +289,7 @@ export async function planArchive(given: Model, signal?: AbortSignal): Promise<P
   await checkSkills(held.skills.values(), model.files);
 
   const history = historyAgain(past, textsBefore, has);
-  const records = { tables, fields, files, rows, ...held, items, changes };
+  const records = { tables, fields, files, rows, ...held, items, changes, takes };
   /** Its long texts come before its records: a kind is gone through for them only when it has some. */
   const withTexts = LATER_KINDS.filter((kind, i) => (textsBefore[LATER_KINDS[i + 1]!] ?? texts) > textsBefore[kind]);
   const { workspace, purpose = "backup", pageRequestsLeft = 0, files: bytes } = model;

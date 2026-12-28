@@ -41,7 +41,7 @@ import type { HistoryRecord, RecordOf } from "./history.ts";
 import type { SetupRecord } from "./setup.ts";
 
 /** The kinds the writer takes as streams, which others name, in any order: their ids are read before any is checked. */
-export const NUMBERED = ["items", "changes", ...LATER_KINDS] as const;
+export const NUMBERED = ["items", "changes", "takes", ...LATER_KINDS] as const;
 type Numbered = (typeof NUMBERED)[number];
 
 /** What the reader holds of each record besides its id, for as long as it reads: what others are checked by, as `known.ts`, `held.ts` and `read.ts` keep it. */
@@ -158,6 +158,7 @@ const ONE: { [K in SetupKind | LaterKind]?: Record<string, (record: RecordOf<K>)
   skills: { name: (s) => [s.name], builtIn: (s) => (s.builtIn ? [] : null) },
   agents: { builtIn: (a) => (a.builtIn ? [] : null) },
   items: { key: (i) => [i.triggerId, i.key] },
+  takes: { rowId: (t) => [t.triggerId, t.rowId] },
   memories: { path: (m) => [m.tableId, m.agentId, m.path] },
   budgets: { kind: (b) => [b.kind, b.agentId, b.triggerId] },
   prices: { model: (p) => [p.harnessId, p.model] },

@@ -55,6 +55,11 @@ export function within({ workspaceId: w }: Pick<Source, "workspaceId">) {
       inside(db.questions.pluginId, sql`${db.plugins} where ${eq(db.plugins.workspaceId, w)}`),
     )!,
     changes: and(eq(db.events.workspaceId, w), waits)!,
+    /** A Take next trigger's decision on a row that is still in the table it was made for. */
+    takes: and(
+      eq(db.takeRows.workspaceId, w),
+      exists(sql`(select 1 from ${db.rows} where ${eq(db.rows.id, db.takeRows.rowId)} and ${eq(db.rows.tableId, db.takeRows.tableId)})`),
+    )!,
     events: and(eq(db.events.workspaceId, w), not(waits))!,
     /** What an event did for a trigger; one that waits on a change of a row is in the change. */
     eventFires: and(

@@ -1,5 +1,5 @@
 {
-  "id": "6062266f-5d40-4f5b-9074-aa18ae26d60e",
+  "id": "156fc4c7-a419-4952-b577-94607be44724",
   "prevId": "a344a2ae-eaba-4730-ac19-99d50d0c5cc7",
   "version": "7",
   "dialect": "postgresql",
@@ -12999,6 +12999,12 @@
       "name": "take_rows",
       "schema": "",
       "columns": {
+        "id": {
+          "name": "id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
         "trigger_id": {
           "name": "trigger_id",
           "type": "text",
@@ -13141,7 +13147,15 @@
           ]
         }
       },
-      "uniqueConstraints": {},
+      "uniqueConstraints": {
+        "take_rows_id_unique": {
+          "name": "take_rows_id_unique",
+          "nullsNotDistinct": false,
+          "columns": [
+            "id"
+          ]
+        }
+      },
       "policies": {},
       "checkConstraints": {
         "take_rows_state_check": {

@@ -64,7 +64,7 @@ export type Loading = {
 export type Writing = Omit<Loading, "ground"> & { ground: Named; joined?: { userId: string } };
 
 /** The kinds of the workspace's own whose `jobId` is a key, which the product clears as the Job goes. */
-const LINKS = new Set<Kind>(["conflicts", "releaseNotes", "fires", "eventFires", "items"]);
+const LINKS = new Set<Kind>(["conflicts", "releaseNotes", "fires", "eventFires", "items", "takes"]);
 
 export async function bytesOf(archive: EntryReader, id: string): Promise<Buffer> {
   const chunks: Uint8Array[] = [];
@@ -1072,6 +1072,7 @@ export class Writer {
         runId: jobId,
       });
     });
+    await this.#all("takes", ({ jobId: runId, ...t }) => this.#add(schema.takeRows, { ...t, workspaceId, runId }));
     await this.#all("polls", async (p) => this.#add(schema.polls, { ...p, ownerId: await this.#owner("polls", p) }));
     await this.#all("notes", ({ jobId: runId, ...n }) => this.#add(schema.notes, { ...n, runId }));
     await this.#all("audit", async (a) => {

@@ -93,6 +93,7 @@ const REFUSED: Partial<Record<RecordKind, [id: string, at: string, value: unknow
   teams: ["tm1", "name", "Managers"],
   items: ["it4", "content", "not a delivery"],
   changes: ["ch1", "operation", "finished"],
+  takes: ["tk1", "triggerId", "tr2"],
   workflows: ["w1", "def", { ...setup().workflows[0]!.def, edges: [{ from: "ask", to: "nowhere" }] }],
   pages: ["pg1", "title", " "],
   memories: ["me1", "description", "two\nlines"],
@@ -342,6 +343,7 @@ const ELSEWHERE: Record<string, string> = {
   "questions/away.ts MAX_AWAY_MS": "What a summary of a person's time away reads, kept nowhere",
   "questions/away.ts MAX_MOVING_ON": "What a summary of a person's time away lists, kept nowhere",
   "triggers/model.ts MAX_EVENT_NAME": "In the pattern of an event's name (`EVENT_NAME`), which a record takes whole",
+  "engine/take-next.ts MAX_PASSED": "The rows of one list a pick passes over before it leaves the list to the next, kept nowhere",
   "triggers/webhooks.ts MAX_HELD_POLL_ITEMS": "Where a poll on hold stops reading: the setup holds a poll's items with no limit of their number",
   "workspace/teams.ts KEPT_NAMES": "The names no team takes, refused above: no number",
   ...Object.fromEntries(
@@ -519,7 +521,7 @@ test("a SKILL.md of more values than any has is refused before it is read as YAM
   expect((await readArchive(stored)).ok).toBe(true);
   // An export names the skill, for its owner to shorten it, before it writes anything.
   const out = memoryArchive();
-  const { items: _items, changes: _changes, ...held } = setup();
+  const { items: _items, changes: _changes, takes: _takes, ...held } = setup();
   const files = FILES.map((f) => (f.id === "a1" ? { ...f, size: bytes.length, bytes: each([bytes]) } : f));
   await expect(writeArchive(out, { ...DATA, rows: each(ROWS), files, ...held }, "dispand 0.1.0")).rejects.toMatchObject({
     say: { key: "archive.limit", values: { record: "greet", at: "files", max: 50_000 } },

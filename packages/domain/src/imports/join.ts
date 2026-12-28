@@ -76,6 +76,7 @@ const JOBS: Record<string, (PgTable & { id: PgColumn; runId: PgColumn })[]> = {
   "fires jobId": [schema.triggerFires, schema.scheduleFires],
   "eventFires jobId": [schema.eventFires],
   "items jobId": [schema.pollItems],
+  "takes jobId": [schema.takeRows],
 };
 /** Where the import had nobody to put, and the settings of a workspace have no id of their own. */
 const RELEASE_NOTES = "settings releaseNotesById";

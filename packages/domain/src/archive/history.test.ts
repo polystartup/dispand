@@ -462,7 +462,7 @@ test("the reader's memory doesn't grow with what the history says, only by its i
   const now = () => (collect(), process.memoryUsage().heapUsed);
   /** The most memory held while an archive of `n` messages of 10,000 characters is read, over what was before. */
   async function held(n: number) {
-    const { items, changes, ...rest } = setup();
+    const { items, changes, takes, ...rest } = setup();
     const past = history();
     const [first] = past.messages;
     const message = (i: number): HistoryRecord<"messages"> => ({ ...first!, id: `m${i + 1}`, stepId: "sr5", files: [], text: `${i} ${"x".repeat(10_000)}` });
@@ -471,7 +471,7 @@ test("the reader's memory doesn't grow with what the history says, only by its i
         for (let i = 0; i < n; i++) yield message(i);
       },
     };
-    const model = { ...DATA, rows: each(ROWS), files: FILES, ...rest, items: each(items), changes: each(changes) };
+    const model = { ...DATA, rows: each(ROWS), files: FILES, ...rest, items: each(items), changes: each(changes), takes: each(takes) };
     const archive = await onDisk();
     await writeArchive(
       archive,

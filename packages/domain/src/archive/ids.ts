@@ -71,6 +71,7 @@ const PLACES: Record<Kind, Record<string, Kind | readonly Kind[]>> = {
     "plugin.upstream.doneWhen.rowMeets[].fieldId": "fields",
   },
   items: { triggerId: "triggers", jobId: "jobs" },
+  takes: { triggerId: "triggers", tableId: "tables", rowId: "rows", eventId: ["events", "changes"], jobId: "jobs" },
   changes: {
     ownerId: "people",
     tableId: "tables",
