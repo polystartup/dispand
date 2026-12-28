@@ -1,7 +1,7 @@
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { call } from "@orpc/server";
-import { PROTOCOL_VERSION } from "@dispand/runner-protocol";
+import { CHECK_REFUSALS, PROTOCOL_VERSION } from "@dispand/runner-protocol";
 import { expect, onTestFinished, test, vi } from "vitest";
 import { WebSocket } from "ws";
 import { eq } from "drizzle-orm";
@@ -192,4 +192,6 @@ test("a check is sent to a runner on 66 or later and answered by it; an older or
   await vi.waitFor(() => expect(hub.draining(runnerId)).not.toBeNull());
   expect(await hub.runCheck(runnerId, check("req_2"))).toMatchObject({ error: CHECK_RUNNER_STOPPING });
   expect(got.filter((m) => m.type === "check.run")).toHaveLength(1);
+  // A runner that isn't connected is never sent it: it ran nowhere, which a hold needn't wait for.
+  expect(await hub.runCheck("rn_elsewhere", check("req_3"))).toMatchObject({ error: CHECK_REFUSALS.offline });
 });

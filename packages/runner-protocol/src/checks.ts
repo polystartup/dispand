@@ -81,6 +81,8 @@ export const CHECK_REFUSALS = {
   sandboxPending: "The check couldn't run: this runner's sandbox isn't ready yet.",
   noTime: "The check couldn't run: it didn't start within its time limit.",
   busy: "The check couldn't run: its runner already runs as many checks as it can at once. Run the Job again later.",
+  /** The server's, for a runner it couldn't send the check to: it never ran, so a workspace's hold doesn't wait for it. */
+  offline: "The check couldn't run: its runner is offline. Run the Job again once it's back.",
   /** The server's, for a runner before `CHECK_PROTOCOL`. */
   needsUpdate: "The check couldn't run: its runner needs an update to run checks.",
 } as const;

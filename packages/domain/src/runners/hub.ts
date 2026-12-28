@@ -505,7 +505,13 @@ export class RunnerHub {
       try {
         const conn = this.connections.get(runnerId);
         // An older runner would drop the message; a draining one takes no new work, as it takes no start (it says so too).
-        const refusal = conn && conn.protocol < CHECK_PROTOCOL ? CHECK_NEEDS_UPDATE : conn?.draining ? CHECK_RUNNER_STOPPING : undefined;
+        const refusal = !conn
+          ? CHECK_REFUSALS.offline
+          : conn.protocol < CHECK_PROTOCOL
+            ? CHECK_NEEDS_UPDATE
+            : conn.draining
+              ? CHECK_RUNNER_STOPPING
+              : undefined;
         if (refusal) {
           result = "refused";
           return { type: "check.ran" as const, requestId: msg.requestId, durationMs: 0, error: refusal };
@@ -514,6 +520,11 @@ export class RunnerHub {
         result = reply.error !== undefined ? "refused" : reply.exitCode === 0 && !reply.timedOut ? "passed" : "failed";
         return reply;
       } catch (err) {
+        // Never sent: no runner has it.
+        if (err instanceof RunnerRequestFailed && err.message === "runner offline") {
+          result = "refused";
+          return { type: "check.ran" as const, requestId: msg.requestId, durationMs: 0, error: CHECK_REFUSALS.offline };
+        }
         recordError(span, errorKind(err));
         throw err;
       } finally {
