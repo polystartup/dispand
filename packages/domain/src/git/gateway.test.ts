@@ -5,7 +5,7 @@ import { createServer, type IncomingMessage, type Server } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Readable } from "node:stream";
-import { and, eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { expect, onTestFinished, test } from "vitest";
 import { jobRepositories, runs, stepRuns, tools } from "../db/schema.ts";
 import { removeRunContent } from "../retention/runs.ts";
@@ -191,6 +191,19 @@ test("a Job clones a repository it opened through the gateway, with the tool's t
   // A path the gateway doesn't serve: another host, or a name git wouldn't make.
   for (const path of ["gitlab.com/acme/api.git", "github.com/acme/../api.git", "github.com/-acme/api.git"])
     expect((await fetch(`${s.url}/git/job/${path}/info/refs?service=git-upload-pack`, { headers: { authorization: `Bearer ${s.token}` } })).status).toBe(404);
+
+  // Steered, it asks again: what it opened before serves it no more until it is opened again.
+  await new Promise((r) => setTimeout(r, 5));
+  await s.context.db.update(runs).set({ steeredAt: new Date() }).where(eq(runs.id, s.runId));
+  // Its session, started again steered (`Engine.steerSession`), keeps the Job's token.
+  await s.context.db
+    .update(stepRuns)
+    .set({ start: sql`coalesce(${stepRuns.start}, '{}'::jsonb) || '{"steered": true}'::jsonb` })
+    .where(eq(stepRuns.runId, s.runId));
+  expect((await s.clone("acme/api")).out).toContain("This Job hasn't opened acme/api");
+  await new Promise((r) => setTimeout(r, 5));
+  expect(await s.checkout({ repository: "acme/api" })).toMatchObject({ result: { isError: false } });
+  expect((await s.clone("acme/api")).ok).toBe(true);
 
   // A Job that fetched all it may gets no more, whichever repository it asks for.
   await s.context.db.update(jobRepositories).set({ bytes: GIT_LIMITS.jobBytes }).where(eq(jobRepositories.runId, s.runId));

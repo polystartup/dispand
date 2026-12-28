@@ -1,4 +1,4 @@
-import { and, eq, inArray, sql } from "drizzle-orm";
+import { and, eq, gte, inArray, isNull, or, sql } from "drizzle-orm";
 import { inScope, type Scope } from "../db/scope.ts";
 import { jobRepositories, runs } from "../db/schema.ts";
 import { toolingOf } from "../engine/tooling.ts";
@@ -98,10 +98,18 @@ async function serve(
   { endpoint, host, repo }: { endpoint: Endpoint; host: string; repo: { owner: string; name: string; key: string } },
 ): Promise<{ result: Result; response: Response }> {
   const no = (result: Result, status: number, text: string) => ({ result, response: refuse(endpoint, status, text) });
+  // Opened since the Job was last steered: a steered session asks again for what it fetches (`docs/security/agents.md`).
   const [opened] = await app.db
     .select({ toolId: jobRepositories.toolId })
     .from(jobRepositories)
-    .where(and(eq(jobRepositories.runId, job.runId), eq(jobRepositories.repository, repo.key)));
+    .innerJoin(runs, eq(runs.id, jobRepositories.runId))
+    .where(
+      and(
+        eq(jobRepositories.runId, job.runId),
+        eq(jobRepositories.repository, repo.key),
+        or(isNull(runs.steeredAt), gte(jobRepositories.openedAt, runs.steeredAt)),
+      ),
+    );
   if (!opened) return no("not-opened", 403, `This Job hasn't opened ${repo.owner}/${repo.name}: call checkout_repository first.`);
   const authorization = await credentialOf(app, job, opened.toolId);
   if (typeof authorization !== "string") return no("refused", 403, authorization.refused);

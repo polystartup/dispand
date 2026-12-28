@@ -1,4 +1,4 @@
-import { and, count, eq } from "drizzle-orm";
+import { and, count, eq, sql } from "drizzle-orm";
 import { z } from "zod";
 import type { Db } from "../db/client.ts";
 import { jobRepositories, runs } from "../db/schema.ts";
@@ -48,11 +48,11 @@ export async function openRepository(db: Db, toolId: string, work: Work, args: R
       const [all] = await tx.select({ n: count() }).from(jobRepositories).where(eq(jobRepositories.runId, work.runId));
       if (all!.n >= MAX_OPENED) return false;
     }
-    // Opened again, with another of its GitHub tools: the latest one serves it.
+    // Opened again, with another of its GitHub tools, or after a steer: the latest one serves it, from now.
     await tx
       .insert(jobRepositories)
       .values({ runId: work.runId, repository: repo.key, toolId })
-      .onConflictDoUpdate({ target: [jobRepositories.runId, jobRepositories.repository], set: { toolId } });
+      .onConflictDoUpdate({ target: [jobRepositories.runId, jobRepositories.repository], set: { toolId, openedAt: sql`now()` } });
     return true;
   });
   if (!opened) return refusal(`This Job has opened ${MAX_OPENED} repositories, the most one Job may open.`);
