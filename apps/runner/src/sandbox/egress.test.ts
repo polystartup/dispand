@@ -438,3 +438,31 @@ case "$*" in *broken) echo "Error response from daemon: no" >&2; exit 1 ;; esac
     await rm(dir, { recursive: true, force: true });
   }
 });
+
+test("a Job's git route comes before the listener's other routes, a personal relay's too, and its worker's git is pointed at it", async () => {
+  const { mkdtemp, rm, writeFile } = await import("node:fs/promises");
+  const { tmpdir } = await import("node:os");
+  const dir = await mkdtemp(`${tmpdir()}/egress-`);
+  onTestFinished(() => rm(dir, { recursive: true, force: true }));
+  const docker = `${dir}/docker`;
+  await writeFile(docker, '#!/bin/sh\n[ "$1" = inspect ] && echo 127.0.0.1\nexit 0\n', { mode: 0o755 });
+  const git = (req: { url?: string }, res: { end(text: string): void }) => (req.url?.startsWith("/git/") ? (res.end("git"), true) : false);
+  const egress = await openEgress({ network: "n", owner: "t", keys: {}, hostAddresses: async () => [], relay: (_req, res) => res.end("relay"), git, docker });
+  try {
+    expect(egress.env.GIT_CONFIG_PARAMETERS).toContain(`'url.${egress.origin}/git/github.com/.insteadOf=https://github.com/'`);
+    // The test's own listener on the loopback (a Semgrep SSRF false positive).
+    // nosemgrep
+    expect(await (await fetch(`${egress.origin}/git/github.com/acme/api.git/info/refs`)).text()).toBe("git");
+    // The test's own listener on the loopback (a Semgrep SSRF false positive).
+    // nosemgrep
+    expect(await (await fetch(`${egress.origin}/v1/messages`)).text()).toBe("relay");
+  } finally {
+    await egress.close();
+  }
+  const without = await openEgress({ network: "n", owner: "t", keys: {}, hostAddresses: async () => [], relay: (_req, res) => res.end("relay"), docker });
+  try {
+    expect(without.env.GIT_CONFIG_PARAMETERS).toBeUndefined();
+  } finally {
+    await without.close();
+  }
+});

@@ -74,6 +74,7 @@ export {
   FILES_SEND_PROTOCOL,
   SANDBOX_IMAGE_PROTOCOL,
   BROWSER_WATCH_PROTOCOL,
+  GIT_RELAY_PROTOCOL,
   RunFilePath,
   ProtocolError,
   RunnerToServer,

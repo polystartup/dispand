@@ -52,12 +52,12 @@ export type HarnessCommand = z.infer<typeof HarnessCommands>[number];
  * Sent by the runner as the `Dispand-Protocol` header when it connects. Bumped by every change to
  * the messages; the hub turns away runners older than `OLDEST_PROTOCOL_VERSION`.
  */
-export const PROTOCOL_VERSION = 64;
+export const PROTOCOL_VERSION = 65;
 /**
  * The oldest runner the hub still takes: every message the server sends is one it parses and honors,
  * and what it sends lacks only fields the server can do without (48 added a call's `args`, 49 a command's
  * `enabled`, 50 a usage report's `calls`, 51 the runner's `plan.limits`; 52 pairs through browser approval, `/runner/pair` and
- * `/runner/pair-collect`, which an already paired runner never calls; 53 a personal subscription's `plan.limits`, which the server sends nothing for; 56 `marksReadOnly`, whose marks from an older runner the server drops; 58 `files.fetch`, sent only to a runner on 58 or later, `FILES_FETCH_PROTOCOL`; 59 `files.send`, likewise, `FILES_SEND_PROTOCOL`; 60 changes no message, `SANDBOX_IMAGE_PROTOCOL`; 61 the runner's `runner.disk`; 63 a stopping runner's `runner.draining`, and `runner.hold`, sent only to a runner on 63 or later, `DRAIN_PROTOCOL`; 64 `browser.watch`, likewise from 64, `BROWSER_WATCH_PROTOCOL`). A change an older runner can't parse or honor raises it to `PROTOCOL_VERSION`.
+ * `/runner/pair-collect`, which an already paired runner never calls; 53 a personal subscription's `plan.limits`, which the server sends nothing for; 56 `marksReadOnly`, whose marks from an older runner the server drops; 58 `files.fetch`, sent only to a runner on 58 or later, `FILES_FETCH_PROTOCOL`; 59 `files.send`, likewise, `FILES_SEND_PROTOCOL`; 60 changes no message, `SANDBOX_IMAGE_PROTOCOL`; 61 the runner's `runner.disk`; 63 a stopping runner's `runner.draining`, and `runner.hold`, sent only to a runner on 63 or later, `DRAIN_PROTOCOL`; 64 `browser.watch`, likewise from 64, `BROWSER_WATCH_PROTOCOL`; 65 changes no message: its runner relays a session's Git to the server, `GIT_RELAY_PROTOCOL`). A change an older runner can't parse or honor raises it to `PROTOCOL_VERSION`.
  */
 export const OLDEST_PROTOCOL_VERSION = 47;
 /** Whether the hub takes a runner that connects with protocol `version`. */
@@ -80,6 +80,8 @@ export const FILES_SEND_PROTOCOL = 59;
 export const SANDBOX_IMAGE_PROTOCOL = 60;
 /** The first protocol whose runners take `browser.watch` and send `browser.frame`: the server watches no older runner's browser. */
 export const BROWSER_WATCH_PROTOCOL = 64;
+/** From this version a runner relays its sessions' Git to the server (`/git/job/`): only a Job on such a runner is offered `checkout_repository`. */
+export const GIT_RELAY_PROTOCOL = 65;
 
 /**
  * A file's path in a session's run folder, as its agent names it to hand the file over (`files.send`): relative, its
