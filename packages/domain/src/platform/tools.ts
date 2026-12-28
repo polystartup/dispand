@@ -1695,6 +1695,7 @@ export const NOT_TOOLS: string[] = [
   "runs.agentUpdated",
   "runs.instructions",
   "runs.stream",
+  "runs.browser",
   "search.resources",
   "runs.list",
   "runs.conversations",

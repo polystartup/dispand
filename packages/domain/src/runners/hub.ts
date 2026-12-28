@@ -1,4 +1,5 @@
 import { RunnerUpdates, type UpdateStates } from "./updates.ts";
+import { type BrowserViews, LocalBrowserViews } from "./browser-views.ts";
 import type { IncomingMessage } from "node:http";
 import type { Socket } from "node:net";
 import type { Duplex } from "node:stream";
@@ -194,6 +195,14 @@ function keptWindows<W extends PlanWindow>({ windows }: PlanLimits, stored: W[] 
 export class RunnerHub {
   /** Its runners' update states: this process's own unless replaced (`UpdateStates`). */
   updates: UpdateStates = new RunnerUpdates();
+  /** Its sessions' watched browsers: this process's own unless replaced (`BrowserViews`). */
+  browserViews: BrowserViews = new LocalBrowserViews({
+    protocol: (runnerId) => {
+      const conn = this.connections.get(runnerId);
+      return conn?.ready ? conn.protocol : undefined;
+    },
+    send: (runnerId, msg) => this.send(runnerId, msg),
+  });
   private readonly wss = new WebSocketServer({ noServer: true, maxPayload: MAX_PAYLOAD_BYTES });
   private readonly connections = new Map<string, Connection>();
   private readonly connectionOf = new WeakMap<WebSocket, Connection>();
@@ -835,8 +844,8 @@ export class RunnerHub {
     else if (msg.type === "runner.disk") await this.disk(conn, msg);
     else if (msg.type === "runner.draining") this.drainingNow(conn, msg);
     else if ("requestId" in msg) await this.reply(conn, msg);
-    // A watched browser's frame (protocol 63): dropped until the server shows them.
-    else if (msg.type === "browser.frame") return;
+    // A watched browser's frame, to whoever watches it here (`BrowserViews`): never stored.
+    else if (msg.type === "browser.frame") return this.browserViews.frame(conn.runnerId, msg);
     else await this.event(conn, state, msg);
     await this.catchUp(conn, state);
   }

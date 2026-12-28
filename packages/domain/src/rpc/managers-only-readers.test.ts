@@ -162,6 +162,7 @@ const OTHERS: Record<string, string[]> = {
   "a move's load, for the organization's owner, who reads every table: the copy's parts, what it holds, and loading it whole": [
     ...paths("organization", "importStatus importPart importDiscard importReview importRun"),
   ],
+  "what a run's Browser shows, from the runner, never from a table": ["runs.browser"],
   "a Job's import of a file, which it reads as the table's rows (`readableFiles`, checked with the tools)": ["rows.importFile"],
   "whom the caller has private memory with": ["memories.mine"],
   "amounts, counts and the names of agents and triggers": paths(
