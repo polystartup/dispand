@@ -172,7 +172,7 @@ test("only git's smart HTTP goes through, never a redirect, and nothing without 
 });
 
 test("the config rewrites each spelling of a host's URLs to the route, and no other host's", () => {
-  const env = gitConfigEnv("http://10.0.0.2:3128");
+  const env = gitConfigEnv("http://198.51.100.2:3128");
   // Every name survives a Codex shell, which drops those with KEY, SECRET or TOKEN in them.
   expect(Object.keys(env)).toEqual(["GIT_CONFIG_PARAMETERS"]);
   const work = mkdtempSync(join(tmpdir(), "git-config-"));
@@ -182,12 +182,12 @@ test("the config rewrites each spelling of a host's URLs to the route, and no ot
       encoding: "utf8",
       env: { PATH: process.env.PATH ?? "", HOME: work, GIT_CONFIG_NOSYSTEM: "1", ...env },
     }).stdout.trim();
-  expect(rewritten("git@github.com:acme/api.git")).toBe("http://10.0.0.2:3128/git/github.com/acme/api.git");
+  expect(rewritten("git@github.com:acme/api.git")).toBe("http://198.51.100.2:3128/git/github.com/acme/api.git");
   expect(rewritten("https://gitlab.com/acme/api.git")).toBe("https://gitlab.com/acme/api.git");
   for (const url of ["https://github.com/acme/api.git", "ssh://git@github.com/acme/api.git"])
-    expect(rewritten(url)).toBe("http://10.0.0.2:3128/git/github.com/acme/api.git");
+    expect(rewritten(url)).toBe("http://198.51.100.2:3128/git/github.com/acme/api.git");
   // The agent's own `git -c` joins them.
-  expect(rewritten("https://github.com/acme/api.git", "-c", "core.quotePath=false")).toBe("http://10.0.0.2:3128/git/github.com/acme/api.git");
+  expect(rewritten("https://github.com/acme/api.git", "-c", "core.quotePath=false")).toBe("http://198.51.100.2:3128/git/github.com/acme/api.git");
 });
 
 test("a worker's negotiations held at once are bounded together, then refused until one is done", async () => {
