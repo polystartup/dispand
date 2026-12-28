@@ -9,7 +9,7 @@ import { asCli, launchedStep, ownerContext, runnerWithClis } from "../runners/te
 import type { DoneWhen, TriggerConfig } from "../triggers/model.ts";
 import { MAX_CLAIMS } from "../jobs/proof.ts";
 import { IMPORT, ROW_WRITES } from "./done-when.ts";
-import { CHECK_LOST } from "./runner-check.ts";
+import { CHECK_LOST, CHECK_STOPPED } from "./runner-check.ts";
 import { Engine } from "./engine.ts";
 import { Scheduler } from "./scheduler.ts";
 import { FakeAdapter } from "./test-support.ts";
@@ -38,9 +38,9 @@ async function setup() {
   const start = async (triggerId: string) => (await call(router.jobs.start, { triggerId }, { context })).runId;
   const job = (runId: string) => ({ runId, ownerId: context.ownerId, workspaceId: context.workspaceId, agentId: clerk.id });
   // The Job's agent says it is done: what would be a success.
-  const end = async (runId: string) => {
+  const end = async (runId: string, wait = true) => {
     await engine.onHarnessEvent((await launchedStep(context.db, runId)).sessionId, { type: "result", text: "Done." }, { runnerId, seq: ++seq });
-    await vi.waitFor(async () => expect((await runOf(runId)).status).not.toBe("running"));
+    if (wait) await vi.waitFor(async () => expect((await runOf(runId)).status).not.toBe("running"));
   };
   const runOf = async (runId: string) => (await context.db.select().from(runs).where(eq(runs.id, runId)))[0]!;
   // The row whose change started a Job.
@@ -48,7 +48,7 @@ async function setup() {
     const { eventId } = (await runOf(runId)).trigger as { eventId: string };
     return (await context.db.select({ rowId: events.rowId }).from(events).where(eq(events.id, eventId)))[0]!.rowId;
   };
-  return { context, clerk, reminders, invoices, status, scheduler, trigger, start, job, end, runOf, rowOf, adapter, harness };
+  return { context, clerk, reminders, invoices, status, scheduler, trigger, start, job, end, runOf, rowOf, adapter, harness, engine };
 }
 
 test("a Job that added no row to the table its check names is failed, with why; one that did succeeds; each keeps its own check", async () => {
@@ -242,6 +242,21 @@ test("a Job whose trigger asks for a check is checked by its runner on its run f
   s.adapter.online = false;
   await s.end(lost);
   expect(await s.runOf(lost)).toMatchObject({ status: "failed", error: stored("engine.fail.doneWhen.checkCouldntRun", { reason: CHECK_LOST }) });
+
+  // Stopped while it checks: its check ends with it, and the runner's late reply changes nothing.
+  s.adapter.online = true;
+  let reply!: () => void;
+  s.adapter.checkReply = () => new Promise((resolve) => (reply = () => resolve({ sha: "a".repeat(40), exitCode: 0, durationMs: 1 })));
+  const stopped = await s.start(go.id);
+  await s.end(stopped, false);
+  await vi.waitFor(async () => expect((await s.runOf(stopped)).proof).toMatchObject([{ kind: "check", at: null }]));
+  await s.engine.stopRun(stopped);
+  reply();
+  await vi.waitFor(async () =>
+    expect(await s.runOf(stopped)).toMatchObject({ status: "failed", proof: [{ kind: "check", error: CHECK_STOPPED, passed: null }] }),
+  );
+  await new Promise((resolve) => setTimeout(resolve, 200));
+  expect((await s.runOf(stopped)).proof).toMatchObject([{ error: CHECK_STOPPED, sha: null }]);
 });
 
 test("a check command is a person's, for an agent on a runner: never one a Job sets", async () => {

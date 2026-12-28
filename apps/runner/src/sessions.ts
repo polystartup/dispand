@@ -22,7 +22,7 @@ import {
   type SessionStart,
 } from "@dispand/runner-protocol";
 import { BypassRefused, type ClaudeDeps, startClaudeSession } from "./claude.ts";
-import { CHECK_NO_FOLDER, CHECK_STOPPING, runCheck } from "./check.ts";
+import { CHECK_NO_FOLDER, CHECK_NO_SANDBOX, CHECK_NOT_STARTED, CHECK_STOPPING, runCheck } from "./check.ts";
 import { asRun } from "./native-permissions.ts";
 import { realOf } from "./boundary.ts";
 import { type CodexDeps, startCodexSession } from "./codex/session.ts";
@@ -443,6 +443,7 @@ export class Sessions {
   async shutdown(): Promise<void> {
     this.shuttingDown = true;
     this.closing.abort();
+    for (const stop of this.checkStops) stop.abort();
     // The live CLIs first: a start still preparing reads the shutdown right before it would go live, so it never adds
     // one after this, and whatever it waits on (a file, a plugin, a worker) never holds them past the shutdown's window.
     const all = [...this.live.values()];
@@ -495,6 +496,7 @@ export class Sessions {
   stopAll(message: string): void {
     this.stops += 1;
     this.stopMessage = message;
+    for (const stop of this.checkStops) stop.abort();
     for (const [id, session] of this.live) {
       // Each is stopped, even after one whose end couldn't be recorded (a full disk): its CLI is stopped all the same.
       try {
@@ -828,23 +830,38 @@ export class Sessions {
 
   /** Run folders a check copies from now, with how many: the sweep leaves them. */
   private readonly checking = new Map<string, number>();
+  /** Each running check's stop: a shutdown, a revocation or any `stopAll` ends them, as it ends sessions. */
+  private readonly checkStops = new Set<AbortController>();
 
   /**
    * Runs a "Done when" check on a commit in a run folder (`check.run`, protocol 66, `check.ts`): refused while the runner
    * drains or stops, as a start is, and for a run folder that isn't there (or is being removed). Its folder is in use
-   * while it runs, so no sweep removes it.
+   * while it runs, so no sweep removes it. A plain install runs one only with `allowBypass`: it has no sandbox. Never
+   * rejects: what fails on the way (a full disk, a file where a folder was) is a check that couldn't run.
    */
   async runCheck(msg: CheckRunMessage): Promise<CheckRanMessage> {
     const refused = (error: string): CheckRanMessage => ({ type: "check.ran", requestId: msg.requestId, durationMs: 0, error });
     if (this.refusing) return refused(CHECK_STOPPING);
+    if (!this.allowBypass) return refused(CHECK_NO_SANDBOX);
+    try {
+      return await this.checkIn(msg, refused);
+    } catch {
+      return refused(CHECK_NOT_STARTED);
+    }
+  }
+
+  private async checkIn(msg: CheckRunMessage, refused: (error: string) => CheckRanMessage): Promise<CheckRanMessage> {
     const root = realOf(this.config.roots[0]!);
     const folder = join(root, "runs", msg.runKey);
     if (this.removing.has(msg.runKey) || realOf(folder) !== folder || !lstatSync(folder, { throwIfNoEntry: false })?.isDirectory())
       return refused(CHECK_NO_FOLDER);
     if (!this.lastUse.use(msg.runKey)) return refused(CHECK_NO_FOLDER);
     this.checking.set(msg.runKey, (this.checking.get(msg.runKey) ?? 0) + 1);
-    // A stop ends it (`shutdown`), as it aborts a session: answered, and its worker or process gone before the runner is.
-    const running = runCheck(msg, folder, { root, signal: this.closing.signal, ...(this.options.sandbox ? { sandbox: this.options.sandbox } : {}) });
+    // A stop ends it, as it ends a session: answered, and its worker or process gone before the runner is.
+    const stop = new AbortController();
+    if (this.refusing) stop.abort();
+    this.checkStops.add(stop);
+    const running = runCheck(msg, folder, { root, signal: stop.signal, ...(this.options.sandbox ? { sandbox: this.options.sandbox } : {}) });
     const settled = running.then(
       () => undefined,
       () => undefined,
@@ -853,6 +870,7 @@ export class Sessions {
     try {
       return await running;
     } finally {
+      this.checkStops.delete(stop);
       this.inFlight.delete(settled);
       const left = this.checking.get(msg.runKey)! - 1;
       if (left) this.checking.set(msg.runKey, left);

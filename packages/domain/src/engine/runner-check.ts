@@ -15,6 +15,8 @@ import { type Out, runView } from "./views.ts";
 /** What the Job is told when no reply came: offline, gone, timed out, or lost with this server. */
 export const CHECK_LOST = "The check couldn't run: no answer came from its runner.";
 const NO_RUNNER = "The check couldn't run: the Job ran on no runner.";
+/** A check its Job's stop ended: its reply, if one comes, is dropped. */
+export const CHECK_STOPPED = "The check was stopped with its Job.";
 /** How long past its time limit a check may still answer before its Job stops waiting (`waits`, after a restart). */
 const GRACE_MS = 5 * 60_000;
 
@@ -25,6 +27,10 @@ type Host = {
 };
 
 export class RunnerChecks {
+  /** Checks this process asked for and waits on; one it didn't (a restart since) gets a wake-up at its deadline. */
+  private readonly asked = new Set<string>();
+  private readonly woken = new Set<string>();
+
   constructor(
     private readonly shared: { db: Db; adapter: HarnessAdapter; keep(work: Promise<void>): void },
     private readonly host: Host,
@@ -44,7 +50,11 @@ export class RunnerChecks {
       const check = (run.proof ?? []).findLast((p): p is JobCheckProof => p.kind === "check");
       if (check && check.at !== null) return false;
       if (check) {
-        if (Date.parse(check.startedAt) + passes.minutes * 60_000 + GRACE_MS > Date.now()) return true;
+        const left = Date.parse(check.startedAt) + passes.minutes * 60_000 + GRACE_MS - Date.now();
+        if (left > 0) {
+          if (!this.asked.has(check.requestId)) this.wake(runId, check.requestId, left);
+          return true;
+        }
         await setCheck(tx, runId, check.requestId, { ...check, error: CHECK_LOST, at: new Date().toISOString() });
         return false;
       }
@@ -72,17 +82,37 @@ export class RunnerChecks {
     if (typeof send !== "object") return send ?? false;
     const { runnerId, requestId, runKey, passes } = send;
     const msg = { type: "check.run" as const, requestId, runKey, ...passes, timeoutMs: passes.minutes * 60_000 };
+    this.asked.add(requestId);
     const ask = this.shared.adapter.runCheck ? this.shared.adapter.runCheck(runnerId, msg) : Promise.reject(new Error("no runner adapter"));
     this.shared.keep(
-      ask.then(
-        (reply) => this.settle(runId, requestId, reply),
-        (err: unknown) => {
-          logError("runner check lost", err, { runnerId });
-          return this.settle(runId, requestId, { type: "check.ran", requestId, durationMs: 0, error: CHECK_LOST });
-        },
-      ),
+      ask
+        .then(
+          (reply) => this.settle(runId, requestId, reply),
+          (err: unknown) => {
+            logError("runner check lost", err, { runnerId });
+            return this.settle(runId, requestId, { type: "check.ran", requestId, durationMs: 0, error: CHECK_LOST });
+          },
+        )
+        .finally(() => this.asked.delete(requestId)),
     );
     return true;
+  }
+
+  /** Advances the Job once its check is past its deadline, so that one no reply will reach ends as `CHECK_LOST`. */
+  private wake(runId: string, requestId: string, ms: number) {
+    if (this.woken.has(requestId)) return;
+    this.woken.add(requestId);
+    setTimeout(() => {
+      this.woken.delete(requestId);
+      this.shared.keep(this.host.advance(runId));
+    }, ms + 1000).unref();
+  }
+
+  /** As its Job is stopped (`Engine.stopIn`, under its lock): a check still running ends with it, and its reply is dropped. */
+  async stopped(tx: Tx, runId: string): Promise<void> {
+    const [run] = await tx.select({ proof: runs.proof }).from(runs).where(eq(runs.id, runId));
+    const check = run?.proof?.findLast((p): p is JobCheckProof => p.kind === "check");
+    if (check && check.at === null) await setCheck(tx, runId, check.requestId, { ...check, error: CHECK_STOPPED, at: new Date().toISOString() });
   }
 
   /** Records the runner's reply on its check, while that one still runs, then lets the Job end. */

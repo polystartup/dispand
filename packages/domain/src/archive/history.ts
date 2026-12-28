@@ -235,7 +235,8 @@ const JobCheck = only({
     .min(1)
     .max(MAX_CONDITIONS)
     .nullable(),
-  passes: PassesCheck.nullable(),
+  // Absent from archives written before it.
+  passes: PassesCheck.nullable().default(null),
 })
   .refine((d) => d.wroteInId !== null || d.rowMeets !== null || d.passes !== null, { path: ["wroteInId"] })
   .nullable();

@@ -641,12 +641,9 @@
   copy has `origin` set to that repository, that the repository answers without any credential, and copies the branch's
   latest commit into a scratch folder, with git's hooks, `fsmonitor`, credential helpers and global configuration off, so
   nothing the Job left in its folder runs. The command runs there in a worker of its own on a runner image (the run folder
-  read-only, no model route) and in a process group of its own on a plain install (as the runner's user: a plain install has
-  no sandbox), with no environment but `PATH`, `HOME` and `LANG`: no workspace secret, no model key. Its time limit (20
-  minutes by default, 120 at most) and the runner's stop end it. Its output's last 16 KiB are stored as content: shown to
+  read-only, no model route) and in a process group of its own on a plain install, there only once its owner set `allowBypass` (as the runner's user: a plain install has no sandbox), with no environment but `PATH`, `HOME` and `LANG`: no workspace secret, no model key. Its time limit (20 minutes by default, 120 at most), the runner's stop and its revocation end it; a Job stopped while it checks ends its check, and a late reply is dropped. Its output's last 16 KiB are stored as content: shown to
   whoever reads the Job, removed by retention, written to an archive as content. Accepted: the command's code is the Job's
-  commit, so a steered Job can make it pass (it shows the commit it ran on); on a plain install it runs as the runner's user,
-  as the Job's own CLI did; the repository's public state is read when the check runs.
+  commit, so a steered Job can make it pass (it shows the commit it ran on); a check its Job's stop ended runs on to its time limit on the runner (no message stops it there), its result dropped; the repository's public state is read when the check runs.
 - **A Job's note reaches one person, as plain text that names who wrote it.** `notes_leave` (`notes/notes.ts`) stores
   plain text, at most 2,000 characters and 3 notes a Job (counted under the run's lock), for the person an Approval of
   that Job would go to (`addresseeOf`), and is refused in a conversation (`isConversation`). Only that person lists it or

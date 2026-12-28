@@ -4,7 +4,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { CheckRunMessage } from "@dispand/runner-protocol";
 import { afterEach, expect, test } from "vitest";
-import { CHECK_STOPPING, runCheck, Tail } from "./check.ts";
+import { CHECK_NO_SANDBOX, CHECK_STOPPING, runCheck, Tail } from "./check.ts";
+import { Sessions } from "./sessions.ts";
 
 const dirs: string[] = [];
 afterEach(() => {
@@ -93,4 +94,21 @@ test("an output's tail keeps its last characters, storable", () => {
   tail.push(Buffer.from("abc"));
   tail.push("def\u0000g");
   expect(tail.value()).toBe("defg");
+});
+
+test("a runner takes a check in a sandbox, or on a plain install its owner allowed; never rejects; a revocation stops it", async () => {
+  const s = setup();
+  const sessions = (allowBypass: boolean) =>
+    new Sessions({ server: "http://127.0.0.1:9", roots: [s.root], allowBypass }, () => undefined, {
+      resumeMap: join(s.root, "state", "sessions.json"),
+      claudeVersion: "2.1.311",
+    });
+  expect(await sessions(false).runCheck(s.msg("true"))).toMatchObject({ error: CHECK_NO_SANDBOX });
+  const allowed = sessions(true);
+  expect(await allowed.runCheck(s.msg("echo fine"))).toMatchObject({ sha: s.sha, exitCode: 0 });
+  // A file where the folder was: refused, not thrown.
+  expect(await allowed.runCheck(s.msg("true", { directory: "shop/README.md/x" }))).toMatchObject({ error: expect.any(String) });
+  const running = allowed.runCheck(s.msg("sleep 30"));
+  setTimeout(() => allowed.stopAll("revoked"), 1000);
+  expect(await running).toMatchObject({ error: CHECK_STOPPING });
 });

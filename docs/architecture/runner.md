@@ -93,11 +93,10 @@
   helpers and global configuration off: the copy in the run folder must have `origin` set to the repository, the repository
   must answer an `ls-remote` with no credential (public), and `refs/heads/<branch>` must name a commit; that commit alone is
   cloned into a scratch folder under the root's `checks`, and the command runs there with no environment but `PATH`, `HOME`
-  and `LANG`. On a runner image it runs in a worker of its own (the run folder read-only, no model route); on a plain
-  install, in a process group of its own. Its time limit (1 to 120 minutes, 20 by default) and the runner's stop end it;
+  and `LANG`. On a runner image it runs in a worker of its own (the run folder read-only, no model route); on a plain install, in a process group of its own, and only with `allowBypass` set. Its time limit (1 to 120 minutes, 20 by default), the runner's stop and a `stopAll` (a revocation) end it;
   `check.ran` carries the commit, the exit code, whether it ran out of time and the last 16 KiB of its output, or why it
   couldn't run. The engine records the check in the Job's proof as it sends it (`engine/runner-check.ts`) and ends the Job
-  with the reply; one lost (no reply past its limit and 5 minutes, a restart since) fails the Job.
+  with the reply; one lost (no reply past its limit and 5 minutes, a restart since: a wake-up is set for it) fails the Job, and a Job stopped while it checks ends its check, so a late reply is dropped.
 - **Draining (protocol 63):** a runner the setup gives time to stop (`DISPAND_RUNNER_DRAIN=1`, beside a stop timeout past
   `DRAIN_MS + HOLD_MS`) drains on SIGTERM before it stops (`drain.ts`): from then on no start is taken or goes live, new or resumed
   (no receipt, as during a shutdown: Dispand sends that same start again after the restart); a session with no turn running is

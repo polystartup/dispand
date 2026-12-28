@@ -47,7 +47,10 @@ const REFUSED: Record<string, string> = {
 };
 export const CHECK_STOPPING = "The check couldn't run: the runner is stopping. Run the Job again once it's back.";
 export const CHECK_NO_FOLDER = "The check couldn't run: this runner no longer has the Job's run folder.";
-const NOT_STARTED = "The check couldn't run: the runner couldn't start it.";
+export const CHECK_NOT_STARTED = "The check couldn't run: the runner couldn't start it.";
+const NOT_STARTED = CHECK_NOT_STARTED;
+/** A plain install runs a check as its own user: only once its owner allows commands outside a sandbox (`allowBypass`). */
+export const CHECK_NO_SANDBOX = "The check couldn't run: this runner has no sandbox, and its config doesn't allow commands outside one (allowBypass).";
 
 /** The last `max` characters of what it wrote, storable: no NUL, no half of a pair. */
 export class Tail {

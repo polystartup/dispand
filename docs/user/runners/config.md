@@ -30,7 +30,7 @@ The runner also keeps its state (the last event number, events Dispand has not a
 | --- | --- | --- |
 | `server` | String, required | Your Dispand's address. Must be `https://`. Plain `http://` is accepted only for `localhost`, `127.0.0.0/8` and `::1`. |
 | `roots` | List of absolute paths, at least one | Where sessions run. Each new session gets a fresh folder `<first root>/runs/<run key>`; resuming a CLI session reuses the folder it ran in. Only the first root is used for runs. |
-| `allowBypass` | `true` or `false`, default `false` | Lets harnesses with **Bypass permissions** run on a bare install. Without it, such a session is refused there with `bypassPermissions is not allowed by this runner's config (allowBypass)`. A container runner ignores it and allows bypass mode, since its worker container is the sandbox. |
+| `allowBypass` | `true` or `false`, default `false` | Lets harnesses with **Bypass permissions** run on a bare install, and a trigger's **Done when** command run there (as the runner's user, with no sandbox). Without it, such a session is refused there with `bypassPermissions is not allowed by this runner's config (allowBypass)`. A container runner ignores it and allows bypass mode, since its worker container is the sandbox. |
 | `modelKeys` | `{ "anthropic": "…", "openai": "…" }` | The container runner's model keys. Set them with `dispand-runner model-key`, not by hand. |
 | `keepRunsDays` | Whole number of days. Absent or `0` means off, the default | Removes the run folders nobody used for that many days. See below. |
 | `mcpServers` | Object of up to 100 named servers | The MCP servers this machine runs for Dispand's runner tools. See below. |

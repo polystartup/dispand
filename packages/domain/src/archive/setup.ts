@@ -520,7 +520,8 @@ const Check = only({
   wroteIn: only({ tableId: Id("tables").nullable() }).nullable(),
   rowMeets: Conditions,
   /** A runner's check on the Job's commit, as its sheet saved it. */
-  passes: PassesCheck.nullable(),
+  // Absent from archives written before it.
+  passes: PassesCheck.nullable().default(null),
 })
   .refine((d) => d.wroteIn !== null || d.rowMeets !== null || d.passes !== null, { path: ["wroteIn"] })
   .nullable();

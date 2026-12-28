@@ -1215,6 +1215,7 @@ export class Engine {
       .where(and(eq(stepRuns.runId, runId), inArray(stepRuns.status, OPEN_STEP)));
     const error = reason === "stopped-move" ? STOPPED_BY_MOVE : STOPPED;
     for (const step of open) await this.fail(tx, step, error, out, reason);
+    await this.checks.stopped(tx, runId);
     // A run with no step open (between two steps) is closed here.
     await this.finishRun(tx, runId, "failed", error, out, reason);
     return open;
