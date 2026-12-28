@@ -7,9 +7,10 @@ import { HIDDEN_TABLE } from "../data/fields.ts";
 import { router } from "../rpc/router.ts";
 import { ownerContext, personContext, recordingDb, setHeld } from "../runners/test-support.ts";
 import { validateDataSteps } from "../workflows/data-steps.ts";
+import { validateWorkflow } from "../workflows/derive.ts";
 import { opensSource, sourceMatch } from "./source-waits.ts";
 import { stepView } from "./views.ts";
-import { branchProblem, type DataStep, type WaitStep, type WorkflowDef } from "../workflows/model.ts";
+import { branchProblem, type DataStep, type Ref, type Step, type WaitStep, type WorkflowDef } from "../workflows/model.ts";
 import { Engine } from "./engine.ts";
 import { Scheduler } from "./scheduler.ts";
 import { FakeAdapter } from "./test-support.ts";
@@ -218,9 +219,17 @@ test("a wait reads its table under a FOR SHARE lock taken before the access chec
   expect(lock).toBeLessThan(statements.findIndex((q) => /from "rows"/.test(q)));
 });
 
+test("a row wait saved without a condition can't start a run: it would be met at once", async () => {
+  const s = await setup((ids) => shipped(ids, { ...waitFor(ids), filters: [] }));
+  await expect(s.engine.startRun(s.workflow.id)).rejects.toThrow("Add a condition the row must meet");
+});
+
 test("a time a wait step can't wait for fails it; a time already past goes on at once, and Go on now on one takes Then", async () => {
-  const at = (value: string) => (ids: Ids) =>
-    shipped(ids, { id: "n_wait", key: "later", type: "wait", name: "Later", waitFor: "time", at: { type: "value", value } });
+  // A wait for a time has only Then.
+  const at = (value: string) => (ids: Ids) => {
+    const def = shipped(ids, { id: "n_wait", key: "later", type: "wait", name: "Later", waitFor: "time", at: { type: "value", value } });
+    return { ...def, steps: def.steps.filter((s) => s.id !== "n_else"), edges: def.edges.filter((e) => e.branch !== "else") };
+  };
   const far = await setup(at(new Date(Date.now() + 91 * 24 * 60 * 60 * 1000).toISOString()));
   const farRun = await far.engine.startRun(far.workflow.id);
   await far.engine.idle();
@@ -255,4 +264,67 @@ test("a wait step branches like a condition, and a reader who can't open its tab
   const shown = shownDef(def, new Set([ids.orders])).steps.find((x) => x.id === "n_wait") as WaitStep;
   expect(shown).toMatchObject({ tableId: HIDDEN_TABLE, rowId: { type: "value", value: "" }, filters: [{ value: { type: "value", value: "" } }] });
   expect(JSON.stringify(shown)).not.toContain("row_secret");
+});
+
+/** Every place a step picks another step's output (`SourcePicker` in the editor), each with that output's name cleared. */
+const CLEARED: Record<string, (ids: Ids, cleared: Ref) => Step> = {
+  "wait time": (_ids, ref) => ({ id: "n_x", key: "x", type: "wait", name: "X", waitFor: "time", at: ref }),
+  "wait row": (ids, ref) => ({ ...waitFor(ids), id: "n_x", key: "x", rowId: ref }),
+  "wait filter": (ids, ref) => ({ ...waitFor(ids), id: "n_x", key: "x", filters: [{ fieldId: ids.status, op: "is", value: ref }] }),
+  "data row": (ids, ref) => ({ id: "n_x", key: "x", type: "data", name: "X", action: "update-row", tableId: ids.orders, rowId: ref, inputs: [] }),
+  "data field input": (ids, ref) => ({ ...log(ids, "n_x", ""), key: "x", inputs: [{ fieldId: ids.logName, source: ref }] }),
+  "data filter": (ids, ref) => ({
+    id: "n_x",
+    key: "x",
+    type: "data",
+    name: "X",
+    action: "find-rows",
+    tableId: ids.orders,
+    filters: [{ fieldId: ids.status, op: "is", value: ref }],
+    limit: 20,
+  }),
+};
+function cleared(): Ref {
+  return { type: "output", nodeId: "n_find", name: "" };
+}
+
+test.each(Object.keys(CLEARED))("a %s whose output name is cleared is saved as typed, flagged, and refused at a run's start", async (place) => {
+  const def = (ids: Ids): WorkflowDef => ({
+    trigger: { type: "manual", field: { id: "n_start", key: "start", type: "button", label: "Start" } },
+    steps: [
+      { id: "n_find", key: "find", type: "data", name: "Find", action: "find-rows", tableId: ids.orders, filters: [], limit: 1 },
+      CLEARED[place]!(ids, cleared()),
+    ],
+    edges: [
+      { from: "n_start", to: "n_find" },
+      { from: "n_find", to: "n_x" },
+    ],
+  });
+  const s = await setup(def);
+  expect(
+    validateWorkflow(def(s.ids))
+      .filter((i) => i.nodeId === "n_x")
+      .map((i) => i.message.key),
+  ).toEqual(["workflows.issue.chooseOutput"]);
+  await expect(s.engine.startRun(s.workflow.id)).rejects.toThrow("Choose which output of “find” to use");
+});
+
+test("a row wait with an Else link switched to a time is saved, its Else flagged, and a run refused", async () => {
+  const s = await setup();
+  const def = shipped(s.ids, {
+    id: "n_wait",
+    key: "shipped",
+    type: "wait",
+    name: "Shipped",
+    waitFor: "time",
+    at: { type: "value", value: "2030-01-01T09:00:00+01:00" },
+  });
+  // The editor's autosave: the Else link it had is kept.
+  await call(router.workflows.update, { id: s.workflow.id, name: "Ship", def }, { context: s.context });
+  expect(
+    validateWorkflow(def)
+      .filter((i) => i.nodeId === "n_wait")
+      .map((i) => i.message.key),
+  ).toEqual(["workflows.link.noElse"]);
+  await expect(s.engine.startRun(s.workflow.id)).rejects.toThrow("A wait for a time has no Else");
 });

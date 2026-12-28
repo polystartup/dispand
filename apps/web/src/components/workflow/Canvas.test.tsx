@@ -183,3 +183,41 @@ test("every step has a name for screen readers: its own, or Untitled; a loop's t
   expect(flow.nodes.map((n) => n.ariaLabel).every((label) => label.length > 0)).toBe(true);
   expect(flow.nodes.find((n) => n.id === "n_l")!.ariaLabel).toBeTruthy();
 });
+
+test("a wait for a row or a change has its Else named for the deadline, on its card and its link; a wait for a time doesn't", () => {
+  let def = addStep(defaultWorkflowDef("n_start"), { after: "n_start" }, "n_wait", "wait");
+  def = addStep(def, { after: "n_wait", branch: "else" }, "n_late", "agent");
+  const deadline = () => ({
+    card: (flow.nodes.find((n) => n.id === "n_wait") as unknown as { data: { deadline: boolean } }).data.deadline,
+    link: (flow.edges.find((e) => e.id.includes("n_late")) as unknown as { data: { deadline: boolean } }).data.deadline,
+  });
+  const { rerender } = render(canvas(def));
+  expect(deadline()).toEqual({ card: true, link: true });
+  rerender(
+    canvas({
+      ...def,
+      steps: def.steps.map((s) =>
+        s.id === "n_wait" ? { id: s.id, key: s.key, type: "wait", name: s.name, waitFor: "time", at: { type: "value", value: "" } } : s,
+      ),
+    }),
+  );
+  expect(deadline()).toEqual({ card: false, link: false });
+});
+
+test("a wait for a time shows no Else, unless a saved link still leaves from it", () => {
+  const time = (def: WorkflowDef): WorkflowDef => ({
+    ...def,
+    steps: def.steps.map((s) =>
+      s.id === "n_wait" ? { id: s.id, key: s.key, type: "wait", name: s.name, waitFor: "time", at: { type: "value", value: "" } } : s,
+    ),
+  });
+  const branches = () => (flow.nodes.find((n) => n.id === "n_wait") as unknown as { data: { branches: string[] } }).data.branches;
+  const def = addStep(defaultWorkflowDef("n_start"), { after: "n_start" }, "n_wait", "wait");
+  const { rerender } = render(canvas(time(def)));
+  expect(branches()).toEqual(["then"]);
+  rerender(canvas(time(addStep(def, { after: "n_wait", branch: "else" }, "n_late", "agent"))));
+  expect(branches()).toEqual(["then", "else"]);
+  expect((flow.nodes.find((n) => n.id === "n_wait") as unknown as { data: { leftover: boolean } }).data.leftover).toBe(true);
+  // Its link takes no step either, and can still be removed.
+  expect((flow.edges.find((e) => e.id.includes("n_late")) as unknown as { data: { leftover: boolean } }).data.leftover).toBe(true);
+});

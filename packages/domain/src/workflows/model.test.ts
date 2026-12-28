@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
-import { structuralIssues } from "./derive.ts";
-import { addStep, connect, defaultWorkflowDef, disconnect, removeStep, slugify, WorkflowDef } from "./model.ts";
+import { structuralIssues, validateWorkflow } from "./derive.ts";
+import { addStep, connect, defaultWorkflowDef, disconnect, Ref, removeStep, slugify, WorkflowDef } from "./model.ts";
 import { sentence } from "../messages/index.ts";
 import type { WorkflowIssue } from "./derive.ts";
 
@@ -56,6 +56,53 @@ test("connect refuses a step following itself, an existing link and a branch", (
   expect(connect(def, "n_a", "n_a")).toEqual({ refused: { key: "workflows.link.self" } });
   expect(connect(def, "n_start", "n_a")).toEqual({ refused: { key: "workflows.link.already" } });
   expect(connect(def, "n_a", "n_b", "else")).toEqual({ refused: { key: "workflows.link.onlyCondition" } });
+});
+
+test("a wait for a time has no Else: no new link takes it, and one already saved is saved, but keeps it from running", () => {
+  const def = addStep(twoSteps(), { after: "n_b" }, "n_wait", "wait");
+  const time: WorkflowDef = {
+    ...def,
+    steps: def.steps.map((s) =>
+      s.id === "n_wait" ? { id: s.id, key: s.key, type: "wait", name: s.name, waitFor: "time", at: { type: "value", value: "" } } : s,
+    ),
+  };
+  expect(() => addStep(time, { after: "n_wait", branch: "else" }, "n_late", "agent")).toThrow("A wait for a time has no Else");
+  const saved = addStep(def, { after: "n_wait", branch: "else" }, "n_late", "agent");
+  const timed = { ...saved, steps: saved.steps.map((s) => time.steps.find((t) => t.id === s.id) ?? s) };
+  // Not structural: the editor saves it (a wait just switched to a time), and the run's checks refuse it.
+  expect(structuralIssues(timed)).toEqual([]);
+  expect(validateWorkflow(timed).map((i) => [i.nodeId, sentence(i.message)])).toContainEqual([
+    "n_wait",
+    "A wait for a time has no Else: it always goes on Then.",
+  ]);
+  // Nor does a step inserted on that leftover link.
+  expect(() => addStep(timed, { edge: { from: "n_wait", to: "n_late" } }, "n_mid", "agent")).toThrow("A wait for a time has no Else");
+  // Then still fits.
+  expect(() => addStep(time, { after: "n_wait", branch: "then" }, "n_on", "agent")).not.toThrow();
+});
+
+test("a wait gives only what its kind has: a later step reading a row from a wait that became a time is flagged", () => {
+  const def = addStep(addStep(defaultWorkflowDef("n_start"), { after: "n_start" }, "n_wait", "wait"), { after: "n_wait", branch: "then" }, "n_a", "agent");
+  const key = def.steps.find((s) => s.id === "n_wait")!.key;
+  const reads: WorkflowDef = { ...def, steps: def.steps.map((s) => (s.id === "n_a" ? { ...s, prompt: `{{${key}.row_id}} {{${key}.outcome}}` } : s)) };
+  const flagged = (d: WorkflowDef) =>
+    validateWorkflow(d)
+      .filter((i) => i.message.key === "workflows.issue.noGive")
+      .map((i) => sentence(i.message));
+  expect(flagged(reads)).toEqual([]);
+  const time: WorkflowDef = {
+    ...reads,
+    steps: reads.steps.map((s) =>
+      s.id === "n_wait" ? { id: s.id, key: s.key, type: "wait", name: s.name, waitFor: "time", at: { type: "value", value: "" } } : s,
+    ),
+  };
+  expect(flagged(time)).toEqual([`{{${key}.row_id}}: “${key}” doesn't give “row_id”`]);
+});
+
+test("an output name is saved as typed, empty too, but never a reserved word nor text the database can't hold", () => {
+  const ref = (name: string) => Ref.safeParse({ type: "output", nodeId: "n_a", name }).success;
+  expect(["", "2x", "approved"].map(ref)).toEqual([true, true, true]);
+  expect(["constructor", "a\u0000b", "a\ud800", "x".repeat(65)].map(ref)).toEqual([false, false, false, false]);
 });
 
 test("disconnect keeps the nodes", () => {

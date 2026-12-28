@@ -37,7 +37,7 @@ export function LoopPanel({
           expected={expected}
           source={step.list}
           // Without `allowValue` the picker only gives values of upstream steps.
-          onChange={(list) => set({ list: list as Ref | null })}
+          onChange={(list) => set({ list: list as Ref })}
         />
         <FormField label={t("loop.atMost")} htmlFor="loop-max" hint={t("loop.hint")} error={invalid ? t("loop.invalid", { max: MAX_ITERATIONS }) : undefined}>
           <Input

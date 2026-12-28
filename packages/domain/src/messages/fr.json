@@ -684,7 +684,8 @@
       "crossesLoop": "Un lien ne peut pas traverser le bord d’une boucle.",
       "wouldLoop": "Ce lien créerait une boucle.",
       "chooseBranch": "Choisissez Alors ou Sinon pour ce lien.",
-      "onlyCondition": "Seules une condition et une attente ont Alors et Sinon."
+      "onlyCondition": "Seules une condition et une attente ont Alors et Sinon.",
+      "noElse": "Une attente jusqu’à une date n’a pas de Sinon : elle continue toujours par Alors."
     },
     "issue": {
       "sameId": "Une autre étape a le même identifiant",
@@ -702,6 +703,7 @@
       "isButton": "{{reference}} : « {{step}} » est un bouton, il n’a pas de valeurs",
       "badName": "{{reference}} : « {{field}} » ne peut pas nommer une valeur (lettres, chiffres et _, sans commencer par un chiffre, 64 au plus, hors noms réservés)",
       "noGive": "{{reference}} : « {{step}} » ne donne pas « {{field}} »",
+      "chooseOutput": "Choisissez quelle sortie de « {{step}} » utiliser",
       "noStep": "{{reference}} : aucune étape ne s’appelle « {{step}} »",
       "chooseValue": "Choisissez la valeur à comparer",
       "valueGone": "La valeur à comparer vient d’une étape qui n’existe pas",
@@ -713,6 +715,8 @@
       "chooseTable": "Choisissez une table",
       "tableGone": "La table de cette étape n’existe plus",
       "chooseRow": "Choisissez la ligne à mettre à jour",
+      "chooseWaitRow": "Choisissez la ligne à attendre",
+      "needCondition": "Ajoutez une condition que la ligne doit remplir",
       "filterFieldGone": "Un champ que cette étape filtre n’existe plus dans {{table}}",
       "inputFieldGone": "Un champ que cette étape renseigne n’existe plus dans {{table}}",
       "holdsFiles": "« {{field}} » contient des fichiers, qu’un workflow ne peut pas renseigner",

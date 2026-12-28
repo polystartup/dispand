@@ -13,6 +13,7 @@ import {
   type Node,
   type NodeProps,
   type ReactFlowInstance,
+  useUpdateNodeInternals,
 } from "@xyflow/react";
 import { Bot, CircleAlert, Clock, Database, GitBranch, Hourglass, MessageCircle, MousePointerClick, Repeat, X } from "lucide-react";
 import {
@@ -40,6 +41,7 @@ import {
   type Edge as WorkflowEdge,
   type LoopStep,
   type StepType,
+  timeElse,
   type WaitStep,
   type WorkflowDef,
 } from "@dispand/domain/workflows/model";
@@ -60,6 +62,12 @@ type CardData = {
   issues: number;
   /** In a loop's body: its "+" doesn't offer "For each". */
   inLoop: boolean;
+  /** A wait for a row or a change: its Else is taken when the deadline passes. */
+  deadline: boolean;
+  /** The branches it shows: a wait for a time has no Else, unless a saved link still leaves from it (flagged as an issue). */
+  branches: readonly Branch[];
+  /** A wait for a time's leftover Else: nothing more is added on it, its link can still be removed. */
+  leftover: boolean;
   /** Adds a step after this node: on `branch` for a condition or a wait. */
   onAdd: (type: StepType, branch?: Branch) => void;
 };
@@ -75,7 +83,18 @@ type GroupData = {
   onAddInside: (type: StepType) => void;
 };
 type Branch = NonNullable<WorkflowEdge["branch"]>;
-type LinkData = { fromName: string; toName: string; branch?: Branch; inLoop: boolean; onAdd: (type: StepType) => void; onRemove: () => void };
+type LinkData = {
+  fromName: string;
+  toName: string;
+  branch?: Branch;
+  /** A wait's Else: named for its deadline (`branchLabel`). */
+  deadline?: boolean;
+  /** A time wait's leftover Else: nothing is inserted on it, it can still be removed. */
+  leftover?: boolean;
+  inLoop: boolean;
+  onAdd: (type: StepType) => void;
+  onRemove: () => void;
+};
 
 const icons = { button: MousePointerClick, chat: MessageCircle, schedule: Clock, agent: Bot, condition: GitBranch, data: Database, wait: Hourglass };
 /** Where a condition's Then and Else leave its card. */
@@ -83,8 +102,12 @@ const BRANCHES = ["then", "else"] as const;
 const branchAt: Record<Branch, string> = { then: "25%", else: "75%" }; // NOSONAR: `then` is a word, not a function
 const handle = "!size-2.5 !border-0 !bg-faint";
 
-function Card({ data }: NodeProps<Node<CardData>>) {
+function Card({ id, data }: NodeProps<Node<CardData>>) {
   const { t } = useTranslation("workflows");
+  // A wait's Else handle comes and goes with what it waits for: React Flow measures handles only when told.
+  const updateInternals = useUpdateNodeInternals();
+  const shown = data.branches.join();
+  useEffect(() => updateInternals(id), [updateInternals, id, shown]);
   const Icon = icons[data.kind];
   const title = data.title || t("untitled");
   const issues = t("canvas.issues", { count: data.issues });
@@ -113,16 +136,21 @@ function Card({ data }: NodeProps<Node<CardData>>) {
       )}
       {data.kind === "condition" || data.kind === "wait" ? (
         // Its links out leave from the handle of their branch, each with its own "+".
-        BRANCHES.map((branch) => (
+        data.branches.map((branch) => (
           <span key={branch}>
             <Handle id={branch} type="source" position={Position.Bottom} className={handle} style={{ left: branchAt[branch] }} />
-            <span className="absolute top-full mt-1 flex -translate-x-1/2 items-center gap-1 pointer-coarse:mt-[19px]" style={{ left: branchAt[branch] }}>
-              <AddStepMenu
-                onPick={(type) => data.onAdd(type, branch)}
-                label={t("canvas.addOnBranch", { name: title, branch: t(`canvas.${branch}`) })}
-                inLoop={data.inLoop}
-              />
-              <span className="text-[11px] font-medium text-muted">{t(`canvas.${branch}`)}</span>
+            {/* The "+" sits under its handle, its label after it, however long. */}
+            <span className="absolute top-full mt-1 flex -translate-x-1/2 pointer-coarse:mt-[19px]" style={{ left: branchAt[branch] }}>
+              {!(branch === "else" && data.leftover) && (
+                <AddStepMenu
+                  onPick={(type) => data.onAdd(type, branch)}
+                  label={t("canvas.addOnBranch", { name: title, branch: t(`canvas.${branch}`) })}
+                  inLoop={data.inLoop}
+                />
+              )}
+              <span className="absolute top-1/2 left-full ml-1 -translate-y-1/2 text-[11px] font-medium whitespace-nowrap text-muted">
+                {branchLabel(t, branch, data.deadline)}
+              </span>
             </span>
           </span>
         ))
@@ -142,6 +170,20 @@ function Card({ data }: NodeProps<Node<CardData>>) {
 }
 
 /** A wait step's card line, naming its table; none for another node. */
+/** A branch's label: a wait's Else says it is the deadline's. */
+const branchLabel = (t: TFunction<"workflows">, branch: Branch, deadline: boolean) =>
+  branch === "else" && deadline ? t("canvas.elseDeadline") : t(`canvas.${branch}`);
+
+/** A card's `deadline` and `branches`: a wait for a time shows Else only for a link already there. */
+const waitBranches = (def: WorkflowDef, id: string) => {
+  const timeOnly = def.steps.some((s) => s.id === id && s.type === "wait" && s.waitFor === "time");
+  const linked = def.edges.some((e) => e.from === id && e.branch === "else");
+  return { deadline: hasDeadline(def, id), branches: timeOnly && !linked ? (["then"] as const) : BRANCHES, leftover: timeOnly && linked };
+};
+
+/** Whether `id` is a wait with a deadline: for a row or a change, not a time. */
+const hasDeadline = (def: WorkflowDef, id: string) => def.steps.some((s) => s.id === id && s.type === "wait" && s.waitFor !== "time");
+
 function describeWait(t: TFunction<"workflows">, def: WorkflowDef, id: string, tableNames: Map<string, string>): string | null {
   const step = def.steps.find((s): s is WaitStep => s.id === id && s.type === "wait");
   if (!step) return null;
@@ -192,8 +234,14 @@ function Link({ id, sourceX, sourceY, targetX, targetY, sourcePosition, targetPo
             className="nodrag nopan absolute flex items-center gap-1"
             style={{ transform: `translate(-50%, -50%) translate(${labelX}px, ${labelY}px)`, opacity: style?.opacity }}
           >
-            {data.branch && <span className="rounded-full bg-surface px-1.5 text-[11px] font-medium text-muted shadow-card">{t(`canvas.${data.branch}`)}</span>}
-            <AddStepMenu onPick={data.onAdd} label={t("canvas.addBetween", { from: data.fromName, to: data.toName })} inLoop={data.inLoop} />
+            {data.branch && (
+              <span className="rounded-full bg-surface px-1.5 text-[11px] font-medium text-muted shadow-card">
+                {branchLabel(t, data.branch, !!data.deadline)}
+              </span>
+            )}
+            {!data.leftover && (
+              <AddStepMenu onPick={data.onAdd} label={t("canvas.addBetween", { from: data.fromName, to: data.toName })} inLoop={data.inLoop} />
+            )}
             {selected && (
               <button
                 type="button"
@@ -440,6 +488,7 @@ export function Canvas({
             selected: n.id === selectedId,
             issues: issueCounts.get(n.id) ?? 0,
             inLoop: n.loopId !== undefined,
+            ...waitBranches(def, n.id),
             onAdd: (type, branch) => onAdd({ after: n.id, ...(branch ? { branch } : {}) }, type),
           },
         };
@@ -455,7 +504,7 @@ export function Canvas({
       data: {
         fromName: names.get(e.from) ?? "",
         toName: names.get(e.to) ?? "",
-        ...(e.branch ? { branch: e.branch } : {}),
+        ...(e.branch ? { branch: e.branch, deadline: hasDeadline(def, e.from), leftover: !!timeElse(def, e.from, e.branch) } : {}),
         inLoop: loopOf(def, e.from) !== undefined,
         onAdd: (type) => onAdd({ edge: { from: e.from, to: e.to } }, type),
         onRemove: () => onChange(disconnect(def, e)),

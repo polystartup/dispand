@@ -1,7 +1,7 @@
 import type { OutputField } from "@dispand/runner-protocol";
 import type { FieldSchema } from "@dispand/domain/data/fields";
 import { isOutputName, sourceFields } from "@dispand/domain/workflows/derive";
-import { nodesOf, upstreamOf, type Ref, type Source, type WorkflowDef } from "@dispand/domain/workflows/model";
+import { nodesOf, upstreamOf, Ref, type Source, type WorkflowDef } from "@dispand/domain/workflows/model";
 import { useId, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Input } from "@/components/ui/input";
@@ -16,8 +16,8 @@ const LOOP_NAMES = ["item", "index"];
 /**
  * Where a step's value comes from: an upstream step that gives values (a chat or agent step is
  * asked for it by the name typed here, others give a fixed list), or, with `allowValue`, a value
- * typed here, its input fitted to `field`. A name that can't be a value isn't passed on: `onChange`
- * gets `null` until it can.
+ * typed here, its input fitted to `field`. A name that can't be a value yet is passed on as typed:
+ * the editor flags it until it names an output of that step.
  */
 export function SourcePicker({
   def,
@@ -34,7 +34,7 @@ export function SourcePicker({
   stepId: string;
   expected: Record<string, OutputField[]>;
   source: Source | null;
-  onChange: (source: Source | null) => void;
+  onChange: (source: Source) => void;
   allowValue?: boolean;
   /** The field a typed value goes into. */
   field?: FieldSchema;
@@ -62,7 +62,8 @@ export function SourcePicker({
   function setRef(nodeId: string, fieldName: string) {
     setFrom(nodeId);
     setName(fieldName);
-    const ref: Ref | null = nodeId && isOutputName(fieldName) ? { type: "output", nodeId, name: fieldName } : null;
+    // Kept as typed, even empty or not a name yet: the editor flags it until it names an output (a reserved word, as empty).
+    const ref: Ref = { type: "output", nodeId, name: Ref.shape.name.safeParse(fieldName).success ? fieldName : "" };
     onChange(ref);
   }
   function pickFrom(nodeId: string) {

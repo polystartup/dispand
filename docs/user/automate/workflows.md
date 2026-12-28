@@ -16,7 +16,7 @@ To find workflows, open the account menu, then **Workflows**. The page has two t
 1. Open the account menu, then **Workflows**, and select **New workflow**.
 2. Name it at the top of the editor ("Untitled workflow" until you do). While the name is empty, your other changes are saved under the last one.
 3. Select the first card, the trigger, and choose its type under **Type**: **Button**, **Chat** or **Schedule**. With the keyboard, the arrow keys move between the types, and Space or Enter picks one. A new workflow starts with a **Start** button and no step.
-4. Select the **+** under a card and pick a step type: **Agent**, **Data**, **Condition** or **For each**. Each new step opens its settings.
+4. Select the **+** under a card and pick a step type: **Agent**, **Data**, **Condition**, **For each** or **Wait**. Each new step opens its settings.
 5. Fill in each step. A card that has a problem shows a count of issues, and the header says "{n} issues to fix before it can run".
 
 The editor saves by itself, shortly after your last change. The header shows **Edited**, **Saving…**, **Saved** or **Couldn't save**. If you may not make a change, the editor says why above the workflow (for example "Only a manager can change this: it uses a table only managers can open."). There is no publish button: each saved change that alters the workflow makes a new version, shown as "Version {n}" in the list. A run keeps the version it started on.
@@ -71,15 +71,15 @@ Choose the list under **For each item of**: it must be a JSON array from an earl
 
 ### Wait
 
-A wait step holds the run, using no agent and no place on a harness, until one of these happens:
+A wait step holds the run, using no agent and no place on a harness, until what it waits for happens. Add it from a **+** with **Wait**, then pick **Wait for**:
 
-- **A row changes**: a row of a table is created or changed, by anyone but the run itself, and has the values its filters give. The table's changes must be events (**Changes to its rows are events**, in its menu).
-- **A row meets conditions**: a given row, by its id, has the values its filters give.
-- **A date and time** comes: typed in or from an earlier step, at most 90 days away. It is written with its offset, such as `2027-01-04T09:00:00+01:00`: anything else fails the run.
+- **A row added or changed**: pick the **Table** and the **Change** (**Added or changed**, **Added** or **Changed**). A row created or changed by anyone but the run itself counts if it has the values set under **Only rows where** (up to 20 filters; without one, any row counts). The table's changes must be events (**Changes to its rows are events**, in its menu).
+- **A row to meet conditions**: pick the **Table**, the **Row** (by its id, typed in or from an earlier step) and at least one filter under **Until the row meets**. Without a row or a filter the workflow can't run.
+- **A date and time**: under **Time**, choose **Set here** and pick the **Date and time**, in your time zone, or **From an earlier step**. A step's value must be a date and time with its offset, such as `2027-01-04T09:00:00+01:00`: anything else fails the run. It is at most 90 days away.
 
-The first two have a deadline, counted from when the step starts: 7 days by default, at most 90. While it waits, the run shows **Waiting** and the step says what it waits for and until when. Whoever may stop the run can choose **Go on now** or **Change deadline** there, as on a [Job](jobs.md) that waits.
+The first two have a **Deadline**, in hours or days, counted from when the step starts: 7 days by default, between 1 hour and 90 days. While it waits, the run shows **Waiting** and the step says what it waits for and until when. Whoever may stop the run can choose **Go on now** or **Change deadline** there, as on a [Job](jobs.md) that waits.
 
-Like a condition, a wait step has a **Then** branch, taken when what it waits for happens, and an **Else** branch, taken when the deadline passes or someone chose **Go on now** without what it waits for happening. **Go on now** on a wait for a time takes **Then**: nothing failed, the run only stops waiting. Later steps can use `matched` ("true" or "false"), `outcome` (`met`, `deleted` for a row that was deleted, `timedOut`, `ended` after **Go on now**, `unmet` when it can no longer be met), and `row_id` and `values` (the row's values as JSON) of what met it. It reads the table as the run's data steps do. A run keeps the wait it started with, even if the workflow is edited meanwhile. An agent can add a wait step to a workflow it proposes. The editor shows the step, but you can't change its settings there yet.
+Like a condition, a wait step has a **Then** path, taken when what it waits for happens, and an **Else** path, shown as **Else, if the deadline passes**, taken when the deadline passes or someone chose **Go on now** without what it waits for happening. A wait for a time has only **Then**, also taken on **Go on now**: nothing failed, the run only stops waiting. A link already on its **Else** is flagged as an issue. Later steps can use `matched` ("true" or "false"), `outcome` (`met`, `deleted` for a row that was deleted, `timedOut`, `ended` after **Go on now**, `unmet` when it can no longer be met), and `row_id` and `values` (the row's values as JSON) of what met it. It reads the table as the run's data steps do. A run keeps the wait it started with, even if the workflow is edited meanwhile.
 
 ## Limits
 

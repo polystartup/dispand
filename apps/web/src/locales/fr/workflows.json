@@ -76,7 +76,8 @@
     "agent": "Agent",
     "data": "Données",
     "condition": "Condition",
-    "loop": "Pour chaque"
+    "loop": "Pour chaque",
+    "wait": "Attente"
   },
   "describeSchedule": {
     "custom": "Personnalisé : {{cron}}",
@@ -110,7 +111,8 @@
     "chooseAgent": "Choisir un agent",
     "waitEvent": "Attend une modification dans {{table}}",
     "waitRow": "Attend une ligne de {{table}}",
-    "waitTime": "Attend une date et une heure"
+    "waitTime": "Attend une date et une heure",
+    "elseDeadline": "Sinon, si l’échéance passe"
   },
   "step": {
     "settings": "Réglages de {{name}}",
@@ -227,5 +229,39 @@
     "noFilter": "Aucun filtre : toutes les lignes, les plus anciennes d’abord.",
     "atMost": "Au plus",
     "limitHint": "Lignes, de 1 à 100."
+  },
+  "waitPanel": {
+    "waitFor": "Attendre",
+    "kind": {
+      "event": "Une ligne ajoutée ou modifiée",
+      "row": "Qu’une ligne remplisse des conditions",
+      "time": "Une date et une heure"
+    },
+    "operation": "Changement",
+    "op": {
+      "any": "Ajoutée ou modifiée",
+      "created": "Ajoutée",
+      "updated": "Modifiée"
+    },
+    "eventWhere": "Seulement les lignes où",
+    "anyRow": "Aucun filtre : n’importe quelle ligne de la table compte.",
+    "rowWhere": "Jusqu’à ce que la ligne remplisse",
+    "needFilter": "Ajoutez au moins une condition.",
+    "timeFrom": "Heure",
+    "timeHere": "Définie ici",
+    "timeStep": "Venant d’une étape précédente",
+    "at": "Date et heure",
+    "atHint": "Dans votre fuseau horaire, {{zone}}.",
+    "stepTime": "Heure venant d’une étape",
+    "stepTimeHint": "L’étape doit fournir une date et une heure avec son décalage, comme {{example}}.",
+    "deadline": "Échéance",
+    "unit": "Unité",
+    "hours": "heures",
+    "days": "jours",
+    "deadlineHint": "Comptée à partir du début de l’étape : entre 1 heure et 90 jours.",
+    "paths": "Chemins",
+    "then": "Chemin « Alors » : dès que ce qu’elle attend arrive.",
+    "else": "Chemin « Sinon » : si l’échéance passe, ou si quelqu’un choisit Continuer maintenant, comme si ce qu’elle attend n’était pas arrivé.",
+    "thenTime": "Chemin « Alors » : à cette heure, ou quand quelqu’un choisit Continuer maintenant."
   }
 }

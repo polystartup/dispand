@@ -78,9 +78,9 @@ test("the value comes from an upstream step only, and a chat's value can be a ne
   await user.clear(value);
   await user.type(value, "approved");
   expect(condition(onChange.mock.lastCall![0] as WorkflowDef).value).toEqual({ type: "output", nodeId: "n_brief", name: "approved" });
-  // A name that can't be a value isn't saved: the condition has no value until it can.
+  // A name that can't be a value is kept as typed, and the editor flags it until it can.
   await user.clear(value);
   await user.type(value, "2x");
-  expect(condition(onChange.mock.lastCall![0] as WorkflowDef).value).toBeNull();
+  expect(condition(onChange.mock.lastCall![0] as WorkflowDef).value).toEqual({ type: "output", nodeId: "n_brief", name: "2x" });
   expect(screen.getByRole("alert").textContent).toContain("letters, digits and _");
 });

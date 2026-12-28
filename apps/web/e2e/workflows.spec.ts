@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 import { axeViolations } from "./axe.ts";
 import { hydrated } from "./hydrated.ts";
-import { writer } from "./fixtures.ts";
+import { rpc, writer } from "./fixtures.ts";
 import { openApp, openWorkspacePage } from "./session.ts";
 
 test("a chat workflow with one agent step: expected outputs follow the prompt, edits autosave", async ({ page }) => {
@@ -201,6 +201,85 @@ test("a condition with Then and Else branches autosaves both branch labels", asy
       { from: id("If"), to: id("Rethink"), branch: "else" },
     ]),
   );
+});
+
+test("a wait step waits for a row of a table until a deadline, its Else named for it, and its panel passes axe", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 960 });
+  await openApp(page);
+  const table = await rpc<{ id: string }>(page, "tables/create", { name: "Orders to ship" });
+  await rpc(page, "fields/create", { tableId: table.id, name: "Status", type: "text" });
+  await page.goto("/settings/workflows");
+  await hydrated(page);
+  await page.getByRole("button", { name: "New workflow" }).click();
+  await expect(page).toHaveURL(/\/settings\/workflows\/wf_/);
+  await page.getByLabel("Workflow name").fill("Ship");
+  const panel = page.getByRole("complementary", { name: "Step settings" });
+  await page.getByRole("button", { name: "Add a step after Start" }).click();
+  await page.getByRole("menuitem", { name: "Wait" }).click();
+  await panel.getByLabel("Name").fill("Shipped");
+  const card = page.locator(".react-flow__node").filter({ hasText: "Shipped" });
+  await page.getByRole("button", { name: "Add a step on Shipped's Then branch" }).click();
+  await page.getByRole("menuitem", { name: "Agent" }).click();
+  await panel.getByLabel("Name").fill("Packed");
+  await page.getByRole("button", { name: "Add a step after Packed" }).click();
+  await page.getByRole("menuitem", { name: "Agent" }).click();
+  await panel.getByLabel("Name").fill("Notify");
+  await card.click();
+  // A time has only Then; back on a row, its Else handle is drawn again and takes a link at once.
+  await panel.getByLabel("Wait for").selectOption({ label: "A date and time" });
+  await expect(card.locator('[data-handleid="else"]')).toHaveCount(0);
+  await expect(card).not.toContainText("Else");
+  await panel.getByLabel("Wait for").selectOption({ label: "A row to meet conditions" });
+  const edges = page.locator(".react-flow__edge");
+  await expect(edges).toHaveCount(3);
+  await card.locator('[data-handleid="else"]').hover();
+  await page.mouse.down();
+  await page.locator(".react-flow__node").filter({ hasText: "Notify" }).locator(".react-flow__handle.target").hover();
+  await page.mouse.up();
+  await expect(edges).toHaveCount(4);
+  await expect(page.locator(".react-flow__edgelabel-renderer")).toContainText("Else, if the deadline passes");
+  // Switched to a time, the Else link stays, flagged and still saved, with nothing more to add on it.
+  await panel.getByLabel("Wait for").selectOption({ label: "A date and time" });
+  await expect(page.getByRole("status")).toHaveText(/^Saved/);
+  await expect(edges).toHaveCount(4);
+  await expect(page.getByRole("button", { name: "Add a step on Shipped's Else branch" })).toHaveCount(0);
+  await expect(panel.getByText("A wait for a time has no Else: it always goes on Then.")).toBeVisible();
+  await panel.getByLabel("Wait for").selectOption({ label: "A row to meet conditions" });
+  await panel.getByLabel("Table").selectOption({ label: "Orders to ship" });
+  await panel.getByRole("group", { name: "Row" }).getByLabel("Value").fill("row_1");
+  await panel.getByRole("button", { name: "Add filter" }).click();
+  const filter = panel.getByRole("group", { name: "Filter 1" });
+  await filter.getByLabel("Field").selectOption({ label: "Status" });
+  await filter.getByLabel("Operator").selectOption({ label: "is" });
+  await filter.getByLabel("Value").fill("shipped");
+  await panel.getByLabel("Deadline").fill("3");
+  await expect(card).toContainText("Waits for a row of Orders to ship");
+  await expect(card).toContainText("Else, if the deadline passes");
+  await expect(page.getByRole("status")).toHaveText(/^Saved/);
+  expect(await axeViolations(page, 'aside[aria-label="Step settings"]')).toEqual([]);
+
+  // From the panel's top: what it waits for, then the rest.
+  await panel.evaluate((el) => el.scrollTo(0, 0));
+  await page.screenshot({ path: test.info().outputPath("wait-step-panel-light.png"), animations: "disabled" });
+  await page.emulateMedia({ colorScheme: "dark" });
+  await page.waitForTimeout(500);
+  expect(await axeViolations(page, 'aside[aria-label="Step settings"]')).toEqual([]);
+  await page.screenshot({ path: test.info().outputPath("wait-step-panel-dark.png"), animations: "disabled" });
+  await page.emulateMedia({ colorScheme: "light" });
+
+  const res = await page.request.post("/api/rpc/workflows/get", {
+    headers: { "x-csrf-token": "orpc" },
+    data: { json: { id: page.url().split("/").at(-1) } },
+  });
+  const { def } = ((await res.json()) as { json: { def: { steps: { name: string }[] } } }).json;
+  expect(def.steps.find((s) => s.name === "Shipped")).toMatchObject({
+    type: "wait",
+    waitFor: "row",
+    tableId: table.id,
+    rowId: { type: "value", value: "row_1" },
+    filters: [{ op: "is", value: { type: "value", value: "shipped" } }],
+    deadlineHours: 72,
+  });
 });
 
 test("switching the trigger to Schedule saves it and shows the next run", async ({ page }) => {
