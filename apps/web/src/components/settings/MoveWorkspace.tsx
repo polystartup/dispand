@@ -146,7 +146,7 @@ function Checked({ workspace }: { workspace: Space }) {
         {t("exportCopy.checking")}
       </p>
     );
-  const { changes, more, signUpAgain } = plan.data;
+  const { changes, more, signUpAgain, shared } = plan.data;
   return (
     <>
       {changes.length > 0 && (
@@ -163,8 +163,9 @@ function Checked({ workspace }: { workspace: Space }) {
           </ul>
         </section>
       )}
-      {signUpAgain > 0 && <p className="text-[13px] text-muted">{t("exportCopy.signUpAgain", { count: signUpAgain })}</p>}
-      <ExportForm workspace={workspace} onCut={() => void plan.refetch()} />
+      <p className="text-[13px] text-muted">{t(shared ? "exportCopy.ownSignIn" : "exportCopy.passwords")}</p>
+      {!shared && signUpAgain > 0 && <p className="text-[13px] text-muted">{t("exportCopy.signUpAgain", { count: signUpAgain })}</p>}
+      <ExportForm workspace={workspace} onCut={() => void plan.refetch()} shared={shared} />
     </>
   );
 }
@@ -196,8 +197,11 @@ function PurposeChoice({
   );
 }
 
-/** `onCut`: the file stopped before its end, which says no reason: the check does, if the workspace changed since. */
-function ExportForm({ workspace, onCut }: { workspace: Space; onCut: () => void }) {
+/**
+ * `onCut`: the file stopped before its end, which says no reason: the check does, if the workspace changed since. `shared`: several organizations
+ * share the install, where a copy is only an export, so there is nothing to choose.
+ */
+function ExportForm({ workspace, onCut, shared }: { workspace: Space; onCut: () => void; shared: boolean }) {
   const { t } = useTranslation(["settings", "common"]);
   const queryClient = useQueryClient();
   const [purpose, setPurpose] = useState<Purpose>("backup");
@@ -319,11 +323,13 @@ function ExportForm({ workspace, onCut }: { workspace: Space; onCut: () => void 
         if (!problem && confirmation.ready && !busy) download.mutate();
       }}
     >
-      <PurposeChoice
-        {...{ workspace, purpose }}
-        disabled={busy}
-        onChoose={(value) => (value === "backup" && readying.current ? leaveMove.mutate() : setPurpose(value))}
-      />
+      {!shared && (
+        <PurposeChoice
+          {...{ workspace, purpose }}
+          disabled={busy}
+          onChoose={(value) => (value === "backup" && readying.current ? leaveMove.mutate() : setPurpose(value))}
+        />
+      )}
       {leaveMove.isError && (
         <p role="alert" className="text-[13px] text-danger">
           {refusal(leaveMove.error, t("exportCopy.atWork.failed"))}

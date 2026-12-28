@@ -340,7 +340,7 @@
   },
   "exportCopy": {
     "title": "Download an encrypted copy of {{workspace}}",
-    "everything": "Everything goes in, passwords, keys and each person's private conversations, pages and memory included, encrypted with a passphrase you choose.",
+    "everything": "Everything goes in, keys and each person's private conversations, pages and memory included, encrypted with a passphrase you choose.",
     "readers": "Whoever has the file and the passphrase can read all of it. Everyone in {{workspace}} is told.",
     "checking": "Checking that everything can go in…",
     "checkFailed": "The check failed.",
@@ -350,6 +350,8 @@
     "changes_other": "{{count}} things change in the file, not here:",
     "more_one": "And {{count}} more.",
     "more_other": "And {{count}} more.",
+    "passwords": "How everyone signs in goes in too: their passwords as hashes, never the passwords themselves.",
+    "ownSignIn": "Only your own sign-in goes in: no one else's password or second factor. Everyone else is invited, with their role, where the copy is loaded.",
     "signUpAgain_one": "{{count}} person has no sign-in in the copy: they will be invited, with their role, where it is loaded, and sign up with the same e-mail address.",
     "signUpAgain_other": "{{count}} people have no sign-in in the copy: they will be invited, with their role, where it is loaded, and sign up with the same e-mail address.",
     "purpose": "What is this copy for?",

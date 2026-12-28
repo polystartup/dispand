@@ -340,7 +340,7 @@
   },
   "exportCopy": {
     "title": "Télécharger une copie chiffrée de {{workspace}}",
-    "everything": "Tout y est, y compris les mots de passe, les clés et les conversations, pages et mémoires privées de chaque personne, chiffré avec une phrase secrète que vous choisissez.",
+    "everything": "Tout y est, y compris les clés et les conversations, pages et mémoires privées de chaque personne, chiffré avec une phrase secrète que vous choisissez.",
     "readers": "Quiconque a le fichier et la phrase secrète peut tout lire. Tous les membres de {{workspace}} sont prévenus.",
     "checking": "Vérification que tout peut y entrer…",
     "checkFailed": "La vérification a échoué.",
@@ -350,6 +350,8 @@
     "changes_other": "{{count}} éléments changent dans le fichier, pas ici :",
     "more_one": "Et {{count}} de plus.",
     "more_other": "Et {{count}} de plus.",
+    "passwords": "La façon dont chacun se connecte y entre aussi : les mots de passe sous forme d'empreintes, jamais les mots de passe eux-mêmes.",
+    "ownSignIn": "Seule votre propre connexion y entre : ni le mot de passe ni le second facteur de personne d'autre. Toutes les autres personnes sont invitées, avec leur rôle, là où la copie est chargée.",
     "signUpAgain_one": "{{count}} personne n'a pas de connexion dans la copie : elle sera invitée, avec son rôle, là où la copie sera chargée, et créera son compte avec la même adresse e-mail.",
     "signUpAgain_other": "{{count}} personnes n'ont pas de connexion dans la copie : elles seront invitées, avec leur rôle, là où la copie sera chargée, et créeront leur compte avec la même adresse e-mail.",
     "purpose": "À quoi sert cette copie ?",

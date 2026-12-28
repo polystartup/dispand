@@ -212,7 +212,7 @@ test("a copy from an install several organizations share loads with everyone but
   onTestFinished(() => setTenancy(context.db, shared));
   setTenancy(context.db, { ...shared, severalOrganizations: true });
   await confirmed(context);
-  const bytes = await bytesOf((await start(context, "move")).body);
+  const bytes = await bytesOf((await start(context)).body);
   // Loaded where its organization is alone: the test database is the same one, emptied.
   setTenancy(context.db, shared);
   const there = await anotherInstall();
@@ -402,7 +402,7 @@ test("a file the store has lost is refused by its name before anything is given"
     data: { key: "export.fileLost", values: { file: "notes.txt" } },
   });
   // The next check isn't kept out by the one refused.
-  await expect(planOf(context)).resolves.toEqual({ changes: [], more: 0, signUpAgain: 0 });
+  await expect(planOf(context)).resolves.toEqual({ changes: [], more: 0, signUpAgain: 0, shared: false });
 });
 
 test("a lost file of someone's private conversation is refused by whose conversation it is, never by its name; once shared, by its name", async () => {
@@ -439,7 +439,7 @@ test("the check names each change the format needs by its item, and never by a v
     },
   });
   const plan = await planOf(context);
-  expect(plan).toEqual({ changes: [{ key: "export.unnamed.removed", values: { at: "fieldIds" } }], more: 0, signUpAgain: 0 });
+  expect(plan).toEqual({ changes: [{ key: "export.unnamed.removed", values: { at: "fieldIds" } }], more: 0, signUpAgain: 0, shared: false });
   expect(JSON.stringify(plan)).not.toContain(MARK);
 });
 
@@ -509,6 +509,25 @@ test("on an install several organizations share, every member is told in their I
   for (let read = await reader.read(); !read.done; read = await reader.read()) bytes += read.value.length;
   expect(await Promise.all(told)).toEqual([{ people: [context.ownerId, "max", "mia"].sort(), bytes: 0 }]);
   expect(bytes).toBeGreaterThan(0);
+});
+
+test("an install several organizations share only exports: a move is refused before anything is held, readied, stopped or told, and a backup goes", async () => {
+  onTestFinished(() => setTenancy(context.db, shared));
+  setTenancy(context.db, { ...shared, severalOrganizations: true });
+  await confirmed(context);
+  const { workspaceId } = context;
+  const refusal = { code: "FORBIDDEN", data: { key: "export.onlyExports" } };
+  await expect(start(context, "move")).rejects.toMatchObject(refusal);
+  await expect(call(router.organization.readyWorkspace, { workspaceId }, { context })).rejects.toMatchObject(refusal);
+  await expect(call(router.organization.stopAtWork, { workspaceId }, { context })).rejects.toMatchObject(refusal);
+  const held = () => call(router.workspace.held, undefined, { context: context.member });
+  expect(await held()).toEqual({ held: false, readying: false, exportedAt: null, late: 0 });
+  expect(await auditOf(context, "workspace.held")).toEqual([]);
+  expect(await auditOf(context, "workspace.exported")).toEqual([]);
+  expect(await call(router.questions.notices, { status: "pending" }, { context: context.member })).toEqual([]);
+  expect((await planOf(context)).shared).toBe(true);
+  expect(await opened(await bytesOf((await start(context)).body))).toMatchObject({ ok: true, model: { purpose: "backup" } });
+  expect(await held()).toEqual({ held: false, readying: false, exportedAt: null, late: 0 });
 });
 
 test("to move, the workspace is held first and stays so until its owner, confirmed again, releases it", async () => {

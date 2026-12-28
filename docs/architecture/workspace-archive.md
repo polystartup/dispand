@@ -573,6 +573,9 @@ anyone can encrypt to a public key or choose a passphrase. Each is a problem `re
   may be private: the history, and what is bound to the install. It takes minutes for a large workspace, so its answer is a stream of
   one item, which the heartbeat of every stream keeps open. The download's own check (`planArchive`) runs once its response has begun, whose
   headers and first bytes don't wait for it.
+- **A shared install only exports.** Where several organizations share the install (`isSharedBySeveral`), the purpose is always `backup`:
+  `startExport` refuses `move`, and `organization.readyWorkspace` and `organization.stopAtWork` refuse too (`refuseMove`), so nothing is held,
+  readied or stopped for a move. The plan says it (`shared`), and the dialog offers no choice.
 - **Held first, to move.** The dialog gets the workspace ready (`organization.readyWorkspace`): no new Job starts, and every session ends, each turn as it ends, which the dialog says before, naming those whose runner said they started something in the background (`workLeft`, `background`). It lists what is still at work, asks again every
   5 seconds, and goes on by itself once nothing is; the owner may stop the sessions, mark a runner gone or cancel, and after 10 minutes wait again. The export then holds it (`holdToMove`, over `workspace/hold.ts`), which commits before anything is read, so the file is the
   workspace's last state. That is refused while anything is at work (`refuseAtWork`), and nothing is held: see "Workspace hold" in [auth-and-deployment.md](auth-and-deployment.md) for what counts. What
