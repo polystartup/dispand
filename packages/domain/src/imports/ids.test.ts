@@ -288,6 +288,7 @@ const COLUMNS: Record<string, From> = {
   "events.after": from("events about.after", "events about.agentId", "events about.stepId", "events about.triggerId"),
   "events.actor": from("changes personId", "changes stepId", "events actor"),
   "events.actor_run_id": none(KEPT),
+  "events.actor_agent_id": from("changes agentId", "events agentId"),
   "event_fires.held_by": from("eventFires heldBy"),
   "poll_items.item_id": none("its source's own name for it"),
   "poll_items.held_by": none("found again at the scheduler's next tick"),

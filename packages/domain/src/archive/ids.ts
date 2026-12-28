@@ -369,6 +369,7 @@ const PLACES: Record<Kind, Record<string, Kind | readonly Kind[]>> = {
   },
   events: {
     ownerId: "people",
+    agentId: "agents",
     "about.tableId": "tables",
     "about.rowId": "rows",
     "about.changedFieldIds[]": "fields",

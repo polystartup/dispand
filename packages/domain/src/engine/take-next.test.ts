@@ -9,10 +9,10 @@ import { asCli, ownerContext, personContext, runnerWithClis, setHeld } from "../
 import type { Filter } from "../data/query.ts";
 import { message } from "../messages/index.ts";
 import { Engine } from "./engine.ts";
+import { takeScopes } from "./discovery.ts";
 import { EngineError } from "./errors.ts";
 import { Scheduler } from "./scheduler.ts";
 import { hourRoom } from "./kept-input.ts";
-import { takeScopes } from "./discovery.ts";
 import { before, bestCandidate, listState, takeOn, takeWaiting, type Task } from "./take-next.ts";
 import { FakeAdapter } from "./test-support.ts";
 
@@ -242,7 +242,7 @@ test("a done row its Job wrote isn't taken again once retention deletes that Job
   expect(await s.namesOf(await s.scheduler.tick())).toEqual(["Lead"]);
 });
 
-test("a Job's own write stays behind its row's entry when its list was turned off before the Job ended and retention deleted it", async () => {
+test("a Job's own write doesn't put its row back when its list was turned off before the Job ended and retention deleted it", async () => {
   const s = await setup(1);
   const trigger = await s.list();
   const lead = await s.create("Lead", 1);
@@ -250,7 +250,7 @@ test("a Job's own write stays behind its row's entry when its list was turned of
   await s.jobWrite(run!, lead.id, { [s.priority.id]: 2 });
   await call(router.triggers.update, { id: trigger.id, enabled: false }, { context: s.context });
   await s.end(run!);
-  // Off, it is still found while its Job's entry is open, by a claim per workspace too.
+  // Off, it is still found while its Job's entry is open, by a claim per workspace too, and its pick closes that entry.
   expect((await takeScopes(s.context.db)).map((x) => x.workspaceId)).toContain(s.context.workspaceId);
   await s.scheduler.tick();
   expect(await s.stateOf(trigger.id, lead.id)).toBe("done");
@@ -260,7 +260,7 @@ test("a Job's own write stays behind its row's entry when its list was turned of
   expect(await s.scheduler.tick()).toEqual([]);
 });
 
-test("a Job's write to another done row of its list stays behind that row's entry once retention deletes the Job", async () => {
+test("a Job's write to another done row of its list doesn't put it back once retention deletes the Job", async () => {
   const s = await setup(1);
   const trigger = await s.list();
   const first = await s.create("First", 2);
@@ -276,6 +276,43 @@ test("a Job's write to another done row of its list stays behind that row's entr
   expect(await s.scheduler.tick()).toEqual([]);
   await s.update(first.id, { [s.priority.id]: 5 });
   expect(await s.namesOf(await s.scheduler.tick())).toEqual(["First"]);
+});
+
+/** A Job of the list's own agent that the list didn't take (a button's, say), as retention would leave its write: its run gone. */
+async function ownJobWrite(s: Awaited<ReturnType<typeof setup>>, rowId: string, values: Record<string, unknown>) {
+  const run = newId("run");
+  await s.context.db.insert(runs).values({
+    ...{ id: run, workspaceId: s.context.workspaceId, ownerId: s.context.ownerId },
+    ...{ source: "agent" as const, agentId: s.agent.id, version: 1, status: "succeeded" as const },
+  });
+  await s.jobWrite(run, rowId, values);
+  await s.context.db.delete(runs).where(eq(runs.id, run));
+}
+
+test("a write of the list's own agent by a Job the list didn't take doesn't put a done row back once retention deletes that Job", async () => {
+  const s = await setup(1);
+  const trigger = await s.list();
+  const lead = await s.create("Lead", 1);
+  const [run] = await s.scheduler.tick();
+  await s.end(run!);
+  await s.scheduler.tick();
+  expect(await s.stateOf(trigger.id, lead.id)).toBe("done");
+  await ownJobWrite(s, lead.id, { [s.priority.id]: 3 });
+  expect(await s.scheduler.tick()).toEqual([]);
+});
+
+test("a dropped row stays dropped when its agent's other Job writes it and retention deletes that Job", async () => {
+  const s = await setup(1);
+  const trigger = await s.list();
+  await call(router.triggers.hold, { id: trigger.id }, { context: s.context });
+  const lead = await s.create("Lead", 1);
+  expect(await s.scheduler.tick()).toEqual([]);
+  expect(await call(router.triggers.dropWaiting, { id: trigger.id, expected: 1 }, { context: s.context })).toEqual({ items: 1 });
+  await ownJobWrite(s, lead.id, { [s.priority.id]: 3 });
+  await call(router.triggers.release, { id: trigger.id }, { context: s.context });
+  expect(await s.scheduler.tick()).toEqual([]);
+  await s.update(lead.id, { [s.priority.id]: 4 });
+  expect(await s.namesOf(await s.scheduler.tick())).toEqual(["Lead"]);
 });
 
 test("another agent's change stays on the list once retention deletes that agent's Job", async () => {

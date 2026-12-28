@@ -1092,6 +1092,7 @@ export class Writer {
           : { type: "job" as const, runId: jobId };
       await this.#add(schema.events, {
         ...{ id, workspaceId, ownerId: await this.#owner("changes", c), tableId, rowId: c.rowId ?? GONE, operation, changedFieldIds, before, after, actor },
+        actorAgentId: c.agentId,
         ...{ rootId, createdAt, processedAt: c.matched ? createdAt : null, xid: null },
       });
       for (const triggerId of c.waitingTriggerIds) {
@@ -1103,7 +1104,7 @@ export class Writer {
       }
     });
     await this.#all("events", async (e) => {
-      const { id, operation, actor, rootId, createdAt, processedAt, contentRemovedAt } = e;
+      const { id, operation, actor, agentId, rootId, createdAt, processedAt, contentRemovedAt } = e;
       if (e.about.kind === "row" && e.about.rowVersion !== null) this.#rowVersions.set(id, e.about.rowVersion);
       await this.#add(schema.events, {
         ...{
@@ -1112,6 +1113,7 @@ export class Writer {
           ownerId: await this.#owner("events", e),
           operation,
           actor: values.actorOf(actor),
+          actorAgentId: agentId ?? null,
           rootId,
           createdAt,
           processedAt,

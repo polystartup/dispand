@@ -701,7 +701,6 @@ function dataKinds(g: Ground) {
       }),
     ) as Record<string, Cell>;
   const { rows: rowsTable, pollItems, heldDeliveries, events, eventFires } = db;
-  const actorAgent = sql<string | null>`(select ${db.runs.agentId} from ${db.runs} where ${db.runs.id} = ${events.actorRunId})`;
   const waiting = sql<
     string[]
   >`(select coalesce(jsonb_agg(${eventFires.triggerId} order by ${eventFires.triggerId}), '[]') from ${eventFires} where ${eq(eventFires.eventId, events.id)} and ${eq(eventFires.status, "deferred")})`;
@@ -739,8 +738,8 @@ function dataKinds(g: Ground) {
       }));
     }),
     changes: again(() => {
-      const more = { actorAgentId: actorAgent, waiting };
-      const read = pagesOf<typeof events, { actorAgentId: string | null; waiting: string[] }>(tx, events, {
+      const more = { waiting };
+      const read = pagesOf<typeof events, { waiting: string[] }>(tx, events, {
         where: in_.changes,
         order: [events.createdAt, events.id],
         more,

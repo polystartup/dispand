@@ -2451,6 +2451,9 @@ export const events = pgTable(
     actor: jsonb("actor").$type<EventActor>().notNull(),
     // A Job's or a step's write: its run, kept by the database, which the content sweep reads across workspaces (SYSTEM) instead of `actor`.
     actorRunId: text("actor_run_id").generatedAlwaysAs(sql`"actor"->>'runId'`),
+    // The agent whose Job wrote it (`events_actor_agent`, a database trigger, from its run at insert): kept when retention
+    // deletes the run, so an agent's own writes stay its own. Null for a person's write and a workflow's.
+    actorAgentId: text("actor_agent_id"),
     // The root cause of the Job that wrote it, as it was then; null: the write is a root of its own.
     rootId: text("root_id").references(() => roots.id),
     // The row's version this change made (`events_row_version`, a database trigger, from the row as written in its transaction):

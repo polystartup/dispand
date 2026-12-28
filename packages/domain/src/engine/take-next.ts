@@ -68,13 +68,11 @@ const entryOn = (triggerId: string) => and(eq(takeRows.triggerId, triggerId), eq
 
 /**
  * The row's changes (as `e`) since the list's last decision on it, every one without a decision, but a Job of the
- * trigger's own agent's: a Job writing its own row doesn't put it back. A change whose Job retention deleted since counts:
- * whose it was is gone, and another agent's work isn't lost; the list's own Job's writes are behind its entry's version
- * once it is closed (`closeEnded`), whatever retention deletes after.
+ * trigger's own agent's (`actor_agent_id`, kept when retention deletes the Job): a Job writing its own row doesn't put it back.
  */
 const sinceDecision = (agentId: string) => sql`e.table_id = ${rowsTable.tableId} and e.row_id = ${rowsTable.id}
   and (${takeRows.version} is null or e.row_version > ${takeRows.version})
-  and coalesce(not (w.source = 'agent' and w.agent_id = ${agentId}), true)`;
+  and e.actor_agent_id is distinct from ${agentId}`;
 
 /** Whether the entry's row is taken now: by a Job still going (one that ended is closed at the next pick, `closeEnded`). */
 const takenNow = sql`(${takeRows.state} = 'taken' and exists (select 1 from ${runs} j where j.id = ${takeRows.runId} and j.status in ('running', 'waiting')))`;
@@ -82,12 +80,12 @@ const takenNow = sql`(${takeRows.state} = 'taken' and exists (select 1 from ${ru
 /** Whether the row waits on the list: put back by hand, or changed since its last decision (`sinceDecision`), not taken now. */
 const waits = (agentId: string) =>
   sql`(${takeRows.state} = 'waiting' or (not coalesce(${takenNow}, false)
-    and exists (select 1 from ${events} e left join ${runs} w on w.id = e.actor_run_id where ${sinceDecision(agentId)})))`;
+    and exists (select 1 from ${events} e where ${sinceDecision(agentId)})))`;
 
 /** Since when it waits: put back by hand, since then; otherwise since its first change after its last decision. */
 const waitingSinceOf = (agentId: string) =>
   sql<Date>`case when ${takeRows.state} = 'waiting' then ${takeRows.waitingSince}
-    else (select min(e.created_at) from ${events} e left join ${runs} w on w.id = e.actor_run_id where ${sinceDecision(agentId)}) end`;
+    else (select min(e.created_at) from ${events} e where ${sinceDecision(agentId)}) end`;
 
 /** The list's waiting rows that match its conditions now, as `where` over `rows` joined to their entries; null when its conditions no longer fit its table. */
 async function waitingWhere(tx: Db | Tx, trigger: ListOf): Promise<{ where: SQL; fields: FieldSchema[]; tableId: string } | null> {
@@ -214,7 +212,6 @@ async function closeEnded(tx: Tx, triggerIds: string[]): Promise<void> {
     eq(takeRows.state, "taken"),
     sql`not exists (select 1 from ${runs} where ${runs.id} = ${takeRows.runId} and ${runs.status} in ('running', 'waiting'))`,
   );
-  const closing = (await tx.select({ runId: takeRows.runId }).from(takeRows).where(ended)).flatMap((r) => (r.runId ? [r.runId] : []));
   await tx.delete(takeRows).where(and(ended, sql`not exists (select 1 from ${rowsTable} where ${rowsTable.id} = ${takeRows.rowId})`));
   await tx
     .update(takeRows)
@@ -223,37 +220,9 @@ async function closeEnded(tx: Tx, triggerIds: string[]): Promise<void> {
         when (select ${runs.status} from ${runs} where ${runs.id} = ${takeRows.runId}) = 'succeeded' then 'done'
         when (select ${runs.error} from ${runs} where ${runs.id} = ${takeRows.runId}) = ${STOPPED} then 'stopped'
         else 'failed' end`,
-      version: pastOwnWrites,
     })
     .where(ended);
-  if (closing.length === 0) return;
-  // The other rows of the list those Jobs wrote, already decided: past their own writes too, while they are there.
-  await tx
-    .update(takeRows)
-    .set({ version: pastOwnWrites })
-    .where(
-      and(
-        inArray(takeRows.triggerId, triggerIds),
-        inArray(takeRows.state, ["done", "failed", "stopped"]),
-        sql`exists (select 1 from ${events} e where e.table_id = ${takeRows.tableId} and e.row_id = ${takeRows.rowId}
-          and e.row_version > ${takeRows.version} and e.actor_run_id in (${sql.join(
-            closing.map((id) => sql`${id}`),
-            sql`, `,
-          )}))`,
-      ),
-    );
 }
-
-/**
- * An entry's version past the agent's own writes since it, up to the first change of anyone else's: read while its Jobs are
- * there, they stay behind it once retention deletes them (`sinceDecision`); a person's edit among them still counts.
- */
-const pastOwnWrites = sql`coalesce((select max(e.row_version) from ${events} e left join ${runs} w on w.id = e.actor_run_id
-  where e.table_id = ${takeRows.tableId} and e.row_id = ${takeRows.rowId} and e.row_version > ${takeRows.version}
-    and w.source = 'agent' and w.agent_id = (select t.agent_id from ${triggers} t where t.id = ${takeRows.triggerId})
-    and not exists (select 1 from ${events} o left join ${runs} ow on ow.id = o.actor_run_id
-      where o.table_id = e.table_id and o.row_id = e.row_id and o.row_version > ${takeRows.version} and o.row_version <= e.row_version
-        and not coalesce(ow.source = 'agent' and ow.agent_id = w.agent_id, false))), ${takeRows.version})`;
 
 /** How a priority field orders rows, lowest first: a number highest first, a single choice by its place in the list. */
 export function rankOf(field: FieldSchema | undefined): SQL {
@@ -587,7 +556,7 @@ export async function takeOn(
         standing(tx),
       ),
     );
-  // A list turned off closes its ended Jobs' entries too, while retention hasn't deleted them: their own writes stay behind.
+  // A list turned off closes its ended Jobs' entries too, while retention hasn't deleted them.
   await closeEnded(
     tx,
     all.map((l) => l.trigger.id),
