@@ -123,9 +123,20 @@ test("a page's invitation is never the owner's handoff: it enrolls no new accoun
   await expect(call(router.workspace.registrationPreview, { token: tokenOf(links[0]!), email }, { context: anonymous })).rejects.toMatchObject({
     code: "NOT_FOUND",
   });
-  // Reissued by the owner in People, it is their own handoff again.
-  await call(router.workspace.invite, { organizationId: owner.organizationId, workspaceId: owner.workspaceId, email, role: "member" }, { context: owner });
-  expect(await call(router.workspace.registrationPreview, { token: tokenOf(links[1]!), email }, { context: anonymous })).toMatchObject({
-    workspaces: [{ workspaceId: owner.workspaceId, role: "member" }],
+  const handedOver = async (link: string) =>
+    expect(await call(router.workspace.registrationPreview, { token: tokenOf(link), email }, { context: anonymous })).toMatchObject({
+      workspaces: [{ workspaceId: owner.workspaceId, role: "member" }],
+    });
+  // Reissued by the owner in People, for the organization's workspaces, it is their own handoff again.
+  const inOrganization = { ...owner, headers: new Headers({ cookie: owner.headers.get("cookie")!, "dispand-organization": owner.organizationId }) };
+  await call(router.organization.invite, { email, workspaces: [{ workspaceId: owner.workspaceId, role: "member" }] }, { context: inOrganization });
+  await handedOver(links[1]!);
+  // And reissued for this workspace alone.
+  await call(router.pages.use, { id, version: 1, call: "invitations_revoke", input: { email }, clicked: true }, { context: owner as never });
+  await call(router.pages.use, { id, version: 1, call: "people_invite", input: { email }, clicked: true }, { context: owner as never });
+  await expect(call(router.workspace.registrationPreview, { token: tokenOf(links[2]!), email }, { context: anonymous })).rejects.toMatchObject({
+    code: "NOT_FOUND",
   });
+  await call(router.workspace.invite, { organizationId: owner.organizationId, workspaceId: owner.workspaceId, email, role: "member" }, { context: owner });
+  await handedOver(links[3]!);
 });

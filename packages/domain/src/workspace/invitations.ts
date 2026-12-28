@@ -193,6 +193,8 @@ export async function inviteIn(
         tokenHash: sql`excluded.token_hash`,
         expiresAt: sql`excluded.expires_at`,
         invited: sql`excluded.invited`,
+        // The owner's reissue from People: their handoff now, even of a page's (`vouched`).
+        fromPage: false,
       },
     })
     .returning({ id: workspaceInvitations.id, workspaceId: workspaceInvitations.workspaceId, expiresAt: workspaceInvitations.expiresAt });
