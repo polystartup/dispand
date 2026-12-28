@@ -67,12 +67,13 @@ const entryOn = (triggerId: string) => and(eq(takeRows.triggerId, triggerId), eq
 
 /**
  * The row's changes (as `e`) since the list's last decision on it, every one without a decision, but a Job of the
- * trigger's own agent's: a Job writing its own row doesn't put it back. A Job's change whose Job retention deleted since
- * doesn't either: whose it was is gone, and taking the row again for it could redo and pay for work already done.
+ * trigger's own agent's: a Job writing its own row doesn't put it back. A change whose Job retention deleted since counts:
+ * whose it was is gone, and another agent's work isn't lost; the list's own Job's writes are behind its entry's version
+ * once it is closed (`closeEnded`), whatever retention deletes after.
  */
 const sinceDecision = (agentId: string) => sql`e.table_id = ${rowsTable.tableId} and e.row_id = ${rowsTable.id}
   and (${takeRows.version} is null or e.row_version > ${takeRows.version})
-  and coalesce(not (w.source = 'agent' and w.agent_id = ${agentId}), e.actor_run_id is null)`;
+  and coalesce(not (w.source = 'agent' and w.agent_id = ${agentId}), true)`;
 
 /** Whether the entry's row is taken now: by a Job still going (one that ended is closed at the next pick, `closeEnded`). */
 const takenNow = sql`(${takeRows.state} = 'taken' and exists (select 1 from ${runs} j where j.id = ${takeRows.runId} and j.status in ('running', 'waiting')))`;
@@ -220,6 +221,14 @@ async function closeEnded(tx: Tx, triggerIds: string[]): Promise<void> {
         when (select ${runs.status} from ${runs} where ${runs.id} = ${takeRows.runId}) = 'succeeded' then 'done'
         when (select ${runs.error} from ${runs} where ${runs.id} = ${takeRows.runId}) = ${STOPPED} then 'stopped'
         else 'failed' end`,
+      // Past the agent's own writes since it was taken, up to the first change of anyone else's: read while its Jobs are
+      // there, they stay behind it once retention deletes them (`sinceDecision`); a person's edit among them still counts.
+      version: sql`coalesce((select max(e.row_version) from ${events} e left join ${runs} w on w.id = e.actor_run_id
+        where e.table_id = ${takeRows.tableId} and e.row_id = ${takeRows.rowId} and e.row_version > ${takeRows.version}
+          and w.source = 'agent' and w.agent_id = (select t.agent_id from ${triggers} t where t.id = ${takeRows.triggerId})
+          and not exists (select 1 from ${events} o left join ${runs} ow on ow.id = o.actor_run_id
+            where o.table_id = e.table_id and o.row_id = e.row_id and o.row_version > ${takeRows.version} and o.row_version <= e.row_version
+              and not coalesce(ow.source = 'agent' and ow.agent_id = w.agent_id, false))), ${takeRows.version})`,
     })
     .where(ended);
 }

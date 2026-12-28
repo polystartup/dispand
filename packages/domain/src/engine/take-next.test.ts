@@ -241,6 +241,33 @@ test("a done row its Job wrote isn't taken again once retention deletes that Job
   expect(await s.namesOf(await s.scheduler.tick())).toEqual(["Lead"]);
 });
 
+test("another agent's change stays on the list once retention deletes that agent's Job", async () => {
+  const s = await setup(1);
+  const trigger = await s.list();
+  const lead = await s.create("Lead", 1);
+  const [first] = await s.scheduler.tick();
+  await s.end(first!);
+  await s.scheduler.tick();
+  expect(await s.stateOf(trigger.id, lead.id)).toBe("done");
+  // Another agent's Job writes the row; then retention deletes that Job before the next pick.
+  const other = await call(router.agents.create, { name: "Writer", harnessId: s.harness.id, systemPrompt: "", bundles: ["data"] }, { context: s.context });
+  const writer = newId("run");
+  await s.context.db
+    .insert(runs)
+    .values({
+      id: writer,
+      workspaceId: s.context.workspaceId,
+      ownerId: s.context.ownerId,
+      source: "agent",
+      agentId: other.id,
+      version: 1,
+      status: "succeeded",
+    });
+  await s.jobWrite(writer, lead.id, { [s.priority.id]: 5 });
+  await s.context.db.delete(runs).where(eq(runs.id, writer));
+  expect(await s.namesOf(await s.scheduler.tick())).toEqual(["Lead"]);
+});
+
 test("switched to Take next, the rows already there wait; switched back, the list goes and each change starts a Job again", async () => {
   const s = await setup(1);
   await s.create("First", 1);
