@@ -142,7 +142,7 @@ export async function withoutFiles(result: Json, keep: (files: FileOut[]) => Pro
   // Files lost on the way are an error, as on Dispand's own tools endpoint; a refusal is the result's text.
   return {
     ...result,
-    content: [...content.filter((_, i) => files[i] === null), { type: "text", text }],
+    content: [...content.filter((_, i) => files[i] === null && !(links.refused !== undefined && links.links[i])), { type: "text", text }],
     ...(text === TOOL_TEXTS.filesNotKept ? { isError: true } : {}),
   };
 }

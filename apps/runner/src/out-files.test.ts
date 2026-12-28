@@ -58,6 +58,16 @@ test("more links than a result keeps are refused before any is read", async () =
   );
   expect(got).toMatchObject({ refused: "None of the 21 files in this result were kept: a result keeps at most 20." });
   expect((await readdir(dir)).sort()).toEqual(names.sort());
+  // In the result, the refused links go with their files: only the reason and the other parts stay.
+  const keep = vi.fn(async () => "kept");
+  await writeFile(join(dir, "f20.txt"), "f20");
+  const all = [...names, "f20.txt"];
+  const result = await withoutFiles({ content: [{ type: "text", text: "done" }, ...all.map((n) => link(join(dir, n)))] }, keep, dir);
+  expect(keep).not.toHaveBeenCalled();
+  expect(result.content).toEqual([
+    { type: "text", text: "done" },
+    { type: "text", text: expect.stringContaining("None of the 21 files") },
+  ]);
 });
 
 test("a linked file is kept for the Job like an embedded one, then removed; a file past the limit is refused whole and removed too", async () => {

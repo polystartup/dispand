@@ -25,7 +25,8 @@ export async function serveInWorker(
   // The files its server returns (`out-files.ts`): written there, named in a `resource_link`, taken by the proxy.
   const outbox = join(root, "cli", `plugin-out-${randomUUID()}`);
   await Promise.all([inbox, outbox].map((dir) => mkdir(dir, { recursive: true, mode: 0o700 })));
-  const folders = () => Promise.all([removeFolder(inbox), rm(outbox, { recursive: true, force: true })]);
+  // The plugin may leave folders in its outbox the supervisor can't enter: opened up first, as the inbox is.
+  const folders = () => Promise.all([removeFolder(inbox), removeFolder(outbox)]);
   // The network through its supervisor, but no model forwarder: a plugin never spends the runner's key.
   const worker = await sandbox.worker(data, cliHome, [files, inbox], { model: false, outbox }).catch(async (err: unknown) => {
     await folders();

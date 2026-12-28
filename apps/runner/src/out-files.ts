@@ -74,12 +74,14 @@ export async function linkedFiles(
   content: unknown[],
   outbox: string,
   embedded: number,
-): Promise<{ files: (LinkedFile | null)[] } | { refused: string; files: (LinkedFile | null)[] }> {
+): Promise<{ files: (LinkedFile | null)[]; refused?: undefined } | { refused: string; files: (LinkedFile | null)[]; links: boolean[] }> {
   const paths = content.map((part) => outboxPath(part, outbox));
   const count = paths.filter((p) => p !== null).length + embedded;
   const none = content.map(() => null);
+  // Refused, its links go too: a link to a file that was never kept, or was removed, would mislead.
+  const links = paths.map((p) => p !== null);
   if (count > MAX_RESULT_FILES)
-    return { refused: `None of the ${count} files in this result were kept: a result keeps at most ${MAX_RESULT_FILES}.`, files: none };
+    return { refused: `None of the ${count} files in this result were kept: a result keeps at most ${MAX_RESULT_FILES}.`, files: none, links };
   const files: (LinkedFile | null)[] = [];
   let total = 0;
   for (const [i, path] of paths.entries()) {
@@ -95,7 +97,11 @@ export async function linkedFiles(
     if (got.bytes.length > MAX_FILE_BYTES) break;
     if (total > MAX_LINKED_BYTES) {
       await removeLinked(files.filter((f) => f !== null));
-      return { refused: "None of the files in this result were kept: together they pass 64 MiB, the most a result's linked files may hold.", files: none };
+      return {
+        refused: "None of the files in this result were kept: together they pass 64 MiB, the most a result's linked files may hold.",
+        files: none,
+        links,
+      };
     }
   }
   while (files.length < content.length) files.push(null);
