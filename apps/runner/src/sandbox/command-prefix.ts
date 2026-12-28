@@ -9,6 +9,11 @@ import { join } from "node:path";
 
 /** Where the worker finds the prefix's files. */
 export const COMMANDS_DIR = "/run/dispand-commands";
+/**
+ * The startup files a login shell reads from the worker's home (`/tmp`): Claude Code starts its
+ * prefix with `bash -l`. Each is bound empty and read-only.
+ */
+export const LOGIN_FILES = ["/tmp/.bash_profile", "/tmp/.bash_login", "/tmp/.profile", "/tmp/.bashrc"];
 /** CLAUDE_CODE_SHELL_PREFIX: a Node no variable of the session's (NODE_OPTIONS and the like) changes. */
 export const COMMANDS_PREFIX = `${COMMANDS_DIR}/run`;
 
@@ -77,6 +82,7 @@ export async function writeCommandPrefix(dir: string): Promise<string> {
   for (const [name, text, mode] of [
     ["run", WRAPPER, 0o755],
     ["run.mjs", CLIENT, 0o644],
+    ["empty", "", 0o644],
   ] as const) {
     const tmp = join(dir, `.${name}.${randomUUID()}.tmp`);
     await writeFile(tmp, text, { mode });

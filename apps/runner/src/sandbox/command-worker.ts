@@ -7,7 +7,7 @@ import { promisify } from "node:util";
 import type { SubscriptionHarness } from "../subscriptions/relay.ts";
 import { join } from "node:path";
 import { openCommandChannel } from "./command-channel.ts";
-import { COMMANDS_DIR, COMMANDS_PREFIX, writeCommandPrefix } from "./command-prefix.ts";
+import { COMMANDS_DIR, COMMANDS_PREFIX, LOGIN_FILES, writeCommandPrefix } from "./command-prefix.ts";
 import { openExecForward } from "./exec-forward.ts";
 import type { Worker } from "./worker.ts";
 
@@ -35,7 +35,7 @@ export type CommandWorker = {
   address(): Promise<string | undefined>;
   /** What the session's worker gets to send its CLI's commands here. */
   env: Record<string, string>;
-  /** Folders of the supervisor's state the session's worker gets read-only, at `dst`. */
+  /** Folders and files of the supervisor's state the session's worker gets read-only, at `dst`. */
   mounts: { dir: string; dst: string }[];
   /** Removes it and waits until the runtime says it is gone: one removal at a time, again after a failed one. */
   remove(): Promise<void>;
@@ -110,7 +110,13 @@ export async function startCommandWorker(
     }
     throw err;
   }
-  return { name: worker.name, address: () => worker.address(), env, mounts: prefixDir ? [{ dir: prefixDir, dst: COMMANDS_DIR }] : [], remove };
+  return {
+    name: worker.name,
+    address: () => worker.address(),
+    env,
+    mounts: prefixDir ? [{ dir: prefixDir, dst: COMMANDS_DIR }, ...LOGIN_FILES.map((dst) => ({ dir: join(prefixDir, "empty"), dst }))] : [],
+    remove,
+  };
 }
 
 /** Waits until Docker says the container runs: a command sent before would find no container. */
