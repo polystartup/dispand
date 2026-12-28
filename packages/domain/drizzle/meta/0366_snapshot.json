@@ -1,6 +1,6 @@
 {
-  "id": "57f567ce-f59d-4e9e-8e0a-1948f718317c",
-  "prevId": "8713b3ce-aabb-4fc0-8045-f7be971c2d54",
+  "id": "79c7b9ae-f3fb-4f70-a7f3-29f095bd55b7",
+  "prevId": "646e414c-e819-4319-8b60-6f4bdf2ffc02",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -4063,6 +4063,53 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
+    "public.job_narrowings": {
+      "name": "job_narrowings",
+      "schema": "",
+      "columns": {
+        "run_id": {
+          "name": "run_id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "narrowed_at": {
+          "name": "narrowed_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "confirmed": {
+          "name": "confirmed",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "job_narrowings_run_id_runs_id_fk": {
+          "name": "job_narrowings_run_id_runs_id_fk",
+          "tableFrom": "job_narrowings",
+          "tableTo": "runs",
+          "columnsFrom": [
+            "run_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
     "public.job_repositories": {
       "name": "job_repositories",
       "schema": "",
@@ -4104,6 +4151,20 @@
           "primaryKey": false,
           "notNull": true,
           "default": "now()"
+        },
+        "private": {
+          "name": "private",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
+        "pending": {
+          "name": "pending",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
         }
       },
       "indexes": {
@@ -10274,6 +10335,12 @@
         },
         "would_have": {
           "name": "would_have",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "proof": {
+          "name": "proof",
           "type": "jsonb",
           "primaryKey": false,
           "notNull": false
