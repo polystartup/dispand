@@ -129,6 +129,20 @@ test("a held workspace's list takes nothing and decides nothing until it is rele
   expect(await s.namesOf(await s.scheduler.tick())).toEqual(["Lead"]);
 });
 
+test("a list whose harness's runner is offline takes nothing, and says it is refused, until the runner is back", async () => {
+  const s = await setup(1);
+  const { id } = await s.list();
+  await s.create("Lead", 1);
+  await s.context.db.update(events).set({ processedAt: new Date() });
+  const createJob = (sp: Parameters<typeof s.engine.createJob>[0], input: Parameters<typeof s.engine.createJob>[1]) => s.engine.createJob(sp, input);
+  const pick = (up: boolean) => s.context.db.transaction((tx) => takeOn(tx, s.harness.id, createJob, new Date(), { online: () => up }));
+  expect(await pick(false)).toEqual([]);
+  expect(await s.context.db.select({ outcome: takeDecisions.outcome }).from(takeDecisions).where(eq(takeDecisions.triggerId, id))).toEqual([
+    { outcome: "refused" },
+  ]);
+  expect(await s.namesOf(await pick(true))).toEqual(["Lead"]);
+});
+
 test("priority is live: raised while it waits, a row goes first; the running Job is neither stopped nor moved", async () => {
   const s = await setup(1);
   const trigger = await s.list();

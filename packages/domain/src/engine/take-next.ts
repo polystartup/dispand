@@ -562,7 +562,9 @@ export async function takeOn(
   );
   const places = await placesOf(tx, harnessId, madeThisTick);
   const use = { working: places.working, queued: places.queued };
-  let free = places.free;
+  // A runner this process doesn't see starts nothing: a Job taken now would wait for it, ahead of rows that come meanwhile.
+  const away = harness.runnerId !== null && !online(harness.runnerId);
+  let free = away ? 0 : places.free;
   // Whether a harness has a place for a rule list's Job: this one's as this pick takes them, another's as its own pick counts them.
   const freeOf = async (id: string): Promise<boolean> => (id === harnessId ? free > 0 : (await placesOf(tx, id, madeThisTick)).free > 0);
   const taken: string[] = [];
@@ -597,7 +599,7 @@ export async function takeOn(
     }
     // No free place: nothing is read of any list (each read ranks its rows); a list that has none waiting says nothing of it.
     if (free <= 0) {
-      decided.set(trigger.id, { outcome: use.queued > 0 ? "queued" : "full" });
+      decided.set(trigger.id, { outcome: away ? "refused" : use.queued > 0 ? "queued" : "full" });
       continue;
     }
     const billing = await billingOf(tx, trigger, harness, harness.workspaceId);
