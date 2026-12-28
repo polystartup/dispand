@@ -267,6 +267,9 @@ test("with plugin scans a page installs only on a finished clean scan: anything 
     expect(await owner.db.select().from(plugins)).toEqual([]);
     states[digest!] = scanned("clean");
     expect(await add()).toEqual({ ok: true });
+    // Its history names each entry's marketplace; the commit is the one its token binds.
+    const history = await call(router.pages.versions, { id }, { context: mia as never });
+    expect(history.versions[0]!.page.shown).toMatchObject({ plugins: [{ entryName: "law-firm", marketplace: fx.repo.url }] });
     expect(await owner.db.select({ contentDigest: plugins.contentDigest }).from(plugins)).toEqual([{ contentDigest: digest }]);
   } finally {
     fx.remove();

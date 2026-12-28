@@ -66,12 +66,10 @@ export function PagePowers({ page, names }: { page: Item; names: ProposalView["n
       const shown = (page.shown as PageShown | undefined)?.plugins ?? [];
       const each = (on as NonNullable<Powers["installPlugins"]>).plugins.map((p) => {
         const read = shown.find((s) => s.marketplaceId === p.marketplaceId && s.entryName === p.entryName);
-        return t("proposal.page.plugin", {
-          plugin: p.entryName,
-          marketplace: read?.marketplace ?? "",
-          commit: read?.sha.slice(0, 7) ?? "",
-          skills: format.list(p.skills),
-        });
+        const named = { plugin: p.entryName, marketplace: read?.marketplace, skills: format.list(p.skills) };
+        // In a page's history: the commit its token binds, which it installs or nothing; a marketplace removed since, said so.
+        if (!read?.marketplace) return t("proposal.page.pluginGone", named);
+        return read.sha ? t("proposal.page.plugin", { ...named, commit: read.sha.slice(0, 7) }) : t("proposal.page.pluginApproved", named);
       });
       return <li key={power}>{t("proposal.page.powers.installPlugins", { plugins: format.list(each) })}</li>;
     }

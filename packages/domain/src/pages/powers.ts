@@ -220,7 +220,7 @@ export const Powers = z.strictObject({
             entryName: z.string().min(1).max(200),
             /** `plugins_preview`'s token: the commit and the files the card shows, all the page installs. */
             reviewed: z.string().min(1).max(64),
-            skills: z.array(z.string().max(64)).min(1).max(200),
+            skills: z.array(z.string().min(1).max(64)).min(1).max(200),
           }),
         )
         .min(1)
@@ -311,8 +311,11 @@ export const destroys = (power: PagePower): boolean => "destroys" in PAGE_POWERS
 export type PageShown = {
   starts: { agentId: string; tableIds: string[] }[];
   privateStarts?: true;
-  /** What `installPlugins` installs, read when it was proposed: each entry's marketplace and commit, as its token binds them. */
-  plugins?: { marketplaceId: string; entryName: string; marketplace: string; sha: string; skills: string[] }[];
+  /**
+   * What `installPlugins` installs: each entry's marketplace (null: removed since) and commit, as its token binds them, read when
+   * it was proposed. A page's history has no commit (`sha`): its token still installs that one or nothing.
+   */
+  plugins?: { marketplaceId: string; entryName: string; marketplace: string | null; sha?: string; skills: string[] }[];
 };
 
 /** The power that gives a call, if any does. */

@@ -923,6 +923,8 @@
       "invitedVisible": "The page itself, and the Job that wrote it, may show these addresses to everyone in the workspace.",
       "hiddenAddress": "an address only managers see",
       "plugin": "the skills {{skills}} of {{plugin}}, from {{marketplace}} at {{commit}}",
+      "pluginApproved": "the skills {{skills}} of {{plugin}}, from {{marketplace}} at the commit approved then",
+      "pluginGone": "the skills {{skills}} of {{plugin}}, from a marketplace removed since",
       "invited": "{{email}} as {{role}}",
       "roles": { "manager": "manager", "member": "member", "reader": "read-only" },
       "agentsInstructions": "It can rewrite the instructions of the workspace's agents: they follow them from their next Job, and everyone in the workspace can read them.",

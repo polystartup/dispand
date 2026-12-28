@@ -3,7 +3,7 @@ import { and, desc, eq, inArray, isNull, lte, sql } from "drizzle-orm";
 import { z } from "zod";
 import { calledBy, recordAudit } from "../audit/record.ts";
 import type { Db, Tx } from "../db/client.ts";
-import { agents, pages, pageVersions, tables, triggers, user } from "../db/schema.ts";
+import { agents, marketplaces, pages, pageVersions, tables, triggers, user } from "../db/schema.ts";
 import { message } from "../messages/index.ts";
 import { refuseNaming } from "../data/managers-only.ts";
 import { inScope, type TableMark, tableMark } from "../data/table-access.ts";
@@ -101,10 +101,33 @@ export const versions = memberProcedure.input(z.object({ id: z.string() })).hand
     access.workspaceId,
     rows.map((row) => row.powers),
   );
+  // Each plugin's marketplace as it is now; its commit is the one its token binds.
+  const offered = rows.flatMap(({ powers }) => powers.installPlugins?.plugins ?? []);
+  const markets = offered.length
+    ? await db
+        .select({ id: marketplaces.id, url: marketplaces.url })
+        .from(marketplaces)
+        .where(
+          and(
+            eq(marketplaces.workspaceId, access.workspaceId),
+            inArray(
+              marketplaces.id,
+              offered.map((p) => p.marketplaceId),
+            ),
+          ),
+        )
+    : [];
+  const withPlugins = (powers: Powers, shown: PageShown): PageShown => {
+    const plugins = powers.installPlugins?.plugins.map(({ marketplaceId, entryName, skills }) => ({
+      ...{ marketplaceId, entryName, skills },
+      marketplace: markets.find((m) => m.id === marketplaceId)?.url ?? null,
+    }));
+    return plugins ? { ...shown, plugins } : shown;
+  };
   const { items, names } = await itemsView(
     db,
     access.workspaceId,
-    rows.map(({ powers }, i) => ({ tool: "pages_build", input: { powers }, shown: starts[i]! })),
+    rows.map(({ powers }, i) => ({ tool: "pages_build", input: { powers }, shown: withPlugins(powers, starts[i]!) })),
     { userId: context.actorId },
   );
   return { versions: rows.map(({ version, createdAt, approvedBy }, i) => ({ version, createdAt, approvedBy, page: items[i]! })), names };

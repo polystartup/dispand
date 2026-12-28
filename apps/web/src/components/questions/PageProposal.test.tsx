@@ -176,6 +176,15 @@ test("a page that installs plugins names each one's skills, marketplace and comm
       "Install the skills legal-research and contracts of law-firm, from https://github.com/acme/plugins at 1a2b3c4, on your click in the page, each exactly as shown here, and only with a clean scan where Dispand scans plugins: never its MCP servers, agents or setup",
     ),
   ).toBeTruthy();
+  cleanup();
+  // In its history: the commit approved then, and a marketplace removed since said so.
+  const later = { starts: [], plugins: [{ ...plugin, marketplace: "https://github.com/acme/plugins" }] };
+  show(<ProposalSummary proposal={proposal([build("<p>Install</p>", { installPlugins: { plugins: [plugin] } }, later)])} />);
+  expect(screen.getByText(/from https:\/\/github\.com\/acme\/plugins at the commit approved then/)).toBeTruthy();
+  cleanup();
+  const gone = { starts: [], plugins: [{ ...plugin, marketplace: null }] };
+  show(<ProposalSummary proposal={proposal([build("<p>Install</p>", { installPlugins: { plugins: [plugin] } }, gone)])} />);
+  expect(screen.getByText(/of law-firm, from a marketplace removed since/)).toBeTruthy();
 });
 
 test("a page that rewrites agents' instructions says so, and louder when it also reads the Audit", () => {
