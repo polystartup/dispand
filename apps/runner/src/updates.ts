@@ -49,7 +49,8 @@ export function startUpdates(server: string, token: string, configDir: string): 
             script,
             dir,
           ],
-          { timeout: 150_000 },
+          // The install ends by restarting this runner, which first drains (up to 8 minutes): within the server's 11.
+          { timeout: 600_000 },
         );
       } finally {
         await rm(dir, { recursive: true, force: true });

@@ -8,6 +8,11 @@ Wants=network-online.target
 # What the runner and the CLI write stays the runner's user's own.
 UMask=0077
 Environment="DISPAND_RUNNER_MANAGED=1"
+# It drains before it stops: 8 minutes, past its 5 to end turns and 2 to end calls.
+Environment="DISPAND_RUNNER_DRAIN=1"
+TimeoutStopSec=480
+# The stop signal goes to the runner alone, which drains its CLIs; what is left is killed at the timeout.
+KillMode=mixed
 ExecStart="@NODE@" "@DEST@/main.mjs" run --config "@CONFIG@"
 # The PATH of the shell that ran install.sh, so the runner finds `claude` as the user does.
 Environment="PATH=@PATH@"

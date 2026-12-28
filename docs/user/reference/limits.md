@@ -215,10 +215,11 @@ See [Tools](../tools/tools.md), [Skills](../tools/skills.md) and [Plugins](../to
 | Backlog when Dispand can't be reached | 20,000 events or 32 MiB; past it, sessions end, and none starts until it drains below half | Fixed |
 | Reconnecting | After a random wait that starts at 1 second and grows up to 30 seconds | Fixed |
 | Runner ping | Every 25 seconds | Fixed |
-| Stopping on SIGTERM or SIGINT | Within 10 seconds | Fixed |
+| Stopping on SIGTERM or SIGINT | Turns go on for up to 5 minutes, then pause at a safe point; stopped at most 2 minutes later (a tool call still running is stopped, its effect unknown), at once with nothing running. Within 10 seconds without `DISPAND_RUNNER_DRAIN`, or at a second signal | Fixed |
+| Container stop timeout | 8 minutes | `--stop-timeout` of its container, `stop_grace_period` in its `compose.yaml` |
 | Claude Code install at the container runner's start | Waited for 20 seconds at most | Fixed |
 | `cloud-init.sh` pulling the runner image | Tried again for up to 5 minutes | Fixed |
-| A bare install's update | Checked for every 5 seconds; failed after 3 minutes | Fixed |
+| A bare install's update | Checked for every 5 seconds; failed after 11 minutes | Fixed |
 
 See [Add a runner](../runners/add.md), [Update a runner](../runners/update.md), [Runner configuration](../runners/config.md), [Use your Claude or ChatGPT subscription](../runners/subscriptions.md) and [Troubleshooting runners](../runners/troubleshooting.md).
 

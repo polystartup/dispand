@@ -84,7 +84,9 @@ if ! docker container inspect dispand-runner >/dev/null 2>&1; then
     sleep 10
   done
   # The machine's name, which pairing shows the manager who approves it.
+  # It drains before it stops (`DISPAND_RUNNER_DRAIN`): 8 minutes, past its 5 to end turns and 2 to end calls.
   docker run -d --name dispand-runner --restart always --hostname "$(hostname)" \
+    --stop-timeout 480 -e DISPAND_RUNNER_DRAIN=1 \
     -v dispand-runner:/var/lib/dispand-runner \
     -v /var/run/docker.sock:/var/run/docker.sock \
     --group-add "$(stat -c %g /var/run/docker.sock)" \

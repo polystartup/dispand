@@ -40,11 +40,12 @@ export function imageUpdate(commit: string | undefined) {
     // of its own, whether or not the file ends with one; given to `up` too, over any value the shell
     // exports), and `up`
     // recreates the container on it, never pulling `latest` over the retagged image.
-    compose: `docker pull ${image} && docker tag ${image} ${latest} && printf '\\nDISPAND_RUNNER_IMAGE=%s\\n' ${image} >> .env && DISPAND_RUNNER_IMAGE=${image} docker compose up -d --pull never -t 30`,
+    compose: `docker pull ${image} && docker tag ${image} ${latest} && printf '\\nDISPAND_RUNNER_IMAGE=%s\\n' ${image} >> .env && DISPAND_RUNNER_IMAGE=${image} docker compose up -d --pull never -t 480`,
+    // Each stop gives the runner its 8 minutes to drain (its turns end or are held at a safe point); an older one stops sooner.
     // A machine set up by cloud-init.sh (any cloud, the AWS and Azure templates, the VM images). The
     // script is fetched first, into a file of the operator's own (a failed download changes nothing);
     // then the runner is stopped and removed (forced, should it have restarted meanwhile), and a
     // removal that finds no container goes on, so a run cut short is safe to run again.
-    vm: `f="$(mktemp)" && curl -fsSL ${script} -o "$f" && sudo docker pull ${image} && sudo docker tag ${image} ${latest} && { sudo docker stop -t 30 dispand-runner; sudo docker rm -f dispand-runner; sudo env DISPAND_RUNNER_IMAGE=${image} bash "$f"; }; rm -f "$f"`,
+    vm: `f="$(mktemp)" && curl -fsSL ${script} -o "$f" && sudo docker pull ${image} && sudo docker tag ${image} ${latest} && { sudo docker stop -t 480 dispand-runner; sudo docker rm -f dispand-runner; sudo env DISPAND_RUNNER_IMAGE=${image} bash "$f"; }; rm -f "$f"`,
   };
 }

@@ -29,7 +29,7 @@ const SAVE_AND_RUN = 'f="$(mktemp)" && cat > "$f" && bash "$f"; s=$?; rm -f "$f"
  */
 const MOVE = [
   'f="$(mktemp)" && cat > "$f" && echo "Moving the runner to $1." && docker pull -q "$1" >/dev/null || exit 1',
-  "docker stop -t 30 dispand-runner >/dev/null; docker rm -f dispand-runner >/dev/null",
+  "docker stop -t 480 dispand-runner >/dev/null; docker rm -f dispand-runner >/dev/null",
   'DISPAND_RUNNER_IMAGE="$1" bash "$f" >/dev/null && s=0 || { s=1; echo "Back to $2."; docker rm -f dispand-runner >/dev/null 2>&1; DISPAND_RUNNER_IMAGE="$2" bash "$f" >/dev/null; }',
   'rm -f "$f"; exit $s',
 ].join("\n");
