@@ -183,7 +183,11 @@ const PersonRecord = only({
 });
 
 /** An invitation nobody accepted yet. Its link never travels: whoever loads the archive sends another. */
-const InvitationRecord = only({ id: Id("invitations"), email: Email, role: Role, inviterId: Id("people"), expiresAt: Time });
+const InvitationRecord = only({
+  ...{ id: Id("invitations"), email: Email, role: Role, inviterId: Id("people"), expiresAt: Time },
+  /** A page made it: wherever it is loaded, its link enrolls no new account (`vouched`, `workspace/invitations.ts`). */
+  fromPage: z.literal(true).optional(),
+});
 
 /** A named list of the workspace's people, which gives no right. Someone who left is in none. */
 const TeamRecord = only({

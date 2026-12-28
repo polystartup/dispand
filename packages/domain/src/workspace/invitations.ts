@@ -156,7 +156,8 @@ export const inviteToWorkspaces = orgOwnerProcedure.input(z.object({ email: Emai
 export async function inviteIn(
   tx: Tx,
   { ownerId, organizationId }: { ownerId: string; organizationId: string },
-  input: { email: string; workspaces: z.infer<typeof Picked> },
+  /** `fromPage`: an import's, of an invitation a page made, which stays no owner's handoff. */
+  input: { email: string; workspaces: z.infer<typeof Picked>; fromPage?: boolean },
 ) {
   if (!(await authorizeOrganization(tx, ownerId, organizationId))) throw missing();
   const ids = input.workspaces.map((w) => w.workspaceId);
@@ -182,6 +183,7 @@ export async function inviteIn(
         expiresAt: sql`statement_timestamp() + interval '7 days'`,
         // Only an invitation to several names them all: one to a single workspace is gone with it.
         invited: invited.length > 1 ? invited : null,
+        fromPage: input.fromPage ?? false,
       })),
     )
     .onConflictDoUpdate({
@@ -194,7 +196,7 @@ export async function inviteIn(
         expiresAt: sql`excluded.expires_at`,
         invited: sql`excluded.invited`,
         // The owner's reissue from People: their handoff now, even of a page's (`vouched`).
-        fromPage: false,
+        fromPage: sql`excluded.from_page`,
       },
     })
     .returning({ id: workspaceInvitations.id, workspaceId: workspaceInvitations.workspaceId, expiresAt: workspaceInvitations.expiresAt });

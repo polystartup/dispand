@@ -208,7 +208,7 @@ const SETUP: Omit<SetupModel, "items" | "changes" | "takes"> & {
       archived: { at: T(5), here: true },
     },
   ],
-  invitations: [{ id: "in1", email: "eve@example.com", role: "member", inviterId: "p1", expiresAt: T(9) }],
+  invitations: [{ id: "in1", email: "eve@example.com", role: "member", inviterId: "p1", expiresAt: T(9), fromPage: true }],
   teams: [
     { id: "tm1", name: "Finance", description: "Who pays", memberIds: ["p1", "p2"], createdAt: T(1), updatedAt: T(2) },
     { id: "tm2", name: "Support", description: null, memberIds: [], createdAt: T(2), updatedAt: T(2) },

@@ -212,9 +212,10 @@ test("the same file where another workspace is makes no account: its people are 
   const members = await at.db.select().from(db.workspaceMembers).where(eq(db.workspaceMembers.workspaceId, at.workspaceId));
   expect(members.map((m) => m.userId)).toEqual([at.ownerId]);
   const invited = await at.db.select().from(db.workspaceInvitations);
-  expect(invited.map(({ email, role }) => ({ email, role })).toSorted((a, b) => a.email.localeCompare(b.email))).toEqual([
-    { email: "bob@example.com", role: "member" },
-    { email: "eve@example.com", role: "member" },
+  // Eve's was a page's: still no owner's handoff here.
+  expect(invited.map(({ email, role, fromPage }) => ({ email, role, fromPage })).toSorted((a, b) => a.email.localeCompare(b.email))).toEqual([
+    { email: "bob@example.com", role: "member", fromPage: false },
+    { email: "eve@example.com", role: "member", fromPage: true },
   ]);
 
   // What Bob keeps to himself is nowhere a procedure reads: held, by his address.

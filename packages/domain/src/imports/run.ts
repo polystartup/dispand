@@ -160,12 +160,13 @@ async function load(context: Context, found: Reviewed, receiving: Receiving, sig
         // Said by their number alone: what they asked stays where they were made (`archive/tables.ts`).
         if (model.pageRequestsLeft > 0) at.repair(say("import.repair.pageRequests", { count: model.pageRequestsLeft }));
         // Its invitations nobody accepted, and everyone whose account doesn't come with it.
-        const invited: { email: string; role: (typeof schema.WORKSPACE_ROLES)[number] }[] = [];
+        const invited: { email: string; role: (typeof schema.WORKSPACE_ROLES)[number]; fromPage?: boolean }[] = [];
         for (const person of ground.people.values()) if (person.is === "absent" && isIn(person)) invited.push(person);
         await each(model.invitations, (i) => void invited.push(i));
-        for (const { email, role } of invited) {
+        for (const { email, role, fromPage } of invited) {
           const workspaces = [{ workspaceId, role }];
-          const { token, expiresAt } = await inviteIn(tx, into, { email, workspaces });
+          // A page's stays no owner's handoff here either (`vouched`).
+          const { token, expiresAt } = await inviteIn(tx, into, { email, workspaces, fromPage });
           links.set(email, new URL(`/invitation#${token}`, receiving.address).href);
           sent.push({ email, token, expiresAt, workspaces });
         }
