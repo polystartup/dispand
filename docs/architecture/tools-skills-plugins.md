@@ -377,7 +377,7 @@
   `npx dispand plugin new` (`apps/cli/src/plugin/new.ts`), in the same bundle, copies `examples/law-firm`,
   which the CLI's build ships, under a name the manifest's own rule (`PluginName`) accepts.
   Stem proposes the same install: `plugins_discover`, `plugins_preview` and
-  `plugins_installed` are `configure` reads, and `plugins_install` is a grant (a proposal item) whose
+  `plugins_list` are `configure` reads, and `plugins_install` is a grant (a proposal item) whose
   input carries `plugins_preview`'s `reviewed` and the `setup` pick. Every install requires
   the token, whatever it picks; from a Job, it also refuses MCP servers, settings, agent files
   and a native install; its setup items run under the Job's context, whose approved item is the approval.

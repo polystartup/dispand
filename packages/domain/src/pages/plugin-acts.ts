@@ -118,7 +118,8 @@ const pluginsUpdate: PageAct = {
     const { failed } = await call(
       router.plugins.update,
       { id: row.id, ...(scans ? { sha: input.sha } : {}), reviewed: shown.reviewed, ...(gate.scan ? { scan: gate.scan } : {}) },
-      { context: { ...context, pageAct } as never, path: ["plugins", "update"] },
+      // The installed version the checks above passed on: another update since, and nothing moves.
+      { context: { ...context, pageAct, pluginFrom: { sha: row.sha, contentDigest: row.contentDigest } } as never, path: ["plugins", "update"] },
     );
     // shortcut: told committed once the procedure returns, as an agent's change is (`agent-acts.ts`).
     page.committed();

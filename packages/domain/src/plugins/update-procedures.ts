@@ -639,6 +639,9 @@ export const update = managerProcedure
         if (input.sha && locked.sha !== row.sha) throw new ORPCError("CONFLICT", message("plugins.scan.notOffered", { plugin: row.name }));
         // Planned from the commit installed when it was read: another update since would be undone.
         if (locked.sha !== row.sha) throw new ORPCError("CONFLICT", message("plugins.update.changed", { plugin: row.name }));
+        const from = context.pluginFrom;
+        if (from && (locked.sha !== from.sha || locked.contentDigest !== from.contentDigest))
+          throw new ORPCError("CONFLICT", message("plugins.update.changed", { plugin: row.name }));
         await checkAutoUpdate(tx, context, locked, sha);
         // What leaves, worked out again with the plugin's elements locked: removed only as the screen showed it.
         let out: Awaited<ReturnType<typeof removeElements>> = [];

@@ -198,6 +198,8 @@ export type InitialContext = {
    * in the transaction that changes it, as its last statement: refused, nothing changes. Server-owned.
    */
   pageAct?: (tx: Tx, id: string) => Promise<void>;
+  /** A page's plugin update (`pages/plugin-acts.ts`): the installed commit and content its checks passed on, held again under the plugin's lock. Server-owned. */
+  pluginFrom?: { sha: string | null; contentDigest: string | null };
   headers: Headers;
   /** Headers the web server adds to the response (refreshed session cookies). */
   resHeaders: Headers;
