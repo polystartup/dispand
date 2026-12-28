@@ -135,10 +135,11 @@ async function reviewed(
   /** The runners' tokens come after them, among the secrets. */
   const waiting = new Map<string, { name: string; reconnects: boolean }>();
 
-  /** Everyone the load invites, by their address: the file's pending invitations, then whoever comes without an account. */
+  /** Everyone the load invites, by their address, in its order: whoever comes without an account, then the file's pending invitations. */
   const invitations = list<string>();
+  const pending = list<string>();
   const see: { [K in Kind]?: (record: RecordOf<K>) => void } = {
-    invitations: (i) => add(invitations, i.email),
+    invitations: (i) => add(pending, i.email),
     files: (f) => (files += f.size),
     runners: (r) => {
       if (r.revokedAt !== null) return;
@@ -188,6 +189,8 @@ async function reviewed(
       if (person.role !== null) add(invitations, person.email);
     } else if (person.role !== null || person.organizationRole !== null) accounts++;
   }
+  for (const email of pending.listed) add(invitations, email);
+  invitations.more += pending.more;
   const accepted: Accepted = {
     ok: true,
     from: { workspace: model.workspace, address: model.address, purpose: model.purpose },

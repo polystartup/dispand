@@ -380,13 +380,13 @@ test("at another address, tools signed in by OAuth, apps and runners are said; a
   expect(accepted(await reviewed(archive, { address, alone: false })).signInAgain.apps.listed).toEqual(apps);
 });
 
-test("on an install that holds nothing else, the file's pending invitations and whoever comes without a sign-in are in the review's invitations, as the load invites them", async () => {
+test("on an install that holds nothing else, whoever comes without a sign-in and the file's pending invitations are in the review's invitations, as the load invites them", async () => {
   await confirmed(context);
   const people = setup().people;
   const zoe = { ...people[1]!, id: "p3", email: "zoe@example.com", name: "Zoe", role: "member" as const, organizationRole: "member" as const, archived: null };
   await upload(context, await sealed(await withHistory({ people: [...people, zoe] })));
   const { accounts } = accepted(await review(context));
-  expect(accounts).toMatchObject({ rule: "alone", invitations: { listed: [...setup().invitations.map((i) => i.email), zoe.email], more: 0 } });
+  expect(accounts).toMatchObject({ rule: "alone", invitations: { listed: [zoe.email, ...setup().invitations.map((i) => i.email)], more: 0 } });
 });
 
 test("what this install holds decides the accounts, never the file: complete ones when it is alone, else invitations by address and what is private held", async () => {
@@ -405,7 +405,7 @@ test("what this install holds decides the accounts, never the file: complete one
   const others = (id: string | null) => id !== null && id !== people.find((p) => p.organizationRole === "owner")!.id;
   const invited = {
     rule: "shared",
-    invitations: { listed: [...pending, ...here.filter((p) => p.role !== null).map((p) => p.email)], more: 0 },
+    invitations: { listed: [...here.filter((p) => p.role !== null).map((p) => p.email), ...pending], more: 0 },
     held: {
       conversations: jobs.filter((j) => j.conversationId === j.id && j.sharedAt === null && others(j.ownerId)).length,
       memories: privateMemories.filter((m) => others(m.personId)).length,
@@ -431,7 +431,7 @@ test("on an install that holds another workspace no address of the file is looke
   const accountsOf = async (emails: string[]) => (asked.push(emails), new Map<string, string>());
   const shared = accepted(await reviewed(archive, { alone: false, accountsOf }));
   const pending = setup().invitations.map((i) => i.email);
-  expect(shared.accounts).toMatchObject({ rule: "shared", invitations: { listed: [...pending, "bob@example.com"], more: 0 } });
+  expect(shared.accounts).toMatchObject({ rule: "shared", invitations: { listed: ["bob@example.com", ...pending], more: 0 } });
   const own = accepted(await reviewed(archive, { alone: false, accountsOf, ownerEmail: "bob@example.com" }));
   expect(own.accounts).toEqual({ rule: "shared", invitations: { listed: pending, more: 0 }, held: { conversations: 0, memories: 0, pages: 0 } });
   expect(asked).toEqual([]);

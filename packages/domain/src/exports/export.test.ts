@@ -15,7 +15,7 @@ import { closeDb, openDb } from "../db/client.ts";
 import { TOOL_RESTARTED } from "../engine/errors.ts";
 import * as db from "../db/schema.ts";
 import { ALL_TOOLS } from "../platform/call.ts";
-import { inScope, setTenancy, shared } from "../db/scope.ts";
+import { currentScope, inScope, setTenancy, shared } from "../db/scope.ts";
 import { newId } from "../ids.ts";
 import { vapidKeys } from "../push/keys.ts";
 import { createSecretBox } from "../secrets.ts";
@@ -507,6 +507,13 @@ test("a delivery that comes after a move's file was read is kept here and counte
   await setHeld(context, true);
   expect(await send("in the file")).toBe("stored");
   expect(await held()).toMatchObject({ exportedAt: null, late: 0 });
+  // Marked in the workspace's scope, though the browser's read calls it: an install with row security would otherwise mark none.
+  const marking: unknown[] = [];
+  const update = context.db.update.bind(context.db);
+  vi.spyOn(context.db, "update").mockImplementation((table) => {
+    if (table === db.heldDeliveries) marking.push(currentScope());
+    return update(table);
+  });
   // The export says it was made a minute from now: what comes after its read is received before that, as one whose write
   // committed after the read began but was received before.
   const later = { ...context, now: () => new Date(Date.now() + 60_000) };
@@ -515,6 +522,8 @@ test("a delivery that comes after a move's file was read is kept here and counte
   );
   if (!read.ok) throw new Error(JSON.stringify(read.problems));
   expect(await held()).toMatchObject({ exportedAt: expect.any(Date) as Date, late: 0 });
+  expect(marking).toEqual([expect.objectContaining({ workspaceId: context.workspaceId })]);
+  vi.restoreAllMocks();
   for (const key of ["late 1", "late 2", "late 1"]) await send(key);
   expect(await held()).toMatchObject({ held: true, late: 2 });
   expect((await context.db.select().from(db.heldDeliveries)).map((d) => d.itemId)).toEqual(["key:in the file", "key:late 1", "key:late 2"]);

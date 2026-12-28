@@ -900,6 +900,28 @@ test("move takes the running runner to another address as itself, its pairing an
   }
 });
 
+test("a move whose running runner refuses to start over says so: its config is written, and it is to be restarted", async () => {
+  const base = await realpath(await mkdtemp(join(SCRATCH, "move-refused-")));
+  const dir = join(base, "config");
+  const next = await dispandFor("kept-token");
+  await mkdir(dir, { recursive: true });
+  const config = { server: "http://127.0.0.1:9", roots: [join(base, "work")], allowBypass: false, token: "kept-token", runnerId: "kept-runner" };
+  await writeFile(join(dir, "config.json"), JSON.stringify(config));
+  const control = await serveControl(controlSocket(dir), async () => ({ ok: false, message: "busy" }));
+  try {
+    await expect(
+      promisify(execFile)(process.execPath, ["src/main.ts", "move", "--config", dir, "--server", next.url], {
+        env: { ...process.env, HOME: join(base, "home") },
+      }),
+    ).rejects.toMatchObject({ code: 1, stderr: expect.stringContaining("the running runner didn't start over (busy)") });
+    expect(JSON.parse(await readFile(join(dir, "config.json"), "utf8"))).toEqual({ ...config, server: next.url });
+  } finally {
+    control.close();
+    next.close();
+    await rm(base, { recursive: true, force: true });
+  }
+});
+
 test("a pairing tells the running runner, which connects as the new one", async () => {
   const base = await realpath(await mkdtemp(join(SCRATCH, "pair-live-")));
   const asks: unknown[] = [];

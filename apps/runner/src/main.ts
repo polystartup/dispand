@@ -132,12 +132,12 @@ function requirePaired(dir: string): void {
   if (!existsSync(join(dir, "config.json"))) fail("this runner isn't paired yet: run dispand-runner pair first");
 }
 
-/** Has the running runner, if any, start over with its config as it is now: whether one was there. */
-const reloadRunner = (dir: string): Promise<boolean> =>
-  askControl(controlSocket(dir), { kind: "reload", harness: "", challenge: "" }).then(
-    () => true,
-    () => false,
-  );
+/** Has the running runner, if any, start over with its config as it is now: whether one was there. One that refuses stops the command, its config written. */
+async function reloadRunner(dir: string): Promise<boolean> {
+  const answer = await askControl(controlSocket(dir), { kind: "reload", harness: "", challenge: "" }).catch(() => null);
+  if (answer && !answer.ok) fail(`the running runner didn't start over (${answer.message}). Its config is written: restart the runner for it to take effect.`);
+  return answer !== null;
+}
 
 /**
  * `move`: takes this runner to `--server`, where a copy of its workspace was loaded: only the address in its config changes, so it is the
