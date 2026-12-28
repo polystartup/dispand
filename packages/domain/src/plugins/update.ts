@@ -257,7 +257,7 @@ export async function elementPlans(
     .where(and(eq(tools.workspaceId, workspaceId), isNotNull(tools.catalogId), eq(tools.signInMode, "shared")))
     .orderBy(asc(tools.createdAt));
   const toolNamed = (name: string) =>
-    name.startsWith("catalog:") ? catalog.find((t) => t.catalogId === name.slice("catalog:".length))?.id : toolRows.find((t) => t.pluginComponent === name)?.id;
+    name.startsWith("catalog:") ? catalog.find((t) => t.catalogId === name.slice("catalog:".length))?.id : firstCopy(toolRows, name)?.id;
   const agentNamed = (name: string) => agentRows.find((a) => a.pluginComponent !== null && lower(a.pluginComponent) === lower(name))?.id;
   const installed = pkg ? (await db.select({ name: skills.name }).from(skills).where(eq(skills.packageId, pkg.id))).map((s) => s.name) : [];
   const adds = new Set(added.map(lower));
@@ -368,4 +368,9 @@ export async function elementPlans(
     });
   }
   return plans;
+}
+
+// shortcut: the plugin's own agents and triggers take its first copy of a server (as set-up does), not their runner's; resolve by the agent's runner if plugins ship agents for several runners.
+function firstCopy<T extends { pluginComponent: string | null; createdAt: Date }>(rows: T[], server: string): T | undefined {
+  return rows.filter((t) => t.pluginComponent === server).sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime())[0];
 }

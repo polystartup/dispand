@@ -191,3 +191,46 @@ test("a plugin larger than a runner takes installs and updates, keeping no files
     fx.remove();
   }
 });
+
+test("the same stdio server on another runner is another tool, named for that runner, with grants of its own; once per runner", async () => {
+  const fx = await installed();
+  try {
+    const { pluginId } = await installReviewed(fx.ctx, { marketplaceId: fx.market.id, entryName: "law-firm" });
+    await addOnRunner(fx, pluginId);
+    const [plugin] = await fx.ctx.db.select().from(pluginsTable).where(eq(pluginsTable.id, pluginId));
+    const { runnerId: laptop } = await runnerWithClis(fx.ctx, "Laptop");
+    const add = (runnerId: string) => call(router.plugins.addServer, { pluginId, server: "notes", runnerId, digest: plugin!.digest! }, { context: fx.ctx });
+
+    const second = await add(laptop);
+    expect(second).toMatchObject({ name: "notes (Laptop)", runnerId: laptop, runnerTool: null, pluginServer: { plugin: "law-firm" } });
+    const both = await fx.ctx.db.select({ id: tools.id, name: tools.name, runnerId: tools.runnerId }).from(tools).where(eq(tools.pluginId, pluginId));
+    expect(Object.fromEntries(both.map((t) => [t.name, t.runnerId]))).toEqual({ notes: fx.runnerId, "notes (Laptop)": laptop });
+    await expect(add(laptop)).rejects.toMatchObject({ code: "CONFLICT", message: "This plugin's server is already a tool on that runner." });
+    await expect(add(fx.runnerId)).rejects.toMatchObject({ code: "CONFLICT", message: "This plugin's server is already a tool on that runner." });
+
+    // Each runner gets its own tool's files, and an agent on the laptop runs that one.
+    expect(await pluginForRunner(fx.ctx.db, laptop, second.id)).toMatchObject({ name: "law-firm" });
+    expect(await pluginForRunner(fx.ctx.db, laptop, both.find((t) => t.runnerId === fx.runnerId)!.id)).toBeNull();
+    // Moved onto the laptop, the first copy would be a second one there.
+    const first = both.find((t) => t.runnerId === fx.runnerId)!;
+    await expect(call(router.tools.update, { id: first.id, runnerId: laptop }, { context: fx.ctx })).rejects.toMatchObject({
+      code: "CONFLICT",
+      message: "This plugin's server is already a tool on that runner.",
+    });
+    // With the first copy renamed, another is still named for its runner.
+    await call(router.tools.update, { id: first.id, name: "Workstation notes" }, { context: fx.ctx });
+    const { runnerId: desk } = await runnerWithClis(fx.ctx, "Desk");
+    expect(await add(desk)).toMatchObject({ name: "notes (Desk)" });
+    const harness = await call(
+      router.harnesses.create,
+      { name: "Claude", runnerId: laptop, kind: "claude-code", permissionMode: "default" },
+      { context: fx.ctx },
+    );
+    const agent = await call(router.agents.create, { name: "Clerk", harnessId: harness.id, systemPrompt: "", toolIds: [second.id] }, { context: fx.ctx });
+    expect((await toolingOf(fx.ctx.db, { id: "run_none", workspaceId: fx.ctx.workspaceId, snapshot: null }, agent.id)).runnerTools).toMatchObject([
+      { id: second.id, runnerId: laptop, plugin: { tool: second.id, plugin: "law-firm" } },
+    ]);
+  } finally {
+    fx.remove();
+  }
+});

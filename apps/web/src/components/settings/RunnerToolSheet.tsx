@@ -39,6 +39,7 @@ export function RunnerToolSheet({ tool, suggested, onClose, onSaved }: Props) {
   const update = useMutation(orpc.tools.update.mutationOptions());
   const refresh = useMutation(orpc.tools.refresh.mutationOptions());
   const del = useMutation(orpc.tools.delete.mutationOptions());
+  const addServer = useMutation(orpc.plugins.addServer.mutationOptions());
   const actionEnabled = useMutation(
     orpc.tools.setActionEnabled.mutationOptions({
       onSuccess: (saved) => setCurrent(saved),
@@ -187,6 +188,14 @@ export function RunnerToolSheet({ tool, suggested, onClose, onSaved }: Props) {
                   <p className="text-[13px] font-medium text-muted">{t("runnerSheet.allow")}</p>
                   <RunnerCommand kind={runner?.kind ?? "unknown"} label={t("runnerSheet.allow")} command={allowArgs} />
                 </div>
+                {/* Offered once the form is saved: adding opens the new tool, which would drop unsaved edits. */}
+                {current.plugin && name === current.name && runnerId === (current.runnerId ?? "") && (
+                  <AddElsewhere
+                    runners={(runners.data ?? []).filter((r) => r.id !== current.runnerId)}
+                    add={(runnerId) => addServer.mutateAsync({ pluginId: current.plugin!.id, server: server.server, runnerId, digest: server.digest })}
+                    onAdded={onSaved}
+                  />
+                )}
               </div>
             )}
             {error && (
@@ -221,5 +230,61 @@ export function RunnerToolSheet({ tool, suggested, onClose, onSaved }: Props) {
         </div>
       </SheetContent>
     </Sheet>
+  );
+}
+
+/** A plugin's stdio server added on another runner: another tool, named for that runner. */
+function AddElsewhere({
+  runners,
+  add,
+  onAdded,
+}: {
+  runners: { id: string; name: string }[];
+  add: (runnerId: string) => Promise<Tool>;
+  onAdded: (tool: Tool) => void;
+}) {
+  const { t } = useTranslation("tools");
+  const [runnerId, setRunnerId] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const [pending, setPending] = useState(false);
+  if (!runners.length) return null;
+  async function submit() {
+    setError(null);
+    setPending(true);
+    try {
+      onAdded(await add(runnerId));
+    } catch (e) {
+      setError(errorMessage(e, t("sheet.saveFailed")));
+    } finally {
+      setPending(false);
+    }
+  }
+  return (
+    <div className="space-y-1.5">
+      <p className="text-[13px] font-medium text-muted">{t("runnerSheet.addElsewhere")}</p>
+      <p className="text-[13px] text-muted">{t("runnerSheet.addElsewhereHint")}</p>
+      <div className="flex items-center gap-2">
+        <Select value={runnerId} onValueChange={setRunnerId}>
+          <SelectTrigger aria-label={t("runnerSheet.addElsewhere")} className="w-full">
+            <SelectValue placeholder={t("runnerSheet.pickRunner")} />
+          </SelectTrigger>
+          <SelectContent>
+            {runners.map((r) => (
+              <SelectItem key={r.id} value={r.id}>
+                {r.name}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+        <Button type="button" variant="outline" disabled={!runnerId || pending} onClick={() => void submit()}>
+          {t("runnerSheet.addOn")}
+        </Button>
+      </div>
+      {error && (
+        <p role="alert" className="text-[13px] text-danger">
+          {error}
+        </p>
+      )}
+    </div>
   );
 }

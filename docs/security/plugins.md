@@ -229,6 +229,9 @@
   redirect, 16 MiB) and recomputes their digest. A session's CLI starts it behind the runner's
   MCP proxy, as any runner tool; a poll calls only what its server marks read-only and not open-world, and paths in
   a poll's arguments are resolved from the plugin's working directory for the runner's guard.
+  The same server on another runner is another tool (`<name> (<runner>)`, once per runner: `addRunnerServer`), with
+  its own permissions, limits and listing: on another machine it may act with other keys and list other actions, so
+  nothing a person allowed for one runner's copy applies to another's.
 - **Workspace plugin imports bring files, never code that runs.** Marketplaces and plugins are fetched with
   `fetchGit` (`packages/domain/src/plugins/git.ts`): `https://` only (no credentials in the URL;
   `file://` only in a development build with `DISPAND_GIT_FILE_URLS=1`, for e2e fixtures),

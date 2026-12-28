@@ -223,6 +223,9 @@
     "command": "Commande",
     "digest": "Empreinte des fichiers du plugin",
     "allow": "Pour l’autoriser, lancez sur la machine du runner",
+    "addElsewhere": "L’ajouter sur un autre runner",
+    "addElsewhereHint": "Il devient un autre outil, au nom de ce runner, avec ses propres choix d’exécution sans demander : cette machine peut utiliser d’autres clés.",
+    "addOn": "Ajouter",
     "notAFile": "Sa commande n’est pas un des fichiers du plugin : l’autoriser couvre la ligne de commande, pas ce que cette commande exécute ou télécharge.",
     "noServerDescription": "Un serveur stdio que son plugin ne propose plus, ou dont il ne garde pas les fichiers : mettez le plugin à jour, ou faites pointer cet outil vers un des serveurs MCP du runner."
   },

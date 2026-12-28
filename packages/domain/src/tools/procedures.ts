@@ -402,6 +402,23 @@ async function updateRunnerTool(
       const holder = await toolHolder(triggerReader({ ...context, db: tx }), context.access.workspaceId, current.id);
       if (holder) throw new ORPCError("CONFLICT", message(STAYS[holder.key], holder.values));
     }
+    // One tool per runner for a plugin's stdio server, as adding one checks (`addRunnerServer`).
+    // shortcut: not under the plugin's lock (the tool's is held already, and plugin updates lock the plugin first), so a move and an add at once may leave two copies on a runner; lock in that order if it matters.
+    if (runnerTool === null && current.pluginId !== null && current.pluginComponent !== null) {
+      const [copy] = await tx
+        .select({ id: toolsTable.id })
+        .from(toolsTable)
+        .where(
+          and(
+            eq(toolsTable.pluginId, current.pluginId),
+            eq(toolsTable.pluginComponent, current.pluginComponent),
+            eq(toolsTable.runnerId, runnerId),
+            isNull(toolsTable.runnerTool),
+            ne(toolsTable.id, current.id),
+          ),
+        );
+      if (copy) throw new ORPCError("CONFLICT", message("tools.alreadyOnRunner"));
+    }
   }
   const [row] = await tx
     .update(toolsTable)

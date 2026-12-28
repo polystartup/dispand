@@ -400,6 +400,7 @@ async function agentSetup(
       ),
     )
     .orderBy(asc(toolsTable.createdAt));
+  // The plugin's first copy of a server: copies on other runners serve the owner's own agents (`addRunnerServer`).
   const toolOf = new Map<string, Ref>();
   for (const name of toolNames) {
     const id = name.startsWith("catalog:") ? name.slice("catalog:".length) : null;
