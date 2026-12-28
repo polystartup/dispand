@@ -203,7 +203,7 @@ test("a page that rewrites agents' instructions says so, and louder when it also
 test("a page that asks a team says so, never as a person of that name", () => {
   const asks = { read: ["table_1"], askApproval: { to: ["usr_ben", "team_fin"], changes: { changeRows: ["table_1"] } } };
   const named = { ...names, usr_ben: { kind: "person", name: "Ben Ruiz" }, team_fin: { kind: "team", name: "Finance" } };
-  show(<ProposalSummary proposal={{ ...proposal([build("<p>Stock</p>", asks)]), names: named } as unknown as ProposalView} />);
+  show(<ProposalSummary proposal={{ ...proposal([build("<p>Stock</p>", asks)]), names: named }} />);
   expect(screen.getByText(/^Ask Ben Ruiz and the team Finance \(whoever in it answers first\) to approve/)).toBeTruthy();
 });
 
