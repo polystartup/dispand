@@ -83,7 +83,7 @@ const ALLOWED: [string, string, string, number, Kind, string?][] = [
   [
     "engine/runner-check.ts",
     "RunnerChecks.waits",
-    'this.shared.keep(ask.then((reply) => this.settle(runId, requestId, reply), (err: unknown) => { logError("runner check lost", err, { runnerId }); return this.settle(runId, requestId, { type: "check.ran", requestId, durationMs: 0, error: CHECK_LOST }); }).catch((err: unknown) => { logError("runner check not recorded", err, { runnerId }); this.wake(runId, requestId, passes.minutes * 60_000 + GRACE_MS); }).finally(() => this.asked.delete(requestId)));',
+    'this.shared.keep(ask.then((reply) => this.settle(runId, requestId, reply), (err: unknown) => { logError("runner check lost", err, { runnerId }); return this.settle(runId, requestId, { type: "check.ran", requestId, durationMs: 0, error: CHECK_LOST }); }).catch((err: unknown) => { logError("runner check not recorded", err, { runnerId }); this.wake(runId, requestId, Math.max(0, Date.parse(startedAt) + passes.minutes * 60_000 + GRACE_MS - Date.now())); }).finally(() => this.asked.delete(requestId)));',
     1,
     "inherits",
   ],

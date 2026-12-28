@@ -55,6 +55,7 @@ function setup() {
  */
 function localSandbox() {
   const made: { mounts: string[]; options: unknown }[] = [];
+  const probes: string[][] = [];
   let removals = 0;
   const sandbox = {
     runtime: "runsc",
@@ -63,6 +64,7 @@ function localSandbox() {
       let pid: number | undefined;
       return {
         probe: (argv: string[]) => {
+          probes.push(argv);
           const child = spawn(argv[0]!, argv.slice(1), { cwd: work, env: { PATH: process.env.PATH, HOME: work }, detached: true, stdio: "pipe" });
           pid = child.pid;
           return child;
@@ -81,6 +83,7 @@ function localSandbox() {
   return {
     sandbox,
     made,
+    probes,
     removals: () => removals,
     deps: (root: string, more: object = {}) => ({ root, sandbox, remove: (w: Worker) => w.remove(), ...more }),
   };
@@ -105,6 +108,17 @@ test("a check past its time limit is stopped, with what it wrote so far", async 
   const ran = await runCheck(s.msg("echo started; sleep 30", { timeoutMs: 1500 }), local.deps(s.root));
   expect(ran).toMatchObject({ sha: s.sha, timedOut: true, output: "started\n" });
   expect(ran.exitCode).toBeUndefined();
+  // Its worker ends itself soon after, its supervisor gone: its first process kills the rest.
+  expect(local.probes[0]!.slice(0, 5)).toEqual(["timeout", "-s", "KILL", "32s", "sh"]);
+});
+
+test("a check whose worker took all of its time limit to make runs nothing", async () => {
+  const s = setup();
+  const local = localSandbox();
+  let at = 0;
+  const ran = await runCheck(s.msg("echo ran", { timeoutMs: 1000 }), local.deps(s.root, { now: () => (at += 1000) }));
+  expect(ran.error).toMatch(/didn't start within its time limit/);
+  expect(local.probes).toEqual([]);
 });
 
 test("a check the runner's stop ends is stopped at once, and says the runner is stopping", async () => {

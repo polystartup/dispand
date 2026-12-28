@@ -94,7 +94,7 @@
   helpers, ssh commands and global configuration off, its folder a tmpfs (`CHECK_SCRATCH`, 2 GiB) and no Docker log: the repository must answer an `ls-remote` for `refs/heads/<branch>`
   with no credential (public; exit 2, no such branch), and that branch's commit alone is cloned, one deep, into a scratch
   folder under the root's `checks` (a SHA-256 repository too), and the command runs there, its errors on its output. Its time limit (1 to 120 minutes, 20 by default), the runner's stop and a `stopAll` (a revocation)
-  remove its worker, retried until the runtime confirms it (`removed`); `check.ran` carries the commit, the exit code,
+  remove its worker, retried until the runtime confirms it (`removed`) and again until its `docker run` ends; its time limit counts from when the runner took it, and the worker's first process, `timeout -s KILL`, ends it 30 seconds past that limit if the supervisor is gone; `check.ran` carries the commit, the exit code,
   whether it ran out of time and the last 16 KiB of its output, or why it couldn't run. The engine records the check in the
   Job's proof as it sends it (`engine/runner-check.ts`) and ends the Job with the reply; one lost (no reply past its limit
   and 5 minutes, a restart since: a wake-up is set for it) fails the Job, and a Job stopped while it checks ends its check,

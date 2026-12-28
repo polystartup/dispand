@@ -28,8 +28,8 @@ describe.skipIf(!RUNTIME)(`a check's worker on ${RUNTIME}`, () => {
     await state?.done();
   });
 
-  test("runs a script its command wrote in its folder, and leaves nothing of it on the host", async () => {
-    const sandbox = new Sandbox({
+  const sandboxOf = () =>
+    new Sandbox({
       owner: `test-${process.pid}`,
       image: IMAGE,
       runtime: RUNTIME!,
@@ -37,6 +37,9 @@ describe.skipIf(!RUNTIME)(`a check's worker on ${RUNTIME}`, () => {
       stateSource: state.stateSource,
       network: "none",
     });
+
+  test("runs a script its command wrote in its folder, and leaves nothing of it on the host", async () => {
+    const sandbox = sandboxOf();
     await sandbox.sweep();
     const work = join(state.base, "checks", "c1");
     await mkdir(work, { recursive: true });
@@ -46,6 +49,23 @@ describe.skipIf(!RUNTIME)(`a check's worker on ${RUNTIME}`, () => {
       child.stdin.end();
       expect(await output(child)).toBe("ran\n");
       expect(await readdir(work)).toEqual([]);
+    } finally {
+      await worker.remove();
+    }
+  });
+
+  test("ends itself at its deadline, with what it left running, though nobody removes it", async () => {
+    const sandbox = sandboxOf();
+    const work = join(state.base, "checks", "c2");
+    await mkdir(work, { recursive: true });
+    const worker = await sandbox.worker(work, join(work, ".cli"), [], { model: false, scratch: CHECK_SCRATCH });
+    try {
+      const started = Date.now();
+      // As `runCheck` starts it: `timeout` its first process, so its end is the container's.
+      const child = worker.probe(["timeout", "-s", "KILL", "2s", "sh", "-c", "sleep 120 & sleep 120"]);
+      child.stdin.end();
+      await output(child);
+      expect(Date.now() - started).toBeLessThan(60_000);
     } finally {
       await worker.remove();
     }

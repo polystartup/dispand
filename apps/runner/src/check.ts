@@ -56,6 +56,9 @@ export const MAX_CHECKS = 4;
 export const CHECK_SCRATCH = "2g";
 /** How long a stopped check waits before removing its worker again, until its `docker run` ends. */
 const RETRY_REMOVE_MS = 1000;
+/** How long past its time limit a check's worker ends itself, its supervisor gone: the supervisor's own stop comes first. */
+const KILL_MARGIN_MS = 30_000;
+const NO_TIME = "The check couldn't run: it didn't start within its time limit.";
 export const CHECK_BUSY = `The check couldn't run: its runner already runs ${MAX_CHECKS} checks. Run the Job again later.`;
 
 /** The last `max` characters of what it wrote, storable: no NUL, no half of a pair. */
@@ -117,15 +120,20 @@ export async function runCheck(msg: CheckRunMessage, deps: CheckDeps): Promise<C
     })(worker));
   try {
     let child: ChildProcessWithoutNullStreams;
-    const argv = ["sh", "-c", CHECK_SCRIPT, "check", msg.branch, msg.repository, msg.command, work];
+    // What is left of its time limit, from when the runner took it: making its worker counts.
+    let left = msg.timeoutMs;
     try {
       // The scratch folder its only storage, a bounded tmpfs with no log on the host: no run folder. No model route, no
       // key; the public internet only (`publicOnly`, as a tool's worker): it runs a Job's commit.
       worker = await deps.sandbox.worker(work, join(work, ".cli"), [], { model: false, publicOnly: true, scratch: CHECK_SCRATCH });
       // Stopped while its worker was made: nothing runs.
       if (deps.signal?.aborted) return ran({ error: CHECK_STOPPING });
+      left = msg.timeoutMs - (now() - started);
+      if (left <= 0) return ran({ error: NO_TIME });
+      // Its deadline in the worker too, its first process: a supervisor that dies past it leaves nothing running.
+      const deadline = `${Math.ceil((left + KILL_MARGIN_MS) / 1000)}s`;
       settled = false;
-      child = worker.probe(argv);
+      child = worker.probe(["timeout", "-s", "KILL", deadline, "sh", "-c", CHECK_SCRIPT, "check", msg.branch, msg.repository, msg.command, work]);
     } catch {
       settled = true;
       return ran({ error: NOT_STARTED });
@@ -154,7 +162,7 @@ export async function runCheck(msg: CheckRunMessage, deps: CheckDeps): Promise<C
     const timer = setTimeout(() => {
       timedOut = true;
       stop();
-    }, msg.timeoutMs);
+    }, left);
     const onStop = () => {
       stopping = true;
       stop();
@@ -178,8 +186,7 @@ export async function runCheck(msg: CheckRunMessage, deps: CheckDeps): Promise<C
     const refused = mark?.startsWith("refused ") ? REFUSED[mark.slice("refused ".length)] : undefined;
     if (refused) return ran({ error: refused });
     const sha = mark?.startsWith("sha ") ? mark.slice(4) : undefined;
-    if (!sha || !/^([0-9a-f]{40}|[0-9a-f]{64})$/.test(sha))
-      return ran({ error: timedOut ? "The check couldn't run: it didn't start within its time limit." : NOT_STARTED });
+    if (!sha || !/^([0-9a-f]{40}|[0-9a-f]{64})$/.test(sha)) return ran({ error: timedOut ? NO_TIME : NOT_STARTED });
     if (timedOut) return ran({ sha, timedOut: true, output: tail.value() });
     if (exitCode === null || exitCode < 0 || exitCode > 255) return ran({ error: NOT_STARTED });
     return ran({ sha, exitCode, output: tail.value() });

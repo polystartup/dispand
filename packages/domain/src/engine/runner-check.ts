@@ -106,7 +106,7 @@ export class RunnerChecks {
       }
       await addProof(tx, runId, [item]);
       await this.shown(tx, runId, out);
-      return { runnerId: step.runnerId, requestId: item.requestId, passes };
+      return { runnerId: step.runnerId, requestId: item.requestId, passes, startedAt: now };
     });
     this.host.publish(out);
     if (send === "refused") {
@@ -114,7 +114,7 @@ export class RunnerChecks {
       return true;
     }
     if (typeof send !== "object") return send ?? false;
-    const { runnerId, requestId, passes } = send;
+    const { runnerId, requestId, passes, startedAt } = send;
     const msg = { type: "check.run" as const, requestId, ...passes, timeoutMs: passes.minutes * 60_000 };
     this.asked.add(requestId);
     const ask = this.shared.adapter.runCheck ? this.shared.adapter.runCheck(runnerId, msg) : Promise.reject(new Error("no runner adapter"));
@@ -127,10 +127,10 @@ export class RunnerChecks {
             return this.settle(runId, requestId, { type: "check.ran", requestId, durationMs: 0, error: CHECK_LOST });
           },
         )
-        // A reply that couldn't be recorded (the database, say): the Job looks again at the check's deadline.
+        // A reply that couldn't be recorded (the database, say): the Job looks again at the check's deadline, from its start.
         .catch((err: unknown) => {
           logError("runner check not recorded", err, { runnerId });
-          this.wake(runId, requestId, passes.minutes * 60_000 + GRACE_MS);
+          this.wake(runId, requestId, Math.max(0, Date.parse(startedAt) + passes.minutes * 60_000 + GRACE_MS - Date.now()));
         })
         .finally(() => this.asked.delete(requestId)),
     );
