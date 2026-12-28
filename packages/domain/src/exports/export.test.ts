@@ -195,14 +195,16 @@ test("a copy from an install several organizations share carries only its owner'
     const held = await Promise.all(
       Object.values(read.model).map(async (v) => (v && typeof v === "object" && Symbol.asyncIterator in v ? all(v as AsyncIterable<unknown>) : v)),
     );
-    const text = JSON.stringify(held) + Buffer.concat([...(await exported(context as never)).bytes.values()]).toString();
+    const texts = [JSON.stringify(held), Buffer.concat([...(await exported(context as never)).bytes.values()]).toString()];
     const people = await all(read.model.people);
     const idOf = (name: string) => people.find((p) => p.email === `${name}@example.com`)!.id;
     const accounts = await all(read.model.accounts);
     expect(accounts.filter((a) => a.personId === idOf("ada")).map((a) => a.twoFactor?.secret)).toEqual([`${MARK}-totp-${ownerId}`]);
     expect(accounts.filter((a) => a.personId === idOf("mia")).map((a) => a.twoFactor?.secret)).toEqual(severalOrganizations ? [] : [`${MARK}-totp-mia`]);
-    for (const secret of [hash!.password!, `${MARK}-totp-mia`, `${MARK}-codes-mia`]) expect(text.includes(secret)).toBe(!severalOrganizations);
-    expect(text.includes(`${MARK}-codes-${ownerId}`)).toBe(true);
+    for (const text of texts) {
+      for (const secret of [hash!.password!, `${MARK}-totp-mia`, `${MARK}-codes-mia`]) expect(text.includes(secret)).toBe(!severalOrganizations);
+      expect(text.includes(`${MARK}-codes-${ownerId}`)).toBe(true);
+    }
   }
 });
 
