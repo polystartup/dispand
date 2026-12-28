@@ -1,4 +1,8 @@
 import { BROWSER_WATCH_PROTOCOL, type BrowserFrameMessage, type ServerToRunner } from "@dispand/runner-protocol";
+import { meter } from "../telemetry/index.ts";
+
+const counts = meter("runners");
+const counted = (result: "started" | "unavailable" | "ended") => counts.counter("dispand.browser.watches").add(1, { "dispand.result": result });
 
 /** What a watched session's browser shows: its page as a JPEG (base64) and the page's origin; neither while it shows none. */
 export type BrowserView = { jpeg?: string; origin?: string };
@@ -40,12 +44,13 @@ export class LocalBrowserViews implements BrowserViews {
   }
 
   watch(runnerId: string, sessionId: string, watcher: BrowserWatcher): (() => void) | undefined {
-    if ((this.link.protocol(runnerId) ?? 0) < BROWSER_WATCH_PROTOCOL) return undefined;
+    if ((this.link.protocol(runnerId) ?? 0) < BROWSER_WATCH_PROTOCOL) return (counted("unavailable"), undefined);
     let watch = this.watches.get(sessionId);
     // The session went to another runner meanwhile (a resume): the old watch ends.
     if (watch && watch.runnerId !== runnerId) this.end(sessionId, watch);
     watch = this.watches.get(sessionId);
     if (!watch) {
+      counted("started");
       const fresh: Watch = { runnerId, watchers: new Set() };
       this.watches.set(sessionId, fresh);
       this.renew(sessionId, fresh);
@@ -85,6 +90,7 @@ export class LocalBrowserViews implements BrowserViews {
 
   private end(sessionId: string, watch: Watch) {
     if (this.watches.get(sessionId) !== watch) return;
+    counted("ended");
     this.drop(sessionId, watch);
     for (const watcher of watch.watchers) watcher(null);
   }
