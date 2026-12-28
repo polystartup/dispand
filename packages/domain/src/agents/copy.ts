@@ -20,7 +20,7 @@ import { lockTables } from "../engine/step-rows.ts";
 import { newId } from "../ids.ts";
 import { errorKind } from "../log.ts";
 import { message } from "../messages/index.ts";
-import type { Admitted } from "../rpc/context.ts";
+import type { Admitted, InitialContext } from "../rpc/context.ts";
 import { inSpan, meter, tracer } from "../telemetry/index.ts";
 import { openAgent, triggerReader } from "../triggers/access.ts";
 import { managing } from "../triggers/procedures.ts";
@@ -30,7 +30,7 @@ import { copyTools } from "./tool-ask.ts";
 const traces = tracer("agents");
 const copies = meter("agents").counter("dispand.agent.copies", { description: "Agents made from another's configuration" });
 
-type Caller = Parameters<typeof calledBy>[0] & Pick<Admitted, "access" | "actorId"> & { db: Db };
+type Caller = Parameters<typeof calledBy>[0] & Pick<Admitted, "access" | "actorId"> & Pick<InitialContext, "approvedOver"> & { db: Db };
 
 /**
  * Makes a new agent of the caller's from the configuration of agent `id`, which stays as it is: its instructions, skills, tools, harness, model,
@@ -90,6 +90,11 @@ export function copyAgent(
       if (original.builtIn) throw new ORPCError("FORBIDDEN", message("agent.guard.copy"));
       // A duplicate keeps who has access, as the original is held now.
       const access = asked === "same" ? original.access : asked;
+      // An agent a Job makes is the workspace's: a private copy is a person's own.
+      if (context.job && access === "private") throw new ORPCError("FORBIDDEN", message("auth.personOnly"));
+      // Approved as the original was then: one changed since is proposed again, never copied unseen (`copiedAgentNow`).
+      if (context.job && context.approvedOver && context.approvedOver.version !== original.revision)
+        throw new ORPCError("CONFLICT", message("agent.template.copyChanged", { agent: original.name }));
       const { harnessId, description, model, effort, modelRule, bundles, allTables, selfLearning } = original;
       // A private agent follows no template: it has the instructions an unlinked agent keeps (`UNLINKED`).
       const follows = original.pluginId !== null && access === "workspace";
@@ -130,7 +135,7 @@ export function copyAgent(
         .orderBy(asc(skillPackages.id))
         .for("key share");
       if (packages.length) await tx.insert(agentSkills).values(packages.map((p) => ({ agentId: id, packageId: p.id })));
-      await copyTools(tx, originalId, id);
+      await copyTools(tx, originalId, id, context.job ? context.approvedOver?.digest : undefined);
       // Those it still has, now that it is held.
       const kept = new Set(held.length ? (await natives).map((p) => p.id) : []);
       const granted = held.filter((p) => kept.has(p.id));

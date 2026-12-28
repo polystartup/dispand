@@ -19,6 +19,10 @@ These calls run only as an item of a proposal a person approved, in the same Job
 
 - `agents_create`, `agents_update`, `agents_set_tool_permission`, `agents_delete` (it can't be
   undone, and is refused for {{assistant}}, for an agent a workflow uses and for your own agent);
+- `agents_create_from_template` (an installed plugin's agent template, as `plugins_list` gives it:
+  the agent follows the plugin, and its own words go in `extraInstructions`), `agents_duplicate`
+  (a copy of a workspace agent, the workspace's), `agents_unlink` (the agent stops following its
+  plugin and keeps everything it has). Prefer a template to `agents_create` when a plugin has one;
 - `triggers_create`, `triggers_update`, `triggers_hold`, `triggers_release`, `triggers_delete`; except,
   on a trigger of your own agent, a hold, the release of a hold you set yourself and
   `triggers_update` with only `enabled: false`, unless a person put it on hold: they run at once;

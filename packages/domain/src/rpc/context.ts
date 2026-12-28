@@ -147,7 +147,7 @@ export type InitialContext = {
   /** Server-owned bindings of a reviewed agent grant; never built from request input. */
   approvedToolTargets?: { toolId: string; target: string; strictTarget?: string }[];
   /** The workflow as it was when the item that saves it was proposed (`workflows_save`): the save refuses one changed since. Server-owned. */
-  approvedOver?: { version: number; name: string };
+  approvedOver?: { version: number; name: string; digest?: string };
   /** Since when a person held the trigger as the item that changes, deletes or releases it was proposed (`ProposalItem.overHold`). Server-owned. */
   approvedOverHold?: string;
   /** The kinds the item's card named to its approver: it drops no other of its trigger (`triggers/drops.ts`). Server-owned. */

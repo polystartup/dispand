@@ -438,6 +438,8 @@ const OTHER_TOOLS: Record<string, string[]> = {
   "an agent's save, whose tables its approver gives (`data/managers-only-agents.test.ts`)": [
     ...["agents_create", "agents_update", "agents_delete", "agents_draft", "agents_set_tool_permission"],
   ],
+  "an agent made from a plugin's template, or a copy, whose tables are its template's or its original's as a person would make it (`plugins/from-template.test.ts`); an unlink, which answers nothing":
+    ["agents_create_from_template", "agents_duplicate", "agents_unlink"],
   "each item it lists is one of the tools here, checked as that one when proposed and when made": ["propose", "setup_propose", "proposal_apply"],
   "a signal on a table no agent works on: a Job opens none its agent doesn't name, so none is told": ["workspace_review"],
   "a run's record, which no other Job reads once it used the table (`managers-only-runs.test.ts`)": [

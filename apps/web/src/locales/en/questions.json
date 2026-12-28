@@ -408,7 +408,10 @@
       "memory_remove": "Remove an entry of a memory: later Jobs no longer start from it",
       "pages_build": "Make a page",
       "workflows_save": "Save a workflow: its steps run with nobody asked",
-      "skills_write": "Save a skill"
+      "skills_write": "Save a skill",
+      "agents_create_from_template": "Make an agent from a plugin's template",
+      "agents_duplicate": "Copy an agent",
+      "agents_unlink": "Unlink an agent from its plugin"
     },
     "labelsOf": {
       "tables_create": {
@@ -570,6 +573,18 @@
         "id": "Workflow",
         "name": "Name",
         "def": "Definition"
+      },
+      "agents_create_from_template": {
+        "pluginId": "Plugin",
+        "template": "Template",
+        "harnessId": "Harness",
+        "extraInstructions": "Additional instructions"
+      },
+      "agents_duplicate": {
+        "id": "Agent"
+      },
+      "agents_unlink": {
+        "id": "Agent"
       }
     },
     "labels": {
@@ -656,7 +671,10 @@
       "workflows_save": "Create the workflow {{name}}.",
       "workflows_save_version": "Save a new version of the workflow <0/>, named {{name}}.",
       "skills_write_create": "Save the new skill {{name}}.",
-      "skills_write_change": "Change the skill {{name}}."
+      "skills_write_change": "Change the skill {{name}}.",
+      "agents_create_from_template": "Make an agent named {{name}} from the template {{template}} of <0/>, on <1/>.",
+      "agents_duplicate": "Make a copy of the agent <0/>, named {{name}}.",
+      "agents_unlink": "Unlink the agent <0/> from its plugin: its instructions become its own, and the plugin's updates no longer reach it."
     },
     "was": "Was:",
     "becomes": "Becomes:",

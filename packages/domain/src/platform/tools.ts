@@ -3,12 +3,14 @@ import { LEAVE_NOTE_DESCRIPTION, LeaveNoteInput, leaveNote, leaveNoteDetails } f
 import { definedConsultMode } from "../agents/consults.ts";
 import { AgentFields } from "../agents/procedures.ts";
 import { definedEscalateMode } from "../agents/escalations.ts";
+import { toolsPrintOf } from "../agents/tool-ask.ts";
 import { and, countDistinct, eq, inArray, sql, type SQL } from "drizzle-orm";
 import { z } from "zod";
 import type { Db } from "../db/client.ts";
 import {
   agents,
   fields,
+  plugins as pluginsTable,
   rows,
   runs,
   schedules,
@@ -311,6 +313,28 @@ async function deletedAgentHolds(app: PlatformApp, job: JobIdentity, input: unkn
   const person = job.ownerId;
   const paused = await pausedJobsOf(app.db, job.workspaceId, agentId, readableRun({ db: app.db, ownerId: person }));
   return paused > 0 ? { pausedJobs: paused } : undefined;
+}
+
+/** The workspace agent a copy is proposed of, as it is now: its revision and what its tools may do, which the copy compares (`approvedOver`), so a change made while the Approval waits isn't copied unseen. */
+async function copiedAgentNow(app: PlatformApp, job: JobIdentity, input: unknown): Promise<unknown> {
+  const { id } = input as { id: unknown };
+  if (typeof id !== "string") return undefined;
+  const [current] = await app.db
+    .select({ version: agents.revision, name: agents.name })
+    .from(agents)
+    // A Job copies a workspace agent alone: a private one's name never goes in a proposal.
+    .where(and(eq(agents.id, id), eq(agents.workspaceId, job.workspaceId), eq(agents.access, "workspace")));
+  return current ? { current: { ...current, digest: await toolsPrintOf(app.db, id) } } : undefined;
+}
+
+/** The plugin an agent is proposed from, at the commit it is now, which the create compares (`approvedOver`): another version is another proposal. */
+async function templateNow(app: PlatformApp, job: JobIdentity, input: unknown): Promise<unknown> {
+  const { pluginId } = input as { pluginId: string };
+  const [plugin] = await app.db
+    .select({ name: pluginsTable.sha })
+    .from(pluginsTable)
+    .where(and(eq(pluginsTable.id, pluginId), eq(pluginsTable.workspaceId, job.workspaceId)));
+  return plugin ? { current: { version: 0, name: plugin.name } } : undefined;
 }
 
 /** The tables of these rows; `null` for each id that isn't a row of the workspace's. */
@@ -981,6 +1005,24 @@ export const PLATFORM_TOOLS: PlatformTool[] = [
     },
   ),
   tool(
+    "agents.createFromTemplate",
+    "configure",
+    `Makes an agent from one of an installed plugin's agent templates (plugins_list gives each plugin's agents): its name and harness, and optionally its description, model and additional instructions, which the plugin's updates never change. It follows the template: the plugin's instructions and skill stay the plugin's. What isn't there yet (a tool, a skill, a table) is left out and listed, for a person to set up. ${NEEDS_PROPOSAL}`,
+    { tables: none, grant: true, shown: templateNow },
+  ),
+  tool(
+    "agents.duplicate",
+    "configure",
+    `Makes a copy of an agent, the workspace's as the original is, with its instructions, skills, tools, rights and permissions as they are; one made from a plugin's template still follows it. None of the original's memory, triggers or Jobs come with it. The built-in agent and a private agent can't be copied this way. ${NEEDS_PROPOSAL}`,
+    { tables: none, grant: true, shown: copiedAgentNow },
+  ),
+  tool(
+    "agents.unlink",
+    "configure",
+    `Unlinks an agent from the plugin whose template it follows: it keeps everything it has, the plugin's instructions and its additional instructions become one text it may change, and the plugin's updates no longer reach it. ${NEEDS_PROPOSAL}`,
+    { tables: none, grant: true },
+  ),
+  tool(
     "agents.update",
     "configure",
     `Changes an agent: give every field this takes, as agents_get shows it, and none of the others agents_get shows. ${NEEDS_PROPOSAL}`,
@@ -1502,12 +1544,6 @@ export const NOT_TOOLS: string[] = [
   "agents.opening",
   // A private agent, which none makes: a person's own.
   "agents.privateCopy",
-  // A copy of an agent: its person's act, on the agent's page; a Job proposes it (`proposals.ts`).
-  "agents.duplicate",
-  // Unlinking an agent from its plugin: its person's choice on its page, never an agent's.
-  "agents.unlink",
-  // An agent made from a plugin's template, on a person's form: a Job proposes it (`proposals.ts`).
-  "agents.createFromTemplate",
   // Its use of its owner's private account: opened by them, never by an agent.
   "triggers.allowAccount",
   // Its signature check: a person's only, so no agent turns it off.

@@ -1293,6 +1293,9 @@ const REFS: Record<string, Record<string, ProposalName["kind"]>> = {
   agents_create: { harnessId: "harness", toolIds: "tool", skillPackageIds: "skill", dataTables: "table" },
   agents_update: { id: "agent", harnessId: "harness", toolIds: "tool", skillPackageIds: "skill", dataTables: "table" },
   agents_delete: { id: "agent" },
+  agents_create_from_template: { pluginId: "plugin", harnessId: "harness" },
+  agents_duplicate: { id: "agent" },
+  agents_unlink: { id: "agent" },
   agents_set_tool_permission: { agentId: "agent", toolId: "tool" },
   harnesses_set_limit: { id: "harness" },
   workspace_create_team: { people: "person" },
@@ -1354,6 +1357,8 @@ export const CREATES: Record<string, (typeof CREATED_KINDS)[number]> = {
   tables_create: "table",
   fields_create: "field",
   agents_create: "agent",
+  agents_create_from_template: "agent",
+  agents_duplicate: "agent",
   triggers_create: "trigger",
   tools_add: "tool",
   tools_add_from_catalog: "tool",
@@ -1583,6 +1588,11 @@ export const CONSEQUENCES: Record<string, (input: Input, before: Input) => (Cons
   agents_update: (input) => ["access", ...(asksOthers(input) ? (["information"] as const) : [])],
   agents_set_tool_permission: (input) => (input.permission === "run" ? ["access"] : []),
   agents_delete: () => ["loss"],
+  // An agent with what its template, or the original, gives: never more than that holds.
+  agents_create_from_template: () => ["access"],
+  agents_duplicate: () => ["access"],
+  // It keeps what it has; only the plugin's updates stop.
+  agents_unlink: () => [],
   // A draft runs nothing and holds no right.
   agents_draft: () => [],
   harnesses_set_limit: () => ["costs"],

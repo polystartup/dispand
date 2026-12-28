@@ -7,7 +7,7 @@ import { hiddenTables, tableCaller } from "../data/table-access.ts";
 import { errorKind } from "../log.ts";
 import { external, message, say, type Text } from "../messages/index.ts";
 import { ModelName } from "../harnesses/procedures.ts";
-import { memberProcedure, notJob } from "../rpc/context.ts";
+import { memberProcedure } from "../rpc/context.ts";
 import { inSpan, meter, tracer } from "../telemetry/index.ts";
 import type { PluginContext } from "./common.ts";
 import { isPending, type PluginDefinitions } from "./definitions.ts";
@@ -55,6 +55,8 @@ const FromTemplate = z.object({
  */
 export async function createFromTemplate(context: PluginContext, input: z.output<typeof FromTemplate>): Promise<{ id: string; waiting: Text[] }> {
   return inSpan(traces, "agent.createFromTemplate", { "dispand.plugin.id": input.pluginId }, errorKind, async () => {
+    // An agent a Job makes is the workspace's: a private one is a person's own.
+    if (context.job && input.access === "private") throw new ORPCError("FORBIDDEN", message("auth.personOnly"));
     const [plugin] = await context.db
       .select({
         id: plugins.id,
@@ -82,7 +84,11 @@ export async function createFromTemplate(context: PluginContext, input: z.output
       ? new Set((await context.db.select({ id: tables.id }).from(tables).where(eq(tables.workspaceId, context.access.workspaceId))).map((t) => t.id))
       : new Set<string>();
     const isMade = (name: string) => recorded.some(([n, id]) => same(n, name) && live.has(id));
-    const primitives = Array.isArray(definition.tables) ? missingTables(plugin.definitions, definition.tables, isMade) : [];
+    // Approved at the plugin's version then: another version is another proposal (`templateNow`).
+    if (context.job && context.approvedOver && context.approvedOver.name !== plugin.sha)
+      throw new ORPCError("CONFLICT", message("agent.template.changed", { plugin: plugin.name }));
+    // A Job makes no table here: what the template works on that isn't there waits for a person to make it.
+    const primitives = !context.job && Array.isArray(definition.tables) ? missingTables(plugin.definitions, definition.tables, isMade) : [];
     const pick = { primitives, agents: [{ name: definition.name, harnessId: input.harnessId, as: input.name }] };
     const own = { description: input.description, model: input.model, access: input.access, extraInstructions: input.extraInstructions };
 
@@ -116,7 +122,8 @@ export async function createFromTemplate(context: PluginContext, input: z.output
           if (name) waiting.push({ definition: `agent:${definition.name}`, reason: say("plugins.setup.waiting.noTable", { table: name }) });
         }
       }
-      const { outcomes } = await runItemsAsOwner({ ...context, db: tx, admitted: { by: context.actorId } }, plugin.id, items);
+      // As the caller, already admitted. An approved item's Audit row is the item's own, written once it is made: not each write's.
+      const { outcomes } = await runItemsAsOwner({ ...context, db: tx, admitted: { by: context.actorId }, auditCall: undefined }, plugin.id, items, held.sha);
       const refused = outcomes.find((o) => o.outcome === "refused");
       // One refusal undoes all: a table made for an agent that isn't is not left behind.
       if (refused?.error) {
@@ -125,6 +132,8 @@ export async function createFromTemplate(context: PluginContext, input: z.output
       }
       const agent = outcomes.find((o) => o.tool === "agents_create" && o.outcome === "made");
       if (!agent?.id) throw new ORPCError("BAD_REQUEST", message("agent.template.notMade", { template: definition.name }));
+      // An approved item's Audit row, naming the agent, commits with it.
+      await context.auditCall?.(tx, agent.id);
       // What it waits for, and what a table made for it was made without.
       const ours = (key: string) => key === `agent:${definition.name}` || primitives.some((p) => key === `primitive:${p}` || key.startsWith(`field:${p}.`));
       return { id: agent.id, waiting: waiting.filter((w) => ours(w.definition)).map((w) => w.reason) };
@@ -134,8 +143,5 @@ export async function createFromTemplate(context: PluginContext, input: z.output
   });
 }
 
-/** A member makes an agent from a plugin's template (`createFromTemplate`). A Job proposes it, for a person to approve. */
-export const fromTemplate = memberProcedure
-  .use(notJob)
-  .input(FromTemplate)
-  .handler(({ input, context }) => createFromTemplate(context, input));
+/** A member makes an agent from a plugin's template (`createFromTemplate`); a Job, once a person approved it (`agents_create_from_template`): an agent a Job makes is the workspace's. */
+export const fromTemplate = memberProcedure.input(FromTemplate).handler(({ input, context }) => createFromTemplate(context, input));

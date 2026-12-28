@@ -76,6 +76,8 @@
       "notFound": "{{plugin}} has no agent template “{{template}}”.",
       "malware": "{{plugin}} was found to be malware: no agent is made from it until a manager updates or removes it.",
       "notMade": "No agent was made from “{{template}}”: look at what it waits for.",
+      "copyChanged": "{{agent}} changed since this copy was proposed: propose it again.",
+      "toolsChanged": "What this agent's tools may do changed since this copy was proposed: propose it again.",
       "pending": "An update hasn't reached every agent of “{{template}}” yet: no agent is made from it until a manager updates its plugin again.",
       "changed": "{{plugin}} was updated meanwhile: look at its template again."
     }

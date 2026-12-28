@@ -154,6 +154,8 @@ It runs as any new agent of yours does, never on the subscription of the origina
 
 **Duplicate** makes a copy that keeps the original's **Who has access**: a copy of an agent of the workspace is the workspace's, a copy of your private agent is private. It works on any agent you can open, but not on Stem, and on a private agent only for its owner. The copy is yours, holds what [a private copy](#make-a-private-copy) holds, and runs on your subscription. A copy of an agent of the workspace made from a plugin's template still follows that template, with the original's additional instructions: the plugin's updates reach it as they reach the original. The original's triggers don't come along.
 
+[Stem](stem.md) and agents allowed to change the workspace's configuration can propose making an agent from a template, duplicating an agent or unlinking one from its plugin. Nothing happens until a person who could do it themselves approves; an agent a Job makes is the workspace's, so these proposals never make a private agent.
+
 ### Open an agent to the workspace
 
 1. Choose **Workspace** under **Who has access**.
