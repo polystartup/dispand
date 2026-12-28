@@ -1,7 +1,7 @@
 import { STEERED_START_PROTOCOL } from "@dispand/runner-protocol";
 import { eq } from "drizzle-orm";
 import { expect, test } from "vitest";
-import { runners, runs } from "../db/schema.ts";
+import { questions, runners, runs } from "../db/schema.ts";
 import { jobOfToken, jobTokenOf } from "../platform/token.ts";
 import { checkGrant } from "../runners/grants.ts";
 import { type Numbered, startedJob, waitFor } from "../runners/test-support-runner.ts";
@@ -136,4 +136,23 @@ test("a personal worker's approval written but never acknowledged before the swi
   const again = await s.allow();
   expect(again).not.toBe(allowed);
   await waitFor(() => expect(s.machine.took.at(-1)).toMatchObject({ type: "session.answer", sessionId: s.sessionId }));
+});
+
+test("a personal Job steered by a community skill from its first start runs on its owner's subscription, steered from the start", async () => {
+  const s = await startedJob({ personal: true, skill: "community" });
+  const first = (s.machine.took[0] as Start).start;
+  // Steered from the first start: the strictest the runner has, on the owner's enrollment, with a grant of its own.
+  expect(first).toMatchObject({ steered: true, grant: { enrollmentId: "enr_1" } });
+  expect(await checkGrant(s.context.db, s.runnerId, first.grant!.id)).not.toBeNull();
+  const [run] = await s.context.db.select({ steeredAt: runs.steeredAt }).from(runs).where(eq(runs.id, s.runId));
+  expect(run!.steeredAt).not.toBeNull();
+  expect(await s.row()).toMatchObject({ status: "running", start: { steered: true } });
+  // Nothing to switch: a consult's answer reaches it without ending its worker.
+  // Asked by this worker, so under its grant, as every personal question is.
+  const id = await s.consulted("sentinel-community", false);
+  await s.context.db.update(questions).set({ grantId: first.grant!.id }).where(eq(questions.id, id));
+  await s.context.engine.deliver(s.stepId);
+  await waitFor(() => expect(s.machine.seen.filter((m) => m.type === "session.answer")).toHaveLength(1));
+  expect(s.machine.took.filter((m) => m.type === "session.start")).toHaveLength(1);
+  expect(s.machine.frames).not.toContain("session.stop");
 });

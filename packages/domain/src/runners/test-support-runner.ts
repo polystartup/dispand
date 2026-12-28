@@ -152,7 +152,7 @@ export async function startedJob({
   personal = false,
   tool,
   skill,
-}: { kind?: "claude-code" | "codex"; chat?: boolean; personal?: boolean; tool?: { run: string[]; ask?: string[] }; skill?: boolean } = {}) {
+}: { kind?: "claude-code" | "codex"; chat?: boolean; personal?: boolean; tool?: { run: string[]; ask?: string[] }; skill?: boolean | "community" } = {}) {
   const context = await ownerContext();
   const server = createServer((_req, res) => res.end("ok"));
   server.on("upgrade", (req, socket, head) => upgradeRunner(req, socket, head, async () => context.hub));
@@ -196,11 +196,16 @@ export async function startedJob({
     { name: "Agent", harnessId: harness.id, systemPrompt: "", ...(tool ? { toolIds: ["tool_mail"] } : {}) },
     { context },
   );
-  // An ordinary skill package of its agent's, in its Job's snapshot (`skillpkg_1`).
+  // A skill package of its agent's, in its Job's snapshot (`skillpkg_1`): an ordinary one, or a community one that steers its Jobs.
   if (skill) {
-    await context.db
-      .insert(skillPackages)
-      .values({ id: "skillpkg_1", ownerId: context.ownerId, workspaceId: context.workspaceId, name: "review-code", description: "Reviews." });
+    await context.db.insert(skillPackages).values({
+      id: "skillpkg_1",
+      ownerId: context.ownerId,
+      workspaceId: context.workspaceId,
+      name: "review-code",
+      description: "Reviews.",
+      community: skill === "community",
+    });
     await context.db.insert(agentSkills).values({ agentId: agent.id, packageId: "skillpkg_1" });
   }
   for (const action of tool?.run ?? [])

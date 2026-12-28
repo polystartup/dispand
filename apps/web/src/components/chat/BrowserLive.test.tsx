@@ -1,12 +1,12 @@
 // @vitest-environment jsdom
 import { ORPCError } from "@orpc/client";
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, expect, test, vi } from "vitest";
 
 vi.mock("../../lib/api.ts", async () => (await import("../../test/fake-api.ts")).apiModule());
 const { fake } = await import("../../test/fake-api.ts");
-const { BrowserLive, browserStep, usesBrowser } = await import("./BrowserLive.tsx");
+const { BrowserLive, RunBrowser, browsedIn, browserStep, usesBrowser, watching } = await import("./BrowserLive.tsx");
 
 afterEach(() => {
   cleanup();
@@ -49,13 +49,14 @@ test("no page open, no session running, no live view here, or the run refused: e
     [{ type: "unavailable" }, "Live view isn’t available right now."],
   ] as const) {
     streams(event);
-    render(<BrowserLive target={{ runId: "run_1" }} />);
+    // A run of its own each: a view left open stays open in its turn.
+    render(<BrowserLive target={{ runId: `run_${event.type}_${text.length}` }} />);
     await userEvent.click(screen.getByRole("button", { name: "Watch the browser" }));
     expect((await screen.findByRole("status")).textContent).toBe(text);
     cleanup();
   }
   fake.runs.browser.mockRejectedValue(new ORPCError("NOT_FOUND"));
-  render(<BrowserLive target={{ runId: "run_1" }} />);
+  render(<BrowserLive target={{ runId: "run_refused" }} />);
   await userEvent.click(screen.getByRole("button", { name: "Watch the browser" }));
   expect((await screen.findByRole("status")).textContent).toBe("You can no longer see this conversation.");
 });
@@ -91,4 +92,80 @@ test("the chat's step goes with the run, and a dropped connection shows no frame
   end();
   expect((await screen.findByRole("status")).textContent).toBe("Connecting to the agent’s browser…");
   expect(screen.queryByText("Live")).toBeNull();
+});
+
+test("a view opened in a turn stays open past a card, even with no work part live meanwhile; the next turn starts closed", async () => {
+  streams({ type: "frame", jpeg: "/9j/", origin: null });
+  const turn = { runId: "run_9", stepRunId: "step_9", turn: "msg_1" };
+  const { unmount } = render(<BrowserLive target={turn} />);
+  await userEvent.click(screen.getByRole("button", { name: "Watch the browser" }));
+  await screen.findByRole("img");
+  // The card arrives alone: the work part ends, and none is live until the agent's next row.
+  unmount();
+  expect(watching(turn)).toBe(true);
+  // The work part after the card, with no Browser action yet, opens on it.
+  render(<BrowserLive target={turn} />);
+  await screen.findByRole("img");
+  cleanup();
+  // The owner's next message: a new turn, closed.
+  const next = { ...turn, turn: "msg_2" };
+  expect(watching(next)).toBe(false);
+  render(<BrowserLive target={next} />);
+  expect(screen.getByRole("button", { name: "Watch the browser" }).getAttribute("aria-expanded")).toBe("false");
+  // Hidden by hand, it stays hidden past the next card, and its button stays to watch again.
+  await userEvent.click(screen.getByRole("button", { name: "Watch the browser" }));
+  await userEvent.click(screen.getByRole("button", { name: "Hide the browser" }));
+  expect(watching(next)).toBe(false);
+  expect(browsedIn(next)).toBe(true);
+});
+
+test("with two steps, a Job's page watches the live step that last used Browser, never an ended one", async () => {
+  streams();
+  const rows = [
+    { role: "tool", text: "mcp__web__browser_navigate", stepRunId: "s1" },
+    { role: "tool", text: "Read", stepRunId: "s2" },
+  ];
+  // The step that browsed has ended: nothing to watch.
+  const { rerender } = render(
+    <RunBrowser
+      runId="run_job"
+      messages={rows}
+      steps={[
+        { id: "s1", status: "succeeded" },
+        { id: "s2", status: "running" },
+      ]}
+    />,
+  );
+  expect(screen.queryByRole("button")).toBeNull();
+  // An earlier step browsed, the live one too: the live one's.
+  rerender(
+    <RunBrowser
+      runId="run_job"
+      messages={[
+        ...rows,
+        { role: "tool", text: "mcp__web__browser_click", stepRunId: "s2" },
+        { role: "tool", text: "mcp__web__browser_click", stepRunId: "s1" },
+      ]}
+      steps={[
+        { id: "s1", status: "failed" },
+        { id: "s2", status: "waiting" },
+      ]}
+    />,
+  );
+  await userEvent.click(screen.getByRole("button", { name: "Watch the browser" }));
+  expect(fake.runs.browser).toHaveBeenCalledWith({ runId: "run_job", stepRunId: "s2" }, expect.anything());
+  // Another step browses next: the view stays open on its browser, and hidden there, it is hidden for the run.
+  rerender(
+    <RunBrowser
+      runId="run_job"
+      messages={[...rows, { role: "tool", text: "mcp__web__browser_click", stepRunId: "s3" }]}
+      steps={[
+        { id: "s2", status: "running" },
+        { id: "s3", status: "running" },
+      ]}
+    />,
+  );
+  await waitFor(() => expect(fake.runs.browser).toHaveBeenLastCalledWith({ runId: "run_job", stepRunId: "s3" }, expect.anything()));
+  await userEvent.click(screen.getByRole("button", { name: "Hide the browser" }));
+  expect(watching({ runId: "run_job" })).toBe(false);
 });
