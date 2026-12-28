@@ -191,8 +191,11 @@ test("a copy from an install several organizations share carries only its owner'
     expect(bytes.includes(MARK)).toBe(false);
     const read = await opened(bytes);
     if (!read.ok) throw new Error(JSON.stringify(read.problems));
-    // The same workspace's archive in plain bytes, before encryption.
-    const text = Buffer.concat([...(await exported(context as never)).bytes.values()]).toString();
+    // What the download holds, opened, and the same workspace's archive in plain bytes, before encryption.
+    const held = await Promise.all(
+      Object.values(read.model).map(async (v) => (v && typeof v === "object" && Symbol.asyncIterator in v ? all(v as AsyncIterable<unknown>) : v)),
+    );
+    const text = JSON.stringify(held) + Buffer.concat([...(await exported(context as never)).bytes.values()]).toString();
     const people = await all(read.model.people);
     const idOf = (name: string) => people.find((p) => p.email === `${name}@example.com`)!.id;
     const accounts = await all(read.model.accounts);
