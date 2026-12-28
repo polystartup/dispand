@@ -76,6 +76,23 @@ If the challenge expired, Dispand says **The challenge expired. Start again.** I
 - You cannot move a runner's harnesses to another runner while a subscription is enrolled on it. Its subscriber ends it first, then enrolls again on the other runner.
 - Runner tools run their commands next to the subscription's sign-in on the machine. When the runner has runner tools, the card names them before you enroll: enroll only if you trust them.
 
+## Internet access
+
+By default, a session on your subscription reaches only its model: a command such as `git clone` or `npm install` can't download anything. When the runner's configuration sets [`personalInternet`](config.md#keys), the session's commands run in a second worker beside its own. That worker reaches the network exactly as the workspace's sessions do, with the same refusals: see [Network](sandbox.md#network), including what stays reachable on your local network. It holds neither your sign-in nor the grant token, and it ends with the session. Each worker gets the runner's `workerLimits`, so such a session can use twice as much memory. A Codex session's native plugins can't start their MCP servers there yet.
+
+### What works on the web
+
+| In a session on your subscription | `personalInternet` off | `personalInternet` on |
+| --- | --- | --- |
+| Claude Code's `WebFetch` | Refused, with a message that points to a command or a web tool | Refused the same way: it runs in the session's own worker, which reaches only the model |
+| Claude Code's `WebSearch`, and Codex's web search | Works: the model's provider runs the search | Works |
+| A download in a command (`git clone`, `npm install`, Node's `fetch`), for either CLI | Fails: there is no route | Works, through the second worker |
+| Exa, from the catalog | Works: Dispand calls it, not the runner | Works |
+| Fetch, from the catalog | Not offered: it needs a [bare-install runner](bare-install.md) with `uv`, and a session on your subscription needs the container runner | Not offered |
+| Browser | Works: it has a worker of its own; `http://localhost:<port>` is the session's worker | Works; `http://localhost:<port>` is the second worker, where a server a command started listens |
+
+The worker has Node and `git`, not `curl`. To read a page from a command, run Node's `fetch` with `NODE_USE_ENV_PROXY=1`, so it goes through the worker's route: `NODE_USE_ENV_PROXY=1 node -e "fetch('https://example.com').then((r) => r.text()).then(console.log)"`. Codex has no fetch tool of its own: this is its way to read a page.
+
 ## When a fresh sign-in is needed
 
 The runners list shows **Sign-in needed** next to the runner. On your card, Dispand says `A fresh sign-in is needed.` and shows the `sign-in` command to run on the runner's machine. Once you sign in again, the card follows by itself. After a new Claude token it shows **Enroll my subscription** again: enroll again.
@@ -134,6 +151,6 @@ The limit is yours per CLI: it holds on every runner and account where you enrol
 
 ## What stays private
 
-The sign-in lives in a store only the runner's supervisor reads, apart from its configuration and model keys. No worker holds it. Dispand receives only which person, runner and sign-in are bound, never a token. It also receives how much of each of your plan's windows is used and when it resets, as your sessions see them: only you can read them, since they can count your use outside Dispand. Anyone who can open your Job or chat while it waits at your limit sees when it goes on, never the figures. Neither worker holds the subscription sign-in: each holds only a short-lived grant token (a request header for Codex, the OAuth token variable for Claude Code), which the relay checks with Dispand on every request. The runner's relay passes only Codex `POST /responses` and Claude Code `POST /v1/messages`.
+The sign-in lives in a store only the runner's supervisor reads, apart from its configuration and model keys. No worker holds it. Dispand receives only which person, runner and sign-in are bound, never a token. It also receives how much of each of your plan's windows is used and when it resets, as your sessions see them: only you can read them, since they can count your use outside Dispand. Anyone who can open your Job or chat while it waits at your limit sees when it goes on, never the figures. Neither CLI's worker holds the subscription sign-in: each holds only a short-lived grant token (a request header for Codex, the OAuth token variable for Claude Code), which the relay checks with Dispand on every request. The second worker of [Internet access](#internet-access) holds neither. The runner's relay passes only Codex `POST /responses` and Claude Code `POST /v1/messages`.
 
 A Job's page shows **Personal subscription** on each step that runs on one, and its cost reads **Included in your subscription**, or `Included in <name>'s subscription` when it is someone else's. See [Model keys and machine logins](credentials.md) for the full picture and [Security model](../reference/security.md).
