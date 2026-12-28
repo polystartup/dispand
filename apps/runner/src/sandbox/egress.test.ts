@@ -450,7 +450,11 @@ test("a Job's git route comes before the listener's other routes, a personal rel
   const egress = await openEgress({ network: "n", owner: "t", keys: {}, hostAddresses: async () => [], relay: (_req, res) => res.end("relay"), git, docker });
   try {
     expect(egress.env.GIT_CONFIG_PARAMETERS).toContain(`'url.${egress.origin}/git/github.com/.insteadOf=https://github.com/'`);
+    // The test's own listener on the loopback (a Semgrep SSRF false positive).
+    // nosemgrep
     expect(await (await fetch(`${egress.origin}/git/github.com/acme/api.git/info/refs`)).text()).toBe("git");
+    // The test's own listener on the loopback (a Semgrep SSRF false positive).
+    // nosemgrep
     expect(await (await fetch(`${egress.origin}/v1/messages`)).text()).toBe("relay");
   } finally {
     await egress.close();

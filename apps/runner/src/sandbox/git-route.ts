@@ -85,6 +85,8 @@ export function gitRoute(o: { server: string; token: () => string | undefined })
       }
       const [host, owner, name] = [m[1]!, m[2]!, m[3]!].map(encodeURIComponent);
       const target = new URL(`/git/job/${host}/${owner}/${name}/${m[4]}${discovery ? `?service=${encodeURIComponent(service ?? "")}` : ""}`, o.server);
+      // To the runner's own server, on a path of checked names (`PATH`), each encoded: a Semgrep SSRF false positive.
+      // nosemgrep
       const upstream = await fetch(target, {
         method: req.method,
         headers,

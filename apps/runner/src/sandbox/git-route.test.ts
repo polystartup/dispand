@@ -128,7 +128,7 @@ test("a worker's git clones a GitHub URL through the supervisor, which adds the 
   expect(new Set(s.seen.map((r) => r.authorization))).toEqual(new Set(["Bearer dj_job"]));
   expect(s.seen.every((r) => r.path.startsWith("/git/job/github.com/acme/api"))).toBe(true);
   // What the worker sends of its own stays behind.
-  await fetch(`${origin}/git/github.com/acme/api.git/info/refs?service=git-upload-pack`, { headers: { cookie: "a=b", authorization: "Bearer mine" } });
+  await local(`${origin}/git/github.com/acme/api.git/info/refs?service=git-upload-pack`, { headers: { cookie: "a=b", authorization: "Bearer mine" } });
   expect(s.seen.at(-1)).toMatchObject({ authorization: "Bearer dj_job", cookie: "" });
 });
 
@@ -144,16 +144,16 @@ test("only git's smart HTTP goes through, never a redirect, and nothing without 
     "/git/Github.com/acme/api.git/info/refs?service=git-upload-pack",
     "/git/gitlab.com/acme/api.git/info/refs?service=git-upload-pack",
   ])
-    expect((await fetch(`${origin}${path}`)).status, path).toBe(404);
+    expect((await local(`${origin}${path}`)).status, path).toBe(404);
   // Sent as written, which fetch wouldn't: `..` would resolve to another of the server's paths, with the Job's token.
   for (const path of ["/git/github.com/../../info/refs?service=git-upload-pack", "/git/github.com/.git/x/info/refs?service=git-upload-pack"])
     expect(await rawStatus(origin, path), path).toBe(404);
   // A negotiation is a POST, a discovery a GET.
-  expect((await fetch(`${origin}/git/github.com/acme/api.git/git-upload-pack`)).status).toBe(404);
+  expect((await local(`${origin}/git/github.com/acme/api.git/git-upload-pack`)).status).toBe(404);
   expect(s.seen.length).toBe(before);
   // Not under /git/: the listener's other routes.
-  expect((await fetch(`${origin}/anthropic/v1/messages`)).status).toBe(418);
-  expect((await fetch(`${origin}/git/github.com/acme/moved.git/info/refs?service=git-upload-pack`)).status).toBe(502);
+  expect((await local(`${origin}/anthropic/v1/messages`)).status).toBe(418);
+  expect((await local(`${origin}/git/github.com/acme/moved.git/info/refs?service=git-upload-pack`)).status).toBe(502);
   // A negotiation sent in chunks, as git sends a long one, reaches the server with its length.
   const stream = new ReadableStream<Uint8Array>({
     start(c) {
@@ -162,16 +162,16 @@ test("only git's smart HTTP goes through, never a redirect, and nothing without 
       c.close();
     },
   });
-  await fetch(`${origin}/git/github.com/acme/api.git/git-upload-pack`, { method: "POST", body: stream, duplex: "half" });
+  await local(`${origin}/git/github.com/acme/api.git/git-upload-pack`, { method: "POST", body: stream, duplex: "half" });
   expect(s.seen.at(-1)).toMatchObject({ path: "/git/job/github.com/acme/api.git/git-upload-pack", length: "4" });
   // Past the gateway's limit, refused before anything is sent.
   const sent = s.seen.length;
-  const big = await fetch(`${origin}/git/github.com/acme/api.git/git-upload-pack`, { method: "POST", body: Buffer.alloc(MAX_GIT_REQUEST + 1) });
+  const big = await local(`${origin}/git/github.com/acme/api.git/git-upload-pack`, { method: "POST", body: Buffer.alloc(MAX_GIT_REQUEST + 1) });
   expect(big.status).toBe(413);
   expect(s.seen.length).toBe(sent);
 
   const none = await setup(null);
-  expect((await fetch(`${none.origin}/git/github.com/acme/api.git/info/refs?service=git-upload-pack`)).status).toBe(404);
+  expect((await local(`${none.origin}/git/github.com/acme/api.git/info/refs?service=git-upload-pack`)).status).toBe(404);
   expect(none.s.seen).toEqual([]);
 });
 
@@ -205,11 +205,11 @@ test("a worker's negotiations held at once are bounded together, then refused un
     return req;
   });
   await new Promise((r) => setTimeout(r, 500));
-  const third = await fetch(`${origin}/git/github.com/acme/api.git/git-upload-pack`, { method: "POST", body: Buffer.alloc(4096) });
+  const third = await local(`${origin}/git/github.com/acme/api.git/git-upload-pack`, { method: "POST", body: Buffer.alloc(4096) });
   expect(third.status).toBe(503);
   for (const req of open) req.destroy();
   await new Promise((r) => setTimeout(r, 200));
-  const after = await fetch(`${origin}/git/github.com/acme/api.git/git-upload-pack`, { method: "POST", body: Buffer.alloc(4096) });
+  const after = await local(`${origin}/git/github.com/acme/api.git/git-upload-pack`, { method: "POST", body: Buffer.alloc(4096) });
   expect(after.status).not.toBe(503);
 });
 
@@ -224,4 +224,10 @@ function rawStatus(origin: string, path: string): Promise<number | undefined> {
       .on("error", reject)
       .end();
   });
+}
+
+/** A request to the test's own servers on the loopback (a Semgrep SSRF false positive). */
+function local(url: string, init?: RequestInit) {
+  // nosemgrep
+  return fetch(url, init);
 }
