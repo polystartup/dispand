@@ -17,8 +17,6 @@ const ROLE_CHECK = /\brole\s*[!=]==\s*"(?:owner|manager|member)"|"(?:owner|manag
 /** Each file's role checks: how many, and why each is about the role. */
 const LEFT: Record<string, [count: number, reason: string]> = {
   "components/chat/SetupPart.tsx": [2, "one flag for steps of several kinds (models, runners, tools, drafts), whose procedures are being changed in other PRs"],
-  "components/dashboard/BuiltPage.tsx": [1, "a page's manager powers: the procedure is being changed in another PR"],
-  "components/dashboard/PageVersions.tsx": [1, "restoring a page with manager powers: the procedure is being changed in another PR"],
   "components/questions/ProposalSummary.tsx": [1, "a proposal's manager items: the procedure is being changed in another PR"],
   "components/settings/JobRights.tsx": [1, "tables only managers open: the manager role until tables take access lists"],
   "components/settings/OrganizationPeople.tsx": [3, "someone's role shown, and the owner's own row"],
