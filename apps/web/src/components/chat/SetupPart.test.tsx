@@ -6,6 +6,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, expect, test, vi } from "vitest";
 import type { RunSnapshot } from "../../lib/run-state.ts";
 import "../../test/jsdom-shims.ts";
+import { permissionsAt } from "../../test/permissions.ts";
 
 vi.mock("../../lib/api.ts", async () => (await import("../../test/fake-api.ts")).apiModule());
 vi.mock("@tanstack/react-router", () => ({
@@ -65,7 +66,7 @@ function mount(role: "owner" | "member", snapshot = run(), person?: string) {
   ] as never);
   const client = createQueryClient({ defaultOptions: { queries: { retry: false } } });
   const view = (snap: RunSnapshot) => (
-    <WorkspaceScope workspaces={[{ organizationId: "o", workspaceId: "w", name: "Acme", role }]} w="w">
+    <WorkspaceScope workspaces={[{ organizationId: "o", workspaceId: "w", name: "Acme", role, permissions: permissionsAt(role) }]} w="w">
       <QueryClientProvider client={client}>
         <ChatThread run={snap} chatStepId="s_chat" canSend onSend={onSend} person={person} composer={<ChatInput aria-label="Message" />} />
       </QueryClientProvider>

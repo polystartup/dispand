@@ -4,10 +4,9 @@ import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { api, orpc } from "../../lib/api.ts";
 import { useFormat } from "../../lib/format.ts";
-import { useWorkspaces } from "../../lib/workspace.tsx";
-import { managesWorkspace } from "../../lib/roles.ts";
 import { amountText, MAX_CENTS, MoneyInput, parseCents } from "../spending/MoneyInput.tsx";
 import { FormField } from "./parts.tsx";
+import { useCan } from "../../lib/can.ts";
 
 /** A model's price on a harness, as `spending.prices` lists it. */
 export type SavedPrice = Awaited<ReturnType<typeof api.spending.prices>>[number]["models"][number];
@@ -68,8 +67,7 @@ export function useSpendingAsks(harness: { id: string; kind: string; baseUrl?: s
   const harnessId = harness?.id;
   const repointed = !!harness && (kind !== harness.kind || baseUrl.trim() !== (harness.baseUrl ?? ""));
   const { i18n } = useTranslation();
-  const { current } = useWorkspaces();
-  const manages = managesWorkspace(current?.role);
+  const manages = useCan("budgets");
   const spending = useQuery({ ...orpc.spending.workspace.queryOptions(), enabled: manages });
   const askBudget = manages && spending.data?.budgetSet === false;
   const [budget, setBudget] = useState(() => amountText(DEFAULT_BUDGET_CENTS, i18n.language));

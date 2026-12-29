@@ -8,12 +8,13 @@ import { I18nextProvider } from "react-i18next";
 import { createI18n, type Language } from "../../lib/i18n.ts";
 import type { Outputs } from "../../test/fake-api.ts";
 import type { Workspace } from "../../lib/workspace.tsx";
+import { permissionsAt } from "../../test/permissions.ts";
 
 vi.mock("../../lib/api.ts", async () => (await import("../../test/fake-api.ts")).apiModule());
 const { fake } = await import("../../test/fake-api.ts");
 const navigate = vi.fn();
 vi.mock("@tanstack/react-router", () => ({ useNavigate: () => navigate }));
-const workspace: Workspace = { organizationId: "org", workspaceId: "ws", role: "member", name: "Support" };
+const workspace: Workspace = { organizationId: "org", workspaceId: "ws", role: "member", permissions: permissionsAt("member"), name: "Support" };
 vi.mock("../../lib/workspace.tsx", () => ({ useWorkspaces: () => ({ current: workspace, workspaces: [workspace] }) }));
 // The shell's own account entries (a hosted shell has some) are destinations too.
 vi.mock("#web-shell", async (original) => ({

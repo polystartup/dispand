@@ -15,7 +15,7 @@ import { RunnerDrain } from "./RunnerDrain.tsx";
 import { MoveRunner, RunnerWork } from "./MoveRunner.tsx";
 import { cliLabels, FormField, missingKey } from "./parts.tsx";
 import { Subscriptions } from "./Subscriptions.tsx";
-import { useWorkspaces } from "../../lib/workspace.tsx";
+import { useCan } from "../../lib/can.ts";
 
 /** What the runner reported about its CLIs, in words. */
 export function cliSummary(t: TFunction<"harnesses">, { clis, lastSeenAt }: Runner): string {
@@ -63,8 +63,7 @@ function EditRunner({ runner, onDone }: { runner: Runner; onDone: () => void }) 
   const install = useMutation(orpc.runners.installUpdate.mutationOptions());
   const refresh = useMutation(orpc.runners.refreshClis.mutationOptions());
   const busy = refresh.isPending || update.isPending || revoke.isPending || install.isPending;
-  const role = useWorkspaces().current?.role;
-  const manages = role === "owner" || role === "manager";
+  const manages = useCan("runners");
   // Revoking fails what still runs there: the confirmation says so, whoever's it is.
   const work = useQuery(orpc.runners.work.queryOptions({ input: { runnerId: runner.id } }));
   // Unknown (still loading, or failed) counts as remaining: deleting fails what runs there.

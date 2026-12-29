@@ -1,7 +1,7 @@
 import { call } from "@orpc/server";
 import { eq } from "drizzle-orm";
 import { expect, test } from "vitest";
-import { organizationMembers, organizations, runs, user, workspaceMembers, workspaces } from "../db/schema.ts";
+import { organizationMembers, organizations, PERMISSIONS, runs, user, workspaceMembers, workspaces } from "../db/schema.ts";
 import { base, manager, member, orgOwner } from "../rpc/context.ts";
 import * as rpc from "../rpc/context.ts";
 import { router } from "../rpc/router.ts";
@@ -170,12 +170,12 @@ test("a Job is a member of its run's workspace, whatever the request says", asyn
   await expect(call(probe.member, undefined, { context: { ...asJob, job: { ...job, runId: "no-such-run" } } })).rejects.toMatchObject({ code: "NOT_FOUND" });
 });
 
-test("workspace.mine lists the workspaces a person can open with their role, and no Job's", async () => {
+test("workspace.mine lists the workspaces a person can open with their role and permissions, and no Job's", async () => {
   const context = await install();
   const { organizationId, workspaceId } = context;
   expect(await call(router.workspace.mine, undefined, { context })).toEqual([
-    { organizationId, workspaceId: "b", name: "B", role: "owner" },
-    { organizationId, workspaceId, name: "Main workspace", role: "owner" },
+    { organizationId, workspaceId: "b", name: "B", role: "owner", permissions: [...PERMISSIONS] },
+    { organizationId, workspaceId, name: "Main workspace", role: "owner", permissions: [...PERMISSIONS] },
   ]);
   await expect(call(router.workspace.mine, undefined, { context: { ...context, job: context.startedJob } })).rejects.toMatchObject({ code: "FORBIDDEN" });
 });

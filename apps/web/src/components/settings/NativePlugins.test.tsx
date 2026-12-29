@@ -3,13 +3,17 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, expect, test, vi } from "vitest";
+import { permissionsAt } from "../../test/permissions.ts";
 
 vi.mock("../../lib/api.ts", async () => (await import("../../test/fake-api.ts")).apiModule());
 const { fake } = await import("../../test/fake-api.ts");
 const { generatedPlugin, marketplacePlugin } = await import("../../test/fixtures.ts");
 const workspace = vi.hoisted(() => ({ role: "manager" }));
 vi.mock("../../lib/workspace.tsx", () => ({
-  useWorkspaces: () => ({ workspaces: [], current: { organizationId: "o", workspaceId: "w", name: "W", role: workspace.role } }),
+  useWorkspaces: () => ({
+    workspaces: [],
+    current: { organizationId: "o", workspaceId: "w", name: "W", role: workspace.role, permissions: permissionsAt(workspace.role) },
+  }),
 }));
 const { NativePlugins } = await import("./NativePlugins.tsx");
 

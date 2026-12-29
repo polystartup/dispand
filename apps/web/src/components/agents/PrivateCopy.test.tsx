@@ -7,13 +7,14 @@ import "../../test/jsdom-shims.ts";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { createI18n } from "../../lib/i18n.ts";
 import { createQueryClient } from "../../lib/query-client.ts";
+import { permissionsAt } from "../../test/permissions.ts";
 
 vi.mock("../../lib/api.ts", async () => (await import("../../test/fake-api.ts")).apiModule());
 const { fake } = await import("../../test/fake-api.ts");
 const navigate = vi.fn();
 vi.mock("@tanstack/react-router", () => ({ useNavigate: () => navigate }));
 const workspace = { role: "member" };
-vi.mock("../../lib/workspace.tsx", () => ({ useWorkspaces: () => ({ current: { role: workspace.role } }) }));
+vi.mock("../../lib/workspace.tsx", () => ({ useWorkspaces: () => ({ current: { role: workspace.role, permissions: permissionsAt(workspace.role) } }) }));
 const { PrivateCopy } = await import("./PrivateCopy.tsx");
 
 /** An agent's own budget and limit per Job, as its page reads them. */

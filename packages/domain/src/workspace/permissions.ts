@@ -1,8 +1,8 @@
-import { and, eq, inArray, or, sql } from "drizzle-orm";
+import { and, eq, inArray, or } from "drizzle-orm";
 import type { Db, Tx } from "../db/client.ts";
 import { BUILTIN_TEAMS, type BuiltinTeam, type Permission, PERMISSIONS, teamMembers, teamPermissions, teams } from "../db/schema.ts";
 import { newId } from "../ids.ts";
-import { type Role, roleIn } from "./authorize.ts";
+import { type ReadingRole, type Role, roleIn } from "./authorize.ts";
 
 // What a person may do in a workspace beyond the floor every member has: the permissions of the teams they are in, read
 // when asked. Admins hold every permission and the admin rights, and the organization's owner is always one of them;
@@ -40,24 +40,35 @@ export async function isAdmin(db: Db | Tx, workspaceId: string, userId: string |
 }
 
 /**
- * Whether the person holds `permission` in the workspace now: an Admin, or in a team that holds it (Managers by the
- * manager role, Members by the member role, any other by name). The one place a permission is decided. A workspace
- * with no built-in team for their role (one made before them, by a fixture or an older archive) holds its starting rights.
- * `known`: their role as the request just read it, so it isn't read again.
+ * Whether the person holds `permission` in the workspace now (`permissionsOf`). `known`: their role as the request just
+ * read it, so it isn't read again.
  */
 export async function can(db: Db | Tx, workspaceId: string, userId: string | null | undefined, permission: Permission, known?: Role | null): Promise<boolean> {
-  if (!userId) return false;
+  return (await permissionsOf(db, workspaceId, userId, known)).includes(permission);
+}
+
+/**
+ * Every permission the person holds in the workspace now, in `PERMISSIONS` order: all for an Admin, else those of the
+ * teams they are in (Managers by the manager role, Members by the member role, any other by name). The one place a
+ * permission is decided. A workspace with no built-in team for their role (one made before them, by a fixture or an
+ * older archive) gives its starting rights. A Read-only person, or one with no role, holds none. `known`: their role as
+ * the request just read it, so it isn't read again.
+ */
+export async function permissionsOf(db: Db | Tx, workspaceId: string, userId: string | null | undefined, known?: ReadingRole | null): Promise<Permission[]> {
+  if (!userId) return [];
   const role = known === undefined ? await roleIn(db, workspaceId, userId) : known;
-  if (role === "owner") return true;
-  if (!role) return false;
+  if (role === "owner") return [...PERMISSIONS];
+  if (!role || role === "reader") return [];
   const builtin = role === "manager" ? "managers" : "members";
   const rows = await db
-    .select({ builtin: teams.builtin, holds: sql<boolean>`${teamPermissions.permission} is not null` })
+    .select({ builtin: teams.builtin, permission: teamPermissions.permission })
     .from(teams)
-    .leftJoin(teamPermissions, and(eq(teamPermissions.teamId, teams.id), eq(teamPermissions.permission, permission)))
+    .leftJoin(teamPermissions, eq(teamPermissions.teamId, teams.id))
     .where(and(eq(teams.workspaceId, workspaceId), or(eq(teams.builtin, builtin), inArray(teams.id, theirs(db, userId)))));
-  if (rows.some((r) => r.builtin === "admins" || r.holds)) return true;
-  return !rows.some((r) => r.builtin === builtin) && STARTING[builtin].includes(permission);
+  if (rows.some((r) => r.builtin === "admins")) return [...PERMISSIONS];
+  const held = new Set(rows.map((r) => r.permission));
+  if (!rows.some((r) => r.builtin === builtin)) for (const p of STARTING[builtin]) held.add(p);
+  return PERMISSIONS.filter((p) => held.has(p));
 }
 
 /** What a workspace role gives through its built-in team now: the team's permissions, or what it starts with while it has no row. */

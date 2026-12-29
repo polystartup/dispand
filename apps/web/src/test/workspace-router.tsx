@@ -2,9 +2,10 @@ import { createMemoryHistory, createRootRoute, createRoute, createRouter, Outlet
 import { act, render } from "@testing-library/react";
 import type { RouteComponent } from "@tanstack/react-router";
 import { type Workspace, WorkspaceScope, workspaceSearch } from "../lib/workspace.tsx";
+import { permissionsAt } from "./permissions.ts";
 
-export const workspaceA: Workspace = { organizationId: "org_a", workspaceId: "ws_a", name: "Alpha", role: "owner" };
-export const workspaceB: Workspace = { organizationId: "org_b", workspaceId: "ws_b", name: "Beta", role: "member" };
+export const workspaceA: Workspace = { organizationId: "org_a", workspaceId: "ws_a", name: "Alpha", role: "owner", permissions: permissionsAt("owner") };
+export const workspaceB: Workspace = { organizationId: "org_b", workspaceId: "ws_b", name: "Beta", role: "member", permissions: permissionsAt("member") };
 
 /** The app's root (its `?w` search and workspace scope) over `/` and `/help`, each rendering `Page`; `viewer`: who is signed in. */
 export async function renderWorkspaceRouter(

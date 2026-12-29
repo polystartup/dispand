@@ -15,6 +15,7 @@ import { type DefinitionPick, useDefinitionPicks } from "./PluginDefinitionPicks
 import { CommunityNote, RunsNatively } from "./PluginNative.tsx";
 import { acceptedScan, asScan, asScanned, PluginScan, restartScanPolls, scanAllows, useLiveScan } from "./PluginScan.tsx";
 import { useWorkspaces } from "../../lib/workspace.tsx";
+import { useCan } from "../../lib/can.ts";
 
 type Preview = Awaited<ReturnType<typeof api.plugins.preview>>;
 
@@ -139,7 +140,7 @@ function InstallForm({
 }) {
   const { t } = useTranslation("plugins");
   const workspace = useWorkspaces().current;
-  const manages = workspace?.role === "owner" || workspace?.role === "manager";
+  const manages = useCan("plugins");
   const live = useLiveScan(preview.digest, asScan(preview.scan));
   const scan = live.scan;
   const text = useText();

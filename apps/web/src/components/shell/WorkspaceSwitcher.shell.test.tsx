@@ -10,6 +10,7 @@ import { workspaceHeaders, setWorkspace } from "../../lib/api.ts";
 import { type Workspace, WorkspaceScope, workspaceSearch } from "../../lib/workspace.tsx";
 import { failing } from "../../shell/fixture.tsx";
 import { renderWorkspaceRouter, workspaceA, workspaceB } from "../../test/workspace-router.tsx";
+import { permissionsAt } from "../../test/permissions.ts";
 
 vi.mock("../../lib/api.ts", async (original) => ({
   ...(await original<typeof import("../../lib/api.ts")>()),
@@ -27,7 +28,7 @@ afterEach(() => {
   failing.workspaceSwitcher = false;
 });
 
-const gamma: Workspace = { organizationId: "org_a", workspaceId: "ws_g", name: "Gamma", role: "owner" };
+const gamma: Workspace = { organizationId: "org_a", workspaceId: "ws_g", name: "Gamma", role: "owner", permissions: permissionsAt("owner") };
 
 test("the shell's switcher shows with a single workspace", async () => {
   await renderWorkspaceRouter([workspaceA], "/", WorkspaceSwitcherSlot);

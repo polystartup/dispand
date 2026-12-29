@@ -5,6 +5,7 @@ import { cleanup, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, expect, test, vi } from "vitest";
 import { runnerRow } from "../test/fixtures.ts";
+import { permissionsAt } from "../test/permissions.ts";
 
 vi.mock("../lib/api.ts", async () => (await import("../test/fake-api.ts")).apiModule());
 const { fake } = await import("../test/fake-api.ts");
@@ -37,7 +38,7 @@ async function created(modelKeys: ("anthropic" | "openai")[]) {
   fake.runners.list.mockResolvedValue([{ ...runnerRow(), clis: { sandboxed: true, claude: "2.1.248", modelKeys } }]);
   const Page = (Route as unknown as { options: { component: () => React.JSX.Element } }).options.component;
   render(
-    <WorkspaceScope workspaces={[{ organizationId: "o", workspaceId: "w", name: "Engineering", role: "manager" }]} w="w">
+    <WorkspaceScope workspaces={[{ organizationId: "o", workspaceId: "w", name: "Engineering", role: "manager", permissions: permissionsAt("manager") }]} w="w">
       <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
         <Page />
       </QueryClientProvider>

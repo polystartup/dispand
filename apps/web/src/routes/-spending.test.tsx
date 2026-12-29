@@ -5,6 +5,7 @@ import { cleanup, fireEvent, render, screen, within } from "@testing-library/rea
 import userEvent from "@testing-library/user-event";
 import { afterEach, expect, test, vi } from "vitest";
 import { createQueryClient } from "../lib/query-client.ts";
+import { permissionsAt } from "../test/permissions.ts";
 
 vi.mock("../lib/api.ts", async () => (await import("../test/fake-api.ts")).apiModule());
 const { fake } = await import("../test/fake-api.ts");
@@ -176,7 +177,7 @@ function open(spending: Spending, role: "owner" | "manager" | "member" = "owner"
   if (!fake.spending.periodTotals.getMockImplementation()) fake.spending.periodTotals.mockRejectedValue(new Error("not read"));
   const Page = Route.options.component as () => React.JSX.Element;
   render(
-    <WorkspaceScope workspaces={[{ organizationId: "o", workspaceId: "w", name: "Engineering", role }]} w="w">
+    <WorkspaceScope workspaces={[{ organizationId: "o", workspaceId: "w", name: "Engineering", role, permissions: permissionsAt(role) }]} w="w">
       <QueryClientProvider client={createQueryClient({ defaultOptions: { queries: { retry: false } } })}>
         <Page />
       </QueryClientProvider>
@@ -916,7 +917,7 @@ test("Spending tables › a failed read of the month or the prices is said, and 
   fake.spending.prices.mockResolvedValue([]);
   const Page = Route.options.component as () => React.JSX.Element;
   render(
-    <WorkspaceScope workspaces={[{ organizationId: "o", workspaceId: "w", name: "Engineering", role: "owner" }]} w="w">
+    <WorkspaceScope workspaces={[{ organizationId: "o", workspaceId: "w", name: "Engineering", role: "owner", permissions: permissionsAt("owner") }]} w="w">
       <QueryClientProvider client={createQueryClient({ defaultOptions: { queries: { retry: false } } })}>
         <Page />
       </QueryClientProvider>

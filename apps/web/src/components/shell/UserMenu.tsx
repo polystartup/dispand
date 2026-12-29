@@ -23,8 +23,8 @@ import { ThemeToggle } from "./ThemeToggle.tsx";
 import { ProfileDialog } from "./ProfileForm.tsx";
 import { hasWorkspacePicker, WorkspacePickerDialog } from "./WorkspaceSwitcher.tsx";
 import { visibleWorkspaceDestinations } from "./workspace-destinations.ts";
-import { useWorkspaces } from "../../lib/workspace.tsx";
-import { isReader, managesWorkspace } from "../../lib/roles.ts";
+import { useWorkspaces, type Workspace } from "../../lib/workspace.tsx";
+import { isReader } from "../../lib/roles.ts";
 import { isWorkspaceSearchShortcut } from "./WorkspaceSearch.tsx";
 
 /** One entry of a shell's account menu: a plain link, opened with a full page load. */
@@ -51,11 +51,11 @@ function ShellEntries({ workspace, person }: { workspace: ShellWorkspace | undef
 }
 
 /** The workspace's destinations; a Read-only person's menu keeps only Connected apps, where their access tokens are. */
-function Destinations({ workspace, onNavigate }: { workspace: ShellWorkspace; onNavigate: () => void }) {
+function Destinations({ workspace, onNavigate }: { workspace: Workspace; onNavigate: () => void }) {
   const { t } = useTranslation("shell");
   const pathname = useRouterState({ select: (state) => state.location.pathname });
   const reader = isReader(workspace.role);
-  const destinations = visibleWorkspaceDestinations(managesWorkspace(workspace.role)).filter((item) => !reader || item.to === "/settings/connected-apps");
+  const destinations = visibleWorkspaceDestinations(workspace.permissions).filter((item) => !reader || item.to === "/settings/connected-apps");
   return destinations.map((item) => {
     const selected = [item, ...item.aliases].some(({ to }) => pathname === to || pathname.startsWith(to + "/"));
     return (
@@ -68,7 +68,7 @@ function Destinations({ workspace, onNavigate }: { workspace: ShellWorkspace; on
   });
 }
 
-function WorkspaceEntries({ workspace, onNavigate, onSwitch }: { workspace: ShellWorkspace; onNavigate: () => void; onSwitch: () => void }) {
+function WorkspaceEntries({ workspace, onNavigate, onSwitch }: { workspace: Workspace; onNavigate: () => void; onSwitch: () => void }) {
   const { t } = useTranslation("shell");
   const { workspaces } = useWorkspaces();
   const currentLabel = useId();
@@ -102,7 +102,7 @@ export function UserMenu({
   returned,
 }: {
   user: { name: string; email: string; language: Language | null };
-  workspace?: ShellWorkspace;
+  workspace?: Workspace;
   onNavigate?: () => void;
   onSearch?: (opener: HTMLElement) => void;
   /** What a provider link just came back with: Your profile opens saying it, until it closes. */

@@ -11,8 +11,7 @@ import { WorkspaceBudget } from "../components/spending/WorkspaceBudget.tsx";
 import { SubscriptionUsage } from "../components/spending/SubscriptionUsage.tsx";
 import { WorkspaceUsage } from "../components/spending/WorkspaceUsage.tsx";
 import { orpc } from "../lib/api.ts";
-import { useWorkspaces } from "../lib/workspace.tsx";
-import { managesWorkspace } from "../lib/roles.ts";
+import { useCan } from "../lib/can.ts";
 
 export const Route = createFileRoute("/_app/settings/spending")({ component: Spending });
 
@@ -23,12 +22,11 @@ export const Route = createFileRoute("/_app/settings/spending")({ component: Spe
  */
 function Spending() {
   const { t } = useTranslation("spending");
-  const { current } = useWorkspaces();
   const spending = useQuery(orpc.spending.workspace.queryOptions());
   const month = useQuery(orpc.spending.month.queryOptions());
   const prices = useQuery(orpc.spending.prices.queryOptions());
   const edit = useEditing();
-  const manages = managesWorkspace(current?.role);
+  const manages = useCan("budgets");
   return (
     <>
       <PageHeader title={t("title")} subtitle={t("subtitle")} />

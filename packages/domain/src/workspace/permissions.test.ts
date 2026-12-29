@@ -1,8 +1,10 @@
 import { and, eq } from "drizzle-orm";
 import { expect, test } from "vitest";
 import { PERMISSIONS, teamMembers, teamPermissions, teams, workspaceMembers } from "../db/schema.ts";
+import { call } from "@orpc/server";
+import { router } from "../rpc/router.ts";
 import { ownerContext, personContext } from "../runners/test-support.ts";
-import { addBuiltinTeams, can, isAdmin, mayGive } from "./permissions.ts";
+import { addBuiltinTeams, can, isAdmin, mayGive, permissionsOf } from "./permissions.ts";
 
 // Who holds which permission: the organization's owner and Admins all of them, Managers and Members what their built-in
 // team holds (today's rights at first), anyone what their own teams hold, a Read-only person nothing.
@@ -12,12 +14,13 @@ async function setup(builtin = true) {
   const { db, workspaceId } = owner;
   await db.delete(teams).where(eq(teams.workspaceId, workspaceId));
   if (builtin) await addBuiltinTeams(db, workspaceId);
+  const as: Record<string, Awaited<ReturnType<typeof personContext>>> = {};
   for (const [id, role] of [
     ["mia", "manager"],
     ["pat", "member"],
     ["rae", "reader"],
   ] as const)
-    await personContext(owner, id, role);
+    as[id] = await personContext(owner, id, role);
   const held = async (userId: string) => {
     const has: string[] = [];
     for (const permission of PERMISSIONS) if (await can(db, workspaceId, userId, permission)) has.push(permission);
@@ -30,7 +33,7 @@ async function setup(builtin = true) {
         .from(teams)
         .where(and(eq(teams.workspaceId, workspaceId), eq(teams.builtin, builtin)))
     )[0]!.id;
-  return { ...owner, held, team };
+  return { ...owner, held, team, as };
 }
 
 test("permissions › as a workspace starts, its owner and managers hold every permission, members and readers none", async () => {
@@ -99,4 +102,24 @@ test("permissions › nobody gives a role whose permissions they don't hold, and
   // A member in Admins holds all, and makes a Manager.
   await s.db.insert(teamMembers).values({ teamId: await s.team("admins"), userId: "pat" });
   expect(await mayGive(s.db, s.workspaceId, "pat", "manager")).toBe(true);
+});
+
+test("permissions › permissionsOf answers in one read what can() answers one permission at a time", async () => {
+  const s = await setup();
+  await s.db.delete(teamPermissions).where(and(eq(teamPermissions.teamId, await s.team("managers")), eq(teamPermissions.permission, "audit")));
+  await s.db.insert(teamPermissions).values({ teamId: await s.team("members"), permission: "tools" });
+  for (const userId of [s.ownerId, "mia", "pat", "rae", "nobody"]) expect(await permissionsOf(s.db, s.workspaceId, userId)).toEqual(await s.held(userId));
+  expect(await permissionsOf(s.db, s.workspaceId, "pat", "reader")).toEqual([]);
+  expect(await permissionsOf(s.db, s.workspaceId, null)).toEqual([]);
+});
+
+test("permissions › workspace.mine gives each workspace the person's permissions as their teams hold them, not the starting ones", async () => {
+  const s = await setup();
+  await s.db.delete(teamPermissions).where(and(eq(teamPermissions.teamId, await s.team("managers")), eq(teamPermissions.permission, "audit")));
+  await s.db.insert(teamPermissions).values({ teamId: await s.team("members"), permission: "tools" });
+  const mine = async (userId: string) => (await call(router.workspace.mine, undefined, { context: s.as[userId] ?? s })).map((w) => w.permissions);
+  expect(await mine(s.ownerId)).toEqual([[...PERMISSIONS]]);
+  expect(await mine("mia")).toEqual([PERMISSIONS.filter((p) => p !== "audit")]);
+  expect(await mine("pat")).toEqual([["tools"]]);
+  expect(await mine("rae")).toEqual([[]]);
 });

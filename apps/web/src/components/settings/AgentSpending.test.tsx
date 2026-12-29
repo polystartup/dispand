@@ -6,12 +6,16 @@ import userEvent from "@testing-library/user-event";
 import { createQueryClient } from "../../lib/query-client.ts";
 import "../../test/jsdom-shims.ts";
 import { afterEach, expect, test, vi } from "vitest";
+import { permissionsAt } from "../../test/permissions.ts";
 
 vi.mock("../../lib/api.ts", async () => (await import("../../test/fake-api.ts")).apiModule());
 const { fake } = await import("../../test/fake-api.ts");
 const workspace = { role: "manager" };
 vi.mock("../../lib/workspace.tsx", () => ({
-  useWorkspaces: () => ({ workspaces: [], current: { organizationId: "o", workspaceId: "w", name: "W", role: workspace.role } }),
+  useWorkspaces: () => ({
+    workspaces: [],
+    current: { organizationId: "o", workspaceId: "w", name: "W", role: workspace.role, permissions: permissionsAt(workspace.role) },
+  }),
 }));
 const { failedRead } = await import("../../test/failed-read.ts");
 const { orpc } = await import("../../lib/api.ts");

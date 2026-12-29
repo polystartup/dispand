@@ -33,6 +33,7 @@ import { POLL_MS, refused, useRun } from "../lib/run-watch.ts";
 import { useStored } from "@/lib/message";
 import { useWorkspaces } from "../lib/workspace.tsx";
 import { managesWorkspace } from "../lib/roles.ts";
+import { useCan } from "../lib/can.ts";
 
 export const Route = createFileRoute("/_app/settings/workflows/runs/$runId")({ component: RunPage });
 
@@ -78,8 +79,9 @@ function useReadOnceFinished(finished: boolean | undefined, refetch: () => unkno
 }
 
 /** What a run waits for, in the Inbox's words when it is an offline runner, and what it spent. */
-function Standing(p: Readonly<{ run: Run; waitsForRunner?: string | undefined; spending: JobSpending | undefined; manages: boolean }>) {
+function Standing(p: Readonly<{ run: Run; waitsForRunner?: string | undefined; spending: JobSpending | undefined }>) {
   const { t } = useTranslation("questions");
+  const manages = useCan("budgets");
   return (
     <>
       {p.waitsForRunner && !p.run.finishedAt && (
@@ -87,7 +89,7 @@ function Standing(p: Readonly<{ run: Run; waitsForRunner?: string | undefined; s
           {t("stuck.runner.private", { runner: p.waitsForRunner })}
         </p>
       )}
-      {p.spending && <JobSpend spending={p.spending} manages={p.manages} holdsOnSteps={p.run.source !== "agent"} />}
+      {p.spending && <JobSpend spending={p.spending} manages={manages} holdsOnSteps={p.run.source !== "agent"} />}
     </>
   );
 }
@@ -170,7 +172,7 @@ function RunPage() {
   const { current } = useWorkspaces();
   // A manager stops a colleague's Job, and its helpers, from a tab on its own workspace, as `runs.stop` checks: their own, from any.
   const mayStop = !!access?.canStop && (canManage || current?.workspaceId === access.workspaceId);
-  const manages = managesWorkspace(current?.role);
+  const audit = useCan("audit");
 
   const name = workflow.data?.name ?? job.data?.trigger.field.label;
   // Nothing of a run its reader may no longer read stays in the tab's title.
@@ -227,7 +229,7 @@ function RunPage() {
           </p>
         )}
         <RunContext runId={run.id} continueIn={continueWith(run, access, agents.data)} access={access} />
-        <Standing run={run} waitsForRunner={access.waitsForRunner} spending={spending.data} manages={manages} />
+        <Standing run={run} waitsForRunner={access.waitsForRunner} spending={spending.data} />
         {mayStop && (
           <div className="mt-3">
             <StopRun runId={run.id} status={run.status} />
@@ -270,14 +272,14 @@ function RunPage() {
           held={new Map(spending.data?.held.map((s) => [s.stepRunId, s.holds]))}
           unpriced={new Map(spending.data?.held.map((s) => [s.stepRunId, s.unpriced]))}
           zone={spending.data?.timeZone}
-          manages={manages}
+          manages={managesWorkspace(current?.role)}
           own={own}
           movable={current?.workspaceId === check.data?.workspaceId}
           canAct={access.canContinueWait && (canManage || current?.workspaceId === access.workspaceId)}
         />
       </ConversationPerson.Provider>
       {/* `canManage` is the run's starter, whatever their role: the Audit is the workspace's managers' (`audit.list`). */}
-      {manages && canManage && run.source === "agent" && <JobAudit jobId={run.id} live={!run.finishedAt} />}
+      {audit && canManage && run.source === "agent" && <JobAudit jobId={run.id} live={!run.finishedAt} />}
     </>
   );
 }

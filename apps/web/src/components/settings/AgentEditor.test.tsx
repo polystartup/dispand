@@ -6,6 +6,7 @@ import userEvent from "@testing-library/user-event";
 import { I18nextProvider } from "react-i18next";
 import "../../test/jsdom-shims.ts";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { permissionsAt } from "../../test/permissions.ts";
 
 vi.mock("../../lib/api.ts", async () => (await import("../../test/fake-api.ts")).apiModule());
 const { fake } = await import("../../test/fake-api.ts");
@@ -21,7 +22,7 @@ vi.mock("@tanstack/react-router", () => ({
   useNavigate: () => vi.fn(),
 }));
 vi.mock("../../lib/workspace.tsx", () => ({
-  useWorkspaces: () => ({ workspaces: [], current: { organizationId: "o", workspaceId: "w", name: "W", role: "owner" } }),
+  useWorkspaces: () => ({ workspaces: [], current: { organizationId: "o", workspaceId: "w", name: "W", role: "owner", permissions: permissionsAt("owner") } }),
 }));
 const { AgentEditor } = await import("./AgentEditor.tsx");
 const { createI18n } = await import("../../lib/i18n.ts");

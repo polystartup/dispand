@@ -6,6 +6,7 @@ import { I18nextProvider } from "react-i18next";
 import { afterEach, expect, test, vi } from "vitest";
 import { createI18n } from "../../lib/i18n.ts";
 import { failing } from "../../shell/fixture.tsx";
+import { permissionsAt } from "../../test/permissions.ts";
 
 vi.mock("@tanstack/react-router", async (original) => ({
   ...(await original<typeof import("@tanstack/react-router")>()),
@@ -15,7 +16,7 @@ vi.mock("@tanstack/react-router", async (original) => ({
 vi.mock("../../lib/auth-call.ts", () => ({ signOut: vi.fn(async () => null), saveLanguage: vi.fn() }));
 vi.mock("../../lib/push.ts", () => ({ unsubscribeDevice: vi.fn(async () => undefined) }));
 const { UserMenu } = await import("./UserMenu.tsx");
-const workspaceA = { organizationId: "org_a", workspaceId: "ws_a", name: "Alpha", role: "owner" } as const;
+const workspaceA = { organizationId: "org_a", workspaceId: "ws_a", name: "Alpha", role: "owner" as const, permissions: permissionsAt("owner") };
 
 afterEach(() => {
   cleanup();

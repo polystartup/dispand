@@ -5,10 +5,13 @@ import { I18nextProvider } from "react-i18next";
 import { afterEach, expect, test, vi } from "vitest";
 import { formatters } from "../../lib/format.ts";
 import { createI18n } from "../../lib/i18n.ts";
+import { permissionsAt } from "../../test/permissions.ts";
 
 vi.mock("../../lib/api.ts", async () => (await import("../../test/fake-api.ts")).apiModule());
 const role = vi.hoisted(() => ({ current: "member" }));
-vi.mock("../../lib/workspace.tsx", () => ({ useWorkspaces: () => ({ workspaces: [], current: { role: role.current } }) }));
+vi.mock("../../lib/workspace.tsx", () => ({
+  useWorkspaces: () => ({ workspaces: [], current: { role: role.current, permissions: permissionsAt(role.current) } }),
+}));
 const { fake } = await import("../../test/fake-api.ts");
 const { ConnectedApps } = await import("./ConnectedApps.tsx");
 

@@ -6,6 +6,7 @@ import { afterEach, expect, test, vi } from "vitest";
 import "../test/jsdom-shims.ts";
 import { orpc } from "../lib/api.ts";
 import { createQueryClient } from "../lib/query-client.ts";
+import { permissionsAt } from "../test/permissions.ts";
 
 vi.mock("../lib/api.ts", async () => (await import("../test/fake-api.ts")).apiModule());
 const { fake } = await import("../test/fake-api.ts");
@@ -16,7 +17,7 @@ vi.mock("@tanstack/react-router", () => ({
   Link: ({ children }: { children: React.ReactNode }) => <a href="/">{children}</a>,
 }));
 vi.mock("../lib/workspace.tsx", () => ({
-  useWorkspaces: () => ({ workspaces: [], current: { organizationId: "o", workspaceId: "w", name: "W", role: "owner" } }),
+  useWorkspaces: () => ({ workspaces: [], current: { organizationId: "o", workspaceId: "w", name: "W", role: "owner", permissions: permissionsAt("owner") } }),
 }));
 const { Route } = await import("./_app.settings.agents.$id.tsx");
 

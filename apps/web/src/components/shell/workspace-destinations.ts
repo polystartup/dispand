@@ -1,4 +1,5 @@
 import type { FileRoutesByTo } from "../../routeTree.gen.ts";
+import type { Permission } from "../../lib/workspace.tsx";
 
 /** Each alias takes search to its actual section, including the URLs people have bookmarked. */
 type Destination = { to: keyof FileRoutesByTo; label: string };
@@ -31,7 +32,7 @@ export const workspaceDestinations = [
     ],
   },
   { to: "/settings/pages", label: "nav.pages", aliases: [] },
-  { to: "/audit", label: "nav.audit", managerOnly: true, aliases: [] },
+  { to: "/audit", label: "nav.audit", permission: "audit", aliases: [] },
   {
     to: "/settings/plugins",
     label: "nav.plugins",
@@ -41,9 +42,10 @@ export const workspaceDestinations = [
   { to: "/settings/people", label: "nav.people", aliases: [] },
   { to: "/settings/spending", label: "nav.spending", aliases: [] },
   { to: "/settings/connected-apps", label: "nav.connectedApps", aliases: [] },
-  { to: "/settings/system", label: "nav.system", managerOnly: true, aliases: [] },
-] as const satisfies readonly (Destination & { managerOnly?: boolean; aliases: readonly Destination[] })[];
+  { to: "/settings/system", label: "nav.system", permission: "settings", aliases: [] },
+] as const satisfies readonly (Destination & { permission?: Permission; aliases: readonly Destination[] })[];
 
-export function visibleWorkspaceDestinations(managesWorkspace: boolean) {
-  return workspaceDestinations.filter((item) => managesWorkspace || !("managerOnly" in item));
+/** The destinations shown to a person holding `permissions`: one that takes a permission only to who holds it. */
+export function visibleWorkspaceDestinations(permissions: readonly Permission[]) {
+  return workspaceDestinations.filter((item) => !("permission" in item) || permissions.includes(item.permission));
 }

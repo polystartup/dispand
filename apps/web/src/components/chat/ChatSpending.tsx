@@ -4,12 +4,11 @@ import { useTranslation } from "react-i18next";
 import { api, orpc } from "../../lib/api.ts";
 import { useFormat } from "../../lib/format.ts";
 import { untilRefused } from "../../lib/run-watch.ts";
-import { useWorkspaces } from "../../lib/workspace.tsx";
-import { managesWorkspace } from "../../lib/roles.ts";
 import { type Hold, isBudget, Unpriced, useGoesOn, useHoldLines } from "../runs/JobSpend.tsx";
 import { amountText, MoneyInput, parseCents } from "../spending/MoneyInput.tsx";
 import { Button } from "../ui/button.tsx";
 import { useConversationPerson } from "./reader.ts";
+import { useCan } from "../../lib/can.ts";
 
 /**
  * Under a paused chat's last message: why its reply waits and when it comes, announced as a polite
@@ -36,8 +35,7 @@ export function ChatSpending({
   const holdLines = useHoldLines();
   const goesOn = useGoesOn();
   const mine = useConversationPerson() === undefined;
-  const { current } = useWorkspaces();
-  const manages = managesWorkspace(current?.role);
+  const manages = useCan("budgets");
   const read = useQuery({
     ...orpc.spending.job.queryOptions({ input: { runId } }),
     retry: false,

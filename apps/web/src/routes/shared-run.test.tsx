@@ -3,6 +3,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { ORPCError } from "@orpc/client";
 import { afterEach, expect, test, vi } from "vitest";
+import { permissionsAt } from "../test/permissions.ts";
 
 vi.mock("../lib/api.ts", async () => (await import("../test/fake-api.ts")).apiModule());
 const { fake } = await import("../test/fake-api.ts");
@@ -204,7 +205,7 @@ test.each([
   const Page = Route.options.component as () => React.JSX.Element;
   render(
     <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-      <WorkspaceScope workspaces={[{ workspaceId: w, organizationId: "o", name: "Engineering", role: "manager" }]} w={w}>
+      <WorkspaceScope workspaces={[{ workspaceId: w, organizationId: "o", name: "Engineering", role: "manager", permissions: permissionsAt("manager") }]} w={w}>
         <Page />
       </WorkspaceScope>
     </QueryClientProvider>,
@@ -240,7 +241,7 @@ test.each([
   const Page = Route.options.component as () => React.JSX.Element;
   render(
     <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-      <WorkspaceScope workspaces={[{ workspaceId: w, organizationId: "o", name: "Engineering", role: "member" }]} w={w}>
+      <WorkspaceScope workspaces={[{ workspaceId: w, organizationId: "o", name: "Engineering", role: "member", permissions: permissionsAt("member") }]} w={w}>
         <Page />
       </WorkspaceScope>
     </QueryClientProvider>,
@@ -591,7 +592,7 @@ test.each([
   const Page = Route.options.component as () => React.JSX.Element;
   render(
     <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-      <WorkspaceScope workspaces={[{ workspaceId: "w", organizationId: "o", name: "Engineering", role: "member" }]} w="w">
+      <WorkspaceScope workspaces={[{ workspaceId: "w", organizationId: "o", name: "Engineering", role: "member", permissions: permissionsAt("member") }]} w="w">
         <Page />
       </WorkspaceScope>
     </QueryClientProvider>,
@@ -644,7 +645,7 @@ test.each([
   fake.jobs.def.mockResolvedValue({ trigger: { type: "manual", field: { id: "f", key: "mail", type: "button", label: "New mail" } }, steps: [], edges: [] });
   const Page = Route.options.component as () => React.JSX.Element;
   render(
-    <WorkspaceScope workspaces={[{ workspaceId: "w", organizationId: "o", name: "Engineering", role }]} w="w">
+    <WorkspaceScope workspaces={[{ workspaceId: "w", organizationId: "o", name: "Engineering", role, permissions: permissionsAt(role) }]} w="w">
       <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
         <Page />
       </QueryClientProvider>

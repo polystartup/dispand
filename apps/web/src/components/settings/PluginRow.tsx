@@ -12,12 +12,12 @@ import { focusOnMount } from "./parts.tsx";
 import { refreshPluginWork } from "./plugin-work.ts";
 import { PluginSetupSheet } from "./PluginSetupSheet.tsx";
 import { api, orpc } from "../../lib/api.ts";
-import { useWorkspaces } from "../../lib/workspace.tsx";
 import { needsReview, says } from "./PluginUpdate.tsx";
 import { PluginUpdateSheet, type UpdatePreview } from "./PluginUpdateSheet.tsx";
 import { AutoUpdate, installedMalware, Newer, RowScan } from "./PluginRowScan.tsx";
 import { acceptedScan, asScan } from "./PluginScan.tsx";
 import { FoundLine, History, type Found } from "./StemFound.tsx";
+import { useCan } from "../../lib/can.ts";
 
 /**
  * Reads what updating would change: applied at once, for a manager, when nothing needs a look and its scan (if any) is finished with no
@@ -69,8 +69,7 @@ export function PluginRow({ plugin: p, selected }: { plugin: Plugin; selected?: 
   const update = useMutation(orpc.plugins.update.mutationOptions());
   // Approving a newer revision for native execution: what it runs is shown first.
   const [approving, setApproving] = useState<NativePreview | null>(null);
-  const role = useWorkspaces().current?.role;
-  const manages = role === "owner" || role === "manager";
+  const manages = useCan("plugins");
   // An update that needs the owner's eyes: what it would change, shown before it is applied.
   const [reviewing, setReviewing] = useState<(UpdatePreview & { at?: string }) | null>(null);
   const [looking, setLooking] = useState(false);

@@ -8,6 +8,7 @@ import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { RunSnapshot } from "../../lib/run-state.ts";
+import { permissionsAt } from "../../test/permissions.ts";
 
 vi.mock("../../lib/api.ts", async () => (await import("../../test/fake-api.ts")).apiModule());
 const { fake, idleStream: idle } = await import("../../test/fake-api.ts");
@@ -72,7 +73,7 @@ function mount(initial?: string, role?: "owner" | "member") {
   );
   render(
     role ? (
-      <WorkspaceScope workspaces={[{ organizationId: "o", workspaceId: "w", name: "Engineering", role }]} w="w">
+      <WorkspaceScope workspaces={[{ organizationId: "o", workspaceId: "w", name: "Engineering", role, permissions: permissionsAt(role) }]} w="w">
         {page}
       </WorkspaceScope>
     ) : (
@@ -886,7 +887,7 @@ test("first run is in French and names Stem", async () => {
   fake.harnesses.list.mockResolvedValue([]);
   render(
     <I18nextProvider i18n={createI18n("fr")}>
-      <WorkspaceScope workspaces={[{ organizationId: "o", workspaceId: "w", name: "Engineering", role: "owner" }]} w="w">
+      <WorkspaceScope workspaces={[{ organizationId: "o", workspaceId: "w", name: "Engineering", role: "owner", permissions: permissionsAt("owner") }]} w="w">
         <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
           <ChatSessionsProvider>
             <AssistantChat run={undefined} onTarget={() => {}} onOpen={() => {}} />

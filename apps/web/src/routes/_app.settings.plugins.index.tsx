@@ -17,7 +17,7 @@ import { orpc } from "../lib/api.ts";
 import { useFormat } from "../lib/format.ts";
 import { useStored, useText } from "@/lib/message";
 import { useWorkspaces } from "../lib/workspace.tsx";
-import { managesWorkspace } from "../lib/roles.ts";
+import { useCan } from "../lib/can.ts";
 
 const KINDS = ["git", "well-known"] as const;
 type Kind = (typeof KINDS)[number];
@@ -286,12 +286,13 @@ function FromLink({ id, host }: { id: string; host: string | undefined }) {
   const { t } = useTranslation("plugins");
   const navigate = useNavigate({ from: Route.fullPath });
   const { workspaces, current } = useWorkspaces();
+  const manages = useCan("plugins");
   if (!current) return null;
   return (
     <div className="flex flex-wrap items-center gap-x-4 gap-y-2 rounded-xl bg-surface px-4 py-3 text-[13px] shadow-card">
-      <p id={id} className={`min-w-0 flex-1 basis-60 ${current.role === "member" ? "text-danger" : "text-muted"}`}>
-        {current.role === "member" ? t("markets.linkManagerOnly") : t("markets.fromLink")}
-        {managesWorkspace(current.role) && host && (
+      <p id={id} className={`min-w-0 flex-1 basis-60 ${manages ? "text-muted" : "text-danger"}`}>
+        {manages ? t("markets.fromLink") : t("markets.linkManagerOnly")}
+        {manages && host && (
           <>
             {" "}
             <Trans t={t} i18nKey="markets.fetchedFrom" values={{ host }} components={[<span className="font-medium break-all text-fg" />]} />

@@ -13,6 +13,7 @@ import { scanChanged } from "./PluginInstallSheet.tsx";
 import { useWorkspaces } from "../../lib/workspace.tsx";
 import { formatters } from "../../lib/format.ts";
 import { FoundAndNotes } from "./StemFound.tsx";
+import { useCan } from "../../lib/can.ts";
 
 export type UpdatePreview = Awaited<ReturnType<typeof api.plugins.updatePreview>>;
 
@@ -66,7 +67,7 @@ export function PluginUpdateSheet({
   const fieldsToStem = stem.filter((k) => !k.startsWith("table:")).length;
   const { busy, error, setError, run } = useRun(t("update.failed"));
   const workspace = useWorkspaces().current;
-  const manages = workspace?.role === "owner" || workspace?.role === "manager";
+  const manages = useCan("plugins");
   // Malware, or a member reading the scan: nothing to choose, only the scan and Close.
   const readOnly = !!scan && !!preview.digest && (!manages || (scan.status === "scanned" && scan.verdict === "malicious"));
 

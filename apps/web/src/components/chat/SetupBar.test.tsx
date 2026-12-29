@@ -5,6 +5,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, expect, test, vi } from "vitest";
 import type { RunSnapshot } from "../../lib/run-state.ts";
 import "../../test/jsdom-shims.ts";
+import { permissionsAt } from "../../test/permissions.ts";
 
 vi.mock("../../lib/api.ts", async () => (await import("../../test/fake-api.ts")).apiModule());
 vi.mock("@tanstack/react-router", () => ({ retainSearchParams: () => () => ({}), useNavigate: () => vi.fn(), Link: () => null }));
@@ -77,7 +78,7 @@ function mount({ role = "owner", person, card = true }: { role?: "owner" | "memb
     </div>
   );
   render(
-    <WorkspaceScope workspaces={[{ organizationId: "o", workspaceId: "w", name: "Acme", role }]} w="w">
+    <WorkspaceScope workspaces={[{ organizationId: "o", workspaceId: "w", name: "Acme", role, permissions: permissionsAt(role) }]} w="w">
       <QueryClientProvider client={createQueryClient({ defaultOptions: { queries: { retry: false } } })}>
         <ChatThread run={run} chatStepId="s_chat" canSend onSend={async () => {}} person={person} composer={composer} />
       </QueryClientProvider>

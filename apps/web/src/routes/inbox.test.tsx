@@ -4,6 +4,7 @@ import { createQueryClient } from "../lib/query-client.ts";
 import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, onTestFinished, test, vi } from "vitest";
+import { permissionsAt } from "../test/permissions.ts";
 
 vi.mock("../lib/api.ts", async () => (await import("../test/fake-api.ts")).apiModule());
 const { fake } = await import("../test/fake-api.ts");
@@ -498,7 +499,7 @@ function inboxWith(setups: Entry[], questions: Question[] = []) {
   fake.questions.setups.mockResolvedValue(setups);
   const Page = (Route as unknown as { options: { component: () => React.JSX.Element } }).options.component;
   render(
-    <WorkspaceScope workspaces={[{ organizationId: "o", workspaceId: "w", name: "Acme", role: "owner" }]} w="w">
+    <WorkspaceScope workspaces={[{ organizationId: "o", workspaceId: "w", name: "Acme", role: "owner", permissions: permissionsAt("owner") }]} w="w">
       <QueryClientProvider client={createQueryClient({ defaultOptions: { queries: { retry: false } } })}>
         <Page />
       </QueryClientProvider>
