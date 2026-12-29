@@ -18,6 +18,7 @@ import { Engine } from "./engine.ts";
 import { Scheduler } from "./scheduler.ts";
 import { FakeAdapter } from "./test-support.ts";
 import { captureTelemetry } from "../telemetry/testing.ts";
+import { MAX_OPEN_WAITS } from "./waits.ts";
 
 type Ids = { orders: string; status: string; log: string; logName: string; rowId: string };
 
@@ -180,6 +181,41 @@ test("a wait step whose row is deleted as it starts takes Else at once, and its 
   expect(await s.logged()).toEqual(["else"]);
   const span = telemetry.spans().find((x) => x.name === "engine.wait" && x.attributes["dispand.job.id"] === runId);
   expect(span?.attributes).toMatchObject({ "dispand.wait.kind": "row", "dispand.wait.outcome": "deleted" });
+});
+
+test("a workspace with the most waits open fails a wait step as it starts, and its trace says failed", async () => {
+  const telemetry = await captureTelemetry();
+  onTestFinished(telemetry.stop);
+  const s = await setup();
+  const filler = await s.engine.startRun(s.workflow.id);
+  await s.engine.idle();
+  const steps = Array.from({ length: MAX_OPEN_WAITS }, (_, i) => ({
+    id: `step_fill_${i}`,
+    runId: filler,
+    nodeId: "fill",
+    iteration: i + 1,
+    status: "pending" as const,
+  }));
+  await s.context.db.insert(stepRuns).values(steps);
+  await s.context.db
+    .insert(waits)
+    .values(
+      steps.map((st, i) => ({
+        id: `wait_fill_${i}`,
+        stepRunId: st.id,
+        runId: filler,
+        workspaceId: s.context.workspaceId,
+        kind: "time" as const,
+        dueAt: new Date(Date.now() + 60_000),
+      })),
+    );
+  const runId = await s.engine.startRun(s.workflow.id);
+  await s.engine.idle();
+  const { steps: ran, wait } = await s.stateOf(runId);
+  expect(ran["n_wait"]!.status).toBe("failed");
+  expect(wait).toBeUndefined();
+  const span = telemetry.spans().find((x) => x.name === "engine.wait" && x.attributes["dispand.job.id"] === runId);
+  expect(span?.attributes).toMatchObject({ "dispand.wait.kind": "row", "dispand.wait.outcome": "failed" });
 });
 
 test("a held workspace's wait step doesn't settle: past its deadline, it takes Else once the workspace is released", async () => {

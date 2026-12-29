@@ -3390,6 +3390,7 @@ export class Engine {
     if (!node) return null;
     const values = outputsFor(def, steps, step.nodeId, step.iteration);
     return inSpan(traces, "engine.wait", { "dispand.job.id": run.id }, errorKind, async (span) => {
+      span.setAttribute("dispand.wait.outcome", "none");
       const result = await this.runTx(run.id, async (tx) => {
         const [claimed] = await tx
           .update(stepRuns)
@@ -3401,6 +3402,7 @@ export class Engine {
         const made = await stepCondition(tx, { id: run.id, workspaceId: run.workspaceId, stepRunId: claimed.id }, node, values, now);
         if ("error" in made) {
           await this.fail(tx, claimed, made.error, out);
+          span.setAttribute("dispand.wait.outcome", "failed");
           return "failed" as const;
         }
         const condition = made.condition;
@@ -3421,6 +3423,7 @@ export class Engine {
         );
         if (!id) {
           await this.fail(tx, claimed, stored("engine.fail.waitsFull", { max: MAX_OPEN_WAITS }), out);
+          span.setAttribute("dispand.wait.outcome", "failed");
           return "failed" as const;
         }
         await tx
@@ -3438,9 +3441,9 @@ export class Engine {
           })
           .where(eq(stepRuns.id, claimed.id));
         await this.syncWaiting(tx, claimed.id, run.id, out);
+        span.setAttribute("dispand.wait.outcome", "waiting");
         return "waiting" as const;
       });
-      if (result !== "succeeded") span.setAttribute("dispand.wait.outcome", result ?? "none");
       if (result === "waiting") await openGauge(this.db);
       return result ?? null;
     });
