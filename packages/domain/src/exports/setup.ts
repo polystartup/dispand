@@ -211,7 +211,8 @@ async function peopleKinds(g: Ground) {
       ...t,
       id: id("teams", t.id),
       memberIds: g.those("people", membersOf(t.id)),
-      permissions: (held(t.id) as db.Permission[]).sort(),
+      // In code-unit order, as the archive keeps them.
+      permissions: (held(t.id) as db.Permission[]).sort((a, b) => (a < b ? -1 : 1)),
     })),
     people: people.map((p) => ({
       ...{ id: id("people", p.id), name: p.name, email: p.email, description: p.description },
