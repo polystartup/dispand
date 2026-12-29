@@ -19,4 +19,7 @@ ALTER TABLE "published_branches" ADD CONSTRAINT "published_branches_run_id_runs_
 CREATE UNIQUE INDEX "published_branches_branch" ON "published_branches" USING btree ("tool_id","repository","branch");--> statement-breakpoint
 CREATE INDEX "published_branches_workspace_idx" ON "published_branches" USING btree ("workspace_id");--> statement-breakpoint
 CREATE INDEX "published_branches_agent_idx" ON "published_branches" USING btree ("agent_id");--> statement-breakpoint
-CREATE INDEX "published_branches_run_idx" ON "published_branches" USING btree ("run_id");
+CREATE INDEX "published_branches_run_idx" ON "published_branches" USING btree ("run_id");;--> statement-breakpoint
+CREATE TRIGGER dispand_held_insert AFTER INSERT ON "published_branches" REFERENCING NEW TABLE AS changed FOR EACH STATEMENT EXECUTE FUNCTION dispand_held_by_workspace();--> statement-breakpoint
+CREATE TRIGGER dispand_held_update AFTER UPDATE ON "published_branches" REFERENCING OLD TABLE AS former NEW TABLE AS changed FOR EACH STATEMENT EXECUTE FUNCTION dispand_held_by_workspace();--> statement-breakpoint
+CREATE TRIGGER dispand_held_delete AFTER DELETE ON "published_branches" REFERENCING OLD TABLE AS changed FOR EACH STATEMENT EXECUTE FUNCTION dispand_held_by_workspace();
