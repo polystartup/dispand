@@ -1153,6 +1153,7 @@ test("with the branch the Job publishes, GitHub's checks are read on that branch
     await fakeGithub(async () => [{ id: 1, name: "ci", status: "completed", conclusion: "success" }], {
       "/repos/acme/shop/branches/job%2Fone": [200, { commit: { sha: "a".repeat(40) } }],
       "/repos/acme/shop/branches/fix%2Flogin": [200, { commit: { sha: "c".repeat(40) } }],
+      "/repos/acme/shop/branches/job%2Ftwo": [200, { commit: { sha: "c".repeat(40) } }],
     }),
   );
   const { branch: _, ...rest } = passes;
@@ -1173,6 +1174,18 @@ test("with the branch the Job publishes, GitHub's checks are read on that branch
   // The branch its agent chose goes with the Job's content, from GitHub's entry too.
   expect(await removeRunContent(s.context.db, runId, new Date(Date.now() + 400 * 86_400_000))).toBe(true);
   expect((await s.runOf(runId)).proof!.filter((p) => p.kind === "check")).toMatchObject([{ branch: "" }, { branch: "", github: {} }]);
+  // GitHub finding the published branch moved past it: a rerun would check that same commit again, so none is offered.
+  const moved = await s.start(go.id);
+  await s.context.db.transaction((tx) =>
+    addProof(tx, moved, [
+      { kind: "published", repository: "acme/shop", branch: "job/two", sha: "a".repeat(40), confirmed: true, at: new Date().toISOString() },
+    ]),
+  );
+  await s.end(moved, false);
+  await vi.waitFor(async () => expect((await s.runOf(moved)).status).toBe("waiting"));
+  expect((await s.runOf(moved)).proof!.at(-1)).toMatchObject({ github: {}, error: GITHUB_REFUSALS.moved });
+  expect((await s.asked(moved)).payload).toMatchObject({ questions: [{ options: [{ label: TRIES_OPTIONS.accepted }, { label: TRIES_OPTIONS.failed }] }] });
+  await expect(s.decide(moved, TRIES_OPTIONS.again)).rejects.toThrow();
   // GitHub's checks on a repository that isn't GitHub's would never be read: refused when saved.
   await expect(
     s.trigger({ kind: "manual", placement: "button" }, { passes: { ...passes, repository: "https://gitlab.com/acme/shop", github: { minutes: 30 } } }),

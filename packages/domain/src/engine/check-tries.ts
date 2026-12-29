@@ -10,6 +10,7 @@ import { meter } from "../telemetry/index.ts";
 import type { PassesCheck } from "../triggers/model.ts";
 import { CHECK_CAPPED, checkRuns, MAX_CHECK_RUNS, MORE_TRIES } from "../jobs/check-proof.ts";
 import { can } from "../workspace/permissions.ts";
+import { GITHUB_REFUSALS } from "../git/github-checks.ts";
 import { addresseeOf } from "./addressee.ts";
 import { CHECK_MOVED, CHECK_NOT_PUBLISHED, CHECK_STACK } from "./check-branch.ts";
 import { EngineError } from "./errors.ts";
@@ -32,8 +33,9 @@ export const TRIES_OPTIONS = {
 export const CHECK_NO_RUNNER = "The check couldn't run: the Job ran on no runner.";
 /** A check that can't run again, whatever its person says: none ran its Job, or its runners ran as many as one Job may. */
 // Again, it would only be refused again: no runner, no check left, a repository the Job no longer runs to open, or a branch an
-// ended Job won't publish again.
-const noRerun = (error: string | undefined) =>
+// ended Job won't publish again (GitHub finding it moved too: a rerun checks the same published commit).
+const noRerun = (error: string | undefined, published = false) =>
+  (published && error === GITHUB_REFUSALS.moved) ||
   error === CHECK_NO_RUNNER ||
   error === CHECK_CAPPED ||
   error === CHECK_REFUSALS.notOpened ||
@@ -112,7 +114,7 @@ export async function askAtEnd(
             options: [
               ...(ran && more
                 ? [{ label: TRIES_OPTIONS.more, description: `Its agent gets ${MORE_TRIES} more tries to fix it.` }]
-                : ran || noRerun(check.error) || checkRuns(run?.proof) >= MAX_CHECK_RUNS
+                : ran || noRerun(check.error, passes.published) || checkRuns(run?.proof) >= MAX_CHECK_RUNS
                   ? []
                   : [{ label: TRIES_OPTIONS.again, description: "Dispand runs the check once more on the branch's latest commit." }]),
               { label: TRIES_OPTIONS.accepted, description: "The Job succeeds and shows 'Accepted without proof by you'." },
@@ -160,7 +162,10 @@ export async function settleTries(tx: Tx, q: QuestionRow, answer: Answer, by: An
   // An imported Job keeps no command (`imports/values.ts`), one that ran on no runner has none to run it, and one at its cap of
   // runs may run no more: nothing can run again, so only accepting or failing it decides.
   // One that couldn't run (GitHub's checks not read, say) after its last allowed run: running it again would only be refused.
-  if ((!passes || noRerun(check.error) || (picked === "again" && checkRuns(run.proof) >= MAX_CHECK_RUNS)) && (picked === "more" || picked === "again"))
+  if (
+    (!passes || noRerun(check.error, passes.published) || (picked === "again" && checkRuns(run.proof) >= MAX_CHECK_RUNS)) &&
+    (picked === "more" || picked === "again")
+  )
     throw new EngineError("INVALID", message("questions.answer.noCheckHere"));
   await setCheck(
     tx,
