@@ -1,25 +1,26 @@
 import { visibleDeep } from "@dispand/domain/visible-text";
 import { useTranslation } from "react-i18next";
 
-/** A `publish_branch` Approval's push, as the server staged it (`git/card.ts`), or `gone` once it isn't staged any more. */
-export type PublishView =
-  | {
-      repository: string;
-      branch: string;
-      oldSha: string | null;
-      newSha: string;
-      summary: {
-        commits: { sha: string; subject: string; author: string }[];
-        commitCount: number;
-        files: { path: string; from?: string; added: number | null; removed: number | null; status: "A" | "M" | "D" | "R" | "T" }[];
-        fileCount: number;
-        flags: { flag: "ci-config" | "submodule" | "large-file" | "symlink" | "lfs-pointer" | "in-history"; path: string }[];
-        from?: string;
-        replaces?: { sha: string; commits: number; onto: string; differs: string[] };
-      };
-      pullRequest: { base: string; title: string; body: string; draft: boolean } | null;
-    }
-  | { gone: true };
+/** One branch of a `publish_branch` Approval, as the server staged it (`git/card.ts`). */
+type LayerView = {
+  repository: string;
+  branch: string;
+  oldSha: string | null;
+  newSha: string;
+  summary: {
+    commits: { sha: string; subject: string; author: string }[];
+    commitCount: number;
+    files: { path: string; from?: string; added: number | null; removed: number | null; status: "A" | "M" | "D" | "R" | "T" }[];
+    fileCount: number;
+    flags: { flag: "ci-config" | "submodule" | "large-file" | "symlink" | "lfs-pointer" | "in-history"; path: string }[];
+    from?: string;
+    replaces?: { sha: string; commits: number; onto: string; differs: string[] };
+  };
+  pullRequest: { base: string; title: string; body: string; draft: boolean } | null;
+};
+
+/** A `publish_branch` Approval's push, a stack's, bottom first, or `gone` once one isn't staged any more. */
+export type PublishView = LayerView | { stack: LayerView[] } | { gone: true };
 
 const short = (sha: string) => sha.slice(0, 7);
 
@@ -51,9 +52,24 @@ export function PublishCard({ card: staged }: { card: PublishView }) {
         {t("publish.gone")}
       </p>
     );
+  if ("stack" in card)
+    return (
+      <div className="flex flex-col gap-4">
+        <p className="font-medium">{t("publish.stack", { count: card.stack.length, repository: card.stack[0]?.repository })}</p>
+        {card.stack.map((layer) => (
+          <Layer key={layer.branch} card={layer} label={t("publish.layer", { branch: layer.branch })} />
+        ))}
+      </div>
+    );
+  return <Layer card={card} label={t("publish.label")} />;
+}
+
+/** One branch the call lands. */
+function Layer({ card, label }: { card: LayerView; label: string }) {
+  const { t } = useTranslation("questions");
   const { summary, pullRequest: pr } = card;
   return (
-    <section aria-label={t("publish.label")} className="flex flex-col gap-3 text-[14px]">
+    <section aria-label={label} className="flex flex-col gap-3 text-[14px]">
       <p>
         {summary.replaces
           ? t("publish.replaces", {

@@ -423,3 +423,22 @@ test("a publish_branch Approval that replaces a branch says what it replaces, an
     "The changes differ from ccccccc in 1 file: read it again. The commits and files below count from main.README.md",
   );
 });
+
+test("a publish_branch Approval of a stack shows each branch in its own section, bottom first, landing together", () => {
+  const input = { repository: "acme/api", stack: [] };
+  const payload: QuestionPayload = { kind: "permission", toolName: "mcp__job_tools__github_publish_branch", input, canAlwaysAllow: false };
+  const about = { tool: "GitHub", action: "publish_branch", description: "Pushes a staged branch." };
+  const layer = (branch: string, base: string) => ({
+    repository: "acme/api",
+    branch,
+    oldSha: null,
+    newSha: "d".repeat(40),
+    summary: { commits: [], commitCount: 1, files: [], fileCount: 0, flags: [] },
+    pullRequest: { base, title: `Open ${branch}`, body: "", draft: false },
+  });
+  render(<QuestionForm question={{ payload, about, publish: { stack: [layer("dispand/a", "main"), layer("dispand/b", "dispand/a")] } }} onAnswer={vi.fn()} />);
+  expect(screen.getByText("Publishes 2 branches of acme/api together, bottom first: all of them land, or none does.")).toBeTruthy();
+  const sections = screen.getAllByRole("region");
+  expect(sections.map((s) => s.getAttribute("aria-label"))).toEqual(["What this push lands on dispand/a", "What this push lands on dispand/b"]);
+  expect(sections[1]!.textContent).toContain("Open dispand/b");
+});

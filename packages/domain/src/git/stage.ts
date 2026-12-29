@@ -22,7 +22,7 @@ export const PUSH_LIMITS = {
   /** A file past this is flagged on the card. */
   largeFile: 10 * 1024 * 1024,
   /** Pushes staged and not yet published or dropped, a Job. */
-  staged: 5,
+  staged: 10,
   /** What the card lists, then "and N more". */
   summaryCommits: 200,
   summaryFiles: 1000,
@@ -519,20 +519,25 @@ function gitIn(root: string, input: Pick<StageInput, "authorization" | "insecure
     });
 }
 
-export type PublishInput = Pick<StageInput, "remote" | "authorization" | "insecure"> & {
+/** One branch of a publication: its staged pack, pushed as `newSha` only while the branch is still at `oldSha` (or still absent). */
+export type PublishedBranch = {
   branch: string;
   /** The branch's tip on the host when it was staged, null for a new branch: the push lands only on it. */
   oldSha: string | null;
   base: string | null;
   newSha: string;
   pack: Uint8Array;
+};
+
+export type PublishInput = Pick<StageInput, "remote" | "authorization" | "insecure"> & {
+  branches: PublishedBranch[];
   /** The call's: once it aborts, nothing more is sent. */
   signal?: AbortSignal;
 };
 
 /**
- * Sends a staged push to the host: the staged objects, with the host's tips they build on, pushed as `newSha` to the branch
- * only while the branch is still at `oldSha` (or still absent), so exactly what was approved lands, or nothing does.
+ * Sends staged pushes to the host: their objects, with the host's tips they build on, in one atomic push of every branch,
+ * each only while it is still at its `oldSha` (or still absent), so exactly what was approved lands, or nothing does.
  */
 export async function publishPack(input: PublishInput): Promise<{ ok: true } | { refused: string; lost?: true }> {
   const root = await mkdtemp(join(tmpdir(), "dispand-publish-"));
@@ -541,28 +546,40 @@ export async function publishPack(input: PublishInput): Promise<{ ok: true } | {
   let pushing = false;
   try {
     await git(["init", "-q", "--bare", "--template=", repo], root);
-    const bases = [...new Set([input.oldSha, input.base].filter((s): s is string => !!s))];
+    const bases = [...new Set(input.branches.flatMap((b) => [b.oldSha, b.base]).filter((s): s is string => !!s))];
     if (bases.length)
       await git(["fetch", "-q", "--depth", "1", "--no-tags", "--", input.remote, ...bases], repo, {
         refuse: "The branch it built on isn't on the host any more: fetch, rebase and push again.",
       });
-    const packFile = join(root, "staged.pack");
-    await writeFile(packFile, input.pack, { mode: 0o600 });
-    await git(["index-pack", "--stdin", "--fsck-objects"], repo, { stdin: packFile, refuse: "The staged push couldn't be read: push it again." });
-    const ref = `refs/heads/${input.branch}`;
+    for (const [i, b] of input.branches.entries()) {
+      const packFile = join(root, `staged-${i}.pack`);
+      await writeFile(packFile, b.pack, { mode: 0o600 });
+      await git(["index-pack", "--stdin", "--fsck-objects"], repo, { stdin: packFile, refuse: "The staged push couldn't be read: push it again." });
+    }
+    const leases = input.branches.map((b) => `--force-with-lease=refs/heads/${b.branch}:${b.oldSha ?? ""}`);
+    const refs = input.branches.map((b) => `${b.newSha}:refs/heads/${b.branch}`);
     pushing = true;
-    await git(["push", "-q", "--no-verify", `--force-with-lease=${ref}:${input.oldSha ?? ""}`, "--", input.remote, `${input.newSha}:${ref}`], repo);
+    // Atomic: the host takes every branch or none, so a stack never lands in part.
+    await git(["push", "-q", "--no-verify", ...(refs.length > 1 ? ["--atomic"] : []), ...leases, "--", input.remote, ...refs], repo);
     return { ok: true };
   } catch (err) {
     // Stopped or timed out while pushing: the host may have taken it before git heard back.
     if (err instanceof Refusal) return { refused: err.message, ...(pushing ? { lost: true as const } : {}) };
     // A failure git doesn't explain may come after the host took the push: nobody knows whether it landed.
     if (err instanceof GitFailed && err.command === "push")
-      return { refused: pushRefusal(err.stderr), ...(unexplained(err.stderr) ? { lost: true as const } : {}) };
+      return { refused: refusedBranch(input.branches, err.stderr) + pushRefusal(err.stderr), ...(unexplained(err.stderr) ? { lost: true as const } : {}) };
     throw err;
   } finally {
     await rm(root, { recursive: true, force: true });
   }
+}
+
+/** Which branch of a stack the host refused, by the names Dispand gave it (the others fail as "atomic push failed"). */
+function refusedBranch(branches: PublishedBranch[], stderr: string): string {
+  if (branches.length < 2) return "";
+  const lines = stderr.split("\n").filter((l) => l.includes("!") && !l.includes("atomic push failed"));
+  const failed = branches.filter((b) => lines.some((l) => l.includes(`-> ${b.branch} (`)));
+  return failed.length ? `Nothing was pushed, because of ${failed.map((b) => b.branch).join(", ")}. ` : "Nothing was pushed. ";
 }
 
 /** Why the host refused a push, in words for the agent: never the host's own text, which may hold anything. */

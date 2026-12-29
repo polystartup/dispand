@@ -127,6 +127,8 @@ async function githubApi() {
   const hidden = new Set<string>();
   /** What a GET of a path answers, before the defaults below: a test's pull request or comparison. */
   const answers = new Map<string, unknown>();
+  /** The branches whose pull request GitHub refuses. */
+  const refuses = new Set<string>();
   const server = createServer((req, res) => {
     if (req.method === "GET" && answers.has(req.url ?? ""))
       return void res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify(answers.get(req.url ?? "")));
@@ -140,13 +142,15 @@ async function githubApi() {
     let raw = "";
     req.on("data", (d: Buffer) => (raw += d.toString()));
     req.on("end", () => {
-      seen.push({ path: req.url ?? "", authorization: req.headers.authorization ?? "", body: JSON.parse(raw || "null") });
+      const body = JSON.parse(raw || "null") as { head?: string } | null;
+      seen.push({ path: req.url ?? "", authorization: req.headers.authorization ?? "", body });
+      if (body?.head && refuses.has(body.head)) return void res.writeHead(422).end("{}");
       res.writeHead(201, { "content-type": "application/json" }).end(JSON.stringify({ number: 7, html_url: "https://github.com/acme/api/pull/7" }));
     });
   });
   const url = await listen(server);
   onTestFinished(() => void server.close());
-  return { url, seen, hidden, answers };
+  return { url, seen, hidden, answers, refuses };
 }
 
 /** The gateway at a local address, as the app serves it, for a real git to clone from. */
@@ -830,10 +834,10 @@ test("a push is staged on the server, not sent to the host: one branch from its 
     .where(and(eq(stagedPushes.runId, s.runId), eq(stagedPushes.branch, "dispand/rel")));
   expect(rel!.base).toBe(onHost("refs/heads/release"));
 
-  // Five pushes wait at most for a Job: a sixth branch is refused, and its pack isn't kept.
-  for (const n of [1, 2, 3]) expect((await push(`HEAD:refs/heads/dispand/more-${n}`)).out).toContain("Dispand staged");
-  expect((await push("HEAD:refs/heads/dispand/more-4")).out).toContain("this Job has 5 pushes waiting");
-  expect(await s.context.db.select().from(stagedPushes).where(eq(stagedPushes.runId, s.runId))).toHaveLength(5);
+  // Ten pushes wait at most for a Job: an eleventh branch is refused, and its pack isn't kept.
+  for (const n of [1, 2, 3, 4, 5, 6, 7, 8]) expect((await push(`HEAD:refs/heads/dispand/more-${n}`)).out).toContain("Dispand staged");
+  expect((await push("HEAD:refs/heads/dispand/more-9")).out).toContain("this Job has 10 pushes waiting");
+  expect(await s.context.db.select().from(stagedPushes).where(eq(stagedPushes.runId, s.runId))).toHaveLength(10);
 
   // The floors: not the default branch, one branch at a time, branches only.
   expect((await push("HEAD:refs/heads/main")).out).toContain("default branch");
@@ -980,4 +984,108 @@ test("a branch Dispand published for this agent may be replaced by a rebased pus
   git(other, "push", "-q", "origin", "HEAD:refs/heads/theirs");
   expect((await gitAsync(dir, "-c", auth, "fetch", "-q", "origin")).ok).toBe(true);
   expect((await gitAsync(dir, "-c", auth, "push", "--force", "origin", "HEAD:refs/heads/theirs")).out).toContain("isn't a fast-forward of the branch");
+});
+
+test("a stack is published as one: every branch lands or none does, then its pull requests open bottom first, each against the branch below", async () => {
+  const s = await setup();
+  expect(await s.checkout({ repository: "acme/api" })).toMatchObject({ result: { isError: false } });
+  const dir = join(s.work, "stacked");
+  const remote = `${s.url}/git/job/github.com/acme/api.git`;
+  const auth = `http.extraHeader=Authorization: Bearer ${s.token}`;
+  expect((await gitAsync(s.work, "-c", auth, "clone", "-q", remote, dir)).ok).toBe(true);
+  const ident = ["-c", "user.name=Agent", "-c", "user.email=agent@example.com"];
+  const hostGit = join(s.upstream.root, "acme", "api.git");
+  const onHost = (ref: string) => spawnSync("git", ["--git-dir", hostGit, "rev-parse", "--verify", "-q", ref]).stdout.toString().trim();
+  const staged = async (branch: string) =>
+    (
+      await s.context.db
+        .select()
+        .from(stagedPushes)
+        .where(and(eq(stagedPushes.runId, s.runId), eq(stagedPushes.branch, branch)))
+    )[0]!;
+  git(dir, "checkout", "-q", "-b", "dispand/a");
+  writeFileSync(join(dir, "a.txt"), "a\n");
+  git(dir, "add", ".");
+  git(dir, ...ident, "commit", "-qm", "Add a");
+  expect((await gitAsync(dir, "-c", auth, "push", "origin", "HEAD:refs/heads/dispand/a")).out).toContain("Dispand staged 1 commit");
+  const tipA = git(dir, "rev-parse", "HEAD").out.trim();
+  git(dir, "checkout", "-q", "-b", "dispand/b");
+  writeFileSync(join(dir, "b.txt"), "b\n");
+  git(dir, "add", ".");
+  git(dir, ...ident, "commit", "-qm", "Add b");
+  expect((await gitAsync(dir, "-c", auth, "push", "origin", "HEAD:refs/heads/dispand/b")).out).toContain("Dispand staged 2 commits");
+  const tipB = git(dir, "rev-parse", "HEAD").out.trim();
+  const [a, b] = [await staged("dispand/a"), await staged("dispand/b")];
+  const stack = (prB: Record<string, unknown> = { title: "B" }) => ({
+    repository: "acme/api",
+    stack: [
+      { branch: "dispand/a", staged: a.id, pull_request: { base: "main", title: "A" } },
+      { branch: "dispand/b", staged: b.id, pull_request: prB },
+    ],
+  });
+
+  // One card, each branch its own section, the upper pull request against the branch below.
+  const card = await publishCard(s.context.db, {
+    runId: s.runId,
+    payload: { kind: "permission", input: stack() },
+    about: { action: PUBLISH_BRANCH, toolId: s.toolId },
+  });
+  expect(card).toMatchObject({
+    stack: [
+      { branch: "dispand/a", newSha: tipA, pullRequest: { base: "main", title: "A" } },
+      { branch: "dispand/b", newSha: tipB, pullRequest: { base: "dispand/a", title: "B" } },
+    ],
+  });
+  // What a stack can't be: refused before anything is read.
+  expect(await s.publish(stack({ title: "B", base: "main" }))).toMatchObject({
+    result: { isError: true, text: expect.stringContaining("goes against the branch below it, dispand/a") },
+  });
+  expect(
+    await s.publish({
+      repository: "acme/api",
+      stack: [
+        { branch: "dispand/a", staged: a.id },
+        { branch: "dispand/a", staged: b.id },
+      ],
+    }),
+  ).toMatchObject({ result: { isError: true, text: expect.stringContaining("appears once") } });
+
+  // dispand/b appeared on the host since it was staged: nothing lands, dispand/a included, and the stagings stay.
+  const other = join(s.work, "other");
+  git(s.work, "clone", "-q", hostGit, other);
+  git(other, "push", "-q", "origin", "HEAD:refs/heads/dispand/b");
+  expect(await s.publish(stack())).toMatchObject({
+    result: { isError: true, text: expect.stringContaining("Nothing was pushed, because of dispand/b. The branch changed on the host") },
+  });
+  expect(onHost("refs/heads/dispand/a")).toBe("");
+  expect(await s.context.db.select().from(stagedPushes).where(eq(stagedPushes.runId, s.runId))).toHaveLength(2);
+  expect(s.api.seen).toEqual([]);
+
+  // Gone again: both land, then the pull requests open bottom first; one GitHub refuses leaves the branches pushed.
+  git(other, "push", "-q", "origin", ":refs/heads/dispand/b");
+  s.api.refuses.add("dispand/b");
+  expect(await s.publish(stack())).toMatchObject({
+    result: {
+      isError: true,
+      text: [
+        "Pushed 1 commit to dispand/a of acme/api: https://github.com/acme/api/tree/dispand/a.",
+        "Pushed 2 commits to dispand/b of acme/api: https://github.com/acme/api/tree/dispand/b.",
+        "Opened pull request #7 from dispand/a: https://github.com/acme/api/pull/7",
+        "The pull request of dispand/b wasn't opened: GitHub refused it (a pull request from this branch may exist already, or the base branch doesn't).",
+      ].join("\n"),
+    },
+  });
+  expect([onHost("refs/heads/dispand/a"), onHost("refs/heads/dispand/b")]).toEqual([tipA, tipB]);
+  expect(s.api.seen.map((r) => r.body)).toEqual([
+    { title: "A", head: "dispand/a", base: "main", body: "", draft: false },
+    { title: "B", head: "dispand/b", base: "dispand/a", body: "", draft: false },
+  ]);
+  expect(await s.context.db.select().from(stagedPushes).where(eq(stagedPushes.runId, s.runId))).toEqual([]);
+  const records = await s.context.db
+    .select({ branch: publishedBranches.branch, sha: publishedBranches.sha, pullRequest: publishedBranches.pullRequest })
+    .from(publishedBranches);
+  expect(records.toSorted((x, y) => x.branch.localeCompare(y.branch))).toEqual([
+    { branch: "dispand/a", sha: tipA, pullRequest: 7 },
+    { branch: "dispand/b", sha: tipB, pullRequest: null },
+  ]);
 });

@@ -8,7 +8,7 @@ import type { Work } from "../tools/sign-in-for.ts";
 import { repositoryKey } from "./open.ts";
 import { hostTips } from "./host.ts";
 import { recordPublished, recordPullRequest } from "./published.ts";
-import { inGitSlot, publishPack } from "./stage.ts";
+import { inGitSlot, publishPack, PUSH_LIMITS } from "./stage.ts";
 
 // `publish_branch` (`git/actions.ts`): a call that ran, approved or allowed as any action, sends what the Job's push staged
 // (`git/push.ts`) to the host with the tool it was called on, guarded by the branch's tip when it was staged, then opens the
@@ -18,24 +18,57 @@ import { inGitSlot, publishPack } from "./stage.ts";
 export type GitPlaces = { git: string; api: string };
 export const GITHUB: GitPlaces = { git: "https://github.com", api: "https://api.github.com" };
 
-/** What a call takes; its Approval's card reads the same (`publishCard`). */
-export const PublishArgs = z.strictObject({
-  repository: z.string().max(200),
-  branch: z.string().min(1).max(200),
-  staged: z.string().regex(/^push_[0-9A-Z]{26}$/),
-  pull_request: z
-    .strictObject({
-      base: z.string().min(1).max(200),
-      title: z.string().min(1).max(256),
-      body: z.string().max(65_536).optional(),
-      draft: z.boolean().optional(),
-    })
-    .optional(),
+const PullRequest = z.strictObject({
+  base: z.string().min(1).max(200),
+  title: z.string().min(1).max(256),
+  body: z.string().max(65_536).optional(),
+  draft: z.boolean().optional(),
 });
+const Staged = z.string().regex(/^push_[0-9A-Z]{26}$/);
+const Branch = z.string().min(1).max(200);
+
+/** What a call takes, one staged push or a stack of them, bottom first; its Approval's card reads the same (`publishCard`). */
+export const PublishArgs = z.union([
+  z.strictObject({ repository: z.string().max(200), branch: Branch, staged: Staged, pull_request: PullRequest.optional() }),
+  z.strictObject({
+    repository: z.string().max(200),
+    stack: z
+      .array(z.strictObject({ branch: Branch, staged: Staged, pull_request: PullRequest.partial({ base: true }).optional() }))
+      .min(2)
+      .max(PUSH_LIMITS.staged),
+  }),
+]);
+
+/** One branch of a call, with the pull request it opens. */
+export type Layer = { branch: string; staged: string; pull_request?: z.infer<typeof PullRequest> };
+
+/**
+ * A call's branches, bottom first: one, or a stack's, whose pull requests above the bottom go against the branch below. A
+ * string says why the call can't be what it asks.
+ */
+export function publishLayers(args: unknown): { repository: string; layers: Layer[]; stack: boolean } | string {
+  const parsed = PublishArgs.safeParse(args);
+  if (!parsed.success)
+    return "Give `repository` as owner/name, and `branch` as the Job pushed it with `staged` as its push's answer named it, or `stack` as a list of them, bottom first; `pull_request` needs `base` and `title`.";
+  const a = parsed.data;
+  if (!("stack" in a)) return { repository: a.repository, layers: [a], stack: false };
+  const layers: Layer[] = [];
+  for (const [i, { pull_request: pr, ...layer }] of a.stack.entries()) {
+    const below = a.stack[i - 1]?.branch;
+    if (a.stack.some((other, j) => j !== i && (other.branch === layer.branch || other.staged === layer.staged)))
+      return "Each branch of `stack` appears once, with its own staged push.";
+    if (pr && below && pr.base !== undefined && pr.base !== below)
+      return `In a stack, the pull request of ${layer.branch} goes against the branch below it, ${below}: leave out its \`base\`.`;
+    const base = below ?? pr?.base;
+    if (pr && !base) return "The bottom branch's `pull_request` needs `base`.";
+    layers.push({ ...layer, ...(pr && base ? { pull_request: { ...pr, base } } : {}) });
+  }
+  return { repository: a.repository, layers, stack: true };
+}
 
 const refusal = (text: string): ToolResult => ({ text, isError: true });
 
-/** Publishes the push the Job of `work` staged for `args.branch`, with the GitHub tool `toolId` and its token. */
+/** Publishes the pushes the Job of `work` staged for the call's branches, with the GitHub tool `toolId` and its token. */
 export async function publishBranch(
   deps: { db: Db; files?: FileStore; places?: GitPlaces },
   { toolId, mark, token }: { toolId: string; mark: string; token: string | undefined },
@@ -46,84 +79,113 @@ export async function publishBranch(
   if (!("runId" in work)) return refusal("Only a Job's session can publish a branch.");
   const files = deps.files;
   if (!files) return refusal("Publishing a branch isn't available here.");
-  const parsed = PublishArgs.safeParse(args);
-  if (!parsed.success)
-    return refusal(
-      "Give `repository` as owner/name, `branch` as the Job pushed it and `staged` as its push's answer named it; `pull_request` needs `base` and `title`.",
-    );
+  const call = publishLayers(args);
+  if (typeof call === "string") return refusal(call);
   // Without `.git`: a limit on the call reads the name that is written to, not another spelling of it.
-  const repo = parsed.data.repository.endsWith(".git") ? null : repositoryKey(parsed.data.repository);
+  const repo = call.repository.endsWith(".git") ? null : repositoryKey(call.repository);
   if (!repo) return refusal("`repository` must be owner/name, such as octo-org/api, without .git.");
-  const { branch, staged: stagedId, pull_request: pr } = parsed.data;
-  // The staging the call names, as approved: rows are never changed, a push again is a new one, so this is exactly what was staged.
-  const [staged] = await deps.db
-    .select()
-    .from(stagedPushes)
-    .where(and(eq(stagedPushes.id, stagedId), eq(stagedPushes.runId, work.runId), eq(stagedPushes.repository, repo.key), eq(stagedPushes.branch, branch)));
-  if (!staged)
-    return refusal(
-      `${stagedId} isn't staged for ${branch} of ${repo.owner}/${repo.name} (published, or pushed again since): push it with git, then call publish_branch with what its answer names.`,
-    );
-  // The credential that read the tips it builds on: another tool is another account, which this approval didn't cover.
-  if (staged.toolId !== toolId) return refusal("This push was staged through another GitHub tool: call publish_branch on that one, or push again.");
-  // Its credential changed since (another token, account or sign-in): what was staged with one account isn't published with another.
-  if (staged.mark !== mark)
-    return refusal("The tool's credential changed since this push was staged: push it again, then call publish_branch with what its answer names.");
+  const rows: (typeof stagedPushes.$inferSelect)[] = [];
+  for (const { branch, staged: stagedId } of call.layers) {
+    // The staging the call names, as approved: rows are never changed, a push again is a new one, so this is exactly what was staged.
+    const [staged] = await deps.db
+      .select()
+      .from(stagedPushes)
+      .where(and(eq(stagedPushes.id, stagedId), eq(stagedPushes.runId, work.runId), eq(stagedPushes.repository, repo.key), eq(stagedPushes.branch, branch)));
+    if (!staged)
+      return refusal(
+        `${stagedId} isn't staged for ${branch} of ${repo.owner}/${repo.name} (published, or pushed again since): push it with git, then call publish_branch with what its answer names.`,
+      );
+    // The credential that read the tips it builds on: another tool is another account, which this approval didn't cover.
+    if (staged.toolId !== toolId) return refusal("This push was staged through another GitHub tool: call publish_branch on that one, or push again.");
+    // Its credential changed since (another token, account or sign-in): what was staged with one account isn't published with another.
+    if (staged.mark !== mark)
+      return refusal("The tool's credential changed since this push was staged: push it again, then call publish_branch with what its answer names.");
+    rows.push(staged);
+  }
   if (!token) return refusal("The tool has no token: add one on its page.");
-  // A slot before the pack is read: what publications and stagings hold at once stays bounded.
-  const done = await inGitSlot(() => send({ ...deps, files }, { staged, token, repo, branch, pr }, signal));
+  // A slot before the packs are read: what publications and stagings hold at once stays bounded.
+  const layers = call.layers.map((l, i) => ({ staged: rows[i]!, pr: l.pull_request }));
+  const done = await inGitSlot(() => send({ ...deps, files }, { layers, token, repo, stack: call.stack }, signal));
   return done ?? refusal("Dispand is busy with other pushes: try again in a minute.");
 }
 
 async function send(
   deps: { db: Db; files: FileStore; places?: GitPlaces },
   {
-    staged,
+    layers,
     token,
     repo,
-    branch,
-    pr,
+    stack,
   }: {
-    staged: typeof stagedPushes.$inferSelect;
+    layers: { staged: typeof stagedPushes.$inferSelect; pr: Layer["pull_request"] }[];
     token: string;
     repo: { owner: string; name: string };
-    branch: string;
-    pr: z.infer<typeof PublishArgs>["pull_request"];
+    stack: boolean;
   },
   signal: AbortSignal,
 ): Promise<ToolResult> {
-  const pack = await deps.files.read(staged.runId, staged.id);
-  if (!pack) return refusal("The staged push is gone: push it again.");
+  const branches = [];
+  for (const { staged } of layers) {
+    const pack = await deps.files.read(staged.runId, staged.id);
+    if (!pack) return refusal(`The staged push of ${staged.branch} is gone: push it again.`);
+    branches.push({ branch: staged.branch, oldSha: staged.oldSha, base: staged.base, newSha: staged.newSha, pack });
+  }
   const places = deps.places ?? GITHUB;
   const remote = `${places.git}/${repo.owner}/${repo.name}.git`;
   const authorization = `Basic ${Buffer.from(`x-access-token:${token}`).toString("base64")}`;
-  // Read again now: the branch may have become the default one since it was staged.
+  // Read again now: a branch may have become the default one since it was staged.
   const tips = await hostTips(remote, authorization, signal);
   if (typeof tips === "string") return refusal("GitHub couldn't be read: try again later.");
   if (!tips.head) return refusal("The repository has no default branch any more (emptied, or none told): Dispand pushes only beside one.");
-  if (tips.head === `refs/heads/${branch}`) return refusal(`${branch} is now the repository's default branch: Dispand doesn't push to it.`);
-  const sent = await publishPack({
-    remote,
-    authorization,
-    insecure: !!deps.places,
-    branch,
-    oldSha: staged.oldSha,
-    base: staged.base,
-    newSha: staged.newSha,
-    pack,
-    signal,
-  });
+  const onDefault = branches.find((b) => tips.head === `refs/heads/${b.branch}`);
+  if (onDefault) return refusal(`${onDefault.branch} is now the repository's default branch: Dispand doesn't push to it.`);
+  const sent = await publishPack({ remote, authorization, insecure: !!deps.places, branches, signal });
   if ("refused" in sent) return { ...refusal(sent.refused), ...(sent.lost ? { unanswered: true as const } : {}) };
   // Landed: what was staged is done with.
-  await recordPublished(deps.db, staged);
-  await deps.files.delete(staged.runId, staged.id);
-  const n = staged.summary.commitCount;
-  const pushed = `Pushed ${n} commit${n === 1 ? "" : "s"} to ${branch} of ${repo.owner}/${repo.name}: https://github.com/${repo.owner}/${repo.name}/tree/${branch}`;
-  if (!pr) return { text: `${pushed}.`, isError: false };
-  if (signal.aborted) return { text: `${pushed}; the call was stopped before the pull request opened.`, isError: true };
-  const opened = await openPullRequest(places.api, token, repo, { head: branch, ...pr }, signal);
-  if ("number" in opened) await recordPullRequest(deps.db, staged, opened.number);
-  return publishedText(pushed, opened);
+  for (const { staged } of layers) {
+    await recordPublished(deps.db, staged);
+    await deps.files.delete(staged.runId, staged.id);
+  }
+  const pushedTo = (staged: typeof stagedPushes.$inferSelect) => {
+    const n = staged.summary.commitCount;
+    return `Pushed ${n} commit${n === 1 ? "" : "s"} to ${staged.branch} of ${repo.owner}/${repo.name}: https://github.com/${repo.owner}/${repo.name}/tree/${staged.branch}`;
+  };
+  if (!stack) {
+    const [{ staged, pr }] = layers as [(typeof layers)[0]];
+    const pushed = pushedTo(staged);
+    if (!pr) return { text: `${pushed}.`, isError: false };
+    if (signal.aborted) return { text: `${pushed}; the call was stopped before the pull request opened.`, isError: true };
+    const opened = await openPullRequest(places.api, token, repo, { head: staged.branch, ...pr }, signal);
+    if ("number" in opened) await recordPullRequest(deps.db, staged, opened.number);
+    return publishedText(pushed, opened);
+  }
+  // A stack's pull requests, bottom first: one that doesn't open leaves those above it unopened, the branches pushed.
+  const lines = layers.map(({ staged }) => `${pushedTo(staged)}.`);
+  for (const [i, { staged, pr }] of layers.entries()) {
+    if (!pr) continue;
+    const rest = layers
+      .slice(i)
+      .filter((l) => l.pr)
+      .map((l) => l.staged.branch);
+    const unopened = `Not opened: the pull requests of ${rest.join(", ")}.`;
+    if (signal.aborted)
+      return { text: [...lines, `The call was stopped before the pull request of ${staged.branch} opened.`, unopened].join("\n"), isError: true };
+    const opened = await openPullRequest(places.api, token, repo, { head: staged.branch, ...pr }, signal);
+    if ("number" in opened) {
+      await recordPullRequest(deps.db, staged, opened.number);
+      lines.push(`Opened pull request #${opened.number} from ${staged.branch}: ${opened.url}`);
+      continue;
+    }
+    const why = opened.lost
+      ? `${opened.error} Whether the pull request of ${staged.branch} opened is unknown: check on GitHub before asking again.`
+      : `The pull request of ${staged.branch} wasn't opened: ${opened.error}`;
+    return {
+      text: [...lines, why, ...(rest.length > 1 ? [`Not opened: the pull requests of ${rest.slice(1).join(", ")}.`] : [])].join("\n"),
+      isError: true,
+      ...(opened.lost ? { unanswered: true as const } : {}),
+    };
+  }
+  return { text: lines.join("\n"), isError: false };
 }
 
 /** What the agent is told once the branch landed: the pull request, or why not; one whose answer was lost is uncertain, never failed. */

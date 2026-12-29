@@ -1519,6 +1519,9 @@
   "publish": {
     "label": "Ce que ce push envoie",
     "gone": "Ce push n’est plus en attente (publié, ou poussé à nouveau depuis) : l’autoriser ne ferait rien. Refusez-le, et l’agent pousse à nouveau pour une nouvelle approbation.",
+    "stack_one": "Publie {{count}} branche de {{repository}}.",
+    "stack_other": "Publie {{count}} branches de {{repository}} ensemble, de bas en haut : toutes arrivent, ou aucune.",
+    "layer": "Ce que ce push apporte sur {{branch}}",
     "new_one": "Crée la branche {{branch}} sur {{repository}} avec {{count}} nouveau commit.",
     "new_other": "Crée la branche {{branch}} sur {{repository}} avec {{count}} nouveaux commits.",
     "onto_one": "Ajoute {{count}} commit à {{branch}} de {{repository}}, après {{from}}.",
