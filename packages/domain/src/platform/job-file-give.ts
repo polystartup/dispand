@@ -31,13 +31,12 @@ export async function handleJobFileGive(request: Request, app: PlatformApp, id: 
     inJobTrace(job, () =>
       inSpan(traces, "files.give", { "dispand.job.id": job.runId }, errorKind, async () => {
         let result = "not-found";
-        let body: ReadableStream<Uint8Array> | null | undefined;
         try {
           const rights = ID.test(id) ? await rightsOf(app.db, job) : null;
           // `allowed(FILES_READ, rights)`, as `fileForRunner` reads it (no import cycle with `tools.ts`).
           const may = rights && (rights.only ? rights.only.includes("files_read") : !rights.stem);
           const [file] = may ? await readableFiles(app.db, job, rights, [id]) : [];
-          body = file && (await app.files.stream(file.ownerId, file.id));
+          const body = file && (await app.files.stream(file.ownerId, file.id));
           if (!file || !body) return Response.json({ error: "Not found" }, { status: 404, headers: { "cache-control": "no-store" } });
           result = "ok";
           await recordAuditAfter(app.db, giveEntry(job, file));
@@ -52,8 +51,6 @@ export async function handleJobFileGive(request: Request, app: PlatformApp, id: 
           });
         } catch (err) {
           result = "error";
-          // Opened and not handed on: its file closes now.
-          await body?.cancel().catch(() => undefined);
           logError("job file not given to a tool", err, { ref: job.runId });
           return Response.json({ error: "Not served" }, { status: 500 });
         } finally {

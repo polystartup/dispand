@@ -421,8 +421,7 @@ function gitIn(root: string, input: Pick<StageInput, "authorization" | "insecure
       child.on("close", (code) => finish(code === 0 ? null : o.refuse ? new Refusal(o.refuse) : new GitFailed(args[0]!, stderr)));
       child.stdin.on("error", () => undefined);
       // The file stream owns its file: however git ends (early, killed, never started), the pipeline or `finish` closes it.
-      if (o.stdin && settled) child.stdin.destroy();
-      else if (o.stdin) {
+      if (o.stdin) {
         file = createReadStream(o.stdin);
         pipeline(file, child.stdin).catch(() => undefined);
       } else child.stdin.end(o.input ?? "");
