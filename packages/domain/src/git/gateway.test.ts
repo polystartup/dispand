@@ -624,6 +624,15 @@ test("a push is staged on the server, not sent to the host: one branch from its 
   } finally {
     PUSH_LIMITS.packBytes = was;
   }
+  // A step that fails for no reason the agent can act on: refused, to try again, and nothing is staged.
+  const put = s.context.files.put;
+  s.context.files.put = () => Promise.reject(new Error("disk gone"));
+  try {
+    expect((await push("HEAD:refs/heads/dispand/hello")).out).toContain("Dispand couldn't stage the push: try again later");
+    expect(await s.context.db.select().from(stagedPushes).where(eq(stagedPushes.runId, s.runId))).toEqual([]);
+  } finally {
+    s.context.files.put = put;
+  }
   // A staged pack counts in the organization's files: past its limit, nothing is staged, and no pack is left.
   const organization = sql`(select organization_id from workspaces where id = (select workspace_id from runs where id = ${s.runId}))`;
   const used = async () => {
