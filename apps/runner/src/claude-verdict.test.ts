@@ -143,6 +143,19 @@ test.each(["Agent", "Task"])(
   },
 );
 
+test.each(["Agent", "Task"])("a subagent (%s) past the helpers' caps is refused in every mode, told who asks; no other tool is", async (name) => {
+  const asked: [string | undefined, string | undefined][] = [];
+  const ctx = (mode: (typeof MODES)[number]) => ({
+    ...context(mode, { native: "allow" }),
+    helperRefusal: (agentId: string | undefined, toolUseId: string | undefined) => (asked.push([agentId, toolUseId]), "Too many."),
+  });
+  for (const mode of MODES) {
+    expect(await toolVerdict(ctx(mode), name, {}, "/work", { agentId: "t1", toolUseId: "call-1" })).toEqual(deny("Too many."));
+    expect(await toolVerdict(ctx(mode), "Read", {}, "/work", { agentId: "t1" })).not.toEqual(deny("Too many."));
+  }
+  expect(asked).toEqual(MODES.map(() => ["t1", "call-1"]));
+});
+
 test("a steered session's edit inside the boundary asks the owner, whatever else would allow it; its reads stay free", async () => {
   const ask = { decision: "ask", reason: "Dispand asks the owner about every file edit in this conversation.", question: "tool" };
   // Default mode is what a steered start runs in (`asRun`).
