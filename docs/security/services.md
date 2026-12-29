@@ -41,14 +41,18 @@
   A `git push` to it is **staged, never sent on** (`git/push.ts`): its discovery lists the host's branches as the
   tool's credential reads them; the push must name one branch (`refs/heads/*`, not the default one, no delete), from
   the branch's real tip on the host, never a tip the push claims. The server's own git (`git/stage.ts`, run as
-  `plugins/git.ts` runs it, the credential in its environment) fetches that tip one commit deep, completes the thin
+  `plugins/git.ts` runs it, the credential in its environment) fetches that tip one commit deep (and the commits a push builds on past it, sixteen at most, as another branch it grew from: only branch tips the host advertises, never a commit it serves by its id alone), completes the thin
   pack against it and checks it (`index-pack --fix-thin --fsck-objects`), refuses objects it can't account for, a
   push that isn't a fast-forward, more than 1,000 commits, a pack over 100 MiB or a file over 100 MiB, and reads the
-  commits, files and flags (CI configuration, submodules, links, large files, LFS pointers) itself. The objects are
-  kept as one pack in the file store, under the Job's id (`staged_pushes`, 5 at most a Job), until `publish_branch`
+  commits, files (a rename with its old path) and flags (CI configuration, submodules, links, large files, LFS pointers, and a file changed in a commit but not in the result) itself, the flags from every new commit, not only the result: what one commit adds and a later one removes still lands in the history. Its discovery advertises `no-thin`, so git sends whole objects, never deltas on what only another branch holds. The objects are
+  kept as one pack in the file store, under the Job's id (`staged_pushes`, 5 at most a Job, counted in the organization's files limit as an attachment is, `dispand_staged_push_usage`, and recorded in the Audit as `tool.pushStaged`; the count is checked with the Job's row locked; the summary keeps at most 200 commits, their subjects cut at 300 characters, 1,000 files and 1,000 flags, and refuses a path over 1,024 characters rather than cut it), until `publish_branch`
   sends them; git prints the branch as rejected with "staged: call publish_branch". `publish_branch`, served like
   `checkout_repository` and checked as any action (it asks by default, its limits read `repository` and `branch`), sends
-  them with the tool it is called on, the one that staged them only (`git/publish.ts`): the staged pack and the host's
+  them with the tool it is called on, the one that staged them only and with the same credential (its `toolMark`, kept
+  with the staging), so a token or sign-in changed since publishes nothing (`git/publish.ts`). Its Approval's card is
+  read from the staged row the call names (`git/card.ts`), never the agent's words: the commits, files and flags above
+  and the pull request; the arguments approved are the ones run, and a staging never changes, so what the card shows
+  is what lands. The staged pack and the host's
   tips it builds on, pushed with `--force-with-lease` on the tip it was staged from (or "absent" for a new branch), so
   exactly what was approved lands or nothing does; then the pull request it asks for, through the REST API with the same
   token. The host's own refusals (a protected branch, a rule, workflow files the token may not change) are reported in

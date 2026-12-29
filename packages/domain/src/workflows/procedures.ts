@@ -45,6 +45,7 @@ import { waitOf } from "../questions/move.ts";
 import { memberName } from "../questions/receive.ts";
 import { proposalView } from "../platform/proposals.ts";
 import { uncertainOf } from "../tools/effects.ts";
+import { publishCard } from "../git/card.ts";
 import { loadToolSchemas } from "../tools/executor.ts";
 import { newId } from "../ids.ts";
 import { message, type Message } from "../messages/index.ts";
@@ -486,6 +487,8 @@ export async function runQuestion(
     ...(typeof reader === "string" && by ? { answeredBy: by } : {}),
     ...(typeof reader === "string" && consultRunId ? { consultRunId } : {}),
     proposal: q.proposalId ? await proposalView(db, reader, q.proposalId) : null,
+    // A publish_branch Approval's: the staged push it lands, from the server's row.
+    publish: await publishCard(db, q),
   };
 }
 

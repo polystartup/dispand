@@ -10,15 +10,19 @@ import { Readable } from "node:stream";
 import { and, eq, sql } from "drizzle-orm";
 import { expect, onTestFinished, test } from "vitest";
 import { PUSH_LIMITS } from "./stage.ts";
-import { jobRepositories, runners, runs, stagedPushes, stepRuns, toolEffects, tools } from "../db/schema.ts";
+import { audit, jobRepositories, organizations, questions, runners, runs, stagedPushes, stepRuns, toolEffects, toolSignInAgents, tools } from "../db/schema.ts";
 import { seenPrint } from "../agents/tool-ask.ts";
 import { toolingOf } from "../engine/tooling.ts";
 import { removeRunContent } from "../retention/runs.ts";
 import { router } from "../rpc/router.ts";
-import { asCli, ownerContext, runnerWithClis } from "../runners/test-support.ts";
+import { asCli, launchedStep, ownerContext, personContext, runnerWithClis } from "../runners/test-support.ts";
 import { InstalledTools } from "../tools/executor.ts";
+import { signInFor } from "../tools/sign-in-for.ts";
+import { signInOwn } from "../tools/test-support-own.ts";
 import type { ToolConnector } from "../tools/mcp.ts";
 import { jobTokenOf } from "../platform/token.ts";
+import { CHECKOUT_REPOSITORY, PUBLISH_BRANCH } from "./actions.ts";
+import { publishCard } from "./card.ts";
 import { GIT_LIMITS, handleGitGateway } from "./gateway.ts";
 
 const git = (cwd: string, ...args: string[]) => {
@@ -338,6 +342,26 @@ test("checkout_repository checks what it opens, at most ten a Job, and isn't sen
   expect(readFileSync(join(s.work, "src", "README.md"), "utf8")).toBe("hello from acme\n");
 });
 
+test("a person's private account is never the gateway's: where a call would use one, the Job's fetch is refused and the host isn't asked", async () => {
+  const s = await setup();
+  expect(await s.checkout({ repository: "acme/api" })).toMatchObject({ result: { isError: false } });
+  // The tool now of private accounts, and the Job its owner's own chat, signed in and known to the agent: a call of it uses that account.
+  await s.context.db.update(tools).set({ signInMode: "private" }).where(eq(tools.id, s.toolId));
+  await s.context.db
+    .update(runs)
+    .set({ conversationId: s.runId, def: sql`jsonb_set(${runs.def}, '{trigger,field,type}', '"chat"')` })
+    .where(eq(runs.id, s.runId));
+  const signInId = await signInOwn(s.context, s.toolId, s.context.ownerId, "own");
+  await s.context.db.insert(toolSignInAgents).values({ signInId, agentId: s.agentId });
+  const [tool] = await s.context.db.select().from(tools).where(eq(tools.id, s.toolId));
+  expect(await signInFor(s.context.db, tool!, { runId: s.runId, agentId: s.agentId })).toMatchObject({ mine: { id: signInId }, asks: false });
+  const asked = s.upstream.seen.length;
+  const refused = await s.clone("acme/api");
+  expect(refused.ok).toBe(false);
+  expect(refused.out).toContain("This Job may not use the tool's account.");
+  expect(s.upstream.seen).toHaveLength(asked);
+});
+
 test("what the host answers otherwise reaches git as a reason: refused, failed, unreachable, or the Job's bytes spent mid-fetch", async () => {
   const s = await setup();
   for (const repository of ["acme/missing", "acme/broken", "acme/api"]) expect(await s.checkout({ repository })).toMatchObject({ result: { isError: false } });
@@ -412,6 +436,22 @@ test("a push is staged on the server, not sent to the host: one branch from its 
   } finally {
     PUSH_LIMITS.packBytes = was;
   }
+  // A staged pack counts in the organization's files: past its limit, nothing is staged, and no pack is left.
+  const organization = sql`(select organization_id from workspaces where id = (select workspace_id from runs where id = ${s.runId}))`;
+  const used = async () => {
+    const [o] = await s.context.db
+      .select({ used: organizations.filesUsedBytes })
+      .from(organizations)
+      .where(sql`${organizations.id} = ${organization}`);
+    return Number(o!.used);
+  };
+  const before = await used();
+  await s.context.db.execute(sql`update organizations set files_quota_bytes = ${before + 1} where id = ${organization}`);
+  expect((await push("HEAD:refs/heads/dispand/hello")).out).toContain("files are at their limit");
+  expect(await s.context.db.select().from(stagedPushes).where(eq(stagedPushes.runId, s.runId))).toEqual([]);
+  expect(await used()).toBe(before);
+  await s.context.db.execute(sql`update organizations set files_quota_bytes = null where id = ${organization}`);
+
   const staged = await push("HEAD:refs/heads/dispand/hello");
   expect(staged.ok).toBe(false);
   expect(staged.out).toContain("(staged: call publish_branch)");
@@ -420,6 +460,13 @@ test("a push is staged on the server, not sent to the host: one branch from its 
   expect(row).toMatchObject({ repository: "acme/api", branch: "dispand/hello", oldSha: null, toolId: s.toolId });
   expect(row!.summary).toMatchObject({ commitCount: 1, commits: [{ subject: "Say hello", author: "Agent" }], files: [{ path: "README.md", status: "M" }] });
   expect(await s.context.files.read(s.runId, row!.id)).not.toBeNull();
+  expect(await used()).toBe(before + row!.bytes);
+  // In the Audit, with ids and counts only.
+  const [staging] = await s.context.db
+    .select()
+    .from(audit)
+    .where(and(eq(audit.jobId, s.runId), eq(audit.action, "tool.pushStaged")));
+  expect(staging).toMatchObject({ resourceType: "tool", resourceId: s.toolId, details: { stagedPushId: row!.id, commits: 1, files: 1 } });
   // The host has no such branch: nothing was sent to it.
   expect(spawnSync("git", ["--git-dir", join(s.upstream.root, "acme", "api.git"), "branch", "--list", "dispand/*"]).stdout.toString()).toBe("");
 
@@ -430,6 +477,54 @@ test("a push is staged on the server, not sent to the host: one branch from its 
   const rows = await s.context.db.select().from(stagedPushes).where(eq(stagedPushes.runId, s.runId));
   expect(rows).toHaveLength(1);
   expect(await s.context.files.read(s.runId, row!.id)).toBeNull();
+
+  // Its Approval's card: the staged row the call names, as the server read it; the earlier staging, or another tool's, shows nothing to land.
+  const asking = (input: Record<string, unknown>, toolId = s.toolId) =>
+    publishCard(s.context.db, { runId: s.runId, payload: { kind: "permission", input }, about: { action: PUBLISH_BRANCH, toolId } });
+  const pr = { base: "main", title: "Say hello", draft: true };
+  expect(await asking({ repository: "Acme/API", branch: "dispand/hello", staged: rows[0]!.id, pull_request: pr })).toEqual({
+    repository: "acme/api",
+    branch: "dispand/hello",
+    oldSha: null,
+    newSha: rows[0]!.newSha,
+    summary: expect.objectContaining({
+      commitCount: 2,
+      commits: [expect.objectContaining({ subject: "Again" }), expect.objectContaining({ subject: "Say hello" })],
+    }),
+    pullRequest: { base: "main", title: "Say hello", body: "", draft: true },
+  });
+  expect(await asking({ repository: "acme/api", branch: "dispand/hello", staged: row!.id })).toEqual({ gone: true });
+  expect(await asking({ repository: "acme/api.git", branch: "dispand/hello", staged: rows[0]!.id })).toEqual({ gone: true });
+  // On an Approval, the card reaches only the person it is addressed to: a colleague's Inbox lists neither.
+  const step = await launchedStep(s.context.db, s.runId);
+  await s.context.db.insert(questions).values({
+    id: "q_publish",
+    ownerId: s.context.ownerId,
+    addresseeId: s.context.ownerId,
+    runId: s.runId,
+    stepRunId: step.id,
+    sessionId: step.sessionId,
+    runnerQuestionId: "rq_publish",
+    placement: "notifications",
+    kind: "approval",
+    status: "pending",
+    payload: {
+      kind: "permission",
+      toolName: "publish_branch",
+      input: { repository: "acme/api", branch: "dispand/hello", staged: rows[0]!.id },
+      canAlwaysAllow: false,
+    },
+    about: { tool: "GitHub", action: PUBLISH_BRANCH, description: "", toolId: s.toolId },
+  });
+  const listed = async (as: typeof s.context) => (await call(router.questions.list, { status: "pending" }, { context: as })).find((q) => q.id === "q_publish");
+  expect((await listed(s.context))?.publish).toMatchObject({ repository: "acme/api", branch: "dispand/hello", newSha: rows[0]!.newSha });
+  expect(await listed({ ...(await personContext(s.context, "pat", "member")), tools: s.context.tools })).toBeUndefined();
+  await s.context.db.delete(questions).where(eq(questions.id, "q_publish"));
+  // Not Dispand's action: another tool's publish_branch has its own card.
+  expect(await asking({ repository: "acme/api", branch: "dispand/hello", staged: rows[0]!.id }, "tool_other")).toBeNull();
+  expect(
+    await publishCard(s.context.db, { runId: s.runId, payload: { kind: "permission", input: {} }, about: { action: CHECKOUT_REPOSITORY, toolId: s.toolId } }),
+  ).toBeNull();
 
   // Published: exactly what was staged lands on the host, the pull request opens with the tool's token, and the staging goes.
   const head = git(dir, "rev-parse", "HEAD").out.trim();
@@ -457,6 +552,8 @@ test("a push is staged on the server, not sent to the host: one branch from its 
   // Recorded as any call that changes something (`tool_effects`): one whose answer was lost would be uncertain, never redone unasked.
   const effects = await s.context.db.select().from(toolEffects).where(eq(toolEffects.runId, s.runId));
   expect(effects.filter((e) => e.action === "publish_branch").map((e) => e.state)).toContain("done");
+  // Published, its pack no longer counts.
+  expect(await used()).toBe(before);
   expect(await s.publish({ repository: "acme/api", branch: "dispand/hello", staged: rows[0]!.id })).toMatchObject({
     result: { isError: true, text: expect.stringContaining("isn't staged") },
   });
@@ -484,11 +581,40 @@ test("a push is staged on the server, not sent to the host: one branch from its 
   expect(await s.publish({ repository: "acme/api", branch: "dispand/hello", staged: third!.id })).toMatchObject({
     result: { isError: true, text: expect.stringContaining("default branch") },
   });
+  // No default branch told, as an empty repository's: neither published nor staged.
+  git(hostGit, "symbolic-ref", "HEAD", "refs/heads/unborn");
+  expect(await s.publish({ repository: "acme/api", branch: "dispand/hello", staged: third!.id })).toMatchObject({
+    result: { isError: true, text: expect.stringContaining("no default branch") },
+  });
+  expect((await push("HEAD:refs/heads/dispand/other")).out).toContain("no default branch yet");
   git(hostGit, "symbolic-ref", "HEAD", "refs/heads/main");
   expect(await s.publish({ repository: "acme/api", branch: "dispand/hello", staged: third!.id })).toMatchObject({
     result: { isError: true, text: expect.stringContaining("changed on the host") },
   });
   expect(onHost("refs/heads/dispand/hello")).toBe(theirs);
+
+  // A branch grown from another one than the default, changing a file only that one holds: git sends whole objects
+  // (`no-thin`), so no delta needs a base Dispand wasn't told of, and the card counts from that branch.
+  git(moved, "checkout", "-q", "-b", "release", "origin/main");
+  writeFileSync(join(moved, "data.txt"), Array.from({ length: 3000 }, (_, i) => `row ${i} of the release data\n`).join(""));
+  git(moved, "add", ".");
+  git(moved, "commit", "-qm", "Release data");
+  git(moved, "push", "-q", "origin", "release");
+  expect((await gitAsync(dir, "-c", auth, "fetch", "-q", "origin")).ok).toBe(true);
+  git(dir, "checkout", "-q", "-b", "dispand/rel", "origin/release");
+  writeFileSync(join(dir, "data.txt"), readFileSync(join(dir, "data.txt"), "utf8") + "one more row\n");
+  git(dir, ...ident, "commit", "-qam", "One more row");
+  expect((await push("HEAD:refs/heads/dispand/rel")).out).toContain("Dispand staged 1 commit (1 file changed) for dispand/rel");
+  const [rel] = await s.context.db
+    .select()
+    .from(stagedPushes)
+    .where(and(eq(stagedPushes.runId, s.runId), eq(stagedPushes.branch, "dispand/rel")));
+  expect(rel!.base).toBe(onHost("refs/heads/release"));
+
+  // Five pushes wait at most for a Job: a sixth branch is refused, and its pack isn't kept.
+  for (const n of [1, 2, 3]) expect((await push(`HEAD:refs/heads/dispand/more-${n}`)).out).toContain("Dispand staged");
+  expect((await push("HEAD:refs/heads/dispand/more-4")).out).toContain("this Job has 5 pushes waiting");
+  expect(await s.context.db.select().from(stagedPushes).where(eq(stagedPushes.runId, s.runId))).toHaveLength(5);
 
   // The floors: not the default branch, one branch at a time, branches only.
   expect((await push("HEAD:refs/heads/main")).out).toContain("default branch");
@@ -496,4 +622,9 @@ test("a push is staged on the server, not sent to the host: one branch from its 
   expect((await push(":refs/heads/dispand/hello")).ok).toBe(false);
   expect((await gitAsync(dir, "-c", auth, "push", "origin", "HEAD:refs/heads/a", "HEAD:refs/heads/b")).out).toContain("push one branch at a time");
   expect((await push("HEAD:refs/tags/v1")).out).toContain("branches only");
+  // Its tool's token changed since it was staged: what one account staged isn't published with another.
+  await call(router.tools.update, { id: s.toolId, headers: { authorization: "Bearer ghp_other456" } }, { context: s.context });
+  expect(await s.publish({ repository: "acme/api", branch: "dispand/hello", staged: third!.id })).toMatchObject({
+    result: { isError: true, text: expect.stringContaining("credential changed") },
+  });
 });

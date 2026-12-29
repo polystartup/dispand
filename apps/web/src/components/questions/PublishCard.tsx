@@ -1,0 +1,117 @@
+import { visibleDeep } from "@dispand/domain/visible-text";
+import { useTranslation } from "react-i18next";
+
+/** A `publish_branch` Approval's push, as the server staged it (`git/card.ts`), or `gone` once it isn't staged any more. */
+export type PublishView =
+  | {
+      repository: string;
+      branch: string;
+      oldSha: string | null;
+      newSha: string;
+      summary: {
+        commits: { sha: string; subject: string; author: string }[];
+        commitCount: number;
+        files: { path: string; from?: string; added: number | null; removed: number | null; status: "A" | "M" | "D" | "R" | "T" }[];
+        fileCount: number;
+        flags: { flag: "ci-config" | "submodule" | "large-file" | "symlink" | "lfs-pointer" | "in-history"; path: string }[];
+        from?: string;
+      };
+      pullRequest: { base: string; title: string; body: string; draft: boolean } | null;
+    }
+  | { gone: true };
+
+const short = (sha: string) => sha.slice(0, 7);
+
+/** A list that scrolls past its height, with its end marked for a group of Approvals to know it was read (`ApprovalGroup`). */
+function Scrolled({ label, children }: { label: string; children: React.ReactNode }) {
+  return (
+    <div
+      role="group"
+      // A scrolling box must be reachable by keyboard to be read (axe: scrollable-region-focusable).
+      // oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex
+      tabIndex={0}
+      aria-label={label}
+      className="max-h-56 overflow-auto rounded-xl bg-hover p-3 font-mono text-[12.5px] focus-visible:outline-2 focus-visible:outline-accent"
+    >
+      {children}
+      <span aria-hidden data-edge className="-mt-px block h-px" />
+    </div>
+  );
+}
+
+/** What allowing a `publish_branch` call lands: the commits, the files and what to look at twice, then the pull request it opens. */
+export function PublishCard({ card: staged }: { card: PublishView }) {
+  const { t } = useTranslation("questions");
+  // The agent's branch, commits, paths and pull request, shown with their hidden characters written out (`visibleText`).
+  const card = visibleDeep(staged);
+  if ("gone" in card)
+    return (
+      <p role="alert" className="rounded-lg bg-hover px-3 py-2 text-[13px] text-danger">
+        {t("publish.gone")}
+      </p>
+    );
+  const { summary, pullRequest: pr } = card;
+  return (
+    <section aria-label={t("publish.label")} className="flex flex-col gap-3 text-[14px]">
+      <p>
+        {card.oldSha
+          ? t("publish.onto", { count: summary.commitCount, branch: card.branch, repository: card.repository, from: short(card.oldSha) })
+          : t("publish.new", { count: summary.commitCount, branch: card.branch, repository: card.repository })}
+      </p>
+      {summary.from && <p className="text-danger">{t("publish.from", { from: summary.from })}</p>}
+      {summary.flags.length > 0 && (
+        <div role="note" className="rounded-lg bg-hover px-3 py-2 text-[13px]">
+          <p className="font-medium text-danger">{t("publish.flagsTitle")}</p>
+          <ul className="mt-1 space-y-0.5">
+            {summary.flags.map((f) => (
+              <li key={`${f.flag} ${f.path}`}>
+                {t(`publish.flag.${f.flag}`)}: <code className="font-mono">{f.path}</code>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+      <Scrolled label={t("publish.commits", { count: summary.commitCount })}>
+        <ul>
+          {summary.commits.map((c) => (
+            <li key={c.sha} className="break-words">
+              <span className="text-muted">{short(c.sha)}</span> {c.subject} <span className="text-muted">· {c.author}</span>
+            </li>
+          ))}
+        </ul>
+        {summary.commitCount > summary.commits.length && (
+          <p className="mt-1 text-muted">{t("publish.moreCommits", { count: summary.commitCount - summary.commits.length })}</p>
+        )}
+      </Scrolled>
+      <Scrolled label={t("publish.files", { count: summary.fileCount })}>
+        <ul>
+          {summary.files.map((f) => (
+            <li key={f.path} className="break-words">
+              <span className="text-muted" title={t(`publish.status.${f.status}`)}>
+                {f.status}
+              </span>{" "}
+              {f.from ? t("publish.renamed", { from: f.from, path: f.path }) : f.path}{" "}
+              <span className="text-muted">{f.added === null ? t("publish.binary") : `+${f.added} −${f.removed}`}</span>
+            </li>
+          ))}
+        </ul>
+        {summary.fileCount > summary.files.length && (
+          <p className="mt-1 text-muted">{t("publish.moreFiles", { count: summary.fileCount - summary.files.length })}</p>
+        )}
+      </Scrolled>
+      {pr ? (
+        <div className="space-y-1">
+          <p>{t(pr.draft ? "publish.draftPullRequest" : "publish.pullRequest", { base: pr.base, branch: card.branch })}</p>
+          <p className="font-medium break-words">{pr.title}</p>
+          {pr.body && (
+            <Scrolled label={t("publish.pullRequestBody")}>
+              <p className="whitespace-pre-wrap break-words font-sans">{pr.body}</p>
+            </Scrolled>
+          )}
+        </div>
+      ) : (
+        <p className="text-muted">{t("publish.noPullRequest")}</p>
+      )}
+    </section>
+  );
+}

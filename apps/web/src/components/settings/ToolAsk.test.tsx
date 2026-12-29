@@ -84,3 +84,12 @@ test.each(["run", "ask", "off"] as const)("an action on %s whose calls aren't kn
   expect(screen.queryByText(/30 days/)).toBeNull();
   expect(screen.getByRole("checkbox", { name: "Enable Mail search", hidden: true }).hasAttribute("aria-describedby")).toBe(false);
 });
+
+test("publish_branch set to run says plainly that pushes then land without anyone seeing their commits", () => {
+  const publish = { name: "publish_branch", description: "Pushes a staged branch.", readOnly: false, last30Days: unused };
+  const warning = "Running without asking: the agent's pushes go to GitHub without anyone seeing their commits first.";
+  const { rerender } = render(<ToolAsk tool="GitHub" actions={[{ ...publish, permission: "ask" }]} onChange={() => {}} />);
+  expect(screen.queryByText(warning)).toBeNull();
+  rerender(<ToolAsk tool="GitHub" actions={[{ ...publish, permission: "run" }]} onChange={() => {}} />);
+  expect(screen.getByText(warning)).toBeTruthy();
+});

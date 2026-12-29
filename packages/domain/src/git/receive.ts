@@ -11,7 +11,8 @@ const FLUSH = Buffer.from("0000");
 export const ZERO = "0".repeat(40);
 const SHA = /^[0-9a-f]{40}$/;
 /** What the gateway offers a push: one report, its progress on side band 2, no deletes, no atomic or options. */
-const CAPABILITIES = "report-status side-band-64k ofs-delta quiet object-format=sha1 agent=git/dispand";
+// `no-thin`: git sends whole objects, never a delta on one only a branch it wasn't told of holds (`stagePush`).
+const CAPABILITIES = "report-status side-band-64k ofs-delta no-thin quiet object-format=sha1 agent=git/dispand";
 
 /** The pkt-lines of `data` from `at`, up to a flush: each line's payload, and where what follows starts. Null if malformed. */
 export function pktLines(data: Uint8Array, at = 0, maxLines = Infinity): { lines: Buffer[]; end: number } | null {

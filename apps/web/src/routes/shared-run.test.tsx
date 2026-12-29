@@ -221,6 +221,7 @@ test.each([
     createdAt: new Date(0),
     about: null,
     proposalId: null,
+    publish: null,
     rootId: null,
     proposal: null,
   } as const;

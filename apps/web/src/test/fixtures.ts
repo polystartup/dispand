@@ -214,6 +214,7 @@ export const questionRow = (given: Partial<Outputs["questions"]["list"][number]>
   consults: [],
   about: null,
   proposalId: null,
+  publish: null,
   rootId: null,
   ...given,
 });

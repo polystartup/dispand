@@ -293,6 +293,14 @@ const ALLOWED: [string, string, string, number, Kind][] = [
     1,
     "identity",
   ],
+  // The Audit row of a push a Job staged names the Job's person, as the Job's own rows do.
+  [
+    "git/push.ts",
+    "stage",
+    'await recordAudit(tx, { workspaceId: run.workspaceId, ownerId: run.ownerId, actor: { type: "job", runId: job.runId }, agentId: run.agentId, jobId: job.runId, action: "tool.pushStaged", resource: { type: "tool", id: grant.toolId }, details: { stagedPushId: id, ...(had ? { replacedPushId: had.id } : {}), commits: staged.summary.commitCount, files: staged.summary.fileCount, }, });',
+    1,
+    "identity",
+  ],
   // The Audit row of a poll item a failed Job hands back names the Job's person, as the Job's own rows do.
   [
     "engine/poll-retry.ts",

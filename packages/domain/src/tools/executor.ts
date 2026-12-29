@@ -302,7 +302,7 @@ export class InstalledTools {
       const publish = () =>
         publishBranch(
           { db: this.db, files: this.options.files, places: this.options.places },
-          { toolId: current.id, token: /^Bearer (\S+)$/.exec(target.headers.authorization ?? "")?.[1] },
+          { toolId: current.id, mark: toolMark(this.secrets, chosen), token: /^Bearer (\S+)$/.exec(target.headers.authorization ?? "")?.[1] },
           work,
           args,
           signal,

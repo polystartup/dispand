@@ -200,6 +200,13 @@ See [Files](../data/files.md).
 | Address a plugin gives an MCP server | 1,048,576 characters; one with a longer address isn't imported | Fixed |
 | Fetching a Git source of plugins or skills | Cut at 60 seconds or 200 MiB | Fixed |
 | A skill directory search | 8 queries, 8 results each, only skills with at least 100 installs | Fixed |
+| Repositories a Job opens with GitHub's **checkout_repository** | 10 | Fixed |
+| What one fetch of an opened repository brings | 1 GiB | Fixed |
+| What a Job fetches from all its repositories | 2 GiB | Fixed |
+| One fetch of an opened repository, to its last byte | 10 minutes | Fixed |
+| One `git push` of a Job | 100 MiB, 1,000 new commits, no file over 100 MiB | Fixed |
+| Pushes a Job keeps staged for **publish_branch** | 5 branches; a new push to one of them replaces its staged push | Fixed |
+| A file the **publish_branch** card flags as large | Over 10 MiB | Fixed |
 
 See [Tools](../tools/tools.md), [Skills](../tools/skills.md) and [Plugins](../tools/plugins.md).
 

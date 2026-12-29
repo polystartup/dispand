@@ -107,7 +107,7 @@ export async function grantOf(
   app: PlatformApp,
   job: JobIdentity,
   repo: { owner: string; name: string; key: string },
-): Promise<{ toolId: string; authorization: string } | { result: Result; refused: string }> {
+): Promise<{ toolId: string; mark: string; authorization: string } | { result: Result; refused: string }> {
   const [opened] = await app.db
     .select({ toolId: jobRepositories.toolId, mark: jobRepositories.mark })
     .from(jobRepositories)
@@ -122,7 +122,7 @@ export async function grantOf(
   if (!opened) return { result: "not-opened", refused: `This Job hasn't opened ${repo.owner}/${repo.name}: call checkout_repository first.` };
   const authorization = await credentialOf(app, job, { ...opened, repository: `${repo.owner}/${repo.name}` });
   if (typeof authorization !== "string") return { result: "refused", refused: authorization.refused };
-  return { toolId: opened.toolId, authorization };
+  return { toolId: opened.toolId, mark: opened.mark, authorization };
 }
 
 async function serve(

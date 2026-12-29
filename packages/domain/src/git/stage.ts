@@ -44,14 +44,18 @@ export async function inGitSlot<T>(work: () => Promise<T>): Promise<T | null> {
   }
 }
 
-export type PushFlag = "ci-config" | "submodule" | "large-file" | "symlink" | "lfs-pointer";
+/** `in-history`: changed in a new commit, not in the result, so its content lands in the branch's history only. */
+export type PushFlag = "ci-config" | "submodule" | "large-file" | "symlink" | "lfs-pointer" | "in-history";
 export type PushSummary = {
   commits: { sha: string; subject: string; author: string }[];
   /** All the new commits, past what `commits` lists. */
   commitCount: number;
-  files: { path: string; added: number | null; removed: number | null; status: "A" | "M" | "D" | "R" | "T" }[];
+  /** `from`: a renamed file's old path. */
+  files: { path: string; from?: string; added: number | null; removed: number | null; status: "A" | "M" | "D" | "R" | "T" }[];
   fileCount: number;
   flags: { flag: PushFlag; path: string }[];
+  /** A new branch grown from another branch than the default one: that branch, whose changes it carries too. */
+  from?: string;
 };
 
 export type StageInput = {
@@ -62,6 +66,8 @@ export type StageInput = {
   /** The branch's tip on the host now, null for a new branch; and the default branch's, a new branch's likely base. */
   tip: string | null;
   defaultTip: string | null;
+  /** Every branch the host advertised, and its tip: the only commits a thin pack may build on past those two (`stagePush`). */
+  advertised: { branch: string; sha: string }[];
   newSha: string;
   pack: Uint8Array;
   /** Tests only: a host on plain http, or a local path. */
@@ -83,6 +89,15 @@ class GitFailed extends Error {
 const SHA = /^[0-9a-f]{40}$/;
 /** What git may write out: the kept pack, completed, may pass the pushed one a little. */
 const MAX_OUTPUT = 128 * 1024 * 1024;
+/** What the card keeps of a commit's subject and author name, and the longest path it shows (`summarize`). */
+const MAX_SUBJECT = 300;
+const MAX_AUTHOR = 100;
+const MAX_PATH = 1024;
+// Never between the two halves of a character: a lone one is refused when the summary is stored.
+const cut = (text: string, most: number) => (text.length > most ? `${text.slice(0, most - 1).replace(/[\uD800-\uDBFF]$/, "")}…` : text);
+/** The most commits a thin pack may build on past the host's tips it was told of (`stagePush`). */
+const MAX_MORE_BASES = 16;
+const UNACCOUNTED = "The push refers to objects Dispand doesn't have: fetch the branch, rebase onto it so it holds every file, and push again.";
 /** The address space one git of a staging may take, in KiB (its pack windows above are kept small to fit). */
 const GIT_MEMORY_KB = 1024 * 1024;
 
@@ -106,15 +121,27 @@ export async function stagePush(input: StageInput): Promise<Staged | { refused: 
     });
     const type = (await git(["cat-file", "-t", input.newSha], repo, { refuse: "The push doesn't hold the commit it names." })).toString().trim();
     if (type !== "commit") throw new Refusal("The push doesn't name a commit.");
-    const not = bases.map((b) => `^${b}`);
-    // Every object of the new commits is here or on the host's tips: a merge of another branch, or a partial clone's
-    // missing files, is refused, so what is approved is all of what lands.
-    const missing = (await git(["rev-list", "--objects", "--missing=print", input.newSha, ...not], repo))
-      .toString()
-      .split("\n")
-      .filter((l) => l.startsWith("?"));
-    if (missing.length)
-      throw new Refusal("The push refers to objects Dispand doesn't have: fetch the branch, rebase onto it so it holds every file, and push again.");
+    const missingFrom = async (have: string[]) =>
+      (await git(["rev-list", "--objects", "--missing=print", input.newSha, ...have.map((b) => `^${b}`)], repo))
+        .toString()
+        .split("\n")
+        .filter((l) => l.startsWith("?"))
+        .map((l) => l.slice(1).trim());
+    // A thin pack builds on any branch the host advertised: a new branch from another one than the default, say. The
+    // commits it names but doesn't hold are fetched too, one commit deep, as the tips were.
+    let missing = await missingFrom(bases);
+    // Only a branch tip the host advertises cuts the review short: a commit it still serves by its id alone (a deleted
+    // branch's) is no base, so what it holds stays missing and the push is refused.
+    const tips = missing.filter((m) => SHA.test(m) && input.advertised.some((a) => a.sha === m));
+    const more = tips.length <= MAX_MORE_BASES ? tips : [];
+    if (more.length) {
+      await git(["fetch", "-q", "--depth", "1", "--no-tags", "--", input.remote, ...more], repo, { refuse: UNACCOUNTED });
+      missing = await missingFrom([...bases, ...more]);
+    }
+    // Every object of the new commits is here or on the host: a partial clone's missing files are refused, so what is
+    // approved is all of what lands.
+    if (missing.length) throw new Refusal(UNACCOUNTED);
+    const not = [...bases, ...more].map((b) => `^${b}`);
     if (input.tip && !(await isAncestor(git, repo, input.tip, input.newSha)))
       throw new Refusal("The push isn't a fast-forward of the branch: fetch it, rebase onto it and push again.");
     // Every new file, in any of the new commits, not only the last one's: the host refuses a push holding one too large.
@@ -129,8 +156,24 @@ export async function stagePush(input: StageInput): Promise<Staged | { refused: 
     if (commitCount === 0) throw new Refusal("The push has no new commit.");
     if (commitCount > PUSH_LIMITS.commits)
       throw new Refusal(`The push has ${commitCount} new commits, more than ${PUSH_LIMITS.commits}: split the work into smaller pushes.`);
-    const base = input.tip ?? (input.defaultTip && (await isAncestor(git, repo, input.defaultTip, input.newSha)) ? input.defaultTip : null);
+    // What the card counts from: the branch's tip, else the first of what it grew from (the default branch first).
+    let base = input.tip;
+    for (const from of input.tip ? [] : [input.defaultTip, ...more])
+      if (from && (await isAncestor(git, repo, from, input.newSha))) {
+        base = from;
+        break;
+      }
     const summary = await summarize(git, repo, { newSha: input.newSha, not, base, commitCount });
+    // Grown from another branch than the default: the card names it, and flags the CI configuration it carries from it,
+    // which would run on the new branch though no commit of the push changed it.
+    if (!input.tip && base && input.defaultTip && base !== input.defaultTip) {
+      summary.from = input.advertised.find((a) => a.sha === base)?.branch ?? base;
+      const carried = (await git(["diff-tree", "-r", "-z", "--name-only", "--no-renames", input.defaultTip, base], repo)).toString("utf8").split("\0");
+      for (const path of carried.filter((path) => isCiConfig(path)))
+        if (!summary.flags.some((f) => f.flag === "ci-config" && f.path === path)) summary.flags.push({ flag: "ci-config", path });
+      if (summary.flags.length > PUSH_LIMITS.summaryFiles)
+        throw new Refusal(`The push has more than ${PUSH_LIMITS.summaryFiles} files to look at twice: split the work into smaller pushes.`);
+    }
     // Without what publishing fetches again (the tip, and the base): the pack holds the rest, whatever else was excluded here.
     const kept = [...new Set([input.tip, base].filter((b): b is string => !!b))].map((b) => `^${b}`);
     const pack = await git(["pack-objects", "--revs", "--stdout", "-q"], repo, { input: `${input.newSha}\n${kept.join("\n")}\n` });
@@ -144,6 +187,12 @@ export async function stagePush(input: StageInput): Promise<Staged | { refused: 
 }
 
 type Git = (args: string[], cwd: string, o?: { stdin?: string; input?: string; refuse?: string }) => Promise<Buffer>;
+
+const isCiConfig = (path: string) => path.startsWith(".github/workflows/") || path === ".gitlab-ci.yml";
+
+/** A `--raw` record's status line: modes, objects and a status, then its path(s) as the records after it. */
+const RAW = /^:[0-7]{6} [0-7]{6} [0-9a-f]{40,64} [0-9a-f]{40,64} [A-Z][0-9]{0,3}$/;
+const UNREAD = "The push's changed files couldn't all be read for the card: nothing was staged.";
 
 const isAncestor = (git: Git, repo: string, ancestor: string, of: string) =>
   git(["merge-base", "--is-ancestor", ancestor, of], repo).then(
@@ -159,59 +208,124 @@ async function summarize(
   const log = (await git(["log", "-z", `--max-count=${PUSH_LIMITS.summaryCommits}`, "--format=%H%x00%an%x00%s", newSha, ...not], repo)).toString("utf8");
   const fields = log.split("\0");
   const commits: PushSummary["commits"] = [];
-  for (let i = 0; i + 2 < fields.length; i += 3) commits.push({ sha: fields[i]!.trim(), author: fields[i + 1]!, subject: fields[i + 2]! });
+  // A subject or a name past its cap is cut on the card: the commits land as they are, and their sha names them whole.
+  for (let i = 0; i + 2 < fields.length; i += 3)
+    commits.push({ sha: fields[i]!.trim(), author: cut(fields[i + 1]!, MAX_AUTHOR), subject: cut(fields[i + 2]!, MAX_SUBJECT) });
   // From the base, else from nothing: a branch of its own history lists all it holds.
   const from = base ?? (await git(["hash-object", "-t", "tree", "--stdin"], repo, { input: "" })).toString().trim();
   const raw = (await git(["diff-tree", "-r", "-z", "-M", "--raw", "--no-commit-id", from, newSha], repo)).toString("utf8").split("\0");
   const numstat = (await git(["diff-tree", "-r", "-z", "-M", "--numstat", "--no-commit-id", from, newSha], repo)).toString("utf8").split("\0");
-  const entries: { status: string; newMode: string; newBlob: string; path: string }[] = [];
+  const entries: { status: string; newMode: string; newBlob: string; path: string; from?: string }[] = [];
   for (let i = 0; i < raw.length - 1;) {
-    const [, newMode, , newBlob, status] = raw[i]!.slice(1).split(" ");
-    const renamed = status!.startsWith("R") || status!.startsWith("C");
-    entries.push({ status: status![0]!, newMode: newMode!, newBlob: newBlob!, path: raw[renamed ? i + 2 : i + 1]! });
+    if (!RAW.test(raw[i]!) || raw[i + 1] === undefined) throw new Refusal(UNREAD);
+    const [, newMode, , newBlob, status] = raw[i]!.slice(1).split(" ") as [string, string, string, string, string];
+    const renamed = status.startsWith("R") || status.startsWith("C");
+    entries.push({ status: status[0]!, newMode, newBlob, path: raw[renamed ? i + 2 : i + 1]!, ...(renamed ? { from: raw[i + 1]! } : {}) });
     i += renamed ? 3 : 2;
   }
-  const counts = new Map<string, [number | null, number | null]>();
-  for (let i = 0; i < numstat.length - 1;) {
-    const [added, removed, path] = numstat[i]!.split("\t");
-    const n = (s: string | undefined) => (s === "-" || s === undefined ? null : Number(s));
-    // A rename: the counts' line ends empty, then the old and the new path.
-    if (path === "") {
-      counts.set(numstat[i + 2]!, [n(added), n(removed)]);
-      i += 3;
-    } else {
-      counts.set(path!, [n(added), n(removed)]);
-      i += 1;
-    }
+  // Each file's line counts, in the order `--raw` listed it: a path may hold tabs, so a line splits at its first two only, and
+  // a rename's ends empty before its old and new paths. A record that doesn't match its file stages nothing.
+  const counts = entries.map(() => [null, null] as [number | null, number | null]);
+  const n = (s: string) => (s === "-" ? null : Number(s));
+  let at = 0;
+  for (const [i, e] of entries.entries()) {
+    const line = numstat[at] ?? "";
+    const first = line.indexOf("\t");
+    const second = first < 0 ? -1 : line.indexOf("\t", first + 1);
+    const path = second < 0 ? null : line.slice(second + 1);
+    const matches = e.from ? path === "" && numstat[at + 1] === e.from && numstat[at + 2] === e.path : path === e.path;
+    if (!matches) throw new Refusal(UNREAD);
+    counts[i] = [n(line.slice(0, first)), n(line.slice(first + 1, second))];
+    at += e.from ? 3 : 1;
   }
-  const flags: PushSummary["flags"] = [];
-  const blobs = entries.filter((e) => e.status !== "D" && SHA.test(e.newBlob) && e.newMode !== "160000");
+  if (at !== numstat.length - 1) throw new Refusal(UNREAD);
+  // The flags read every new commit, not only the result: what a commit adds and a later one removes still lands in the
+  // branch's history (`--no-renames`: a renamed file is its old path removed and its new one added, both read).
+  const history = (await git(["log", "-z", "--raw", "--no-renames", "--no-abbrev", "--diff-merges=first-parent", "--format=", newSha, ...not], repo))
+    .toString("utf8")
+    .split("\0");
+  const changes: { status: string; newMode: string; newBlob: string; path: string }[] = [];
+  for (let i = 0; i + 1 < history.length; i += 2) {
+    const head = history[i]!.replace(/^\n+/, "");
+    if (!head.startsWith(":")) break;
+    const [, newMode, , newBlob, status] = head.slice(1).split(" ");
+    changes.push({ status: status![0]!, newMode: newMode!, newBlob: newBlob!, path: history[i + 1]! });
+  }
+  // And the result itself, against the base: what a merge brings in from another parent is in no first-parent diff.
+  const result = entries.flatMap((e) => [
+    { status: e.status, newMode: e.newMode, newBlob: e.newBlob, path: e.path },
+    ...(e.from ? [{ status: "D", newMode: "000000", newBlob: "", path: e.from }] : []),
+  ]);
+  const read = [...changes.map((e) => ({ ...e, history: true })), ...result.map((e) => ({ ...e, history: false }))];
+  const blobs = [...new Set(read.filter((e) => e.status !== "D" && SHA.test(e.newBlob) && e.newMode !== "160000").map((e) => e.newBlob))];
   const sizes = new Map<string, number>();
   if (blobs.length) {
-    const checked = (
-      await git(["cat-file", "--batch-check=%(objectname) %(objectsize)"], repo, { input: blobs.map((b) => b.newBlob).join("\n") + "\n" })
-    ).toString();
+    const checked = (await git(["cat-file", "--batch-check=%(objectname) %(objectsize)"], repo, { input: blobs.join("\n") + "\n" })).toString();
     for (const line of checked.split("\n")) {
       const [sha, size] = line.split(" ");
       if (sha && size) sizes.set(sha, Number(size));
     }
   }
-  for (const e of entries) {
-    if (e.path.startsWith(".github/workflows/") || e.path === ".gitlab-ci.yml") flags.push({ flag: "ci-config", path: e.path });
-    if (e.status === "D") continue;
-    if (e.newMode === "160000" || e.path === ".gitmodules") flags.push({ flag: "submodule", path: e.path });
-    if (e.newMode === "120000") flags.push({ flag: "symlink", path: e.path });
-    const size = sizes.get(e.newBlob) ?? 0;
-    if (size > PUSH_LIMITS.fileBytes) throw new Refusal(`${e.path} is larger than 100 MiB, more than the host takes: keep large files out of the branch.`);
-    if (size > PUSH_LIMITS.largeFile) flags.push({ flag: "large-file", path: e.path });
-    else if (size < 200 && e.newMode !== "120000" && e.newMode !== "160000") {
-      const head = await git(["cat-file", "blob", e.newBlob], repo);
-      if (head.toString("latin1").startsWith("version https://git-lfs.github.com/spec/")) flags.push({ flag: "lfs-pointer", path: e.path });
+  // Content a commit wrote that neither the result nor the base holds at that path, an earlier version of a file the
+  // result keeps included: it lands in the history only.
+  // A path with a line break can't be asked one per line: it stays unheld, so flagged, never hidden.
+  const paths = [...new Set(changes.filter((e) => e.status !== "D" && !e.path.includes("\n")).map((e) => e.path))];
+  const held = new Set<string>();
+  if (paths.length) {
+    const revs = [newSha, ...(base ? [base] : [])];
+    const asked = paths.flatMap((path) => revs.map((r) => `${r}:${path}`));
+    const answered = (await git(["cat-file", "--batch-check=%(objectname)"], repo, { input: asked.join("\n") + "\n" })).toString().split("\n");
+    asked.forEach((a, i) => {
+      if (SHA.test(answered[i] ?? "")) held.add(`${a.slice(a.indexOf(":") + 1)}\0${answered[i]}`);
+    });
+  }
+  // Every file smaller than an LFS pointer may be (Git LFS's own limit: under 1024 bytes) read once, in one git.
+  const small = [
+    ...new Set(
+      read.filter((e) => e.status !== "D" && e.newMode !== "120000" && e.newMode !== "160000" && (sizes.get(e.newBlob) ?? 1024) < 1024).map((e) => e.newBlob),
+    ),
+  ];
+  const pointers = new Set<string>();
+  if (small.length) {
+    const out = await git(["cat-file", "--batch"], repo, { input: small.join("\n") + "\n" });
+    for (let at = 0; at < out.length;) {
+      const end = out.indexOf(10, at);
+      const [sha, , size] = out.subarray(at, end).toString("latin1").split(" ");
+      const length = Number(size);
+      if (
+        out
+          .subarray(end + 1, end + 1 + length)
+          .toString("latin1")
+          .startsWith("version https://git-lfs.github.com/spec/")
+      )
+        pointers.add(sha!);
+      at = end + 1 + length + 1;
     }
   }
-  const files = entries.slice(0, PUSH_LIMITS.summaryFiles).map((e) => {
-    const [added, removed] = counts.get(e.path) ?? [null, null];
-    return { path: e.path, added, removed, status: (["A", "M", "D", "R", "T"].includes(e.status) ? e.status : "M") as PushSummary["files"][number]["status"] };
+  const flagged = new Map<string, PushSummary["flags"][number]>();
+  const flag = (f: PushFlag, path: string) => flagged.set(`${f}\0${path}`, { flag: f, path });
+  for (const e of read) {
+    if (isCiConfig(e.path)) flag("ci-config", e.path);
+    if (e.history && e.status !== "D" && !held.has(`${e.path}\0${e.newBlob}`)) flag("in-history", e.path);
+    if (e.status === "D") continue;
+    if (e.newMode === "160000" || e.path === ".gitmodules") flag("submodule", e.path);
+    if (e.newMode === "120000") flag("symlink", e.path);
+    const size = sizes.get(e.newBlob) ?? 0;
+    if (size > PUSH_LIMITS.fileBytes) throw new Refusal(`${e.path} is larger than 100 MiB, more than the host takes: keep large files out of the branch.`);
+    if (size > PUSH_LIMITS.largeFile) flag("large-file", e.path);
+    else if (pointers.has(e.newBlob)) flag("lfs-pointer", e.path);
+  }
+  // Every flag is on the card, or the push is refused: none is cut.
+  if (flagged.size > PUSH_LIMITS.summaryFiles)
+    throw new Refusal(`The push has more than ${PUSH_LIMITS.summaryFiles} files to look at twice: split the work into smaller pushes.`);
+  const flags = [...flagged.values()];
+  // A path is never cut: the card names each file as it lands, so a longer one is refused.
+  const long = [...entries.flatMap((e) => (e.from ? [e.path, e.from] : [e.path])), ...changes.map((e) => e.path)].find((p) => p.length > MAX_PATH);
+  if (long) throw new Refusal(`The push has a path longer than ${MAX_PATH} characters (${long.slice(0, 60)}…): shorten it.`);
+  const files = entries.slice(0, PUSH_LIMITS.summaryFiles).map((e, i) => {
+    const [added, removed] = counts[i]!;
+    const status = (["A", "M", "D", "R", "T"].includes(e.status) ? e.status : e.status === "C" ? "A" : "M") as PushSummary["files"][number]["status"];
+    return { path: e.path, ...(e.from && status === "R" ? { from: e.from } : {}), added, removed, status };
   });
   return { commits, commitCount, files, fileCount: entries.length, flags };
 }
@@ -358,7 +472,7 @@ export async function publishPack(input: PublishInput): Promise<{ ok: true } | {
 }
 
 /** Why the host refused a push, in words for the agent: never the host's own text, which may hold anything. */
-function pushRefusal(stderr: string): string {
+export function pushRefusal(stderr: string): string {
   if (/stale info|fetch first|non-fast-forward|already exists/i.test(stderr))
     return "The branch changed on the host since this push was staged: fetch it, rebase onto it and push again.";
   if (/protected branch|GH006|GH013|rule violations/i.test(stderr))

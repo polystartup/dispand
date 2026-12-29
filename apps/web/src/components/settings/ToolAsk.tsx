@@ -86,6 +86,8 @@ export function ToolAsk({
                   </label>
                 )}
               </div>
+              {/* Dispand's publish_branch (`git/actions.ts`): set to run, nobody sees a push's commits before they land. */}
+              {a.name === "publish_branch" && a.permission === "run" && <p className="mt-0.5 pl-6 text-[12px] text-danger">{t("toolAsk.publishRuns")}</p>}
               {line && (
                 <p id={`${id}-${i}`} className="mt-0.5 pl-6 text-[12px] text-faint">
                   {line}
