@@ -124,7 +124,14 @@ test("a copy of an agent starts as its copy, says what stays behind, and leaves 
   ] as never);
   const user = show(<ExistingStart from="agent_1" />);
   expect((await screen.findByLabelText<HTMLInputElement>("Name")).value).toBe("Copy of Clerk");
-  for (const item of ["Memory", "Jobs and conversations", "Remembered approvals", "Budget", "Triggers", "Native plugins, unless a manager makes the copy"])
+  for (const item of [
+    "Memory",
+    "Jobs and conversations",
+    "Remembered approvals",
+    "Budget",
+    "Triggers",
+    "Native plugins, unless someone who can install plugins makes the copy",
+  ])
     expect(screen.getByText(item)).toBeTruthy();
   expect(screen.queryByText("Stem")).toBeNull();
   await user.clear(screen.getByLabelText("Name"));

@@ -87,7 +87,7 @@ test("a member is told that its native plugins stay behind; a manager, whose cop
   fake.agents.nativePlugins.mockResolvedValue(["plugin_1"]);
   const user = show({ name: "Clerk" });
   await user.click(screen.getByRole("button", { name: "Make a private copy" }));
-  expect(await screen.findByText(/Nor will its native plugins, which only a manager grants\./)).toBeTruthy();
+  expect(await screen.findByText(/Nor will its native plugins, which only someone who can install plugins grants\./)).toBeTruthy();
   cleanup();
   workspace.role = "manager";
   const manager = show({ name: "Clerk" });
