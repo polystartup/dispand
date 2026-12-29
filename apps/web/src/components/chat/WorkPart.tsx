@@ -1,4 +1,4 @@
-import type { ToolCallMessagePartComponent } from "@assistant-ui/react";
+import { type ToolCallMessagePartComponent, useAuiState } from "@assistant-ui/react";
 import { ChevronRight, FileText, Globe, Pencil, SquareTerminal, Wrench } from "lucide-react";
 import { Collapsible } from "radix-ui";
 import { createContext, type ReactNode, useContext, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
@@ -163,6 +163,9 @@ function Steps({ steps }: { steps: WorkStep[] }) {
 /** Only the live Stem conversation animates. Transcripts and other agents keep the ordinary dot. */
 export const StemTurn = createContext<"running" | "done" | null>(null);
 
+/** The thread's: told while the answer is pressed or the steps wait for the pointer, so it doesn't follow the bottom either. */
+export const HoldFollow = createContext<((held: boolean) => void) | null>(null);
+
 export const WorkPart: ToolCallMessagePartComponent<WorkArgs> = ({ args }) => {
   const { t } = useTranslation("chat");
   const stem = useContext(StemTurn);
@@ -182,11 +185,19 @@ export const WorkPart: ToolCallMessagePartComponent<WorkArgs> = ({ args }) => {
   const wasLive = useRef(args.live);
   // A finger down on the answer: a touch screen may not say `:hover` until the tap is over.
   const pressed = useRef(false);
+  // The same press, for the thread: it doesn't follow the bottom while it lasts (`HoldFollow`).
+  const [pressing, setPressing] = useState(false);
   useEffect(() => {
     const message = root.current?.closest("[data-message-id]");
     if (!args.live || !message) return;
-    const down = () => (pressed.current = true);
-    const up = () => (pressed.current = false);
+    const down = () => {
+      pressed.current = true;
+      setPressing(true);
+    };
+    const up = () => {
+      pressed.current = false;
+      setPressing(false);
+    };
     message.addEventListener("pointerdown", down);
     message.addEventListener("pointerleave", up);
     window.addEventListener("pointerup", up);
@@ -196,6 +207,8 @@ export const WorkPart: ToolCallMessagePartComponent<WorkArgs> = ({ args }) => {
       message.removeEventListener("pointerleave", up);
       window.removeEventListener("pointerup", up);
       window.removeEventListener("pointercancel", up);
+      // Ended, the steps' own wait (`held`) takes over from the press.
+      setPressing(false);
     };
   }, [args.live]);
   useLayoutEffect(() => {
@@ -209,6 +222,17 @@ export const WorkPart: ToolCallMessagePartComponent<WorkArgs> = ({ args }) => {
     message.addEventListener("pointerleave", leave, { once: true });
     return () => message.removeEventListener("pointerleave", leave);
   }, [args.live]);
+  // What lands under the answer as the person presses it (the conversation's cost, at the turn's end) would scroll the
+  // thread to follow it, moving the answer from under the pointer as surely as the fold would.
+  const holdFollow = useContext(HoldFollow);
+  // Only the last message's: a pointer resting on an earlier answer doesn't keep the thread from following the next turn.
+  const last = useAuiState((s) => s.message.isLast);
+  const holding = (held || pressing) && last;
+  useLayoutEffect(() => {
+    if (!holding || !holdFollow) return;
+    holdFollow(true);
+    return () => holdFollow(false);
+  }, [holding, holdFollow]);
   return (
     <Collapsible.Root
       ref={root}

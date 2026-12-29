@@ -13,6 +13,7 @@ import {
   useAui,
   useAuiEvent,
   useAuiState,
+  useThreadViewportStore,
   type AppendMessage,
   type AssistantRuntime,
   type TextMessagePartComponent,
@@ -69,7 +70,7 @@ import { FilePart } from "./FilePart.tsx";
 import { SetupPart } from "./SetupPart.tsx";
 import { EventPart } from "./EventPart.tsx";
 import { SwitchPart } from "./SwitchPart.tsx";
-import { StemTurn, WorkPart } from "./WorkPart.tsx";
+import { HoldFollow, StemTurn, WorkPart } from "./WorkPart.tsx";
 import { BrowserRun } from "./BrowserLive.tsx";
 import { MessageAttachment } from "./Attachment.tsx";
 import { ConversationPerson, useConversationPerson } from "./reader.ts";
@@ -614,6 +615,26 @@ function ReadyMadeStarters() {
 }
 
 /** Only settle a reply whose turn we saw running. An old end time in a loaded chat stays still. */
+/**
+ * Inside the viewport: while a message asks (`HoldFollow`), the thread doesn't follow the bottom (`onHeld`), and after, it
+ * takes it up again if it followed it before and the person didn't scroll meanwhile: turning it off stops the library's.
+ */
+function FollowHolder({ onHeld, children }: { onHeld: (held: boolean) => void; children: ReactNode }) {
+  const viewport = useThreadViewportStore();
+  const from = useRef<number | null>(null);
+  const hold = useCallback(
+    (held: boolean) => {
+      const state = viewport.getState();
+      const element = state.element.viewport;
+      if (held) from.current = state.isAtBottom && element ? element.scrollTop : null;
+      else if (from.current !== null && element?.scrollTop === from.current) state.scrollToBottom({ behavior: "instant" });
+      onHeld(held);
+    },
+    [viewport, onHeld],
+  );
+  return <HoldFollow.Provider value={hold}>{children}</HoldFollow.Provider>;
+}
+
 function useStemTurn(step: RunSnapshot["steps"][number] | undefined, stoppedTurn?: string) {
   const [seen, setSeen] = useState<string | null>(null);
   if (!step || step.paused || step.status !== "running" || (stoppedTurn && step.turnId === stoppedTurn)) {
@@ -690,6 +711,8 @@ function ChatThreadView({
   const questions = new Map((run?.questions ?? []).map((q) => [q.id, { ...q, trial }]));
   const stacks = proposalStacks(messages, (id) => !!questions.get(id)?.proposalId);
   const root = useRef<HTMLDivElement>(null);
+  // While a turn's steps wait for the pointer to leave its message (`WorkPart`), the thread doesn't follow the bottom.
+  const [followHeld, setFollowHeld] = useState(false);
   // Stem's first send: once the message shows, its greeting fades where it was as the message fades in (the
   // composer already waits at the bottom), and leaves when the message's fade, the longer, ends. Only after a send here, so a conversation that loads shows at once. The app's reduced motion ends the fade at once (tokens.css).
   const [greetingLeaves, setGreetingLeaves] = useState(false);
@@ -713,7 +736,7 @@ function ChatThreadView({
               {/* A long draft can exceed the remaining height in landscape. Let the whole thread scroll to Send. */}
               <ThreadPrimitive.Root ref={root} className="relative flex min-h-0 flex-1 flex-col overflow-y-auto">
                 <ThreadPrimitive.Viewport
-                  autoScroll={!empty || !welcome}
+                  autoScroll={(!empty || !welcome) && !followHeld}
                   className={
                     centeredWelcome
                       ? `relative flex min-h-24 flex-1 flex-col overflow-y-auto pt-3 pb-4 focus-visible:-outline-offset-2 ${empty ? "justify-center-safe" : ""} ${welcome && (empty || leaving) ? "[container:chat/size]" : ""}`
@@ -753,7 +776,9 @@ function ChatThreadView({
                   >
                     <StemTurn.Provider value={stemTurn}>
                       <BrowserRun.Provider value={browserTarget}>
-                        <ThreadPrimitive.Messages>{threadMessage}</ThreadPrimitive.Messages>
+                        <FollowHolder onHeld={setFollowHeld}>
+                          <ThreadPrimitive.Messages>{threadMessage}</ThreadPrimitive.Messages>
+                        </FollowHolder>
                       </BrowserRun.Provider>
                     </StemTurn.Provider>
                   </div>
