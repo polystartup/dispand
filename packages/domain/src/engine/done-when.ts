@@ -1,6 +1,6 @@
 import { and, eq, inArray, or, sql } from "drizzle-orm";
 import type { Db, Tx } from "../db/client.ts";
-import { audit, events, rows, type RunTrigger, tables } from "../db/schema.ts";
+import { audit, events, type JobProof, rows, type RunTrigger, tables } from "../db/schema.ts";
 import { queryProblem } from "../data/query.ts";
 import { fieldSchemas, valuesMeet } from "../data/rows.ts";
 import { stored } from "../messages/index.ts";
@@ -13,14 +13,19 @@ export const ROW_WRITES = ["rows_create", "rows_update"];
 /** A CSV import counts once it added a row: its row says how many (`items`), none for a dry run. */
 export const IMPORT = "rows_import_file";
 
+/** What `checkResult` found: why the Job missed its check (a stored message) or null, and what it checked, as proof. */
+export type CheckResult = { missed: string | null; proof: JobProof[] };
+
 /**
- * Why a Job that ended well missed the check it started with (a stored message), or null when it holds. A check that
- * can't be read any more (its table or a field deleted, a condition that no longer fits its field) is skipped: a
- * deletion fails no Job, and the trigger's sheet says so (`doneWhenProblem`).
+ * Checks a Job that ended well against the check it started with: why it missed it, and each part checked, passed or
+ * not, as its proof. A check that can't be read any more (its table or a field deleted, a condition that no longer fits
+ * its field) is skipped, with no proof: a deletion fails no Job, and the trigger's sheet says so (`doneWhenProblem`).
  */
-export async function missedCheck(tx: Tx, run: { id: string; workspaceId: string; trigger: RunTrigger }): Promise<string | null> {
+export async function checkResult(tx: Tx, run: { id: string; workspaceId: string; trigger: RunTrigger }): Promise<CheckResult> {
+  const result: CheckResult = { missed: null, proof: [] };
   const check = "doneWhen" in run.trigger ? run.trigger.doneWhen : undefined;
-  if (!check) return null;
+  if (!check) return result;
+  const at = new Date().toISOString();
   if (check.wroteIn !== undefined) {
     const [table] = await tx
       .select({ name: tables.name })
@@ -44,22 +49,36 @@ export async function missedCheck(tx: Tx, run: { id: string; workspaceId: string
           ),
         )
         .limit(1);
-      if (!wrote) return stored("engine.fail.doneWhen.noRow", { table: table.name });
+      result.proof.push({ kind: "wrote", tableId: check.wroteIn, passed: !!wrote, at });
+      if (!wrote) result.missed = stored("engine.fail.doneWhen.noRow", { table: table.name });
     }
   }
-  if (check.rowMeets !== undefined && run.trigger.type === "event") return rowMissed(tx, run.trigger.eventId, check.rowMeets);
-  return null;
+  if (check.rowMeets !== undefined && run.trigger.type === "event") {
+    const row = await rowChecked(tx, run.trigger.eventId, check.rowMeets);
+    if (row) {
+      result.proof.push({ kind: "row", version: row.version, passed: !row.missed, at });
+      result.missed ??= row.missed;
+    }
+  }
+  return result;
 }
 
-/** Why the row whose change started the Job no longer meets `filters`, or null when it does or they can't be read. */
-async function rowMissed(tx: Tx, eventId: string, filters: NonNullable<DoneWhen["rowMeets"]>): Promise<string | null> {
+/**
+ * The row whose change started the Job, checked against `filters`: its version, and why it no longer meets them (null
+ * when it does). Undefined when they can't be read.
+ */
+async function rowChecked(
+  tx: Tx,
+  eventId: string,
+  filters: NonNullable<DoneWhen["rowMeets"]>,
+): Promise<{ version: number | null; missed: string | null } | undefined> {
   const [event] = await tx.select({ tableId: events.tableId, rowId: events.rowId }).from(events).where(eq(events.id, eventId));
-  if (!event) return null;
+  if (!event) return undefined;
   const fields = await fieldSchemas(tx, event.tableId);
-  if (fields.length === 0 || queryProblem({ filters, sort: [] }, fields)) return null;
-  const [row] = await tx.select({ values: rows.values }).from(rows).where(eq(rows.id, event.rowId));
-  if (!row) return stored("engine.fail.doneWhen.rowGone");
-  return (await valuesMeet(tx, fields, filters, row.values)) ? null : stored("engine.fail.doneWhen.rowUnmet");
+  if (fields.length === 0 || queryProblem({ filters, sort: [] }, fields)) return undefined;
+  const [row] = await tx.select({ values: rows.values, version: rows.version }).from(rows).where(eq(rows.id, event.rowId));
+  if (!row) return { version: null, missed: stored("engine.fail.doneWhen.rowGone") };
+  return { version: row.version, missed: (await valuesMeet(tx, fields, filters, row.values)) ? null : stored("engine.fail.doneWhen.rowUnmet") };
 }
 
 /** Why `check` can't be read now (a stored message), or null: what the trigger's sheet shows. Its table was the workspace's when saved. */

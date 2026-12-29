@@ -821,6 +821,16 @@ export type RunTrigger =
  * (`action`: which of an outside tool's), or the text of its questions.
  */
 export type WouldHave = { kind: "change"; items: { tool: string; action?: string; input: unknown }[] } | { kind: "question"; questions: string[] };
+/**
+ * What was checked of a Job's result (`jobs/proof.ts`), in the order it was recorded: the server's own checks of its
+ * trigger's "Done when" as it ended (`wrote`: it wrote in that table; `row`: the row that started it met the conditions,
+ * at that row's version: null once it was deleted, none when it came from another workspace), and what its agent says it
+ * checked (`claim`), which nothing counts.
+ */
+export type JobProof =
+  | { kind: "wrote"; tableId: string; passed: boolean; at: string }
+  | { kind: "row"; version?: number | null; passed: boolean; at: string }
+  | { kind: "claim"; text: string; at: string };
 export const STEP_STATUSES = ["pending", "running", "waiting", "succeeded", "failed", "skipped"] as const;
 export type StepStatus = (typeof STEP_STATUSES)[number];
 export const TURN_STATUSES = ["unknown", "idle", "running"] as const;
@@ -1188,6 +1198,8 @@ export const runs = pgTable(
     planOverrideUntil: timestamp("plan_override_until", { withTimezone: true }),
     // What a case run was stopped at (`Engine.stopCase`): content, which nobody is asked about.
     wouldHave: jsonb("would_have").$type<WouldHave>(),
+    // What was checked of its result, and what its agent says (`jobs/proof.ts`): a few records, its claims content.
+    proof: jsonb("proof").$type<JobProof[]>(),
   },
   (t) => [
     uniqueIndex("runs_rerun_of_idx").on(t.rerunOf),

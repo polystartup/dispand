@@ -294,6 +294,8 @@ const LISTED: Record<string, string[]> = {
   "imports/write.ts": ["update ?", "update runs", "update triggers", "update triggers"],
   // A failure's item, locked through `lockRuns` first.
   "jobs/failures.ts": ["lockRuns", "update runs"],
+  // A Job's proof: its run, which `report_proof` locks first (`lockRun`) and `Engine.finishRun` holds already.
+  "jobs/proof.ts": ["update runs"],
   // Running a failed Job again: its agent (shared, `lockAgents`), then its trigger, before the new Job is made (`createJob`);
   // then the failed Job (`lockRuns`, after the new Job's root), the new Job's pointer and the failed one's acknowledgement.
   "jobs/rerun.ts": ["lock triggers no key update", "lockAgents", "lockRuns", "update runs", "update runs"],

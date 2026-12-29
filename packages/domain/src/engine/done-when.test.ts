@@ -1,12 +1,13 @@
 import { call } from "@orpc/server";
 import { and, eq } from "drizzle-orm";
 import { expect, onTestFinished, test, vi } from "vitest";
-import { audit, events, runs } from "../db/schema.ts";
+import { audit, events, rows, runs } from "../db/schema.ts";
 import { stored } from "../messages/index.ts";
 import { callPlatformTool } from "../platform/call.ts";
 import { router } from "../rpc/router.ts";
 import { asCli, launchedStep, ownerContext, runnerWithClis } from "../runners/test-support.ts";
 import type { DoneWhen, TriggerConfig } from "../triggers/model.ts";
+import { MAX_CLAIMS } from "../jobs/proof.ts";
 import { IMPORT, ROW_WRITES } from "./done-when.ts";
 import { Engine } from "./engine.ts";
 import { Scheduler } from "./scheduler.ts";
@@ -61,13 +62,16 @@ test("a Job that added no row to the table its check names is failed, with why; 
     .from(audit)
     .where(and(eq(audit.jobId, idle), eq(audit.action, "job.failed")));
   expect(failed!.details).toEqual({ reason: "result-missing" });
+  // What was checked stays on the Job, passed or not.
+  const wrote = (passed: boolean) => ({ kind: "wrote", tableId: s.reminders.id, passed, at: expect.any(String) });
+  expect((await s.runOf(idle)).proof).toEqual([wrote(false)]);
 
   const busy = await s.start(go.id);
   // A row elsewhere doesn't count; one in Reminders does.
   await callPlatformTool(s.context, s.job(busy), "rows_create", { tableId: s.invoices.id, values: {} });
   await callPlatformTool(s.context, s.job(busy), "rows_create", { tableId: s.reminders.id, values: {} });
   await s.end(busy);
-  expect(await s.runOf(busy)).toMatchObject({ status: "succeeded", error: null });
+  expect(await s.runOf(busy)).toMatchObject({ status: "succeeded", error: null, proof: [wrote(true)] });
 
   // Started with the check, it keeps it when the trigger drops it; started after, it has none.
   const before = await s.start(go.id);
@@ -76,6 +80,7 @@ test("a Job that added no row to the table its check names is failed, with why; 
   await s.end(before);
   await s.end(after);
   expect([(await s.runOf(before)).status, (await s.runOf(after)).status]).toEqual(["failed", "succeeded"]);
+  expect((await s.runOf(after)).proof).toBeNull();
 });
 
 test("a CSV import into the checked table counts once it added rows, never its dry run", async () => {
@@ -114,13 +119,24 @@ test("a Table change's check on the row that started the Job reads the row as it
   const [done] = await s.scheduler.tick();
   await callPlatformTool(s.context, s.job(done!), "rows_update", { id: await s.rowOf(done!), values: { Status: "approved" } });
   await s.end(done!);
-  expect((await s.runOf(done!)).status).toBe("succeeded");
+  const ended = await s.runOf(done!);
+  const [row] = await s.context.db
+    .select({ version: rows.version })
+    .from(rows)
+    .where(eq(rows.id, await s.rowOf(done!)));
+  // Checked at the row's version as the Job ended.
+  expect(ended).toMatchObject({ status: "succeeded", proof: [{ kind: "row", version: row!.version, passed: true }] });
+  expect((await s.runOf(left!)).proof).toMatchObject([{ kind: "row", passed: false }]);
 
   await call(router.rows.create, { tableId: s.invoices.id, values: { [s.status.id]: "approved" } }, { context: s.context });
   const [gone] = (await s.scheduler.tick()).filter((id) => id !== done);
   await call(router.rows.delete, { ids: [await s.rowOf(gone!)] }, { context: s.context });
   await s.end(gone!);
-  expect(await s.runOf(gone!)).toMatchObject({ status: "failed", error: stored("engine.fail.doneWhen.rowGone") });
+  expect(await s.runOf(gone!)).toMatchObject({
+    status: "failed",
+    error: stored("engine.fail.doneWhen.rowGone"),
+    proof: [{ kind: "row", version: null, passed: false }],
+  });
 });
 
 test("a check that no longer reads (its table deleted) fails no Job and shows on the trigger; one that can't apply is refused", async () => {
@@ -131,7 +147,8 @@ test("a check that no longer reads (its table deleted) fails no Job and shows on
   await call(router.tables.delete, { id: s.reminders.id }, { context: s.context });
   const runId = await s.start(go.id);
   await s.end(runId);
-  expect((await s.runOf(runId)).status).toBe("succeeded");
+  // Skipped, so nothing was checked.
+  expect(await s.runOf(runId)).toMatchObject({ status: "succeeded", proof: null });
   const now = await call(router.triggers.get, { id: go.id }, { context: s.context });
   expect(now.doneWhenProblem).toBe(stored("triggers.doneWhen.tableGone"));
   // Saving the sheet as it is (its config sent again) keeps the broken check rather than refusing the save.
@@ -156,4 +173,27 @@ test("a check that no longer reads (its table deleted) fails no Job and shows on
       { context: s.context },
     ),
   ).rejects.toMatchObject({ data: { key: "triggers.invalid.doneWhenTable" } });
+});
+
+test("an agent's reports are kept on its Job as claims, after none of its checks, never counted, at most MAX_CLAIMS, and never once it ended", async () => {
+  const s = await setup();
+  const go = await s.trigger({ kind: "manual", placement: "button" }, { wroteIn: s.reminders.id });
+  const runId = await s.start(go.id);
+  const report = (text: string) => callPlatformTool(s.context, s.job(runId), "report_proof", { text });
+  expect(await report("Added the reminder for Acme.")).toMatchObject({ ok: true });
+  for (let i = 1; i < MAX_CLAIMS; i++) await report(`Check ${i}`);
+  expect(await report("One too many")).toMatchObject({ ok: false });
+  await s.end(runId);
+  const ended = await s.runOf(runId);
+  // A claim fails the check all the same: it says it wrote, but it didn't.
+  expect(ended.status).toBe("failed");
+  expect(ended.proof!.map((p) => p.kind)).toEqual([...Array(MAX_CLAIMS).fill("claim"), "wrote"]);
+  expect(ended.proof![0]).toEqual({ kind: "claim", text: "Added the reminder for Acme.", at: expect.any(String) });
+  expect(await report("Late")).toMatchObject({ ok: false });
+  // Its Audit row names the tool, never its words.
+  const [row] = await s.context.db
+    .select()
+    .from(audit)
+    .where(and(eq(audit.jobId, runId), eq(audit.action, "platform.call"), eq(audit.result, "ok")));
+  expect(row!.details).toEqual({ tool: "report_proof" });
 });

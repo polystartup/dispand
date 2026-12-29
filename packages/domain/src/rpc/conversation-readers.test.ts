@@ -130,6 +130,7 @@ const TOOL_CHANGES = [
   "setup_steps",
   "plugin_decide",
   "notes_leave",
+  "report_proof",
   "notes_propose",
   "settle_call",
   "spending_set_plan_limit",

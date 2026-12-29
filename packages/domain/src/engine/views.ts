@@ -66,6 +66,8 @@ export function runView(r: RunRow, def: WorkflowDef | null = r.def) {
     error,
     createdAt,
     finishedAt,
+    // What was checked of its result, and what its agent says (`jobs/proof.ts`).
+    ...(r.proof?.length ? { proof: r.proof } : {}),
   };
 }
 /** A step not ended yet: only then can it, or its answers, wait for consent or recovery. */

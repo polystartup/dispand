@@ -295,5 +295,19 @@
     "line": "Résultat inconnu : {{action}} sur {{tool}}, {{when}} (appel {{id}}). Elle a pu avoir lieu ou non : vérifiez sur le service avant de la refaire.",
     "asked": "Résultat inconnu : {{action}} sur {{tool}}, {{when}} (appel {{id}}). Une personne a été consultée pour savoir si elle a eu lieu ; d’ici sa réponse, elle n’est pas refaite.",
     "goneTool": "un outil supprimé"
+  },
+  "proof": {
+    "title": "Preuve",
+    "byDispand": "Vérifié par Dispand, {{when}}",
+    "wrote": "A ajouté ou modifié une ligne dans {{table}}",
+    "wroteNot": "N’a ajouté ni modifié aucune ligne dans {{table}}",
+    "row": "La ligne qui l’a lancé remplit les conditions de « Terminé quand »",
+    "rowNot": "La ligne qui l’a lancé ne remplit pas les conditions de « Terminé quand »",
+    "rowGone": "La ligne qui l’a lancé a été supprimée",
+    "aTable": "une table que vous ne pouvez pas ouvrir",
+    "claim": "L’agent dit : {{text}}",
+    "claimHint": "Les mots de l’agent. Dispand ne l’a pas vérifié.",
+    "checked": "Vérifié",
+    "notChecked": "Non vérifié"
   }
 }

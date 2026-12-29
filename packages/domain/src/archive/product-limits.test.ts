@@ -10,6 +10,7 @@ import { MAX_CASES, MAX_NOTE as MAX_CASE_NOTE, MAX_TITLE } from "../jobs/cases.t
 import { MAX_MEMORY_BODY, MAX_MEMORY_DESCRIPTION, MAX_MEMORY_ENTRIES, MAX_MEMORY_NAME } from "../memory/model.ts";
 import { MAX_WIDGET_FIELDS } from "../pages/config.ts";
 import { MAX_NOTE, MAX_NOTES } from "../notes/notes.ts";
+import { MAX_CLAIM, MAX_CLAIMS } from "../jobs/proof.ts";
 import { KEPT_VERSIONS } from "../pages/versions.ts";
 import { MAX_PAGES } from "../pages/procedures.ts";
 import { MAX_AGENT_TABLES } from "../platform/bundles.ts";
@@ -263,6 +264,8 @@ const LIMITS: Record<string, Limit | Limit[]> = {
   ],
   "notes/notes.ts MAX_NOTES": { max: MAX_NOTES, of: many("notes", { id: "no99", jobId: "j7" }, (i) => ({ id: `no${i + 1}` })) },
   "notes/notes.ts MAX_NOTE": { max: MAX_NOTE, of: one("notes", "no1", "text", x) },
+  "jobs/proof.ts MAX_CLAIMS": { max: MAX_CLAIMS, of: one("jobs", "j7", "proof", (n) => nth(n, () => ({ kind: "claim", text: "Ran it.", at: T(4) }))) },
+  "jobs/proof.ts MAX_CLAIM": { max: MAX_CLAIM, of: one("jobs", "j7", "proof.0.text", x) },
   "jobs/cases.ts MAX_CASES": { max: MAX_CASES, of: many("cases", { id: "sc99", agentId: "ag2", jobId: null }, (i) => ({ id: `sc${i + 1}`, jobId: null })) },
   "jobs/cases.ts MAX_NOTE": { max: MAX_CASE_NOTE, of: one("cases", "sc2", "note", x) },
   "jobs/cases.ts MAX_TITLE": { max: MAX_TITLE, of: one("cases", "sc2", "title", x) },

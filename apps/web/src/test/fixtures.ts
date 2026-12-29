@@ -145,6 +145,7 @@ export const runRow = (given: Partial<Outputs["runs"]["list"][number]> = {}): Ou
   finishedAt: null,
   queued: false,
   unchanged: false,
+  proofWord: null,
   title: null,
   waitingOn: null,
   consultedBy: null,

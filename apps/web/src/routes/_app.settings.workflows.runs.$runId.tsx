@@ -14,6 +14,7 @@ import { RunAgain } from "../components/runs/RunAgain.tsx";
 import { RunFailure } from "../components/runs/RunFailure.tsx";
 import { RunUncertain } from "../components/runs/RunUncertain.tsx";
 import { RunFiles } from "../components/runs/RunFiles.tsx";
+import { RunProof } from "../components/runs/RunProof.tsx";
 import { RunSteps } from "../components/runs/RunSteps.tsx";
 import { RunBrowser } from "../components/chat/BrowserLive.tsx";
 import { StopRun } from "../components/runs/StopRun.tsx";
@@ -226,6 +227,7 @@ function RunPage() {
       </header>
       {/* While it runs, whoever reads the Job may watch the browser its agent works with. */}
       {!run.finishedAt && !run.contentRemovedAt && <RunBrowser runId={run.id} messages={state.messages} steps={state.steps} />}
+      {run.source === "agent" && <RunProof proof={run.proof} />}
       {run.source === "agent" && <RunDid runId={run.id} live={!run.finishedAt} succeeded={run.status === "succeeded"} />}
       {run.source === "agent" && <RunConsults runId={run.id} live={!run.finishedAt} />}
       {run.source === "agent" && !run.contentRemovedAt && <RunFiles messages={state.messages} />}

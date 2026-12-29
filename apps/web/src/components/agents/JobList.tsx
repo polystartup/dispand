@@ -1,4 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
+import { ProofWord } from "../runs/RunProof.tsx";
 import { Link } from "@tanstack/react-router";
 import { useTranslation } from "react-i18next";
 import { orpc } from "../../lib/api.ts";
@@ -88,6 +89,7 @@ export function JobList({ agentId, filter = {}, onClear }: { agentId: string; fi
                   {r.waitingOn ? t("agents:jobs.waitingOn", { agent: r.waitingOn }) : (r.title ?? (r.consultedBy ? null : triggerText(r.trigger)))}
                 </span>
                 {r.unchanged && <span className="shrink-0 text-[13px] text-muted">· {t("runs:list.unchanged")}</span>}
+                <ProofWord word={r.proofWord} className="shrink-0 text-[13px] text-muted" />
               </span>
               <span className="shrink-0 text-[13px] text-muted">
                 {r.startedBy && `${r.startedBy} · `}

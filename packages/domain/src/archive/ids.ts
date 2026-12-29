@@ -176,6 +176,7 @@ const PLACES: Record<Kind, Record<string, Kind | readonly Kind[]>> = {
     "trigger.eventId": ["events", "changes"],
     "doneWhen.wroteInId": "tables",
     "doneWhen.rowMeets[].fieldId": "fields",
+    "proof[].tableId": "tables",
     rerunOfId: "jobs",
     "trigger.triggerId": "triggers",
     "trigger.itemId": "items",

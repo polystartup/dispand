@@ -10,7 +10,7 @@ import { expect, onTestFinished, test } from "vitest";
 import { AUDIT_ACTIONS } from "../audit/model.ts";
 import { type EntryReader, type EntryWriter, type MemoryArchive, memoryArchive } from "./entries.ts";
 import { fileEntry, HISTORY_KINDS, type HistoryKind, marksOf, MAX_RECORD_CHARACTERS, recordsEntry } from "./format.ts";
-import type { HistoryRecord } from "./history.ts";
+import { HISTORY, type HistoryRecord } from "./history.ts";
 import { inCode } from "./ids.ts";
 import { readArchive } from "./read.ts";
 import type { Repair } from "./repairs.ts";
@@ -508,4 +508,8 @@ test("the reader's memory doesn't grow with what the history says, only by its i
   const large = await held(12_000);
   // 100 MB more of text; ten thousand more ids take under a megabyte.
   expect((large - small) / 1024 / 1024).toBeLessThan(8);
+});
+
+test("a Job written before its proof reads as one with none", () => {
+  expect(HISTORY.jobs.out.shape.proof.parse(undefined)).toBeNull();
 });

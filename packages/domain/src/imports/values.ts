@@ -161,6 +161,17 @@ export function firingOf(
 
 export const wouldHaveOf = (w: HistoryRecord<"jobs">["wouldHave"]): db.WouldHave | null =>
   w?.kind === "change" ? { kind: w.kind, items: w.items.map(({ tool, action, input }) => ({ tool, ...kept({ action }), input: jsonOf(input) })) } : w;
+/**
+ * A row's version is its workspace's own: one checked before the move names none here, but a deleted row stays so. A
+ * Job whose content was removed keeps no claim, as retention would have left it.
+ */
+export const proofOf = (p: HistoryRecord<"jobs">["proof"], contentRemoved: boolean): db.JobProof[] | null =>
+  p &&
+  p.flatMap((i): db.JobProof[] => {
+    if (i.kind === "row") return [{ kind: i.kind, passed: i.passed, at: i.at, ...(i.gone ? { version: null } : {}) }];
+    if (i.kind === "claim") return contentRemoved ? [] : [{ ...i, text: words(i.text) }];
+    return [i];
+  });
 export const caseInputOf = (i: HistoryRecord<"cases">["input"]): db.CaseInput =>
   i.kind === "poll" ? { ...i, content: words(i.content) } : { ...i, outputs: valuesOf(i.outputs) };
 

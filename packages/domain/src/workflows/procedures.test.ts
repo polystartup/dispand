@@ -189,6 +189,7 @@ test("an agent used by a run still going cannot be deleted, even once the workfl
       startedBy: null,
       queued: false,
       unchanged: false,
+      proofWord: null,
       title: null,
       waitingOn: null,
       consultedBy: null,

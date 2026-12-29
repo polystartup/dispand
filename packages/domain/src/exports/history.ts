@@ -328,6 +328,14 @@ function jobKinds(h: Ground): Pick<HistoryModel, "roots" | "jobs" | "cases"> {
   const agentsChanged = agentChanges(h);
   const wouldHave = (would: db.WouldHave): HistoryRecord<"jobs">["wouldHave"] =>
     would.kind === "question" ? would : { kind: would.kind, items: would.items.map((i) => ({ tool: i.tool, action: i.action ?? null, input: json(i.input) })) };
+  const proof = (items: db.JobProof[]): HistoryRecord<"jobs">["proof"] =>
+    items.map((p) =>
+      p.kind === "wrote"
+        ? { ...p, tableId: named("tables", p.tableId) }
+        : p.kind === "row"
+          ? { kind: p.kind, passed: p.passed, gone: p.version === null, at: p.at }
+          : { ...p, text: text(p.text) },
+    );
   const input = (i: db.CaseInput): HistoryRecord<"cases">["input"] => {
     if (i.kind === "poll") return { kind: i.kind, itemId: named("items", i.itemId), content: text(i.content) };
     if (i.kind === "webhook") return { kind: i.kind, itemId: named("items", i.itemId), outputs: values(i.outputs) };
@@ -363,7 +371,7 @@ function jobKinds(h: Ground): Pick<HistoryModel, "roots" | "jobs" | "cases"> {
         remembered: { allow: r.remembered.allow.map(subject), deny: r.remembered.deny.map(subject) },
         ...{ cause: r.cause && cause(r.cause), trigger: firing(r.trigger), rootId: its("roots", r.rootId) },
         ...{ trial: "trial" in r.trigger && !!r.trigger.trial, byOther: "byOther" in r.trigger && !!r.trigger.byOther },
-        ...{ caseId: nameOrNull("cases", caseOf(r.trigger)), wouldHave: r.wouldHave && wouldHave(r.wouldHave) },
+        ...{ caseId: nameOrNull("cases", caseOf(r.trigger)), wouldHave: r.wouldHave && wouldHave(r.wouldHave), proof: r.proof && proof(r.proof) },
         ...{ doneWhen: check(r.trigger.doneWhen), rerunOfId: its("jobs", r.rerunOf) },
         ...(r.cut ? CUT : { status: r.status, error: r.error }),
         ...{
