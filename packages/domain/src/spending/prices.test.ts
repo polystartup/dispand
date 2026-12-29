@@ -28,12 +28,16 @@ test("GPT-6.3 Astra, Codex's default model, is priced at OpenAI's list, its long
   expect(costOf(astra, countsOf({ input: 40_000, output: 800, cacheRead: 36_000 }))).toBe(78_400);
   // Above 272,000 tokens, $16, $0.80 and $60: 20,000 × 16 + 280,000 × 0.8 + 1000 × 60.
   expect(costOf(astra, countsOf({ input: 300_000, output: 1000, cacheRead: 280_000 }))).toBe(604_000);
+  // A cache write at its 30-minute rate, $10, and $20 above 272,000 tokens.
+  expect([astra.rates.cacheWrite, astra.long?.rates.cacheWrite]).toEqual([10e6, 20e6]);
 });
 
 test("the models Claude Code and Codex offer have a list price, so none counts at the dearest rates", () => {
-  // As of 2026-12-19: Claude Code's current models, and those Codex lists but gpt-reserve and codex-auto-review, which OpenAI doesn't price.
+  // As of 2026-12-29: Claude Code's current models, and those Codex lists but gpt-reserve and codex-auto-review, which OpenAI doesn't price.
   const offered = [
-    ...["claude-fable-5-2", "claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5"].map((m) => ["anthropic", m] as const),
+    ...["claude-fable-5-2", "claude-opus-5-6", "claude-sonnet-5-6", "claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5"].map(
+      (m) => ["anthropic", m] as const,
+    ),
     ...[
       "gpt-6.3-astra",
       "gpt-6.2-astra",
@@ -50,6 +54,11 @@ test("the models Claude Code and Codex offer have a list price, so none counts a
   ];
   expect(offered.filter(([kind, model]) => listPrice(kind, model).notSet)).toEqual([]);
   expect(listPrice("openai", "gpt-5.6-sol").rates).toMatchObject({ input: 5e6, cacheRead: 0.5e6, output: 30e6 });
+  // From GPT-5.6 on, a cache write is listed at 1.25 times the input (its 30-minute write), not at the input.
+  for (const [kind, model] of offered.filter(([kind]) => kind === "openai")) {
+    const { rates, long } = listPrice(kind, model);
+    expect([rates.cacheWrite, long?.rates.cacheWrite], model).toEqual([rates.input * 1.25, long!.rates.input * 1.25]);
+  }
 });
 
 test("a long prompt is priced at the model's long-context rates", () => {

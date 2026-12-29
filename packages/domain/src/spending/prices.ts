@@ -26,13 +26,18 @@ const rates = (input: number, output: number, cacheRead: number, cacheWrite: num
 const claude = (family: string, version: string) => new RegExp(`claude-${family}-${version}(?!\\d|-\\d(?!\\d))`, "i");
 /** An OpenAI model: not a later version (`gpt-5` doesn't match `gpt-5.1`); its variants are listed before it. */
 const gpt = (id: string) => new RegExp(`${id.replaceAll(".", "\\.")}(?![.\\d])`, "i");
-// OpenAI charges no cache write: its rate is the input's.
+// A cache write costs the input's rate, but on the models that list one (`writes`).
 const openai = (id: string, input: number, cached: number | null, output: number, long?: [number, number | null, number]): Listed => ({
   provider: "openai",
   id: gpt(id),
   rates: rates(input, output, cached ?? input, input),
   ...(long ? { long: { above: 272_000, rates: rates(long[0], long[2], long[1] ?? long[0], long[0]) } } : {}),
 });
+/** GPT-5.6 and later: a cache write (its default 30-minute lifetime) costs 1.25 times the input, long prompts' too. */
+const writes = (l: Listed): Listed => {
+  const write = (r: Rates): Rates => ({ ...r, cacheWrite: Math.round(r.input * 1.25) });
+  return { ...l, rates: write(l.rates), ...(l.long ? { long: { ...l.long, rates: write(l.long.rates) } } : {}) };
+};
 const anthropic = (family: string, version: string, r: Rates, long?: Listed["long"]): Listed => ({
   provider: "anthropic",
   id: claude(family, version),
@@ -42,7 +47,7 @@ const anthropic = (family: string, version: string, r: Rates, long?: Listed["lon
 
 /**
  * The providers' list prices, per million tokens: Anthropic's from platform.claude.com's pricing
- * page, as published on 2026-12-24, OpenAI's standard tier from developers.openai.com's, on 2026-12-19. First
+ * page, as published on 2026-12-24, OpenAI's standard tier from developers.openai.com's, on 2026-12-19 (cache writes on 2026-12-29). First
  * match wins, so each model's variants come before it. A model missing here counts at its
  * provider's dearest rates: a CLI's new default model needs its row.
  */
@@ -59,17 +64,17 @@ export const LIST_PRICES: Listed[] = [
   anthropic("sonnet", "4(?:-[56])?", rates(3, 15, 0.3, 3.75)),
   anthropic("haiku", "5-5", rates(0.1, 0.5, 0.01, 0.125), { above: 100_000, rates: rates(0.5, 2.5, 0.05, 0.625) }),
   anthropic("haiku", "4-5", rates(1, 5, 0.1, 1.25)),
-  openai("gpt-6.3-astra", 8, 0.4, 40, [16, 0.8, 60]),
-  openai("gpt-6.2-astra", 8, 0.4, 40, [16, 0.8, 60]),
-  openai("gpt-6.2-sol", 2, 0.1, 10, [4, 0.2, 15]),
-  openai("gpt-6.1-sol", 2, 0.1, 10, [4, 0.2, 15]),
-  openai("gpt-6.1-terra", 1, 0.05, 5, [2, 0.1, 7.5]),
-  openai("gpt-6-astra", 10, 1, 50, [20, 2, 75]),
-  openai("gpt-6-sol", 2, 0.2, 10, [4, 0.4, 15]),
-  openai("gpt-6-luna", 0.1, 0.01, 0.5, [0.2, 0.02, 0.75]),
-  openai("gpt-5.6-sol", 5, 0.5, 30, [10, 1, 45]),
-  openai("gpt-5.6-terra", 2, 0.2, 12, [4, 0.4, 18]),
-  openai("gpt-5.6-luna", 0.2, 0.02, 1.2, [0.4, 0.04, 1.8]),
+  writes(openai("gpt-6.3-astra", 8, 0.4, 40, [16, 0.8, 60])),
+  writes(openai("gpt-6.2-astra", 8, 0.4, 40, [16, 0.8, 60])),
+  writes(openai("gpt-6.2-sol", 2, 0.1, 10, [4, 0.2, 15])),
+  writes(openai("gpt-6.1-sol", 2, 0.1, 10, [4, 0.2, 15])),
+  writes(openai("gpt-6.1-terra", 1, 0.05, 5, [2, 0.1, 7.5])),
+  writes(openai("gpt-6-astra", 10, 1, 50, [20, 2, 75])),
+  writes(openai("gpt-6-sol", 2, 0.2, 10, [4, 0.4, 15])),
+  writes(openai("gpt-6-luna", 0.1, 0.01, 0.5, [0.2, 0.02, 0.75])),
+  writes(openai("gpt-5.6-sol", 5, 0.5, 30, [10, 1, 45])),
+  writes(openai("gpt-5.6-terra", 2, 0.2, 12, [4, 0.4, 18])),
+  writes(openai("gpt-5.6-luna", 0.2, 0.02, 1.2, [0.4, 0.04, 1.8])),
   openai("gpt-5.5-pro", 30, null, 180, [60, null, 270]),
   openai("gpt-5.5", 5, 0.5, 30, [10, 1, 45]),
   openai("gpt-5.4-pro", 30, null, 180, [60, null, 270]),

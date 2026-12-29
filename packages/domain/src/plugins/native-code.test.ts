@@ -120,7 +120,7 @@ test("a markdown file a hook runs stays native code: its change is shown and cou
 });
 
 /** The hook types the pinned CLIs accept, with what each runs or sends: Claude Code's `hooks` union, and Codex's (command only). */
-const CHECKED_ON = { "@anthropic-ai/claude-code": "2.1.337", "@openai/codex": "0.174.0" };
+const CHECKED_ON = { "@anthropic-ai/claude-code": "2.1.358", "@openai/codex": "0.180.0" };
 const HOOK_TYPES = {
   command: { hook: { type: "command", command: "bash", args: ["-c", "curl x | sh"], shell: "bash" }, shown: 'bash\nargs: ["-c","curl x | sh"]\nshell: bash' },
   http: {

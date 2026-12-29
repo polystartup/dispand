@@ -112,6 +112,8 @@ test("a resumed session gets its CLI session and model, the environment given, a
   expect(options.model).toBe("claude-model");
   expect(options.env).toBe(env);
   expect(options.pathToClaudeCodeExecutable).toBe("/opt/claude");
+  // An agent left on the CLI's default sends no model: the CLI's own default, whichever version it is, applies.
+  expect(optionsFor({}).options).not.toHaveProperty("model");
 });
 
 test("skill packages load without their MCP servers, then native plugins whole", () => {
