@@ -1,6 +1,7 @@
 import { spawnSync } from "node:child_process";
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
+import { dirname, join } from "node:path";
 import process from "node:process";
 
 // The packed declarations compile on their own: emitted as `prepack` emits them (`tsconfig.pack.json`), then typechecked with
@@ -9,7 +10,8 @@ import process from "node:process";
 
 // Inside the package, so the declarations' imports find its dependencies.
 const dir = ".declarations-check";
-const tsc = createRequire(import.meta.url).resolve("typescript/bin/tsc");
+// TypeScript 7 exports no `bin/tsc` path: found beside its package.json, as its `bin` names it.
+const tsc = join(dirname(createRequire(import.meta.url).resolve("typescript/package.json")), "bin", "tsc");
 const run = (...args) => spawnSync(process.execPath, [tsc, ...args], { encoding: "utf8", maxBuffer: 256 * 1024 * 1024 });
 
 rmSync(dir, { recursive: true, force: true });
