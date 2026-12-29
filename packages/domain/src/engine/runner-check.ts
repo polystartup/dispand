@@ -229,12 +229,12 @@ export class RunnerChecks {
     const ask = (async () => {
       const { adapter, secrets } = this.shared;
       if (!adapter.runCheck) throw new Error("no runner adapter");
-      // Through the Git gateway, narrowed, once the Job holds private code (`check-token.ts`). Read under
+      // Through the Git gateway, narrowed, once the Job holds private code or checks a branch it pushed (`check-token.ts`). Read under
       // the run's lock with the check itself: one its Job's stop ended meanwhile is sent nowhere (its reply would be dropped).
       const route = await this.host.runTx(runId, async (tx) => {
         const [run] = await tx.select({ proof: runs.proof }).from(runs).where(eq(runs.id, runId));
         if (!run?.proof?.some((p) => p.kind === "check" && p.requestId === requestId && p.at === null)) return "ended" as const;
-        return checkRoute(tx, runId, repository);
+        return checkRoute(tx, runId, { repository, branch });
       });
       if (route === undefined || route === "ended") return refused(CHECK_STOPPED);
       if (route === "notOpened") return refused(CHECK_REFUSALS.notOpened);

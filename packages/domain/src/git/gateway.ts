@@ -15,6 +15,7 @@ import { CHECKOUT_REPOSITORY } from "./actions.ts";
 import { githubRepository, jobOfCheckToken } from "./check-token.ts";
 import { isPublicRepository } from "./host.ts";
 import { repositoryKey } from "./open.ts";
+import type { StagedPush } from "./staged-serve.ts";
 import { GITHUB } from "./publish.ts";
 
 // The Git gateway's read path (`/git/job/<host>/<owner>/<name>.git/…`): a Job's session fetches the repositories it opened
@@ -83,6 +84,8 @@ export async function handleGitGateway(request: Request, app: PlatformApp & { gi
   // A check's token (`check-token.ts`) fetches only, while its check runs; any other bearer is a Job's.
   const bearer = /^Bearer (dc_\S+)$/.exec(request.headers.get("authorization") ?? "")?.[1];
   let job: JobIdentity & { scope: Required<Scope> };
+  /** A check's branch: a push of it Dispand keeps for `publish_branch` is what the check reads (`staged-serve.ts`). */
+  let checkBranch: string | undefined;
   if (bearer) {
     const checked = await jobOfCheckToken(app.db, app.secrets, bearer);
     if (!checked) return new Response("Invalid token\n", { status: 401, headers: { "www-authenticate": "Bearer" } });
@@ -90,6 +93,7 @@ export async function handleGitGateway(request: Request, app: PlatformApp & { gi
     // Only the repository its check names.
     if (githubRepository(checked.repository)?.key !== repo.key) return refuse(endpoint, 403, "A check fetches only the repository it checks.", service);
     job = checked.job;
+    checkBranch = checked.branch;
   } else {
     const found = await jobOfRequest(request, app);
     if (found instanceof Response) return found;
@@ -101,11 +105,14 @@ export async function handleGitGateway(request: Request, app: PlatformApp & { gi
     inJobTrace(job, () =>
       inSpan(traces, push ? "git.push" : "git.fetch", { "dispand.job.id": job.runId, "dispand.git.endpoint": endpoint }, errorKind, async (span) => {
         const place = { host: m[1]!, repo, remote: `${app.gitHosts?.[m[1]!] ?? HOSTS[m[1]!]}/${repo.owner}/${repo.name}.git` };
+        // A check's branch its Job pushed is read from the push Dispand keeps (`staged-serve.ts`), not from the host.
+        const staged = checkBranch ? await import("./staged-serve.ts") : undefined;
+        const pushed = staged && checkBranch ? await staged.stagedFor(app.db, job.runId, repo.key, checkBranch) : undefined;
         const answered = push
           ? await (await import("./push.ts")).servePush(request, app, job, { ...place, discovery: endpoint === "info/refs", insecure: !!app.gitHosts })
-          : await serve(request, app, job, { ...place, endpoint: endpoint as FetchEndpoint });
+          : await serve(request, app, job, { ...place, endpoint: endpoint as FetchEndpoint, pushed });
         span.setAttribute("dispand.result", answered.result);
-        // A fetch that streams is counted once its body ends (`counted`); a push's answer is whole here.
+        // A fetch is counted once its body ends (`counted`); a push's answer here.
         if (answered.result !== "ok" || push) count(answered.result);
         return answered.response;
       }),
@@ -158,12 +165,21 @@ async function serve(
   request: Request,
   app: PlatformApp & { gitHosts?: Record<string, string>; gitApi?: string },
   job: JobIdentity & { scope: Scope },
-  { endpoint, host, repo, remote }: { endpoint: FetchEndpoint; host: string; repo: { owner: string; name: string; key: string }; remote: string },
+  {
+    endpoint,
+    host,
+    repo,
+    remote,
+    pushed,
+  }: { endpoint: FetchEndpoint; host: string; repo: { owner: string; name: string; key: string }; remote: string; pushed?: StagedPush },
 ): Promise<{ result: Result; response: Response }> {
   const no = (result: Result, status: number, text: string) => ({ result, response: refuse(endpoint, status, text) });
   const grant = await grantOf(app, job, repo);
   if ("refused" in grant) return no(grant.result, 403, grant.refused);
   const { authorization } = grant;
+  // Staged with the credential that serves it now, as `publish_branch` needs (`publish.ts`): what one account read isn't served under another.
+  if (pushed && (pushed.toolId !== grant.toolId || pushed.mark !== grant.mark))
+    return no("refused", 403, `The tool's credential changed since ${pushed.branch} was pushed: push it again, then check it.`);
   if (streaming >= GIT_LIMITS.atOnce) return no("busy", 503, "Dispand is busy fetching for other Jobs: try again in a minute.");
   streaming++;
   let held = true;
@@ -192,15 +208,31 @@ async function serve(
       const encoding = request.headers.get("content-encoding");
       if (encoding === "gzip") headers.set("content-encoding", "gzip");
     }
-    // To the host's own address (`HOSTS`), with a path of the gateway's checked names: a Semgrep SSRF false positive.
-    // nosemgrep
-    const upstream = await fetch(target, {
-      method: request.method,
-      headers,
-      redirect: "manual",
-      signal,
-      ...(endpoint === "git-upload-pack" && request.body ? { body: capped(request.body, GIT_LIMITS.requestBytes), duplex: "half" } : {}),
-    });
+    const sent = endpoint === "git-upload-pack" && request.body ? capped(request.body, GIT_LIMITS.requestBytes) : null;
+    const upstream = pushed
+      ? await (
+          await import("./staged-serve.ts")
+        ).stagedAnswer(pushed, {
+          endpoint,
+          remote,
+          authorization,
+          insecure: !!app.gitHosts,
+          files: app.files,
+          body: sent,
+          gzip: request.headers.get("content-encoding") === "gzip",
+          signal,
+        })
+      : // To the host's own address (`HOSTS`), with a path of the gateway's checked names: a Semgrep SSRF false positive.
+        // nosemgrep
+        await fetch(target, { method: request.method, headers, redirect: "manual", signal, ...(sent ? { body: sent, duplex: "half" } : {}) });
+    if (upstream.status === 499 && pushed) {
+      await release();
+      return no("cut", 499, "The request ended.");
+    }
+    if (upstream.status === 503 && pushed) {
+      await release();
+      return no("busy", 503, "Dispand is busy with other pushes: try again in a minute.");
+    }
     if (upstream.status === 401 || upstream.status === 403 || upstream.status === 404) {
       await release();
       await upstream.body?.cancel();

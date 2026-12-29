@@ -1,8 +1,9 @@
-import { spawn } from "node:child_process";
+import { spawn, type ChildProcessByStdio } from "node:child_process";
 import { createReadStream, type ReadStream } from "node:fs";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import type { Readable, Writable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { logError } from "../log.ts";
 import { sizeOf } from "../plugins/git.ts";
@@ -421,11 +422,12 @@ async function summarize(
 }
 
 /** Git, run as `plugins/git.ts` runs it, with the host's credential in its environment (never on its command line). */
-function gitIn(root: string, input: Pick<StageInput, "authorization" | "insecure">, deadline: number, signal?: AbortSignal): Git {
-  const config = [
+/** Git's settings for the server's own git: no hooks, no other protocol, no maintenance, and its memory and packing bounded. */
+function gitConfig(insecure = false): string[] {
+  return [
     "protocol.allow=never",
     "protocol.https.allow=always",
-    ...(input.insecure ? ["protocol.http.allow=always", "protocol.file.allow=always"] : []),
+    ...(insecure ? ["protocol.http.allow=always", "protocol.file.allow=always"] : []),
     "http.followRedirects=false",
     "core.hooksPath=/dev/null",
     "core.fsmonitor=false",
@@ -444,6 +446,24 @@ function gitIn(root: string, input: Pick<StageInput, "authorization" | "insecure
     "pack.threads=1",
     "index.threads=1",
   ].flatMap((c) => ["-c", c]);
+}
+
+/**
+ * The server's own git, run as `gitIn` runs it (its settings, its memory limit, in a process group of its own) for a command
+ * whose output streams: `git upload-pack` serving a check (`staged-serve.ts`). Nothing of the tool's credential is in it.
+ */
+export function streamingGit(root: string, args: string[]): ChildProcessByStdio<Writable, Readable, null> {
+  const env = { PATH: process.env.PATH ?? "/usr/bin:/bin", HOME: root, GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: "/dev/null", LC_ALL: "C" };
+  return spawn("/bin/sh", ["-c", `ulimit -v ${GIT_MEMORY_KB} 2>/dev/null; exec git "$@"`, "git", ...gitConfig(false), ...args], {
+    cwd: root,
+    env,
+    stdio: ["pipe", "pipe", "ignore"],
+    detached: true,
+  }); // NOSONAR: the operator's own PATH
+}
+
+function gitIn(root: string, input: Pick<StageInput, "authorization" | "insecure">, deadline: number, signal?: AbortSignal): Git {
+  const config = gitConfig(input.insecure);
   const env = {
     PATH: process.env.PATH ?? "/usr/bin:/bin",
     HOME: root,
@@ -546,20 +566,7 @@ export async function publishPack(input: PublishInput): Promise<{ ok: true } | {
   const git = gitIn(root, input, Date.now() + PUSH_LIMITS.timeoutMs, input.signal);
   let pushing = false;
   try {
-    await git(["init", "-q", "--bare", "--template=", repo], root);
-    const bases = [...new Set(input.branches.flatMap((b) => [b.oldSha, b.base]).filter((s): s is string => !!s))];
-    if (bases.length)
-      await git(["fetch", "-q", "--depth", "1", "--no-tags", "--", input.remote, ...bases], repo, {
-        refuse: "The branch it built on isn't on the host any more: fetch, rebase and push again.",
-      });
-    for (const [i, b] of input.branches.entries()) {
-      const packFile = join(root, `staged-${i}.pack`);
-      const pack = await b.pack();
-      if (!pack)
-        throw new Refusal(input.branches.length > 1 ? `The staged push of ${b.branch} is gone: push it again.` : "The staged push is gone: push it again.");
-      await writeFile(packFile, pack, { mode: 0o600 });
-      await git(["index-pack", "--stdin", "--fsck-objects"], repo, { stdin: packFile, refuse: "The staged push couldn't be read: push it again." });
-    }
+    await stagedObjects(git, root, repo, input);
     const leases = input.branches.map((b) => `--force-with-lease=refs/heads/${b.branch}:${b.oldSha ?? ""}`);
     const refs = input.branches.map((b) => `${b.newSha}:refs/heads/${b.branch}`);
     pushing = true;
@@ -586,6 +593,44 @@ function refusedBranch(branches: PublishedBranch[], stderr: string): string {
   const lines = stderr.split("\n").filter((l) => l.includes("!") && !l.includes("atomic push failed"));
   const failed = branches.filter((b) => lines.some((l) => l.includes(`-> ${b.branch} (`)));
   return failed.length ? `Nothing was pushed, because of ${failed.map((b) => b.branch).join(", ")}. ` : "Nothing was pushed. ";
+}
+
+/** The staged objects of `branches` in a new bare repository `repo` under `root`, with the host's commits they build on (fetched, one deep). */
+async function stagedObjects(git: Git, root: string, repo: string, input: { remote: string; branches: PublishedBranch[] }): Promise<void> {
+  await git(["init", "-q", "--bare", "--template=", repo], root);
+  const bases = [...new Set(input.branches.flatMap((b) => [b.oldSha, b.base]).filter((s): s is string => !!s))];
+  if (bases.length)
+    await git(["fetch", "-q", "--depth", "1", "--no-tags", "--", input.remote, ...bases], repo, {
+      refuse: "The branch it built on isn't on the host any more: fetch, rebase and push again.",
+    });
+  for (const [i, b] of input.branches.entries()) {
+    const packFile = join(root, `staged-${i}.pack`);
+    const pack = await b.pack();
+    if (!pack)
+      throw new Refusal(input.branches.length > 1 ? `The staged push of ${b.branch} is gone: push it again.` : "The staged push is gone: push it again.");
+    await writeFile(packFile, pack, { mode: 0o600 });
+    await git(["index-pack", "--stdin", "--fsck-objects"], repo, { stdin: packFile, refuse: "The staged push couldn't be read: push it again." });
+  }
+}
+
+/**
+ * A staged push as a bare repository in `root` (`root/repo.git`), its branch at the staged commit, for a check to fetch
+ * (`git/staged-serve.ts`): built as `publishPack` builds it, and nothing is sent.
+ */
+export async function stagedRepository(
+  input: Omit<PublishInput, "branches"> & { root: string; branch: PublishedBranch },
+): Promise<string | { refused: string }> {
+  const repo = join(input.root, "repo.git");
+  const git = gitIn(input.root, input, Date.now() + PUSH_LIMITS.timeoutMs, input.signal);
+  try {
+    await stagedObjects(git, input.root, repo, { remote: input.remote, branches: [input.branch] });
+    await git(["update-ref", `refs/heads/${input.branch.branch}`, input.branch.newSha], repo);
+    return repo;
+  } catch (err) {
+    if (err instanceof Refusal) return { refused: err.message };
+    if (err instanceof GitFailed) return { refused: "The staged push couldn't be read: push it again." };
+    throw err;
+  }
 }
 
 /** Why the host refused a push, in words for the agent: never the host's own text, which may hold anything. */

@@ -427,6 +427,53 @@ test("a runner's check fetches what its Job opened with a token of its own, only
   expect((await s.clone("acme/api", running)).ok).toBe(false);
 });
 
+test("a check of a branch its Job pushed reads the push Dispand keeps, not the host's branch, which hasn't got it", async () => {
+  const s = await setup();
+  expect(await s.checkout({ repository: "acme/api" })).toMatchObject({ result: { isError: false } });
+  const dir = join(s.work, "mine");
+  const remote = `${s.url}/git/job/github.com/acme/api.git`;
+  expect((await gitAsync(s.work, "-c", `http.extraHeader=Authorization: Bearer ${s.token}`, "clone", "-q", remote, dir)).ok).toBe(true);
+  writeFileSync(join(dir, "README.md"), "hello from the agent\n");
+  git(dir, "-c", "user.name=Agent", "-c", "user.email=agent@example.com", "commit", "-qam", "Say hello");
+  expect((await gitAsync(dir, "-c", `http.extraHeader=Authorization: Bearer ${s.token}`, "push", "origin", "HEAD:refs/heads/dispand/hello")).out).toContain(
+    "(staged: call publish_branch)",
+  );
+  const [row] = await s.context.db.select().from(stagedPushes).where(eq(stagedPushes.runId, s.runId));
+  const check = (branch: string): JobCheckProof => ({
+    ...{ kind: "check", requestId: "req_staged", runnerId: s.runnerId, repository: "https://github.com/acme/api", branch },
+    ...{ sha: null, passed: null, startedAt: new Date().toISOString(), at: null },
+  });
+  await s.context.db
+    .update(runs)
+    .set({ proof: [check("dispand/hello")] })
+    .where(eq(runs.id, s.runId));
+  const token = checkTokenOf(s.context.secrets, s.runId, "req_staged");
+  // As the runner's check reads it: the branch, then that commit alone.
+  const auth = `http.extraHeader=Authorization: Bearer ${token}`;
+  const listed = await gitAsync(s.work, "-c", auth, "ls-remote", "--exit-code", remote, "refs/heads/dispand/hello");
+  expect(listed.ok).toBe(true);
+  const copy = join(s.work, "checked");
+  const cloned = await gitAsync(s.work, "-c", auth, "clone", "-q", "--depth", "1", "--single-branch", "--no-tags", "--branch", "dispand/hello", remote, copy);
+  expect(cloned.out).toBe("");
+  expect(git(copy, "rev-parse", "HEAD").out.trim()).toBe(row!.newSha);
+  expect(readFileSync(join(copy, "README.md"), "utf8")).toBe("hello from the agent\n");
+  // Still nothing on the host, and nothing was staged or published by it.
+  expect((await gitAsync(s.work, "-c", `http.extraHeader=Authorization: Bearer ${s.token}`, "ls-remote", `${s.upstream.url}/acme/api.git`)).out).not.toContain(
+    "dispand/hello",
+  );
+  expect(await s.context.db.select({ id: stagedPushes.id }).from(stagedPushes).where(eq(stagedPushes.runId, s.runId))).toEqual([{ id: row!.id }]);
+  // Staged under another credential than the one serving the Job now: not served.
+  await s.context.db.update(stagedPushes).set({ mark: "another" }).where(eq(stagedPushes.id, row!.id));
+  expect((await gitAsync(s.work, "-c", auth, "ls-remote", remote, "refs/heads/dispand/hello")).out).toContain("credential changed");
+  await s.context.db.update(stagedPushes).set({ mark: row!.mark }).where(eq(stagedPushes.id, row!.id));
+  // A branch it didn't push is the host's.
+  await s.context.db
+    .update(runs)
+    .set({ proof: [check("main")] })
+    .where(eq(runs.id, s.runId));
+  expect((await gitAsync(s.work, "-c", auth, "ls-remote", "--exit-code", remote, "refs/heads/dispand/hello")).ok).toBe(false);
+});
+
 test("checkout_repository checks what it opens, at most ten a Job, and isn't sent to the tool's server", async () => {
   const s = await setup();
   for (const repository of ["acme", "acme/api/x", "-acme/api", "acme/..", "acme/api.git"])
