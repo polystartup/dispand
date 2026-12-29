@@ -56,6 +56,7 @@ const NEEDS: { [K in Kind]?: string[] } = {
     proposals: ["jobId"],
     setupSteps: ["jobId"],
     toolEffects: ["jobId"],
+    helpers: ["jobId"],
   },
   ...{ eventFires: ["triggerId", "eventId"], notes: ["jobId"], privateMemories: ["agentId"], revisions: ["memoryId"], pins: ["pageId"] },
   ...{ widgets: ["pageId", "workflowId", "triggerId", "tableId"], enrollments: ["runnerId"], personalGrants: ["stepId", "runnerId"] },

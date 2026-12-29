@@ -111,6 +111,8 @@ export class Writer {
   readonly #asksFewer = new Set<string>();
   /** The Questions about a call of a private account whose person is away (`#asked`): held for them, as the call is. */
   readonly #heldQuestions = new Set<string>();
+  /** The Jobs whose content was removed, by archive id: none of it comes back with them, nor is held. */
+  readonly #erased = new Set<string>();
   /** The first node of a trigger's Jobs, by the id the trigger had in its install: that node has its trigger's (`jobDef`). */
   readonly #nodes = new Map<string, string>();
   /** The steps that waited on a wait, which stays behind: each goes on here, told it can't be met (`#waitsEnded`). */
@@ -811,29 +813,37 @@ export class Writer {
       if (!prints.has(agentId)) prints.set(agentId, await agentPrint(tx, { agentId } as never, of));
       return prints.get(agentId) ?? GONE;
     };
-    await this.#all("jobs", async (j) => {
-      const { id, source, workflowId, version, agentId, agentName, triggerId, madeBy, rootId, status, error, createdAt, finishedAt } = j;
-      const { contentRemovedAt, steeredAt, managersOnly, conversationId, sharedAt, shareVersion, setupWakeAt, setupPostponedAt, planOverrideUntil } = j;
-      const def = j.def && this.#withTrigger(values.definitionOf(j.def), triggerId);
-      const itself = conversationId === id;
-      if (conversationId && !itself) linked.conversation = true;
-      if (j.rerunOfId) linked.rerun = true;
-      const [allow, deny] = [[], []] as [unknown[], unknown[]];
-      for (const s of j.remembered.allow) allow.push(await this.#subjectOf(s));
-      for (const s of j.remembered.deny) deny.push(await this.#subjectOf(s));
-      // Its session asks for one as it goes on; an ended chat's is made as it is opened again.
-      const token = source === "agent" && (status === "running" || status === "waiting") ? issueJobToken(secrets, id) : null;
-      await this.#add(schema.runs, {
-        ...{ id, workspaceId, ownerId: await this.#owner("jobs", j), source, workflowId, version, agentId, agentName, triggerId },
-        ...{ jobTriggerId: madeBy?.triggerId ?? null, jobTriggerName: madeBy?.name ?? null, jobLimitCents: madeBy?.limitCents ?? null, def },
-        ...{ snapshot: j.agent && values.snapshotOf(j.agent, 0), remembered: { allow, deny } as never, cause: values.causeOf(j.cause), rootId, status },
-        ...{ tokenHash: token?.hash ?? null, tokenSealed: token?.sealed ?? null, trigger: values.firingOf(j, (t) => this.#polls.get(t) ?? GONE), error },
-        ...{ createdAt, finishedAt, failureAcknowledgedAt: j.failureSeenAt, contentRemovedAt, steeredAt, managersOnly, sharedAt, shareVersion },
-        failureAcknowledgedBy: await this.#by("jobs", id, "failureSeenById", j.failureSeenById),
-        ...{ conversationId: itself ? id : null, agentPrint: await printOf(j, def), setupWakeAt, setupPostponedAt, planOverrideUntil },
-        ...{ wouldHave: values.wouldHaveOf(j.wouldHave), proof: values.proofOf(j.proof, contentRemovedAt !== null) },
-      });
-    });
+    await this.#all(
+      "jobs",
+      async (j) => {
+        const { id, source, workflowId, version, agentId, agentName, triggerId, madeBy, rootId, status, error, createdAt, finishedAt } = j;
+        const { contentRemovedAt, steeredAt, managersOnly, conversationId, sharedAt, shareVersion, setupWakeAt, setupPostponedAt, planOverrideUntil } = j;
+        const def = j.def && this.#withTrigger(values.definitionOf(j.def), triggerId);
+        const itself = conversationId === id;
+        if (conversationId && !itself) linked.conversation = true;
+        if (j.rerunOfId) linked.rerun = true;
+        const [allow, deny] = [[], []] as [unknown[], unknown[]];
+        for (const s of j.remembered.allow) allow.push(await this.#subjectOf(s));
+        for (const s of j.remembered.deny) deny.push(await this.#subjectOf(s));
+        // Its session asks for one as it goes on; an ended chat's is made as it is opened again.
+        const token = source === "agent" && (status === "running" || status === "waiting") ? issueJobToken(secrets, id) : null;
+        await this.#add(schema.runs, {
+          ...{ id, workspaceId, ownerId: await this.#owner("jobs", j), source, workflowId, version, agentId, agentName, triggerId },
+          ...{ jobTriggerId: madeBy?.triggerId ?? null, jobTriggerName: madeBy?.name ?? null, jobLimitCents: madeBy?.limitCents ?? null, def },
+          ...{ snapshot: j.agent && values.snapshotOf(j.agent, 0), remembered: { allow, deny } as never, cause: values.causeOf(j.cause), rootId, status },
+          ...{ tokenHash: token?.hash ?? null, tokenSealed: token?.sealed ?? null, trigger: values.firingOf(j, (t) => this.#polls.get(t) ?? GONE), error },
+          ...{ createdAt, finishedAt, failureAcknowledgedAt: j.failureSeenAt, contentRemovedAt, steeredAt, managersOnly, sharedAt, shareVersion },
+          failureAcknowledgedBy: await this.#by("jobs", id, "failureSeenById", j.failureSeenById),
+          ...{ conversationId: itself ? id : null, agentPrint: await printOf(j, def), setupWakeAt, setupPostponedAt, planOverrideUntil },
+          ...{ wouldHave: values.wouldHaveOf(j.wouldHave), proof: values.proofOf(j.proof, contentRemovedAt !== null) },
+        });
+      },
+      (j) => {
+        // Known before a Job is held or loaded, by its archive id: its helpers are dropped even when it is held for someone.
+        if (j.contentRemovedAt !== null) this.#erased.add(j.id);
+        return false;
+      },
+    );
     // The Jobs they name are all there by now, in whichever order the file has them.
     if (!linked.conversation && !linked.rerun) return;
     let links: { id: string; conversationId: string | null; rerunOf: string | null }[] = [];
@@ -1062,6 +1072,16 @@ export class Writer {
           : { state: e.state, settledBy, settledAt: e.settledAt };
       await this.#add(schema.toolEffects, { id, workspaceId, runId, toolId, action, inputHash: "", ownUserId, stepRunId, questionId, startedAt, ...settled });
     });
+    await this.#all(
+      "helpers",
+      async (x) => {
+        const { jobId: runId, stepId: stepRunId, ...rest } = x;
+        // One of the same session's key twice is the first.
+        await this.#add(schema.jobHelpers, { ...rest, runId, stepRunId }, { again: true });
+      },
+      // A helper is its Job's content, removed with it: neither loaded nor held.
+      (x) => this.#erased.has(x.jobId),
+    );
     await this.#all("questions", async (q) => {
       const { id, jobId: runId, spendingId, pluginId, stepId: stepRunId, sessionId, sessionQuestion, placement, kind, remember, status, about, route } = q;
       const { outcome, createdAt, answeredAt, proposalId, consumedAt, deliveredAt, input, carriedIn, orphaned, rootId, addresseeAgentId, answerBy, grantId } =
