@@ -10,7 +10,7 @@ import type { JobIdentity } from "../platform/rights.ts";
 import { grantOf, refuse, type Result } from "./gateway.ts";
 import { hostTips, readAtMost } from "./host.ts";
 import { type Advertised, pushReport, readPush, receiveAdvertisement } from "./receive.ts";
-import { inGitSlot, PUSH_LIMITS, stagePush } from "./stage.ts";
+import { inBodyRoom, inGitSlot, PUSH_LIMITS, stagePush } from "./stage.ts";
 
 // The gateway's push path: `git push` from a Job's session reaches `git-receive-pack`, which stages it and sends nothing to the
 // host (`docs/security/services.md`). The discovery lists the host's branches as they are, read with the tool's credential;
@@ -19,6 +19,8 @@ import { inGitSlot, PUSH_LIMITS, stagePush } from "./stage.ts";
 
 /** A branch name git takes, with no option, `..`, `@{`, or a part starting with `.`; the default branch and others are the host's. */
 const BRANCH = /^(?!-)(?!.*\.\.)(?!.*@\{)(?!.*\/\.)(?!\.)(?!.*\/\/)(?!.*\/$)(?!.*\.lock$)[A-Za-z0-9._/-]{1,200}$/;
+
+const TOO_LARGE = "The push is larger than 100 MiB: split the work into smaller pushes, and keep large files out of the branch.";
 
 type Place = { host: string; repo: { owner: string; name: string; key: string }; remote: string; discovery: boolean; insecure: boolean };
 
@@ -35,38 +37,51 @@ export async function servePush(
   });
   const grant = await grantOf(app, job, repo);
   if ("refused" in grant) return no(grant.result, 403, grant.refused);
-  // A slot before the host's refs are read, and the body: what discovery and stagings hold at once stays bounded.
-  const served = await inGitSlot(async () => {
-    const tips = await hostTips(remote, grant.authorization, request.signal);
-    if (tips === "refused") return no("host-refused", 403, `The tool's account can't read ${repo.owner}/${repo.name} on ${host}.`);
-    if (tips === "failed") return no("host-failed", 502, `${host} didn't answer as expected: try again later.`);
-    if (discovery)
-      return {
-        result: "ok" as Result,
-        response: new Response(new Uint8Array(receiveAdvertisement(tips.refs)), {
-          headers: { "content-type": "application/x-git-receive-pack-advertisement", "cache-control": "no-cache" },
-        }),
-      };
-    return stage(request, app, job, { host, repo, remote, insecure }, { grant, tips });
+  // The body first, within its own time and in room kept for it: a slow upload holds no slot. Then a slot for the host's
+  // refs and the staging. The room is the length the push announces (the app takes none without), at most the largest.
+  const largest = PUSH_LIMITS.packBytes + 1024 * 1024;
+  const announced = discovery ? 0 : Math.min(Number(request.headers.get("content-length")) || largest, largest);
+  const busy = () => no("busy", 503, "Dispand is busy with other pushes: try again in a minute.");
+  const served = await inBodyRoom(job.workspaceId, announced, async () => {
+    let body: Uint8Array | null = null;
+    if (!discovery) {
+      const read = await readAtMost(request, announced, AbortSignal.any([request.signal, AbortSignal.timeout(PUSH_LIMITS.uploadMs)])).catch(
+        () => "cut" as const,
+      );
+      if (read === "cut") return no("cut", 408, "The push didn't arrive within 5 minutes: push fewer changes at once.");
+      if (!read) return no("limit", 413, TOO_LARGE);
+      body = read;
+    }
+    const staged = await inGitSlot(async () => {
+      const tips = await hostTips(remote, grant.authorization, request.signal);
+      if (tips === "refused") return no("host-refused", 403, `The tool's account can't read ${repo.owner}/${repo.name} on ${host}.`);
+      if (tips === "failed") return no("host-failed", 502, `${host} didn't answer as expected: try again later.`);
+      if (discovery)
+        return {
+          result: "ok" as Result,
+          response: new Response(new Uint8Array(receiveAdvertisement(tips.refs)), {
+            headers: { "content-type": "application/x-git-receive-pack-advertisement", "cache-control": "no-cache" },
+          }),
+        };
+      return stage(body!, app, job, { host, repo, remote, insecure }, { grant, tips });
+    });
+    return staged ?? busy();
   });
-  return served ?? no("busy", 503, "Dispand is busy with other pushes: try again in a minute.");
+  return served ?? busy();
 }
 
 async function stage(
-  request: Request,
+  body: Uint8Array,
   app: PlatformApp,
   job: JobIdentity & { scope: Scope },
   { host, repo, remote, insecure }: Omit<Place, "discovery">,
   { grant, tips }: { grant: { toolId: string; mark: string; authorization: string }; tips: Advertised },
 ): Promise<{ result: Result; response: Response }> {
   const no = (result: Result, status: number, text: string) => ({ result, response: refuse("git-receive-pack", status, text, "git-receive-pack") });
-  const body = await readAtMost(request, PUSH_LIMITS.packBytes + 1024 * 1024);
-  if (!body) return no("limit", 413, "The push is larger than 100 MiB: split the work into smaller pushes, and keep large files out of the branch.");
   const read = readPush(body);
   if (typeof read === "string") return no("refused", 400, read);
   // The room above is for the commands before the pack: the pack itself has the limit.
-  if (read.pack.byteLength > PUSH_LIMITS.packBytes)
-    return no("limit", 413, "The push is larger than 100 MiB: split the work into smaller pushes, and keep large files out of the branch.");
+  if (read.pack.byteLength > PUSH_LIMITS.packBytes) return no("limit", 413, TOO_LARGE);
   const reported = (results: { ref: string; reason: string }[], say: string[] = []) =>
     new Response(new Uint8Array(pushReport(results, say)), {
       headers: { "content-type": "application/x-git-receive-pack-result", "cache-control": "no-store" },

@@ -23,13 +23,15 @@ export const PUSH_LIMITS = {
   /** What the card lists, then "and N more". */
   summaryCommits: 200,
   summaryFiles: 1000,
+  /** A push's body, to arrive whole: read before it takes a slot, in room kept for it (`inBodyRoom`). */
+  uploadMs: 5 * 60 * 1000,
   /** Everything one staging may take. */
   timeoutMs: 5 * 60 * 1000,
   /** What its git may write on disk: the host's tips, the pack, the kept pack. */
   diskBytes: 1024 * 1024 * 1024,
 };
 
-/** Stagings and publications at once, for the install: each runs git on up to 100 MiB, and holds its pack. */
+/** Stagings and publications at once, for the install: each runs git on up to 100 MiB, and holds its pack (read before, `uploadMs`). */
 const GIT_AT_ONCE = 2;
 let busy = 0;
 
@@ -41,6 +43,28 @@ export async function inGitSlot<T>(work: () => Promise<T>): Promise<T | null> {
     return await work();
   } finally {
     busy--;
+  }
+}
+
+/** Push bodies held at once, for the install, in bytes as each announces itself: two of the largest, one a workspace. */
+const BODIES_AT_ONCE = 2;
+let held = 0;
+const heldBy = new Map<string, number>();
+
+/** Runs `work` with `bytes` of room for a push's body, from the time it starts arriving until it is let go; null when there isn't. */
+export async function inBodyRoom<T>(workspaceId: string, bytes: number, work: () => Promise<T>): Promise<T | null> {
+  const largest = PUSH_LIMITS.packBytes + 1024 * 1024;
+  const mine = heldBy.get(workspaceId) ?? 0;
+  if (held + bytes > BODIES_AT_ONCE * largest || mine + bytes > largest) return null;
+  held += bytes;
+  heldBy.set(workspaceId, mine + bytes);
+  try {
+    return await work();
+  } finally {
+    held -= bytes;
+    const left = (heldBy.get(workspaceId) ?? bytes) - bytes;
+    if (left > 0) heldBy.set(workspaceId, left);
+    else heldBy.delete(workspaceId);
   }
 }
 

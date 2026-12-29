@@ -204,7 +204,7 @@ See [Files](../data/files.md).
 | What one fetch of an opened repository brings | 1 GiB | Fixed |
 | What a Job fetches from all its repositories | 2 GiB | Fixed |
 | One fetch of an opened repository, to its last byte | 10 minutes | Fixed |
-| One `git push` of a Job | 100 MiB, 1,000 new commits, no file over 100 MiB | Fixed |
+| One `git push` of a Job | 100 MiB, 1,000 new commits, no file over 100 MiB, all of it sent within 5 minutes | Fixed |
 | Pushes a Job keeps staged for **publish_branch** | 5 branches; a new push to one of them replaces its staged push | Fixed |
 | A file the **publish_branch** card flags as large | Over 10 MiB | Fixed |
 

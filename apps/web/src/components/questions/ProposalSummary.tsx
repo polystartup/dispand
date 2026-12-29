@@ -659,7 +659,10 @@ function Starts({
       </p>
     );
   // Which events start a Job, unless a change leaves them as they are.
-  if (config?.kind === "webhook" && (!before || events.toSorted().join() !== were.toSorted().join()))
+  if (
+    config?.kind === "webhook" &&
+    (!before || events.toSorted((a, b) => (a < b ? -1 : a > b ? 1 : 0)).join() !== were.toSorted((a, b) => (a < b ? -1 : a > b ? 1 : 0)).join())
+  )
     return events.length > 0 ? (
       <>
         <p className="mt-1 font-medium">{t("proposal.events.only")}</p>
