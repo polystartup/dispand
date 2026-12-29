@@ -73,7 +73,7 @@ export async function dailyAudit(
         // the database takes the later one. Only the range's days are kept below.
         gte(audit.at, sql`(${from}::date - 1)::timestamp at time zone ${timeZone}`),
         lt(audit.at, sql`(${to}::date + 2)::timestamp at time zone ${timeZone}`),
-        ...jobView(tables),
+        ...jobView(tables, workspaceId),
         readable ? readableRows(readable) : undefined,
       ),
     )

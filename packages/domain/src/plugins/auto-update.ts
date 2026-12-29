@@ -12,6 +12,7 @@ import { message, reasonOf, type Text } from "../messages/index.ts";
 import { type InitialContext, notJob, permittedTo } from "../rpc/context.ts";
 import { recordError, tracer } from "../telemetry/index.ts";
 import { ORGANIZATION_HEADER, WORKSPACE_HEADER } from "../workspace/authorize.ts";
+import { refusePlugin } from "../data/managers-only.ts";
 import { counts, findPlugin, Id, type PluginRow } from "./common.ts";
 import { isDescendant } from "./git.ts";
 import { findMarketplace } from "./marketplace-procedures.ts";
@@ -253,6 +254,8 @@ export const setAutoUpdate = permittedTo("plugins")
     }
     await context.db.transaction(async (tx) => {
       const locked = await findPlugin(tx, context.access.workspaceId, row.id, true);
+      // Updates by themselves run as this person: one who may not open a table the plugin reaches never turns them on.
+      if (input.on) await refusePlugin(tx, context, locked.created);
       // Already so: nothing changes, no row (on stays as whoever turned it on).
       if (!!locked.autoUpdateBy === input.on) return;
       await tx

@@ -21,8 +21,10 @@ const USED_EVERY_MS = 60_000;
 
 /** Of `groups`, those the person may read now: a group that takes a permission (`GROUP_PERMISSION`) while they hold it. */
 export async function heldGroups(db: Db | Tx, workspaceId: string, userId: string, role: Role | null, groups: readonly TokenGroup[]): Promise<TokenGroup[]> {
-  const held = await Promise.all(groups.map(async (g) => !GROUP_PERMISSION[g] || (await can(db, workspaceId, userId, GROUP_PERMISSION[g], role))));
-  return groups.filter((_, i) => held[i]);
+  // Each group once, however often it is named.
+  const distinct = [...new Set(groups)];
+  const held = await Promise.all(distinct.map(async (g) => !GROUP_PERMISSION[g] || (await can(db, workspaceId, userId, GROUP_PERMISSION[g], role))));
+  return groups.filter((g) => held[distinct.indexOf(g)]);
 }
 
 /** A token as it is stored: the SHA-256 of all of it. */

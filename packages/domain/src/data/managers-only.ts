@@ -1,7 +1,19 @@
 import { ORPCError } from "@orpc/server";
 import { and, desc, eq, inArray, isNull, type SQL, sql } from "drizzle-orm";
 import type { Db, Tx } from "../db/client.ts";
-import { agents, agentSkills, agentTables, fields, pages, pageVersions, tables, triggers, workflows, workflowVersions } from "../db/schema.ts";
+import {
+  agents,
+  agentSkills,
+  agentTables,
+  fields,
+  pages,
+  pageVersions,
+  type PluginCreated,
+  tables,
+  triggers,
+  workflows,
+  workflowVersions,
+} from "../db/schema.ts";
 import { type MessageKey, message } from "../messages/index.ts";
 import { tableIdsOf as tablesOfPowers } from "../pages/powers.ts";
 import { openAgent, openTrigger, type TriggerReader } from "../triggers/access.ts";
@@ -45,6 +57,23 @@ export async function tablesOfAgents(db: Db | Tx, workspaceId: string, agentIds:
 export async function refuseChange(db: Db | Tx, context: Context, { agentIds, tableIds = [] }: { agentIds: string[]; tableIds?: string[] }): Promise<void> {
   const named = [...tableIds, ...(await tablesOfAgents(db, context.access.workspaceId, agentIds))];
   await refuseNaming(db, context, named, "data.table.managersOnlyUse");
+}
+
+/**
+ * Refuses a change of a plugin by someone who may not open a table it made, or one its agents or triggers name: whatever the
+ * change reaches, a permission over plugins never opens a table only managers open. Read in the transaction that writes, when it has one.
+ */
+export async function refusePlugin(db: Db | Tx, context: Context, created: PluginCreated): Promise<void> {
+  const ids = created.trigger ?? [];
+  const watched = ids.length
+    ? await db
+        .select({ config: triggers.config, doneWhen: triggers.doneWhen })
+        .from(triggers)
+        .innerJoin(agents, eq(agents.id, triggers.agentId))
+        .where(and(inArray(triggers.id, ids), eq(agents.workspaceId, context.access.workspaceId)))
+    : [];
+  const tableIds = [...(created.table ?? []), ...watched.flatMap((t) => triggerTables(t.config, t.doneWhen))];
+  await refuseChange(db, context, { agentIds: created.agent ?? [], tableIds });
 }
 
 /**

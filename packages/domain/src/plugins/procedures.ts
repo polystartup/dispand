@@ -33,6 +33,7 @@ import { HeaderValue, insertTool, refreshActions, Reviewed } from "../tools/stor
 import { agentName, hasPlaceholder, httpTool, skillPackageName, toolName } from "./components.ts";
 import { type UpdatableKind } from "./update.ts";
 import { ELEMENT_FIELDS } from "./overrides.ts";
+import { refusePlugin } from "../data/managers-only.ts";
 import { hiddenTables, tableCaller } from "../data/table-access.ts";
 import { itemsView } from "../platform/proposals.ts";
 import { runItemsAsOwner, SetupPick, setupItems } from "./setup.ts";
@@ -46,7 +47,7 @@ import { movesNativePin, nativePin, storePluginFiles } from "./runner-servers.ts
 import { withheldNative } from "./native-withheld.ts";
 import { uniqueConstraint } from "../db/unique.ts";
 import { canonicalHash } from "../platform/approvals.ts";
-import { acted, recordPluginLife, recordUnscanned, chosenSkills, PluginRow } from "./common.ts";
+import { acted, findPlugin, recordPluginLife, recordUnscanned, chosenSkills, PluginRow } from "./common.ts";
 import { readEntry, packageName, EntryRef, findMarketplace, findEntry, discover, type MarketplaceRow } from "./marketplace-procedures.ts";
 import type { MarketplaceEntry } from "./marketplace.ts";
 import { uninstallPreview, uninstall } from "./uninstall-procedures.ts";
@@ -608,6 +609,7 @@ const setUp = permittedTo("plugins")
   )
   .handler(async ({ input, context }) => {
     if (input.runId !== undefined) await ownRun(context, input.runId);
+    await refusePlugin(context.db, context, (await findPlugin(context.db, context.access.workspaceId, input.id)).created);
     // The drafts of this plugin the conversation waits on: only one of them made wakes it.
     const waiting = input.runId
       ? (await setupReadiness(context, context.access.workspaceId, input.runId)).steps.flatMap((s) =>
@@ -759,6 +761,7 @@ const resolveConflict = permittedTo("plugins")
         ),
       );
     if (!row || (await closedConflicts(triggerReader(context), [row])).size) throw new ORPCError("NOT_FOUND", message("plugins.override.conflictNotFound"));
+    await refusePlugin(context.db, context, (await findPlugin(context.db, context.access.workspaceId, row.pluginId)).created);
     if ((await conflictView(context.db, row)).reviewed !== input.reviewed) throw new ORPCError("CONFLICT", message("plugins.override.conflictChanged"));
     const actor = { type: "user" as const, userId: context.actorId };
     // A table's changes that went stale or were refused: said in the answer, not made.

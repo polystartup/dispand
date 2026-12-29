@@ -992,6 +992,8 @@ const setNativePlugins = permittedTo("plugins")
         .for("update");
       if (!agent) throw new ORPCError("NOT_FOUND", message("agent.notFound"));
       if (found.length !== input.pluginIds.length) throw new ORPCError("NOT_FOUND", message("plugins.notFound"));
+      // What runs in its sessions reaches what it works on: a table only managers open keeps this a manager's.
+      await refuseChange(tx, context, { agentIds: [agent.id] });
       const had = (await tx.delete(agentNativePlugins).where(eq(agentNativePlugins.agentId, agent.id)).returning()).map((p) => p.pluginId);
       if (input.pluginIds.length) await tx.insert(agentNativePlugins).values(input.pluginIds.map((pluginId) => ({ agentId: agent.id, pluginId })));
       await recordAudit(tx, {
@@ -1019,6 +1021,7 @@ const setCanWait = permittedTo("settings")
   .input(z.object({ agentId: z.string().max(64), on: z.boolean() }))
   .handler(async ({ input, context }) => {
     const changed = await context.db.transaction(async (tx) => {
+      await refuseChange(tx, context, { agentIds: [input.agentId] });
       const [agent] = await tx
         .update(agentsTable)
         .set({ canWait: input.on })

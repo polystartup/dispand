@@ -52,11 +52,17 @@ export type AuditRow = Omit<typeof audit.$inferSelect, "at"> & {
   inPrivate: string[];
 };
 
-/** What a Job sees (`tables`, its tables; none for a person, who sees all): rows naming no table, or one of its own (in `details.tableId`, or as a table resource). */
-export function jobView(tables: TableScope | undefined): (SQL | undefined)[] {
+/**
+ * What a Job or a person who doesn't manage the workspace sees (`tables`, the tables they open; none for a manager, who sees all): rows naming no
+ * table, or one they open (in `details.tableId`, or as a table resource), decided once for the statement.
+ */
+export function jobView(tables: TableScope | undefined, workspaceId: string): (SQL | undefined)[] {
   if (!tables) return [];
   const tableId = sql`${audit.details}->>'tableId'`;
-  return [or(isNull(tableId), idInScope(tables, tableId)), or(ne(audit.resourceType, "table"), isNull(audit.resourceId), idInScope(tables, audit.resourceId))];
+  return [
+    or(isNull(tableId), idInScope(tables, tableId, workspaceId)),
+    or(ne(audit.resourceType, "table"), isNull(audit.resourceId), idInScope(tables, audit.resourceId, workspaceId)),
+  ];
 }
 
 /**
@@ -160,7 +166,7 @@ type Reader = { db: Db; ownerId: string; job: RunReader["job"]; noAccounts?: tru
 function matching(reader: Reader, workspaceId: string, filter: AuditFilter, tables: TableScope | undefined): (SQL | undefined)[] {
   const where: (SQL | undefined)[] = [
     eq(audit.workspaceId, workspaceId),
-    ...jobView(tables),
+    ...jobView(tables, workspaceId),
     ownRows(reader.ownerId, !!reader.job),
     openTriggers(reader, workspaceId),
     openAgents(reader, workspaceId),
@@ -202,16 +208,16 @@ const newest = (reader: Reader, db: Db | Tx, workspaceId: string, where: (SQL | 
     .limit(limit);
 
 /** The statement `listAudit` runs for `reader`'s first page, for a test of its plan. */
-export const firstPage = (reader: Reader, workspaceId: string) =>
-  newest(reader, reader.db, workspaceId, matching(reader, workspaceId, {}, undefined), AUDIT_PAGE + 1);
+export const firstPage = (reader: Reader, workspaceId: string, tables?: TableScope) =>
+  newest(reader, reader.db, workspaceId, matching(reader, workspaceId, {}, tables), AUDIT_PAGE + 1);
 
 /**
  * What the Audit page shows of each row `filter` keeps, for a person's file: the `AUDIT_DOWNLOAD` newest, and whether more
  * matched. The rows `listAudit` gives them, without the details.
  */
-export async function downloadAudit(db: Db, viewerId: string, workspaceId: string, filter: AuditFilter) {
+export async function downloadAudit(db: Db, viewerId: string, workspaceId: string, filter: AuditFilter, tables?: TableScope) {
   const reader = { db, ownerId: viewerId, job: undefined };
-  const where = matching(reader, workspaceId, filter, undefined);
+  const where = matching(reader, workspaceId, filter, tables);
   const rows = await newest(reader, db, workspaceId, where, AUDIT_DOWNLOAD + 1);
   return {
     rows: rows.slice(0, AUDIT_DOWNLOAD).map(({ row, at, agentName, actorName }) => ({

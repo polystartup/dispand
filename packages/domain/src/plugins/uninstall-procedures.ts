@@ -34,6 +34,7 @@ import { forgetConflicts } from "./conflicts.ts";
 import { runnerTarget } from "./runner-servers.ts";
 import { deleteTriggers } from "../spending/kept.ts";
 import { canonicalHash } from "../platform/approvals.ts";
+import { refusePlugin } from "../data/managers-only.ts";
 import { acted, Id, type PluginContext, PluginRow, findPlugin, recordPluginLife } from "./common.ts";
 import { UNLINKED } from "../agents/template.ts";
 
@@ -214,6 +215,7 @@ export const uninstall = permittedTo("plugins")
     acted("uninstall", input.id, async () => {
       const out = await context.db.transaction(async (tx) => {
         const row = await findPlugin(tx, context.access.workspaceId, input.id, true);
+        await refusePlugin(tx, context, row.created);
         await lockElements(tx, row.workspaceId, row.id);
         const elements = await inUse(tx, context.access.workspaceId, row.id, true);
         if (removalReview(elements) !== input.reviewed) throw new ORPCError("CONFLICT", message("plugins.uninstall.changed", { plugin: row.name }));
