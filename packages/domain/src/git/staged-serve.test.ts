@@ -1,0 +1,97 @@
+import { spawnSync } from "node:child_process";
+import { mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { gzipSync } from "node:zlib";
+import { afterEach, expect, onTestFinished, test, vi } from "vitest";
+import type { FileStore } from "../data/file-store.ts";
+import { pkt } from "./gateway.ts";
+import { stagedAnswer, type StagedPush } from "./staged-serve.ts";
+
+const ENV = {
+  PATH: process.env.PATH ?? "",
+  GIT_CONFIG_NOSYSTEM: "1",
+  GIT_CONFIG_GLOBAL: "/dev/null",
+  GIT_AUTHOR_NAME: "Agent",
+  GIT_AUTHOR_EMAIL: "agent@example.com",
+  GIT_COMMITTER_NAME: "Agent",
+  GIT_COMMITTER_EMAIL: "agent@example.com",
+};
+
+function git(cwd: string, args: string[], input?: string): Buffer {
+  const r = spawnSync("git", args, { cwd, env: { ...ENV, HOME: cwd }, input });
+  if (r.status !== 0) throw new Error(`git ${args.join(" ")}: ${r.stderr.toString()}`);
+  return r.stdout;
+}
+
+afterEach(() => vi.unstubAllGlobals());
+
+/** A host with `main`, a push of a new branch on it staged as `git/push.ts` keeps it, and the host's answer to the access probe. */
+function setup(access = 200) {
+  const root = mkdtempSync(join(tmpdir(), "staged-serve-"));
+  onTestFinished(() => void spawnSync("/bin/rm", ["-rf", root]));
+  const src = join(root, "src");
+  git(root, ["init", "-q", "-b", "main", src]);
+  writeFileSync(join(src, "README.md"), "hello\n");
+  git(src, ["add", "."]);
+  git(src, ["commit", "-qm", "first"]);
+  git(root, ["clone", "-q", "--bare", src, join(root, "host.git")]);
+  const main = git(src, ["rev-parse", "HEAD"]).toString().trim();
+  writeFileSync(join(src, "README.md"), "hello from the agent\n");
+  git(src, ["commit", "-qam", "second"]);
+  const newSha = git(src, ["rev-parse", "HEAD"]).toString().trim();
+  const pack = git(src, ["pack-objects", "--thin", "--stdout", "--revs", "-q"], `${newSha}\n^${main}\n`);
+  // The access probe asks the host's HTTP address, which a file:// host has none of.
+  vi.stubGlobal("fetch", async () => new Response("", { status: access }));
+  const push = { id: "stg_1", runId: "run_1", branch: "dispand/hello", oldSha: null, base: main, newSha } as StagedPush;
+  const files = { read: async () => new Uint8Array(pack) } as unknown as FileStore;
+  const answer = (o: { endpoint?: "info/refs" | "git-upload-pack"; body?: Uint8Array; gzip?: boolean; signal?: AbortSignal; files?: FileStore } = {}) =>
+    stagedAnswer(push, {
+      endpoint: o.endpoint ?? "info/refs",
+      remote: `file://${join(root, "host.git")}`,
+      authorization: "Basic eA==",
+      insecure: true,
+      files: o.files ?? files,
+      body: o.body ? new Blob([o.body as BlobPart]).stream() : null,
+      gzip: !!o.gzip,
+      signal: o.signal ?? AbortSignal.timeout(60_000),
+    });
+  return { answer, newSha };
+}
+
+test("a staged push is served as the host would serve its branch: advertised at the staged commit, then its pack, gzip or not", async () => {
+  const s = setup();
+  const refs = await s.answer();
+  expect(refs.status).toBe(200);
+  const advertised = await refs.text();
+  expect(advertised.startsWith(`${pkt("# service=git-upload-pack\n")}0000`)).toBe(true);
+  expect(advertised).toContain(`${s.newSha} refs/heads/dispand/hello`);
+  const want = Buffer.from(`${pkt(`want ${s.newSha}\n`)}0000${pkt("done\n")}`);
+  for (const gzip of [false, true]) {
+    const served = await s.answer({ endpoint: "git-upload-pack", body: gzip ? gzipSync(want) : want, gzip });
+    expect(Buffer.from(await served.arrayBuffer()).includes("PACK")).toBe(true);
+  }
+});
+
+test("a negotiation past its limit once inflated is cut, never read whole by git", async () => {
+  const s = setup();
+  const served = await s.answer({ endpoint: "git-upload-pack", body: gzipSync(Buffer.alloc(17 * 1024 * 1024)), gzip: true });
+  const body = await served.arrayBuffer().catch(() => new ArrayBuffer(0));
+  expect(Buffer.from(body).includes("PACK")).toBe(false);
+});
+
+test("what the host no longer lets the tool read, a pack that is gone, a busy install or an ended request serve nothing", async () => {
+  expect((await setup(403).answer()).status).toBe(403);
+  const s = setup();
+  expect((await s.answer({ files: { read: async () => null } as unknown as FileStore })).status).toBe(502);
+  // Two at once, the install's: a third is busy, until one ends.
+  let release!: () => void;
+  const held = new Promise<null>((r) => (release = () => r(null)));
+  const slow = { read: () => held } as unknown as FileStore;
+  const both = [s.answer({ files: slow }), s.answer({ files: slow })];
+  await new Promise((r) => setTimeout(r, 50));
+  expect((await s.answer()).status).toBe(503);
+  release();
+  expect((await Promise.all(both)).map((r) => r.status)).toEqual([502, 502]);
+  expect((await s.answer({ signal: AbortSignal.abort() })).status).toBe(499);
+});
