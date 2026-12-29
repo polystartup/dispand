@@ -183,8 +183,9 @@ test("a chat that read its person's private triggers says so to them before they
     .from(conversationReads)
     .where(and(eq(conversationReads.conversationId, readers[1]!)));
   expect(kept.map((r) => r.source)).toEqual(["triggers"]);
+  // Shared all the same, it is read only by who may open each one it read.
   await s.db.update(runs).set({ sharedAt: new Date() }).where(eq(runs.id, readers[0]!));
-  expect(await reads(readers[0]!, s.sam)).toBeUndefined();
+  await expect(reads(readers[0]!, s.sam)).rejects.toMatchObject({ code: "NOT_FOUND" });
 });
 
 test("a Job limited to other tables that proposes a change of someone's private trigger gets the answer an unknown id gets", async () => {

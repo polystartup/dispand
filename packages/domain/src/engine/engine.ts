@@ -100,6 +100,7 @@ import { JOB_STEP, jobDef, NOTES_PROPOSE_NAME } from "./job-def.ts";
 import { MAX_CONTEXT, MAX_CONTEXT_BYTES, takesContext } from "../jobs/context.ts";
 import { caseOf, currentCaseRun, type KeptInput, startOf } from "./kept-input.ts";
 import { inheritMark, markManagersOnly } from "./managers-mark.ts";
+import { limitJobsOf, limitStart } from "../access/limit-writes.ts";
 import { inScope as tableInScope, markOf, mayOpenTable, tableMark } from "../data/table-access.ts";
 import { markSteered } from "./steering.ts";
 import { closeStemJob } from "../plugins/resolve.ts";
@@ -1037,6 +1038,7 @@ export class Engine {
         },
       }),
     );
+    await limitStart(tx, runId, agentId, trigger ? trigger.id : null);
     if (input.startedBy && (cause.kind === "consult" || cause.kind === "event"))
       await inheritMark(tx, runId, input.startedBy, cause.kind === "consult" ? { questionId: cause.questionId } : { eventId: cause.eventId });
     // A connector conversation has no step: no session ever starts for it.
@@ -1624,6 +1626,8 @@ export class Engine {
       const lockedIds = locked.map((t) => t.id);
       await lockFires(tx, { items: inArray(pollItems.triggerId, lockedIds), fires: inArray(eventFires.triggerId, lockedIds) }, "update");
     }
+    // Once their runs are held, before their link is cleared: whoever reads one of their Jobs still needs access to each restricted one.
+    await limitJobsOf(tx, { agent: ids, trigger: theirTriggers.map((t) => t.id) });
     for (const id of going) out.push({ type: "end", steps: await this.stopIn(tx, id, out) });
     for (const a of deleted) await tx.update(runs).set({ agentName: a.name }).where(eq(runs.agentId, a.id));
     // Their Jobs stay, their link cleared (`runs.agent_id` sets null). Their budgets go: theirs with

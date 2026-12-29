@@ -44,10 +44,8 @@ test("a run that used a restricted item writes no memory others read: only that 
   const first = await jobIdentity(context, agent.id);
   await context.db.update(runs).set({ conversationId: first.runId, sharedAt: new Date() }).where(eq(runs.id, job.runId));
   await context.db.update(runs).set({ conversationId: first.runId, sharedAt: new Date() }).where(eq(runs.id, first.runId));
-  await context.db.insert(runLimits).values([
-    { runId: first.runId, itemType: "agent", itemId: job.agentId },
-    { runId: first.runId, itemType: "trigger", itemId: trigger!.id },
-  ]);
+  // Its private agent it keeps as it starts; the trigger it read.
+  await context.db.insert(runLimits).values({ runId: first.runId, itemType: "trigger", itemId: trigger!.id });
   expect(await tool("memory_add", { scope: "agent", ...entry("later.md") })).toEqual({ ok: false, error: LIMITED });
 
   // Open to everyone again (deleting the trigger would leave the run to its own person), the Job writes as any other.

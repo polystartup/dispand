@@ -171,6 +171,10 @@
   agent may still read that input (what a Table change trigger watches and its conditions aren't read again), on the workspace's credential when someone else pressed, never
   that person's subscription (`byOther`, `ownActor`); the failure is acknowledged in the same transaction, and one `job.rerun`
   Audit row names both Jobs and who pressed.
+  Reading a run also takes access to each restricted agent and trigger it or its conversation used (`run_limits`, `limitsOpen`,
+  `access/limits.ts`), a trigger's agent included, as opening one is checked everywhere else: the conversation's own person reads it
+  whatever they can open now, an item since deleted leaves the run to its own person alone, and a kind that can't be restricted yet holds
+  nobody back (`workspace/readable-run.test.ts`).
   The same condition (`readableRun`) serves the transcript, the steps, the lists, the search, the consults between runs
   and the Jobs tools (`jobs_list`, `jobs_get`, `jobs_show`, `jobs_did`). A run created without its pointer would be the workspace's, so the
   database refuses a chat Job without one (`db/private-conversations-migration.test.ts`, `rpc/run-controls.test.ts`).
@@ -212,6 +216,16 @@
   **What a private conversation read of its person's others is kept**, since its answers may quote them: each tool of Dispand's that tells
   what a run says (`jobs_list`, `jobs_get`, `jobs_def`, `questions_list`, `questions_get`, `workspace_review`) records the other private
   conversation's id in the read's own transaction, so a read that can't be recorded fails (`conversation_reads`, `workspace/private-reads.ts`). That it read its person's private triggers, or their private agents, is recorded so too, never which. A conversation in which a private agent has a Job can't be shared.
+  Nor can one whose runs hold a limit that not everyone in the workspace can open, a deleted item's included (`closedLimit`, `workflows/sharing.ts`),
+  or that read its person's private agents or triggers (`conversation_reads`, which keeps no item and so names none). After each call that works,
+  before the agent reads its answer, a Job keeps as limits of its run and of its conversation each restricted agent and trigger it used
+  (`run_limits`, `limitUsed`, `platform/tool-items.ts`): each one its input or its answer names, whoever may open it (an approved item's,
+  its approver's) and whatever the Job may open by then. Reading a run then takes access to the limits of the run and
+  of its conversation, so a later Job of the conversation, whose agent reads what an earlier one did, is read only as the earlier one is
+  (`limits.ts`). Not kept, the call's answer isn't given, though what it changed stays done. Its own agent and trigger are kept at its start
+  (`limitStart`), and every Job's at a deletion (`limitJobsOf`). Keeping them takes its conversation's row for share and sharing takes it for
+  update, so a share waits for a call's limits and is then refused, or ended first and the conversation is then read only by those who may open
+  them (`agents/access.test.ts`).
   Their private memory with the agent is recorded alike, as one thing (`memory`), by `memory_read` and by a start whose prompt holds an entry the conversation
   didn't write; migration 0181 recorded it on each chat of a Stem whose own memory it moved there.
   `runs.get` tells its person alone how many there were, and which runners keep a copy of the conversation ([Sessions](sessions.md)). `platform/private-reads.test.ts` lists every tool as recording or as telling nothing of

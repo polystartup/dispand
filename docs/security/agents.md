@@ -33,7 +33,7 @@
   itself and, when it is itself a conversation that isn't shared, its person's others with its own agent. It reads no
   conversation of theirs with another agent. A consulted Job reads itself alone,
   neither its asker's conversation nor its person's with it, since its answer goes to another agent; a Job in no
-  conversation reads none that isn't shared.
+  conversation reads none that isn't shared. Nor does it read a run holding a restricted item it may not open (`run_limits`, [Workspaces](workspaces.md)).
   Reading the workspace's other runs doesn't steer a Job, as we decided: what a colleague answered in one of them, or what an outside page
   put in a scheduled Job's transcript, reaches it like a row does, and the rights above hold whatever it says.
   A conversation is private to its person, but that doesn't bind what its agent writes: a row, a file or an e-mail

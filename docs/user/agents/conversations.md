@@ -22,16 +22,18 @@ In the sidebar, the menu above the conversations shows **Yours** by default: you
 ## Share a conversation
 
 1. Open the conversation and choose **Private** in its header. A conversation with no message yet has nothing to share.
-2. Read what sharing shows: the whole conversation from your first message and everything that comes next, its files, its proposals and your answers, and what it asked other agents and what they did. It also lists what the conversation quoted from your other private conversations or your private memory with that agent, and says when it read your private triggers or your private agents. If it used your private account on a tool, it says "This chat used your private {tool} account. Once shared, everyone in the workspace reads what it brought back, and it stops using your account."
+2. Read what sharing shows: the whole conversation from your first message and everything that comes next, its files, its proposals and your answers, and what it asked other agents and what they did. It also lists what the conversation quoted from your other private conversations or your private memory with that agent. If it used your private account on a tool, it says "This chat used your private {tool} account. Once shared, everyone in the workspace reads what it brought back, and it stops using your account."
 3. Choose **Share with the workspace**, or **Keep it private**.
 
 A conversation in which a [private agent](agents.md#private-agents) worked can't be shared: "A private agent worked in this conversation, so it can't be shared."
+
+Nor can one that used something not everyone in the workspace can open, such as your private triggers or agents: its header shows **Private**, with no way to share it.
 
 If sharing fails, the conversation is still private ("Couldn't share this conversation. It is still private.").
 
 Once shared:
 
-- Everyone who can open the workspace can read it (only managers, if the conversation used a **Managers only** table: see [Tables](../data/tables.md)), and it appears under **Shared by others** in their sidebar. New messages are shared as you send them.
+- Everyone who can open the workspace can read it (only managers, if the conversation used a **Managers only** table: see [Tables](../data/tables.md); if its agents later use something not everyone can open, such as a private trigger an approved proposal made, only those who can open it), and it appears under **Shared by others** in their sidebar. New messages are shared as you send them.
 - Only you can send messages in it. The message box warns that everyone in the workspace can read it.
 - You get **Copy link**, to send the link to a teammate.
 - A new session of its agents reads only what the workspace reads, and saves what it learns only to the memories its **Learns** setting allows. A session already running when you share keeps its private context and writes to your private memory until your next message starts a new session. See [Memory](memory.md).
