@@ -1,5 +1,6 @@
 import { ORPCError } from "@orpc/server";
 import { and, asc, eq, inArray, isNotNull, isNull, sql, type SQLWrapper } from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
 import { z } from "zod";
 import type { AuditAction, AuditDetails } from "../audit/model.ts";
 import { calledBy, recordAudit } from "../audit/record.ts";
@@ -92,13 +93,22 @@ export const teamCandidates = permittedTo("teams")
   .use(notJob)
   .handler(async ({ context }) => {
     const { workspaceId } = context.access;
+    // Apart from the `user` that `canRead` reads inside.
+    const candidate = alias(user, "candidate");
     const rows = await context.db
-      .select({ id: user.id, name: user.name, role: workspaceMembers.role })
-      .from(user)
-      .leftJoin(workspaceMembers, and(eq(workspaceMembers.userId, user.id), eq(workspaceMembers.workspaceId, workspaceId)))
-      .where(canRead(context.db, user.id, workspaceId))
-      .orderBy(asc(user.name), asc(user.id));
-    return rows.map(({ id, name, role }) => ({ id, name, readOnly: role === "reader" }));
+      .select({ id: candidate.id, name: candidate.name })
+      .from(candidate)
+      .where(canRead(context.db, candidate.id, workspaceId))
+      .orderBy(asc(candidate.name), asc(candidate.id));
+    // A reader by role, but the organization's owner, whose role is theirs whatever their workspace row says.
+    const [readers, [owner]] = await Promise.all([
+      context.db
+        .select({ id: workspaceMembers.userId })
+        .from(workspaceMembers)
+        .where(and(eq(workspaceMembers.workspaceId, workspaceId), eq(workspaceMembers.role, "reader"))),
+      ownerOf(context.db, workspaceId),
+    ]);
+    return rows.map(({ id, name }) => ({ id, name, readOnly: id !== owner?.userId && readers.some((r) => r.id === id) }));
   });
 
 /** What each of the workspace's teams holds, built-in ones included. */
@@ -268,6 +278,15 @@ export const deleteTeam = permittedTo("teams")
     return done;
   });
 
+/** The workspace's organization's owner, by id and name. */
+const ownerOf = (db: Db | Tx, workspaceId: string) =>
+  db
+    .select({ userId: user.id, name: user.name })
+    .from(organizationMembers)
+    .innerJoin(workspaces, eq(workspaces.organizationId, organizationMembers.organizationId))
+    .innerJoin(user, eq(user.id, organizationMembers.userId))
+    .where(and(eq(workspaces.id, workspaceId), eq(organizationMembers.role, "owner")));
+
 const adminOnly = () => new ORPCError("FORBIDDEN", message("workspace.adminOnly"));
 
 /** The workspace's built-in team row, once `ensureBuiltinTeams` made it, locked as `setTeamPermission` and `updateAdmins` change it. */
@@ -294,12 +313,7 @@ export const builtinTeams = memberProcedure.use(notJob).handler(async ({ context
   const idOf = (builtin: BuiltinTeam) => rows.find((r) => r.builtin === builtin)?.id ?? null;
   const held = (builtin: "managers" | "members"): Permission[] =>
     idOf(builtin) ? PERMISSIONS.filter((p) => rows.some((r) => r.builtin === builtin && r.permission === p)) : [...STARTING[builtin]];
-  const [owner] = await db
-    .select({ userId: user.id, name: user.name })
-    .from(organizationMembers)
-    .innerJoin(workspaces, eq(workspaces.organizationId, organizationMembers.organizationId))
-    .innerJoin(user, eq(user.id, organizationMembers.userId))
-    .where(and(eq(workspaces.id, workspaceId), eq(organizationMembers.role, "owner")));
+  const [owner] = await ownerOf(db, workspaceId);
   const admins = idOf("admins");
   const added = admins
     ? await db
