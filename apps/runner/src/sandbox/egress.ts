@@ -18,6 +18,7 @@ import type { HarnessEvent } from "@dispand/runner-protocol";
 import { Told } from "../failure.ts";
 import { forwardedCall } from "../usage.ts";
 import { OWN_APP_HOSTS, ownAppRoute } from "./own-app.ts";
+import { gitConfigEnv } from "./git-route.ts";
 
 const run = promisify(execFile);
 
@@ -366,6 +367,11 @@ export type EgressOptions = {
   relay?: (req: IncomingMessage, res: ServerResponse) => void;
   meter?: Meter;
   /**
+   * A Job's Git (`git-route.ts`): served before the listener's other routes, the relay's too, and the worker's git
+   * sends the hosts' URLs to it (`gitConfigEnv`). Its answer says whether a request was its own.
+   */
+  git?: (req: IncomingMessage, res: ServerResponse) => boolean;
+  /**
    * A session's runner tool (`publicOnly`): its session's worker, which `http://localhost:<port>` reaches
    * (`own-app.ts`), as the supervisor reads its address. Without it, those names are refused like any loopback.
    */
@@ -535,7 +541,9 @@ export async function openEgress(o: EgressOptions): Promise<Egress> {
   const aborts = new Set<AbortController>();
   const forward = modelForwarder(o.keys, aborts, o.origins, o.meter);
   const ownApp = o.ownApp && ownAppRoute(o.ownApp);
-  const server = createServer(o.relay ?? ownApp?.before(forward) ?? forward);
+  const routes = o.relay ?? ownApp?.before(forward) ?? forward;
+  const git = o.git;
+  const server = createServer(git ? (req, res) => void (git(req, res) || routes(req, res)) : routes);
   const removeNetwork = async () => {
     await run(docker, ["network", "disconnect", "-f", o.network, self], { env: dockerEnv }).catch(() => undefined);
     await run(docker, ["network", "rm", o.network], { env: dockerEnv }).catch(() => undefined);
@@ -596,6 +604,8 @@ export async function openEgress(o: EgressOptions): Promise<Egress> {
   // from the environment alone, Chromium would open `localhost` in its own worker, with no route to the session.
   // Each screenshot also leaves a file in its scratch folder, a watched browser's one a second (`browser-watch.ts`):
   // Playwright MCP removes the oldest past 32 MiB.
+  // Its git reaches its hosts through the supervisor, which adds the Job's token (`git-route.ts`).
+  if (o.git) Object.assign(env, gitConfigEnv(proxy));
   if (o.ownApp) Object.assign(env, { PLAYWRIGHT_MCP_PROXY_SERVER: proxy, PLAYWRIGHT_MCP_OUTPUT_MAX_SIZE: String(32 * 1024 * 1024) });
   // The CLI needs a key to send: the supervisor replaces it with the runner's.
   if (!o.relay && o.keys.anthropic) Object.assign(env, { ANTHROPIC_BASE_URL: baseUrl("anthropic")!, ANTHROPIC_API_KEY: "dispand-supervisor" });

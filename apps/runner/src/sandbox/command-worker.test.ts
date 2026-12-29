@@ -6,10 +6,13 @@ import { COMMAND_MAIN, startCommandWorker } from "./command-worker.ts";
 import { Sandbox, type Worker } from "./worker.ts";
 
 // A personal worker opens its own route through the supervisor, which only a real container can: here it is stood in for, as the gVisor tests open it for real.
-const egress = vi.hoisted(() => ({ close: vi.fn(async () => undefined) }));
+const egress = vi.hoisted(() => ({ close: vi.fn(async () => undefined), opened: [] as { git?: unknown; relay?: unknown }[] }));
 vi.mock("./egress.ts", async (original) => ({
   ...(await original<typeof import("./egress.ts")>()),
-  openEgress: async () => ({ origin: "http://127.0.0.1:3128", env: {}, baseUrl: () => undefined, close: egress.close }),
+  openEgress: async (o: { git?: unknown; relay?: unknown }) => {
+    egress.opened.push(o);
+    return { origin: "http://127.0.0.1:3128", env: {}, baseUrl: () => undefined, close: egress.close };
+  },
 }));
 
 const made: string[] = [];
@@ -99,11 +102,17 @@ test("with personalInternet, a personal worker gets a command worker, removed wi
     new Sandbox({ image: "w", runtime: "runsc", stateDir, stateSource: stateDir, owner: "test", docker: d, personalInternet: true });
   const run = join(stateDir, "runs", "r1");
   await mkdir(run, { recursive: true });
-  const personal = { relay: () => {}, commands: "codex" as const };
+  const personal = { relay: () => {}, commands: "codex" as const, git: { server: "https://dispand.test", token: () => "dj_job" } };
   const ok = sandbox(addressed);
   await ok.sweep();
+  egress.opened.length = 0;
   const worker = await ok.worker(run, join(stateDir, "cli", "r1"), [], personal);
   const commands = worker.commands!;
+  // A Job's git goes through its server's gateway from either worker: the commands run in the command worker.
+  expect(egress.opened.map((o) => ({ relay: !!o.relay, git: !!o.git }))).toEqual([
+    { relay: true, git: true },
+    { relay: false, git: true },
+  ]);
   expect(commands.name).toMatch(/^dispand-worker-/);
   // No command goes there yet: a tool's route to the session's own app stays the session worker's.
   expect(await worker.address()).toBe("198.19.0.2");

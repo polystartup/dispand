@@ -29,6 +29,7 @@ import { writeDurable } from "../durable.ts";
 import type { SubscriptionHarness } from "../subscriptions/relay.ts";
 import { type CommandWorker, startCommandWorker } from "./command-worker.ts";
 import { Told } from "../failure.ts";
+import { gitRoute } from "./git-route.ts";
 
 const run = promisify(execFile);
 
@@ -277,6 +278,8 @@ type WorkerOptions = {
   outbox?: string;
   marketplace?: string;
   requirements?: string;
+  /** A Job's session: its git reaches the hosts through the supervisor's route to its server's gateway (`git-route.ts`). */
+  git?: { server: string; token: () => string | undefined };
 };
 
 export class Sandbox {
@@ -302,7 +305,7 @@ export class Sandbox {
     workspace: string,
     cliHome: string,
     readOnly: string[] = [],
-    { model = true, relay, plugins = [], outbox, marketplace, requirements, meter, tool, ownApp, commands, isCommandWorker = false }: WorkerOptions = {},
+    { model = true, relay, plugins = [], outbox, marketplace, requirements, meter, tool, ownApp, commands, isCommandWorker = false, git }: WorkerOptions = {},
   ): Promise<Worker> {
     if (relay && this.options.network) throw new Error("a personal worker needs its own route to its relay");
     if (commands && !relay) throw new Error("only a personal worker gets a command worker");
@@ -353,14 +356,15 @@ export class Sandbox {
           owner,
           keys: model && !relay && !tool ? (this.options.keys ?? {}) : {},
           hostAddresses: this.hostAddresses(),
-          ...(tool ? { publicOnly: true, ...(ownApp ? { ownApp } : {}) } : {}),
+          // A tool's worker reaches the public internet only; a Job's session, its git through the route to its server.
+          ...(tool ? { publicOnly: true, ...(ownApp ? { ownApp } : {}) } : git ? { git: gitRoute(git) } : {}),
           ...(relay ? { relay } : meter ? { meter } : {}),
           ...(this.options.origins ? { origins: this.options.origins } : {}),
           ...(this.options.docker ? { docker: this.options.docker } : {}),
         });
     let commandWorker: CommandWorker | undefined;
     if (commands && this.options.personalInternet) {
-      const open = () => this.worker(workspace, cliHome, readOnly, { model: false, isCommandWorker: true, plugins });
+      const open = () => this.worker(workspace, cliHome, readOnly, { model: false, isCommandWorker: true, plugins, ...(git ? { git } : {}) });
       commandWorker = await startCommandWorker(open, commands, workspace, {
         ...(this.options.docker ? { docker: this.options.docker } : {}),
         ...(egress ? { host: new URL(egress.origin).hostname } : {}),
