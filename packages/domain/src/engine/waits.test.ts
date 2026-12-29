@@ -496,17 +496,25 @@ test("a held workspace makes no wait and settles none: its due wait settles once
   expect((await s.waitsOf(j.runId))[0]).toMatchObject({ state: "met" });
 });
 
-test("a workspace getting ready to move settles no wait: its due wait settles once that is cancelled", async () => {
+test("a workspace getting ready to move settles no wait, a linked Job's end included: each settles once that is cancelled", async () => {
   const s = await setup();
   const j = await waiting(s);
+  const other = await s.job();
+  const linked = await waiting(s, { jobs: [other.runId] });
   const later = new Date(Date.now() + 2 * HOUR);
   const ready = { workspaceId: s.context.workspaceId, ownerId: s.context.ownerId };
+  await s.context.db.transaction((tx) => getReady(tx, { ...ready, now: new Date() }));
+  await s.engine.stopRun(other.runId);
+  await s.engine.idle();
+  expect((await s.waitsOf(linked.runId))[0]).toMatchObject({ state: "waiting" });
   await s.context.db.transaction((tx) => getReady(tx, { ...ready, now: new Date(later.getTime() - 60_000) }));
   await s.engine.settleWaits(later);
   expect((await s.waitsOf(j.runId))[0]).toMatchObject({ state: "waiting" });
+  expect((await s.waitsOf(linked.runId))[0]).toMatchObject({ state: "waiting" });
   await s.context.db.transaction((tx) => stopReadying(tx, { ...ready, now: later }));
   await s.engine.settleWaits(later);
   expect((await s.waitsOf(j.runId))[0]).toMatchObject({ state: "met" });
+  expect((await s.waitsOf(linked.runId))[0]).toMatchObject({ state: "met", metBy: other.runId });
 });
 
 test("a linked Job its waiting Job may no longer read while it still runs ends the wait at a check, not at the deadline: told only as not shown", async () => {
