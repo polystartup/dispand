@@ -466,6 +466,11 @@ test("a check of a branch its Job pushed reads the push Dispand keeps, not the h
   await s.context.db.update(stagedPushes).set({ mark: "another" }).where(eq(stagedPushes.id, row!.id));
   expect((await gitAsync(s.work, "-c", auth, "ls-remote", remote, "refs/heads/dispand/hello")).out).toContain("credential changed");
   await s.context.db.update(stagedPushes).set({ mark: row!.mark }).where(eq(stagedPushes.id, row!.id));
+  // A pack that is gone can't be served: the check's fetch fails.
+  const pack = await s.context.files.read(s.runId, row!.id);
+  await s.context.files.delete(s.runId, row!.id);
+  expect((await gitAsync(s.work, "-c", auth, "ls-remote", remote, "refs/heads/dispand/hello")).ok).toBe(false);
+  await s.context.files.put(s.runId, row!.id, pack!);
   // A branch it didn't push is the host's.
   await s.context.db
     .update(runs)
