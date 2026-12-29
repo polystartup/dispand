@@ -16,3 +16,5 @@ apps/web/public/runner/
 apps/web/playwright/.auth/
 .vitest/
 bench/load/results/
+# check-declarations.mjs, removed once it ran
+.declarations-check/
