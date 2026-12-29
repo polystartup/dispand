@@ -1525,7 +1525,7 @@
     "onto_other": "Ajoute {{count}} commits à {{branch}} de {{repository}}, après {{from}}.",
     "replaces_one": "Remplace {{branch}} de {{repository}} ({{old}}, {{count}} commit après {{onto}}). Les commits remplacés ne seront plus sur aucune branche.",
     "replaces_other": "Remplace {{branch}} de {{repository}} ({{old}}, {{count}} commits après {{onto}}). Les commits remplacés ne seront plus sur aucune branche.",
-    "replacesSame": "Mêmes changements que {{old}}, sur une version plus récente de {{onto}} : les commits et fichiers ci-dessous comptent à partir de {{onto}}.",
+    "replacesSame": "Même résultat que {{old}}, sur une version plus récente de {{onto}} : les commits et fichiers ci-dessous comptent à partir de {{onto}}, et ce qui est à regarder deux fois lit chaque nouveau commit.",
     "replacesDiffer_one": "Les changements diffèrent de {{old}} dans {{count}} fichier : relisez-le. Les commits et fichiers ci-dessous comptent à partir de {{onto}}.",
     "replacesDiffer_other": "Les changements diffèrent de {{old}} dans {{count}} fichiers : relisez-les. Les commits et fichiers ci-dessous comptent à partir de {{onto}}.",
     "from": "Elle part de {{from}}, pas de la branche par défaut : elle porte aussi ce que {{from}} a changé, qui n’est pas listé ci-dessous, sauf sa configuration CI.",

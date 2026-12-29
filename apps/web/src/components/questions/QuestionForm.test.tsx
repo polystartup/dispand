@@ -415,7 +415,9 @@ test("a publish_branch Approval that replaces a branch says what it replaces, an
   expect(
     screen.getByText("Replaces dispand/hello of acme/api (ccccccc, 2 commits past main). The replaced commits won't be on any branch any more."),
   ).toBeTruthy();
-  expect(screen.getByText("Same changes as ccccccc, on a newer main: the commits and files below count from main.")).toBeTruthy();
+  expect(
+    screen.getByText("Same result as ccccccc, on a newer main: the commits and files below count from main, and what to look at twice reads every new commit."),
+  ).toBeTruthy();
   rerender(<QuestionForm question={{ payload, about, publish: card(["README.md"]) }} onAnswer={vi.fn()} />);
   expect(screen.getByRole("note").textContent).toBe(
     "The changes differ from ccccccc in 1 file: read it again. The commits and files below count from main.README.md",

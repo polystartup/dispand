@@ -225,7 +225,7 @@ export async function stagePush(input: StageInput): Promise<Staged | { refused: 
     // Grown from another branch than the default: the card names it, and flags the CI configuration it carries from it,
     // which would run on the new branch though no commit of the push changed it.
     if ((!input.tip || replaced) && base && input.defaultTip && base !== input.defaultTip) {
-      summary.from = input.advertised.find((a) => a.sha === base)?.branch ?? base;
+      summary.from = replaced ? r!.onto : (input.advertised.find((a) => a.sha === base)?.branch ?? base);
       const carried = (await git(["diff-tree", "-r", "-z", "--name-only", "--no-renames", input.defaultTip, base], repo)).toString("utf8").split("\0");
       for (const path of carried.filter((path) => isCiConfig(path)))
         if (!summary.flags.some((f) => f.flag === "ci-config" && f.path === path)) summary.flags.push({ flag: "ci-config", path });
