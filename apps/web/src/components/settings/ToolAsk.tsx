@@ -8,6 +8,8 @@ export type AskAction = {
   description: string;
   readOnly: boolean;
   permission: "run" | "ask" | "off";
+  /** It asks before every call whatever is set (Dispand's queue_merge): no Ask switch, no "run when". */
+  alwaysAsks?: true;
   last30Days: Counts;
   /** None where the server doesn't make the call itself: a runner's tool. */ limits?: ActionLimits | null;
 };
@@ -73,9 +75,8 @@ export function ToolAsk({
                     {a.description && <span className="block truncate text-[12px] text-faint">{a.description}</span>}
                   </span>
                 </label>
-                {/* Dispand's queue_merge (`git/actions.ts`) asks before every call, whatever is set. */}
-                {a.permission !== "off" && a.name === "queue_merge" && <span className="shrink-0 text-[12px] text-muted">{t("toolAsk.alwaysAsks")}</span>}
-                {a.permission !== "off" && a.name !== "queue_merge" && (
+                {a.permission !== "off" && a.alwaysAsks && <span className="shrink-0 text-[12px] text-muted">{t("toolAsk.alwaysAsks")}</span>}
+                {a.permission !== "off" && !a.alwaysAsks && (
                   <label className="flex shrink-0 items-center gap-2 text-[12px] text-muted">
                     {t("toolAsk.ask")}
                     <Switch
@@ -95,7 +96,9 @@ export function ToolAsk({
                   {line}
                 </p>
               )}
-              {limited && a.limits && a.permission !== "off" && <ToolLimits {...limited} action={a.name} permission={a.permission} limits={a.limits} />}
+              {limited && a.limits && a.permission !== "off" && (
+                <ToolLimits {...limited} action={a.name} permission={a.permission} limits={a.limits} alwaysAsks={a.alwaysAsks === true} />
+              )}
             </div>
           );
         })}

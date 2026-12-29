@@ -172,6 +172,7 @@
     "runWhen": "Run without asking when…",
     "neverWhen": "Never when…",
     "whenAsk": "Applies when set to Ask.",
+    "alwaysAsks": "Always asks: only “Never when…” applies.",
     "add": "Add",
     "addTo": "Add to “{{list}}”",
     "argument": "Argument of rule {{n}}, {{list}}",

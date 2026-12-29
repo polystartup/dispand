@@ -143,12 +143,15 @@ export function ToolLimits({
   action,
   permission,
   limits,
+  alwaysAsks = false,
 }: {
   agentId: string;
   toolId: string;
   action: string;
   permission: "run" | "ask";
   limits: ActionLimits;
+  /** It asks before every call: only "never when" applies, so "run when" isn't offered. */
+  alwaysAsks?: boolean;
 }) {
   const { t } = useTranslation("agents");
   const words = useLimitWords();
@@ -162,7 +165,8 @@ export function ToolLimits({
   const [checked, setChecked] = useState(false);
   // What the rows were read from: a save names it, so the server refuses one made over a tool or input that moved since.
   const [seen] = useState(limits.schema);
-  const count = limits.runWhen.length + limits.neverWhen.length;
+  // An action that always asks counts no "run when": it doesn't apply, and a save drops it.
+  const count = (alwaysAsks ? 0 : limits.runWhen.length) + limits.neverWhen.length;
   const known = limits.arguments;
   if (!known.length && !count) return null;
 
@@ -171,8 +175,8 @@ export function ToolLimits({
     if (save.isPending) return;
     setChecked(true);
     const rules = (list: List) => rows[list].map(ruleOf).filter((r) => typeof r !== "string");
-    const [runWhen, neverWhen] = [rules("runWhen"), rules("neverWhen")];
-    if (runWhen.length < rows.runWhen.length || neverWhen.length < rows.neverWhen.length) return;
+    const [runWhen, neverWhen] = [alwaysAsks ? [] : rules("runWhen"), rules("neverWhen")];
+    if ((!alwaysAsks && runWhen.length < rows.runWhen.length) || neverWhen.length < rows.neverWhen.length) return;
     save.mutate({ agentId, toolId, action, schema: seen, runWhen, neverWhen });
   };
 
@@ -190,7 +194,8 @@ export function ToolLimits({
             </ul>
           </div>
         )}
-        {LISTS.map((list) => {
+        {alwaysAsks && <p className="text-muted">{t("limits.alwaysAsks")}</p>}
+        {LISTS.filter((list) => !alwaysAsks || list !== "runWhen").map((list) => {
           const moot = list === "runWhen" && permission === "run";
           return (
             <div key={list} role="group" aria-labelledby={`${id}-${list}`} className={moot ? "text-faint" : undefined}>

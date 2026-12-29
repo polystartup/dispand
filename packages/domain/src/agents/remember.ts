@@ -7,7 +7,7 @@ import { type QuestionRow, runBound } from "../engine/views.ts";
 import { ASK, mcpActionName, parseRule, type QuestionPayload, REQUEST_APPROVAL } from "@dispand/runner-protocol";
 import { TURN_LIMIT } from "../cloud/builtins.ts";
 import { exposedName } from "../platform/exposed.ts";
-import { ALWAYS_ASKS, isServed } from "../git/actions.ts";
+import { alwaysAsks } from "../git/actions.ts";
 import { judgeCall, runnerServerName, runnerServers, sessionTooling } from "../engine/tooling.ts";
 import { type Message, say } from "../messages/index.ts";
 import type { SecretBox } from "../secrets.ts";
@@ -280,7 +280,7 @@ export async function offerForQuestion(
     remember: {
       scopes:
         // Nor for an action that asks every time (`ALWAYS_ASKS`): each call is approved for its own arguments.
-        steered || asks || "refused" in signIn || (ALWAYS_ASKS.includes(action.name) && isServed(row.catalogId, action.name))
+        steered || asks || "refused" in signIn || alwaysAsks(row.catalogId, action.name)
           ? []
           : !mine && run.source === "agent" && run.agentId === tooling.agentId && (chosen || withSkill)
             ? ["run", "always"]

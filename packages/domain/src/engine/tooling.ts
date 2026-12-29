@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { GIT_RELAY_PROTOCOL, JOB_SERVER_NAME, JOB_TOOLS_SERVER, type PluginServer } from "@dispand/runner-protocol";
-import { ALWAYS_ASKS, isServed, PUBLISH_BRANCH, servedActions } from "../git/actions.ts";
+import { alwaysAsks, isServed, PUBLISH_BRANCH, servedActions } from "../git/actions.ts";
 import { runnerTarget } from "../plugins/runner-servers.ts";
 import { and, asc, desc, eq, inArray, isNotNull, sql } from "drizzle-orm";
 import type { RememberedPermissions } from "../agents/remember.ts";
@@ -213,9 +213,7 @@ async function permittedTooling(
     const denied = [...new Set([...tool.disabled, ...own.denied, ...refused])];
     const unoffered = relays ? [] : servedActions(tool.catalogId).map((a) => a.name);
     // Dispand's actions that ask every time (`ALWAYS_ASKS`): never unasked, by a permission, a remembered answer or a limit's "run when".
-    const asking = servedActions(tool.catalogId)
-      .map((a) => a.name)
-      .filter((name) => ALWAYS_ASKS.includes(name));
+    const asking = tool.actions.map((a) => a.name).filter((name) => alwaysAsks(tool.catalogId, name));
     const runUnasked = allowed.filter((name) => !denied.includes(name) && !asking.includes(name));
     const limits = asks ? neverOnly(own.limits) : own.limits;
     return {

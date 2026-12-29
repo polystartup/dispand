@@ -95,7 +95,14 @@ test("publish_branch set to run says plainly that pushes then land without anyon
 });
 
 test("queue_merge has no Ask switch: it always asks, whatever is set", () => {
-  const merge = { name: "queue_merge", description: "Merges a pull request.", readOnly: false, permission: "ask" as const, last30Days: unused };
+  const merge = {
+    name: "queue_merge",
+    description: "Merges a pull request.",
+    readOnly: false,
+    permission: "ask" as const,
+    alwaysAsks: true as const,
+    last30Days: unused,
+  };
   render(<ToolAsk tool="GitHub" actions={[merge]} onChange={() => {}} />);
   expect(screen.queryByRole("switch", { name: "Ask before GitHub queue_merge" })).toBeNull();
   expect(screen.getByText("Always asks")).toBeTruthy();

@@ -30,6 +30,7 @@
     "ownerNeedsPassword": "Le compte de cette personne n’a pas de mot de passe : elle ne peut pas être propriétaire de l’organisation."
   },
   "agent": {
+    "alwaysAsks": "{{action}} demande à une personne avant chaque appel : il ne peut pas s’exécuter sans demander, ni dans une limite.",
     "assistant": {
       "name": "Stem"
     },
