@@ -165,7 +165,8 @@ export function ToolLimits({
   const [checked, setChecked] = useState(false);
   // What the rows were read from: a save names it, so the server refuses one made over a tool or input that moved since.
   const [seen] = useState(limits.schema);
-  const count = limits.runWhen.length + limits.neverWhen.length;
+  // An action that always asks counts no "run when": it doesn't apply, and a save drops it.
+  const count = (alwaysAsks ? 0 : limits.runWhen.length) + limits.neverWhen.length;
   const known = limits.arguments;
   if (!known.length && !count) return null;
 

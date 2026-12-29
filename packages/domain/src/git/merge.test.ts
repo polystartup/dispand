@@ -195,6 +195,7 @@ test("queue_merge always asks: never unasked by a permission, a limit's run-when
   await expect(limits([{ argument: "repository", operator: "oneOf", value: ["acme/api"] }])).rejects.toThrow("asks a person before every call");
   // Nor a poll.
   expect((await call(router.tools.pollable, { id: s.toolId }, { context: s.context }))?.map((a) => a.name)).not.toContain(QUEUE_MERGE);
+  await expect(call(router.tools.setPollable, { id: s.toolId, action: QUEUE_MERGE, allowed: true }, { context: s.context })).rejects.toThrow();
   // A Run written some other way (an older archive, a copy) is still never unasked.
   await s.context.db
     .insert(agentToolDecisions)

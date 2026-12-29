@@ -170,7 +170,8 @@ test("ended, the old rules are listed to read, and set again from nothing", asyn
 test("an action that always asks offers no “run when”: only what refuses a call, and a save drops any older one", async () => {
   fake.agents.setToolLimits.mockResolvedValue({ ok: true });
   const { user } = mount({ runWhen: [SMALL], neverWhen: [THEIRS] }, "ask", true);
-  await user.click(screen.getByText("2 limits"));
+  // The older "run when" isn't counted: it doesn't apply.
+  await user.click(screen.getByText("1 limit"));
   expect(screen.queryByRole("group", { name: RUN })).toBeNull();
   expect(screen.getByText("Always asks: only “Never when…” applies.")).toBeTruthy();
   await user.click(screen.getByRole("button", { name: "Save limits" }));
