@@ -138,7 +138,7 @@ It still follows the workspace's shared [skills](../tools/skills.md) and its [ha
 An agent of the workspace never becomes private: colleagues may be using it. To have it for yourself, make a private copy. It works on any agent you can open, your own private ones included, but not on Stem. If the agent names a table [only managers can open](../data/tables.md), only a manager can copy it.
 
 1. On the agent's page, choose **Make a private copy**. The copy is made from what is saved: while the form has changes you haven't saved, the button is off and the page says "Save your changes first."
-2. Read what stays behind: "Its triggers and Jobs, other people's private accounts and notes you can't read won't come along." If you don't manage the workspace and the agent has native plugins, it also says "Nor will its native plugins, which only a manager grants." If the agent has its own budget or limit per Job, it says "A budget or limit per Job of its own won't come along either: the workspace's limits apply to the copy."
+2. Read what stays behind: "Its triggers and Jobs, other people's private accounts and notes you can't read won't come along." If you can't install plugins and the agent has native plugins, it also says "Nor will its native plugins, which only someone who can install plugins grants." If the agent has its own budget or limit per Job, it says "A budget or limit per Job of its own won't come along either: the workspace's limits apply to the copy."
 3. Change **Name of the copy** if you want. It starts as "{agent} (private copy)".
 4. Choose **Make the copy**, or **Cancel**. **Escape** makes none either. The copy's page opens.
 
@@ -153,7 +153,7 @@ It runs as any new agent of yours does, never on the subscription of the origina
 
 ### Duplicate an agent
 
-**Duplicate** on an agent's page opens **New agent** with **From an existing agent** chosen and that agent picked; you can also pick any agent you can read there, except Stem. The name starts as "Copy of `<name>`". **Not copied** lists what stays behind: memory, Jobs and conversations, remembered approvals, budget, triggers, and native plugins unless a manager makes the copy. Nothing is made until **Create agent**.
+**Duplicate** on an agent's page opens **New agent** with **From an existing agent** chosen and that agent picked; you can also pick any agent you can read there, except Stem. The name starts as "Copy of `<name>`". **Not copied** lists what stays behind: memory, Jobs and conversations, remembered approvals, budget, triggers, and native plugins unless someone who can install plugins makes the copy. Nothing is made until **Create agent**.
 
 **Duplicate** makes a copy that keeps the original's **Who has access**: a copy of an agent of the workspace is the workspace's, a copy of your private agent is private. It works on any agent you can open, but not on Stem, and on a private agent only for its owner. The copy is yours, holds what [a private copy](#make-a-private-copy) holds, and runs on your subscription. A copy of an agent of the workspace made from a plugin's template still follows that template, with the original's additional instructions: the plugin's updates reach it as they reach the original. The original's triggers don't come along.
 

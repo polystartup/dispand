@@ -11,7 +11,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { type api, orpc } from "../../lib/api.ts";
 import { useText } from "../../lib/message.ts";
 import { refusal } from "../../lib/refusal.ts";
-import { useWorkspaces } from "../../lib/workspace.tsx";
+import { useCan } from "../../lib/can.ts";
 import { AccessChoice, type Access } from "../settings/AgentAccess.tsx";
 import { ModelSetting } from "../settings/AgentEditor.tsx";
 import { FormField } from "../settings/parts.tsx";
@@ -218,8 +218,8 @@ export function ExistingStart({ from }: { from?: string }) {
   const [sourceId, setSourceId] = useState(from ?? "");
   const [name, setName] = useState<string | null>(null);
   const make = useMutation(orpc.agents.duplicate.mutationOptions());
-  // Its native plugins stay behind, unless a manager, who grants them, makes the copy.
-  const member = useWorkspaces().current?.role === "member";
+  // Its native plugins stay behind, unless whoever makes the copy installs plugins (`copyAgent`).
+  const dropsNative = !useCan("plugins");
   const ids = { source: useId(), name: useId() };
   const choices = (agents.data ?? []).filter((a) => a.builtIn !== "assistant");
   const source = choices.find((a) => a.id === sourceId);
@@ -275,7 +275,7 @@ export function ExistingStart({ from }: { from?: string }) {
               {LEFT.map((item) => (
                 <li key={item}>{t(`new.left.${item}`)}</li>
               ))}
-              {member && <li>{t("new.left.native")}</li>}
+              {dropsNative && <li>{t("new.left.native")}</li>}
             </ul>
           </section>
         </>
