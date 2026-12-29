@@ -4,7 +4,20 @@ import { z } from "zod";
 import { recordAudit } from "../audit/record.ts";
 import type { AuditAction, AuditDetails } from "../audit/model.ts";
 import type { Db, Tx } from "../db/client.ts";
-import { account, cases, organizationMembers, organizations, session, twoFactor, user, WORKSPACE_ROLES, workspaceMembers, workspaces } from "../db/schema.ts";
+import {
+  account,
+  cases,
+  organizationMembers,
+  organizations,
+  session,
+  teamMembers,
+  teams,
+  twoFactor,
+  user,
+  WORKSPACE_ROLES,
+  workspaceMembers,
+  workspaces,
+} from "../db/schema.ts";
 import { withIdentity } from "../auth.ts";
 import { inScope, SYSTEM } from "../db/scope.ts";
 import { message } from "../messages/index.ts";
@@ -150,6 +163,14 @@ const assign = orgOwnerProcedure.input(Assignment.extend({ role: z.enum(WORKSPAC
     if (!(await authorize(tx, input.userId, organizationId, input.workspaceId))) {
       await endPersonSubscriptions(tx, [input.workspaceId], input.userId, context.ownerId);
       await endPersonSignIns(tx, [input.workspaceId], input.userId);
+    }
+    // A Read-only person is no Admin: made a member again, they aren't one either.
+    if (input.role === "reader") {
+      const admins = tx
+        .select({ id: teams.id })
+        .from(teams)
+        .where(and(eq(teams.workspaceId, input.workspaceId), eq(teams.builtin, "admins")));
+      await tx.delete(teamMembers).where(and(eq(teamMembers.userId, input.userId), inArray(teamMembers.teamId, admins)));
     }
     await audited(tx, context, input.workspaceId, "workspace.memberAssigned", { userId: input.userId, role: input.role });
     return { assigned: true };

@@ -204,7 +204,9 @@
   secret key and bound to the harness (`SecretBox.mac`), so page code can't confirm a guessed address nor match two harnesses',
   checked again with the harness share-locked in the write, so a price never lands on an endpoint pointed elsewhere since.
   Change teams and Remove people (`pages/people-acts.ts`) go through `workspace.createTeam`, `updateTeam`, `deleteTeam` and
-  `removePerson` and their checks, the `page.used` row written in their transaction (`pageAct`). Their reads give people's
+  `removePerson` and their checks, the `page.used` row written in their transaction (`pageAct`). A page never changes a team
+  that holds a permission, nor what a team holds or who is in Admins: those procedures refuse any call that isn't a person's
+  own (`notByHand`, `workspace/teams.ts`), and no page act or tool names the ones that change permissions or Admins. Their reads give people's
   names and roles, never an email, and roles stay the organization owner's.
   Invite people (`pages/invite-acts.ts`) invites only the addresses the approved version names, each with the role it gives,
   which the card lists one by one, through `workspace.invite` and its checks, the `page.used` row (no

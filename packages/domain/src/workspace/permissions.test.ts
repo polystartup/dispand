@@ -6,7 +6,7 @@ import { PERMISSIONS, teamMembers, teamPermissions, teams, workspaceMembers } fr
 import { call } from "@orpc/server";
 import { router } from "../rpc/router.ts";
 import { ownerContext, personContext } from "../runners/test-support.ts";
-import { addBuiltinTeams, can, isAdmin, mayGive, permissionsOf } from "./permissions.ts";
+import { can, ensureBuiltinTeams, isAdmin, mayGive, permissionsOf } from "./permissions.ts";
 
 // Who holds which permission: the organization's owner and Admins all of them, Managers and Members what their built-in
 // team holds (today's rights at first), anyone what their own teams hold, a Read-only person nothing.
@@ -15,7 +15,7 @@ async function setup(builtin = true) {
   const owner = await ownerContext();
   const { db, workspaceId } = owner;
   await db.delete(teams).where(eq(teams.workspaceId, workspaceId));
-  if (builtin) await addBuiltinTeams(db, workspaceId);
+  if (builtin) await ensureBuiltinTeams(db, workspaceId);
   const as: Record<string, Awaited<ReturnType<typeof personContext>>> = {};
   for (const [id, role] of [
     ["mia", "manager"],
@@ -126,11 +126,11 @@ test("permissions › workspace.mine gives each workspace the person's permissio
   expect(await mine("rae")).toEqual([[]]);
 });
 
-test("no procedure writes what a team holds: the importer, the setup export and the built-in teams' start alone name it", () => {
+test("what a team holds is named by the importer, the setup export, the built-in teams' start and the Admins' own procedures alone", () => {
   const src = join(import.meta.dirname, "..");
   const naming = readdirSync(src, { recursive: true, encoding: "utf8" })
     .filter((file) => /\.ts$/.test(file) && !/(\.test|test-support|test-fixture)[^/]*\.ts$/.test(file))
     .filter((file) => /\bteamPermissions\b/.test(readFileSync(join(src, file), "utf8")))
     .sort();
-  expect(naming).toEqual(["db/schema.ts", "exports/setup.ts", "imports/write.ts", "workspace/permissions.ts"]);
+  expect(naming).toEqual(["db/schema.ts", "exports/setup.ts", "imports/write.ts", "workspace/permissions.ts", "workspace/teams.ts"]);
 });

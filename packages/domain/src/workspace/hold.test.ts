@@ -601,6 +601,8 @@ test("while held, what a person changes is refused with the sentence, whichever 
     ["workspace.registerInvitation", router.workspace.registerInvitation, { token, email: "grace@example.com", name: "Grace", password: "a long password" }],
     ["workspace.removePerson", router.workspace.removePerson, { ...scope, userId: "user_bo" }],
     ["workspace.rename", router.workspace.rename, { name: "Other" }],
+    ["workspace.setTeamPermission", router.workspace.setTeamPermission, { team: "members", permission: "tools", held: true }],
+    ["workspace.updateAdmins", router.workspace.updateAdmins, { add: ["user_bo"] }],
     ["organization.assign", router.organization.assign, { workspaceId, userId: "user_bo", role: "manager" }],
     ["organization.unassign", router.organization.unassign, { workspaceId, userId: "user_bo" }],
     [

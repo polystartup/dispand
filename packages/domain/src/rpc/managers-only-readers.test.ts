@@ -22,7 +22,7 @@ import { installReviewed, lawFirm, lawFirmMarket } from "../plugins/test-support
 import { approveAs, jobIdentity, launchedStep, ownerContext, personContext } from "../runners/test-support.ts";
 import { startFakeMcp } from "../tools/test-server.ts";
 import type { WorkflowDef } from "../workflows/model.ts";
-import { manager } from "./context.ts";
+import { manager, permitted } from "./context.ts";
 import { router } from "./router.ts";
 
 // No procedure tells a member or a Read-only person of a table only managers open, and no tool an agent's Job that may not open
@@ -243,6 +243,7 @@ const OTHERS: Record<string, string[]> = {
     ...paths("connectedApps", "list disconnect"),
     ...paths("workspace", "invite invitations invitation acceptInvitation registerInvitation registrationPreview revokeInvitation mine managed contacts"),
     ...paths("workspace", "people removePerson checkpoint filesLimit setFilesLimit strictPermissions create rename teams createTeam updateTeam deleteTeam"),
+    ...paths("workspace", "builtinTeams teamCandidates setTeamPermission updateAdmins"),
     ...paths("organization", "directory workspaceDeletion deleteWorkspace rename assign unassign invite removeMember archiveMember archived"),
     ...paths("organization", "restoreMember transferOwnership retention setRetention"),
     "workspace.invitationEmail",
@@ -456,6 +457,33 @@ test("managers only › no procedure tells a member or a Read-only person of it,
     }
   // Nothing was changed by any of them.
   expect((await call(router.tables.get, { id: s.table }, { context: s.owner })).name).toBe("Zebra files");
+});
+
+test("managers only › a member given any one permission through a team is told nothing of it, and changes nothing of it, through what that permission opens", async () => {
+  const s = await setup();
+  const { id } = await call(router.workspace.createTeam, { name: "Given", people: ["mem"] }, { context: s.owner });
+  const fields = async () => (await call(router.tables.get, { id: s.table }, { context: s.owner })).fields.map((f) => f.name);
+  const before = await fields();
+  /** An update as the member previewed it, with the plugin's change to the table ticked by its key: a write on the table if it went through. */
+  const ticked = async () => {
+    const shown = await call(router.plugins.tableChanges, { id: s.pluginId }, { context: s.owner });
+    const { key } = shown.find((t) => t.tableId === s.table)!.changes[0]!;
+    const { reviewed } = await call(router.plugins.updatePreview, { id: s.pluginId }, { context: s.member });
+    return [{ id: s.pluginId, reviewed, tables: { [s.table]: [key] } }];
+  };
+  for (const permission of PERMISSIONS) {
+    await call(router.workspace.setTeamPermission, { team: id, permission, held: true }, { context: s.owner });
+    for (const path of procedurePaths(router).filter((p) => gates(p).includes(permitted[permission]))) {
+      const inputs = path === "plugins.update" ? await ticked() : (HELD_REFUSED[path] ?? HELD_LEFT_OUT[path] ?? (() => [{}]))(s);
+      for (const input of inputs) {
+        const told = await answer(s.member, path, input);
+        expect.soft(told.text, `${path} with ${permission}`).not.toMatch(WORD);
+        expect.soft(told.text, `${path} with ${permission}`).not.toContain(s.table);
+      }
+    }
+    await call(router.workspace.setTeamPermission, { team: id, permission, held: false }, { context: s.owner });
+    expect.soft(await fields(), `the table's fields with ${permission}`).toEqual(before);
+  }
 });
 
 /** Tools a Job calls on the table: one that may not open it gets "Not found", as for an id of nothing. In the order the Job that may calls them: each leaves the next its subject. */

@@ -585,7 +585,7 @@ test("each person's teams are listed in the directory, with a text for none", as
 });
 
 test("a member sees the teams alone, and the page calls nothing only a manager may", async () => {
-  workspace.teams.mockResolvedValue([{ id: "t1", name: "Finance", description: "", people: [{ userId: "member", name: "Sam" }] }]);
+  workspace.teams.mockResolvedValue([{ id: "t1", name: "Finance", description: "", permissions: [], people: [{ userId: "member", name: "Sam" }] }]);
   open([{ ...scope, name: "Engineering", role: "member" }]);
   expect(await screen.findByRole("heading", { level: 2, name: "Teams" })).toBeTruthy();
   expect(await screen.findByText("Sam")).toBeTruthy();

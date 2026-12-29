@@ -511,6 +511,9 @@ export const AuditDetails = z
     peopleRemoved: n,
     addedUserIds: z.array(id),
     removedUserIds: z.array(id),
+    /** The permissions (`PERMISSIONS`, by their key) a team was given or lost on the teams and permissions page. */
+    permissionsAdded: z.array(name).max(50),
+    permissionsRemoved: z.array(name).max(50),
     /** The identity provider a person linked or unlinked: which one, never who they are there. */
     provider: z.enum(PROVIDER_IDS),
     /** Why paused work went on (`budget.resumed`). */

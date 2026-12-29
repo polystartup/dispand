@@ -182,7 +182,13 @@ After the date, a nightly purge removes the account, memberships, notification d
 
 A team is a named group of people of this workspace, for example Finance or Support. The word has nothing to do with Microsoft Teams, which Dispand connects to separately. A person can be in several teams.
 
-A team grants nothing: being in one gives no right and takes none away. A [page](../data/pages.md#pages-that-ask-for-approval) may ask a team to approve a change: each person in it who can answer gets the request, and the first answer settles it. Removing someone from the team, or deleting it, closes what it waits on from them.
+A team can give its people permissions, such as Read the Audit or Install plugins, on top of what every member can do. Being in several teams adds up their permissions, and a Read-only person gets none, whatever teams they're in.
+
+- **Who decides what a team may do:** the workspace's Admins alone. Admins hold every permission, always. The organization owner is always one, and an Admin can make other people of the workspace Admins, or take them out (themselves included). A Read-only person can't be an Admin, and an Admin made Read-only stops being one. Every member can see who the Admins are, by name.
+- **Managers and Members** are teams too, whose people are those with that role. At first Managers hold every permission and Members none; Admins can change both.
+- **Adding people to a team that has permissions:** only someone who holds every permission of that team, or an Admin, can add people to it, themselves included. Otherwise Dispand refuses and says that only an Admin can.
+
+A [page](../data/pages.md#pages-that-ask-for-approval) may ask a team to approve a change: each person in it who can answer gets the request, and the first answer settles it. Removing someone from the team, or deleting it, closes what it waits on from them.
 
 - **See them:** every member sees the **Teams** section of **People**: each team with its description and its people by name, never their e-mail addresses. Only managers see the rest of the page. With no team, a member reads "No teams yet. A manager can create them."
 - **Create one:** a manager chooses **New team**, gives a name (80 characters at most, no other team of the workspace has it, and not Admins, Managers, Members or Read-only, which are kept for built-in teams) and optionally a description (500 at most), ticks the people, then chooses **Create team**.
@@ -194,9 +200,9 @@ A person who leaves the workspace, because a manager removed their access or the
 
 A Read-only person can be in a team, and stays in their teams when made Read-only. They don't see the Teams section, and change no team.
 
-An agent can propose to create, change or delete a team, and read the teams. A proposal changes nothing until a manager approves it: its card names the team and the people, and the change is made with the approving manager's rights. See [Review a proposal](review-a-proposal.md).
+An agent can propose to create, change or delete a team that has no permissions, and read the teams. It can never change a team that has permissions, the built-in teams, what a team may do or who the Admins are, even through an approved proposal or a page: only a person can, in **Teams and permissions**. A proposal changes nothing until a manager approves it: its card names the team and the people, and the change is made with the approving manager's rights. See [Review a proposal](review-a-proposal.md).
 
-Audit records each team created, changed and deleted, with who made the change.
+Audit records each team created, changed and deleted, each permission given to or taken from a team, and each person added to or removed from Admins, with who made the change.
 
 ## Related pages
 

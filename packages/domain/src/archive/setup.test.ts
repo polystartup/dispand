@@ -542,13 +542,11 @@ async function repeated<K extends SetupKind>(kind: K, record: Setup[K][number]) 
   return found;
 }
 
-test("nobody is put in a built-in team, Managers hold every permission, no other team holds one, and each keeps its own name", async () => {
-  expect(await forged("teams", "tm3", (r) => (r.memberIds = ["p2"]))).toEqual([{ key: "archive.record", values: { record: "tm3", at: "memberIds" } }]);
-  expect(await forged("teams", "tm1", (r) => (r.permissions = ["budgets"]))).toEqual([{ key: "archive.record", values: { record: "tm1", at: "permissions" } }]);
+test("nobody is put in Managers or Members by name, Admins hold no permission row, and each built-in team keeps its own name", async () => {
+  expect(await forged("teams", "tm4", (r) => (r.memberIds = ["p2"]))).toEqual([{ key: "archive.record", values: { record: "tm4", at: "memberIds" } }]);
+  expect(await forged("teams", "tm5", (r) => (r.memberIds = ["p2"]))).toEqual([{ key: "archive.record", values: { record: "tm5", at: "memberIds" } }]);
+  expect(await forged("teams", "tm3", (r) => (r.permissions = ["audit"]))).toEqual([{ key: "archive.record", values: { record: "tm3", at: "permissions" } }]);
   const managers = setup().teams.find((t) => t.builtin === "managers")!.id;
-  expect(await forged("teams", managers, (r) => (r.permissions = ["audit"]))).toEqual([
-    { key: "archive.record", values: { record: managers, at: "permissions" } },
-  ]);
   expect(await forged("teams", managers, (r) => (r.name = "Finance 2"))).toEqual([{ key: "archive.record", values: { record: managers, at: "name" } }]);
 });
 
