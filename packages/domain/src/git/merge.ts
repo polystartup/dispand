@@ -64,7 +64,7 @@ const QUERY = `query($owner: String!, $name: String!, $number: Int!, $head: GitO
   repository(owner: $owner, name: $name) {
     squashMergeAllowed mergeCommitAllowed rebaseMergeAllowed
     mergeQueue(branch: $base) { id }
-    below: pullRequests(headRefName: $base, states: OPEN, first: 1) { totalCount }
+    below: pullRequests(headRefName: $base, states: OPEN, first: 20) { nodes { isCrossRepository } }
     pullRequest(number: $number) {
       id title url state isDraft headRefName headRefOid baseRefName isCrossRepository mergeStateStatus
       mergeQueueEntry { id }
@@ -84,7 +84,7 @@ type Answer = {
   mergeCommitAllowed: boolean;
   rebaseMergeAllowed: boolean;
   mergeQueue: { id: string } | null;
-  below: { totalCount: number };
+  below: { nodes: { isCrossRepository: boolean }[] };
   pullRequest: {
     id: string;
     title: string;
@@ -134,12 +134,16 @@ async function graphql<T>(
       redirect: "manual",
       signal,
     });
-    const body = (await answer.json().catch(() => null)) as { data?: T | null; errors?: { message?: unknown }[] } | null;
+    const body = (await answer.json().catch(() => null)) as { data?: T | null; errors?: { message?: unknown; path?: unknown }[] } | null;
     if (answer.status >= 500 || !body) return "lost";
     if (answer.status !== 200) return { error: `GitHub answered ${answer.status}.` };
-    // A GraphQL error is GitHub's refusal: a mutation that errs changes nothing.
-    const message = body.errors?.[0]?.message;
-    if (body.errors?.length) return { error: typeof message === "string" ? message.slice(0, 300) : "GitHub refused it." };
+    if (body.errors?.length) {
+      // GitHub's refusal only when the operation itself failed and gave nothing: an error deeper in its answer may follow a write that went.
+      const top: unknown = body.data && typeof body.data === "object" ? (Object.values(body.data) as unknown[])[0] : null;
+      const refused = top == null && body.errors.every((e) => !Array.isArray(e.path) || e.path.length <= 1);
+      const message = body.errors[0]?.message;
+      return refused ? { error: typeof message === "string" ? message.slice(0, 300) : "GitHub refused it." } : "lost";
+    }
     return body.data ? { data: body.data } : "lost";
   } catch {
     return "lost";
@@ -176,7 +180,8 @@ export async function readPull(api: string, token: string, call: MergeCall, sign
     way: r.mergeQueue ? "queue" : r.squashMergeAllowed ? "squash" : r.mergeCommitAllowed ? "merge" : r.rebaseMergeAllowed ? "rebase" : null,
     unresolved: pr.reviewThreads.totalCount > pr.reviewThreads.nodes.length ? null : pr.reviewThreads.nodes.filter((t) => !t.isResolved).length,
     checks: !contexts ? { passed: 0, failed: 0, pending: 0 } : contexts.totalCount > contexts.nodes.length ? null : countChecks(contexts.nodes),
-    stacked: r.below.totalCount > 0,
+    // From this repository's own branch: a fork's branch of the same name isn't below it.
+    stacked: r.below.nodes.some((p) => !p.isCrossRepository),
   };
 }
 
@@ -256,7 +261,8 @@ export async function queueMerge(
   const pull = await readPull(deps.api, token, call, signal);
   if (typeof pull === "string") return (counted("unread"), refusal(pull));
   // Already where the call would put it, at that head: nothing to send again.
-  if (pull.head === call.head && (pull.state === "MERGED" || pull.queued)) return done(call, pull, pull.state === "MERGED" ? "merged" : "queued");
+  if (pull.head === call.head && pull.base === call.base && (pull.state === "MERGED" || pull.queued))
+    return done(call, pull, pull.state === "MERGED" ? "merged" : "queued");
   const failed = conditions(pull, call, await ours(deps.db, toolId, call, pull.branch, work.agentId)).find((c) => !c.ok);
   if (failed) return (counted("refused"), refusal(REFUSED[failed.key](call, pull)));
   const sent =
@@ -274,7 +280,7 @@ export async function queueMerge(
   if (sent !== "lost") return (counted(way), done(call, pull, way));
   // Lost: only what GitHub shows at that head settles it (`look.ts`); anything else leaves the call uncertain.
   const seen = await readPull(deps.api, token, call, AbortSignal.timeout(LOOK_MS));
-  const landed = typeof seen !== "string" && seen.head === call.head && (seen.state === "MERGED" || seen.queued);
+  const landed = typeof seen !== "string" && seen.head === call.head && seen.base === call.base && (seen.state === "MERGED" || seen.queued);
   counts.counter("dispand.git.looks").add(1, { "dispand.result": landed ? "landed" : "unknown" });
   if (landed) return (counted(way), done(call, seen, seen.state === "MERGED" ? "merged" : "queued"));
   counted("lost");

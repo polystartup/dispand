@@ -86,6 +86,8 @@
   no other open pull request from its base, then enqueues it on the base's merge queue, or merges it with the repository's
   first allowed method only when GitHub reports it clean, both with `expectedHeadOid`, so a pull request that moved
   merges nothing. Without the clean status, a token whose account may bypass the branch's rules would merge past them.
+  GitHub's writes can't pin the base: a person who may retarget the pull request in the seconds between the read and the
+  write may also merge it themselves, so that window is left to them; a success is reported only at the approved base.
   It always asks: `ALWAYS_ASKS` (`git/actions.ts`) takes it out of every unasked list and limit's run-when as the tooling
   is read (`engine/tooling.ts`), its question offers nothing to remember (`agents/remember.ts`), and the call is refused
   unless a person approved that very call (`approved`, `tools/executor.ts`). Its card reads GitHub with the call's own

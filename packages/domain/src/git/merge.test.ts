@@ -31,8 +31,8 @@ async function githubGraphql() {
     contexts: [{ __typename: "CheckRun", status: "COMPLETED", conclusion: "SUCCESS", isRequired: true }] as unknown[],
   };
   const writes: { query: string; variables: Record<string, unknown>; authorization: string }[] = [];
-  /** The next write's answer is lost (a 502), after GitHub took it when `takes`. */
-  const lose = { next: false, takes: false };
+  /** The next write's answer is lost (a 502, or with `nested` an error deeper in its answer), after GitHub took it when `takes`. */
+  const lose = { next: false, takes: false, nested: false, refuses: false };
   const server = createServer((req, res) => {
     let raw = "";
     req.on("data", (d: Buffer) => (raw += d.toString()));
@@ -42,9 +42,13 @@ async function githubGraphql() {
       if (query.startsWith("mutation")) {
         writes.push({ query, variables, authorization: req.headers.authorization ?? "" });
         if (variables.head !== pr.headRefOid) return json({ errors: [{ message: "Head ref has moved" }] });
+        if (lose.refuses)
+          return json({ data: { enqueuePullRequest: null }, errors: [{ message: "Pull request is not mergeable", path: ["enqueuePullRequest"] }] });
         if (lose.next) {
           lose.next = false;
           if (lose.takes) pr.queued = true;
+          if (lose.nested)
+            return json({ data: { enqueuePullRequest: null }, errors: [{ message: "Something went wrong", path: ["enqueuePullRequest", "mergeQueueEntry"] }] });
           return void res.writeHead(502).end();
         }
         if (query.includes("enqueuePullRequest")) {
@@ -61,7 +65,7 @@ async function githubGraphql() {
             mergeCommitAllowed: true,
             rebaseMergeAllowed: false,
             mergeQueue: pr.queue ? { id: "mq" } : null,
-            below: { totalCount: pr.below },
+            below: { nodes: [{ isCrossRepository: true }, ...Array.from({ length: pr.below }, () => ({ isCrossRepository: false }))] },
             pullRequest: {
               id: "PR_7",
               title: "Fix the login",
@@ -249,6 +253,19 @@ test("a lost answer to queue_merge is settled only by GitHub showing it queued a
   expect(await t.merge(ARGS)).toMatchObject({ result: { isError: true, unanswered: true, text: expect.stringContaining("is unknown") } });
   expect(t.api.writes).toHaveLength(1);
   expect(await t.effects()).toEqual(["uncertain"]);
+
+  // An error deeper in the answer may follow a write that went: looked for as a lost one, never taken as a refusal.
+  const u = await setup();
+  await u.published();
+  Object.assign(u.api.lose, { next: true, takes: false, nested: true });
+  expect(await u.merge(ARGS)).toMatchObject({ result: { isError: true, unanswered: true } });
+  expect(await u.effects()).toEqual(["uncertain"]);
+  // GitHub's refusal of the write itself fails the call.
+  const v = await setup();
+  await v.published();
+  v.api.lose.refuses = true;
+  expect(await v.merge(ARGS)).toMatchObject({ result: { isError: true, text: "GitHub didn't merge #7: Pull request is not mergeable" } });
+  expect(await v.effects()).toEqual(["failed"]);
 });
 
 test("a queue_merge Approval's card shows the pull request as GitHub has it, checked as the call would be", async () => {
