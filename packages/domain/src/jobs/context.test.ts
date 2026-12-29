@@ -6,9 +6,9 @@ import { Engine } from "../engine/engine.ts";
 import { agentStep, FakeAdapter } from "../engine/test-support.ts";
 import { WAITING_TEXT } from "../engine/waits.ts";
 import { callPlatformTool } from "../platform/call.ts";
-import { MAX_UNREAD_CONTEXT } from "./context.ts";
+import { MAX_CONTEXT } from "./context.ts";
 import { router } from "../rpc/router.ts";
-import { asCli, ownerContext, personContext, runnerWithClis } from "../runners/test-support.ts";
+import { asCli, ownerContext, personContext, refusing, runnerWithClis } from "../runners/test-support.ts";
 
 // A person adds context to a running or waiting Job that runs for them (`runs.addContext`).
 
@@ -104,16 +104,42 @@ test("context for a waiting Job doesn't end its wait: its session takes it once 
   expect(resumed).toContain("Use the March figures.");
 });
 
-test("a Job takes only so many messages its agent hasn't answered: then its person waits for its next turn", async () => {
+test("a Job takes so many of its person's messages in all, its agent's replies or not: then they go on in a conversation", async () => {
   const s = await setup();
   const { runId, sessionId } = await s.job();
   const add = (text: string) => refusal(call(router.runs.addContext, { runId, text }, { context: s.as }));
-  const answers: (string | null)[] = [];
-  for (let i = 0; i <= MAX_UNREAD_CONTEXT; i++) answers.push(await add(`Note ${i}`));
-  expect(answers.at(-1)).toBe("BAD_REQUEST");
-  expect(answers.filter((a) => a === null).length).toBeLessThanOrEqual(MAX_UNREAD_CONTEXT);
-  // Once its agent replied, it takes more.
+  for (let i = 0; i < MAX_CONTEXT - 1; i++) expect(await add(`Note ${i}`)).toBeNull();
+  // A reply gives none back.
   await s.emit(sessionId, { type: "text", delta: "Noted." });
   await s.engine.idle();
-  expect(await add("One more.")).toBeNull();
+  expect(await add("The last one.")).toBeNull();
+  const full = await call(router.runs.addContext, { runId, text: "One more." }, { context: s.as }).catch((err: unknown) => err as ORPCError<string, unknown>);
+  expect(full).toMatchObject({ code: "BAD_REQUEST", message: expect.stringContaining("Continue in a conversation") });
+  expect((await s.said(runId)).filter((m) => m.ownerId === s.context.ownerId)).toHaveLength(MAX_CONTEXT);
+});
+
+test("a Job that ended before its agent took a message of its person's: its page gives them back, to them alone", async () => {
+  const s = await setup();
+  const { runId, sessionId } = await s.job();
+  const identity = { runId, ownerId: s.context.ownerId, workspaceId: s.context.workspaceId, agentId: s.agent.id };
+  await callPlatformTool(s.as, identity, "jobs_wait", { until: new Date(Date.now() + 3_600_000).toISOString() });
+  await s.engine.idle();
+  await s.emit(sessionId, { type: "session-ended" });
+  await s.engine.idle();
+  await call(router.runs.addContext, { runId, text: "Use the March figures." }, { context: s.as });
+  // Not while it may still take it.
+  expect(await call(router.runs.access, { runId }, { context: s.as })).toMatchObject({ unreadContext: [] });
+  await call(router.runs.stop, { runId }, { context: s.as });
+  await s.engine.idle();
+  expect(await call(router.runs.access, { runId }, { context: s.as })).toMatchObject({ unreadContext: ["Use the March figures."] });
+  const member = { ...(await personContext(s.context, "user_bob", "member")), engine: s.engine };
+  expect(await call(router.runs.access, { runId }, { context: member })).toMatchObject({ unreadContext: [] });
+});
+
+test("a Job in an organization its install refuses takes no context, whatever workspace the request names", async () => {
+  const s = await setup();
+  const { runId } = await s.job();
+  refusing(s.context.db, s.context.organizationId, { key: "organization.refused", link: "https://example.com/paused" });
+  expect(await refusal(call(router.runs.addContext, { runId, text: "Still here." }, { context: s.as }))).toBe("FORBIDDEN");
+  expect(await s.said(runId)).not.toContainEqual(expect.objectContaining({ text: "Still here." }));
 });

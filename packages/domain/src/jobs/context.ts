@@ -1,12 +1,12 @@
-import { and, eq, inArray, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
 import type { Db, Tx } from "../db/client.ts";
-import { type runs, stepRuns } from "../db/schema.ts";
+import { messages, type runs, stepRuns } from "../db/schema.ts";
 import { ACTIVE_RUN } from "../engine/discovery.ts";
 import { JOB_STEP } from "../engine/job-def.ts";
 import { OPEN_STEP } from "../engine/step-status.ts";
 
-/** Messages its agent hasn't answered yet that a Job takes: past them, its person waits for its next turn, so a runner's own bound is never reached. */
-export const MAX_UNREAD_CONTEXT = 5;
+/** The messages a Job takes from its person in all: past them, they go on in a conversation, and a runner's own bound (20 waiting) is never passed. */
+export const MAX_CONTEXT = 20;
 
 type Run = Pick<typeof runs.$inferSelect, "source" | "conversationId" | "status" | "contentRemovedAt">;
 
@@ -37,4 +37,17 @@ export async function onOwnSubscription(db: Db | Tx, run: { id: string; ownerId:
     .where(and(eq(stepRuns.runId, run.id), sql`${stepRuns.placement}->>'kind' = 'personal'`, sql`${stepRuns.placement}->>'actorId' = ${run.ownerId}`))
     .limit(1);
   return !!own;
+}
+
+/**
+ * The reader's own messages a finished Job never passed to its agent (`deliveredAt` unset): its page marks them unread and
+ * puts them in the draft of a new conversation, so they aren't typed again. Their own words, to no one else.
+ */
+export async function unreadContext(db: Db | Tx, runId: string, readerId: string): Promise<string[]> {
+  const rows = await db
+    .select({ text: messages.text })
+    .from(messages)
+    .where(and(eq(messages.runId, runId), eq(messages.role, "user"), eq(messages.ownerId, readerId), isNull(messages.deliveredAt)))
+    .orderBy(asc(messages.position));
+  return rows.map((r) => r.text);
 }

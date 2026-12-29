@@ -56,6 +56,7 @@ test("a run keeps the trigger of its own version: the chat stays a chat after it
     takesContext: false,
     canAddContext: false,
     onSubscription: false,
+    unreadContext: [],
     startedBy: null,
     acknowledged: null,
     canAcknowledge: false,

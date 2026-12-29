@@ -331,6 +331,8 @@
     "theirsSubscription": "Ce Job s’exécute sur l’abonnement de {{name}} : vous pouvez le lire, mais pas y ajouter de contexte.",
     "itsPerson": "quelqu’un d’autre",
     "continue": "Continuer dans une conversation",
+    "unread_one": "Non lu : le Job s’est terminé avant",
+    "unread_other": "Non lus : le Job s’est terminé avant ({{count}} messages)",
     "continueDraft": "À propos de ce Job ({{link}}) : "
   }
 }

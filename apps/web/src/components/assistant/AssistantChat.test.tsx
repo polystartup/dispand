@@ -328,6 +328,7 @@ const access = (runId: string, conversation: { shared: boolean; mine: boolean })
   takesContext: false,
   canAddContext: false,
   onSubscription: false,
+  unreadContext: [],
   startedBy: conversation.mine ? null : "Ada",
   acknowledged: null,
   canAcknowledge: false,

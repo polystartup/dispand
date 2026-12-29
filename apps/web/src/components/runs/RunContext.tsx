@@ -7,21 +7,19 @@ import { Textarea } from "@/components/ui/textarea";
 import { orpc } from "../../lib/api.ts";
 import { ChatSessionsContext, NEW_CONVERSATION } from "../../lib/chat-sessions-context.ts";
 
-type Access = { canAddContext: boolean; takesContext: boolean; onSubscription: boolean; startedBy: string | null };
+type Access = { canAddContext: boolean; takesContext: boolean; onSubscription: boolean; unreadContext: string[]; startedBy: string | null };
 
 /**
  * What a person may add to a Job (`runs.addContext`): its own person writes to it while it runs or waits, and its agent reads
  * that at its next turn; anyone else reads why they can't, in words true of this Job. A finished Job offers a new conversation
- * with its agent about it, which starts nothing until they send.
+ * with its agent about it, which starts nothing until they send; what it never passed to its agent of theirs is marked so, and
+ * put in that conversation's draft.
  */
 export function RunContext({ runId, continueIn, access }: Readonly<{ runId: string; continueIn: string | null; access: Access }>) {
   const { t } = useTranslation("runs");
   const [text, setText] = useState("");
   const [sent, setSent] = useState(false);
   const add = useMutation({ ...orpc.runs.addContext.mutationOptions(), onSuccess: () => (setText(""), setSent(true)) });
-  // The app's conversations, where a new one opens (`_app.tsx` holds them).
-  const sessions = useContext(ChatSessionsContext);
-  const navigate = useNavigate();
   if (access.canAddContext)
     return (
       <form
@@ -69,18 +67,44 @@ export function RunContext({ runId, continueIn, access }: Readonly<{ runId: stri
         {t(access.onSubscription ? "context.theirsSubscription" : "context.theirs", { name: access.startedBy ?? t("context.itsPerson") })}
       </p>
     );
-  if (continueIn && sessions)
-    return (
-      <Button
-        variant="outline"
-        className="mt-3"
-        onClick={() => {
-          sessions.newAssistantConversation(continueIn, t("context.continueDraft", { link: `${location.origin}/settings/workflows/runs/${runId}` }));
-          void navigate({ to: "/assistant", search: { run: NEW_CONVERSATION, agent: continueIn } });
-        }}
-      >
-        {t("context.continue")}
-      </Button>
-    );
-  return null;
+  return <Finished runId={runId} continueIn={continueIn} unread={access.unreadContext} />;
+}
+
+/** A finished Job: the reader's messages it never passed to its agent, then a new conversation that carries them. */
+function Finished({ runId, continueIn, unread }: Readonly<{ runId: string; continueIn: string | null; unread: string[] }>) {
+  const { t } = useTranslation("runs");
+  // The app's conversations, where a new one opens (`_app.tsx` holds them).
+  const sessions = useContext(ChatSessionsContext);
+  const navigate = useNavigate();
+  const link = t("context.continueDraft", { link: `${location.origin}/settings/workflows/runs/${runId}` });
+  return (
+    <>
+      {unread.length > 0 && (
+        <section aria-labelledby="run-context-unread" className="mt-3 max-w-2xl">
+          <h3 id="run-context-unread" className="text-[14px] font-medium">
+            {t("context.unread", { count: unread.length })}
+          </h3>
+          <ul className="mt-1 space-y-1">
+            {unread.map((text, i) => (
+              <li key={i} className="rounded-md border border-border px-3 py-2 text-[14px] whitespace-pre-wrap">
+                {text}
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+      {continueIn && sessions && (
+        <Button
+          variant="outline"
+          className="mt-3"
+          onClick={() => {
+            sessions.newAssistantConversation(continueIn, unread.length ? [link.trimEnd(), ...unread].join("\n\n") : link);
+            void navigate({ to: "/assistant", search: { run: NEW_CONVERSATION, agent: continueIn } });
+          }}
+        >
+          {t("context.continue")}
+        </Button>
+      )}
+    </>
+  );
 }

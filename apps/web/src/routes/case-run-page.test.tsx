@@ -48,6 +48,7 @@ function mount(trigger: Run["trigger"]) {
     takesContext: false,
     canAddContext: false,
     onSubscription: false,
+    unreadContext: [],
     startedBy: null,
     acknowledged: null,
     canAcknowledge: false,

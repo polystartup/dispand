@@ -68,6 +68,7 @@ test("a signed-in person's job reads follow current workspace access, including 
     takesContext: false,
     canAddContext: false,
     onSubscription: false,
+    unreadContext: [],
     startedBy: null,
     acknowledged: null,
     canAcknowledge: false,

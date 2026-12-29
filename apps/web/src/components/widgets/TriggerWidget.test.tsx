@@ -119,6 +119,7 @@ test("a chat on a dashboard says who reads it, and its person shares it and stop
     takesContext: false,
     canAddContext: false,
     onSubscription: false,
+    unreadContext: [],
     startedBy: null,
     acknowledged: null,
     canAcknowledge: false,

@@ -797,7 +797,7 @@
     "stoppedAtCheckpoint": "Arrêté à un point de contrôle.",
     "rootNotFound": "Cette cause racine n’existe pas.",
     "runOver": "Cette exécution est terminée.",
-    "contextUnread": "Son agent n’a pas encore lu vos derniers messages : attendez son prochain tour pour en ajouter.",
+    "contextFull": "Ce Job accepte {{max}} de vos messages au plus. Pour en dire plus, utilisez Continuer dans une conversation une fois qu’il est terminé.",
     "chatOver": "La conversation est terminée.",
     "laterAgentGone": "Cette conversation ne peut pas continuer : une étape suivante utilise un agent qui n’existe plus. Relancez le workflow.",
     "chatRemoved": "La conservation des données a effacé le contenu de cette conversation : commencez-en une nouvelle.",

@@ -93,7 +93,7 @@ import { JOB } from "../triggers/model.ts";
 import { issueJobToken } from "../platform/token.ts";
 import type { SecretBox } from "../secrets.ts";
 import { JOB_STEP, jobDef, NOTES_PROPOSE_NAME } from "./job-def.ts";
-import { MAX_UNREAD_CONTEXT, takesContext } from "../jobs/context.ts";
+import { MAX_CONTEXT, takesContext } from "../jobs/context.ts";
 import { caseOf, currentCaseRun, type KeptInput, startOf } from "./kept-input.ts";
 import { inheritMark, markManagersOnly } from "./managers-mark.ts";
 import { inScope as tableInScope, markOf, mayOpenTable, tableMark } from "../data/table-access.ts";
@@ -1304,16 +1304,12 @@ export class Engine {
         .where(and(eq(stepRuns.runId, runId), eq(stepRuns.nodeId, JOB_STEP), inArray(stepRuns.status, OPEN_STEP)))
         .for("update");
       if (!step) return null;
-      // Those its agent hasn't answered yet: after its last reply.
-      const [last] = await tx
-        .select({ at: sql<number | null>`max(${messages.position})` })
-        .from(messages)
-        .where(and(eq(messages.stepRunId, step.id), eq(messages.role, "assistant")));
-      const [unread] = await tx
+      // Theirs on this Job so far, in all: the row lock above keeps two at once from passing it.
+      const [taken] = await tx
         .select({ n: count() })
         .from(messages)
-        .where(and(eq(messages.stepRunId, step.id), eq(messages.role, "user"), sql`${messages.position} > ${last?.at ?? 0}`));
-      if (unread!.n >= MAX_UNREAD_CONTEXT) throw new EngineError("INVALID", message("engine.contextUnread"));
+        .where(and(eq(messages.runId, runId), eq(messages.role, "user"), eq(messages.ownerId, userId)));
+      if (taken!.n >= MAX_CONTEXT) throw new EngineError("INVALID", message("engine.contextFull", { max: MAX_CONTEXT }));
       const [said] = await tx
         .insert(messages)
         .values({ id: newId("msg"), ownerId: userId, runId, stepRunId: step.id, role: "user", text })

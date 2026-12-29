@@ -331,6 +331,8 @@
     "theirsSubscription": "Only {{name}} can add to this Job: it runs on their subscription.",
     "itsPerson": "the person it runs for",
     "continue": "Continue in a conversation",
+    "unread_one": "Not read: the Job ended first",
+    "unread_other": "Not read: the Job ended first ({{count}} messages)",
     "continueDraft": "About this Job ({{link}}): "
   }
 }
