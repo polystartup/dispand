@@ -7,7 +7,7 @@ import { agents, BUDGET_PERIODS, runs, spendingCalls, spendingLimits, stepRuns, 
 import { activeRun } from "../engine/discovery.ts";
 import { CloudFields } from "../harnesses/model.ts";
 import { message } from "../messages/index.ts";
-import { type Admitted, type InitialContext, memberProcedure, notJob, permittedTo } from "../rpc/context.ts";
+import { type Admitted, allowed, type InitialContext, memberProcedure, notJob, permittedTo } from "../rpc/context.ts";
 import type { Db, Tx } from "../db/client.ts";
 import { emitLog, meter } from "../telemetry/index.ts";
 import { readableRun, stillReadable } from "../workspace/access.ts";
@@ -20,7 +20,7 @@ import { jobSpending } from "./job.ts";
 import { monthReads } from "./reads.ts";
 import { dropWaiting, MAX_IDS, stillHeld, stoppable, type WhatWaits, whatWaits } from "./waits.ts";
 import { add, agentSpending, ofHiddenAgent, settersOf, triggerSpending } from "./rows.ts";
-import { myUsage, PeriodSubject, periodTotals, readsEveryone, subscriptionShares, UsageRange, workspaceUsage } from "./usage.ts";
+import { myUsage, PeriodSubject, periodTotals, subscriptionShares, UsageRange, workspaceUsage } from "./usage.ts";
 import {
   budgetZone,
   type Change,
@@ -71,7 +71,7 @@ const reader = (context: InitialContext & Admitted) => ({
  * reads its cost alone; `hidden`: those the caller may not open. One deleted while private is told to who manages the workspace.
  */
 async function privateAgentsIn(context: InitialContext & Admitted) {
-  const manages = !context.job && managing(context);
+  const manages = !context.job && (await allowed(context, "oversee"));
   const all = await privateAgents(triggerReader(context), context.access.workspaceId);
   const mine = new Map(all.flatMap((a) => (a.open ? [[a.id, a.name]] : [])));
   const hidden = new Set(all.flatMap((a) => (a.open ? [] : [a.id])));
@@ -96,7 +96,7 @@ async function privateAgentsIn(context: InitialContext & Admitted) {
  */
 async function privateTriggers(context: InitialContext & Admitted) {
   const { db, access } = context;
-  const manages = !context.job && managing(context);
+  const manages = !context.job && (await allowed(context, "oversee"));
   const closed = manages ? new Set<string>() : await closedTriggers(triggerReader(context), access.workspaceId);
   // One deleted while private has only its record left, by its name; its Jobs say whose it was. Someone who manages the workspace still reads its budget.
   const theirs = new Set(
@@ -274,11 +274,11 @@ const mine = memberProcedure
 /** The workspace's use by day, harness, model and credential (`usage.ts`): amounts, never whose. */
 const usage = memberProcedure
   .input(UsageRange)
-  .handler(({ input, context }) =>
+  .handler(async ({ input, context }) =>
     workspaceUsage(
       context.db,
       context.access.workspaceId,
-      { everyone: readsEveryone({ role: context.access.role, job: !!context.jobPlace }), hidden: ofHiddenAgent(triggerReader(context)) },
+      { everyone: await readsEveryone(context), hidden: ofHiddenAgent(triggerReader(context)) },
       input,
       now(context),
     ),
@@ -287,14 +287,8 @@ const usage = memberProcedure
 /** The workspace's subscription use as shares of its value, by person and enrollment (`usage.ts`): named to a manager. */
 const shares = memberProcedure
   .input(UsageRange)
-  .handler(({ input, context }) =>
-    subscriptionShares(
-      context.db,
-      context.access,
-      { userId: context.actorId, everyone: readsEveryone({ role: context.access.role, job: !!context.jobPlace }) },
-      input,
-      now(context),
-    ),
+  .handler(async ({ input, context }) =>
+    subscriptionShares(context.db, context.access, { userId: context.actorId, everyone: await readsEveryone(context) }, input, now(context)),
   );
 
 /** A budget subject's current day and month, to preview a new budget or a change of period (`usage.ts`). */
@@ -305,8 +299,8 @@ const periodTotalsOf = memberProcedure.input(PeriodSubject).handler(async ({ inp
 });
 
 /** Its cloud harnesses' models with their prices; one only someone's private agent picks, to who manages the workspace while it has no list price: they price it. */
-const prices = memberProcedure.handler(({ context }) =>
-  harnessPrices(context.db, context.access.workspaceId, openAgent(triggerReader(context)), !context.job && managing(context)),
+const prices = memberProcedure.handler(async ({ context }) =>
+  harnessPrices(context.db, context.access.workspaceId, openAgent(triggerReader(context)), !context.job && (await allowed(context, "budgets"))),
 );
 
 /** A budget per day or per month, or null: none. */
@@ -482,8 +476,8 @@ const WaitsSubject = z.discriminatedUnion("scope", [
 /** At most this many ids an action names: what its confirmation counted (`MAX_IDS`, as the groups name them). */
 const Ids = z.array(z.string()).max(MAX_IDS);
 
-/** Whether the person manages the workspace, as they were admitted. */
-const managing = ({ access }: Admitted) => access.role === "owner" || access.role === "manager";
+/** Whether the caller reads everyone's use by name: who sets budgets, never in a Job. */
+const readsEveryone = async (context: InitialContext & Admitted) => !context.jobPlace && (await allowed(context, "budgets"));
 
 /** The budget `subject` names, as the steps' marks name it: by its subject alone, whatever its period. A deleted trigger's budget outlives it. */
 const heldByOf = (subject: z.infer<typeof WaitsSubject>): Exclude<HeldBy, { scope: "job" }> => ({
@@ -508,7 +502,10 @@ const waits = memberProcedure
     }
     await known(input.subject);
     (await privateAgentsIn(context)).known(input.subject);
-    const waiting = await whatWaits(context.db, context.access.workspaceId, heldByOf(input.subject), { ...reader(context), manages: managing(context) });
+    const waiting = await whatWaits(context.db, context.access.workspaceId, heldByOf(input.subject), {
+      ...reader(context),
+      manages: await allowed(context, "budgets"),
+    });
     return { ...waiting, triggers: told(waiting.triggers), items: told(waiting.items) };
   });
 
@@ -536,7 +533,7 @@ const stopJobs = memberProcedure
     const who = reader(context);
     const by = heldByOf(input.subject);
     const workspaceId = context.access.workspaceId;
-    const manages = managing(context);
+    const manages = await allowed(context, "budgets");
     const { stopped, out } = await context.db.transaction(async (tx) => {
       // Only runs the reader may stop are locked, then checked again under the locks, and the hold read at use (`stillHeld`).
       const named = await stoppable(tx, workspaceId, by, { ...who, manages }, input.runIds);

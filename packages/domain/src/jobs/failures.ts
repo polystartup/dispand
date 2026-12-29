@@ -1,6 +1,7 @@
 import { and, countDistinct, desc, eq, isNull, lt, lte, notInArray, or, sql } from "drizzle-orm";
 import type { AnyPgColumn } from "drizzle-orm/pg-core";
-import type { Db } from "../db/client.ts";
+import type { Db, Tx } from "../db/client.ts";
+import { can } from "../workspace/permissions.ts";
 import { agents, runs, user, workflows } from "../db/schema.ts";
 import { recordAudit } from "../audit/record.ts";
 import { BY_HAND } from "../engine/errors.ts";
@@ -97,10 +98,10 @@ export async function failuresOf(reader: RunReader, workspaceId: string) {
 
 /**
  * Whether `userId`, holding `role` in the run's workspace and reading the run, may acknowledge its failure: its person, or,
- * for a Job, a manager. Another person's workflow run is read by all, and its failure stays in their Inbox until they see to it.
+ * for a Job, who sets budgets. Another person's workflow run is read by all, and its failure stays in their Inbox until they see to it.
  */
-export const mayAcknowledge = (run: { ownerId: string | null; source: string }, userId: string, role: Access["role"]) =>
-  run.ownerId === userId || (run.source !== "workflow" && (role === "owner" || role === "manager"));
+export const mayAcknowledge = async (db: Db | Tx, workspaceId: string, run: { ownerId: string | null; source: string }, userId: string, role: Access["role"]) =>
+  run.ownerId === userId || (run.source !== "workflow" && (await can(db, workspaceId, userId, "budgets", role)));
 
 /**
  * A run's failure as its page shows it, for a run that failed by itself: when it was acknowledged
@@ -151,11 +152,11 @@ export async function acknowledgeFailure(db: Db, reader: RunReader, access: Pick
       );
     // Checked before any lock, then again under it: never a run its reader may not acknowledge locked.
     const seenFirst = await read();
-    if (!seenFirst || !mayAcknowledge(seenFirst, reader.ownerId, access.role)) return null;
+    if (!seenFirst || !(await mayAcknowledge(tx, access.workspaceId, seenFirst, reader.ownerId, access.role))) return null;
     // It and its item's runs by id (`lockRuns`), as a trigger's deletion locks a trigger's runs: never one, then the others in table order.
     await lockRuns(tx, [], or(eq(runs.id, runId), which(seenFirst)));
     const run = await read();
-    if (!run || !mayAcknowledge(run, reader.ownerId, access.role)) return null;
+    if (!run || !(await mayAcknowledge(tx, access.workspaceId, run, reader.ownerId, access.role))) return null;
     const seen = await tx
       .update(runs)
       .set({ failureAcknowledgedAt: new Date(), failureAcknowledgedBy: reader.ownerId })

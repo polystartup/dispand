@@ -23,7 +23,8 @@ import { covers, ownWork } from "../runners/grants.ts";
 import { type RunnerHub, RunnerRequestFailed } from "../runners/hub.ts";
 import { secretAad, type SecretBox, SecretError } from "../secrets.ts";
 import { canonicalHash } from "../platform/approvals.ts";
-import { hasRole, manages, roleIn } from "../workspace/authorize.ts";
+import { hasRole, roleIn } from "../workspace/authorize.ts";
+import { can } from "../workspace/permissions.ts";
 import { workspaceRefusal } from "../workspace/gate.ts";
 import { workspacePeopleRows } from "../workspace/people.ts";
 import { catalogEntry, oauthStatusOf, type ProvidesClient, signInOf } from "./catalog.ts";
@@ -222,7 +223,7 @@ async function ownViews(db: Db, caller: OwnReader, rows: Row[]): Promise<Map<str
   const own = job && (await ownWork(db, job.runId));
   if (own && own.person !== actorId) return new Map();
   // Never in a Job's read, as `ownState`.
-  const manages = !job && (access.role === "owner" || access.role === "manager");
+  const manages = !job && (await can(db, access.workspaceId, access.userId, "tools", access.role));
   const found = await db
     .select({
       id: toolSignIns.id,
@@ -372,15 +373,15 @@ export async function find(db: Db | Tx, workspaceId: string, id: string, lock = 
 }
 
 /**
- * Whether the person may sign in on the shared tool `row` now: a manager always, no one who left the workspace. A member,
+ * Whether the person may sign in on the shared tool `row` now: who may set up tools always, no one who left the workspace. A member,
  * where they connected its account, connected still or not; where nobody ever did, if they made the tool, or a manager did.
  */
 export async function maySignIn(db: Db | Tx, row: Row, userId: string): Promise<boolean> {
   const role = await roleIn(db, row.workspaceId, userId);
   if (role === null) return false;
-  if (role === "owner" || role === "manager") return true;
+  if (await can(db, row.workspaceId, userId, "tools", role)) return true;
   if (row.oauthStatus !== "authorize" || everConnected(row)) return row.connectedBy === userId;
-  return row.ownerId === userId || manages(db, row.workspaceId, row.ownerId);
+  return row.ownerId === userId || can(db, row.workspaceId, row.ownerId, "tools");
 }
 
 /** Whether anyone ever signed in to the tool's shared account, connected still or not. */
@@ -599,7 +600,7 @@ export async function refreshOwn(
     throw why;
   }
   const works = (tx: Tx) => personStore(tx, secrets, row, mine).change((state) => void delete state.failed);
-  const now = await storeListing(db, row, asked, values, async (_, tx) => (await works(tx)) && store && manages(tx, row.workspaceId, userId));
+  const now = await storeListing(db, row, asked, values, async (_, tx) => (await works(tx)) && store && can(tx, row.workspaceId, userId, "tools"));
   return { row: now, stored: now.refreshedAt?.getTime() === asked.getTime() };
 }
 

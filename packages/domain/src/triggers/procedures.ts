@@ -21,6 +21,7 @@ import {
   TRIGGER_ACCESS,
   triggers as triggersTable,
   WEBHOOK_SIGNATURES,
+  type Permission,
 } from "../db/schema.ts";
 import { triggerHold } from "../spending/trigger-hold.ts";
 import { deleteTriggers } from "../spending/kept.ts";
@@ -28,7 +29,7 @@ import { webhookEvent } from "../engine/job-def.ts";
 import { lockAgents, lockFires, lockTriggers } from "../engine/step-rows.ts";
 import { newId } from "../ids.ts";
 import { type Message, message, type MessageKey, say, stored } from "../messages/index.ts";
-import { type Admitted, type InitialContext, memberProcedure, notJob, permittedTo } from "../rpc/context.ts";
+import { type Admitted, allowed, type InitialContext, memberProcedure, notJob, permittedTo } from "../rpc/context.ts";
 import { readableIds } from "../workspace/access.ts";
 import { recordingReads, TRIGGERS } from "../workspace/private-reads.ts";
 import { tableScope } from "../platform/rights.ts";
@@ -171,11 +172,15 @@ async function checkDoneWhen(db: Db | Tx, agent: Awaited<ReturnType<typeof requi
  * A check command is a person's, set on the trigger's sheet: never one a Job (an approved proposal, a drafted setup) or a
  * plugin sets or changes, which would choose what proves its own work or run its own command on a runner.
  */
-function checkPassesBy(context: Pick<Admitted, "access"> & { job?: unknown; pluginRecord?: unknown }, before: DoneWhen | null, after: DoneWhen | null) {
-  // A manager's, as a harness's permissions are: on a plain install it runs as the runner's user, past what they set.
+async function checkPassesBy(
+  context: Pick<InitialContext, "db"> & Admitted & { job?: unknown; pluginRecord?: unknown },
+  before: DoneWhen | null,
+  after: DoneWhen | null,
+) {
+  // Who manages runners', as a harness's permissions are: on a plain install it runs as the runner's user, past what they set.
   // A check saved before its tries has none: read with the default it runs with, so keeping it as it was changes nothing.
   const passes = (d: DoneWhen | null) => (d?.passes ? { ...d.passes, tries: triesOf(d.passes) } : null);
-  if ((context.pluginRecord || !managing(context)) && canonicalJson(passes(before)) !== canonicalJson(passes(after)))
+  if ((context.pluginRecord || !(await managing(context, "runners"))) && canonicalJson(passes(before)) !== canonicalJson(passes(after)))
     throw new ORPCError("BAD_REQUEST", message("triggers.invalid.doneWhenByJob"));
 }
 
@@ -655,8 +660,9 @@ export async function recordTrigger(
   });
 }
 
-/** Whether the caller manages the workspace themselves: a Job never does. */
-export const managing = ({ access, job }: Pick<Admitted, "access"> & { job?: unknown }) => !job && (access.role === "owner" || access.role === "manager");
+/** Whether the caller holds `permission` themselves: a Job never does. */
+export const managing = async (context: Pick<InitialContext, "db"> & Pick<Admitted, "access"> & { job?: unknown }, permission: Permission) =>
+  !context.job && (await allowed(context, permission));
 
 /** The trigger, open to `reader` (`openTrigger`). */
 async function rowOf(reader: TriggerReader, workspaceId: string, id: string) {
@@ -668,7 +674,7 @@ async function rowOf(reader: TriggerReader, workspaceId: string, id: string) {
   return row;
 }
 
-/** The trigger, open to the caller (`openTrigger`), or one a manager may delete (`toDelete`). */
+/** The trigger, open to the caller (`openTrigger`), or one who oversees private items may delete (`toDelete`). */
 export async function find(context: { db: Db | Tx } & Pick<InitialContext, "job" | "approvedBy"> & Admitted, id: string, toDelete = false) {
   const { db } = context;
   const [row] = await db
@@ -678,7 +684,7 @@ export async function find(context: { db: Db | Tx } & Pick<InitialContext, "job"
       and(
         eq(triggersTable.id, id),
         inWorkspace(db, context.access.workspaceId),
-        toDelete && managing(context) ? undefined : openTrigger(triggerReader(context)),
+        toDelete && (await managing(context, "oversee")) ? undefined : openTrigger(triggerReader(context)),
       ),
     );
   if (!row) throw new ORPCError("NOT_FOUND", message("triggers.notFound"));
@@ -740,7 +746,7 @@ const create = memberProcedure
       await refuseNaming(tx, context, triggerTables(config, input.doneWhen), "data.table.managersOnlyTrigger");
       await checkConfig(tx, agent, config);
       if (input.doneWhen) await checkDoneWhen(tx, agent, config, input.doneWhen);
-      checkPassesBy(context, null, input.doneWhen ?? null);
+      await checkPassesBy({ ...context, db: tx }, null, input.doneWhen ?? null);
       checkInstructions(config, instructions);
       // Its maker's (a Job's: its item's approver), on the workspace's key when no person approved it.
       const { ownerId, workspaceKey } = await ownershipAfter(tx, context, null, { workspaceKey: input.workspaceKey });
@@ -866,7 +872,7 @@ const update = memberProcedure
       checkInstructions(config, input.instructions ?? previous.instructions);
       const doneWhen = input.doneWhen === undefined ? previous.doneWhen : input.doneWhen;
       const kept = input.doneWhen === undefined || canonicalJson(input.doneWhen) === canonicalJson(previous.doneWhen);
-      checkPassesBy(context, previous.doneWhen, doneWhen);
+      await checkPassesBy({ ...context, db: tx }, previous.doneWhen, doneWhen);
       // Checked when it or the config it applies to changes: one a deletion broke since is kept, and skipped (`done-when.ts`).
       // Kept as it was, only what the config bears on is checked again: a table deleted since doesn't refuse a new schedule.
       if (doneWhen && (!kept || canonicalJson(config) !== canonicalJson(previous.config)))

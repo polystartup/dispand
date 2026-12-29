@@ -1,4 +1,4 @@
-import { memberProcedure, notJob, permittedTo } from "../rpc/context.ts";
+import { allowed, memberProcedure, notJob, permittedTo } from "../rpc/context.ts";
 import { createHash } from "node:crypto";
 import { ORPCError } from "@orpc/server";
 import { and, asc, eq, inArray, notInArray, sql } from "drizzle-orm";
@@ -492,8 +492,8 @@ export const list = memberProcedure.handler(async ({ context }) => {
   const scanned = new Map(scans ? await Promise.all(rows.map(async (r) => [r.id, r.contentDigest ? await scans.scanOf(r.contentDigest) : null] as const)) : []);
   const installedScan = (r: PluginRow): { scan?: ScanState | null; scannedBy?: PluginScans["by"] } =>
     scans ? { scan: scanned.get(r.id) ?? null, scannedBy: scans.by } : {};
-  // What Stem found in a newer version: managers' alone, as Audit is.
-  const manages = context.access.role === "owner" || context.access.role === "manager";
+  // What Stem found in a newer version: theirs who install plugins.
+  const manages = await allowed(context, "plugins");
   const found = manages ? await notesFound(context.db, ids, context.actorId) : new Map<string, never>();
   const history = manages ? await notesHistory(context.db, ids) : new Map<string, never>();
   return rows.map((r) => {

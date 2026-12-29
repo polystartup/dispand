@@ -9,7 +9,7 @@ import { message } from "../messages/index.ts";
 import type { PlatformApp } from "../platform/call.ts";
 import { inSpan, tracer } from "../telemetry/index.ts";
 import { readableRun } from "../workspace/access.ts";
-import { manages } from "../workspace/authorize.ts";
+import { can } from "../workspace/permissions.ts";
 import { workspacePeopleRows } from "../workspace/people.ts";
 import { type Answerer, inbox, ofWorkspace } from "./answer.ts";
 import { mayReceive, reachedAt, staysPut, takeOverAfter } from "./receive.ts";
@@ -47,7 +47,7 @@ export async function passItem(app: PlatformApp, { userId, workspaceId }: Answer
   await reassign(app, questionId, { by: userId, to, reason: "passed" });
 }
 
-/** `userId`, who manages the workspace, takes over an item of a run they may read, but one asked apart, which its person alone is told of (`tools/ask-later.ts`). */
+/** `userId`, who sets budgets, takes over an item of a run they may read, but one asked apart, which its person alone is told of (`tools/ask-later.ts`). */
 export async function takeOverItem(app: PlatformApp, { userId, workspaceId }: Answerer, questionId: string): Promise<void> {
   const { db } = app;
   const readable = inArray(
@@ -74,7 +74,7 @@ export async function receiversOf(app: PlatformApp, { userId, organizationId, wo
 }
 
 /**
- * For the Job's page, an item that waits on someone else than `reader`, who manages the workspace: since when it waits on
+ * For the Job's page, an item that waits on someone else than `reader`, who sets budgets: since when it waits on
  * them (`reachedAt`, from the Audit, so nobody else is told), and whether `reader` may take it over now, as
  * `QuestionFlow.reassign` would let them (a day on, an item that may move, whether or not its addressee may still be asked).
  */
@@ -83,7 +83,7 @@ export async function waitOf(db: Db, reader: string, questionId: string): Promis
     const [q] = await tx.select().from(questions).where(eq(questions.id, questionId));
     if (!q || !isRunBound(q) || q.status !== "pending") return {};
     const [run] = await tx.select({ workspaceId: runs.workspaceId }).from(runs).where(eq(runs.id, q.runId));
-    if (!(await manages(tx, run!.workspaceId, reader))) return {};
+    if (!(await can(tx, run!.workspaceId, reader, "budgets"))) return {};
     const since = await reachedAt(tx, run!.workspaceId, q);
     const takeOver = Date.now() - since.getTime() >= takeOverAfter.ms && !(await staysPut(tx, q)) && (await mayReceive(tx, reader, q));
     return { waitingSince: since, takeOver };

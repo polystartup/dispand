@@ -7,7 +7,7 @@ import type { Db, Tx } from "../db/client.ts";
 import { agents, harnesses as harnessesTable, modelPrices, runners, stepRuns } from "../db/schema.ts";
 import { defaultModel, listModels, ModelListError } from "../cloud/models.ts";
 import { newId } from "../ids.ts";
-import { memberProcedure, permittedTo } from "../rpc/context.ts";
+import { allowed, memberProcedure, permittedTo } from "../rpc/context.ts";
 import type { SecretBox } from "../secrets.ts";
 import { StorableText } from "../workflows/model.ts";
 import { apiKeyAad, loadCloudHarness } from "./cloud.ts";
@@ -256,8 +256,7 @@ const models = memberProcedure
         throw new ORPCError("BAD_REQUEST", message("harness.modelsUnavailable"));
       }
     };
-    if (!("harnessId" in input) && context.access.role !== "owner" && context.access.role !== "manager")
-      throw new ORPCError("FORBIDDEN", message("workspace.managerOnly"));
+    if (!("harnessId" in input) && !(await allowed(context, "harnesses"))) throw new ORPCError("FORBIDDEN", message("workspace.managerOnly"));
     if ("runnerId" in input) {
       await requireRunner(context.db, context.access.workspaceId, input.runnerId);
       return cliModels(input.runnerId, input.kind);

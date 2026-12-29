@@ -34,7 +34,7 @@ import { widensWhenAbsent } from "../platform/strict-input.ts";
 import { EFFORTS, type Effort } from "../harnesses/model.ts";
 import { ModelName } from "../harnesses/procedures.ts";
 import { newId } from "../ids.ts";
-import { type Admitted, type InitialContext, manages, memberProcedure, notJob, permittedTo } from "../rpc/context.ts";
+import { type Admitted, holds, type InitialContext, memberProcedure, notJob, permittedTo } from "../rpc/context.ts";
 import { DailyRange, unknownZone } from "../audit/daily.ts";
 import { calledBy, recordAudit } from "../audit/record.ts";
 import { readableRun } from "../workspace/access.ts";
@@ -317,10 +317,10 @@ type Caller = Pick<InitialContext, "db" | "job" | "approvedBy"> & Pick<Admitted,
 const seen = (context: Caller, id: string, db: Db | Tx = context.db) =>
   and(eq(agentsTable.id, id), eq(agentsTable.workspaceId, context.access.workspaceId), openAgent({ ...triggerReader(context), db }));
 
-/** The agent, open to the caller, or one a manager may delete (`toDelete`). */
+/** The agent, open to the caller, or one who oversees private items may delete (`toDelete`). */
 async function find(context: Caller, id: string, toDelete = false) {
   const ofWorkspace = and(eq(agentsTable.id, id), eq(agentsTable.workspaceId, context.access.workspaceId));
-  const [row] = await agentsWithTables(context.db).where(toDelete && managing(context) ? ofWorkspace : seen(context, id));
+  const [row] = await agentsWithTables(context.db).where(toDelete && (await managing(context, "oversee")) ? ofWorkspace : seen(context, id));
   if (!row) throw new ORPCError("NOT_FOUND", message("agent.notFound"));
   return row;
 }
@@ -845,7 +845,7 @@ const record = memberProcedure
     const reader = {
       open: triggerReader(context),
       readable: readableRun({ db, job, ownerId: context.actorId }),
-      audit: (await manages(context)) && (job ? ("job" as const) : ("person" as const)),
+      audit: (await holds(context, "audit")) && (job ? ("job" as const) : ("person" as const)),
     };
     const found = await agentRecord(db, context.access.workspaceId, input, reader, context.now?.() ?? new Date()).catch((err: unknown) => {
       if (unknownZone(err)) throw new ORPCError("BAD_REQUEST", message("workflows.schedule.unknownTimezone"));

@@ -138,7 +138,7 @@ export async function approvePairing(db: Db, actorId: string, input: { code: str
   const runnerId = newId("runner");
   const now = new Date();
   await db.transaction(async (tx) => {
-    const workspaceId = (await requireManager(tx, actorId, scope)).id;
+    const workspaceId = (await requireManager(tx, actorId, scope, "runners")).id;
     await tx.insert(runners).values({ id: runnerId, ownerId: actorId, workspaceId, name: input.name });
     // Approved in the statement that checks it is pending: two approvals at once, one wins.
     const [approved] = await tx
@@ -170,7 +170,7 @@ export async function approvePairing(db: Db, actorId: string, input: { code: str
 /** A manager refuses the pending request `code` finds: the machine's collect then says so. */
 export async function refusePairing(db: Db, actorId: string, code: string, scope: RunnerScope) {
   await db.transaction(async (tx) => {
-    const workspaceId = (await requireManager(tx, actorId, scope)).id;
+    const workspaceId = (await requireManager(tx, actorId, scope, "runners")).id;
     const [refused] = await tx
       .update(runnerPairRequests)
       .set({ refusedAt: new Date() })
@@ -304,7 +304,7 @@ export async function findRunnerByToken(db: Db, token: string) {
 export async function revokeRunner(db: Db, ownerId: string, runnerId: string, scope: RunnerScope, gone = false): Promise<boolean> {
   const now = new Date();
   return db.transaction(async (tx) => {
-    const target = eq(runners.workspaceId, (await requireManager(tx, ownerId, scope)).id);
+    const target = eq(runners.workspaceId, (await requireManager(tx, ownerId, scope, "runners")).id);
     // Lock order, shared with `collectPairing`: the runner row first (this update).
     const [runner] = await tx
       .update(runners)

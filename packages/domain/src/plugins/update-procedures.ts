@@ -10,6 +10,7 @@ import { catalogEntry } from "../tools/catalog.ts";
 import { endRunsLostOf } from "../agents/tool-ask.ts";
 import { recordAgentUpdated } from "../agents/audit.ts";
 import { type InitialContext, memberProcedure, permittedTo } from "../rpc/context.ts";
+import { can } from "../workspace/permissions.ts";
 import {
   agents as agentsTable,
   agentSkills,
@@ -500,7 +501,7 @@ async function checkAutoUpdate(tx: Tx, context: UpdateContext & Pick<InitialCont
   if (locked.autoUpdateBy !== auto.by || locked.contentDigest !== auto.contentDigest || (auto.to && sha !== auto.to))
     throw new ORPCError("CONFLICT", message("plugins.auto.moved", { plugin: locked.name }));
   const role = await authorize(tx, auto.by, context.access.organizationId, context.access.workspaceId);
-  if (role !== "owner" && role !== "manager") throw new ORPCError("FORBIDDEN", message("workspace.managerOnly"));
+  if (!(await can(tx, context.access.workspaceId, auto.by, "plugins", role))) throw new ORPCError("FORBIDDEN", message("workspace.managerOnly"));
 }
 
 const tableOf = (kind: UpdatableKind) => (kind === "tool" ? toolsTable : triggersTable);
@@ -509,10 +510,11 @@ export const updatePreview = memberProcedure
   .input(Id.extend({ scanAgain: z.boolean().default(false), /** The latest scanned version's commit, as a preview offered it. */ sha: Commit.optional() }))
   .handler(async ({ input, context }) => {
     const row = await findPlugin(context.db, context.access.workspaceId, input.id);
-    const plan = await updatePlan(context, row, managing(context), input.sha);
+    const manages = await managing(context, "plugins");
+    const plan = await updatePlan(context, row, manages, input.sha);
     const { sha, conflicts, changes, templates, additions, later, removals, shownTables, reviewed, releaseNotes, runsNatively } = plan;
     const shown = await shownScan(context, plan.read, { ...plan.where, ...(input.scanAgain ? { again: true } : {}) });
-    const used = managing(context) ? await privatelyUsed(context.db, context.access.workspaceId, removals) : null;
+    const used = manages ? await privatelyUsed(context.db, context.access.workspaceId, removals) : null;
     // The workspace's agents each changed template reaches, by name: a private agent follows none.
     const reaches = templates.length
       ? await context.db

@@ -4,7 +4,7 @@ import { z } from "zod";
 import { inScope, refusalOf, SYSTEM } from "../db/scope.ts";
 import { connectorGrants, oauthAccessToken, user } from "../db/schema.ts";
 import { message } from "../messages/index.ts";
-import { memberProcedure, notJob } from "../rpc/context.ts";
+import { allowed, memberProcedure, notJob } from "../rpc/context.ts";
 import { listAuthorized } from "../workspace/authorize.ts";
 import { workspaceRefusal } from "../workspace/gate.ts";
 import { endGrant, holdsRefreshToken, type GrantStores } from "./grants.ts";
@@ -53,8 +53,8 @@ const list = memberProcedure.use(notJob).handler(async ({ context }) => {
       ),
     )
   ).flat();
-  const { role, workspaceId } = context.access;
-  const manages = role === "owner" || role === "manager";
+  const { workspaceId } = context.access;
+  const manages = await allowed(context, "people");
   const others = manages
     ? await context.db
         .select({ ...grantColumns, person: user.name })
@@ -64,13 +64,13 @@ const list = memberProcedure.use(notJob).handler(async ({ context }) => {
     : [];
   return {
     mine: await connected(context, mine, now),
-    // Null for a member: the workspace's other connections are a manager's to see.
+    // Null for a member: the workspace's other connections are theirs to see who invite and remove people.
     others: manages ? await connected(context, others, now) : null,
   };
 });
 
 /**
- * Ends a connection at once: the person's own, in any workspace, or, for a manager of the workspace
+ * Ends a connection at once: the person's own, in any workspace, or, for who invites and removes people in the workspace
  * the request names, another person's there. Its tokens stop at their next call, as every token is
  * checked against its grant.
  */
@@ -88,8 +88,7 @@ const disconnect = memberProcedure
     const own =
       placed?.userId === context.actorId &&
       (await inScope({ userId: context.actorId }, () => listAuthorized(context.db, context.actorId))).some((p) => p.workspaceId === placed.workspaceId);
-    const { role, workspaceId } = context.access;
-    const managed = placed?.workspaceId === workspaceId && (role === "owner" || role === "manager");
+    const managed = placed?.workspaceId === context.access.workspaceId && (await allowed(context, "people"));
     if (!placed || (!own && !managed)) throw new ORPCError("NOT_FOUND", message("connector.notFound"));
     const refused = await workspaceRefusal(context.db, placed.workspaceId, "request");
     if (refused) throw refused;

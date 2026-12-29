@@ -154,9 +154,6 @@ export type PeriodTotals = { day: PeriodTotal | null; month: PeriodTotal };
 
 // ---- The reads ----
 
-/** Who reads every person's share by name: a person who manages the workspace, never a Job. Our working default, here alone. */
-export const readsEveryone = (reader: { role: string | null; job: boolean }) => !reader.job && (reader.role === "owner" || reader.role === "manager");
-
 const PROVIDER_OF: Record<SubscriptionHarness, Provider> = { "claude-code": "anthropic", codex: "openai" };
 const HARNESS_OF: Record<string, SubscriptionHarness> = { anthropic: "claude-code", openai: "codex" };
 
@@ -286,7 +283,7 @@ const credentialOf = sql<Credential>`case when ${spendingCalls.personal} and ${s
 
 /**
  * `spending.usage`: the workspace's calls in the range by day, harness, model and credential: amounts, never whose. To a
- * reader who doesn't read everyone (`readsEveryone`), personal and unknown use come without their harness.
+ * reader who doesn't read everyone (`readsEveryone`, `spending/procedures.ts`), personal and unknown use come without their harness.
  */
 export async function workspaceUsage(
   db: Db | Tx,
@@ -381,7 +378,7 @@ function enrollmentShare(
 /**
  * `spending.shares`: the workspace's subscription use in the range (runners' own plan logins and people's own
  * subscriptions), as shares of its value. A person is named only while they may open the workspace, and to a reader who
- * doesn't read everyone (`readsEveryone`) only themselves: everyone else's personal use is one unnamed part.
+ * doesn't read everyone (`readsEveryone`, `spending/procedures.ts`) only themselves: everyone else's personal use is one unnamed part.
  */
 export async function subscriptionShares(
   db: Db | Tx,

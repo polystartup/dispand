@@ -6,7 +6,7 @@ import { inScope } from "../db/scope.ts";
 import { logError } from "../log.ts";
 import { storableInput, validation } from "../rpc/context.ts";
 import { annotate, meter, recordError, tracer } from "../telemetry/index.ts";
-import { MANAGER_GROUPS, type TokenGroup } from "../tokens/model.ts";
+import type { TokenGroup } from "../tokens/model.ts";
 import { findAccessToken } from "../tokens/tokens.ts";
 import type { Access } from "../workspace/authorize.ts";
 import { organizationRefusal } from "../workspace/gate.ts";
@@ -48,7 +48,7 @@ const traced = base.middleware(({ path, procedure, next }) =>
 
 /**
  * Admits the token's person to its workspace, for the procedure's group, as they may read now: `findAccessToken` reads the
- * token and their role at each call, and a manager's group (`MANAGER_GROUPS`) needs them to manage the workspace still.
+ * token and their role at each call, and a group that takes a permission (`GROUP_PERMISSION`) needs them to hold it still.
  * Every call of a token that answers counts toward its limit. Refused, the caller isn't told which check it was.
  */
 export const gate = base.middleware(async ({ context, procedure, errors, next }) => {
@@ -68,8 +68,8 @@ export const gate = base.middleware(async ({ context, procedure, errors, next })
     context.resHeaders.set("retry-after", String(wait));
     throw errors.TOO_MANY_REQUESTS();
   }
-  const manages = role === "owner" || role === "manager";
-  const allowed = !!group && token.groups.includes(group) && (manages || !MANAGER_GROUPS.includes(group));
+  // Its groups as its person may read them now (`findAccessToken`): one that takes a permission only while they hold it.
+  const allowed = !!group && token.groups.includes(group);
   if (!allowed || organizationRefusal(context.db, organizationId, "request")) {
     counted("forbidden");
     throw errors.FORBIDDEN();

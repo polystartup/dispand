@@ -2,7 +2,7 @@ import { and, asc, eq, isNull, notInArray, or, sql, type SQLWrapper } from "driz
 import { z } from "zod";
 import { agents, fields, harnesses, memories, pages, plugins, runners, skillPackages, tables, tools, user, workflows } from "../db/schema.ts";
 import { hiddenTables, openTables, tableCaller } from "../data/table-access.ts";
-import { readerProcedure, notJob } from "../rpc/context.ts";
+import { allowed, notJob, readerProcedure } from "../rpc/context.ts";
 import { readableMemory } from "../memory/store.ts";
 import { openAgent, triggerReader } from "../triggers/access.ts";
 import { StorableText } from "../text.ts";
@@ -93,10 +93,9 @@ export const searchResources = readerProcedure
             .limit(LIMIT),
           tools: await catalog(tools),
           skills: await catalog(skillPackages, skillPackages.description),
-          people:
-            access.role === "owner" || access.role === "manager"
-              ? (await workspacePeopleRows(db, access, matches(user.name, user.email)).limit(LIMIT)).map(({ userId: id, name }) => ({ id, name }))
-              : [],
+          people: (await allowed({ ...context, db }, "people"))
+            ? (await workspacePeopleRows(db, access, matches(user.name, user.email)).limit(LIMIT)).map(({ userId: id, name }) => ({ id, name }))
+            : [],
           fields: await db
             .select({ id: fields.id, name: fields.name, tableId: tables.id, tableName: tables.name })
             .from(fields)

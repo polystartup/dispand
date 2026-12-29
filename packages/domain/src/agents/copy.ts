@@ -80,9 +80,9 @@ export function copyAgent(
         )
         .for("no key update");
       const natives = tx.select({ id: agentNativePlugins.pluginId }).from(agentNativePlugins).where(eq(agentNativePlugins.agentId, originalId));
-      // The plugins, then the consult lock, then the agent, as a plugin's removal and update take them. A manager alone grants a native one: from
+      // The plugins, then the consult lock, then the agent, as a plugin's removal and update take them. Who installs plugins alone grants a native one: from
       // anyone else, none comes along.
-      const held = managing(context)
+      const held = (await managing({ ...context, db: tx }, "plugins"))
         ? await tx.select({ id: plugins.id }).from(plugins).where(inArray(plugins.id, natives)).orderBy(asc(plugins.id)).for("key share")
         : [];
       await lockConsults(tx, workspaceId);

@@ -28,7 +28,7 @@ import { agentLimitsOf, limitsOf } from "../spending/limits.ts";
 import type { Change } from "../spending/settings.ts";
 import { recordedAgentNameSql } from "../triggers/access.ts";
 import { readableRun } from "../workspace/access.ts";
-import { manages } from "../workspace/authorize.ts";
+import { can } from "../workspace/permissions.ts";
 import { canonical, canonicalHash } from "./approvals.ts";
 import type { JobIdentity, PlatformApp, ToolResult } from "./call.ts";
 import { strictInput } from "./strict-input.ts";
@@ -250,7 +250,7 @@ async function applied(
             }
           : {}),
         check: async (tx, made) => {
-          if (!(await manages(tx, job.workspaceId, approvedBy))) throw new Refusal(english("workspace.approverOnly"));
+          if (!(await can(tx, job.workspaceId, approvedBy, "budgets"))) throw new Refusal(english("workspace.approverOnly"));
           if (canonical(made.before) !== canonical(input.before)) throw new Refusal(moved(made.before));
           // What its Jobs inherit, as the approver read it: they approved that limit, not whatever it is by now.
           const inherits = await inheritedOf(tx, job.workspaceId, made);

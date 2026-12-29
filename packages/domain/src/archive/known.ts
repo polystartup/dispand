@@ -19,10 +19,11 @@ const HARNESSES = harnessesTable.kind.enumValues satisfies readonly HarnessKind[
 const TRIGGERS = ["manual", "schedule", "primitive", "job", "poll", "webhook"] as const satisfies readonly TriggerKind[];
 const AUTH = ["none", "headers", "oauth"] as const satisfies readonly Auth[];
 /** The kinds whose records are kept something of, in the order they are given. */
-export const KEPT_KINDS = ["harnesses", "plugins", "tools", "triggers", "secrets"] as const satisfies readonly SetupKind[];
+export const KEPT_KINDS = ["teams", "harnesses", "plugins", "tools", "triggers", "secrets"] as const satisfies readonly SetupKind[];
 
 /** The bytes held of each record of those kinds, in the arrays below. */
 export const KNOWN_BYTES = {
+  teams: 1,
   harnesses: 2 + DIGEST_BYTES,
   plugins: 1,
   tools: 2 + 2 * DIGEST_BYTES,
@@ -43,6 +44,8 @@ export class Known {
   readonly #triggers: Uint8Array;
   readonly #signed: Uint8Array;
   readonly #generated: Uint8Array;
+  /** Whether a team is a built-in one. */
+  readonly #builtin: Uint8Array;
   /** One more than a tool's `auth` among `AUTH`: 0 for a runner's. */
   readonly #auth: Uint8Array;
   readonly #secure: Uint8Array;
@@ -65,6 +68,7 @@ export class Known {
     this.#triggers = new Uint8Array(ids.triggers.size);
     this.#signed = new Uint8Array(ids.triggers.size);
     this.#generated = new Uint8Array(ids.plugins.size);
+    this.#builtin = new Uint8Array(ids.teams.size);
     this.#auth = new Uint8Array(ids.tools.size);
     this.#secure = new Uint8Array(ids.tools.size);
     this.#origins = new Digests(ids.tools.size);
@@ -79,6 +83,9 @@ export class Known {
   trigger(id: string) {
     const place = this.#ids.triggers.place(id);
     return { kind: TRIGGERS[this.#triggers[place]! - 1]!, signed: this.#signed[place] === 1 };
+  }
+  isBuiltin(teamId: string): boolean {
+    return this.#builtin[this.#ids.teams.place(teamId)] === 1;
   }
   isGenerated(pluginId: string): boolean {
     return this.#generated[this.#ids.plugins.place(pluginId)] === 1;
@@ -108,6 +115,7 @@ export class Known {
       this.#harnesses[place] = HARNESSES.indexOf(harness.kind) + 1;
       if ("baseUrl" in harness && harness.baseUrl !== null) this.#addresses.set(place, harness.baseUrl);
     }
+    if (kind === "teams") this.#builtin[this.#ids.teams.place(kept.id)] = (kept as SetupRecord<"teams">).builtin === null ? 0 : 1;
     if (kind === "plugins") this.#generated[this.#ids.plugins.place(kept.id)] = (kept as SetupRecord<"plugins">).source === "generated" ? 1 : 0;
     if (kind === "triggers") {
       const trigger = kept as SetupRecord<"triggers">;
