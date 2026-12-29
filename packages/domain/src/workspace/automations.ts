@@ -93,7 +93,7 @@ export const waitingCounted = (workspaceId: string) => {
   const ours = sql`select ${triggers.id} from ${triggers} join ${agents} on ${agents.id} = ${triggers.agentId}
     where ${agents.workspaceId} = ${workspaceId} and ${triggers.enabled}`;
   return sql`with unmatched as materialized (
-    select ${events.createdAt}, ${events.tableId}, ${events.operation}, ${events.changedFieldIds}, ${events.actorRunId} from ${events}
+    select ${events.createdAt}, ${events.tableId}, ${events.operation}, ${events.changedFieldIds}, ${events.actorAgentId} from ${events}
     where ${events.workspaceId} = ${workspaceId} and ${events.processedAt} is null order by ${events.createdAt} limit ${enough})
   select count(*)::int as n, (extract(epoch from min(at)) * 1000)::float8 as oldest,
     (select count(*) from unmatched) >= ${enough} as partial from (select at from (
