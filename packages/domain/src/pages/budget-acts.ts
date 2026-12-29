@@ -1,3 +1,4 @@
+import { everyone } from "../access/kinds.ts";
 import { ORPCError } from "@orpc/server";
 import { and, asc, eq, sql } from "drizzle-orm";
 import { z } from "zod";
@@ -192,7 +193,7 @@ export const pricesOverview: PageRead = {
       .from(harnesses)
       .where(and(eq(harnesses.workspaceId, workspaceId), eq(harnesses.type, "cloud")));
     const digests = new Map(await Promise.all(ids.map(async ({ id }) => [id, await digestOf(context.secrets, context.db, id)] as const)));
-    const cloud = await harnessPrices(context.db, workspaceId, sql`${agents.access} = 'workspace'`, false);
+    const cloud = await harnessPrices(context.db, workspaceId, sql`${everyone("agent")}`, false);
     return cloud.map((h) => ({ ...h, endpoint: digests.get(h.id) ?? "" }));
   },
 };

@@ -1,3 +1,4 @@
+import { everyone } from "../access/kinds.ts";
 import { and, asc, eq, inArray, ne, type SQL, sql } from "drizzle-orm";
 import type { Db, Tx } from "../db/client.ts";
 import { agentConsults, agents, type RoutingMode } from "../db/schema.ts";
@@ -79,7 +80,7 @@ export async function consultRights(
   agentId: string,
   only?: string,
   sameSide = false,
-  open: SQL = eq(agents.access, "workspace"),
+  open: SQL = everyone("agent"),
 ): Promise<{ id: string; name: string; description: string }[]> {
   const [asker] = await db.select().from(agents).where(eq(agents.id, agentId));
   if (!asker || asker.consultMode === "disabled") return [];

@@ -1,3 +1,4 @@
+import { everyone } from "../access/kinds.ts";
 import { call, ORPCError } from "@orpc/server";
 import { and, eq, inArray, isNull, not, or, type SQL, sql } from "drizzle-orm";
 import { z } from "zod";
@@ -117,8 +118,8 @@ export type Switched = NonNullable<Powers["switchTriggers"]>;
 export const switchable = (workspaceId: string, on: Switched): SQL =>
   and(
     eq(agents.workspaceId, workspaceId),
-    eq(agents.access, "workspace"),
-    eq(triggers.access, "workspace"),
+    everyone("agent"),
+    everyone("trigger"),
     or(on.triggers ? inArray(triggers.id, on.triggers) : undefined, on.agents ? inArray(triggers.agentId, on.agents) : undefined) ?? sql`false`,
   )!;
 

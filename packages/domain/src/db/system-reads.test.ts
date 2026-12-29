@@ -38,6 +38,8 @@ const ALSO = new Set([
   "runners.last_seq", // the last event the hub handled, a count
   "spending_reservations.connection", // a connection's id
   "import_parts.size", // a count of bytes
+  "access_grants.item_type", // a kind of item
+  "access_grants.everyone", // whether a list names everyone (`everyone`, `access/kinds.ts`)
   "organization_members.role", // a kind
   "workspace_members.role", // a kind
   "user.archived_by", // a person's id

@@ -1,3 +1,4 @@
+import { everyone } from "../access/kinds.ts";
 import { type AnyColumn, and, desc, eq, exists, inArray, isNull, lt, ne, not, or, type SQL } from "drizzle-orm";
 import { z } from "zod";
 import { idInScope, marksOf } from "../data/table-access.ts";
@@ -74,8 +75,8 @@ export const triggerEventsRead: PageRead = {
         .where(
           and(
             eq(agents.workspaceId, context.access.workspaceId),
-            eq(triggers.access, "workspace"),
-            eq(agents.access, "workspace"),
+            everyone("trigger"),
+            everyone("agent"),
             input.triggerId ? eq(triggers.id, input.triggerId) : undefined,
             input.agentId ? eq(agents.id, input.agentId) : undefined,
           ),

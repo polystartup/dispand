@@ -1,3 +1,4 @@
+import { restricted } from "../access/kinds.ts";
 import { and, count, countDistinct, eq, inArray, isNotNull, max, min, type SQL, sql } from "drizzle-orm";
 import type { Db, Tx } from "../db/client.ts";
 import { agents, eventFires, type ItemHolder, pollItems, runs, stepRuns, triggers, waits } from "../db/schema.ts";
@@ -375,7 +376,7 @@ export async function whatWaits(db: Db | Tx, workspaceId: string, by: By, reader
       source: runs.source,
       chat: sql<boolean>`bool_or(${chatStep})`,
       present: personPresent(db),
-      ofPrivateAgent: sql<boolean>`exists (select 1 from ${agents} where ${agents.id} = ${runs.agentId} and ${agents.access} <> 'workspace')`,
+      ofPrivateAgent: sql<boolean>`exists (select 1 from ${agents} where ${agents.id} = ${runs.agentId} and ${restricted("agent")})`,
     })
     .from(stepRuns)
     .innerJoin(runs, eq(runs.id, stepRuns.runId))

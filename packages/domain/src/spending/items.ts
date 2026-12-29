@@ -1,3 +1,4 @@
+import { restricted } from "../access/kinds.ts";
 import { ORPCError } from "@orpc/server";
 import { and, type Column, desc, eq, exists, gt, inArray, isNotNull, isNull, ne, not, or, type SQL, sql } from "drizzle-orm";
 import type { AuditDetails } from "../audit/model.ts";
@@ -172,7 +173,7 @@ const privateAbout = (db: Db | Tx, spendingId: string | Column, also?: SQL) =>
     .from(spending)
     .leftJoin(triggers, eq(triggers.id, spending.triggerId))
     .leftJoin(runs, eq(runs.id, spending.runId))
-    .innerJoin(agents, and(ne(agents.access, "workspace"), or(eq(agents.id, spending.agentId), eq(agents.id, triggers.agentId), eq(agents.id, runs.agentId))))
+    .innerJoin(agents, and(restricted("agent"), or(eq(agents.id, spending.agentId), eq(agents.id, triggers.agentId), eq(agents.id, runs.agentId))))
     .where(and(eq(spending.id, spendingId), also));
 
 /** Files an Audit row about a notice under the private agent it is about, if any, whose rows its owner alone reads (`openAgents`, `audit/list.ts`). */
@@ -262,7 +263,7 @@ export async function hiddenSource(db: Db | Tx, p: NoticePayload, readerId: stri
   return run.open ? null : "conversation";
 }
 /** Of a run left-joined to its agent, whether that agent is private. */
-const ofPrivateAgent = sql<boolean>`coalesce(${agents.access} <> 'workspace', false)`;
+const ofPrivateAgent = sql<boolean>`coalesce(${restricted("agent")}, false)`;
 
 /** A notice's words as a reader gets them: of a run hidden from them, no Job, no agent, and at most that a private conversation paused. */
 type NoticeWords =

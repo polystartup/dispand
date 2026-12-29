@@ -1,3 +1,4 @@
+import { everyone } from "../access/kinds.ts";
 import { ORPCError } from "@orpc/server";
 import { and, asc, count, eq, inArray, isNotNull, ne, sql } from "drizzle-orm";
 import { z } from "zod";
@@ -257,7 +258,7 @@ async function grantsOf(db: Db | Tx, found: Awaited<ReturnType<typeof templateOf
         await db
           .select({ name: agents.name })
           .from(agents)
-          .where(and(inArray(agents.id, consultIds), eq(agents.access, "workspace")))
+          .where(and(inArray(agents.id, consultIds), everyone("agent")))
       )
         .map((a) => a.name)
         .sort((a, b) => a.localeCompare(b))
@@ -343,7 +344,7 @@ export const templates = memberProcedure.handler(async ({ context }) => {
   const following = await context.db
     .select({ pluginId: agents.pluginId, template, n: count() })
     .from(agents)
-    .where(and(eq(agents.workspaceId, workspaceId), eq(agents.access, "workspace"), isNotNull(agents.pluginId)))
+    .where(and(eq(agents.workspaceId, workspaceId), everyone("agent"), isNotNull(agents.pluginId)))
     .groupBy(agents.pluginId, template);
   return rows.flatMap((p) =>
     p.definitions.agents.map((d) => ({

@@ -1,5 +1,6 @@
+import { everyone, restricted } from "../access/kinds.ts";
 import { ORPCError } from "@orpc/server";
-import { and, asc, count, eq, exists, getTableColumns, inArray, ne, or, sql } from "drizzle-orm";
+import { and, asc, count, eq, exists, getTableColumns, inArray, or, sql } from "drizzle-orm";
 import type { AnyPgColumn } from "drizzle-orm/pg-core";
 import type { Db, Tx } from "../db/client.ts";
 import {
@@ -164,7 +165,7 @@ function leavingRows(db: Db | Tx, pluginId: string, leaving?: Set<string>) {
           .select()
           .from(triggers)
           // Someone's private one follows no update: it stays with its agent.
-          .where(and(mine(triggers), eq(triggers.access, "workspace")))
+          .where(and(mine(triggers), everyone("trigger")))
           .orderBy(asc(triggers.id))
           .then((rows) => rows.filter(goes("trigger")))
       : Promise.resolve([]),
@@ -198,7 +199,7 @@ export async function inUse(db: Db | Tx, workspaceId: string, pluginId: string, 
     await db
       .select({ id: agents.id, name: agents.name, dataTables: tableScope })
       .from(agents)
-      .where(and(eq(agents.workspaceId, workspaceId), eq(agents.access, "workspace")))
+      .where(and(eq(agents.workspaceId, workspaceId), everyone("agent")))
       .orderBy(asc(agents.id))
   ).filter((a) => !ids.agent.has(a.id));
   const otherIds = others.map((a) => a.id);
@@ -441,7 +442,7 @@ export async function privatelyUsed(db: Db | Tx, workspaceId: string, elements: 
     .select({ agentId: triggers.agentId, config: triggers.config })
     .from(triggers)
     .innerJoin(agents, eq(agents.id, triggers.agentId))
-    .where(and(eq(agents.workspaceId, workspaceId), ne(triggers.access, "workspace")));
+    .where(and(eq(agents.workspaceId, workspaceId), restricted("trigger")));
   const used = privates.some(
     ({ agentId, config: c }) => !gone.has(agentId) && ((c.kind === "poll" && toolIds.has(c.toolId)) || (c.kind === "primitive" && tableIds.has(c.tableId))),
   );
@@ -459,7 +460,7 @@ export async function privatelyUsed(db: Db | Tx, workspaceId: string, elements: 
     .where(
       and(
         eq(agents.workspaceId, workspaceId),
-        ne(agents.access, "workspace"),
+        restricted("agent"),
         or(has(agentSkills, agentSkills.packageId, ids("skill")), has(agentTools, agentTools.toolId, toolIds), has(agentTables, agentTables.tableId, tableIds)),
       ),
     )

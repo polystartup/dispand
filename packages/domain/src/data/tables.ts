@@ -1,3 +1,4 @@
+import { everyone } from "../access/kinds.ts";
 import { ORPCError } from "@orpc/server";
 import { and, asc, count, eq, inArray, isNull, type SQL, sql, ne } from "drizzle-orm";
 import { z } from "zod";
@@ -300,7 +301,7 @@ export const namedTriggers = (list: { name: string; agent: string | null }[]) =>
 /** The triggers that are on and match `where`, each with its agent's name; of a private one, neither (`recordedName`). */
 const triggersOn = (tx: Tx, where: SQL) =>
   tx
-    .select({ name: recordedNameSql, agent: sql<string | null>`case when ${triggers.access} = 'workspace' then ${recordedAgentNameSql} end` })
+    .select({ name: recordedNameSql, agent: sql<string | null>`case when ${everyone("trigger")} then ${recordedAgentNameSql} end` })
     .from(triggers)
     .innerJoin(agents, eq(agents.id, triggers.agentId))
     .where(and(eq(triggers.enabled, true), where))

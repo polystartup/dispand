@@ -1,3 +1,4 @@
+import { everyone } from "../access/kinds.ts";
 import { call, ORPCError } from "@orpc/server";
 import { and, asc, eq, isNull, type SQL, sql } from "drizzle-orm";
 import { z } from "zod";
@@ -19,7 +20,7 @@ import { asShown, shownToken } from "./shown.ts";
 
 /** The agents a page may manage: the workspace's own, open to everyone, neither built in nor a plugin's. */
 export const manageable = (workspaceId: string): SQL =>
-  and(eq(agents.workspaceId, workspaceId), eq(agents.access, "workspace"), isNull(agents.builtIn), isNull(agents.pluginId))!;
+  and(eq(agents.workspaceId, workspaceId), everyone("agent"), isNull(agents.builtIn), isNull(agents.pluginId))!;
 
 /** Refuses an agent out of reach, whatever it is, with one answer. */
 export async function inReach(db: Db | Tx, workspaceId: string, id: string): Promise<void> {

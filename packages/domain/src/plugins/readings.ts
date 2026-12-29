@@ -1,3 +1,4 @@
+import { everyone } from "../access/kinds.ts";
 import { and, count, desc, eq, inArray, isNotNull, isNull, ne, sql } from "drizzle-orm";
 import { recordAudit } from "../audit/record.ts";
 import type { Db, Tx } from "../db/client.ts";
@@ -99,7 +100,7 @@ async function textNow(tx: Tx, { use, field }: NotesDraft["edits"][number]): Pro
     const [row] = await tx
       .select({ pluginId: agents.pluginId, systemPrompt: agents.systemPrompt, extra: agents.extraInstructions })
       .from(agents)
-      .where(and(eq(agents.id, use.id), eq(agents.access, "workspace")));
+      .where(and(eq(agents.id, use.id), everyone("agent")));
     return row ? (row.pluginId !== null ? row.extra : row.systemPrompt) : null;
   }
   if (use.kind === "trigger")
@@ -108,7 +109,7 @@ async function textNow(tx: Tx, { use, field }: NotesDraft["edits"][number]): Pro
         await tx
           .select({ text: triggers.instructions })
           .from(triggers)
-          .where(and(eq(triggers.id, use.id), eq(triggers.access, "workspace")))
+          .where(and(eq(triggers.id, use.id), everyone("trigger")))
       )[0]?.text ?? null
     );
   const step = (await workflowOf(tx, use.id))?.def.steps.find((s) => s.id === field.slice("step:".length) && s.type === "agent");

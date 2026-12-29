@@ -1,3 +1,4 @@
+import { everyone } from "../access/kinds.ts";
 import { isProcedure, ORPCError } from "@orpc/server";
 import { LEAVE_NOTE_DESCRIPTION, LeaveNoteInput, leaveNote, leaveNoteDetails } from "../notes/notes.ts";
 import { settleCall } from "../tools/effect-settling.ts";
@@ -226,7 +227,7 @@ async function triggerTables(db: Db, workspaceId: string, input: unknown, reader
         .select({ config: triggers.config, doneWhen: triggers.doneWhen })
         .from(triggers)
         .innerJoin(agents, eq(agents.id, triggers.agentId))
-        .where(and(eq(triggers.id, id), eq(agents.workspaceId, workspaceId), reader ? openTrigger(reader) : eq(triggers.access, "workspace")))
+        .where(and(eq(triggers.id, id), eq(agents.workspaceId, workspaceId), reader ? openTrigger(reader) : everyone("trigger")))
     : [];
   const given = input as { config?: unknown; doneWhen?: unknown } | null;
   // The check's table once deleted is no one's: it doesn't keep an agent from its own trigger.
@@ -347,7 +348,7 @@ async function copiedAgentNow(app: PlatformApp, job: JobIdentity, input: unknown
     })
     .from(agents)
     // A Job copies a workspace agent alone: a private one's name never goes in a proposal.
-    .where(and(eq(agents.id, id), eq(agents.workspaceId, job.workspaceId), eq(agents.access, "workspace")));
+    .where(and(eq(agents.id, id), eq(agents.workspaceId, job.workspaceId), everyone("agent")));
   if (!found) return undefined;
   const { version, name, allTables, systemPrompt, extraInstructions, ...access } = found;
   // What the copy is told, as the original is now: its revision binds it.

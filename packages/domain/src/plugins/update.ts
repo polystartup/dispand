@@ -1,3 +1,4 @@
+import { everyone } from "../access/kinds.ts";
 import { and, asc, eq, isNotNull, isNull } from "drizzle-orm";
 import type { AnyPgColumn } from "drizzle-orm/pg-core";
 import type { Db, Tx } from "../db/client.ts";
@@ -266,7 +267,7 @@ const ownTables = (db: Db | Tx, workspaceId: string) =>
     .where(and(eq(tables.workspaceId, workspaceId), isNull(tables.pluginId)));
 
 /** A plugin's triggers but private ones, which follow no update: what would change shows their settings, their owner's alone. */
-const openTriggersOf = (pluginId: string) => and(eq(triggers.pluginId, pluginId), eq(triggers.access, "workspace"));
+const openTriggersOf = (pluginId: string) => and(eq(triggers.pluginId, pluginId), everyone("trigger"));
 
 /** What an agent template gives, its names resolved to ids as a setup resolves them. Its tables are left to the caller. */
 function templateGrants(

@@ -1,3 +1,4 @@
+import { everyone } from "../access/kinds.ts";
 import { and, eq, isNull } from "drizzle-orm";
 import { z } from "zod";
 import type { Db } from "../db/client.ts";
@@ -50,7 +51,7 @@ async function clashes(db: Db, workspaceId: string, draft: { tables: { name: str
       db
         .select({ name: agents.name })
         .from(agents)
-        .where(and(eq(agents.workspaceId, workspaceId), eq(agents.access, "workspace"))),
+        .where(and(eq(agents.workspaceId, workspaceId), everyone("agent"))),
     ),
     taken(
       db

@@ -1,3 +1,4 @@
+import { everyone } from "../access/kinds.ts";
 import { and, eq, isNull, not } from "drizzle-orm";
 import { ORPCError } from "@orpc/server";
 import { z } from "zod";
@@ -76,7 +77,7 @@ export const workListRead: PageRead = {
           .select({ id: triggers.id, name: triggers.name, agentId: triggers.agentId, agentName: agents.name, config: triggers.config })
           .from(triggers)
           .innerJoin(agents, eq(agents.id, triggers.agentId))
-          .where(and(eq(agents.workspaceId, access.workspaceId), eq(triggers.access, "workspace"), eq(agents.access, "workspace")))
+          .where(and(eq(agents.workspaceId, access.workspaceId), everyone("trigger"), everyone("agent")))
           .orderBy(triggers.name, triggers.id)
       )
         .filter((t) => t.config.kind === "primitive" && !!t.config.take && t.config.tableId === tableId)

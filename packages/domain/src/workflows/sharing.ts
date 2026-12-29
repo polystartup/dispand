@@ -1,5 +1,6 @@
+import { restricted } from "../access/kinds.ts";
 import { ORPCError } from "@orpc/server";
-import { and, eq, ne } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { z } from "zod";
 import { recordAudit } from "../audit/record.ts";
 import type { Db, Tx } from "../db/client.ts";
@@ -88,7 +89,7 @@ const ofPrivateAgent = async (db: Db | Tx, conversationId: string): Promise<bool
       .select({ id: runs.id })
       .from(runs)
       .innerJoin(agents, eq(agents.id, runs.agentId))
-      .where(and(eq(runs.conversationId, conversationId), ne(agents.access, "workspace")))
+      .where(and(eq(runs.conversationId, conversationId), restricted("agent")))
       .limit(1)
   ).length > 0;
 
