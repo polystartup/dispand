@@ -612,7 +612,18 @@ const SETUP: Omit<SetupModel, "items" | "changes" | "takes"> & {
     removedAt: scope === "table" ? T(5) : null,
     updatedAt: T(4),
   })),
-  settings: [{ id: "st1", checkpoint: 50, strictPermissions: true, budgetTimeZone: "Europe/Paris", budgetsSince: null, releaseNotesById: "p1" }],
+  settings: [
+    {
+      id: "st1",
+      checkpoint: 50,
+      strictPermissions: true,
+      budgetTimeZone: "Europe/Paris",
+      budgetsSince: null,
+      releaseNotesById: "p1",
+      automationsHeldAt: T(4),
+      automationsHeldById: "p2",
+    },
+  ],
   budgets: [
     { id: "b1", kind: "budget", agentId: null, triggerId: null, period: "month", cents: null, setById: "p1" },
     { id: "b2", kind: "budget", agentId: "ag1", triggerId: null, period: "day", cents: 500, setById: null },
@@ -1380,6 +1391,11 @@ const HISTORY: Omit<History, InstallKind> = {
     question("qu12", { pluginId: "pl1", payload: { kind: "notice", notice: "pluginScan", scan: "lateWarnings", count: 2, byId: "p1" }, status: "pending" }),
     question("qu13", { spendingId: "sp1", payload: { kind: "notice", notice: "exported", personId: "p1", at: T(4), purpose: "move" }, addresseeId: "p2" }),
     question("qu14", { spendingId: "sp1", payload: { kind: "notice", notice: "imported", personId: "p1", at: T(4) }, addresseeId: "p2" }),
+    question("qu15", {
+      spendingId: "sp1",
+      payload: { kind: "notice", notice: "automationsHeld", personId: "p1" },
+      answer: { kind: "notice", action: "released" },
+    }),
   ],
   proposals: [
     {

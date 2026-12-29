@@ -177,6 +177,15 @@ test("a trigger someone took over since is theirs in the copy too", async () => 
   expect(triggers!.find((t) => t.name === "tr2")).toMatchObject({ enabled: true, ownerId: owner.id, changedById: owner.id });
 });
 
+test("the automations hold travels held by whoever put it there, and released since the import, the copy is held by nobody", async () => {
+  const file = await fixture(his);
+  const { settings } = await contentsOf(await through(file));
+  const bob = (await contentsOf(file)).people!.find((p) => p.email === BOB)!;
+  expect(settings).toMatchObject([{ automationsHeldAt: expect.any(String), automationsHeldById: bob.id }]);
+  const again = await through(file, (at) => call(router.workspace.releaseAutomations, undefined, { context: at }));
+  expect((await contentsOf(again)).settings).toMatchObject([{ automationsHeldAt: null, automationsHeldById: null }]);
+});
+
 test("someone given a role without accepting is one person in the copy, with what is held for their address and what they made since", async () => {
   const again = await through(await fixture(his), async (at) => {
     await arrives(at, "bob");

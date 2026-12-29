@@ -168,6 +168,9 @@ const OTHERS: Record<string, string[]> = {
     "triggers.forms",
   ],
   "a file held for a chat, of no table": ["files.hold"],
+  "the automations hold, for a person who manages the workspace: the hold itself, and the triggers the release names as the reader may open them": [
+    ...paths("workspace", "holdAutomations releaseAutomations"),
+  ],
   "a move's hold, for the organization's owner, who manages every workspace: what is at work by kind and name, and the hold itself": [
     ...paths("organization", "holdWorkspace releaseWorkspace readyWorkspace stopAtWork cancelReadying markRunnerGone workLeft"),
     "workspace.held",

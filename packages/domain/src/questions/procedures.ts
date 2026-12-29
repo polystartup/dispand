@@ -33,6 +33,7 @@ import {
   closeRelieved,
   exportOf,
   hiddenSource,
+  holderOf,
   isNotice,
   muteNotice,
   noticeView,
@@ -462,6 +463,7 @@ const notices = memberProcedure.input(z.object({ status: z.enum(["pending", "all
         : {}),
       // Told to a private agent's owner, whose limits only who manages the workspace changes.
       ...(manages ? {} : { managersChange: true as const }),
+      ...(p.notice === "automationsHeld" ? { heldBy: await holderOf(context.db, context.access.workspaceId, p.by) } : {}),
     });
   }
   return out;

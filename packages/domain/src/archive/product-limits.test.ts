@@ -320,6 +320,7 @@ const LISTS: Record<string, [kind: RecordKind, id: string, path: string, max: nu
 };
 /** The other limits of those folders, each with what it bounds instead of a record. */
 const ELSEWHERE: Record<string, string> = {
+  "workspace/automations.ts MAX_COUNTED": "How much waiting work the automations banner counts, of no record",
   "plugins/fs.ts MAX_RUNNER_BYTES": "The native files' sizes together, below",
   "audit/record.ts MAX_DETAIL": "What a new row is cut to: one from before is kept as it is",
   "audit/record.ts MAX_DETAILS": "What a new row may hold: one from before is kept as it is",

@@ -198,6 +198,8 @@
       "released": "Espace de travail libéré après un déplacement",
       "readying": "Espace de travail en préparation pour un déplacement",
       "readyingEnded": "Préparation de l’espace de travail pour un déplacement terminée",
+      "automationsHeld": "Automatisations suspendues",
+      "automationsReleased": "Automatisations reprises",
       "strictPermissionsSwitched": "Autorisations strictes modifiées",
       "strictPermissionsSwitched_on": "Autorisations strictes activées",
       "strictPermissionsSwitched_off": "Autorisations strictes désactivées",

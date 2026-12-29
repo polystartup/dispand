@@ -48,6 +48,7 @@ const PLACES: Record<string, Place[]> = {
   "tools connectedById": [{ table: schema.tools, column: schema.tools.connectedBy }],
   "triggers changedById": [{ table: schema.triggers, column: schema.triggers.changedBy, since: schema.triggers.updatedAt }],
   "triggers heldById": [{ table: schema.triggers, column: schema.triggers.heldBy, since: schema.triggers.heldAt }],
+  "settings automationsHeldById": [{ table: schema.workspaces, column: schema.workspaces.automationsHeldBy, since: schema.workspaces.automationsHeldAt }],
   "cases keptById": [{ table: schema.cases, column: schema.cases.createdBy }],
   "versions savedById": [{ table: schema.workflowVersions, column: schema.workflowVersions.ownerId, key: VERSION }],
   "pages approvals[].approvedById": [

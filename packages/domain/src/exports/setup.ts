@@ -209,12 +209,13 @@ async function peopleKinds(g: Ground) {
       ...(i.fromPage ? { fromPage: true as const } : {}),
     })),
     settings:
-      settings || workspace!.budgetsSince
+      settings || workspace!.budgetsSince || workspace!.automationsHeldAt
         ? [
             {
               ...{ id: "st1", checkpoint: settings?.checkpoint ?? 100, strictPermissions: settings?.strictPermissions ?? false },
               ...{ budgetTimeZone: settings?.budgetTimeZone ?? null, budgetsSince: workspace!.budgetsSince?.toISOString() ?? null },
               releaseNotesById: its("people", settings?.releaseNotesBy),
+              ...{ automationsHeldAt: workspace!.automationsHeldAt?.toISOString() ?? null, automationsHeldById: its("people", workspace!.automationsHeldBy) },
             },
           ]
         : [],

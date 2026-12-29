@@ -13,6 +13,10 @@ import { meter, spanEvent } from "../telemetry/index.ts";
 // The workspace hold: its organization's owner may hold one workspace (`workspace/hold.ts`). The database refuses
 // every write into it (`dispand_refuse_held()`), and `heldRefusal` turns that into what a person reads. What spans
 // workspaces leaves the held ones out (`notHeld`), so that one never fails the others' work.
+//
+// The automations hold: a manager may hold what starts by itself (`workspace/automations.ts`), for as long as they want. Only
+// the scheduler's claims ask for it (`automationsHeld`, `automationsNotHeld` in `engine/discovery.ts`): chats, people's own
+// Jobs, consults and running Jobs go on, and nothing people change is refused.
 
 /** Where a refusal was met: its metric's only attribute, never the organization, the link or words. */
 export type RefusalPath = "request" | "stream" | "job_call" | "work";

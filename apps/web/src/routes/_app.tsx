@@ -181,18 +181,20 @@ function Shell() {
             <Sidebar user={user} onNavigate={() => setOpen(false)} onSearch={openSearch} />
           </SheetContent>
 
-          <HeldNotice />
+          <WhatWaitsHost navigations={router}>
+            <HeldNotice />
 
-          <main
-            tabIndex={-1}
-            className={
-              assistant
-                ? "flex h-[calc(100dvh-3rem-var(--top-gap))] min-h-0 flex-col overflow-hidden md:h-dvh"
-                : "mx-auto max-w-4xl px-5 py-8 has-[[data-wide]]:max-w-6xl has-[[data-fills-screen]]:max-w-none has-[[data-fills-screen]]:p-0 md:px-12 md:py-14"
-            }
-          >
-            <WhatWaitsHost navigations={router}>{reader && !readerMay(pathname) ? <ReaderCantOpen /> : <Outlet />}</WhatWaitsHost>
-          </main>
+            <main
+              tabIndex={-1}
+              className={
+                assistant
+                  ? "flex h-[calc(100dvh-3rem-var(--top-gap)-var(--notice-height,0px))] min-h-0 flex-col overflow-hidden md:h-[calc(100dvh-var(--notice-height,0px))]"
+                  : "mx-auto max-w-4xl px-5 py-8 has-[[data-wide]]:max-w-6xl has-[[data-fills-screen]]:max-w-none has-[[data-fills-screen]]:p-0 md:px-12 md:py-14"
+              }
+            >
+              {reader && !readerMay(pathname) ? <ReaderCantOpen /> : <Outlet />}
+            </main>
+          </WhatWaitsHost>
         </div>
       </Sheet>
     </ChatSessionsProvider>
