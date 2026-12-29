@@ -20,13 +20,13 @@
     "eval": "pnpm --filter @dispand/domain run eval"
   },
   "devDependencies": {
-    "@playwright/test": "^1.66.0",
+    "@playwright/test": "^1.66.1",
     "dependency-cruiser": "^18.9.1",
     "eslint-plugin-better-tailwindcss": "^4.12.0",
     "eslint-plugin-i18next": "^6.1.5",
-    "knip": "6.56.0",
+    "knip": "6.57.0",
     "oxlint": "1.98.0",
-    "oxlint-tsgolint": "7.0.2009",
+    "oxlint-tsgolint": "7.1.2000",
     "prettier": "^3.10.3",
     "typescript": "^6.0.3",
     "yaml": "^2.9.1"
