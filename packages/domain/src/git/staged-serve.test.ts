@@ -52,7 +52,7 @@ function setup(access = 200) {
       authorization: "Basic eA==",
       insecure: true,
       files: o.files ?? files,
-      body: o.body ? new Blob([o.body as BlobPart]).stream() : null,
+      body: o.body ? new Blob([o.body as Uint8Array<ArrayBuffer>]).stream() : null,
       gzip: !!o.gzip,
       signal: o.signal ?? AbortSignal.timeout(60_000),
     });
