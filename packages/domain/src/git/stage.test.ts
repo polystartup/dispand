@@ -1,9 +1,9 @@
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, mkdirSync, readdirSync, readlinkSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdtempSync, mkdirSync, readdirSync, readFileSync, readlinkSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, onTestFinished, test } from "vitest";
-import { PUSH_LIMITS, stagePush } from "./stage.ts";
+import { PUSH_LIMITS, stagePush, stagingStep } from "./stage.ts";
 
 const ENV = {
   PATH: process.env.PATH ?? "",
@@ -83,6 +83,23 @@ test("every changed path of a push is on the card with its own line counts: name
       { path: "docs.md", from: "README.md", added: 0, removed: 0, status: "R" },
     ]),
   );
+});
+
+test("a staging git fails names its command for the log, never git's words, and git runs no maintenance of its own", async () => {
+  const s = setup();
+  const head = sha(s.work, "HEAD");
+  const bin = mkdtempSync(join(s.root, "bin-"));
+  // A git that notes how it was run, then fails.
+  writeFileSync(join(bin, "git"), `#!/bin/sh\necho "$@" >> "${join(bin, "args")}"\necho "fatal: /secret/path" >&2\nexit 1\n`);
+  chmodSync(join(bin, "git"), 0o755);
+  const path = process.env.PATH;
+  onTestFinished(() => void (process.env.PATH = path));
+  process.env.PATH = `${bin}:${path}`;
+  const failed = await s.stage({ tip: null, newSha: head, pack: Buffer.alloc(0) }).catch((err: unknown) => err);
+  expect(stagingStep(failed)).toBe("git init");
+  expect(String(failed)).not.toContain("secret");
+  expect(readFileSync(join(bin, "args"), "utf8")).toContain("maintenance.auto=false");
+  expect(stagingStep(new Error("ENOENT"))).toBe("staging");
 });
 
 test("a new branch is staged from a thin pack: its commits, files and flags, and a pack that holds its objects", async () => {
