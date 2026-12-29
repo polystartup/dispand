@@ -547,15 +547,13 @@ export async function manages(context: Pick<InitialContext, "db" | "job" | "appr
  * A member who holds `permission` now (`can`, `workspace/permissions.ts`). As for `manager`, a Job holds what the person
  * it acts for holds, read at each call, or the approver of the proposal item it makes.
  */
-export const permitted = Object.fromEntries(
-  PERMISSIONS.map((permission) => [
-    permission,
-    os.$context<InitialContext & Admitted>().middleware(async ({ context, next }) => {
-      if (!(await holds(context, permission))) throw new ORPCError("FORBIDDEN", message("workspace.managerOnly"));
-      return next();
-    }),
-  ]),
-) as Record<Permission, ReturnType<typeof os.middleware>>;
+// Named, so the record's type is its own: the packed declarations then compile on their own (`check-declarations.mjs`).
+const permit = (permission: Permission) =>
+  os.$context<InitialContext & Admitted>().middleware(async ({ context, next }) => {
+    if (!(await holds(context, permission))) throw new ORPCError("FORBIDDEN", message("workspace.managerOnly"));
+    return next();
+  });
+export const permitted = Object.fromEntries(PERMISSIONS.map((permission) => [permission, permit(permission)])) as Record<Permission, ReturnType<typeof permit>>;
 
 /** Whether `permitted[permission]` admits a caller `member` did: for a member's read that gives more to whoever holds it. */
 export async function holds(context: Pick<InitialContext, "db" | "job" | "approvedBy"> & Admitted, permission: Permission): Promise<boolean> {

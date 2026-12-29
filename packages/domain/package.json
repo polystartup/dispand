@@ -46,7 +46,7 @@
     "typecheck": "tsc -p .",
     "test": "vitest run",
     "eval": "vitest run --config vitest.eval.config.ts",
-    "build": "tsc -p .",
+    "build": "tsc -p . && node check-declarations.mjs",
     "db:generate": "g() { drizzle-kit generate \"$@\" && node -e \"const fs = require('node:fs'), d = 'drizzle/meta/'; for (const f of fs.readdirSync(d).filter((f) => f.endsWith('_snapshot.json')).sort().slice(0, -2)) fs.rmSync(d + f)\"; }; g",
     "prepack": "node ../prepare-tarball.mjs assistant/skill assistant/guide=../../docs/user connector/view && tsc -p tsconfig.pack.json"
   },
