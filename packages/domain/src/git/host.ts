@@ -30,7 +30,7 @@ export async function hostTips(remote: string, authorization: string, signal: Ab
 /** The body whole, or null past `max` bytes; throws once `signal` aborts, the body cancelled. */
 export async function readAtMost(message: Request | Response, max: number, signal?: AbortSignal): Promise<Uint8Array | null> {
   if (!message.body) return new Uint8Array();
-  const reader = message.body.getReader();
+  const reader = (message.body as ReadableStream<Uint8Array>).getReader();
   // Cancelled, a pending read ends at once: a body that stalls doesn't hold its reader.
   const stop = () => void reader.cancel().catch(() => undefined);
   signal?.addEventListener("abort", stop, { once: true });
