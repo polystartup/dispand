@@ -218,8 +218,7 @@ export function ExistingStart({ from }: { from?: string }) {
   const [sourceId, setSourceId] = useState(from ?? "");
   const [name, setName] = useState<string | null>(null);
   const make = useMutation(orpc.agents.duplicate.mutationOptions());
-  // Its native plugins stay behind, unless a manager, who grants them, makes the copy.
-  // A copy keeps native plugins only for who installs plugins (`copyAgent`).
+  // Its native plugins stay behind, unless whoever makes the copy installs plugins (`copyAgent`).
   const dropsNative = !useCan("plugins");
   const ids = { source: useId(), name: useId() };
   const choices = (agents.data ?? []).filter((a) => a.builtIn !== "assistant");

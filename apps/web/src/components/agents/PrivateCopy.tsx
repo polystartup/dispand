@@ -22,8 +22,7 @@ export function PrivateCopy({ agent, unsaved = false }: { agent: { id: string; n
   const hintId = useId();
   const navigate = useNavigate();
   const make = useMutation(orpc.agents.privateCopy.mutationOptions());
-  // Its native plugins stay behind, unless a manager, who grants them, makes the copy.
-  // A copy keeps native plugins only for who installs plugins (`copyAgent`).
+  // Its native plugins stay behind, unless whoever makes the copy installs plugins (`copyAgent`).
   const dropsNative = !useCan("plugins");
   const native = useQuery({ ...orpc.agents.nativePlugins.queryOptions({ input: { agentId: agent.id } }), enabled: open && dropsNative });
   const limits = useQuery({ ...orpc.spending.agent.queryOptions({ input: { agentId: agent.id } }), enabled: open });
@@ -62,7 +61,7 @@ export function PrivateCopy({ agent, unsaved = false }: { agent: { id: string; n
         <DialogDescription>{t("copy.text")}</DialogDescription>
         <p className="text-[14px] text-muted">
           {t("copy.leaves")}
-          {(native.isError || !!native.data?.length) && ` ${t("copy.leavesNative")}`}
+          {dropsNative && (native.isError || !!native.data?.length) && ` ${t("copy.leavesNative")}`}
         </p>
         {(limits.isError || !!limits.data?.budget || limits.data?.jobLimit.cents != null) && <p className="text-[14px] text-muted">{t("copy.leavesLimits")}</p>}
         <form
