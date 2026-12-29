@@ -134,6 +134,8 @@ export class FakeAdapter implements HarnessAdapter {
   declare stopCheck?: Members["stopCheck"];
   /** Each check a stop was sent for, with its runner (`stopCheck`). */
   checkStops: [string, string][] = [];
+  /** Whether sending a check's stop throws, as a lost connection does. */
+  checkStopFails = false;
   /** Each check asked for, with its runner. */
   checks: [string, CheckRunMessage][] = [];
   /** What a check answers (`runCheck`): passed on a fixed commit unless a test says; thrown while offline. */
@@ -178,6 +180,7 @@ export class FakeAdapter implements HarnessAdapter {
       },
       stopCheck: async (runnerId, requestId) => {
         this.checkStops.push([runnerId, requestId]);
+        if (this.checkStopFails) throw new Error("the runner's connection is gone");
         return this.online;
       },
     };

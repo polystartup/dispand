@@ -12,7 +12,7 @@ import { CHECK_NEEDS_UPDATE, CHECK_RUNNER_STOPPING } from "./hub.ts";
 import { harnessIn, liveSession, ownerContext, pairRunner, personContext } from "./test-support.ts";
 import { upgradeRunner } from "./upgrade.ts";
 import { CliHarnessAdapter } from "../engine/cli-harness.ts";
-import type { CloudHarness, HarnessAdapter } from "../engine/harness.ts";
+import type { CliHarness, CloudHarness, HarnessAdapter } from "../engine/harness.ts";
 import { RoutingAdapter } from "../engine/routing-adapter.ts";
 
 /** A paired runner connected to the hub on `protocol`: what it sends as is, and what it got. */
@@ -207,6 +207,8 @@ test("a stopped Job's check is stopped on its runner from protocol 67; an older 
   // As the engine sends it: through the routing adapter, to the CLI adapter, to the hub.
   const adapter = new RoutingAdapter(context.db, new CliHarnessAdapter(context.db, hub, context.secrets), {} as HarnessAdapter<CloudHarness>);
   expect(await adapter.stopCheck(runnerId, "req_1")).toBe(true);
+  // With no runner adapter, there is no runner to tell.
+  expect(await new RoutingAdapter(context.db, {} as HarnessAdapter<CliHarness>, {} as HarnessAdapter<CloudHarness>).stopCheck(runnerId, "req_x")).toBe(false);
   await vi.waitFor(() => expect(got).toContainEqual({ type: "check.stop", requestId: "req_1" }));
   expect(await hub.stopCheck("rn_elsewhere", "req_2")).toBe(false);
 });

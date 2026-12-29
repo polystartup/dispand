@@ -784,7 +784,8 @@ test("its agent's check_now runs the check while it works: its result comes as a
   await s.engine.stopRun(other);
   reply();
   await vi.waitFor(async () => expect((await s.runOf(other)).proof!.at(-1)).toMatchObject({ early: true, error: CHECK_STOPPED, passed: null }));
-  // Its step failed, one it still runs ends with the Job too.
+  // Its step failed, one it still runs ends with the Job too, though its stop can't be sent: the Job ends all the same.
+  s.adapter.checkStopFails = true;
   const failing = await s.start(go.id);
   const step = await launchedStep(s.context.db, failing);
   s.adapter.checkReply = () => new Promise((resolve) => (reply = () => resolve({ sha: "e".repeat(40), exitCode: 0, durationMs: 1 })));

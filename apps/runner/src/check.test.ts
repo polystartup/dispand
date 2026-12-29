@@ -196,8 +196,11 @@ test("a runner takes a check only with a sandbox, at most a few at once; never r
   setTimeout(() => runner.stopCheck({ type: "check.stop", requestId: "req_job" }), 1000);
   expect(await one).toMatchObject({ error: CHECK_STOPPING });
   runner.stopCheck({ type: "check.stop", requestId: "req_job" });
-  const running = [1, 2, 3, 4].map(() => runner.runCheck(s.msg("sleep 30")));
+  const running = [1, 2, 3, 4].map((n) => runner.runCheck(s.msg("sleep 30", { requestId: `req_${n}` })));
   expect(await runner.runCheck(s.msg("true"))).toMatchObject({ error: CHECK_BUSY });
-  setTimeout(() => runner.stopAll("revoked"), 1000);
-  for (const ran of await Promise.all(running)) expect(ran).toMatchObject({ error: CHECK_STOPPING });
+  // Among several, only the one named stops.
+  setTimeout(() => runner.stopCheck({ type: "check.stop", requestId: "req_1" }), 1000);
+  expect(await running[0]).toMatchObject({ error: CHECK_STOPPING });
+  setTimeout(() => runner.stopAll("revoked"), 200);
+  for (const ran of await Promise.all(running.slice(1))) expect(ran).toMatchObject({ error: CHECK_STOPPING });
 });
