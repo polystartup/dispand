@@ -466,7 +466,7 @@ export async function stopRequests(context: Approver, questionId: string): Promi
 /** Starts taking requests from a page again, after `stopRequests`. Nothing to start again is no error. */
 export async function resumeRequests(context: Approver, pageId: string): Promise<void> {
   const { workspaceId } = context.access;
-  await context.db.transaction(async (tx) => {
+  const resumed = await context.db.transaction(async (tx) => {
     const gone = await tx
       .delete(pageRequestStops)
       .where(and(eq(pageRequestStops.pageId, pageId), eq(pageRequestStops.userId, context.actorId), eq(pageRequestStops.workspaceId, workspaceId)))
@@ -480,5 +480,8 @@ export async function resumeRequests(context: Approver, pageId: string): Promise
         resource: { type: "page", id: pageId },
         details: {},
       });
+    return gone.length > 0;
   });
+  // Their other open Inboxes drop the stopped card too.
+  if (resumed) context.engine.questionChanged(workspaceId);
 }
