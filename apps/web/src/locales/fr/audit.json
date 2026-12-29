@@ -295,6 +295,8 @@
     "waitId": "Attente",
     "waitKind": "Type d’attente",
     "replaces": "Remplace l’attente",
+    "waitFilters": "Comparaisons de ses filtres",
+    "filterFields": "Champs sur lesquels les agents peuvent filtrer",
     "consultedJobId": "Job consulté",
     "rerunOfJobId": "Job relancé",
     "writerJobId": "Job auteur de la modification",

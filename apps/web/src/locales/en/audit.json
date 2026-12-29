@@ -295,6 +295,8 @@
     "waitId": "Wait",
     "waitKind": "Kind of wait",
     "replaces": "Replaces wait",
+    "waitFilters": "How its filters compare",
+    "filterFields": "Fields agents may filter on",
     "consultedJobId": "Consulted Job",
     "rerunOfJobId": "Job run again",
     "writerJobId": "Job whose change it was",
