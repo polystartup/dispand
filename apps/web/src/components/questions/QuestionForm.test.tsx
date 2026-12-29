@@ -441,4 +441,7 @@ test("a publish_branch Approval of a stack shows each branch in its own section,
   const sections = screen.getAllByRole("region");
   expect(sections.map((s) => s.getAttribute("aria-label"))).toEqual(["What this push lands on dispand/a", "What this push lands on dispand/b"]);
   expect(sections[1]!.textContent).toContain("Open dispand/b");
+  // The upper branch's commits count from the host's tips, so the ones below are in them too: the card says so.
+  expect(sections[1]!.textContent).toContain("It includes the commits of the branches below it");
+  expect(sections[0]!.textContent).not.toContain("branches below it");
 });

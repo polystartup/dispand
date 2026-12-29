@@ -56,8 +56,8 @@ export function PublishCard({ card: staged }: { card: PublishView }) {
     return (
       <div className="flex flex-col gap-4">
         <p className="font-medium">{t("publish.stack", { count: card.stack.length, repository: card.stack[0]?.repository })}</p>
-        {card.stack.map((layer) => (
-          <Layer key={layer.branch} card={layer} label={t("publish.layer", { branch: layer.branch })} />
+        {card.stack.map((layer, i) => (
+          <Layer key={layer.branch} card={layer} label={t("publish.layer", { branch: layer.branch })} below={i > 0} />
         ))}
       </div>
     );
@@ -65,7 +65,7 @@ export function PublishCard({ card: staged }: { card: PublishView }) {
 }
 
 /** One branch the call lands. */
-function Layer({ card, label }: { card: LayerView; label: string }) {
+function Layer({ card, label, below = false }: { card: LayerView; label: string; below?: boolean }) {
   const { t } = useTranslation("questions");
   const { summary, pullRequest: pr } = card;
   return (
@@ -83,6 +83,7 @@ function Layer({ card, label }: { card: LayerView; label: string }) {
             ? t("publish.onto", { count: summary.commitCount, branch: card.branch, repository: card.repository, from: short(card.oldSha) })
             : t("publish.new", { count: summary.commitCount, branch: card.branch, repository: card.repository })}
       </p>
+      {below && <p className="text-muted">{t("publish.includesBelow")}</p>}
       {summary.replaces && (
         <div role="note" className="rounded-lg bg-hover px-3 py-2 text-[13px]">
           {summary.replaces.differs.length === 0 ? (

@@ -1522,6 +1522,7 @@
     "stack_one": "Publishes {{count}} branch of {{repository}}.",
     "stack_other": "Publishes {{count}} branches of {{repository}} together, bottom first: all of them land, or none does.",
     "layer": "What this push lands on {{branch}}",
+    "includesBelow": "It includes the commits of the branches below it, which aren't on the host yet.",
     "new_one": "Creates the branch {{branch}} on {{repository}} with {{count}} new commit.",
     "new_other": "Creates the branch {{branch}} on {{repository}} with {{count}} new commits.",
     "onto_one": "Adds {{count}} commit to {{branch}} of {{repository}}, after {{from}}.",

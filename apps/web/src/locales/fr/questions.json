@@ -1522,6 +1522,7 @@
     "stack_one": "Publie {{count}} branche de {{repository}}.",
     "stack_other": "Publie {{count}} branches de {{repository}} ensemble, de bas en haut : toutes arrivent, ou aucune.",
     "layer": "Ce que ce push apporte sur {{branch}}",
+    "includesBelow": "Cela comprend les commits des branches en dessous, qui ne sont pas encore sur l’hôte.",
     "new_one": "Crée la branche {{branch}} sur {{repository}} avec {{count}} nouveau commit.",
     "new_other": "Crée la branche {{branch}} sur {{repository}} avec {{count}} nouveaux commits.",
     "onto_one": "Ajoute {{count}} commit à {{branch}} de {{repository}}, après {{from}}.",
