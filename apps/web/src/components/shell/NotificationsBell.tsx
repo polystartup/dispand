@@ -9,6 +9,7 @@ import { useChangedFrom } from "../../lib/changed-from.ts";
 import { cn } from "@/lib/utils";
 import { takeNew } from "../../lib/new-questions.ts";
 import { currentSubscription, showBadge, turnedOff } from "../../lib/push.ts";
+import { useWorkspaces } from "../../lib/workspace.tsx";
 
 /** Browser notifications: only on a secure context (HTTPS or localhost), and never required. */
 export function notificationsSupported(): boolean {
@@ -64,6 +65,7 @@ export function usePendingQuestionsStream(enabled = true) {
   const queryClient = useQueryClient();
   // The instance, not `t`: a notification is written in the language of the moment it shows.
   const { i18n } = useTranslation();
+  const { followPermissions } = useWorkspaces();
   useEffect(() => {
     if (!enabled) return;
     const stop = new AbortController();
@@ -73,7 +75,10 @@ export function usePendingQuestionsStream(enabled = true) {
       // The stream ends when the connection drops: reconnect until the shell unmounts.
       while (!stop.signal.aborted) {
         try {
-          for await (const { count } of await api.questions.stream(undefined, { signal: stop.signal })) {
+          for await (const { count, permissions } of await api.questions.stream(undefined, { signal: stop.signal })) {
+            // What the person may do, as a team's change left it: the page's controls follow, and an open Teams page reads again.
+            followPermissions(permissions);
+            void queryClient.invalidateQueries({ queryKey: orpc.workspace.teams.key() });
             // A notification per new question id (a count can stay the same when one is answered and another asked).
             const taken: { seen: Set<string>; fresh: Fresh[] } = takeNew(seen, await api.questions.list({ status: "pending" }));
             seen = taken.seen;
@@ -119,7 +124,7 @@ export function usePendingQuestionsStream(enabled = true) {
       }
     })();
     return () => stop.abort();
-  }, [queryClient, i18n, enabled]);
+  }, [queryClient, i18n, enabled, followPermissions]);
 }
 
 export function InboxRow({ onNavigate }: { onNavigate: () => void }) {

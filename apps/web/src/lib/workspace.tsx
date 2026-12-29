@@ -1,6 +1,6 @@
 import { QueryClientProvider } from "@tanstack/react-query";
 import { retainSearchParams, useNavigate } from "@tanstack/react-router";
-import { createContext, type ReactNode, useContext, useEffect, useState } from "react";
+import { createContext, type ReactNode, useCallback, useContext, useEffect, useState } from "react";
 import { z } from "zod";
 import { api, setWorkspace } from "./api.ts";
 import { saveLastWorkspace } from "./auth-call.ts";
@@ -33,9 +33,12 @@ export function resolveWorkspace(w: string | undefined, workspaces: Workspace[],
   return named(w) ?? (workspaces.length === 1 ? workspaces[0] : undefined) ?? named(preferred) ?? workspaces[0];
 }
 
-/** `applyRoles`: the person changed their own roles, so the next read of them applies at once, with no notice. */
-type Scope = { workspaces: Workspace[]; current: Workspace | undefined; applyRoles: () => void };
-const Current = createContext<Scope>({ workspaces: [], current: undefined, applyRoles: () => {} });
+/**
+ * `applyRoles`: the person changed their own roles, so the next read of them applies at once, with no notice.
+ * `followPermissions`: what the person holds in the tab's workspace now, as the server just said: the page follows it at once.
+ */
+type Scope = { workspaces: Workspace[]; current: Workspace | undefined; applyRoles: () => void; followPermissions: (permissions: Permission[]) => void };
+const Current = createContext<Scope>({ workspaces: [], current: undefined, applyRoles: () => {}, followPermissions: () => {} });
 
 /** The person's workspaces and the one this tab works in. */
 export const useWorkspaces = () => useContext(Current);
@@ -62,7 +65,8 @@ export function WorkspaceScope({
   const navigate = useNavigate();
   const pinned = workspaces.length <= 1 || workspaces.some((x) => x.workspaceId === w);
   const read = pinned ? resolveWorkspace(w, workspaces, null) : undefined;
-  // The role and permissions the shell opened with: a role read later (a navigation) or refused (a read-only answer) changes the page only once it is reloaded.
+  // The role and permissions the shell opened with: a role read later (a navigation) or refused (a read-only answer) changes the page only once it is
+  // reloaded. Permissions follow what the server pushes (`followPermissions`): a team's change takes nothing a reload would give back.
   const [held, setHeld] = useState<Record<string, Pick<Workspace, "role" | "permissions">>>({});
   // The workspaces as read before the person changed their own roles (`applyRoles`): the next read is held anew.
   const [before, setBefore] = useState<Workspace[]>();
@@ -72,6 +76,14 @@ export function WorkspaceScope({
     setHeld(read ? { [key]: { role: read.role, permissions: read.permissions } } : {});
   } else if (read && !(key in held)) setHeld({ ...held, [key]: { role: read.role, permissions: read.permissions } });
   const current = read && { ...read, ...held[key] };
+  const followPermissions = useCallback(
+    (permissions: Permission[]) =>
+      setHeld((now) => {
+        const was = now[key];
+        return !was || String(was.permissions) === String(permissions) ? now : { ...now, [key]: { ...was, permissions } };
+      }),
+    [key],
+  );
   const refused = useReadOnlyRefused(key);
   // The role read again after a table was refused, until the workspaces are read anew.
   const [again, setAgain] = useState<{ since: Workspace[]; key: string; role: Workspace["role"] }>();
@@ -121,7 +133,7 @@ export function WorkspaceScope({
   }, [currentId, several, lastWorkspaceId]);
   if (!pinned) return null;
   return (
-    <Current.Provider value={{ workspaces, current, applyRoles: () => setBefore(workspaces) }}>
+    <Current.Provider value={{ workspaces, current, applyRoles: () => setBefore(workspaces), followPermissions }}>
       <Queries key={JSON.stringify([viewerId, currentId])}>{children}</Queries>
       {current && nowRole && nowRole !== current.role && <RoleChangedNotice workspace={current.name} lost={refused === "change"} />}
     </Current.Provider>
