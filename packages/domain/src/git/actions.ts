@@ -22,30 +22,51 @@ const checkout: ToolAction = {
   },
 };
 
+const pullRequest = {
+  type: "object",
+  description: "Opens a pull request from the branch once it is pushed.",
+  properties: {
+    base: { type: "string", description: "The branch to merge into, such as main." },
+    title: { type: "string" },
+    body: { type: "string" },
+    draft: { type: "boolean", description: "Opens it as a draft." },
+  },
+  required: ["title"],
+  additionalProperties: false,
+};
+
 const publish: ToolAction = {
   name: PUBLISH_BRANCH,
   description:
-    "Pushes a branch this Job pushed with git, which Dispand staged, to the repository with this tool's account, and opens a pull request when `pull_request` is given. Exactly the staged commits land, only if the branch hasn't moved since; else push again after a rebase.",
+    "Pushes a branch this Job pushed with git, which Dispand staged, to the repository with this tool's account, and opens a pull request when `pull_request` is given. Exactly the staged commits land, only if the branch hasn't moved since; else push again after a rebase. For a stack of branches, give `stack` instead of `branch` and `staged`: they land together or none does, then their pull requests open bottom first, each against the branch below.",
   inputSchema: {
     type: "object",
     properties: {
       repository: { type: "string", description: "The repository as owner/name, such as octo-org/api." },
       branch: { type: "string", description: "The branch the Job pushed, without refs/heads/." },
       staged: { type: "string", description: "The staged push its answer named (push_…): exactly that one is published." },
-      pull_request: {
-        type: "object",
-        description: "Opens a pull request from the branch once it is pushed.",
-        properties: {
-          base: { type: "string", description: "The branch to merge into, such as main." },
-          title: { type: "string" },
-          body: { type: "string" },
-          draft: { type: "boolean", description: "Opens it as a draft." },
+      pull_request: { ...pullRequest, required: ["base", "title"] },
+      stack: {
+        type: "array",
+        description: "The branches of a stack, bottom first, each as the Job pushed it, in place of `branch` and `staged`.",
+        minItems: 2,
+        maxItems: 10,
+        items: {
+          type: "object",
+          properties: {
+            branch: { type: "string", description: "The branch the Job pushed, without refs/heads/." },
+            staged: { type: "string", description: "The staged push its answer named (push_…)." },
+            pull_request: {
+              ...pullRequest,
+              description: "Opens a pull request from the branch: above the bottom one, against the branch below, without `base`.",
+            },
+          },
+          required: ["branch", "staged"],
+          additionalProperties: false,
         },
-        required: ["base", "title"],
-        additionalProperties: false,
       },
     },
-    required: ["repository", "branch", "staged"],
+    required: ["repository"],
     additionalProperties: false,
   },
 };

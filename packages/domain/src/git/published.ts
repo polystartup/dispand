@@ -8,29 +8,31 @@ import { newId } from "../ids.ts";
 
 type Staged = Pick<typeof stagedPushes.$inferSelect, "id" | "runId" | "workspaceId" | "toolId" | "repository" | "branch" | "newSha">;
 
-/** Records that `staged` landed, and drops its staging: the branch is now at its commit, published by its Job's agent. */
-export async function recordPublished(db: Db, staged: Staged): Promise<void> {
+/** Records that the pushes `landed` landed together, and drops their stagings: each branch is now at its commit, published by its Job's agent. */
+export async function recordPublished(db: Db, landed: Staged[]): Promise<void> {
   await db.transaction(async (tx) => {
-    const [run] = await tx.select({ agentId: runs.agentId }).from(runs).where(eq(runs.id, staged.runId));
-    const agentId = run?.agentId ?? null;
-    await tx
-      .insert(publishedBranches)
-      .values({
-        id: newId("pubbr"),
-        workspaceId: staged.workspaceId,
-        toolId: staged.toolId,
-        repository: staged.repository,
-        branch: staged.branch,
-        agentId,
-        runId: staged.runId,
-        sha: staged.newSha,
-      })
-      .onConflictDoUpdate({
-        target: [publishedBranches.toolId, publishedBranches.repository, publishedBranches.branch],
-        // Published again: by this Job's agent now. A pull request opened before stays the branch's.
-        set: { agentId, runId: staged.runId, sha: staged.newSha, updatedAt: sql`now()` },
-      });
-    await tx.delete(stagedPushes).where(eq(stagedPushes.id, staged.id));
+    for (const staged of landed) {
+      const [run] = await tx.select({ agentId: runs.agentId }).from(runs).where(eq(runs.id, staged.runId));
+      const agentId = run?.agentId ?? null;
+      await tx
+        .insert(publishedBranches)
+        .values({
+          id: newId("pubbr"),
+          workspaceId: staged.workspaceId,
+          toolId: staged.toolId,
+          repository: staged.repository,
+          branch: staged.branch,
+          agentId,
+          runId: staged.runId,
+          sha: staged.newSha,
+        })
+        .onConflictDoUpdate({
+          target: [publishedBranches.toolId, publishedBranches.repository, publishedBranches.branch],
+          // Published again: by this Job's agent now. A pull request opened before stays the branch's.
+          set: { agentId, runId: staged.runId, sha: staged.newSha, updatedAt: sql`now()` },
+        });
+      await tx.delete(stagedPushes).where(eq(stagedPushes.id, staged.id));
+    }
   });
 }
 

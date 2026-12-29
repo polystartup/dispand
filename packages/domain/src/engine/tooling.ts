@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { GIT_RELAY_PROTOCOL, JOB_SERVER_NAME, JOB_TOOLS_SERVER, type PluginServer } from "@dispand/runner-protocol";
-import { servedActions } from "../git/actions.ts";
+import { isServed, PUBLISH_BRANCH, servedActions } from "../git/actions.ts";
 import { runnerTarget } from "../plugins/runner-servers.ts";
 import { and, asc, desc, eq, inArray, isNotNull, sql } from "drizzle-orm";
 import type { RememberedPermissions } from "../agents/remember.ts";
@@ -479,8 +479,19 @@ export async function steerByCommunity(db: Db, runId: string, nodeId?: string): 
 }
 
 /** What becomes of a call of `action` of an agent's HTTP tool with exactly these arguments: as the tool was read with it. */
-export const judgeCall = (tool: Pick<Tooling["httpTools"][number], "actions" | "unasked" | "limits">, action: string, args: unknown) =>
-  judge(tool.limits.get(action), tool.unasked.includes(action), tool.actions.find((a) => a.name === action)?.inputSchema ?? {}, args);
+export function judgeCall(tool: Pick<Tooling["httpTools"][number], "actions" | "unasked" | "limits" | "catalogId">, action: string, args: unknown) {
+  const one = (args: unknown) =>
+    judge(tool.limits.get(action), tool.unasked.includes(action), tool.actions.find((a) => a.name === action)?.inputSchema ?? {}, args);
+  // A stack of Dispand's publish_branch is judged as each of its branches published alone: one refused refuses it, it runs unasked only if each would.
+  const stack =
+    isServed(tool.catalogId, action) && action === PUBLISH_BRANCH && typeof args === "object" && args !== null && "stack" in args && Array.isArray(args.stack)
+      ? args.stack
+      : null;
+  if (!stack?.length) return one(args);
+  const { repository } = args as { repository?: unknown };
+  const verdicts = stack.map((layer: unknown) => one(typeof layer === "object" && layer !== null ? { repository, ...layer } : layer));
+  return verdicts.find((v) => v.do === "refuse") ?? verdicts.find((v) => v.do === "ask") ?? verdicts[0]!;
+}
 
 /** Whether a call of the tool only tells the Job to go on without it (`permittedTooling`): it asks nobody, not even where a limit can't judge it. */
 export const goesOn = ({ signIn }: Pick<Tooling["httpTools"][number], "signIn">): boolean =>
