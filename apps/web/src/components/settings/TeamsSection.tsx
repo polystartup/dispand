@@ -148,8 +148,8 @@ export function TeamsSection({ scope, manager, viewerId }: { scope: Scope; manag
         <Dialog open onOpenChange={(open) => !open && setEditing(undefined)}>
           <TeamDialog
             scope={scope}
-            // What the team gives as it is now; the dialog keeps the people it opened with.
-            team={editing && (teams.data?.find((x) => x.id === editing.id) ?? editing)}
+            // What the team gives as it is now; its name, description and people stay as the dialog opened, the baseline of what it sends.
+            team={editing && { ...editing, permissions: teams.data?.find((x) => x.id === editing.id)?.permissions ?? editing.permissions }}
             viewerIsAdmin={viewerIsAdmin}
             reload={reload}
             onCloseAutoFocus={closing}
