@@ -443,6 +443,8 @@
     "peopleRemoved": "Personnes retirées",
     "addedUserIds": "Identifiants ajoutés",
     "removedUserIds": "Identifiants retirés",
+    "permissionsAdded": "Permissions données",
+    "permissionsRemoved": "Permissions retirées",
     "by": "Par",
     "provider": "Fournisseur d’identité",
     "why": "Reprise après",
