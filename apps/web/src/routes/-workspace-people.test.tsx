@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import "../test/jsdom-shims.ts";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { createQueryClient } from "../lib/query-client.ts";
 import { act, cleanup, render, renderHook, screen, within } from "@testing-library/react";
@@ -17,6 +18,7 @@ vi.mock("@tanstack/react-router", () => ({
   retainSearchParams: () => () => ({}),
   useNavigate: () => vi.fn(),
   useRouter: () => ({ invalidate }),
+  useRouteContext: () => "viewer",
 }));
 const { WorkspaceScope } = await import("../lib/workspace.tsx");
 const { forgetHandover, useHandover } = await import("../lib/handover-notice.ts");
@@ -58,6 +60,11 @@ function open(workspaces: Workspace[] = [{ ...scope, name: "Engineering", role: 
   workspace.invitations.mockResolvedValue([]);
   if (!workspace.invitationEmail.getMockImplementation()) workspace.invitationEmail.mockResolvedValue({ offered: false });
   if (!workspace.teams.getMockImplementation()) workspace.teams.mockResolvedValue([]);
+  if (!workspace.builtinTeams.getMockImplementation())
+    workspace.builtinTeams.mockResolvedValue({
+      viewerIsAdmin: false,
+      teams: (["admins", "managers", "members"] as const).map((builtin) => ({ builtin, id: null, permissions: [], people: [] })),
+    });
   // An owner's page also lists the people the organization deleted: none, unless a test says so.
   if (!organization.archived.getMockImplementation()) organization.archived.mockResolvedValue([]);
   if (!organization.directory.getMockImplementation()) organization.directory.mockResolvedValue({ workspaces: [], people: [] });
@@ -587,7 +594,7 @@ test("each person's teams are listed in the directory, with a text for none", as
 test("a member sees the teams alone, and the page calls nothing only a manager may", async () => {
   workspace.teams.mockResolvedValue([{ id: "t1", name: "Finance", description: "", permissions: [], people: [{ userId: "member", name: "Sam" }] }]);
   open([{ ...scope, name: "Engineering", role: "member" }]);
-  expect(await screen.findByRole("heading", { level: 2, name: "Teams" })).toBeTruthy();
+  expect(await screen.findByRole("heading", { level: 2, name: "Teams and permissions" })).toBeTruthy();
   expect(await screen.findByText("Sam")).toBeTruthy();
   expect(screen.queryByRole("button", { name: "New team" })).toBeNull();
   expect(screen.queryByText("Pending invitations")).toBeNull();

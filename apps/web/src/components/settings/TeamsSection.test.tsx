@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import "../../test/jsdom-shims.ts";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { createQueryClient } from "../../lib/query-client.ts";
 import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
@@ -8,6 +9,7 @@ import { afterEach, expect, test, vi } from "vitest";
 vi.mock("../../lib/api.ts", async () => (await import("../../test/fake-api.ts")).apiModule());
 const { fake } = await import("../../test/fake-api.ts");
 const { TeamsSection } = await import("./TeamsSection.tsx");
+type Permission = import("../../lib/workspace.tsx").Permission;
 const { workspace } = fake;
 const scope = { organizationId: "org", workspaceId: "w" };
 const ana = { userId: "ana", name: "Ana Diaz", email: "ana@example.com", twoFactor: false, teams: [], role: "member" as const };
@@ -19,16 +21,38 @@ const finance = {
   id: "t1",
   name: "Finance",
   description: "Pays the bills",
-  permissions: [],
+  permissions: ["audit", "plugins"] as Permission[],
   people: [ana, ben, cleo, dan, eve].map(({ userId, name }) => ({ userId, name })),
 };
-const support = { id: "t2", name: "Support", description: "", permissions: [], people: [] };
+const support = { id: "t2", name: "Support", description: "", permissions: [] as Permission[], people: [] };
+const ALL: Permission[] = ["people", "teams", "audit", "budgets", "settings", "tools", "plugins", "runners", "harnesses", "oversee"];
 
-function open(manager = true) {
+/** The built-in teams as `workspace.builtinTeams` answers: Admins hold all, Managers all, Members `members`. */
+function builtin(viewerIsAdmin: boolean, members: Permission[] = []) {
+  return {
+    viewerIsAdmin,
+    teams: [
+      {
+        builtin: "admins" as const,
+        id: "ta",
+        permissions: ALL,
+        people: [
+          { userId: "owner", name: "Omar Bell", organizationOwner: true },
+          { userId: "ana", name: "Ana Diaz", organizationOwner: false },
+        ],
+      },
+      { builtin: "managers" as const, id: "tm", permissions: ALL, people: [] },
+      { builtin: "members" as const, id: null, permissions: members, people: [] },
+    ],
+  };
+}
+
+function open(manager = true, { admin = manager, viewerId = "ana" }: { admin?: boolean; viewerId?: string } = {}) {
+  if (!workspace.builtinTeams.getMockImplementation()) workspace.builtinTeams.mockResolvedValue(builtin(admin));
   const client = createQueryClient({ defaultOptions: { queries: { retry: false } } });
   render(
     <QueryClientProvider client={client}>
-      <TeamsSection scope={scope} manager={manager} />
+      <TeamsSection scope={scope} manager={manager} viewerId={viewerId} />
     </QueryClientProvider>,
   );
 }
@@ -39,59 +63,150 @@ afterEach(() => {
   vi.resetAllMocks();
 });
 
-test("with no team, a manager is told so and can create one", async () => {
+const refuse = (code: string) => Object.assign(new Error("server words"), { code, defined: true });
+const column = (name: string) => screen.getAllByRole("columnheader").findIndex((th) => th.textContent?.startsWith(name));
+/** The grid's answer for one team and permission: its cell. */
+const cellOf = (team: string, permission: string) => {
+  const row = screen.getAllByRole("row").find((tr) => within(tr).queryByRole("rowheader")?.textContent?.startsWith(permission))!;
+  return within(row).getAllByRole("cell")[column(team) - 1]!;
+};
+
+test("with no custom team, the four built-in columns show, permissions down the side with what each lets someone do", async () => {
   workspace.teams.mockResolvedValue([]);
   open();
-  expect(await screen.findByRole("heading", { level: 2, name: "Teams" })).toBeTruthy();
-  expect(screen.getByText(/A team gives no rights by itself/)).toBeTruthy();
-  expect(await screen.findByText("No teams yet.")).toBeTruthy();
+  expect(await screen.findByRole("heading", { level: 2, name: "Teams and permissions" })).toBeTruthy();
+  const table = await screen.findByRole("table", { name: "Teams and permissions" });
+  const heads = within(table)
+    .getAllByRole("columnheader")
+    .map((th) => th.textContent);
+  expect(heads[0]).toBe("Permission");
+  expect(heads.slice(1).map((h) => h?.split(/(?=[A-Z][a-z]+ )|Everything|Manager role|Member role|Can view/)[0])).toEqual([
+    "Admins",
+    "Managers",
+    "Members",
+    "Read-only",
+  ]);
+  expect(within(table).getAllByRole("rowheader")).toHaveLength(11);
+  expect(within(table).getByRole("rowheader", { name: /^Install plugins\s*Marketplaces, and installing/ })).toBeTruthy();
+  expect(screen.queryByText("No teams yet.")).toBeNull();
   expect(screen.getByRole("button", { name: "New team" })).toBeTruthy();
 });
 
-test("a table lists each team with its people, by name, and an actions menu", async () => {
-  workspace.teams.mockResolvedValue([finance, support]);
-  open();
-  const table = await screen.findByRole("table");
-  const rows = within(table).getAllByRole("row");
-  expect(within(rows[1]!).getByText("Finance")).toBeTruthy();
-  expect(within(rows[1]!).getByText("Ana Diaz, Ben Okafor and 3 more")).toBeTruthy();
-  expect(within(rows[2]!).getByText("Nobody yet")).toBeTruthy();
-  expect(within(table).getByRole("columnheader", { name: "Actions" })).toBeTruthy();
-  expect(within(table).getByRole("button", { name: "Actions for Finance" })).toBeTruthy();
-  expect(screen.queryByRole("textbox", { name: "Filter teams" })).toBeNull();
-});
-
-test("more than 50 teams get a filter", async () => {
-  workspace.teams.mockResolvedValue(Array.from({ length: 51 }, (_, i) => ({ id: `t${i}`, name: `Team ${i}`, description: "", permissions: [], people: [] })));
+test("an Admin ticks a box: it saves alone, and the status says what changed", async () => {
   const user = userEvent.setup();
+  workspace.teams.mockResolvedValue([finance, support]);
+  workspace.setTeamPermission.mockResolvedValue({ changed: true });
   open();
-  await user.type(await screen.findByRole("textbox", { name: "Filter teams" }), "Team 50");
-  expect(screen.getAllByRole("row")).toHaveLength(2);
+  const box = await screen.findByRole("checkbox", { name: "Members: Install plugins" });
+  expect(box).toHaveProperty("checked", false);
+  await user.click(box);
+  expect(box).toHaveProperty("checked", true);
+  expect(workspace.setTeamPermission.mock.calls[0]?.[0]).toEqual({ team: "members", permission: "plugins", held: true });
+  await waitFor(() => expect(screen.getByRole("status").textContent).toBe("Saved. Members: Install plugins is now on."));
+  await user.click(screen.getByRole("checkbox", { name: "Finance: Read the Audit" }));
+  expect(workspace.setTeamPermission.mock.calls[1]?.[0]).toEqual({ team: "t1", permission: "audit", held: false });
+  await waitFor(() => expect(screen.getByRole("status").textContent).toBe("Saved. Finance: Read the Audit is now off."));
+  // Nothing moved the focus.
+  expect(document.activeElement).toBe(screen.getByRole("checkbox", { name: "Finance: Read the Audit" }));
 });
 
-test("a member reads the teams, with no way to change them and no call to the people list", async () => {
+test("Admins' boxes stay ticked and say why, and Read-only has none", async () => {
+  const user = userEvent.setup();
+  workspace.teams.mockResolvedValue([]);
+  open();
+  const box = await screen.findByRole("checkbox", { name: "Admins: Manage runners" });
+  expect(box.getAttribute("aria-disabled")).toBe("true");
+  expect(box.getAttribute("aria-describedby")).toBe("team-text-admins");
+  expect(document.getElementById("team-text-admins")?.textContent).toBe("Everything, always");
+  await user.click(box);
+  expect(box).toHaveProperty("checked", true);
+  expect(workspace.setTeamPermission).not.toHaveBeenCalled();
+  expect(screen.queryByRole("checkbox", { name: /^Read-only/ })).toBeNull();
+  expect(cellOf("Read-only", "Manage runners").textContent).toBe("–Read-only: Manage runners: Never");
+});
+
+test("a failed save puts the box back and offers to try again", async () => {
+  const user = userEvent.setup();
+  workspace.teams.mockResolvedValue([]);
+  workspace.setTeamPermission.mockRejectedValueOnce(refuse("INTERNAL_SERVER_ERROR")).mockResolvedValue({ changed: true });
+  open();
+  const box = await screen.findByRole("checkbox", { name: "Members: Install plugins" });
+  await user.click(box);
+  const alert = await screen.findByRole("alert");
+  expect(alert.textContent).toContain("Couldn't save. Members: Install plugins stays off.");
+  expect(box).toHaveProperty("checked", false);
+  await user.click(within(alert).getByRole("button", { name: "Try again" }));
+  await waitFor(() => expect(box).toHaveProperty("checked", true));
+  expect(workspace.setTeamPermission).toHaveBeenCalledTimes(2);
+});
+
+test("an Admin who is no longer one is refused, and the page turns read-only", async () => {
+  const user = userEvent.setup();
+  workspace.teams.mockResolvedValue([]);
+  workspace.builtinTeams.mockResolvedValueOnce(builtin(true)).mockResolvedValue(builtin(false));
+  workspace.setTeamPermission.mockRejectedValue(Object.assign(refuse("FORBIDDEN"), { data: { key: "workspace.adminOnly" } }));
+  open();
+  await user.click(await screen.findByRole("checkbox", { name: "Members: Install plugins" }));
+  expect((await screen.findByRole("alert")).textContent).toContain("Only Admins change what a team can do. Your view is now read-only.");
+  await waitFor(() => expect(screen.queryAllByRole("checkbox")).toHaveLength(0));
+  expect(cellOf("Members", "Install plugins").textContent).toBe("Members: Install plugins: No");
+  await user.click(screen.getByRole("button", { name: "Show the table" }));
+  expect(document.activeElement).toBe(screen.getByRole("heading", { level: 2 }));
+});
+
+test("someone else's change shows in place, marked, and is said without moving the focus", async () => {
+  workspace.teams.mockResolvedValue([finance]);
+  const client = createQueryClient({ defaultOptions: { queries: { retry: false } } });
+  workspace.builtinTeams.mockResolvedValue(builtin(true));
+  render(
+    <QueryClientProvider client={client}>
+      <TeamsSection scope={scope} manager viewerId="ana" />
+    </QueryClientProvider>,
+  );
+  const box = await screen.findByRole("checkbox", { name: "Members: Set up tools" });
+  box.focus();
+  workspace.builtinTeams.mockResolvedValue(builtin(true, ["tools"]));
+  await client.invalidateQueries();
+  await waitFor(() => expect(box).toHaveProperty("checked", true));
+  await waitFor(() => expect(screen.getByRole("status").textContent).toBe("Changed by someone else: Members: Set up tools is now on."));
+  expect(box.closest("label")?.className).toContain("bg-active");
+  expect(document.activeElement).toBe(box);
+});
+
+test("a person who isn't an Admin reads Yes and No, and is told who changes them", async () => {
   workspace.teams.mockResolvedValue([finance]);
   open(false);
-  await screen.findByText("Finance");
+  await screen.findByRole("table");
+  expect(screen.queryAllByRole("checkbox")).toHaveLength(0);
+  expect(screen.getByText(/Only Admins change what a team can do\./)).toBeTruthy();
+  expect(cellOf("Finance", "Read the Audit").textContent).toBe("Finance: Read the Audit: Yes");
+  expect(cellOf("Finance", "Manage runners").textContent).toBe("Finance: Manage runners: No");
+  expect(screen.queryByRole("button", { name: "Change Admins" })).toBeNull();
   expect(screen.queryByRole("button")).toBeNull();
-  expect(screen.queryByText(/example\.com/)).toBeNull();
   expect(workspace.people).not.toHaveBeenCalled();
 });
 
-test("a member with no team is told a manager can create them", async () => {
-  workspace.teams.mockResolvedValue([]);
-  open(false);
-  expect(await screen.findByText("No teams yet. A manager can create them.")).toBeTruthy();
-  expect(screen.queryByRole("button")).toBeNull();
+test("the People row names Admins, the owner first and said as such, roles' teams by role, and custom teams in short", async () => {
+  workspace.teams.mockResolvedValue([finance, support]);
+  open();
+  await screen.findByRole("table");
+  const row = screen.getAllByRole("row").at(-1)!;
+  const cells = within(row).getAllByRole("cell");
+  expect(cells[0]!.textContent).toBe("Omar BellOrganization's ownerAna Diaz");
+  expect(cells[1]!.textContent).toBe("By role");
+  expect(cells[3]!.textContent).toBe("By role");
+  expect(cells[4]!.textContent).toBe("Ana Diaz, Ben Okafor and 3 more");
+  expect(cells[5]!.textContent).toBe("Nobody yet");
 });
 
 test("a failed load says so and tries again", async () => {
   const user = userEvent.setup();
   workspace.teams.mockRejectedValueOnce(new Error("x")).mockResolvedValue([]);
   open();
-  expect(await screen.findByText("Couldn't load the teams.")).toBeTruthy();
+  expect(screen.getByText("Loading teams and permissions…")).toBeTruthy();
+  expect(await screen.findByText("Couldn't load teams and permissions.")).toBeTruthy();
   await user.click(screen.getByRole("button", { name: "Try again" }));
-  expect(await screen.findByText("No teams yet.")).toBeTruthy();
+  expect(await screen.findByRole("table")).toBeTruthy();
 });
 
 test("creating a team with two people", async () => {
@@ -114,9 +229,9 @@ test("creating a team with two people", async () => {
   await user.click(within(people).getByRole("checkbox", { name: /Cleo Ng/ }));
   await user.click(within(dialog).getByRole("button", { name: "Create team" }));
   expect(workspace.createTeam.mock.calls[0]?.[0]).toEqual({ name: "Ops", people: ["ana", "cleo"] });
-  expect(await screen.findByRole("status")).toHaveProperty("textContent", "Team Ops created.");
+  await waitFor(() => expect(screen.getByRole("status").textContent).toBe("Team Ops created."));
   expect(screen.queryByRole("dialog")).toBeNull();
-  expect(document.activeElement).toBe(screen.getByRole("row", { name: /Ops/ }));
+  await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("columnheader", { name: /Ops/ })));
 });
 
 test("editing sends only what changed, computed from what the dialog loaded", async () => {
@@ -134,7 +249,7 @@ test("editing sends only what changed, computed from what the dialog loaded", as
   await user.click(within(people).getByRole("checkbox", { name: /Dan Roe/ }));
   await user.click(within(dialog).getByRole("button", { name: "Save" }));
   expect(workspace.updateTeam.mock.calls[0]?.[0]).toEqual({ id: "t1", add: ["dan"], remove: ["ben"] });
-  expect((await screen.findByRole("status")).textContent).toBe("Team Finance saved.");
+  await waitFor(() => expect(screen.getByRole("status").textContent).toBe("Team Finance saved."));
   expect(document.activeElement).toBe(screen.getByRole("button", { name: "Actions for Finance" }));
 });
 
@@ -172,8 +287,6 @@ test("a missing name and too long texts are said in place, with the first field 
   expect(within(dialog).getByText("At most 500 characters.")).toBeTruthy();
   expect(workspace.createTeam).not.toHaveBeenCalled();
 });
-
-const refuse = (code: string) => Object.assign(new Error("server words"), { code, defined: true });
 
 test("a name another team has is refused on the name, and the dialog keeps its fields", async () => {
   const user = userEvent.setup();
@@ -237,7 +350,7 @@ test("a team deleted meanwhile cannot be saved, and the list is loaded again", a
   expect(screen.queryByRole("dialog")).toBeNull();
 });
 
-test("someone who lost the manager role is told so", async () => {
+test("someone who lost Manage teams is told so", async () => {
   const user = userEvent.setup();
   workspace.teams.mockResolvedValue([]);
   workspace.people.mockResolvedValue(everyone);
@@ -247,7 +360,7 @@ test("someone who lost the manager role is told so", async () => {
   const dialog = await screen.findByRole("dialog");
   await user.type(within(dialog).getByRole("textbox", { name: "Name" }), "Ops");
   await user.click(within(dialog).getByRole("button", { name: "Create team" }));
-  expect(await within(dialog).findByText("Only managers change teams.")).toBeTruthy();
+  expect(await within(dialog).findByText("You no longer have Manage teams, so you can't change teams.")).toBeTruthy();
 });
 
 test("deleting a team confirms, says its people stay, and announces it", async () => {
@@ -261,11 +374,11 @@ test("deleting a team confirms, says its people stay, and announces it", async (
   await user.click(await screen.findByRole("button", { name: "Actions for Finance" }));
   await user.click(await screen.findByRole("menuitem", { name: "Delete" }));
   const dialog = await screen.findByRole("dialog", { name: "Delete the team Finance?" });
-  expect(within(dialog).getByText("Its 5 people stay in the workspace. Nothing uses this team yet.")).toBeTruthy();
+  expect(within(dialog).getByText("Its 5 people stay in the workspace, without what this team gives.")).toBeTruthy();
   await user.click(within(dialog).getByRole("button", { name: "Delete team" }));
   expect(workspace.deleteTeam.mock.calls[0]?.[0]).toEqual({ id: "t1" });
-  expect((await screen.findByRole("status")).textContent).toBe("Team Finance deleted.");
-  expect(await screen.findByText("No teams yet.")).toBeTruthy();
+  await waitFor(() => expect(screen.getByRole("status").textContent).toBe("Team Finance deleted."));
+  expect(screen.queryByRole("columnheader", { name: /Finance/ })).toBeNull();
 });
 
 test("Enter in the people filter filters, it doesn't save the team", async () => {
@@ -295,7 +408,7 @@ test("while a save is pending its dialog can't be closed, and it closes when the
   expect(screen.getByRole("dialog")).toBeTruthy();
   expect(within(dialog).getByRole("button", { name: "Cancel" })).toHaveProperty("disabled", true);
   finish({ id: "n" });
-  expect(await screen.findByText("Team Ops created.")).toBeTruthy();
+  await waitFor(() => expect(screen.getByText("Team Ops created.")).toBeTruthy());
   expect(screen.queryByRole("dialog")).toBeNull();
 });
 
@@ -314,15 +427,15 @@ test("while a delete is pending its confirmation can't be closed", async () => {
   expect(within(dialog).getByRole("button", { name: "Cancel" })).toHaveProperty("disabled", true);
   workspace.teams.mockResolvedValue([]);
   finish({ id: "t1" });
-  expect(await screen.findByText("Team Finance deleted.")).toBeTruthy();
+  await waitFor(() => expect(screen.getByText("Team Finance deleted.")).toBeTruthy());
 });
 
-test("a member reads every name and the whole description", async () => {
-  workspace.teams.mockResolvedValue([{ ...finance, description: "A long description ".repeat(10).trim() }]);
+test("someone who can't change teams reads every name", async () => {
+  workspace.teams.mockResolvedValue([finance]);
   open(false);
-  const row = (await screen.findAllByRole("row"))[1]!;
+  await screen.findByRole("table");
+  const row = screen.getAllByRole("row").at(-1)!;
   expect(within(row).getByText("Ana Diaz, Ben Okafor, Cleo Ng, Dan Roe, Eve Li")).toBeTruthy();
-  expect(within(row).getByText("A long description ".repeat(10).trim())).toBeTruthy();
   expect(within(row).queryByText(/more/)).toBeNull();
 });
 
@@ -350,10 +463,10 @@ test("when the team is gone as its dialog closes, focus lands on the section hea
   await user.type(within(dialog).getByRole("textbox", { name: "Name" }), "2");
   await user.click(within(dialog).getByRole("button", { name: "Save" }));
   await user.click(await within(dialog).findByRole("button", { name: "Close" }));
-  expect(document.activeElement).toBe(screen.getByRole("heading", { level: 2, name: "Teams" }));
+  expect(document.activeElement).toBe(screen.getByRole("heading", { level: 2, name: "Teams and permissions" }));
 });
 
-test("a failed delete says it couldn't delete, or that only managers change teams", async () => {
+test("a failed delete says it couldn't delete, or that Manage teams is gone", async () => {
   const user = userEvent.setup();
   workspace.teams.mockResolvedValue([finance]);
   // As the server sends them: not marked defined.
@@ -366,7 +479,7 @@ test("a failed delete says it couldn't delete, or that only managers change team
   await user.click(within(dialog).getByRole("button", { name: "Delete team" }));
   expect(await within(dialog).findByText("Couldn't delete the team. Try again.")).toBeTruthy();
   await user.click(within(dialog).getByRole("button", { name: "Delete team" }));
-  expect(await within(dialog).findByText(/Only managers/)).toBeTruthy();
+  expect(await within(dialog).findByText(/no longer have Manage teams/)).toBeTruthy();
 });
 
 test("the same message twice is announced twice", async () => {
@@ -385,4 +498,97 @@ test("the same message twice is announced twice", async () => {
     await waitFor(() => expect(status.textContent).toBe("Team Finance saved."));
   }
   expect(heard).toEqual(["Team Finance saved.", "", "Team Finance saved."]);
+});
+
+test("on a phone, each team is a card closed on what it can do, opened with a tap", async () => {
+  const user = userEvent.setup();
+  const was = window.matchMedia;
+  window.matchMedia = (() => ({ matches: true, addEventListener: () => {}, removeEventListener: () => {} })) as never;
+  try {
+    workspace.teams.mockResolvedValue([finance]);
+    workspace.setTeamPermission.mockResolvedValue({ changed: true });
+    open();
+    const members = await screen.findByRole("button", { name: /^Members/ });
+    expect(screen.queryByRole("table")).toBeNull();
+    expect(members.getAttribute("aria-expanded")).toBe("false");
+    expect(members.textContent).toBe("MembersNothing more than everyone");
+    expect(screen.getByRole("button", { name: /^Admins/ }).textContent).toBe("AdminsEverything");
+    expect(screen.getByRole("button", { name: /^Finance/ }).textContent).toBe("FinanceRead the Audit and Install plugins");
+    expect(screen.queryByRole("checkbox", { name: "Members: Install plugins" })).toBeNull();
+    await user.click(members);
+    expect(members.getAttribute("aria-expanded")).toBe("true");
+    await user.click(screen.getByRole("checkbox", { name: "Members: Install plugins" }));
+    expect(workspace.setTeamPermission.mock.calls[0]?.[0]).toEqual({ team: "members", permission: "plugins", held: true });
+    expect(screen.getByRole("button", { name: "Change Admins" })).toBeTruthy();
+  } finally {
+    window.matchMedia = was;
+  }
+});
+
+test("Change Admins: the owner first and always in, no Read-only person, a warning when removing oneself", async () => {
+  const user = userEvent.setup();
+  const owner = { ...ana, userId: "owner", name: "Omar Bell", email: "r@example.com", role: "owner" as const };
+  const rita = { ...ana, userId: "rita", name: "Rita Read", email: "rita@example.com", role: "reader" as const };
+  workspace.teams.mockResolvedValue([]);
+  workspace.people.mockResolvedValue([ana, ben, rita, owner]);
+  workspace.updateAdmins.mockResolvedValue({ changed: true });
+  open();
+  await user.click(await screen.findByRole("button", { name: "Change Admins" }));
+  const dialog = await screen.findByRole("dialog", { name: "Admins" });
+  const boxes = within(dialog).getAllByRole("checkbox");
+  expect(boxes.map((b) => b.closest("label")?.textContent)).toEqual(["Omar BellOrganization's owner", "Ana DiazYou", "Ben Okafor"]);
+  expect(boxes[0]!.getAttribute("aria-disabled")).toBe("true");
+  expect(within(dialog).getByText("Read-only people can't be Admins, so they aren't listed.")).toBeTruthy();
+  await user.click(boxes[0]!);
+  expect(boxes[0]).toHaveProperty("checked", true);
+  await user.click(boxes[1]!);
+  expect(within(dialog).getByText("You won't be able to add yourself back.")).toBeTruthy();
+  await user.click(boxes[2]!);
+  await user.click(within(dialog).getByRole("button", { name: "Save" }));
+  expect(workspace.updateAdmins.mock.calls[0]?.[0]).toEqual({ add: ["ben"], remove: ["ana"] });
+  await waitFor(() => expect(screen.getByRole("status").textContent).toBe("Admins saved."));
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(document.activeElement).toBe(screen.getByRole("button", { name: "Change Admins" }));
+});
+
+test("a team dialog says what the team gives, and someone who doesn't hold it may remove people but not add any", async () => {
+  const user = userEvent.setup();
+  workspace.teams.mockResolvedValue([{ ...finance, people: [ana, ben] }]);
+  workspace.people.mockResolvedValue(everyone);
+  workspace.updateTeam.mockResolvedValue({ id: "t1" });
+  open(true, { admin: false });
+  await user.click(await screen.findByRole("button", { name: "Actions for Finance" }));
+  await user.click(await screen.findByRole("menuitem", { name: "Edit" }));
+  const dialog = await screen.findByRole("dialog", { name: "Edit Finance" });
+  expect(within(dialog).getByText("People in Finance can: Read the Audit and Install plugins.")).toBeTruthy();
+  const note = within(dialog).getByText(
+    "You don't hold Read the Audit and Install plugins, so you can't add people to Finance. You can remove people. An Admin can add them.",
+  );
+  const cleoBox = within(dialog).getByRole("checkbox", { name: /Cleo Ng/ });
+  expect(cleoBox.getAttribute("aria-disabled")).toBe("true");
+  expect(cleoBox.getAttribute("aria-describedby")).toBe(note.id);
+  expect(within(dialog).getAllByText("Can't add")).toHaveLength(3);
+  expect(within(dialog).getByText("The Audit records who you add or remove.")).toBeTruthy();
+  await user.click(cleoBox);
+  expect(cleoBox).toHaveProperty("checked", false);
+  await user.click(within(dialog).getByRole("checkbox", { name: /Ben Okafor/ }));
+  await user.click(within(dialog).getByRole("button", { name: "Save" }));
+  expect(workspace.updateTeam.mock.calls[0]?.[0]).toEqual({ id: "t1", remove: ["ben"] });
+});
+
+test("an add refused because the team gives more than the person holds says so and keeps the form", async () => {
+  const user = userEvent.setup();
+  workspace.teams.mockResolvedValue([support]);
+  workspace.people.mockResolvedValue(everyone);
+  workspace.updateTeam.mockRejectedValue(Object.assign(refuse("FORBIDDEN"), { data: { key: "workspace.teamGivesMore" } }));
+  open(true, { admin: false });
+  await user.click(await screen.findByRole("button", { name: "Actions for Support" }));
+  await user.click(await screen.findByRole("menuitem", { name: "Edit" }));
+  const dialog = await screen.findByRole("dialog");
+  await user.click(within(dialog).getByRole("checkbox", { name: /Cleo Ng/ }));
+  await user.click(within(dialog).getByRole("button", { name: "Save" }));
+  expect(
+    await within(dialog).findByText("Support can do things you can't, so only an Admin can add people to it. Your other changes are still in the form."),
+  ).toBeTruthy();
+  expect(within(dialog).getByRole("checkbox", { name: /Cleo Ng/ })).toHaveProperty("checked", true);
 });

@@ -1,6 +1,6 @@
 import { QueryClientProvider } from "@tanstack/react-query";
 import { retainSearchParams, useNavigate } from "@tanstack/react-router";
-import { createContext, type ReactNode, useCallback, useContext, useEffect, useState } from "react";
+import { createContext, type ReactNode, useContext, useEffect, useState } from "react";
 import { z } from "zod";
 import { api, setWorkspace } from "./api.ts";
 import { saveLastWorkspace } from "./auth-call.ts";
@@ -71,19 +71,20 @@ export function WorkspaceScope({
   // The workspaces as read before the person changed their own roles (`applyRoles`): the next read is held anew.
   const [before, setBefore] = useState<Workspace[]>();
   const key = roleKey(viewerId, read?.workspaceId);
+  // What the server last pushed in this workspace (the shell's stream restarts with another). The setter never changes, so the stream that calls it stays open.
+  const [pushed, setPushed] = useState<Permission[]>();
+  const [pushedFor, setPushedFor] = useState(key);
+  const [followPermissions] = useState(() => (permissions: Permission[]) => setPushed((was) => (String(was) === String(permissions) ? was : permissions)));
+  if (pushedFor !== key) {
+    setPushedFor(key);
+    setPushed(undefined);
+  }
   if (before && workspaces !== before) {
     setBefore(undefined);
+    setPushed(undefined);
     setHeld(read ? { [key]: { role: read.role, permissions: read.permissions } } : {});
   } else if (read && !(key in held)) setHeld({ ...held, [key]: { role: read.role, permissions: read.permissions } });
-  const current = read && { ...read, ...held[key] };
-  const followPermissions = useCallback(
-    (permissions: Permission[]) =>
-      setHeld((now) => {
-        const was = now[key];
-        return !was || String(was.permissions) === String(permissions) ? now : { ...now, [key]: { ...was, permissions } };
-      }),
-    [key],
-  );
+  const current = read && { ...read, ...held[key], ...(pushed && { permissions: pushed }) };
   const refused = useReadOnlyRefused(key);
   // The role read again after a table was refused, until the workspaces are read anew.
   const [again, setAgain] = useState<{ since: Workspace[]; key: string; role: Workspace["role"] }>();

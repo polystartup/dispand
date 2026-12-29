@@ -8,7 +8,8 @@ import { SaveButton } from "@/components/ui/save";
 import { Textarea } from "@/components/ui/textarea";
 import { api, orpc } from "../../lib/api.ts";
 import { FormField } from "./parts.tsx";
-import type { Scope, Team } from "./TeamsSection.tsx";
+import { useWorkspaces } from "../../lib/workspace.tsx";
+import { type Admin, type Scope, type Team, useList } from "./TeamsSection.tsx";
 
 type Done = (message: string, rowId?: string) => void;
 type Closing = (event: Event) => void;
@@ -28,21 +29,28 @@ const keyOf = (error: unknown) => (error as { data?: { key?: unknown } } | null)
 
 type Problems = { name?: string; description?: string; form?: string };
 
-/** Creates a team (`team` is null) or edits one: an edit sends only the names added and removed, and the texts changed. */
+/**
+ * Creates a team (`team` is null) or edits one: an edit sends only the names added and removed, and the texts changed. It
+ * says what being in the team gives; someone who doesn't hold all of it, and isn't an Admin, may remove people but not add any.
+ */
 export function TeamDialog({
   scope,
   team,
+  viewerIsAdmin,
   reload,
   onCloseAutoFocus,
   onDone,
 }: {
   scope: Scope;
   team: Team | null;
+  viewerIsAdmin: boolean;
   reload: () => Promise<unknown>;
   onCloseAutoFocus: Closing;
   onDone: Done;
 }) {
   const { t } = useTranslation(["settings", "common"]);
+  const mine = useWorkspaces().current?.permissions ?? [];
+  const lacking = viewerIsAdmin ? [] : (team?.permissions ?? []).filter((p) => !mine.includes(p));
   const client = useQueryClient();
   const options = orpc.workspace.people.queryOptions({ input: scope, gcTime: 0, retry: false });
   const people = useQuery(options);
@@ -98,6 +106,10 @@ export function TeamDialog({
         setGone(true);
         setProblems({ form: t("teams.teamGone") });
         void reload();
+      } else if (code === "FORBIDDEN" && keyOf(error) === "workspace.teamGivesMore") {
+        // Another person gave the team more meanwhile: the dialog now says what it gives.
+        setProblems({ form: t("teams.addRefused", { team: team?.name ?? name.trim() }) });
+        void reload();
       } else setProblems({ form: t(code === "FORBIDDEN" ? "teams.managersOnly" : "teams.saveFailed") });
     },
   });
@@ -148,7 +160,9 @@ export function TeamDialog({
             }}
           />
         </FormField>
-        <PeoplePicker people={people} picked={picked} onPick={setPicked} />
+        {team && <Gives team={team} lacking={lacking} />}
+        <PeoplePicker people={people} picked={picked} onPick={setPicked} locked={lacking.length > 0 ? initial : undefined} />
+        <p className="text-[13px] text-muted">{t("teams.auditLine")}</p>
         {problems.form && (
           <p role="alert" className="text-sm text-danger">
             {problems.form}
@@ -171,10 +185,39 @@ export function TeamDialog({
   );
 }
 
+/** What being in the team gives, and why the viewer can't add anyone when they lack some of it. */
+function Gives({ team, lacking }: { team: Team; lacking: string[] }) {
+  const { t } = useTranslation("settings");
+  const list = useList();
+  const names = (permissions: readonly string[]) => list(permissions.map((p) => t(`teams.permissions.${p}` as "teams.permissions.people")));
+  return (
+    <>
+      {team.permissions.length > 0 && (
+        <p className="rounded-2xl bg-stripe px-4 py-3 text-sm">{t("teams.gives", { team: team.name, permissions: names(team.permissions) })}</p>
+      )}
+      {lacking.length > 0 && (
+        <p id="team-cant-add" className="rounded-2xl bg-stripe px-4 py-3 text-sm font-medium">
+          {t("teams.cantAddNote", { team: team.name, permissions: names(lacking) })}
+        </p>
+      )}
+    </>
+  );
+}
+
 type PeopleQuery = { data?: { userId: string; name: string; email: string }[]; isError: boolean };
 
-/** The workspace's people, one checkbox each: `picked` holds their ids. */
-function PeoplePicker({ people, picked, onPick }: { people: PeopleQuery; picked: Set<string>; onPick: (next: Set<string>) => void }) {
+/** The workspace's people, one checkbox each: `picked` holds their ids. With `locked`, only those in it may be ticked (the viewer can't add anyone else). */
+function PeoplePicker({
+  people,
+  picked,
+  onPick,
+  locked,
+}: {
+  people: PeopleQuery;
+  picked: Set<string>;
+  onPick: (next: Set<string>) => void;
+  locked?: Set<string>;
+}) {
   const { t } = useTranslation("settings");
   const [term, setTerm] = useState("");
   const shown = (people.data ?? []).filter((p) => `${p.name} ${p.email}`.toLocaleLowerCase().includes(term.trim().toLocaleLowerCase()));
@@ -201,26 +244,33 @@ function PeoplePicker({ people, picked, onPick }: { people: PeopleQuery; picked:
         </>
       )}
       <ul className="max-h-60 space-y-1 overflow-y-auto">
-        {shown.map((person) => (
-          <li key={person.userId}>
-            <label className="flex min-h-11 items-start gap-3 rounded-lg px-1 py-2 text-sm">
-              <input
-                type="checkbox"
-                checked={picked.has(person.userId)}
-                onChange={(event) => {
-                  const next = new Set(picked);
-                  if (event.target.checked) next.add(person.userId);
-                  else next.delete(person.userId);
-                  onPick(next);
-                }}
-                className="mt-0.5 size-4 shrink-0 accent-[var(--color-accent)]"
-              />
-              <span className="min-w-0 break-words">
-                {person.name} <span className="break-all text-muted">{person.email}</span>
-              </span>
-            </label>
-          </li>
-        ))}
+        {shown.map((person) => {
+          const cantAdd = !!locked && !locked.has(person.userId);
+          return (
+            <li key={person.userId}>
+              <label className="flex min-h-11 items-start gap-3 rounded-lg px-1 py-2 text-sm">
+                <input
+                  type="checkbox"
+                  checked={picked.has(person.userId)}
+                  aria-disabled={cantAdd || undefined}
+                  aria-describedby={cantAdd ? "team-cant-add" : undefined}
+                  onChange={(event) => {
+                    if (cantAdd) return;
+                    const next = new Set(picked);
+                    if (event.target.checked) next.add(person.userId);
+                    else next.delete(person.userId);
+                    onPick(next);
+                  }}
+                  className="mt-0.5 size-4 shrink-0 accent-[var(--color-accent)] aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
+                />
+                <span className="min-w-0 break-words">
+                  {person.name} <span className="break-all text-muted">{person.email}</span>
+                  {cantAdd && <span className="block text-[12px] text-muted">{t("teams.cantAdd")}</span>}
+                </span>
+              </label>
+            </li>
+          );
+        })}
       </ul>
     </fieldset>
   );
@@ -279,3 +329,129 @@ export function DeleteTeam({
     </DialogContent>
   );
 }
+
+/**
+ * Who is in Admins, for an Admin to change: the organization's owner first, always in; Read-only people aren't offered. Adding
+ * someone keeps their role. Sends only who was added and who removed.
+ */
+export function AdminsDialog({
+  scope,
+  admins,
+  viewerId,
+  reload,
+  onCloseAutoFocus,
+  onDone,
+}: {
+  scope: Scope;
+  admins: Admin[];
+  viewerId?: string;
+  reload: () => Promise<unknown>;
+  onCloseAutoFocus: Closing;
+  onDone: Done;
+}) {
+  const { t } = useTranslation(["settings", "common"]);
+  const client = useQueryClient();
+  const options = orpc.workspace.people.queryOptions({ input: scope, gcTime: 0, retry: false });
+  const people = useQuery(options);
+  const [initial] = useState(() => new Set(admins.filter((a) => !a.organizationOwner).map((a) => a.userId)));
+  const [picked, setPicked] = useState(initial);
+  const [problem, setProblem] = useState("");
+  // The organization's owner is an Admin by their role: first, and always in. Then everyone who may be one.
+  const isOwner = (person: { role: string }) => person.role === "owner";
+  const shown = [...(people.data ?? [])].filter((p) => p.role !== "reader").sort((a, b) => Number(isOwner(b)) - Number(isOwner(a)));
+  const leaving = !!viewerId && initial.has(viewerId) && !picked.has(viewerId);
+  const save = useMutation({
+    networkMode: "always",
+    mutationFn: () => {
+      const listed = new Set(shown.map((p) => p.userId));
+      const add = [...picked].filter((id) => !initial.has(id) && listed.has(id));
+      const remove = [...initial].filter((id) => !picked.has(id));
+      return api.workspace.updateAdmins({ ...(add.length && { add }), ...(remove.length && { remove }) });
+    },
+    onSuccess: async () => {
+      await reload();
+      onDone(t("teams.adminsSaved"));
+    },
+    onError: (error) => {
+      const code = codeOf(error);
+      if (code === "FORBIDDEN") setProblem(t("teams.refused"));
+      else if (code === "BAD_REQUEST") {
+        setProblem(t(keyOf(error) === "workspace.adminsReadOnly" ? "teams.adminsReadOnly" : "teams.personGone"));
+        void client.invalidateQueries({ queryKey: options.queryKey });
+      } else setProblem(t("teams.adminsFailed"));
+    },
+  });
+  return (
+    <DialogContent onCloseAutoFocus={onCloseAutoFocus} {...keepOpen(save.isPending)}>
+      <DialogTitle>{t("teams.builtin.admins")}</DialogTitle>
+      <DialogDescription>{t("teams.adminsText")}</DialogDescription>
+      <form
+        className="space-y-3"
+        onSubmit={(event) => {
+          event.preventDefault();
+          save.mutate();
+        }}
+      >
+        <fieldset className="min-w-0">
+          <legend className="mb-1.5 text-[13px] font-medium text-muted">{t("teams.peopleLegend")}</legend>
+          {people.isError && (
+            <p role="alert" className="text-sm text-danger">
+              {t("teams.peopleFailed")}
+            </p>
+          )}
+          <ul className="max-h-72 space-y-1 overflow-y-auto rounded-2xl bg-stripe px-3 py-1">
+            {shown.map((person) => {
+              const owner = isOwner(person);
+              return (
+                <li key={person.userId}>
+                  <label className="flex min-h-11 items-start gap-3 rounded-lg px-1 py-2 text-sm">
+                    <input
+                      type="checkbox"
+                      checked={owner || picked.has(person.userId)}
+                      aria-disabled={owner || undefined}
+                      onChange={(event) => !owner && setPicked(toggledTo(picked, person.userId, event.target.checked))}
+                      className="mt-0.5 size-4 shrink-0 accent-[var(--color-accent)] aria-disabled:cursor-not-allowed"
+                    />
+                    <span className="min-w-0 break-words">
+                      {person.name}
+                      {(owner || person.userId === viewerId) && (
+                        <span className="block text-[12px] text-muted">{owner ? t("teams.ownerTag") : t("teams.you")}</span>
+                      )}
+                    </span>
+                  </label>
+                </li>
+              );
+            })}
+          </ul>
+        </fieldset>
+        <p className="text-[13px] text-muted">{t("teams.readOnlyLine")}</p>
+        <p role="status" className={leaving ? "rounded-2xl border-l-4 border-warning bg-stripe px-4 py-3 text-sm" : "sr-only"}>
+          {leaving ? t("teams.selfRemoval") : ""}
+        </p>
+        <p className="text-[13px] text-muted">{t("teams.auditLine")}</p>
+        {problem && (
+          <p role="alert" className="text-sm text-danger">
+            {problem}
+          </p>
+        )}
+        <div className="flex justify-end gap-2">
+          <DialogClose asChild>
+            <Button type="button" variant="outline" disabled={save.isPending}>
+              {t("common:actions.cancel")}
+            </Button>
+          </DialogClose>
+          <SaveButton pending={save.isPending} disabled={!people.data}>
+            {t("teams.save")}
+          </SaveButton>
+        </div>
+      </form>
+    </DialogContent>
+  );
+}
+
+const toggledTo = (set: Set<string>, id: string, on: boolean) => {
+  const next = new Set(set);
+  if (on) next.add(id);
+  else next.delete(id);
+  return next;
+};

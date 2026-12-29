@@ -1,5 +1,5 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { createFileRoute, useNavigate, useRouter } from "@tanstack/react-router";
+import { createFileRoute, useNavigate, useRouteContext, useRouter } from "@tanstack/react-router";
 import { z } from "zod";
 import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -18,6 +18,7 @@ import { WorkspaceInvitations } from "../components/settings/WorkspaceInvitation
 import { focusOnMount, List } from "../components/settings/parts.tsx";
 import { orpc, type api } from "../lib/api.ts";
 import { noteHandover } from "../lib/handover-notice.ts";
+import { useCan } from "../lib/can.ts";
 import { useWorkspaces } from "../lib/workspace.tsx";
 
 export const Route = createFileRoute("/_app/settings/people")({ component: People, validateSearch: z.object({ person: z.string().optional() }) });
@@ -28,6 +29,7 @@ function People() {
   const { t } = useTranslation("settings");
   // Only the tab's workspace: another one the person manages is managed from its own tab.
   const { current, workspaces, applyRoles } = useWorkspaces();
+  const teams = { manager: useCan("teams"), viewerId: useRouteContext({ from: "__root__", select: (context) => context.auth.user?.id }) };
   // A member sees the teams alone: the page makes no call only a manager may.
   const member = current?.role === "member";
   const managed = useQuery({ ...orpc.workspace.managed.queryOptions({ gcTime: 0 }), enabled: !member });
@@ -55,7 +57,7 @@ function People() {
       )}
       {/* A later read that fails takes nothing away: an open invitation dialog may hold a link that is shown once. */}
       {member ? (
-        <TeamsSection scope={{ organizationId: current.organizationId, workspaceId: current.workspaceId }} manager={false} />
+        <TeamsSection scope={{ organizationId: current.organizationId, workspaceId: current.workspaceId }} {...teams} />
       ) : managed.isLoadingError ? (
         <p role="alert">{t("people.loadFailed")}</p>
       ) : !managed.data ? (
@@ -66,6 +68,7 @@ function People() {
           <WorkspacePeople
             key={scope.workspaceId}
             scope={scope}
+            teams={teams}
             owner={current?.role === "owner"}
             choices={owned.length > 1 ? owned.map(({ workspaceId, name }) => ({ workspaceId, name })) : undefined}
           />
@@ -102,10 +105,12 @@ function OwnerSections({
 
 function WorkspacePeople({
   scope: workspace,
+  teams,
   owner,
   choices,
 }: {
   scope: Awaited<ReturnType<typeof api.workspace.managed>>[number];
+  teams: { manager: boolean; viewerId?: string };
   owner: boolean;
   choices?: { workspaceId: string; name: string }[];
 }) {
@@ -113,7 +118,7 @@ function WorkspacePeople({
   return (
     <>
       <Directory scope={scope} owner={owner} />
-      <TeamsSection scope={scope} manager />
+      <TeamsSection scope={scope} {...teams} />
       <WorkspaceInvitations scope={scope} names={workspace} choices={choices} />
     </>
   );

@@ -226,6 +226,8 @@
       "created": "Équipe de l’espace de travail {{teamName}} créée",
       "updated": "Équipe de l’espace de travail {{teamName}} modifiée ({{peopleAdded}} de plus, {{peopleRemoved}} de moins)",
       "updated_renamed": "Équipe de l’espace de travail {{previousName}} renommée en {{teamName}}",
+      "updated_gave": "« {{permission}} » accordé à l’équipe de l’espace de travail {{teamName}}",
+      "updated_took": "« {{permission}} » retiré à l’équipe de l’espace de travail {{teamName}}",
       "deleted": "Équipe de l’espace de travail {{teamName}} supprimée"
     },
     "profile": {
@@ -442,6 +444,8 @@
     "previousName": "Ancien nom",
     "peopleAdded": "Personnes ajoutées",
     "peopleRemoved": "Personnes retirées",
+    "permissionsAdded": "Permissions accordées",
+    "permissionsRemoved": "Permissions retirées",
     "addedUserIds": "Identifiants ajoutés",
     "removedUserIds": "Identifiants retirés",
     "permissionsAdded": "Permissions données",
