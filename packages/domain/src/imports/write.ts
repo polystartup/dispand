@@ -568,6 +568,17 @@ export class Writer {
       }
     });
     if (this.#asksFewer.size > 0) this.#at.repair(say("import.repair.asksFewer", { count: this.#asksFewer.size }));
+    await this.#all("grants", ({ item, subject: s, ...g }) =>
+      this.#add(
+        schema.accessGrants,
+        {
+          ...{ ...g, workspaceId, itemType: item.kind, itemId: item.id },
+          ...{ userId: s.kind === "person" ? s.personId : null, teamId: s.kind === "team" ? s.teamId : null, everyone: s.kind === "everyone" },
+        },
+        // Given back as someone accepts, it may have been given them again meanwhile.
+        { again: true },
+      ),
+    );
     await this.#all("memories", async (m) => {
       const { id, tableId, agentId, path, name, description, type, body, acceptedAt, removedAt, updatedAt } = m;
       const scope = tableId ? "table" : agentId ? "agent" : "workspace";
@@ -981,6 +992,7 @@ export class Writer {
         source: s.kind === "conversation" ? s.jobId : s.kind === "ranOn" ? `ran-on:${s.runnerId}` : s.kind,
       }),
     );
+    await this.#all("limits", ({ jobId: runId, item, createdAt }) => this.#add(schema.runLimits, { runId, itemType: item.kind, itemId: item.id, createdAt }));
     await this.#all("sessions", async (s) => {
       const { id, stepId: stepRunId, harnessId, model: of, effort, status, turnId, pending, approved, running, reminded, seq, createdAt } = s;
       await this.#add(schema.cloudSessions, {

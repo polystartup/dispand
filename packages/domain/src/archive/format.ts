@@ -12,6 +12,7 @@ import {
   MAX_FILE_NAME,
   Name,
 } from "../data/fields.ts";
+import type { AccessKind } from "../db/schema.ts";
 import { type MessageKey, type MessageValues, SayError } from "../messages/index.ts";
 import { MAX_JSON_BYTES, MAX_RUNNER_BYTES } from "../plugins/fs.ts";
 import { DisplayName, oneLine, StorableText } from "../text.ts";
@@ -91,6 +92,7 @@ export const SETUP_KINDS = [
   "takes",
   "workflows",
   "pages",
+  "grants",
   "memories",
   "settings",
   "budgets",
@@ -109,6 +111,7 @@ export const HISTORY_KINDS = [
   "messages",
   "artifacts",
   "reads",
+  "limits",
   "queued",
   "sessions",
   "transcript",
@@ -201,6 +204,7 @@ export const PREFIX = {
   takes: "tk",
   workflows: "w",
   pages: "pg",
+  grants: "gr",
   memories: "me",
   settings: "st",
   budgets: "b",
@@ -216,6 +220,7 @@ export const PREFIX = {
   messages: "m",
   artifacts: "ar",
   reads: "rd",
+  limits: "lm",
   queued: "q",
   sessions: "cs",
   transcript: "ti",
@@ -278,6 +283,12 @@ export const GONE = /^x[1-9]\d{0,11}$/;
 export const Gone = z.string().regex(GONE);
 /** The id of a record of one of `kinds`, or of a thing that isn't in the archive. */
 export const Named = (...kinds: Kind[]) => z.union([...kinds.map(Id), Gone]);
+
+/** The kinds of record an item of each kind someone may be given access to is (`access_grants`, `run_limits`). */
+export const ACCESS_ITEMS = {
+  ...{ agent: ["agents"], trigger: ["triggers"], workflow: ["workflows", "deletedWorkflows"], table: ["tables"], page: ["pages", "ownPages"] },
+  ...{ skill: ["skills"], account: ["tools"], runner: ["runners"], harness: ["harnesses"], conversation: ["jobs"] },
+} as const satisfies Record<AccessKind, readonly Kind[]>;
 
 /** The entries that hold no records, by their folder: what each says is in a record of its kind. */
 const FOLDERS = { files: "files/", texts: "texts/" } as const;
@@ -360,6 +371,20 @@ export const only = <S extends z.ZodRawShape>(shape: S) => known(z.strictObject(
 /** An object of one of these forms, told apart by `key`, with that form's keys only. */
 export const oneOf = <const O extends readonly [z.core.$ZodTypeDiscriminable, ...z.core.$ZodTypeDiscriminable[]]>(key: string, forms: O) =>
   known(z.discriminatedUnion(key, forms));
+/** An item of `ACCESS_ITEMS` by its kind, and its id: one that isn't in the archive is gone, and still names what it did. */
+const accessItem = <K extends AccessKind>(kind: K) => z.strictObject({ kind: z.literal(kind), id: Named(...ACCESS_ITEMS[kind]) });
+export const AccessItem = oneOf("kind", [
+  accessItem("agent"),
+  accessItem("trigger"),
+  accessItem("workflow"),
+  accessItem("table"),
+  accessItem("page"),
+  accessItem("skill"),
+  accessItem("account"),
+  accessItem("runner"),
+  accessItem("harness"),
+  accessItem("conversation"),
+]);
 
 /** Every key a record of `schema` may have at its top, of any of its forms: which form it is may be said in a later part. */
 export function topKeys(schema: z.core.$ZodType): string[] {

@@ -339,6 +339,8 @@ export const PRODUCT: { [K in SetupKind | LaterKind]: Record<string, Check<K>> }
       return undefined;
     },
   },
+  // Its subject and level are the schema's; who may set it is read where it is set, not stored.
+  grants: engineWritten,
   memories: { fields: (memory) => said(MemoryEntryInput, memory) },
   settings: {
     checkpoint: ({ checkpoint }) => said(Checkpoint, checkpoint, "checkpoint"),
@@ -440,6 +442,8 @@ export const PRODUCT: { [K in SetupKind | LaterKind]: Record<string, Check<K>> }
   },
   // Kept by the engine at each read.
   reads: engineWritten,
+  // Kept by the engine at a run's first use of a restricted item.
+  limits: engineWritten,
   // Emptied once it is in its chat, or taken back.
   queued: { text: ({ state, text }) => (state === "pending" || text !== "" ? said(ChatText, text, "text") : undefined) },
   // The rest is the loop's own that runs the session.

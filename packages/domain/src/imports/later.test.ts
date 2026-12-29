@@ -27,7 +27,7 @@ async function source() {
   await load(
     at,
     await fixture((given) => {
-      Object.assign(given, { teams: [], cases: [], summaries: [] });
+      Object.assign(given, { teams: [], cases: [], summaries: [], grants: given.grants.filter((g) => g.subject.kind !== "team") });
       // Its page asks no team then.
       for (const page of given.pages) for (const a of page.approvals) delete a.powers.askApproval?.teams;
       for (const j of given.jobs) Object.assign(j, { caseId: null, wouldHave: null });

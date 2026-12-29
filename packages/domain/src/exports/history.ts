@@ -3,7 +3,7 @@ import { and, eq, isNotNull, type SQL, sql } from "drizzle-orm";
 import type { PgTable } from "drizzle-orm/pg-core";
 import type { Subject as AskedSubject } from "../agents/remember.ts";
 import { toolPermissionTarget } from "../agents/tool-ask.ts";
-import type { HistoryKind, Kind } from "../archive/format.ts";
+import { ACCESS_ITEMS, type HistoryKind, type Kind } from "../archive/format.ts";
 import type { HistoryModel, HistoryRecord } from "../archive/history.ts";
 import type { Cell } from "../data/fields.ts";
 import * as db from "../db/schema.ts";
@@ -517,7 +517,7 @@ function shownBy(h: Ground) {
   return shown;
 }
 
-function messageKinds(h: Ground): Pick<HistoryModel, "messages" | "artifacts" | "reads" | "queued"> {
+function messageKinds(h: Ground): Pick<HistoryModel, "messages" | "artifacts" | "reads" | "limits" | "queued"> {
   const { in_, each, named, nameOrNull, its, those, text, files, job } = h;
   const { artifacts, artifactConsents, messageParts, messages } = db;
   const shown = shownBy(h);
@@ -572,6 +572,13 @@ function messageKinds(h: Ground): Pick<HistoryModel, "messages" | "artifacts" | 
                 : { kind: "conversation", jobId: job(r.source) },
       }),
     ),
+    // An item gone since still restricts who may read the run: it keeps a gone id.
+    limits: each(db.runLimits, { where: in_.run(db.runLimits.runId), order: [db.runLimits.runId, db.runLimits.itemType, db.runLimits.itemId] }, (l, n) => ({
+      id: `lm${n}`,
+      jobId: job(l.runId),
+      item: { kind: l.itemType, id: named(ACCESS_ITEMS[l.itemType], l.itemId) },
+      createdAt: l.createdAt,
+    })),
     queued: each(db.chatQueue, { where: in_.run(db.chatQueue.runId), order: [db.chatQueue.position] }, (q) => ({
       ...{
         id: named("queued", q.id),

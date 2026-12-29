@@ -5,7 +5,7 @@ import { LATER } from "../archive/history.ts";
 import { IDS, SIGNED } from "../archive/ids.ts";
 import { Numbers, numberOf } from "../archive/numbers.ts";
 import { type Repair, unopened } from "../archive/repairs.ts";
-import { SETUP, type SetupRecord } from "../archive/setup.ts";
+import { HELD_KINDS, SETUP, type SetupRecord } from "../archive/setup.ts";
 import type { Model } from "../archive/write.ts";
 import * as db from "../db/schema.ts";
 import { type Apart, type Authored, signInAad } from "../imports/held.ts";
@@ -47,6 +47,7 @@ export async function numberWaiting(at: Source, names: Names, people: SetupRows[
 /** What a held record hangs on: without it, it is gone too. */
 const NEEDS: { [K in Kind]?: string[] } = {
   ...{ items: ["triggerId"], jobs: ["workflowId"], steps: ["jobId"], messages: ["jobId"], artifacts: ["jobId", "messageId"], reads: ["conversationId"] },
+  limits: ["jobId"],
   ...{
     queued: ["jobId", "stepId"],
     sessions: ["stepId"],
@@ -227,6 +228,7 @@ export async function numberHeld(at: Source, names: Names, waiting: Waiting[], h
   /** Where a private memory goes, where one of the same person's has its place. */
   const paths = new Map<string, string>();
   const memories = new Set<string>();
+  const whole = new Map<Kind, Row[]>();
   for (const { personId, account } of waiting) {
     if (!account) continue;
     const { agentId, path, personId: of } = db.memories;
@@ -248,6 +250,12 @@ export async function numberHeld(at: Source, names: Names, waiting: Waiting[], h
         changes.set(change, [...(changes.get(change) ?? []), names.find("triggers", record.triggerId as string)!]);
         dead.add(row.id);
       } else if (NEW_IDS[kind] !== null) names.add(kind, recordId!);
+      // Of the setup held whole, given after what is there (`withHeld`).
+      if (!dead.has(row.id) && (HELD_KINDS as readonly Kind[]).includes(kind)) {
+        const rows = whole.get(kind) ?? [];
+        if (!whole.has(kind)) whole.set(kind, rows);
+        rows.push(row);
+      }
       if (kind !== "privateMemories" || memories.size === 0) continue;
       const was = record.path as string;
       let path = was;
@@ -275,12 +283,12 @@ export async function numberHeld(at: Source, names: Names, waiting: Waiting[], h
     if (of && ownerId) off.set(of, { ownerId, enabled: (record as Apart["off"]).enabled });
   }
   const profiles = new Map((await all(rowsIn(at, "people"))).map((row) => [row.personId, row.record]));
-  return { at, waiting, dead, changes, paths, credit, off, profiles, leftOut, signIn };
+  return { at, waiting, dead, changes, paths, credit, off, profiles, leftOut, signIn, whole };
 }
 
 /** The workspace with all that is held in its place. */
 export function withHeld(model: Model, held: Awaited<ReturnType<typeof numberHeld>>, names: Names): Model {
-  const { at, waiting, dead, changes, paths, credit, off, profiles, leftOut, signIn } = held;
+  const { at, waiting, dead, changes, paths, credit, off, profiles, leftOut, signIn, whole } = held;
   const restore = (kind: Kind, record: Held) => {
     credit.restore(kind, record);
     if (kind === "triggers") Object.assign(record, off.get(record.id));
@@ -308,7 +316,13 @@ export function withHeld(model: Model, held: Awaited<ReturnType<typeof numberHel
   const all = Object.fromEntries(
     Object.entries(model).map(([kind, items]) => {
       if (!(KINDS as readonly string[]).includes(kind)) return [kind, items];
-      if (Array.isArray(items)) return [kind, items.map((item) => restore(kind as Kind, item as Held))];
+      if (Array.isArray(items)) {
+        const more = (whole.get(kind as Kind) ?? []).map((row) => ({
+          ...recordOf(kind as Kind, row.record, names),
+          id: names.its(kind as Kind, row.recordId)!,
+        }));
+        return [kind, [...items, ...more].map((item) => restore(kind as Kind, item as Held))];
+      }
       return [kind, stream(kind as Kind, items as AsyncIterable<Held>)];
     }),
   ) as Model;

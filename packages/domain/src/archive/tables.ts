@@ -42,6 +42,8 @@ export const TABLES: Record<string, Place[]> = {
   workspace_invitations: setup("invitations"),
   teams: setup("teams"),
   team_members: setup("teams"),
+  // An item's list names it by its kind and id: one not in the copy is gone, and names nothing once loaded.
+  access_grants: setup("grants"),
   workspace_settings: setup("settings"),
   harnesses: setup("harnesses", "secrets"),
   marketplaces: setup("marketplaces"),
@@ -122,6 +124,8 @@ export const TABLES: Record<string, Place[]> = {
   artifacts: history("artifacts"),
   artifact_consents: history("artifacts"),
   conversation_reads: history("reads"),
+  // An item gone since still restricts who may read the run.
+  run_limits: history("limits"),
   chat_queue: history("queued"),
   cloud_sessions: history("sessions", "transcript"),
   questions: history("questions"),

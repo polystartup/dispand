@@ -159,6 +159,9 @@ const ONE: { [K in SetupKind | LaterKind]?: Record<string, (record: RecordOf<K>)
   agents: { builtIn: (a) => (a.builtIn ? [] : null) },
   items: { key: (i) => [i.triggerId, i.key] },
   takes: { rowId: (t) => [t.triggerId, t.rowId] },
+  grants: {
+    subject: ({ item, subject: s }) => [item.kind, item.id, s.kind, s.kind === "person" ? s.personId : s.kind === "team" ? s.teamId : null],
+  },
   memories: { path: (m) => [m.tableId, m.agentId, m.path] },
   budgets: { kind: (b) => [b.kind, b.agentId, b.triggerId] },
   prices: { model: (p) => [p.harnessId, p.model] },
@@ -175,6 +178,7 @@ const ONE: { [K in SetupKind | LaterKind]?: Record<string, (record: RecordOf<K>)
   cases: { jobId: (c) => (c.jobId ? [c.jobId] : null) },
   steps: { nodeId: (s) => [s.jobId, s.nodeId, s.iteration], sessionId: (s) => (s.sessionId ? [s.sessionId] : null) },
   reads: { source: (r) => [r.conversationId, r.source] },
+  limits: { item: (l) => [l.jobId, l.item.kind, l.item.id] },
   queued: { messageId: (q) => (q.messageId ? [q.messageId] : null) },
   spending: {
     period: (s) => [s.scope, s.agentId, s.triggerId, s.jobId, s.period, s.periodStart && sameTime(s.periodStart)],

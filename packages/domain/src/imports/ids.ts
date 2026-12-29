@@ -15,7 +15,7 @@ export const NEW_IDS: Record<Kind, string | null> = {
   ...{ tables: "tbl", fields: "fld", rows: "row", files: "att", texts: null },
   ...{ people: "user", invitations: "inv", teams: "team", runners: "runner", harnesses: "harness", marketplaces: "mkt", plugins: "plugin", pluginTables: null },
   ...{ tools: "tool", skills: "skillpkg", agents: "agent", triggers: "trigger", items: "item", changes: "evt", takes: "take", workflows: "wf", pages: "page" },
-  ...{ memories: "mem", settings: null, budgets: "limit", prices: null, decisions: null, secrets: null },
+  ...{ grants: "grant", memories: "mem", settings: null, budgets: "limit", prices: null, decisions: null, secrets: null },
   ...{
     deletedWorkflows: "wf",
     versions: null,
@@ -26,6 +26,7 @@ export const NEW_IDS: Record<Kind, string | null> = {
     messages: "msg",
     artifacts: "art",
     reads: null,
+    limits: null,
     queued: "msg",
   },
   ...{

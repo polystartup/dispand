@@ -212,6 +212,9 @@ export class Ground {
       toolEffects: this.#inJob,
     },
     reads: (r) => this.#ofJob(r.conversationId),
+    limits: (l) => this.#ofJob(l.jobId),
+    // One given to someone who isn't here yet waits for them: its row names their account.
+    grants: (g) => (g.subject.kind === "person" ? this.#alone(g.subject.personId) : undefined),
     sessions: (s) => this.#ofStep(s.stepId),
     transcript: (t) => this.#conversationAt(this.#jobOfStep[this.#stepOfSession[this.map.place(t.sessionId)!]! - 1]! - 1),
     notes: (n) => this.#ofJob(n.jobId) ?? this.#alone(n.addresseeId),

@@ -216,6 +216,44 @@ export const teamMembers = pgTable(
   (t) => [primaryKey({ columns: [t.teamId, t.userId] })],
 );
 
+/** The kinds of item that say who has access to them (`access/check.ts`). */
+export const ACCESS_KINDS = ["agent", "trigger", "workflow", "table", "page", "skill", "account", "runner", "harness", "conversation"] as const;
+export type AccessKind = (typeof ACCESS_KINDS)[number];
+/** What someone may do with an item, each level including the ones before it: open or use it, change or delete it, change who has access. */
+export const ACCESS_LEVELS = ["view", "edit", "manage"] as const;
+export type AccessLevel = (typeof ACCESS_LEVELS)[number];
+
+/**
+ * A Custom item's list (`access/check.ts`): who may view, edit or manage access to it, by name (`user_id`), through a team
+ * (`team_id`) or as everyone who can open the workspace (`everyone`), one of the three per row. Membership and roles are read
+ * when used, never copied. A team a list names can't be deleted (no action, checked at the statement's end, so a workspace's
+ * deletion still takes both).
+ */
+export const accessGrants = pgTable(
+  "access_grants",
+  {
+    id: text("id").primaryKey(),
+    workspaceId: text("workspace_id")
+      .notNull()
+      .references(() => workspaces.id, { onDelete: "cascade" }),
+    itemType: text("item_type", { enum: ACCESS_KINDS }).notNull(),
+    itemId: text("item_id").notNull(),
+    userId: text("user_id").references(() => user.id, { onDelete: "cascade" }),
+    teamId: text("team_id").references(() => teams.id),
+    everyone: boolean("everyone").notNull().default(false),
+    level: text("level", { enum: ACCESS_LEVELS }).notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    oneOf(t.itemType, ACCESS_KINDS),
+    oneOf(t.level, ACCESS_LEVELS),
+    check("access_grants_one_subject", sql`num_nonnulls(${t.userId}, ${t.teamId}, nullif(${t.everyone}, false)) = 1`),
+    unique("access_grants_subject_key").on(t.itemType, t.itemId, t.userId, t.teamId, t.everyone).nullsNotDistinct(),
+    index("access_grants_item_idx").on(t.workspaceId, t.itemType, t.itemId),
+    index("access_grants_team_idx").on(t.teamId),
+  ],
+);
+
 export const workspaceInvitations = pgTable(
   "workspace_invitations",
   {
@@ -1332,6 +1370,23 @@ export const conversationReads = pgTable(
     source: text("source").notNull(),
   },
   (t) => [primaryKey({ columns: [t.conversationId, t.source] })],
+);
+
+/**
+ * The restricted items a run used (`access/check.ts`): reading the run takes View on each of them too, but for its own
+ * conversation's person. Written in the transaction of its first use, before what it read comes back, and never removed.
+ */
+export const runLimits = pgTable(
+  "run_limits",
+  {
+    runId: text("run_id")
+      .notNull()
+      .references(() => runs.id, { onDelete: "cascade" }),
+    itemType: text("item_type", { enum: ACCESS_KINDS }).notNull(),
+    itemId: text("item_id").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.runId, t.itemType, t.itemId] }), oneOf(t.itemType, ACCESS_KINDS)],
 );
 
 /**

@@ -1,7 +1,7 @@
 import { and, eq, gt, isNotNull, isNull, type SQL, sql } from "drizzle-orm";
 import type { PgColumn, PgTable } from "drizzle-orm/pg-core";
 import { savedPermissions, strictTargets } from "../agents/tool-ask.ts";
-import type { ArchiveFile, ArchiveModel, ArchiveRow } from "../archive/format.ts";
+import { ACCESS_ITEMS, type ArchiveFile, type ArchiveModel, type ArchiveRow } from "../archive/format.ts";
 import { inCode } from "../archive/ids.ts";
 import type { SetupModel, SetupRecord } from "../archive/setup.ts";
 import { type Repair, unopened } from "../archive/repairs.ts";
@@ -85,6 +85,11 @@ export async function numberSetup(at: Source, names: Names) {
     "pages",
     rowsOf(tx, db.pages, { where: and(eq(db.pages.workspaceId, w), isNull(db.pages.ownerId)), order: [db.pages.createdAt, db.pages.id] }),
   );
+  // Numbered, as those held for someone who hasn't accepted yet come after them (`held.ts`).
+  const grants = await numbered(
+    "grants",
+    rowsOf(tx, db.accessGrants, { where: eq(db.accessGrants.workspaceId, w), order: [db.accessGrants.createdAt, db.accessGrants.id] }),
+  );
   const memories = await numbered(
     "memories",
     rowsOf(tx, db.memories, { where: and(eq(db.memories.workspaceId, w), sql`${db.memories.scope} <> 'person'`), order: [db.memories.id] }),
@@ -95,7 +100,7 @@ export async function numberSetup(at: Source, names: Names) {
   );
   return {
     ...{ people, teams, tables, fields, runners, harnesses, marketplaces, plugins, tools, packages, agents, scopes, triggers, workflows, pages },
-    ...{ memories, budgets, toolRows },
+    ...{ grants, memories, budgets, toolRows },
   };
 }
 export type SetupRows = Awaited<ReturnType<typeof numberSetup>>;
@@ -463,6 +468,16 @@ async function workKinds(g: Ground) {
           ),
           ...{ agentId: its("agents", v.agentId), approvedById: its("people", v.approvedBy), approvedAt: v.createdAt },
         })),
+    })),
+    // An item not in the copy is a gone id: loaded, the grant names nothing.
+    grants: g.rows.grants.map((a) => ({
+      ...{ id: id("grants", a.id), item: { kind: a.itemType, id: names.named(ACCESS_ITEMS[a.itemType], a.itemId) } },
+      subject: a.userId
+        ? { kind: "person" as const, personId: id("people", a.userId) }
+        : a.teamId
+          ? { kind: "team" as const, teamId: id("teams", a.teamId) }
+          : { kind: "everyone" as const },
+      ...{ level: a.level, createdAt: a.createdAt },
     })),
     memories: g.rows.memories.map((m) => ({
       ...{ ...m, id: id("memories", m.id), ownerId: its("people", m.ownerId), tableId: its("tables", m.tableId), agentId: its("agents", m.agentId) },
