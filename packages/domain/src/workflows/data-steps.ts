@@ -24,6 +24,11 @@ export const DATA_OUTPUTS = {
  */
 export const WAIT_OUTPUTS = ["matched", "outcome", "row_id", "values"] as const;
 
+/** The outputs this kind of wait gives: a wait for a time has no row. */
+export function waitOutputs(step: { waitFor: string }): string[] {
+  return step.waitFor === "time" ? ["matched", "outcome"] : [...WAIT_OUTPUTS];
+}
+
 /** A table as the workflow model sees it: what wiring, descriptions and checks need. */
 export type TableSchema = { id: string; name: string; fields: FieldSchema[] };
 
@@ -194,7 +199,9 @@ export function validateDataSteps(def: WorkflowDef, tables: TableSchema[]): Work
     }
     const fields = new Map(table.fields.map((f) => [f.id, f]));
     const rowId = step.type === "data" ? (step.action === "update-row" ? step.rowId : null) : step.waitFor === "row" ? step.rowId : null;
-    if (rowId?.type === "value" && rowId.value.trim() === "") add(say("workflows.issue.chooseRow"));
+    if (rowId?.type === "value" && rowId.value.trim() === "") add(say(step.type === "wait" ? "workflows.issue.chooseWaitRow" : "workflows.issue.chooseRow"));
+    // Saved without one while it is being made: it can't run until it has one.
+    if (step.type === "wait" && step.waitFor === "row" && step.filters.length === 0) add(say("workflows.issue.needCondition"));
     if (step.type === "wait" || step.action === "find-rows") {
       for (const filter of step.filters) {
         const field = fields.get(filter.fieldId);

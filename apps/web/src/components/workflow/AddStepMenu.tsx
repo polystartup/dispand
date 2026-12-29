@@ -1,16 +1,17 @@
 import type { StepType } from "@dispand/domain/workflows/model";
 import { useRef } from "react";
 import { useTranslation } from "react-i18next";
-import { Bot, Database, GitBranch, Plus, Repeat, type LucideIcon } from "lucide-react";
+import { Bot, Database, GitBranch, Hourglass, Plus, Repeat, type LucideIcon } from "lucide-react";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { cn } from "@/lib/utils";
 
 /** The step types the canvas can add, in menu order. */
-const choices: { type: StepType; label: "agent" | "data" | "condition" | "loop"; icon: LucideIcon }[] = [
+const choices: { type: StepType; label: "agent" | "data" | "condition" | "loop" | "wait"; icon: LucideIcon }[] = [
   { type: "agent", label: "agent", icon: Bot },
   { type: "data", label: "data", icon: Database },
   { type: "condition", label: "condition", icon: GitBranch },
   { type: "loop", label: "loop", icon: Repeat },
+  { type: "wait", label: "wait", icon: Hourglass },
 ];
 
 /** A "+" that opens the list of step types (not "For each" inside a loop); picking one calls `onPick`. */

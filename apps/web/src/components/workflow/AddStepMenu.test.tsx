@@ -39,3 +39,10 @@ test("closing the list without a pick leaves the focus to Radix, and a loop's bo
   await vi.waitFor(() => expect(document.activeElement).toBe(plus));
   expect(focus).not.toHaveBeenCalledWith({ preventScroll: true });
 });
+
+test("the list offers every step type, Wait included, in loops too", async () => {
+  const user = userEvent.setup();
+  render(<AddStepMenu label="Add a step" onPick={vi.fn()} inLoop />);
+  await user.click(screen.getByRole("button", { name: "Add a step" }));
+  expect((await screen.findAllByRole("menuitem")).map((item) => item.textContent?.trim())).toEqual(["Agent", "Data", "Condition", "Wait"]);
+});

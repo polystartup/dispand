@@ -3,9 +3,9 @@ import { typeHint } from "../data/fields.ts";
 import { type Message, say } from "../messages/index.ts";
 import { actionParams, typeHint as paramHint } from "../tools/arguments.ts";
 import { CONDITION_OUTPUTS } from "./condition.ts";
-import { DATA_OUTPUTS, type TableSchema, WAIT_OUTPUTS } from "./data-steps.ts";
+import { DATA_OUTPUTS, type TableSchema, waitOutputs } from "./data-steps.ts";
 import { LOOP_OUTPUTS } from "./loop.ts";
-import { branchProblem, dataSources, nodesOf, readsOf, upstreamOf, waitSources, type WorkflowDef, type WorkflowNode } from "./model.ts";
+import { branchProblem, dataSources, timeElse, nodesOf, readsOf, upstreamOf, waitSources, type WorkflowDef, type WorkflowNode } from "./model.ts";
 import { storableText } from "../text.ts";
 import { cronProblem, SCHEDULE_OUTPUTS } from "./schedule.ts";
 import { actionOf, type ToolSchema } from "./tool-steps.ts";
@@ -53,8 +53,10 @@ export function sourceFields(
     }
     case "tool":
       return { kind: "open" };
-    case "wait":
-      return { kind: "fixed", fields: [...WAIT_OUTPUTS] };
+    case "wait": {
+      const step = def.steps.find((s) => s.id === sourceId);
+      return { kind: "fixed", fields: step?.type === "wait" ? waitOutputs(step) : [] };
+    }
     case "loop":
       return readerId !== undefined && def.steps.some((s) => s.id === readerId && s.loopId === sourceId)
         ? { kind: "open" }
@@ -177,6 +179,8 @@ export function validateWorkflow(def: WorkflowDef): WorkflowIssue[] {
       if (problem) add(problem);
     }
     for (const i of structural) if (i.nodeId === node.id) issues.push(i);
+    const leftover = def.edges.find((e) => e.from === node.id && timeElse(def, e.from, e.branch));
+    if (leftover) add(timeElse(def, leftover.from, leftover.branch)!);
     const upstream = upstreamOf(def, node.id);
     const reported = new Set<string>();
     const check = (source: WorkflowNode, field: string) => {
@@ -189,6 +193,7 @@ export function validateWorkflow(def: WorkflowDef): WorkflowIssue[] {
         add(say("workflows.issue.insideLoop", { reference, step: source.key, loop: loop.key, results: `{{${loop.key}.results}}` }));
       } else if (source.id === node.id || !upstream.has(source.id)) add(say("workflows.issue.notBefore", { reference, step: source.key }));
       else if (source.type === "button") add(say("workflows.issue.isButton", { reference, step: source.key }));
+      else if (field === "") add(say("workflows.issue.chooseOutput", { step: source.key }));
       else if (!isOutputName(field)) {
         add(say("workflows.issue.badName", { reference, field }));
       } else if (gives.kind === "fixed" && !gives.fields.includes(field)) add(say("workflows.issue.noGive", { reference, step: source.key, field }));

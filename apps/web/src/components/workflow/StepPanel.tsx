@@ -17,6 +17,7 @@ import { ConditionPanel } from "./panels/ConditionPanel.tsx";
 import { ScheduleTriggerPanel, type ScheduleFire } from "./panels/ScheduleTriggerPanel.tsx";
 import { DataPanel } from "./panels/DataPanel.tsx";
 import { LoopPanel } from "./panels/LoopPanel.tsx";
+import { WaitPanel } from "./panels/WaitPanel.tsx";
 import { type Ownership, ScheduleOwnership } from "../agents/RunsOn.tsx";
 
 type Agent = { id: string; name: string; plugin?: { name: string } | null };
@@ -161,6 +162,8 @@ export function StepPanel({
         <LoopPanel def={def} step={step} expected={expected} onChange={onChange} />
       ) : step?.type === "data" ? (
         <DataPanel def={def} step={step} tables={tables} tableList={tableList} expected={expected} onChange={onChange} />
+      ) : step?.type === "wait" ? (
+        <WaitPanel def={def} step={step} tables={tables} tableList={tableList} expected={expected} onChange={onChange} />
       ) : (
         hasAgent && <AgentPanel def={def} node={node} agents={agents} expected={expected} onChange={onChange} />
       )}

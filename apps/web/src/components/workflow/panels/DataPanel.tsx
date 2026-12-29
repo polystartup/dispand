@@ -1,19 +1,16 @@
 import type { OutputField } from "@dispand/runner-protocol";
 import { HIDDEN_TABLE } from "@dispand/domain/data/fields";
-import { FILTER_OPS, takesValue, type FilterOp } from "@dispand/domain/data/query";
 import { DATA_OUTPUTS, setDataFields, setSource, type DataTarget, type TableSchema } from "@dispand/domain/workflows/data-steps";
-import { slugify, type DataFilter, type DataStep, type Source, type WorkflowDef } from "@dispand/domain/workflows/model";
+import { slugify, type DataStep, type Source, type WorkflowDef } from "@dispand/domain/workflows/model";
 import { Link } from "@tanstack/react-router";
 import type { TFunction } from "i18next";
-import { Plus, X } from "lucide-react";
-import { useState } from "react";
 import { Trans, useTranslation } from "react-i18next";
-import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { FormField } from "../../settings/parts.tsx";
 import { FIELD_TYPE_UI } from "../../data/field-types.ts";
 import { selectClass } from "../../data/NewFieldPopover.tsx";
 import { SourcePicker } from "../SourcePicker.tsx";
+import { FilterList } from "./FilterList.tsx";
 
 const ACTIONS: DataStep["action"][] = ["create-row", "update-row", "find-rows"];
 
@@ -53,10 +50,7 @@ export function DataPanel({
   const { t } = useTranslation("workflows");
   const table = tables.find((tb) => tb.id === step.tableId);
   const replace = (next: DataStep) => onChange({ ...def, steps: def.steps.map((s) => (s.id === step.id ? next : s)) });
-  const wire = (target: DataTarget) => (source: Source | null) => {
-    // A name that can't be a value yet keeps the last one that could.
-    if (source) onChange(setSource(def, step.id, target, source));
-  };
+  const wire = (target: DataTarget) => (source: Source) => onChange(setSource(def, step.id, target, source));
 
   return (
     <>
@@ -207,99 +201,19 @@ function Filters({
   replace: (step: DataStep) => void;
 }) {
   const { t } = useTranslation("workflows");
-  const setFilters = (filters: DataFilter[]) => replace({ ...step, filters });
-  // Filters have no id and a removal renumbers them: the pickers, which keep what is typed, start over from their source.
-  const [removals, setRemovals] = useState(0);
-  /** The filter on `fieldId` with `op`, keeping its value only when the op still takes one. */
-  const filterOf = (fieldId: string, op: FilterOp, value?: Source): DataFilter =>
-    takesValue(op) ? { fieldId, op, value: value ?? { type: "value", value: "" } } : { fieldId, op };
-
   return (
     <>
-      <div className="space-y-3">
-        <p className="text-[13px] font-medium text-muted">{t("dataPanel.rowsWhere")}</p>
-        {step.filters.map((filter, i) => {
-          const field = table.fields.find((f) => f.id === filter.fieldId);
-          const ops: readonly FilterOp[] = field ? FILTER_OPS[field.type] : [];
-          return (
-            <fieldset key={`${i}-${filter.fieldId}`} aria-label={t("dataPanel.filterN", { n: i + 1 })} className="space-y-2 rounded-xl bg-stripe p-3">
-              <div className="flex items-center gap-2">
-                <select
-                  aria-label={t("dataPanel.field")}
-                  value={field ? filter.fieldId : ""}
-                  onChange={(e) => {
-                    const next = table.fields.find((f) => f.id === e.target.value)!;
-                    setFilters(step.filters.map((f, j) => (j === i ? filterOf(next.id, FILTER_OPS[next.type][0]) : f)));
-                  }}
-                  className={selectClass}
-                >
-                  {!field && (
-                    <option value="" disabled>
-                      {t("dataPanel.deletedField")}
-                    </option>
-                  )}
-                  {table.fields.map((f) => (
-                    <option key={f.id} value={f.id}>
-                      {f.name}
-                    </option>
-                  ))}
-                </select>
-                <Button
-                  variant="ghost"
-                  size="icon-sm"
-                  aria-label={t("dataPanel.removeFilter", { n: i + 1 })}
-                  onClick={() => {
-                    setRemovals(removals + 1);
-                    setFilters(step.filters.filter((_, j) => j !== i));
-                  }}
-                >
-                  <X />
-                </Button>
-              </div>
-              {field && (
-                <select
-                  aria-label={t("dataPanel.operator")}
-                  value={filter.op}
-                  onChange={(e) => setFilters(step.filters.map((f, j) => (j === i ? filterOf(f.fieldId, e.target.value as FilterOp, f.value) : f)))}
-                  className={selectClass}
-                >
-                  {ops.map((op) => (
-                    <option key={op} value={op}>
-                      {t(`dataPanel.filterOp.${op}`)}
-                    </option>
-                  ))}
-                </select>
-              )}
-              {field && filter.value && (
-                <SourcePicker
-                  key={removals}
-                  def={def}
-                  stepId={step.id}
-                  expected={expected}
-                  source={filter.value}
-                  allowValue
-                  field={filter.op === "contains" || filter.op === "not-contains" ? { ...field, type: "text" } : field}
-                  defaultName={slugify(field.name)}
-                  onChange={(source) => source && onChange(setSource(def, step.id, { filter: i }, source))}
-                />
-              )}
-            </fieldset>
-          );
-        })}
-        {step.filters.length < 20 && table.fields.length > 0 && (
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => {
-              const first = table.fields[0]!;
-              setFilters([...step.filters, filterOf(first.id, FILTER_OPS[first.type][0])]);
-            }}
-          >
-            <Plus /> {t("dataPanel.addFilter")}
-          </Button>
-        )}
-        {step.filters.length === 0 && <p className="text-[13px] text-faint">{t("dataPanel.noFilter")}</p>}
-      </div>
+      <FilterList
+        label={t("dataPanel.rowsWhere")}
+        empty={t("dataPanel.noFilter")}
+        def={def}
+        stepId={step.id}
+        table={table}
+        filters={step.filters}
+        expected={expected}
+        onFilters={(filters) => replace({ ...step, filters })}
+        onSource={(i, source) => onChange(setSource(def, step.id, { filter: i }, source))}
+      />
       <FormField label={t("dataPanel.atMost")} htmlFor="data-limit" hint={t("dataPanel.limitHint")}>
         <Input
           id="data-limit"

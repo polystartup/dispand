@@ -76,7 +76,8 @@
     "agent": "Agent",
     "data": "Data",
     "condition": "Condition",
-    "loop": "For each"
+    "loop": "For each",
+    "wait": "Wait"
   },
   "describeSchedule": {
     "custom": "Custom: {{cron}}",
@@ -110,7 +111,8 @@
     "chooseAgent": "Choose an agent",
     "waitEvent": "Waits for a change in {{table}}",
     "waitRow": "Waits for a row of {{table}}",
-    "waitTime": "Waits until a date and time"
+    "waitTime": "Waits until a date and time",
+    "elseDeadline": "Else, if the deadline passes"
   },
   "step": {
     "settings": "{{name}} settings",
@@ -227,5 +229,39 @@
     "noFilter": "No filter: every row, oldest first.",
     "atMost": "At most",
     "limitHint": "Rows, 1 to 100."
+  },
+  "waitPanel": {
+    "waitFor": "Wait for",
+    "kind": {
+      "event": "A row added or changed",
+      "row": "A row to meet conditions",
+      "time": "A date and time"
+    },
+    "operation": "Change",
+    "op": {
+      "any": "Added or changed",
+      "created": "Added",
+      "updated": "Changed"
+    },
+    "eventWhere": "Only rows where",
+    "anyRow": "No filter: any row of the table counts.",
+    "rowWhere": "Until the row meets",
+    "needFilter": "Add at least one condition.",
+    "timeFrom": "Time",
+    "timeHere": "Set here",
+    "timeStep": "From an earlier step",
+    "at": "Date and time",
+    "atHint": "In your time zone, {{zone}}.",
+    "stepTime": "Time from a step",
+    "stepTimeHint": "The step must give a date and time with its offset, like {{example}}.",
+    "deadline": "Deadline",
+    "unit": "Unit",
+    "hours": "hours",
+    "days": "days",
+    "deadlineHint": "Counted from when the step starts: between 1 hour and 90 days.",
+    "paths": "Paths",
+    "then": "“Then” path: once what it waits for happens.",
+    "else": "“Else” path: if the deadline passes, or someone chooses Go on now, as if what it waits for didn’t happen.",
+    "thenTime": "“Then” path: at that time, or when someone chooses Go on now."
   }
 }

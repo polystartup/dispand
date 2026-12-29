@@ -1,4 +1,3 @@
-import { OutputField } from "@dispand/runner-protocol";
 import { z } from "zod";
 import { FILTER_OP_NAMES } from "../data/query.ts";
 import { english, type Message, say } from "../messages/index.ts";
@@ -31,7 +30,12 @@ export const AgentStep = z.object({ id: Id, key: Key, type: z.literal("agent"), 
 export type AgentStep = z.infer<typeof AgentStep>;
 
 /** A value an upstream node gives, named by the node's id so renaming the node keeps it. */
-export const Ref = z.object({ type: z.literal("output"), nodeId: Id, name: OutputField.shape.name });
+/**
+ * A name as typed, empty or not one an output can have included: saved as it is while a person edits, and flagged until it
+ * names an output of its step (`validateWorkflow`). Never one an object's own prototype machinery answers to.
+ */
+const RefName = StorableText(64).refine((n) => !["__proto__", "constructor", "prototype"].includes(n), "reserved name");
+export const Ref = z.object({ type: z.literal("output"), nodeId: Id, name: RefName });
 export type Ref = z.infer<typeof Ref>;
 
 /** If/else: its edges out carry `branch`; it gives `matched` ("true" or "false"). */
@@ -137,7 +141,8 @@ export const WaitStep = z.discriminatedUnion("waitFor", [
     waitFor: z.literal("row"),
     tableId: TableId,
     rowId: Source,
-    filters: z.array(DataFilter).min(1).max(20),
+    // None while the editor makes it; it can't run until it has one (`validateDataSteps`).
+    filters: z.array(DataFilter).max(20),
     deadlineHours: DeadlineHours,
   }),
   z.object({ ...waitBase, waitFor: z.literal("time"), at: Source }),
@@ -269,6 +274,15 @@ export function branchProblem(def: WorkflowDef, from: string, branch: Edge["bran
   return branch === undefined ? null : say("workflows.link.onlyCondition");
 }
 
+/**
+ * Why an Else out of `from` goes nowhere: a wait for a time always goes on Then. Refused as a new link; one already saved (a
+ * wait switched to a time) is saved still, and keeps a run from starting (`validateWorkflow`).
+ */
+export function timeElse(def: WorkflowDef, from: string, branch: Edge["branch"]): Message | null {
+  const timeOnly = def.steps.some((s) => s.id === from && s.type === "wait" && s.waitFor === "time");
+  return timeOnly && branch === "else" ? say("workflows.link.noElse") : null;
+}
+
 /** A key for `name`: lowercase letters, digits and `_`. */
 export function slugify(name: string): string {
   const slug = name
@@ -335,10 +349,14 @@ export function addStep(def: WorkflowDef, at: AddAt, id: string, type: StepType)
   if ("loop" in at && !def.steps.some((s) => s.id === at.loop && s.type === "loop")) throw new Error("This step's loop doesn't exist");
   const loopId = "loop" in at ? at.loop : loopOf(def, "after" in at ? at.after : at.edge.from);
   if (type === "loop" && loopId) throw new Error("Loops can't be nested yet");
-  if ("after" in at) {
-    const problem = branchProblem(def, at.after, at.branch);
-    if (problem) throw new Error(english(problem.key, problem.values));
-  }
+  // On a link, the new step takes the link's branch: a time wait's leftover Else takes none either.
+  const problem =
+    "after" in at
+      ? (branchProblem(def, at.after, at.branch) ?? timeElse(def, at.after, at.branch))
+      : "edge" in at
+        ? timeElse(def, at.edge.from, def.edges.find((e) => e.from === at.edge.from && e.to === at.edge.to)?.branch)
+        : null;
+  if (problem) throw new Error(english(problem.key, problem.values));
   const names = new Set(nodesOf(def).map((n) => n.name));
   // Conditions are "If", "If 2"…, loops "For each", "For each 2"…: the canvas names a card's "+" after it.
   const numbered = type === "condition" ? "If" : type === "loop" ? "For each" : null;
@@ -379,7 +397,7 @@ export function connect(def: WorkflowDef, from: string, to: string, branch?: "th
   if (to === def.trigger.field.id) return { refused: say("workflows.link.beforeTrigger") };
   if (loopOf(def, from) !== loopOf(def, to)) return { refused: say("workflows.link.crossesLoop") };
   if (upstreamOf(def, from).has(to)) return { refused: say("workflows.link.wouldLoop") };
-  const problem = branchProblem(def, from, branch);
+  const problem = branchProblem(def, from, branch) ?? timeElse(def, from, branch);
   if (problem) return { refused: problem };
   return { def: { ...def, edges: [...def.edges, { from, to, ...(branch ? { branch } : {}) }] } };
 }

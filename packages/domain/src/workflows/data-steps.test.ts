@@ -266,6 +266,25 @@ test("validateDataSteps refuses a literal that doesn't fit its field and an op i
   expect(said(validateDataSteps(update, [projects]))).toEqual([{ nodeId: "n_data", message: "Choose the row to update" }]);
 });
 
+test("a row wait saved while it is being made, with no row nor condition yet, parses and can't run", () => {
+  const wait = {
+    id: "n_wait",
+    key: "wait",
+    type: "wait",
+    name: "Wait",
+    waitFor: "row",
+    tableId: "t_projects",
+    rowId: { type: "value", value: "" },
+    filters: [],
+    deadlineHours: 24,
+  };
+  const def = WorkflowDef.parse({ ...chatThenData(), steps: [wait], edges: [{ from: "n_chat", to: "n_wait" }] });
+  expect(said(validateDataSteps(def, [projects]))).toEqual([
+    { nodeId: "n_wait", message: "Choose the row to wait for" },
+    { nodeId: "n_wait", message: "Add a condition the row must meet" },
+  ]);
+});
+
 test("renaming the source node keeps the wiring", () => {
   const def = chatThenData();
   const renamed = renameNode(def, "n_chat", "Project brief");

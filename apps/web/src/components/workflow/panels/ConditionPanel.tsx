@@ -49,7 +49,7 @@ export function ConditionPanel({
           expected={expected}
           source={step.value}
           // Without `allowValue` the picker only gives values of upstream steps.
-          onChange={(value) => set({ value: value as Ref | null })}
+          onChange={(value) => set({ value: value as Ref })}
         />
         <FormField label={t("condition.operator")} htmlFor="condition-op">
           <select id="condition-op" value={step.op} onChange={(e) => set({ op: e.target.value as ConditionOp })} className={selectClass}>

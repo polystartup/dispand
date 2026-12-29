@@ -684,7 +684,8 @@
       "crossesLoop": "A link can't cross the edge of a loop.",
       "wouldLoop": "This link would make a loop.",
       "chooseBranch": "Choose Then or Else for this link.",
-      "onlyCondition": "Only a condition or a wait has Then and Else."
+      "onlyCondition": "Only a condition or a wait has Then and Else.",
+      "noElse": "A wait for a time has no Else: it always goes on Then."
     },
     "issue": {
       "sameId": "Another step has the same id",
@@ -702,6 +703,7 @@
       "isButton": "{{reference}}: “{{step}}” is a button, it has no values",
       "badName": "{{reference}}: “{{field}}” can't name a value (letters, digits and _, not starting with a digit, at most 64, not a reserved name)",
       "noGive": "{{reference}}: “{{step}}” doesn't give “{{field}}”",
+      "chooseOutput": "Choose which output of “{{step}}” to use",
       "noStep": "{{reference}}: no step is called “{{step}}”",
       "chooseValue": "Choose the value to compare",
       "valueGone": "The value to compare comes from a step that doesn't exist",
@@ -713,6 +715,8 @@
       "chooseTable": "Choose a table",
       "tableGone": "This step's table no longer exists",
       "chooseRow": "Choose the row to update",
+      "chooseWaitRow": "Choose the row to wait for",
+      "needCondition": "Add a condition the row must meet",
       "filterFieldGone": "A field this step filters on no longer exists in {{table}}",
       "inputFieldGone": "A field this step sets no longer exists in {{table}}",
       "holdsFiles": "“{{field}}” holds files, which a workflow can't set",

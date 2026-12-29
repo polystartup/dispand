@@ -217,7 +217,7 @@ On a self-hosted install it is the variable `DISPAND_SECRET_KEY`. See [Rotate th
 
 **Worker**: The container in which the container runner runs one conversation's CLI, apart from the other conversations and without the supervisor's credentials. See [Sandbox and what a runner may do](../runners/sandbox.md).
 
-**Workflow**: A chain of steps that starts from a button, a chat or a schedule, in which **Agent**, **Data**, **Condition** and **For each** steps hand results on. See [Workflows](../automate/workflows.md).
+**Workflow**: A chain of steps that starts from a button, a chat or a schedule, in which **Agent**, **Data**, **Condition**, **For each** and **Wait** steps hand results on. See [Workflows](../automate/workflows.md).
 
 **Workspace**: The place where agents, tables, tools, memory, conversations and spending live. A self-hosted install has one. See [How Dispand works](../get-started/concepts.md).
 

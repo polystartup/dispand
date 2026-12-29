@@ -99,6 +99,9 @@ See [Triggers](../automate/triggers.md), [Gmail](../tools/gmail.md) and [Microso
 | Values one step may be asked for (**Expected outputs**) | 100 | Fixed |
 | Rows a **Find rows** data step takes | 20, from 1 to 100 | The step's **At most**, in the workflow editor |
 | Filters in a data step | 20 | Fixed |
+| Filters in a wait step | 20 | Fixed |
+| A wait step's **Deadline** | 7 days, from 1 hour to 90 days | The step's **Deadline**, in the workflow editor |
+| How far away a wait step's **Date and time** may be | 90 days | Fixed |
 | Repeats of a **For each** loop | 20, from 1 to 100 | The step's **At most**, in the workflow editor |
 | A loop's `results` | 1,000,000 characters | Fixed |
 
