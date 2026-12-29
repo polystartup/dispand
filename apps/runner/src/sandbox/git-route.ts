@@ -19,8 +19,10 @@ const TAILS = ["info/refs", "git-upload-pack", "git-receive-pack"] as const;
 /** What git sends that the gateway reads; anything else, cookies and authorization included, stays behind. */
 const SENT = ["accept", "content-type", "content-encoding", "git-protocol", "user-agent"];
 const KEPT = ["content-type", "cache-control"];
-/** A negotiation's most, as the gateway takes it (`GIT_LIMITS.requestBytes`): read whole, sent with its length. */
+/** A negotiation's most, as the gateway takes it (`GIT_LIMITS.requestBytes`). One that comes in chunks is read whole and sent with its length. */
 export const MAX_GIT_REQUEST = 16 * 1024 * 1024;
+/** A push's most (the gateway's `PUSH_LIMITS.packBytes`, with its commands): git sends it with its length (`http.postBuffer`), streamed on. */
+export const MAX_GIT_PUSH = 101 * 1024 * 1024;
 
 /**
  * The environment that makes a worker's git send `https://`, `git@` and `ssh://` URLs of `hosts` to `origin`'s route: as `git -c`
@@ -30,6 +32,8 @@ export function gitConfigEnv(origin: string, hosts: readonly string[] = GIT_HOST
   const entries = hosts.flatMap((host) =>
     [`https://${host}/`, `git@${host}:`, `ssh://git@${host}/`].map((from) => `url.${origin}/git/${host}/.insteadOf=${from}`),
   );
+  // Up to a push's most, git sends a request with its length, which the route streams on rather than holding.
+  entries.push(`http.postBuffer=${MAX_GIT_PUSH}`);
   // Quoted as git quotes them; none holds a quote.
   return { GIT_CONFIG_PARAMETERS: entries.map((e) => `'${e}'`).join(" ") };
 }
@@ -71,9 +75,14 @@ export function gitRoute(o: { server: string; token: () => string | undefined })
     const abort = new AbortController();
     res.once("close", () => abort.abort());
     try {
-      // Whole, with its length: git sends a long one in chunks, which the server refuses without one (411).
-      let body: Buffer | undefined;
-      if (!discovery) {
+      // With its length, streamed on within its path's most; else whole, with its length: the server refuses one without (411).
+      let body: Buffer | ReadableStream | undefined;
+      const length = Number(req.headers["content-length"]);
+      if (!discovery && req.headers["content-length"] !== undefined && Number.isSafeInteger(length)) {
+        if (length > (tail === "git-receive-pack" ? MAX_GIT_PUSH : MAX_GIT_REQUEST)) return void res.writeHead(413).end();
+        headers["content-length"] = String(length);
+        body = Readable.toWeb(req) as ReadableStream;
+      } else if (!discovery) {
         const chunks: Buffer[] = [];
         let size = 0;
         // Its bytes are held until the request is done with.
@@ -99,7 +108,7 @@ export function gitRoute(o: { server: string; token: () => string | undefined })
         headers,
         redirect: "manual",
         signal: abort.signal,
-        ...(body ? { body } : {}),
+        ...(body ? { body, duplex: "half" as const } : {}),
       });
       // Never followed: the Job's token goes to its server alone.
       if (upstream.status >= 300 && upstream.status < 400) {

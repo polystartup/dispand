@@ -108,6 +108,7 @@ export { handleJobToolsMcp } from "./platform/tools-mcp.ts";
 export { handleJobFiles } from "./platform/job-files.ts";
 export { handleJobFileGive } from "./platform/job-file-give.ts";
 export { handleGitGateway } from "./git/gateway.ts";
+export { PUSH_LIMITS } from "./git/stage.ts";
 export { handleRunnerAttachment, handleRunnerFile } from "./runners/attachments.ts";
 
 export { flushTelemetry, startTelemetry, stopTelemetry } from "./telemetry/index.ts";

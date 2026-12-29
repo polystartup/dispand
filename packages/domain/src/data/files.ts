@@ -8,6 +8,7 @@ import {
   attachmentTexts,
   heldRecords,
   importParts,
+  stagedPushes,
   messages,
   organizations,
   rows as rowsTable,
@@ -564,7 +565,8 @@ const SWEEP_BATCH = 1000;
  * Removes what no cell uses any more, past an hour: attachment rows no row of their table
  * references (a cell cleared, a field deleted or retyped, an upload never saved) or a Job's
  * files no row took (`unused`), then their files, then files the store lists with no attachment
- * row at all (a deleted table's, an interrupted upload's), but the parts of an archive to import (`imports/staged.ts`).
+ * row at all (a deleted table's, an interrupted upload's), but the parts of an archive to import (`imports/staged.ts`) and the
+ * packs of staged pushes (`git/push.ts`).
  * The one mechanism for every way a file stops being used.
  */
 export async function sweepAttachments(db: Db, store: FileStore, now: Date): Promise<{ removed: number }> {
@@ -612,7 +614,9 @@ export async function sweepAttachments(db: Db, store: FileStore, now: Date): Pro
         if (!(await importsNone(tx))) return null;
         const rows = await tx.select({ id: attachments.id }).from(attachments).where(inArray(attachments.id, names));
         const parts = await tx.select({ id: importParts.id }).from(importParts).where(inArray(importParts.id, names));
-        return new Set([...rows, ...parts].map((f) => f.id));
+        // A push staged for `publish_branch` (`git/push.ts`): its pack, under its Job's id.
+        const pushes = await tx.select({ id: stagedPushes.id }).from(stagedPushes).where(inArray(stagedPushes.id, names));
+        return new Set([...rows, ...parts, ...pushes].map((f) => f.id));
       }),
     );
     if (!known) return;

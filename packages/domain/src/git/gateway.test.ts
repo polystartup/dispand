@@ -9,7 +9,8 @@ import { join } from "node:path";
 import { Readable } from "node:stream";
 import { and, eq, sql } from "drizzle-orm";
 import { expect, onTestFinished, test } from "vitest";
-import { jobRepositories, runners, runs, stepRuns, tools } from "../db/schema.ts";
+import { PUSH_LIMITS } from "./stage.ts";
+import { jobRepositories, runners, runs, stagedPushes, stepRuns, tools } from "../db/schema.ts";
 import { seenPrint } from "../agents/tool-ask.ts";
 import { toolingOf } from "../engine/tooling.ts";
 import { removeRunContent } from "../retention/runs.ts";
@@ -94,7 +95,7 @@ async function host(root: string) {
   });
   const url = await listen(server);
   onTestFinished(() => void server.close());
-  return { url, seen };
+  return { url, seen, root };
 }
 
 /** The gateway at a local address, as the app serves it, for a real git to clone from. */
@@ -215,10 +216,6 @@ test("a Job clones a repository it opened through the gateway, with the tool's t
   // Another repository of the same host stays closed, a push is refused, and a wrong token gets nothing.
   expect((await s.clone("acme/other")).out).toContain("This Job hasn't opened acme/other");
   // The test's own gateway on the loopback (a Semgrep SSRF false positive), here and below.
-  // nosemgrep
-  const push = await fetch(`${s.url}/git/job/github.com/acme/api.git/info/refs?service=git-receive-pack`, { headers: { authorization: `Bearer ${s.token}` } });
-  expect(push.status).toBe(403);
-  expect(await push.text()).toBe("Dispand doesn't take pushes yet.\n");
   // nosemgrep
   expect((await fetch(`${s.url}/git/job/github.com/acme/api.git/info/refs?service=git-upload-pack`)).status).toBe(401);
   expect((await s.clone("acme/api", "dj_wrong")).ok).toBe(false);
@@ -355,4 +352,52 @@ test("a Job on a runner that doesn't relay Git (older, or bare) isn't offered ch
     .where(eq(runners.id, s.runnerId));
   expect(await offered()).not.toContain("checkout_repository");
   expect((await s.clone("acme/api")).ok).toBe(false);
+});
+
+test("a push is staged on the server, not sent to the host: one branch from its real tip, its summary kept for publish_branch", async () => {
+  const s = await setup();
+  expect(await s.checkout({ repository: "acme/api" })).toMatchObject({ result: { isError: false } });
+  const dir = join(s.work, "mine");
+  const remote = `${s.url}/git/job/github.com/acme/api.git`;
+  const auth = `http.extraHeader=Authorization: Bearer ${s.token}`;
+  expect((await gitAsync(s.work, "-c", auth, "clone", "-q", remote, dir)).ok).toBe(true);
+  const ident = ["-c", "user.name=Agent", "-c", "user.email=agent@example.com"];
+  writeFileSync(join(dir, "README.md"), "hello from the agent\n");
+  git(dir, ...ident, "commit", "-qam", "Say hello");
+  const push = (ref: string) => gitAsync(dir, "-c", auth, "push", "origin", ref);
+
+  // A pack past its limit is refused, whatever room the commands before it leave.
+  const was = PUSH_LIMITS.packBytes;
+  PUSH_LIMITS.packBytes = 64;
+  try {
+    expect((await push("HEAD:refs/heads/dispand/hello")).ok).toBe(false);
+    expect(await s.context.db.select().from(stagedPushes).where(eq(stagedPushes.runId, s.runId))).toEqual([]);
+  } finally {
+    PUSH_LIMITS.packBytes = was;
+  }
+  const staged = await push("HEAD:refs/heads/dispand/hello");
+  expect(staged.ok).toBe(false);
+  expect(staged.out).toContain("(staged: call publish_branch)");
+  expect(staged.out).toContain("remote: Dispand staged 1 commit (1 file changed) for dispand/hello of acme/api. Nothing reached github.com.");
+  const [row] = await s.context.db.select().from(stagedPushes).where(eq(stagedPushes.runId, s.runId));
+  expect(row).toMatchObject({ repository: "acme/api", branch: "dispand/hello", oldSha: null, toolId: s.toolId });
+  expect(row!.summary).toMatchObject({ commitCount: 1, commits: [{ subject: "Say hello", author: "Agent" }], files: [{ path: "README.md", status: "M" }] });
+  expect(await s.context.files.read(s.runId, row!.id)).not.toBeNull();
+  // The host has no such branch: nothing was sent to it.
+  expect(spawnSync("git", ["--git-dir", join(s.upstream.root, "acme", "api.git"), "branch", "--list", "dispand/*"]).stdout.toString()).toBe("");
+
+  // Pushed again, the latest replaces it, and the earlier pack goes.
+  writeFileSync(join(dir, "README.md"), "hello again\n");
+  git(dir, ...ident, "commit", "-qam", "Again");
+  expect((await push("HEAD:refs/heads/dispand/hello")).out).toContain("Dispand staged 2 commits");
+  const rows = await s.context.db.select().from(stagedPushes).where(eq(stagedPushes.runId, s.runId));
+  expect(rows).toHaveLength(1);
+  expect(await s.context.files.read(s.runId, row!.id)).toBeNull();
+
+  // The floors: not the default branch, one branch at a time, branches only.
+  expect((await push("HEAD:refs/heads/main")).out).toContain("default branch");
+  // No delete: the gateway doesn't offer it, so git doesn't send one.
+  expect((await push(":refs/heads/dispand/hello")).ok).toBe(false);
+  expect((await gitAsync(dir, "-c", auth, "push", "origin", "HEAD:refs/heads/a", "HEAD:refs/heads/b")).out).toContain("push one branch at a time");
+  expect((await push("HEAD:refs/tags/v1")).out).toContain("branches only");
 });

@@ -39,6 +39,7 @@ import type { Harness, StartParams } from "../engine/harness.ts";
 import { CLOUD_KINDS, EFFORTS, type ChatSelection } from "../harnesses/model.ts";
 import { type Cell, type Choice, FIELD_TYPES } from "../data/fields.ts";
 import type { MemoryTarget } from "../memory/model.ts";
+import type { PushSummary } from "../git/stage.ts";
 import type { Bundle } from "../platform/bundles.ts";
 import type { DoneWhen, TriggerConfig } from "../triggers/model.ts";
 import type { KeptInput } from "../engine/kept-input.ts";
@@ -1305,6 +1306,36 @@ export const jobRepositories = pgTable(
     openedAt: timestamp("opened_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [primaryKey({ columns: [t.runId, t.repository] }), index("job_repositories_tool_idx").on(t.toolId)],
+);
+
+// A push a Job's git sent to its gateway, staged until `publish_branch` sends it or the Job pushes that branch again
+// (`git/push.ts`). Its objects are one pack in the file store, under the Job's id and this row's; the summary is the server's
+// own reading of them, for the card.
+export const stagedPushes = pgTable(
+  "staged_pushes",
+  {
+    id: text("id").primaryKey(),
+    runId: text("run_id")
+      .notNull()
+      .references(() => runs.id, { onDelete: "cascade" }),
+    /** `owner/name` as the gateway keys it (`job_repositories`). */
+    repository: text("repository").notNull(),
+    /** The tool whose credential read the host's tips: the one that opened the repository. */
+    toolId: text("tool_id")
+      .notNull()
+      .references(() => tools.id, { onDelete: "cascade" }),
+    /** Without `refs/heads/`. */
+    branch: text("branch").notNull(),
+    /** The branch's tip on the host when it was staged; null for a new branch. Publishing lands only on that tip. */
+    oldSha: text("old_sha"),
+    newSha: text("new_sha").notNull(),
+    /** What the summary counts from: the old tip, or the default branch's a new branch grew from; null for neither. */
+    base: text("base"),
+    summary: jsonb("summary").$type<PushSummary>().notNull(),
+    bytes: integer("bytes").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("staged_pushes_branch").on(t.runId, t.repository, t.branch), index("staged_pushes_tool_idx").on(t.toolId)],
 );
 
 export const SCHEDULE_FIRE_STATUSES = ["started", "skipped-overlap", "refused"] as const;

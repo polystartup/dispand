@@ -17,7 +17,7 @@ import { repositoryKey } from "./open.ts";
 // The Git gateway's read path (`/git/job/<host>/<owner>/<name>.git/…`): a Job's session fetches the repositories it opened
 // (`checkout_repository`, `git/open.ts`) and nothing else, with the Job's token. The server adds the credential of the tool that
 // opened each, resolved as that tool's call would be (`signInFor`), and talks only to the host's own address, never one taken
-// from the request. The bodies stream through, unread, within byte and time limits. Pushing is a later slice: refused here.
+// from the request. The bodies stream through, unread, within byte and time limits. A push is staged (`git/push.ts`), never sent on.
 
 const traces = tracer("git");
 const counts = meter("git");
@@ -44,22 +44,24 @@ const PROTOCOL = /^[a-z0-9=:.,-]{1,100}$/;
 
 let streaming = 0;
 
-type Endpoint = "info/refs" | "git-upload-pack";
-type Result = "ok" | "refused" | "not-opened" | "limit" | "busy" | "host-refused" | "host-failed" | "cut";
-const count = (result: Result) => counts.counter("dispand.git.requests").add(1, { "dispand.result": result });
+type Endpoint = "info/refs" | "git-upload-pack" | "git-receive-pack";
+type Service = "git-upload-pack" | "git-receive-pack";
+type FetchEndpoint = "info/refs" | "git-upload-pack";
+export type Result = "ok" | "refused" | "not-opened" | "limit" | "busy" | "host-refused" | "host-failed" | "cut" | "staged";
+export const count = (result: Result) => counts.counter("dispand.git.requests").add(1, { "dispand.result": result });
 
 /** A pkt-line, as smart HTTP frames its lines. */
-const pkt = (line: string) => `${(line.length + 4).toString(16).padStart(4, "0")}${line}`;
+export const pkt = (line: string) => `${(line.length + 4).toString(16).padStart(4, "0")}${line}`;
 
 /**
  * A refusal git prints to the person or agent that ran it: on a discovery, a `remote error:` line (git shows no body of a
  * failed request); on a negotiation, which comes only after a discovery that worked, a status alone.
  */
-function refuse(endpoint: Endpoint | null, status: number, text: string): Response {
+export function refuse(endpoint: Endpoint | null, status: number, text: string, service: Service = "git-upload-pack"): Response {
   if (endpoint !== "info/refs")
     return new Response(`${text}\n`, { status, headers: { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store" } });
-  return new Response(`${pkt("# service=git-upload-pack\n")}0000${pkt(`ERR ${text}\n`)}`, {
-    headers: { "content-type": "application/x-git-upload-pack-advertisement", "cache-control": "no-store" },
+  return new Response(`${pkt(`# service=${service}\n`)}0000${pkt(`ERR ${text}\n`)}`, {
+    headers: { "content-type": `application/x-${service}-advertisement`, "cache-control": "no-store" },
   });
 }
 
@@ -69,36 +71,43 @@ export async function handleGitGateway(request: Request, app: PlatformApp & { gi
   const m = PATH.exec(url.pathname);
   const repo = m && repositoryKey(`${m[2]}/${m[3]}`);
   if (!m || !repo || !(m[1]! in HOSTS)) return refuse(null, 404, "Not a repository Dispand serves.");
-  const service = url.searchParams.get("service");
-  if (m[4] === "git-receive-pack" || service === "git-receive-pack") return refuse(null, 403, "Dispand doesn't take pushes yet.");
+  const asked = url.searchParams.get("service");
   const endpoint = m[4] as Endpoint;
-  if (endpoint === "info/refs" && (request.method !== "GET" || service !== "git-upload-pack")) return refuse(null, 403, "Only git's smart protocol is served.");
-  if (endpoint === "git-upload-pack" && request.method !== "POST") return new Response(null, { status: 405, headers: { allow: "POST" } });
+  const service: Service | null = endpoint === "info/refs" ? (asked === "git-upload-pack" || asked === "git-receive-pack" ? asked : null) : endpoint;
+  if (!service || (endpoint === "info/refs" && request.method !== "GET")) return refuse(null, 403, "Only git's smart protocol is served.");
+  if (endpoint !== "info/refs" && request.method !== "POST") return new Response(null, { status: 405, headers: { allow: "POST" } });
   const found = await jobOfRequest(request, app);
   if (found instanceof Response) return found;
   const { job } = found;
   const refused = organizationRefusal(app.db, job.scope.organizationId, "job_call");
-  if (refused) return refuse(endpoint, 403, refused.message);
+  if (refused) return refuse(endpoint, 403, refused.message, service);
+  const push = service === "git-receive-pack";
   return inScope(job.scope, () =>
     inJobTrace(job, () =>
-      inSpan(traces, "git.fetch", { "dispand.job.id": job.runId, "dispand.git.endpoint": endpoint }, errorKind, async (span) => {
-        const answered = await serve(request, app, job, { endpoint, host: m[1]!, repo });
+      inSpan(traces, push ? "git.push" : "git.fetch", { "dispand.job.id": job.runId, "dispand.git.endpoint": endpoint }, errorKind, async (span) => {
+        const place = { host: m[1]!, repo, remote: `${app.gitHosts?.[m[1]!] ?? HOSTS[m[1]!]}/${repo.owner}/${repo.name}.git` };
+        const answered = push
+          ? await (await import("./push.ts")).servePush(request, app, job, { ...place, discovery: endpoint === "info/refs", insecure: !!app.gitHosts })
+          : await serve(request, app, job, { ...place, endpoint: endpoint as FetchEndpoint });
         span.setAttribute("dispand.result", answered.result);
-        if (answered.result !== "ok") count(answered.result);
+        // A fetch that streams is counted once its body ends (`counted`); a push's answer is whole here.
+        if (answered.result !== "ok" || push) count(answered.result);
         return answered.response;
       }),
     ),
   );
 }
 
-async function serve(
-  request: Request,
-  app: PlatformApp & { gitHosts?: Record<string, string> },
-  job: JobIdentity & { scope: Scope },
-  { endpoint, host, repo }: { endpoint: Endpoint; host: string; repo: { owner: string; name: string; key: string } },
-): Promise<{ result: Result; response: Response }> {
-  const no = (result: Result, status: number, text: string) => ({ result, response: refuse(endpoint, status, text) });
-  // Opened since the Job was last steered: a steered session asks again for what it fetches (`docs/security/agents.md`).
+/**
+ * The tool and credential that serve `repo` to the Job now: the repository opened since the Job was last steered (a steered
+ * session asks again for what it reaches, `docs/security/agents.md`), and its tool's credential as checked at each request
+ * (`credentialOf`). A string says why not.
+ */
+export async function grantOf(
+  app: PlatformApp,
+  job: JobIdentity,
+  repo: { owner: string; name: string; key: string },
+): Promise<{ toolId: string; authorization: string } | { result: Result; refused: string }> {
   const [opened] = await app.db
     .select({ toolId: jobRepositories.toolId, mark: jobRepositories.mark })
     .from(jobRepositories)
@@ -110,9 +119,22 @@ async function serve(
         or(isNull(runs.steeredAt), gte(jobRepositories.openedAt, runs.steeredAt)),
       ),
     );
-  if (!opened) return no("not-opened", 403, `This Job hasn't opened ${repo.owner}/${repo.name}: call checkout_repository first.`);
+  if (!opened) return { result: "not-opened", refused: `This Job hasn't opened ${repo.owner}/${repo.name}: call checkout_repository first.` };
   const authorization = await credentialOf(app, job, { ...opened, repository: `${repo.owner}/${repo.name}` });
-  if (typeof authorization !== "string") return no("refused", 403, authorization.refused);
+  if (typeof authorization !== "string") return { result: "refused", refused: authorization.refused };
+  return { toolId: opened.toolId, authorization };
+}
+
+async function serve(
+  request: Request,
+  app: PlatformApp & { gitHosts?: Record<string, string> },
+  job: JobIdentity & { scope: Scope },
+  { endpoint, host, repo, remote }: { endpoint: FetchEndpoint; host: string; repo: { owner: string; name: string; key: string }; remote: string },
+): Promise<{ result: Result; response: Response }> {
+  const no = (result: Result, status: number, text: string) => ({ result, response: refuse(endpoint, status, text) });
+  const grant = await grantOf(app, job, repo);
+  if ("refused" in grant) return no(grant.result, 403, grant.refused);
+  const { authorization } = grant;
   if (streaming >= GIT_LIMITS.atOnce) return no("busy", 503, "Dispand is busy fetching for other Jobs: try again in a minute.");
   streaming++;
   let held = true;
@@ -132,7 +154,7 @@ async function serve(
       return no("limit", 403, "This Job has fetched, or is fetching, all it may (2 GiB): Dispand serves it no more now.");
     }
     const signal = AbortSignal.any([request.signal, AbortSignal.timeout(GIT_LIMITS.timeoutMs)]);
-    const target = `${app.gitHosts?.[host] ?? HOSTS[host]}/${repo.owner}/${repo.name}.git/${endpoint}${endpoint === "info/refs" ? "?service=git-upload-pack" : ""}`;
+    const target = `${remote}/${endpoint}${endpoint === "info/refs" ? "?service=git-upload-pack" : ""}`;
     const headers = new Headers({ authorization, "user-agent": "git/dispand", accept: request.headers.get("accept") ?? "*/*" });
     const protocol = request.headers.get("git-protocol");
     if (protocol && PROTOCOL.test(protocol)) headers.set("git-protocol", protocol);
