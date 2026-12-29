@@ -23,14 +23,14 @@ export async function pushLanded(remote: string, authorization: string, branches
 const SKEW_MS = 5_000;
 
 /**
- * The pull request this call opened, whose opening answer was lost: the one from `head` into `base` with its title, created
- * since `since`, open or not. Else `unknown`: none listed yet may still be opening, and one made before isn't this call's.
+ * The pull request this call opened, whose opening answer was lost: the one from `head` at the commit pushed into `base` with its
+ * title, created since `since`, open or not. Else `unknown`: none listed yet may still be opening, and one made before isn't this call's.
  */
 export async function openedPullRequest(
   api: string,
   token: string,
   repo: { owner: string; name: string },
-  pr: { head: string; base: string; title: string },
+  pr: { head: string; sha: string; base: string; title: string },
   since: Date,
 ): Promise<{ number: number; url: string } | "unknown"> {
   const found = await listedPullRequest(api, token, repo, pr, since);
@@ -42,7 +42,7 @@ async function listedPullRequest(
   api: string,
   token: string,
   repo: { owner: string; name: string },
-  { head, base, title }: { head: string; base: string; title: string },
+  { head, sha, base, title }: { head: string; sha: string; base: string; title: string },
   since: Date,
 ): Promise<{ number: number; url: string } | "unknown"> {
   try {
@@ -60,9 +60,10 @@ async function listedPullRequest(
     }
     const listed = (await answer.json()) as unknown;
     if (!Array.isArray(listed)) return "unknown";
-    const ours = (listed as { number?: unknown; html_url?: unknown; title?: unknown; created_at?: unknown }[]).filter(
+    const ours = (listed as { number?: unknown; html_url?: unknown; title?: unknown; created_at?: unknown; head?: { sha?: unknown } }[]).filter(
       (p) =>
         typeof p.number === "number" &&
+        p.head?.sha === sha &&
         typeof p.html_url === "string" &&
         p.title === title &&
         typeof p.created_at === "string" &&

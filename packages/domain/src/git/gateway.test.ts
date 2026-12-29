@@ -1168,8 +1168,12 @@ test("a lost answer is looked for on GitHub: what it proves settles the call, an
   };
   const listed = (head: string) => `/repos/acme/api/pulls?${new URLSearchParams({ state: "all", head: `acme:${head}`, base: "main" })}`;
   const now = () => new Date().toISOString();
+  // GitHub's list for a branch, given the commit it was staged at.
+  const lists = new Map<string, (sha: string) => unknown[]>();
   const lost = async (branch: string, title: string) => {
     const staged = await stage(branch);
+    const list = lists.get(branch);
+    if (list) s.api.answers.set(listed(branch), list(staged.newSha));
     s.api.loses.add(branch);
     return s.publish({ repository: "acme/api", branch, staged: staged.id, pull_request: { base: "main", title } });
   };
@@ -1177,9 +1181,10 @@ test("a lost answer is looked for on GitHub: what it proves settles the call, an
     expect(called).toMatchObject({ result: { isError: true, unanswered: true, text: expect.stringContaining("Whether the pull request opened is unknown") } });
 
   // The pull request's answer is lost, and GitHub lists it as this call's (its title, made since): it opened, and the record keeps its number.
-  s.api.answers.set(listed("dispand/found"), [
-    { number: 3, html_url: "https://github.com/acme/api/pull/3", title: "Found", created_at: "2026-01-01T00:00:00Z", state: "closed" },
-    { number: 9, html_url: "https://github.com/acme/api/pull/9", title: "Found", created_at: now(), state: "open" },
+  lists.set("dispand/found", (sha) => [
+    { number: 3, html_url: "https://github.com/acme/api/pull/3", title: "Found", created_at: "2026-01-01T00:00:00Z", state: "closed", head: { sha } },
+    { number: 8, html_url: "https://github.com/acme/api/pull/8", title: "Found", created_at: now(), state: "open", head: { sha: "f".repeat(40) } },
+    { number: 9, html_url: "https://github.com/acme/api/pull/9", title: "Found", created_at: now(), state: "open", head: { sha } },
   ]);
   expect(await lost("dispand/found", "Found")).toMatchObject({
     result: { isError: false, text: expect.stringContaining("Opened pull request #9: https://github.com/acme/api/pull/9") },
@@ -1189,16 +1194,16 @@ test("a lost answer is looked for on GitHub: what it proves settles the call, an
   ).toEqual([{ pullRequest: 9 }]);
   const found = (await s.context.db.select().from(publishedBranches).where(eq(publishedBranches.branch, "dispand/found")))[0]!;
 
-  // None listed yet (it may still be opening), only one made before this call, or one of another title: whether it opened stays
+  // None listed yet (it may still be opening), only one made before this call, or one of another title (or at another commit, above): whether it opened stays
   // unknown, and the call uncertain, for its agent or a person.
-  s.api.answers.set(listed("dispand/none"), []);
+  lists.set("dispand/none", () => []);
   uncertain(await lost("dispand/none", "None"));
-  s.api.answers.set(listed("dispand/before"), [
-    { number: 4, html_url: "https://github.com/acme/api/pull/4", title: "Before", created_at: "2026-01-01T00:00:00Z", state: "open" },
+  lists.set("dispand/before", (sha) => [
+    { number: 4, html_url: "https://github.com/acme/api/pull/4", title: "Before", created_at: "2026-01-01T00:00:00Z", state: "open", head: { sha } },
   ]);
   uncertain(await lost("dispand/before", "Before"));
-  s.api.answers.set(listed("dispand/other"), [
-    { number: 5, html_url: "https://github.com/acme/api/pull/5", title: "Another", created_at: now(), state: "open" },
+  lists.set("dispand/other", (sha) => [
+    { number: 5, html_url: "https://github.com/acme/api/pull/5", title: "Another", created_at: now(), state: "open", head: { sha } },
   ]);
   uncertain(await lost("dispand/other", "Other"));
   // GitHub's list can't be read: the same.

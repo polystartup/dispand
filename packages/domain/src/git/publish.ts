@@ -154,11 +154,11 @@ async function send(
   );
   for (const { staged } of layers) await deps.files.delete(staged.runId, staged.id);
   // A pull request whose opening answer was lost is looked for: listed as this call's, it opened; else it stays uncertain.
-  const open = async (head: string, pr: NonNullable<Layer["pull_request"]>) => {
+  const open = async ({ branch: head, newSha: sha }: typeof stagedPushes.$inferSelect, pr: NonNullable<Layer["pull_request"]>) => {
     const since = new Date();
     const opened = await openPullRequest(places.api, token, repo, { head, ...pr }, signal);
     if ("number" in opened || !opened.lost) return opened;
-    const look = await openedPullRequest(places.api, token, repo, { head, base: pr.base, title: pr.title }, since);
+    const look = await openedPullRequest(places.api, token, repo, { head, sha, base: pr.base, title: pr.title }, since);
     return look === "unknown" ? opened : look;
   };
   const pushedTo = (staged: typeof stagedPushes.$inferSelect) => {
@@ -170,7 +170,7 @@ async function send(
     const pushed = pushedTo(staged);
     if (!pr) return { text: `${pushed}.`, isError: false };
     if (signal.aborted) return { text: `${pushed}; the call was stopped before the pull request opened.`, isError: true };
-    const opened = await open(staged.branch, pr);
+    const opened = await open(staged, pr);
     if ("number" in opened) await recordPullRequest(deps.db, staged, opened.number);
     return publishedText(pushed, opened);
   }
@@ -185,7 +185,7 @@ async function send(
     const unopened = `Not opened: the pull requests of ${rest.join(", ")}.`;
     if (signal.aborted)
       return { text: [...lines, `The call was stopped before the pull request of ${staged.branch} opened.`, unopened].join("\n"), isError: true };
-    const opened = await open(staged.branch, pr);
+    const opened = await open(staged, pr);
     if ("number" in opened) {
       await recordPullRequest(deps.db, staged, opened.number);
       lines.push(`Opened pull request #${opened.number} from ${staged.branch}: ${opened.url}`);
