@@ -686,6 +686,7 @@ test("a command asked about again (retry without sandbox), with more permissions
       [
         approval("c1"),
         approval("c1", { reason: "command failed; retry without sandbox?" }),
+        approval("c1", { approvalId: "sandbox-retry:7714cb22", reason: "command failed; retry without sandbox?" }),
         approval("c2", { additionalPermissions: { network: null, fileSystem: { write: ["/"] } } }),
         approval("c3", { command: null }),
         approval("c4", { kind: "writeStdin", approvalId: "stdin_1" }),
@@ -700,6 +701,7 @@ test("a command asked about again (retry without sandbox), with more permissions
   expect((await s.replyTo("r2")).decision).toBe("decline");
   expect((await s.replyTo("r3")).decision).toBe("decline");
   expect((await s.replyTo("r4")).decision).toBe("decline");
+  expect((await s.replyTo("r5")).decision).toBe("decline");
 });
 
 test("file changes outside the folder or into .codex are declined without a question; others ask with their paths and diff", async () => {
