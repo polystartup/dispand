@@ -612,18 +612,26 @@ those under `apps/runner/test/sandbox/` run in the Runner sandbox workflow, on r
   [`take-next.test.ts`](packages/domain/src/engine/take-next.test.ts): "a failed Job's row is retried once: Take again refuses a Job run again, and Run again a row taken again",
   "a managers-only Job a list took, failed and run again by a manager, makes a managers' record again",
   "a Job paused at a checkpoint before it starts holds no place: the next row is taken meanwhile".
-- **A Done when check command is set only by a manager, never by a member or a Job, and an imported file never restores one.** It runs on the Job's runner only under gVisor, in a worker of its own: no run folder, workspace secret or model key, public internet only, a bounded folder with no log on the host, on a public repository's pushed branch cloned anonymously with git's hooks, credential helpers, ssh and global configuration off. It stops at its time limit (20 minutes by default, 120 at most), when the runner stops or is revoked, and when its Job is stopped; its output, 16 KiB at most, is the Job's content.
-  [`done-when.test.ts`](packages/domain/src/engine/done-when.test.ts): "a check command is a manager's, for an agent on a runner: never one a member or a Job sets";
-  [`proof.test.ts`](packages/domain/src/imports/proof.test.ts): "a trigger's check command is never restored: no manager here set it; a check that was only one is none";
-  [`check.test.ts`](apps/runner/src/check.test.ts): "a runner takes a check only with a sandbox, at most a few at once; never rejects; a revocation stops it",
-  "a check past its time limit is stopped, with what it wrote so far";
+- **Proof counts only from Dispand's own checks; an agent's word never does.** What an agent reports is kept as its claim and never counted. A Job whose Done when names a command never succeeds without that check, unless its person or a manager accepts it without proof, which is shown with who did it, in the Audit, and never counted as checked.
+  [`done-when.test.ts`](packages/domain/src/engine/done-when.test.ts): "an agent's reports are kept on its Job as claims, after none of its checks, never counted, at most MAX_CLAIMS, and never once it ended",
+  "a Job whose trigger asks for a check is checked by its runner on the branch's pushed commit, then ends as the check says",
+  "at the end of its tries, its person gives more, accepts without proof (never proof), or marks it failed".
+- **A check command is a manager's: a member, a Job, an agent's proposal and a plugin never set one, an imported workspace never restores one, and a trial of a trigger runs none.**
+  [`done-when.test.ts`](packages/domain/src/engine/done-when.test.ts): "a check command is a manager's, for an agent on a runner: never one a member or a Job sets",
+  "a trial of a trigger runs no check: nobody started a Job to run the branch's code, and it fails as not run";
+  [`proof.test.ts`](packages/domain/src/imports/proof.test.ts): "a trigger's check command is never restored: no manager here set it; a check that was only one is none".
+- **A check runs apart from its Job, on a public commit, in a worker of its own.** The runner clones the branch's commit alone, anonymously, with git's hooks, credential helpers and configuration off, in a gVisor worker with no run folder, workspace secret or model key, the public internet only, and a bounded folder with no log kept. A plain install, a runner on runc and a stopping runner refuse checks; the time limit, the runner's stop and a revocation end the worker.
+  [`check.test.ts`](apps/runner/src/check.test.ts): "a check runs on the branch's pushed commit, cloned alone, and says the commit, its exit code and the end of its output",
+  "a check past its time limit is stopped, with what it wrote so far",
+  "a runner takes a check only with a sandbox, at most a few at once; never rejects; a revocation stops it";
   [`tool-worker.test.ts`](apps/runner/src/sandbox/tool-worker.test.ts): "a check's worker keeps nothing on the host's disk: its folder a bounded tmpfs, no transcripts, no log".
-- **A Job's proof keeps Dispand's checks apart from its agent's words, and a failed check never becomes proof.** Only the Job's person or a manager settles its last check Question: more tries, accept without proof, or failed; an imported Job waiting on one is only accepted or failed. Its agent's own reports are kept as claims and its early checks count for nothing, and a Job's runners run at most 10 checks.
+- **Only the Job's person or a manager settles its check, the role read as they answer.** Past the Job's person, the Question goes to the agent's creator only if they manage the workspace, otherwise to the organization's owner.
   [`done-when.test.ts`](packages/domain/src/engine/done-when.test.ts): "only the Job's person or a manager decides its check: past its person, an agent's creator who doesn't manage gets no Question",
-  "at the end of its tries, its person gives more, accepts without proof (never proof), or marks it failed",
-  "an imported Job waiting on its check's Question, with no command any more, is only accepted or failed",
-  "an agent's reports are kept on its Job as claims, after none of its checks, never counted, at most MAX_CLAIMS, and never once it ended",
-  "a Job's runners run at most MAX_CHECK_RUNS checks: past them, no check_now, no correction, and its person accepts or fails it".
+  "the check's Question follows a Job's other Questions: a person removed, it goes to whom they go now; a trigger deleted changes nothing".
+- **A check its runner may still run keeps a workspace hold away, and a Job's runners run at most 10 checks, its agent's own included.** A check caught running by an export is imported as ended.
+  [`done-when.test.ts`](packages/domain/src/engine/done-when.test.ts): "a Job whose runner may still run its check is at work for a hold, stopped or not; one its runner answered isn't",
+  "a Job's runners run at most MAX_CHECK_RUNS checks: past them, no check_now, no correction, and its person accepts or fails it";
+  [`proof.test.ts`](packages/domain/src/imports/proof.test.ts): "a check its export caught running is imported ended, as interrupted, with no result: no runner answers it here".
 
 ### [Tool servers, model providers and push services](docs/security/services.md)
 
