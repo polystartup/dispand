@@ -817,7 +817,7 @@ test("a push is staged on the server, not sent to the host: one branch from its 
   });
 });
 
-test("a push whose body never ends takes no staging slot, and is cut at its own deadline", async () => {
+test("a push whose body never ends takes no staging slot, is cut at its own deadline, and counts in its workspace's room", async () => {
   const s = await setup();
   expect(await s.checkout({ repository: "acme/api" })).toMatchObject({ result: { isError: false } });
   const dir = join(s.work, "mine");
@@ -839,7 +839,7 @@ test("a push whose body never ends takes no staging slot, and is cut at its own 
     return handleGitGateway(
       new Request("http://gateway/git/job/github.com/acme/api.git/git-receive-pack", {
         method: "POST",
-        headers: { authorization: `Bearer ${s.token}`, "content-type": "application/x-git-receive-pack-request" },
+        headers: { authorization: `Bearer ${s.token}`, "content-type": "application/x-git-receive-pack-request", "content-length": "1000" },
         body,
         duplex: "half",
       }),
@@ -847,6 +847,17 @@ test("a push whose body never ends takes no staging slot, and is cut at its own 
     );
   });
   await Promise.all(reading);
+  // The room they hold counts: one more, announced as large as a push may be, is past the workspace's share.
+  const large = await handleGitGateway(
+    new Request("http://gateway/git/job/github.com/acme/api.git/git-receive-pack", {
+      method: "POST",
+      headers: { authorization: `Bearer ${s.token}`, "content-length": String(PUSH_LIMITS.packBytes + 1024 * 1024) },
+      body: new ReadableStream<Uint8Array>(),
+      duplex: "half",
+    }),
+    app,
+  );
+  expect(large.status).toBe(503);
   const pushed = await gitAsync(dir, "-c", auth, "push", "origin", "HEAD:refs/heads/dispand/hello");
   expect(pushed.out).toContain("(staged: call publish_branch)");
   for (const answer of await Promise.all(stalled)) {

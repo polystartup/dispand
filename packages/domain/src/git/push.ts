@@ -10,7 +10,7 @@ import type { JobIdentity } from "../platform/rights.ts";
 import { grantOf, refuse, type Result } from "./gateway.ts";
 import { hostTips, readAtMost } from "./host.ts";
 import { type Advertised, pushReport, readPush, receiveAdvertisement } from "./receive.ts";
-import { inGitSlot, PUSH_LIMITS, stagePush } from "./stage.ts";
+import { inBodyRoom, inGitSlot, PUSH_LIMITS, stagePush } from "./stage.ts";
 
 // The gateway's push path: `git push` from a Job's session reaches `git-receive-pack`, which stages it and sends nothing to the
 // host (`docs/security/services.md`). The discovery lists the host's branches as they are, read with the tool's credential;
@@ -37,32 +37,37 @@ export async function servePush(
   });
   const grant = await grantOf(app, job, repo);
   if ("refused" in grant) return no(grant.result, 403, grant.refused);
-  // The body first, within its own time: a slow upload holds no slot. Then a slot for the host's refs and the staging.
-  let body: Uint8Array | null = null;
-  if (!discovery) {
-    const read = await readAtMost(
-      request,
-      PUSH_LIMITS.packBytes + 1024 * 1024,
-      AbortSignal.any([request.signal, AbortSignal.timeout(PUSH_LIMITS.uploadMs)]),
-    ).catch(() => "cut" as const);
-    if (read === "cut") return no("cut", 408, "The push didn't arrive within 5 minutes: push fewer changes at once.");
-    if (!read) return no("limit", 413, TOO_LARGE);
-    body = read;
-  }
-  const served = await inGitSlot(async () => {
-    const tips = await hostTips(remote, grant.authorization, request.signal);
-    if (tips === "refused") return no("host-refused", 403, `The tool's account can't read ${repo.owner}/${repo.name} on ${host}.`);
-    if (tips === "failed") return no("host-failed", 502, `${host} didn't answer as expected: try again later.`);
-    if (discovery)
-      return {
-        result: "ok" as Result,
-        response: new Response(new Uint8Array(receiveAdvertisement(tips.refs)), {
-          headers: { "content-type": "application/x-git-receive-pack-advertisement", "cache-control": "no-cache" },
-        }),
-      };
-    return stage(body!, app, job, { host, repo, remote, insecure }, { grant, tips });
+  // The body first, within its own time and in room kept for it: a slow upload holds no slot. Then a slot for the host's
+  // refs and the staging. The room is the length the push announces (the app takes none without), at most the largest.
+  const largest = PUSH_LIMITS.packBytes + 1024 * 1024;
+  const announced = discovery ? 0 : Math.min(Number(request.headers.get("content-length")) || largest, largest);
+  const busy = () => no("busy", 503, "Dispand is busy with other pushes: try again in a minute.");
+  const served = await inBodyRoom(job.workspaceId, announced, async () => {
+    let body: Uint8Array | null = null;
+    if (!discovery) {
+      const read = await readAtMost(request, announced, AbortSignal.any([request.signal, AbortSignal.timeout(PUSH_LIMITS.uploadMs)])).catch(
+        () => "cut" as const,
+      );
+      if (read === "cut") return no("cut", 408, "The push didn't arrive within 5 minutes: push fewer changes at once.");
+      if (!read) return no("limit", 413, TOO_LARGE);
+      body = read;
+    }
+    const staged = await inGitSlot(async () => {
+      const tips = await hostTips(remote, grant.authorization, request.signal);
+      if (tips === "refused") return no("host-refused", 403, `The tool's account can't read ${repo.owner}/${repo.name} on ${host}.`);
+      if (tips === "failed") return no("host-failed", 502, `${host} didn't answer as expected: try again later.`);
+      if (discovery)
+        return {
+          result: "ok" as Result,
+          response: new Response(new Uint8Array(receiveAdvertisement(tips.refs)), {
+            headers: { "content-type": "application/x-git-receive-pack-advertisement", "cache-control": "no-cache" },
+          }),
+        };
+      return stage(body!, app, job, { host, repo, remote, insecure }, { grant, tips });
+    });
+    return staged ?? busy();
   });
-  return served ?? no("busy", 503, "Dispand is busy with other pushes: try again in a minute.");
+  return served ?? busy();
 }
 
 async function stage(
