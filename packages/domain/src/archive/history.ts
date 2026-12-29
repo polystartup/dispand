@@ -1222,6 +1222,7 @@ const DETAIL_IDS = {
   rerunOfJobId: Job.optional(),
   writerJobId: Job.optional(),
   noteId: Named("notes").optional(),
+  messageId: Named("messages").optional(),
   attachmentId: Named("files").optional(),
   elementId: Named("agents", "tools", "triggers", "tables", "skills").optional(),
   to: Named("people").optional(),

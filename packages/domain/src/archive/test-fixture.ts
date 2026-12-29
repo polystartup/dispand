@@ -1677,6 +1677,7 @@ const HISTORY: Omit<History, InstallKind> = {
           rerunOfJobId: "j12",
           writerJobId: "j3",
           noteId: "no1",
+          messageId: "m4",
           attachmentId: "a3",
           elementId: "ag1",
           to: "p1",

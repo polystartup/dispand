@@ -462,6 +462,7 @@ const PLACES: Record<Kind, Record<string, Kind | readonly Kind[]>> = {
     "details.rerunOfJobId": "jobs",
     "details.writerJobId": "jobs",
     "details.noteId": "notes",
+    "details.messageId": "messages",
     "details.attachmentId": "files",
     "details.elementId": ["agents", "tools", "triggers", "tables", "skills"],
     "details.to": "people",
