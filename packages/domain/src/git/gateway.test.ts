@@ -847,17 +847,21 @@ test("a push whose body never ends takes no staging slot, is cut at its own dead
     );
   });
   await Promise.all(reading);
-  // The room they hold counts: one more, announced as large as a push may be, is past the workspace's share.
-  const large = await handleGitGateway(
-    new Request("http://gateway/git/job/github.com/acme/api.git/git-receive-pack", {
-      method: "POST",
-      headers: { authorization: `Bearer ${s.token}`, "content-length": String(PUSH_LIMITS.packBytes + 1024 * 1024) },
-      body: new ReadableStream<Uint8Array>(),
-      duplex: "half",
-    }),
-    app,
-  );
-  expect(large.status).toBe(503);
+  const post = (length: string | null, body: ReadableStream<Uint8Array> | Uint8Array) =>
+    handleGitGateway(
+      new Request("http://gateway/git/job/github.com/acme/api.git/git-receive-pack", {
+        method: "POST",
+        headers: { authorization: `Bearer ${s.token}`, ...(length ? { "content-length": length } : {}) },
+        body,
+        duplex: "half",
+      }),
+      app,
+    );
+  // The room they hold counts: one more announced as large as a push may be, or announcing nothing (room for the largest),
+  // is past the workspace's share; a body longer than it announced is cut there.
+  expect((await post(String(PUSH_LIMITS.packBytes + 1024 * 1024), new ReadableStream<Uint8Array>())).status).toBe(503);
+  expect((await post(null, new ReadableStream<Uint8Array>())).status).toBe(503);
+  expect((await post("10", new Uint8Array(20))).status).toBe(413);
   const pushed = await gitAsync(dir, "-c", auth, "push", "origin", "HEAD:refs/heads/dispand/hello");
   expect(pushed.out).toContain("(staged: call publish_branch)");
   for (const answer of await Promise.all(stalled)) {
