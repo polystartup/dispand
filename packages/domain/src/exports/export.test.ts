@@ -523,13 +523,13 @@ test("an install several organizations share only exports: a move is refused bef
   await expect(call(router.organization.readyWorkspace, { workspaceId }, { context })).rejects.toMatchObject(refusal);
   await expect(call(router.organization.stopAtWork, { workspaceId }, { context })).rejects.toMatchObject(refusal);
   const held = () => call(router.workspace.held, undefined, { context: context.member });
-  expect(await held()).toEqual({ held: false, readying: false, exportedAt: null, late: 0 });
+  expect(await held()).toEqual({ ...AUTOMATIONS_ON, held: false, readying: false, exportedAt: null, late: 0 });
   expect(await auditOf(context, "workspace.held")).toEqual([]);
   expect(await auditOf(context, "workspace.exported")).toEqual([]);
   expect(await call(router.questions.notices, { status: "pending" }, { context: context.member })).toEqual([]);
   expect((await planOf(context)).shared).toBe(true);
   expect(await opened(await bytesOf((await start(context)).body))).toMatchObject({ ok: true, model: { purpose: "backup" } });
-  expect(await held()).toEqual({ held: false, readying: false, exportedAt: null, late: 0 });
+  expect(await held()).toEqual({ ...AUTOMATIONS_ON, held: false, readying: false, exportedAt: null, late: 0 });
 });
 
 test("to move, the workspace is held first and stays so until its owner, confirmed again, releases it", async () => {
