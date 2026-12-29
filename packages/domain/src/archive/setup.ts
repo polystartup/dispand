@@ -518,8 +518,8 @@ const AgentRecord = only({
   }).nullable(),
 })
   // As the product keeps an agent: a private one follows no template, and its instructions fit with what its owner adds.
-  .refine((a) => a.access !== "private" || a.plugin === null, { message: "a private agent follows no template", path: ["plugin"] })
-  .refine((a) => !tooLong(a.systemPrompt, a.extraInstructions), { message: "instructions too long", path: ["extraInstructions"] });
+  .refine((a) => a.access !== "private" || a.plugin === null, { error: "a private agent follows no template", path: ["plugin"] })
+  .refine((a) => !tooLong(a.systemPrompt, a.extraInstructions), { error: "instructions too long", path: ["extraInstructions"] });
 
 /** Null once the field is gone. */
 const Field = Id("fields").nullable();

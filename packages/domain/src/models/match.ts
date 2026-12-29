@@ -25,7 +25,7 @@ export const ModelRule = z
     harness: widensWhenAbsent(z.array(z.string().min(1).max(100)).max(100).default([])),
     effort: z.enum(EFFORTS).nullable().default(null),
   })
-  .refine((r) => r.class.length + r.provider.length + r.billing.length + r.harness.length > 0, { message: "empty" });
+  .refine((r) => r.class.length + r.provider.length + r.billing.length + r.harness.length > 0, { error: "empty" });
 export type ModelRule = z.infer<typeof ModelRule>;
 
 /** A workspace harness as the match needs it, read at use. */
