@@ -25,7 +25,6 @@ const LEFT: Record<string, [count: number, reason: string]> = {
   "components/settings/TeamDialog.tsx": [1, "the organization's owner is in Admins by their role"],
   "components/settings/ToolSheet.tsx": [3, "a tool's accounts and its refresh, as the server shows them: the procedure is being changed in another PR"],
   "components/shell/HeldNotice.tsx": [1, "releasing a held workspace is the organization's owner's"],
-  "components/shell/WorkspaceSearch.tsx": [1, "people found open the people page, whose directory is being changed in another PR"],
   "lib/roles.ts": [2, "the role helper itself"],
   "lib/workspace.tsx": [1, "a table only managers open is refused to a former manager: only their role says why"],
   "routes/_app.settings.data.$tableId.tsx": [1, "tables only managers open: the manager role until tables take access lists"],
