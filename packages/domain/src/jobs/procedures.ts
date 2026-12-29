@@ -338,6 +338,7 @@ const get = signedInProcedure
                 q,
                 steps.find((s) => s.id === q.stepRunId),
               ),
+              context.secrets,
             ),
           );
         return {

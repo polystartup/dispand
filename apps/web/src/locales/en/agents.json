@@ -152,6 +152,7 @@
     "ask": "Ask before use",
     "askLabel": "Ask before {{tool}} {{action}}",
     "publishRuns": "Running without asking: the agent's pushes go to GitHub without anyone seeing their commits first.",
+    "alwaysAsks": "Always asks",
     "asked_nobody_one": "Asked {{count}} time in 30 days: {{allowed}} allowed, {{declined}} declined.",
     "asked_nobody_other": "Asked {{count}} times in 30 days: {{allowed}} allowed, {{declined}} declined.",
     "asked_single_one": "Asked {{count}} time in 30 days: {{allowed}} allowed, {{declined}} declined, by {{people}} person.",

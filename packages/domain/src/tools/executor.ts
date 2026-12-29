@@ -37,7 +37,8 @@ import { connectionTarget, sameTool, serverName, targetMark, toolMark } from "./
 import { recordAccount } from "../workspace/private-reads.ts";
 import { type Effect, settleEffect, startEffect } from "./effects.ts";
 import { askForAgent, refusalText } from "./effect-settling.ts";
-import { isServed, PUBLISH_BRANCH } from "../git/actions.ts";
+import { ALWAYS_ASKS, isServed, PUBLISH_BRANCH, QUEUE_MERGE } from "../git/actions.ts";
+import { queueMerge } from "../git/merge.ts";
 import { openRepository } from "../git/open.ts";
 import { GITHUB, type GitPlaces, publishBranch } from "../git/publish.ts";
 import { isPublicRepository } from "../git/host.ts";
@@ -251,6 +252,9 @@ export class InstalledTools {
       if (!current.actions.some((a) => a.name === action)) return { ok: false, error: stored("tools.call.noAction", { name: tool.name, action }) };
       const floor = githubFloor(current.catalogId, action, args);
       if (floor) return { ok: false, error: stored(floor, { name: tool.name }) };
+      // A person approved this very call, or it doesn't go: a Tool step, a poll or a remembered answer never makes it.
+      if (!approved && ALWAYS_ASKS.includes(action) && isServed(current.catalogId, action))
+        return { ok: false, error: stored("tools.call.asksEveryTime", { name: tool.name, action }) };
       if (tool.kind !== "http") return { ok: false, error: stored("tools.call.onRunner", { name: tool.name }) };
       // What was meant for one server, or one account, is never sent to another, nor to the one the tool just left.
       if (!sameTool(this.secrets, current, tool)) return { ok: false, error: stored("tools.changed") };
@@ -271,7 +275,7 @@ export class InstalledTools {
       // Opening a repository changes nothing on the host; publishing does, so it is recorded below as any such call is.
       const served = isServed(current.catalogId, action);
       const token = /^Bearer (\S+)$/.exec(target.headers.authorization ?? "")?.[1];
-      if (served && action !== PUBLISH_BRANCH)
+      if (served && action !== PUBLISH_BRANCH && action !== QUEUE_MERGE)
         return {
           ok: true,
           result: await openRepository(
@@ -289,7 +293,7 @@ export class InstalledTools {
         };
       // GitHub's own server lists no write on a tool set read-only (`X-MCP-Readonly`): Dispand's write follows it.
       if (served && readOnlyGitHub(target.headers))
-        return { ok: true, result: { text: "This GitHub tool is set to read only, so it can't publish a branch.", isError: true }, signIn };
+        return { ok: true, result: { text: "This GitHub tool is set to read only, so it can't publish a branch or merge.", isError: true }, signIn };
       // The tool's list may name an action this person's own account doesn't have: asked once the call failed, and said in place of the server's words.
       const lacks = async () =>
         chosen.mine !== null &&
@@ -339,14 +343,17 @@ export class InstalledTools {
           args,
           signal,
         );
-      const result = await (served ? publish() : this.connector.callAction(target, action, args, signal, approved)).catch(async (error: unknown) => {
-        if (served || !(await lacks())) throw error;
-        throw Object.assign(
-          lacking(),
-          error instanceof ToolError && error.confirmed ? { confirmed: true as const } : {},
-          !(error instanceof ToolError) || error.unanswered ? { unanswered: true as const } : {},
-        );
-      });
+      const merge = () => queueMerge({ db: this.db, api: (this.options.places ?? GITHUB).api }, { toolId: current.id, token }, work, args, signal);
+      const result = await (served ? (action === QUEUE_MERGE ? merge() : publish()) : this.connector.callAction(target, action, args, signal, approved)).catch(
+        async (error: unknown) => {
+          if (served || !(await lacks())) throw error;
+          throw Object.assign(
+            lacking(),
+            error instanceof ToolError && error.confirmed ? { confirmed: true as const } : {},
+            !(error instanceof ToolError) || error.unanswered ? { unanswered: true as const } : {},
+          );
+        },
+      );
       const uncertain =
         "runId" in work ? await this.settle(effect, work.runId, result.unanswered ? "uncertain" : result.isError ? "failed" : "done", stepRunId) : {};
       effect = undefined;

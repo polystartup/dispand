@@ -1,9 +1,14 @@
 import { and, eq } from "drizzle-orm";
 import type { Db } from "../db/client.ts";
-import { stagedPushes, tools } from "../db/schema.ts";
-import { isServed, PUBLISH_BRANCH } from "./actions.ts";
+import { runs, stagedPushes, stepRuns, tools } from "../db/schema.ts";
+import { stepAgentId } from "../engine/tooling.ts";
+import type { SecretBox } from "../secrets.ts";
+import { signInFor } from "../tools/sign-in-for.ts";
+import { connectionTarget } from "../tools/store.ts";
+import { isServed, PUBLISH_BRANCH, QUEUE_MERGE } from "./actions.ts";
+import { type Checks, type Condition, conditions, mergeCall, type MergeWay, ours, readPull } from "./merge.ts";
 import { repositoryKey } from "./open.ts";
-import { publishLayers } from "./publish.ts";
+import { GITHUB, publishLayers } from "./publish.ts";
 import type { PushSummary } from "./stage.ts";
 
 /** One branch of a `publish_branch` Approval's card: the push it names, as the server staged it. */
@@ -63,4 +68,67 @@ export async function publishCard(
     });
   }
   return call.stack ? { stack: layers } : layers[0]!;
+}
+
+/** What a `queue_merge` Approval's card shows: the call, and GitHub's pull request as it is now unless it can't be read. */
+export type MergeCard = { repository: string; pullRequest: number; head: string; base: string } & (
+  | { unread: "private" | "unreadable" }
+  | {
+      title: string;
+      url: string;
+      branch: string;
+      way: MergeWay | null;
+      checks: Checks | null;
+      unresolved: number | null;
+      conditions: { key: Condition; ok: boolean }[];
+    }
+);
+
+/**
+ * The card of a waiting Approval for `queue_merge`, read from GitHub with the call's own shared sign-in and checked as the call
+ * would be (`queueMerge`), on the head the call names. A person's private account isn't read for whoever lists it. Null for any
+ * other question, or one whose arguments the call would refuse.
+ */
+export async function mergeCard(
+  db: Db,
+  secrets: SecretBox,
+  q: {
+    runId: string;
+    status: string;
+    stepRunId?: string | null;
+    payload: { kind: string; input?: unknown };
+    about?: { action: string; toolId?: string } | null;
+  },
+  api = GITHUB.api,
+): Promise<MergeCard | null> {
+  if (q.status !== "pending" || q.payload.kind !== "permission" || q.about?.action !== QUEUE_MERGE || !q.about.toolId) return null;
+  const [tool] = await db.select().from(tools).where(eq(tools.id, q.about.toolId));
+  const call = mergeCall(q.payload.input);
+  if (!tool || !isServed(tool.catalogId, QUEUE_MERGE) || typeof call === "string") return null;
+  const asked = { repository: call.repository, pullRequest: call.pullRequest, head: call.head, base: call.base };
+  const [run] = await db.select().from(runs).where(eq(runs.id, q.runId));
+  if (!run) return null;
+  const [step] = q.stepRunId ? await db.select({ nodeId: stepRuns.nodeId }).from(stepRuns).where(eq(stepRuns.id, q.stepRunId)) : [];
+  const agentId = (step ? await stepAgentId(db, run, step.nodeId) : run.agentId) ?? null;
+  const chosen = await signInFor(db, tool, { runId: run.id, agentId });
+  if ("refused" in chosen) return { ...asked, unread: "unreadable" };
+  if (chosen.mine) return { ...asked, unread: "private" };
+  let token: string | undefined;
+  try {
+    token = /^Bearer (\S+)$/.exec(connectionTarget(db, secrets, chosen).headers.authorization ?? "")?.[1];
+  } catch {
+    token = undefined;
+  }
+  const pull = token ? await readPull(api, token, call, AbortSignal.timeout(5_000)) : "no token";
+  if (typeof pull === "string") return { ...asked, unread: "unreadable" };
+  return {
+    ...asked,
+    title: pull.title,
+    url: pull.url,
+    branch: pull.branch,
+    way: pull.way,
+    checks: pull.checks,
+    unresolved: pull.unresolved,
+    conditions: conditions(pull, call, await ours(db, tool.id, call, pull.branch, agentId)),
+  };
 }

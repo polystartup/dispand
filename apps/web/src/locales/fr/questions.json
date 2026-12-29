@@ -1564,5 +1564,46 @@
     "pullRequestBody": "Description de la pull request",
     "noPullRequest": "N’ouvre aucune pull request.",
     "remembered": "Si vous le retenez, les pushs suivants de l’agent partent sur GitHub sans que personne n’en voie les commits avant."
+  },
+  "merge": {
+    "label": "Ce que fait cette fusion",
+    "asks": "Fusionne la #{{number}} de {{repository}} dans {{base}}, à {{head}} seulement : si sa branche bouge, rien n’est fusionné.",
+    "unread": {
+      "private": "L’appel utilise le compte GitHub personnel de quelqu’un : sa pull request n’est pas lue ici. Regardez-la sur GitHub.",
+      "unreadable": "GitHub n’a pas pu être lu : regardez la pull request sur GitHub avant d’autoriser."
+    },
+    "way": {
+      "queue": "Par la file de fusion de {{base}} : GitHub la fusionne une fois les vérifications de la file passées.",
+      "squash": "Fusion squash, comme le permet le dépôt.",
+      "merge": "Commit de fusion, comme le permet le dépôt.",
+      "rebase": "Fusion par rebase, comme le permet le dépôt.",
+      "none": "Le dépôt ne permet aucune méthode de fusion."
+    },
+    "condition": {
+      "open_ok": "Ouverte et prête pour la revue",
+      "open_not": "Pas ouverte, ou encore en brouillon",
+      "head_ok": "Sa branche est à {{head}}, vers cette base",
+      "head_not": "Sa branche ou sa base a changé depuis l’appel : ce qui est demandé n’est pas ce qui serait fusionné",
+      "ours_ok": "D’une branche publiée par cet agent à {{head}}",
+      "ours_not": "Pas d’une branche publiée par cet agent à {{head}} : seules celles-ci se fusionnent d’ici",
+      "mergeable_ok": "GitHub permet la fusion",
+      "mergeable_not": "GitHub ne permet pas la fusion pour l’instant",
+      "threads_ok": "Aucune discussion de revue non résolue",
+      "threads_not": "Plus de discussions de revue que Dispand n’en lit",
+      "checks_ok": "Vérifications passées",
+      "checks_not": "Vérifications",
+      "below_ok": "Ne repose pas sur une autre pull request ouverte",
+      "below_not": "Repose sur la branche d’une autre pull request ouverte : celle-ci se fusionne d’abord"
+    },
+    "threads_one": "{{count}} discussion de revue non résolue",
+    "threads_other": "{{count}} discussions de revue non résolues",
+    "checks": {
+      "none": "Aucune vérification n’a tourné sur ce commit",
+      "unread": "Plus de vérifications que Dispand n’en lit",
+      "counts": "Vérifications sur ce commit : {{passed}} passées, {{failed}} en échec, {{pending}} pas terminées"
+    },
+    "ok": "(rempli)",
+    "notOk": "(non rempli)",
+    "refused": "En l’état, l’appel serait refusé : l’autoriser ne fusionne rien tant que ce n’est pas réglé."
   }
 }

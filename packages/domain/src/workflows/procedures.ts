@@ -50,7 +50,8 @@ import { waitOf } from "../questions/move.ts";
 import { memberName } from "../questions/receive.ts";
 import { proposalView } from "../platform/proposals.ts";
 import { askedAboutOthers, uncertainOf } from "../tools/effects.ts";
-import { publishCard } from "../git/card.ts";
+import { mergeCard, publishCard } from "../git/card.ts";
+import type { SecretBox } from "../secrets.ts";
 import { loadToolSchemas } from "../tools/executor.ts";
 import { newId } from "../ids.ts";
 import { message, type Message } from "../messages/index.ts";
@@ -471,6 +472,7 @@ export async function runQuestion(
   db: Db,
   reader: Parameters<typeof proposalView>[1],
   { addresseeId, answeredBy, consultRunId, escalation, ...q }: ReturnType<typeof questionView>,
+  secrets?: SecretBox,
 ) {
   const moved =
     typeof reader === "string" && escalation?.by
@@ -495,7 +497,15 @@ export async function runQuestion(
     proposal: q.proposalId ? await proposalView(db, reader, q.proposalId) : null,
     // A publish_branch Approval's: the staged push it lands, from the server's row.
     publish: await publishCard(db, q),
+    // A queue_merge Approval's, for a person: the pull request as GitHub shows it now.
+    ...(typeof reader === "string" && secrets ? await mergeOf(db, secrets, q) : {}),
   };
+}
+
+/** A queue_merge Approval's pull request, read on GitHub now, as `{ merge }`; nothing for any other question. */
+async function mergeOf(db: Db, secrets: SecretBox, q: Parameters<typeof mergeCard>[2]) {
+  const merge = await mergeCard(db, secrets, q);
+  return merge ? { merge } : {};
 }
 
 async function readRun(context: RunReader, runId: string) {
@@ -550,7 +560,7 @@ const uncertainLine = async (reader: RunReader, runId: string) =>
     ...(u.questionId ? { asked: true as const } : {}),
   }));
 
-async function snapshot(reader: RunReader, run: typeof runsTable.$inferSelect) {
+async function snapshot(reader: RunReader & { secrets?: SecretBox }, run: typeof runsTable.$inferSelect) {
   const { db, ownerId } = reader;
   const runId = run.id;
   const [steps, transcript, asked, queued] = await Promise.all([
@@ -588,7 +598,12 @@ async function snapshot(reader: RunReader, run: typeof runsTable.$inferSelect) {
     questions: await Promise.all(
       told.map((q) => {
         const step = steps.find((s) => s.id === q.stepRunId);
-        return runQuestion(db, ownerId, { ...questionView(q, step), ...(awaitsConsentOf(q, step, ownerId) ? { yoursToConsent: true as const } : {}) });
+        return runQuestion(
+          db,
+          ownerId,
+          { ...questionView(q, step), ...(awaitsConsentOf(q, step, ownerId) ? { yoursToConsent: true as const } : {}) },
+          reader.secrets,
+        );
       }),
     ),
   };
@@ -1040,7 +1055,7 @@ const stream = signedInProcedure.input(runInput).handler(async function* ({ inpu
           const others = view.ownerId !== context.ownerId;
           if (others && (change.type === "queued" || (change.type === "question" && change.question.apart))) return null;
           if (change.type === "question" && (await askedAboutOthers(context.db, [change.question.id], callReader(context))).size) return null;
-          if (change.type === "question") return { ...change, question: await runQuestion(context.db, context.ownerId, change.question) };
+          if (change.type === "question") return { ...change, question: await runQuestion(context.db, context.ownerId, change.question, context.secrets) };
           if (change.type === "run") return { ...change, run: shownRun(change.run, await hiddenJobs(context, [trigger])) };
           if (change.type === "step") return { ...change, step: shownStep(change.step, await hiddenJobs(context, [trigger])) };
           return change;

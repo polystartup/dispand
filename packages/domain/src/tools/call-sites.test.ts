@@ -47,6 +47,9 @@ const SITES: [string, string, string, string][] = [
   // A Job's Git fetch: the sign-in of the tool that opened the repository, chosen for that Job as its call would be.
   ["git/gateway.ts", "credentialOf", "signInFor", "{ runId: job.runId, agentId: job.agentId }"],
   ["git/gateway.ts", "credentialOf", "connectionTarget", "chosen"],
+  // A queue_merge Approval's card: the sign-in its call would use, for that Job's agent, read only when it isn't a person's own.
+  ["git/card.ts", "mergeCard", "signInFor", "{ runId: run.id, agentId }"],
+  ["git/card.ts", "mergeCard", "connectionTarget", "chosen"],
   ["triggers/procedures.ts", "readPoll", "signInFor", "work"],
 ];
 
