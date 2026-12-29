@@ -897,7 +897,22 @@ export type JobProof =
   | { kind: "wrote"; tableId: string; passed: boolean; at: string }
   | { kind: "row"; version?: number | null; passed: boolean; at: string }
   | { kind: "claim"; text: string; at: string }
+  | JobPublishedProof
   | JobCheckProof;
+/**
+ * A branch its `publish_branch` pushed (`git/publish.ts`): the commit it sent, and whether the host, read back once the push
+ * landed, has the branch there (`confirmed`); GitHub's checks and the publish card are about that commit. Never a check.
+ */
+export type JobPublishedProof = {
+  kind: "published";
+  repository: string;
+  branch: string;
+  sha: string;
+  confirmed: boolean;
+  at: string;
+  /** From an imported workspace: what its file says was pushed, which this install never saw. */
+  imported?: true;
+};
 /**
  * A runner's check on the Job's commit (`engine/runner-check.ts`), by its request: `passed` null while it runs (`at` null)
  * or when it couldn't run (`error`, nobody's failure). `output`, the end of what it wrote, is content.

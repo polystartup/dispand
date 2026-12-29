@@ -277,7 +277,7 @@ const JobRecord = only({
   /**
    * What was checked of its result as it ended, passed or not (`wrote`: it wrote in that table; `row`: the row that
    * started it met its conditions, `gone` once it was deleted; its version is its own workspace's, so not carried), and
-   * what its agent says it checked (`claim`), never counted.
+   * what its agent says it checked (`claim`), never counted, and the branches it published (`published`).
    */
   proof: z
     .array(
@@ -285,6 +285,11 @@ const JobRecord = only({
         z.strictObject({ kind: z.literal("wrote"), tableId: Named("tables"), passed: z.boolean(), at: Time }),
         z.strictObject({ kind: z.literal("row"), passed: z.boolean(), gone: z.boolean(), at: Time }),
         z.strictObject({ kind: z.literal("claim"), text: Short, at: Time }),
+        // A branch its publish_branch pushed: the commit, and whether the host, read back, had it.
+        z.strictObject({
+          ...{ kind: z.literal("published"), repository: Short, branch: CheckBranch },
+          ...{ sha: z.string().regex(/^([0-9a-f]{40}|[0-9a-f]{64})$/), confirmed: z.boolean(), at: Time },
+        }),
         // A runner's check, by the runner's name then; its output is content (`LONG`).
         z.strictObject({
           ...{ kind: z.literal("check"), runnerId: Named("runners").nullable(), repository: CheckRepository, branch: CheckBranch },

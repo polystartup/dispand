@@ -42,6 +42,7 @@ import { checkTokenOf } from "./check-token.ts";
 import { CHECKOUT_REPOSITORY, PUBLISH_BRANCH } from "./actions.ts";
 import { publishCard } from "./card.ts";
 import { pushLanded } from "./look.ts";
+import { confirmPublished } from "./published.ts";
 import { GIT_LIMITS, handleGitGateway } from "./gateway.ts";
 import { NARROWED_NOTE, narrowedHosts, narrowJob, REGISTRY_HOSTS } from "./narrow.ts";
 import { openRepository } from "./open.ts";
@@ -79,11 +80,14 @@ const one = (req: IncomingMessage, name: string) => {
 /** A host serving bare repositories under `root` with `git http-backend`, as GitHub's smart HTTP; it keeps each request's Authorization. */
 async function host(root: string) {
   const seen: string[] = [];
+  /** `push`: the host takes a push, then its answer is lost (the connection cut). */
+  const loses = { push: false };
   const server = createServer((req, res) => {
     seen.push(req.headers.authorization ?? "");
     // A host that fails, as one may.
     if (req.url?.includes("/acme/broken.git/")) return void res.writeHead(500).end();
     const url = new URL(req.url!, "http://host");
+    const losing = loses.push && req.method === "POST" && url.pathname.endsWith("/git-receive-pack");
     const cgi = spawn("git", ["http-backend"], {
       env: {
         PATH: process.env.PATH ?? "",
@@ -102,6 +106,7 @@ async function host(root: string) {
     let head = Buffer.alloc(0);
     let started = false;
     cgi.stdout.on("data", (chunk: Buffer) => {
+      if (losing) return;
       if (started) return void res.write(chunk);
       head = Buffer.concat([head, chunk]);
       const end = head.indexOf("\r\n\r\n");
@@ -116,11 +121,11 @@ async function host(root: string) {
       res.writeHead(status);
       res.write(head.subarray(end + 4));
     });
-    cgi.stdout.on("end", () => res.end());
+    cgi.stdout.on("end", () => (losing ? res.destroy() : res.end()));
   });
   const url = await listen(server);
   onTestFinished(() => void server.close());
-  return { url, seen, root };
+  return { url, seen, root, loses };
 }
 
 /** GitHub's REST API as `publish_branch` uses it: a pull request opens as number 7, and each request is kept. */
@@ -900,6 +905,9 @@ test("a push is staged on the server, not sent to the host: one branch from its 
       .from(publishedBranches);
   const record = { toolId: s.toolId, repository: "acme/api", branch: "dispand/hello", agentId: s.agentId, runId: s.runId, sha: head, pullRequest: 7 };
   expect(await published()).toEqual([record]);
+  // Its Job's proof keeps the commit it sent, which GitHub, read back, has on the branch: what its checks are about.
+  const [run] = await s.context.db.select({ proof: runs.proof }).from(runs).where(eq(runs.id, s.runId));
+  expect(run!.proof).toEqual([{ kind: "published", repository: "acme/api", branch: "dispand/hello", sha: head, confirmed: true, at: expect.any(String) }]);
   // Recorded as any call that changes something (`tool_effects`): one whose answer was lost would be uncertain, never redone unasked.
   const effects = await s.context.db.select().from(toolEffects).where(eq(toolEffects.runId, s.runId));
   expect(effects.filter((e) => e.action === "publish_branch").map((e) => e.state)).toContain("done");
@@ -1098,6 +1106,12 @@ test("a branch Dispand published for this agent may be replaced by a rebased pus
   const head = git(dir, "rev-parse", "HEAD").out.trim();
   expect(await s.publish({ repository: "acme/api", branch: "dispand/hello", staged: (await stagedId()).id })).toMatchObject({ result: { isError: false } });
   expect(onHost("refs/heads/dispand/hello")).toBe(head);
+  // Its Job's proof keeps each branch it published, at the commit GitHub, read back, has.
+  const publishedProof = async () =>
+    ((await s.context.db.select({ proof: runs.proof }).from(runs).where(eq(runs.id, s.runId)))[0]!.proof ?? []).flatMap((p) =>
+      p.kind === "published" ? [{ branch: p.branch, sha: p.sha, confirmed: p.confirmed }] : [],
+    );
+  expect((await publishedProof()).at(-1)).toEqual({ branch: "dispand/hello", sha: head, confirmed: true });
   expect(await s.context.db.select({ sha: publishedBranches.sha, pullRequest: publishedBranches.pullRequest }).from(publishedBranches)).toEqual([
     { sha: head, pullRequest: 7 },
   ]);
@@ -1212,6 +1226,15 @@ test("a stack is published as one: every branch lands or none does, then its pul
     },
   });
   expect([onHost("refs/heads/dispand/a"), onHost("refs/heads/dispand/b")]).toEqual([tipA, tipB]);
+  // Its Job's proof keeps each branch it published, at the commit GitHub, read back, has.
+  const publishedProof = async () =>
+    ((await s.context.db.select({ proof: runs.proof }).from(runs).where(eq(runs.id, s.runId)))[0]!.proof ?? []).flatMap((p) =>
+      p.kind === "published" ? [{ branch: p.branch, sha: p.sha, confirmed: p.confirmed }] : [],
+    );
+  expect(await publishedProof()).toEqual([
+    { branch: "dispand/a", sha: tipA, confirmed: true },
+    { branch: "dispand/b", sha: tipB, confirmed: true },
+  ]);
   expect(s.api.seen.map((r) => r.body)).toEqual([
     { title: "A", head: "dispand/a", base: "main", body: "", draft: false },
     { title: "B", head: "dispand/b", base: "dispand/a", body: "", draft: false },
@@ -1304,4 +1327,19 @@ test("a lost answer is looked for on GitHub: what it proves settles the call, an
     ]),
   ).toBe("unknown");
   expect(await pushLanded(`${s.upstream.url}/acme/gone.git`, basic, [{ branch: "dispand/found", newSha: at }])).toBe("unknown");
+
+  // The push's own answer lost, though the host took it: the branch, at its commit, proves it landed, which confirms its Job's
+  // proof without reading the host again.
+  const taken = await stage("dispand/taken");
+  s.upstream.loses.push = true;
+  expect(await s.publish({ repository: "acme/api", branch: "dispand/taken", staged: taken.id })).toMatchObject({ result: { isError: false } });
+  s.upstream.loses.push = false;
+  const [run] = await s.context.db.select({ proof: runs.proof }).from(runs).where(eq(runs.id, s.runId));
+  expect(run!.proof!.filter((p) => p.kind === "published" && p.branch === "dispand/taken")).toEqual([
+    { kind: "published", repository: "acme/api", branch: "dispand/taken", sha: taken.newSha, confirmed: true, at: expect.any(String) },
+  ]);
+  // Nothing to confirm, or a Job gone since, changes nothing.
+  await confirmPublished(s.context.db, s.runId, new Date().toISOString(), []);
+  await confirmPublished(s.context.db, "run_gone", new Date().toISOString(), [{ repository: "acme/api", branch: "dispand/taken", sha: taken.newSha }]);
+  expect((await s.context.db.select({ proof: runs.proof }).from(runs).where(eq(runs.id, s.runId)))[0]!.proof).toEqual(run!.proof);
 });

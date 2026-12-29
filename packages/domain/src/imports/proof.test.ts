@@ -22,6 +22,13 @@ test("an imported row check names no version but stays deleted, and a Job whose 
   expect(proofOf(null, false)).toBeNull();
 });
 
+test("an imported publication is the file's word: never confirmed here, and marked imported", () => {
+  const published = { kind: "published" as const, repository: "acme/shop", branch: "fix/login", sha: "c".repeat(40), confirmed: true, at };
+  expect(proofOf([published], false)).toEqual([{ ...published, confirmed: false, imported: true }]);
+  // Its branch is a name its agent chose: gone with the Job's content.
+  expect(proofOf([published], true)).toEqual([]);
+});
+
 test("a trigger's check command is never restored: no manager here set it; a check that was only one is none", () => {
   const passes = { command: "npm test", repository: "https://github.com/a/b", branch: "main", minutes: 20, tries: 3 };
   expect(checkOf({ wroteIn: { tableId: "t1" }, rowMeets: null, passes })).toEqual({ wroteIn: "t1" });

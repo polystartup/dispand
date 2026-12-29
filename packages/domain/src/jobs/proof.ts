@@ -42,11 +42,14 @@ export async function setCheck(tx: Tx, runId: string, requestId: string, item: J
  */
 export function proofWord(proof: JobProof[] | null): "checked" | "notChecked" | "checking" | null {
   // Its agent's early checks (`check_now`) only tell it: its end goes by the others.
-  proof = proof?.filter((p) => p.kind !== "check" || !p.early) ?? null;
+  // A published branch is what the Job sent, never a check.
+  proof = proof?.filter((p) => (p.kind !== "check" || !p.early) && p.kind !== "published") ?? null;
   if (proof?.some((p) => p.kind === "check" && p.at === null)) return "checking";
   // Only the last runner check counts: an earlier one was cut and ran again.
   const last = proof?.findLast((p) => p.kind === "check");
-  const checks = (proof ?? []).filter((p): p is Exclude<JobProof, { kind: "claim" }> => p.kind !== "claim" && (p.kind !== "check" || p === last));
+  const checks = (proof ?? []).filter(
+    (p): p is Exclude<JobProof, { kind: "claim" | "published" }> => p.kind !== "claim" && p.kind !== "published" && (p.kind !== "check" || p === last),
+  );
   if (checks.length) return checks.every((p) => p.passed) ? "checked" : null;
   return proof?.length ? "notChecked" : null;
 }

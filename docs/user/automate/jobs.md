@@ -85,9 +85,10 @@ When your [retention](../workspace/retention.md) settings remove a Job's content
 A Job's page shows a **Proof** block when there is something to show:
 
 - **Checked by Dispand**: each check of its trigger's **Done when**, made by Dispand as the Job ended, passed or not, with its time. A command's check names the commit it ran on and its exit code, and **What the check wrote** shows the end of its output; while it runs it says **Checking** *branch*… While its agent corrects a failed check, it says **Correcting (try 2 of 3)** under it, as the Job lists do. A check the agent ran itself while it worked says so: it doesn't count. A Job accepted at the end of its tries shows **Accepted without proof by** *person* under its failed check, and one marked failed says so. See [Triggers](triggers.md).
+- **Published commit** *sha* **to** *branch*: each branch the Job's **publish_branch** pushed to GitHub, with the commit it sent. Under it, **GitHub confirmed it has this commit** when Dispand read the branch back from GitHub after the push and found that commit; otherwise it says Dispand couldn't confirm it (GitHub didn't answer, or showed another commit). A Job from an imported workspace says its push came from the imported file, which Dispand didn't see. This is what the Job sent, not a check.
 - **The agent says: …**: what the agent reports it checked (the tests it ran, their result), in muted text. These are the agent's own words: Dispand didn't check them, and they never make a Job succeed.
 
-The Job lists say **Checked** for a Job whose checks all passed, **Checking…** while a command's check runs, and **Not checked** for one that has only the agent's words. Once retention removes a Job's content, its checks stay and the agent's words and a command's output go.
+The Job lists say **Checked** for a Job whose checks all passed, **Checking…** while a command's check runs, and **Not checked** for one that has only the agent's words. Once retention removes a Job's content, its checks stay, and the agent's words, the commits it published (on its page, not the branches on GitHub) and a command's output go.
 
 A Job started by **Try it** on a trigger is tagged **Trial** in every list, and its page opens with a banner saying it is a trial and that what you approve happens for real. See [Triggers](triggers.md).
 

@@ -21,10 +21,12 @@ export function RunProof({ proof, correcting }: { proof: Proof[] | undefined; co
   const people = useQuery({ ...orpc.agents.people.queryOptions(), enabled: !!accepted });
   if (!proof?.length) return null;
   const tableName = (id: string) => tables.data?.find((x) => x.id === id)?.name ?? t("proof.aTable");
-  const checks = proof.filter((p) => p.kind !== "claim");
+  const checks = proof.filter((p) => p.kind !== "claim" && p.kind !== "published");
   // The check its agent corrects: its end's last one, not one of its own early ones (`check_now`).
   const fixing = correcting ? checks.findLast((p) => p.kind === "check" && !p.early) : undefined;
   const claims = proof.filter((p) => p.kind === "claim");
+  // What its publish_branch pushed: the commit, and whether GitHub, read back, had it. Never a check.
+  const published = proof.filter((p) => p.kind === "published");
   const checkLine = (p: Extract<Proof, { kind: "check" }>) => {
     const of = { sha: p.sha?.slice(0, 7), branch: p.branch };
     if (p.at === null) return t("proof.checking", of);
@@ -41,7 +43,7 @@ export function RunProof({ proof, correcting }: { proof: Proof[] | undefined; co
     const name = people.data ? (people.data.find((x) => x.id === d.by)?.name ?? t("formerMember")) : t("someone");
     return t("proof.accepted", { name, when: format.dateTimeSeconds(d.at) });
   };
-  const line = (p: Exclude<Proof, { kind: "claim" }>) =>
+  const line = (p: Exclude<Proof, { kind: "claim" | "published" }>) =>
     p.kind === "check"
       ? checkLine(p)
       : p.kind === "wrote"
@@ -70,6 +72,18 @@ export function RunProof({ proof, correcting }: { proof: Proof[] | undefined; co
                 <pre className="mt-1 max-h-80 overflow-auto whitespace-pre-wrap break-words rounded-lg bg-[var(--line)] p-2 text-[12px]">{p.output}</pre>
               </details>
             )}
+          </li>
+        ))}
+        {published.map((p, i) => (
+          <li key={`p${i}`} className="py-2">
+            <p className="break-words text-[14px] font-medium">
+              {t("proof.published", { sha: p.sha.slice(0, 7), branch: p.branch, repository: p.repository })}
+            </p>
+            <p className="text-[13px] text-muted">
+              {p.imported
+                ? t("proof.publishedImported")
+                : t(p.confirmed ? "proof.publishedConfirmed" : "proof.publishedUnconfirmed", { when: format.dateTimeSeconds(p.at) })}
+            </p>
           </li>
         ))}
         {claims.map((p, i) => (
