@@ -1267,6 +1267,10 @@ export const runs = pgTable(
     index("runs_agent_idx").on(t.agentId, t.createdAt),
     index("runs_status_idx").on(t.status),
     index("runs_root_idx").on(t.rootId),
+    // The Jobs a change started, by its event (`pages/timeline-read.ts`): a row taken again keeps its earlier ones.
+    index("runs_cause_event_idx")
+      .on(sql`(${t.cause}->>'eventId')`)
+      .where(sql`${t.cause}->>'eventId' is not null`),
     // A person's runs in a workspace, newest first (`runs.list`, read backwards, and its cursor).
     index("runs_owner_idx").on(t.ownerId, t.workspaceId, t.createdAt, t.id),
     // A workspace's runs, newest first, who may read each checked on the way (`jobs.list`).

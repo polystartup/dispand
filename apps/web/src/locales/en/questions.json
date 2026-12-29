@@ -884,7 +884,7 @@
         "askApproval": "Ask {{names}} to approve, on your click in the page: {{tables}}. Whoever approves makes the change with their own rights",
         "seeJobs": "See the workspace's Jobs and how they go, never a conversation's",
         "seeTriggerEvents": "See what the workspace's triggers did: what came in, what waited, what started a Job and what was refused, never a private trigger's",
-        "seeTimeline": "Follow rows of {{tables}} from start to end: their changes, what triggers and work lists did with them, the Jobs they started, and who answered those Jobs' questions and approvals, and when",
+        "seeTimeline": "Follow rows of {{tables}} from start to end: their changes, what triggers and work lists did with them, the Jobs they started and what those Jobs waited for, and who answered their questions and approvals, and when",
         "seeWorkLists": "See the work lists of {{tables}}: what is next, what is being worked on, and why rows wait",
         "seeSpending": "See what the workspace spent this month, by agent, your private agents in one unnamed line",
         "stopJobs": "Stop Jobs you started yourself, on your click in the page",

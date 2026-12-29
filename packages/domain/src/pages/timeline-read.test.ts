@@ -1,13 +1,14 @@
 import { call } from "@orpc/server";
-import { eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { expect, onTestFinished, test } from "vitest";
-import { eventFires, events, harnesses, questions, runs, takeRows, triggers, workspaceMembers } from "../db/schema.ts";
+import { eventFires, events, harnesses, questions, runs, stepRuns, takeRows, triggers, waits, workspaceMembers } from "../db/schema.ts";
 import { Engine } from "../engine/engine.ts";
 import { Scheduler } from "../engine/scheduler.ts";
 import { FakeAdapter } from "../engine/test-support.ts";
 import { router } from "../rpc/router.ts";
 import { asCli, ownerContext, personContext, runnerWithClis } from "../runners/test-support.ts";
 import { buildPage } from "./build.ts";
+import { causedBy } from "./timeline-read.ts";
 import type { Powers } from "./powers.ts";
 
 // One row's timeline on a page: its changes, what triggers did with them, its take, the Job it started and who answered
@@ -141,11 +142,11 @@ test("what a trigger did with a change, never a private trigger's; a Job a page 
   expect(steps.filter((t) => t.kind !== "change").map((t) => t.jobId)).toEqual([null, null]);
 });
 
-test("a row taken again names its latest Job; a take with no Job left tells nothing but that it waits again; a list moved to a closed table tells nothing", async () => {
+test("a row taken again keeps its earlier Job; a take with no Job left tells nothing but that it waits again; a list moved to a closed table tells nothing", async () => {
   const s = await setup();
   await s.scheduler.tick();
   const [first] = await s.owner.db.select().from(runs);
-  // Taken again: its fire and its take now name the new Job only, and so does the timeline.
+  // Taken again: its fire and its take now name the new Job only, which the earlier one's cause still ties to the row.
   const { causeItemId: _, ...copy } = first!;
   await s.owner.db
     .insert(runs)
@@ -154,7 +155,14 @@ test("a row taken again names its latest Job; a take with no Job left tells noth
   await s.owner.db.update(takeRows).set({ runId: "run_again" });
   const id = await s.page({ seeTimeline: [s.tickets.id] });
   const jobs = (await s.timeline(id, s.pat)).filter((t) => t.kind === "job").map((t) => t.jobId);
-  expect(jobs).toEqual(["run_again"]);
+  expect(jobs).toEqual([first!.id, "run_again"]);
+  // The earlier one, which no fire or take names, still after the change that started it, though its time is its transaction's start.
+  await s.owner.db
+    .update(runs)
+    .set({ createdAt: new Date(first!.createdAt.getTime() - 3_600_000) })
+    .where(eq(runs.id, first!.id));
+  const kinds = (await s.timeline(id, s.pat)).map((t) => t.kind);
+  expect(kinds.indexOf("job")).toBeGreaterThan(kinds.indexOf("change"));
   // Its Job deleted since: what it came to is the Job's to tell, so the take goes, stopped too, as a drop with no Job looks the
   // same; back on the list, it shows from when it waits again.
   await s.owner.db.update(takeRows).set({ runId: null, state: "stopped" });
@@ -205,6 +213,51 @@ test("changes in the row's own order, even when the later one's transaction bega
     ["updated", false],
     ["deleted", false],
   ]);
+});
+
+test("a Job's waits: what it waited for and how it ended, never what it watched or what met it", async () => {
+  const s = await setup();
+  await s.scheduler.tick();
+  const [job] = await s.owner.db.select({ id: runs.id, workspaceId: runs.workspaceId }).from(runs);
+  const [step] = await s.owner.db.select({ id: stepRuns.id }).from(stepRuns).where(eq(stepRuns.runId, job!.id));
+  const now = Date.now();
+  const later = (minutes: number) => new Date(now + minutes * 60_000);
+  await s.owner.db.insert(waits).values([
+    {
+      id: "w_row",
+      stepRunId: step!.id,
+      runId: job!.id,
+      workspaceId: job!.workspaceId,
+      kind: "row",
+      tableId: s.tickets.id,
+      filters: [{ fieldId: "f", op: "eq", value: "the watched words" }] as never,
+      metBy: "ev_secret",
+      dueAt: later(60),
+      state: "met",
+      createdAt: later(1),
+      settledAt: later(2),
+    },
+    { id: "w_time", stepRunId: step!.id, runId: job!.id, workspaceId: job!.workspaceId, kind: "time", dueAt: later(90), createdAt: later(3) },
+  ]);
+  const id = await s.page({ seeTimeline: [s.tickets.id] });
+  const steps = await s.timeline(id, s.pat);
+  expect(steps.filter((t) => t.kind === "wait")).toEqual([
+    { kind: "wait", at: later(1), jobId: job!.id, waitsFor: "row", state: "met", dueAt: later(60), settledAt: later(2) },
+    { kind: "wait", at: later(3), jobId: job!.id, waitsFor: "time", state: "waiting", dueAt: later(90), settledAt: null },
+  ]);
+  expect(steps.map((t) => t.kind).slice(-2)).toEqual(["wait", "wait"]);
+  expect(JSON.stringify(steps)).not.toMatch(/watched words|ev_secret/);
+});
+
+test("a row's earlier Jobs are found through the index on their cause, not by reading every Job", async () => {
+  const s = await setup();
+  const plan = await s.owner.db.transaction(async (tx) => {
+    // Too few rows here for the planner to prefer an index of its own accord: this asks whether it can use one at all.
+    await tx.execute(sql`set local enable_seqscan = off`);
+    const ofRow = and(eq(events.tableId, s.tickets.id), eq(events.rowId, s.row.id));
+    return tx.execute(sql`explain ${causedBy(tx, s.owner.workspaceId, ofRow, undefined)}`);
+  });
+  expect(JSON.stringify(plan)).toContain("runs_cause_event_idx");
 });
 
 test("only a table its power names and its opener opens; a Read-only person is refused it", async () => {

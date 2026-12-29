@@ -164,10 +164,12 @@ and its `at`:
 - `take`: `{ triggerId, triggerName, agentName, state, jobId }`, where a work list's last pick left it (a row changed since
   waits again, which `work_list` tells);
 - `job`: `{ jobId, agentName, status, finishedAt }`, a Job it started;
+- `wait`: `{ jobId, waitsFor, state, dueAt, settledAt }`, one of those Jobs waiting for a `time`, `linked` Jobs, an
+  `event` or a `row`, and how it ended (`met`, `timedOut`, `unmet`, `ended`, `cancelled`);
 - `question` and `approval`: `{ jobId, status, answeredAt, answeredBy }`, asked by one of those Jobs, `answeredBy`
   being a name, or null while it waits, when nobody answered, when a private agent did or when the person has left the workspace.
   Only changes made while the table's changes were events (a primitive table, "Changes to its rows are events") are
-  there, kept if that is turned off later. It gives the first 100 of each part, Questions and Approvals together; a row taken again names its latest Job only. A Job is named only when the
+  there, kept if that is turned off later. It gives the first 100 of each part, Questions and Approvals together. A Job is named only when the
   person may see it in a page, and a take only then (or while it waits);
   a private trigger's steps are never given, nor what changed
   or a question's words. Name the row with `read` on the same table. A table it doesn't name, or one the person may not

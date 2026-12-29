@@ -4,8 +4,24 @@ import { z } from "zod";
 import { hiddenTables, inScope, marksOf, reachOf, tableCaller } from "../data/table-access.ts";
 import type { TableScope } from "../platform/bundles.ts";
 import { inSnapshot, type Tx } from "../db/client.ts";
-import { agents, type AnsweredBy, eventFires, events, questions, RUN_STATUSES, runs, TAKE_STATES, takeRows, triggers, user } from "../db/schema.ts";
+import {
+  agents,
+  type AnsweredBy,
+  eventFires,
+  events,
+  questions,
+  RUN_STATUSES,
+  runs,
+  TAKE_STATES,
+  takeRows,
+  triggers,
+  user,
+  WAIT_KINDS,
+  WAIT_STATES,
+  waits,
+} from "../db/schema.ts";
 import { memberOf } from "../agents/escalations.ts";
+import { notTrial } from "../engine/kept-input.ts";
 import { visibleJobs } from "../jobs/procedures.ts";
 import { message } from "../messages/index.ts";
 import type { PageRead } from "./reads.ts";
@@ -58,6 +74,15 @@ const Step = z.discriminatedUnion("kind", [
     agentName: z.string().nullable().describe("Null for a private agent's or a deleted one's"),
     status: z.enum(RUN_STATUSES),
     finishedAt: z.date().nullable(),
+  }),
+  z.object({
+    kind: z.literal("wait"),
+    at: z.date().describe("When its Job began to wait"),
+    jobId: z.string(),
+    waitsFor: z.enum(WAIT_KINDS).describe("A time, other Jobs ending, a change or item on a source, or a row meeting filters"),
+    state: z.enum(WAIT_STATES),
+    dueAt: z.date().describe("Its moment, or when it times out"),
+    settledAt: z.date().nullable(),
   }),
   z.object({
     kind: z.enum(["question", "approval"]),
@@ -150,9 +175,10 @@ export const timelineRead: PageRead = {
         .orderBy(asc(takenAt), asc(takeRows.id))
         .limit(SHOWN);
       const writers = changes.flatMap((c) => (c.actor.type === "user" ? [] : [c.actor.runId]));
-      // shortcut: a row taken again names its latest Job only, as its fire and take hold no other; finding the earlier ones by their
-      // cause's event id scans the agent's Jobs, with no index for it. Add one (a migration) if a row's retries must show.
-      const started = [...new Set([...fires, ...takes].flatMap((s) => (s.runId ? [s.runId] : [])))];
+      // Every Job a change of the row started, by its cause (`runs_cause_event_idx`): a row taken again keeps its earlier Jobs,
+      // whose ids its fire and take no longer hold. Only the cause's event id is read, never what the Job was told.
+      const caused = await causedBy(tx, context.access.workspaceId, ofRow, and(told, readable));
+      const started = [...new Set([...caused.map((c) => c.id), ...[...fires, ...takes].flatMap((s) => (s.runId ? [s.runId] : []))])];
       const asked = [...new Set([...writers, ...started])];
       const jobs = asked.length
         ? await tx
@@ -174,6 +200,11 @@ export const timelineRead: PageRead = {
       // The Jobs the row started, the first the page may name, oldest first.
       const ran = jobs.filter((j) => started.includes(j.id)).slice(0, SHOWN);
       // Of every one it started that the page may name, cut at their own first lines.
+      // Their waits: what each waited for and how it ended, never what it watched (its filters are the run's content) nor what met it.
+      const waited = await waitsOf(
+        tx,
+        jobs.flatMap((j) => (started.includes(j.id) ? [j.id] : [])),
+      );
       const decisions = await decisionsOf(
         tx,
         context.access.workspaceId,
@@ -217,6 +248,7 @@ export const timelineRead: PageRead = {
           status: j.status,
           finishedAt: j.finishedAt,
         })),
+        ...waited.map((w): Step => ({ kind: "wait", ...w })),
         ...decisions.map((d): Step => ({
           kind: d.kind as "question" | "approval",
           at: d.at,
@@ -227,7 +259,7 @@ export const timelineRead: PageRead = {
         })),
       ];
       // A take back on the list keeps its last Job's id, which didn't start from it.
-      return inOrder(steps, changes, [...fires, ...takes.map((t) => (t.state === "waiting" ? { ...t, runId: null } : t))]);
+      return inOrder(steps, changes, [...fires, ...takes.map((t) => (t.state === "waiting" ? { ...t, runId: null } : t))], caused);
     }),
 };
 
@@ -284,10 +316,10 @@ const decisionsOf = (tx: Tx, workspaceId: string, ids: string[]) =>
 
 type Caused = { at: Date; eventId: string | null; runId: string | null };
 
-function inOrder(steps: Step[], changes: { at: Date; eventId: string }[], caused: Caused[]): Step[] {
+function inOrder(steps: Step[], changes: { at: Date; eventId: string }[], caused: Caused[], started: { id: string; eventId: string }[]): Step[] {
   // Oldest first; at one time, in the order a task goes: a change, what a trigger made of it, its take, its Job, its questions.
   // A change sorts at the latest time of those before it, so the row's order holds, and what triggers made of it no earlier.
-  const order = ["change", "fire", "take", "job", "question", "approval"];
+  const order = ["change", "fire", "take", "job", "wait", "question", "approval"];
   const changeAt = new Map<string, number>();
   let latest = 0;
   for (const c of changes) {
@@ -299,6 +331,8 @@ function inOrder(steps: Step[], changes: { at: Date; eventId: string }[], caused
   const sortAt = [...changes.map((c) => changeAt.get(c.eventId)!), ...caused.map(after)];
   // A Job no earlier than what started it: its time, too, is its transaction's start.
   const startedAt = new Map<string, number>();
+  // An earlier Job of a row taken again, which no fire or take names any more: no earlier than the change that started it.
+  for (const j of started) startedAt.set(j.id, changeAt.get(j.eventId) ?? 0);
   for (const s of caused) if (s.runId) startedAt.set(s.runId, Math.max(startedAt.get(s.runId) ?? 0, after(s)));
   const when = new Map(steps.map((t, i) => [t, sortAt[i] ?? (t.kind === "job" ? Math.max(t.at.getTime(), startedAt.get(t.jobId) ?? 0) : t.at.getTime())]));
   return steps.sort((x, y) => when.get(x)! - when.get(y)! || order.indexOf(x.kind) - order.indexOf(y.kind));
@@ -310,3 +344,29 @@ function answererOf(d: { answeredBy: AnsweredBy | null; personName: string | nul
   if (d.answeredBy?.type === "agent" && d.agentAccess === "workspace") return d.agentName;
   return null;
 }
+
+/**
+ * The Jobs a change of the row started, from its changes to each Job by its cause's event id (`runs_cause_event_idx`), never by
+ * reading the workspace's Jobs: the first 100, oldest first.
+ */
+export const causedBy = (tx: Tx, workspaceId: string, ofRow: SQL | undefined, told: SQL | undefined) =>
+  tx
+    .select({ id: runs.id, eventId: events.id })
+    .from(events)
+    .innerJoin(runs, eq(sql`(${runs.cause}->>'eventId')`, events.id))
+    .innerJoin(triggers, eq(triggers.id, runs.triggerId))
+    .innerJoin(agents, eq(agents.id, triggers.agentId))
+    .where(and(ofRow, eq(events.workspaceId, workspaceId), notTrial, told))
+    .orderBy(asc(runs.createdAt), asc(runs.id))
+    .limit(SHOWN);
+
+/** The waits of these Jobs, oldest first: their kind, state and times only. */
+const waitsOf = (tx: Tx, ids: string[]) =>
+  ids.length
+    ? tx
+        .select({ at: waits.createdAt, jobId: waits.runId, waitsFor: waits.kind, state: waits.state, dueAt: waits.dueAt, settledAt: waits.settledAt })
+        .from(waits)
+        .where(inArray(waits.runId, ids))
+        .orderBy(asc(waits.createdAt), asc(waits.id))
+        .limit(SHOWN)
+    : [];
