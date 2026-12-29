@@ -138,6 +138,22 @@ test("a workspace reads back as written through the encrypted container, with a 
   }
 });
 
+test("an archive written with age 0.3.1 still opens: with its passphrase, and with its move's X25519 key", async () => {
+  // Sealed by this code on age-encryption 0.3.1 (`fixtures/`): a test key, which opens nothing else.
+  const identity = "AGE-SECRET-KEY-13ZX9C4MWDE9KAAQA6GQSGF2VEAJMDET6HQGN4GSJEF4GS3822ZJSGWRQ9T";
+  for (const [name, key] of [
+    ["age-0.3.1-passphrase.age", PASSPHRASE],
+    ["age-0.3.1-move.age", { identity }],
+  ] as const) {
+    const archive = await openArchive(each([await readFile(join(import.meta.dirname, "fixtures", name))]), key, dir, ROOM);
+    const read = await readArchive(archive);
+    if (!read.ok) throw new Error(JSON.stringify(read.problems));
+    expect(read.model).toMatchObject({ workspace: "Acme" });
+    expect(await all(read.model.rows)).toMatchObject([{ id: "r1", cells: { f1: "Acme" } }]);
+    await archive.close();
+  }
+});
+
 test("what waits on disk, while writing and while reading, is encrypted", async () => {
   const secret = "a-secret-in-a-row";
   async function onDisk() {
