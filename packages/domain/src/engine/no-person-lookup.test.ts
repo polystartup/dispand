@@ -46,7 +46,7 @@ const ALLOWED: [string, string, string, number, Kind][] = [
   [
     "access/limits.ts",
     "limitsOpen",
-    "return and(eq(runLimits.itemType, kind), or(item(OPENS[kind](caller)), and(not(item()), sql`${run.ownerId} = ${person}`)));",
+    "return and(eq(runLimits.itemType, kind), or(item(openTo(kind, caller)), and(not(item()), sql`${run.ownerId} = ${person}`)));",
     1,
     "identity",
   ],

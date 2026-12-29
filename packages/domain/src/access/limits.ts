@@ -10,7 +10,8 @@ import { type CheckedKind, KINDS } from "./kinds.ts";
 const CHECKED = Object.keys(KINDS) as CheckedKind[];
 
 /** What opening an item of each kind takes, as every procedure checks it: a trigger, its agent too. */
-const OPENS: Record<CheckedKind, (caller: Caller) => SQL> = { agent: openAgent, trigger: openTrigger };
+/** Whether `caller` may open an item of `kind`, as a condition on its row. */
+const openTo = (kind: CheckedKind, caller: Caller): SQL => (kind === "agent" ? openAgent(caller) : openTrigger(caller));
 
 /**
  * Whether `caller` may open every restricted item the run `run` used, as a condition on its row: one `not exists` per
@@ -31,7 +32,7 @@ export function limitsOpen(caller: Caller, run: { id: Column; ownerId: Column })
           .from(table)
           .where(and(eq(table.id, runLimits.itemId), condition)),
       );
-    return and(eq(runLimits.itemType, kind), or(item(OPENS[kind](caller)), and(not(item()), sql`${run.ownerId} = ${person}`)));
+    return and(eq(runLimits.itemType, kind), or(item(openTo(kind, caller)), and(not(item()), sql`${run.ownerId} = ${person}`)));
   };
   const open = or(notInArray(runLimits.itemType, CHECKED), ...CHECKED.map(opens))!;
   return notExists(
