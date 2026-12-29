@@ -9,7 +9,7 @@ import { inScope } from "../db/scope.ts";
 import type { Tx } from "../skills/procedures.ts";
 import { errorKind } from "../log.ts";
 import { message, reasonOf, type Text } from "../messages/index.ts";
-import { type InitialContext, managerProcedure, notJob } from "../rpc/context.ts";
+import { type InitialContext, notJob, permittedTo } from "../rpc/context.ts";
 import { recordError, tracer } from "../telemetry/index.ts";
 import { ORGANIZATION_HEADER, WORKSPACE_HEADER } from "../workspace/authorize.ts";
 import { counts, findPlugin, Id, type PluginRow } from "./common.ts";
@@ -239,7 +239,7 @@ export function quietUpdate(app: App, place: Place, pluginId: string, sha?: stri
  * Turns a plugin's update by itself on or off, a manager's own act. On needs a marketplace's versions (not a skill site's,
  * not a generated plugin's) and, with plugin scans, a finished scan of the installed version that isn't malware.
  */
-export const setAutoUpdate = managerProcedure
+export const setAutoUpdate = permittedTo("plugins")
   .use(notJob)
   .input(Id.extend({ on: z.boolean() }))
   .handler(async ({ input, context }) => {

@@ -7,7 +7,8 @@ import { say, stored } from "../messages/index.ts";
 import { AuditListInput } from "../audit/list.ts";
 import { ALL_TOOLS } from "./call.ts";
 import { proposable } from "./proposals.ts";
-import { manager } from "../rpc/context.ts";
+import { PERMISSIONS } from "../db/schema.ts";
+import { manager, permitted } from "../rpc/context.ts";
 import { englishSetup, englishStored, NOT_TOOLS, PLATFORM_TOOLS, procedureOf, procedurePaths } from "./tools.ts";
 
 const toolPaths = PLATFORM_TOOLS.map((t) => t.path);
@@ -378,6 +379,8 @@ test("every item tool marks whether its procedure is a manager's, as the procedu
     spending_set_plan_limit: false,
   };
   expect(items.filter((tool) => tool.run).map((tool) => tool.name)).toEqual(Object.keys(RUN_HERE));
-  const managers = (tool: (typeof items)[number]) => (tool.run ? RUN_HERE[tool.name] : middlewares(tool.path).includes(manager));
+  // A permission gate stands for the manager's while managers alone hold it: `rpc/managers-only-readers.test.ts` › "a permission that opens such a procedure…".
+  const gated = (path: string) => middlewares(path).includes(manager) || PERMISSIONS.some((p) => middlewares(path).includes(permitted[p]));
+  const managers = (tool: (typeof items)[number]) => (tool.run ? RUN_HERE[tool.name] : gated(tool.path));
   expect(items.filter((tool) => (tool.manager === true) !== managers(tool)).map((tool) => tool.name)).toEqual([]);
 });

@@ -24,7 +24,7 @@ import { hiddenTables, tableCaller } from "../data/table-access.ts";
 import { message } from "../messages/index.ts";
 import { lockConsults } from "../engine/consults.ts";
 import { lockAgents, lockTables, lockTriggers } from "../engine/step-rows.ts";
-import { managerProcedure, memberProcedure, notJob } from "../rpc/context.ts";
+import { memberProcedure, notJob, permittedTo } from "../rpc/context.ts";
 import { type Tx } from "../skills/procedures.ts";
 import { recordToolUpdated } from "../tools/procedures.ts";
 import { managing, recordTrigger } from "../triggers/procedures.ts";
@@ -207,7 +207,7 @@ export const Choices = z.record(z.string().max(100), z.enum(["keep", "delete"]))
  * it loses it. Only what `uninstallPreview` showed is applied (`reviewed`), and the choices are
  * checked as a whole first (`checkChoices`).
  */
-export const uninstall = managerProcedure
+export const uninstall = permittedTo("plugins")
   .use(notJob)
   .input(Id.extend({ reviewed: z.string().length(64), choices: Choices }))
   .handler(({ input, context }) =>

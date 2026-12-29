@@ -1,5 +1,5 @@
 import { call } from "@orpc/server";
-import { eq, getTableColumns } from "drizzle-orm";
+import { and, eq, getTableColumns, isNull } from "drizzle-orm";
 import { z } from "zod";
 import { members } from "../agents/escalations.ts";
 import { agents } from "../agents/procedures.ts";
@@ -13,7 +13,7 @@ import { errorKind } from "../log.ts";
 import { memoriesRouter } from "../memory/procedures.ts";
 import { pages } from "../pages/procedures.ts";
 import { MAX_ITEMS } from "../platform/proposals.ts";
-import { managerProcedure } from "../rpc/context.ts";
+import { permittedTo } from "../rpc/context.ts";
 import { runners } from "../runners/procedures.ts";
 import { skills } from "../skills/procedures.ts";
 import { agentLimitsOf, DEFAULT_JOB_LIMIT_CENTS, limitsOf, triggerLimitsOf } from "../spending/limits.ts";
@@ -170,7 +170,11 @@ async function readSetup(caller: PluginContext) {
       ...(await limited(triggerRows, (id) => triggerLimitsOf(db, workspaceId, id, new Date()))),
     ],
     people: await members(db, workspaceId),
-    teams: await db.select({ name: teams.name }).from(teams).where(eq(teams.workspaceId, workspaceId)).orderBy(teams.name),
+    teams: await db
+      .select({ name: teams.name })
+      .from(teams)
+      .where(and(eq(teams.workspaceId, workspaceId), isNull(teams.builtin)))
+      .orderBy(teams.name),
   };
 }
 type Setup = Awaited<ReturnType<typeof readSetup>>;
@@ -670,27 +674,29 @@ async function setupExport(caller: PluginContext, { business, pick }: z.infer<ty
 }
 
 /** `plugins.exportSetup`: a manager takes the workspace's setup out as a draft. A download, and only it, writes an Audit row, of counts. */
-export const exportSetup = managerProcedure.input(ExportInput).handler(({ input, context }) =>
-  inSpan(traces, "plugins.exportSetup", {}, errorKind, async (span) => {
-    const result = await setupExport(context, input);
-    const { draft, leftBehind, flags } = result;
-    const counts = {
-      tables: draft.tables.length,
-      tools: toolCount(draft),
-      agents: draft.agents.length,
-      triggers: draft.triggers.length,
-      workflows: draft.workflows.length,
-      leftBehind: leftBehind.reduce((n, l) => n + l.names.length, 0),
-      flagged: flags.length,
-    };
-    span.setAttributes(Object.fromEntries(Object.entries(counts).map(([key, n]) => [`dispand.export.${key}`, n])));
-    if (input.download)
-      await recordAudit(context.db, {
-        ...calledBy(context),
-        action: "setup.exported",
-        resource: { type: "workspace", id: context.access.workspaceId },
-        details: counts,
-      });
-    return result;
-  }),
-);
+export const exportSetup = permittedTo("plugins")
+  .input(ExportInput)
+  .handler(({ input, context }) =>
+    inSpan(traces, "plugins.exportSetup", {}, errorKind, async (span) => {
+      const result = await setupExport(context, input);
+      const { draft, leftBehind, flags } = result;
+      const counts = {
+        tables: draft.tables.length,
+        tools: toolCount(draft),
+        agents: draft.agents.length,
+        triggers: draft.triggers.length,
+        workflows: draft.workflows.length,
+        leftBehind: leftBehind.reduce((n, l) => n + l.names.length, 0),
+        flagged: flags.length,
+      };
+      span.setAttributes(Object.fromEntries(Object.entries(counts).map(([key, n]) => [`dispand.export.${key}`, n])));
+      if (input.download)
+        await recordAudit(context.db, {
+          ...calledBy(context),
+          action: "setup.exported",
+          resource: { type: "workspace", id: context.access.workspaceId },
+          details: counts,
+        });
+      return result;
+    }),
+  );

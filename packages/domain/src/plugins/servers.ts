@@ -5,7 +5,7 @@ import { z } from "zod";
 import { plugins as pluginsTable, runners, tools as toolsTable } from "../db/schema.ts";
 import { newId } from "../ids.ts";
 import type { Admitted, InitialContext } from "../rpc/context.ts";
-import { managerProcedure } from "../rpc/context.ts";
+import { permittedTo } from "../rpc/context.ts";
 import { TRANSPORTS } from "../tools/mcp.ts";
 import { createTool, Name, nameTaken, recordToolLife, refreshRunnerActions, view as toolView, Url } from "../tools/store.ts";
 import { toolName } from "./components.ts";
@@ -29,32 +29,34 @@ export const AddServerInput = z.union([
  * headers, or signs in, on the tool's page, as for any tool added by URL. It is listed in the
  * plugin's `created` and is the owner's: uninstalling the plugin keeps it.
  */
-export const addServer = managerProcedure.input(AddServerInput).handler(async ({ input, context }) => {
-  const [plugin] = await context.db
-    .select({ name: pluginsTable.name, components: pluginsTable.components, digest: pluginsTable.digest })
-    .from(pluginsTable)
-    .where(and(eq(pluginsTable.id, input.pluginId), eq(pluginsTable.workspaceId, context.access.workspaceId)));
-  if (!plugin) throw new ORPCError("NOT_FOUND", message("plugins.notFound"));
-  const server = plugin.components.mcpServers.find((s) => s.name === input.server);
-  if (!server) throw new ORPCError("BAD_REQUEST", message("plugins.server.notFound", { name: input.server }));
-  if ("runnerId" in input) return addRunnerServer(context, input, plugin, server);
-  if (server.type !== "http") throw new ORPCError("BAD_REQUEST", message("plugins.server.onRunner", { name: server.name }));
-  if (server.settings.length) throw new ORPCError("BAD_REQUEST", message("plugins.server.needsSetting", { name: server.name }));
-  // Stored before servers were added from a setup.
-  if (!server.transport) throw new ORPCError("BAD_REQUEST", message("plugins.server.updateToAdd", { name: server.name }));
-  if (server.url !== input.url || server.transport !== input.transport)
-    throw new ORPCError("CONFLICT", message("plugins.server.changed", { name: server.name }));
-  return createTool(
-    { ...context, pluginRecord: { pluginId: input.pluginId, from: `server:${server.name}` } },
-    {
-      name: toolName(server.name),
-      url: server.url,
-      transport: server.transport,
-      headers: {},
-      plugin: { id: input.pluginId, component: server.name },
-    },
-  );
-});
+export const addServer = permittedTo("plugins")
+  .input(AddServerInput)
+  .handler(async ({ input, context }) => {
+    const [plugin] = await context.db
+      .select({ name: pluginsTable.name, components: pluginsTable.components, digest: pluginsTable.digest })
+      .from(pluginsTable)
+      .where(and(eq(pluginsTable.id, input.pluginId), eq(pluginsTable.workspaceId, context.access.workspaceId)));
+    if (!plugin) throw new ORPCError("NOT_FOUND", message("plugins.notFound"));
+    const server = plugin.components.mcpServers.find((s) => s.name === input.server);
+    if (!server) throw new ORPCError("BAD_REQUEST", message("plugins.server.notFound", { name: input.server }));
+    if ("runnerId" in input) return addRunnerServer(context, input, plugin, server);
+    if (server.type !== "http") throw new ORPCError("BAD_REQUEST", message("plugins.server.onRunner", { name: server.name }));
+    if (server.settings.length) throw new ORPCError("BAD_REQUEST", message("plugins.server.needsSetting", { name: server.name }));
+    // Stored before servers were added from a setup.
+    if (!server.transport) throw new ORPCError("BAD_REQUEST", message("plugins.server.updateToAdd", { name: server.name }));
+    if (server.url !== input.url || server.transport !== input.transport)
+      throw new ORPCError("CONFLICT", message("plugins.server.changed", { name: server.name }));
+    return createTool(
+      { ...context, pluginRecord: { pluginId: input.pluginId, from: `server:${server.name}` } },
+      {
+        name: toolName(server.name),
+        url: server.url,
+        transport: server.transport,
+        headers: {},
+        plugin: { id: input.pluginId, component: server.name },
+      },
+    );
+  });
 
 type Plugin = { name: string; components: PluginComponents; digest: string | null };
 

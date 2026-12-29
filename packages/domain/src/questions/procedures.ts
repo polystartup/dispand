@@ -51,7 +51,7 @@ import { waitingCounts } from "../spending/waits.ts";
 import { PLUGIN_UPDATE } from "../plugins/conflicts.ts";
 import { approvalView } from "../plugins/resolve.ts";
 import { message } from "../messages/index.ts";
-import { inStreamScope, untilRefused, managerProcedure, memberProcedure, notJob } from "../rpc/context.ts";
+import { inStreamScope, memberProcedure, notJob, permittedTo, untilRefused } from "../rpc/context.ts";
 import { readableIds, readableRun, type RunReader } from "../workspace/access.ts";
 import { type Access, authorize } from "../workspace/authorize.ts";
 import { unlessHeld } from "../workspace/gate.ts";
@@ -709,7 +709,7 @@ async function jobLimitItem(context: { db: Db | Tx; actorId: string; access: { w
  * limit per Job still holds, by id, each with a limit of its own of `cents`; Jobs
  * that joined since stay on it. A manager's, with `budget.jobLimitAnswered`; the item closes once no Job is left on it.
  */
-const letGoOn = managerProcedure
+const letGoOn = permittedTo("budgets")
   .use(notJob)
   .input(z.object({ questionId: z.string(), runIds: JobIds, cents: JobCents }))
   .handler(async ({ input, context }) => {

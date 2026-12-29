@@ -8,7 +8,7 @@ import { organizationMembers, organizations, workspaces } from "../db/schema.ts"
 import { newId } from "../ids.ts";
 import { message } from "../messages/index.ts";
 import { seedMarketplaces } from "../plugins/marketplace-procedures.ts";
-import { managerProcedure, orgOwnerProcedure } from "../rpc/context.ts";
+import { orgOwnerProcedure, permittedTo } from "../rpc/context.ts";
 import { DisplayName } from "../text.ts";
 import { authorizeOrganization } from "./authorize.ts";
 
@@ -54,19 +54,21 @@ const create = orgOwnerProcedure.input(z.object({ name: DisplayName })).handler(
 });
 
 /** Renames the workspace the request names: its manager's or the organization owner's. */
-const rename = managerProcedure.input(z.object({ name: DisplayName })).handler(async ({ context, input }) => {
-  const { workspaceId } = context.access;
-  await context.db.transaction(async (tx) => {
-    await tx.update(workspaces).set({ name: input.name }).where(eq(workspaces.id, workspaceId));
-    await recordAudit(tx, {
-      workspaceId,
-      ownerId: context.actorId,
-      actor: { type: "user", userId: context.actorId },
-      action: "workspace.renamed",
-      resource: { type: "workspace", id: workspaceId },
+const rename = permittedTo("settings")
+  .input(z.object({ name: DisplayName }))
+  .handler(async ({ context, input }) => {
+    const { workspaceId } = context.access;
+    await context.db.transaction(async (tx) => {
+      await tx.update(workspaces).set({ name: input.name }).where(eq(workspaces.id, workspaceId));
+      await recordAudit(tx, {
+        workspaceId,
+        ownerId: context.actorId,
+        actor: { type: "user", userId: context.actorId },
+        action: "workspace.renamed",
+        resource: { type: "workspace", id: workspaceId },
+      });
     });
+    return { name: input.name };
   });
-  return { name: input.name };
-});
 
 export const lifecycle = { create, rename };

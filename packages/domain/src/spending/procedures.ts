@@ -7,7 +7,7 @@ import { agents, BUDGET_PERIODS, runs, spendingCalls, spendingLimits, stepRuns, 
 import { activeRun } from "../engine/discovery.ts";
 import { CloudFields } from "../harnesses/model.ts";
 import { message } from "../messages/index.ts";
-import { type Admitted, type InitialContext, managerProcedure, memberProcedure, notJob } from "../rpc/context.ts";
+import { type Admitted, type InitialContext, memberProcedure, notJob, permittedTo } from "../rpc/context.ts";
 import type { Db, Tx } from "../db/client.ts";
 import { emitLog, meter } from "../telemetry/index.ts";
 import { readableRun, stillReadable } from "../workspace/access.ts";
@@ -335,7 +335,7 @@ export function changeBudget(w: Writer, input: z.infer<typeof BudgetInput>): Pro
   });
 }
 
-const setBudget = managerProcedure
+const setBudget = permittedTo("budgets")
   .use(notJob)
   .input(BudgetInput)
   .handler(async ({ input, context }) => {
@@ -365,7 +365,7 @@ export function changeJobLimit(w: Writer, input: z.infer<typeof JobLimitInput>):
   });
 }
 
-const setJobLimit = managerProcedure
+const setJobLimit = permittedTo("budgets")
   .use(notJob)
   .input(JobLimitInput)
   .handler(async ({ input, context }) => {
@@ -403,7 +403,7 @@ export async function changeTimeZone(w: Writer, input: z.infer<typeof TimeZoneIn
   return changing(w, (tx, setter) => putTimeZone(tx, setter, zone, at));
 }
 
-const setTimeZone = managerProcedure
+const setTimeZone = permittedTo("budgets")
   .use(notJob)
   .input(TimeZoneInput)
   .handler(async ({ input, context }) => {
@@ -426,7 +426,7 @@ export async function changePrice(w: Writer, input: z.infer<typeof PriceInput>):
   return changing(w, (tx, at) => putPrice(tx, at, harness.id, input.model, input.price));
 }
 
-const setPrice = managerProcedure
+const setPrice = permittedTo("budgets")
   .use(notJob)
   .input(PriceInput)
   .handler(async ({ input, context }) => {
@@ -553,7 +553,7 @@ const stopJobs = memberProcedure
   });
 
 /** Drops the waiting items the confirmation named that the budget still holds: they start no Job. A manager's only. */
-const dropItems = managerProcedure
+const dropItems = permittedTo("budgets")
   .use(notJob)
   .input(z.object({ subject: WaitsSubject, pollItemIds: Ids, tableChangeIds: Ids }))
   .handler(async ({ input, context }) => {
@@ -574,7 +574,7 @@ const dropItems = managerProcedure
  * only, then lets go on what it no longer holds (`spending/items.ts`); and says whether any of what
  * it held still waits, another limit holding it (`stillWaits`).
  */
-const topUp = managerProcedure
+const topUp = permittedTo("budgets")
   .use(notJob)
   .input(
     z

@@ -1,7 +1,8 @@
 import { ORPCError, os, ValidationError } from "@orpc/server";
 import { storable } from "@dispand/runner-protocol";
 import { eq } from "drizzle-orm";
-import { type AccountShown, runs } from "../db/schema.ts";
+import { type AccountShown, type Permission, PERMISSIONS, runs } from "../db/schema.ts";
+import { can } from "../workspace/permissions.ts";
 import { inScope, refusalOf, refuses } from "../db/scope.ts";
 import { organizationRefusal } from "../workspace/gate.ts";
 import {
@@ -543,6 +544,33 @@ export async function manages(context: Pick<InitialContext, "db" | "job" | "appr
 }
 
 /**
+ * A member who holds `permission` now (`can`, `workspace/permissions.ts`). As for `manager`, a Job holds what the person
+ * it acts for holds, read at each call, or the approver of the proposal item it makes.
+ */
+export const permitted = Object.fromEntries(
+  PERMISSIONS.map((permission) => [
+    permission,
+    os.$context<InitialContext & Admitted>().middleware(async ({ context, next }) => {
+      if (!(await holds(context, permission))) throw new ORPCError("FORBIDDEN", message("workspace.managerOnly"));
+      return next();
+    }),
+  ]),
+) as Record<Permission, ReturnType<typeof os.middleware>>;
+
+/** Whether `permitted[permission]` admits a caller `member` did: for a member's read that gives more to whoever holds it. */
+export async function holds(context: Pick<InitialContext, "db" | "job" | "approvedBy"> & Admitted, permission: Permission): Promise<boolean> {
+  const { organizationId, workspaceId } = context.access;
+  if (!context.jobPlace) return can(context.db, workspaceId, context.access.userId, permission, context.access.role);
+  const persons = [context.job ? await personBehind(context.db, context.job.runId) : null, context.approvedBy].filter((id): id is string => !!id);
+  for (const userId of persons) {
+    // Their role read under them alone, as `manages` does; their teams in the run's workspace.
+    const role = await inScope({ userId }, () => authorize(context.db, userId, organizationId, workspaceId));
+    if (await can(context.db, workspaceId, userId, permission, role)) return true;
+  }
+  return false;
+}
+
+/**
  * The owner of the organization the request names, read live under the person alone; what follows
  * runs in the organization's scope, with no workspace. Never a Job. Once admitted, an organization
  * the install refuses answers its refusal.
@@ -575,8 +603,10 @@ export const signedInProcedure = base.use(signedIn);
 export const readerProcedure = base.use(reader);
 /** A member of the workspace the request names, or a Job in its run's (`member`). */
 export const memberProcedure = base.use(member);
-/** A member who manages the workspace, or a Job while the person behind it does (`manager`). */
+/** A member who manages the workspace, or a Job while the person behind it does (`manager`): a managers-only table's own gates, until tables take access lists. */
 export const managerProcedure = base.use(manager);
+/** A member who holds `permission`, or a Job while the person behind it does (`member`, then `permitted`). Not a base of its own: one per permission. */
+export const permittedTo = (permission: Permission) => base.use(member).use(permitted[permission]);
 /** The owner of the organization the request names, never a Job (`orgOwner`). */
 export const orgOwnerProcedure = base.use(orgOwner);
 

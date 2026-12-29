@@ -26,7 +26,7 @@ import { agents, heldDeliveries, organizations, triggers, workspaces, workspaceS
 import { inScope } from "../db/scope.ts";
 import { Checkpoint, checkpointOf, DEFAULT_CHECKPOINT } from "../engine/roots.ts";
 import { filesLimitOf, MIB } from "../data/files.ts";
-import { managerProcedure, memberProcedure, notJob } from "../rpc/context.ts";
+import { memberProcedure, notJob, permittedTo } from "../rpc/context.ts";
 import { limitsOf } from "../spending/limits.ts";
 import { manages } from "./authorize.ts";
 import { auditedEverywhere } from "./organization.ts";
@@ -44,30 +44,32 @@ const checkpoint = memberProcedure.handler(async ({ context }) => ({ checkpoint:
  * while the checkpoint still is that, compared in the write's transaction. A change leaves its Audit
  * row; the same checkpoint again, none.
  */
-const setCheckpoint = managerProcedure.input(z.object({ checkpoint: Checkpoint, before: Checkpoint.optional() })).handler(async ({ input, context }) => {
-  const { workspaceId } = context.access;
-  const { checkpoint, before } = input;
-  if (context.job && before === undefined) throw new ORPCError("BAD_REQUEST", message("workspace.checkpointBefore"));
-  await context.db.transaction(async (tx) => {
-    // No row is the default: the row is made first, so that its value is read, and held, before the write.
-    await tx.insert(workspaceSettings).values({ workspaceId, checkpoint: DEFAULT_CHECKPOINT }).onConflictDoNothing();
-    const own = eq(workspaceSettings.workspaceId, workspaceId);
-    const [row] = await tx.select({ now: workspaceSettings.checkpoint }).from(workspaceSettings).where(own).for("update");
-    const { now } = row!;
-    // Read once the row is held, so a role lost while it waited refuses it; the refusal undoes the row made.
-    if (context.job && !(await manages(tx, workspaceId, context.approvedBy))) throw new ORPCError("FORBIDDEN", message("workspace.approverOnly"));
-    if (before !== undefined && now !== before) throw new ORPCError("CONFLICT", message("workspace.checkpointMoved", { checkpoint: now }));
-    if (now === checkpoint) return;
-    await tx.update(workspaceSettings).set({ checkpoint }).where(own);
-    await recordAudit(tx, {
-      ...calledBy(context),
-      action: "workspace.checkpointChanged",
-      resource: { type: "workspace", id: workspaceId },
-      details: { checkpointBefore: now, checkpointAfter: checkpoint },
+const setCheckpoint = permittedTo("budgets")
+  .input(z.object({ checkpoint: Checkpoint, before: Checkpoint.optional() }))
+  .handler(async ({ input, context }) => {
+    const { workspaceId } = context.access;
+    const { checkpoint, before } = input;
+    if (context.job && before === undefined) throw new ORPCError("BAD_REQUEST", message("workspace.checkpointBefore"));
+    await context.db.transaction(async (tx) => {
+      // No row is the default: the row is made first, so that its value is read, and held, before the write.
+      await tx.insert(workspaceSettings).values({ workspaceId, checkpoint: DEFAULT_CHECKPOINT }).onConflictDoNothing();
+      const own = eq(workspaceSettings.workspaceId, workspaceId);
+      const [row] = await tx.select({ now: workspaceSettings.checkpoint }).from(workspaceSettings).where(own).for("update");
+      const { now } = row!;
+      // Read once the row is held, so a role lost while it waited refuses it; the refusal undoes the row made.
+      if (context.job && !(await manages(tx, workspaceId, context.approvedBy))) throw new ORPCError("FORBIDDEN", message("workspace.approverOnly"));
+      if (before !== undefined && now !== before) throw new ORPCError("CONFLICT", message("workspace.checkpointMoved", { checkpoint: now }));
+      if (now === checkpoint) return;
+      await tx.update(workspaceSettings).set({ checkpoint }).where(own);
+      await recordAudit(tx, {
+        ...calledBy(context),
+        action: "workspace.checkpointChanged",
+        resource: { type: "workspace", id: workspaceId },
+        details: { checkpointBefore: now, checkpointAfter: checkpoint },
+      });
     });
+    return { checkpoint };
   });
-  return { checkpoint };
-});
 
 /** How many MiB of files the organization keeps (`organizations.files_quota_bytes`): 1 MiB to 1 TiB. */
 export const FilesLimitMib = z.number().int().min(1).max(1_048_576);
@@ -81,7 +83,7 @@ const filesLimit = memberProcedure.handler(async ({ context }) => ({ mib: await 
  * raising it lets agents fill the disk. A change leaves its Audit row in each of its workspaces; the
  * same limit again, none.
  */
-const setFilesLimit = managerProcedure
+const setFilesLimit = permittedTo("settings")
   .use(notJob)
   .input(z.object({ mib: FilesLimitMib }))
   .handler(async ({ input, context }) => {
@@ -116,38 +118,40 @@ const strictPermissions = memberProcedure.handler(async ({ context }) => ({ stri
  * The owner's only: turning it off widens what agents may run unasked, so no tool or proposal can ask for it (`NOT_TOOLS`).
  * Each switch leaves its Audit row; the same choice again, none.
  */
-const setStrictPermissions = managerProcedure.input(z.object({ strict: z.boolean() })).handler(async ({ input, context }) => {
-  const { workspaceId } = context.access;
-  const { strict } = input;
-  await context.db.transaction(async (tx) => {
-    const switched = { strictPermissions: strict };
-    const from = eq(workspaceSettings.strictPermissions, !strict);
-    const rows = strict
-      ? await tx
-          .insert(workspaceSettings)
-          .values({ workspaceId, ...switched })
-          .onConflictDoUpdate({ target: workspaceSettings.workspaceId, set: switched, setWhere: from })
-          .returning({ id: workspaceSettings.workspaceId })
-      : // No row is off already: turning it off makes none.
-        await tx
-          .update(workspaceSettings)
-          .set(switched)
-          .where(and(eq(workspaceSettings.workspaceId, workspaceId), from))
-          .returning({ id: workspaceSettings.workspaceId });
-    if (!rows.length) return;
-    await recordAudit(tx, {
-      workspaceId,
-      ownerId: context.actorId,
-      actor: { type: "user", userId: context.actorId },
-      action: "workspace.strictPermissionsSwitched",
-      resource: { type: "workspace", id: workspaceId },
-      details: { status: strict ? "on" : "off" },
+const setStrictPermissions = permittedTo("settings")
+  .input(z.object({ strict: z.boolean() }))
+  .handler(async ({ input, context }) => {
+    const { workspaceId } = context.access;
+    const { strict } = input;
+    await context.db.transaction(async (tx) => {
+      const switched = { strictPermissions: strict };
+      const from = eq(workspaceSettings.strictPermissions, !strict);
+      const rows = strict
+        ? await tx
+            .insert(workspaceSettings)
+            .values({ workspaceId, ...switched })
+            .onConflictDoUpdate({ target: workspaceSettings.workspaceId, set: switched, setWhere: from })
+            .returning({ id: workspaceSettings.workspaceId })
+        : // No row is off already: turning it off makes none.
+          await tx
+            .update(workspaceSettings)
+            .set(switched)
+            .where(and(eq(workspaceSettings.workspaceId, workspaceId), from))
+            .returning({ id: workspaceSettings.workspaceId });
+      if (!rows.length) return;
+      await recordAudit(tx, {
+        workspaceId,
+        ownerId: context.actorId,
+        actor: { type: "user", userId: context.actorId },
+        action: "workspace.strictPermissionsSwitched",
+        resource: { type: "workspace", id: workspaceId },
+        details: { status: strict ? "on" : "off" },
+      });
     });
+    // Grants that stop holding leave the sessions already running too.
+    if (strict) await context.engine.narrowWorkspaceSessions(workspaceId, context.db);
+    return { strict };
   });
-  // Grants that stop holding leave the sessions already running too.
-  if (strict) await context.engine.narrowWorkspaceSessions(workspaceId, context.db);
-  return { strict };
-});
 
 /** Whether the workspace is held (`workspace/gate.ts`), since which export when it was exported to move, or gets ready to be held (`workspace/readying.ts`), and whether its automations are on hold, with what waits: what every page of it says at its top. `late`: how many webhook deliveries its file lacks, which came since. */
 const held = memberProcedure.handler(async ({ context }) => {

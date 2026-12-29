@@ -6,7 +6,7 @@ import { harnesses, runners, runs, stepRuns, subscriptionEnrollments, tools } fr
 import { cliProblem } from "../engine/problems.ts";
 import { OPEN_STEP } from "../engine/step-lifecycle.ts";
 import { message, storedText } from "../messages/index.ts";
-import { managerProcedure, memberProcedure } from "../rpc/context.ts";
+import { memberProcedure, permittedTo } from "../rpc/context.ts";
 import { emitLog } from "../telemetry/index.ts";
 import { moveRunnerTools } from "./move-tools.ts";
 import { readableRun } from "../workspace/access.ts";
@@ -23,7 +23,7 @@ const CLI = { "claude-code": ["claude", "Claude Code"], codex: ["codex", "Codex"
  * holds a personal subscription, which is bound to it. A revoked source has no harness left: moving
  * it again moves only the runner tools it was revoked with.
  */
-const move = managerProcedure
+const move = permittedTo("runners")
   .input(
     z.object({
       runnerId: z.string(),

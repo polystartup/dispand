@@ -3,7 +3,7 @@ import { recordAudit } from "../audit/record.ts";
 import type { Db } from "../db/client.ts";
 import { agents, eventFires, events, pollItems, schedules, triggers, user, workflows, workspaces } from "../db/schema.ts";
 import { deferredEventFire, deferredPollItem, dueSchedule, dueTriggerTime, pollFull } from "../engine/discovery.ts";
-import { managerProcedure, notJob } from "../rpc/context.ts";
+import { notJob, permittedTo } from "../rpc/context.ts";
 import { closeAutomationsHeld, openAutomationsHeld } from "../spending/items.ts";
 import type { WhatWaits } from "../spending/waits.ts";
 import { latestFireBetween, nextFireAfter } from "../workflows/schedule.ts";
@@ -184,32 +184,34 @@ export async function automationsHold(db: Db, workspaceId: string, reader: Trigg
  * claims take what waited, as after a trigger's own hold: never `released_at`, whose re-drain would cut what ran on meanwhile as a restart does.
  */
 const setAutomationsHeld = (hold: boolean) =>
-  managerProcedure.use(notJob).handler(async ({ context }) => {
-    const { workspaceId } = context.access;
-    const userId = context.actorId;
-    const now = context.now?.() ?? new Date();
-    const changed = await context.db.transaction(async (tx) => {
-      const here = eq(workspaces.id, workspaceId);
-      const [found] = await tx.select({ at: workspaces.automationsHeldAt }).from(workspaces).where(here).for("no key update");
-      await refuseHeld(tx, here);
-      if (!!found?.at === hold) return false;
-      await tx
-        .update(workspaces)
-        .set(hold ? { automationsHeldAt: now, automationsHeldBy: userId } : { automationsHeldAt: null, automationsHeldBy: null })
-        .where(here);
-      await recordAudit(tx, {
-        workspaceId,
-        ownerId: userId,
-        actor: { type: "user", userId },
-        action: hold ? "workspace.automationsHeld" : "workspace.automationsReleased",
-        resource: { type: "workspace", id: workspaceId },
-        details: {},
+  permittedTo("budgets")
+    .use(notJob)
+    .handler(async ({ context }) => {
+      const { workspaceId } = context.access;
+      const userId = context.actorId;
+      const now = context.now?.() ?? new Date();
+      const changed = await context.db.transaction(async (tx) => {
+        const here = eq(workspaces.id, workspaceId);
+        const [found] = await tx.select({ at: workspaces.automationsHeldAt }).from(workspaces).where(here).for("no key update");
+        await refuseHeld(tx, here);
+        if (!!found?.at === hold) return false;
+        await tx
+          .update(workspaces)
+          .set(hold ? { automationsHeldAt: now, automationsHeldBy: userId } : { automationsHeldAt: null, automationsHeldBy: null })
+          .where(here);
+        await recordAudit(tx, {
+          workspaceId,
+          ownerId: userId,
+          actor: { type: "user", userId },
+          action: hold ? "workspace.automationsHeld" : "workspace.automationsReleased",
+          resource: { type: "workspace", id: workspaceId },
+          details: {},
+        });
+        await (hold ? openAutomationsHeld : closeAutomationsHeld)(tx, workspaceId, userId, now);
+        return true;
       });
-      await (hold ? openAutomationsHeld : closeAutomationsHeld)(tx, workspaceId, userId, now);
-      return true;
+      if (changed) context.engine.questionChanged(workspaceId);
+      return { held: hold };
     });
-    if (changed) context.engine.questionChanged(workspaceId);
-    return { held: hold };
-  });
 
 export const automations = { holdAutomations: setAutomationsHeld(true), releaseAutomations: setAutomationsHeld(false) };

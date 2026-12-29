@@ -226,8 +226,9 @@ export class Writer {
   async #teams(): Promise<void> {
     const { into, ground } = this.#at;
     const out = new Set([...ground.people.values()].flatMap((p) => (p.is === "owner" || p.is === "absent" || isIn(p) ? [] : [p.userId])));
-    await this.#all("teams", async ({ memberIds, ...t }) => {
+    await this.#all("teams", async ({ memberIds, permissions, ...t }) => {
       await this.#add(schema.teams, { ...t, workspaceId: into.workspaceId });
+      for (const permission of permissions) await this.#add(schema.teamPermissions, { teamId: t.id, permission });
       for (const userId of memberIds)
         if (!out.has(userId) && (await this.#by("teams", t.id, "memberIds[]", userId, null)))
           await this.#add(schema.teamMembers, { teamId: t.id, userId }, { again: true });

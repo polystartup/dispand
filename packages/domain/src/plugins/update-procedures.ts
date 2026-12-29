@@ -9,7 +9,7 @@ import { type Db } from "../db/client.ts";
 import { catalogEntry } from "../tools/catalog.ts";
 import { endRunsLostOf } from "../agents/tool-ask.ts";
 import { recordAgentUpdated } from "../agents/audit.ts";
-import { type InitialContext, managerProcedure, memberProcedure } from "../rpc/context.ts";
+import { type InitialContext, memberProcedure, permittedTo } from "../rpc/context.ts";
 import {
   agents as agentsTable,
   agentSkills,
@@ -472,7 +472,7 @@ export const tableChangesOf = memberProcedure.input(Id).handler(async ({ input, 
  * Applies one change `tableChanges` showed, as the update applies a ticked one. Refused when
  * the table, the plugin's version or its definition of the table changed since it was shown.
  */
-export const applyTableChange = managerProcedure
+export const applyTableChange = permittedTo("plugins")
   .input(Id.extend({ tableId: z.string().max(64), key: z.string().max(200), reviewed: z.string().length(64) }))
   .handler(({ input, context }) =>
     acted("applyTableChange", input.id, async () => {
@@ -627,7 +627,7 @@ function handedToStem(shown: Awaited<ReturnType<typeof updatePlan>>, input: { ta
  * only as `updatePreview` showed it (`reviewed`); one with none applies at once. Each element is
  * written through its own procedure, with its checks; one it refuses is reported, not applied.
  */
-export const update = managerProcedure
+export const update = permittedTo("plugins")
   .input(
     Id.extend({
       reviewed: z.string().length(64).optional(),
@@ -1170,7 +1170,7 @@ export const nativePreview = memberProcedure.input(Id.extend({ scanAgain: z.bool
   };
 });
 
-export const approveNative = managerProcedure
+export const approveNative = permittedTo("plugins")
   .input(
     Id.extend({
       /** The commit the manager was shown: approving pins only that one. */ sha: z.string().regex(/^[0-9a-f]{40}$/),

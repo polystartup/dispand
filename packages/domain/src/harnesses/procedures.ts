@@ -7,7 +7,7 @@ import type { Db, Tx } from "../db/client.ts";
 import { agents, harnesses as harnessesTable, modelPrices, runners, stepRuns } from "../db/schema.ts";
 import { defaultModel, listModels, ModelListError } from "../cloud/models.ts";
 import { newId } from "../ids.ts";
-import { managerProcedure, memberProcedure } from "../rpc/context.ts";
+import { memberProcedure, permittedTo } from "../rpc/context.ts";
 import type { SecretBox } from "../secrets.ts";
 import { StorableText } from "../workflows/model.ts";
 import { apiKeyAad, loadCloudHarness } from "./cloud.ts";
@@ -132,32 +132,34 @@ const recordHarnessLife = (
     details: { harnessName: harness.name, harnessKind: harness.kind },
   });
 
-const create = managerProcedure.input(z.intersection(Fields, Woken)).handler(async ({ input: { runId, ...input }, context }) => {
-  if (runId !== undefined) await ownRun(context, runId);
-  const id = newId("harness");
-  if (input.type !== "cloud") await requireRunner(context.db, context.access.workspaceId, input.runnerId, input.kind);
-  const row = await context.db.transaction(async (tx) => {
-    const values =
-      input.type === "cloud"
-        ? { ...cloudValues(input, id, context.secrets, null), id, ownerId: context.actorId, workspaceId: context.access.workspaceId }
-        : { ...input, type: "cli" as const, model: input.model ?? null, id, ownerId: context.actorId, workspaceId: context.access.workspaceId };
-    const [made] = (await tx.insert(harnessesTable).values(values).returning()) as [typeof harnessesTable.$inferSelect];
-    await recordHarnessLife(tx, context, "harness.created", made);
-    return made;
+const create = permittedTo("harnesses")
+  .input(z.intersection(Fields, Woken))
+  .handler(async ({ input: { runId, ...input }, context }) => {
+    if (runId !== undefined) await ownRun(context, runId);
+    const id = newId("harness");
+    if (input.type !== "cloud") await requireRunner(context.db, context.access.workspaceId, input.runnerId, input.kind);
+    const row = await context.db.transaction(async (tx) => {
+      const values =
+        input.type === "cloud"
+          ? { ...cloudValues(input, id, context.secrets, null), id, ownerId: context.actorId, workspaceId: context.access.workspaceId }
+          : { ...input, type: "cli" as const, model: input.model ?? null, id, ownerId: context.actorId, workspaceId: context.access.workspaceId };
+      const [made] = (await tx.insert(harnessesTable).values(values).returning()) as [typeof harnessesTable.$inferSelect];
+      await recordHarnessLife(tx, context, "harness.created", made);
+      return made;
+    });
+    // A step of the conversation's setup just done (a model, or a runner's CLI, that runs now): its agent carries on. A wake that fails never fails the save.
+    if (runId && (row.type === "cloud" || (row.runnerId !== null && context.hub.isOnline(row.runnerId))))
+      await context.engine
+        .wakeChat(
+          runId,
+          { kind: "event", event: row.type === "cloud" ? "model-connected" : "runner-connected", harnessId: row.id, name: row.name },
+          context.actorId,
+        )
+        .catch((error: unknown) => logError("setup wake failed", error, { ref: runId }));
+    return toHarness(row);
   });
-  // A step of the conversation's setup just done (a model, or a runner's CLI, that runs now): its agent carries on. A wake that fails never fails the save.
-  if (runId && (row.type === "cloud" || (row.runnerId !== null && context.hub.isOnline(row.runnerId))))
-    await context.engine
-      .wakeChat(
-        runId,
-        { kind: "event", event: row.type === "cloud" ? "model-connected" : "runner-connected", harnessId: row.id, name: row.name },
-        context.actorId,
-      )
-      .catch((error: unknown) => logError("setup wake failed", error, { ref: runId }));
-  return toHarness(row);
-});
 
-const update = managerProcedure
+const update = permittedTo("harnesses")
   .input(z.union([ClaudeFields.extend({ id: z.string() }), CodexFields.extend({ id: z.string() }), CloudFields.extend({ id: z.string() })]))
   .handler(async ({ input, context }) => {
     const { id, ...fields } = input;
@@ -206,15 +208,17 @@ const update = managerProcedure
     return toHarness(row);
   });
 
-const remove = managerProcedure.input(z.object({ id: z.string() })).handler(async ({ input, context }) => {
-  await context.db.transaction(async (tx) => {
-    const row = await find(tx, context.access.workspaceId, input.id, true);
-    const [used] = await tx.select({ n: count() }).from(agents).where(eq(agents.harnessId, input.id));
-    if (used && used.n > 0) throw new ORPCError("CONFLICT", message("harness.usedByAgent"));
-    await tx.delete(harnessesTable).where(eq(harnessesTable.id, input.id));
-    await recordHarnessLife(tx, context, "harness.deleted", row);
+const remove = permittedTo("harnesses")
+  .input(z.object({ id: z.string() }))
+  .handler(async ({ input, context }) => {
+    await context.db.transaction(async (tx) => {
+      const row = await find(tx, context.access.workspaceId, input.id, true);
+      const [used] = await tx.select({ n: count() }).from(agents).where(eq(agents.harnessId, input.id));
+      if (used && used.n > 0) throw new ORPCError("CONFLICT", message("harness.usedByAgent"));
+      await tx.delete(harnessesTable).where(eq(harnessesTable.id, input.id));
+      await recordHarnessLife(tx, context, "harness.deleted", row);
+    });
   });
-});
 
 const list = memberProcedure.handler(async ({ context }) => {
   const rows = await context.db
@@ -287,10 +291,12 @@ async function cloudModels(target: { kind: CloudKind; baseUrl?: string | undefin
  * models and the one to start from (null when the list doesn't tell). The key goes only to the
  * provider, as `models` sends it.
  */
-const detect = managerProcedure.input(CloudFields.pick({ kind: true, baseUrl: true, apiKey: true })).handler(async ({ input }) => {
-  const models = await cloudModels(input);
-  return { models, model: defaultModel(input.kind, models) };
-});
+const detect = permittedTo("harnesses")
+  .input(CloudFields.pick({ kind: true, baseUrl: true, apiKey: true }))
+  .handler(async ({ input }) => {
+    const models = await cloudModels(input);
+    return { models, model: defaultModel(input.kind, models) };
+  });
 
 /** How many sessions of a harness may work on a turn at once. */
 export const MaxWorking = z.number().int().min(1).max(100);
@@ -343,19 +349,21 @@ const limits = memberProcedure.handler(async ({ context }) => {
  * Sets a harness's limit. Raising it starts queued steps at once; lowering it stops nothing: new
  * turns wait until the sessions working are fewer than the limit.
  */
-const setLimit = managerProcedure.input(z.object({ id: z.string(), maxWorking: MaxWorking })).handler(async ({ input, context }) => {
-  await find(context.db, context.access.workspaceId, input.id);
-  // Which harness took more or fewer sessions working at once: the count, written only when it changed.
-  await context.engine.setLimit(input.id, input.maxWorking, async (tx, was) => {
-    if (was.maxWorking === input.maxWorking) return;
-    await recordAudit(tx, {
-      ...calledBy(context),
-      action: "harness.updated",
-      resource: { type: "harness", id: input.id },
-      details: { harnessKind: was.kind, maxWorking: input.maxWorking },
+const setLimit = permittedTo("harnesses")
+  .input(z.object({ id: z.string(), maxWorking: MaxWorking }))
+  .handler(async ({ input, context }) => {
+    await find(context.db, context.access.workspaceId, input.id);
+    // Which harness took more or fewer sessions working at once: the count, written only when it changed.
+    await context.engine.setLimit(input.id, input.maxWorking, async (tx, was) => {
+      if (was.maxWorking === input.maxWorking) return;
+      await recordAudit(tx, {
+        ...calledBy(context),
+        action: "harness.updated",
+        resource: { type: "harness", id: input.id },
+        details: { harnessKind: was.kind, maxWorking: input.maxWorking },
+      });
     });
+    return { id: input.id, maxWorking: input.maxWorking };
   });
-  return { id: input.id, maxWorking: input.maxWorking };
-});
 
 export const harnesses = { create, update, delete: remove, list, get, models, detect, limits, setLimit };

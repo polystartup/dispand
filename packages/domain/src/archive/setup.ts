@@ -25,9 +25,11 @@ import {
   AGENT_ACCESS,
   AUTHS,
   BUDGET_PERIODS,
+  BUILTIN_TEAMS,
   MARKETPLACE_KINDS,
   OAUTH_STATUSES,
   organizationMembers,
+  PERMISSIONS,
   POLL_ITEM_STATUSES,
   TAKE_STATES,
   pushSubscriptions,
@@ -196,10 +198,20 @@ const InvitationRecord = only({
   fromPage: z.literal(true).optional(),
 });
 
-/** A named list of the workspace's people, which gives no right. Someone who left is in none. */
+/** A named list of the workspace's people, which gives what it holds. Someone who left is in none. */
 const TeamRecord = only({
   id: Id("teams"),
   ...TeamFields.shape,
+  /** Which of the workspace's built-in teams it is, null for any other: Managers and Members have their people by their role, none here. */
+  // Absent from archives written before it: a team made by people.
+  builtin: z.enum(BUILTIN_TEAMS).nullable().default(null),
+  /** What it gives its people, each once, in order. Admins hold all in code. */
+  // Absent from archives written before it.
+  permissions: z
+    .array(z.enum(PERMISSIONS))
+    .max(PERMISSIONS.length)
+    .refine((p) => p.every((x, i) => i === 0 || p[i - 1]! < x))
+    .default([]),
   memberIds: z.array(Id("people")).max(MAX_LISTED),
   createdAt: Time,
   updatedAt: Time,

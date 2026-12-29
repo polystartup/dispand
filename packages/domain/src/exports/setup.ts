@@ -202,8 +202,18 @@ async function peopleKinds(g: Ground) {
       .where(and(g.in_.team(teamMembers.teamId), sql`${teamMembers.userId} in (${present(at)})`))
       .orderBy(teamMembers.userId),
   );
+  const { teamPermissions } = db;
+  const held = g.listed(
+    await tx.select({ of: teamPermissions.teamId, to: teamPermissions.permission }).from(teamPermissions).where(g.in_.team(teamPermissions.teamId)),
+  );
   return {
-    teams: g.rows.teams.map((t) => ({ ...t, id: id("teams", t.id), memberIds: g.those("people", membersOf(t.id)) })),
+    teams: g.rows.teams.map((t) => ({
+      ...t,
+      id: id("teams", t.id),
+      memberIds: g.those("people", membersOf(t.id)),
+      // In code-unit order, as the archive keeps them.
+      permissions: (held(t.id) as db.Permission[]).sort((a, b) => (a < b ? -1 : 1)),
+    })),
     people: people.map((p) => ({
       ...{ id: id("people", p.id), name: p.name, email: p.email, description: p.description },
       ...{ role: members.get(p.id) ?? null, organizationRole: inOrganization.get(p.id) ?? null },

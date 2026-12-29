@@ -119,6 +119,7 @@ const LISTED: Record<string, [Kind, string]> = {
   "step_runs.harness_id → harnesses": ["checked", "agentHarnesses, sessionHarness"],
   "step_runs.run_id → runs": ["child", "the run's steps"],
   "team_members.team_id → teams": ["child", "the team's people"],
+  "team_permissions.team_id → teams": ["child", "what the team holds"],
   "tool_effects.run_id → runs": ["written", "startEffect: the Job's own workspace, read from its row"],
   "tables.parent_field_id → fields": ["written", "a field of the table itself"],
   "tables.plugin_id → plugins": ["one workspace", "plugins/setup.ts"],

@@ -42,6 +42,7 @@ export const TABLES: Record<string, Place[]> = {
   workspace_invitations: setup("invitations"),
   teams: setup("teams"),
   team_members: setup("teams"),
+  team_permissions: setup("teams"),
   // An item's list names it by its kind and id: one not in the copy is gone, and names nothing once loaded.
   access_grants: setup("grants"),
   workspace_settings: setup("settings"),

@@ -27,7 +27,7 @@ import { lockAgents, lockTriggers } from "../engine/step-rows.ts";
 import { newId } from "../ids.ts";
 import { logError } from "../log.ts";
 import { external, message, type MessageKey, SayError } from "../messages/index.ts";
-import { managerProcedure, memberProcedure, notJob } from "../rpc/context.ts";
+import { memberProcedure, notJob, permittedTo } from "../rpc/context.ts";
 import { blocksSetup, setupReadiness } from "../platform/readiness.ts";
 import { postponeSetup } from "../platform/setup-inbox.ts";
 import { tickStep } from "../platform/setup-steps.ts";
@@ -157,7 +157,7 @@ async function createRunnerTool(context: Pick<InitialContext, "db" | "hub" | "jo
   return view(context, await refreshRunnerActions(context.db, context.hub, row));
 }
 
-const create = managerProcedure
+const create = permittedTo("tools")
   .input(
     z.union([
       RunnerTool,
@@ -183,7 +183,7 @@ const create = managerProcedure
  * agent may propose (a person approves the address before anything is fetched from it); the
  * owner enters the server's headers afterwards, on the tool's page.
  */
-const add = managerProcedure
+const add = permittedTo("tools")
   .input(
     z.strictObject({
       name: Name,
@@ -242,7 +242,7 @@ function entryTarget(entry: HttpEntry, settings: Record<string, string>): { url:
  * (and sealed); a runner entry only gives the snippet to add to the runner's config, with
  * placeholders, since its keys stay on the owner's machine.
  */
-const installFromCatalog = managerProcedure
+const installFromCatalog = permittedTo("tools")
   .input(
     z.object({
       catalogId: z.string().max(64),
@@ -272,7 +272,7 @@ const installFromCatalog = managerProcedure
  * its owner signs in on the tool's page (`signInPath`): enters its settings, or connects it. A
  * runner entry is refused when proposed, with the snippet its owner adds on their machine.
  */
-const addFromCatalog = managerProcedure
+const addFromCatalog = permittedTo("tools")
   .input(
     z.strictObject({
       catalogId: z
@@ -306,7 +306,7 @@ const addFromCatalog = managerProcedure
  * Fills a catalog tool's settings (its key), sealed in its headers as its entry says, then
  * lists its actions: the first listing that succeeds replaces the ones it was added with.
  */
-const fillSettings = managerProcedure
+const fillSettings = permittedTo("tools")
   .input(
     z.object({
       id: z.string(),
@@ -438,7 +438,7 @@ async function updateRunnerTool(
   return { row: row!, moved };
 }
 
-const update = managerProcedure
+const update = permittedTo("tools")
   .input(
     z.object({
       id: z.string(),
@@ -1168,7 +1168,7 @@ async function deleteTool(tx: Tx, context: Pick<InitialContext, "job"> & Admitte
   await recordToolLife(tx, context, "tool.deleted", row);
 }
 
-const remove = managerProcedure
+const remove = permittedTo("tools")
   .input(z.object({ id: z.string() }))
   .handler(({ input, context }) => context.db.transaction((tx) => deleteTool(tx, context, input.id)));
 

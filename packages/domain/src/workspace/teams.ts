@@ -1,5 +1,5 @@
 import { ORPCError } from "@orpc/server";
-import { and, asc, eq, inArray, type SQLWrapper, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, isNull, sql, type SQLWrapper } from "drizzle-orm";
 import { z } from "zod";
 import type { AuditAction, AuditDetails } from "../audit/model.ts";
 import { calledBy, recordAudit } from "../audit/record.ts";
@@ -8,7 +8,7 @@ import { organizationMembers, teamMembers, teams as teamsTable, user, workspaceM
 import { uniqueConstraint } from "../db/unique.ts";
 import { newId } from "../ids.ts";
 import { message } from "../messages/index.ts";
-import { type Admitted, type InitialContext, managerProcedure, memberProcedure } from "../rpc/context.ts";
+import { type Admitted, type InitialContext, memberProcedure, permittedTo } from "../rpc/context.ts";
 import { StorableText } from "../text.ts";
 import { canRead, manages } from "./authorize.ts";
 
@@ -33,7 +33,7 @@ export function teamPeople(db: Db, workspaceId: string) {
     .from(teamMembers)
     .innerJoin(teamsTable, eq(teamsTable.id, teamMembers.teamId))
     .innerJoin(user, eq(user.id, teamMembers.userId))
-    .where(and(eq(teamsTable.workspaceId, workspaceId), canRead(db, teamMembers.userId, workspaceId)))
+    .where(and(eq(teamsTable.workspaceId, workspaceId), isNull(teamsTable.builtin), canRead(db, teamMembers.userId, workspaceId)))
     .orderBy(asc(sql`lower(${teamsTable.name})`), asc(user.name), asc(user.id));
 }
 
@@ -59,7 +59,7 @@ export const teams = memberProcedure.handler(async ({ context }) => {
   const rows = await context.db
     .select({ id: teamsTable.id, name: teamsTable.name, description: teamsTable.description })
     .from(teamsTable)
-    .where(eq(teamsTable.workspaceId, workspaceId))
+    .where(and(eq(teamsTable.workspaceId, workspaceId), isNull(teamsTable.builtin)))
     .orderBy(asc(sql`lower(${teamsTable.name})`));
   const people = await teamPeople(context.db, workspaceId);
   return rows.map((t) => ({ ...t, people: people.filter((p) => p.id === t.id).map(({ userId, name }) => ({ userId, name })) }));
@@ -128,9 +128,11 @@ async function add(tx: Tx, workspaceId: string, teamId: string, people: string[]
 }
 
 const missing = () => new ORPCError("NOT_FOUND", message("workspace.teamNotFound"));
-const ofWorkspace = (context: Caller, id: string) => and(eq(teamsTable.id, id), eq(teamsTable.workspaceId, context.access.workspaceId));
+// The built-in teams are changed on the teams and permissions page alone.
+const ofWorkspace = (context: Caller, id: string) =>
+  and(eq(teamsTable.id, id), eq(teamsTable.workspaceId, context.access.workspaceId), isNull(teamsTable.builtin));
 
-export const createTeam = managerProcedure
+export const createTeam = permittedTo("teams")
   .input(z.object({ name: Name, description: Description.optional(), people: People }))
   .handler(({ input: { name, description, people }, context }) =>
     change(context, name, async (tx) => {
@@ -145,7 +147,7 @@ export const createTeam = managerProcedure
   );
 
 /** Changes a team by what it names alone, never by a full list, so two people's edits don't undo each other. A person both removed and added stays. */
-export const updateTeam = managerProcedure
+export const updateTeam = permittedTo("teams")
   .input(z.object({ id: z.string(), name: Name.optional(), description: Description.nullish(), add: People.optional(), remove: People.optional() }))
   .handler(async ({ input, context }) => {
     const done = await change(context, input.name, async (tx) => {
@@ -183,14 +185,16 @@ export const updateTeam = managerProcedure
   });
 
 /** Deletes a team: its people keep their access. */
-export const deleteTeam = managerProcedure.input(z.object({ id: z.string() })).handler(async ({ input: { id }, context }) => {
-  const done = await change(context, undefined, async (tx) => {
-    const [was] = await tx.delete(teamsTable).where(ofWorkspace(context, id)).returning({ name: teamsTable.name });
-    if (!was) throw missing();
-    await leaveTeamRequests(tx, [id], undefined, calledBy(context));
-    await audited(tx, context, "team.deleted", id, { teamName: was.name });
-    return { id };
+export const deleteTeam = permittedTo("teams")
+  .input(z.object({ id: z.string() }))
+  .handler(async ({ input: { id }, context }) => {
+    const done = await change(context, undefined, async (tx) => {
+      const [was] = await tx.delete(teamsTable).where(ofWorkspace(context, id)).returning({ name: teamsTable.name });
+      if (!was) throw missing();
+      await leaveTeamRequests(tx, [id], undefined, calledBy(context));
+      await audited(tx, context, "team.deleted", id, { teamName: was.name });
+      return { id };
+    });
+    context.engine.questionChanged(context.access.workspaceId);
+    return done;
   });
-  context.engine.questionChanged(context.access.workspaceId);
-  return done;
-});
