@@ -589,7 +589,11 @@ type PermissionContext = {
   expectApproval: () => void;
   turnApproved: () => Promise<boolean>;
   isRelayed: (name: string) => boolean;
+  /** Why an `Agent` call may not start another helper (`claudeHelpers`'s caps); none to let it. */
+  helperRefusal?: (agentId: string | undefined, toolUseId: string | undefined) => string | undefined;
 };
+/** Who makes a call: a helper's task (`agent_id`), none for the session itself, and the call's id. */
+type Caller = { agentId?: string | undefined; toolUseId?: string | undefined };
 
 /**
  * How `canUseTool` decides a call the owner is asked about: `tool`, the permission question (a
@@ -621,7 +625,7 @@ const NATIVE_DENIAL = "This native CLI rule is denied for this session.";
  * 4. a relayed tool, which the relay decides at the call;
  * 5. any other MCP call, one owner question at a time, whatever a rule says;
  * 5b. a tool of the CLI's that isn't in `CLI_TOOLS`, and a subagent started outside the session: refused;
- *     so is a personal session's `WebFetch`, with where to fetch instead;
+ *     so is a personal session's `WebFetch`, with where to fetch instead, and a helper past the caps;
  * 6. the file boundary's refusals and allowed reads;
  * 7. a native rule's denial;
  * 8. a path the boundary can't decide on: the owner, never a rule or bypass;
@@ -631,7 +635,13 @@ const NATIVE_DENIAL = "This native CLI rule is denied for this session.";
  * 11. every shell command, outside bypass (the CLI would auto-approve some);
  * 12. bypass, then the CLI's own mode and rules.
  */
-export async function toolVerdict(ctx: PermissionContext, name: string, input: Record<string, unknown>, current: string | null): Promise<ToolVerdict> {
+export async function toolVerdict(
+  ctx: PermissionContext,
+  name: string,
+  input: Record<string, unknown>,
+  current: string | null,
+  caller: Caller = {},
+): Promise<ToolVerdict> {
   const { start, tools, boundary, native, asks, turnApproved, isRelayed } = ctx;
   if (name !== REQUEST_APPROVAL_TOOL && !(await turnApproved())) return { decision: "deny", reason: TOOL_TEXTS.notRunAfterDenial };
   // Read after the wait: a narrowing that came meanwhile counts.
@@ -643,6 +653,8 @@ export async function toolVerdict(ctx: PermissionContext, name: string, input: R
   if (!name.startsWith("mcp__") && !KNOWN_TOOLS.has(name)) return { decision: "deny", reason: OUTSIDE_TOOL };
   if (SUBAGENT_TOOLS.has(name) && input.isolation !== undefined && input.isolation !== "worktree") return { decision: "deny", reason: OUTSIDE_AGENT };
   if (name === "WebFetch" && start.grant) return { decision: "deny", reason: PERSONAL_WEB_FETCH };
+  const capped = SUBAGENT_TOOLS.has(name) ? ctx.helperRefusal?.(caller.agentId, caller.toolUseId) : undefined;
+  if (capped) return { decision: "deny", reason: capped };
   const edit = boundary.editDecision(name, input, current);
   const read = boundary.readDecision(name, input, current);
   const unsure = edit === "ask" || read === "ask";
@@ -667,8 +679,8 @@ export async function toolVerdict(ctx: PermissionContext, name: string, input: R
 /** The CLI's question about a tool call it would ask about: `toolVerdict`'s, with the owner asked where it says so. */
 function claudeCanUseTool(ctx: PermissionContext): CanUseTool {
   const { start, tools, boundary, native, ask } = ctx;
-  const canUseTool: CanUseTool = async (toolName, toolInput, { signal, suggestions }): Promise<PermissionResult> => {
-    const verdict = await toolVerdict(ctx, toolName, toolInput, null);
+  const canUseTool: CanUseTool = async (toolName, toolInput, { signal, suggestions, agentID, toolUseID }): Promise<PermissionResult> => {
+    const verdict = await toolVerdict(ctx, toolName, toolInput, null, { agentId: agentID, toolUseId: toolUseID });
     if (verdict.decision === "deny") return { behavior: "deny", message: verdict.reason };
     const how = verdict.decision === "allow" ? "allow" : verdict.decision === "ask" ? verdict.question : verdict.then;
     if (how === "allow") return { behavior: "allow", updatedInput: toolInput };
@@ -730,7 +742,10 @@ function preToolUseHook(ctx: PermissionContext): HookCallback {
     if (call.tool_name === REQUEST_APPROVAL_TOOL) ctx.expectApproval();
     // Relative paths are against the CLI's own current directory (after any `cd`).
     const current = typeof call.cwd === "string" ? call.cwd : null;
-    const verdict = await toolVerdict(ctx, call.tool_name, (call.tool_input ?? {}) as Record<string, unknown>, current);
+    const verdict = await toolVerdict(ctx, call.tool_name, (call.tool_input ?? {}) as Record<string, unknown>, current, {
+      agentId: call.agent_id,
+      toolUseId: call.tool_use_id,
+    });
     if (verdict.decision === "cli") return {};
     return {
       hookSpecificOutput: {
@@ -943,6 +958,7 @@ function claudeMessages(ctx: {
   turnEnded: (msg: Extract<SDKMessage, { type: "result" }>) => void;
   input: ReturnType<typeof claudeInput>;
   usage: ReturnType<typeof claudeUsage>;
+  helpers: ReturnType<typeof claudeHelpers>;
   /** The CLI's live background tasks, as they change. */
   tasks: (taskIds: string[]) => void;
   /** The init message's word on how the CLI reaches its models. */
@@ -951,13 +967,12 @@ function claudeMessages(ctx: {
   rateLimit?: (info: SDKRateLimitInfo) => void;
   limitsRead?: () => void;
 }) {
-  const { start, deps, pluginRoots, nativePlugins, taken, emit, finish, turnStarted, turnEnded, input, usage } = ctx;
+  const { start, deps, pluginRoots, nativePlugins, taken, emit, finish, turnStarted, turnEnded, input, usage, helpers } = ctx;
   const toolNames = new Map<string, string>();
   /** Subagents' calls started and not finished yet: never reported, but in flight all the same (`toolsInFlight`). */
   const subagentCalls = new Set<string>();
   /** A top-level assistant message started and none of its text went out yet. */
   let messageOpened = false;
-  const helpers = claudeHelpers(emit);
   function read(msg: SDKMessage) {
     helpers.read(msg);
     if (msg.type === "system" && msg.subtype === "init") {
@@ -1315,8 +1330,9 @@ export function startClaudeSession(start: ClaudeSessionStart, cwd: string, sessi
       return tools.decide({ name: `mcp__${server}__${mcpActionName(tool, "claude-code")}`, server, input }, ask, signal);
     }) ?? {};
   const isRelayed = (name: string) => Object.keys(relayed).some((server) => name.startsWith(`mcp__${server}__`));
-  const permissions = { start, tools, boundary, native, ask, asks, expectApproval, turnApproved, isRelayed };
-  const canUseTool = claudeCanUseTool(permissions);
+  // Before the messages are read (`claudeMessages`): the permission checks count its helpers.
+  const helpers = claudeHelpers(emit);
+  const permissions = { start, tools, boundary, native, ask, asks, expectApproval, turnApproved, isRelayed, helperRefusal: helpers.refusal };
   const sdkServers = {
     ...relayed,
     dispand: createSdkMcpServer({
@@ -1341,7 +1357,7 @@ export function startClaudeSession(start: ClaudeSessionStart, cwd: string, sessi
         tools,
         queryAbort,
         sdkServers,
-        canUseTool,
+        canUseTool: claudeCanUseTool(permissions),
         hook: preToolUseHook(permissions),
       }),
       ...spawnIn(deps.launch, cwd),
@@ -1381,6 +1397,7 @@ export function startClaudeSession(start: ClaudeSessionStart, cwd: string, sessi
     turnEnded: (msg) => turnEnded(msg, { state, input, outcome, answered: (n) => answeredInputs.report(n) }),
     input,
     usage: metering.usage,
+    helpers,
     keySource: metering.keySource,
     tasks: holding.tasks,
     ...planLimitsReads(q, deps, metering.login),
