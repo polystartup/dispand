@@ -385,6 +385,7 @@
     "filesLimitMibBefore": "Files limit before (MiB)",
     "filesLimitMibAfter": "Files limit after (MiB)",
     "commits": "Commits",
+    "replacesCommits": "Commits replaced",
     "item": "Item",
     "items": "Items",
     "uses": "Uses of what changed",
