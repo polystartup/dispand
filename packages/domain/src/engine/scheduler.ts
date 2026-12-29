@@ -471,6 +471,8 @@ export class Scheduler {
     await eachScope(this.db, waitingScopes, async () => {
       await this.engine.wakeWaiting();
     }).catch((err: unknown) => logError("engine.wakeWaiting failed", err));
+    // Jobs' waits on a pull request whose look is due, read in the background (`Engine.lookPullRequests`): never the tick's wait.
+    void (async () => this.engine.lookPullRequests(now))().catch((err: unknown) => logError("engine.lookPullRequests failed", err));
     // Jobs' waits whose time or deadline came, or whose linked Jobs are over as they asked (`dueWaits`). Any failure is logged, never the tick's.
     await this.settleWaits(now);
     // Jobs held at their limit per Job each sit on their source's Approval (`spending/job-items.ts`).

@@ -48,6 +48,7 @@ function toolsHandler(app: PlatformApp) {
       changed: (runId) => app.engine.effectsChanged(runId),
       files: app.files,
       narrow: (runId) => narrowJob(app.db, app.hub, runId),
+      wait: (runId, condition) => app.engine.waitFor(runId, condition),
     });
     handler = createMcpHandler(
       (ctx) => {

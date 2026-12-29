@@ -218,6 +218,28 @@ export function settledCount(wait: { kind: WaitKind; createdAt: Date }, outcome:
 // The CLI's own transcript tells the stop that ended its turn as an interruption: this says it was jobs_wait's.
 const WAIT_HEAD = "[Dispand, not the person] You called jobs_wait, which ended your turn so the Job could wait.";
 
+// A pull request wait's call was `wait_for_pull_request` (`git/pull-wait.ts`).
+const PULL_HEAD = "[Dispand, not the person] You called wait_for_pull_request, which ended your turn so the Job could wait.";
+
+/**
+ * What a pull request wait's agent is told as it settles, from what the last look saw (`seen`): Dispand's words, with the names of
+ * the checks that failed, GitHub's, in a data block.
+ */
+function pullOverText(wait: Condition, state: "met" | "timedOut" | "unmet"): string {
+  const pr = `pull request #${wait.pullRequest} of ${wait.repository}`;
+  const seen = wait.seen;
+  if (state === "timedOut")
+    return `${PULL_HEAD} Its deadline passed (${wait.dueAt.toISOString()}) before the checks on ${pr} finished. Decide what to do next.`;
+  if (seen?.state === "refused") return `${PULL_HEAD} It can't be met: ${seen.error} Decide what to do next.`;
+  if (seen?.state === "closed")
+    return `${PULL_HEAD} The ${pr} was ${seen.merged ? "merged" : "closed without merging"} before its checks finished. Decide what to do next.`;
+  if (seen?.state === "failed") {
+    const tag = dataTag();
+    return `${PULL_HEAD} A check on ${pr} failed, so they can't pass; others may still be running. Decide what to do next.\nThe checks that failed, as GitHub names them:\n${dataBlock(tag, seen.failed.join("\n"))}\n\n${dataRule(tag)}`;
+  }
+  return `${PULL_HEAD} The checks on ${pr} finished and passed. Go on with your work.`;
+}
+
 const OUTCOME_WORDS: Record<Exclude<Outcome, "ended">, string> = { done: "done", failed: "failed", stopped: "stopped", going: "still going" };
 
 /**
@@ -233,6 +255,7 @@ export async function waitOverText(
   head = WAIT_HEAD,
 ): Promise<string> {
   if (wait.kind === "event" || wait.kind === "row") return sourceOverText(tx, wait, state, head, runId);
+  if (wait.kind === "pull_request") return pullOverText(wait, state);
   const jobs = wait.runIds ?? [];
   const { list, names } = jobs.length ? await linkedLines(tx, jobs, await readerOf(tx, runId), runId) : { list: "", names: "" };
   if (state === "unmet") return `${head} It can't be met. The linked Jobs now: ${list}. Decide what to do next.${names}`;
@@ -244,7 +267,7 @@ export async function waitOverText(
 
 /** What the agent is told when a person ended its wait: with Go on now, or with a message in its chat. */
 export function waitEndedText(wait: { id: string; kind: WaitKind }, why: "goOn" | "message"): string {
-  const head = WAIT_HEAD;
+  const head = wait.kind === "pull_request" ? PULL_HEAD : WAIT_HEAD;
   if (wait.kind === "event" || wait.kind === "row") return sourceEndedText({ id: wait.id, kind: wait.kind }, why, head);
   return why === "goOn"
     ? `${head} A person had you go on now, before what you waited for happened. Decide what to do next.`

@@ -37,7 +37,10 @@ import { connectionTarget, sameTool, serverName, targetMark, toolMark } from "./
 import { recordAccount } from "../workspace/private-reads.ts";
 import { type Effect, settleEffect, startEffect } from "./effects.ts";
 import { askForAgent, refusalText } from "./effect-settling.ts";
-import { alwaysAsks, isServed, PUBLISH_BRANCH, QUEUE_MERGE } from "../git/actions.ts";
+import { alwaysAsks, CHECKOUT_REPOSITORY, isServed, PUBLISH_BRANCH, QUEUE_MERGE, WAIT_FOR_PULL_REQUEST } from "../git/actions.ts";
+import { waitForPullRequest } from "../git/pull-wait.ts";
+import type { Condition } from "../engine/conditions.ts";
+import type { Waited } from "../engine/engine.ts";
 import { queueMerge } from "../git/merge.ts";
 import { openRepository } from "../git/open.ts";
 import { GITHUB, type GitPlaces, publishBranch } from "../git/publish.ts";
@@ -118,13 +121,15 @@ export class InstalledTools {
      * How its Jobs' calls are recorded (`startEffect`): `connection`, the process's (`CloudRunner.connection`); `changed`, told that
      * a Job's call whose outcome is unknown was recorded (`Engine.effectsChanged`): its page's line. And what Dispand's own actions
      * need (`git/actions.ts`): `files`, the file store `publish_branch` reads a staged push from; `narrow`, what narrows a Job's
-     * session once it opens a repository that isn't public (`narrowJob`); `places`, tests only.
+     * session once it opens a repository that isn't public (`narrowJob`); `wait`, what makes a Job's wait (`Engine.waitFor`),
+     * where `wait_for_pull_request` ends its turn; `places`, tests only.
      */
     private readonly options: {
       connection: string | null;
       changed?: (runId: string) => void;
       files?: FileStore;
       narrow?: (runId: string) => Promise<string | null>;
+      wait?: (runId: string, condition: Condition) => Promise<Waited>;
       places?: GitPlaces;
     } = {
       connection: null,
@@ -274,6 +279,19 @@ export class InstalledTools {
       // Opening a repository changes nothing on the host; publishing does, so it is recorded below as any such call is.
       const served = isServed(current.catalogId, action);
       const token = /^Bearer (\S+)$/.exec(target.headers.authorization ?? "")?.[1];
+      // Waiting for a pull request changes nothing on the host either; its turn ends once its wait is made (`Engine.waitFor`).
+      if (served && action === WAIT_FOR_PULL_REQUEST)
+        return {
+          ok: true,
+          result: await waitForPullRequest(
+            { app: { db: this.db, secrets: this.secrets }, api: (this.options.places ?? GITHUB).api, wait: this.options.wait },
+            { checkout: current.actions.some((a) => a.name === CHECKOUT_REPOSITORY) },
+            work,
+            args,
+            signal,
+          ),
+          signIn,
+        };
       if (served && action !== PUBLISH_BRANCH && action !== QUEUE_MERGE)
         return {
           ok: true,

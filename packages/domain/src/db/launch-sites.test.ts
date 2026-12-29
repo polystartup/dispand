@@ -142,6 +142,8 @@ const ALLOWED: [string, string, string, number, Kind, string?][] = [
     "re-scoped",
     'this.keep(this.settleLinked(e.runId).catch((err: unknown) => logError("linked waits failed", err, { ref: e.runId })))',
   ],
+  // A round of pull request looks: ids read under SYSTEM, each wait claimed, read and settled in its run's scope (`lookDue`).
+  ["engine/engine.ts", "Engine.lookPullRequests", "this.keep(work);", 1, "re-scoped"],
   // A budget newly holding a step told reached once its hold commits, in the held run's scope.
   ["engine/engine.ts", "Engine.publish", 'this.keep(told.catch((err: unknown) => logError("budget.reached failed", err, { ref: runId })));', 1, "re-scoped"],
   [

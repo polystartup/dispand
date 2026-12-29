@@ -675,6 +675,16 @@
   repository's own workflows decide its checks, and whoever may push to it, or configure its checks, can make them pass; an
   anonymous read shares GitHub's rate limit of the install's address. Each read has its span (`check.github`) and counts its
   outcome (`dispand.checks.github`), never a repository's words. The checks still running are kept on it as it waits, as GitHub last said them (cleared once it says none, kept while it doesn't answer), so one past its time names them after a restart. An imported workspace's GitHub check is its file's word: kept, marked imported, and never shown as checked by GitHub, nor counted as checked in the Job lists (`imports/values.ts`, `proofWord`). Accepted: a pull request from a fork, listed on the upstream repository, isn't found, so the fork's default branch's requirements are read.
+- **A Job waiting on a pull request reads GitHub as its Done when check does.** `wait_for_pull_request` (`git/pull-wait.ts`)
+  makes a Job's wait (a deadline, 7 days by default and 90 at most, ended or moved only by who may stop the Job) that the server, not a runner,
+  ends by reading the pull request and its head's checks (`readGithubChecks`), outside the run's transaction, with the token
+  `checksTokenOf` gives, asked again at every look: a repository the Job opened is read with its tool's token, one never opened
+  with none, and a pull request from a fork is refused. The call itself needs the tool's `checkout_repository` action on. Looks come
+  at most every minute at first and every 10 minutes after, claimed one at a time under each Job's scope, while the scheduler
+  only selects ids. Access taken back ends the wait unmet; a closed, merged or failed pull request ends it too, its agent told the
+  failed checks' names as data. The repository and what was last seen are content (`repository`, `seen`), removed with run
+  content; a look has its span (`git.pull.look`) and counts (`dispand.git.pull_waits`, `dispand.git.pull_looks`), never the
+  repository's words.
 - **A Job's note reaches one person, as plain text that names who wrote it.** `notes_leave` (`notes/notes.ts`) stores
   plain text, at most 2,000 characters and 3 notes a Job (counted under the run's lock), for the person an Approval of
   that Job would go to (`addresseeOf`), and is refused in a conversation (`isConversation`). Only that person lists it or

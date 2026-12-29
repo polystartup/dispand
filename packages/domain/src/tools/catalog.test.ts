@@ -43,7 +43,13 @@ test('installing github seals "Bearer x" in Authorization', async () => {
     catalogId: "github",
   });
   // With what Dispand serves on it (`git/actions.ts`).
-  expect(result.tool.actions.map((a) => a.name)).toEqual(["create_repository", "checkout_repository", "publish_branch", "queue_merge"]);
+  expect(result.tool.actions.map((a) => a.name)).toEqual([
+    "create_repository",
+    "checkout_repository",
+    "publish_branch",
+    "queue_merge",
+    "wait_for_pull_request",
+  ]);
   expect(targets).toEqual([
     {
       url: "https://api.githubcopilot.com/mcp/",
@@ -132,8 +138,8 @@ test("a catalog tool given to an agent asks for every action its entry doesn't d
   const harness = await call(router.harnesses.create, { name: "Claude", runnerId, kind: "claude-code", permissionMode: "default" }, { context });
   const agent = await call(router.agents.create, { name: "Reviewer", harnessId: harness.id, systemPrompt: "", toolIds: [result.tool.id] }, { context });
   // `get_me` is declared read-only, `issue_write` declared asking: both keep the entry's setting. `list_gists` isn't declared: it asks.
-  // `checkout_repository`, Dispand's own read on it, runs unasked; `publish_branch`, its write, asks.
-  expect((await permissionsOf(context.db, agent.id, result.tool.id)).unasked).toEqual(["checkout_repository", "get_me"]);
+  // `checkout_repository` and `wait_for_pull_request`, Dispand's own reads on it, run unasked; `publish_branch`, its write, asks.
+  expect((await permissionsOf(context.db, agent.id, result.tool.id)).unasked).toEqual(["checkout_repository", "get_me", "wait_for_pull_request"]);
 });
 
 test("catalog disabled defaults combine entry and action declarations and exclude Run grants", async () => {
