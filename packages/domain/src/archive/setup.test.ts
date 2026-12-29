@@ -1,6 +1,6 @@
 // @module-tag long-running
 import { createHash } from "node:crypto";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Readable } from "node:stream";
@@ -308,7 +308,8 @@ test("a plugin an entry of another repository defines is read again as it was, a
   const read = await readArchive(await written());
   if (!read.ok) throw new Error(JSON.stringify(read.problems));
   const git = (await all(read.model.plugins))[0] as Extract<SetupRecord<"plugins">, { source: "git" }>;
-  const root = await mkdtemp(join(tmpdir(), "dispand-archive-entry-"));
+  // readPlugin takes a real root, as resolvePluginRoot gives it: on macOS the temp folder is behind a link.
+  const root = await realpath(await mkdtemp(join(tmpdir(), "dispand-archive-entry-")));
   try {
     // The repository at the commit: nothing in it says which folder is a skill, or that there is a server.
     await mkdir(join(root, "greeting"));
