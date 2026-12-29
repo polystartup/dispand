@@ -340,6 +340,8 @@ test("a Job whose trigger asks for a check is checked by its runner on the branc
   const stopped = await s.start(go.id);
   await s.end(stopped, false);
   await vi.waitFor(async () => expect((await s.runOf(stopped)).proof).toMatchObject([{ kind: "check", at: null }]));
+  // On its runner: sent once its route is read, after the check is recorded.
+  await vi.waitFor(() => expect(reply).toBeDefined());
   await s.engine.stopRun(stopped);
   reply();
   await vi.waitFor(async () =>
@@ -718,6 +720,7 @@ test("a Job whose runner may still run its check is at work for a hold, stopped 
   const checking = await s.start(go.id);
   await s.end(checking, false);
   await vi.waitFor(async () => expect((await s.runOf(checking)).proof).toMatchObject([{ kind: "check", at: null }]));
+  await vi.waitFor(() => expect(reply).toBeDefined());
   expect(await working()).toContain(checking);
   // Stopped, its check ends here; the runner may run it on to its time limit.
   await s.engine.stopRun(checking);
@@ -804,8 +807,9 @@ test("its agent's check_now runs the check while it works: its result comes as a
     .from(audit)
     .where(and(eq(audit.jobId, runId), eq(audit.action, "job.checkNow")));
   expect(audited).toMatchObject({ actor: { type: "job", runId }, details: { runnerId } });
-  // On its runner, as its end's would be; one at a time; and no list says Checking for it.
-  expect(s.adapter.checks).toMatchObject([[runnerId, { type: "check.run", command: passes.command, branch: passes.branch }]]);
+  // On its runner, as its end's would be (sent once its route is read, after check_now answers); one at a time; and no list
+  // says Checking for it.
+  await vi.waitFor(() => expect(s.adapter.checks).toMatchObject([[runnerId, { type: "check.run", command: passes.command, branch: passes.branch }]]));
   expect(await checkNow(s, runId)).toEqual({ ok: false, error: CHECK_NOW_REFUSALS.running });
   expect(proofWord((await s.runOf(runId)).proof)).toBeNull();
   reply();
@@ -818,6 +822,7 @@ test("its agent's check_now runs the check while it works: its result comes as a
   // Finished while another early check runs: its end's check waits for it, one at a time, then goes.
   s.adapter.checkReply = () => new Promise((resolve) => (reply = () => resolve({ sha: "c".repeat(40), exitCode: 1, durationMs: 1 })));
   expect(await checkNow(s, runId)).toMatchObject({ ok: true });
+  await vi.waitFor(() => expect(s.adapter.checks.length).toBe(2));
   await s.end(runId, false);
   await new Promise((resolve) => setTimeout(resolve, 300));
   expect(s.adapter.checks.length).toBe(2);
@@ -853,7 +858,9 @@ test("its agent's check_now runs the check while it works: its result comes as a
   await vi.waitFor(async () => expect((await s.runOf(other)).proof).toMatchObject([{}, { error: CHECK_LOST }, { passed: true }]));
   // Stopped, a check it still runs ends with it.
   s.adapter.checkReply = () => new Promise((resolve) => (reply = () => resolve({ sha: "e".repeat(40), exitCode: 0, durationMs: 1 })));
+  const sent = s.adapter.checks.length;
   expect(await checkNow(s, other)).toMatchObject({ ok: true });
+  await vi.waitFor(() => expect(s.adapter.checks).toHaveLength(sent + 1));
   await s.engine.stopRun(other);
   reply();
   await vi.waitFor(async () => expect((await s.runOf(other)).proof!.at(-1)).toMatchObject({ early: true, error: CHECK_STOPPED, passed: null }));
@@ -862,7 +869,9 @@ test("its agent's check_now runs the check while it works: its result comes as a
   const failing = await s.start(go.id);
   const step = await launchedStep(s.context.db, failing);
   s.adapter.checkReply = () => new Promise((resolve) => (reply = () => resolve({ sha: "e".repeat(40), exitCode: 0, durationMs: 1 })));
+  const before = s.adapter.checks.length;
   expect(await checkNow(s, failing)).toMatchObject({ ok: true });
+  await vi.waitFor(() => expect(s.adapter.checks).toHaveLength(before + 1));
   await s.emit(step.sessionId, { type: "error", message: "the session crashed" });
   await vi.waitFor(async () => expect((await s.runOf(failing)).status).toBe("failed"));
   reply();
