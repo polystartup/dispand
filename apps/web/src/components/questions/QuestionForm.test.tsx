@@ -446,6 +446,30 @@ test("a publish_branch Approval of a stack shows each branch in its own section,
   expect(sections[0]!.textContent).not.toContain("branches below it");
 });
 
+test("a card with the server's summary leaves out the action's description and folds the exact call, open again for a value it doesn't show", async () => {
+  const head = "9f8e7d6".padEnd(40, "0");
+  const input = { repository: "acme/api", pull_request: 7, head, base: "main" };
+  const payload: QuestionPayload = { kind: "permission", toolName: "mcp__job_tools__github_queue_merge", input, canAlwaysAllow: false };
+  const about = { tool: "GitHub", action: "queue_merge", description: "Merges a pull request from a branch you published." };
+  const merge = { repository: "acme/api", pullRequest: 7, head, base: "main", unread: "unreadable" as const };
+  const { rerender } = render(<QuestionForm question={{ payload, about, merge }} onAnswer={vi.fn()} />);
+  expect(screen.queryByText(about.description)).toBeNull();
+  // The whole commit is on the card, so nothing of the call is only in the call.
+  expect(screen.getByText(`Commit ${head}`)).toBeTruthy();
+  expect(screen.queryByLabelText("Tool input")).toBeNull();
+  await userEvent.click(screen.getByText("Show the exact call"));
+  expect(screen.getByLabelText("Tool input").textContent).toContain(head);
+  // A value the summary doesn't show keeps the call in view.
+  const extra = { ...payload, input: { ...input, note: "and delete the branch" } };
+  rerender(<QuestionForm question={{ payload: extra, about, merge }} onAnswer={vi.fn()} />);
+  expect(screen.queryByText("Show the exact call")).toBeNull();
+  expect(screen.getByLabelText("Tool input").textContent).toContain("delete the branch");
+  // Without a summary of its own, a card stays as it was.
+  rerender(<QuestionForm question={{ payload, about }} onAnswer={vi.fn()} />);
+  expect(screen.getByText(about.description)).toBeTruthy();
+  expect(screen.getByLabelText("Tool input")).toBeTruthy();
+});
+
 test("a queue_merge Approval names the pull request, its head and base, how it merges and each condition; no checks never reads as passed", () => {
   const head = "9f8e7d6".padEnd(40, "0");
   const input = { repository: "acme/api", pull_request: 7, head, base: "main" };

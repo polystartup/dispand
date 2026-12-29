@@ -25,10 +25,13 @@ export function MergeCard({ card: read }: { card: MergeView }) {
   const card = visibleDeep(read);
   const head = card.head.slice(0, 7);
   const asked = t("merge.asks", { number: card.pullRequest, repository: card.repository, base: card.base, head });
+  // The whole commit the call names, so the card shows every value of it.
+  const commit = <p className="break-all font-mono text-[12.5px] text-muted">{t("merge.commit", { head: card.head })}</p>;
   if ("unread" in card)
     return (
       <section aria-label={t("merge.label")} className="flex flex-col gap-2 text-[14px]">
         <p>{asked}</p>
+        {commit}
         <p className="rounded-lg bg-hover px-3 py-2 text-[13px] text-muted">{t(`merge.unread.${card.unread}`)}</p>
       </section>
     );
@@ -36,6 +39,7 @@ export function MergeCard({ card: read }: { card: MergeView }) {
   return (
     <section aria-label={t("merge.label")} className="flex flex-col gap-2 text-[14px]">
       <p>{asked}</p>
+      {commit}
       <p className="font-medium break-words">
         <a href={card.url} target="_blank" rel="noreferrer" className="underline">
           {card.title}

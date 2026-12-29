@@ -196,6 +196,7 @@
   "withYourAccount": "{{tool}} · {{action}} · with your account",
   "wantsToUseAction": "The agent wants to use <0>{{tool}}</0>: <1>{{action}}</1>",
   "wantsToUse": "The agent wants to use <0>{{tool}}</0>.",
+  "showCall": "Show the exact call",
   "toolInput": "Tool input",
   "rememberAllow": "Remember Allow",
   "rememberDecision": "Remember this decision",
@@ -1568,6 +1569,7 @@
   "merge": {
     "label": "What this merge does",
     "asks": "Merges #{{number}} of {{repository}} into {{base}}, at {{head}} only: if its branch moves, nothing merges.",
+    "commit": "Commit {{head}}",
     "unread": {
       "private": "It's called with a person's own GitHub account, so its pull request isn't read here: look at it on GitHub.",
       "unreadable": "GitHub couldn't be read: look at the pull request on GitHub before allowing it."

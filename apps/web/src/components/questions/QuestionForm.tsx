@@ -13,6 +13,7 @@ import { useText } from "../../lib/message.ts";
 import { pageOf } from "./PageProposal.tsx";
 import type { ProposalView } from "./ProposalItems.tsx";
 import { ProposalSummary } from "./ProposalSummary.tsx";
+import { callShown } from "./call-covered.ts";
 import { MergeCard, type MergeView } from "./MergeCard.tsx";
 import { PublishCard, type PublishView } from "./PublishCard.tsx";
 import { NO_GATE, ProposalScanGate, type ScanGate, scannedInstalls } from "./ProposalScan.tsx";
@@ -310,8 +311,11 @@ function readable(input: unknown): string {
   return JSON.stringify(input, null, 2) ?? "";
 }
 
-/** The tool's action an approval is about, and whose account it uses when it is the person's own. */
-function AboutAction({ about }: { about: About }) {
+/**
+ * The tool's action an approval is about, and whose account it uses when it is the person's own.
+ * `summarized`: the card has the server's own summary, so the action's description, written for the agent, is left out.
+ */
+function AboutAction({ about, summarized }: { about: About; summarized: boolean }) {
   const { t } = useTranslation("questions");
   const text = useText();
   const limitWords = useLimitWords();
@@ -327,7 +331,7 @@ function AboutAction({ about }: { about: About }) {
           components={[<span className="font-medium" />, <code className="rounded bg-hover px-1.5 py-0.5 font-mono text-[13px]" />]}
         />
       </p>
-      {about.description && <p className="mt-1 text-[13px] text-muted">{about.description}</p>}
+      {about.description && !summarized && <p className="mt-1 text-[13px] text-muted">{about.description}</p>}
       {about.limit && <p className="mt-1 text-[13px]">{limitWords.asked(about.limit)}</p>}
       {about.note && <p className="mt-2 text-[13px]">{text(about.note)}</p>}
     </div>
@@ -373,6 +377,9 @@ function Permission({
       ...(scope && offer?.scopes.includes(scope) && (!offer.decisions || offer.decisions.includes(decision as "allow" | "deny")) ? { remember: scope } : {}),
     });
   const input = readable(payload.input);
+  // A card with the server's own summary: the call folds away once the summary shows each of its values.
+  const summarized = publish !== null || merge !== null;
+  const folded = summarized && callShown(payload.input, publish, merge);
   // An approval the agent asked for in its own words (`request_approval`): the words, not a tool call.
   const asked = approvalWords(payload);
   // An approval with no words of its own (a manager's step) is told by its proposal's card: never as a tool's name.
@@ -428,7 +435,7 @@ function Permission({
       ) : (
         <>
           {about ? (
-            <AboutAction about={about} />
+            <AboutAction about={about} summarized={summarized} />
           ) : (
             <p className="text-[15px]">
               <Trans
@@ -441,7 +448,7 @@ function Permission({
           )}
           {publish && <PublishCard card={publish} />}
           {merge && <MergeCard card={merge} />}
-          {input && <ToolInput label={t("toolInput")}>{input}</ToolInput>}
+          {input && (folded ? <ExactCall label={t("showCall")}>{input}</ExactCall> : <ToolInput label={t("toolInput")}>{input}</ToolInput>)}
         </>
       )}
       {onAnswer && offer && asked === null && !proposalId && (
@@ -533,6 +540,22 @@ function TrialNote({ id }: { id: string }) {
       <span className="rounded-full bg-surface px-2 py-0.5 text-[12px] font-medium">{t("trial.tag")}</span>
       <span>{t("trial.note")}</span>
     </p>
+  );
+}
+
+/** A call's input under a closed disclosure, measured once opened: what is approved stays one click away. */
+function ExactCall({ label, children }: { label: string; children: string }) {
+  const { t } = useTranslation("questions");
+  const [open, setOpen] = useState(false);
+  return (
+    <details className="text-[13px]" onToggle={(e) => setOpen(e.currentTarget.open)}>
+      <summary className="cursor-pointer text-muted">{label}</summary>
+      {open && (
+        <div className="mt-2">
+          <ToolInput label={t("toolInput")}>{children}</ToolInput>
+        </div>
+      )}
+    </details>
   );
 }
 
