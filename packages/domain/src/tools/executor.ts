@@ -1,3 +1,4 @@
+import { githubFloor } from "../git/floors.ts";
 import { heldRefusal } from "../workspace/gate.ts";
 import { and, eq, inArray } from "drizzle-orm";
 import type { Db, Tx } from "../db/client.ts";
@@ -246,6 +247,8 @@ export class InstalledTools {
       if (!current) return { ok: false, error: stored("tools.call.gone") };
       if (current.disabled.includes(action)) return { ok: false, error: stored("tools.call.disabled", { name: tool.name, action }) };
       if (!current.actions.some((a) => a.name === action)) return { ok: false, error: stored("tools.call.noAction", { name: tool.name, action }) };
+      const floor = githubFloor(current.catalogId, action, args);
+      if (floor) return { ok: false, error: stored(floor, { name: tool.name }) };
       if (tool.kind !== "http") return { ok: false, error: stored("tools.call.onRunner", { name: tool.name }) };
       // What was meant for one server, or one account, is never sent to another, nor to the one the tool just left.
       if (!sameTool(this.secrets, current, tool)) return { ok: false, error: stored("tools.changed") };

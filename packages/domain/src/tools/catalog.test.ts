@@ -56,6 +56,8 @@ test('installing github seals "Bearer x" in Authorization', async () => {
   const [row] = await context.db.select().from(tools).where(eq(tools.id, result.tool.id));
   expect(JSON.stringify(row)).not.toContain("ghp_x123");
   expect(toolTarget(row!, context.secrets).headers).toEqual({ authorization: "Bearer ghp_x123", "x-mcp-toolsets": "default,labels" });
+  // Its server's direct file writes and its merge start disabled (`git/floors.ts`).
+  expect(row!.disabled).toEqual(["create_or_update_file", "push_files", "delete_file", "merge_pull_request"]);
 });
 
 test("a GitHub tool whose token was removed needs its sign-in again, though its fixed toolsets header stays", async () => {

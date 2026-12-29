@@ -3,6 +3,7 @@ import { refusedListing } from "./errors.ts";
 import type { ToolAction, ToolConnector, ToolTransport } from "./mcp.ts";
 import { MAIL_SCHEME } from "./mail/address.ts";
 import { servedActions } from "../git/actions.ts";
+import { GITHUB_FILE_WRITES } from "../git/floors.ts";
 import { GMAIL_URL, GRAPH_URL, type OAuthRequest } from "./oauth-provider.ts";
 import type { PROVIDED_CLIENTS } from "./provided.ts";
 
@@ -174,6 +175,8 @@ export const CATALOG: readonly CatalogEntry[] = [
       },
     ],
     evidence: "https://github.com/github/github-mcp-server/blob/main/README.md",
+    // Its direct file writes and its merge start disabled; the merge, and an approving review, are refused whatever is set (`git/floors.ts`).
+    disabled: [...GITHUB_FILE_WRITES, "merge_pull_request"],
     // The reads of its README's default toolsets (context, repos, issues, pull_requests, users) and
     // of labels, all marked read-only there and in its live listing; its other actions ask.
     actions: [

@@ -176,3 +176,47 @@ test("workspace-disabled actions refuse workflow steps and calls using cached to
   expect((await installed.find(s.context.workspaceId, s.tool.id))!.actions).toEqual([]);
   expect(calls).toEqual([]);
 });
+
+test("a GitHub catalog tool never merges through its server nor approves a review, whatever its permissions; other reviews go", async () => {
+  const calls: { action: string; args: Record<string, unknown> }[] = [];
+  const action = (name: string): FakeAction => ({
+    name,
+    inputSchema: { type: "object", properties: { event: { type: "string" }, pullNumber: { type: "number" } } },
+    call: (args) => {
+      calls.push({ action: name, args });
+      return { content: [{ type: "text", text: "done" }] };
+    },
+  });
+  const context = await ownerContext();
+  const server = await startFakeMcp([action("merge_pull_request"), action("pull_request_review_write")]);
+  servers.push(server);
+  const created = await call(
+    router.tools.create,
+    { name: "GitHub", url: server.url, transport: "streamable-http", headers: { Authorization: SECRET } },
+    { context },
+  );
+  await context.db.update(tools).set({ catalogId: "github" }).where(eq(tools.id, created.id));
+  const installed = new InstalledTools(context.db, context.secrets, context.tools);
+  const tool = (await installed.find(context.workspaceId, created.id))!;
+  const go = (name: string, args: Record<string, unknown>) =>
+    installed.call(tool, { runId: "run_none", agentId: null }, name, args, { signal: new AbortController().signal }).then(said);
+  expect(await go("merge_pull_request", { pullNumber: 1 })).toMatchObject({
+    ok: false,
+    error: storedSentence(stored("tools.call.githubMerge", { name: "GitHub" })),
+  });
+  for (const event of ["APPROVE", " approve "])
+    expect(await go("pull_request_review_write", { event, pullNumber: 1 })).toMatchObject({
+      ok: false,
+      error: storedSentence(stored("tools.call.githubApprove", { name: "GitHub" })),
+    });
+  expect(calls).toEqual([]);
+  expect(await go("pull_request_review_write", { event: "REQUEST_CHANGES", pullNumber: 1 })).toMatchObject({ ok: true });
+  expect(calls.map((c) => c.action)).toEqual(["pull_request_review_write"]);
+});
+
+test("another tool's actions of the same names go", async () => {
+  const calls: Record<string, unknown>[] = [];
+  const s = await setup({ ...github(calls), name: "merge_pull_request" });
+  expect(await s.run({ name: "x" }, { ...s.step, action: "merge_pull_request" })).toMatchObject({ ok: true });
+  expect(calls).toHaveLength(1);
+});

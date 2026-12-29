@@ -1,6 +1,6 @@
 {
-  "id": "0c662f26-104e-40f5-a4d4-db749a6fc2cb",
-  "prevId": "0b6741b9-ace8-438b-9c04-f238cbd0f6c3",
+  "id": "eb89bca8-df57-4ffb-bd38-869d1d4eaba1",
+  "prevId": "4e77f26b-2655-40e6-bbab-43b984557642",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -10531,6 +10531,22 @@
             }
           ],
           "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "runs_cause_event_idx": {
+          "name": "runs_cause_event_idx",
+          "columns": [
+            {
+              "expression": "(\"cause\"->>'eventId')",
+              "asc": true,
+              "isExpression": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"runs\".\"cause\"->>'eventId' is not null",
           "concurrently": false,
           "method": "btree",
           "with": {}
