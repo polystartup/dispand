@@ -4,6 +4,8 @@ import { call } from "@orpc/server";
 import { asc, eq, like } from "drizzle-orm";
 import { expect, test } from "vitest";
 import { audit, PERMISSIONS, teamPermissions, teams } from "../db/schema.ts";
+import { ALL_TOOLS } from "../platform/call.ts";
+import { NOT_TOOLS } from "../platform/tools.ts";
 import { router } from "../rpc/router.ts";
 import { jobIdentity, ownerContext, personContext } from "../runners/test-support.ts";
 import { ORGANIZATION_HEADER } from "./authorize.ts";
@@ -163,10 +165,13 @@ test("team permissions › no tool, page act or proposal names the procedures th
     .filter((file) => /\.ts$/.test(file) && !/(\.test|test-support|test-fixture)[^/]*\.ts$/.test(file))
     .filter((file) => /\b(setTeamPermission|updateAdmins)\b/.test(readFileSync(join(src, file), "utf8")))
     .sort();
-  expect(naming).toEqual(["workspace/procedures.ts", "workspace/teams.ts"]);
+  // `platform/tools.ts` names them only as no tool (`NOT_TOOLS`), and a procedure is never both (`platform/tools.test.ts`).
+  expect(naming).toEqual(["platform/tools.ts", "workspace/procedures.ts", "workspace/teams.ts"]);
+  expect(NOT_TOOLS).toEqual(expect.arrayContaining(["workspace.setTeamPermission", "workspace.updateAdmins"]));
+  expect(ALL_TOOLS.filter((t) => "path" in t && /^workspace\.(setTeamPermission|updateAdmins)$/.test(String(t.path)))).toEqual([]);
 });
 
-test("team permissions › a Job, an approved item or a page changes neither, whoever stands behind it", async () => {
+test("team permissions › a Job, an approved item or what Dispand does by itself changes neither, whoever stands behind it (no page reaches them: above)", async () => {
   const s = await setup();
   const job = await jobIdentity(s.owner);
   for (const extra of [

@@ -318,7 +318,6 @@ export const setTeamPermission = memberProcedure
   .handler(async ({ input, context }) => {
     const { workspaceId } = context.access;
     const changed = await context.db.transaction(async (tx) => {
-      if (!(await isAdmin(tx, workspaceId, context.actorId))) throw adminOnly();
       await ensureBuiltinTeams(tx, workspaceId);
       const { team: asked } = input;
       const [team] =
@@ -329,6 +328,8 @@ export const setTeamPermission = memberProcedure
               .from(teamsTable)
               .where(and(eq(teamsTable.id, asked), eq(teamsTable.workspaceId, workspaceId)))
               .for("update");
+      // Read once the row is held: an Admin taken out meanwhile is refused.
+      if (!(await isAdmin(tx, workspaceId, context.actorId))) throw adminOnly();
       if (!team) throw missing();
       if (team.builtin === "admins") throw new ORPCError("BAD_REQUEST", message("workspace.teamAdminsFixed"));
       const row = { teamId: team.id, permission: input.permission };
@@ -361,19 +362,21 @@ export const updateAdmins = memberProcedure
   .handler(async ({ input, context }) => {
     const { workspaceId } = context.access;
     const changed = await context.db.transaction(async (tx) => {
-      if (!(await isAdmin(tx, workspaceId, context.actorId))) throw adminOnly();
       await ensureBuiltinTeams(tx, workspaceId);
       const [owner] = await lockOwner(tx, workspaceId);
       const [team] = await builtinRow(tx, workspaceId, "admins");
+      // Read once Admins is held: an Admin taken out meanwhile is refused.
+      if (!(await isAdmin(tx, workspaceId, context.actorId))) throw adminOnly();
       const adding = [...new Set(input.add ?? [])].filter((userId) => userId !== owner?.userId);
-      if (adding.length) {
-        const readers = await tx
-          .select({ userId: workspaceMembers.userId })
-          .from(workspaceMembers)
-          .where(and(eq(workspaceMembers.workspaceId, workspaceId), inArray(workspaceMembers.userId, adding), eq(workspaceMembers.role, "reader")));
-        if (readers.length) throw new ORPCError("BAD_REQUEST", message("workspace.adminsReadOnly"));
-      }
       const added = await add(tx, workspaceId, team!.id, adding);
+      // Read under the rows `add` holds, so a role made Read-only meanwhile is seen.
+      const readers = adding.length
+        ? await tx
+            .select({ userId: workspaceMembers.userId })
+            .from(workspaceMembers)
+            .where(and(eq(workspaceMembers.workspaceId, workspaceId), inArray(workspaceMembers.userId, adding), eq(workspaceMembers.role, "reader")))
+        : [];
+      if (readers.length) throw new ORPCError("BAD_REQUEST", message("workspace.adminsReadOnly"));
       const leaving = (input.remove ?? []).filter((userId) => !adding.includes(userId));
       const removed = (
         await tx

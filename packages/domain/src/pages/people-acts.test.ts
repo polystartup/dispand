@@ -149,3 +149,35 @@ test.skipIf(!process.env.DISPAND_TEST_DATABASE_URL)(
     expect(used.some((row) => row.result === "ok")).toBe(false);
   },
 );
+
+test("a page changes no team that holds a permission, nor a built-in team, even on the click of the organization's owner", async () => {
+  const owner = await ownerContext();
+  const { runnerId } = await runnerWithClis(owner);
+  const harness = await call(router.harnesses.create, { name: "Claude", runnerId, kind: "claude-code", permissionMode: "default" }, { context: owner });
+  const agent = await call(router.agents.create, { name: "Clerk", harnessId: harness.id, systemPrompt: "" }, { context: owner });
+  await personContext(owner, "pat", "member");
+  const { id } = await owner.db.transaction((tx) =>
+    buildPage(tx, {
+      workspaceId: owner.workspaceId,
+      title: "People",
+      code: "<p>People</p>",
+      powers: { changeTeams: true },
+      agentId: agent.id,
+      approvedBy: owner.ownerId,
+    }),
+  );
+  const use = (name: string, input: Record<string, unknown>) => call(router.pages.use, { id, version: 1, call: name, input, clicked: true }, { context: owner });
+  const finance = (await use("teams_add", { name: "Finance", people: [] })) as { id: string };
+  await call(router.workspace.setTeamPermission, { team: finance.id, permission: "budgets", held: true }, { context: owner });
+  const { teams: built } = await call(router.workspace.builtinTeams, undefined, { context: owner });
+  const refused = { code: expect.stringMatching(/^(FORBIDDEN|NOT_FOUND)$/) };
+  await expect(use("teams_change", { teamId: finance.id, add: ["pat"] })).rejects.toMatchObject({
+    code: "FORBIDDEN",
+    message: "This team has permissions, so only a person can change it, in Teams and permissions.",
+  });
+  await expect(use("teams_change", { teamId: finance.id, name: "Money" })).rejects.toMatchObject(refused);
+  await expect(use("teams_remove", { teamId: finance.id })).rejects.toMatchObject(refused);
+  await expect(use("teams_change", { teamId: built[2]!.id, add: ["pat"] })).rejects.toMatchObject(refused);
+  expect(await owner.db.select({ name: teams.name }).from(teams).where(eq(teams.id, finance.id))).toEqual([{ name: "Finance" }]);
+  expect(await owner.db.select().from(teamMembers)).toEqual([]);
+});

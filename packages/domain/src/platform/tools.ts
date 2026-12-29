@@ -2034,6 +2034,10 @@ export const NOT_TOOLS: string[] = [
   "workspace.invitationProvider",
   "workspace.invitationReturn",
   "workspace.removePerson",
+  // What each team may do and who is in Admins: an Admin's own act, never an agent's, nor a proposal's.
+  "workspace.builtinTeams",
+  "workspace.setTeamPermission",
+  "workspace.updateAdmins",
   // The organization's directory and ownership: its owner's only, never a Job's.
   "organization.directory",
   "organization.rename",

@@ -15,8 +15,8 @@ const ben = { ...ana, userId: "ben", name: "Ben Okafor", email: "ben@example.com
 const cleo = { ...ana, userId: "cleo", name: "Cleo Ng", email: "cleo@example.com" };
 const dan = { ...ana, userId: "dan", name: "Dan Roe", email: "dan@example.com" };
 const eve = { ...ana, userId: "eve", name: "Eve Li", email: "eve@example.com" };
-const finance = { id: "t1", name: "Finance", description: "Pays the bills", people: [ana, ben, cleo, dan, eve].map(({ userId, name }) => ({ userId, name })) };
-const support = { id: "t2", name: "Support", description: "", people: [] };
+const finance = { id: "t1", name: "Finance", description: "Pays the bills", permissions: [], people: [ana, ben, cleo, dan, eve].map(({ userId, name }) => ({ userId, name })) };
+const support = { id: "t2", name: "Support", description: "", permissions: [], people: [] };
 
 function open(manager = true) {
   const client = createQueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -56,7 +56,7 @@ test("a table lists each team with its people, by name, and an actions menu", as
 });
 
 test("more than 50 teams get a filter", async () => {
-  workspace.teams.mockResolvedValue(Array.from({ length: 51 }, (_, i) => ({ id: `t${i}`, name: `Team ${i}`, description: "", people: [] })));
+  workspace.teams.mockResolvedValue(Array.from({ length: 51 }, (_, i) => ({ id: `t${i}`, name: `Team ${i}`, description: "", permissions: [], people: [] })));
   const user = userEvent.setup();
   open();
   await user.type(await screen.findByRole("textbox", { name: "Filter teams" }), "Team 50");
@@ -93,7 +93,7 @@ test("creating a team with two people", async () => {
   workspace.teams.mockResolvedValue([]);
   workspace.people.mockResolvedValue(everyone);
   workspace.createTeam.mockImplementation(async () => {
-    workspace.teams.mockResolvedValue([{ id: "n", name: "Ops", description: "", people: [ana, cleo] }]);
+    workspace.teams.mockResolvedValue([{ id: "n", name: "Ops", description: "", permissions: [], people: [ana, cleo] }]);
     return { id: "n" };
   });
   open();
