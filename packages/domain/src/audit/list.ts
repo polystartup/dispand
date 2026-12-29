@@ -3,11 +3,11 @@ import { alias } from "drizzle-orm/pg-core";
 import { z } from "zod";
 import type { Db, Tx } from "../db/client.ts";
 import { agents, audit, runs, triggers, user } from "../db/schema.ts";
-import { jobAgentNameFor } from "../jobs/agent-name.ts";
+import { orKept } from "../jobs/agent-name.ts";
 import { idInScope } from "../data/table-access.ts";
 import type { TableScope } from "../platform/bundles.ts";
 import { readableIds, readableRun, type RunReader } from "../workspace/access.ts";
-import { openAgent, openTrigger, PRIVATE_NAME, type TriggerReader } from "../triggers/access.ts";
+import { openAgent, openTrigger, PRIVATE_AGENT, PRIVATE_NAME, type TriggerReader } from "../triggers/access.ts";
 import { ACCOUNT_ACTIONS, AUDIT_ACTIONS, AUDIT_FAMILIES, AUDIT_RESOURCES, AUDIT_RESULTS } from "./model.ts";
 
 /** Rows per page of `listAudit`, newest first. */
@@ -96,13 +96,22 @@ export const ownRows = (viewerId: string, isJob: boolean) =>
     isJob ? undefined : eq(audit.ownerId, viewerId),
   );
 
+// Which of the workspace's agents and triggers the reader may open, decided once for the statement: each row then only looks
+// its ids up there, rather than checking who may open them again for every row. Every agent and trigger is in one workspace.
+const openAgentIds = (reader: TriggerReader, workspaceId: string) =>
+  sql`(select ${agents.id} from ${agents} where ${agents.workspaceId} = ${workspaceId} and (${openAgent(reader)}))`;
+const openTriggerIds = (reader: TriggerReader, workspaceId: string) =>
+  sql`(select ${triggers.id} from ${triggers}
+    where ${triggers.agentId} in (select ${agents.id} from ${agents} where ${agents.workspaceId} = ${workspaceId}) and (${openTrigger(reader)}))`;
+
 /**
  * No row about a trigger the reader may not open, by its resource or its details, nor about one deleted while private, but what they did or
  * had done themselves: records call it `PRIVATE_NAME`.
  */
-function openTriggers(reader: TriggerReader): SQL {
+function openTriggers(reader: TriggerReader, workspaceId: string): SQL {
+  const opens = openTriggerIds(reader, workspaceId);
   const open = (id: SQL) => sql`(${id} is null
-    or not exists (select 1 from ${triggers} where ${triggers.id} = ${id} and (${openTrigger(reader)}) is not true)
+    or (${id} in ${opens} or not exists (select 1 from ${triggers} where ${triggers.id} = ${id}))
       and (exists (select 1 from ${triggers} where ${triggers.id} = ${id}) or ${audit.details}->>'triggerName' is distinct from ${PRIVATE_NAME}
         or ${reader.job ? sql`false` : sql`${audit.ownerId} is not distinct from ${reader.ownerId} or ${audit.actor}->>'userId' is not distinct from ${reader.ownerId}`}))`;
   return and(open(sql`case when ${audit.resourceType} = 'trigger' then ${audit.resourceId} end`), open(sql`${audit.details}->>'triggerId'`))!;
@@ -112,13 +121,14 @@ function openTriggers(reader: TriggerReader): SQL {
  * No row about an agent the reader may not open, or of its Jobs: by the acting agent, the row's Job, its resource or its details. Nor about one
  * deleted while private, whose deletion's own row says so, but what they did themselves.
  */
-function openAgents(reader: TriggerReader): SQL {
+function openAgents(reader: TriggerReader, workspaceId: string): SQL {
   const its = alias(audit, "its_deletion");
+  const opens = openAgentIds(reader, workspaceId);
   const theirs = reader.job
     ? sql`false`
     : sql`${audit.ownerId} is not distinct from ${reader.ownerId} or ${audit.actor}->>'userId' is not distinct from ${reader.ownerId}`;
   const open = (id: SQL) => sql`(${id} is null
-    or not exists (select 1 from ${agents} where ${agents.id} = ${id} and (${openAgent(reader)}) is not true)
+    or (${id} in ${opens} or not exists (select 1 from ${agents} where ${agents.id} = ${id}))
       and (${theirs} or not exists (select 1 from ${audit} ${its} where ${its.workspaceId} = ${audit.workspaceId} and ${its.action} = 'agent.deleted'
         and ${its.resourceId} = ${id} and ${its.details}->>'access' = 'private')))`;
   return and(
@@ -152,8 +162,8 @@ function matching(reader: Reader, workspaceId: string, filter: AuditFilter, tabl
     eq(audit.workspaceId, workspaceId),
     ...jobView(tables),
     ownRows(reader.ownerId, !!reader.job),
-    openTriggers(reader),
-    openAgents(reader),
+    openTriggers(reader, workspaceId),
+    openAgents(reader, workspaceId),
     reader.job ? readableRows(readableRun(reader)!) : undefined,
     reader.job || reader.noAccounts ? notInArray(audit.action, [...ACCOUNT_ACTIONS]) : undefined,
   ];
@@ -176,7 +186,10 @@ const newest = (reader: Reader, db: Db | Tx, workspaceId: string, where: (SQL | 
     .select({
       row: audit,
       at: sql<string>`to_char(${audit.at} at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`,
-      agentName: jobAgentNameFor(reader),
+      // `jobAgentNameFor`, of the workspace's agent the row joins.
+      agentName: orKept(
+        sql`case when ${agents.id} is not null and ${agents.id} not in ${openAgentIds(reader, workspaceId)} then ${PRIVATE_AGENT} else ${agents.name} end`,
+      ),
       actorName: user.name,
     })
     .from(audit)
@@ -187,6 +200,10 @@ const newest = (reader: Reader, db: Db | Tx, workspaceId: string, where: (SQL | 
     .where(and(...where))
     .orderBy(desc(audit.at), desc(audit.id))
     .limit(limit);
+
+/** The statement `listAudit` runs for `reader`'s first page, for a test of its plan. */
+export const firstPage = (reader: Reader, workspaceId: string) =>
+  newest(reader, reader.db, workspaceId, matching(reader, workspaceId, {}, undefined), AUDIT_PAGE + 1);
 
 /**
  * What the Audit page shows of each row `filter` keeps, for a person's file: the `AUDIT_DOWNLOAD` newest, and whether more
