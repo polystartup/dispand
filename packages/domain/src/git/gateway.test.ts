@@ -7,7 +7,7 @@ import { createServer, type IncomingMessage, type Server } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Readable } from "node:stream";
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, isNotNull, sql } from "drizzle-orm";
 import { expect, onTestFinished, test } from "vitest";
 import { PUSH_LIMITS } from "./stage.ts";
 import {
@@ -183,6 +183,9 @@ async function gateway(app: Parameters<typeof handleGitGateway>[1]) {
   onTestFinished(() => void server.close());
   return url;
 }
+
+/** The Job's step that holds its session, as `runnerSession` reads it: its trigger step has none, and an unordered read may give either. */
+const sessionStep = (runId: string) => and(eq(stepRuns.runId, runId), isNotNull(stepRuns.sessionId));
 
 async function setup() {
   const listing: ToolConnector = {
@@ -537,7 +540,7 @@ test("checkout_repository checks what it opens, at most ten a Job, and isn't sen
 
 test("a repository that isn't public narrows its Job before a byte is served, stays so for the Job, and isn't served if the runner can't", async () => {
   const s = await setup();
-  const [step] = await s.context.db.select({ sessionId: stepRuns.sessionId }).from(stepRuns).where(eq(stepRuns.runId, s.runId));
+  const [step] = await s.context.db.select({ sessionId: stepRuns.sessionId }).from(stepRuns).where(sessionStep(s.runId));
   // Open internet before: a public repository opens without narrowing anything.
   expect(await s.checkout({ repository: "acme/other" })).toMatchObject({ result: { isError: false, text: expect.not.stringContaining(NARROWED_NOTE) } });
   expect(s.narrowing.asked).toBe(0);
@@ -607,7 +610,7 @@ test("a repository once private stays so for its Job: opened again where nothing
 
 test("a repository private since it was opened isn't served again until its Job is narrowed, which outlives the tool", async () => {
   const s = await setup();
-  const [step] = await s.context.db.select({ sessionId: stepRuns.sessionId }).from(stepRuns).where(eq(stepRuns.runId, s.runId));
+  const [step] = await s.context.db.select({ sessionId: stepRuns.sessionId }).from(stepRuns).where(sessionStep(s.runId));
   expect(await s.checkout({ repository: "acme/api" })).toMatchObject({ result: { isError: false } });
   expect((await s.clone("acme/api")).ok).toBe(true);
   // GitHub calls it private now: the next request narrows the Job first, and serves nothing.
@@ -630,7 +633,7 @@ test("a repository private since it was opened isn't served again until its Job 
 
 test("a Job's session is narrowed on the runner it runs on, which must say so: an older runner, one that fails to answer, or one that refuses leaves it unserved", async () => {
   const s = await setup();
-  const [step] = await s.context.db.select().from(stepRuns).where(eq(stepRuns.runId, s.runId));
+  const [step] = await s.context.db.select().from(stepRuns).where(sessionStep(s.runId));
   const asked: unknown[] = [];
   let reply: () => Promise<{ error?: string }> = async () => ({});
   const hub = {
