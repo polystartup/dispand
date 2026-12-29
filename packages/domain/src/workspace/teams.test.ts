@@ -46,11 +46,12 @@ test("a member reads the workspace's teams, by name and without e-mails, and wri
   const support = await s.create({ name: "  support ", description: "Answers customers", people: ["sam", "lea"] });
   const { id } = await s.create({ name: "Finance", people: [] });
   expect(await s.list()).toEqual([
-    { id, name: "Finance", description: null, people: [] },
+    { id, name: "Finance", description: null, permissions: [], people: [] },
     {
       id: support.id,
       name: "support",
       description: "Answers customers",
+      permissions: [],
       people: [
         { userId: "lea", name: "lea" },
         { userId: "sam", name: "sam" },
@@ -71,7 +72,7 @@ test("a manager adds and removes people, renames, clears the description and del
   await s.update({ id, description: null });
   // Nothing changes: no row.
   await s.update({ id, name: "Care", add: ["sam"], remove: ["lea"] });
-  expect(await s.list()).toEqual([{ id, name: "Care", description: null, people: [{ userId: "sam", name: "sam" }] }]);
+  expect(await s.list()).toEqual([{ id, name: "Care", description: null, permissions: [], people: [{ userId: "sam", name: "sam" }] }]);
   await s.remove(id);
   expect(await s.list()).toEqual([]);
   expect(await s.stored()).toEqual([]);
@@ -103,7 +104,7 @@ test("a name is 1 to 80 characters and unique in its workspace, whatever the cas
   // Another workspace may use the name; its teams are its own.
   const { a, b } = await secondWorkspace(s.owner);
   const other = await s.create({ name: "Support", people: [] }, b);
-  expect(await s.list(b)).toEqual([{ id: other.id, name: "Support", description: null, people: [] }]);
+  expect(await s.list(b)).toEqual([{ id: other.id, name: "Support", description: null, permissions: [], people: [] }]);
   await expect(s.update({ id: other.id, name: "Taken" }, a)).rejects.toMatchObject({ code: "NOT_FOUND", data: { key: "workspace.teamNotFound" } });
   await expect(s.remove(other.id, a)).rejects.toMatchObject({ code: "NOT_FOUND", data: { key: "workspace.teamNotFound" } });
 });
@@ -130,6 +131,7 @@ test("a Read-only person can be in a team, and neither reads nor changes the tea
       id,
       name: "Support",
       description: null,
+      permissions: [],
       people: [
         { userId: "lea", name: "lea" },
         { userId: "rae", name: "rae" },
@@ -163,7 +165,7 @@ test("only people who can open the workspace now are added, the organization's o
     await expect(s.create({ name: "Finance", people: ["lea", outsider] })).rejects.toMatchObject(gone);
     await expect(s.update({ id, name: "Care", add: ["lea", outsider] })).rejects.toMatchObject(gone);
   }
-  expect(await s.list()).toEqual([{ id, name: "Support", description: null, people: [{ userId: owner.ownerId, name: "Ada" }] }]);
+  expect(await s.list()).toEqual([{ id, name: "Support", description: null, permissions: [], people: [{ userId: owner.ownerId, name: "Ada" }] }]);
   expect(await s.rows()).toHaveLength(1);
 });
 

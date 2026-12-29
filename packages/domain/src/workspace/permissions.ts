@@ -15,11 +15,20 @@ export const NAMES: Record<BuiltinTeam, string> = { admins: "Admins", managers: 
 /** What each built-in team holds as a workspace starts: Managers today's managers' rights, Members none. Admins hold all in code. */
 export const STARTING: Record<Exclude<BuiltinTeam, "admins">, readonly Permission[]> = { managers: PERMISSIONS, members: [] };
 
-/** Gives a new workspace its built-in teams, with what each holds at first. */
-export async function addBuiltinTeams(tx: Db | Tx, workspaceId: string): Promise<void> {
-  const rows = BUILTIN_TEAMS.map((builtin) => ({ id: newId("team"), workspaceId, name: NAMES[builtin], builtin }));
-  await tx.insert(teams).values(rows);
-  const held = rows.flatMap(({ id, builtin }) => (builtin === "admins" ? [] : STARTING[builtin].map((permission) => ({ teamId: id, permission }))));
+/**
+ * Gives the workspace its built-in teams if it lacks them, with what each holds at first: all three together, so a role's
+ * row never stands without the others. Safe when two writes do it at once: the unique (workspace, builtin) index decides,
+ * and only the rows this call made get their starting rights.
+ */
+export async function ensureBuiltinTeams(tx: Db | Tx, workspaceId: string): Promise<void> {
+  const made = await tx
+    .insert(teams)
+    .values(BUILTIN_TEAMS.map((builtin) => ({ id: newId("team"), workspaceId, name: NAMES[builtin], builtin })))
+    .onConflictDoNothing({ target: [teams.workspaceId, teams.builtin] })
+    .returning({ id: teams.id, builtin: teams.builtin });
+  const held = made.flatMap(({ id, builtin }) =>
+    builtin === "managers" || builtin === "members" ? STARTING[builtin].map((permission) => ({ teamId: id, permission })) : [],
+  );
   if (held.length) await tx.insert(teamPermissions).values(held);
 }
 

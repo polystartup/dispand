@@ -1451,9 +1451,9 @@ const REFUSED: Record<string, string | ((context: Context, agentId: string) => P
   "invitations.fields": AS_MADE,
   "teams.fields": AS_MADE,
   "teams.name": (context) => call(router.workspace.createTeam, { name: "Managers", people: [] }, { context }),
-  "teams.members": "A built-in team is none the team procedures find (`isNull(teams.builtin)`, `workspace/teams.ts`): nothing puts anyone in one by name",
-  "teams.permissions":
-    "No procedure writes what a team holds (`workspace/permissions.test.ts` lists who names `teamPermissions`): Managers hold all from their start, no other team any",
+  "teams.members":
+    "Managers and Members are none the team procedures find (`isNull(teams.builtin)`, `workspace/teams.ts`): nothing puts anyone in one by name, their people are the role's",
+  "teams.permissions": (context) => call(router.workspace.setTeamPermission, { team: "admins", permission: "audit", held: true }, { context }),
   "runners.fields": AS_MADE,
   "harnesses.cli": AS_MADE,
   "harnesses.cloud": AS_MADE,

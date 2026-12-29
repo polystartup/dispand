@@ -29,7 +29,7 @@ import { Name as RunnerName } from "../runners/procedures.ts";
 import { checkFiles, PackageError } from "../skills/package.ts";
 import { BudgetInput, JobLimitInput, PriceInput, TimeZoneInput } from "../spending/procedures.ts";
 import { namedZone } from "../spending/settings.ts";
-import { NAMES, STARTING } from "../workspace/permissions.ts";
+import { NAMES } from "../workspace/permissions.ts";
 import { MAX_ACTIONS } from "../tools/inbound.ts";
 import { IMAP_ENTRY, parseMailUrl } from "../tools/mail/address.ts";
 import { MAX_ITEM_BYTES } from "../tools/poll.ts";
@@ -212,11 +212,9 @@ export const PRODUCT: { [K in SetupKind | LaterKind]: Record<string, Check<K>> }
     fields: (team) => said(TeamFields, team),
     // A built-in team has its own name, which no other may take.
     name: ({ name, builtin }) => ((builtin === null ? keptTeamName(name) : name !== NAMES[builtin]) ? { at: "name" } : undefined),
-    // Managers and Members have their people by their role. Until the teams and permissions page decides who may give a permission,
-    // nobody is put in Admins, Managers hold every one, as every check that still asks the role assumes, and no other team holds any.
-    members: ({ builtin, memberIds }) => (builtin !== null && memberIds.length > 0 ? { at: "memberIds" } : undefined),
-    permissions: ({ builtin, permissions }) =>
-      (builtin === "managers" ? STARTING.managers.some((p) => !permissions.includes(p)) : permissions.length > 0) ? { at: "permissions" } : undefined,
+    // Managers and Members have their people by their role; Admins hold every permission in code, with no rows.
+    members: ({ builtin, memberIds }) => ((builtin === "managers" || builtin === "members") && memberIds.length > 0 ? { at: "memberIds" } : undefined),
+    permissions: ({ builtin, permissions }) => (builtin === "admins" && permissions.length > 0 ? { at: "permissions" } : undefined),
   },
   runners: { fields: (runner) => said(z.object({ name: RunnerName }), runner) },
   harnesses: {

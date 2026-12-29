@@ -1,7 +1,10 @@
 import { call } from "@orpc/server";
 import { and, eq } from "drizzle-orm";
 import { expect, test } from "vitest";
-import { audit, proposals, workspaceMembers } from "../db/schema.ts";
+import { audit, proposals, teams as teamsTable, workspaceMembers } from "../db/schema.ts";
+import { forced } from "../db/test-support.ts";
+import { onPostgres } from "../runners/test-tags.ts";
+import { ensureBuiltinTeams } from "../workspace/permissions.ts";
 import { router } from "../rpc/router.ts";
 import { approveAs, asCli, ownerContext, personContext, runnerWithClis } from "../runners/test-support.ts";
 import { ALL_TOOLS, callPlatformTool, type JobIdentity } from "./call.ts";
@@ -63,7 +66,7 @@ test("teams › an agent reads ids and names, never an e-mail", async () => {
   const s = await setup();
   const { id } = await call(router.workspace.createTeam, { name: "Support", people: ["lea"] }, { context: s.mia });
   const read = await s.tool("workspace_teams", {});
-  expect(read).toEqual({ ok: true, output: [{ id, name: "Support", description: null, people: [{ userId: "lea", name: "lea" }] }] });
+  expect(read).toEqual({ ok: true, output: [{ id, name: "Support", description: null, permissions: [], people: [{ userId: "lea", name: "lea" }] }] });
   expect(JSON.stringify(read)).not.toContain("@");
 });
 
@@ -80,7 +83,7 @@ test("teams › without an item a manager approved, no agent writes one, whoever
     await expect(call(router.workspace.updateTeam, { id, add: ["lea"] }, as(by))).rejects.toMatchObject({ code: "FORBIDDEN" });
     await expect(call(router.workspace.deleteTeam, { id }, as(by))).rejects.toMatchObject({ code: "FORBIDDEN" });
   }
-  expect(await s.teams()).toEqual([{ id, name: "Support", description: null, people: [] }]);
+  expect(await s.teams()).toEqual([{ id, name: "Support", description: null, permissions: [], people: [] }]);
 });
 
 test("teams › an approved item applies what its card names, with the team's Audit row by the Job", async () => {
@@ -101,7 +104,7 @@ test("teams › an approved item applies what its card names, with the team's Au
     consequences: [{ item: 1, kind: "loss" }],
   });
   expect(await s.tool("workspace_update_team", update)).toMatchObject({ ok: true });
-  expect(await s.teams()).toEqual([{ id, name: "Care", description: null, people: [{ userId: "mia", name: "mia" }] }]);
+  expect(await s.teams()).toEqual([{ id, name: "Care", description: null, permissions: [], people: [{ userId: "mia", name: "mia" }] }]);
   expect(await s.tool("workspace_delete_team", { id })).toMatchObject({ ok: true });
   expect(await s.teams()).toEqual([]);
   const rows = await s.owner.db
@@ -156,4 +159,82 @@ test("teams › an approval by someone who no longer manages applies nothing", a
   expect(await s.tool("workspace_create_team", other)).toMatchObject({ ok: false });
   expect(await s.tool("workspace_create_team", input)).toMatchObject({ ok: true });
   expect((await s.teams()).map((t) => t.name)).toEqual(["Support"]);
+});
+
+const HAS_PERMISSIONS = "This team has permissions, so only a person can change it, in Teams and permissions.";
+
+test("teams › a team that holds a permission is changed by no Job, approved item or page, whoever approves; a plain one is", async () => {
+  const s = await setup();
+  const { id: finance } = await call(router.workspace.createTeam, { name: "Finance", people: ["lea"] }, { context: s.mia });
+  const { id: plain } = await call(router.workspace.createTeam, { name: "Support", people: [] }, { context: s.mia });
+  await call(router.workspace.setTeamPermission, { team: finance, permission: "budgets", held: true }, { context: s.owner });
+  const { teams: built } = await call(router.workspace.builtinTeams, undefined, { context: s.mia });
+  const managers = built[1]!.id!;
+  const items = (id: string) => [
+    { tool: "workspace_update_team", input: { id, name: "Renamed" } },
+    { tool: "workspace_update_team", input: { id, add: ["mia"] } },
+    { tool: "workspace_update_team", input: { id, description: "Pays" } },
+    { tool: "workspace_delete_team", input: { id } },
+  ];
+  // Approved by the organization's owner, an Admin: still refused.
+  for (const item of items(finance)) {
+    await s.approved([item], s.owner.ownerId);
+    expect(await s.tool(item.tool, item.input), item.tool).toMatchObject({ ok: false, error: expect.stringContaining(HAS_PERMISSIONS) });
+  }
+  // A built-in team is none an agent finds.
+  const named = { tool: "workspace_update_team", input: { id: managers, name: "Renamed" } };
+  await s.approved([named], s.owner.ownerId);
+  expect(await s.tool(named.tool, named.input)).toMatchObject({ ok: false, error: "Not found" });
+  // A page's call, and the change a page asked that a person approved.
+  const pages = [{ fromPage: "page_x" }, { pageApprover: { by: s.owner.ownerId } }, { pageAct: async () => {} }];
+  for (const extra of pages) {
+    const context = { ...s.owner, ...extra } as never;
+    for (const [procedure, input] of [
+      [router.workspace.updateTeam, { id: finance, name: "Renamed" }],
+      [router.workspace.deleteTeam, { id: finance }],
+      [router.workspace.updateTeam, { id: managers, name: "Renamed" }],
+    ] as const)
+      await expect(call(procedure as never, input as never, { context }), JSON.stringify(extra)).rejects.toMatchObject({
+        code: expect.stringMatching(/^(FORBIDDEN|NOT_FOUND)$/),
+      });
+    await call(router.workspace.updateTeam, { id: plain, description: "Helps" }, { context });
+  }
+  // A plain team, through an approved item.
+  const add = { id: plain, add: ["lea"] };
+  await s.approved([{ tool: "workspace_update_team", input: add }]);
+  expect(await s.tool("workspace_update_team", add)).toMatchObject({ ok: true });
+  expect((await s.teams()).map(({ name, description, people }) => ({ name, description, people: people.map((p) => p.userId) }))).toEqual([
+    { name: "Finance", description: null, people: ["lea"] },
+    { name: "Support", description: "Helps", people: ["lea"] },
+  ]);
+  // By hand, the person changes it.
+  await call(router.workspace.updateTeam, { id: finance, name: "Money" }, { context: s.owner });
+});
+
+test("teams › an item approved while its team was plain applies nothing once the team holds a permission", async () => {
+  const s = await setup();
+  const { id } = await call(router.workspace.createTeam, { name: "Support", people: [] }, { context: s.mia });
+  const add = { id, add: ["lea"] };
+  await s.approved([{ tool: "workspace_update_team", input: add }]);
+  await call(router.workspace.setTeamPermission, { team: id, permission: "audit", held: true }, { context: s.owner });
+  expect(await s.tool("workspace_update_team", add)).toMatchObject({ ok: false, error: expect.stringContaining(HAS_PERMISSIONS) });
+  expect((await s.teams())[0]!.people).toEqual([]);
+});
+
+test.skipIf(!onPostgres)("teams › a permission given while an approved item waits on the team's row: the item applies nothing", async () => {
+  const s = await setup();
+  const { id } = await call(router.workspace.createTeam, { name: "Support", people: [] }, { context: s.mia });
+  await ensureBuiltinTeams(s.owner.db, s.owner.workspaceId);
+  const add = { id, add: ["lea"] };
+  await s.approved([{ tool: "workspace_update_team", input: add }]);
+  let applied: unknown;
+  const [given] = await forced(
+    s.owner.db,
+    (tx) => tx.select().from(teamsTable).where(eq(teamsTable.id, id)).for("update"),
+    () => call(router.workspace.setTeamPermission, { team: id, permission: "audit", held: true }, { context: s.owner }),
+    async () => (applied = await s.tool("workspace_update_team", add)),
+  );
+  expect(given).toBeNull();
+  expect(applied).toMatchObject({ ok: false, error: expect.stringContaining(HAS_PERMISSIONS) });
+  expect((await s.teams())[0]!.people).toEqual([]);
 });

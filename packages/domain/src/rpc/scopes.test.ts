@@ -286,6 +286,7 @@ test("a procedure refuses a Job only through notJob, and these are the procedure
     "triggers.setSignature",
     "triggers.takeAgain",
     "workspace.acceptInvitation",
+    "workspace.builtinTeams",
     "workspace.contacts",
     "workspace.holdAutomations",
     "workspace.invitation",
@@ -303,6 +304,8 @@ test("a procedure refuses a Job only through notJob, and these are the procedure
     "workspace.removePerson",
     "workspace.revokeInvitation",
     "workspace.setFilesLimit",
+    "workspace.setTeamPermission",
+    "workspace.updateAdmins",
   ]);
 });
 
@@ -474,6 +477,8 @@ test("every use of a reader variant and every direct read of workspace_members i
     "workspace/teams.ts#add canRead",
     "workspace/teams.ts#add workspaceMembers",
     "workspace/teams.ts#teamPeople canRead",
+    // Who it would make an Admin who reads only: refused by name.
+    "workspace/teams.ts#updateAdmins workspaceMembers",
   ]);
 });
 

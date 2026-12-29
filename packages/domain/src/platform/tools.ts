@@ -923,7 +923,7 @@ export const PLATFORM_TOOLS: PlatformTool[] = [
     { tables: none, grant: true, manager: true, spending: true, shown: checkpointBefore },
   ),
   tool("workspace.teams", "configure", `${TEAMS} Lists them, by name, each with its id, description and people (ids and names).`, { tables: none }),
-  tool("workspace.createTeam", "configure", `${TEAMS} Creates one, with people by their ids; it gives them no right. ${NEEDS_PROPOSAL}`, {
+  tool("workspace.createTeam", "configure", `${TEAMS} Creates one, with people by their ids; it gives them no permission. ${NEEDS_PROPOSAL}`, {
     tables: none,
     grant: true,
     manager: true,
@@ -931,14 +931,19 @@ export const PLATFORM_TOOLS: PlatformTool[] = [
   tool(
     "workspace.updateTeam",
     "configure",
-    `${TEAMS} Changes one, given by its id (workspace_teams): its name, its description (null clears it), the people to add and those to remove, by their ids. ${NEEDS_PROPOSAL}`,
+    `${TEAMS} Changes one with no permissions, given by its id (workspace_teams): its name, its description (null clears it), the people to add and those to remove, by their ids. ${NEEDS_PROPOSAL}`,
     { tables: none, grant: true, manager: true },
   ),
-  tool("workspace.deleteTeam", "configure", `${TEAMS} Deletes one, given by its id: its people keep their access to the workspace. ${NEEDS_PROPOSAL}`, {
-    tables: none,
-    grant: true,
-    manager: true,
-  }),
+  tool(
+    "workspace.deleteTeam",
+    "configure",
+    `${TEAMS} Deletes one with no permissions, given by its id: its people keep their access to the workspace. ${NEEDS_PROPOSAL}`,
+    {
+      tables: none,
+      grant: true,
+      manager: true,
+    },
+  ),
   tool(
     "spending.month",
     "configure",

@@ -6,7 +6,7 @@ import { PERMISSIONS, teamMembers, teamPermissions, teams, workspaceMembers } fr
 import { call } from "@orpc/server";
 import { router } from "../rpc/router.ts";
 import { ownerContext, personContext } from "../runners/test-support.ts";
-import { addBuiltinTeams, can, isAdmin, mayGive, permissionsOf } from "./permissions.ts";
+import { can, ensureBuiltinTeams, isAdmin, mayGive, permissionsOf } from "./permissions.ts";
 
 // Who holds which permission: the organization's owner and Admins all of them, Managers and Members what their built-in
 // team holds (today's rights at first), anyone what their own teams hold, a Read-only person nothing.
@@ -15,7 +15,7 @@ async function setup(builtin = true) {
   const owner = await ownerContext();
   const { db, workspaceId } = owner;
   await db.delete(teams).where(eq(teams.workspaceId, workspaceId));
-  if (builtin) await addBuiltinTeams(db, workspaceId);
+  if (builtin) await ensureBuiltinTeams(db, workspaceId);
   const as: Record<string, Awaited<ReturnType<typeof personContext>>> = {};
   for (const [id, role] of [
     ["mia", "manager"],
