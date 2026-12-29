@@ -12,6 +12,7 @@ import { connectionTarget, toolMark } from "../tools/store.ts";
 import { organizationRefusal } from "../workspace/gate.ts";
 import type { Db } from "../db/client.ts";
 import { CHECKOUT_REPOSITORY } from "./actions.ts";
+import { githubRepository, jobOfCheckToken } from "./check-token.ts";
 import { isPublicRepository } from "./host.ts";
 import { repositoryKey } from "./open.ts";
 import { GITHUB } from "./publish.ts";
@@ -19,7 +20,7 @@ import { GITHUB } from "./publish.ts";
 // The Git gateway's read path (`/git/job/<host>/<owner>/<name>.git/…`): a Job's session fetches the repositories it opened
 // (`checkout_repository`, `git/open.ts`) and nothing else, with the Job's token. The server adds the credential of the tool that
 // opened each, resolved as that tool's call would be (`signInFor`), and talks only to the host's own address, never one taken
-// from the request. The bodies stream through, unread, within byte and time limits. A push is staged (`git/push.ts`), never sent on.
+// from the request. A runner's check fetches the same way with a token of its own (`check-token.ts`), never a push. The bodies stream through, unread, within byte and time limits. A push is staged (`git/push.ts`), never sent on.
 
 const traces = tracer("git");
 const counts = meter("git");
@@ -78,12 +79,24 @@ export async function handleGitGateway(request: Request, app: PlatformApp & { gi
   const service: Service | null = endpoint === "info/refs" ? (asked === "git-upload-pack" || asked === "git-receive-pack" ? asked : null) : endpoint;
   if (!service || (endpoint === "info/refs" && request.method !== "GET")) return refuse(null, 403, "Only git's smart protocol is served.");
   if (endpoint !== "info/refs" && request.method !== "POST") return new Response(null, { status: 405, headers: { allow: "POST" } });
-  const found = await jobOfRequest(request, app);
-  if (found instanceof Response) return found;
-  const { job } = found;
+  const push = service === "git-receive-pack";
+  // A check's token (`check-token.ts`) fetches only, while its check runs; any other bearer is a Job's.
+  const bearer = /^Bearer (dc_\S+)$/.exec(request.headers.get("authorization") ?? "")?.[1];
+  let job: JobIdentity & { scope: Required<Scope> };
+  if (bearer) {
+    const checked = await jobOfCheckToken(app.db, app.secrets, bearer);
+    if (!checked) return new Response("Invalid token\n", { status: 401, headers: { "www-authenticate": "Bearer" } });
+    if (push) return refuse(endpoint, 403, "A check only fetches.", service);
+    // Only the repository its check names.
+    if (githubRepository(checked.repository)?.key !== repo.key) return refuse(endpoint, 403, "A check fetches only the repository it checks.", service);
+    job = checked.job;
+  } else {
+    const found = await jobOfRequest(request, app);
+    if (found instanceof Response) return found;
+    job = found.job;
+  }
   const refused = organizationRefusal(app.db, job.scope.organizationId, "job_call");
   if (refused) return refuse(endpoint, 403, refused.message, service);
-  const push = service === "git-receive-pack";
   return inScope(job.scope, () =>
     inJobTrace(job, () =>
       inSpan(traces, push ? "git.push" : "git.fetch", { "dispand.job.id": job.runId, "dispand.git.endpoint": endpoint }, errorKind, async (span) => {

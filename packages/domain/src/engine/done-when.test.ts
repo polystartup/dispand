@@ -2,7 +2,22 @@ import { call } from "@orpc/server";
 import { and, eq, inArray } from "drizzle-orm";
 import { expect, onTestFinished, test, vi } from "vitest";
 import { CHECK_REFUSALS, STEERED_START_PROTOCOL } from "@dispand/runner-protocol";
-import { agents, audit, events, type JobCheckProof, messages, questions, rows, runners, runs, stepRuns, triggers, workspaceMembers } from "../db/schema.ts";
+import {
+  agents,
+  audit,
+  events,
+  type JobCheckProof,
+  jobNarrowings,
+  jobRepositories,
+  messages,
+  questions,
+  rows,
+  runners,
+  runs,
+  stepRuns,
+  triggers,
+  workspaceMembers,
+} from "../db/schema.ts";
 import { stored } from "../messages/index.ts";
 import { callPlatformTool } from "../platform/call.ts";
 import { router } from "../rpc/router.ts";
@@ -19,6 +34,8 @@ import { Engine } from "./engine.ts";
 import { CLOUD_SOURCE } from "./harness.ts";
 import { Scheduler } from "./scheduler.ts";
 import { FakeAdapter } from "./test-support.ts";
+import { checkTokenOf } from "../git/check-token.ts";
+import { REGISTRY_HOSTS } from "../git/narrow.ts";
 
 /** Reminders, and Invoices (primitive, Status as Draft/Approved); Clerk with `data`; a way to end a Job well. */
 async function setup() {
@@ -37,7 +54,8 @@ async function setup() {
   const status = await call(router.fields.create, { tableId: invoices.id, name: "Status", type: "single-select", choices }, { context });
   await call(router.tables.setPrimitive, { id: invoices.id, primitive: true }, { context });
   const adapter = new FakeAdapter(["runCheck", "stopCheck"]);
-  const engine = new Engine(context.db, adapter);
+  // With the install's key: a check through the Git gateway gets a token of its own.
+  const engine = new Engine(context.db, adapter, undefined, undefined, undefined, context.secrets);
   onTestFinished(() => engine.stop());
   const scheduler = new Scheduler(context.db, engine);
   let seq = 0;
@@ -332,6 +350,61 @@ test("a Job whose trigger asks for a check is checked by its runner on the branc
   expect(await ended(stopped)).toMatchObject({ reason: "stopped", check: "stopped", runnerId });
   // Its runner is told to remove the check's worker, rather than run it to its time limit.
   expect(s.adapter.checkStops).toEqual([[runnerId, s.adapter.checks.at(-1)![1].requestId]]);
+});
+
+test("once its Job holds private code, a check goes through the Git gateway with a token of its own, narrowed, and only on a repository the Job opened", async () => {
+  const s = await setup();
+  const go = await s.trigger({ kind: "manual", placement: "button" }, { passes: { ...passes, tries: 1, repository: "https://GitHub.com/acme/shop" } });
+  const installed = await call(router.tools.installFromCatalog, { catalogId: "github", settings: { token: "ghp_secret123" } }, { context: s.context });
+  if (!("tool" in installed)) throw new Error("expected a tool");
+  const open = (runId: string, repository: string) => s.context.db.insert(jobRepositories).values({ runId, repository, toolId: installed.tool.id, mark: "m" });
+  const hold = (runId: string) => s.context.db.insert(jobNarrowings).values({ runId });
+
+  // Opened, its Job holding no private code: anonymously, as before.
+  const opened = await s.start(go.id);
+  await open(opened, "acme/shop");
+  await s.end(opened);
+  expect(s.adapter.checks.at(-1)![1]).not.toHaveProperty("gateway");
+
+  // Holding private code, of that repository: at its canonical address, narrowed to the registries as its sessions are,
+  // with a token that names the check, never the Job's.
+  const held = await s.start(go.id);
+  await open(held, "acme/shop");
+  await hold(held);
+  await s.end(held);
+  const [, sent] = s.adapter.checks.at(-1)!;
+  expect(sent).toMatchObject({
+    repository: "https://github.com/acme/shop",
+    gateway: { token: checkTokenOf(s.context.secrets, held, sent.requestId), narrow: REGISTRY_HOSTS },
+  });
+  expect((await s.runOf(held)).status).toBe("succeeded");
+
+  // Holding private code, of another repository, or of this one opened before it was steered (which the gateway no longer
+  // serves): no runner is asked, and its person decides, with no try used.
+  const steered = await s.start(go.id);
+  await open(steered, "acme/shop");
+  await hold(steered);
+  await new Promise((r) => setTimeout(r, 5));
+  await s.context.db.update(runs).set({ steeredAt: new Date() }).where(eq(runs.id, steered));
+  const other = await s.start(go.id);
+  await open(other, "acme/secret");
+  await hold(other);
+  // Or of this one, still waiting for its session to narrow (a checkout whose runner couldn't).
+  const pending = await s.start(go.id);
+  await s.context.db
+    .insert(jobRepositories)
+    .values({ runId: pending, repository: "acme/shop", toolId: installed.tool.id, mark: "m", private: true, pending: true });
+  await hold(pending);
+  const before = s.adapter.checks.length;
+  for (const runId of [steered, other, pending]) {
+    await s.end(runId, false);
+    await vi.waitFor(async () => expect((await s.runOf(runId)).proof).toMatchObject([{ kind: "check", error: CHECK_REFUSALS.notOpened, passed: null }]));
+    await vi.waitFor(async () => expect(await s.asked(runId)).toBeDefined());
+    // Again, it would only be refused again: its person accepts or fails it.
+    const options = (await s.asked(runId)).payload as { questions: { options: { label: string }[] }[] };
+    expect(options.questions[0]!.options.map((o) => o.label)).toEqual([TRIES_OPTIONS.accepted, TRIES_OPTIONS.failed]);
+  }
+  expect(s.adapter.checks).toHaveLength(before);
 });
 
 test("a failed check sends its agent a correction turn in its session, up to its tries; then its person's Question decides", async () => {

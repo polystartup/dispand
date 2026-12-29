@@ -641,7 +641,7 @@
     "broken": "This check is skipped until you fix it. {{reason}}",
     "passes": {
       "legend": "A command passes on the branch",
-      "hint": "Run on the runner the Job used, on the latest commit of the branch, cloned from the repository with no secret of the workspace. The repository must be public, the Job must push its work to that branch, and the agent must run on a runner image. A trial runs no check.",
+      "hint": "Run on the runner the Job used, on the latest commit of the branch, cloned from the repository with no secret of the workspace. The repository must be public, or opened by the Job with the GitHub tool once it holds private code; the Job must push its work to that branch, and the agent must run on a runner image. A trial runs no check.",
       "command": "Command",
       "repository": "Repository",
       "branch": "Branch",

@@ -445,7 +445,7 @@ export class Engine {
       },
     );
     this.checks = new RunnerChecks(
-      { db, adapter, keep },
+      { db, adapter, keep, secrets },
       {
         advance: (runId) => this.advance(runId),
         runTx: (runId, work) => this.runTx(runId, work),

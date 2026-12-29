@@ -25,6 +25,7 @@ import {
   toolEffects,
   toolSignInAgents,
   tools,
+  type JobCheckProof,
 } from "../db/schema.ts";
 import { seenPrint } from "../agents/tool-ask.ts";
 import { toolingOf } from "../engine/tooling.ts";
@@ -37,6 +38,7 @@ import { signInFor } from "../tools/sign-in-for.ts";
 import { signInOwn } from "../tools/test-support-own.ts";
 import type { ToolConnector } from "../tools/mcp.ts";
 import { jobTokenOf } from "../platform/token.ts";
+import { checkTokenOf } from "./check-token.ts";
 import { CHECKOUT_REPOSITORY, PUBLISH_BRANCH } from "./actions.ts";
 import { publishCard } from "./card.ts";
 import { GIT_LIMITS, handleGitGateway } from "./gateway.ts";
@@ -365,6 +367,56 @@ test("a Job clones a repository it opened through the gateway, with the tool's t
   // Its content's end takes the names it opened with it.
   expect(await removeRunContent(s.context.db, s.runId, new Date("2100-01-01"))).toBe(true);
   expect(await s.context.db.select().from(jobRepositories).where(eq(jobRepositories.runId, s.runId))).toEqual([]);
+});
+
+test("a runner's check fetches what its Job opened with a token of its own, only while the check runs, and never pushes", async () => {
+  const s = await setup();
+  const check = (requestId: string, at: string | null = null): JobCheckProof => ({
+    ...{ kind: "check", requestId, runnerId: s.runnerId, repository: "https://github.com/acme/api", branch: "main" },
+    ...{ sha: null, passed: null, startedAt: new Date().toISOString(), at },
+  });
+  await s.context.db
+    .update(runs)
+    .set({ proof: [check("req_running"), check("req_over", new Date().toISOString())] })
+    .where(eq(runs.id, s.runId));
+  const running = checkTokenOf(s.context.secrets, s.runId, "req_running");
+  // Only what the Job opened, as its own token.
+  expect((await s.clone("acme/api", running)).out).toContain("This Job hasn't opened acme/api");
+  expect(await s.checkout({ repository: "acme/api" })).toMatchObject({ result: { isError: false } });
+  expect((await s.clone("acme/api", running)).ok).toBe(true);
+  expect(s.upstream.seen.at(-1)).toBe(`Basic ${Buffer.from("x-access-token:ghp_secret123").toString("base64")}`);
+  // A check that ended, a check of another Job, a forged MAC: nothing.
+  for (const token of [
+    checkTokenOf(s.context.secrets, s.runId, "req_over"),
+    checkTokenOf(s.context.secrets, "run_other", "req_running"),
+    `${running.slice(0, -2)}xx`,
+  ])
+    expect((await s.clone("acme/api", token)).ok).toBe(false);
+  // Only the repository its check names, though the Job opened another.
+  expect(await s.checkout({ repository: "acme/other" })).toMatchObject({ result: { isError: false } });
+  expect((await s.clone("acme/other", running)).out).toContain("A check fetches only the repository it checks.");
+  // A push is refused, before anything is staged.
+  // The test's own gateway on the loopback (a Semgrep SSRF false positive).
+  // nosemgrep
+  const push = await fetch(`${s.url}/git/job/github.com/acme/api.git/info/refs?service=git-receive-pack`, { headers: { authorization: `Bearer ${running}` } });
+  expect(await push.text()).toContain("A check only fetches.");
+  // Past its time limit, though no end was recorded (a restart), or its runner marked gone: nothing.
+  const proof = (startedAt: string) =>
+    s.context.db
+      .update(runs)
+      .set({ proof: [{ ...check("req_running"), startedAt }] })
+      .where(eq(runs.id, s.runId));
+  // Its trigger names no time limit here: the longest a check may have, and the two minutes to make its worker.
+  await proof(new Date(Date.now() - 123 * 60_000).toISOString());
+  expect((await s.clone("acme/api", running)).ok).toBe(false);
+  await proof(new Date().toISOString());
+  expect((await s.clone("acme/api", running)).ok).toBe(true);
+  await s.context.db.update(runners).set({ revokedAt: new Date() }).where(eq(runners.id, s.runnerId));
+  expect((await s.clone("acme/api", running)).ok).toBe(false);
+  await s.context.db.update(runners).set({ revokedAt: null }).where(eq(runners.id, s.runnerId));
+  // Its Job over, its token serves nothing more.
+  await s.context.db.update(runs).set({ status: "succeeded" }).where(eq(runs.id, s.runId));
+  expect((await s.clone("acme/api", running)).ok).toBe(false);
 });
 
 test("checkout_repository checks what it opens, at most ten a Job, and isn't sent to the tool's server", async () => {

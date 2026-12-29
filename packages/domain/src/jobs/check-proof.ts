@@ -12,7 +12,14 @@ export const MAX_CHECK_RUNS = 10;
 /** Its runners ran as many checks as one Job may (`MAX_CHECK_RUNS`): its person decides, without another run. */
 export const CHECK_CAPPED = `The check couldn't run: this Job's runners ran its ${MAX_CHECK_RUNS} checks already.`;
 /** Checks no runner ran: one it never got, or cut by itself (a drain, a restart: they run again, `runner-check.ts`), or past the cap. */
-const NOT_RUN = new Set<string>([CHECK_REFUSALS.stopping, CHECK_REFUSALS.offline, CHECK_REFUSALS.cut, CHECK_REFUSALS.sandboxPending, CHECK_CAPPED]);
+const NOT_RUN = new Set<string>([
+  CHECK_REFUSALS.stopping,
+  CHECK_REFUSALS.offline,
+  CHECK_REFUSALS.cut,
+  CHECK_REFUSALS.sandboxPending,
+  CHECK_REFUSALS.notOpened,
+  CHECK_CAPPED,
+]);
 
 /** The checks its end goes by: not its agent's early ones (`check_now`), which only tell it. */
 export function endChecks(proof: JobProof[] | null | undefined): JobCheckProof[] {

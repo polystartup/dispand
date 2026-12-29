@@ -863,7 +863,10 @@ export class Sessions {
     if (this.refusing) stop.abort();
     this.checkStops.set(stop, msg.requestId);
     const named = `check ${msg.requestId}`;
-    const running = runCheck(msg, { root, signal: stop.signal, sandbox: this.options.sandbox!, remove: (worker) => removed(worker, named) });
+    const running = runCheck(msg, {
+      ...{ root, signal: stop.signal, sandbox: this.options.sandbox!, server: this.config.server },
+      remove: (worker) => removed(worker, named),
+    });
     const settled = running.then(
       () => undefined,
       () => undefined,

@@ -641,7 +641,7 @@
     "broken": "Cette vérification est ignorée tant que vous ne la corrigez pas. {{reason}}",
     "passes": {
       "legend": "Une commande réussit sur la branche",
-      "hint": "Lancée sur le runner du Job, sur le dernier commit de la branche, cloné depuis le dépôt sans aucun secret de l’espace de travail. Le dépôt doit être public, le Job doit pousser son travail sur cette branche et l’agent doit tourner sur une image de runner. Un essai ne lance aucune vérification.",
+      "hint": "Lancée sur le runner du Job, sur le dernier commit de la branche, cloné depuis le dépôt sans aucun secret de l’espace de travail. Le dépôt doit être public, ou ouvert par le Job avec l’outil GitHub une fois qu’il détient du code privé ; le Job doit pousser son travail sur cette branche et l’agent doit tourner sur une image de runner. Un essai ne lance aucune vérification.",
       "command": "Commande",
       "repository": "Dépôt",
       "branch": "Branche",

@@ -10,6 +10,7 @@ import { constants } from "node:os";
 import { join } from "node:path";
 import { CHECK_REFUSALS, type CheckRanMessage, type CheckRunMessage, MAX_CHECK_OUTPUT } from "@dispand/runner-protocol";
 import { realOf } from "./boundary.ts";
+import { Narrowing } from "./sandbox/egress.ts";
 import type { Sandbox, Worker } from "./sandbox/worker.ts";
 
 /** What the script says before anything of the command's: the commit it cloned, or why it stopped. */
@@ -35,8 +36,10 @@ g ls-remote --exit-code "$repo" "refs/heads/$branch" >/dev/null 2>&1; found=$?
 { g clone -q --depth 1 --single-branch --no-tags --branch "$branch" -- "$repo" "$work/repo" &&
   sha=$(g -C "$work/repo" rev-parse --verify HEAD); } >/dev/null 2>&1 || { say "refused copy"; exit 0; }
 say "sha $sha"
+# Not before the supervisor read the mark, and took back the route's token: the command gets none of the gateway's access.
+read -r _ || true
 # Its errors in its output, on one pipe: in the order it wrote them, after the mark.
-cd "$work/repo" && exec sh -c "$command" 2>&1
+cd "$work/repo" && exec sh -c "$command" 2>&1 </dev/null
 `;
 
 /** What a refusal of the script's tells the person, in English: nobody's failure. */
@@ -82,6 +85,8 @@ export type CheckDeps = {
   remove: (worker: Worker) => Promise<void>;
   /** The runner stopping: the check is stopped, and answered so. */
   signal?: AbortSignal;
+  /** The runner's server, whose Git gateway a check sent with `gateway` clones through. */
+  server?: string;
   /** Tests only: the clock. */
   now?: () => number;
 };
@@ -99,6 +104,8 @@ export async function runCheck(msg: CheckRunMessage, deps: CheckDeps): Promise<C
   const work = join(checks, randomUUID());
   await mkdir(work, { mode: 0o700 });
   let worker: Worker | undefined;
+  /** The check's gateway token, which the worker's git route adds while the script clones (`msg.gateway`). */
+  let token: string | undefined;
   let removing: Promise<void> | undefined;
   // No `docker run` running: none started, or it ended, and its container, if Docker made one, with it.
   let settled = true;
@@ -122,8 +129,16 @@ export async function runCheck(msg: CheckRunMessage, deps: CheckDeps): Promise<C
     let left = msg.timeoutMs;
     try {
       // The scratch folder its only storage, a bounded tmpfs with no log on the host: no run folder. No model route, no
-      // key; the public internet only (`publicOnly`, as a tool's worker): it runs a Job's commit.
-      worker = await deps.sandbox.worker(work, join(work, ".cli"), [], { model: false, publicOnly: true, scratch: CHECK_SCRATCH });
+      // key; the public internet only (`publicOnly`, as a tool's worker): it runs a Job's commit. Through the gateway (a Job
+      // that holds private code), its git goes by the supervisor, which adds the check's token, and it reaches only the names listed.
+      const { gateway } = msg;
+      if (gateway && !deps.server) return ran({ error: NOT_STARTED });
+      // Taken back once the clone is done (its mark), before the command runs.
+      token = gateway?.token;
+      worker = await deps.sandbox.worker(work, join(work, ".cli"), [], {
+        ...{ model: false, publicOnly: true, scratch: CHECK_SCRATCH },
+        ...(gateway ? { git: { server: deps.server!, token: () => token }, narrowing: new Narrowing(gateway.narrow) } : {}),
+      });
       // Stopped while its worker was made: nothing runs.
       if (deps.signal?.aborted) return ran({ error: CHECK_STOPPING });
       left = msg.timeoutMs - (now() - started);
@@ -136,7 +151,8 @@ export async function runCheck(msg: CheckRunMessage, deps: CheckDeps): Promise<C
       settled = true;
       return ran({ error: NOT_STARTED });
     }
-    child.stdin.end();
+    // Ended once the mark is read (below), which lets the script run the command; ended by the script's own end too.
+    child.stdin.on("error", () => undefined);
     const tail = new Tail();
     let head = "";
     let mark: string | undefined;
@@ -147,6 +163,8 @@ export async function runCheck(msg: CheckRunMessage, deps: CheckDeps): Promise<C
       if (end < 0 && head.length < 4096) return;
       const line = end < 0 ? head : head.slice(0, end);
       mark = line.startsWith(MARK) ? line.slice(MARK.length) : "";
+      token = undefined;
+      child.stdin.end("\n");
       if (end >= 0) tail.push(head.slice(end + 1));
     });
     // Only the script's own, before the mark: git's words, never shown.
@@ -181,7 +199,9 @@ export async function runCheck(msg: CheckRunMessage, deps: CheckDeps): Promise<C
     clearTimeout(timer);
     deps.signal?.removeEventListener("abort", onStop);
     if (stopping) return ran({ error: CHECK_STOPPING });
-    const refused = mark?.startsWith("refused ") ? REFUSED[mark.slice("refused ".length)] : undefined;
+    const why = mark?.startsWith("refused ") ? mark.slice("refused ".length) : undefined;
+    // Through the gateway, a repository that answered nothing wasn't served: it may well not be public.
+    const refused = why && (msg.gateway && why === "public" ? CHECK_REFUSALS.served : REFUSED[why]);
     if (refused) return ran({ error: refused });
     const sha = mark?.startsWith("sha ") ? mark.slice(4) : undefined;
     if (!sha || !/^([0-9a-f]{40}|[0-9a-f]{64})$/.test(sha)) return ran({ error: timedOut ? NO_TIME : NOT_STARTED });
