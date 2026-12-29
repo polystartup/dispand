@@ -4,6 +4,7 @@ import { and, count, desc, eq, inArray, isNotNull, isNull, lte, ne, or, sql, typ
 import { z } from "zod";
 import { tableCaller } from "../data/table-access.ts";
 import type { Db, Tx } from "../db/client.ts";
+import type { SecretBox } from "../secrets.ts";
 import {
   agents,
   events,
@@ -25,7 +26,7 @@ import { awaitsConsentOf, isRunBound, movedBy, type QuestionRow, questionView } 
 import { jobAgentNameFor } from "../jobs/agent-name.ts";
 import { consultsAbove } from "../jobs/consults.ts";
 import { MAX_ITEMS, proposalView } from "../platform/proposals.ts";
-import { publishCard } from "../git/card.ts";
+import { mergeCard, publishCard } from "../git/card.ts";
 import { setupsWaiting } from "../platform/setup-inbox.ts";
 import {
   acknowledgeNotice,
@@ -78,6 +79,11 @@ type ListingContext = {
   engine: { checkEscalation: (id: string, actor: { type: "user"; userId: string }) => Promise<string | null>; questionChanged: (workspaceId: string) => void };
 };
 
+/** An Approval's cards: a publish_branch one's staged push; a queue_merge one's pull request, only when it has one. */
+async function cards(context: { db: Db; secrets: SecretBox }, q: Parameters<typeof mergeCard>[2] & Parameters<typeof publishCard>[1]) {
+  const merge = await mergeCard(context.db, context.secrets, q);
+  return { publish: await publishCard(context.db, q), ...(merge ? { merge } : {}) };
+}
 /** What is checked at use of what waits for this person (escalations, and all a managers' record asks), optionally limited to a particular set of readable runs. */
 export function listedEscalations(db: Db, actorId: string, workspaceId: string, subset?: SQL) {
   return db
@@ -384,8 +390,8 @@ const list = memberProcedure.input(z.object({ status: z.enum(["pending", "all"])
       step: { name: (await stepName(r)) ?? r.nodeId ?? "" },
       // What the addressee approves when the Approval is for a proposal: its items, from the server's row.
       proposal: r.q.proposalId ? await proposalView(context.db, context.actorId, r.q.proposalId) : null,
-      // A publish_branch Approval's: the commits, files and flags of the staged push it lands, from the server's row.
-      publish: await publishCard(context.db, r.q),
+      // A publish_branch Approval's staged push, from the server's row; a queue_merge one's pull request, read on GitHub now.
+      ...(await cards(context, r.q)),
       // A plugin update's Approval: the plugin, and each of Stem's values still waiting, answered on its own.
       update:
         r.q.payload.kind === "permission" && r.q.payload.toolName === PLUGIN_UPDATE

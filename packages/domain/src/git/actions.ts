@@ -5,6 +5,9 @@ import type { ToolAction } from "../tools/mcp.ts";
 
 export const CHECKOUT_REPOSITORY = "checkout_repository";
 export const PUBLISH_BRANCH = "publish_branch";
+export const QUEUE_MERGE = "queue_merge";
+/** What Dispand serves that asks a person every time, whatever the tool's permissions, its limits or a remembered answer say. */
+export const ALWAYS_ASKS = [QUEUE_MERGE];
 
 const checkout: ToolAction = {
   name: CHECKOUT_REPOSITORY,
@@ -71,9 +74,26 @@ const publish: ToolAction = {
   },
 };
 
+const merge: ToolAction = {
+  name: QUEUE_MERGE,
+  description:
+    "Merges a pull request from a branch you published with publish_branch, at the commit its branch is at: through the base branch's merge queue when it has one, else with the method the repository allows. A person approves every call, for that commit only. GitHub's rules decide the rest: it must be open and ready, mergeable, with no unresolved review thread and no failed or running check on that commit.",
+  inputSchema: {
+    type: "object",
+    properties: {
+      repository: { type: "string", description: "The repository as owner/name, such as octo-org/api." },
+      pull_request: { type: "integer", description: "The pull request's number." },
+      head: { type: "string", description: "The full commit (40 characters) its branch is at: if it moves, nothing merges." },
+      base: { type: "string", description: "The branch it merges into, such as main." },
+    },
+    required: ["repository", "pull_request", "head", "base"],
+    additionalProperties: false,
+  },
+};
+
 /** What Dispand serves on a tool of the catalog entry `catalogId`. */
 export function servedActions(catalogId: string | null): ToolAction[] {
-  return catalogId === "github" ? [checkout, publish] : [];
+  return catalogId === "github" ? [checkout, publish, merge] : [];
 }
 
 /** Whether `action` of a tool of `catalogId` is Dispand's to answer. */

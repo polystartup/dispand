@@ -13,6 +13,7 @@ import { useText } from "../../lib/message.ts";
 import { pageOf } from "./PageProposal.tsx";
 import type { ProposalView } from "./ProposalItems.tsx";
 import { ProposalSummary } from "./ProposalSummary.tsx";
+import { MergeCard, type MergeView } from "./MergeCard.tsx";
 import { PublishCard, type PublishView } from "./PublishCard.tsx";
 import { NO_GATE, ProposalScanGate, type ScanGate, scannedInstalls } from "./ProposalScan.tsx";
 
@@ -33,6 +34,8 @@ export type QuestionFormProps = {
     proposal?: ProposalView | null;
     /** A publish_branch Approval's: the staged push it lands, as the server read it. */
     publish?: PublishView | null;
+    /** A queue_merge Approval's: the pull request as GitHub showed it, checked as the call would be. */
+    merge?: MergeView | null;
     rootId?: string | null;
     /** Its Job is a trial of a trigger (`jobs.try`): what is approved happens for real all the same. */
     trial?: boolean;
@@ -74,6 +77,7 @@ export function QuestionForm({ question, onAnswer, busy, error, inChat, onStarte
           proposalId={question.proposalId ?? null}
           proposal={question.proposal ?? null}
           publish={shown.publish ?? null}
+          merge={shown.merge ?? null}
           onAnswer={onAnswer}
           busy={busy}
           inChat={inChat}
@@ -337,6 +341,7 @@ function Permission({
   proposalId,
   proposal,
   publish,
+  merge,
   onAnswer,
   busy,
   inChat,
@@ -347,6 +352,7 @@ function Permission({
   proposalId: string | null;
   proposal: ProposalView | null;
   publish: PublishView | null;
+  merge: MergeView | null;
   inChat?: boolean;
   trial?: boolean;
   onStarted?: (started: boolean) => void;
@@ -434,6 +440,7 @@ function Permission({
             </p>
           )}
           {publish && <PublishCard card={publish} />}
+          {merge && <MergeCard card={merge} />}
           {input && <ToolInput label={t("toolInput")}>{input}</ToolInput>}
         </>
       )}

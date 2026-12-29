@@ -445,3 +445,40 @@ test("a publish_branch Approval of a stack shows each branch in its own section,
   expect(sections[1]!.textContent).toContain("if it builds on the branches below it, their commits are counted here too");
   expect(sections[0]!.textContent).not.toContain("branches below it");
 });
+
+test("a queue_merge Approval names the pull request, its head and base, how it merges and each condition; no checks never reads as passed", () => {
+  const head = "9f8e7d6".padEnd(40, "0");
+  const input = { repository: "acme/api", pull_request: 7, head, base: "main" };
+  const payload: QuestionPayload = { kind: "permission", toolName: "mcp__job_tools__github_queue_merge", input, canAlwaysAllow: false };
+  const about = { tool: "GitHub", action: "queue_merge", description: "Merges a pull request." };
+  const read = (checks: { passed: number; failed: number; pending: number }, ok = true) => ({
+    ...input,
+    pullRequest: 7,
+    title: "Fix the login",
+    url: "https://github.com/acme/api/pull/7",
+    branch: "dispand/fix",
+    way: "queue" as const,
+    checks,
+    unresolved: 0,
+    conditions: [
+      { key: "open" as const, ok: true },
+      { key: "head" as const, ok },
+      { key: "checks" as const, ok: true },
+    ],
+  });
+  const { rerender } = render(<QuestionForm question={{ payload, about, merge: read({ passed: 0, failed: 0, pending: 0 }) }} onAnswer={vi.fn()} />);
+  const card = screen.getByRole("region", { name: "What this merge does" });
+  expect(card.textContent).toContain("Merges #7 of acme/api into main, at 9f8e7d6 only");
+  expect(card.textContent).toContain("Through main's merge queue");
+  expect(card.textContent).toContain("No checks ran on this commit");
+  expect(card.textContent).not.toContain("Checks passed");
+  expect(screen.getByRole("link", { name: "Fix the login" }).getAttribute("href")).toBe("https://github.com/acme/api/pull/7");
+  // Its branch moved since the call: the card says the call would be refused.
+  rerender(<QuestionForm question={{ payload, about, merge: read({ passed: 3, failed: 0, pending: 0 }, false) }} onAnswer={vi.fn()} />);
+  expect(screen.getByText(/3 passed, 0 failed, 0 not finished/)).toBeTruthy();
+  expect(screen.getByText(/Its branch or base changed since the call/)).toBeTruthy();
+  expect(screen.getByText(/the call would be refused/)).toBeTruthy();
+  // A person's own account isn't read for whoever lists it.
+  rerender(<QuestionForm question={{ payload, about, merge: { ...input, pullRequest: 7, unread: "private" } }} onAnswer={vi.fn()} />);
+  expect(screen.getByText(/isn't read here/)).toBeTruthy();
+});

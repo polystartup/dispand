@@ -78,6 +78,19 @@
   Dispand's words, never the host's text, naming only the branch Dispand gave. When the host's answer is lost, only what the host then shows that proves the call happened settles it (`git/look.ts`): every branch at the commit pushed, and a pull request from that head into that base with the call's title, created since the call started. Nothing proves it didn't (the host may still be taking it), so anything else leaves the call uncertain, for its agent or a person, and nothing is sent again. A branch at the pushed commit is taken as Dispand's push: that commit was built in the Job and exists only in its staging until it lands. A pull request from the call's head at the commit pushed, into its base with its title, created in the seconds since, is taken as the call's. The look happens only within the call: an uncertain call made again is refused as before, since nothing ties a later look to the exact push it was for. Once a push lands, its staging goes, in the same transaction that records the branch as
   Dispand's (`published_branches`, `git/published.ts`): the tool, the repository and branch, the commit it pushed, the
   agent whose Job did, and the pull request it opened. That record outlives the Job; a push that replaces the branch is checked against it.
+  `queue_merge` (`git/merge.ts`), served on the same tool, merges a pull request whose head branch that record holds for
+  the calling Job's agent, with that tool, at the commit the call names, in the same repository; a Job without an agent (a
+  workflow's Tool step) can't call it. The call names the head and the base, so its approval covers them; Dispand reads the
+  pull request with GitHub's GraphQL API, checks it is open and not a draft, at that head and into that base, mergeable,
+  with no unresolved review thread, no failed or unfinished check on that head (the required ones, or all reported) and
+  no other open pull request from its base, then enqueues it on the base's merge queue, or merges it with the repository's
+  first allowed method only when GitHub reports it clean, both with `expectedHeadOid`, so a pull request that moved
+  merges nothing. Without the clean status, a token whose account may bypass the branch's rules would merge past them.
+  It always asks: `ALWAYS_ASKS` (`git/actions.ts`) takes it out of every unasked list and limit's run-when as the tooling
+  is read (`engine/tooling.ts`), its question offers nothing to remember (`agents/remember.ts`), and the call is refused
+  unless a person approved that very call (`approved`, `tools/executor.ts`). Its card reads GitHub with the call's own
+  shared sign-in only, never a person's private account. A lost answer settles only on GitHub showing it merged or queued
+  at that head; anything else leaves the call uncertain.
 - **A tool server's confirmation request is answered yes only for the person who approved that exact call, and only with a plain yes.**
   During a call (never a listing), Dispand's client declares MCP form elicitation alone, speaks the 2026-07-28 protocol where
   the server does (a confirmation comes back as `input_required`) and takes a 2025 server's pushed `elicitation/create`,

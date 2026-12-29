@@ -73,7 +73,9 @@ export function ToolAsk({
                     {a.description && <span className="block truncate text-[12px] text-faint">{a.description}</span>}
                   </span>
                 </label>
-                {a.permission !== "off" && (
+                {/* Dispand's queue_merge (`git/actions.ts`) asks before every call, whatever is set. */}
+                {a.permission !== "off" && a.name === "queue_merge" && <span className="shrink-0 text-[12px] text-muted">{t("toolAsk.alwaysAsks")}</span>}
+                {a.permission !== "off" && a.name !== "queue_merge" && (
                   <label className="flex shrink-0 items-center gap-2 text-[12px] text-muted">
                     {t("toolAsk.ask")}
                     <Switch
