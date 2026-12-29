@@ -968,11 +968,13 @@ test("a hold that comes once a delivery was decided is met as it is written, to 
   const message = () => adapter.send(s.sessionId, "And?", [], { table: "messages", id: "msg_owed" });
   const toCloud = () => cloud.answer(s.sessionId, runnerQuestionId!, answer!);
   const status = async () => (await db.select({ status: cloudSessions.status }).from(cloudSessions))[0]!.status;
-  // What its runner still had to say is said: nothing of it meets the hold, which would end its connection.
+  // What its runner still had to say is said, each event's seq recorded too (written after its own write): nothing of it
+  // meets the hold, which would end its connection.
   await vi.waitFor(async () => {
     const step = await jobStepOf(db, s.runId);
     expect(step.inputsReceived).toBe(step.inputsNumbered);
     expect(step.cliSessionId).not.toBeNull();
+    expect((await db.select({ seq: runners.lastSeq }).from(runners).where(eq(runners.id, s.runnerId)))[0]!.seq).toBe(s.machine.seq);
   });
   await held(true);
   await refused(toRunner());
