@@ -41,6 +41,7 @@ import { jobTokenOf } from "../platform/token.ts";
 import { checkTokenOf } from "./check-token.ts";
 import { CHECKOUT_REPOSITORY, PUBLISH_BRANCH } from "./actions.ts";
 import { publishCard } from "./card.ts";
+import { pushLanded } from "./look.ts";
 import { GIT_LIMITS, handleGitGateway } from "./gateway.ts";
 import { NARROWED_NOTE, narrowedHosts, narrowJob, REGISTRY_HOSTS } from "./narrow.ts";
 import { openRepository } from "./open.ts";
@@ -131,6 +132,8 @@ async function githubApi() {
   const answers = new Map<string, unknown>();
   /** The branches whose pull request GitHub refuses. */
   const refuses = new Set<string>();
+  /** The branches whose pull request's opening answer is lost (a 502). */
+  const loses = new Set<string>();
   const server = createServer((req, res) => {
     if (req.method === "GET" && answers.has(req.url ?? ""))
       return void res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify(answers.get(req.url ?? "")));
@@ -147,12 +150,13 @@ async function githubApi() {
       const body = JSON.parse(raw || "null") as { head?: string } | null;
       seen.push({ path: req.url ?? "", authorization: req.headers.authorization ?? "", body });
       if (body?.head && refuses.has(body.head)) return void res.writeHead(422).end("{}");
+      if (body?.head && loses.has(body.head)) return void res.writeHead(502).end();
       res.writeHead(201, { "content-type": "application/json" }).end(JSON.stringify({ number: 7, html_url: "https://github.com/acme/api/pull/7" }));
     });
   });
   const url = await listen(server);
   onTestFinished(() => void server.close());
-  return { url, seen, hidden, answers, refuses };
+  return { url, seen, hidden, answers, refuses, loses };
 }
 
 /** The gateway at a local address, as the app serves it, for a real git to clone from. */
@@ -1140,4 +1144,84 @@ test("a stack is published as one: every branch lands or none does, then its pul
     { branch: "dispand/a", sha: tipA, pullRequest: 7 },
     { branch: "dispand/b", sha: tipB, pullRequest: null },
   ]);
+});
+
+test("a lost answer is looked for on GitHub: what it proves settles the call, anything else leaves it uncertain", async () => {
+  const s = await setup();
+  expect(await s.checkout({ repository: "acme/api" })).toMatchObject({ result: { isError: false } });
+  const dir = join(s.work, "lost");
+  const remote = `${s.url}/git/job/github.com/acme/api.git`;
+  const auth = `http.extraHeader=Authorization: Bearer ${s.token}`;
+  expect((await gitAsync(s.work, "-c", auth, "clone", "-q", remote, dir)).ok).toBe(true);
+  const ident = ["-c", "user.name=Agent", "-c", "user.email=agent@example.com"];
+  const stage = async (branch: string) => {
+    git(dir, "checkout", "-q", "-B", branch, "origin/main");
+    writeFileSync(join(dir, `${branch.replace("/", "-")}.txt`), `${branch}\n`);
+    git(dir, "add", ".");
+    git(dir, ...ident, "commit", "-qm", `Add ${branch}`);
+    expect((await gitAsync(dir, "-c", auth, "push", "origin", `HEAD:refs/heads/${branch}`)).out).toContain("Dispand staged");
+    const [row] = await s.context.db
+      .select()
+      .from(stagedPushes)
+      .where(and(eq(stagedPushes.runId, s.runId), eq(stagedPushes.branch, branch)));
+    return row!;
+  };
+  const listed = (head: string) => `/repos/acme/api/pulls?${new URLSearchParams({ state: "all", head: `acme:${head}`, base: "main" }).toString()}`;
+  const now = () => new Date().toISOString();
+  // GitHub's list for a branch, given the commit it was staged at.
+  const lists = new Map<string, (sha: string) => unknown[]>();
+  const lost = async (branch: string, title: string) => {
+    const staged = await stage(branch);
+    const list = lists.get(branch);
+    if (list) s.api.answers.set(listed(branch), list(staged.newSha));
+    s.api.loses.add(branch);
+    return s.publish({ repository: "acme/api", branch, staged: staged.id, pull_request: { base: "main", title } });
+  };
+  const uncertain = (called: Awaited<ReturnType<typeof lost>>) =>
+    expect(called).toMatchObject({ result: { isError: true, unanswered: true, text: expect.stringContaining("Whether the pull request opened is unknown") } });
+
+  // The pull request's answer is lost, and GitHub lists it as this call's (its title, made since): it opened, and the record keeps its number.
+  lists.set("dispand/found", (sha) => [
+    { number: 3, html_url: "https://github.com/acme/api/pull/3", title: "Found", created_at: "2026-01-01T00:00:00Z", state: "closed", head: { sha } },
+    { number: 8, html_url: "https://github.com/acme/api/pull/8", title: "Found", created_at: now(), state: "open", head: { sha: "f".repeat(40) } },
+    { number: 9, html_url: "https://github.com/acme/api/pull/9", title: "Found", created_at: now(), state: "open", head: { sha } },
+  ]);
+  expect(await lost("dispand/found", "Found")).toMatchObject({
+    result: { isError: false, text: expect.stringContaining("Opened pull request #9: https://github.com/acme/api/pull/9") },
+  });
+  expect(
+    await s.context.db.select({ pullRequest: publishedBranches.pullRequest }).from(publishedBranches).where(eq(publishedBranches.branch, "dispand/found")),
+  ).toEqual([{ pullRequest: 9 }]);
+  const found = (await s.context.db.select().from(publishedBranches).where(eq(publishedBranches.branch, "dispand/found")))[0]!;
+
+  // None listed yet (it may still be opening), only one made before this call, or one of another title (or at another commit, above): whether it opened stays
+  // unknown, and the call uncertain, for its agent or a person.
+  lists.set("dispand/none", () => []);
+  uncertain(await lost("dispand/none", "None"));
+  lists.set("dispand/before", (sha) => [
+    { number: 4, html_url: "https://github.com/acme/api/pull/4", title: "Before", created_at: "2026-01-01T00:00:00Z", state: "open", head: { sha } },
+  ]);
+  uncertain(await lost("dispand/before", "Before"));
+  lists.set("dispand/other", (sha) => [
+    { number: 5, html_url: "https://github.com/acme/api/pull/5", title: "Another", created_at: now(), state: "open", head: { sha } },
+  ]);
+  uncertain(await lost("dispand/other", "Other"));
+  // GitHub's list can't be read: the same.
+  uncertain(await lost("dispand/unread", "Unread"));
+  expect((await s.context.db.select().from(toolEffects).where(eq(toolEffects.runId, s.runId))).filter((e) => e.state === "uncertain")).toHaveLength(4);
+
+  // A push: landed only when every branch is at what was pushed; a branch still where it was proves nothing, as the host may
+  // still be taking the push.
+  const hostRemote = `${s.upstream.url}/acme/api.git`;
+  const basic = `Basic ${Buffer.from("x-access-token:ghp_secret123").toString("base64")}`;
+  const at = found.sha;
+  expect(await pushLanded(hostRemote, basic, [{ branch: "dispand/found", newSha: at }])).toBe("landed");
+  expect(await pushLanded(hostRemote, basic, [{ branch: "dispand/found", newSha: "0".repeat(40) }])).toBe("unknown");
+  expect(
+    await pushLanded(hostRemote, basic, [
+      { branch: "dispand/found", newSha: at },
+      { branch: "dispand/later", newSha: at },
+    ]),
+  ).toBe("unknown");
+  expect(await pushLanded(`${s.upstream.url}/acme/gone.git`, basic, [{ branch: "dispand/found", newSha: at }])).toBe("unknown");
 });

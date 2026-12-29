@@ -7,6 +7,7 @@ import type { ToolResult } from "../tools/mcp.ts";
 import type { Work } from "../tools/sign-in-for.ts";
 import { repositoryKey } from "./open.ts";
 import { hostTips } from "./host.ts";
+import { openedPullRequest, pushLanded } from "./look.ts";
 import { recordPublished, recordPullRequest } from "./published.ts";
 import { inGitSlot, publishPack, PUSH_LIMITS } from "./stage.ts";
 
@@ -142,13 +143,24 @@ async function send(
   const onDefault = branches.find((b) => tips.head === `refs/heads/${b.branch}`);
   if (onDefault) return refusal(`${onDefault.branch} is now the repository's default branch: Dispand doesn't push to it.`);
   const sent = await publishPack({ remote, authorization, insecure: !!deps.places, branches, signal });
-  if ("refused" in sent) return { ...refusal(sent.refused), ...(sent.lost ? { unanswered: true as const } : {}) };
+  if ("refused" in sent && sent.lost) {
+    // Its answer lost: GitHub's branches say whether it landed; what they don't prove stays uncertain.
+    if ((await pushLanded(remote, authorization, branches)) === "unknown") return { ...refusal(sent.refused), unanswered: true };
+  } else if ("refused" in sent) return refusal(sent.refused);
   // Landed: what was staged is done with.
   await recordPublished(
     deps.db,
     layers.map((l) => l.staged),
   );
   for (const { staged } of layers) await deps.files.delete(staged.runId, staged.id);
+  // A pull request whose opening answer was lost is looked for: listed as this call's, it opened; else it stays uncertain.
+  const open = async ({ branch: head, newSha: sha }: typeof stagedPushes.$inferSelect, pr: NonNullable<Layer["pull_request"]>) => {
+    const since = new Date();
+    const opened = await openPullRequest(places.api, token, repo, { head, ...pr }, signal);
+    if ("number" in opened || !opened.lost) return opened;
+    const look = await openedPullRequest(places.api, token, repo, { head, sha, base: pr.base, title: pr.title }, since);
+    return look === "unknown" ? opened : look;
+  };
   const pushedTo = (staged: typeof stagedPushes.$inferSelect) => {
     const n = staged.summary.commitCount;
     return `Pushed ${n} commit${n === 1 ? "" : "s"} to ${staged.branch} of ${repo.owner}/${repo.name}: https://github.com/${repo.owner}/${repo.name}/tree/${staged.branch}`;
@@ -158,7 +170,7 @@ async function send(
     const pushed = pushedTo(staged);
     if (!pr) return { text: `${pushed}.`, isError: false };
     if (signal.aborted) return { text: `${pushed}; the call was stopped before the pull request opened.`, isError: true };
-    const opened = await openPullRequest(places.api, token, repo, { head: staged.branch, ...pr }, signal);
+    const opened = await open(staged, pr);
     if ("number" in opened) await recordPullRequest(deps.db, staged, opened.number);
     return publishedText(pushed, opened);
   }
@@ -173,7 +185,7 @@ async function send(
     const unopened = `Not opened: the pull requests of ${rest.join(", ")}.`;
     if (signal.aborted)
       return { text: [...lines, `The call was stopped before the pull request of ${staged.branch} opened.`, unopened].join("\n"), isError: true };
-    const opened = await openPullRequest(places.api, token, repo, { head: staged.branch, ...pr }, signal);
+    const opened = await open(staged, pr);
     if ("number" in opened) {
       await recordPullRequest(deps.db, staged, opened.number);
       lines.push(`Opened pull request #${opened.number} from ${staged.branch}: ${opened.url}`);
