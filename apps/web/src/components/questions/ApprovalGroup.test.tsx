@@ -166,6 +166,28 @@ test("the group's buttons wait until every card was on screen, top and bottom", 
   expect(button("Decline these 2").disabled).toBe(false);
 });
 
+test("a group of folded merge cards waits for each card's end, as any other card", async () => {
+  const head = "9f8e7d6".padEnd(40, "0");
+  const merge = (n: number) => {
+    const input = { repository: "acme/api", pull_request: n, head, base: "main" };
+    return approval(n, {
+      payload: { kind: "permission", toolName: "mcp__job_tools__github_queue_merge", input, canAlwaysAllow: false },
+      about: { tool: "GitHub", action: "queue_merge", description: "Merges a pull request.", toolId: "tool_github" },
+      merge: { repository: "acme/api", pullRequest: n, head, base: "main", unread: "unreadable" },
+    });
+  };
+  mount([merge(1), merge(2)]);
+  const g = await group("2 waiting: GitHub queue_merge, by Support agent");
+  const [first, second] = within(g).getAllByRole("listitem");
+  expect(within(g).queryByLabelText("Tool input")).toBeNull();
+  scrollTo(first!);
+  // Only the top of the second.
+  scrollTo(second!.querySelector("[data-edge]")!);
+  expect(button("Allow these 2").disabled).toBe(true);
+  scrollTo(second!);
+  expect(button("Allow these 2").disabled).toBe(false);
+});
+
 test("one that arrives after the others were seen disables the buttons until it was seen too, and keeps what was typed", async () => {
   const client = mount([approval(2)], [approval(1), approval(2)]);
   await userEvent.type(await screen.findByLabelText("Message to the agent"), "Not today");
