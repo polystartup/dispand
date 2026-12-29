@@ -6,6 +6,7 @@ import type { Duplex } from "node:stream";
 import {
   CHECK_PROTOCOL,
   CHECK_STOP_PROTOCOL,
+  CHECK_GATEWAY_PROTOCOL,
   CHECK_REFUSALS,
   DRAIN_PROTOCOL,
   type HarnessEvent,
@@ -531,7 +532,7 @@ export class RunnerHub {
   }
 
   /**
-   * Has the runner check a public repository's commit (`check.run`, protocol 66), waiting up to the check's time limit and two
+   * Has the runner check a repository's commit (`check.run`, protocol 66; through the Git gateway from 68), waiting up to the check's time limit and two
    * minutes more for the copy and the worker. Traced and counted by outcome: `passed`, `failed` (its exit code or its time
    * limit), `refused` (it couldn't run, the runner says why) or `lost` (offline, gone or timed out, thrown).
    */
@@ -543,7 +544,7 @@ export class RunnerHub {
         // An older runner would drop the message; a draining one takes no new work, as it takes no start (it says so too).
         const refusal = !conn
           ? CHECK_REFUSALS.offline
-          : conn.protocol < CHECK_PROTOCOL
+          : conn.protocol < (msg.gateway ? CHECK_GATEWAY_PROTOCOL : CHECK_PROTOCOL)
             ? CHECK_NEEDS_UPDATE
             : conn.draining !== undefined
               ? CHECK_RUNNER_STOPPING

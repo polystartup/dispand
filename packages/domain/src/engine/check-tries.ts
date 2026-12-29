@@ -1,4 +1,4 @@
-import { type Answer, dataBlock, dataRule, dataTag } from "@dispand/runner-protocol";
+import { type Answer, CHECK_REFUSALS, dataBlock, dataRule, dataTag } from "@dispand/runner-protocol";
 import { eq } from "drizzle-orm";
 import { recordAudit } from "../audit/record.ts";
 import type { Tx } from "../db/client.ts";
@@ -30,7 +30,8 @@ export const TRIES_OPTIONS = {
 /** A check that couldn't run: the Job ran on no runner (`runner-check.ts`). */
 export const CHECK_NO_RUNNER = "The check couldn't run: the Job ran on no runner.";
 /** A check that can't run again, whatever its person says: none ran its Job, or its runners ran as many as one Job may. */
-const noRerun = (error: string | undefined) => error === CHECK_NO_RUNNER || error === CHECK_CAPPED;
+// Again, it would only be refused again: no runner, no check left, or a repository the Job no longer runs to open.
+const noRerun = (error: string | undefined) => error === CHECK_NO_RUNNER || error === CHECK_CAPPED || error === CHECK_REFUSALS.notOpened;
 
 const short = (sha: string | null) => (sha ?? "").slice(0, 7) || "unknown";
 

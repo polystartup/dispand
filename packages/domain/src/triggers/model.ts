@@ -210,7 +210,7 @@ export const RateCap = z.number().int().min(1).max(1000);
 
 /**
  * A command a manager set, run by the Job's runner on its branch's commit as the Job ends (`engine/runner-check.ts`): the
- * commit the Job pushed to that public repository's branch, cloned anonymously, and its time limit in minutes.
+ * commit the Job pushed to that repository's branch, cloned anonymously or through the Git gateway (`git/check-token.ts`), and its time limit in minutes.
  */
 /** A check's tries (`PassesCheck.tries`): a Job saved before them has none, and takes the default (`triesOf`). */
 export const CHECK_TRIES = { min: 1, max: 6, default: 3 } as const;

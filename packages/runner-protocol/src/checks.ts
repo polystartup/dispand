@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { id, short, string } from "./bounds.ts";
 
-// A "Done when" check a runner makes on a commit (protocol 66): the server names a public repository's branch and the command
+// A "Done when" check a runner makes on a commit (protocol 66): the server names a repository's branch and the command
 // a manager set; the runner clones that branch's commit from the repository, anonymously, and runs the command on it apart
 // from any session and any run folder, then says the commit it checked, the exit code and the end of the output.
 
@@ -41,7 +41,7 @@ export const CheckRepository = string(300).refine((value) => {
   } catch {
     return false;
   }
-}, "a public repository's https address, such as https://github.com/owner/name");
+}, "a repository's https address, such as https://github.com/owner/name");
 
 /**
  * A branch's name as git takes it, in a safe subset: no leading dash or `/`, no `..` or `//`, no trailing `/` or `.`, and
@@ -64,8 +64,17 @@ export const CheckRunMessage = z.object({
     .int()
     .min(CHECK_MINUTES.min * 60_000)
     .max(CHECK_MINUTES.max * 60_000),
+  /**
+   * Through Dispand's Git gateway (protocol 68), for a Job that holds private code: the check's own token, which the runner's
+   * supervisor adds to the clone's requests and the worker never sees, and the only names its worker may reach (`narrow`),
+   * as the Job's sessions.
+   */
+  gateway: z.object({ token: string(300).min(1), narrow: z.array(string(253).min(1)).min(1).max(32) }).optional(),
 });
 export type CheckRunMessage = z.infer<typeof CheckRunMessage>;
+
+/** The first version whose runners clone a check through the Git gateway (`CheckRunMessage.gateway`): an older one is sent none. */
+export const CHECK_GATEWAY_PROTOCOL = 68;
 
 /** The first version whose runners take `check.stop`: an older one runs a stopped Job's check to its time limit. */
 export const CHECK_STOP_PROTOCOL = 67;
@@ -85,6 +94,10 @@ export const CHECK_REFUSALS = {
   public: "The check couldn't run: the repository isn't public, or couldn't be reached. Checks run only on public repositories for now.",
   branch: "The check couldn't run: the repository has no such branch. The Job must push its work there first.",
   copy: "The check couldn't run: the runner couldn't copy the commit.",
+  /** Through the gateway: the repository wasn't served, the Job's tool can't read it, or its access ended. */
+  served: "The check couldn't run: Dispand didn't serve the repository to it. Check that the tool that opened it can still read it.",
+  /** The server's, for a Job that holds private code and a repository it didn't open: no check reaches past what the Job opened. */
+  notOpened: "The check couldn't run: this Job holds private code, so it checks only a repository it opened with checkout_repository.",
   stopping: "The check couldn't run: the runner is stopping. Run the Job again once it's back.",
   notStarted: "The check couldn't run: the runner couldn't start it.",
   noSandbox: "The check couldn't run: this runner has no gVisor sandbox. Checks run only on a runner image under gVisor.",

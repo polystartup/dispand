@@ -2,9 +2,10 @@ import { execFileSync, spawn } from "node:child_process";
 import { mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { CheckRunMessage } from "@dispand/runner-protocol";
+import { CHECK_REFUSALS, type CheckRunMessage } from "@dispand/runner-protocol";
 import { afterEach, expect, test } from "vitest";
 import { CHECK_BUSY, CHECK_NO_SANDBOX, CHECK_SCRATCH, CHECK_STOPPING, runCheck, Tail } from "./check.ts";
+import type { Narrowing } from "./sandbox/egress.ts";
 import type { Sandbox, Worker } from "./sandbox/worker.ts";
 import { Sessions } from "./sessions.ts";
 
@@ -165,6 +166,22 @@ test("a check that can't run says why, and runs nothing: a repository it can't r
     expect(ran.sha).toBeUndefined();
   }
   expect(readdirSync(s.root)).not.toContain("ran");
+});
+
+test("a check through the gateway clones by the supervisor with its token, its worker narrowed", async () => {
+  const s = setup();
+  const local = localSandbox();
+  const gateway = { token: "dc_check", narrow: ["registry.npmjs.org"] };
+  expect(await runCheck(s.msg("echo fine", { gateway }), local.deps(s.root, { server: "https://dispand.test" }))).toMatchObject({ exitCode: 0 });
+  const { options } = local.made.at(-1) as { options: { git: { server: string; token: () => string }; narrowing: Narrowing; publicOnly: boolean } };
+  expect(options).toMatchObject({ model: false, publicOnly: true, scratch: CHECK_SCRATCH, git: { server: "https://dispand.test" } });
+  // Taken back once it cloned: the command ran with none of the gateway's access.
+  expect(options.git.token()).toBeUndefined();
+  expect([options.narrowing.allows("registry.npmjs.org", 443), options.narrowing.allows("example.com", 443)]).toEqual([true, false]);
+  // A repository the gateway didn't serve says so, not that it isn't public; with no server, none runs.
+  const missing = { repository: `file://${join(s.root, "missing.git")}`, gateway };
+  expect(await runCheck(s.msg("true", missing), local.deps(s.root, { server: "https://dispand.test" }))).toMatchObject({ error: CHECK_REFUSALS.served });
+  expect(await runCheck(s.msg("true", { gateway }), local.deps(s.root))).toMatchObject({ error: CHECK_REFUSALS.notStarted });
 });
 
 test("an output's tail keeps its last characters, storable", () => {

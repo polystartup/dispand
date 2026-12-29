@@ -97,6 +97,7 @@ export {
   CHECK_PROTOCOL,
   CHECK_REFUSALS,
   CHECK_STOP_PROTOCOL,
+  CHECK_GATEWAY_PROTOCOL,
   CheckBranch,
   CheckCommand,
   type CheckRanMessage,

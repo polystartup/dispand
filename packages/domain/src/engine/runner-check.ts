@@ -18,9 +18,11 @@ import type { PassesCheck } from "../triggers/model.ts";
 import { jobLimitOf } from "../spending/reservations.ts";
 import { markSteered } from "./steering.ts";
 import { recordAudit } from "../audit/record.ts";
+import { checkRoute, checkTokenOf } from "../git/check-token.ts";
+import type { SecretBox } from "../secrets.ts";
 
 // A trigger's "Done when" check on a commit (`passes`): as a Job that ended well is about to succeed, its runner checks the
-// branch's commit, cloned from its public repository (`check.run`); the Job stays running ("Checking…") until the reply, which is
+// branch's commit, cloned from its repository, anonymously or through the Git gateway (`check.run`); the Job stays running ("Checking…") until the reply, which is
 // recorded as proof, then ends as `checkResult` says. A failed one sends its agent a correction turn, up to its tries, then asks
 // its person (`check-tries.ts`). While it works, its agent may run the same check itself (`check_now`): an early check, whose
 // result comes to its session as a message and which its end never goes by. One Job's runners run `MAX_CHECK_RUNS` at most.
@@ -99,7 +101,7 @@ export class RunnerChecks {
   private readonly woken = new Set<string>();
 
   constructor(
-    private readonly shared: { db: Db; adapter: HarnessAdapter; keep: (work: Promise<void>) => void },
+    private readonly shared: { db: Db; adapter: HarnessAdapter; keep: (work: Promise<void>) => void; secrets?: SecretBox | undefined },
     private readonly host: Host,
   ) {}
 
@@ -223,7 +225,28 @@ export class RunnerChecks {
     const { command, repository, branch, minutes } = passes;
     const msg = { type: "check.run" as const, requestId, command, repository, branch, minutes, timeoutMs: minutes * 60_000 };
     this.asked.add(requestId);
-    const ask = this.shared.adapter.runCheck ? this.shared.adapter.runCheck(runnerId, msg) : Promise.reject(new Error("no runner adapter"));
+    const refused = (error: string): CheckRanMessage => ({ type: "check.ran", requestId, durationMs: 0, error });
+    const ask = (async () => {
+      const { adapter, secrets } = this.shared;
+      if (!adapter.runCheck) throw new Error("no runner adapter");
+      // Through the Git gateway, narrowed, once the Job holds private code (`check-token.ts`). Read under
+      // the run's lock with the check itself: one its Job's stop ended meanwhile is sent nowhere (its reply would be dropped).
+      const route = await this.host.runTx(runId, async (tx) => {
+        const [run] = await tx.select({ proof: runs.proof }).from(runs).where(eq(runs.id, runId));
+        if (!run?.proof?.some((p) => p.kind === "check" && p.requestId === requestId && p.at === null)) return "ended" as const;
+        return checkRoute(tx, runId, repository);
+      });
+      if (route === undefined || route === "ended") return refused(CHECK_STOPPED);
+      if (route === "notOpened") return refused(CHECK_REFUSALS.notOpened);
+      if (!route) return adapter.runCheck(runnerId, msg);
+      // shortcut: only a test engine has no secrets, and runs no check through the gateway.
+      if (!secrets) return refused(CHECK_REFUSALS.notStarted);
+      return adapter.runCheck(runnerId, {
+        ...msg,
+        repository: route.repository,
+        gateway: { token: checkTokenOf(secrets, runId, requestId), narrow: route.narrow },
+      });
+    })();
     this.shared.keep(
       ask
         .then(

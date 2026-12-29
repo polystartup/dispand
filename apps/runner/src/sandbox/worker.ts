@@ -365,9 +365,10 @@ export class Sandbox {
           owner,
           keys: model && !relay && !tool ? (this.options.keys ?? {}) : {},
           hostAddresses: this.hostAddresses(),
-          // A tool's or a check's worker reaches the public internet only; a Job's session, its git through the route to its server.
+          // A tool's or a check's worker reaches the public internet only; a Job's session, and a check sent through the gateway, its git through the route to its server.
           ...(tool || publicOnly ? { publicOnly: true, ...(ownApp ? { ownApp } : {}) } : {}),
-          ...(!tool && !publicOnly && o.git ? { git: gitRoute(o.git) } : {}),
+          // A check's through the gateway too (`check.ts`): its route serves git alone, and adds the check's token.
+          ...(!tool && o.git ? { git: gitRoute(o.git) } : {}),
           ...(relay ? { relay } : meter ? { meter } : {}),
           ...(o.narrowing ? { narrowing: o.narrowing } : {}),
           ...(this.options.origins ? { origins: this.options.origins } : {}),

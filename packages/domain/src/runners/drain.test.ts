@@ -185,6 +185,12 @@ test("a check is sent to a runner on 66 or later and answered by it; an older or
   const old = await connected(65);
   expect(await old.hub.runCheck(old.runnerId, check("req_old"))).toMatchObject({ error: CHECK_NEEDS_UPDATE });
   expect(old.got.filter((m) => m.type === "check.run")).toEqual([]);
+  // One through the Git gateway goes only to a runner on 68 or later, which clones it with the check's token.
+  const before = await connected(67);
+  expect(await before.hub.runCheck(before.runnerId, { ...check("req_gw"), gateway: { token: "dc_x", narrow: ["registry.npmjs.org"] } })).toMatchObject({
+    error: CHECK_NEEDS_UPDATE,
+  });
+  expect(before.got.filter((m) => m.type === "check.run")).toEqual([]);
 
   const { hub, runnerId, send, got } = await connected();
   const asked = hub.runCheck(runnerId, check("req_1"));

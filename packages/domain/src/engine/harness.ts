@@ -113,7 +113,7 @@ export interface HarnessAdapter<H extends Harness = Harness> {
    */
   start(harness: H, start: StartParams, grant?: Grant, renumber?: Renumber): Promise<string | boolean | null>;
   /**
-   * Has a runner check a public repository's commit (`check.run`, protocol 66): its reply, or thrown when none came
+   * Has a runner check a repository's commit (`check.run`, protocol 66): its reply, or thrown when none came
    * (offline, gone, timed out). Only a runner's adapter has one.
    */
   runCheck?(runnerId: string, msg: CheckRunMessage): Promise<CheckRanMessage>;
