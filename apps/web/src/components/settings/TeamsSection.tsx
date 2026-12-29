@@ -205,9 +205,7 @@ function useColumns() {
     mine.current.add(cellKey(column.key, permission));
     const next = (permissions: readonly Permission[]) => PERMISSIONS.filter((p) => (p === permission ? held : permissions.includes(p)));
     if (column.kind === "custom")
-      client.setQueryData<Team[]>(teamsOptions.queryKey, (all) =>
-        all?.map((x) => (x.id === column.key ? { ...x, permissions: next(x.permissions) } : x)),
-      );
+      client.setQueryData<Team[]>(teamsOptions.queryKey, (all) => all?.map((x) => (x.id === column.key ? { ...x, permissions: next(x.permissions) } : x)));
     else
       client.setQueryData<Builtin>(
         builtinOptions.queryKey,
@@ -254,6 +252,8 @@ function useTick(
   const { t } = useTranslation("settings");
   const tick = useMutation({
     networkMode: "always",
+    // One at a time, in click order: a quick tick then untick never reaches the server reversed.
+    scope: { id: "team-permissions" },
     mutationFn: ({ column, permission, held }: Tick) => api.workspace.setTeamPermission({ team: column.team!, permission, held }),
     onMutate: ({ column, permission, held }) => {
       setAlert(undefined);
