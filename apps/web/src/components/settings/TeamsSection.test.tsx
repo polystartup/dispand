@@ -57,6 +57,7 @@ function open(manager = true, { admin = manager, viewerId = "ana" }: { admin?: b
   );
 }
 const everyone = [ana, ben, cleo, dan, eve];
+const candidates = everyone.map(({ userId, name }) => ({ id: userId, name, readOnly: false }));
 
 afterEach(() => {
   cleanup();
@@ -184,6 +185,7 @@ test("a person who isn't an Admin reads Yes and No, and is told who changes them
   expect(screen.queryByRole("button", { name: "Change Admins" })).toBeNull();
   expect(screen.queryByRole("button")).toBeNull();
   expect(workspace.people).not.toHaveBeenCalled();
+  expect(workspace.teamCandidates).not.toHaveBeenCalled();
 });
 
 test("the People row names Admins, the owner first and said as such, roles' teams by role, and custom teams in short", async () => {
@@ -212,7 +214,7 @@ test("a failed load says so and tries again", async () => {
 test("creating a team with two people", async () => {
   const user = userEvent.setup();
   workspace.teams.mockResolvedValue([]);
-  workspace.people.mockResolvedValue(everyone);
+  workspace.teamCandidates.mockResolvedValue(candidates);
   workspace.createTeam.mockImplementation(async () => {
     workspace.teams.mockResolvedValue([{ id: "n", name: "Ops", description: "", permissions: [], people: [ana, cleo] }]);
     return { id: "n" };
@@ -237,7 +239,7 @@ test("creating a team with two people", async () => {
 test("editing sends only what changed, computed from what the dialog loaded", async () => {
   const user = userEvent.setup();
   workspace.teams.mockResolvedValue([{ ...finance, people: [ana, ben] }]);
-  workspace.people.mockResolvedValue(everyone);
+  workspace.teamCandidates.mockResolvedValue(candidates);
   workspace.updateTeam.mockResolvedValue({ id: "t1" });
   open();
   await user.click(await screen.findByRole("button", { name: "Actions for Finance" }));
@@ -256,7 +258,7 @@ test("editing sends only what changed, computed from what the dialog loaded", as
 test("more than eight people get a filter that announces how many are shown", async () => {
   const user = userEvent.setup();
   workspace.teams.mockResolvedValue([]);
-  workspace.people.mockResolvedValue(Array.from({ length: 9 }, (_, i) => ({ ...ana, userId: `u${i}`, name: `Person ${i}`, email: `p${i}@example.com` })));
+  workspace.teamCandidates.mockResolvedValue(Array.from({ length: 9 }, (_, i) => ({ id: `u${i}`, name: `Person ${i}`, readOnly: false })));
   open();
   await user.click(await screen.findByRole("button", { name: "New team" }));
   const dialog = await screen.findByRole("dialog");
@@ -268,7 +270,7 @@ test("more than eight people get a filter that announces how many are shown", as
 test("a missing name and too long texts are said in place, with the first field focused", async () => {
   const user = userEvent.setup();
   workspace.teams.mockResolvedValue([]);
-  workspace.people.mockResolvedValue(everyone);
+  workspace.teamCandidates.mockResolvedValue(candidates);
   open();
   await user.click(await screen.findByRole("button", { name: "New team" }));
   const dialog = await screen.findByRole("dialog");
@@ -291,7 +293,7 @@ test("a missing name and too long texts are said in place, with the first field 
 test("a name another team has is refused on the name, and the dialog keeps its fields", async () => {
   const user = userEvent.setup();
   workspace.teams.mockResolvedValue([]);
-  workspace.people.mockResolvedValue(everyone);
+  workspace.teamCandidates.mockResolvedValue(candidates);
   workspace.createTeam.mockRejectedValue(refuse("CONFLICT"));
   open();
   await user.click(await screen.findByRole("button", { name: "New team" }));
@@ -307,7 +309,7 @@ test("a name another team has is refused on the name, and the dialog keeps its f
 test("a built-in team's name is refused on the name, as kept rather than taken", async () => {
   const user = userEvent.setup();
   workspace.teams.mockResolvedValue([]);
-  workspace.people.mockResolvedValue(everyone);
+  workspace.teamCandidates.mockResolvedValue(candidates);
   workspace.createTeam.mockRejectedValue(Object.assign(refuse("CONFLICT"), { data: { key: "workspace.teamNameKept" } }));
   open();
   await user.click(await screen.findByRole("button", { name: "New team" }));
@@ -321,7 +323,7 @@ test("a built-in team's name is refused on the name, as kept rather than taken",
 test("someone who left is refused, and the people are loaded again", async () => {
   const user = userEvent.setup();
   workspace.teams.mockResolvedValue([]);
-  workspace.people.mockResolvedValue(everyone);
+  workspace.teamCandidates.mockResolvedValue(candidates);
   workspace.createTeam.mockRejectedValue(refuse("BAD_REQUEST"));
   open();
   await user.click(await screen.findByRole("button", { name: "New team" }));
@@ -329,13 +331,13 @@ test("someone who left is refused, and the people are loaded again", async () =>
   await user.type(within(dialog).getByRole("textbox", { name: "Name" }), "Ops");
   await user.click(within(dialog).getByRole("button", { name: "Create team" }));
   expect(await within(dialog).findByText("Someone you picked is no longer in this workspace. The list is up to date: check it and save again.")).toBeTruthy();
-  expect(workspace.people).toHaveBeenCalledTimes(2);
+  expect(workspace.teamCandidates).toHaveBeenCalledTimes(2);
 });
 
 test("a team deleted meanwhile cannot be saved, and the list is loaded again", async () => {
   const user = userEvent.setup();
   workspace.teams.mockResolvedValue([finance]);
-  workspace.people.mockResolvedValue(everyone);
+  workspace.teamCandidates.mockResolvedValue(candidates);
   workspace.updateTeam.mockRejectedValue(refuse("NOT_FOUND"));
   open();
   await user.click(await screen.findByRole("button", { name: "Actions for Finance" }));
@@ -353,7 +355,7 @@ test("a team deleted meanwhile cannot be saved, and the list is loaded again", a
 test("someone who lost Manage teams is told so", async () => {
   const user = userEvent.setup();
   workspace.teams.mockResolvedValue([]);
-  workspace.people.mockResolvedValue(everyone);
+  workspace.teamCandidates.mockResolvedValue(candidates);
   workspace.createTeam.mockRejectedValue(refuse("FORBIDDEN"));
   open();
   await user.click(await screen.findByRole("button", { name: "New team" }));
@@ -384,7 +386,7 @@ test("deleting a team confirms, says its people stay, and announces it", async (
 test("Enter in the people filter filters, it doesn't save the team", async () => {
   const user = userEvent.setup();
   workspace.teams.mockResolvedValue([]);
-  workspace.people.mockResolvedValue(Array.from({ length: 9 }, (_, i) => ({ ...ana, userId: `u${i}`, name: `Person ${i}`, email: `p${i}@example.com` })));
+  workspace.teamCandidates.mockResolvedValue(Array.from({ length: 9 }, (_, i) => ({ id: `u${i}`, name: `Person ${i}`, readOnly: false })));
   open();
   await user.click(await screen.findByRole("button", { name: "New team" }));
   const dialog = await screen.findByRole("dialog");
@@ -397,7 +399,7 @@ test("while a save is pending its dialog can't be closed, and it closes when the
   const user = userEvent.setup();
   let finish: (value: { id: string }) => void = () => {};
   workspace.teams.mockResolvedValue([]);
-  workspace.people.mockResolvedValue(everyone);
+  workspace.teamCandidates.mockResolvedValue(candidates);
   workspace.createTeam.mockImplementation(() => new Promise((resolve) => (finish = resolve)));
   open();
   await user.click(await screen.findByRole("button", { name: "New team" }));
@@ -453,7 +455,7 @@ test("Cancel in the delete confirmation returns focus to the row's Actions butto
 test("when the team is gone as its dialog closes, focus lands on the section heading", async () => {
   const user = userEvent.setup();
   workspace.teams.mockResolvedValue([finance]);
-  workspace.people.mockResolvedValue(everyone);
+  workspace.teamCandidates.mockResolvedValue(candidates);
   workspace.updateTeam.mockRejectedValue(refuse("NOT_FOUND"));
   open();
   await user.click(await screen.findByRole("button", { name: "Actions for Finance" }));
@@ -485,7 +487,7 @@ test("a failed delete says it couldn't delete, or that Manage teams is gone", as
 test("the same message twice is announced twice", async () => {
   const user = userEvent.setup();
   workspace.teams.mockResolvedValue([finance]);
-  workspace.people.mockResolvedValue(everyone);
+  workspace.teamCandidates.mockResolvedValue(candidates);
   workspace.updateTeam.mockResolvedValue({ id: "t1" });
   open();
   const status = await screen.findByRole("status");
@@ -554,7 +556,7 @@ test("Change Admins: the owner first and always in, no Read-only person, a warni
 test("a team dialog says what the team gives, and someone who doesn't hold it may remove people but not add any", async () => {
   const user = userEvent.setup();
   workspace.teams.mockResolvedValue([{ ...finance, people: [ana, ben] }]);
-  workspace.people.mockResolvedValue(everyone);
+  workspace.teamCandidates.mockResolvedValue(candidates);
   workspace.updateTeam.mockResolvedValue({ id: "t1" });
   open(true, { admin: false });
   await user.click(await screen.findByRole("button", { name: "Actions for Finance" }));
@@ -579,7 +581,7 @@ test("a team dialog says what the team gives, and someone who doesn't hold it ma
 test("an add refused because the team gives more than the person holds says so and keeps the form", async () => {
   const user = userEvent.setup();
   workspace.teams.mockResolvedValue([support]);
-  workspace.people.mockResolvedValue(everyone);
+  workspace.teamCandidates.mockResolvedValue(candidates);
   workspace.updateTeam.mockRejectedValue(Object.assign(refuse("FORBIDDEN"), { data: { key: "workspace.teamGivesMore" } }));
   open(true, { admin: false });
   await user.click(await screen.findByRole("button", { name: "Actions for Support" }));

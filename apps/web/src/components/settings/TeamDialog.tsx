@@ -58,7 +58,7 @@ export function TeamDialog({
   const mine = useWorkspaces().current?.permissions ?? [];
   const lacking = viewerIsAdmin ? [] : (team?.permissions ?? []).filter((p) => !mine.includes(p));
   const client = useQueryClient();
-  const options = orpc.workspace.people.queryOptions({ input: scope, gcTime: 0, retry: false });
+  const options = orpc.workspace.teamCandidates.queryOptions({ input: scope, gcTime: 0, retry: false });
   const people = useQuery(options);
   // What the dialog opened with: the changes sent are computed from it.
   const [initial] = useState(() => new Set(team?.people.map((p) => p.userId)));
@@ -80,7 +80,7 @@ export function TeamDialog({
     networkMode: "always",
     mutationFn: async () => {
       // Someone who left isn't listed any more, so isn't sent.
-      const ids = (people.data ?? []).map((p) => p.userId).filter((id) => picked.has(id));
+      const ids = (people.data ?? []).map((p) => p.id).filter((id) => picked.has(id));
       if (!team) {
         const { id } = await api.workspace.createTeam({ name: name.trim(), ...(description.trim() && { description: description.trim() }), people: ids });
         return id;
@@ -210,7 +210,7 @@ function Gives({ team, lacking }: { team: Team; lacking: string[] }) {
   );
 }
 
-type PeopleQuery = { data?: { userId: string; name: string; email: string }[]; isError: boolean };
+type PeopleQuery = { data?: { id: string; name: string }[]; isError: boolean };
 
 /** The workspace's people, one checkbox each: `picked` holds their ids. With `locked`, only those in it may be ticked (the viewer can't add anyone else). */
 function PeoplePicker({
@@ -226,7 +226,7 @@ function PeoplePicker({
 }) {
   const { t } = useTranslation("settings");
   const [term, setTerm] = useState("");
-  const shown = (people.data ?? []).filter((p) => `${p.name} ${p.email}`.toLocaleLowerCase().includes(term.trim().toLocaleLowerCase()));
+  const shown = (people.data ?? []).filter((p) => p.name.toLocaleLowerCase().includes(term.trim().toLocaleLowerCase()));
   return (
     <fieldset className="min-w-0 space-y-2">
       <legend className="mb-1.5 text-[13px] font-medium text-muted">{t("teams.peopleLegend")}</legend>
@@ -252,26 +252,26 @@ function PeoplePicker({
       <ul className="max-h-60 space-y-1 overflow-y-auto">
         {shown.map((person) => {
           // Someone ticked before the lock came (a permission lost meanwhile) can still be unticked.
-          const cantAdd = !!locked && !locked.has(person.userId) && !picked.has(person.userId);
+          const cantAdd = !!locked && !locked.has(person.id) && !picked.has(person.id);
           return (
-            <li key={person.userId}>
+            <li key={person.id}>
               <label className="flex min-h-11 items-start gap-3 rounded-lg px-1 py-2 text-sm">
                 <input
                   type="checkbox"
-                  checked={picked.has(person.userId)}
+                  checked={picked.has(person.id)}
                   aria-disabled={cantAdd || undefined}
                   aria-describedby={cantAdd ? "team-cant-add" : undefined}
                   onChange={(event) => {
                     if (cantAdd) return;
                     const next = new Set(picked);
-                    if (event.target.checked) next.add(person.userId);
-                    else next.delete(person.userId);
+                    if (event.target.checked) next.add(person.id);
+                    else next.delete(person.id);
                     onPick(next);
                   }}
                   className="mt-0.5 size-4 shrink-0 accent-[var(--color-accent)] aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
                 />
                 <span className="min-w-0 break-words">
-                  {person.name} <span className="break-all text-muted">{person.email}</span>
+                  {person.name}
                   {cantAdd && <span className="block text-[12px] text-muted">{t("teams.cantAdd")}</span>}
                 </span>
               </label>
