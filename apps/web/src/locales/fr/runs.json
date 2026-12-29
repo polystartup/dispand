@@ -331,6 +331,6 @@
     "theirsSubscription": "Ce Job s’exécute sur l’abonnement de {{name}} : vous pouvez le lire, mais pas y ajouter de contexte.",
     "itsPerson": "quelqu’un d’autre",
     "continue": "Continuer dans une conversation",
-    "continueDraft": "À propos du Job « {{name}} » ({{link}}) : "
+    "continueDraft": "À propos de ce Job ({{link}}) : "
   }
 }

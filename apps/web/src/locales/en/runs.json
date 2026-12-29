@@ -331,6 +331,6 @@
     "theirsSubscription": "Only {{name}} can add to this Job: it runs on their subscription.",
     "itsPerson": "the person it runs for",
     "continue": "Continue in a conversation",
-    "continueDraft": "About the Job “{{name}}” ({{link}}): "
+    "continueDraft": "About this Job ({{link}}): "
   }
 }

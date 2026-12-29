@@ -22,7 +22,7 @@ function mount(access: Partial<typeof none>, more: { continueIn?: string } = {})
   render(
     <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
       <ChatSessionsContext.Provider value={{ newAssistantConversation } as never}>
-        <RunContext runId="run_1" name="New ticket" continueIn={more.continueIn ?? null} access={{ ...none, ...access }} />
+        <RunContext runId="run_1" continueIn={more.continueIn ?? null} access={{ ...none, ...access }} />
       </ChatSessionsContext.Provider>
     </QueryClientProvider>,
   );
@@ -55,7 +55,7 @@ test("anyone else reads one line saying why, true of the Job: its person's subsc
 test("a finished Job offers a new conversation with its agent about it, which starts nothing until sent", async () => {
   const user = mount({}, { continueIn: "agent_1" });
   await user.click(screen.getByRole("button", { name: "Continue in a conversation" }));
-  expect(newAssistantConversation).toHaveBeenCalledWith("agent_1", `About the Job “New ticket” (${location.origin}/settings/workflows/runs/run_1): `);
+  expect(newAssistantConversation).toHaveBeenCalledWith("agent_1", `About this Job (${location.origin}/settings/workflows/runs/run_1): `);
   expect(navigate).toHaveBeenCalledWith({ to: "/assistant", search: { run: "new", agent: "agent_1" } });
   expect(fake.runs.addContext).not.toHaveBeenCalled();
   cleanup();

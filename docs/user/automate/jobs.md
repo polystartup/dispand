@@ -129,7 +129,7 @@ While a Job that runs for you is running or waiting, its page has **Add context 
 
 - The agent reads it at its next turn. A Job waiting with `jobs_wait` keeps waiting: the agent reads your words once the wait ends (use **Go on now** to end it sooner).
 - It answers no Approval or Question, and lifts no hold, budget, checkpoint or stop: a held Job reads it when it goes on.
-- It stays in the Job's record as your message.
+- It stays in the Job's record as your message, and the workspace's [Audit](../workspace/audit.md) records that you added to it, never your words.
 
 Anyone else who can read the Job sees it live and reads why they can't add to it: "Only Maya can add to this Job: it runs for them.", or "...: it runs on their subscription." when it spends that person's own plan. A conversation takes messages in its own chat instead. You can also open a running Job from the sidebar: choose its agent in the menu above your conversations (see [Getting around](../get-started/navigation.md#conversations)).
 

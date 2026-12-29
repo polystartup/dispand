@@ -39,6 +39,8 @@ export const AUDIT_ACTIONS = [
   "job.checkMoreTries",
   "job.checkRunAgain",
   "job.checkNow",
+  // Its person added context to a running Job (`Engine.addContext`): the message's id, never its words.
+  "job.contextAdded",
   // A person marked a note a Job left them read (`notes/notes.ts`): the note's id, never its words.
   "note.read",
   "job.rerun",
@@ -303,6 +305,8 @@ export const AuditDetails = z
     writerJobId: id,
     /** A note a Job left its person (`platform.call` of `notes_leave`, `note.read`). */
     noteId: id,
+    /** A person's message added to a running Job (`job.contextAdded`). */
+    messageId: id,
     /** The Approvals a person answered in one go: the same id on each one's `question.answered`. */
     batch: id,
     proposalId: id,

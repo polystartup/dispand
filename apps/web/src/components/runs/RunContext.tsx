@@ -14,7 +14,7 @@ type Access = { canAddContext: boolean; takesContext: boolean; onSubscription: b
  * that at its next turn; anyone else reads why they can't, in words true of this Job. A finished Job offers a new conversation
  * with its agent about it, which starts nothing until they send.
  */
-export function RunContext({ runId, name, continueIn, access }: Readonly<{ runId: string; name: string; continueIn: string | null; access: Access }>) {
+export function RunContext({ runId, continueIn, access }: Readonly<{ runId: string; continueIn: string | null; access: Access }>) {
   const { t } = useTranslation("runs");
   const [text, setText] = useState("");
   const [sent, setSent] = useState(false);
@@ -75,7 +75,7 @@ export function RunContext({ runId, name, continueIn, access }: Readonly<{ runId
         variant="outline"
         className="mt-3"
         onClick={() => {
-          sessions.newAssistantConversation(continueIn, t("context.continueDraft", { name, link: `${location.origin}/settings/workflows/runs/${runId}` }));
+          sessions.newAssistantConversation(continueIn, t("context.continueDraft", { link: `${location.origin}/settings/workflows/runs/${runId}` }));
           void navigate({ to: "/assistant", search: { run: NEW_CONVERSATION, agent: continueIn } });
         }}
       >

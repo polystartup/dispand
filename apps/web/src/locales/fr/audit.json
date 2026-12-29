@@ -57,6 +57,7 @@
       "checkMoreTries": "Essais supplémentaires donnés pour la vérification",
       "checkRunAgain": "Vérification relancée",
       "checkNow": "Vérification lancée par son agent pendant son travail",
+      "contextAdded": "Contexte ajouté par sa personne",
       "rerun": "Job en échec relancé"
     },
     "note": {
@@ -306,6 +307,7 @@
     "rerunOfJobId": "Job relancé",
     "writerJobId": "Job auteur de la modification",
     "noteId": "Note",
+    "messageId": "Message",
     "batch": "Réponse groupée",
     "proposalId": "Proposition",
     "toolId": "Id de l’outil",

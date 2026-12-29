@@ -1309,6 +1309,17 @@ export class Engine {
         .values({ id: newId("msg"), ownerId: userId, runId, stepRunId: step.id, role: "user", text })
         .returning();
       out.push({ type: "message", message: messageView(said!) });
+      // Who added to the Job and which message, in its transaction: never its words, which stay with the Job.
+      await recordAudit(tx, {
+        workspaceId: run.workspaceId,
+        ownerId: userId,
+        actor: { type: "user", userId },
+        agentId: run.agentId,
+        jobId: runId,
+        action: "job.contextAdded",
+        resource: { type: "job", id: runId },
+        details: { messageId: said!.id },
+      });
       const [open] = await tx
         .select({ id: waits.id })
         .from(waits)

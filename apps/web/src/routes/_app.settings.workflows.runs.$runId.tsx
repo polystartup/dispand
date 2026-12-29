@@ -92,14 +92,14 @@ function Standing(p: Readonly<{ run: Run; waitsForRunner?: string | undefined; s
 }
 
 /** One run as it goes: each step's model, transcript, instructions, outputs, error and questions, to debug it. Someone else's is read-only, and says whose it is. */
-/** The agent to continue a Job with in a new conversation once it has ended, while the reader can open it. */
-function continueWith(run: Run, access: { conversation: unknown }, agentNames: Map<string, string>) {
+/** The agent to continue a Job with in a new conversation once it has ended, while the reader can open it here (`agents.list`). */
+function continueWith(run: Run, access: { conversation: unknown }, agents: readonly { id: string }[] | undefined) {
   return run.finishedAt &&
     !run.contentRemovedAt &&
     run.source === "agent" &&
     !access.conversation &&
     run.agentId &&
-    agentNames.has(run.agentId) &&
+    agents?.some((a) => a.id === run.agentId) &&
     !run.deletedAgentName
     ? run.agentId
     : null;
@@ -217,7 +217,7 @@ function RunPage() {
             {t("page.theirs", { name: access.startedBy ?? t("formerMember") })}
           </p>
         )}
-        <RunContext runId={run.id} name={name ?? t("page.run")} continueIn={continueWith(run, access, agentNames)} access={access} />
+        <RunContext runId={run.id} continueIn={continueWith(run, access, agents.data)} access={access} />
         <Standing run={run} waitsForRunner={access.waitsForRunner} spending={spending.data} manages={manages} />
         {/* A manager stops a colleague's Job from a tab on its own workspace, as `runs.stop` checks: their own, from any. */}
         {access.canStop && (canManage || current?.workspaceId === access.workspaceId) && (

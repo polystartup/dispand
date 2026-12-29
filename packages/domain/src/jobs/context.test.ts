@@ -1,7 +1,7 @@
 import { call, ORPCError } from "@orpc/server";
 import { and, eq } from "drizzle-orm";
 import { expect, onTestFinished, test } from "vitest";
-import { harnesses, messages, runs, waits } from "../db/schema.ts";
+import { audit, harnesses, messages, runs, waits } from "../db/schema.ts";
 import { Engine } from "../engine/engine.ts";
 import { agentStep, FakeAdapter } from "../engine/test-support.ts";
 import { WAITING_TEXT } from "../engine/waits.ts";
@@ -51,6 +51,13 @@ test("the person a running Job runs for adds context: kept as theirs and sent to
   await s.engine.idle();
   expect(s.adapter.sent).toContainEqual([sessionId, "The customer called: refund, not replacement."]);
   expect(await s.said(runId)).toContainEqual({ text: "The customer called: refund, not replacement.", ownerId: s.context.ownerId });
+  // Its Audit row says who added to it and which message, never the words.
+  const rows = await s.context.db
+    .select()
+    .from(audit)
+    .where(and(eq(audit.jobId, runId), eq(audit.action, "job.contextAdded")));
+  expect(rows).toEqual([expect.objectContaining({ actor: { type: "user", userId: s.context.ownerId }, details: { messageId: expect.any(String) } })]);
+  expect(JSON.stringify(rows)).not.toContain("refund");
   // A teammate reads the Job, and can't add to it.
   const member = { ...(await personContext(s.context, "user_bob", "member")), engine: s.engine };
   expect(await call(router.runs.access, { runId }, { context: member })).toMatchObject({ canAddContext: false });
