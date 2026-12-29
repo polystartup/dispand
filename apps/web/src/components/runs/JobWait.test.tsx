@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, render, screen, within } from "@testing-library/react";
+import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, expect, test, vi } from "vitest";
 
@@ -42,7 +42,8 @@ test("Go on now ends the wait at once, with no confirmation; the line says so an
   await user.click(go);
   expect(fake.runs.goOn.mock.calls[0]![0]).toEqual({ runId: "run_1", waitId: "wait_1" });
   const said = await screen.findByText("You ended the wait. The agent was told.");
-  expect(said.parentElement).toBe(document.activeElement);
+  // The focus moves in an effect after the line shows: wait for it rather than for the text alone.
+  await waitFor(() => expect(said.parentElement).toBe(document.activeElement));
   update({ ...waiting, wait: undefined } as Step);
   expect(screen.queryByRole("button", { name: "Go on now" })).toBeNull();
   expect(document.querySelector('[aria-live="polite"]')?.textContent).toBe("You ended the wait.");
@@ -134,7 +135,8 @@ test("a Go on now whose wait is gone before its answer still takes the focus to 
   expect(document.querySelector('[aria-live="polite"]')?.textContent).toBe("");
   done();
   const said = await screen.findByText("You ended the wait. The agent was told.");
-  expect(said.parentElement).toBe(document.activeElement);
+  // The focus moves in an effect after the line shows: wait for it rather than for the text alone.
+  await waitFor(() => expect(said.parentElement).toBe(document.activeElement));
   expect(document.querySelector('[aria-live="polite"]')?.textContent).toBe("You ended the wait.");
 });
 
