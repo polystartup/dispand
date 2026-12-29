@@ -79,10 +79,10 @@ const ALLOWED: [string, string, string, number, Kind, string?][] = [
   // A resume an event (or a message sent from one) asks for, enqueued in its session's write turn as its caller
   // returns: of that caller's run. It never rejects (`resume` logs its failure).
   ["engine/chats.ts", "Chats.chatInput", "this.keep(this.host.resume(chat));", 1, "inherits"],
-  // A check's reply settles in the scope of the advance that sent it (`waits`); its wake-ups re-scope to its run.
+  // A check's reply settles in the scope of the advance or the tool call that sent it (`sendCheck`); its wake-ups re-scope to its run.
   [
     "engine/runner-check.ts",
-    "RunnerChecks.waits",
+    "RunnerChecks.sendCheck",
     'this.shared.keep(ask.then((reply) => this.settle(runId, requestId, reply), (err: unknown) => { logError("runner check lost", err, { runnerId }); return this.settle(runId, requestId, { type: "check.ran", requestId, durationMs: 0, error: CHECK_LOST }); }).catch((err: unknown) => { logError("runner check not recorded", err, { runnerId }); this.wake(runId, requestId, Math.max(0, Date.parse(startedAt) + passes.minutes * 60_000 + GRACE_MS - Date.now())); }).finally(() => this.asked.delete(requestId)));',
     1,
     "inherits",

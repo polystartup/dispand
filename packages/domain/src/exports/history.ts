@@ -342,6 +342,7 @@ function jobKinds(h: Ground): Pick<HistoryModel, "roots" | "jobs" | "cases"> {
                 ...{ exitCode: p.exitCode ?? null, timedOut: !!p.timedOut, error: p.error ?? null, output: p.output === undefined ? null : text(p.output) },
                 ...{ startedAt: p.startedAt, at: p.at },
                 ...{ corrected: !!p.corrected, retried: !!p.retried, more: p.more ?? 0, askingId: nameOrNull("questions", p.asking ?? null) },
+                early: !!p.early,
                 decided: p.decided ? { outcome: p.decided.outcome, personId: named("people", p.decided.by), at: p.decided.at } : null,
               },
     );

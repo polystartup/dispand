@@ -2,6 +2,7 @@ import { isProcedure, ORPCError } from "@orpc/server";
 import { LEAVE_NOTE_DESCRIPTION, LeaveNoteInput, leaveNote, leaveNoteDetails } from "../notes/notes.ts";
 import { settleCall } from "../tools/effect-settling.ts";
 import { REPORT_PROOF_DESCRIPTION, ReportProofInput, reportProof, reportProofDetails } from "../jobs/proof.ts";
+import { MAX_CHECK_RUNS } from "../jobs/check-proof.ts";
 import { definedConsultMode } from "../agents/consults.ts";
 import { MadeAgent } from "../agents/procedures.ts";
 import { definedEscalateMode } from "../agents/escalations.ts";
@@ -1531,6 +1532,27 @@ export const REPORT_PROOF: PlatformTool = {
   tables: none,
   details: reportProofDetails,
   run: (app, job, input) => reportProof(app, job, input as never),
+};
+
+/**
+ * A Job's agent runs its trigger's Done when check while it works (`RunnerChecks.checkNow`): the same command, on its runner, on
+ * the branch's latest commit. Its result comes to its session as a message, never as this call's answer: a check may run longer
+ * than a call may wait.
+ */
+export const CHECK_NOW: PlatformTool = {
+  path: "",
+  name: "check_now",
+  bundle: null,
+  available: () => true,
+  description: `Runs your trigger's Done when check now, before you finish: the same command, on your runner, on the latest commit pushed to its branch, so push first. Its result comes to you as a message once it ends; go on working meanwhile. It counts for nothing: the check that decides your Job runs once you finish. One at a time, and at most ${MAX_CHECK_RUNS} checks a Job, the final ones included. Refused in a conversation and in a Job whose trigger has no such check.`,
+  input: strictInput(z.object({})),
+  tables: none,
+  details: () => ({}),
+  run: async (app, job) => {
+    const started = await app.engine.checkNow(job.runId);
+    if (!started.ok) return { ok: false, error: started.error };
+    return { ok: true, output: { next: `The check started (at most ${started.minutes} min): its result comes to you as a message. Go on with your work.` } };
+  },
 };
 
 /**

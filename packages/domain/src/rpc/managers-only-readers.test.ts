@@ -460,6 +460,7 @@ const OTHER_TOOLS: Record<string, string[]> = {
   "a workflow or a page by its own name, which holds no table's": ["workflows_list", "pages_list"],
   "a file of a table, which a Job reads as its rows (`readableFiles`, checked below)": ["files_read", "files_save", "rows_import_file"],
   "what the Job tells its person, in its own run's record": ["jobs_did", "notes_leave", "report_proof", "notes_propose", "settle_call"],
+  "its trigger's own check, run on its branch and recorded on its own run: no table": ["check_now"],
   "skills and starters, which name no table": ["skills_read", "skills_write", "starters_get"],
   "what the Job itself wrote": ["artifact_show", "pages_build"],
   "a plugin's own files, as its marketplace publishes them, or the field a manager handed to Stem": [

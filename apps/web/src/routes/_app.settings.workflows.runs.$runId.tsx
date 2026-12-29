@@ -227,7 +227,7 @@ function RunPage() {
       </header>
       {/* While it runs, whoever reads the Job may watch the browser its agent works with. */}
       {!run.finishedAt && !run.contentRemovedAt && <RunBrowser runId={run.id} messages={state.messages} steps={state.steps} />}
-      {run.source === "agent" && <RunProof proof={run.proof} />}
+      {run.source === "agent" && <RunProof proof={run.proof} correcting={run.correcting} />}
       {run.source === "agent" && <RunDid runId={run.id} live={!run.finishedAt} succeeded={run.status === "succeeded"} />}
       {run.source === "agent" && <RunConsults runId={run.id} live={!run.finishedAt} />}
       {run.source === "agent" && !run.contentRemovedAt && <RunFiles messages={state.messages} />}

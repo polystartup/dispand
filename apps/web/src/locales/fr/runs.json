@@ -317,6 +317,8 @@
     "checkOutput": "Ce que la vérification a écrit",
     "checkingWord": "Vérification…",
     "accepted": "Accepté sans preuve par {{name}}, {{when}}",
-    "markedFailed": "Marqué en échec, {{when}}"
+    "markedFailed": "Marqué en échec, {{when}}",
+    "correcting": "Correction (essai {{n}} sur {{of}})",
+    "early": "L’agent a lancé cette vérification lui-même pendant son travail. Elle ne compte pas : seule compte celle qui suit sa fin."
   }
 }

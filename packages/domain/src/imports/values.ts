@@ -197,7 +197,7 @@ export const proofOf = (p: HistoryRecord<"jobs">["proof"], contentRemoved: boole
     if (i.kind === "row") return [{ kind: i.kind, passed: i.passed, at: i.at, ...(i.gone ? { version: null } : {}) }];
     if (i.kind === "claim") return contentRemoved ? [] : [{ ...i, text: words(i.text) }];
     if (i.kind === "check") {
-      const { exitCode, timedOut, error, output, corrected, retried, more, askingId, decided, ...check } = i;
+      const { exitCode, timedOut, error, output, corrected, retried, more, askingId, decided, early, ...check } = i;
       // A new request's id: the runner's answer to the old one never comes here. One still running when it was exported
       // never ends here: it ends as interrupted, with no result.
       const open = check.at === null;
@@ -211,6 +211,7 @@ export const proofOf = (p: HistoryRecord<"jobs">["proof"], contentRemoved: boole
           ...(output !== null && !contentRemoved ? { output: words(output) } : {}),
           ...flag("corrected", corrected),
           ...flag("retried", retried),
+          ...flag("early", early),
           ...(more ? { more } : {}),
           ...(askingId !== null ? { asking: askingId } : {}),
           ...(decided ? { decided: { outcome: decided.outcome, by: decided.personId, at: decided.at } } : {}),

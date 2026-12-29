@@ -861,6 +861,8 @@ export type JobCheckProof = {
   more?: number;
   /** What its person decided at the end of the tries: the Job succeeds, accepted without proof (never counted as proof), or fails. */
   decided?: { outcome: "accepted" | "failed"; by: string; at: string };
+  /** Its agent's own check while it works (`check_now`): it only tells it, and its end goes by none (`jobs/check-proof.ts`). */
+  early?: true;
 };
 export const STEP_STATUSES = ["pending", "running", "waiting", "succeeded", "failed", "skipped"] as const;
 export type StepStatus = (typeof STEP_STATUSES)[number];

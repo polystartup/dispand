@@ -299,6 +299,8 @@ const JobRecord = only({
           // Its correction loop (`engine/check-tries.ts`): an archive written before it has none.
           ...{ corrected: z.boolean().default(false), retried: z.boolean().default(false), more: z.int().min(0).max(1000).default(0) },
           ...{ askingId: Named("questions").nullable().default(null) },
+          // Its agent's own check while it worked (`check_now`): an archive written before them has none.
+          early: z.boolean().default(false),
           decided: z
             .strictObject({ outcome: z.enum(["accepted", "failed"]), personId: Named("people"), at: Time })
             .nullable()

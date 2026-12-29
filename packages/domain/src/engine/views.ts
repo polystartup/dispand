@@ -2,6 +2,7 @@ import type { Answer, QuestionPayload } from "@dispand/runner-protocol";
 import type { chatQueue, messages, QuestionKind, questions, Route, runs, stepRuns } from "../db/schema.ts";
 import type { Paused } from "../runners/grants.ts";
 import { deletedAgent } from "../jobs/agent-name.ts";
+import { correcting } from "../jobs/check-proof.ts";
 import { steering } from "./harness.ts";
 import type { WorkflowDef } from "../workflows/model.ts";
 import type { Applying } from "../spending/scopes.ts";
@@ -50,6 +51,8 @@ export function runView(r: RunRow, def: WorkflowDef | null = r.def) {
   // A Job whose agent was deleted names it as it kept it: "Order drafter (Deleted)".
   const deletedAgentName = agentId === null && r.agentName !== null ? deletedAgent(r.agentName) : null;
   const chatNode = continuationNode(r, def);
+  // Only while it runs: a Job stopped during its correction corrects nothing.
+  const fixing = status === "running" ? correcting(r.proof, trigger) : null;
   return {
     ...(chatNode ? { continuationNodeId: chatNode } : {}),
     // When retention removed its content (`retention/runs.ts`): what it holds now is its record.
@@ -68,6 +71,8 @@ export function runView(r: RunRow, def: WorkflowDef | null = r.def) {
     finishedAt,
     // What was checked of its result, and what its agent says (`jobs/proof.ts`).
     ...(r.proof?.length ? { proof: r.proof } : {}),
+    // Its agent corrects a failed check: "Correcting (try 2 of 3)" (`jobs/check-proof.ts`).
+    ...(fixing ? { correcting: fixing } : {}),
   };
 }
 /** A step not ended yet: only then can it, or its answers, wait for consent or recovery. */

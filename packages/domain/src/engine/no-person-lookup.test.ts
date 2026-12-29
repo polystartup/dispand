@@ -393,6 +393,14 @@ const ALLOWED: [string, string, string, number, Kind][] = [
     1,
     "identity",
   ],
+  // An agent's own check (`check_now`), audited as it is recorded: the row names the Job's person, as its other rows do.
+  [
+    "engine/runner-check.ts",
+    "RunnerChecks.checkNow",
+    'await recordAudit(tx, { workspaceId: run.workspaceId, ownerId: run.ownerId, actor: { type: "job", runId }, agentId: run.agentId, jobId: runId, action: "job.checkNow", resource: { type: "job", id: runId }, details: { runnerId: step.runnerId }, });',
+    1,
+    "identity",
+  ],
   // A check's end of tries decided (accepted without proof, more tries, run again): the Audit row names the Job's person.
   [
     "engine/check-tries.ts",

@@ -5,12 +5,13 @@ import { useFormat } from "../../lib/format.ts";
 import type { RunSnapshot } from "../../lib/run-state.ts";
 
 type Proof = NonNullable<RunSnapshot["run"]["proof"]>[number];
+type Correcting = { try: number; of: number } | null | undefined;
 
 /**
  * What was checked of a Job's result (`jobs/proof.ts`): Dispand's own checks, passed or not, then what its agent says,
  * as its own words, never as checked. Nothing when it has neither.
  */
-export function RunProof({ proof }: { proof: Proof[] | undefined }) {
+export function RunProof({ proof, correcting }: { proof: Proof[] | undefined; correcting?: Correcting }) {
   const { t } = useTranslation("runs");
   const format = useFormat();
   const hasWrote = !!proof?.some((p) => p.kind === "wrote");
@@ -21,6 +22,8 @@ export function RunProof({ proof }: { proof: Proof[] | undefined }) {
   if (!proof?.length) return null;
   const tableName = (id: string) => tables.data?.find((x) => x.id === id)?.name ?? t("proof.aTable");
   const checks = proof.filter((p) => p.kind !== "claim");
+  // The check its agent corrects: its end's last one, not one of its own early ones (`check_now`).
+  const fixing = correcting ? checks.findLast((p) => p.kind === "check" && !p.early) : undefined;
   const claims = proof.filter((p) => p.kind === "claim");
   const checkLine = (p: Extract<Proof, { kind: "check" }>) => {
     const of = { sha: p.sha?.slice(0, 7), branch: p.branch };
@@ -58,6 +61,8 @@ export function RunProof({ proof }: { proof: Proof[] | undefined }) {
                 ? t("proof.byDispand", { when: format.dateTimeSeconds(p.at) })
                 : p.kind === "check" && t("proof.checkStarted", { when: format.dateTimeSeconds(p.startedAt) })}
             </p>
+            {p.kind === "check" && p.early && <p className="text-[13px] text-muted">{t("proof.early")}</p>}
+            {p === fixing && correcting && <p className="text-[13px] font-medium">{t("proof.correcting", { n: correcting.try, of: correcting.of })}</p>}
             {p.kind === "check" && p.decided && <p className="text-[13px] font-medium">{decidedLine(p)}</p>}
             {p.kind === "check" && p.output && (
               <details className="mt-1">
@@ -78,9 +83,18 @@ export function RunProof({ proof }: { proof: Proof[] | undefined }) {
   );
 }
 
-/** A list's word for a Job's proof (`proofWord`), after its other marks. */
-export function ProofWord({ word, className }: { word: "checked" | "notChecked" | "checking" | null | undefined; className: string }) {
+/** A list's word for a Job's proof (`proofWord`), after its other marks; while its agent corrects a failed check, which try. */
+export function ProofWord({
+  word,
+  correcting,
+  className,
+}: {
+  word: "checked" | "notChecked" | "checking" | null | undefined;
+  correcting?: Correcting;
+  className: string;
+}) {
   const { t } = useTranslation("runs");
   const key = { checked: "proof.checked", notChecked: "proof.notChecked", checking: "proof.checkingWord" } as const;
+  if (correcting) return <span className={className}>· {t("proof.correcting", { n: correcting.try, of: correcting.of })}</span>;
   return word ? <span className={className}>· {t(key[word])}</span> : null;
 }

@@ -1,10 +1,11 @@
 import { and, eq, inArray, or, sql } from "drizzle-orm";
 import type { Db, Tx } from "../db/client.ts";
-import { audit, events, type JobCheckProof, type JobProof, rows, type RunTrigger, tables } from "../db/schema.ts";
+import { audit, events, type JobProof, rows, type RunTrigger, tables } from "../db/schema.ts";
 import { queryProblem } from "../data/query.ts";
 import { fieldSchemas, valuesMeet } from "../data/rows.ts";
 import { stored } from "../messages/index.ts";
 import type { DoneWhen, PassesCheck } from "../triggers/model.ts";
+import { endChecks } from "../jobs/check-proof.ts";
 
 // A trigger's "Done when": what a Job of it must leave behind, checked by the server when the Job ends, never by a model.
 
@@ -71,7 +72,7 @@ export async function checkResult(tx: Tx, run: { id: string; workspaceId: string
  * Accepted without proof by its person (`check-tries.ts`), it succeeds, its failed check kept as it was.
  */
 function ranMissed(proof: JobProof[] | null, passes: PassesCheck | undefined): string | null {
-  const ran = (proof ?? []).findLast((p): p is JobCheckProof => p.kind === "check");
+  const ran = endChecks(proof).at(-1);
   if (!ran || ran.at === null || ran.passed || ran.decided?.outcome === "accepted" || (!passes && ran.decided?.outcome !== "failed")) return null;
   const sha = (ran.sha ?? "").slice(0, 7);
   if (ran.error !== undefined) return stored("engine.fail.doneWhen.checkCouldntRun", { reason: ran.error });
