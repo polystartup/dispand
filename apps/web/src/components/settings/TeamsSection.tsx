@@ -1,4 +1,4 @@
-import { type QueryKey, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Check, ChevronDown, Lock, MoreHorizontal } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -205,12 +205,12 @@ function useColumns() {
     mine.current.add(cellKey(column.key, permission));
     const next = (permissions: readonly Permission[]) => PERMISSIONS.filter((p) => (p === permission ? held : permissions.includes(p)));
     if (column.kind === "custom")
-      client.setQueryData<Team[]>(teamsOptions.queryKey as QueryKey, (all) =>
+      client.setQueryData<Team[]>(teamsOptions.queryKey, (all) =>
         all?.map((x) => (x.id === column.key ? { ...x, permissions: next(x.permissions) } : x)),
       );
     else
       client.setQueryData<Builtin>(
-        builtinOptions.queryKey as QueryKey,
+        builtinOptions.queryKey,
         (b) => b && { ...b, teams: b.teams.map((x) => (x.builtin === column.key ? { ...x, permissions: next(x.permissions) } : x)) },
       );
   };
