@@ -73,7 +73,7 @@
   tips it builds on, pushed with `--force-with-lease` on the tip it was staged from (or "absent" for a new branch), so
   exactly what was approved lands or nothing does; then the pull request it asks for, through the REST API with the same
   token. A stack (`stack`, up to ten branches, bottom first) is one card and one `git push --atomic` with a lease per
-  branch, so the host takes every branch or none; its pull requests then open bottom first, each into the branch below.
+  branch, so the host takes every branch or none (its limits judge each branch as a call of its own, `judgeCall`: one refused refuses it); its pull requests then open bottom first, each into the branch below.
   The host's own refusals (a protected branch, a rule, workflow files the token may not change) are reported in
   Dispand's words, never the host's text, naming only the branch Dispand gave. Once a push lands, its staging goes, in the same transaction that records the branch as
   Dispand's (`published_branches`, `git/published.ts`): the tool, the repository and branch, the commit it pushed, the

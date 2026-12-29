@@ -124,12 +124,14 @@ async function send(
   },
   signal: AbortSignal,
 ): Promise<ToolResult> {
-  const branches = [];
-  for (const { staged } of layers) {
-    const pack = await deps.files.read(staged.runId, staged.id);
-    if (!pack) return refusal(`The staged push of ${staged.branch} is gone: push it again.`);
-    branches.push({ branch: staged.branch, oldSha: staged.oldSha, base: staged.base, newSha: staged.newSha, pack });
-  }
+  // Each pack read only as it is indexed: a stack never holds them all at once.
+  const branches = layers.map(({ staged }) => ({
+    branch: staged.branch,
+    oldSha: staged.oldSha,
+    base: staged.base,
+    newSha: staged.newSha,
+    pack: () => deps.files.read(staged.runId, staged.id),
+  }));
   const places = deps.places ?? GITHUB;
   const remote = `${places.git}/${repo.owner}/${repo.name}.git`;
   const authorization = `Basic ${Buffer.from(`x-access-token:${token}`).toString("base64")}`;
@@ -142,10 +144,11 @@ async function send(
   const sent = await publishPack({ remote, authorization, insecure: !!deps.places, branches, signal });
   if ("refused" in sent) return { ...refusal(sent.refused), ...(sent.lost ? { unanswered: true as const } : {}) };
   // Landed: what was staged is done with.
-  for (const { staged } of layers) {
-    await recordPublished(deps.db, staged);
-    await deps.files.delete(staged.runId, staged.id);
-  }
+  await recordPublished(
+    deps.db,
+    layers.map((l) => l.staged),
+  );
+  for (const { staged } of layers) await deps.files.delete(staged.runId, staged.id);
   const pushedTo = (staged: typeof stagedPushes.$inferSelect) => {
     const n = staged.summary.commitCount;
     return `Pushed ${n} commit${n === 1 ? "" : "s"} to ${staged.branch} of ${repo.owner}/${repo.name}: https://github.com/${repo.owner}/${repo.name}/tree/${staged.branch}`;

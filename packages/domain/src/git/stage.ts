@@ -526,7 +526,8 @@ export type PublishedBranch = {
   oldSha: string | null;
   base: string | null;
   newSha: string;
-  pack: Uint8Array;
+  /** Its staged pack, read when it is indexed; null once it is gone. */
+  pack: () => Promise<Uint8Array | null>;
 };
 
 export type PublishInput = Pick<StageInput, "remote" | "authorization" | "insecure"> & {
@@ -553,7 +554,10 @@ export async function publishPack(input: PublishInput): Promise<{ ok: true } | {
       });
     for (const [i, b] of input.branches.entries()) {
       const packFile = join(root, `staged-${i}.pack`);
-      await writeFile(packFile, b.pack, { mode: 0o600 });
+      const pack = await b.pack();
+      if (!pack)
+        throw new Refusal(input.branches.length > 1 ? `The staged push of ${b.branch} is gone: push it again.` : "The staged push is gone: push it again.");
+      await writeFile(packFile, pack, { mode: 0o600 });
       await git(["index-pack", "--stdin", "--fsck-objects"], repo, { stdin: packFile, refuse: "The staged push couldn't be read: push it again." });
     }
     const leases = input.branches.map((b) => `--force-with-lease=refs/heads/${b.branch}:${b.oldSha ?? ""}`);
@@ -567,7 +571,9 @@ export async function publishPack(input: PublishInput): Promise<{ ok: true } | {
     if (err instanceof Refusal) return { refused: err.message, ...(pushing ? { lost: true as const } : {}) };
     // A failure git doesn't explain may come after the host took the push: nobody knows whether it landed.
     if (err instanceof GitFailed && err.command === "push")
-      return { refused: refusedBranch(input.branches, err.stderr) + pushRefusal(err.stderr), ...(unexplained(err.stderr) ? { lost: true as const } : {}) };
+      return unexplained(err.stderr)
+        ? { refused: pushRefusal(err.stderr), lost: true as const }
+        : { refused: refusedBranch(input.branches, err.stderr) + pushRefusal(err.stderr) };
     throw err;
   } finally {
     await rm(root, { recursive: true, force: true });
