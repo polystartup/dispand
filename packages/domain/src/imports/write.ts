@@ -109,6 +109,8 @@ export class Writer {
   readonly #rowVersions = new Map<string, number>();
   /** The pages that ask fewer people for an Approval, said by their number alone. */
   readonly #asksFewer = new Set<string>();
+  /** The Questions about a call of a private account whose person is away (`#asked`): held for them, as the call is. */
+  readonly #heldQuestions = new Set<string>();
   /** The first node of a trigger's Jobs, by the id the trigger had in its install: that node has its trigger's (`jobDef`). */
   readonly #nodes = new Map<string, string>();
   /** The steps that waited on a wait, which stays behind: each goes on here, told it can't be met (`#waitsEnded`). */
@@ -1048,6 +1050,8 @@ export class Writer {
       // refuses every call of its tool's action, not none (`startEffect`).
       // A private account's stays private with its person away, or gone before the export: theirs alone, never shared.
       const ownUserId = e.personal ? ((await this.#by("toolEffects", id, "personId", personId, OWNER_AWAY)) ?? OWNER_AWAY) : null;
+      // Its Question too, which only they may be asked (`mayKnow`): held for them, nobody's until they accept.
+      if (ownUserId === OWNER_AWAY && questionId) this.#heldQuestions.add(questionId);
       const settledBy = e.settledBy === "person" ? await this.#by("toolEffects", id, "settledById", e.settledById, null) : e.settledBy;
       // One whose outcome nobody knew is taken as declined by nobody: nothing makes it again by itself, and its agent can still
       // lift that once it has checked (`settle_call`).
@@ -1062,8 +1066,19 @@ export class Writer {
       const { outcome, createdAt, answeredAt, proposalId, consumedAt, deliveredAt, input, carriedIn, orphaned, rootId, addresseeAgentId, answerBy, grantId } =
         q;
       const subject = remember && (await this.#subjectOf(remember.subject));
+      const held = this.#heldQuestions.has(id) ? null : undefined;
       await this.#add(schema.questions, {
-        ...{ id, ownerId: await this.#owner("questions", q), runId, spendingId, pluginId, stepRunId, sessionId, runnerQuestionId: sessionQuestion, placement },
+        ...{
+          id,
+          ownerId: await this.#by("questions", id, "ownerId", q.ownerId, held),
+          runId,
+          spendingId,
+          pluginId,
+          stepRunId,
+          sessionId,
+          runnerQuestionId: sessionQuestion,
+          placement,
+        },
         ...{ kind, payload: values.payloadOf(q.payload) as never, status, answer: values.answerOf(q.answer) as never, outcome, createdAt, answeredAt },
         remember: remember && {
           ...{ scopes: remember.scopes, subject: subject as never, ...kept({ decisions: remember.decisions }) },
@@ -1071,7 +1086,7 @@ export class Writer {
         },
         ...{ answeredBy: values.answeredByOf(q.answeredBy), proposalId, consumedAt, deliveredAt, input, carriedIn, orphaned, rootId, apart: q.apart },
         about: about && { tool: about.tool, action: about.action, description: about.description, ...kept({ toolId: about.toolId, limit: about.limit }) },
-        ...{ consultRunId: q.consultJobId, addresseeAgentId, addresseeId: await this.#by("questions", id, "addresseeId", q.addresseeId) },
+        ...{ consultRunId: q.consultJobId, addresseeAgentId, addresseeId: await this.#by("questions", id, "addresseeId", q.addresseeId, held) },
         route: route && ({ hop: route.hop, reason: route.reason, tried: route.triedIds, ...kept({ by: route.byId, left: route.left }) } as never),
         ...{ answerBy, grantId, consent: values.consentOf(q.consent) },
       });

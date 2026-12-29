@@ -182,7 +182,11 @@
   at a restart, one whose record is `calling` or `uncertain` waits the same, and one `done` fails saying it was carried out. A
   cloud agent's call cut by a restart is answered from its record (`cutCallText`, by `call_id`). Each settling leaves a
   `tool.settled` Audit row (the tool, the action, the outcome and who said so), and the Job page's line follows live
-  (`Engine.effectsChanged`, an `effects` event of `runs.stream`). The Question's options are English for now.
+  (`Engine.effectsChanged`, an `effects` event of `runs.stream`). The Question's options are English for now. Who may be told of
+  a call and settle it is one rule, `mayKnow` (`tools/effects.ts`): one made with a person's private account is theirs alone
+  (nobody's while they are away or once they are gone), any other whoever reads its Job. The Job page's line and Questions and
+  their stream events (`askedAboutOthers`), who is asked, whose answer settles it, `settle_call` (whose agent stands for that
+  person until the Job is shared) and an import (its Question held for them) all read it.
   **Which sign-in a call uses** is one choice, `signInFor(db, tool, work)` (`tools/sign-in-for.ts`), read at each call: every
   `InstalledTools.call` says whose work it is (`Work`: a run and the agent calling, or a poll's trigger), and `connectionTarget`
   and `toolMark` take what it chose. `shared`: the tool's own. `private`: the row of the person whose own, private work the run is

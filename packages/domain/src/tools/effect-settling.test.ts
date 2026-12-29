@@ -7,10 +7,12 @@ import { agents, audit, questions, runs, toolEffects, tools, user } from "../db/
 import type { JobIdentity } from "../platform/call.ts";
 import { SETTLE_CALL } from "../platform/tools.ts";
 import { router } from "../rpc/router.ts";
-import { harnessIn, ownerContext } from "../runners/test-support.ts";
+import { harnessIn, ownerContext, personContext } from "../runners/test-support.ts";
 import { UNANSWERED } from "./errors.ts";
-import { cutCallId, cutCallText, OPTIONS } from "./effect-settling.ts";
+import { askAboutEffect, cutCallId, cutCallText, OPTIONS, settleFromAnswer } from "./effect-settling.ts";
+import { questionView } from "../engine/views.ts";
 import { InstalledTools, reopenCalls } from "./executor.ts";
+import { OWNER_AWAY } from "./effects.ts";
 import { sealState } from "./oauth-store.ts";
 import { targetMark } from "./store.ts";
 import { createSecretBox } from "../secrets.ts";
@@ -85,6 +87,9 @@ async function setup({ workflow = false } = {}) {
   };
   return { context, state, tool, runId, send, settle, effect, question, answer };
 }
+
+/** The one question a choice asks. */
+const choiceOf = (q: { payload: { kind: string } }) => (q.payload as unknown as { questions: { question: string }[] }).questions[0]!.question;
 
 /** The call's words for the agent, refused or answered. */
 const said = (called: Awaited<ReturnType<Awaited<ReturnType<typeof setup>>["send"]>>) =>
@@ -473,4 +478,54 @@ test("where a call goes is told by its address, headers and account, never by it
   expect(mark({ ...tokens("a"), signIn: "s1" })).not.toBe(mark({ ...tokens("a"), signIn: "s2" }));
   expect(mark({ ...tokens("a"), signIn: "s1", account: "acct" }, { ...at, url: "https://elsewhere.example.com" })).not.toBe(signedIn);
   expect(mark({ ...tokens("a"), signIn: "s1", account: "acct" }, { ...at, headers: { "x-tenant": "b" } })).not.toBe(signedIn);
+});
+
+test("a private account's call shows to, is asked of and is settled by its person alone, on every path: page, stream, Question, answer, settle_call", async () => {
+  const s = await setup();
+  const ada = s.context.ownerId;
+  const id = (await s.send()).uncertain!;
+  await s.context.db.update(toolEffects).set({ ownUserId: ada }).where(eq(toolEffects.id, id));
+  // Who is asked: Ada alone, apart.
+  const [row] = await s.context.db.select().from(toolEffects).where(eq(toolEffects.id, id));
+  const asked = await s.context.db.transaction((tx) => askAboutEffect(tx, row!));
+  const q = asked && "question" in asked ? asked.question : undefined;
+  expect(q).toMatchObject({ addresseeId: ada, apart: true });
+  // Shared since, and Bea the Job's person now (as an import makes the importer): she reads it, and is shown none of it.
+  const bea = await personContext(s.context, "usr_bea", "member");
+  await s.context.db.update(runs).set({ conversationId: s.runId, sharedAt: new Date(), ownerId: "usr_bea" }).where(eq(runs.id, s.runId));
+  const page = async (context: typeof s.context) => JSON.stringify(await call(router.runs.get, { runId: s.runId }, { context }));
+  expect(await page(bea)).not.toContain(id);
+  // The same call asked of its agent now, with the tool's shared account: refused, saying nothing of hers.
+  const refused = await s.send();
+  expect(refused.ok).toBe(false);
+  expect(said(refused)).not.toContain(id);
+  const abort = new AbortController();
+  const stream = (await call(router.runs.stream, { runId: s.runId }, { context: bea, signal: abort.signal })) as AsyncGenerator<{ type: string }>;
+  try {
+    expect(JSON.stringify((await stream.next()).value)).not.toContain(id);
+    // Its Question's event goes to her stream as nothing: the next one through is what follows it.
+    s.context.engine.events.publish(s.runId, { type: "question", question: questionView(q!) });
+    s.context.engine.effectsChanged(s.runId);
+    const next = (await stream.next()).value;
+    expect(next).toEqual({ type: "effects", uncertain: [] });
+  } finally {
+    abort.abort();
+  }
+  // Her answer settles nothing; settle_call, for a Job shared since, neither.
+  const happened = { kind: "choice" as const, answers: { [choiceOf(q!)]: OPTIONS.happened } };
+  await expect(s.context.engine.answer(q!.id, happened, { type: "user", userId: "usr_bea" })).rejects.toThrow();
+  // Nor would it were it given to her: settling checks again who answered.
+  expect(await s.context.db.transaction((tx) => settleFromAnswer(tx, q!, happened, { type: "user", userId: "usr_bea" }))).toBeNull();
+  expect(await s.settle(id, "happened")).toEqual({ ok: false, error: `No call of this Job has the id "${id}".` });
+  expect(await s.effect(id)).toMatchObject({ state: "uncertain" });
+  // Ada is shown it, and her answer settles it.
+  await s.context.db.update(runs).set({ ownerId: ada }).where(eq(runs.id, s.runId));
+  expect(await page(s.context)).toContain(id);
+  await s.answer(id, OPTIONS.happened);
+  expect(await s.effect(id)).toMatchObject({ state: "happened", settledBy: ada });
+  // With its person away (an import, until they accept), its agent stands for nobody, shared or not.
+  await s.context.db.update(runs).set({ sharedAt: null }).where(eq(runs.id, s.runId));
+  const away = (await s.send({ ...ARGS, subject: "Other" })).uncertain!;
+  await s.context.db.update(toolEffects).set({ ownUserId: OWNER_AWAY }).where(eq(toolEffects.id, away));
+  expect(await s.settle(away, "didNotHappen")).toEqual({ ok: false, error: `No call of this Job has the id "${away}".` });
 });
