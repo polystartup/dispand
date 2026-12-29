@@ -60,7 +60,7 @@ import { STATE_UNREADABLE, STOPPED, TOOL_DECLINED, TOOL_DONE, TOOL_HAPPENED, TOO
 import { CHANGED, OPTIONS } from "../tools/effect-settling.ts";
 import type { PendingAction } from "../db/jsonb.ts";
 import { CLOUD_SOURCE, type CliHarness, type Harness, type StartParams } from "./harness.ts";
-import { FakeAdapter as Fake } from "./test-support.ts";
+import { FakeAdapter as Fake, agentStep } from "./test-support.ts";
 import { stored, storedText } from "../messages/index.ts";
 import { messageText } from "./message-parts.ts";
 import type { RecordToolResult } from "../messages/record-result.ts";
@@ -182,7 +182,7 @@ test("cloud continuation queue entry has person priority and one audit event", a
   await engine.startRun(workflow.id);
   expect(await engine.claimCloudTurn(session)).toBe(false);
   expect(await Promise.all([engine.claimCloudTurn(session), engine.claimCloudTurn(session)])).toEqual([false, false]);
-  const [step] = await context.db.select().from(stepRuns).where(eq(stepRuns.runId, runId));
+  const step = await agentStep(context.db, runId);
   expect(step).toMatchObject({ queueClass: "person", working: false, pendingAction: { kind: "deliver" } });
   expect(await queuedAudit()).toHaveLength(1);
 });
@@ -4041,12 +4041,12 @@ test("a resume whose start never reached the runner keeps the transcript", async
   adapter.online = false;
   await emit(old.sessionId, { type: "session-ended" });
   await engine.idle();
-  const [step] = await context.db.select().from(stepRuns).where(eq(stepRuns.runId, runId));
+  const step = await agentStep(context.db, runId);
   await engine.stopRun(runId);
-  expect((await context.db.select().from(stepRuns).where(eq(stepRuns.id, step!.id)))[0]).toMatchObject({ startDeliveredAt: null });
+  expect((await context.db.select().from(stepRuns).where(eq(stepRuns.id, step.id)))[0]).toMatchObject({ startDeliveredAt: null });
   adapter.online = true;
   await engine.sendChat(runId, "Again", undefined, [], true);
-  await emit(step!.sessionId!, { type: "session-ended" });
+  await emit(step.sessionId!, { type: "session-ended" });
   await vi.waitFor(() => expect(adapter.starts.at(-1)!.start.resumeCliSessionId).toBe("history"));
 });
 
@@ -4702,8 +4702,8 @@ test("one runner's catch-up holds back no other runner's deliveries", async () =
     };
     await call(router.workflows.update, { id: workflow.id, name: `${name} chat`, def }, { context });
     const runId = await engine.startRun(workflow.id);
-    const [step] = await context.db.select().from(stepRuns).where(eq(stepRuns.runId, runId));
-    const sessionId = step!.sessionId!;
+    const step = await agentStep(context.db, runId);
+    const sessionId = step.sessionId!;
     for (const event of [
       { type: "turn-start", turnId: "t1", interruptible: true },
       { type: "turn-end", turnId: "t1" },

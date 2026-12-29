@@ -13,6 +13,7 @@ import { addRunner, launchedStep, runnerWithClis, ownerContext, personContext, r
 import { readSkill } from "../skills/cloud.ts";
 import { invokedSnapshot } from "./invoke.ts";
 import { packageForRunner } from "../skills/runner-access.ts";
+import { agentStep } from "../engine/test-support.ts";
 
 async function setup() {
   const base = await ownerContext();
@@ -139,7 +140,7 @@ test("an idle conversation reloads with the selected package and keeps its origi
   );
   await s.context.db.update(agents).set({ harnessId: nextHarness.id }).where(eq(agents.id, s.assistant.agentId));
   await call(router.runs.sendChat, { runId, text: "/tidy:tidy these rows", skillId: s.skill.id }, { context: s.context });
-  const [step] = await s.context.db.select().from(stepRuns).where(eq(stepRuns.runId, runId));
+  const step = await agentStep(s.context.db, runId);
   expect(step?.harness?.kind).toBe("claude-code");
   expect(step?.resumeAfterSession?.sessionId).toBe(start.sessionId);
   await s.engine.onHarnessEvent(start.sessionId, { type: "session-ended" }, { runnerId: s.runnerId, seq: 3 });

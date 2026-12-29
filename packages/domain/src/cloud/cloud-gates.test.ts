@@ -16,6 +16,7 @@ import { match, named, optional, owner, parse, type Step } from "../test-support
 import type { WorkflowDef } from "../workflows/model.ts";
 import { fakeModel, say } from "./test-model.ts";
 import { CloudRunner, noTools } from "./runner.ts";
+import { agentStep } from "../engine/test-support.ts";
 
 // The cloud runner asks its gate at every entry and for each session its recovery finds: a refused
 // entry writes nothing, and a refused interrupt, steer or stop is carried to the session's driver.
@@ -65,10 +66,10 @@ async function drivenChat(model: ReturnType<typeof fakeModel>) {
   });
   const runId = await engine.startRun(workflow.id);
   await engine.idle();
-  const [step] = await context.db.select().from(stepRuns).where(eq(stepRuns.runId, runId));
-  const sessionId = step!.sessionId!;
+  const step = await agentStep(context.db, runId);
+  const sessionId = step.sessionId!;
   const session = async () => (await context.db.select().from(cloudSessions).where(eq(cloudSessions.id, sessionId)))[0]!;
-  return { context, driver, engine, stepId: step!.id, events, sessionId, session, harness: step!.harness as CloudHarness };
+  return { context, driver, engine, stepId: step.id, events, sessionId, session, harness: step.harness as CloudHarness };
 }
 
 test("a refused entry writes nothing and starts no loop", async () => {

@@ -21,7 +21,7 @@ import {
 } from "../db/schema.ts";
 import { Engine } from "../engine/engine.ts";
 import type { CliHarness } from "../engine/harness.ts";
-import { FakeAdapter } from "../engine/test-support.ts";
+import { FakeAdapter, agentStep } from "../engine/test-support.ts";
 import { router } from "../rpc/router.ts";
 import { discoverUnlisted } from "../tools/store.ts";
 import { harnessIn, jobStepOf, ownerContext, personContext, refusing, runnerWithClis, secondWorkspace, stemOf } from "./test-support.ts";
@@ -286,7 +286,7 @@ test("runners.move › a start the source never got that waits in the harness's 
     .set({ working: false, queuedAt, queueClass: "new", pendingAction: { kind: "start" } })
     .where(eq(stepRuns.runId, runId));
   await call(router.runners.move, { runnerId: s.source, targetId: s.target }, { context: s.context });
-  const [step] = await s.context.db.select().from(stepRuns).where(eq(stepRuns.runId, runId));
+  const step = await agentStep(s.context.db, runId);
   expect(step).toMatchObject({
     status: "pending",
     runnerId: s.target,
@@ -443,12 +443,12 @@ test("runners.move › leaves a runner tool whose poll has a walk under way or a
     .update(runs)
     .set({ trigger: { type: "poll", triggerId: trigger.id, itemId: "m3", toolId: "tool_mail", action: "list-mail", outputs: {} } })
     .where(eq(runs.id, runId));
-  const [step] = await s.context.db.select().from(stepRuns).where(eq(stepRuns.runId, runId));
+  const step = await agentStep(s.context.db, runId);
   await s.context.db.insert(questions).values({
     id: "q_mail",
     runId,
-    stepRunId: step!.id,
-    sessionId: step!.sessionId,
+    stepRunId: step.id,
+    sessionId: step.sessionId,
     placement: "chat",
     kind: "approval",
     payload: { question: "Allow?", toolName: "mcp__tool_mail__list-mail" } as never,
