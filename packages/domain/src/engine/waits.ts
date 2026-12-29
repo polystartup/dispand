@@ -9,6 +9,7 @@ import { jobAgentNameSql } from "../jobs/agent-name.ts";
 import type { JobIdentity } from "../platform/call.ts";
 import { meter } from "../telemetry/index.ts";
 import { notHeld } from "../workspace/gate.ts";
+import { readying } from "../workspace/readying.ts";
 import { recordReads } from "../workspace/private-reads.ts";
 import { type Condition, type Outcome, outcomes, readableOf, readerOf } from "./conditions.ts";
 import { type Found, itemDue, itemWaiting, sourceEndedText, sourceOverText, systemIdOf } from "./source-waits.ts";
@@ -84,6 +85,9 @@ export async function dueWaits(db: Db, now: Date): Promise<{ id: string; runId: 
     and(eq(waits.match, "any"), linked(sql`${runs.status} not in (${going})`)),
     and(eq(waits.match, "all"), not(linked(sql`${runs.status} in (${going})`))),
   );
+  // A held workspace's waits for its release: settling one would write in it. One getting ready to move, the same: a Job its wait
+  // woke would start a session there (`workspace/readying.ts`); its waits settle once that is cancelled, or where it lands.
+  const resting = and(notHeld(waits.workspaceId), not(readying(waits.workspaceId, now)));
   const settles = or(lte(waits.dueAt, now), and(eq(waits.kind, "linked"), over), and(inArray(waits.kind, ["event", "row"]), isNull(waits.checkedAt)));
   const found = await inScope(SYSTEM, () =>
     db
@@ -100,8 +104,7 @@ export async function dueWaits(db: Db, now: Date): Promise<{ id: string; runId: 
         delivered: waits.delivered,
       })
       .from(waits)
-      // A held workspace's wait for its release: settling it would write in it.
-      .where(and(eq(waits.state, "waiting"), notHeld(waits.workspaceId), or(settles, and(eq(waits.kind, "event"), itemWaiting(systemId))))),
+      .where(and(eq(waits.state, "waiting"), resting, or(settles, and(eq(waits.kind, "event"), itemWaiting(systemId))))),
   );
   const due: { id: string; runId: string }[] = [];
   // A trigger's item above the floor that the scheduler wouldn't hand on (`itemDue`) makes it due no more than none: read in
@@ -116,7 +119,7 @@ export async function dueWaits(db: Db, now: Date): Promise<{ id: string; runId: 
     db
       .select({ id: waits.id, runId: waits.runId })
       .from(waits)
-      .where(and(eq(waits.state, "waiting"), ne(waits.kind, "time"), notHeld(waits.workspaceId), lt(checked, new Date(now.getTime() - RECHECK_MS))))
+      .where(and(eq(waits.state, "waiting"), ne(waits.kind, "time"), resting, lt(checked, new Date(now.getTime() - RECHECK_MS))))
       .orderBy(checked)
       .limit(RECHECK_PAGE),
   );

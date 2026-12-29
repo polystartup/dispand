@@ -7,6 +7,7 @@ import { agentRights } from "../platform/rights.ts";
 import { allowed } from "../platform/tools.ts";
 import { router } from "../rpc/router.ts";
 import { asCli, ownerContext, runnerWithClis, secondWorkspace, setHeld, stemOf } from "../runners/test-support.ts";
+import { getReady, stopReadying } from "../workspace/readying.ts";
 import { Engine } from "./engine.ts";
 import { agentStep, FakeAdapter } from "./test-support.ts";
 import { DAY_MS, dueWaits, MAX_OPEN_WAITS, RECHECK_MS, RECHECK_PAGE, WAITING_TEXT } from "./waits.ts";
@@ -492,6 +493,19 @@ test("a held workspace makes no wait and settles none: its due wait settles once
   expect((await s.waitsOf(j.runId))[0]).toMatchObject({ state: "waiting" });
   await setHeld(s.context, false);
   await s.engine.settleWaits(new Date(Date.now() + 2 * HOUR));
+  expect((await s.waitsOf(j.runId))[0]).toMatchObject({ state: "met" });
+});
+
+test("a workspace getting ready to move settles no wait: its due wait settles once that is cancelled", async () => {
+  const s = await setup();
+  const j = await waiting(s);
+  const later = new Date(Date.now() + 2 * HOUR);
+  const ready = { workspaceId: s.context.workspaceId, ownerId: s.context.ownerId };
+  await s.context.db.transaction((tx) => getReady(tx, { ...ready, now: new Date(later.getTime() - 60_000) }));
+  await s.engine.settleWaits(later);
+  expect((await s.waitsOf(j.runId))[0]).toMatchObject({ state: "waiting" });
+  await s.context.db.transaction((tx) => stopReadying(tx, { ...ready, now: later }));
+  await s.engine.settleWaits(later);
   expect((await s.waitsOf(j.runId))[0]).toMatchObject({ state: "met" });
 });
 

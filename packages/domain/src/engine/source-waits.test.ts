@@ -714,35 +714,41 @@ test("a chat that waits on its person's private trigger keeps that it read it, f
   expect((await privateReadsOf(s.context.db, chat.runId)).triggers).toBe(true);
 });
 
-test("an item that arrives while a person holds its trigger counts for no wait until they release it", async () => {
-  const s = await setup();
-  const hook = await call(
-    router.triggers.create,
-    { agentId: s.agent.id, name: "Hook", instructions: "A delivery.", config: { kind: "webhook" } },
-    { context: s.context },
-  );
-  const item = (content: string) =>
-    s.context.db
-      .insert(pollItems)
-      .values({ id: newId("item"), ownerId: s.context.ownerId, triggerId: hook.id, itemId: newId("d"), content, firstSeen: new Date(), status: "deferred" });
-  await item('{"body":"first"}');
-  await s.tick();
-  const [started] = await s.context.db.select({ id: runs.id }).from(runs).where(eq(runs.triggerId, hook.id));
-  const j = await s.drive(started!.id);
-  expect(await s.wait(j, { event: { trigger: hook.id } })).toMatchObject({ ok: true, output: { waiting: true } });
-  await s.engine.idle();
-  const before = (await s.told(j.runId)).length;
-  await call(router.triggers.hold, { id: hook.id }, { context: s.context });
-  await item('{"body":"held"}');
-  await s.tick();
-  expect((await s.waitsOf(j.runId))[0]).toMatchObject({ state: "waiting" });
-  expect(await s.told(j.runId)).toHaveLength(before);
-  await call(router.triggers.release, { id: hook.id }, { context: s.context });
-  await s.engine.settleWaits(new Date());
-  await s.engine.idle();
-  expect((await s.waitsOf(j.runId))[0]).toMatchObject({ state: "met" });
-  expect((await s.told(j.runId)).at(-1)).toContain('{"body":"held"}');
-});
+test.each(["its trigger", "every automation of its workspace"])(
+  "an item that arrives while a person holds %s counts for no wait until they release it",
+  async (held) => {
+    const s = await setup();
+    const hook = await call(
+      router.triggers.create,
+      { agentId: s.agent.id, name: "Hook", instructions: "A delivery.", config: { kind: "webhook" } },
+      { context: s.context },
+    );
+    const item = (content: string) =>
+      s.context.db
+        .insert(pollItems)
+        .values({ id: newId("item"), ownerId: s.context.ownerId, triggerId: hook.id, itemId: newId("d"), content, firstSeen: new Date(), status: "deferred" });
+    await item('{"body":"first"}');
+    await s.tick();
+    const [started] = await s.context.db.select({ id: runs.id }).from(runs).where(eq(runs.triggerId, hook.id));
+    const j = await s.drive(started!.id);
+    expect(await s.wait(j, { event: { trigger: hook.id } })).toMatchObject({ ok: true, output: { waiting: true } });
+    await s.engine.idle();
+    const before = (await s.told(j.runId)).length;
+    const workspaceWide = held !== "its trigger";
+    if (workspaceWide) await call(router.workspace.holdAutomations, undefined, { context: s.context });
+    else await call(router.triggers.hold, { id: hook.id }, { context: s.context });
+    await item('{"body":"held"}');
+    await s.tick();
+    expect((await s.waitsOf(j.runId))[0]).toMatchObject({ state: "waiting" });
+    expect(await s.told(j.runId)).toHaveLength(before);
+    if (workspaceWide) await call(router.workspace.releaseAutomations, undefined, { context: s.context });
+    else await call(router.triggers.release, { id: hook.id }, { context: s.context });
+    await s.engine.settleWaits(new Date());
+    await s.engine.idle();
+    expect((await s.waitsOf(j.runId))[0]).toMatchObject({ state: "met" });
+    expect((await s.told(j.runId)).at(-1)).toContain('{"body":"held"}');
+  },
+);
 
 test("every source wait's wake states its wait id and keeps every label and value a person can edit inside its data block", async () => {
   const s = await setup();
