@@ -6,7 +6,7 @@ import { expect, onTestFinished, test } from "vitest";
 import { publishedBranches, runners, runs, toolEffects, tools } from "../db/schema.ts";
 import { judgeCall, toolingOf } from "../engine/tooling.ts";
 import { router } from "../rpc/router.ts";
-import { asCli, ownerContext, runnerWithClis } from "../runners/test-support.ts";
+import { asCli, launchedStep, ownerContext, runnerWithClis } from "../runners/test-support.ts";
 import { InstalledTools } from "../tools/executor.ts";
 import type { ToolConnector } from "../tools/mcp.ts";
 import { QUEUE_MERGE } from "./actions.ts";
@@ -31,6 +31,12 @@ async function githubGraphql() {
     forks: 0,
     /** Where GitHub's answer to the write says it went. */
     wentTo: "main",
+    methods: { squash: true, merge: true, rebase: false },
+    /** No such pull request; more threads or checks than one read shows; a status GitHub answers the read with. */
+    missing: false,
+    moreThreads: false,
+    moreChecks: false,
+    status: 200,
     unresolved: 0,
     contexts: [{ __typename: "CheckRun", status: "COMPLETED", conclusion: "SUCCESS", isRequired: true }] as unknown[],
   };
@@ -62,32 +68,38 @@ async function githubGraphql() {
         pr.state = "MERGED";
         return json({ data: { mergePullRequest: { pullRequest: { baseRefName: pr.wentTo } } } });
       }
+      if (pr.status !== 200) return void res.writeHead(pr.status, { "content-type": "application/json" }).end("{}");
       json({
         data: {
           repository: {
-            squashMergeAllowed: true,
-            mergeCommitAllowed: true,
-            rebaseMergeAllowed: false,
+            squashMergeAllowed: pr.methods.squash,
+            mergeCommitAllowed: pr.methods.merge,
+            rebaseMergeAllowed: pr.methods.rebase,
             mergeQueue: pr.queue ? { id: "mq" } : null,
             below: {
               totalCount: 1 + pr.below + pr.forks,
               nodes: [{ isCrossRepository: true }, ...Array.from({ length: pr.below }, () => ({ isCrossRepository: false }))],
             },
-            pullRequest: {
-              id: "PR_7",
-              title: "Fix the login",
-              url: "https://github.com/acme/api/pull/7",
-              state: pr.state,
-              isDraft: pr.isDraft,
-              headRefName: "dispand/fix",
-              headRefOid: pr.headRefOid,
-              baseRefName: pr.baseRefName,
-              isCrossRepository: false,
-              mergeStateStatus: pr.mergeStateStatus,
-              mergeQueueEntry: pr.queued ? { id: "mqe" } : null,
-              reviewThreads: { totalCount: pr.unresolved, nodes: Array.from({ length: pr.unresolved }, () => ({ isResolved: false })) },
-            },
-            object: { statusCheckRollup: { contexts: { totalCount: pr.contexts.length, nodes: pr.contexts } } },
+            pullRequest: pr.missing
+              ? null
+              : {
+                  id: "PR_7",
+                  title: "Fix the login",
+                  url: "https://github.com/acme/api/pull/7",
+                  state: pr.state,
+                  isDraft: pr.isDraft,
+                  headRefName: "dispand/fix",
+                  headRefOid: pr.headRefOid,
+                  baseRefName: pr.baseRefName,
+                  isCrossRepository: false,
+                  mergeStateStatus: pr.mergeStateStatus,
+                  mergeQueueEntry: pr.queued ? { id: "mqe" } : null,
+                  reviewThreads: {
+                    totalCount: pr.unresolved + (pr.moreThreads ? 101 : 0),
+                    nodes: Array.from({ length: pr.unresolved }, () => ({ isResolved: false })),
+                  },
+                },
+            object: { statusCheckRollup: { contexts: { totalCount: pr.contexts.length + (pr.moreChecks ? 101 : 0), nodes: pr.contexts } } },
           },
         },
       });
@@ -312,4 +324,41 @@ test("a queue_merge Approval's card shows the pull request as GitHub has it, che
   expect(await mergeCard(s.context.db, s.context.secrets, q(ARGS, "answered"), s.api.url)).toBeNull();
   expect(await mergeCard(s.context.db, s.context.secrets, q({ ...ARGS, head: "x" }), s.api.url)).toBeNull();
   expect(await mergeCard(s.context.db, s.context.secrets, q(ARGS), "http://127.0.0.1:1")).toMatchObject({ unread: "unreadable" });
+  // Another action, another tool, a run that's gone: none.
+  expect(await mergeCard(s.context.db, s.context.secrets, { ...q(ARGS), about: { action: "publish_branch", toolId: s.toolId } }, s.api.url)).toBeNull();
+  expect(await mergeCard(s.context.db, s.context.secrets, { ...q(ARGS), about: { action: QUEUE_MERGE, toolId: "tool_gone" } }, s.api.url)).toBeNull();
+  expect(await mergeCard(s.context.db, s.context.secrets, { ...q(ARGS), runId: "run_gone" }, s.api.url)).toBeNull();
+  // Asked in a step: the step's agent is the one whose published branch counts.
+  const step = await launchedStep(s.context.db, s.runId);
+  const inStep = await mergeCard(s.context.db, s.context.secrets, { ...q(ARGS), stepRunId: step.id }, s.api.url);
+  expect(inStep && "conditions" in inStep && inStep.conditions.every((c) => c.ok)).toBe(true);
+});
+
+test("queue_merge says why for each other state GitHub shows, and merges with the method the repository allows", async () => {
+  const s = await setup();
+  await s.published();
+  const says = async (words: string) =>
+    expect(await s.merge(ARGS)).toMatchObject({ ok: true, result: { isError: true, text: expect.stringContaining(words) } });
+  s.api.pr.status = 403;
+  await says("GitHub answered 403");
+  s.api.pr.status = 200;
+  s.api.pr.missing = true;
+  await says("wasn't found");
+  s.api.pr.missing = false;
+  s.api.pr.state = "CLOSED";
+  await says("is closed");
+  s.api.pr.state = "OPEN";
+  s.api.pr.moreThreads = true;
+  await says("more review threads than Dispand reads");
+  s.api.pr.moreThreads = false;
+  s.api.pr.moreChecks = true;
+  await says("more checks than Dispand reads");
+  s.api.pr.moreChecks = false;
+  s.api.pr.queue = false;
+  s.api.pr.methods = { squash: false, merge: false, rebase: false };
+  await says("allows no merge method");
+  expect(s.api.writes).toEqual([]);
+  s.api.pr.methods = { squash: false, merge: true, rebase: false };
+  expect(await s.merge(ARGS)).toMatchObject({ result: { isError: false } });
+  expect(s.api.writes[0]?.variables).toMatchObject({ method: "MERGE" });
 });

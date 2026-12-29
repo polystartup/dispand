@@ -481,4 +481,24 @@ test("a queue_merge Approval names the pull request, its head and base, how it m
   // A person's own account isn't read for whoever lists it.
   rerender(<QuestionForm question={{ payload, about, merge: { ...input, pullRequest: 7, unread: "private" } }} onAnswer={vi.fn()} />);
   expect(screen.getByText(/isn't read here/)).toBeTruthy();
+  rerender(<QuestionForm question={{ payload, about, merge: { ...input, pullRequest: 7, unread: "unreadable" } }} onAnswer={vi.fn()} />);
+  expect(screen.getByText(/GitHub couldn't be read/)).toBeTruthy();
+  // Without a queue, threads and checks it can't read whole, and every condition met: no refusal said.
+  const plain = {
+    ...read({ passed: 0, failed: 0, pending: 0 }),
+    way: "squash" as const,
+    checks: null,
+    unresolved: 2,
+    conditions: [
+      { key: "threads" as const, ok: true },
+      { key: "checks" as const, ok: true },
+    ],
+  };
+  rerender(<QuestionForm question={{ payload, about, merge: plain }} onAnswer={vi.fn()} />);
+  expect(screen.getByText("Squash merge, as the repository allows.")).toBeTruthy();
+  expect(screen.getByText(/2 unresolved review threads/)).toBeTruthy();
+  expect(screen.getByText(/More checks than Dispand reads/)).toBeTruthy();
+  expect(screen.queryByText(/the call would be refused/)).toBeNull();
+  rerender(<QuestionForm question={{ payload, about, merge: { ...plain, way: null } }} onAnswer={vi.fn()} />);
+  expect(screen.getByText("The repository allows no merge method.")).toBeTruthy();
 });
