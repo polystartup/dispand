@@ -36,7 +36,7 @@ async function setup() {
   ];
   const status = await call(router.fields.create, { tableId: invoices.id, name: "Status", type: "single-select", choices }, { context });
   await call(router.tables.setPrimitive, { id: invoices.id, primitive: true }, { context });
-  const adapter = new FakeAdapter(["runCheck"]);
+  const adapter = new FakeAdapter(["runCheck", "stopCheck"]);
   const engine = new Engine(context.db, adapter);
   onTestFinished(() => engine.stop());
   const scheduler = new Scheduler(context.db, engine);
@@ -330,6 +330,8 @@ test("a Job whose trigger asks for a check is checked by its runner on the branc
   await new Promise((resolve) => setTimeout(resolve, 200));
   expect((await s.runOf(stopped)).proof).toMatchObject([{ error: CHECK_STOPPED, sha: null }]);
   expect(await ended(stopped)).toMatchObject({ reason: "stopped", check: "stopped", runnerId });
+  // Its runner is told to remove the check's worker, rather than run it to its time limit.
+  expect(s.adapter.checkStops).toEqual([[runnerId, s.adapter.checks.at(-1)![1].requestId]]);
 });
 
 test("a failed check sends its agent a correction turn in its session, up to its tries; then its person's Question decides", async () => {
@@ -782,7 +784,8 @@ test("its agent's check_now runs the check while it works: its result comes as a
   await s.engine.stopRun(other);
   reply();
   await vi.waitFor(async () => expect((await s.runOf(other)).proof!.at(-1)).toMatchObject({ early: true, error: CHECK_STOPPED, passed: null }));
-  // Its step failed, one it still runs ends with the Job too.
+  // Its step failed, one it still runs ends with the Job too, though its stop can't be sent: the Job ends all the same.
+  s.adapter.checkStopFails = true;
   const failing = await s.start(go.id);
   const step = await launchedStep(s.context.db, failing);
   s.adapter.checkReply = () => new Promise((resolve) => (reply = () => resolve({ sha: "e".repeat(40), exitCode: 0, durationMs: 1 })));
@@ -791,6 +794,7 @@ test("its agent's check_now runs the check while it works: its result comes as a
   await vi.waitFor(async () => expect((await s.runOf(failing)).status).toBe("failed"));
   reply();
   await vi.waitFor(async () => expect((await s.runOf(failing)).proof!.at(-1)).toMatchObject({ early: true, error: CHECK_STOPPED, passed: null }));
+  expect(s.adapter.checkStops.at(-1)).toEqual([runnerId, s.adapter.checks.at(-1)![1].requestId]);
 });
 
 test("a Job's runners run at most MAX_CHECK_RUNS checks: past them, no check_now, no correction, and its person accepts or fails it", async () => {

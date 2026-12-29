@@ -117,6 +117,8 @@ export interface HarnessAdapter<H extends Harness = Harness> {
    * (offline, gone, timed out). Only a runner's adapter has one.
    */
   runCheck?(runnerId: string, msg: CheckRunMessage): Promise<CheckRanMessage>;
+  /** Tells a runner to stop a check it runs (`check.stop`, protocol 67), without waiting: true once written. Only a runner's adapter has one. */
+  stopCheck?(runnerId: string, requestId: string): Promise<boolean>;
   /** Whether this runner is connected now, as this process sees it; absent: taken as connected. */
   runnerOnline?(runnerId: string): boolean;
   /** Whether this runner is stopping (protocol 63, `runners.drain`): it takes no session until its next process's hello; absent: never. */

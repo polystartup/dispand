@@ -96,11 +96,13 @@ export {
   CHECK_MINUTES,
   CHECK_PROTOCOL,
   CHECK_REFUSALS,
+  CHECK_STOP_PROTOCOL,
   CheckBranch,
   CheckCommand,
   type CheckRanMessage,
   CheckRepository,
   type CheckRunMessage,
+  type CheckStopMessage,
   MAX_CHECK_COMMAND,
   MAX_CHECK_OUTPUT,
 } from "./checks.ts";

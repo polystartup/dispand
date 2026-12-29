@@ -30,6 +30,8 @@ const LAUNCHES = {
   "tool.call": true,
   // A check's worker, or its process on the bare install.
   "check.run": true,
+  // Removes a running check's worker: it starts nothing.
+  "check.stop": false,
   "session.permissions": false,
   "session.send": false,
   // Writes a file into a running session's folder, as `session.send` does: it starts nothing.

@@ -67,6 +67,16 @@ export const CheckRunMessage = z.object({
 });
 export type CheckRunMessage = z.infer<typeof CheckRunMessage>;
 
+/** The first version whose runners take `check.stop`: an older one runs a stopped Job's check to its time limit. */
+export const CHECK_STOP_PROTOCOL = 67;
+
+/**
+ * Stops a running check (protocol 67): its Job stopped, or its step failed while an early check ran. The runner removes its
+ * worker at once. No reply: the server recorded the check as stopped already, and drops the runner's late `check.ran`.
+ */
+export const CheckStopMessage = z.object({ type: z.literal("check.stop"), requestId: id().min(1) });
+export type CheckStopMessage = z.infer<typeof CheckStopMessage>;
+
 /**
  * Why a runner couldn't run a check, in English, for the person: the only `check.ran` errors the server keeps
  * (`RunnerChecks.settle`), so a runner's reply puts none of its own words in a Job's proof past the content period.

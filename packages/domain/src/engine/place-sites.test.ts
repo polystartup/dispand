@@ -67,6 +67,7 @@ const CLASSIFIED: Record<string, [Kind, string]> = {
     "a stop goes out through the hub's send (the CLI adapter), which a process sharing the database wraps to reach the runner's holder, or through the cloud runner's entries",
   ],
   "engine.ts#Engine.sendHold": ["forwarded", "a hold goes out through the hub's send (the CLI adapter), wrapped as a stop is"],
+  "engine.ts#Engine.stopCheck": ["forwarded", "a check's stop goes out through the hub's send (the CLI adapter), wrapped as a session's stop is"],
   "engine.ts#Engine.waitFor": [
     "row",
     "a waiting step's rows: its session's stop goes through stopSession (forwarded), its resume once the wait is over through handOver or resume (gated)",

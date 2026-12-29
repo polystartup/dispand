@@ -11,6 +11,9 @@ import { captureTelemetry } from "../telemetry/testing.ts";
 import { CHECK_NEEDS_UPDATE, CHECK_RUNNER_STOPPING } from "./hub.ts";
 import { harnessIn, liveSession, ownerContext, pairRunner, personContext } from "./test-support.ts";
 import { upgradeRunner } from "./upgrade.ts";
+import { CliHarnessAdapter } from "../engine/cli-harness.ts";
+import type { CliHarness, CloudHarness, HarnessAdapter } from "../engine/harness.ts";
+import { RoutingAdapter } from "../engine/routing-adapter.ts";
 
 /** A paired runner connected to the hub on `protocol`: what it sends as is, and what it got. */
 async function connected(protocol = PROTOCOL_VERSION) {
@@ -194,6 +197,20 @@ test("a check is sent to a runner on 66 or later and answered by it; an older or
   expect(got.filter((m) => m.type === "check.run")).toHaveLength(1);
   // A runner that isn't connected is never sent it: it ran nowhere, which a hold needn't wait for.
   expect(await hub.runCheck("rn_elsewhere", check("req_3"))).toMatchObject({ error: CHECK_REFUSALS.offline });
+});
+
+test("a stopped Job's check is stopped on its runner from protocol 67; an older one runs it to its time limit", async () => {
+  const old = await connected(66);
+  expect(await old.hub.stopCheck(old.runnerId, "req_old")).toBe(false);
+  expect(old.got.filter((m) => m.type === "check.stop")).toEqual([]);
+  const { context, hub, runnerId, got } = await connected();
+  // As the engine sends it: through the routing adapter, to the CLI adapter, to the hub.
+  const adapter = new RoutingAdapter(context.db, new CliHarnessAdapter(context.db, hub, context.secrets), {} as HarnessAdapter<CloudHarness>);
+  expect(await adapter.stopCheck(runnerId, "req_1")).toBe(true);
+  // With no runner adapter, there is no runner to tell.
+  expect(await new RoutingAdapter(context.db, {} as HarnessAdapter<CliHarness>, {} as HarnessAdapter<CloudHarness>).stopCheck(runnerId, "req_x")).toBe(false);
+  await vi.waitFor(() => expect(got).toContainEqual({ type: "check.stop", requestId: "req_1" }));
+  expect(await hub.stopCheck("rn_elsewhere", "req_2")).toBe(false);
 });
 
 test("a check its runner disconnects from while it runs is cut, not refused: it may run on there", async () => {

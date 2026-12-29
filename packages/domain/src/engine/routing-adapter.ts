@@ -34,6 +34,10 @@ export class RoutingAdapter implements HarnessAdapter {
     return this.cli.runCheck ? this.cli.runCheck(runnerId, msg) : Promise.reject(new Error("no runner adapter"));
   }
 
+  stopCheck(runnerId: string, requestId: string): Promise<boolean> {
+    return this.cli.stopCheck ? this.cli.stopCheck(runnerId, requestId) : Promise.resolve(false);
+  }
+
   runnerOnline(runnerId: string): boolean {
     return this.cli.runnerOnline?.(runnerId) ?? true;
   }

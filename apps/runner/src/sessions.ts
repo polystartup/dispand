@@ -6,6 +6,7 @@ import {
   type Answer,
   type CheckRanMessage,
   type CheckRunMessage,
+  type CheckStopMessage,
   type HarnessEvent,
   JOB_FILES_PATH,
   JOB_SERVER_NAME,
@@ -78,6 +79,7 @@ type SessionMessage = Exclude<
       | "browser.watch"
       | "files.send"
       | "check.run"
+      | "check.stop"
       | "plugin.request"
       | "models.request"
       | "commands.request"
@@ -443,7 +445,7 @@ export class Sessions {
   async shutdown(): Promise<void> {
     this.shuttingDown = true;
     this.closing.abort();
-    for (const stop of this.checkStops) stop.abort();
+    for (const stop of this.checkStops.keys()) stop.abort();
     // The live CLIs first: a start still preparing reads the shutdown right before it would go live, so it never adds
     // one after this, and whatever it waits on (a file, a plugin, a worker) never holds them past the shutdown's window.
     const all = [...this.live.values()];
@@ -496,7 +498,7 @@ export class Sessions {
   stopAll(message: string): void {
     this.stops += 1;
     this.stopMessage = message;
-    for (const stop of this.checkStops) stop.abort();
+    for (const stop of this.checkStops.keys()) stop.abort();
     for (const [id, session] of this.live) {
       // Each is stopped, even after one whose end couldn't be recorded (a full disk): its CLI is stopped all the same.
       try {
@@ -828,8 +830,8 @@ export class Sessions {
     return { type: "files.sent", requestId: msg.requestId, ...(error ? { error } : {}) };
   }
 
-  /** Each running check's stop: a shutdown, a revocation or any `stopAll` ends them, as it ends sessions. */
-  private readonly checkStops = new Set<AbortController>();
+  /** Each running check's stop, with its request: a shutdown, a revocation or any `stopAll` ends them, as it ends sessions; `check.stop` ends one. */
+  private readonly checkStops = new Map<AbortController, string>();
 
   /**
    * Runs a "Done when" check on a public repository's commit (`check.run`, protocol 66, `check.ts`): refused while the
@@ -849,12 +851,17 @@ export class Sessions {
     }
   }
 
+  /** Stops a running check (`check.stop`, protocol 67): its Job stopped. Its worker goes at once; one this runner doesn't run is no matter. */
+  stopCheck(msg: CheckStopMessage): void {
+    for (const [stop, requestId] of this.checkStops) if (requestId === msg.requestId) stop.abort();
+  }
+
   private async checkIn(msg: CheckRunMessage): Promise<CheckRanMessage> {
     const root = realOf(this.config.roots[0]!);
     // A stop ends it, as it ends a session: answered, and its worker or process gone before the runner is.
     const stop = new AbortController();
     if (this.refusing) stop.abort();
-    this.checkStops.add(stop);
+    this.checkStops.set(stop, msg.requestId);
     const named = `check ${msg.requestId}`;
     const running = runCheck(msg, { root, signal: stop.signal, sandbox: this.options.sandbox!, remove: (worker) => removed(worker, named) });
     const settled = running.then(
