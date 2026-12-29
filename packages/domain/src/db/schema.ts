@@ -925,6 +925,8 @@ export type JobCheckProof = {
   repository: string;
   branch: string;
   sha: string | null;
+  /** A check of the branch the Job publishes: the commit its `publish_branch` recorded, which the runner must find (`check-branch.ts`). */
+  expected?: string;
   passed: boolean | null;
   exitCode?: number;
   timedOut?: boolean;

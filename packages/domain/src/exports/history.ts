@@ -341,6 +341,7 @@ function jobKinds(h: Ground): Pick<HistoryModel, "roots" | "jobs" | "cases"> {
               ? { kind: p.kind, repository: p.repository, branch: p.branch, sha: p.sha, confirmed: p.confirmed, at: p.at }
               : {
                   ...{ kind: p.kind, runnerId: nameOrNull("runners", p.runnerId), repository: p.repository, branch: p.branch, sha: p.sha, passed: p.passed },
+                  expected: p.expected ?? null,
                   ...{ exitCode: p.exitCode ?? null, timedOut: !!p.timedOut, error: p.error ?? null, output: p.output === undefined ? null : text(p.output) },
                   ...{ startedAt: p.startedAt, at: p.at },
                   ...{ corrected: !!p.corrected, retried: !!p.retried, more: p.more ?? 0, askingId: nameOrNull("questions", p.asking ?? null) },

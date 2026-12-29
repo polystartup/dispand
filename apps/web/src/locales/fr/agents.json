@@ -646,6 +646,10 @@
       "command": "Commande",
       "repository": "Dépôt",
       "branch": "Branche",
+      "branchFrom": "Quelle branche",
+      "named": "Une branche que vous nommez",
+      "published": "La branche que le Job publie",
+      "publishedHint": "Vérifiée sur le commit envoyé par le publish_branch du Job lui-même, jamais sur une branche que l’agent nomme. Un Job qui n’a publié aucune branche n’a rien à vérifier. Seul le commit publié compte. Si la dernière publication du Job a envoyé plusieurs branches ensemble, la vérification ne peut pas avoir lieu : nommez une branche pour une pile.",
       "minutes": "Durée maximale, en minutes",
       "tries": "Essais",
       "triesHint": "De 1 à 6. Chaque vérification qui échoue renvoie l’agent corriger, jusqu’à épuiser ses essais ; ensuite, vous décidez."

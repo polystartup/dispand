@@ -9,8 +9,11 @@ import { selectClass } from "../data/NewFieldPopover.tsx";
 import { FilterRows } from "../data/ViewBar.tsx";
 import { FormField } from "../settings/parts.tsx";
 
-/** A command run on the branch's latest commit, on the runner the Job used (`PassesCheck` on the server). */
-export type Passes = { command: string; repository: string; branch: string; minutes?: number; tries?: number };
+/**
+ * A command run on the branch's latest commit, on the runner the Job used (`PassesCheck` on the server): a branch named here, or
+ * with `published` the one the Job publishes, on the commit it published.
+ */
+export type Passes = { command: string; repository: string; branch?: string; published?: true; minutes?: number; tries?: number };
 /**
  * A trigger's check on what each Job leaves behind: a table it adds or changes a row in, what the row that started it
  * says, and a command that passes on a commit.
@@ -25,10 +28,11 @@ export function doneWhenOf(check: DoneWhen | null, rowTableId: string | null): D
   const wroteIn = check?.wroteIn || undefined;
   const rowMeets = rowTableId && check?.rowMeets?.length ? check.rowMeets : undefined;
   const p = check?.passes;
+  const branch = p?.published ? { published: true as const } : p?.branch?.trim() ? { branch: p.branch.trim() } : null;
   const passes =
-    p && p.command.trim() && p.repository.trim() && p.branch.trim()
+    p && p.command.trim() && p.repository.trim() && branch
       ? {
-          ...{ command: p.command.trim(), repository: p.repository.trim(), branch: p.branch.trim() },
+          ...{ command: p.command.trim(), repository: p.repository.trim(), ...branch },
           ...(p.minutes !== undefined ? { minutes: p.minutes } : {}),
           ...(p.tries !== undefined ? { tries: p.tries } : {}),
         }
@@ -38,7 +42,7 @@ export function doneWhenOf(check: DoneWhen | null, rowTableId: string | null): D
 
 /** A command part with some of its command, repository and branch set, but not all: never saved as none (`data-unsaved`). */
 function passesIncomplete(p: Passes | undefined): boolean {
-  const set = p ? [p.command, p.repository, p.branch].map((x) => x.trim() !== "") : [];
+  const set = p ? [p.command, p.repository, p.published ? "published" : (p.branch ?? "")].map((x) => x.trim() !== "") : [];
   return set.some(Boolean) && !set.every(Boolean);
 }
 
@@ -117,15 +121,16 @@ export function DoneWhenPanel({
 const PASSES_FIELDS = [
   ["command", "npm test"],
   ["repository", "https://github.com/owner/repository"],
-  ["branch", "main"],
 ] as const;
+/** The branch's field, shown only for a branch named here. */
+const BRANCH_FIELD = ["branch", "main"] as const;
 
 /** The command part: kept as typed until a command, repository and branch are all set (`doneWhenOf`). */
 function PassesFields({ value, onChange }: { value: Passes | undefined; onChange: (value: Passes | undefined) => void }) {
   const { t } = useTranslation("agents");
   const p = value ?? { command: "", repository: "", branch: "" };
   const set = (patch: Partial<Passes>) => onChange({ ...p, ...patch });
-  const text = (key: (typeof PASSES_FIELDS)[number][0], placeholder: string) => (
+  const text = (key: (typeof PASSES_FIELDS)[number][0] | "branch", placeholder: string) => (
     <FormField key={key} label={t(`doneWhen.passes.${key}`)} htmlFor={`trigger-done-${key}`}>
       <Input
         id={`trigger-done-${key}`}
@@ -145,6 +150,25 @@ function PassesFields({ value, onChange }: { value: Passes | undefined; onChange
       </p>
       <div className="grid gap-2">
         {PASSES_FIELDS.map(([key, placeholder]) => text(key, placeholder))}
+        <FormField
+          label={t("doneWhen.passes.branchFrom")}
+          htmlFor="trigger-done-branch-from"
+          hint={p.published ? t("doneWhen.passes.publishedHint") : undefined}
+        >
+          <select
+            id="trigger-done-branch-from"
+            className={selectClass}
+            value={p.published ? "published" : "named"}
+            onChange={(e) => {
+              const { published: _, ...rest } = p;
+              onChange(e.target.value === "published" ? { ...rest, published: true } : rest);
+            }}
+          >
+            <option value="named">{t("doneWhen.passes.named")}</option>
+            <option value="published">{t("doneWhen.passes.published")}</option>
+          </select>
+        </FormField>
+        {!p.published && text(...BRANCH_FIELD)}
         <FormField label={t("doneWhen.passes.minutes")} htmlFor="trigger-done-minutes">
           <Input
             id="trigger-done-minutes"
