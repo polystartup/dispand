@@ -235,12 +235,15 @@ test("its addressee stops requests from a page: those waiting on them are withdr
   const actions = await s.owner.db
     .select({ action: audit.action, details: audit.details })
     .from(audit)
-    .where(and(eq(audit.resourceId, s.id), inArray(audit.action, ["page.requestWithdrawn", "page.requestsStopped", "page.requestsResumed"])))
-    .orderBy(audit.at);
-  expect(actions).toEqual([
-    { action: "page.requestWithdrawn", details: { questionId: item!.id, reason: "stopped" } },
-    { action: "page.requestsStopped", details: { questionId: item!.id } },
-  ]);
+    .where(and(eq(audit.resourceId, s.id), inArray(audit.action, ["page.requestWithdrawn", "page.requestsStopped", "page.requestsResumed"])));
+  // Both are written in one transaction, at the same time: in either order.
+  expect(actions).toHaveLength(2);
+  expect(actions).toEqual(
+    expect.arrayContaining([
+      { action: "page.requestWithdrawn", details: { questionId: item!.id, reason: "stopped" } },
+      { action: "page.requestsStopped", details: { questionId: item!.id } },
+    ]),
+  );
   // Stopping again changes nothing, and records nothing.
   await expect(call(router.questions.stopPageRequests, { questionId: item!.id }, { context: s.ben })).rejects.toMatchObject({ code: "CONFLICT" });
   expect(await s.owner.db.select().from(audit).where(eq(audit.action, "page.requestsStopped"))).toHaveLength(1);

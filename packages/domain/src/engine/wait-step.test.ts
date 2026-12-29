@@ -1,6 +1,6 @@
 import { call, ORPCError } from "@orpc/server";
 import { and, eq } from "drizzle-orm";
-import { expect, onTestFinished, test } from "vitest";
+import { expect, onTestFinished, test, vi } from "vitest";
 import { audit, runs, stepRuns, waits } from "../db/schema.ts";
 import { shownDef } from "../data/managers-only.ts";
 import { HIDDEN_TABLE } from "../data/fields.ts";
@@ -14,6 +14,13 @@ import { branchProblem, type DataStep, type Ref, type Step, type WaitStep, type 
 import { Engine } from "./engine.ts";
 import { Scheduler } from "./scheduler.ts";
 import { FakeAdapter } from "./test-support.ts";
+import { captureTelemetry } from "../telemetry/testing.ts";
+import { verdict } from "./conditions.ts";
+
+vi.mock("./conditions.ts", async (actual) => {
+  const real = await actual<typeof import("./conditions.ts")>();
+  return { ...real, verdict: vi.fn(real.verdict) };
+});
 
 type Ids = { orders: string; status: string; log: string; logName: string; rowId: string };
 
@@ -133,6 +140,23 @@ test("past its deadline, or ended by a person, a wait step takes Else; a row alr
   expect(now.wait).toBeUndefined();
   expect(now.steps["n_wait"]).toMatchObject({ outputs: { matched: "true", outcome: "met" } });
   expect(now.run.status).toBe("succeeded");
+});
+
+// Its row deleted, or its table no longer read, between filling it in and checking it: only a concurrent change does that.
+test.each([
+  ["gone", "deleted"],
+  ["sourceGone", "unmet"],
+] as const)("checked once as it starts, a wait step whose verdict is %s takes Else at once, and its trace says %s", async (why, outcome) => {
+  const telemetry = await captureTelemetry();
+  onTestFinished(telemetry.stop);
+  const s = await setup();
+  vi.mocked(verdict).mockResolvedValueOnce({ why, by: null });
+  const runId = await s.engine.startRun(s.workflow.id);
+  await s.engine.idle();
+  expect((await s.stateOf(runId)).steps["n_wait"]).toMatchObject({ status: "succeeded", outputs: { matched: "false", outcome } });
+  expect(await s.logged()).toEqual(["else"]);
+  const span = telemetry.spans().find((x) => x.name === "engine.wait" && x.attributes["dispand.job.id"] === runId);
+  expect(span?.attributes).toMatchObject({ "dispand.wait.kind": "row", "dispand.wait.outcome": outcome });
 });
 
 test("a held workspace's wait step doesn't settle: past its deadline, it takes Else once the workspace is released", async () => {

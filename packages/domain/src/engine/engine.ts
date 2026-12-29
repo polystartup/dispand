@@ -3409,6 +3409,7 @@ export class Engine {
         const found = await verdict(tx, { ...condition, ...(condition.kind === "event" ? floor : {}), stepRunId: claimed.id }, now, run.id);
         if (found.why !== "notYet") {
           const outcome = found.why === null ? "met" : found.why === "gone" ? "deleted" : "unmet";
+          span.setAttribute("dispand.wait.outcome", outcome);
           await this.complete(tx, claimed, await stepOutputs(tx, { ...condition, workspaceId: run.workspaceId }, outcome, found.found), out);
           return "succeeded" as const;
         }
@@ -3439,7 +3440,7 @@ export class Engine {
         await this.syncWaiting(tx, claimed.id, run.id, out);
         return "waiting" as const;
       });
-      span.setAttribute("dispand.wait.outcome", result === "succeeded" ? "met" : (result ?? "none"));
+      if (result !== "succeeded") span.setAttribute("dispand.wait.outcome", result ?? "none");
       if (result === "waiting") await openGauge(this.db);
       return result ?? null;
     });
