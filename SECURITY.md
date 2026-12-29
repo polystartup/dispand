@@ -911,7 +911,8 @@ those under `apps/runner/test/sandbox/` run in the Runner sandbox workflow, on r
 - **Watching an agent's Browser live follows the right to open its run, not the agent's permission on Browser; a Job's own credentials can't watch.** That is its starter, a manager, or a colleague it is shared with, for sessions begun after the sharing; frames and their origin are never stored, logged or sent to telemetry.
   [`browser.test.ts`](packages/domain/src/workflows/browser.test.ts): "only someone who may open the run watches it, never a Job; one who loses access sees no frame past the next check",
   "a colleague watches a shared conversation's browser only once its session began after the sharing";
-  [`browser-watch.test.ts`](apps/runner/src/browser-watch.test.ts): "a page's origin is shown, never its path, and nothing for a page with none".
+  [`browser-watch.test.ts`](apps/runner/src/browser-watch.test.ts): "a page's origin is shown, never its path, and nothing for a page with none";
+  [`browser-no-trace.test.ts`](packages/domain/src/workflows/browser-no-trace.test.ts): "a watched Browser's frames are stored nowhere, logged nowhere and in no telemetry".
 - **A cloud model call that is stopped or cut is counted at least as what it streamed back, and never below its provider's counts.**
   [`runner.test.ts`](packages/domain/src/cloud/runner.test.ts): "a call cut mid-answer counts what it streamed when the provider's counts say less, and never less than they say";
   [`clients.test.ts`](packages/domain/src/cloud/clients.test.ts): "the %s client sizes every streamed delta, its tool arguments too, for a call cut before its counts".
