@@ -363,6 +363,8 @@ export const AuditDetails = z
     outcome: kind,
     /** How a Job's runner check ended (`job.finished`, `job.failed`): `passed`, `failed`, `timed_out`, `not_run`, `lost`, `cut`, `stopped`. */
     check: kind,
+    /** How GitHub's checks read after it ended (`job.finished`, `job.failed`): `passed`, `failed`, `not_run`, `stopped`, `running`. */
+    githubCheck: kind,
     /** How Dispand answered a tool server's confirmation request during a call (`tool.call`, and `poll.run`, which only declines): `accepted` or `declined`. */
     confirmation: kind,
     /** Whether a person was asked about a tool's call (`tool.call`); absent on a refused call, and on rows from before it was kept. */

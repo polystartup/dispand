@@ -691,7 +691,7 @@ const ALLOWED: [string, string, string, number, Kind][] = [
   [
     "engine/engine.ts",
     "Engine.finishRun",
-    'await inJobTrace(row, () => recordAudit(tx, { workspaceId: row.workspaceId, ownerId: row.ownerId, actor: { type: "job", runId: row.id }, agentId: row.agentId, jobId: row.id, action: status === "succeeded" ? "job.finished" : "job.failed", resource: { type: "job", id: row.id }, result: status === "succeeded" ? "ok" : "failed", ...((status === "failed" || check) && { details: { ...(status === "failed" ? { reason: stop ?? (stoppedByHand({ error }) ? "stopped" : "failed") } : {}), ...(check ? { check: checkOutcome(check), ...(check.runnerId ? { runnerId: check.runnerId } : {}) } : {}), }, }), }), );',
+    'await inJobTrace(row, () => recordAudit(tx, { workspaceId: row.workspaceId, ownerId: row.ownerId, actor: { type: "job", runId: row.id }, agentId: row.agentId, jobId: row.id, action: status === "succeeded" ? "job.finished" : "job.failed", resource: { type: "job", id: row.id }, result: status === "succeeded" ? "ok" : "failed", ...((status === "failed" || check || github) && { details: { ...(status === "failed" ? { reason: stop ?? (stoppedByHand({ error }) ? "stopped" : "failed") } : {}), ...(check ? { check: checkOutcome(check), ...(check.runnerId ? { runnerId: check.runnerId } : {}) } : {}), ...(github ? { githubCheck: checkOutcome(github) } : {}), }, }), }), );',
     1,
     "identity",
   ],

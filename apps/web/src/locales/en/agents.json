@@ -653,7 +653,10 @@
       "publishedHint": "Checked on the commit the Job's own publish_branch sent, never a branch the agent names. A Job that published no branch has nothing to check. Only the published commit counts. When the Job's last publish sent several branches together, the check can't run: name a branch for a stack.",
       "minutes": "Time limit, in minutes",
       "tries": "Tries",
-      "triesHint": "From 1 to 6. Each failed check sends the agent back to fix it, until its tries are used up; then you decide."
+      "triesHint": "From 1 to 6. Each failed check sends the agent back to fix it, until its tries are used up; then you decide.",
+      "github": "Then wait for GitHub's checks",
+      "githubHint": "After the command passes, Dispand waits for the checks GitHub runs on the commit the Job pushed, including the checks the branch protection requires. A check that fails sends the agent back like a failed command; if they haven't finished in time, you decide.",
+      "githubMinutes": "Wait at most, in minutes"
     }
   },
   "escalations": {

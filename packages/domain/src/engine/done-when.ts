@@ -76,6 +76,7 @@ function ranMissed(proof: JobProof[] | null, passes: PassesCheck | undefined): s
   if (!ran || ran.at === null || ran.passed || ran.decided?.outcome === "accepted" || (!passes && ran.decided?.outcome !== "failed")) return null;
   const sha = (ran.sha ?? "").slice(0, 7);
   if (ran.error !== undefined) return stored("engine.fail.doneWhen.checkCouldntRun", { reason: ran.error });
+  if (ran.github) return stored("engine.fail.doneWhen.githubFailed", { sha });
   if (ran.timedOut && passes) return stored("engine.fail.doneWhen.checkTimedOut", { minutes: passes.minutes, sha });
   return stored("engine.fail.doneWhen.checkFailed", { sha, code: ran.exitCode ?? 0 });
 }

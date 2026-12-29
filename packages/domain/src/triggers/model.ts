@@ -214,6 +214,8 @@ export const RateCap = z.number().int().min(1).max(1000);
  */
 /** A check's tries (`PassesCheck.tries`): a Job saved before them has none, and takes the default (`triesOf`). */
 export const CHECK_TRIES = { min: 1, max: 6, default: 3 } as const;
+/** How long a Job waits for GitHub's checks on its commit once its runner's check passed (`PassesCheck.github`). */
+export const GITHUB_MINUTES = { min: 1, max: 240, default: 60 } as const;
 export const triesOf = (passes: { tries?: number }) => passes.tries ?? CHECK_TRIES.default;
 
 export const PassesCheck = z
@@ -227,6 +229,11 @@ export const PassesCheck = z
     minutes: z.int().min(CHECK_MINUTES.min).max(CHECK_MINUTES.max).default(CHECK_MINUTES.default),
     /** How many times its agent may finish before its person is asked: each failed check after the first sends a correction turn. */
     tries: z.int().min(CHECK_TRIES.min).max(CHECK_TRIES.max).default(CHECK_TRIES.default),
+    /** Then wait for GitHub's checks on that commit, up to `minutes` (`engine/github-checks.ts`): off when absent. */
+    github: z
+      .object({ minutes: z.int().min(GITHUB_MINUTES.min).max(GITHUB_MINUTES.max).default(GITHUB_MINUTES.default) })
+      .strict()
+      .optional(),
   })
   .strict()
   .refine((p) => (p.branch === undefined) === (p.published === true), { error: "a branch, or the branch the Job publishes", path: ["branch"] });

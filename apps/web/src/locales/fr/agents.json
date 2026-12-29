@@ -653,7 +653,10 @@
       "publishedHint": "Vérifiée sur le commit envoyé par le publish_branch du Job lui-même, jamais sur une branche que l’agent nomme. Un Job qui n’a publié aucune branche n’a rien à vérifier. Seul le commit publié compte. Si la dernière publication du Job a envoyé plusieurs branches ensemble, la vérification ne peut pas avoir lieu : nommez une branche pour une pile.",
       "minutes": "Durée maximale, en minutes",
       "tries": "Essais",
-      "triesHint": "De 1 à 6. Chaque vérification qui échoue renvoie l’agent corriger, jusqu’à épuiser ses essais ; ensuite, vous décidez."
+      "triesHint": "De 1 à 6. Chaque vérification qui échoue renvoie l’agent corriger, jusqu’à épuiser ses essais ; ensuite, vous décidez.",
+      "github": "Puis attendre les vérifications de GitHub",
+      "githubHint": "Une fois la commande réussie, Dispand attend les vérifications que GitHub lance sur le commit poussé par le Job, y compris celles qu'exige la protection de la branche. Une vérification en échec renvoie l'agent corriger, comme une commande en échec ; si elles ne sont pas finies à temps, vous décidez.",
+      "githubMinutes": "Attendre au plus, en minutes"
     }
   },
   "escalations": {

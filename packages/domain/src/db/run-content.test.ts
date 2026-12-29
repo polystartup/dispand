@@ -79,7 +79,7 @@ const LISTED: [string, string][] = [
     "packages/domain/src/git/card.ts",
     "reads the run and step of an Approval its caller already read, to choose that call's sign-in, and answers only GitHub's pull request",
   ],
-  ["packages/domain/src/git/gateway.ts", OWN_JOB],
+  ["packages/domain/src/git/credential.ts", OWN_JOB],
   ["packages/domain/src/git/narrow.ts", "reads by the session or Job its caller starts or narrows, and answers only registry names"],
   ["packages/domain/src/harnesses/procedures.ts", COUNTS],
   [

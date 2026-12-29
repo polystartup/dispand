@@ -1231,7 +1231,8 @@ const listRuns = memberProcedure
     return found.slice(0, RUNS_PAGE).map(({ run: r, workflowName, startedBy, queued, title }) => ({
       // A list says only its word for the proof, and which try its agent corrects: its claims are read on its page.
       ...runView({ ...r, proof: null }),
-      proofWord: proofWord(r.proof),
+      // Waiting for GitHub's part only while the Job runs: one stopped before it never gets it.
+      proofWord: proofWord(r.proof, ACTIVE_RUN.includes(r.status) && "doneWhen" in r.trigger && !!r.trigger.doneWhen?.passes?.github),
       ...(r.status === "running" && correcting(r.proof, r.trigger) ? { correcting: correcting(r.proof, r.trigger)! } : {}),
       // What started it, without what that firing gave: an event's or a consult's may name a run its reader can't open.
       trigger: r.trigger.type === "schedule" ? r.trigger : { type: r.trigger.type },

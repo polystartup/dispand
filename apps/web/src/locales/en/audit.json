@@ -364,6 +364,7 @@
     "answeredBy": "Answered by",
     "outcome": "Outcome",
     "check": "Runner check",
+    "githubCheck": "GitHub's checks",
     "confirmation": "Server's confirmation request",
     "personAsked": "A person was asked",
     "reason": "Reason",

@@ -28,7 +28,7 @@ import {
   workspaces,
 } from "../db/schema.ts";
 import { CLOUD_SOURCE } from "../engine/harness.ts";
-import { CHECK_LOST, CHECK_OPEN_MS, CHECK_STOPPED } from "../engine/runner-check.ts";
+import { CHECK_LOST, CHECK_OPEN_MS, CHECK_STOPPED, GITHUB_READ_MS } from "../engine/runner-check.ts";
 import { ACTIVE_STEP } from "../engine/step-status.ts";
 import { jobAgentNameSql } from "../jobs/agent-name.ts";
 import { message } from "../messages/index.ts";
@@ -192,9 +192,15 @@ export async function atWork(db: Db | Tx, workspaceId: string, now: Date): Promi
     .where(
       and(
         eq(runs.workspaceId, workspaceId),
-        sql`exists (select 1 from jsonb_array_elements(coalesce(${runs.proof}, '[]'::jsonb)) p where p->>'kind' = 'check'
+        // Or GitHub's checks still waited for (`github`): the server reads GitHub for them until their time, a read lasting past it,
+        // and past its Job's stop, which doesn't end a read under way.
+        sql`exists (select 1 from jsonb_array_elements(coalesce(${runs.proof}, '[]'::jsonb)) p where p->>'kind' = 'check' and ((p->'github' is null
           and (p->>'at' is null or p->>'error' in (${CHECK_STOPPED}, ${CHECK_LOST}, ${CHECK_REFUSALS.cut}))
-          and (p->>'startedAt')::timestamptz > ${since(now, CHECK_OPEN_MS).toISOString()}::timestamptz)`,
+          and (p->>'startedAt')::timestamptz > ${since(now, CHECK_OPEN_MS).toISOString()}::timestamptz)
+          or (p->'github' is not null and p->>'at' is null
+          and (p->'github'->>'until')::timestamptz > ${since(now, GITHUB_READ_MS).toISOString()}::timestamptz)
+          or (p->'github' is not null and p->>'error' = ${CHECK_STOPPED}
+          and (p->>'at')::timestamptz > ${since(now, GITHUB_READ_MS).toISOString()}::timestamptz)))`,
       ),
     );
   const jobs = await db

@@ -39,6 +39,7 @@ import { signInOwn } from "../tools/test-support-own.ts";
 import type { ToolConnector } from "../tools/mcp.ts";
 import { jobTokenOf } from "../platform/token.ts";
 import { checkTokenOf } from "./check-token.ts";
+import { checksTokenOf } from "./credential.ts";
 import { CHECKOUT_REPOSITORY, PUBLISH_BRANCH } from "./actions.ts";
 import { publishCard } from "./card.ts";
 import { pushLanded } from "./look.ts";
@@ -590,6 +591,30 @@ test("a repository that isn't public narrows its Job before a byte is served, st
   ).toMatchObject({
     result: { isError: true, text: expect.stringContaining("can't be checked out here") },
   });
+});
+
+test("GitHub's checks of a private repository are read with the token of the tool that opened it, as the gateway would serve it now", async () => {
+  const s = await setup();
+  const app = { db: s.context.db, secrets: s.context.secrets };
+  const api = { owner: "acme", name: "api", key: "acme/api" };
+  const row = and(eq(jobRepositories.runId, s.runId), eq(jobRepositories.repository, "acme/api"));
+  // Never opened, or opened while public: read with no token.
+  expect(await checksTokenOf(app, s.runId, api)).toEqual({ token: null });
+  expect(await s.checkout({ repository: "acme/other" })).toMatchObject({ result: { isError: false } });
+  expect(await checksTokenOf(app, s.runId, { owner: "acme", name: "other", key: "acme/other" })).toEqual({ token: null });
+  // Private: the tool's token; not before its Job is narrowed.
+  s.api.hidden.add("acme/api");
+  expect(await s.checkout({ repository: "acme/api" })).toMatchObject({ result: { isError: false } });
+  expect(await checksTokenOf(app, s.runId, api)).toEqual({ token: "ghp_secret123" });
+  await s.context.db.update(jobRepositories).set({ pending: true }).where(row);
+  expect(await checksTokenOf(app, s.runId, api)).toEqual({ refused: "not ready" });
+  await s.context.db.update(jobRepositories).set({ pending: false }).where(row);
+  // Its tool's address or account changed since: refused, as the gateway would.
+  await s.context.db.update(jobRepositories).set({ mark: "another" }).where(row);
+  expect(await checksTokenOf(app, s.runId, api)).toMatchObject({ refused: expect.stringContaining("changed since") });
+  // Its Job over: refused.
+  await s.context.db.update(runs).set({ status: "succeeded" }).where(eq(runs.id, s.runId));
+  expect(await checksTokenOf(app, s.runId, api)).toEqual({ refused: "This Job has ended." });
 });
 
 test("a repository once private stays so for its Job: opened again where nothing can narrow its session, it is refused", async () => {

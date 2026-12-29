@@ -38,19 +38,22 @@ export async function setCheck(tx: Tx, runId: string, requestId: string, item: J
 
 /**
  * A list's word for a Job's proof: `checked` when the server checked something and all of it passed, `notChecked` when
- * its agent only says so, else none (a failed check fails the Job, which its status says).
+ * its agent only says so, else none (a failed check fails the Job, which its status says). One whose check also waits for
+ * GitHub's (`github`) is checking, not checked, until GitHub's part is there.
  */
-export function proofWord(proof: JobProof[] | null): "checked" | "notChecked" | "checking" | null {
+export function proofWord(proof: JobProof[] | null, github = false): "checked" | "notChecked" | "checking" | null {
   // Its agent's early checks (`check_now`) only tell it: its end goes by the others.
   // A published branch is what the Job sent, never a check.
   proof = proof?.filter((p) => (p.kind !== "check" || !p.early) && p.kind !== "published") ?? null;
   if (proof?.some((p) => p.kind === "check" && p.at === null)) return "checking";
   // Only the last runner check counts: an earlier one was cut and ran again.
   const last = proof?.findLast((p) => p.kind === "check");
+  if (github && last?.kind === "check" && last.passed && !last.github) return "checking";
   const checks = (proof ?? []).filter(
     (p): p is Exclude<JobProof, { kind: "claim" | "published" }> => p.kind !== "claim" && p.kind !== "published" && (p.kind !== "check" || p === last),
   );
-  if (checks.length) return checks.every((p) => p.passed) ? "checked" : null;
+  // An imported workspace's GitHub check is its file's word, which this install never read: never checked here.
+  if (checks.length) return checks.every((p) => p.passed && !(p.kind === "check" && p.github?.imported)) ? "checked" : null;
   return proof?.length ? "notChecked" : null;
 }
 

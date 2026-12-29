@@ -1,5 +1,6 @@
 import { call } from "@orpc/server";
 import { and, eq, inArray } from "drizzle-orm";
+import { createServer } from "node:http";
 import { expect, onTestFinished, test, vi } from "vitest";
 import { CHECK_REFUSALS, STEERED_START_PROTOCOL } from "@dispand/runner-protocol";
 import {
@@ -36,10 +37,16 @@ import { CLOUD_SOURCE } from "./harness.ts";
 import { Scheduler } from "./scheduler.ts";
 import { FakeAdapter } from "./test-support.ts";
 import { checkTokenOf } from "../git/check-token.ts";
+import { addProof } from "../jobs/proof.ts";
+import { removeRunContent } from "../retention/runs.ts";
+import { GITHUB_REFUSALS } from "../git/github-checks.ts";
+import { GITHUB } from "../git/publish.ts";
 import { REGISTRY_HOSTS } from "../git/narrow.ts";
 
+const GITHUB_API = GITHUB.api;
+
 /** Reminders, and Invoices (primitive, Status as Draft/Approved); Clerk with `data`; a way to end a Job well. */
-async function setup() {
+async function setup(githubApi?: string) {
   const context = await ownerContext();
   const { runnerId } = await runnerWithClis(context);
   // A runner that runs checks takes steered starts, which a correction turn needs (`markSteered`).
@@ -57,6 +64,11 @@ async function setup() {
   const adapter = new FakeAdapter(["runCheck", "stopCheck"]);
   // With the install's key: a check through the Git gateway gets a token of its own.
   const engine = new Engine(context.db, adapter, undefined, undefined, undefined, context.secrets);
+  // shortcut: GitHub's API is the module's (`GITHUB`), so a test with its own sets it for the test, and puts it back.
+  if (githubApi) {
+    GITHUB.api = githubApi;
+    onTestFinished(() => void (GITHUB.api = GITHUB_API));
+  }
   onTestFinished(() => engine.stop());
   const scheduler = new Scheduler(context.db, engine);
   let seq = 0;
@@ -943,4 +955,239 @@ test("a Job's runners run at most MAX_CHECK_RUNS checks: past them, no check_now
   } = (await s.asked(last)).payload as { questions: { header: string; question: string; options: { label: string }[] }[] };
   expect(q).toMatchObject({ header: "Tests still fail after 1 try", options: [{ label: TRIES_OPTIONS.accepted }, { label: TRIES_OPTIONS.failed }] });
   expect(q!.question).toContain(`its runners ran its ${MAX_CHECK_RUNS} checks`);
+});
+
+/**
+ * A GitHub API for acme/shop, whose fix/login is at the fake runner's commit and whose default branch requires nothing: its
+ * check runs on that commit are `runs()`'s, which may wait. `answers` replaces any path's answer.
+ */
+async function fakeGithub(runs: () => Promise<unknown[]>, answers: Record<string, [number, unknown]> = {}) {
+  const sha = "a".repeat(40);
+  const R = "/repos/acme/shop";
+  const server = createServer((req, res) => {
+    const path = new URL(req.url!, "http://x").pathname;
+    const fixed: Record<string, [number, unknown]> = {
+      [R]: [200, { default_branch: "main" }],
+      [`${R}/branches/fix%2Flogin`]: [200, { commit: { sha } }],
+      [`${R}/pulls`]: [200, []],
+      [`${R}/branches/main`]: [200, { commit: { sha }, protected: false }],
+      [`${R}/rules/branches/main`]: [200, []],
+      [`${R}/commits/${sha}/status`]: [200, { total_count: 0, statuses: [] }],
+      ...answers,
+    };
+    const answer: Promise<[number, unknown]> =
+      path === `${R}/commits/${sha}/check-runs` && !answers[path]
+        ? runs().then((list) => [200, { total_count: list.length, check_runs: list.map((r, i) => ({ id: i + 1, ...(r as object) })) }])
+        : Promise.resolve(fixed[path] ?? [404, {}]);
+    void answer.then(([status, body]) => {
+      res.writeHead(status, { "content-type": "application/json" });
+      res.end(JSON.stringify(body));
+    });
+  });
+  await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
+  onTestFinished(() => void server.close());
+  const address = server.address();
+  return `http://127.0.0.1:${typeof address === "object" && address ? address.port : 0}`;
+}
+
+test("asked for, GitHub's checks on the commit the command passed on are waited for: passed, the Job succeeds, checked by GitHub; failed, its agent corrects", async () => {
+  let runs: unknown[] = [{ name: "ci", status: "completed", conclusion: "success" }];
+  const s = await setup(await fakeGithub(async () => runs));
+  const go = await s.trigger({ kind: "manual", placement: "button" }, { passes: { ...passes, tries: 2, github: { minutes: 30 } } });
+  expect(go.doneWhen).toEqual({ passes: { ...passes, tries: 2, github: { minutes: 30 } } });
+
+  const good = await s.start(go.id);
+  await s.end(good);
+  const run = await s.runOf(good);
+  expect(run).toMatchObject({
+    status: "succeeded",
+    proof: [
+      { kind: "check", passed: true, sha: "a".repeat(40) },
+      // Read by the server, no runner's: on the commit the command passed on.
+      {
+        kind: "check",
+        runnerId: null,
+        repository: passes.repository,
+        branch: passes.branch,
+        sha: "a".repeat(40),
+        passed: true,
+        github: { until: expect.any(String) },
+      },
+    ],
+  });
+  const [, gh] = run.proof as JobCheckProof[];
+  expect(Date.parse(gh!.github!.until) - Date.parse(gh!.startedAt)).toBe(30 * 60_000);
+  expect(proofWord(run.proof)).toBe("checked");
+  // Its last Audit row keeps the command's runner and both outcomes.
+  const [finished] = await s.context.db
+    .select()
+    .from(audit)
+    .where(and(eq(audit.jobId, good), eq(audit.action, "job.finished")));
+  expect(finished?.details).toEqual({ check: "passed", runnerId: s.runnerId, githubCheck: "passed" });
+
+  // A failed one is a try: its agent is told which checks failed (the repository's words, so it is steered).
+  runs = [{ name: "e2e (chrome)", status: "completed", conclusion: "failure" }];
+  const bad = await s.start(go.id);
+  const { sessionId } = await launchedStep(s.context.db, bad);
+  await s.emit(sessionId, { type: "cli-session", cliSessionId: "cli_1" });
+  const before = s.adapter.starts.length;
+  await s.end(bad, false);
+  await vi.waitFor(async () =>
+    expect((await s.runOf(bad)).proof).toMatchObject([{ passed: true }, { github: {}, passed: false, output: "e2e (chrome)", corrected: true }]),
+  );
+  await s.emit(sessionId, { type: "session-ended" });
+  await vi.waitFor(() => expect(s.adapter.starts.length).toBe(before + 1));
+  const { start } = s.adapter.starts.at(-1)!;
+  expect(start.prompt).toContain("Done when's check `pnpm test` passed on commit aaaaaaa of fix/login, but GitHub's checks on it failed.");
+  expect(start.prompt).toContain("e2e (chrome)");
+  expect(start.prompt).toContain("Try 2 of 2.");
+  expect((await s.runOf(bad)).steeredAt).not.toBeNull();
+  // Its second failure ends its tries: marked failed, the Job fails with why.
+  await s.end(bad, false);
+  await vi.waitFor(async () => expect((await s.runOf(bad)).status).toBe("waiting"));
+  expect((await s.asked(bad)).payload).toMatchObject({
+    questions: [{ question: expect.stringContaining("Its check passes, but GitHub's checks on it fail.") }],
+  });
+  await s.decide(bad, TRIES_OPTIONS.failed);
+  await vi.waitFor(async () =>
+    expect(await s.runOf(bad)).toMatchObject({ status: "failed", error: stored("engine.fail.doneWhen.githubFailed", { sha: "aaaaaaa" }) }),
+  );
+});
+
+test("GitHub's checks still running past their time, or refused, use no try: its person decides, and running it again runs the command first", async () => {
+  let release: ((runs: unknown[]) => void) | undefined;
+  const s = await setup(await fakeGithub(() => new Promise((resolve) => (release = resolve))));
+  // GitHub answers the read that waits for its check runs, once one does.
+  const answer = async (runs: unknown[]) => {
+    await vi.waitFor(() => expect(release).toBeDefined());
+    const reply = release!;
+    release = undefined;
+    reply(runs);
+  };
+  const go = await s.trigger({ kind: "manual", placement: "button" }, { passes: { ...passes, github: { minutes: 5 } } });
+  const runId = await s.start(go.id);
+  await s.end(runId, false);
+  // Waited for while it reads: the Job is checking.
+  await vi.waitFor(async () => expect((await s.runOf(runId)).proof).toMatchObject([{ passed: true }, { github: {}, at: null }]));
+  expect(proofWord((await s.runOf(runId)).proof)).toBe("checking");
+  // The server reads GitHub for it until its time: a hold waits for it, as for any outside call.
+  expect((await atWork(s.context.db, s.context.workspaceId, new Date())).some((w) => w.kind === "job" && w.runId === runId)).toBe(true);
+  expect((await s.runOf(runId)).status).toBe("running");
+  // Its time over, what GitHub says comes too late, even a pass: its person decides.
+  const proof = (await s.runOf(runId)).proof!.map((p) => (p.kind === "check" && p.github ? { ...p, github: { until: new Date(0).toISOString() } } : p));
+  await s.context.db.update(runs).set({ proof }).where(eq(runs.id, runId));
+  await answer([{ name: "ci", status: "completed", conclusion: "success" }]);
+  await vi.waitFor(async () => expect((await s.runOf(runId)).status).toBe("waiting"));
+  expect((await s.runOf(runId)).proof).toMatchObject([{ passed: true }, { github: {}, passed: null, error: GITHUB_REFUSALS.late }]);
+  const q = await s.asked(runId);
+  expect(q.payload).toMatchObject({ questions: [{ header: "The check couldn't run", question: expect.stringContaining(GITHUB_REFUSALS.late) }] });
+  // Run again: the command runs again on the branch's latest commit, then GitHub's checks are read on it.
+  await s.decide(runId, TRIES_OPTIONS.again);
+  await vi.waitFor(() => expect(s.adapter.checks.length).toBe(2));
+  await vi.waitFor(async () => expect((await s.runOf(runId)).proof).toHaveLength(4));
+  await answer([{ name: "ci", status: "completed", conclusion: "success" }]);
+  await vi.waitFor(async () => expect((await s.runOf(runId)).status).toBe("succeeded"));
+
+  // A repository GitHub refuses: said at once, no try used.
+  const refusing = await setup(await fakeGithub(async () => [], { "/repos/acme/shop": [404, {}] }));
+  const no = await refusing.trigger({ kind: "manual", placement: "button" }, { passes: { ...passes, github: { minutes: 5 } } });
+  const refused = await refusing.start(no.id);
+  await refusing.end(refused, false);
+  await vi.waitFor(async () => expect((await refusing.runOf(refused)).status).toBe("waiting"));
+  expect((await refusing.runOf(refused)).proof).toMatchObject([{ passed: true }, { github: {}, passed: null, error: GITHUB_REFUSALS.refused }]);
+  // Refused after its runners' last allowed check: running it again would only be refused, so it isn't offered.
+  const early = (i: number): JobCheckProof => ({
+    ...{ kind: "check", requestId: `req_${i}`, runnerId: refusing.runnerId, repository: passes.repository, branch: passes.branch },
+    ...{ sha: "c".repeat(40), passed: false, exitCode: 1, startedAt: new Date().toISOString(), at: new Date().toISOString(), early: true },
+  });
+  const capped = await refusing.start(no.id);
+  await launchedStep(refusing.context.db, capped);
+  await refusing.context.db
+    .update(runs)
+    .set({ proof: Array.from({ length: MAX_CHECK_RUNS - 1 }, (_, i) => early(i)) })
+    .where(eq(runs.id, capped));
+  await refusing.end(capped, false);
+  await vi.waitFor(async () => expect((await refusing.runOf(capped)).status).toBe("waiting"));
+  expect((await refusing.asked(capped)).payload).toMatchObject({
+    questions: [{ header: "The check couldn't run", options: [{ label: TRIES_OPTIONS.accepted }, { label: TRIES_OPTIONS.failed }] }],
+  });
+  await expect(refusing.decide(capped, TRIES_OPTIONS.again)).rejects.toThrow();
+});
+
+test("GitHub's checks still running are named on the proof; a refusal during the read records nothing; a pass with no commit has none to read", async () => {
+  let release: ((runs: unknown[]) => void) | undefined;
+  const s = await setup(await fakeGithub(() => new Promise((resolve) => (release = resolve))));
+  const answer = async (runs: unknown[]) => {
+    await vi.waitFor(() => expect(release).toBeDefined());
+    const reply = release!;
+    release = undefined;
+    reply(runs);
+  };
+  const go = await s.trigger({ kind: "manual", placement: "button" }, { passes: { ...passes, github: { minutes: 30 } } });
+  const runId = await s.start(go.id);
+  await s.end(runId, false);
+  await answer([{ id: 1, name: "ci", status: "in_progress", conclusion: null }]);
+  await vi.waitFor(async () => expect((await s.runOf(runId)).proof).toMatchObject([{ passed: true }, { github: {}, at: null, output: "ci" }]));
+
+  // Its organization refused while GitHub is read: no request more, nothing recorded.
+  const other = await s.start(go.id);
+  await s.end(other, false);
+  await vi.waitFor(() => expect(release).toBeDefined());
+  const lift = refusing(s.context.db, s.context.organizationId, { key: "organization.refused", link: "/elsewhere" });
+  await answer([{ id: 2, name: "ci", status: "completed", conclusion: "success" }]);
+  await new Promise((resolve) => setTimeout(resolve, 300));
+  expect(await s.runOf(other)).toMatchObject({ status: "running", proof: [{ passed: true }, { github: {}, at: null }] });
+  lift();
+
+  // A command that passed on no commit: GitHub has none to read, so no try is used and its person decides.
+  s.adapter.checkReply = async () => ({ exitCode: 0, durationMs: 1 });
+  const none = await s.start(go.id);
+  await s.end(none, false);
+  await vi.waitFor(async () => expect((await s.runOf(none)).status).toBe("waiting"));
+  expect((await s.runOf(none)).proof).toMatchObject([{ passed: true }, { github: {}, passed: null, error: GITHUB_REFUSALS.noCommit }]);
+});
+
+test("with the branch the Job publishes, GitHub's checks are read on that branch, at the commit its publish_branch recorded", async () => {
+  // GitHub has the Job's branch at its published commit; the trigger's usual branch is elsewhere, and isn't read.
+  const s = await setup(
+    await fakeGithub(async () => [{ id: 1, name: "ci", status: "completed", conclusion: "success" }], {
+      "/repos/acme/shop/branches/job%2Fone": [200, { commit: { sha: "a".repeat(40) } }],
+      "/repos/acme/shop/branches/fix%2Flogin": [200, { commit: { sha: "c".repeat(40) } }],
+      "/repos/acme/shop/branches/job%2Ftwo": [200, { commit: { sha: "c".repeat(40) } }],
+    }),
+  );
+  const { branch: _, ...rest } = passes;
+  const go = await s.trigger({ kind: "manual", placement: "button" }, { passes: { ...rest, published: true, github: { minutes: 30 } } });
+  const runId = await s.start(go.id);
+  await s.context.db.transaction((tx) =>
+    addProof(tx, runId, [
+      { kind: "published", repository: "acme/shop", branch: "job/one", sha: "a".repeat(40), confirmed: true, at: new Date().toISOString() },
+    ]),
+  );
+  await s.end(runId, false);
+  await vi.waitFor(async () => expect((await s.runOf(runId)).status).toBe("succeeded"));
+  const checks = (await s.runOf(runId)).proof!.filter((p) => p.kind === "check");
+  expect(checks).toMatchObject([
+    { runnerId: s.runnerId, branch: "job/one", sha: "a".repeat(40), passed: true },
+    { runnerId: null, branch: "job/one", sha: "a".repeat(40), passed: true, github: {}, expected: "a".repeat(40) },
+  ]);
+  // The branch its agent chose goes with the Job's content, from GitHub's entry too.
+  expect(await removeRunContent(s.context.db, runId, new Date(Date.now() + 400 * 86_400_000))).toBe(true);
+  expect((await s.runOf(runId)).proof!.filter((p) => p.kind === "check")).toMatchObject([{ branch: "" }, { branch: "", github: {} }]);
+  // GitHub finding the published branch moved past it: a rerun would check that same commit again, so none is offered.
+  const moved = await s.start(go.id);
+  await s.context.db.transaction((tx) =>
+    addProof(tx, moved, [
+      { kind: "published", repository: "acme/shop", branch: "job/two", sha: "a".repeat(40), confirmed: true, at: new Date().toISOString() },
+    ]),
+  );
+  await s.end(moved, false);
+  await vi.waitFor(async () => expect((await s.runOf(moved)).status).toBe("waiting"));
+  expect((await s.runOf(moved)).proof!.at(-1)).toMatchObject({ github: {}, error: GITHUB_REFUSALS.moved });
+  expect((await s.asked(moved)).payload).toMatchObject({ questions: [{ options: [{ label: TRIES_OPTIONS.accepted }, { label: TRIES_OPTIONS.failed }] }] });
+  await expect(s.decide(moved, TRIES_OPTIONS.again)).rejects.toThrow();
+  // GitHub's checks on a repository that isn't GitHub's would never be read: refused when saved.
+  await expect(
+    s.trigger({ kind: "manual", placement: "button" }, { passes: { ...passes, repository: "https://gitlab.com/acme/shop", github: { minutes: 30 } } }),
+  ).rejects.toThrow();
 });
