@@ -211,26 +211,33 @@ export function conditions(pull: PullState, call: MergeCall, isOurs: boolean): {
   ];
 }
 
-const REFUSED: Record<Condition, (call: MergeCall, pull: PullState) => string> = {
-  open: (c, p) => `#${c.pullRequest} is ${p.draft ? "a draft" : p.state.toLowerCase()}: only an open pull request, ready for review, merges.`,
-  head: (c, p) =>
-    p.head !== c.head
-      ? `#${c.pullRequest} is at ${p.head.slice(0, 7)} now, not ${c.head.slice(0, 7)}: what was approved isn't what would merge. Call again with its head.`
-      : `#${c.pullRequest} merges into ${p.base} now, not ${c.base}. Call again with its base.`,
-  ours: (c) =>
-    `#${c.pullRequest} isn't from a branch you published at ${c.head.slice(0, 7)} with this tool: only those merge from here. A person merges the others on GitHub.`,
-  mergeable: (c, p) =>
-    p.way === null ? "The repository allows no merge method." : `GitHub doesn't let #${c.pullRequest} merge now (${p.mergeState.toLowerCase()}): see its page.`,
-  threads: (c, p) =>
-    p.unresolved === null
-      ? `#${c.pullRequest} has more review threads than Dispand reads.`
-      : `#${c.pullRequest} has ${p.unresolved} unresolved review thread(s).`,
-  checks: (c, p) =>
-    p.checks === null
-      ? `#${c.pullRequest}'s commit has more checks than Dispand reads.`
-      : `On ${c.head.slice(0, 7)}, ${p.checks.failed} check(s) failed and ${p.checks.pending} haven't finished.`,
-  below: (c, p) => `#${c.pullRequest} builds on another open pull request's branch, ${p.base}: merge that one first.`,
-};
+/** Why a call is refused at the first condition that fails, in a few words for its agent. */
+function refusedText(key: Condition, c: MergeCall, p: PullState): string {
+  switch (key) {
+    case "open":
+      return `#${c.pullRequest} is ${p.draft ? "a draft" : p.state.toLowerCase()}: only an open pull request, ready for review, merges.`;
+    case "head":
+      return p.head !== c.head
+        ? `#${c.pullRequest} is at ${p.head.slice(0, 7)} now, not ${c.head.slice(0, 7)}: what was approved isn't what would merge. Call again with its head.`
+        : `#${c.pullRequest} merges into ${p.base} now, not ${c.base}. Call again with its base.`;
+    case "ours":
+      return `#${c.pullRequest} isn't from a branch you published at ${c.head.slice(0, 7)} with this tool: only those merge from here. A person merges the others on GitHub.`;
+    case "mergeable":
+      return p.way === null
+        ? "The repository allows no merge method."
+        : `GitHub doesn't let #${c.pullRequest} merge now (${p.mergeState.toLowerCase()}): see its page.`;
+    case "threads":
+      return p.unresolved === null
+        ? `#${c.pullRequest} has more review threads than Dispand reads.`
+        : `#${c.pullRequest} has ${p.unresolved} unresolved review thread(s).`;
+    case "checks":
+      return p.checks === null
+        ? `#${c.pullRequest}'s commit has more checks than Dispand reads.`
+        : `On ${c.head.slice(0, 7)}, ${p.checks.failed} check(s) failed and ${p.checks.pending} haven't finished.`;
+    case "below":
+      return `#${c.pullRequest} builds on another open pull request's branch, ${p.base}: merge that one first.`;
+  }
+}
 
 const ENQUEUE = `mutation($id: ID!, $head: GitObjectID!) { enqueuePullRequest(input: { pullRequestId: $id, expectedHeadOid: $head }) { mergeQueueEntry { pullRequest { baseRefName } } } }`;
 const MERGE = `mutation($id: ID!, $head: GitObjectID!, $method: PullRequestMergeMethod!, $subject: String!) {
@@ -264,7 +271,7 @@ export async function queueMerge(
   if (pull.head === call.head && pull.base === call.base && (pull.state === "MERGED" || pull.queued))
     return done(call, pull, pull.state === "MERGED" ? "merged" : "queued");
   const failed = conditions(pull, call, await ours(deps.db, toolId, call, pull.branch, work.agentId)).find((c) => !c.ok);
-  if (failed) return (counted("refused"), refusal(REFUSED[failed.key](call, pull)));
+  if (failed) return (counted("refused"), refusal(refusedText(failed.key, call, pull)));
   const sent =
     pull.way === "queue"
       ? await graphql<unknown>(deps.api, token, ENQUEUE, { id: pull.id, head: call.head }, AbortSignal.any([signal, AbortSignal.timeout(30_000)]))
