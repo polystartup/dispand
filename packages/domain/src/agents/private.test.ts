@@ -271,6 +271,7 @@ const ACTS: Record<string, (s: Setup) => object[] | Promise<object[]>> = {
   "runs.removeQueued": (s) => s.theirs.map((r) => ({ runId: r.id, queuedId: "queued_1" })),
   "runs.interruptChat": (s) => s.theirs.map((r) => ({ runId: r.id, turnId: "turn_1" })),
   "runs.stop": (s) => s.theirs.map((r) => ({ runId: r.id })),
+  "runs.stopHelper": (s) => s.theirs.map((r) => ({ runId: r.id, helperId: "hlp_1" })),
   "runs.goOn": (s) => s.theirs.map((r) => ({ runId: r.id, waitId: "wait_1" })),
   "runs.changeDeadline": (s) => s.theirs.map((r) => ({ runId: r.id, waitId: "wait_1", dueAt: "2099-01-01T00:00:00.000Z" })),
   "runs.share": (s) => s.theirs.map((r) => ({ runId: r.id, version: 0 })),

@@ -62,6 +62,7 @@ export const AUDIT_ACTIONS = [
   // A helper a Job's CLI started inside its session, and its end (`engine/helpers.ts`): its id and how it ended, never what it was asked or wrote.
   "helper.started",
   "helper.ended",
+  "helper.stop",
   "conversation.shared",
   "conversation.unshared",
   "conversation.stepTicked",

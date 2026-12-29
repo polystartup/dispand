@@ -10,6 +10,9 @@
     "toolCalls_one": "{{count}} appel d’outil",
     "toolCalls_other": "{{count}} appels d’outils",
     "asked": "Demandé",
+    "stop": "Arrêter",
+    "stopping": "Arrêt…",
+    "stopFailed": "Son runner est injoignable : réessayez dans quelques secondes.",
     "wrote": "Ce qu’il a écrit"
   },
   "consultedBy": "Consulté par {{agent}}",

@@ -576,7 +576,10 @@ export class Sessions {
       }
     }
     // A live session's stop, interrupt or narrowed permissions never wait behind a message whose files are still being fetched.
-    if ((msg.type === "session.stop" || msg.type === "session.interrupt" || msg.type === "session.permissions") && this.live.has(id))
+    if (
+      (msg.type === "session.stop" || msg.type === "session.interrupt" || msg.type === "session.permissions" || msg.type === "session.stopHelper") &&
+      this.live.has(id)
+    )
       return this.dispatch(msg, at, stops);
     const before = this.queues.get(id);
     // Nothing before it: handled now, as the message arrives.
@@ -735,12 +738,20 @@ export class Sessions {
     }
     // Not running (ended, stopped, never started here): said once per session per connection,
     // which is what lets Dispand resume a lost session; nothing while the backlog is full.
-    // A stop for a session that isn't here has nothing to end, and nothing for Dispand to resume.
-    if (!session) return msg.type === "session.stop" ? this.emit(msg.sessionId, { type: "session-ended" }) : this.notRunning(msg.sessionId);
+    // A stop for a session that isn't here has nothing to end, and nothing for Dispand to resume: nor has one helper's stop.
+    if (!session) {
+      if (msg.type === "session.stopHelper") return;
+      return msg.type === "session.stop" ? this.emit(msg.sessionId, { type: "session-ended" }) : this.notRunning(msg.sessionId);
+    }
     if (msg.type === "session.stop") {
       this.stopping.add(msg.sessionId);
       // A held session ends quietly, once its cut turn has: nothing failed, and no call's usage is lost.
       if (!session.endHeld()) session.stop(STOPPED);
+      return;
+    }
+    if (msg.type === "session.stopHelper") {
+      // Not awaited: the CLI says when it stopped, as its helper's end.
+      void session.stopHelper?.(msg.helperId).catch(() => undefined);
       return;
     }
     if (msg.type === "session.permissions") {

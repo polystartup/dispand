@@ -33,6 +33,7 @@ type Written = {
   interrupt: (sessionId: string, turnId: string) => Promise<InterruptOutcome>;
   stop: (sessionId: string, source: string) => Promise<boolean>;
   holdSession: (sessionId: string, source: string, reason: HoldReason) => Promise<boolean>;
+  stopHelper: (sessionId: string, source: string, helperId: string) => Promise<boolean>;
 };
 type Exact<A, B> = (<T>() => T extends A ? 1 : 2) extends <T>() => T extends B ? 1 : 2 ? true : false;
 /**
@@ -49,6 +50,7 @@ export const writtenFor: { [K in keyof Members | keyof Written]: K extends keyof
   interrupt: true,
   stop: true,
   holdSession: true,
+  stopHelper: true,
   onItsWay: true,
   undecided: true,
   decide: true,
@@ -76,6 +78,8 @@ export class FakeAdapter implements HarnessAdapter {
   interrupts: [string, string][] = [];
   /** Each hold: session, reason. */
   holds: [string, HoldReason][] = [];
+  /** Each helper stopped: session, helper. */
+  helperStops: [string, string][] = [];
   /** Each stop's session, and where it runs. */
   stops: string[] = [];
   stopSources: string[] = [];
@@ -125,6 +129,7 @@ export class FakeAdapter implements HarnessAdapter {
   declare narrowPermissions?: Members["narrowPermissions"];
   declare connectionFor?: Members["connectionFor"];
   declare holdSession?: Members["holdSession"];
+  declare stopHelper?: Members["stopHelper"];
   declare onItsWay?: Members["onItsWay"];
   declare undecided?: Members["undecided"];
   declare runnerOnline?: Members["runnerOnline"];
@@ -161,6 +166,10 @@ export class FakeAdapter implements HarnessAdapter {
       narrowPermissions: async () => this.online,
       // This fake has one connection, always the same.
       connectionFor: async () => (this.online ? "fake" : null),
+      stopHelper: async (sessionId, _source, helperId) => {
+        this.helperStops.push([sessionId, helperId]);
+        return this.online;
+      },
       holdSession: async (sessionId, _source, reason) => {
         this.holds.push([sessionId, reason]);
         return this.online;

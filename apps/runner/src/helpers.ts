@@ -11,6 +11,7 @@ type CallUsage = {
 };
 
 type Helper = {
+  taskId: string;
   /** The run of its task this is (`run_id`): a resumed task is a new helper, its frames of an earlier run late. */
   runId?: string;
   prompt?: string;
@@ -95,6 +96,11 @@ export function claudeHelpers(emit: (e: HarnessEvent) => void) {
     return true;
   };
   return {
+    /** The task of a helper still running, the run it is now: what `stopTask` stops. None for another task, or one gone. */
+    taskOf: (helperId: string): string | undefined => {
+      const helper = helpers.get(helperId);
+      return helper && !helper.ended && byTask.get(helper.taskId) === helperId ? helper.taskId : undefined;
+    },
     read(msg: SDKMessage) {
       if (msg.type === "system" && msg.subtype === "task_started") {
         // A backgrounded main session is a `local_agent` task too: the session itself, never a helper.
@@ -110,7 +116,12 @@ export function claudeHelpers(emit: (e: HarnessEvent) => void) {
         // Each run a helper of its own, also when another process ran the first; a resume asked what the first run was when the CLI gave its own words instead.
         const helperId = msg.run_id ? `${msg.task_id}/${msg.run_id}` : msg.task_id;
         const prompt = msg.prompt ?? before?.helper.prompt;
-        const helper: Helper = { calls: new Map(), ...(msg.run_id ? { runId: msg.run_id } : {}), ...(prompt === undefined ? {} : { prompt }) };
+        const helper: Helper = {
+          taskId: msg.task_id,
+          calls: new Map(),
+          ...(msg.run_id ? { runId: msg.run_id } : {}),
+          ...(prompt === undefined ? {} : { prompt }),
+        };
         helpers.set(helperId, helper);
         byTask.set(msg.task_id, helperId);
         if (msg.tool_use_id) byCall.set(msg.tool_use_id, helperId);

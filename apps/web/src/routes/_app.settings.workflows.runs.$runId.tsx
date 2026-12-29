@@ -168,6 +168,8 @@ function RunPage() {
   useReadOnceFinished(run ? !!run.finishedAt : undefined, spending.refetch);
   const conversation = useConversation(runId, !!access, !!run?.finishedAt);
   const { current } = useWorkspaces();
+  // A manager stops a colleague's Job, and its helpers, from a tab on its own workspace, as `runs.stop` checks: their own, from any.
+  const mayStop = !!access?.canStop && (canManage || current?.workspaceId === access.workspaceId);
   const manages = managesWorkspace(current?.role);
 
   const name = workflow.data?.name ?? job.data?.trigger.field.label;
@@ -226,8 +228,7 @@ function RunPage() {
         )}
         <RunContext runId={run.id} continueIn={continueWith(run, access, agents.data)} access={access} />
         <Standing run={run} waitsForRunner={access.waitsForRunner} spending={spending.data} manages={manages} />
-        {/* A manager stops a colleague's Job from a tab on its own workspace, as `runs.stop` checks: their own, from any. */}
-        {access.canStop && (canManage || current?.workspaceId === access.workspaceId) && (
+        {mayStop && (
           <div className="mt-3">
             <StopRun runId={run.id} status={run.status} />
           </div>
@@ -252,7 +253,7 @@ function RunPage() {
       {run.source === "agent" && <RunProof proof={run.proof} correcting={run.correcting} />}
       {run.source === "agent" && <RunDid runId={run.id} live={!run.finishedAt} succeeded={run.status === "succeeded"} />}
       {run.source === "agent" && <RunConsults runId={run.id} live={!run.finishedAt} />}
-      {run.source === "agent" && <RunHelpers runId={run.id} live={!run.finishedAt} />}
+      {run.source === "agent" && <RunHelpers runId={run.id} live={!run.finishedAt} stoppable={mayStop} />}
       {run.source === "agent" && !run.contentRemovedAt && <RunFiles messages={state.messages} />}
       {/* To a colleague its cards and lines speak of its person, as the chat's do: a Job in no conversation is its starter's. */}
       <ConversationPerson.Provider

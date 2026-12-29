@@ -1,17 +1,25 @@
-import type { HarnessEvent } from "@dispand/runner-protocol";
-import { and, count, eq, sql } from "drizzle-orm";
-import { recordAudit } from "../audit/record.ts";
-import type { Tx } from "../db/client.ts";
-import { jobHelpers, runs, triggers } from "../db/schema.ts";
-import { newId } from "../ids.ts";
-import { meter } from "../telemetry/index.ts";
+import { HELPER_STOP_PROTOCOL, type HarnessEvent } from "@dispand/runner-protocol";
+import { and, count, desc, eq, gt, inArray, sql } from "drizzle-orm";
+import { type AuditEntry, recordAudit, recordAuditAfter } from "../audit/record.ts";
+import type { Db, Tx } from "../db/client.ts";
+import { audit, jobHelpers, runners, runs, stepRuns, triggers, workspaces } from "../db/schema.ts";
 import { recordedPrivate } from "../triggers/access.ts";
+import { refuseHeld } from "../workspace/gate.ts";
+import { shareHolds } from "../workspace/hold.ts";
+import { newId } from "../ids.ts";
+import { message } from "../messages/index.ts";
+import { emitLog, inSpan, meter, tracer } from "../telemetry/index.ts";
+import { EngineError } from "./errors.ts";
+import type { HarnessAdapter } from "./harness.ts";
+import { ACTIVE_STEP } from "./step-status.ts";
 
 // A Job's helpers (protocol 69): what Claude Code's `Agent` starts inside a session is part of its Job, with the Job's tools,
 // approvals and budget. Its runner reports each one as it goes; this keeps them for the Job's page (`jobs.helpers`), and the
 // Audit has its start and its end, never what it was asked or wrote.
 
 const counts = meter("engine");
+const traces = tracer("engine");
+const errorKind = (err: unknown) => (err instanceof EngineError ? err.code : "internal");
 
 /** How many helpers a Job keeps: later ones are neither kept nor audited. */
 export const MAX_HELPERS = 100;
@@ -127,4 +135,96 @@ export async function helperEvent(tx: Tx, step: Step, event: Extract<HarnessEven
       .set({ text: sql`right(${jobHelpers.text} || case when ${jobHelpers.text} = '' then '' else E'\n\n' end || ${event.text}, ${MAX_HELPER_TEXT})` })
       .where(and(eq(jobHelpers.stepRunId, step.id), eq(jobHelpers.key, event.helperId)));
   return null;
+}
+
+/**
+ * Someone who may stop the Job stops one of its helpers (`runs.stopHelper`): its runner is told, and the session and its turn go
+ * on. `requested` once told; its end comes from its session, as its helper's report. `stale`: it had ended, or its session.
+ */
+export async function stopHelper(
+  db: Db,
+  adapter: HarnessAdapter,
+  input: { runId: string; helperId: string; userId: string },
+  refused: (tx: Tx, runId: string) => Promise<boolean>,
+): Promise<{ outcome: "requested" | "stale" | "failed" }> {
+  const { runId, helperId } = input;
+  return inSpan(traces, "engine.helper.stop", { "dispand.run.id": runId }, errorKind, async (span) => {
+    const asked = await db.transaction((tx) => askStop(tx, input, refused));
+    // Its id is told once it names a helper of this Job: never what a caller made up.
+    if (asked.kind !== "stale") span.setAttribute("dispand.helper.id", helperId);
+    // Sent once the request is recorded, no connection held meanwhile: a runner slow to read keeps no one else waiting.
+    const outcome = asked.kind === "send" ? await send(db, adapter, asked) : asked.kind;
+    span.setAttribute("dispand.result", outcome);
+    const seen = outcome === "stale" ? {} : { "dispand.helper.id": helperId };
+    emitLog("engine", outcome === "failed" ? "warn" : "info", "helper stop", { "dispand.run.id": runId, ...seen, "dispand.result": outcome });
+    return { outcome };
+  });
+}
+
+/** How long after one stop of a helper another is only the same: nothing more sent or audited. */
+const STOP_AGAIN_MS = 15_000;
+
+type Asked = { kind: "stale" | "requested" | "failed" } | { kind: "send"; sessionId: string; runnerId: string; key: string; entry: AuditEntry };
+
+/**
+ * The stop recorded, under its workspace's hold and its helper's row lock: two at once are one, the second finding the first's
+ * row. The row keeps what hides the Job's from those who may not see it: its agent and its trigger, private or not.
+ */
+async function askStop(
+  tx: Tx,
+  { runId, helperId, userId }: { runId: string; helperId: string; userId: string },
+  refused: (tx: Tx, runId: string) => Promise<boolean>,
+): Promise<Asked> {
+  const [run] = await tx.select({ workspaceId: runs.workspaceId, agentId: runs.agentId }).from(runs).where(eq(runs.id, runId));
+  if (!run) return { kind: "stale" };
+  // Its workspace's hold read before anything goes to its runner, and kept so until the Audit row is in (`workspace/hold.ts`).
+  await shareHolds(tx, [run.workspaceId]);
+  await refuseHeld(tx, eq(workspaces.id, run.workspaceId));
+  const [row] = await tx
+    .select({ key: jobHelpers.key, status: jobHelpers.status, sessionId: stepRuns.sessionId, runnerId: stepRuns.runnerId, protocol: runners.protocolVersion })
+    .from(jobHelpers)
+    .innerJoin(stepRuns, and(eq(stepRuns.id, jobHelpers.stepRunId), inArray(stepRuns.status, ACTIVE_STEP)))
+    .leftJoin(runners, eq(runners.id, stepRuns.runnerId))
+    .where(and(eq(jobHelpers.id, helperId), eq(jobHelpers.runId, runId)))
+    .for("update", { of: jobHelpers });
+  if (!row || row.status !== "running" || !row.sessionId || !row.runnerId) return { kind: "stale" };
+  // The install refuses the Job's organization: nothing goes to its runner, whichever workspace asks.
+  if (await refused(tx, runId)) throw new EngineError("FORBIDDEN", message("organization.refused"));
+  if ((row.protocol ?? 0) < HELPER_STOP_PROTOCOL) throw new EngineError("CLOSED", message("engine.helperStopTooOld"));
+  // Asked a moment ago: that one stands, told or failed, so asking again writes and sends nothing.
+  const [last] = await tx
+    .select({ status: sql<string>`${audit.details}->>'status'` })
+    .from(audit)
+    .where(
+      and(
+        eq(audit.jobId, runId),
+        eq(audit.action, "helper.stop"),
+        sql`${audit.details}->>'helperId' = ${helperId}`,
+        gt(audit.at, new Date(Date.now() - STOP_AGAIN_MS)),
+      ),
+    )
+    .orderBy(desc(audit.at), desc(audit.id))
+    .limit(1);
+  if (last) return { kind: last.status === "failed" ? "failed" : "requested" };
+  const { ownerId, trigger } = await whose(tx, runId);
+  const entry: AuditEntry = {
+    ownerId,
+    actor: { type: "user", userId },
+    agentId: run.agentId,
+    jobId: runId,
+    action: "helper.stop",
+    resource: { type: "job", id: runId },
+    details: { helperId, status: "requested", ...trigger },
+  };
+  await recordAudit(tx, entry);
+  return { kind: "send", sessionId: row.sessionId, runnerId: row.runnerId, key: row.key, entry };
+}
+
+/** The recorded stop sent to its runner; one that couldn't reach it is recorded failed too, and can be asked again past `STOP_AGAIN_MS`. */
+async function send(db: Db, adapter: HarnessAdapter, asked: Extract<Asked, { kind: "send" }>): Promise<"requested" | "failed"> {
+  const told = await (adapter.stopHelper?.(asked.sessionId, asked.runnerId, asked.key) ?? false);
+  if (!told) await recordAuditAfter(db, { ...asked.entry, result: "failed", details: { ...asked.entry.details, status: "failed" } });
+  const outcome = told ? "requested" : "failed";
+  counts.counter("dispand.helpers.stops").add(1, { "dispand.result": outcome });
+  return outcome;
 }

@@ -90,6 +90,11 @@ export class RoutingAdapter implements HarnessAdapter {
     return source === CLOUD_SOURCE ? Promise.resolve(false) : (this.cli.holdSession?.(sessionId, source, reason) ?? Promise.resolve(false));
   }
 
+  /** Only a runner's sessions report helpers. */
+  stopHelper(sessionId: string, source: string, helperId: string): Promise<boolean> {
+    return source === CLOUD_SOURCE ? Promise.resolve(false) : (this.cli.stopHelper?.(sessionId, source, helperId) ?? Promise.resolve(false));
+  }
+
   async interrupt(sessionId: string, turnId: string): Promise<InterruptOutcome> {
     return (await this.adapterOf(sessionId)).interrupt?.(sessionId, turnId) ?? "failed";
   }

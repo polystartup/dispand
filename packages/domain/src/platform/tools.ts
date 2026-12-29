@@ -1952,6 +1952,7 @@ export const NOT_TOOLS: string[] = [
   "runs.removeQueued",
   "runs.interruptChat",
   "runs.stop",
+  "runs.stopHelper",
   // Ending a Job's wait or moving its deadline: a person's call on that Job, never an agent's for them.
   "runs.goOn",
   "runs.changeDeadline",

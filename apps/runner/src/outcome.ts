@@ -32,6 +32,8 @@ export type HarnessSession = {
   steer?(turnId: string, text: string, n?: number): Promise<"steered" | "queued">;
   commands?(): Promise<import("@dispand/runner-protocol").HarnessCommand[]>;
   narrowPermissions?(servers: SessionToolPermissions[]): void;
+  /** Stops one of its helpers still running (protocol 70): the session goes on. Absent: its CLI's helpers aren't reported. */
+  stopHelper?(helperId: string): Promise<void>;
   /** Answers a question the session emitted. */
   answer(questionId: string, answer: Answer, n?: number): void;
   interrupt(turnId?: string): Promise<"requested" | "stale" | "failed" | void>;

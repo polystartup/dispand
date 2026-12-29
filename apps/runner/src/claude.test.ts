@@ -3128,6 +3128,47 @@ test("claude › a hold stops the CLI's background tasks without waiting for the
   await session.done;
 });
 
+test("claude › stopping one helper stops its task alone, and nothing for a shell, a helper ended or one unknown", async () => {
+  let stoppedTasks: string[] = [];
+  const started = (task_id: string, task_type: string) =>
+    ({
+      type: "system",
+      subtype: "task_started",
+      task_id,
+      task_type,
+      description: "",
+      tool_use_id: `call-${task_id}`,
+      session_id: "cli-1",
+      uuid: "00000000-0000-0000-0000-000000000009",
+    }) as unknown as SDKMessage;
+  const fake = fakeQuery(async function* ({ next, stopped }) {
+    stoppedTasks = stopped;
+    await next();
+    yield init;
+    yield started("agent_1", "local_agent");
+    yield started("agent_2", "local_agent");
+    yield started("shell_1", "local_bash");
+    yield {
+      type: "system",
+      subtype: "task_notification",
+      task_id: "agent_2",
+      status: "completed",
+      output_file: "",
+      summary: "",
+      session_id: "cli-1",
+      uuid: "00000000-0000-0000-0000-00000000000a",
+    } as unknown as SDKMessage;
+    yield result();
+    await next();
+  });
+  const { events, session } = run(start, fake.query);
+  await vi.waitFor(() => expect(events.at(-1)).toEqual(expect.objectContaining({ type: "turn-end" })));
+  for (const id of ["shell_1", "agent_2", "nobody", "agent_1"]) await session.stopHelper!(id);
+  expect(stoppedTasks).toEqual(["agent_1"]);
+  session.close();
+  await session.done;
+});
+
 test("claude › a session works while its background agent outlives its turn, and until the turn that reads its result starts, so a drain waits for it", async () => {
   const gates = [0, 1, 2].map(() => {
     let open!: () => void;

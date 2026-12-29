@@ -519,6 +519,9 @@ test('a message for a session that isn\'t running gets one "not running" error p
     }
   };
   const notRunning = (id: string) => [id, { type: "error", kind: "not-running", message: "the session is not running on this runner" }];
+  // Stopping one helper of a session that isn't here asks Dispand for nothing: no resume for it.
+  await sessions.handle({ type: "session.stopHelper", sessionId: "ses_gone", helperId: "t1/r1" });
+  expect(events).toEqual([]);
   await flood("ses_gone");
   await flood("ses_other");
   expect(events).toEqual([notRunning("ses_gone"), notRunning("ses_other")]);

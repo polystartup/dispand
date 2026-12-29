@@ -90,7 +90,8 @@
     },
     "helper": {
       "started": "Assistant lancé",
-      "ended": "Assistant terminé"
+      "ended": "Assistant terminé",
+      "stop": "Arrêt d’un assistant demandé"
     },
     "conversation": {
       "setupPostponed": "Mise en place retirée de la boîte de réception",

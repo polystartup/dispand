@@ -188,3 +188,16 @@ test("a task resumed after a pause ends its earlier run: no helper is left runni
     ["t1/r2", "running"],
   ]);
 });
+
+test("a helper's task is known while it runs, as its current run, and never for another task", () => {
+  const helpers = claudeHelpers(() => undefined);
+  helpers.read(started("t1", { run_id: "r1" }));
+  helpers.read(started("sh", { task_type: "local_bash" }));
+  expect(helpers.taskOf("t1/r1")).toBe("t1");
+  expect(helpers.taskOf("sh")).toBeUndefined();
+  helpers.read({ ...(notification("t1", "completed") as object), run_id: "r1" } as unknown as SDKMessage);
+  expect(helpers.taskOf("t1/r1")).toBeUndefined();
+  helpers.read(started("t1", { run_id: "r2" }));
+  expect(helpers.taskOf("t1/r1")).toBeUndefined();
+  expect(helpers.taskOf("t1/r2")).toBe("t1");
+});

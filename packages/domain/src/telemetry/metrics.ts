@@ -125,6 +125,7 @@ export const METRICS = {
   // A Job's helpers (`engine/helpers.ts`): started, and how each ended (completed, failed, stopped).
   "dispand.helpers.started": [],
   "dispand.helpers.ended": ["dispand.helper.status"],
+  "dispand.helpers.stops": ["dispand.result"],
   // A Job that received outside text and asks before every change from then on (`engine/steering.ts`), by what steered it.
   "dispand.jobs.steered": ["dispand.steer.kind"],
   // A run that used a table only managers open, which only they read from then on (`engine/managers-mark.ts`).

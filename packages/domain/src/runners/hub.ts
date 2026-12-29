@@ -291,9 +291,10 @@ export class RunnerHub {
    * has none, the write fails, or it was built for another connection (`on`, as `sendInput` pins one).
    * A numbered input goes through `sendInput` instead.
    */
-  async send(runnerId: string, msg: Exclude<ServerToRunner, { n: number }>, on?: string): Promise<string | false> {
+  /** `minProtocol`: not sent to a connection on an older protocol, which would drop it. */
+  async send(runnerId: string, msg: Exclude<ServerToRunner, { n: number }>, on?: string, minProtocol = 0): Promise<string | false> {
     const conn = this.connections.get(runnerId);
-    if (!conn?.ready || (on !== undefined && conn.id !== on)) return false;
+    if (!conn?.ready || (on !== undefined && conn.id !== on) || conn.protocol < minProtocol) return false;
     try {
       await this.write(conn.ws, msg);
       return conn.id;
