@@ -6,6 +6,7 @@ import { rendered } from "../messages/index.ts";
 import { type PushPayload, PushSender, pushTargets } from "../push/sender.ts";
 import { router } from "../rpc/router.ts";
 import { launchedStep } from "../runners/test-support.ts";
+import { PRIVATE_NAME } from "../triggers/access.ts";
 import { privateMail } from "../triggers/test-support-private.ts";
 import { hiddenSource } from "./items.ts";
 import { reconcileJobLimits } from "./job-items.ts";
@@ -189,6 +190,33 @@ test("a private trigger's waiting changes › no manager is told how many wait a
   expect((await waits(s.pat)).items).toHaveLength(2);
   for (const context of [s.mia, s.owner, s.sam]) expect((await waits(context)).items).toEqual([]);
   expect(await s.db.select().from(audit).where(eq(audit.action, "budget.stopped"))).toEqual([]);
+});
+
+test("a private trigger's paused Jobs › at a budget, a manager counts them among other Jobs, with no trigger, id or time; its owner reads them", async () => {
+  const s = await setup();
+  // Pat's private trigger on Clerk, which everyone uses, and a Job it made, its own conversation, paused at the workspace's budget.
+  const onClerk = await s.make(s.pat, s.CONFIGS.button, { access: "private" });
+  await s.db.insert(runs).values({
+    id: "run_private",
+    workspaceId: s.workspaceId,
+    ownerId: "pat",
+    source: "agent",
+    version: 1,
+    agentId: onClerk.agentId,
+    status: "running",
+    triggerId: onClerk.id,
+    jobTriggerId: onClerk.id,
+    jobTriggerName: PRIVATE_NAME,
+    conversationId: "run_private",
+  });
+  const by = { scope: "workspace", period: "month" } as const;
+  await s.db
+    .insert(stepRuns)
+    .values({ id: "step_private", runId: "run_private", nodeId: "n", status: "pending", pendingAction: { kind: "start", paused: "budget", by } as never });
+  const waits = (context: typeof s.pat) => call(router.spending.waits, { subject: { scope: "workspace" } }, { context });
+  expect((await waits(s.pat)).triggers).toMatchObject([{ triggerId: onClerk.id, count: 1, runIds: ["run_private"] }]);
+  for (const context of [s.mia, s.owner]) expect(await waits(context)).toMatchObject({ started: null, triggers: [], otherJobs: 1 });
+  expect(await waits(s.sam)).toMatchObject({ started: null, triggers: [], otherJobs: 0 });
 });
 
 test("a private agent's use › a member is told of no private agent: its calls are in “Other”, with no harness; who manages the workspace reads that one made them, on no harness either, its owner of which model", async () => {

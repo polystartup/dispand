@@ -482,7 +482,7 @@ test("what waits counts each change an enabled trigger would start for, and no o
   ).toHaveLength(1);
 });
 
-test("what waits names a private trigger to its owner alone: another manager reads that one is there", async () => {
+test("what waits tells of a private trigger to its owner alone: another manager reads nothing of it", async () => {
   const s = await desk();
   const { context, db } = s;
   const mo = naming(await personContext(context, "user_mo", "manager"), context);
@@ -498,7 +498,7 @@ test("what waits names a private trigger to its owner alone: another manager rea
     return { items: items.map((i) => i.name), schedules: (schedules ?? []).map((i) => i.name).sort() };
   };
   expect(await names(context)).toEqual({ items: ["Leads"], schedules: ["Digest", "Hourly"] });
-  expect(await names({ ...mo, engine: context.engine, now: context.now })).toEqual({ items: [PRIVATE_NAME], schedules: ["Digest", PRIVATE_NAME].sort() });
+  expect(await names({ ...mo, engine: context.engine, now: context.now })).toEqual({ items: [], schedules: ["Digest"] });
 });
 
 test("another workspace of the organization goes on", async () => {

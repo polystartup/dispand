@@ -1,4 +1,4 @@
-import { and, count, eq, isNull, max, min, sql } from "drizzle-orm";
+import { and, count, eq, isNull, max, min, type SQL, sql } from "drizzle-orm";
 import { recordAudit } from "../audit/record.ts";
 import type { Db } from "../db/client.ts";
 import { agents, eventFires, events, pollItems, schedules, triggers, user, workflows, workspaces } from "../db/schema.ts";
@@ -22,13 +22,17 @@ const watched = sql`${triggers.config}->>'tableId' = ${events.tableId}
     or exists (select 1 from jsonb_array_elements(${triggers.config}->'fields') field where ${events.changedFieldIds} @> field))
   and ${events.actorAgentId} is distinct from ${triggers.agentId}`;
 
-/** What a workspace's enabled triggers and schedules have waiting, by trigger, oldest first: a schedule is one, however many times it missed. */
+/**
+ * What a workspace's enabled triggers and schedules have waiting, by trigger, oldest first: a schedule is one, however many times it missed.
+ * Of the triggers `open` to the reader (`openTrigger`) alone: nothing of another person's private one, to who manages the workspace either.
+ */
 export async function automationsWait(
   db: Db,
   workspaceId: string,
+  open: SQL,
   now = new Date(),
 ): Promise<Pick<WhatWaits, "items"> & Required<Pick<WhatWaits, "schedules">>> {
-  const ours = and(eq(agents.workspaceId, workspaceId), eq(triggers.enabled, true));
+  const ours = and(eq(agents.workspaceId, workspaceId), eq(triggers.enabled, true), open);
   // Private names as records leave them (`recordedNameSql`): the reader's own come back where they are told (`privateTriggers`).
   const of = { triggerId: triggers.id, name: recordedNameSql, n: count() };
   const polled = await db
@@ -76,7 +80,7 @@ export async function automationsWait(
     }
   return {
     items: [...items.values()].sort((a, b) => a.firstSeen.getTime() - b.firstSeen.getTime()),
-    schedules: await schedulesMissed(db, workspaceId, now),
+    schedules: await schedulesMissed(db, workspaceId, now, open),
   };
 }
 
@@ -107,14 +111,14 @@ export const waitingCounted = (workspaceId: string) => {
   ) waiting order by at limit ${enough}) counted`;
 };
 
-/** The enabled schedules with a time missed since they were last looked at, and the first one, since when each waits: due alone isn't enough, as a budget's change makes every one due (`BudgetHolds.budgetChanged`). */
-async function schedulesMissed(db: Db, workspaceId: string, now: Date): Promise<NonNullable<WhatWaits["schedules"]>> {
+/** The enabled schedules (of the triggers `open` to a reader, when given) with a time missed since they were last looked at, and the first one, since when each waits: due alone isn't enough, as a budget's change makes every one due (`BudgetHolds.budgetChanged`). */
+async function schedulesMissed(db: Db, workspaceId: string, now: Date, open?: SQL): Promise<NonNullable<WhatWaits["schedules"]>> {
   const due = [
     ...(await db
       .select({ id: triggers.id, name: recordedNameSql, config: triggers.config, checked: triggers.lastCheckedAt })
       .from(triggers)
       .innerJoin(agents, eq(agents.id, triggers.agentId))
-      .where(and(eq(agents.workspaceId, workspaceId), dueTriggerTime(db, "schedule", now)))),
+      .where(and(eq(agents.workspaceId, workspaceId), dueTriggerTime(db, "schedule", now), open))),
     ...(await db
       .select({ id: workflows.id, name: workflows.name, config: { cron: schedules.cron, timezone: schedules.timezone }, checked: schedules.lastCheckedAt })
       .from(schedules)
