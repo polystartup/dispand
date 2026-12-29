@@ -800,6 +800,7 @@
     "contextFull": "Ce Job accepte {{max}} de vos messages au plus, et 1 Mo de texte en tout. Pour en dire plus, utilisez Continuer dans une conversation une fois qu’il est terminé.",
     "chatOver": "La conversation est terminée.",
     "laterAgentGone": "Cette conversation ne peut pas continuer : une étape suivante utilise un agent qui n’existe plus. Relancez le workflow.",
+    "helperStopTooOld": "Le runner de ce Job est trop ancien pour arrêter un seul assistant : mettez-le à jour, ou arrêtez le Job.",
     "chatRemoved": "La conservation des données a effacé le contenu de cette conversation : commencez-en une nouvelle.",
     "queuedGone": "Ce message en attente a déjà été envoyé ou retiré.",
     "steerUnavailable": "Ce message ne peut pas rejoindre le tour de l’agent maintenant : il partira à la fin du tour.",

@@ -161,6 +161,8 @@ export interface HarnessAdapter<H extends Harness = Harness> {
    * other, and a `held` turn-end says so once no call of its turns is in flight. `source`: where it runs.
    */
   holdSession?(sessionId: string, source: string, reason: HoldReason): Promise<boolean>;
+  /** Stops one helper of a live session (protocol 70), `helperId` its session's own: true once its runner was told. */
+  stopHelper?(sessionId: string, source: string, helperId: string): Promise<boolean>;
   /**
    * Ends the session now, whatever it is doing; true once the harness was told (or has no such
    * session). `source` is where it runs (a runner id, or `CLOUD_SOURCE`): its step may be gone.

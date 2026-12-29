@@ -10,6 +10,9 @@
     "toolCalls_one": "{{count}} tool call",
     "toolCalls_other": "{{count}} tool calls",
     "asked": "Asked",
+    "stop": "Stop",
+    "stopping": "Stopping…",
+    "stopFailed": "Its runner couldn't be reached: try again in a few seconds.",
     "wrote": "What it wrote"
   },
   "consultedBy": "Consulted by {{agent}}",

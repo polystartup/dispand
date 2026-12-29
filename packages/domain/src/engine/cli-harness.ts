@@ -1,5 +1,6 @@
 import {
   GIT_RELAY_PROTOCOL,
+  HELPER_STOP_PROTOCOL,
   mcpActionName,
   NATIVE_VIEW_PROTOCOL,
   parseRule,
@@ -506,6 +507,10 @@ export class CliHarnessAdapter implements HarnessAdapter<CliHarness> {
 
   holdSession(sessionId: string, runnerId: string, reason: HoldReason): Promise<boolean> {
     return this.deliver(runnerId, { type: "session.interrupt", sessionId, hold: reason });
+  }
+
+  stopHelper(sessionId: string, runnerId: string, helperId: string): Promise<boolean> {
+    return this.hub.send(runnerId, { type: "session.stopHelper", sessionId, helperId }, undefined, HELPER_STOP_PROTOCOL).then((sent) => !!sent);
   }
 
   async interrupt(sessionId: string, turnId: string): Promise<InterruptOutcome> {

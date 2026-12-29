@@ -70,6 +70,8 @@ On Claude Code, the agent can start helpers: subagents that work on part of the 
 
 The Job page lists them under **Helpers**, each with its state (**Running**, **Succeeded**, **Failed** or **Stopped**), what it was started for, how long it took, its model, how many tool calls it made and what it cost. A helper that another helper started is listed under it. Open a helper to read what it was asked (its first 8,000 characters) and the end of what it wrote (its last 20,000). Everyone who can read the Job can read its helpers. Audit has a row when each helper starts and ends, never what it was asked or wrote. A helper still running when its session or its Job ends shows as **Stopped**. A Job keeps its first 100 helpers; later ones aren't listed.
 
+To stop one helper still running, select **Stop** on its row: the Job and its other helpers go on. Anyone who can stop the Job can stop its helpers, and Audit records who asked. A runner older than this version can't stop one helper alone: stop the Job instead.
+
 When your [retention](../workspace/retention.md) settings remove a Job's content, its helpers go with it.
 
 A Job that belongs to someone else opens read-only: "Read-only: this run belongs to {name}."

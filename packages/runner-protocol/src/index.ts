@@ -34,6 +34,7 @@ export {
   HoldReason,
   InputNumber,
   MAX_HELPER_MODELS,
+  HELPER_STOP_PROTOCOL,
   MAX_HELPER_MS,
   MAX_USAGE_CALLS,
   MAX_USAGE_MODEL,

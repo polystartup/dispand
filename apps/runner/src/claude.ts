@@ -1025,7 +1025,7 @@ function claudeMessages(ctx: {
     if (lifecycle.type === "command_lifecycle" && lifecycle.state === "started" && typeof lifecycle.command_uuid === "string")
       input.steersTaken([lifecycle.command_uuid]);
   }
-  return { read, toolsInFlight: () => toolNames.size + subagentCalls.size };
+  return { read, toolsInFlight: () => toolNames.size + subagentCalls.size, helperTask: helpers.taskOf };
 }
 
 /** A turn's end, from its result: what it answered, whether a steer goes on with it, and the outcome's turn end. */
@@ -1239,6 +1239,11 @@ function turnInputs(emit: (e: HarnessEvent) => void) {
   };
 }
 
+/** Stops `task`, when there is one. */
+async function stopTaskOf(q: { stopTask(taskId: string): Promise<void> }, task: string | undefined): Promise<void> {
+  if (task) await q.stopTask(task);
+}
+
 /**
  * Runs one Claude Code session through the Agent SDK, which spawns the machine's signed-in
  * `claude`. Permission prompts and `AskUserQuestion` become `question` events; the agent hands
@@ -1391,6 +1396,8 @@ export function startClaudeSession(start: ClaudeSessionStart, cwd: string, sessi
     // Not while a question waits either: the engine would keep it open.
     steer: (target, text, n) => input.steer(text, () => target === state.reportedTurnId && questions.waiting() === 0, n),
     narrowPermissions: tools.narrow,
+    // Only a helper it reported, still running: never a shell command or the session itself. Its end comes as its task's.
+    stopHelper: (helperId) => stopTaskOf(q, messages.helperTask(helperId)),
     answer: (questionId, answer, n) => answeredInputs.answer(questions.answer(questionId, answer), n),
     interrupt: async (target) => {
       // The SDK cannot bind its interrupt to a turn. Only legacy internal calls may use it.

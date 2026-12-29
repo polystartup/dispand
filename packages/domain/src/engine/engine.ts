@@ -72,7 +72,7 @@ import {
 } from "../db/schema.ts";
 import { PendingAction } from "../db/jsonb.ts";
 import { newId } from "../ids.ts";
-import { helperEvent, helpersStopped } from "./helpers.ts";
+import { helperEvent, helpersStopped, stopHelper } from "./helpers.ts";
 import { errorKind, logError } from "../log.ts";
 import type { DataEvents } from "../data/events.ts";
 import { uncertainCalls } from "../tools/effects.ts";
@@ -1211,6 +1211,11 @@ export class Engine {
   /** Completes a quiet chat and retires its harness while the transcript is still resumable (`Chats.settleIdleChats`). */
   settleIdleChats(): Promise<void> {
     return this.chats.settleIdleChats();
+  }
+
+  /** Stops one helper of a Job, whose session goes on (`helpers.ts`). */
+  stopHelper(input: { runId: string; helperId: string; userId: string }) {
+    return stopHelper(this.db, this.adapter, input, (tx, runId) => refusedRun(tx, runId, this.refused));
   }
 
   /** Stops the reported turn, without ending its Job or treating a pending question as approved (`Chats.interruptChat`). */

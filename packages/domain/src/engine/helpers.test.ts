@@ -2,13 +2,15 @@ import { call } from "@orpc/server";
 import type { HarnessEvent, ServerToRunner } from "@dispand/runner-protocol";
 import { and, eq, sql } from "drizzle-orm";
 import { expect, onTestFinished, test, vi } from "vitest";
-import { audit, jobHelpers, runs, triggers } from "../db/schema.ts";
+import { HELPER_STOP_PROTOCOL } from "@dispand/runner-protocol";
+import { audit, jobHelpers, runners, runs, triggers } from "../db/schema.ts";
 import { PRIVATE_NAME } from "../triggers/access.ts";
 import { router } from "../rpc/router.ts";
-import { ownerContext, personContext, recordingHub, runnerWithClis } from "../runners/test-support.ts";
+import { ownerContext, personContext, recordingHub, refusing, runnerWithClis } from "../runners/test-support.ts";
 import { CliHarnessAdapter } from "./cli-harness.ts";
 import { Engine } from "./engine.ts";
-import { MAX_HELPER_TEXT, MAX_HELPERS } from "./helpers.ts";
+import type { HarnessAdapter } from "./harness.ts";
+import { MAX_HELPER_TEXT, MAX_HELPERS, stopHelper } from "./helpers.ts";
 
 /** Ana's Job on a Claude Code runner, started and live, with what its session reports. */
 async function setup() {
@@ -33,7 +35,7 @@ async function setup() {
   let seq = 0;
   const report = (event: HarnessEvent) => engine.onHarnessEvent(sessionId, event, { runnerId, seq: ++seq });
   const helpers = (as: typeof ana) => call(router.jobs.helpers, { runId }, { context: as });
-  return { owner, ana, bo, runId, report, helpers };
+  return { owner, ana, bo, runId, runnerId, sent, report, helpers };
 }
 
 const usage = { model: "claude-haiku-4-5", input: 1_000_000, cacheRead: 0, cacheWrite: 0, cacheWrite1h: 0, output: 0 };
@@ -138,4 +140,54 @@ test("a helper's Audit rows name its Job's trigger: one deleted since, as a priv
     .where(and(eq(audit.jobId, s.runId), sql`${audit.action} like 'helper.%'`));
   expect(rows.find((r) => r.action === "helper.started")!.details).toEqual({ helperId: expect.any(String), triggerId: run!.triggerId });
   expect(rows.find((r) => r.action === "helper.ended")!.details).toMatchObject({ triggerId: run!.triggerId, triggerName: PRIVATE_NAME });
+});
+
+test("whoever may stop the Job stops one helper still running: its runner is told, the stop audited; anyone else may not", async () => {
+  const s = await setup();
+  await s.report({ type: "helper", helperId: "t1/r1", status: "running", description: "Long work" });
+  const [helper] = await s.helpers(s.ana);
+  const stop = (as: typeof s.ana) => call(router.runs.stopHelper, { runId: s.runId, helperId: helper!.id }, { context: as });
+  // A runner too old to stop one helper alone: the Job is to be stopped instead.
+  await expect(stop(s.ana)).rejects.toThrow(/too old/);
+  await s.owner.db.update(runners).set({ protocolVersion: HELPER_STOP_PROTOCOL }).where(eq(runners.id, s.runnerId));
+  await expect(stop(s.bo)).rejects.toMatchObject({ code: "NOT_FOUND" });
+  // The install refuses the Job's organization: nothing goes to its runner.
+  const lift = refusing(s.owner.db, s.owner.organizationId, { key: "organization.refused", link: "https://example.com/refused" });
+  await expect(stop(s.ana)).rejects.toMatchObject({ code: "FORBIDDEN" });
+  lift();
+  expect(s.sent.filter((m) => m.type === "session.stopHelper")).toEqual([]);
+  expect(await stop(s.ana)).toEqual({ outcome: "requested" });
+  // Asked again at once: the first stands, with nothing more sent or audited.
+  expect(await stop(s.ana)).toEqual({ outcome: "requested" });
+  expect(s.sent.filter((m) => m.type === "session.stopHelper")).toEqual([expect.objectContaining({ helperId: "t1/r1" })]);
+  const [row, ...more] = await s.owner.db
+    .select({ details: audit.details, actor: audit.actor, agentId: audit.actorAgentId })
+    .from(audit)
+    .where(and(eq(audit.jobId, s.runId), eq(audit.action, "helper.stop")));
+  // With what hides the Job's rows from who may not see it: its agent and its trigger.
+  expect(row).toMatchObject({
+    details: { helperId: helper!.id, status: "requested", triggerId: expect.any(String) },
+    actor: { type: "user" },
+    agentId: expect.any(String),
+  });
+  expect(more).toEqual([]);
+  // Ended: nothing more to stop.
+  await s.report({ type: "helper", helperId: "t1/r1", status: "stopped" });
+  expect(await stop(s.ana)).toEqual({ outcome: "stale" });
+});
+
+test("a stop its runner couldn't get is audited failed once: asked again at once, it is the same, with nothing more written", async () => {
+  const s = await setup();
+  await s.report({ type: "helper", helperId: "t1/r1", status: "running" });
+  const [helper] = await s.helpers(s.ana);
+  await s.owner.db.update(runners).set({ protocolVersion: HELPER_STOP_PROTOCOL }).where(eq(runners.id, s.runnerId));
+  const away = { stopHelper: async () => false } as unknown as HarnessAdapter;
+  const stop = () => stopHelper(s.owner.db, away, { runId: s.runId, helperId: helper!.id, userId: s.ana.ownerId }, async () => false);
+  expect(await stop()).toEqual({ outcome: "failed" });
+  expect(await stop()).toEqual({ outcome: "failed" });
+  const rows = await s.owner.db
+    .select({ details: audit.details })
+    .from(audit)
+    .where(and(eq(audit.jobId, s.runId), eq(audit.action, "helper.stop")));
+  expect(rows.map((r) => (r.details as { status: string }).status).sort()).toEqual(["failed", "requested"]);
 });

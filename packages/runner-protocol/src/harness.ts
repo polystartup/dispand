@@ -163,6 +163,8 @@ export type HelperStatus = z.infer<typeof HelperStatus>;
 export const MAX_HELPER_MS = 7 * 24 * 3600 * 1000;
 /** The models one helper's usage names at most. */
 export const MAX_HELPER_MODELS = 5;
+/** The first version whose runners stop one helper (`session.stopHelper`): the server sends it only to one. */
+export const HELPER_STOP_PROTOCOL = 70;
 
 /** What a harness session reports while it runs. */
 export const HarnessEvent = z.discriminatedUnion("type", [

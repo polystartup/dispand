@@ -54,12 +54,12 @@ export type HarnessCommand = z.infer<typeof HarnessCommands>[number];
  * Sent by the runner as the `Dispand-Protocol` header when it connects. Bumped by every change to
  * the messages; the hub turns away runners older than `OLDEST_PROTOCOL_VERSION`.
  */
-export const PROTOCOL_VERSION = 69;
+export const PROTOCOL_VERSION = 70;
 /**
  * The oldest runner the hub still takes: every message the server sends is one it parses and honors,
  * and what it sends lacks only fields the server can do without (48 added a call's `args`, 49 a command's
  * `enabled`, 50 a usage report's `calls`, 51 the runner's `plan.limits`; 52 pairs through browser approval, `/runner/pair` and
- * `/runner/pair-collect`, which an already paired runner never calls; 53 a personal subscription's `plan.limits`, which the server sends nothing for; 56 `marksReadOnly`, whose marks from an older runner the server drops; 58 `files.fetch`, sent only to a runner on 58 or later, `FILES_FETCH_PROTOCOL`; 59 `files.send`, likewise, `FILES_SEND_PROTOCOL`; 60 changes no message, `SANDBOX_IMAGE_PROTOCOL`; 61 the runner's `runner.disk`; 63 a stopping runner's `runner.draining`, and `runner.hold`, sent only to a runner on 63 or later, `DRAIN_PROTOCOL`; 64 `browser.watch`, likewise from 64, `BROWSER_WATCH_PROTOCOL`; 65 relays a session's Git to the server, `GIT_RELAY_PROTOCOL`, and narrows a session once its Job holds private code, `session.narrow`, sent only to a runner on 65 or later; 66 `check.run`, sent only to a runner on 66 or later, `CHECK_PROTOCOL`; 67 `check.stop`, likewise from 67, `CHECK_STOP_PROTOCOL`; 68 a check through the Git gateway (`check.run`'s `gateway`), likewise from 68, `CHECK_GATEWAY_PROTOCOL`; 69 the runner's `helper` and `helper-text`). A change an older runner can't parse or honor raises it to `PROTOCOL_VERSION`.
+ * `/runner/pair-collect`, which an already paired runner never calls; 53 a personal subscription's `plan.limits`, which the server sends nothing for; 56 `marksReadOnly`, whose marks from an older runner the server drops; 58 `files.fetch`, sent only to a runner on 58 or later, `FILES_FETCH_PROTOCOL`; 59 `files.send`, likewise, `FILES_SEND_PROTOCOL`; 60 changes no message, `SANDBOX_IMAGE_PROTOCOL`; 61 the runner's `runner.disk`; 63 a stopping runner's `runner.draining`, and `runner.hold`, sent only to a runner on 63 or later, `DRAIN_PROTOCOL`; 64 `browser.watch`, likewise from 64, `BROWSER_WATCH_PROTOCOL`; 65 relays a session's Git to the server, `GIT_RELAY_PROTOCOL`, and narrows a session once its Job holds private code, `session.narrow`, sent only to a runner on 65 or later; 66 `check.run`, sent only to a runner on 66 or later, `CHECK_PROTOCOL`; 67 `check.stop`, likewise from 67, `CHECK_STOP_PROTOCOL`; 68 a check through the Git gateway (`check.run`'s `gateway`), likewise from 68, `CHECK_GATEWAY_PROTOCOL`; 69 the runner's `helper` and `helper-text`; 70 `session.stopHelper`, sent only to a runner on 70 or later, `HELPER_STOP_PROTOCOL`). A change an older runner can't parse or honor raises it to `PROTOCOL_VERSION`.
  */
 export const OLDEST_PROTOCOL_VERSION = 47;
 /** Whether the hub takes a runner that connects with protocol `version`. */
@@ -112,7 +112,7 @@ export const STEERED_START_PROTOCOL = 46;
  * test until this is set again, so whoever makes one bumps `PROTOCOL_VERSION`, and decides here
  * whether `OLDEST_PROTOCOL_VERSION` goes up with it (a runner before it can't parse or honor the change).
  */
-export const PROTOCOL_DIGEST = "sha256:dbe2a0ab209b59964f4af11cc085283197dde254cc3d73101dba04ccbcac4105";
+export const PROTOCOL_DIGEST = "sha256:3a3bc15e3d606c87a701b5df39eb72a0e8a0c3071647dde6924ccb0b8dc0d8fc";
 
 /** A message that isn't valid JSON or doesn't match the protocol. */
 export class ProtocolError extends Error {
@@ -436,6 +436,8 @@ export const ServerToRunner = z.discriminatedUnion("type", [
     .refine((message) => message.hold === undefined || message.turnId === undefined, "a hold is never targeted"),
   /** Ends the session now (its run was stopped): the CLI is stopped, and nothing is said back for a session that isn't running. */
   z.object({ type: z.literal("session.stop"), sessionId: id() }),
+  /** Stops one helper of a live session (`HELPER_STOP_PROTOCOL`): the session and its turn go on, and its end comes as a `helper` event. */
+  z.object({ type: z.literal("session.stopHelper"), sessionId: id(), helperId: id() }),
   z.object({ type: z.literal("ack"), seq: z.int().min(0).max(MAX_SEQ) }),
   /** Lists a runner tool's actions, its own server's (by name) or a plugin's (not numbered, not acked: a lost reply times out on the server). */
   z.object({ type: z.literal("tool.discover"), requestId: id().min(1), tool: z.union([McpServerName, PluginServer]) }),

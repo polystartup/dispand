@@ -42,6 +42,7 @@ const LAUNCHES = {
   "session.answer": false,
   "session.interrupt": false,
   "session.stop": false,
+  "session.stopHelper": false,
   // Frames of a running session's browser: it starts nothing.
   "browser.watch": false,
   ack: false,

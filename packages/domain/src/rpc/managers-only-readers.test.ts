@@ -151,7 +151,7 @@ const OTHERS: Record<string, string[]> = {
   "a run's record, or what a person says in one: what a Job was given of a table stays in it": [
     ...paths(
       "runs",
-      "access moved agentUpdated instructions start sendChat addContext setChatSelection steerQueued editQueued removeQueued interruptChat stop goOn changeDeadline",
+      "access moved agentUpdated instructions start sendChat addContext setChatSelection steerQueued editQueued removeQueued interruptChat stop stopHelper goOn changeDeadline",
     ),
     ...paths("runs", "share unshare list conversations failures acknowledge"),
     ...paths("jobs", "start def consults helpers list get did rerun continueOnSubscription continuePastPlanLimit"),

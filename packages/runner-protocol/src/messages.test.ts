@@ -35,6 +35,7 @@ const KINDS = {
   "session.answer": "numbered",
   "session.permissions": "idempotent",
   "session.stop": "idempotent",
+  "session.stopHelper": "idempotent",
   "grant.end": "idempotent",
   "runner.hold": "idempotent",
   "browser.watch": "idempotent",
@@ -252,6 +253,7 @@ const serverMessages: ServerToRunner[] = [
   { type: "session.interrupt", sessionId: "ses_1", hold: "budget" },
   { type: "session.interrupt", sessionId: "ses_1", hold: "jobLimit" },
   { type: "session.stop", sessionId: "ses_1" },
+  { type: "session.stopHelper", sessionId: "ses_1", helperId: "task_1/run_1" },
   { type: "ack", seq: 42 },
 ];
 

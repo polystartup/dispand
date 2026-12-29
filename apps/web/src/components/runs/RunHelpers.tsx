@@ -1,5 +1,7 @@
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery } from "@tanstack/react-query";
+import { useEffect } from "react";
 import { useTranslation } from "react-i18next";
+import { Button } from "@/components/ui/button";
 import { orpc } from "../../lib/api.ts";
 import { useFormat } from "../../lib/format.ts";
 import { Status } from "../workflow/Runs.tsx";
@@ -23,12 +25,44 @@ function nested(helpers: Helper[]): { helper: Helper; depth: number }[] {
   return out;
 }
 
+/** How long a stop asked, or failed, holds the button: its runner may not have stopped it, and it can be asked again. */
+const STOPPING_MS = 15_000;
+
+/** Stops one running helper; its row says Stopped once its session reports it. */
+function StopHelper({ runId, helperId }: { runId: string; helperId: string }) {
+  const { t } = useTranslation("runs");
+  const stop = useMutation(orpc.runs.stopHelper.mutationOptions());
+  const asked = stop.data?.outcome === "requested";
+  // A stop that failed is the same one for as long: the server sends nothing more meanwhile.
+  const waiting = asked || stop.data?.outcome === "failed";
+  const { reset } = stop;
+  useEffect(() => {
+    if (!waiting) return;
+    const timer = setTimeout(reset, STOPPING_MS);
+    return () => clearTimeout(timer);
+  }, [waiting, reset]);
+  const failed = stop.error?.message ?? (stop.data?.outcome === "failed" ? t("helpers.stopFailed") : null);
+  return (
+    <div className="flex shrink-0 flex-col items-end gap-1">
+      <Button variant="outline" size="sm" disabled={stop.isPending || waiting} onClick={() => stop.mutate({ runId, helperId })}>
+        {asked ? t("helpers.stopping") : t("helpers.stop")}
+      </Button>
+      {failed && (
+        <p role="alert" className="text-[13px] text-danger">
+          {failed}
+        </p>
+      )}
+    </div>
+  );
+}
+
 /**
  * A Job's helpers: what its CLI started inside its session (Claude Code's `Agent`), each with its state, time, model, tool
  * calls and cost, and, opened, what it was asked and the end of what it wrote. They are part of the Job, with its tools,
- * approvals and budget; nothing here acts on them.
+ * approvals and budget. One still running can be stopped alone, by whoever may stop the Job: the Job goes on.
  */
-export function RunHelpers({ runId, live }: { runId: string; live: boolean }) {
+/** `stoppable`: the reader may stop the Job (`runs.stop`), and so each of its helpers still running. */
+export function RunHelpers({ runId, live, stoppable = false }: { runId: string; live: boolean; stoppable?: boolean }) {
   const { t } = useTranslation("runs");
   const format = useFormat();
   const helpers = useQuery({
@@ -47,8 +81,8 @@ export function RunHelpers({ runId, live }: { runId: string; live: boolean }) {
       <p className="mt-1 text-[14px] text-muted">{t("helpers.about", { cost: format.money.spend(total) })}</p>
       <ul className="mt-2 divide-y divide-line">
         {nested(list).map(({ helper: h, depth }) => (
-          <li key={h.id} className="py-3" style={{ marginInlineStart: `${Math.min(depth, 4) * 1.5}rem` }}>
-            <details>
+          <li key={h.id} className="flex items-start gap-3 py-3" style={{ marginInlineStart: `${Math.min(depth, 4) * 1.5}rem` }}>
+            <details className="min-w-0 flex-1">
               <summary className="cursor-pointer list-none">
                 <span className="flex flex-wrap items-baseline gap-x-2">
                   <Status status={stateStatus[h.status]} />
@@ -78,6 +112,7 @@ export function RunHelpers({ runId, live }: { runId: string; live: boolean }) {
                 </>
               )}
             </details>
+            {live && stoppable && h.status === "running" && <StopHelper runId={runId} helperId={h.id} />}
           </li>
         ))}
       </ul>

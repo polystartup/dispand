@@ -79,6 +79,8 @@ const STARTERS = [
   "runs.removeQueued",
   "runs.interruptChat",
   "runs.stop",
+  // One of its helpers: whoever may stop the Job.
+  "runs.stopHelper",
   // A Job's wait, which whoever may stop it ends or moves.
   "runs.goOn",
   "runs.changeDeadline",
@@ -383,6 +385,7 @@ test("run controls › only its person sends in a chat, changes its model or its
     ["runs.changeDeadline", { runId, waitId: "wait_none", dueAt: "2099-01-01T00:00:00.000Z" }],
     ["runs.stop", { runId: s.consultedId }],
     ["runs.stop", { runId }],
+    ["runs.stopHelper", { runId, helperId: "hlp_none" }],
   ];
   // Every one of the lists, but a top-up, which names a budget's item, and a stop of a page's requests, which names one of those:
   // never a run (`spending/budget-item.test.ts`, `pages/requests.test.ts`).
@@ -507,6 +510,7 @@ test("run controls › everyone in the workspace reads a colleague's workflow ru
     ["runs.goOn", { runId, waitId: "wait_none" }],
     ["runs.changeDeadline", { runId, waitId: "wait_none", dueAt: "2099-01-01T00:00:00.000Z" }],
     ["runs.stop", { runId }],
+    ["runs.stopHelper", { runId, helperId: "hlp_none" }],
     ["runs.share", { runId, version: 0 }],
     ["runs.unshare", { runId, version: 0 }],
     ["questions.receivers", { questionId: "flow_q" }],

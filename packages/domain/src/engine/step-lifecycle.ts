@@ -22,6 +22,7 @@ import type { Refused } from "./slots.ts";
 import { defOf, expectRunLocked, noHold, release } from "./step-rows.ts";
 import { continuationNode, messageView, type Out, runView, type StepRow, stepView } from "./views.ts";
 import { ACTIVE_STEP, OPEN_STEP } from "./step-status.ts";
+import { helpersStopped } from "./helpers.ts";
 import { wokenFromWait } from "./waits.ts";
 
 // A step's life where several columns move together under one rule: its session replaced, its
@@ -58,8 +59,13 @@ const NEW_SESSION = {
   candidates: null,
 };
 
-/** The step's chat messages keep no input number of a session it no longer has (protocol 43): numbers belong to a session id. */
-async function forgetInputs(tx: Tx, stepId: string) {
+/**
+ * The step leaves its session: its chat messages keep no input number of it (protocol 43), numbers belonging to a session id,
+ * and its helpers still running went with it.
+ */
+async function forgetInputs(tx: Tx, step: { id: string; runId: string }) {
+  await helpersStopped(tx, step);
+  const stepId = step.id;
   await tx
     .update(messages)
     // What an old session's turns answered, under its numbers: a new session's same numbers aren't those.
@@ -78,7 +84,7 @@ const replacement = (former: string, start: StartParams, sessionId: string) => (
 
 /** A live chat gets a new session (its run's skills or tools changed), which resumes its transcript. */
 export async function replaceSession(tx: Tx, step: StepRow & { sessionId: string; start: StartParams }): Promise<StepRow> {
-  await forgetInputs(tx, step.id);
+  await forgetInputs(tx, step);
   const [row] = await tx
     .update(stepRuns)
     .set(replacement(step.sessionId, step.start, newId("ses")))
@@ -226,7 +232,7 @@ export async function followHarness(
   await recordRunner(tx, step);
   await release(tx, step, out, refused);
   await retell(tx, step.id);
-  await forgetInputs(tx, step.id);
+  await forgetInputs(tx, step);
   if ((selection || renew) && step.placement?.kind === "personal") await endStepGrants(tx, step.id, "ended");
   const [row] = await tx
     .update(stepRuns)
@@ -262,7 +268,7 @@ export async function followUnseen(tx: Tx, step: StepRow, runnerId: string, out:
   const { working, queuedAt, queueClass, pendingAction } = step;
   // Written just before a crash, its start may have reached it. A workflow's other steps aren't the conversation.
   if (step.start?.interactive) await recordRunner(tx, step);
-  await forgetInputs(tx, step.id);
+  await forgetInputs(tx, step);
   const [row] = await tx
     .update(stepRuns)
     .set({ ...freshSession(runnerId), working, queuedAt, queueClass, pendingAction })
@@ -285,7 +291,7 @@ export async function freshAfterWake(tx: Tx, step: StepRow, out: Out[], refused:
   if (!(await wokenFromWait(tx, step.id))) return false;
   await release(tx, step, out, refused);
   await retell(tx, step.id);
-  await forgetInputs(tx, step.id);
+  await forgetInputs(tx, step);
   const [row] = await tx.update(stepRuns).set(freshSession(step.runnerId)).where(eq(stepRuns.id, step.id)).returning();
   out.push({ type: "step", step: stepView(row!) });
   // The transcript's line of it (delivered: the new session is told it with the conversation).
@@ -431,7 +437,7 @@ export async function reopen(
     if (step.sessionId) await recordRunner(tx, step);
     await retell(tx, step.id);
   }
-  await forgetInputs(tx, step.id);
+  await forgetInputs(tx, step);
   const [chat] = await tx
     .update(stepRuns)
     .set({ ...NEW_SESSION, ...next, placement, matched, ...(forceFresh ? { nativePlugins: null } : {}), error: null, outputs: null, finishedAt: null })

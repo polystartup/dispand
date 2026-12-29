@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, render, screen, within } from "@testing-library/react";
-import { afterEach, expect, test, vi } from "vitest";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { afterEach, expect, onTestFinished, test, vi } from "vitest";
 
 vi.mock("../../lib/api.ts", async () => (await import("../../test/fake-api.ts")).apiModule());
 const { fake } = await import("../../test/fake-api.ts");
@@ -29,10 +29,10 @@ const helper = (id: string, extra: Partial<Helper> = {}): Helper => ({
   ...extra,
 });
 
-function mount() {
+function mount(live = false, stoppable = live) {
   render(
     <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-      <RunHelpers runId="run_1" live={false} />
+      <RunHelpers runId="run_1" live={live} stoppable={stoppable} />
     </QueryClientProvider>,
   );
 }
@@ -66,7 +66,7 @@ test("a Job's page lists its helpers with their state, time, model, calls and co
   expect(items.map((li) => li.querySelector("summary")?.textContent?.includes("Read the changelog"))).toEqual([false, true, false]);
   expect(items[1]!.style.marginInlineStart).toBe("1.5rem");
   expect(fake.jobs.helpers.mock.calls[0]![0]).toEqual({ runId: "run_1" });
-  // Nothing here acts on a helper.
+  // The Job is over: nothing here acts on a helper.
   expect(within(section).queryByRole("button")).toBeNull();
 });
 
@@ -75,4 +75,41 @@ test("a Job with no helper shows nothing", async () => {
   mount();
   await vi.waitFor(() => expect(fake.jobs.helpers).toHaveBeenCalled());
   expect(screen.queryByRole("region", { name: "Helpers" })).toBeNull();
+});
+
+test("a reader who may not stop the Job gets no Stop", async () => {
+  fake.jobs.helpers.mockResolvedValue([helper("h1", { status: "running" })]);
+  mount(true, false);
+  const section = await screen.findByRole("region", { name: "Helpers" });
+  expect(within(section).queryByRole("button")).toBeNull();
+});
+
+test("while the Job goes on, a running helper can be stopped alone, and asked again if it still runs; an ended one can't", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  onTestFinished(() => void vi.useRealTimers());
+  fake.jobs.helpers.mockResolvedValue([helper("h1", { status: "running" }), helper("h2")]);
+  fake.runs.stopHelper.mockResolvedValue({ outcome: "requested" });
+  mount(true);
+  const section = await screen.findByRole("region", { name: "Helpers" });
+  const [stop, ...others] = within(section).getAllByRole("button", { name: "Stop" });
+  expect(others).toHaveLength(0);
+  fireEvent.click(stop!);
+  expect(await within(section).findByRole("button", { name: "Stopping…" })).toHaveProperty("disabled", true);
+  expect(fake.runs.stopHelper.mock.calls[0]![0]).toEqual({ runId: "run_1", helperId: "h1" });
+  // Still running a while later: its runner may not have stopped it, so it can be asked again.
+  await vi.advanceTimersByTimeAsync(15_000);
+  expect(await within(section).findByRole("button", { name: "Stop" })).toHaveProperty("disabled", false);
+});
+
+test("a stop that can't reach the runner says so, and can be asked again a while later", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  onTestFinished(() => void vi.useRealTimers());
+  fake.jobs.helpers.mockResolvedValue([helper("h1", { status: "running" })]);
+  fake.runs.stopHelper.mockResolvedValue({ outcome: "failed" });
+  mount(true);
+  fireEvent.click(await screen.findByRole("button", { name: "Stop" }));
+  expect((await screen.findByRole("alert")).textContent).toBe("Its runner couldn't be reached: try again in a few seconds.");
+  expect(screen.getByRole("button", { name: "Stop" })).toHaveProperty("disabled", true);
+  await vi.advanceTimersByTimeAsync(15_000);
+  expect(await screen.findByRole("button", { name: "Stop" })).toHaveProperty("disabled", false);
 });

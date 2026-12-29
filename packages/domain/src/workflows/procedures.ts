@@ -771,14 +771,28 @@ const manages = (context: Pick<InitialContext, "job">, role: Role | null) => !co
  * they may open the workspace, their workflow run (`mayStopRun`).
  */
 const stop = memberProcedure.input(z.object({ runId: z.string() })).handler(async ({ input, context }) => {
+  await requireStoppable(context, input.runId);
+  await context.engine.stopRun(input.runId).catch(engineError);
+});
+
+/** Who may stop the run (`stop`): anyone else is told it doesn't exist. */
+async function requireStoppable(
+  context: Pick<InitialContext, "db" | "job"> & { actorId: string; access: { workspaceId: string; role: Role | null } },
+  runId: string,
+): Promise<void> {
   const [run] = await context.db
     .select({ workspaceId: runsTable.workspaceId })
     .from(runsTable)
-    .where(and(eq(runsTable.id, input.runId), readableRun(asReader(context))));
+    .where(and(eq(runsTable.id, runId), readableRun(asReader(context))));
   // The role the request holds counts in its own workspace only: a manager here manages no other workspace's Jobs.
   const role = run?.workspaceId === context.access.workspaceId ? context.access.role : null;
-  if (!run || !(await mayStopRun(context.db, { id: context.actorId, manages: manages(context, role) }, input.runId))) throw runNotFound();
-  await context.engine.stopRun(input.runId).catch(engineError);
+  if (!run || !(await mayStopRun(context.db, { id: context.actorId, manages: manages(context, role) }, runId))) throw runNotFound();
+}
+
+/** Stops one helper of a Job still going, its session going on: whoever may stop the Job, by the same check (`stop`). */
+const stopHelper = memberProcedure.input(z.object({ runId: z.string(), helperId: z.string().max(64) })).handler(async ({ input, context }) => {
+  await requireStoppable(context, input.runId);
+  return context.engine.stopHelper({ ...input, userId: context.actorId }).catch(engineError);
 });
 
 /** Who may end the run's wait or move its deadline: who may stop it, but only its subscriber on a personal subscription (`mayContinueWait`). */
@@ -1252,6 +1266,7 @@ export const runs = {
   removeQueued,
   interruptChat,
   stop,
+  stopHelper,
   goOn,
   changeDeadline,
   share,

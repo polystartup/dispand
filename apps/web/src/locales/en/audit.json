@@ -90,7 +90,8 @@
     },
     "helper": {
       "started": "Helper started",
-      "ended": "Helper ended"
+      "ended": "Helper ended",
+      "stop": "Helper stop asked"
     },
     "conversation": {
       "setupPostponed": "Setup taken out of the Inbox",
