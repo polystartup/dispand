@@ -41,3 +41,25 @@ export async function recordPullRequest(db: Db, branch: { toolId: string; reposi
     .set({ pullRequest: number, updatedAt: sql`now()` })
     .where(and(eq(publishedBranches.toolId, branch.toolId), eq(publishedBranches.repository, branch.repository), eq(publishedBranches.branch, branch.branch)));
 }
+
+/**
+ * Whether the agent `agentId` may replace `branch` with a push that isn't a fast-forward: only a branch Dispand published with
+ * this tool for that agent, while the host still has it at the commit Dispand pushed. Else why not, for the agent; null for a
+ * branch Dispand never published with this tool, which is refused as any push that isn't a fast-forward.
+ */
+export async function mayReplace(
+  db: Db,
+  branch: { toolId: string; repository: string; branch: string },
+  agentId: string,
+  tip: string,
+): Promise<{ pullRequest: number | null } | { refused: string } | null> {
+  const [row] = await db
+    .select({ agentId: publishedBranches.agentId, sha: publishedBranches.sha, pullRequest: publishedBranches.pullRequest })
+    .from(publishedBranches)
+    .where(and(eq(publishedBranches.toolId, branch.toolId), eq(publishedBranches.repository, branch.repository), eq(publishedBranches.branch, branch.branch)));
+  if (!row) return null;
+  if (row.agentId !== agentId)
+    return { refused: "The push isn't a fast-forward of the branch, which another agent published: push your work to a new branch." };
+  if (row.sha !== tip) return { refused: `Someone else pushed to ${branch.branch} since Dispand published it: fetch it, rebase onto it and push again.` };
+  return { pullRequest: row.pullRequest };
+}

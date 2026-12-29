@@ -83,6 +83,12 @@ export type PushSummary = {
   flags: { flag: PushFlag; path: string }[];
   /** A new branch grown from another branch than the default one: that branch, whose changes it carries too. */
   from?: string;
+  /**
+   * A branch whose history was rewritten (`StageInput.replacing`): the commit it replaces and how many commits that one had
+   * past the branch it merges into, which that branch is (its commits and files above count from it), and the files whose
+   * changes differ from the replaced commit's; none when it is the same changes on a newer base.
+   */
+  replaces?: { sha: string; commits: number; onto: string; differs: string[] };
 };
 
 export type StageInput = {
@@ -97,6 +103,13 @@ export type StageInput = {
   advertised: { branch: string; sha: string }[];
   newSha: string;
   pack: Uint8Array;
+  /**
+   * The branch may be replaced by a push that isn't a fast-forward of it (`git/push.ts` decides): the branch it merges into,
+   * its tip, and where the replaced commit grew from it, with how many commits it had past it. Without it, a push must be one.
+   */
+  replacing?: { onto: string; ontoTip: string | null; oldBase: string; oldCommits: number };
+  /** Why the branch may not be replaced, when a push isn't a fast-forward of it and that isn't only because it must be one. */
+  notReplaced?: string;
   /** Tests only: a host on plain http, or a local path. */
   insecure?: boolean;
 };
@@ -140,7 +153,8 @@ export async function stagePush(input: StageInput): Promise<Staged | { refused: 
   const git = gitIn(root, input, deadline);
   try {
     await git(["init", "-q", "--bare", "--template=", repo], root);
-    const bases = [...new Set([input.tip, input.defaultTip].filter((s): s is string => !!s))];
+    const r = input.replacing;
+    const bases = [...new Set([input.tip, input.defaultTip, r?.ontoTip, r?.oldBase].filter((s): s is string => !!s))];
     // The host's tips, one commit deep, with their files: what a thin pack is completed against, and the summary's base.
     if (bases.length)
       await git(["fetch", "-q", "--depth", "1", "--no-tags", "--", input.remote, ...bases], repo, { refuse: "The host's branch couldn't be read: try again." });
@@ -172,9 +186,14 @@ export async function stagePush(input: StageInput): Promise<Staged | { refused: 
     // Every object of the new commits is here or on the host: a partial clone's missing files are refused, so what is
     // approved is all of what lands.
     if (missing.length) throw new Refusal(UNACCOUNTED);
-    const not = [...bases, ...more].map((b) => `^${b}`);
-    if (input.tip && !(await isAncestor(git, repo, input.tip, input.newSha)))
-      throw new Refusal("The push isn't a fast-forward of the branch: fetch it, rebase onto it and push again.");
+    const replaced = !!input.tip && !(await isAncestor(git, repo, input.tip, input.newSha));
+    if (replaced && !r) throw new Refusal(input.notReplaced ?? "The push isn't a fast-forward of the branch: fetch it, rebase onto it and push again.");
+    // Replacing it: it must build on the tip of the branch it merges into, and what lands counts from there alone, never from
+    // the commit it replaces nor from another branch, so the card's base is the one it names.
+    if (replaced && !(r!.ontoTip && (await isAncestor(git, repo, r!.ontoTip, input.newSha))))
+      throw new Refusal(`The push doesn't build on ${r!.onto} as it is now: rebase it onto ${r!.onto} and push again.`);
+    const counted = replaced ? [r!.ontoTip!] : [input.tip, input.defaultTip, ...more];
+    const not = [...new Set(counted.filter((b): b is string => !!b))].map((b) => `^${b}`);
     // Every new file, in any of the new commits, not only the last one's: the host refuses a push holding one too large.
     const omitted = (
       await git(["rev-list", "--objects", `--filter=blob:limit=${PUSH_LIMITS.fileBytes + 1}`, "--filter-print-omitted", input.newSha, ...not], repo)
@@ -187,18 +206,26 @@ export async function stagePush(input: StageInput): Promise<Staged | { refused: 
     if (commitCount === 0) throw new Refusal("The push has no new commit.");
     if (commitCount > PUSH_LIMITS.commits)
       throw new Refusal(`The push has ${commitCount} new commits, more than ${PUSH_LIMITS.commits}: split the work into smaller pushes.`);
-    // What the card counts from: the branch's tip, else the first of what it grew from (the default branch first).
-    let base = input.tip;
+    // What the card counts from: the branch's tip, else the first of what it grew from (the default branch first); replacing
+    // it, the tip of the branch it merges into.
+    let base = replaced ? r!.ontoTip : input.tip;
     for (const from of input.tip ? [] : [input.defaultTip, ...more])
       if (from && (await isAncestor(git, repo, from, input.newSha))) {
         base = from;
         break;
       }
     const summary = await summarize(git, repo, { newSha: input.newSha, not, base, commitCount });
+    if (replaced)
+      summary.replaces = {
+        sha: input.tip!,
+        commits: r!.oldCommits,
+        onto: r!.onto,
+        differs: await differs(git, repo, [r!.oldBase, input.tip!], [base!, input.newSha]),
+      };
     // Grown from another branch than the default: the card names it, and flags the CI configuration it carries from it,
     // which would run on the new branch though no commit of the push changed it.
-    if (!input.tip && base && input.defaultTip && base !== input.defaultTip) {
-      summary.from = input.advertised.find((a) => a.sha === base)?.branch ?? base;
+    if ((!input.tip || replaced) && base && input.defaultTip && base !== input.defaultTip) {
+      summary.from = replaced ? r!.onto : (input.advertised.find((a) => a.sha === base)?.branch ?? base);
       const carried = (await git(["diff-tree", "-r", "-z", "--name-only", "--no-renames", input.defaultTip, base], repo)).toString("utf8").split("\0");
       for (const path of carried.filter((path) => isCiConfig(path)))
         if (!summary.flags.some((f) => f.flag === "ci-config" && f.path === path)) summary.flags.push({ flag: "ci-config", path });
@@ -225,6 +252,37 @@ const isCiConfig = (path: string) => path.startsWith(".github/workflows/") || pa
 /** A `--raw` record's status line: modes, objects and a status, then its path(s) as the records after it. */
 const RAW = /^:[0-7]{6} [0-7]{6} [0-9a-f]{40,64} [0-9a-f]{40,64} [A-Z][0-9]{0,3}$/;
 const UNREAD = "The push's changed files couldn't all be read for the card: nothing was staged.";
+
+/**
+ * Each file's changes between two commits, as a rebase keeps them: without blob ids but for a binary file, whose diff shows
+ * no content, so its new content's id stands for it.
+ */
+async function changesByFile(git: Git, repo: string, [from, to]: [string, string]): Promise<Map<string, string>> {
+  const out = (await git(["diff", "--no-color", "--no-ext-diff", "--no-renames", "--no-textconv", "--full-index", "-U3", from, to], repo)).toString("latin1");
+  const files = new Map<string, string>();
+  for (const part of out.split(/^(?=diff --git )/m).filter(Boolean)) {
+    const [head, ...lines] = part.split("\n");
+    const binary = lines.some((l) => l.startsWith("Binary files ") || l === "GIT binary patch");
+    files.set(
+      head!,
+      lines
+        // A hunk keeps its line numbers: the same edit at another place of a file is another change. Moved by a change of the base
+        // above it, it reads as changed too, which only asks to read it again.
+        .map((l) => (l.startsWith("index ") ? (binary ? l.slice(l.indexOf("..")) : null) : l))
+        .filter((l) => l !== null)
+        .join("\n"),
+    );
+  }
+  return files;
+}
+
+/** The paths whose changes differ between the replaced range and the new one; none when the push is the same changes rebased. */
+async function differs(git: Git, repo: string, old: [string, string], now: [string, string]): Promise<string[]> {
+  const [before, after] = [await changesByFile(git, repo, old), await changesByFile(git, repo, now)];
+  const heads = [...new Set([...before.keys(), ...after.keys()])].filter((h) => before.get(h) !== after.get(h));
+  // `diff --git a/<path> b/<path>`: its new path, as the card lists files.
+  return heads.slice(0, PUSH_LIMITS.summaryFiles).map((h) => h.slice(h.indexOf(" b/") + 3));
+}
 
 const isAncestor = (git: Git, repo: string, ancestor: string, of: string) =>
   git(["merge-base", "--is-ancestor", ancestor, of], repo).then(

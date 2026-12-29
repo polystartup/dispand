@@ -385,6 +385,7 @@
     "filesLimitMibBefore": "Limite de fichiers avant (Mio)",
     "filesLimitMibAfter": "Limite de fichiers après (Mio)",
     "commits": "Commits",
+    "replacesCommits": "Commits remplacés",
     "item": "Élément",
     "items": "Éléments",
     "uses": "Utilisations de ce qui a changé",

@@ -1523,6 +1523,11 @@
     "new_other": "Creates the branch {{branch}} on {{repository}} with {{count}} new commits.",
     "onto_one": "Adds {{count}} commit to {{branch}} of {{repository}}, after {{from}}.",
     "onto_other": "Adds {{count}} commits to {{branch}} of {{repository}}, after {{from}}.",
+    "replaces_one": "Replaces {{branch}} of {{repository}} ({{old}}, {{count}} commit past {{onto}}). The replaced commits won't be on any branch any more.",
+    "replaces_other": "Replaces {{branch}} of {{repository}} ({{old}}, {{count}} commits past {{onto}}). The replaced commits won't be on any branch any more.",
+    "replacesSame": "Same result as {{old}}, on a newer {{onto}}: the commits and files below count from {{onto}}, and what to look at twice reads every new commit.",
+    "replacesDiffer_one": "The changes differ from {{old}} in {{count}} file: read it again. The commits and files below count from {{onto}}.",
+    "replacesDiffer_other": "The changes differ from {{old}} in {{count}} files: read them again. The commits and files below count from {{onto}}.",
     "from": "It grows from {{from}}, not the default branch: it also carries what {{from}} changed, which isn't listed below except its CI configuration.",
     "flagsTitle": "Look at these twice",
     "flag": {

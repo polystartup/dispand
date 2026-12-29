@@ -47,7 +47,7 @@ function setup() {
   // As git push makes it: thin, against what the host has.
   const thinPack = (newSha: string, against: string[]) =>
     git(work, ["pack-objects", "--thin", "--stdout", "--revs", "-q"], `${newSha}\n${against.map((a) => `^${a}`).join("\n")}\n`);
-  const stage = (o: { tip: string | null; newSha: string; pack: Buffer }) =>
+  const stage = (o: { tip: string | null; newSha: string; pack: Buffer; replacing?: Parameters<typeof stagePush>[0]["replacing"] }) =>
     stagePush({
       remote: `file://${join(root, "host.git")}`,
       authorization: "Basic eA==",
@@ -353,4 +353,69 @@ test.skipIf(process.platform !== "linux")("a push's pack file is closed however 
   const staged = await s.stage({ tip: null, newSha: s.main, pack: Buffer.alloc(8 * 1024 * 1024, "x") });
   expect(staged).toMatchObject({ refused: expect.any(String) });
   await expect.poll(packs, { timeout: 2000 }).toEqual([]);
+});
+
+test("a branch replaced by a rewritten push counts from the tip it merges into, and names the files whose changes differ, binary ones by content", async () => {
+  const s = setup();
+  git(s.work, ["checkout", "-qb", "dispand/r"]);
+  s.commit("Change", { "README.md": "hello, changed\n", "logo.bin": "\0one\0" });
+  const published = sha(s.work, "HEAD");
+  git(s.work, ["push", "-q", "origin", "HEAD:refs/heads/dispand/r"]);
+  const replacing = { onto: "main", ontoTip: s.main, oldBase: s.main, oldCommits: 1 };
+  const replace = async (r = replacing) => {
+    const head = sha(s.work, "HEAD");
+    const staged = await s.stage({ tip: published, newSha: head, pack: s.thinPack(head, [s.main, published]), replacing: r });
+    if ("refused" in staged) throw new Error(staged.refused);
+    return staged;
+  };
+  // Amended on the same main: only the new commit counts, and the same changes say so.
+  git(s.work, ["commit", "-q", "--amend", "-m", "Change, reworded"]);
+  const reworded = await replace();
+  expect(reworded.summary).toMatchObject({
+    commitCount: 1,
+    commits: [{ subject: "Change, reworded" }],
+    replaces: { sha: published, commits: 1, onto: "main", differs: [] },
+  });
+  expect(reworded.base).toBe(s.main);
+  // The binary file's content changed, with nothing else: it differs.
+  writeFileSync(join(s.work, "logo.bin"), "\0two\0");
+  git(s.work, ["commit", "-q", "--amend", "-am", "Change"]);
+  expect((await replace()).summary.replaces!.differs).toEqual(["logo.bin"]);
+  // Built on another branch than the one it merges into: refused, whatever it builds on.
+  const refused = await s.stage({
+    tip: published,
+    newSha: sha(s.work, "HEAD"),
+    pack: s.thinPack(sha(s.work, "HEAD"), [s.main, published]),
+    replacing: { ...replacing, onto: "release", ontoTip: published },
+  });
+  expect(refused).toEqual({ refused: "The push doesn't build on release as it is now: rebase it onto release and push again." });
+  // Without leave to replace it, a rewritten push is no fast-forward.
+  expect(await s.stage({ tip: published, newSha: sha(s.work, "HEAD"), pack: s.thinPack(sha(s.work, "HEAD"), [s.main, published]) })).toEqual({
+    refused: "The push isn't a fast-forward of the branch: fetch it, rebase onto it and push again.",
+  });
+});
+
+test("the same edit made at another place of a file isn't the same change", async () => {
+  const s = setup();
+  const block = "same\n".repeat(3);
+  git(s.work, ["checkout", "-qb", "dispand/twice"]);
+  const file = (first: string, second: string) => `${block}${first}\n${block}${"x\n".repeat(10)}${block}${second}\n${block}`;
+  s.commit("Blocks", { "twice.txt": file("foo", "foo") });
+  git(s.work, ["push", "-q", "origin", "HEAD:main"]);
+  git(s.work, ["fetch", "-q", "origin"]);
+  const main = sha(s.work, "origin/main");
+  s.commit("Edit", { "twice.txt": file("bar", "foo") });
+  const published = sha(s.work, "HEAD");
+  git(s.work, ["push", "-q", "origin", "HEAD:refs/heads/dispand/twice"]);
+  git(s.work, ["reset", "-q", "--hard", main]);
+  s.commit("Edit", { "twice.txt": file("foo", "bar") });
+  const head = sha(s.work, "HEAD");
+  const staged = await s.stage({
+    tip: published,
+    newSha: head,
+    pack: s.thinPack(head, [main, published]),
+    replacing: { onto: "main", ontoTip: main, oldBase: main, oldCommits: 1 },
+  });
+  if ("refused" in staged) throw new Error(staged.refused);
+  expect(staged.summary.replaces!.differs).toEqual(["twice.txt"]);
 });
