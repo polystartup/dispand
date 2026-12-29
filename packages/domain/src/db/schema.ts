@@ -2285,8 +2285,8 @@ export const pageVersions = pgTable(
 export type PageCall = { call: string; input: Record<string, unknown> };
 
 /**
- * What a page asked a person to approve, from the version that asked: the call made on yes, as the person who approves, and the
- * one made on no, if any. `note`: the page's own words, shown quoted. Its addressee, status and answer are its question's.
+ * What a page asked a person or a team to approve, from the version that asked: the call made on yes, as the person who approves,
+ * and the one made on no, if any. `note`: the page's own words, shown quoted. Its addressees, status and answer are its questions'.
  */
 export const pageRequests = pgTable(
   "page_requests",
@@ -2302,6 +2302,9 @@ export const pageRequests = pgTable(
     requesterId: text("requester_id")
       .notNull()
       .references(() => user.id, { onDelete: "cascade" }),
+    // The team it asks, when it asks one: a question for each of its people who could answer then, the first answer settling all.
+    // No key: deleting the team closes what waits (`workspace/teams.ts`), and the request keeps its history.
+    teamId: text("team_id"),
     yes: jsonb("yes").$type<PageCall>().notNull(),
     no: jsonb("no").$type<PageCall>(),
     note: text("note"),

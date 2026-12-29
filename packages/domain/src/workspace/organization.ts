@@ -323,6 +323,7 @@ const transferOwnership = orgOwnerProcedure.input(UserId).handler(async ({ conte
       tx,
       unassigned.filter((w) => w.role === null).map((w) => w.id),
       context.ownerId,
+      context.ownerId,
     );
     const left = unassigned.map((w) => w.id);
     await endPersonSignIns(tx, left, context.ownerId);

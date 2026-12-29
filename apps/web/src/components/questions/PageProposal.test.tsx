@@ -200,6 +200,13 @@ test("a page that rewrites agents' instructions says so, and louder when it also
   expect(screen.getByText(/it could copy what the Audit says into them/).className).toContain("text-danger");
 });
 
+test("a page that asks a team says so, never as a person of that name", () => {
+  const asks = { read: ["table_1"], askApproval: { to: ["usr_ben", "team_fin"], changes: { changeRows: ["table_1"] } } };
+  const named = { ...names, usr_ben: { kind: "person", name: "Ben Ruiz" }, team_fin: { kind: "team", name: "Finance" } };
+  show(<ProposalSummary proposal={{ ...proposal([build("<p>Stock</p>", asks)]), names: named }} />);
+  expect(screen.getByText(/^Ask Ben Ruiz and the team Finance \(whoever in it answers first\) to approve/)).toBeTruthy();
+});
+
 test("a page that can lose data says so first, then the rest, whom it starts, and that nothing asks again", () => {
   const powers = { read: "all", addRows: ["table_1"], createTables: true, deleteTables: "all", deleteRows: ["table_1"] };
   const item = build("<p>Reset</p>", powers, { starts: [{ agentId: "agent_1", tableIds: ["table_1"] }] });

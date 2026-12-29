@@ -182,12 +182,12 @@ After the date, a nightly purge removes the account, memberships, notification d
 
 A team is a named group of people of this workspace, for example Finance or Support. The word has nothing to do with Microsoft Teams, which Dispand connects to separately. A person can be in several teams.
 
-A team grants nothing yet: being in one gives no right and takes none away. Features that ask for a team will say so.
+A team grants nothing: being in one gives no right and takes none away. A [page](../data/pages.md#pages-that-ask-for-approval) may ask a team to approve a change: each person in it who can answer gets the request, and the first answer settles it. Removing someone from the team, or deleting it, closes what it waits on from them.
 
 - **See them:** every member sees the **Teams** section of **People**: each team with its description and its people by name, never their e-mail addresses. Only managers see the rest of the page. With no team, a member reads "No teams yet. A manager can create them."
 - **Create one:** a manager chooses **New team**, gives a name (80 characters at most, no other team of the workspace has it, and not Admins, Managers, Members or Read-only, which are kept for built-in teams) and optionally a description (500 at most), ticks the people, then chooses **Create team**.
 - **Change one:** in the team's **Actions** menu, choose **Edit**, change the name, the description or the people, then choose **Save**. Two managers who change the same team at once don't undo each other's additions and removals.
-- **Delete one:** in the **Actions** menu, choose **Delete**, then **Delete team**. Its people stay in the workspace.
+- **Delete one:** in the **Actions** menu, choose **Delete**, then **Delete team**. Its people stay in the workspace. A page that asks it can no longer ask it.
 - **Who is shown:** the managers' people list also names each person's teams.
 
 A person who leaves the workspace, because a manager removed their access or the organization removed or deleted them, leaves its teams at the same time. Being added back later does not restore their places.

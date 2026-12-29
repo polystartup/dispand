@@ -1,5 +1,5 @@
 import type { FileStore } from "../data/file-store.ts";
-import { and, count, eq, isNull, sql } from "drizzle-orm";
+import { and, countDistinct, eq, isNull, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { type Db, hasOneConnection, inSnapshot, type Tx } from "../db/client.ts";
 import { pageRequests, questions, runs, user, workspaces } from "../db/schema.ts";
@@ -105,7 +105,8 @@ async function modelOf(at: Source, names: Names, address: string): Promise<Model
 /** The page requests still waiting for their Approval: they stay on the install (`tables.ts`), the file says only how many. */
 async function openPageRequests({ tx, workspaceId }: Source): Promise<number> {
   const [row] = await tx
-    .select({ n: count() })
+    // A team's request is a question for each of its people: counted once.
+    .select({ n: countDistinct(pageRequests.id) })
     .from(pageRequests)
     .innerJoin(questions, eq(questions.pageRequestId, pageRequests.id))
     .where(and(eq(pageRequests.workspaceId, workspaceId), eq(questions.status, "pending")));

@@ -41,9 +41,16 @@ export function teamPeople(db: Db, workspaceId: string) {
  * Ends the person's team memberships in these workspaces: every path that ends their access to one calls it, in the same
  * transaction, so being added back later restores none (`teams.test.ts` checks the files that do).
  */
-export async function leaveTeams(tx: Tx, workspaceIds: SQLWrapper | string[], userId: string): Promise<void> {
+export async function leaveTeams(tx: Tx, workspaceIds: SQLWrapper | string[], userId: string, by: string): Promise<void> {
   const theirs = tx.select({ id: teamsTable.id }).from(teamsTable).where(inArray(teamsTable.workspaceId, workspaceIds));
   await tx.delete(teamMembers).where(and(eq(teamMembers.userId, userId), inArray(teamMembers.teamId, theirs)));
+  await leaveTeamRequests(tx, theirs, [userId], { ownerId: by, actor: { type: "user", userId: by } });
+}
+
+/** What pages' requests to these teams wait on from people out of them, closed (`pages/requests.ts`), loaded when used: the pages' modules load this one. */
+async function leaveTeamRequests(tx: Tx, teamIds: SQLWrapper | string[], userIds: string[] | undefined, by: AuditBy): Promise<void> {
+  const { leaveTeamRequests: leave } = await import("../pages/requests.ts");
+  await leave(tx, teamIds, userIds, by);
 }
 
 /** The workspace's teams with their people, never their e-mails. */
@@ -77,6 +84,9 @@ async function change<T extends { id: string }>(context: Caller, name: string | 
     throw err;
   }
 }
+
+/** Who made a change, as its Audit row names them. */
+type AuditBy = Pick<Parameters<typeof recordAudit>[1], "ownerId" | "actor" | "jobId">;
 
 const audited = (tx: Tx, context: Caller, action: AuditAction, id: string, details: AuditDetails) =>
   recordAudit(tx, { ...calledBy(context), action, resource: { type: "team", id }, details });
@@ -137,8 +147,8 @@ export const createTeam = managerProcedure
 /** Changes a team by what it names alone, never by a full list, so two people's edits don't undo each other. A person both removed and added stays. */
 export const updateTeam = managerProcedure
   .input(z.object({ id: z.string(), name: Name.optional(), description: Description.nullish(), add: People.optional(), remove: People.optional() }))
-  .handler(({ input, context }) =>
-    change(context, input.name, async (tx) => {
+  .handler(async ({ input, context }) => {
+    const done = await change(context, input.name, async (tx) => {
       const { id } = input;
       if (input.add?.length) await lockOwner(tx, context.access.workspaceId);
       const [was] = await tx.select().from(teamsTable).where(ofWorkspace(context, id)).for("update");
@@ -154,6 +164,7 @@ export const updateTeam = managerProcedure
           .where(and(eq(teamMembers.teamId, id), inArray(teamMembers.userId, leaving)))
           .returning({ userId: teamMembers.userId })
       ).map((r) => r.userId);
+      await leaveTeamRequests(tx, [id], removed, calledBy(context));
       if (name === was.name && description === was.description && !added.length && !removed.length) return { id };
       await tx.update(teamsTable).set({ name, description, updatedAt: new Date() }).where(eq(teamsTable.id, id));
       await audited(tx, context, "team.updated", id, {
@@ -165,15 +176,21 @@ export const updateTeam = managerProcedure
         ...(removed.length ? { removedUserIds: removed } : {}),
       });
       return { id };
-    }),
-  );
+    });
+    // What waited on whoever left it is gone from their Inbox.
+    context.engine.questionChanged(context.access.workspaceId);
+    return done;
+  });
 
 /** Deletes a team: its people keep their access. */
-export const deleteTeam = managerProcedure.input(z.object({ id: z.string() })).handler(({ input: { id }, context }) =>
-  change(context, undefined, async (tx) => {
+export const deleteTeam = managerProcedure.input(z.object({ id: z.string() })).handler(async ({ input: { id }, context }) => {
+  const done = await change(context, undefined, async (tx) => {
     const [was] = await tx.delete(teamsTable).where(ofWorkspace(context, id)).returning({ name: teamsTable.name });
     if (!was) throw missing();
+    await leaveTeamRequests(tx, [id], undefined, calledBy(context));
     await audited(tx, context, "team.deleted", id, { teamName: was.name });
     return { id };
-  }),
-);
+  });
+  context.engine.questionChanged(context.access.workspaceId);
+  return done;
+});

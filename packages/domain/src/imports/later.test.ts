@@ -28,6 +28,8 @@ async function source() {
     at,
     await fixture((given) => {
       Object.assign(given, { teams: [], cases: [], summaries: [] });
+      // Its page asks no team then.
+      for (const page of given.pages) for (const a of page.approvals) delete a.powers.askApproval?.teams;
       for (const j of given.jobs) Object.assign(j, { caseId: null, wouldHave: null });
       for (const t of given.triggers) Object.assign(t, { webhookFiltered: [], heldAt: null, heldById: null, heldByAgent: false });
     }),

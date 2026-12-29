@@ -1861,8 +1861,9 @@ function pointsAt(item: ProposalItem, before: Record<string, unknown> | undefine
     const { startAgents, startWorkflows, switchTriggers, askApproval, ...onTables } = (input.powers as Powers | undefined) ?? {};
     const asked = Object.values(askApproval?.changes ?? {}).flatMap(strings);
     points.push(["table", [...Object.values(onTables).flatMap(strings), ...asked, ...starts.flatMap((s) => s.tableIds)]]);
-    // The people it may ask to approve.
-    points.push(["person", strings(askApproval?.to)]);
+    // The people and teams it may ask to approve.
+    const to = strings(askApproval?.to);
+    points.push(["person", to.filter((id) => !id.startsWith("team_"))], ["team", to.filter((id) => id.startsWith("team_"))]);
     points.push(["agent", [...starts.map((s) => s.agentId), ...strings(switchTriggers?.agents)]]);
     points.push(["trigger", strings(switchTriggers?.triggers)]);
     points.push(["trigger", startAgents ?? []], ["workflow", startWorkflows ?? []], ["page", strings(input.changes?.pageId)]);

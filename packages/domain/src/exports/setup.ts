@@ -440,8 +440,17 @@ async function workKinds(g: Ground) {
                   const kept = tables === "all" ? tables : those("tables", tables);
                   return kept.length === 0 ? [] : [[change, kept]];
                 });
-                const people = those("people", to);
-                return people.length > 0 && asked.length > 0 ? [[power, { to: people, changes: Object.fromEntries(asked) }]] : [];
+                // Its teams travel apart from its people (`teams`), each by the archive's id of its kind.
+                const people = those(
+                  "people",
+                  to.filter((id) => !id.startsWith("team_")),
+                );
+                const teams = those(
+                  "teams",
+                  to.filter((id) => id.startsWith("team_")),
+                );
+                const ask = { to: people, ...(teams.length > 0 ? { teams } : {}), changes: Object.fromEntries(asked) };
+                return people.length + teams.length > 0 && asked.length > 0 ? [[power, ask]] : [];
               }
               const kind = power === "startAgents" ? "triggers" : power === "startWorkflows" ? "workflows" : "tables";
               const mapped = Array.isArray(on) ? those(kind, on) : on;

@@ -301,6 +301,20 @@ test("pages build › a page names the workspace triggers it turns on and off, b
   expect(await s.propose(artifactId, { switchTriggers: {} })).toMatchObject({ ok: false });
 });
 
+test("pages build › a page asks people and teams of its workspace, and the card names a team as one", async () => {
+  const s = await setup();
+  const artifactId = await s.show(CODE);
+  const { id: tableId } = await call(router.tables.create, { name: "Expenses" }, { context: s.context });
+  const team = await call(router.workspace.createTeam, { name: "Finance", people: [] }, { context: s.context });
+  const ask = (to: string[]) => ({ read: [tableId], askApproval: { to, changes: { changeRows: [tableId] } } });
+  expect(await s.propose(artifactId, ask(["team_gone"]))).toMatchObject({ ok: false, error: expect.stringContaining("no team of this workspace") });
+  expect(await s.propose(artifactId, ask(["usr_gone"]))).toMatchObject({ ok: false, error: expect.stringContaining("doesn't approve") });
+  const { proposalId } = ((await s.propose(artifactId, ask([s.context.ownerId, team.id]))) as { output: { proposalId: string } }).output;
+  expect(await proposalView(s.context.db, s.context.ownerId, proposalId)).toMatchObject({
+    names: { [team.id]: { kind: "team", name: "Finance" }, [s.context.ownerId]: { kind: "person" } },
+  });
+});
+
 test("pages build › deleting rows names the tables whose cells it clears", async () => {
   const s = await setup();
   const artifactId = await s.show(CODE);
