@@ -1,4 +1,4 @@
-import { and, desc, eq, inArray, isNull, notLike, or, sql, type SQL } from "drizzle-orm";
+import { and, desc, eq, inArray, isNull, not, notLike, or, sql, type SQL } from "drizzle-orm";
 import { recordAudits } from "../audit/record.ts";
 import type { Db, Tx } from "../db/client.ts";
 import { questions, runs, toolEffects, tools, user } from "../db/schema.ts";
@@ -23,6 +23,27 @@ export type Effect = { id: string };
  * accept: `imports/join.ts`): no reader is them, so it stays told to nobody else, as a deleted person's call does.
  */
 export const OWNER_AWAY = "away";
+
+/**
+ * Who may be told of a call and settle it: one made with a person's private account is theirs alone (nobody's while they are away,
+ * `OWNER_AWAY`, or once they are gone), any other whoever reads its Job. `reader`: a person, or null for a Job, which is nobody. The
+ * one rule the Job page and its stream, the Questions asked about calls, their answers, `settle_call` and an import follow.
+ */
+export const mayKnow = (call: { ownUserId: string | null }, reader: string | null) => call.ownUserId === null || call.ownUserId === reader;
+
+/** `mayKnow` on `tool_effects`. */
+const knownTo = (reader: string | null) =>
+  reader === null ? isNull(toolEffects.ownUserId) : or(isNull(toolEffects.ownUserId), eq(toolEffects.ownUserId, reader));
+
+/** Those of `questionIds` asked about a call `reader` may not know of (`mayKnow`): never shown to them. */
+export async function askedAboutOthers(db: Db | Tx, questionIds: string[], reader: string | null): Promise<Set<string>> {
+  if (!questionIds.length) return new Set();
+  const rows = await db
+    .select({ id: toolEffects.questionId })
+    .from(toolEffects)
+    .where(and(inArray(toolEffects.questionId, questionIds), not(knownTo(reader)!)));
+  return new Set(rows.map((r) => r.id!));
+}
 
 /**
  * What tells the same call again: its tool, its action and its input, keyed with the server's secret so the row holds nothing of
@@ -227,11 +248,5 @@ export const uncertainOf = (db: Db | Tx, runId: string, reader: string | null) =
     .from(toolEffects)
     .leftJoin(tools, eq(tools.id, toolEffects.toolId))
     .leftJoin(questions, and(eq(questions.id, toolEffects.questionId), eq(questions.status, "pending")))
-    .where(
-      and(
-        eq(toolEffects.runId, runId),
-        eq(toolEffects.state, "uncertain"),
-        reader === null ? isNull(toolEffects.ownUserId) : or(isNull(toolEffects.ownUserId), eq(toolEffects.ownUserId, reader)),
-      ),
-    )
+    .where(and(eq(toolEffects.runId, runId), eq(toolEffects.state, "uncertain"), knownTo(reader)))
     .orderBy(toolEffects.startedAt, sql`${toolEffects.id}`);

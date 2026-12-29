@@ -10,7 +10,7 @@ import { lockRun } from "../engine/step-rows.ts";
 import { runBound, type QuestionRow } from "../engine/views.ts";
 import { newId } from "../ids.ts";
 import { meter } from "../telemetry/index.ts";
-import { uncertainCalls } from "./effects.ts";
+import { mayKnow, uncertainCalls } from "./effects.ts";
 
 // Settling a call whose outcome is unknown (`tool_effects`, `uncertain`): the agent checks the service and says what came of it
 // (`settle_call`), or a person is asked: in a Question apart from the run for an agent's call (no session waits on it, the agent
@@ -134,6 +134,7 @@ async function settle(tx: Tx, row: EffectRow, state: Settled, by: { kind: "agent
  */
 export async function askAboutEffect(tx: Tx, row: EffectRow, changed = false): Promise<{ question: QuestionRow } | { declined: true } | null> {
   if (row.questionId) return null;
+  // Asked only of one who may know of it (`mayKnow`): a private account's person alone, else the Job's first hop.
   const hop = row.ownUserId ? await ownerHop(tx, row.ownUserId) : await firstHop(tx, row.runId, undefined);
   if (!hop) {
     await settle(tx, row, "declined", { kind: "nobody" });
@@ -216,8 +217,8 @@ function outcomeOf(q: QuestionRow, answer: Answer): Settled | undefined {
 export async function settleFromAnswer(tx: Tx, q: QuestionRow, answer: Answer, by?: AnsweredBy): Promise<EffectRow | { again: QuestionRow } | null> {
   if (q.kind !== "question" || !q.about?.toolId) return null;
   const [row] = await tx.select().from(toolEffects).where(eq(toolEffects.questionId, q.id)).for("update");
-  // A private account's call is its person's to settle: anyone else's answer changes nothing (the agent can still settle it).
-  if (!row || (row.ownUserId && by?.type === "user" && by.userId !== row.ownUserId)) return null;
+  // Only one who may know of the call settles it (`mayKnow`): anyone else's answer changes nothing (the agent can still settle it).
+  if (!row || (by?.type === "user" && !mayKnow(row, by.userId))) return null;
   const picked = outcomeOf(q, answer);
   // A person's words of their own (the form's Other) say none of the three: nothing is settled on a guess, they are asked again.
   if (!picked && by?.type === "user") {
@@ -264,7 +265,9 @@ export async function settleCall(db: Db, runId: string, id: string, outcome: "ha
       .from(toolEffects)
       .where(and(eq(toolEffects.id, id), eq(toolEffects.runId, runId)))
       .for("update");
-    if (!row || (row.ownUserId && (await sharedSince(tx, runId)))) return { text: `No call of this Job has the id "${id}".`, changed: false };
+    // The agent stands for a private account's person while its Job isn't shared, then for nobody (`mayKnow`).
+    const agent = row?.ownUserId && !(await sharedSince(tx, runId)) ? row.ownUserId : null;
+    if (!row || !mayKnow(row, agent)) return { text: `No call of this Job has the id "${id}".`, changed: false };
     if (row.state === "calling") return { text: "That call is still under way: its result comes back to you.", changed: false };
     // A Tool step's waits for its person's answer, which alone moves that step on.
     if (row.stepRunId) return { text: "That call is a Tool step's: a person says what came of it.", changed: false };
@@ -327,9 +330,9 @@ export async function cutCallText(db: Db, callId: string): Promise<string | null
   const [row] = await db.select().from(toolEffects).where(eq(toolEffects.callId, callId)).orderBy(desc(toolEffects.startedAt)).limit(1);
   if (!row) return null;
   if (row.state === "calling") await uncertainCalls(db, eq(toolEffects.id, row.id));
-  // A person's private account: its outcome isn't told where the conversation may have been shared since. A same call is
-  // still refused, with its id (`refusalText`).
-  if (row.ownUserId) return null;
+  // Told to the agent as to nobody (`mayKnow`): a person's private account's outcome isn't told where the conversation may have been
+  // shared since. A same call is still refused, with its id (`refusalText`).
+  if (!mayKnow(row, null)) return null;
   if (row.state === "done")
     return "This call was cut, by a restart or a move of the workspace, once it was carried out, and its answer was lost: it happened. Don't make it again unless you mean to do it twice; read the service for its result.";
   // An error answer doesn't say nothing changed: a service may act, then fail.

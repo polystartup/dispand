@@ -342,6 +342,71 @@ test("a trigger taken over meanwhile is whose took it, and waits for nobody", as
   expect(await triggersOf(at)).toMatchObject({ tr2: { enabled: true, ownerId: at.ownerId }, tr5: { enabled: true, ownerId: "bob" } });
 });
 
+test("a Question about an away person's private call on a shared conversation is held for them: nobody's until they accept, then theirs", async () => {
+  const at = await withOthers();
+  const bob = await withBob(at);
+  const asked = "Did this happen? send on Mail (call te5).";
+  const done = await load(
+    at,
+    await fixture((given) => {
+      his(given);
+      const [te] = given.toolEffects;
+      given.toolEffects.push({
+        ...te!,
+        id: "te5",
+        jobId: "j2",
+        stepId: null,
+        state: "uncertain",
+        personal: true,
+        personId: "p2",
+        questionId: "qu16",
+        settledAt: null,
+      });
+      const [q] = given.questions;
+      given.questions.push({
+        ...q!,
+        ...{ id: "qu16", ownerId: "p2", addresseeId: "p2", jobId: "j2", stepId: null, sessionId: null, sessionQuestion: null, placement: "notifications" },
+        ...{
+          kind: "question",
+          status: "pending",
+          apart: true,
+          remember: null,
+          proposalId: null,
+          grantId: null,
+          answer: null,
+          answeredAt: null,
+          answeredBy: null,
+        },
+        payload: {
+          kind: "choice",
+          questions: [{ question: asked, header: "Outcome unknown", options: [{ label: "It happened", description: null }], multiSelect: false }],
+        },
+        about: { tool: "Mail", action: "send", description: "", toolId: "tl1", limit: null },
+      });
+    }),
+  );
+  const held = async () => {
+    const [q] = await at.db
+      .select()
+      .from(db.questions)
+      .where(sql`${db.questions.payload}::text like ${"%call te5%"}`);
+    return q!;
+  };
+  const q = await held();
+  // Nobody's, not the importer's: in no Inbox, and on the Job's page of no reader, its person's whoever else it was loaded for.
+  expect(q).toMatchObject({ status: "pending", ownerId: null, addresseeId: null });
+  const listed = await call(router.questions.list, { status: "all" }, { context: at });
+  expect(JSON.stringify(listed)).not.toContain("call te5");
+  const page = await call(router.runs.get, { runId: q.runId! }, { context: at });
+  expect(JSON.stringify(page)).not.toContain("call te5");
+  // Once they accept, theirs, as the call is.
+  await call(router.workspace.acceptInvitation, { token: linkOf(done, "bob@example.com") }, { context: bob });
+  expect(await held()).toMatchObject({ status: "pending", ownerId: "bob", addresseeId: "bob" });
+  const [effect] = await at.db.select().from(db.toolEffects).where(eq(db.toolEffects.questionId, q.id));
+  expect(effect).toMatchObject({ ownUserId: "bob" });
+  expect(JSON.stringify(await call(router.questions.list, { status: "pending" }, { context: bob }))).toContain("call te5");
+});
+
 test("every place the import keeps for whoever made it is one giving back knows", async () => {
   const at = await withOthers();
   await load(at, await fixture(his));

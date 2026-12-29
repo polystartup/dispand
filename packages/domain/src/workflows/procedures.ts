@@ -48,7 +48,7 @@ import {
 import { waitOf } from "../questions/move.ts";
 import { memberName } from "../questions/receive.ts";
 import { proposalView } from "../platform/proposals.ts";
-import { uncertainOf } from "../tools/effects.ts";
+import { askedAboutOthers, uncertainOf } from "../tools/effects.ts";
 import { publishCard } from "../git/card.ts";
 import { loadToolSchemas } from "../tools/executor.ts";
 import { newId } from "../ids.ts";
@@ -536,8 +536,11 @@ function shownStep(step: ReturnType<typeof stepView>, hidden: string[]) {
 
 /** Hydrate only an authorized run. The actor's own permissions still apply to related proposals. */
 /** Its calls whose outcome is unknown (`tool_effects`): the tool and the action, never what was sent; whether a person was asked. */
+/** Who `mayKnow` reads a Job's calls for: its person, or nobody for a Job. */
+const callReader = (reader: RunReader) => (reader.job ? null : reader.ownerId);
+
 const uncertainLine = async (reader: RunReader, runId: string) =>
-  (await uncertainOf(reader.db, runId, reader.job ? null : reader.ownerId)).map((u) => ({
+  (await uncertainOf(reader.db, runId, callReader(reader))).map((u) => ({
     id: u.id,
     tool: u.toolName,
     action: u.action,
@@ -565,7 +568,13 @@ async function snapshot(reader: RunReader, run: typeof runsTable.$inferSelect) {
   const hidden = await hiddenJobs(reader, [run.trigger]);
   // What its person is asked apart is about their own account: told to them alone.
   const theirs = ownerId === run.ownerId && !reader.job;
-  const told = asked.filter(isRunBound).filter((q) => theirs || !q.apart);
+  // Nor one about a call made with another's private account (`mayKnow`), whoever the Job's person is now.
+  const others = await askedAboutOthers(
+    db,
+    asked.map((q) => q.id),
+    callReader(reader),
+  );
+  const told = asked.filter(isRunBound).filter((q) => (theirs || !q.apart) && !others.has(q.id));
   const uncertain = await uncertainLine(reader, runId);
   return {
     ...(uncertain.length ? { uncertain } : {}),
@@ -1003,6 +1012,7 @@ const stream = signedInProcedure.input(runInput).handler(async function* ({ inpu
           if (!view?.readable) throw runNotFound();
           const others = view.ownerId !== context.ownerId;
           if (others && (change.type === "queued" || (change.type === "question" && change.question.apart))) return null;
+          if (change.type === "question" && (await askedAboutOthers(context.db, [change.question.id], callReader(context))).size) return null;
           if (change.type === "question") return { ...change, question: await runQuestion(context.db, context.ownerId, change.question) };
           if (change.type === "run") return { ...change, run: shownRun(change.run, await hiddenJobs(context, [trigger])) };
           if (change.type === "step") return { ...change, step: shownStep(change.step, await hiddenJobs(context, [trigger])) };
