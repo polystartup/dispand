@@ -526,9 +526,8 @@ async function handleRequest(
     case "item/commandExecution/requestApproval": {
       if (restricted) return { decision: "decline" };
       const p = r.params;
-      const key = `${p.itemId}/${p.approvalId ?? ""}`;
-      // A second approval for one command is Codex offering to run it again outside the sandbox
-      // ("retry without sandbox?"); additional permissions widen the profile: neither is asked.
+      // One question per command, whatever its approvalId: a second one for the same item is Codex offering to run it
+      // again outside the sandbox ("retry without sandbox?"); additional permissions widen the profile: neither is asked.
       const extra = p.additionalPermissions && (p.additionalPermissions.network || p.additionalPermissions.fileSystem);
       if (extra) return { decision: "decline" };
       const call = {
@@ -541,10 +540,10 @@ async function handleRequest(
       const saved = native.decision(call);
       if (saved === "deny") return { decision: "decline" };
       if (bypass) return { decision: "accept" };
-      if (askedCommands.has(key)) return { decision: "decline" };
+      if (askedCommands.has(p.itemId)) return { decision: "decline" };
       // The owner approves only what they see: input for a running terminal (`writeStdin`) or a command Codex doesn't name.
       if (p.kind !== "command" || !p.command) return { decision: "decline" };
-      askedCommands.add(key);
+      askedCommands.add(p.itemId);
       if (saved === "allow" || (await printsSkillFiles(p.command, deps.pluginsDir))) return { decision: "accept" };
       const input = { command: p.command, cwd: p.cwd ?? "", reason: p.reason ?? "" };
       // A steered session grants nothing for the rest of the session: Allow always is offered, and taken, as Allow.
