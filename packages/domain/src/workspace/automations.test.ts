@@ -31,6 +31,7 @@ import { MAX_HELD_POLL_ITEMS, MAX_WAITING_DELIVERIES, receiveDelivery } from "..
 import type { WorkflowDef } from "../workflows/model.ts";
 import { ORGANIZATION_HEADER, WORKSPACE_HEADER } from "./authorize.ts";
 import { MAX_COUNTED, waitingCounted } from "./automations.ts";
+import { openTrigger } from "../triggers/access.ts";
 
 // The automations hold (`workspace/automations.ts`): what nobody starts waits and is lost nowhere, everything a person does goes on.
 
@@ -583,12 +584,14 @@ test("the banner counts up to 1,000 of what waits, of every kind, with the oldes
   expect(waits.items.reduce((n, i) => n + i.pollItems + i.tableChanges, 0)).toBe(1001);
 });
 
-/** How many of the changes the banner's count reads, as each scan of theirs says. */
+/** How many of the changes the banner's count reads for the owner, as each scan of theirs says. */
 async function changesRead({ db, context }: Awaited<ReturnType<typeof desk>>) {
   // As the server's autovacuum does: the planner knows how many there are.
   await db.execute(sql`analyze`);
   type Node = { "Relation Name"?: string; "Actual Rows": number; "Actual Loops": number; "Rows Removed by Filter"?: number; Plans?: Node[] };
-  const { rows } = (await db.execute(sql`explain (analyze, format json) ${waitingCounted(context.workspaceId)}`)) as unknown as {
+  const { rows } = (await db.execute(
+    sql`explain (analyze, format json) ${waitingCounted(context.workspaceId, openTrigger({ db, ownerId: context.ownerId }))}`,
+  )) as unknown as {
     rows: { "QUERY PLAN": [{ Plan: Node }] | string }[];
   };
   const plan = rows[0]!["QUERY PLAN"];
