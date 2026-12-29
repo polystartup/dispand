@@ -1088,6 +1088,8 @@ const EventRecord = only({
     z.strictObject({ kind: z.literal("job"), jobId: Job, agentId: Agent, triggerId: Trigger, cause: Name.nullable(), status: z.enum(RUN_STATUSES) }),
   ]),
   actor: Actor,
+  /** The agent whose Job wrote it, kept when its Job is gone; absent in an archive older than it. */
+  agentId: Agent.optional(),
   rootId: Id("roots").nullable(),
   createdAt: Time,
   processedAt: Time.nullable(),

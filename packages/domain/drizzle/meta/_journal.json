@@ -2059,6 +2059,13 @@
       "when": 1798500968733,
       "tag": "0335_page_request_team",
       "breakpoints": true
+    },
+    {
+      "idx": 294,
+      "version": "7",
+      "when": 1798502092662,
+      "tag": "0336_event_writer_agent",
+      "breakpoints": true
     }
   ]
 }

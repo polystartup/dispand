@@ -1,6 +1,6 @@
 {
-  "id": "6f3b993b-2e16-4ef9-abb6-b8944c0a3617",
-  "prevId": "36ae932a-1e94-4797-83e0-7a14079e5755",
+  "id": "1d5b190b-bb80-4673-a5db-006314c4b3a5",
+  "prevId": "9c58003b-4a93-4a5b-9a97-e78c2477e331",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -3230,6 +3230,12 @@
             "as": "\"actor\"->>'runId'",
             "type": "stored"
           }
+        },
+        "actor_agent_id": {
+          "name": "actor_agent_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
         },
         "root_id": {
           "name": "root_id",
@@ -6757,6 +6763,12 @@
           "type": "text",
           "primaryKey": false,
           "notNull": true
+        },
+        "team_id": {
+          "name": "team_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
         },
         "yes": {
           "name": "yes",

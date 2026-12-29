@@ -217,7 +217,7 @@ transcripts and setup steps, that is the only order there is.
 | `releaseNotes` | `rl1` | What Stem found in a newer version of a plugin, once per version: what of the workspace uses what changed in it, and the Job that read it. The fixes it drafted are `proposals` with `notes`, for whom owns what they change |
 | `roots` | `ro1` | A root cause, its Jobs counted so far |
 | `fires`, `eventFires`, `polls` | `fi1`, `ef1`, `po1` | What a due time, an event or a poll did |
-| `events` | `ev1` | A change of a row that no trigger waits for, a question's or a Job's. One that a trigger waits for is in `changes` |
+| `events` | `ev1` | A change of a row that no trigger waits for, a question's or a Job's, with the agent whose Job wrote it (`agentId`, absent in an older archive). One that a trigger waits for is in `changes` |
 | `notes` | `no1` | What an agent told its Job's person without waiting for them, read or not. Once in an e-mail (`emailedAt`), never again |
 | `audit` | `au1` | A row of the Audit |
 | `spending`, `calls`, `endedBudgets` | `sp1`, `ca1`, `eb1` | What each budget spent in each period; each model call; a deleted trigger's budget, until its period ends |

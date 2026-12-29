@@ -887,6 +887,7 @@ function firedKinds(h: Ground): Pick<HistoryModel, "conflicts" | "releaseNotes" 
       return {
         ...{ id: named("events", e.id), ownerId: its("people", e.ownerId), operation: e.operation, actor: actor(e.actor), rootId: its("roots", e.rootId) },
         ...{ createdAt: e.createdAt, processedAt: e.processedAt, contentRemovedAt: e.contentRemovedAt },
+        agentId: nameOrNull("agents", e.actorAgentId),
         about:
           e.tableId === JOB
             ? {
