@@ -26,11 +26,13 @@ export type ToolCalled = ({ ok: true; result: ToolResult } | { ok: false; error:
   uncertain?: string;
   /** Who settles it for an agent that has no `settle_call` (`askForAgent`). */
   askedFor?: "person" | "nobody";
+  /** A Tool step's call made again, refused as its tool goes elsewhere or as another account now (`startEffect`): `uncertain` is the one it repeats. */
+  changed?: true;
 };
 import { enabledActions } from "./catalog.ts";
 import { askLater } from "./ask-later.ts";
 import { type NoSignIn, signInFor, type Work } from "./sign-in-for.ts";
-import { connectionTarget, sameTool, serverName, toolMark } from "./store.ts";
+import { connectionTarget, sameTool, serverName, targetMark, toolMark } from "./store.ts";
 import { recordAccount } from "../workspace/private-reads.ts";
 import { type Effect, settleEffect, startEffect } from "./effects.ts";
 import { askForAgent, refusalText } from "./effect-settling.ts";
@@ -307,6 +309,7 @@ export class InstalledTools {
               args,
               connection: this.options.connection,
               ownUserId: chosen.mine?.userId ?? null,
+              target: targetMark(this.secrets, chosen, target),
               ...(callId ? { callId } : {}),
               ...(stepRunId ? { stepRunId } : {}),
             })
@@ -321,6 +324,9 @@ export class InstalledTools {
         if (asked && !started.blocked.questionId) this.asked(asked.workspaceId);
         return { ok: false, error: refusalText(started.blocked, asked?.askedFor), signIn };
       }
+      // Its step waits for its person again (`ToolCalls.waitFor`), who says what came of the call it repeats.
+      if (started && "changed" in started)
+        return { ok: false, error: stored("tools.fail.targetChanged"), signIn, uncertain: started.changed.id, changed: true };
       effect = started;
       const publish = () =>
         publishBranch(
@@ -376,7 +382,7 @@ export interface ToolExecutor {
     values: Map<string, ArgValue>,
     signal: AbortSignal,
     stepRunId?: string,
-  ): Promise<{ ok: true; outputs: Record<string, string> } | { ok: false; error: string; uncertain?: string }>;
+  ): Promise<{ ok: true; outputs: Record<string, string> } | { ok: false; error: string; uncertain?: string; changed?: true }>;
 }
 
 /** Where no connector is configured: every Tool step fails, nothing is called. */
@@ -401,7 +407,7 @@ export function connectorToolExecutor(tools: InstalledTools): ToolExecutor {
       if ("error" in coerced) return { ok: false, error: coerced.error };
       const called = await tools.call(tool, { runId: run.id, agentId: null }, action.name, coerced.args, { signal, ...(stepRunId ? { stepRunId } : {}) });
       // Its answer lost: the step waits for a person to say what came of it (`ToolCalls`).
-      const uncertain = called.uncertain ? { uncertain: called.uncertain } : {};
+      const uncertain = called.uncertain ? { uncertain: called.uncertain, ...(called.changed ? { changed: called.changed } : {}) } : {};
       if (!called.ok) return { ok: false, error: called.error, ...uncertain };
       if (called.result.isError || called.uncertain) return { ok: false, error: toolErrorText(called.result.text), ...uncertain };
       return { ok: true, outputs: toolOutputs(called.result) };

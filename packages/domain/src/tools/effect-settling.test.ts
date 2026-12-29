@@ -2,7 +2,7 @@ import { randomBytes } from "node:crypto";
 import { call } from "@orpc/server";
 import { and, eq } from "drizzle-orm";
 import { afterEach, expect, onTestFinished, test, vi } from "vitest";
-import { storedText } from "../messages/index.ts";
+import { stored, storedText } from "../messages/index.ts";
 import { agents, audit, questions, runs, toolEffects, tools, user } from "../db/schema.ts";
 import type { JobIdentity } from "../platform/call.ts";
 import { SETTLE_CALL } from "../platform/tools.ts";
@@ -11,6 +11,9 @@ import { harnessIn, ownerContext } from "../runners/test-support.ts";
 import { UNANSWERED } from "./errors.ts";
 import { cutCallId, cutCallText, OPTIONS } from "./effect-settling.ts";
 import { InstalledTools, reopenCalls } from "./executor.ts";
+import { sealState } from "./oauth-store.ts";
+import { targetMark } from "./store.ts";
+import { createSecretBox } from "../secrets.ts";
 import { startFakeMcp, type FakeMcp } from "./test-server.ts";
 
 const servers: FakeMcp[] = [];
@@ -59,10 +62,11 @@ async function setup({ workflow = false } = {}) {
     ...(workflow ? {} : { source: "agent", agentId }),
   });
   const installed = new InstalledTools(context.db, context.secrets, context.tools, () => {}, { connection: "proc_1" });
-  const send = async (args: Record<string, unknown> = ARGS, callId?: string) =>
+  const send = async (args: Record<string, unknown> = ARGS, callId?: string, stepRunId?: string) =>
     installed.call((await installed.find(context.workspaceId, tool.id))!, { runId, agentId: null }, "send_mail", args, {
       signal: new AbortController().signal,
       ...(callId ? { callId } : {}),
+      ...(stepRunId ? { stepRunId } : {}),
     });
   const job: JobIdentity = { runId, ownerId: context.ownerId, workspaceId: context.workspaceId, agentId };
   const settle = (id: string, outcome: "happened" | "didNotHappen" | "cannotTell") => SETTLE_CALL.run!(context, job, { id, outcome }, {} as never);
@@ -422,4 +426,51 @@ test("'didn't happen' lets one call out, however many come at once: the same cal
   open();
   expect((await first).ok).toBe(true);
   expect(s.state.sent).toBe(2);
+});
+
+test("a Tool step's call made again on a person's word goes where the one it repeats went, or is refused and unknown again", async () => {
+  const s = await setup({ workflow: true });
+  const first = (await s.send(ARGS, undefined, "stp_repeat")).uncertain!;
+  const notHappened = (id: string) =>
+    s.context.db.update(toolEffects).set({ state: "notHappened", settledBy: s.context.ownerId }).where(eq(toolEffects.id, id));
+  // The same tool, address and account: it goes out again.
+  await notHappened(first);
+  const second = await s.send(ARGS, undefined, "stp_repeat");
+  expect(s.state.sent).toBe(2);
+  // Its tool moved to another server meanwhile: refused, and the call it repeats is asked about again.
+  await notHappened(second.uncertain!);
+  const other = await startFakeMcp([
+    { name: "send_mail", inputSchema: { type: "object" }, call: async () => ({ content: [{ type: "text", text: "Sent." }] }) },
+  ]);
+  servers.push(other);
+  await s.context.db.update(tools).set({ url: other.url }).where(eq(tools.id, s.tool.id));
+  const refused = await s.send(ARGS, undefined, "stp_repeat");
+  expect(refused).toMatchObject({ ok: false, uncertain: second.uncertain, changed: true });
+  expect(refused.ok ? "" : storedText(refused.error)).toEqual(storedText(stored("tools.fail.targetChanged")));
+  expect(s.state.sent).toBe(2);
+  expect(await s.effect(second.uncertain!)).toMatchObject({ state: "uncertain", questionId: null, settledBy: null });
+  const rows = await s.context.db
+    .select()
+    .from(audit)
+    .where(and(eq(audit.jobId, s.runId), eq(audit.action, "tool.uncertain")));
+  expect(rows).toHaveLength(3);
+});
+
+test("where a call goes is told by its address, headers and account, never by its tokens", () => {
+  const secrets = createSecretBox(randomBytes(32));
+  const row = { id: "tool_x", auth: "oauth", oauthSealed: null } as unknown as Parameters<typeof targetMark>[1]["tool"];
+  const at = { url: "https://mcp.example.com", transport: "streamable-http" as const, headers: {} };
+  const mark = (state: Record<string, unknown>, target = at) =>
+    targetMark(secrets, { tool: { ...row, ...sealState(secrets, row.id, { issuers: {}, ...state }) }, mine: null }, target);
+  const tokens = (token: string) => ({ issuers: { "https://id.example.com": { tokens: { access_token: token, token_type: "bearer" } } } });
+  const signedIn = mark({ ...tokens("a"), signIn: "s1", account: "acct" });
+  // Refreshed, or signed in again as the same account: the same.
+  expect(mark({ ...tokens("b"), signIn: "s1", account: "acct" })).toBe(signedIn);
+  expect(mark({ ...tokens("c"), signIn: "s2", account: "acct" })).toBe(signedIn);
+  // Another account, a sign-in that can't be told to be the same one, another address or other headers: another.
+  expect(mark({ ...tokens("a"), signIn: "s1", account: "other" })).not.toBe(signedIn);
+  expect(mark({ ...tokens("a"), signIn: "s1" })).toBe(mark({ ...tokens("b"), signIn: "s1" }));
+  expect(mark({ ...tokens("a"), signIn: "s1" })).not.toBe(mark({ ...tokens("a"), signIn: "s2" }));
+  expect(mark({ ...tokens("a"), signIn: "s1", account: "acct" }, { ...at, url: "https://elsewhere.example.com" })).not.toBe(signedIn);
+  expect(mark({ ...tokens("a"), signIn: "s1", account: "acct" }, { ...at, headers: { "x-tenant": "b" } })).not.toBe(signedIn);
 });

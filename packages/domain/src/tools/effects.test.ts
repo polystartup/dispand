@@ -72,9 +72,10 @@ test("a Job's call that may change something is recorded before it goes out and 
   const [row] = await effects();
   expect(row).toMatchObject({ state: "done", toolId: tool.id, action: "send_mail", connection: "proc_1" });
   expect(row!.settledAt).toBeTruthy();
-  // A keyed fingerprint: equal for the same call, and nothing of the input in the row.
-  expect(row!.inputHash).toBe(inputHash(context.secrets, tool.id, "send_mail", ARGS));
-  expect(row!.inputHash).not.toBe(inputHash(createSecretBox(randomBytes(32)), tool.id, "send_mail", ARGS));
+  // A keyed fingerprint: equal for the same call, then where it went, and nothing of the input nor of the address in the row.
+  expect(row!.inputHash.startsWith(`${inputHash(context.secrets, tool.id, "send_mail", ARGS)}:`)).toBe(true);
+  expect(row!.inputHash.startsWith(inputHash(createSecretBox(randomBytes(32)), tool.id, "send_mail", ARGS))).toBe(false);
+  expect(row!.inputHash).not.toContain("127.0.0.1");
   expect(JSON.stringify(row)).not.toContain("ada@example.com");
 });
 
