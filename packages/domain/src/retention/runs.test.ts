@@ -45,6 +45,7 @@ const OUTSIDE: Record<string, string> = {
   event_fires: "ids, a status and a stored refusal key",
   take_rows: "ids, a state and times of a Take next list's row",
   poll_items: "a polled item: its own content is retention's too, swept as an item",
+  run_limits: "ids: the restricted items a run has used, which who may read it goes by",
   conversation_reads: "ids: which conversations of its person a conversation read, and the runners it left",
   attachments: "files: a Job's go with the messages that carried them (`sweepAttachments`)",
   cases: "a kept copy of its Job's input, with a title and a note: content, deleted at its own time (`retention/cases.ts`), or with its Job's record",

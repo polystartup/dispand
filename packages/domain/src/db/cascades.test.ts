@@ -89,6 +89,8 @@ const PERSONAL = [
   "oauth_access_token",
   "oauth_refresh_token",
   "oauth_consent",
+  // Their place on an item's access list: one naming nobody gives nothing.
+  "access_grants",
   // Their access tokens (`tokens/`).
   "access_tokens",
   // Their own sign-ins on tools of private accounts.

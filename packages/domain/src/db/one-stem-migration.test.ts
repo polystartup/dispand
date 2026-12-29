@@ -538,6 +538,7 @@ test("on upgrade one Stem stays, the organization owner's, and every person read
   const changed = Object.fromEntries(Object.entries(has).flatMap(([t, n]) => (n === had[t] ? [] : [[t, n - (had[t] ?? 0)]])));
   expect(changed).toMatchInlineSnapshot(`
     {
+      "access_grants": 0,
       "access_tokens": 0,
       "agent_tool_decisions": 0,
       "agents": -4,
@@ -584,6 +585,7 @@ test("on upgrade one Stem stays, the organization owner's, and every person read
       "published_branches": 0,
       "push_failure_deliveries": 0,
       "questions": -3,
+      "run_limits": 0,
       "runner_pair_requests": 0,
       "runs": -2,
       "setup_steps": 0,

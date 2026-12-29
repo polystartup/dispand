@@ -27,6 +27,8 @@ const LISTED: Record<string, [Kind, string]> = {
   "agent_tools.agent_id → agents": ["child", "the agent's tools"],
   "agent_tools.tool_id → tools": ["checked", "toolingOf"],
   "job_narrowings.run_id → runs": ["child", "that the Job holds private code"],
+  "run_limits.run_id → runs": ["child", "the restricted items the run used"],
+  "access_grants.team_id → teams": ["written", "imports/write.ts: the archive's own teams, as no procedure writes a list yet"],
   "job_repositories.run_id → runs": ["child", "the repositories the Job opened"],
   "job_repositories.tool_id → tools": ["checked", "openRepository: one of the Job's own tools"],
   "staged_pushes.run_id → runs": ["child", "the pushes the Job staged"],
