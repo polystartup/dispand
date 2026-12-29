@@ -51,6 +51,7 @@ import { Route as AppSettingsToolsRouteImport } from './routes/_app.settings.too
 import { Route as ApiAuthSplatRouteImport } from './routes/api/auth.$'
 import { Route as ApiRpcSplatRouteImport } from './routes/api/rpc.$'
 import { Route as ApiV1SplatRouteImport } from './routes/api/v1.$'
+import { Route as GitJobSplatRouteImport } from './routes/git/job.$'
 import { Route as ConnectRequestHandleRouteImport } from './routes/connect/request.$handle'
 import { Route as McpJobFilesRouteImport } from './routes/mcp/job_.files'
 import { Route as McpJobFilesIdRouteImport } from './routes/mcp/job_.files_.$id'
@@ -288,6 +289,11 @@ const ApiV1SplatRoute = ApiV1SplatRouteImport.update({
   path: '/api/v1/$',
   getParentRoute: () => rootRouteImport,
 } as any)
+const GitJobSplatRoute = GitJobSplatRouteImport.update({
+  id: '/git/job/$',
+  path: '/git/job/$',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ConnectRequestHandleRoute = ConnectRequestHandleRouteImport.update({
   id: '/connect/request/$handle',
   path: '/connect/request/$handle',
@@ -465,6 +471,7 @@ export interface FileRoutesByFullPath {
   '/api/auth/$': typeof ApiAuthSplatRoute
   '/api/rpc/$': typeof ApiRpcSplatRoute
   '/api/v1/$': typeof ApiV1SplatRoute
+  '/git/job/$': typeof GitJobSplatRoute
   '/connect/request/$handle': typeof ConnectRequestHandleRoute
   '/mcp/job/files': typeof McpJobFilesRoute
   '/mcp/job/files/$id': typeof McpJobFilesIdRoute
@@ -533,6 +540,7 @@ export interface FileRoutesByTo {
   '/api/auth/$': typeof ApiAuthSplatRoute
   '/api/rpc/$': typeof ApiRpcSplatRoute
   '/api/v1/$': typeof ApiV1SplatRoute
+  '/git/job/$': typeof GitJobSplatRoute
   '/connect/request/$handle': typeof ConnectRequestHandleRoute
   '/mcp/job/files': typeof McpJobFilesRoute
   '/mcp/job/files/$id': typeof McpJobFilesIdRoute
@@ -603,6 +611,7 @@ export interface FileRoutesById {
   '/api/auth/$': typeof ApiAuthSplatRoute
   '/api/rpc/$': typeof ApiRpcSplatRoute
   '/api/v1/$': typeof ApiV1SplatRoute
+  '/git/job/$': typeof GitJobSplatRoute
   '/connect/request/$handle': typeof ConnectRequestHandleRoute
   '/mcp/job_/files': typeof McpJobFilesRoute
   '/mcp/job_/files_/$id': typeof McpJobFilesIdRoute
@@ -673,6 +682,7 @@ export interface FileRouteTypes {
     | '/api/auth/$'
     | '/api/rpc/$'
     | '/api/v1/$'
+    | '/git/job/$'
     | '/connect/request/$handle'
     | '/mcp/job/files'
     | '/mcp/job/files/$id'
@@ -741,6 +751,7 @@ export interface FileRouteTypes {
     | '/api/auth/$'
     | '/api/rpc/$'
     | '/api/v1/$'
+    | '/git/job/$'
     | '/connect/request/$handle'
     | '/mcp/job/files'
     | '/mcp/job/files/$id'
@@ -810,6 +821,7 @@ export interface FileRouteTypes {
     | '/api/auth/$'
     | '/api/rpc/$'
     | '/api/v1/$'
+    | '/git/job/$'
     | '/connect/request/$handle'
     | '/mcp/job_/files'
     | '/mcp/job_/files_/$id'
@@ -860,6 +872,7 @@ export interface RootRouteChildren {
   ApiAuthSplatRoute: typeof ApiAuthSplatRoute
   ApiRpcSplatRoute: typeof ApiRpcSplatRoute
   ApiV1SplatRoute: typeof ApiV1SplatRoute
+  GitJobSplatRoute: typeof GitJobSplatRoute
   ConnectRequestHandleRoute: typeof ConnectRequestHandleRoute
   McpJobFilesRoute: typeof McpJobFilesRoute
   McpJobFilesIdRoute: typeof McpJobFilesIdRoute
@@ -1168,6 +1181,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiV1SplatRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/git/job/$': {
+      id: '/git/job/$'
+      path: '/git/job/$'
+      fullPath: '/git/job/$'
+      preLoaderRoute: typeof GitJobSplatRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/connect/request/$handle': {
       id: '/connect/request/$handle'
       path: '/connect/request/$handle'
@@ -1448,6 +1468,7 @@ const rootRouteChildren: RootRouteChildren = {
   ApiAuthSplatRoute: ApiAuthSplatRoute,
   ApiRpcSplatRoute: ApiRpcSplatRoute,
   ApiV1SplatRoute: ApiV1SplatRoute,
+  GitJobSplatRoute: GitJobSplatRoute,
   ConnectRequestHandleRoute: ConnectRequestHandleRoute,
   McpJobFilesRoute: McpJobFilesRoute,
   McpJobFilesIdRoute: McpJobFilesIdRoute,

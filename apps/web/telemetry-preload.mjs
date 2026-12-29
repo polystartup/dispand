@@ -4,7 +4,7 @@
 // sets later, and through its redaction (`packages/domain/src/telemetry/`): nothing here sends
 // anything. No header is recorded, and the requests `telemetry-requests.mjs` lists make no span.
 import { register } from "node:module";
-import { ignoredIncoming, ignoredOutgoing } from "./telemetry-requests.mjs";
+import { ignoredFetch, ignoredIncoming, ignoredOutgoing } from "./telemetry-requests.mjs";
 
 // Only the modules instrumented below are wrapped: wrapping every module breaks libraries whose
 // modules import each other in a cycle (the router's own).
@@ -29,7 +29,7 @@ const instrumentations = [
   }),
   // Statements without their values: no `enhancedDatabaseReporting`, no hooks that read them.
   new PgInstrumentation({ enhancedDatabaseReporting: false }),
-  new UndiciInstrumentation(),
+  new UndiciInstrumentation({ ignoreRequestHook: (request) => ignoredFetch(request.path) }),
 ];
 registerInstrumentations({ instrumentations });
 // Their metrics bind to the meter provider when they start, and there is none yet:

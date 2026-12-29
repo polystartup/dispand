@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { ignoredIncoming, ignoredOutgoing } from "../../telemetry-requests.mjs";
+import { ignoredFetch, ignoredIncoming, ignoredOutgoing } from "../../telemetry-requests.mjs";
 
 test("a password reset link, pairing, the runner socket, a delivery's key on the read API, OAuth callbacks, a host's authorization request, health and the dev server's own files make no span", () => {
   for (const url of [
@@ -25,6 +25,7 @@ test("a password reset link, pairing, the runner socket, a delivery's key on the
     "/connect/AAAAAAAAAAAAAAAAAAAAAA",
     "/connect/request/AAAAAAAAAAAAAAAAAAAAAA",
     "/api/health",
+    "/git/job/github.com/acme/private.git/info/refs?service=git-upload-pack",
     "/@vite/client",
     "/node_modules/.vite/x.js",
   ]) {
@@ -53,4 +54,10 @@ test("telemetry's own exports to the collector make no span; other calls out do"
   expect(ignoredOutgoing("collector", 4319, env)).toBe(false);
   expect(ignoredOutgoing("tools.example.com", 443, env)).toBe(false);
   expect(ignoredOutgoing("collector", 4318, {})).toBe(false);
+});
+
+test("the Git gateway's fetches from a host make no span: their path names the repository", () => {
+  expect(ignoredFetch("/acme/private.git/info/refs?service=git-upload-pack")).toBe(true);
+  expect(ignoredFetch("/acme/private.git/git-upload-pack")).toBe(true);
+  expect(ignoredFetch("/mcp")).toBe(false);
 });

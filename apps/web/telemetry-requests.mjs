@@ -8,7 +8,7 @@ import { URL } from "node:url";
  * Paths whose requests make no span: a credential in their URL (a reset link's token, an identity provider's code) or body (a
  * runner's pairing secret, polled every 2 s) or path (a webhook's secret: its own span names the route), a pairing
  * code in the approval page's link, the key a webhook's sender chose, on the read API (its own span names the call), a host's authorization request and the handle that names it (`/connect`), an
- * upgrade that may never end, or noise.
+ * upgrade that may never end, a Job's Git fetch (the repository is in its path), or noise.
  */
 const IGNORED = [
   /^\/api\/auth\/reset-password\//,
@@ -20,6 +20,7 @@ const IGNORED = [
   /^\/runner\/ws(\/|$)/,
   /^\/oauth\/callback(\/|$)/,
   /^\/connect(\/|$)/,
+  /^\/git\/job\//,
   /^\/api\/health$/,
   /^\/@/,
   /^\/node_modules\//,
@@ -37,6 +38,11 @@ export function ignoredIncoming(url) {
   }
   path = path.toLowerCase().replace(/\/{2,}/g, "/");
   return IGNORED.some((re) => re.test(path));
+}
+
+/** Whether an outgoing fetch is left out: the Git gateway's to a host (`git/gateway.ts`), whose path names a private repository. */
+export function ignoredFetch(path) {
+  return /\.git\/(info\/refs|git-upload-pack|git-receive-pack)(\?|$)/.test(String(path ?? ""));
 }
 
 /**

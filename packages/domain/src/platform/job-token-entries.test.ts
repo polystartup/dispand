@@ -8,6 +8,7 @@ import { inScope, SYSTEM } from "../db/scope.ts";
 import { router } from "../rpc/router.ts";
 import { runnerWithClis, asCli, ownerContext, recordScopes } from "../runners/test-support.ts";
 import type { PlatformApp } from "./call.ts";
+import { handleGitGateway } from "../git/gateway.ts";
 import { handleJobFileGive } from "./job-file-give.ts";
 import { handleJobFiles } from "./job-files.ts";
 import { handleJobMcp } from "./mcp.ts";
@@ -45,6 +46,13 @@ const ENTRIES: [string, (request: Request, app: PlatformApp) => Promise<Response
     (request, app) => handleJobFileGive(request, app, "att_none"),
     (token) => new Request("https://dispand.test/mcp/job/files/att_none", { headers: { authorization: `Bearer ${token}` } }),
     404,
+  ],
+  // A repository the Job didn't open: git's own refusal (a 200 it prints), from the Job's scope, after the token's lookup.
+  [
+    "git/gateway.ts",
+    handleGitGateway,
+    (token) =>
+      new Request("https://dispand.test/git/job/github.com/acme/api.git/info/refs?service=git-upload-pack", { headers: { authorization: `Bearer ${token}` } }),
   ],
 ];
 

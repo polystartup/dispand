@@ -44,6 +44,9 @@ const SITES: [string, string, string, string][] = [
   ["agents/remember.ts", "write", "signInFor", "{ runId: run.id, agentId: subject.agentId }"],
   ["agents/remember.ts", "offerForQuestion", "signInFor", "{ runId: run.id, agentId: tooling.agentId }"],
   ["engine/scheduler.ts", "signInProblem", "signInFor", "{ triggerId }"],
+  // A Job's Git fetch: the sign-in of the tool that opened the repository, chosen for that Job as its call would be.
+  ["git/gateway.ts", "credentialOf", "signInFor", "{ runId: job.runId, agentId: job.agentId }"],
+  ["git/gateway.ts", "credentialOf", "connectionTarget", "chosen"],
   ["triggers/procedures.ts", "readPoll", "signInFor", "work"],
 ];
 

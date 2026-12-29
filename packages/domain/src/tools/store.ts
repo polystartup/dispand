@@ -33,6 +33,7 @@ import { endSignIns, oauthStore, openState, personStore, signInMark, UNOPENED } 
 import type { Admitted, InitialContext } from "../rpc/context.ts";
 import type { NoSignIn, SignIn } from "./sign-in-for.ts";
 import { uniqueConstraint } from "../db/unique.ts";
+import { withServed } from "../git/actions.ts";
 
 export type Row = typeof toolsTable.$inferSelect;
 
@@ -520,8 +521,12 @@ async function storeListing(db: Db, row: Row, asked: Date, values: Partial<Row>,
 }
 
 /** What a listing asked at `asked` stores. */
-const listedAt = (asked: Date, listed: ToolAction[]): Partial<Row> => ({
-  actions: listed.filter((a) => !a.leftOut),
+const listedAt = (asked: Date, listed: ToolAction[], catalogId: string | null): Partial<Row> => ({
+  // What Dispand serves on it (`git/actions.ts`) stays listed whatever its server lists.
+  actions: withServed(
+    catalogId,
+    listed.filter((a) => !a.leftOut),
+  ),
   actionsLeftOut: listed.flatMap((a) => (a.leftOut ? [a.name] : [])),
   actionsError: null,
   refreshedAt: asked,
@@ -535,7 +540,7 @@ export async function refreshActions(db: Db, secrets: SecretBox, connector: Tool
   const asked = new Date();
   let values: Partial<Row>;
   try {
-    values = listedAt(asked, await connector.listActions(connectionTarget(db, secrets, { tool: row, mine: null })));
+    values = listedAt(asked, await connector.listActions(connectionTarget(db, secrets, { tool: row, mine: null })), row.catalogId);
   } catch (error) {
     if (!(error instanceof ToolError)) logError("tools.refresh failed", error, { ref: row.id });
     values = { actionsError: error instanceof ToolError ? error.stored : stored("tools.fail.listFailed") };
@@ -563,7 +568,7 @@ export async function refreshOwn(
     mine = await connectedBy(db, row, userId);
     const target = connectionTarget(db, secrets, { tool: row, mine });
     own = target.oauth;
-    values = listedAt(asked, await tools.listActions(target));
+    values = listedAt(asked, await tools.listActions(target), row.catalogId);
   } catch (error) {
     if (!(error instanceof ToolError)) logError("tools.refresh failed", error, { ref: row.id });
     const why = error instanceof ToolError ? error : new ToolError("tools.fail.listFailed");
