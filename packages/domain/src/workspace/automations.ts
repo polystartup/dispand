@@ -1,4 +1,4 @@
-import { and, count, eq, isNull, max, min, sql } from "drizzle-orm";
+import { and, count, eq, isNull, max, min, type SQL, sql } from "drizzle-orm";
 import { recordAudit } from "../audit/record.ts";
 import type { Db } from "../db/client.ts";
 import { agents, eventFires, events, pollItems, schedules, triggers, user, workflows, workspaces } from "../db/schema.ts";
@@ -22,13 +22,17 @@ const watched = sql`${triggers.config}->>'tableId' = ${events.tableId}
     or exists (select 1 from jsonb_array_elements(${triggers.config}->'fields') field where ${events.changedFieldIds} @> field))
   and ${events.actorAgentId} is distinct from ${triggers.agentId}`;
 
-/** What a workspace's enabled triggers and schedules have waiting, by trigger, oldest first: a schedule is one, however many times it missed. */
+/**
+ * What a workspace's enabled triggers and schedules have waiting, by trigger, oldest first: a schedule is one, however many times it missed.
+ * Of the triggers `open` to the reader (`openTrigger`) alone: nothing of another person's private one, to who manages the workspace either.
+ */
 export async function automationsWait(
   db: Db,
   workspaceId: string,
+  open: SQL,
   now = new Date(),
 ): Promise<Pick<WhatWaits, "items"> & Required<Pick<WhatWaits, "schedules">>> {
-  const ours = and(eq(agents.workspaceId, workspaceId), eq(triggers.enabled, true));
+  const ours = and(eq(agents.workspaceId, workspaceId), eq(triggers.enabled, true), open);
   // Private names as records leave them (`recordedNameSql`): the reader's own come back where they are told (`privateTriggers`).
   const of = { triggerId: triggers.id, name: recordedNameSql, n: count() };
   const polled = await db
@@ -76,7 +80,7 @@ export async function automationsWait(
     }
   return {
     items: [...items.values()].sort((a, b) => a.firstSeen.getTime() - b.firstSeen.getTime()),
-    schedules: await schedulesMissed(db, workspaceId, now),
+    schedules: await schedulesMissed(db, workspaceId, now, open),
   };
 }
 
@@ -84,14 +88,15 @@ export async function automationsWait(
 export const MAX_COUNTED = 1000;
 
 /**
- * How many items and changes wait (`automationsWait`'s, one more than `MAX_COUNTED` at most) and since when the oldest does.
+ * How many items and changes wait (`automationsWait`'s, one more than `MAX_COUNTED` at most) and since when the oldest does, of the triggers
+ * `open` to the reader (`openTrigger`), all when none given.
  * Every open page asks: each kind is read oldest first, by its index, until there are enough, whatever waits beyond. Changes are
  * read up to there before they are matched, so those no trigger watches count too: `partial`, more of them may wait unread.
  */
-export const waitingCounted = (workspaceId: string) => {
+export const waitingCounted = (workspaceId: string, open: SQL = sql`true`) => {
   const enough = MAX_COUNTED + 1;
   const ours = sql`select ${triggers.id} from ${triggers} join ${agents} on ${agents.id} = ${triggers.agentId}
-    where ${agents.workspaceId} = ${workspaceId} and ${triggers.enabled}`;
+    where ${agents.workspaceId} = ${workspaceId} and ${triggers.enabled} and ${open}`;
   return sql`with unmatched as materialized (
     select ${events.createdAt}, ${events.tableId}, ${events.operation}, ${events.changedFieldIds}, ${events.actorAgentId} from ${events}
     where ${events.workspaceId} = ${workspaceId} and ${events.processedAt} is null order by ${events.createdAt} limit ${enough})
@@ -103,18 +108,18 @@ export const waitingCounted = (workspaceId: string) => {
     union all
     (select ${events.createdAt} as at from unmatched ${events}
       cross join lateral (select 1 from ${triggers} join ${agents} on ${agents.id} = ${triggers.agentId}
-        where ${agents.workspaceId} = ${workspaceId} and ${triggers.enabled} and ${triggers.kind} = 'primitive' and ${watched} offset 0) watching)
+        where ${agents.workspaceId} = ${workspaceId} and ${triggers.enabled} and ${triggers.kind} = 'primitive' and ${watched} and ${open} offset 0) watching)
   ) waiting order by at limit ${enough}) counted`;
 };
 
-/** The enabled schedules with a time missed since they were last looked at, and the first one, since when each waits: due alone isn't enough, as a budget's change makes every one due (`BudgetHolds.budgetChanged`). */
-async function schedulesMissed(db: Db, workspaceId: string, now: Date): Promise<NonNullable<WhatWaits["schedules"]>> {
+/** The enabled schedules (of the triggers `open` to a reader, when given) with a time missed since they were last looked at, and the first one, since when each waits: due alone isn't enough, as a budget's change makes every one due (`BudgetHolds.budgetChanged`). */
+async function schedulesMissed(db: Db, workspaceId: string, now: Date, open?: SQL): Promise<NonNullable<WhatWaits["schedules"]>> {
   const due = [
     ...(await db
       .select({ id: triggers.id, name: recordedNameSql, config: triggers.config, checked: triggers.lastCheckedAt })
       .from(triggers)
       .innerJoin(agents, eq(agents.id, triggers.agentId))
-      .where(and(eq(agents.workspaceId, workspaceId), dueTriggerTime(db, "schedule", now)))),
+      .where(and(eq(agents.workspaceId, workspaceId), dueTriggerTime(db, "schedule", now), open))),
     ...(await db
       .select({ id: workflows.id, name: workflows.name, config: { cron: schedules.cron, timezone: schedules.timezone }, checked: schedules.lastCheckedAt })
       .from(schedules)
@@ -144,11 +149,11 @@ export async function automationsHold(db: Db, workspaceId: string, reader: Trigg
     .where(eq(workspaces.id, workspaceId));
   if (!row?.at) return { automationsHeldAt: null, automationsHeldBy: null, waiting: null };
   const [counted] = (
-    (await db.execute(waitingCounted(workspaceId))) as unknown as {
+    (await db.execute(waitingCounted(workspaceId, openTrigger(reader)))) as unknown as {
       rows: { n: number; oldest: number | null; partial: boolean }[];
     }
   ).rows;
-  const missed = await schedulesMissed(db, workspaceId, now);
+  const missed = await schedulesMissed(db, workspaceId, now, openTrigger(reader));
   const stopped = await db
     .select({ name: triggers.name })
     .from(triggers)

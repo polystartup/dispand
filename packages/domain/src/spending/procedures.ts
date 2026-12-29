@@ -500,7 +500,7 @@ const waits = memberProcedure
   .handler(async ({ input, context }): Promise<WhatWaits> => {
     const { told, known } = await privateTriggers(context);
     if (input.subject.scope === "automations") {
-      const waiting = await automationsWait(context.db, context.access.workspaceId, now(context));
+      const waiting = await automationsWait(context.db, context.access.workspaceId, reader(context).open, now(context));
       // A schedule is named by its trigger's id (or its workflow's): told as a trigger's item is.
       const schedules = told(waiting.schedules.map((s) => ({ ...s, triggerId: s.id }))).map(({ id, name, since }) => ({ id, name, since }));
       return { started: null, triggers: [], workflowRuns: null, consults: null, otherJobs: 0, items: told(waiting.items), schedules };

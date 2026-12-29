@@ -31,7 +31,7 @@ import { MAX_HELD_POLL_ITEMS, MAX_WAITING_DELIVERIES, receiveDelivery } from "..
 import type { WorkflowDef } from "../workflows/model.ts";
 import { ORGANIZATION_HEADER, WORKSPACE_HEADER } from "./authorize.ts";
 import { MAX_COUNTED, waitingCounted } from "./automations.ts";
-import { PRIVATE_NAME } from "../triggers/access.ts";
+import { openTrigger } from "../triggers/access.ts";
 
 // The automations hold (`workspace/automations.ts`): what nobody starts waits and is lost nowhere, everything a person does goes on.
 
@@ -482,7 +482,7 @@ test("what waits counts each change an enabled trigger would start for, and no o
   ).toHaveLength(1);
 });
 
-test("what waits names a private trigger to its owner alone: another manager reads that one is there", async () => {
+test("what waits tells of a private trigger to its owner alone: another manager reads nothing of it, the banner's count either", async () => {
   const s = await desk();
   const { context, db } = s;
   const mo = naming(await personContext(context, "user_mo", "manager"), context);
@@ -498,7 +498,11 @@ test("what waits names a private trigger to its owner alone: another manager rea
     return { items: items.map((i) => i.name), schedules: (schedules ?? []).map((i) => i.name).sort() };
   };
   expect(await names(context)).toEqual({ items: ["Leads"], schedules: ["Digest", "Hourly"] });
-  expect(await names({ ...mo, engine: context.engine, now: context.now })).toEqual({ items: [PRIVATE_NAME], schedules: ["Digest", PRIVATE_NAME].sort() });
+  const other = { ...mo, engine: context.engine, now: context.now };
+  expect(await names(other)).toEqual({ items: [], schedules: ["Digest"] });
+  // The change and the two schedules for the owner; the workflow's schedule alone for Mo.
+  expect((await banner(context)).waiting).toMatchObject({ count: 3 });
+  expect((await banner(other)).waiting).toMatchObject({ count: 1 });
 });
 
 test("another workspace of the organization goes on", async () => {
@@ -580,12 +584,14 @@ test("the banner counts up to 1,000 of what waits, of every kind, with the oldes
   expect(waits.items.reduce((n, i) => n + i.pollItems + i.tableChanges, 0)).toBe(1001);
 });
 
-/** How many of the changes the banner's count reads, as each scan of theirs says. */
+/** How many of the changes the banner's count reads for the owner, as each scan of theirs says. */
 async function changesRead({ db, context }: Awaited<ReturnType<typeof desk>>) {
   // As the server's autovacuum does: the planner knows how many there are.
   await db.execute(sql`analyze`);
   type Node = { "Relation Name"?: string; "Actual Rows": number; "Actual Loops": number; "Rows Removed by Filter"?: number; Plans?: Node[] };
-  const { rows } = (await db.execute(sql`explain (analyze, format json) ${waitingCounted(context.workspaceId)}`)) as unknown as {
+  const { rows } = (await db.execute(
+    sql`explain (analyze, format json) ${waitingCounted(context.workspaceId, openTrigger({ db, ownerId: context.ownerId }))}`,
+  )) as unknown as {
     rows: { "QUERY PLAN": [{ Plan: Node }] | string }[];
   };
   const plan = rows[0]!["QUERY PLAN"];
