@@ -1230,7 +1230,7 @@ export class Engine {
     for (const step of open) await this.fail(tx, step, error, out, reason);
     // Between two steps, as a check's Question waits (`check-tries.ts`), its questions expire as a failed step's would.
     await this.consults.expire(tx, and(eq(questions.runId, runId), eq(questions.apart, false))!, out, reason);
-    await this.checks.stopped(tx, runId);
+    await this.checks.stopped(tx, runId, out);
     // A run with no step open (between two steps) is closed here.
     await this.finishRun(tx, runId, "failed", error, out, reason);
     return open;
@@ -2866,6 +2866,17 @@ export class Engine {
   }
 
   /** Tells a CLI session its step is held at a limit (`holdCli`), without waiting for it. */
+  /** Has a stopped Job's runner remove its check's worker (`RunnerChecks.stopped`), once that stop commits. */
+  private stopCheck(runnerId: string, requestId: string) {
+    if (!this.adapter.stopCheck) return;
+    this.keep(
+      this.adapter
+        .stopCheck(runnerId, requestId)
+        .then(() => undefined)
+        .catch((err: unknown) => logError("check stop failed", err, { ref: requestId })),
+    );
+  }
+
   private sendHold(stepId: string, sessionId: string, runnerId: string, reason: Hold) {
     if (!this.adapter.holdSession) return;
     countHold(reason);
@@ -3598,7 +3609,7 @@ export class Engine {
     // A checkpoint's Approval asked on this run is its root's: it stays, and so does what its person is asked apart, about their account.
     await this.consults.expire(tx, and(eq(questions.runId, step.runId), eq(questions.apart, false))!, out, stop);
     // An early check it still runs (`check_now`) ends with it, as on a stop.
-    await this.checks.stopped(tx, step.runId);
+    await this.checks.stopped(tx, step.runId, out);
     await this.finishRun(tx, step.runId, "failed", error, out, stop);
     // Nothing more of the run starts or resumes: its steps queued (to start, for an answer or a
     // message, or to resume) or handed a slot leave the queue, and one still holding a slot gives it back.
@@ -3871,6 +3882,7 @@ export class Engine {
         ).then(() => this.questionChanged(workspaceId));
         this.keep(told.catch((err: unknown) => logError("budget.reached failed", err, { ref: runId })));
       } else if (e.type === "attention") this.attentionChanged(e.workspaceId, e.ownerId);
+      else if (e.type === "checkStop") this.stopCheck(e.runnerId, e.requestId);
       else this.events.publish(runOf(e), e);
     }
     // A run that failed by itself needs its person: their streams, read in the run's own scope.

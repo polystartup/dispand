@@ -49,6 +49,7 @@ const KINDS = {
   "files.send": "request",
   "session.narrow": "request",
   "check.run": "request",
+  "check.stop": "idempotent",
   ack: "reply",
   "grant.checked": "reply",
   "subscription.enrolled": "enrollment",

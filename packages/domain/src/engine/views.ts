@@ -281,7 +281,7 @@ export type EffectsEvent = { type: "effects"; runId: string };
  * What a transaction leaves to do once it commits: its runs' events, the steps it handed a slot
  * to (`slots.ts`), the Jobs it made (a consult's: they start), the case run `runId` of `agentId` it
  * ended (the agent's next one starts), the sessions of the steps it
- * stopped (told to end), the budgets that newly held a step of `runId` (told reached, in a
+ * stopped (told to end), the checks it stopped (their runners told), the budgets that newly held a step of `runId` (told reached, in a
  * transaction of their own: `BudgetHolds.hold`), and the person whose attention changed with no question
  * changing (a failed run of theirs reopened: their bell and Inbox count it no more).
  */
@@ -295,4 +295,6 @@ export type Out =
   | { type: "reached"; runId: string; workspaceId: string; budgets: Applying[]; need?: number }
   | { type: "attention"; workspaceId: string; ownerId: string }
   /** A run ended: the open waits of other Jobs on it may be met (`Engine.settleLinked`). */
-  | { type: "linked"; runId: string };
+  | { type: "linked"; runId: string }
+  /** A check its Job's stop ended: its runner is told to remove it (`check.stop`). */
+  | { type: "checkStop"; runnerId: string; requestId: string };

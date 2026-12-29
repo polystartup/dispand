@@ -575,6 +575,7 @@ async function run(args: string[]) {
       if (msg.type === "files.send") return void sessions.handBackFile(msg).then((reply) => conn.reply(reply));
       if (msg.type === "browser.watch") return watches.watch(msg.sessionId, msg.seconds);
       if (msg.type === "check.run") return void sessions.runCheck(msg).then((reply) => conn.reply(reply));
+      if (msg.type === "check.stop") return sessions.stopCheck(msg);
       // In order per session (`Sessions.handle`): one session's slow start holds up no other.
       sessions.receive(msg).catch((err: unknown) => console.error("dispand-runner:", err));
     },

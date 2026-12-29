@@ -191,6 +191,11 @@ test("a runner takes a check only with a sandbox, at most a few at once; never r
   // Its worker sees no run folder, reaches only the public internet with no model key, and was removed after.
   expect(local.made.at(-1)).toEqual({ mounts: [], options: { model: false, publicOnly: true, scratch: CHECK_SCRATCH } });
   expect(local.removals()).toBe(1);
+  // A stopped Job's check is removed at once (`check.stop`), the others run on; a stop for one that ended changes nothing.
+  const one = runner.runCheck(s.msg("sleep 30", { requestId: "req_job" }));
+  setTimeout(() => runner.stopCheck({ type: "check.stop", requestId: "req_job" }), 1000);
+  expect(await one).toMatchObject({ error: CHECK_STOPPING });
+  runner.stopCheck({ type: "check.stop", requestId: "req_job" });
   const running = [1, 2, 3, 4].map(() => runner.runCheck(s.msg("sleep 30")));
   expect(await runner.runCheck(s.msg("true"))).toMatchObject({ error: CHECK_BUSY });
   setTimeout(() => runner.stopAll("revoked"), 1000);

@@ -5,6 +5,7 @@ import type { Socket } from "node:net";
 import type { Duplex } from "node:stream";
 import {
   CHECK_PROTOCOL,
+  CHECK_STOP_PROTOCOL,
   CHECK_REFUSALS,
   DRAIN_PROTOCOL,
   type HarnessEvent,
@@ -89,7 +90,8 @@ const handled = prepared("runners.handled", (db) =>
 
 type CliReply = Extract<RunnerToServer, { type: "clis.replied" }>;
 type Reply = Extract<RunnerToServer, { requestId: string }>;
-type Request = Extract<ServerToRunner, { requestId: string }>;
+/** What the hub asks and waits on; `check.stop` names the check it stops, and gets no reply. */
+type Request = Exclude<Extract<ServerToRunner, { requestId: string }>, { type: "check.stop" }>;
 const replies = {
   "clis.request": "clis.replied",
   "commands.request": "commands.replied",
@@ -498,6 +500,33 @@ export class RunnerHub {
         span.end();
         counts.counter("dispand.runner.file_sends").add(1, { "dispand.result": result });
       }
+    });
+  }
+
+  /**
+   * Tells the runner to stop a check it runs (`check.stop`, protocol 67), without waiting: true once written. Called where the
+   * runner's connection is held, as a session's stop is (the CLI adapter's entry). A runner before 67, or offline, runs it to its
+   * time limit, and its late reply is dropped. Traced, counted and logged by outcome: `ok`, `old`, `offline` or `failed`.
+   */
+  stopCheck(runnerId: string, requestId: string): Promise<boolean> {
+    return traces.startActiveSpan("runner.check_stop", { attributes: { "dispand.runner.id": runnerId, "dispand.request.id": requestId } }, async (span) => {
+      const conn = this.connections.get(runnerId);
+      const result = !conn?.ready
+        ? "offline"
+        : conn.protocol < CHECK_STOP_PROTOCOL
+          ? "old"
+          : (await this.send(runnerId, { type: "check.stop", requestId }, conn.id))
+            ? "ok"
+            : "failed";
+      span.setAttribute("dispand.result", result);
+      span.end();
+      counts.counter("dispand.runner.check_stops").add(1, { "dispand.result": result });
+      emitLog("runners", result === "failed" ? "warn" : "info", "runner check stop", {
+        "dispand.runner.id": runnerId,
+        "dispand.request.id": requestId,
+        "dispand.result": result,
+      });
+      return result === "ok";
     });
   }
 

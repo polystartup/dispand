@@ -51,6 +51,7 @@ const PUBLISH_BRANCHES =
   "const told = inRunScope(this.db, runId, () => this.db.transaction(async (tx) => { for (const b of budgets) await recordReached(tx, workspaceId, b, need, { runId }); })).then(() => this.questionChanged(workspaceId)); " +
   'this.keep(told.catch((err: unknown) => logError("budget.reached failed", err, { ref: runId }))); } ' +
   'else if (e.type === "attention") this.attentionChanged(e.workspaceId, e.ownerId); ' +
+  'else if (e.type === "checkStop") this.stopCheck(e.runnerId, e.requestId); ' +
   "else this.events.publish(runOf(e), e);";
 
 type Kind = "inherits" | "re-scoped" | "detached" | "no database work";
@@ -111,6 +112,13 @@ const ALLOWED: [string, string, string, number, Kind, string?][] = [
     "engine/engine.ts",
     "Engine.sendHold",
     'this.keep(this.adapter.holdSession(sessionId, runnerId, reason).then(() => undefined).catch((err: unknown) => logError("session hold failed", err, { ref: sessionId })));',
+    1,
+    "inherits",
+  ],
+  [
+    "engine/engine.ts",
+    "Engine.stopCheck",
+    'this.keep(this.adapter.stopCheck(runnerId, requestId).then(() => undefined).catch((err: unknown) => logError("check stop failed", err, { ref: requestId })));',
     1,
     "inherits",
   ],

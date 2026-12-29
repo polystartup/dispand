@@ -196,6 +196,16 @@ test("a check is sent to a runner on 66 or later and answered by it; an older or
   expect(await hub.runCheck("rn_elsewhere", check("req_3"))).toMatchObject({ error: CHECK_REFUSALS.offline });
 });
 
+test("a stopped Job's check is stopped on its runner from protocol 67; an older one runs it to its time limit", async () => {
+  const old = await connected(66);
+  expect(await old.hub.stopCheck(old.runnerId, "req_old")).toBe(false);
+  expect(old.got.filter((m) => m.type === "check.stop")).toEqual([]);
+  const { hub, runnerId, got } = await connected();
+  expect(await hub.stopCheck(runnerId, "req_1")).toBe(true);
+  await vi.waitFor(() => expect(got).toContainEqual({ type: "check.stop", requestId: "req_1" }));
+  expect(await hub.stopCheck("rn_elsewhere", "req_2")).toBe(false);
+});
+
 test("a check its runner disconnects from while it runs is cut, not refused: it may run on there", async () => {
   const { hub, runnerId, got, ws } = await connected();
   const asked = hub.runCheck(runnerId, {

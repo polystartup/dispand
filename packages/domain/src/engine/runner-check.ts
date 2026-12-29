@@ -391,11 +391,16 @@ export class RunnerChecks {
     }, ms + 1000).unref();
   }
 
-  /** As its Job is stopped (`Engine.stopIn`, under its lock): a check still running, early or not, ends with it, and its reply is dropped. */
-  async stopped(tx: Tx, runId: string): Promise<void> {
+  /**
+   * As its Job is stopped or fails (`Engine.stopIn`, `Engine.fail`, under its lock): a check still running, early or not,
+   * ends with it, and its reply is dropped. Once committed, its runner is told to remove it (`out`).
+   */
+  async stopped(tx: Tx, runId: string, out: Out[]): Promise<void> {
     const [run] = await tx.select({ proof: runs.proof }).from(runs).where(eq(runs.id, runId));
-    for (const check of (run?.proof ?? []).filter((p): p is JobCheckProof => p.kind === "check" && p.at === null))
+    for (const check of (run?.proof ?? []).filter((p): p is JobCheckProof => p.kind === "check" && p.at === null)) {
       await setCheck(tx, runId, check.requestId, { ...check, error: CHECK_STOPPED, at: new Date().toISOString() });
+      if (check.runnerId) out.push({ type: "checkStop", runnerId: check.runnerId, requestId: check.requestId });
+    }
   }
 
   /** Records the runner's reply on its check, while that one still runs, then lets the Job end; an early one's goes to its agent. */

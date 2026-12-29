@@ -98,7 +98,9 @@
   whether it ran out of time and the last 16 KiB of its output, or why it couldn't run. The engine records the check in the
   Job's proof as it sends it (`engine/runner-check.ts`) and ends the Job with the reply; one lost (no reply past its limit
   and 5 minutes, a restart since: a wake-up is set for it) fails the Job, and a Job stopped while it checks ends its check,
-  so a late reply is dropped.
+  so a late reply is dropped. Once that commits, `check.stop` (protocol 67, `CHECK_STOP_PROTOCOL`; no reply, sent only on the
+  hub's own connection to the runner, as a session's stop is) has the runner remove that check's worker at once; an older
+  runner runs it to its time limit.
 - **Draining (protocol 63):** a runner the setup gives time to stop (`DISPAND_RUNNER_DRAIN=1`, beside a stop timeout past
   `DRAIN_MS + HOLD_MS`) drains on SIGTERM before it stops (`drain.ts`): from then on no start is taken or goes live, new or resumed
   (no receipt, as during a shutdown: Dispand sends that same start again after the restart); a session with no turn running is

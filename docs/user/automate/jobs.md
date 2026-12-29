@@ -126,7 +126,7 @@ The Audit records each wait, its end (with who ended it) and each deadline chang
 ## Stop a Job
 
 - **Stop response**, in the chat, interrupts the agent's current turn. The conversation stays open, and the Job goes on.
-- **Stop** on the Job's page ends the whole Job. Select **Stop this run** to confirm, or **Keep it going**. Its open steps fail with "Stopped.", its waiting Questions and Approvals expire and its sessions end. What it did so far stays.
+- **Stop** on the Job's page ends the whole Job. Select **Stop this run** to confirm, or **Keep it going**. Its open steps fail with "Stopped.", its waiting Questions and Approvals expire and its sessions end. A [Done when](triggers.md) check still running on a runner stops too, unless the runner needs an update, where it runs on until its time limit and its result is ignored. What it did so far stays.
 - **Stop** shows to the Job's person: your chats, your button presses, and the Jobs of the triggers you own. A manager of the workspace also stops a colleague's Job, but not a chat or a Job a chat consulted: only their person stops those. A workflow run is stopped by its person too, or by a manager once that person can no longer open the workspace.
 - A paused Job held by a budget can be stopped from **Spending**, with **See what waits**. See [Budgets and spending](budgets.md#stop-what-waits).
 - A [checkpoint](checkpoints.md) lets you stop all the Jobs of one root cause at once with **Stop this work**.
