@@ -932,6 +932,8 @@ test("a branch Dispand published for this agent may be replaced by a rebased pus
   git(other, "push", "-q", "origin", "HEAD:main");
   expect((await gitAsync(dir, "-c", auth, "fetch", "-q", "origin")).ok).toBe(true);
   git(dir, ...ident, "rebase", "-q", "origin/main");
+  // GitHub doesn't say where its pull request merges into: nothing is staged.
+  expect((await forced()).out).toContain("couldn't be read to compare the branch with what it replaces");
   s.api.answers.set("/repos/acme/api/pulls/7", { state: "open", base: { ref: "main" } });
   s.api.answers.set(`/repos/acme/api/compare/main...${oldTip}`, { merge_base_commit: { sha: oldMain }, ahead_by: 1 });
   expect((await forced()).out).toContain("Dispand staged 1 commit");

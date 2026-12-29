@@ -188,9 +188,12 @@ export async function stagePush(input: StageInput): Promise<Staged | { refused: 
     if (missing.length) throw new Refusal(UNACCOUNTED);
     const replaced = !!input.tip && !(await isAncestor(git, repo, input.tip, input.newSha));
     if (replaced && !r) throw new Refusal(input.notReplaced ?? "The push isn't a fast-forward of the branch: fetch it, rebase onto it and push again.");
-    // Replacing it: what lands counts from the branch it merges into, never from the commit it replaces nor where that one grew.
-    const counted = replaced ? [r!.ontoTip, input.defaultTip, ...more] : [...bases, ...more];
-    const not = [...new Set(counted.filter((b): b is string => !!b && b !== r?.oldBase && (!replaced || b !== input.tip)))].map((b) => `^${b}`);
+    // Replacing it: it must build on the tip of the branch it merges into, and what lands counts from there alone, never from
+    // the commit it replaces nor from another branch, so the card's base is the one it names.
+    if (replaced && !(r!.ontoTip && (await isAncestor(git, repo, r!.ontoTip, input.newSha))))
+      throw new Refusal(`The push doesn't build on ${r!.onto} as it is now: rebase it onto ${r!.onto} and push again.`);
+    const counted = replaced ? [r!.ontoTip!] : [input.tip, input.defaultTip, ...more];
+    const not = [...new Set(counted.filter((b): b is string => !!b))].map((b) => `^${b}`);
     // Every new file, in any of the new commits, not only the last one's: the host refuses a push holding one too large.
     const omitted = (
       await git(["rev-list", "--objects", `--filter=blob:limit=${PUSH_LIMITS.fileBytes + 1}`, "--filter-print-omitted", input.newSha, ...not], repo)
@@ -204,14 +207,13 @@ export async function stagePush(input: StageInput): Promise<Staged | { refused: 
     if (commitCount > PUSH_LIMITS.commits)
       throw new Refusal(`The push has ${commitCount} new commits, more than ${PUSH_LIMITS.commits}: split the work into smaller pushes.`);
     // What the card counts from: the branch's tip, else the first of what it grew from (the default branch first); replacing
-    // it, the branch it merges into first.
-    let base = replaced ? null : input.tip;
-    for (const from of !replaced && input.tip ? [] : [...(replaced ? [r!.ontoTip] : []), input.defaultTip, ...more])
+    // it, the tip of the branch it merges into.
+    let base = replaced ? r!.ontoTip : input.tip;
+    for (const from of input.tip ? [] : [input.defaultTip, ...more])
       if (from && (await isAncestor(git, repo, from, input.newSha))) {
         base = from;
         break;
       }
-    if (replaced && !base) throw new Refusal(`The push doesn't build on ${r!.onto}: rebase it onto ${r!.onto} and push again.`);
     const summary = await summarize(git, repo, { newSha: input.newSha, not, base, commitCount });
     if (replaced)
       summary.replaces = {
@@ -251,17 +253,21 @@ const isCiConfig = (path: string) => path.startsWith(".github/workflows/") || pa
 const RAW = /^:[0-7]{6} [0-7]{6} [0-9a-f]{40,64} [0-9a-f]{40,64} [A-Z][0-9]{0,3}$/;
 const UNREAD = "The push's changed files couldn't all be read for the card: nothing was staged.";
 
-/** Each file's changes between two commits, as a rebase keeps them: without blob ids, line numbers or the hunks' headings. */
+/**
+ * Each file's changes between two commits, as a rebase keeps them: without line numbers or the hunks' headings, and without
+ * blob ids but for a binary file, whose diff shows no content, so its new content's id stands for it.
+ */
 async function changesByFile(git: Git, repo: string, [from, to]: [string, string]): Promise<Map<string, string>> {
-  const out = (await git(["diff", "--no-color", "--no-ext-diff", "--no-renames", "--no-textconv", "-U3", from, to], repo)).toString("latin1");
+  const out = (await git(["diff", "--no-color", "--no-ext-diff", "--no-renames", "--no-textconv", "--full-index", "-U3", from, to], repo)).toString("latin1");
   const files = new Map<string, string>();
   for (const part of out.split(/^(?=diff --git )/m).filter(Boolean)) {
     const [head, ...lines] = part.split("\n");
+    const binary = lines.some((l) => l.startsWith("Binary files ") || l === "GIT binary patch");
     files.set(
       head!,
       lines
-        .filter((l) => !l.startsWith("index "))
-        .map((l) => (l.startsWith("@@") ? "@@" : l))
+        .map((l) => (l.startsWith("index ") ? (binary ? l.slice(l.indexOf("..")) : null) : l.startsWith("@@") ? "@@" : l))
+        .filter((l) => l !== null)
         .join("\n"),
     );
   }

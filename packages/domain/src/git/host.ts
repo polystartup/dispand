@@ -106,6 +106,8 @@ export async function replacedRange(
     }
   };
   const pr = pullRequest === null ? null : await read(`${path}/pulls/${pullRequest}`);
+  // A pull request GitHub didn't tell about: where the branch merges into isn't known.
+  if (pullRequest !== null && typeof pr?.state !== "string") return null;
   const base = (pr?.base as { ref?: unknown } | undefined)?.ref;
   // Its pull request, while open; merged or closed, the branch merges into the default one again.
   const onto = pr?.state === "open" && typeof base === "string" ? base : fallback;
