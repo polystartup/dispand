@@ -381,6 +381,8 @@ export class RunnerChecks {
       ...{ kind: "check", requestId: newId("req"), runnerId: null, repository: passed.repository, branch: passed.branch },
       ...{ sha: passed.sha, passed: null, startedAt: now.toISOString(), at: null },
       github: { until: new Date(now.getTime() + (passes.github?.minutes ?? 60) * 60_000).toISOString() },
+      // The branch its Job published, its agent's choice: removed with the Job's content, as on the command's own check.
+      ...(passed.expected !== undefined ? { expected: passed.expected } : {}),
     };
     if (!passed.sha) {
       const none = { ...item, error: GITHUB_REFUSALS.noCommit, at: item.startedAt };

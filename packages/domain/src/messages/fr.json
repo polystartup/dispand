@@ -627,6 +627,7 @@
       "agentOrTable": "Indiquez un agent ou une table, pas les deux.",
       "doneWhenEmpty": "Une vérification nomme une table, des conditions sur la ligne, ou les deux.",
       "publishedGithub": "La branche que le Job publie n’est vérifiée que sur un dépôt GitHub, donné comme https://github.com/owner/name : nommez une branche pour un autre dépôt.",
+      "githubChecks": "Les vérifications de GitHub ne sont lues que sur un dépôt GitHub, donné comme https://github.com/owner/name : désactivez-les pour un autre dépôt.",
       "doneWhenChat": "Une conversation n’a pas de vérification de son résultat.",
       "doneWhenRow": "Seul un déclencheur sur un changement de table vérifie la ligne qui l’a lancé, et pas quand une ligne est supprimée.",
       "doneWhenTable": "L’agent ne peut pas modifier cette table : la vérification ferait échouer chaque Job.",

@@ -38,6 +38,7 @@ import { Scheduler } from "./scheduler.ts";
 import { FakeAdapter } from "./test-support.ts";
 import { checkTokenOf } from "../git/check-token.ts";
 import { addProof } from "../jobs/proof.ts";
+import { removeRunContent } from "../retention/runs.ts";
 import { GITHUB_REFUSALS } from "../git/github-checks.ts";
 import { GITHUB } from "../git/publish.ts";
 import { REGISTRY_HOSTS } from "../git/narrow.ts";
@@ -1167,6 +1168,13 @@ test("with the branch the Job publishes, GitHub's checks are read on that branch
   const checks = (await s.runOf(runId)).proof!.filter((p) => p.kind === "check");
   expect(checks).toMatchObject([
     { runnerId: s.runnerId, branch: "job/one", sha: "a".repeat(40), passed: true },
-    { runnerId: null, branch: "job/one", sha: "a".repeat(40), passed: true, github: {} },
+    { runnerId: null, branch: "job/one", sha: "a".repeat(40), passed: true, github: {}, expected: "a".repeat(40) },
   ]);
+  // The branch its agent chose goes with the Job's content, from GitHub's entry too.
+  expect(await removeRunContent(s.context.db, runId, new Date(Date.now() + 400 * 86_400_000))).toBe(true);
+  expect((await s.runOf(runId)).proof!.filter((p) => p.kind === "check")).toMatchObject([{ branch: "" }, { branch: "", github: {} }]);
+  // GitHub's checks on a repository that isn't GitHub's would never be read: refused when saved.
+  await expect(
+    s.trigger({ kind: "manual", placement: "button" }, { passes: { ...passes, repository: "https://gitlab.com/acme/shop", github: { minutes: 30 } } }),
+  ).rejects.toThrow();
 });

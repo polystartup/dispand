@@ -147,6 +147,8 @@ async function checkDoneWhen(db: Db | Tx, agent: Awaited<ReturnType<typeof requi
     if (!harness?.runnerId) throw new ORPCError("BAD_REQUEST", message("triggers.invalid.doneWhenRunner"));
     // A publication is recorded for a GitHub repository's owner/name only (`git/publish.ts`): any other would never have one to check.
     if (check.passes.published && !githubRepository(check.passes.repository)) throw new ORPCError("BAD_REQUEST", message("triggers.invalid.publishedGithub"));
+    // GitHub's checks are read on a GitHub repository only: any other would never be read.
+    if (check.passes.github && !githubRepository(check.passes.repository)) throw new ORPCError("BAD_REQUEST", message("triggers.invalid.githubChecks"));
   }
   if (check.rowMeets) {
     if (config.kind !== "primitive" || config.tableId === JOB || config.operations.includes("deleted"))
