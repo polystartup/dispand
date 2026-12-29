@@ -71,3 +71,23 @@ test("a runner's check: running, passed, failed with what it wrote, out of time,
   ]);
   expect(within(items[2]!).getByText("1 test failed").closest("details")).toBeTruthy();
 });
+
+test("while its agent corrects a failed check, which try, under that check; its own early checks say they don't count", () => {
+  const check = { kind: "check" as const, requestId: "req_1", runnerId: "rn_1", repository: "https://github.com/a/b", branch: "main", startedAt: at };
+  const sha = "0123456789abcdef0123456789abcdef01234567";
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <RunProof
+        proof={[
+          { ...check, sha, passed: false, exitCode: 1, early: true, at },
+          { ...check, requestId: "req_2", sha, passed: false, exitCode: 1, corrected: true, at },
+        ]}
+        correcting={{ try: 2, of: 3 }}
+      />
+    </QueryClientProvider>,
+  );
+  const [early, last] = within(screen.getByRole("region", { name: "Proof" })).getAllByRole("listitem");
+  expect(within(early!).getByText("The agent ran this check itself while it worked. It doesn't count: the check after it finishes does.")).toBeTruthy();
+  expect(within(early!).queryByText("Correcting (try 2 of 3)")).toBeNull();
+  expect(within(last!).getByText("Correcting (try 2 of 3)")).toBeTruthy();
+});

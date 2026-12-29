@@ -158,6 +158,7 @@ test("a Job that learns nothing reads memory but has no write tool", async () =>
     "skills_write",
     "notes_leave",
     "report_proof",
+    "check_now",
   ]);
   expect(await bare.tool("memory_read", { scope: "workspace" })).toEqual({ ok: true, output: { entries: 0, index: "" } });
 });

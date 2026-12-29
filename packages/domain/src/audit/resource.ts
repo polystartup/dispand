@@ -57,6 +57,8 @@ export const RESOURCE_OF: Record<string, AuditResource> = {
   settle: "job",
   // `report_proof`: a claim on the Job's own proof.
   report: "job",
+  // `check_now`: an early check on the Job's own proof.
+  check: "job",
 };
 
 /** The key `RESOURCE_OF` holds for a tool. */

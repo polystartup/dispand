@@ -175,7 +175,7 @@ export function RunList({ workflowId, mine, empty }: { workflowId?: string; mine
               {r.trial && <TrialTag />}
               {r.contentRemovedAt && <span className="text-[0.8125rem] text-muted tabular-nums wrap-anywhere">· {t("list.contentRemoved")}</span>}
               {r.unchanged && <span className="text-[0.8125rem] text-muted wrap-anywhere">· {t("list.unchanged")}</span>}
-              <ProofWord word={r.proofWord} className="text-[0.8125rem] text-muted wrap-anywhere" />
+              <ProofWord word={r.proofWord} correcting={r.correcting} className="text-[0.8125rem] text-muted wrap-anywhere" />
             </span>
             <span className="text-[0.8125rem] text-muted tabular-nums wrap-anywhere">
               {r.startedBy && `${r.startedBy} · `}

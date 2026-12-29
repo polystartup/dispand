@@ -38,6 +38,7 @@ export const AUDIT_ACTIONS = [
   "job.acceptedWithoutProof",
   "job.checkMoreTries",
   "job.checkRunAgain",
+  "job.checkNow",
   // A person marked a note a Job left them read (`notes/notes.ts`): the note's id, never its words.
   "note.read",
   "job.rerun",

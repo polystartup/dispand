@@ -195,6 +195,7 @@ test("a tool of a bundle the Job doesn't have is refused", async () => {
   // Memory is read by every Job, and written only within its self-learning targets (none here); every Job may show artifacts.
   expect((await toolsOf(context.db, job)).map((t) => t.name).sort()).toEqual([
     "artifact_show",
+    "check_now",
     "files_read",
     "files_save",
     "files_search",
@@ -256,6 +257,7 @@ test("a bundle or a table removed from the agent applies to its running Job", as
     "skills_write",
     "notes_leave",
     "report_proof",
+    "check_now",
   ]);
 });
 

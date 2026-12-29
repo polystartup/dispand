@@ -317,6 +317,8 @@
     "checkOutput": "What the check wrote",
     "checkingWord": "Checking…",
     "accepted": "Accepted without proof by {{name}}, {{when}}",
-    "markedFailed": "Marked failed, {{when}}"
+    "markedFailed": "Marked failed, {{when}}",
+    "correcting": "Correcting (try {{n}} of {{of}})",
+    "early": "The agent ran this check itself while it worked. It doesn't count: the check after it finishes does."
   }
 }

@@ -69,6 +69,7 @@ test("the endpoint lists the Job's tools and runs one", async () => {
   const { tools } = await client.listTools();
   expect(tools.map((t) => t.name).sort()).toEqual([
     "artifact_show",
+    "check_now",
     "files_read",
     "files_save",
     "files_search",
@@ -171,6 +172,7 @@ test("a Job whose agent has no bundle lists only its inbox, memory_read, artifac
     "skills_write",
     "notes_leave",
     "report_proof",
+    "check_now",
   ]);
 });
 

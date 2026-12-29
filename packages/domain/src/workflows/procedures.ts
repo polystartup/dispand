@@ -1,5 +1,6 @@
 import { unchangedJobs } from "../jobs/did.ts";
 import { proofWord } from "../jobs/proof.ts";
+import { correcting } from "../jobs/check-proof.ts";
 import { ChatSelection } from "../harnesses/model.ts";
 import { canonicalHash } from "../platform/approvals.ts";
 import { ORPCError } from "@orpc/server";
@@ -1150,9 +1151,10 @@ const listRuns = memberProcedure
     const last = found.length > RUNS_PAGE ? found[RUNS_PAGE - 1]! : null;
     const next = last ? Buffer.from(JSON.stringify({ at: last.at, id: last.run.id })).toString("base64url") : null;
     return found.slice(0, RUNS_PAGE).map(({ run: r, workflowName, startedBy, queued, title }) => ({
-      // A list says only its word for the proof: its claims are read on its page.
+      // A list says only its word for the proof, and which try its agent corrects: its claims are read on its page.
       ...runView({ ...r, proof: null }),
       proofWord: proofWord(r.proof),
+      ...(r.status === "running" && correcting(r.proof, r.trigger) ? { correcting: correcting(r.proof, r.trigger)! } : {}),
       // What started it, without what that firing gave: an event's or a consult's may name a run its reader can't open.
       trigger: r.trigger.type === "schedule" ? r.trigger : { type: r.trigger.type },
       // Started by a person's Try it (`jobs.try`): its lists tag it.

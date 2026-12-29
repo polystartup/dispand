@@ -1063,6 +1063,7 @@ const HISTORY: Omit<History, InstallKind> = {
           // Accepted without proof by its person at the end of its tries, after one more given; the Question it waited on (any of
           // the archive's, for its id's place).
           ...{ corrected: false, retried: false, more: 1, askingId: "qu4", decided: { outcome: "accepted" as const, personId: "p1", at: T(7) } },
+          early: false,
         },
       ],
     }),

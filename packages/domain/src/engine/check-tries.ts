@@ -7,7 +7,8 @@ import { setCheck } from "../jobs/proof.ts";
 import { newId } from "../ids.ts";
 import { message } from "../messages/index.ts";
 import { meter } from "../telemetry/index.ts";
-import { type PassesCheck, triesOf } from "../triggers/model.ts";
+import type { PassesCheck } from "../triggers/model.ts";
+import { CHECK_CAPPED, MAX_CHECK_RUNS, MORE_TRIES } from "../jobs/check-proof.ts";
 import { manages } from "../workspace/authorize.ts";
 import { addresseeOf } from "./addressee.ts";
 import { EngineError } from "./errors.ts";
@@ -19,10 +20,6 @@ import { type QuestionRow, runBound } from "./views.ts";
 // couldn't run (`error`) uses no try: the work is done, only its proof is missing, so its person decides at once whether it runs
 // again, is accepted without proof, or fails.
 
-/** The tries one "Give it 2 more tries" adds. */
-export const MORE_TRIES = 2;
-/** A check that couldn't run: the Job ran on no runner (`runner-check.ts`). */
-export const CHECK_NO_RUNNER = "The check couldn't run: the Job ran on no runner.";
 export const TRIES_OPTIONS = {
   more: `Give it ${MORE_TRIES} more tries`,
   again: "Run the check again",
@@ -30,12 +27,10 @@ export const TRIES_OPTIONS = {
   failed: "Mark it failed",
 } as const;
 
-/** Tries its agent used (each failed check), and how many it has: the trigger's, and what its person gave since. */
-export function triesCount(checks: JobCheckProof[], passes: { tries?: number }): { used: number; allowed: number } {
-  const used = checks.filter((c) => c.passed === false).length;
-  const more = checks.reduce((n, c) => n + (c.more ?? 0), 0);
-  return { used, allowed: triesOf(passes) + MORE_TRIES * more };
-}
+/** A check that couldn't run: the Job ran on no runner (`runner-check.ts`). */
+export const CHECK_NO_RUNNER = "The check couldn't run: the Job ran on no runner.";
+/** A check that can't run again, whatever its person says: none ran its Job, or its runners ran as many as one Job may. */
+const noRerun = (error: string | undefined) => error === CHECK_NO_RUNNER || error === CHECK_CAPPED;
 
 const short = (sha: string | null) => (sha ?? "").slice(0, 7) || "unknown";
 
@@ -60,7 +55,7 @@ export async function askAtEnd(
   runId: string,
   passes: PassesCheck,
   check: JobCheckProof,
-  { used, limitMicros, more = true }: { used: number; limitMicros: number | null; more?: boolean },
+  { used, limitMicros, more = true, capped = false }: { used: number; limitMicros: number | null; more?: boolean; capped?: boolean },
 ): Promise<QuestionRow> {
   // Its person, or past them only someone who manages the workspace: who may decide (`settleTries`).
   const addresseeId = await addresseeOf(tx, runId, { decides: true });
@@ -76,6 +71,7 @@ export async function askAtEnd(
     ...(limitMicros !== null
       ? [`Correcting stopped: this Job reached its limit per Job ($${(limitMicros / 1_000_000).toFixed(2)}). Raise the limit or decide below.`]
       : []),
+    ...(capped && ran ? [`Correcting stopped: its runners ran its ${MAX_CHECK_RUNS} checks, as many as one Job may.`] : []),
   ].join(" ");
   const [q] = await tx
     .insert(questions)
@@ -97,7 +93,7 @@ export async function askAtEnd(
             options: [
               ...(ran && more
                 ? [{ label: TRIES_OPTIONS.more, description: `Its agent gets ${MORE_TRIES} more tries to fix it.` }]
-                : ran || check.error === CHECK_NO_RUNNER
+                : ran || noRerun(check.error)
                   ? []
                   : [{ label: TRIES_OPTIONS.again, description: "Dispand runs the check once more on the branch's latest commit." }]),
               { label: TRIES_OPTIONS.accepted, description: "The Job succeeds and shows 'Accepted without proof by you'." },
@@ -142,10 +138,9 @@ export async function settleTries(tx: Tx, q: QuestionRow, answer: Answer, by: An
   const passes = "doneWhen" in run.trigger ? run.trigger.doneWhen?.passes : undefined;
   // Words of their own decide nothing: refused, so the Question still waits for one of its options.
   if (!picked) throw new EngineError("INVALID", message("questions.answer.pickOne"));
-  // An imported Job keeps no command (`imports/values.ts`), and one that ran on no runner has none to run it: nothing can run
-  // again, so only accepting or failing it decides.
-  if ((!passes || check.error === CHECK_NO_RUNNER) && (picked === "more" || picked === "again"))
-    throw new EngineError("INVALID", message("questions.answer.noCheckHere"));
+  // An imported Job keeps no command (`imports/values.ts`), one that ran on no runner has none to run it, and one at its cap of
+  // runs may run no more: nothing can run again, so only accepting or failing it decides.
+  if ((!passes || noRerun(check.error)) && (picked === "more" || picked === "again")) throw new EngineError("INVALID", message("questions.answer.noCheckHere"));
   await setCheck(
     tx,
     q.runId,

@@ -65,7 +65,6 @@ import {
   type AgentSnapshot,
   type AnsweredBy,
   type JobCause,
-  type JobCheckProof,
   type RootKind,
   type RunTrigger,
   type TurnStatus,
@@ -118,6 +117,7 @@ import { SessionResumes } from "./session-resumes.ts";
 import { SessionStarts } from "./session-starts.ts";
 import { ToolCalls } from "./tool-calls.ts";
 import { checkOutcome, type CorrectionTurn, RunnerChecks } from "./runner-check.ts";
+import { endChecks } from "../jobs/check-proof.ts";
 import { checkpointOf, newRoot, pause, refusedRun, rootGoing } from "./roots.ts";
 import { recordInteraction } from "./interactions.ts";
 import { recordJobEvent } from "./jobs-events.ts";
@@ -457,6 +457,7 @@ export class Engine {
           const [last] = await tx.select({ id: stepRuns.id }).from(stepRuns).where(eq(stepRuns.runId, runId)).orderBy(desc(stepRuns.startedAt)).limit(1);
           if (last) await this.syncWaiting(tx, last.id, runId, out);
         },
+        ask: (stepId) => this.ask(stepId),
       },
     );
     this.chats = new Chats(
@@ -1584,6 +1585,11 @@ export class Engine {
     out.push(...(await this.consults.endConsults(tx, workspaceId, ids)));
     spanEvent("engine.agents.deleted", { "dispand.agents.count": ids.length, "dispand.jobs.count": going.length });
     return out;
+  }
+
+  /** `check_now`: its agent runs its trigger's check while it works (`RunnerChecks.checkNow`). */
+  checkNow(runId: string) {
+    return this.checks.checkNow(runId);
   }
 
   /** Tells the run's streams that a call of it whose outcome is unknown was recorded or settled (`tool_effects`). */
@@ -3591,6 +3597,8 @@ export class Engine {
     }
     // A checkpoint's Approval asked on this run is its root's: it stays, and so does what its person is asked apart, about their account.
     await this.consults.expire(tx, and(eq(questions.runId, step.runId), eq(questions.apart, false))!, out, stop);
+    // An early check it still runs (`check_now`) ends with it, as on a stop.
+    await this.checks.stopped(tx, step.runId);
     await this.finishRun(tx, step.runId, "failed", error, out, stop);
     // Nothing more of the run starts or resumes: its steps queued (to start, for an answer or a
     // message, or to resume) or handed a slot leave the queue, and one still holding a slot gives it back.
@@ -3722,7 +3730,7 @@ export class Engine {
       if (row.source === "agent") {
         await recordJobEvent(tx, row, status === "succeeded" ? "finished" : "failed");
         // Its runner check, run or not, and by which runner, in its last Audit row: it may have run on past a stop.
-        const check = row.proof?.findLast((p): p is JobCheckProof => p.kind === "check");
+        const check = endChecks(row.proof).at(-1);
         await inJobTrace(row, () =>
           recordAudit(tx, {
             workspaceId: row.workspaceId,
