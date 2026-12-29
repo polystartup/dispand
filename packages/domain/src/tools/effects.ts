@@ -45,7 +45,10 @@ export const BLOCKING = ["calling", "uncertain", "declined"] as const;
  * (nothing would show it). `connection`: the process making it (`CloudRunner.connection`). `ownUserId`: whose private
  * account it is made with, if it is (`signInFor`): only they are told of it. `callId`, `stepRunId`: the cloud agent's call
  * or the Tool step it is for. Refused (`blocked`, the call that stops it) while the same call of the same Job is `uncertain`
- * or `declined`: checked under the Job's lock in the transaction that writes the row, so two calls can't both pass.
+ * or `declined`: checked under the Job's lock in the transaction that writes the row, so two calls can't both pass. `target`: where
+ * it goes and as which account (`targetMark`), kept with its input's fingerprint. A Tool step's call made again on a person's word
+ * (its last one `notHappened`) goes only where that one went, with the same account: otherwise it is refused (`changed`), and that
+ * one is unknown again, for its person to say what came of it.
  */
 export async function startEffect(
   db: Db,
@@ -57,12 +60,13 @@ export async function startEffect(
     args: Record<string, unknown>;
     connection: string | null;
     ownUserId: string | null;
+    target: string;
     callId?: string;
     stepRunId?: string;
     /** Read-only as its tool lists it now: no record is made, but one an earlier listing made still blocks it. */
     readOnly?: boolean;
   },
-): Promise<Effect | { blocked: typeof toolEffects.$inferSelect } | undefined> {
+): Promise<Effect | { blocked: typeof toolEffects.$inferSelect } | { changed: Effect } | undefined> {
   const id = newId("eff");
   const hash = inputHash(secrets, call.toolId, call.action, call.args);
   return db.transaction(async (tx) => {
@@ -77,13 +81,25 @@ export async function startEffect(
           eq(toolEffects.action, call.action),
           // Or one made under another key (the install's secret rotated since) or that a workspace's move brought (none here): any
           // call of its action is it, maybe.
-          or(eq(toolEffects.inputHash, hash), notLike(toolEffects.inputHash, `${keyMark(secrets)}:%`)),
+          or(
+            eq(toolEffects.inputHash, hash),
+            sql`starts_with(${toolEffects.inputHash}, ${`${hash}:`})`,
+            notLike(toolEffects.inputHash, `${keyMark(secrets)}:%`),
+          ),
           inArray(toolEffects.state, [...BLOCKING]),
         ),
       )
       .orderBy(desc(toolEffects.startedAt))
       .limit(1);
     if (blocked) return { blocked };
+    const [last] = call.stepRunId
+      ? await tx.select().from(toolEffects).where(eq(toolEffects.stepRunId, call.stepRunId)).orderBy(desc(toolEffects.startedAt)).limit(1)
+      : [];
+    if (last?.state === "notHappened" && (last.ownUserId !== call.ownUserId || last.inputHash !== `${hash}:${call.target}`)) {
+      await tx.update(toolEffects).set({ state: "uncertain", questionId: null, settledBy: null, settledAt: null }).where(eq(toolEffects.id, last.id));
+      await recordUncertain(tx, [last.id]);
+      return { changed: { id: last.id } };
+    }
     if (call.readOnly) return undefined;
     const [made] = await tx
       .insert(toolEffects)
@@ -95,7 +111,7 @@ export async function startEffect(
             runId: runs.id,
             toolId: sql<string>`${call.toolId}`.as("tool_id"),
             action: sql<string>`${call.action}`.as("action"),
-            inputHash: sql<string>`${hash}`.as("input_hash"),
+            inputHash: sql<string>`${`${hash}:${call.target}`}`.as("input_hash"),
             state: sql<"calling">`'calling'`.as("state"),
             connection: sql<string | null>`${call.connection}::text`.as("connection"),
             ownUserId: sql<string | null>`${call.ownUserId}::text`.as("own_user_id"),

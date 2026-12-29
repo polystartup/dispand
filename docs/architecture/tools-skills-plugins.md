@@ -174,7 +174,11 @@
   normal path, approval included, and a second lost answer blocks it again. An agent with no `settle_call` (a workflow run's
   session) has its person asked at once. With nobody to ask, or nobody left, it is `declined` by nobody: refused, until the
   agent's own `settle_call` says what it found; a person's "don't" stands. A Tool step whose call is `uncertain` waits on its
-  Question, on the step (the step and its run `waiting`); "do it again" sets it `pending`, and anything else fails it saying why;
+  Question, on the step (the step and its run `waiting`); "do it again" sets it `pending`, and anything else fails it saying why.
+  Its call made again goes only where the one it repeats went: the row keeps a keyed mark of the address, the headers and the
+  account its sign-in names after the input's fingerprint (`targetMark`; not the tokens, so a refresh or signing in again as the
+  same account keeps it), and `startEffect` compares them at use. Another address or account refuses it, makes the call it repeats
+  `uncertain` again, and asks again with only "It happened" and "Don't do it again";
   at a restart, one whose record is `calling` or `uncertain` waits the same, and one `done` fails saying it was carried out. A
   cloud agent's call cut by a restart is answered from its record (`cutCallText`, by `call_id`). Each settling leaves a
   `tool.settled` Audit row (the tool, the action, the outcome and who said so), and the Job page's line follows live

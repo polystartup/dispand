@@ -492,6 +492,29 @@ export function toolMark(secrets: SecretBox, chosen: SignIn | NoSignIn): string 
   return mine ? canonicalHash([row, mine.id, signInMark(secrets, mine.toolId, mine.oauthSealed, mine.userId)]) : row;
 }
 
+/**
+ * Where a call goes and as which account, keyed so that it says nothing of either: its address and headers as opened, and the account
+ * its sign-in names (its provider's, else that sign-in's own id). Not its tokens: a refresh, or signing in again as the same account,
+ * keeps it. A sign-in no key opens is told from every other.
+ */
+export function targetMark(
+  secrets: SecretBox,
+  { tool, mine }: Pick<SignIn, "tool" | "mine">,
+  target: Pick<ToolTarget, "url" | "transport" | "headers">,
+): string {
+  let account: string | null = null;
+  if (mine || tool.auth === "oauth") {
+    try {
+      const state = mine ? openState(secrets, mine.toolId, mine.oauthSealed, mine.userId) : openState(secrets, tool.id, tool.oauthSealed);
+      account = state.account ?? state.signIn ?? state.current ?? null;
+    } catch (error) {
+      if (!(error instanceof SecretError)) throw error;
+      account = newId("unopened");
+    }
+  }
+  return secrets.mac("tool effect target", JSON.stringify([target.url, target.transport, target.headers, mine?.userId ?? null, account]));
+}
+
 /** Whether a tool read twice is still at the same address, with the same headers and the same sign-in: the same seal, when no key opens it. */
 export const sameTool = (secrets: SecretBox, a: Row, b: Row) =>
   rowMark(secrets, a) === rowMark(secrets, b) && (a.oauthSealed === b.oauthSealed || signInMark(secrets, a.id, a.oauthSealed) !== UNOPENED);

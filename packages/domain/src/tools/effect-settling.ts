@@ -31,6 +31,9 @@ export const OPTIONS = {
   declined: "Don't do it again",
 } as const satisfies Record<Settled, string>;
 
+/** Why a Tool step's call made again on a person's word was refused (`startEffect`): its tool goes elsewhere, or as another account. */
+export const CHANGED = "The tool's address or account changed since: check again before repeating it.";
+
 const when = (row: Pick<EffectRow, "startedAt">) => row.startedAt.toISOString().slice(0, 16).replace("T", " ") + " UTC";
 
 /**
@@ -126,9 +129,10 @@ async function settle(tx: Tx, row: EffectRow, state: Settled, by: { kind: "agent
  * Question that moves on as any routed one if nobody answers. One made with a person's private account is asked of them
  * alone, unrouted: it never moves on nor to anyone else, as only they are told of it (`uncertainOf`). With nobody to ask,
  * the call isn't made again (`declined`, by nobody): the Job goes on without it. A Tool step's is the step's: its caller has
- * the step wait (`syncWaiting`).
+ * the step wait (`syncWaiting`). `changed`: a Tool step's call made again was refused, as its tool goes elsewhere or as another
+ * account now (`startEffect`): they are told so, and offered only to take it as done or to fail it.
  */
-export async function askAboutEffect(tx: Tx, row: EffectRow): Promise<{ question: QuestionRow } | { declined: true } | null> {
+export async function askAboutEffect(tx: Tx, row: EffectRow, changed = false): Promise<{ question: QuestionRow } | { declined: true } | null> {
   if (row.questionId) return null;
   const hop = row.ownUserId ? await ownerHop(tx, row.ownUserId) : await firstHop(tx, row.runId, undefined);
   if (!hop) {
@@ -138,6 +142,21 @@ export async function askAboutEffect(tx: Tx, row: EffectRow): Promise<{ question
   const [run] = await tx.select({ ownerId: runs.ownerId }).from(runs).where(eq(runs.id, row.runId));
   const [tool] = await tx.select({ name: tools.name }).from(tools).where(eq(tools.id, row.toolId));
   const name = tool?.name ?? "a deleted tool";
+  // A Tool step acts on the answer itself; an agent's call is only let out again, should the agent make it.
+  const options = row.stepRunId
+    ? [
+        { label: OPTIONS.happened, description: "Its step fails, as its result can't be read back." },
+        ...(changed ? [] : [{ label: OPTIONS.notHappened, description: "Its step makes the call once more, asked as usual." }]),
+        { label: OPTIONS.declined, description: "Its step fails, and the workflow with it." },
+      ]
+    : [
+        { label: OPTIONS.happened, description: "Nothing is done again." },
+        { label: OPTIONS.notHappened, description: "The agent may make this call once more, asked as usual: nothing runs by itself." },
+        { label: OPTIONS.declined, description: "The agent goes on without it." },
+      ];
+  const question = changed
+    ? `${CHANGED} ${row.action} on ${name}, at ${when(row)} (call ${row.id}). Did it happen?`
+    : `Did this happen? ${row.action} on ${name}, at ${when(row)} (call ${row.id}). Its answer was lost, so Dispand can't tell.`;
   const [q] = await tx
     .insert(questions)
     .values({
@@ -150,37 +169,16 @@ export async function askAboutEffect(tx: Tx, row: EffectRow): Promise<{ question
       ...(row.stepRunId ? { stepRunId: row.stepRunId } : { apart: true }),
       route: hop.route,
       answerBy: hop.route ? answerBy(hop.route.hop) : null,
-      payload: {
-        kind: "choice",
-        questions: [
-          {
-            question: `Did this happen? ${row.action} on ${name}, at ${when(row)} (call ${row.id}). Its answer was lost, so Dispand can't tell.`,
-            header: "Outcome unknown",
-            // A Tool step acts on the answer itself; an agent's call is only let out again, should the agent make it.
-            options: row.stepRunId
-              ? [
-                  { label: OPTIONS.happened, description: "Its step fails, as its result can't be read back." },
-                  { label: OPTIONS.notHappened, description: "Its step makes the call once more, asked as usual." },
-                  { label: OPTIONS.declined, description: "Its step fails, and the workflow with it." },
-                ]
-              : [
-                  { label: OPTIONS.happened, description: "Nothing is done again." },
-                  { label: OPTIONS.notHappened, description: "The agent may make this call once more, asked as usual: nothing runs by itself." },
-                  { label: OPTIONS.declined, description: "The agent goes on without it." },
-                ],
-            multiSelect: false,
-          },
-        ],
-      },
+      payload: { kind: "choice", questions: [{ question, header: "Outcome unknown", options, multiSelect: false }] },
       about: { tool: name, toolId: row.toolId, action: row.action, description: "" },
       status: "pending",
     })
     .returning();
   await tx.update(toolEffects).set({ questionId: q!.id }).where(eq(toolEffects.id, row.id));
-  const question = runBound(q!);
-  await recordInteraction(tx, question, "created");
+  const asked = runBound(q!);
+  await recordInteraction(tx, asked, "created");
   meter("engine").counter("dispand.questions.opened").add(1, { "dispand.question.kind": "question" });
-  return { question };
+  return { question: asked };
 }
 
 /** A private account's person, while they are still a person of the install: the only one asked about its calls. */

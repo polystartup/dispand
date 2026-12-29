@@ -57,7 +57,7 @@ import type { Db } from "../db/client.ts";
 import type { QuestionRow, StepRow } from "./views.ts";
 import { ASK_AGAIN, REPLIED, RESUME_PROMPT, resumePrompt, UNASKED } from "./answers.ts";
 import { STATE_UNREADABLE, STOPPED, TOOL_DECLINED, TOOL_DONE, TOOL_HAPPENED, TOOL_NOBODY, TOOL_RESTARTED } from "./errors.ts";
-import { OPTIONS } from "../tools/effect-settling.ts";
+import { CHANGED, OPTIONS } from "../tools/effect-settling.ts";
 import type { PendingAction } from "../db/jsonb.ts";
 import { CLOUD_SOURCE, type CliHarness, type Harness, type StartParams } from "./harness.ts";
 import { FakeAdapter as Fake } from "./test-support.ts";
@@ -2935,6 +2935,45 @@ test("a waiting Tool step fails saying why on 'it happened', on 'don't do it aga
     expect(state.steps.n_repo).toMatchObject({ status: "failed", error });
     expect(state.run).toMatchObject({ status: "failed" });
     expect(fake.calls).toHaveLength(1);
+  }
+});
+
+test("a Tool step's call made again but refused, as its tool's address or account changed, asks its person again: done or failed", async () => {
+  for (const [answer, error] of [
+    [OPTIONS.happened, TOOL_HAPPENED],
+    [OPTIONS.declined, TOOL_DECLINED],
+  ] as const) {
+    const fake = losingOnce();
+    const lose = fake.run.bind(fake);
+    // The repeat is refused as `InstalledTools` refuses it (`startEffect`): the call it repeats is unknown again.
+    fake.run = async (run, step, values, signal, stepRunId) => {
+      if (fake.calls.length === 0) return lose(run, step, values, signal, stepRunId);
+      fake.calls.push({ step, values });
+      await fake.db!.update(toolEffects).set({ state: "uncertain", questionId: null, settledBy: null, settledAt: null }).where(eq(toolEffects.id, "eff_1"));
+      return { ok: false, error: "changed", uncertain: "eff_1", changed: true };
+    };
+    const s = await setup(chatToolAgent, fake);
+    fake.db = s.context.db;
+    const runId = await s.engine.startRun(s.workflow.id);
+    await s.emit(s.adapter.starts[0]!.start.sessionId, { type: "outputs-accepted", values: { name: "acme" } });
+    const first = await waitingOn(s, runId);
+    await s.engine.answer(first.id, said(first, OPTIONS.notHappened), { type: "user", userId: s.context.ownerId });
+    await vi.waitFor(() => expect(fake.calls).toHaveLength(2));
+    const q = await vi.waitFor(async () => {
+      const [pending] = await s.context.db
+        .select()
+        .from(questions)
+        .where(and(eq(questions.runId, runId), eq(questions.status, "pending")));
+      expect(pending).toBeDefined();
+      return pending!;
+    });
+    expect((await runOf(s.engine, runId)).steps.n_repo).toMatchObject({ status: "waiting" });
+    const asked = q.payload.kind === "choice" ? q.payload.questions[0]! : undefined;
+    expect(asked?.question).toContain(CHANGED);
+    expect(asked?.options.map((o) => o.label)).toEqual([OPTIONS.happened, OPTIONS.declined]);
+    await s.engine.answer(q.id, said(q, answer), { type: "user", userId: s.context.ownerId });
+    expect((await runOf(s.engine, runId)).steps.n_repo).toMatchObject({ status: "failed", error });
+    expect(fake.calls).toHaveLength(2);
   }
 });
 

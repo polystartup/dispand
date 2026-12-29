@@ -117,6 +117,7 @@ export class ToolCalls {
         });
         if (signal.aborted) return;
         const uncertain = !result.ok && "uncertain" in result ? result.uncertain : undefined;
+        const changed = !result.ok && "changed" in result && !!result.changed;
         const settled: Out[] = [];
         let done = false;
         await this.host.runTx(run.id, async (tx) => {
@@ -124,7 +125,7 @@ export class ToolCalls {
           if (!(await this.attempt(tx, claimed))) return;
           if (result.ok) done = await this.host.complete(tx, claimed, result.outputs, settled);
           // Its answer lost: neither done again nor taken as done, the step waits for a person to say what came of it.
-          else if (!uncertain || (await this.waitFor(tx, claimed, uncertain, settled)) === "nobody")
+          else if (!uncertain || (await this.waitFor(tx, claimed, uncertain, settled, changed)) === "nobody")
             await this.host.fail(tx, claimed, uncertain ? TOOL_NOBODY : result.error, settled);
         });
         this.host.publish(settled);
@@ -193,9 +194,10 @@ export class ToolCalls {
    * A Tool step whose call's outcome is unknown (`tool_effects`), in its run's transaction: a person is asked on the step, which
    * waits for their answer (`Engine.toolSettled` moves it on). `gone` when the step is no longer this attempt's (another
    * process took it over): left alone. `nobody` when nobody can be asked, it was settled meanwhile, or its run ended (a
-   * branch failed beside it: nothing would run it again): it fails, its call still uncertain on the Job page.
+   * branch failed beside it: nothing would run it again): it fails, its call still uncertain on the Job page. `changed`: its call
+   * made again was refused, as its tool goes elsewhere or as another account now: they aren't offered to make it again.
    */
-  private async waitFor(tx: Tx, step: StepRow, effectId: string, out: Out[]): Promise<"waits" | "nobody" | "gone"> {
+  private async waitFor(tx: Tx, step: StepRow, effectId: string, out: Out[], changed = false): Promise<"waits" | "nobody" | "gone"> {
     if (!(await this.attempt(tx, step))) return "gone";
     const [run] = await tx.select({ status: runs.status }).from(runs).where(eq(runs.id, step.runId));
     if (!run || !ACTIVE_RUN.includes(run.status)) return "nobody";
@@ -204,7 +206,7 @@ export class ToolCalls {
       .from(toolEffects)
       .where(and(eq(toolEffects.id, effectId), eq(toolEffects.state, "uncertain")))
       .for("update");
-    const asked = row && (await askAboutEffect(tx, row));
+    const asked = row && (await askAboutEffect(tx, row, changed));
     // Nobody to ask: settled as not made again, which its Job page's line says.
     if (asked && "declined" in asked) out.push({ type: "effects", runId: step.runId });
     if (!asked || !("question" in asked)) return "nobody";
