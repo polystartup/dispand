@@ -7,9 +7,11 @@ import { createI18n, type Language } from "../../lib/i18n.ts";
 import type { Conversation } from "../../lib/conversation-link.ts";
 
 vi.mock("../../lib/api.ts", async () => (await import("../../test/fake-api.ts")).apiModule());
-const shown: { run?: string } = {};
-vi.mock("@tanstack/react-router", () => ({
+const shown: { run?: string; runId?: string } = {};
+vi.mock("@tanstack/react-router", async (original) => ({
+  ...(await original<object>()),
   useSearch: ({ select }: { select: (search: typeof shown) => unknown }) => select(shown),
+  useParams: ({ select }: { select: (params: typeof shown) => unknown }) => select(shown),
   Link: ({
     "aria-current": current,
     to,
@@ -21,13 +23,15 @@ vi.mock("@tanstack/react-router", () => ({
     "aria-current"?: "page";
     to: string;
     search?: Record<string, string>;
-    params?: { runId: string };
+    params?: { runId?: string; id?: string };
     onClick: () => void;
     children: React.ReactNode;
   }) => (
     <a
       aria-current={current}
-      href={params ? to.replace("$runId", params.runId) : to + (search ? "?" + new URLSearchParams(search).toString() : "")}
+      href={
+        params ? to.replace("$runId", params.runId ?? "").replace("$id", params.id ?? "") : to + (search ? "?" + new URLSearchParams(search).toString() : "")
+      }
       onClick={(event) => {
         event.preventDefault();
         onClick();
@@ -38,11 +42,19 @@ vi.mock("@tanstack/react-router", () => ({
   ),
 }));
 const { fake } = await import("../../test/fake-api.ts");
+
+/** Opens the filter by its current choice and picks another. */
+async function pick(current: string, next: string) {
+  fireEvent.click(await screen.findByRole("button", { name: new RegExp(`${current}$`) }));
+  fireEvent.click(await screen.findByRole("option", { name: new RegExp(`^${next}`) }));
+}
 const { SidebarConversations } = await import("./SidebarConversations.tsx");
 
 afterEach(() => {
   cleanup();
   delete shown.run;
+  delete shown.runId;
+  localStorage.clear();
   vi.resetAllMocks();
 });
 const row: Conversation = {
@@ -61,6 +73,10 @@ const row: Conversation = {
 };
 const theirs: Conversation = { ...row, scope: "workspace", shared: true, agentName: "Clerk", canContinue: false, state: "completed" };
 function show(language: Language = "en") {
+  // No agent and nothing under way unless a test says otherwise.
+  if (!fake.agents.list.getMockImplementation()) fake.agents.list.mockResolvedValue([]);
+  if (!fake.runs.list.getMockImplementation()) fake.runs.list.mockResolvedValue([]);
+  if (!fake.triggers.list.getMockImplementation()) fake.triggers.list.mockResolvedValue([]);
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const navigate = vi.fn();
   render(
@@ -105,20 +121,22 @@ test("shows each audience with its permitted targets and status next to the agen
   expect(within(agentLine).getByText("Needs approval")).toBeTruthy();
   expect(agentLine.querySelector("time")).toBeNull();
   expect(screen.getByRole("link", { name: /Own dispatch/ }).getAttribute("href")).toBe("/assistant?run=own&trigger=mail&agent=clerk");
-  expect(screen.getByRole("link", { name: /Peer dispatch/ }).getAttribute("href")).toBe("/assistant?run=peer");
-  // The reader's own say when the workspace reads them; someone else's, whose they are.
+  // The reader's own say when the workspace reads them.
   expect(within(screen.getByRole("link", { name: /Own dispatch/ })).getByText("Shared")).toBeTruthy();
   expect(within(personal).queryByText("Shared")).toBeNull();
+  // Yours shows the reader's own alone, above View All; those others share are a choice of their own.
+  expect(screen.queryByRole("link", { name: /Peer dispatch/ })).toBeNull();
+  fireEvent.click(screen.getByRole("link", { name: "View All" }));
+  expect(navigate).toHaveBeenCalledOnce();
+  await pick("Yours", "Shared by others");
+  expect((await screen.findByRole("link", { name: /Peer dispatch/ })).getAttribute("href")).toBe("/assistant?run=peer");
+  expect(screen.queryByRole("link", { name: /Travel receipts/ })).toBeNull();
+  expect(screen.queryByRole("link", { name: "View All" })).toBeNull();
+  // Someone else's say whose they are.
   expect(screen.getByRole("link", { name: /Peer dispatch/ }).textContent).toContain("Clerk · Bea");
   expect(screen.getByTitle("Clerk · Bea")).toBeTruthy();
   expect(screen.getByRole("link", { name: /Old dispatch/ }).textContent).toContain("Clerk · a former member");
   expect(within(screen.getByRole("link", { name: /Peer dispatch/ })).queryByText("Shared")).toBeNull();
-  expect(screen.getAllByRole("button").map((button) => button.textContent)).toEqual(["Yours", "Shared by others"]);
-  fireEvent.click(screen.getByRole("button", { name: "Shared by others" }));
-  expect(screen.queryByRole("link", { name: /Peer dispatch/ })).toBeNull();
-  expect(screen.getByRole("link", { name: /Travel receipts/ })).toBe(personal);
-  fireEvent.click(screen.getByRole("link", { name: "View All" }));
-  expect(navigate).toHaveBeenCalledOnce();
 });
 
 test("shows ten of the reader's own, then ten more each time they ask, and says in words the state each was left in", async () => {
@@ -150,18 +168,24 @@ test("clears the feed on refusal, offers a retry and says once that there is not
   expect(screen.queryByRole("link", { name: /Travel receipts/ })).toBeNull();
   fireEvent.click(retry);
   expect(await screen.findAllByText("No conversations to show.")).toHaveLength(1);
-  expect(screen.queryByRole("button")).toBeNull();
+  expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
   expect(screen.getByRole("link", { name: "View All" }).getAttribute("href")).toBe("/work");
 });
 
-test("a group with nothing in it isn't there", async () => {
-  fake.runs.conversations.mockResolvedValueOnce([row]).mockResolvedValue([{ ...theirs, id: "peer", title: "Peer dispatch", startedBy: "Bea" }]);
-  const { client } = show("fr");
-  await screen.findByRole("button", { name: "Les vôtres" });
-  expect(screen.queryByRole("button", { name: "Partagées par d’autres" })).toBeNull();
-  await client.invalidateQueries();
-  await screen.findByRole("link", { name: /Peer dispatch/ });
-  expect(screen.queryByRole("button", { name: "Les vôtres" })).toBeNull();
+test("Shared by others says when nothing is shared, and reads more of them as the person asks", async () => {
+  const peers = Array.from({ length: 12 }, (_, i) => ({ ...theirs, id: `peer${i}`, title: `Peer chat ${i}` }));
+  fake.runs.conversations.mockImplementation(async ({ others = 3 }) => [row, ...peers.slice(0, others)]);
+  show("fr");
+  await screen.findByRole("link", { name: /Travel receipts/ });
+  await pick("Les vôtres", "Partagées par d’autres");
+  await vi.waitFor(() => expect(screen.getAllByRole("link", { name: /Peer chat/ })).toHaveLength(10));
+  expect(fake.runs.conversations).toHaveBeenLastCalledWith({ own: 1, others: 11 }, expect.anything());
+  fireEvent.click(screen.getByRole("button", { name: "Afficher plus" }));
+  await vi.waitFor(() => expect(screen.getAllByRole("link", { name: /Peer chat/ })).toHaveLength(12));
+  fake.runs.conversations.mockResolvedValue([row]);
+  cleanup();
+  show();
+  expect(await screen.findByText("No one has shared a conversation with the workspace.")).toBeTruthy();
 });
 
 test("a conversation seen finishing resolves its spinner into the check, only where motion is allowed; one done when listed doesn't", async () => {
@@ -192,4 +216,126 @@ test("a conversation seen finishing resolves its spinner into the check, only wh
   expect(moves).toContain("motion-safe:animate-in");
   expect(moves.every((c) => c.startsWith("motion-safe:"))).toBe(true);
   expect(status("Done")).toHaveLength(1);
+});
+
+type Agents = Awaited<ReturnType<typeof fake.agents.list>>;
+type Runs = Awaited<ReturnType<typeof fake.runs.list>>;
+const agents = (...names: string[]) => names.map((name) => ({ id: name.toLowerCase().replace(/\W/g, "-"), name })) as unknown as Agents;
+const run = (id: string, fields: Record<string, unknown>) =>
+  ({
+    id,
+    agentId: "clerk",
+    status: "succeeded",
+    queued: false,
+    title: null,
+    consultedBy: null,
+    waitingOn: null,
+    workflowName: null,
+    triggerId: null,
+    trigger: { type: "manual" },
+    startedBy: null,
+    createdAt: new Date("2026-02-01T09:00:00Z"),
+    finishedAt: new Date("2026-02-01T09:05:00Z"),
+    ...fields,
+  }) as unknown as Runs[number];
+
+test("the filter lists Yours, Shared by others, then the agents the person can open, those at work first, and keeps the choice on this device", async () => {
+  fake.runs.conversations.mockResolvedValue([row]);
+  fake.agents.list.mockResolvedValue(agents("Zed", "Clerk", "Billing"));
+  // One page of work under way, full: its counts may be more.
+  fake.runs.list.mockImplementation(async (input) =>
+    input?.underWay && !input.agentId ? [run("a", { agentId: "zed", status: "running" }), run("b", { agentId: "zed", status: "waiting", next: "more" })] : [],
+  );
+  show();
+  fireEvent.click(await screen.findByRole("button", { name: "Show conversations of: Yours" }));
+  const list = await screen.findByRole("listbox", { name: "Show conversations of" });
+  await vi.waitFor(() => expect(within(list).getAllByRole("option")).toHaveLength(5));
+  expect(
+    within(list)
+      .getAllByRole("option")
+      .map((o) => o.textContent),
+  ).toEqual(["Yours", "Shared by others", "ZedAt work · 2+", "Billing", "Clerk"]);
+  expect(within(list).getByRole("option", { name: "Yours" }).getAttribute("aria-selected")).toBe("true");
+  // No search field for a few agents: the list takes the keys.
+  expect(screen.queryByRole("combobox")).toBeNull();
+  expect(document.activeElement).toBe(list);
+  fireEvent.keyDown(list, { key: "ArrowDown" });
+  fireEvent.keyDown(list, { key: "ArrowDown" });
+  expect(list.getAttribute("aria-activedescendant")).toBe(within(list).getByRole("option", { name: /Zed/ }).id);
+  fireEvent.keyDown(list, { key: "Enter" });
+  expect(await screen.findByRole("button", { name: "Show conversations of: Zed" })).toBeTruthy();
+  expect(localStorage.getItem("dispand.conversations.")).toBe("agent:zed");
+  // Opened again on this device, it shows the same agent; once that agent can't be opened, the person's own.
+  cleanup();
+  show();
+  expect(await screen.findByRole("button", { name: "Show conversations of: Zed" })).toBeTruthy();
+  cleanup();
+  fake.agents.list.mockResolvedValue(agents("Clerk"));
+  show();
+  expect(await screen.findByRole("link", { name: /Travel receipts/ })).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Show conversations of: Yours" })).toBeTruthy();
+});
+
+test("past eight agents a search field heads the list, moves through it and says when nothing matches", async () => {
+  fake.runs.conversations.mockResolvedValue([row]);
+  fake.agents.list.mockResolvedValue(agents("Support triage", "Supplier invoices", "A", "B", "C", "D", "E", "F", "G"));
+  show();
+  await screen.findByRole("link", { name: /Travel receipts/ });
+  await vi.waitFor(() => expect(fake.agents.list).toHaveResolved());
+  fireEvent.click(await screen.findByRole("button", { name: "Show conversations of: Yours" }));
+  const search = await screen.findByRole("combobox", { name: "Search agents" });
+  await vi.waitFor(() => expect(document.activeElement).toBe(search));
+  fireEvent.change(search, { target: { value: "sup" } });
+  expect(screen.getAllByRole("option").map((o) => o.textContent)).toEqual(["Supplier invoices", "Support triage"]);
+  expect(screen.getByText("2 of 9 agents")).toBeTruthy();
+  fireEvent.keyDown(search, { key: "ArrowDown" });
+  expect(search.getAttribute("aria-activedescendant")).toBe(screen.getByRole("option", { name: "Support triage" }).id);
+  fireEvent.change(search, { target: { value: "supx" } });
+  expect(screen.queryByRole("option")).toBeNull();
+  expect(screen.getByRole("status").textContent).toBe("No agent named “supx” that you can open.");
+  fireEvent.change(search, { target: { value: "triage" } });
+  fireEvent.keyDown(search, { key: "Enter" });
+  expect(await screen.findByRole("button", { name: "Show conversations of: Support triage" })).toBeTruthy();
+});
+
+test("an agent's activity lists what runs, then what waits, then what ended, each with what started it, opening on its page", async () => {
+  localStorage.setItem("dispand.conversations.", "agent:clerk");
+  fake.agents.list.mockResolvedValue(agents("Clerk"));
+  fake.triggers.list.mockResolvedValue([{ id: "t-ticket", name: "New ticket" }] as never);
+  fake.runs.list.mockImplementation(async (input) => {
+    if (input?.underWay)
+      return [
+        run("waits", { status: "waiting", finishedAt: null, triggerId: "t-ticket", title: "Ticket 4498" }),
+        run("runs", { status: "running", finishedAt: null, triggerId: "t-ticket", title: "Ticket 4519", startedBy: "Maya" }),
+      ];
+    return [
+      run("runs", { status: "running", finishedAt: null }),
+      run("swept", { trigger: { type: "schedule", scheduledFor: "2026-02-01T08:00:00Z" } }),
+      run("asked", { status: "failed", consultedBy: "Lead research" }),
+    ];
+  });
+  shown.runId = "runs";
+  const { navigate } = show();
+  const running = await screen.findByRole("group", { name: "Running" });
+  const live = within(running).getByRole("link", { name: /Ticket 4519/ });
+  expect(live.getAttribute("href")).toBe("/settings/workflows/runs/runs");
+  expect(live.getAttribute("aria-current")).toBe("page");
+  expect(live.textContent).toContain("New ticket · Maya");
+  expect(within(screen.getByRole("group", { name: "Waiting" })).getByRole("link", { name: /Ticket 4498/ })).toBeTruthy();
+  const recent = within(screen.getByRole("group", { name: "Recent" })).getAllByRole("link");
+  expect(recent.map((link) => link.getAttribute("href"))).toEqual(["/settings/workflows/runs/swept", "/settings/workflows/runs/asked"]);
+  expect(recent[1]!.textContent).toContain("Consulted by Lead research");
+  expect(screen.getByText("Clerk: 1 running, 1 waiting.").getAttribute("role")).toBe("status");
+  // Its own conversations' list isn't read meanwhile.
+  expect(fake.runs.conversations).not.toHaveBeenCalled();
+  fireEvent.click(live);
+  expect(navigate).toHaveBeenCalledOnce();
+});
+
+test("an agent with nothing the person can open says so and links to its page", async () => {
+  localStorage.setItem("dispand.conversations.", "agent:weekly-digest");
+  fake.agents.list.mockResolvedValue(agents("Weekly digest"));
+  show("fr");
+  expect(await screen.findByText(/Rien de Weekly digest que vous pouvez ouvrir pour l’instant/)).toBeTruthy();
+  expect(screen.getByRole("link", { name: "Ouvrir sa page" }).getAttribute("href")).toBe("/settings/agents/weekly-digest");
 });
