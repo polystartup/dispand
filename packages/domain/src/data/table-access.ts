@@ -153,9 +153,21 @@ export async function tellTables(db: Db | Tx, caller: TableCaller, told: TableMa
  */
 export const inScope = (scope: TableScope, table: TableMark): boolean => (scope === "all" ? !table.managersOnly || !!table.gone : scope.includes(table.id));
 
-/** The tables a statement tells of by their id (a column), narrowed to a scope: "all" leaves out those only managers open, one deleted since included (`markOf`). */
-export const idInScope = (scope: TableScope, id: SQLWrapper): SQL =>
-  Array.isArray(scope) ? inArray(sql`${id}`, scope) : sql`exists (select 1 from "tables" t where t."id" = ${id} and not t."managers_only")`;
+/**
+ * The tables a statement tells of by their id (a column), narrowed to a scope: "all" leaves out those only managers open, one deleted since included (`markOf`).
+ * With `workspaceId`, "all" is one set of the workspace's tables the whole statement shares, never looked up again for each of its rows.
+ */
+export const idInScope = (scope: TableScope, id: SQLWrapper, workspaceId?: string): SQL =>
+  Array.isArray(scope)
+    ? inArray(sql`${id}`, scope)
+    : workspaceId
+      ? sql`${id} in (select ${tables.id} from ${tables} where ${tables.workspaceId} = ${workspaceId} and not ${tables.managersOnly})`
+      : sql`exists (select 1 from "tables" t where t."id" = ${id} and not t."managers_only")`;
+
+/** The tables a person's statement may tell of: every one while they manage the workspace (no scope), else those anyone opens ("all"), their role read now. */
+export async function personScope(db: Db | Tx, workspaceId: string, userId: string): Promise<TableScope | undefined> {
+  return (await manages(db, workspaceId, userId)) ? undefined : "all";
+}
 
 /** The tables a scope names one by one: none for "all". */
 export const namedTables = (scope: TableScope | undefined): string[] => (Array.isArray(scope) ? scope : []);

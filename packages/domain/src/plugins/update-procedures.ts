@@ -30,7 +30,7 @@ import { newId } from "../ids.ts";
 import { calledBy, recordAudit } from "../audit/record.ts";
 import { message, reasonOf, say, type Text } from "../messages/index.ts";
 import { rebaseFiles, store, storeUpstream, type Tx } from "../skills/procedures.ts";
-import { triggerTables } from "../data/managers-only.ts";
+import { refusePlugin, triggerTables } from "../data/managers-only.ts";
 import { hiddenTables, marksOf, type TableCaller, tableCaller } from "../data/table-access.ts";
 import { type After, checkChoices, type Element, inUse, privatelyUsed } from "./closure.ts";
 import { changelogSection } from "./release-notes.ts";
@@ -469,6 +469,13 @@ export const tableChangesOf = memberProcedure.input(Id).handler(async ({ input, 
   }));
 });
 
+/** The plugin, once the caller may change it: none who may not open a table it reaches (`refusePlugin`). */
+async function changeable(context: PluginContext, id: string): Promise<PluginRow> {
+  const row = await findPlugin(context.db, context.access.workspaceId, id);
+  await refusePlugin(context.db, context, row.created);
+  return row;
+}
+
 /**
  * Applies one change `tableChanges` showed, as the update applies a ticked one. Refused when
  * the table, the plugin's version or its definition of the table changed since it was shown.
@@ -477,7 +484,7 @@ export const applyTableChange = permittedTo("plugins")
   .input(Id.extend({ tableId: z.string().max(64), key: z.string().max(200), reviewed: z.string().length(64) }))
   .handler(({ input, context }) =>
     acted("applyTableChange", input.id, async () => {
-      const row = await findPlugin(context.db, context.access.workspaceId, input.id);
+      const row = await changeable(context, input.id);
       const found = (await tableDifferences(context.db, context.access.workspaceId, row)).find((d) => d.plan.tableId === input.tableId);
       const change = found?.plan.changes.find((c) => c.key === input.key);
       if (!found || !change || found.reviewed[change.key] !== input.reviewed)
@@ -648,7 +655,7 @@ export const update = permittedTo("plugins")
   )
   .handler(({ input, context }) =>
     acted("update", input.id, async () => {
-      const row = await findPlugin(context.db, context.access.workspaceId, input.id);
+      const row = await changeable(context, input.id);
       const shown = await updatePlan(context, row, true, input.sha);
       const { contents, files, nativeFiles, url, sha, nativeRoot } = shown;
       // Previewed, then read again here: a marketplace that serves anything else since, at the same commit too, is refused.

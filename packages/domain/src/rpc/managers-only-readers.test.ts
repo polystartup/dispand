@@ -1,9 +1,19 @@
-import { readdirSync, readFileSync } from "node:fs";
-import { join } from "node:path";
 import { call } from "@orpc/server";
 import { eq } from "drizzle-orm";
 import { expect, onTestFinished, test } from "vitest";
-import { attachments, pages, pageVersions, PERMISSIONS, proposals, questions, widgets } from "../db/schema.ts";
+import {
+  attachments,
+  pages,
+  pageVersions,
+  PERMISSIONS,
+  pluginConflicts,
+  proposals,
+  questions,
+  teamMembers,
+  teamPermissions,
+  teams,
+  widgets,
+} from "../db/schema.ts";
 import { ALL_TOOLS, callPlatformTool, type JobIdentity } from "../platform/call.ts";
 import { readableFiles } from "../platform/files-read.ts";
 import { rightsOf } from "../platform/rights.ts";
@@ -12,9 +22,7 @@ import { installReviewed, lawFirm, lawFirmMarket } from "../plugins/test-support
 import { approveAs, jobIdentity, launchedStep, ownerContext, personContext } from "../runners/test-support.ts";
 import { startFakeMcp } from "../tools/test-server.ts";
 import type { WorkflowDef } from "../workflows/model.ts";
-import { PRODUCT } from "../archive/product.ts";
-import { STARTING } from "../workspace/permissions.ts";
-import { manager, permitted } from "./context.ts";
+import { manager } from "./context.ts";
 import { router } from "./router.ts";
 
 // No procedure tells a member or a Read-only person of a table only managers open, and no tool an agent's Job that may not open
@@ -121,24 +129,37 @@ const REFUSED: Record<string, (s: Setup) => unknown[]> = {
 };
 
 const paths = (group: string, names: string) => names.split(" ").map((name) => `${group}.${name}`);
+
+/** A manager's or the owner's alone, who opens every table, by the manager gate itself: a permission never stands for it (checked below). */
+const MANAGERS_ALONE: string[] = [];
+
+/**
+ * These a permission opens, and they reach the table: a member who holds every permission is refused them, naming nothing
+ * (`refusePlugin`, `refuseChange`), as are a member and a Read-only person by the gate.
+ */
+const HELD_REFUSED: Record<string, (s: Setup) => unknown[]> = {
+  "plugins.update": (s) => [{ id: s.pluginId }],
+  "plugins.uninstall": (s) => [{ id: s.pluginId, reviewed: NO_TOKEN, choices: {} }],
+  "plugins.setUp": (s) => [{ id: s.pluginId, pick: { primitives: ["Matters"] }, reviewed: NO_TOKEN }],
+  "plugins.applyTableChange": (s) => [{ id: s.pluginId, tableId: s.table, key: "x", reviewed: NO_TOKEN }],
+  "plugins.resolveConflict": (s) => [{ id: s.conflict, choice: "accept", reviewed: NO_TOKEN }],
+  "plugins.setAutoUpdate": (s) => [{ id: s.pluginId, on: true }],
+  "agents.setNativePlugins": (s) => [{ agentId: s.agent, pluginIds: [] }],
+  "agents.setCanWait": (s) => [{ agentId: s.agent, on: true }],
+};
+const NO_TOKEN = "0".repeat(64);
+
+/** These a permission opens and answer with the table left out, for a member who holds it as for anyone the table's own readers leave it out to. */
+const HELD_LEFT_OUT: Record<string, (s: Setup) => unknown[]> = {
+  "plugins.exportSetup": () => [{ business: "Firm" }],
+  "audit.list": () => [{}],
+  "audit.download": () => [{}],
+};
 /** These read no table's data: by why. */
 const OTHERS: Record<string, string[]> = {
-  "a manager's or the owner's alone, who opens every table (checked below)": [
-    ...paths("plugins", "install uninstall update setUp resetOverride addServer resolveConflict applyTableChange approveNative"),
-    ...paths("marketplaces", "add remove sync"),
-    ...paths("audit", "list daily download"),
-    ...paths("plugins", "exportSetup setAutoUpdate setReleaseNotes"),
-    "runners.setPlanLimit",
-    ...paths("tools", "create add update delete installFromCatalog addFromCatalog fillSettings"),
-    ...paths("harnesses", "create update delete setLimit"),
-    ...paths("spending", "setBudget setJobLimit setTimeZone setPrice dropItems topUp"),
-    "agents.setNativePlugins",
-    "agents.setCanWait",
-    "triggers.closed",
-    "agents.closed",
-    "questions.letGoOn",
-    ...paths("workspace", "setCheckpoint setStrictPermissions"),
-  ],
+  "a plugin's install, its marketplaces, its servers and the notes on its updates: a table it makes or changes goes through that table's own procedure, and the notes leave out one the person who asked for them may not open":
+    [...paths("plugins", "install addServer resetOverride approveNative setReleaseNotes"), ...paths("marketplaces", "add remove sync")],
+  "which private agents and triggers others closed: ids and owners": ["agents.closed", "triggers.closed"],
   "a table of its own that it makes, which every member opens": ["tables.create", "rows.importNew"],
   "an agent, with its tables by id alone": paths("agents", "list get toolAsk nativePlugins cliRules people assistant ensureAssistant chat draft opening"),
   "an agent's unlink from its plugin, which answers nothing": ["agents.unlink"],
@@ -191,11 +212,16 @@ const OTHERS: Record<string, string[]> = {
   "amounts, counts and the names of agents and triggers": paths(
     "spending",
     "workspace month job agent trigger waits mine usage shares periodTotals stopJobs prices pastJobLimit",
-  ).concat(paths("questions", "away stuck summary"), ["agents.record"]),
+  ).concat(
+    paths("questions", "away stuck summary"),
+    ["agents.record", "questions.letGoOn", "runners.setPlanLimit", "audit.daily"],
+    paths("spending", "setBudget setJobLimit setTimeZone setPrice dropItems topUp"),
+  ),
   "tools and skills, which name no table": [
     ...paths("tools", "list get refresh authorize catalog pollable setPollable setActionEnabled"),
     ...paths("tools", "connect disconnectMine shareMine deleteMine"),
     ...paths("tools", "allowedAgents removeAllowedAgent"),
+    ...paths("tools", "create add update delete installFromCatalog addFromCatalog fillSettings"),
     ...paths("skills", "create update delete list get setFile removeFile readFile"),
   ],
   "machines, models, people and settings": [
@@ -205,6 +231,8 @@ const OTHERS: Record<string, string[]> = {
     ),
     ...paths("runners", "move work"),
     ...paths("harnesses", "list get models detect limits"),
+    ...paths("harnesses", "create update delete setLimit"),
+    ...paths("workspace", "setCheckpoint setStrictPermissions"),
     ...paths("auth", "setup resetPassword status me"),
     ...paths("profile", "get update"),
     ...paths("push", "subscribe unsubscribe list refresh remove"),
@@ -228,34 +256,12 @@ const OTHERS: Record<string, string[]> = {
 };
 
 test("managers only › every procedure is listed: called on such a table below, or with why it reads none", () => {
-  const called = new Set([...Object.keys(LEFT_OUT), ...Object.keys(REFUSED)]);
-  expect(procedurePaths(router).sort()).toEqual([...called, ...Object.values(OTHERS).flat()].sort());
-  // A permission gate stands for the manager's only while managers, the owner and Admins alone can hold it: checked below.
-  expect(Object.values(OTHERS)[0]!.filter((path) => !gates(path).includes(manager) && !PERMISSIONS.some((p) => gates(path).includes(permitted[p])))).toEqual(
-    [],
-  );
+  const called = new Set([...Object.keys(LEFT_OUT), ...Object.keys(REFUSED), ...Object.keys(HELD_REFUSED), ...Object.keys(HELD_LEFT_OUT)]);
+  expect(procedurePaths(router).sort()).toEqual([...called, ...MANAGERS_ALONE, ...Object.values(OTHERS).flat()].sort());
+  expect(MANAGERS_ALONE.filter((path) => !gates(path).includes(manager))).toEqual([]);
 });
 
 const gates = (path: string) => (procedureOf(router, path)["~orpc"] as unknown as { middlewares: unknown[] }).middlewares;
-
-test("managers only › a permission that opens such a procedure is held by managers, the owner and Admins alone", () => {
-  // The day a team other than Managers may hold one, this fails: each procedure above it opens then checks the manager role, or the
-  // table's own access, in the same change.
-  const held = PERMISSIONS.filter((p) => Object.values(OTHERS)[0]!.some((path) => gates(path).includes(permitted[p])));
-  expect(held.length).toBeGreaterThan(0);
-  expect(held.filter((p) => STARTING.members.includes(p))).toEqual([]);
-  const src = join(import.meta.dirname, "..");
-  const naming = readdirSync(src, { recursive: true, encoding: "utf8" })
-    .filter((file) => /\.ts$/.test(file) && !/(\.test|test-support|test-fixture)[^/]*\.ts$/.test(file))
-    .filter((file) => /\bteamPermissions\b/.test(readFileSync(join(src, file), "utf8")))
-    .sort();
-  // No procedure writes what a team holds: the importer and the built-in teams' starting rights alone.
-  expect(naming).toEqual(["db/schema.ts", "exports/setup.ts", "imports/write.ts", "workspace/permissions.ts"]);
-  // And an archive gives a permission to Managers alone, and puts nobody in Admins.
-  const team = { builtin: null, memberIds: [], permissions: [] } as unknown as Parameters<NonNullable<typeof PRODUCT.teams.permissions>>[0];
-  expect(PRODUCT.teams.permissions!({ ...team, permissions: [held[0]!] }, undefined as never)).toEqual({ at: "permissions" });
-  expect(PRODUCT.teams.members!({ ...team, builtin: "admins", memberIds: ["p2"] }, undefined as never)).toEqual({ at: "memberIds" });
-});
 
 /**
  * A plugin's three tables, agents and triggers, its Matters marked Managers only and all its names and values given the word,
@@ -370,8 +376,18 @@ async function setup() {
   // One no agent works on, for the review.
   const unread = await call(router.tables.create, { name: "Zebra unread" }, { context: owner });
   for (const id of [table, unread.id]) await call(router.tables.setManagersOnly, { id, managersOnly: true }, { context: owner });
-  const names = { owner, member, reader, pluginId, table, research, field, row, linking, memory, entry, privateEntry, trigger, agent, free };
-  return { ...names, ownTrigger, agentInput, locked, def, workflow, ownPage, widget: widget!.id, job };
+  // A member who holds every permission, by a team of their own.
+  const holder = await personContext(owner, "hol", "member");
+  await owner.db.insert(teams).values({ id: "team_all", workspaceId: owner.workspaceId, name: "Every permission" });
+  await owner.db.insert(teamMembers).values({ teamId: "team_all", userId: holder.ownerId });
+  await owner.db.insert(teamPermissions).values(PERMISSIONS.map((permission) => ({ teamId: "team_all", permission })));
+  // A change of the plugin's to the table, waiting for a decision.
+  const conflict = "conflict_zebra";
+  await owner.db
+    .insert(pluginConflicts)
+    .values({ id: conflict, ownerId: owner.ownerId, pluginId, kind: "table", elementId: table, field: "definition", status: "open" });
+  const names = { owner, member, reader, holder, pluginId, table, research, field, row, linking, memory, entry, privateEntry, trigger, agent, free };
+  return { ...names, conflict, ownTrigger, agentInput, locked, def, workflow, ownPage, widget: widget!.id, job };
 }
 
 /** What the call answers: its value (a stream's first event), or its refusal. */
@@ -418,6 +434,26 @@ test("managers only › no procedure tells a member or a Read-only person of it,
         expect(told.refused, `${at}: ${told.text}`).toMatch(/^(FORBIDDEN|NOT_FOUND)$/);
         expect(told.text, at).not.toMatch(WORD);
       }
+  for (const [path, inputs] of Object.entries(HELD_REFUSED))
+    for (const input of inputs(s))
+      for (const person of [s.holder, s.member, s.reader]) {
+        const at = `${path} ${JSON.stringify(input)} as ${person.ownerId}`;
+        const told = await answer(person, path, input);
+        expect(told.refused, `${at}: ${told.text}`).toMatch(/^(FORBIDDEN|NOT_FOUND)$/);
+        expect(told.text, at).not.toMatch(WORD);
+      }
+  for (const [path, inputs] of Object.entries(HELD_LEFT_OUT))
+    for (const input of inputs(s)) {
+      const at = `${path} ${JSON.stringify(input)}`;
+      const told = await answer(s.owner, path, input);
+      expect(told.text.includes(s.table) || WORD.test(told.text), `${at} as its owner: ${told.text}`).toBe(true);
+      const held = await answer(s.holder, path, input);
+      expect(held.refused, `${at}: ${held.text}`).toBeUndefined();
+      expect(held.text, at).not.toMatch(WORD);
+      expect(held.text, at).not.toContain(s.table);
+      for (const person of [s.member, s.reader])
+        expect((await answer(person, path, input)).refused, `${at} as ${person.ownerId}`).toMatch(/^(FORBIDDEN|NOT_FOUND)$/);
+    }
   // Nothing was changed by any of them.
   expect((await call(router.tables.get, { id: s.table }, { context: s.owner })).name).toBe("Zebra files");
 });

@@ -75,7 +75,7 @@ export async function groupedAudit(
         and(
           eq(audit.workspaceId, workspaceId),
           where,
-          ...jobView(tables),
+          ...jobView(tables, workspaceId),
           ownRows(viewer.id, !!viewer.job),
           viewer.job ? readableRows(readableRun(reader)!) : undefined,
         ),

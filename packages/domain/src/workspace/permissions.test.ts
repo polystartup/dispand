@@ -1,3 +1,5 @@
+import { readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import { and, eq } from "drizzle-orm";
 import { expect, test } from "vitest";
 import { PERMISSIONS, teamMembers, teamPermissions, teams, workspaceMembers } from "../db/schema.ts";
@@ -122,4 +124,13 @@ test("permissions › workspace.mine gives each workspace the person's permissio
   expect(await mine("mia")).toEqual([PERMISSIONS.filter((p) => p !== "audit")]);
   expect(await mine("pat")).toEqual([["tools"]]);
   expect(await mine("rae")).toEqual([[]]);
+});
+
+test("no procedure writes what a team holds: the importer, the setup export and the built-in teams' start alone name it", () => {
+  const src = join(import.meta.dirname, "..");
+  const naming = readdirSync(src, { recursive: true, encoding: "utf8" })
+    .filter((file) => /\.ts$/.test(file) && !/(\.test|test-support|test-fixture)[^/]*\.ts$/.test(file))
+    .filter((file) => /\bteamPermissions\b/.test(readFileSync(join(src, file), "utf8")))
+    .sort();
+  expect(naming).toEqual(["db/schema.ts", "exports/setup.ts", "imports/write.ts", "workspace/permissions.ts"]);
 });

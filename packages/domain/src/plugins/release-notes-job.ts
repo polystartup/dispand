@@ -150,7 +150,7 @@ async function read(
   fail: (reason: string) => Promise<NotesOutcome>,
 ): Promise<NotesOutcome> {
   const row = await findPlugin(app.db, place.workspaceId, pluginId);
-  // Read as the manager who asked for the notes, which managers alone read: a managers-only table of the plugin is theirs to see.
+  // Read as the person who asked for the notes: a table only managers open is left out of all of it unless they manage the workspace (`shownTables`).
   const context = { db: app.db, pluginScans: app.pluginScans, gitFileUrls: app.gitFileUrls, access: place, actorId: by };
   // With plugin scans at the offered commit; without, the commit its marketplace lists, which the pass just recorded.
   const plan = await updatePlan(context, row, false, app.pluginScans ? sha : undefined);
@@ -158,11 +158,13 @@ async function read(
   const uses = await pluginUses(app.db, place.workspaceId, pluginId, {
     changes: plan.changes,
     conflicts: plan.conflicts,
-    tables: plan.tables.map((t) => ({
-      tableId: t.tableId,
-      changes: t.changes,
-      fields: t.fields.map((f) => ({ id: f.id, pluginField: f.pluginField ?? null })),
-    })),
+    tables: plan.tables
+      .filter((t) => plan.shownTables.some((s) => s.tableId === t.tableId))
+      .map((t) => ({
+        tableId: t.tableId,
+        changes: t.changes,
+        fields: t.fields.map((f) => ({ id: f.id, pluginField: f.pluginField ?? null })),
+      })),
   });
   const changed = [
     ...new Set([...plan.changes.map((c) => `${c.kind === "skill" ? "skill" : c.kind}:${c.id}`), ...plan.shownTables.map((t) => `table:${t.tableId}`)]),

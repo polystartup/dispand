@@ -3,7 +3,7 @@ import { eq } from "drizzle-orm";
 import type { z } from "zod";
 import type { Db } from "../db/client.ts";
 import { organizations, workspaces } from "../db/schema.ts";
-import { hiddenTables } from "../data/table-access.ts";
+import { hiddenTables, personScope } from "../data/table-access.ts";
 import type { TableScope } from "../platform/bundles.ts";
 import { type JobIdentity, rightsOf } from "../platform/rights.ts";
 import { type Admitted, type InitialContext, memberProcedure, notJob, permittedTo } from "../rpc/context.ts";
@@ -13,9 +13,12 @@ import { calledBy, recordAudit } from "./record.ts";
 import { message } from "../messages/index.ts";
 import { readableRun } from "../workspace/access.ts";
 
-/** The tables whose rows a Job is told of: of its own, those it opens now (one only managers open is a use of it). None for a person, who sees all. */
-async function tablesFor(context: { db: Db; job?: JobIdentity }): Promise<TableScope | undefined> {
-  if (!context.job) return undefined;
+/**
+ * The tables whose rows a Job is told of: of its own, those it opens now (one only managers open is a use of it). A person's: all while they manage
+ * the workspace, else every one but those only managers open, whatever permission let them read the Audit.
+ */
+async function tablesFor(context: { db: Db; job?: JobIdentity; actorId: string; access: { workspaceId: string } }): Promise<TableScope | undefined> {
+  if (!context.job) return personScope(context.db, context.access.workspaceId, context.actorId);
   const { runId, workspaceId } = context.job;
   const tables = (await rightsOf(context.db, context.job))?.tables ?? [];
   if (!Array.isArray(tables)) return tables;
@@ -53,7 +56,7 @@ const download = permittedTo("audit")
   .input(PersonAuditFilter)
   .handler(async ({ input, context }) => {
     const { workspaceId } = context.access;
-    const given = await downloadAudit(context.db, context.actorId, workspaceId, input);
+    const given = await downloadAudit(context.db, context.actorId, workspaceId, input, await tablesFor(context));
     if (!given.rows.length) return given;
     await recordAudit(context.db, {
       ...calledBy(context),

@@ -22,7 +22,7 @@ const ROLE = "the role itself, as the rules on people read it";
 const EXCUSED: Record<string, [number, string]> = {
   "connector/connect.ts": [1, ROUTING],
   "connector/grants.ts": [1, "a grant's end reason, a word of the Audit"],
-  "data/table-access.ts": [2, TABLES],
+  "data/table-access.ts": [3, TABLES],
   "data/tables.ts": [1, TABLES],
   "engine/addressee.ts": [2, ROUTING],
   "engine/consults.ts": [1, TABLES],
@@ -43,7 +43,7 @@ const EXCUSED: Record<string, [number, string]> = {
   "plugins/from-template.ts": [1, TABLES],
   "questions/answer.ts": [1, PAGES],
   "questions/procedures.ts": [1, ROUTING],
-  "questions/receive.ts": [1, TABLES],
+  "questions/receive.ts": [1, PAGES],
   "questions/stuck.ts": [4, ROUTING],
   "questions/waiting.ts": [1, TABLES],
   "rpc/context.ts": [3, TABLES],
