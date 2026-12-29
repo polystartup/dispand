@@ -560,7 +560,8 @@ function dispandTools(ctx: {
   const asks = offersAsk(start);
   const askingTool = tool(
     ASK,
-    askDescription(start),
+    // It can start helpers: told when an agent is the one to ask instead.
+    askDescription(start, true),
     // As for `request_approval`: anything is let through, and the tool says what is wrong with it.
     {
       to: z.unknown().optional().describe("The id of whom you ask, as listed; leave it out when nobody listed fits"),

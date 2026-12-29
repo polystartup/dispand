@@ -33,8 +33,12 @@ const oneLine = (s: string) =>
     .filter(Boolean)
     .join(" ");
 
-/** `ask`'s description: what it does, then who may be asked, by id. */
-export function askDescription(start: AskStart): string {
+/** Whom a session that can start helpers (Claude Code's `Agent`) asks rather than start one. */
+const HELPER_OR_AGENT =
+  "Ask one of these agents when the work needs what it has: its rights, its memory, its instructions or its tables. Start a helper (the `Agent` tool) only to split your own work.";
+
+/** `ask`'s description: what it does, then who may be asked, by id; with `helpers`, when to ask an agent rather than start a helper. */
+export function askDescription(start: AskStart, helpers = false): string {
   const targets = start.askTargets ?? [];
   const agents = targets.filter((t) => t.kind === "agent");
   const people = targets.filter((t) => t.kind === "person");
@@ -52,6 +56,7 @@ export function askDescription(start: AskStart): string {
       ? "Name who you ask with `to`. Leave `to` out when nobody listed fits: a person will be found to answer."
       : "Name who you ask with `to`: one of the ids listed.",
     ...(start.preferAgents ? ["Ask an agent unless none of them can answer."] : []),
+    ...(helpers && agents.length ? [HELPER_OR_AGENT] : []),
   ].join("\n\n");
 }
 

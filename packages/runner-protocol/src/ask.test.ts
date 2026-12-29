@@ -56,4 +56,11 @@ describe("ask", () => {
     // The order of the list says nothing: only the flag writes the line.
     expect(askDescription({ askTargets: [agent, person], escalate: true, preferAgents: true })).toContain("Ask an agent unless none of them can answer.");
   });
+
+  test("tells a session that can start helpers when to ask an agent instead, only with an agent to ask", () => {
+    const rule = "Start a helper (the `Agent` tool) only to split your own work.";
+    expect(askDescription({ askTargets: [agent] }, true)).toContain(rule);
+    expect(askDescription({ askTargets: [agent] })).not.toContain(rule);
+    expect(askDescription({ askTargets: [person] }, true)).not.toContain(rule);
+  });
 });
