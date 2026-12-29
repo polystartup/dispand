@@ -128,6 +128,94 @@ test("a single change shows its before and after directly", () => {
   expect(screen.getAllByText(/Change the trigger/)).toHaveLength(1);
 });
 
+test("a trigger change that lists a field agents may filter on shows the fields and what listing one allows", () => {
+  render(
+    <ProposalSummary
+      proposal={{
+        id: "prop_fields",
+        status: "asked",
+        outcome: "Let agents wait for one pull request",
+        difference: "Agents can wait for the next delivery about a given pull request.",
+        groups: null,
+        consequences: [{ item: 0, kind: "information" }],
+        items: [
+          {
+            tool: "triggers_update",
+            input: { id: "trigger_1", config: { kind: "webhook", filterFields: ["pull_request.number"] } },
+            before: { config: { kind: "webhook" } },
+            refs: ["id"],
+            used: false,
+          },
+        ],
+        names: { trigger_1: { kind: "trigger", name: "Pull requests" } },
+      }}
+    />,
+  );
+  expect(screen.getByText("The fields of its items agents may filter their waits on change:")).toBeTruthy();
+  expect(screen.getByText("Added:").parentElement?.textContent).toBe("Added: pull_request.number");
+  expect(screen.getByText("An agent can learn a listed field's value by trying values.")).toBeTruthy();
+  // Nothing taken off: no wait ends.
+  expect(screen.queryByText("Taken off:")).toBeNull();
+  expect(screen.queryByText(/taken off the list stop waiting/)).toBeNull();
+});
+
+test("a trigger change that adds one field and takes another off names both, and says the waits on the one taken off end", () => {
+  render(
+    <ProposalSummary
+      proposal={{
+        id: "prop_fields_swap",
+        status: "asked",
+        outcome: "Filter on the title, not the action",
+        difference: "Agents wait by a pull request's title instead of its action.",
+        groups: null,
+        consequences: [{ item: 0, kind: "information" }],
+        items: [
+          {
+            tool: "triggers_update",
+            input: { id: "trigger_1", config: { kind: "webhook", filterFields: ["pull_request.number", "pull_request.title"] } },
+            before: { config: { kind: "webhook", filterFields: ["pull_request.number", "action"] } },
+            refs: ["id"],
+            used: false,
+          },
+        ],
+        names: { trigger_1: { kind: "trigger", name: "Pull requests" } },
+      }}
+    />,
+  );
+  expect(screen.getByText("Added:").parentElement?.textContent).toBe("Added: pull_request.title");
+  expect(screen.getByText("Taken off:").parentElement?.textContent).toBe("Taken off: action");
+  expect(screen.getByText("An agent can learn a listed field's value by trying values.")).toBeTruthy();
+  expect(screen.getByText(/taken off the list stop waiting at their next check/)).toBeTruthy();
+});
+
+test("a trigger change that clears the fields agents may filter on says so, and that the waits on them end", () => {
+  render(
+    <ProposalSummary
+      proposal={{
+        id: "prop_fields_off",
+        status: "asked",
+        outcome: "Stop filtering on pull requests",
+        difference: "Agents can no longer wait for a given pull request.",
+        groups: null,
+        consequences: [{ item: 0, kind: "information" }],
+        items: [
+          {
+            tool: "triggers_update",
+            input: { id: "trigger_1", config: { kind: "webhook" } },
+            before: { config: { kind: "webhook", filterFields: ["pull_request.number"] } },
+            refs: ["id"],
+            used: false,
+          },
+        ],
+        names: { trigger_1: { kind: "trigger", name: "Pull requests" } },
+      }}
+    />,
+  );
+  expect(screen.getByText("Agents may no longer filter their waits on any field of its items.")).toBeTruthy();
+  expect(screen.getByText("Taken off:").parentElement?.textContent).toBe("Taken off: pull_request.number");
+  expect(screen.getByText(/taken off the list stop waiting at their next check/)).toBeTruthy();
+});
+
 test("a poll shows what each call sends, and a trigger turned on when it starts again", () => {
   const poll = { kind: "poll", toolId: "tool_mail", action: "search_emails", arguments: { query: "from:bank" }, idPath: "id", interval: 600 };
   render(
@@ -846,7 +934,8 @@ test("a webhook trigger's card says which events start its Jobs, and that removi
   const card = (tool: string, input: object, before?: object) => {
     const item = { tool, input, before, refs: [], used: false };
     render(<ProposalSummary proposal={{ ...routing, groups: null, consequences: [{ item: 0, kind: "running" }], items: [item] } as never} />);
-    const text = document.querySelector("[data-consequences]")!.textContent;
+    // None at all once nothing is left to say (`startsSays`).
+    const text = document.querySelector("[data-consequences]")?.textContent ?? "";
     const listed = [...document.querySelectorAll("[data-consequences] li")].map((li) => li.textContent);
     cleanup();
     return { text, listed };
@@ -976,4 +1065,34 @@ test.each([
     expect(screen.getByText(line).closest("details")).toBeNull();
     cleanup();
   }
+});
+
+test("a config-only change of an enabled webhook, its events as they were, shows no empty heading for what starts running", () => {
+  render(
+    <ProposalSummary
+      proposal={{
+        id: "prop_hook_config",
+        status: "asked",
+        outcome: "Let agents wait for one pull request",
+        difference: "Agents can wait for the next delivery about a given pull request.",
+        groups: null,
+        consequences: [
+          { item: 0, kind: "information" },
+          { item: 0, kind: "running" },
+        ],
+        items: [
+          {
+            tool: "triggers_update",
+            input: { id: "trigger_1", config: { kind: "webhook", events: ["push"], filterFields: ["pull_request.number"] } },
+            before: { enabled: true, config: { kind: "webhook", events: ["push"] } },
+            refs: ["id"],
+            used: false,
+          },
+        ],
+        names: { trigger_1: { kind: "trigger", name: "Pull requests" } },
+      }}
+    />,
+  );
+  expect(screen.getByText("Added:")).toBeTruthy();
+  expect(screen.queryByText("What starts running, and when")).toBeNull();
 });

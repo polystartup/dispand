@@ -1030,6 +1030,26 @@ test("TriggerSheet creates a webhook trigger and shows its URL once, then lists 
   expect(fake.triggers.replaceUrl).toHaveBeenCalledTimes(1);
 });
 
+test("TriggerSheet saves a webhook's fields agents may filter on, and refuses one that isn't a path: a line with a space is one path, never two", async () => {
+  const created = triggerRow({ id: "trigger_w", kind: "webhook", config: { kind: "webhook" }, webhookUrlAt: null, lastDeliveries: [] });
+  fake.triggers.create.mockResolvedValue(created);
+  fake.triggers.replaceUrl.mockResolvedValue({ path: "/hooks/Jq3bWm0x5wqfQhY1yXnP2rT8kLz4vA6sE9dG7cB0uIo" });
+  const { user } = mount();
+  await user.type(screen.getByLabelText("Name"), "Pull requests");
+  await user.click(screen.getByRole("radio", { name: "Webhook" }));
+  await user.type(screen.getByLabelText("Instructions"), "Review it.");
+  const fields = screen.getByLabelText("Fields agents may filter on");
+  await user.type(fields, "pull request");
+  await user.click(screen.getByRole("button", { name: "Create trigger" }));
+  expect(await screen.findAllByText(/pull request isn.t a field path/)).toBeTruthy();
+  expect(fake.triggers.create).not.toHaveBeenCalled();
+  await user.clear(fields);
+  await user.type(fields, "pull_request.number{Enter}action");
+  await user.click(screen.getByRole("button", { name: "Create trigger" }));
+  await waitFor(() => expect(fake.triggers.create).toHaveBeenCalled());
+  expect(fake.triggers.create.mock.calls[0]![0]).toMatchObject({ config: { kind: "webhook", filterFields: ["pull_request.number", "action"] } });
+});
+
 test("TriggerSheet keeps a webhook created off as it was made: shown off, and saved off", async () => {
   const created = triggerRow({ id: "trigger_w", kind: "webhook", config: { kind: "webhook" }, enabled: false, webhookUrlAt: null, lastDeliveries: [] });
   fake.triggers.create.mockResolvedValue(created);

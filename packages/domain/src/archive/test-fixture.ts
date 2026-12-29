@@ -119,6 +119,7 @@ export const poll: Extract<SetupRecord<"triggers">["config"], { kind: "poll" }> 
   idPath: "id",
   interval: 300,
   continuation: { path: "next", argument: "page" },
+  filterFields: ["from.address", "labels"],
 };
 const tool = {
   ownerId: "p1",
@@ -396,7 +397,7 @@ const SETUP: Omit<SetupModel, "items" | "changes" | "takes"> & {
       plugin: { pluginId: "pl1", component: "mail", upstream: { config: poll }, overridden: [] },
     }),
     trigger("tr6", {
-      config: { kind: "webhook", events: ["push"] },
+      config: { kind: "webhook", events: ["push"], filterFields: ["action"] },
       webhookUrlAt: T(4),
       webhookSignature: "hmac",
       webhookFiltered: [

@@ -1,7 +1,7 @@
 import { call } from "@orpc/server";
 import { and, eq, sql } from "drizzle-orm";
 import { expect, onTestFinished, test } from "vitest";
-import { agents, agentTables, events, harnesses, messages, pollItems, runs, waits } from "../db/schema.ts";
+import { agents, agentTables, audit, events, harnesses, messages, pollItems, runs, triggers, waits } from "../db/schema.ts";
 import { callPlatformTool } from "../platform/call.ts";
 import { router } from "../rpc/router.ts";
 import { onPostgres } from "../runners/test-tags.ts";
@@ -369,6 +369,162 @@ test("another Job or a chat of the trigger's agent may wait on it, woken with a 
   expect(JSON.stringify(stored)).not.toContain(secret);
   expect(JSON.stringify(stored)).not.toContain(id);
   expect(JSON.stringify(s.adapter.starts.filter((a) => a.start.sessionId === chat.sessionId || JSON.stringify(a).includes(chat.runId)))).not.toContain(secret);
+});
+
+/** The pull request waited for: a number no id or time holds by chance. */
+const TARGET = 9081726354;
+
+/** A webhook trigger of the Clerk whose items' pull request number agents may filter on, a chat of the Clerk, and a delivery for a pull request. */
+async function pullRequests(s: Awaited<ReturnType<typeof setup>>) {
+  const hook = await call(
+    router.triggers.create,
+    { agentId: s.agent.id, name: "Checks", instructions: "A delivery.", config: { kind: "webhook", filterFields: ["pull_request.number"] } },
+    { context: s.context },
+  );
+  const chatTrigger = await call(
+    router.triggers.create,
+    { agentId: s.agent.id, name: "Chat", instructions: "", config: { kind: "manual", placement: "chat" } },
+    { context: s.context },
+  );
+  const deliver = async (number: number, title: string) => {
+    const id = newId("item");
+    const body = JSON.stringify({ action: "completed", pull_request: { number, title } });
+    await s.context.db.insert(pollItems).values({
+      id,
+      ownerId: s.context.ownerId,
+      triggerId: hook.id,
+      itemId: newId("d"),
+      content: JSON.stringify({ contentType: "application/json", event: "check_suite", body }),
+      firstSeen: new Date(),
+      status: "deferred",
+    });
+    return id;
+  };
+  const chat = await s.job(chatTrigger.id);
+  const onTarget = { event: { trigger: hook.id, filters: [{ fieldId: "pull_request.number", op: "is", value: String(TARGET) }] } };
+  return { hook, chatTrigger, chat, deliver, onTarget };
+}
+
+test("a wait on a trigger filters its items on the fields the trigger lists: one pull request's item meets it, another's doesn't; the notice and the Audit hold no value", async () => {
+  const s = await setup();
+  const { hook, chat, deliver, onTarget } = await pullRequests(s);
+  // A field the trigger doesn't list, or an op that isn't equality, is refused: nothing waits.
+  expect(await s.wait(chat, { event: { trigger: hook.id, filters: [{ fieldId: "pull_request.title", op: "is", value: "Fix" }] } })).toEqual({
+    ok: false,
+    error: expect.stringContaining("a field its trigger doesn't let agents filter on"),
+  });
+  expect(await s.wait(chat, { event: { trigger: hook.id, filters: [{ fieldId: "pull_request.number", op: "contains", value: "4" }] } })).toMatchObject({
+    ok: false,
+  });
+  expect(await s.waitsOf(chat.runId)).toEqual([]);
+  expect(await s.wait(chat, onTarget)).toMatchObject({ ok: true, output: { waiting: true } });
+  await s.engine.idle();
+  await s.emit(chat.sessionId, { type: "session-ended" });
+  await s.engine.idle();
+  await deliver(7, "Other work");
+  await s.engine.settleWaits(new Date());
+  expect((await s.waitsOf(chat.runId))[0]).toMatchObject({ state: "waiting" });
+  const secret = "zebra-7731";
+  const id = await deliver(TARGET, secret);
+  await s.engine.settleWaits(new Date());
+  await s.engine.idle();
+  expect((await s.waitsOf(chat.runId))[0]).toMatchObject({ state: "met", metBy: id });
+  const text = (await s.told(chat.runId)).at(-1)!;
+  expect(text).toContain(`an item that meets your filters arrived on trigger ${hook.id}`);
+  for (const word of [String(TARGET), "pull_request", secret]) expect(text).not.toContain(word);
+  const rows = await s.context.db.select({ action: audit.action, details: audit.details }).from(audit).where(eq(audit.jobId, chat.runId));
+  // How its filters compare, never which fields nor with what.
+  expect(rows.find((r) => r.action === "job.waiting")!.details).toMatchObject({ waitFilters: ["is"] });
+  expect(JSON.stringify(rows)).not.toContain(String(TARGET));
+  expect(JSON.stringify(rows)).not.toContain("pull_request");
+  const [made] = await s.context.db
+    .select({ details: audit.details })
+    .from(audit)
+    .where(and(eq(audit.action, "trigger.created"), eq(audit.resourceId, hook.id)));
+  expect(made!.details).toMatchObject({ filterFields: 1 });
+  expect(JSON.stringify(made)).not.toContain("pull_request");
+});
+
+test("a listed field holding an object or an array meets no filter: guessing its JSON can't read the fields under it", async () => {
+  const s = await setup();
+  const { hook, chat, deliver } = await pullRequests(s);
+  await call(router.triggers.update, { id: hook.id, config: { kind: "webhook", filterFields: ["pull_request"] } }, { context: s.context });
+  // The text PostgreSQL gives the object delivered below, title and all.
+  const guess = `{"title": "Secret", "number": ${TARGET}}`;
+  const filters = [
+    { fieldId: "pull_request", op: "is", value: guess },
+    { fieldId: "pull_request", op: "is-not", value: "x" },
+  ];
+  expect(await s.wait(chat, { event: { trigger: hook.id, filters } })).toMatchObject({ ok: true, output: { waiting: true } });
+  await s.engine.idle();
+  await s.emit(chat.sessionId, { type: "session-ended" });
+  await s.engine.idle();
+  await deliver(TARGET, "Secret");
+  await s.engine.settleWaits(new Date());
+  await s.engine.idle();
+  expect((await s.waitsOf(chat.runId))[0]).toMatchObject({ state: "waiting" });
+});
+
+test("a field taken off the trigger's list ends a wait filtering on it as unmet, naming the field; an item whose content was removed never meets it", async () => {
+  const s = await setup();
+  const { hook, chat, deliver, onTarget } = await pullRequests(s);
+  expect(await s.wait(chat, onTarget)).toMatchObject({ ok: true, output: { waiting: true } });
+  await s.engine.idle();
+  await s.emit(chat.sessionId, { type: "session-ended" });
+  await s.engine.idle();
+  // Retention removed its content: nothing to judge, so it doesn't meet the wait.
+  const removed = await deliver(TARGET, "Removed");
+  await s.context.db.update(pollItems).set({ content: "", contentRemovedAt: new Date() }).where(eq(pollItems.id, removed));
+  await s.engine.settleWaits(new Date());
+  expect((await s.waitsOf(chat.runId))[0]).toMatchObject({ state: "waiting" });
+  await call(router.triggers.update, { id: hook.id, config: { kind: "webhook" } }, { context: s.context });
+  await s.engine.settleWaits(new Date());
+  await s.engine.idle();
+  expect((await s.waitsOf(chat.runId))[0]).toMatchObject({ state: "unmet" });
+  const text = (await s.told(chat.runId)).at(-1)!;
+  expect(text).toContain(`no longer lets agents filter on`);
+  expect(text).toMatch(/Field no longer allowed: pull_request\.number\n<\/data-/);
+  const [changed] = await s.context.db.select({ details: audit.details }).from(audit).where(eq(audit.action, "trigger.updated"));
+  expect(changed!.details).toMatchObject({ filterFields: 0 });
+});
+
+test("an item PostgreSQL's jsonb can't hold (a \\u0000) meets no filter and stops no other wait", async () => {
+  const s = await setup();
+  const { hook, chatTrigger, chat, deliver, onTarget } = await pullRequests(s);
+  const other = await s.job(chatTrigger.id);
+  expect(await s.wait(chat, onTarget)).toMatchObject({ ok: true, output: { waiting: true } });
+  expect(await s.wait(other, { event: { trigger: hook.id, filters: [{ fieldId: "pull_request.number", op: "is", value: "7" }] } })).toMatchObject({ ok: true });
+  await s.engine.idle();
+  for (const job of [chat, other]) await s.emit(job.sessionId, { type: "session-ended" });
+  await s.engine.idle();
+  // In the body, and in the delivery itself: valid JSON both, neither castable to jsonb.
+  await deliver(TARGET, "Nul \u0000 here");
+  const raw = await deliver(TARGET, "Raw");
+  await s.context.db
+    .update(pollItems)
+    .set({ content: `{"contentType":"application/json","event":"check_suite","body":"{\\"pull_request\\":{\\"number\\":${TARGET}}}","x":"\\u0000"}` })
+    .where(eq(pollItems.id, raw));
+  const seven = await deliver(7, "Other work");
+  await s.engine.settleWaits(new Date());
+  await s.engine.idle();
+  expect((await s.waitsOf(chat.runId))[0]).toMatchObject({ state: "waiting" });
+  expect((await s.waitsOf(other.runId))[0]).toMatchObject({ state: "met", metBy: seven });
+});
+
+test("an agent's change of the fields agents may filter on is a proposal: nothing changes until a person approves it", async () => {
+  const s = await setup();
+  await s.context.db
+    .update(agents)
+    .set({ bundles: ["data", "configure"] })
+    .where(eq(agents.id, s.agent.id));
+  const { hook, chat } = await pullRequests(s);
+  const changed = await callPlatformTool({ ...s.context, engine: s.engine }, chat.identity, "triggers_update", {
+    id: hook.id,
+    config: { kind: "webhook", filterFields: ["pull_request.number", "sender.login"] },
+  });
+  expect(changed).toMatchObject({ ok: false, error: expect.stringMatching(/needs the owner's approval/) });
+  const [row] = await s.context.db.select({ config: triggers.config }).from(triggers).where(eq(triggers.id, hook.id));
+  expect(row!.config).toEqual({ kind: "webhook", filterFields: ["pull_request.number"] });
 });
 
 /** A transaction of its own that writes, then holds until released: released and awaited whatever the test does. */

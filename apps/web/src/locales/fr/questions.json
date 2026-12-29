@@ -813,6 +813,15 @@
     "turnsOn": "Il est activé.",
     "offUntil": "Désactivé jusqu’à ce que vous l’activiez.",
     "pollSends": "Chaque interrogation appelle {{action}} avec :",
+    "filterFields": {
+      "only": "Les agents peuvent filtrer leurs attentes sur ces champs de ses éléments :",
+      "none": "Les agents ne peuvent plus filtrer leurs attentes sur aucun champ de ses éléments.",
+      "changed": "Les champs de ses éléments sur lesquels les agents peuvent filtrer leurs attentes changent :",
+      "added": "Ajoutés :",
+      "removed": "Retirés :",
+      "consent": "Un agent peut découvrir la valeur d’un champ listé en essayant des valeurs.",
+      "ends": "Les Jobs qui attendent un élément selon un champ retiré de la liste cessent d’attendre à leur prochaine vérification, et apprennent lequel."
+    },
     "events": {
       "only": "Ne lance un Job que pour ces événements :",
       "every": "Lance un Job pour chaque événement.",

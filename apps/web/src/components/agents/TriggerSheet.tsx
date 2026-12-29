@@ -24,6 +24,7 @@ import { TryChange, TryTrigger } from "./TryTrigger.tsx";
 import { type Access, accountsShown, Drops, isYours, TriggerAccess, usePrivateTools } from "./TriggerAccess.tsx";
 import { type DoneWhen, doneWhenOf, DoneWhenPanel } from "./DoneWhenPanel.tsx";
 import { useEventList } from "./WebhookEvents.tsx";
+import { FilterFields, useFilterFields } from "./FilterFields.tsx";
 import { WebhookTriggerPanel } from "./WebhookTriggerPanel.tsx";
 import { firstChoice, type Ownership, ownershipAsk, RunsOn, type RunsOnChoice, useEnrolled } from "./RunsOn.tsx";
 import type { Trigger } from "./TriggerList.tsx";
@@ -40,7 +41,8 @@ const startsOf = (config?: Config, tableId?: string): Starts =>
   !config ? (tableId ? "change" : "chat") : config.kind === "manual" ? config.placement : config.kind === "primitive" ? "change" : config.kind;
 const pollOf = (config?: Config): PollForm =>
   config?.kind === "poll"
-    ? { ...config, arguments: JSON.stringify(config.arguments, null, 2) }
+    ? // Its fields agents may filter on are the sheet's own field (`useFilterFields`).
+      (({ filterFields: _filterFields, ...poll }) => ({ ...poll, arguments: JSON.stringify(poll.arguments, null, 2) }))(config)
     : { toolId: "", action: "", arguments: "{}", itemsPath: "", idPath: "id", interval: 300 };
 const changeOf = (config?: Config, tableId?: string): ChangeConfig =>
   config?.kind === "primitive" ? config : { tableId: tableId ?? "", operations: ["updated"] };
@@ -246,6 +248,7 @@ export function TriggerSheet({ agentId, trigger: given, tableId, onClose }: Prop
   const [poll, setPoll] = useState(pollOf(trigger?.config));
   const [change, setChange] = useState(changeOf(trigger?.config, tableId));
   const events = useEventList(trigger?.config);
+  const filterFields = useFilterFields(trigger?.config);
   const [rateCap, setRateCap] = useState(trigger?.rateCap ?? 60);
   const zone = useScheduleTimezone();
   // A new one's zone is taken when Schedule is picked, and kept from then on.
@@ -332,10 +335,9 @@ export function TriggerSheet({ agentId, trigger: given, tableId, onClose }: Prop
 
   function save(form: HTMLFormElement, off = false) {
     if (!name.trim()) return setProblem(t("sheet.problem.name"));
-    const badEvents = starts === "webhook" && events.check();
-    if (badEvents) {
-      events.focus();
-      return setProblem(badEvents);
+    for (const list of starts === "webhook" ? [events, filterFields] : starts === "poll" ? [filterFields] : []) {
+      const bad = list.check();
+      if (bad) return (list.focus(), setProblem(bad));
     }
     // The schedule panel keeps what is typed while it can't be saved: never save another schedule than the one shown.
     if (form.querySelector('[aria-invalid="true"]')) return setProblem(t("sheet.problem.schedule"));
@@ -374,9 +376,9 @@ export function TriggerSheet({ agentId, trigger: given, tableId, onClose }: Prop
           : starts === "change"
             ? { kind: "primitive" as const, ...change }
             : starts === "poll"
-              ? { kind: "poll" as const, ...poll, arguments: pollArguments }
+              ? { kind: "poll" as const, ...poll, arguments: pollArguments, ...filterFields.config() }
               : starts === "webhook"
-                ? events.config()
+                ? { ...events.config(), ...filterFields.config() }
                 : { kind: "manual" as const, placement: starts },
     };
     const ask = followsOwner ? ownershipAsk(current, runsOn, takeOver, enrolled) : takeOver ? { takeOver: true as const } : {};
@@ -437,19 +439,13 @@ export function TriggerSheet({ agentId, trigger: given, tableId, onClose }: Prop
             <Textarea id="trigger-instructions" rows={5} value={instructions} maxLength={100_000} onChange={(e) => setInstructions(e.target.value)} />
           </FormField>
           {trigger && (
-            <SpendingLimits
-              subject={{
-                scope: "trigger",
-                triggerId: trigger.id,
-                schedule: trigger.config.kind === "schedule",
-              }}
-              name={trigger.name}
-            />
+            <SpendingLimits subject={{ scope: "trigger", triggerId: trigger.id, schedule: trigger.config.kind === "schedule" }} name={trigger.name} />
           )}
           {starts === "webhook" ? (
             <>
               <WebhookTriggerPanel trigger={trigger} rateCap={rateCap} onRateCap={setRateCap} makeNow={!!created} events={events} />
               <DropsWaiting trigger={trigger} config={events.config()} />
+              <FilterFields fields={filterFields} />
               <OneAtATime checked={oneAtATime} onChange={setOneAtATime} hint="oneAtATimeWebhook" />
               <RunsOn id="trigger-runs-on" current={current} choice={runsOn} onChoice={pick} />
               {trigger && <Enabled enabled={enabled} waitsFor={takingOver ? undefined : trigger.waitsFor} onChange={setEnabled} />}
@@ -458,6 +454,7 @@ export function TriggerSheet({ agentId, trigger: given, tableId, onClose }: Prop
             <>
               <PollTriggerPanel agentId={agentId} trigger={trigger} config={poll} rateCap={rateCap} onChange={setPoll} onRateCap={setRateCap} />
               <DropsWaiting trigger={trigger} config={{ kind: "poll", ...poll }} />
+              <FilterFields fields={filterFields} />
               <OneAtATime checked={oneAtATime} onChange={setOneAtATime} hint="oneAtATimePoll" />
               <RunsOn id="trigger-runs-on" current={current} choice={runsOn} onChoice={pick} />
               {trigger && <Enabled enabled={enabled} waitsFor={takingOver ? undefined : trigger.waitsFor} onChange={setEnabled} />}

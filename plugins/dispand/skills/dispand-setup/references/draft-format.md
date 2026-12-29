@@ -547,6 +547,16 @@ Its JSON Schema:
                       "argument"
                     ]
                   },
+                  "filterFields": {
+                    "description": "The fields of its items (dot paths, as idPath; a webhook's into the delivery's JSON body) a Job's wait on it may filter on: an agent can learn a listed field's value by trying values. Left out, none",
+                    "maxItems": 20,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "maxLength": 100,
+                      "pattern": "^[A-Za-z0-9_$@-]+(\\.[A-Za-z0-9_$@-]+)*$"
+                    }
+                  },
                   "server": {
                     "type": "string",
                     "minLength": 1,

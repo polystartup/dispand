@@ -51,6 +51,7 @@ import {
   Concurrency,
   configChecked,
   DoneWhen,
+  filterFieldsOf,
   JOB,
   leavesOut,
   needsPrimitive,
@@ -81,6 +82,7 @@ import {
 } from "./private-use.ts";
 import { doneWhenProblem } from "../engine/done-when.ts";
 import { watches } from "../engine/watch.ts";
+import { filtersRelisted } from "../engine/source-waits.ts";
 import { markWaiting } from "../spending/waits.ts";
 import { replaceWebhookSecret, replayHeld } from "./webhooks.ts";
 import { queryProblem } from "../data/query.ts";
@@ -589,7 +591,8 @@ const told = (context: Caller & { db: Db }, read: (db: Db | Tx) => Promise<Row[]
 
 /**
  * A trigger's Audit row, in its change's transaction: its agent, name (`recordedName`: never a private one's) and kind, never its
- * config or instructions, only that a manual trigger's `instructions` changed; and, as it is made or changed, who it is open to (`status`).
+ * config or instructions, only that a manual trigger's `instructions` changed, and how many fields agents may filter on as they are set (`filterFields`,
+ * never the paths); and, as it is made or changed, who it is open to (`status`).
  */
 export async function recordTrigger(
   tx: Tx,
@@ -602,7 +605,15 @@ export async function recordTrigger(
     items,
     owned = {},
     access,
-  }: { instructions?: boolean; fields?: number; items?: number; owned?: ReturnType<typeof ownershipChanges>; access?: Row["access"] } = {},
+    filterFields,
+  }: {
+    instructions?: boolean;
+    fields?: number;
+    items?: number;
+    owned?: ReturnType<typeof ownershipChanges>;
+    access?: Row["access"];
+    filterFields?: number;
+  } = {},
 ) {
   await recordAudit(tx, {
     ...calledBy(context),
@@ -616,6 +627,7 @@ export async function recordTrigger(
       ...(fields === undefined ? {} : { fields }),
       ...(items === undefined ? {} : { items }),
       ...(access ? { status: access } : {}),
+      ...(filterFields === undefined ? {} : { filterFields }),
       ...owned,
     },
   });
@@ -742,6 +754,7 @@ const create = memberProcedure
       if (context.pluginRecord) await recordCreated(tx, context.pluginRecord.pluginId, "trigger", created!.id, context.pluginRecord.from);
       await recordTrigger(tx, context, "trigger.created", created!, {
         instructions: config.kind === "manual" && instructions !== "",
+        ...(filterFieldsOf(config).length ? { filterFields: filterFieldsOf(config).length } : {}),
         ...(created!.access === "private" ? { access: created!.access } : {}),
       });
       return created!;
@@ -871,6 +884,9 @@ const update = memberProcedure
       // What the save loses goes with it, as the person was told: a later save or tick brings none of it back.
       if (drops) await dropLost(tx, context, previous, config, enabled);
       const relisted = relists(previous.config, config);
+      const refiltered =
+        canonicalJson(filterFieldsOf(previous.config).toSorted((a, b) => (a < b ? -1 : a > b ? 1 : 0))) !==
+        canonicalJson(filterFieldsOf(config).toSorted((a, b) => (a < b ? -1 : a > b ? 1 : 0)));
       let gone = 0;
       if (leaves) {
         gone = takesItems(previous.kind) ? await countWaiting(tx, previous) : 0;
@@ -948,7 +964,10 @@ const update = memberProcedure
         fields: Object.keys(input).filter((k) => k !== "id" && k !== "expected" && k !== "accounts" && input[k as keyof typeof input] !== undefined).length,
         owned: ownershipChanges(previous, owned),
         ...(access === previous.access ? {} : { access }),
+        ...(refiltered ? { filterFields: filterFieldsOf(config).length } : {}),
       });
+      // Its open waits are checked again: one whose filters name a field no longer listed can't be met, told so now.
+      if (refiltered) await filtersRelisted(tx, previous.id);
       // What its plugin's update left to decide of it ends as who may open it changes: a private trigger is in nobody's Approval.
       const moves = access !== previous.access;
       if (moves) await forgetConflicts(tx, [previous.id]);

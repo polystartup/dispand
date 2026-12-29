@@ -813,6 +813,15 @@
     "turnsOn": "It turns on.",
     "offUntil": "Off until you turn it on.",
     "pollSends": "Each poll calls {{action}} with:",
+    "filterFields": {
+      "only": "Agents may filter their waits on these fields of its items:",
+      "none": "Agents may no longer filter their waits on any field of its items.",
+      "changed": "The fields of its items agents may filter their waits on change:",
+      "added": "Added:",
+      "removed": "Taken off:",
+      "consent": "An agent can learn a listed field's value by trying values.",
+      "ends": "Jobs waiting for an item by a field taken off the list stop waiting at their next check, and are told which field."
+    },
     "events": {
       "only": "Starts a Job for these events only:",
       "every": "Starts a Job for every event.",
