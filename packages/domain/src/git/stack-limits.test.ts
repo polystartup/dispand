@@ -4,7 +4,8 @@ import { judgeCall } from "../engine/tooling.ts";
 import { PUBLISH_BRANCH, servedActions } from "./actions.ts";
 
 const action = servedActions("github").find((a) => a.name === PUBLISH_BRANCH)!;
-const tool = (limits: Omit<LimitsNow, "ended">, unasked = false) => ({
+const tool = (limits: Omit<LimitsNow, "ended">, unasked = false, catalogId: string | null = "github") => ({
+  catalogId,
   actions: [action] as never,
   unasked: unasked ? [PUBLISH_BRANCH] : [],
   limits: new Map([[PUBLISH_BRANCH, { ...limits, ended: null }]]),
@@ -24,6 +25,8 @@ test("limits on a stack of publish_branch judge each branch as published alone",
   // A rule on the repository reads the stack's.
   const repo = tool({ runWhen: [], neverWhen: [{ argument: "repository", operator: "oneOf", value: ["acme/api"] }] }, true);
   expect(judgeCall(repo, PUBLISH_BRANCH, stack("a", "b"))).toMatchObject({ do: "refuse" });
+  // Another server's action of the same name is judged on its own arguments, as any action.
+  expect(judgeCall({ ...never, catalogId: null }, PUBLISH_BRANCH, stack("dispand/a", "release"))).toMatchObject({ do: "ask" });
   // One branch, as before.
   expect(judgeCall(never, PUBLISH_BRANCH, { repository: "acme/api", ...layer("release") })).toMatchObject({ do: "refuse" });
 });
